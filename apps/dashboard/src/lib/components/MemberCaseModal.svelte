@@ -7,7 +7,8 @@
   import { Markdown, Message } from '@arcscord/discord-ui-svelte';
   import DiscordScope from './discord/DiscordScope.svelte';
   import { mergeEntities, toPreviewMarkdown } from './discord/previewEntities.svelte';
-  import { buildGuildEntities, toLoggedMessageView } from '../loggedMessageView';
+  import { buildGuildEntities, buildUserEntities, toLoggedMessageView } from '../loggedMessageView';
+  import { memberIdentities } from '../stores/memberIdentities.svelte';
   import { memberAvatarSrc } from '../discordMedia';
   import MemberContentPanel from './analytics/MemberContentPanel.svelte';
   import MetricTabs from './analytics/MetricTabs.svelte';
@@ -839,6 +840,10 @@
     roles: dashboardStore.state.discordRoles,
     channels: dashboardStore.state.discordChannels,
   }));
+  const mentionName = (id: string) => memberIdentities.get(id)?.displayName;
+  const openMention = (target: { kind: string; id: string }) => {
+    if (target.kind === 'user') onSelectUser(target.id);
+  };
   const activeSanctionCount = $derived(sanctions.filter((s) => s.status === 'ACTIVE').length);
   const riskTone = $derived(moderationRiskScore < 30 ? 'success' : moderationRiskScore < 70 ? 'warning' : 'error');
   const visibleTabs = $derived.by(() => {
@@ -1368,9 +1373,9 @@
                           {#if msg.content}
                             <DiscordScope
                               class="mcm-discord-snippet"
-                              entities={mergeEntities([guildEntities, toPreviewMarkdown(msg.content, { mentions: false }).entities])}
+                              entities={mergeEntities([guildEntities, buildUserEntities(msg.content, mentionName), toPreviewMarkdown(msg.content, { mentions: false }).entities])}
                             >
-                              <Markdown content={msg.content} />
+                              <Markdown content={msg.content} onMentionClick={openMention} />
                             </DiscordScope>
                           {:else}
                             <p class="mt-1 text-sm text-on-surface-variant italic">{m.mcm_empty_content()}</p>
@@ -1784,6 +1789,7 @@
                       {
                         roles: dashboardStore.state.discordRoles,
                         channels: dashboardStore.state.discordChannels,
+                        userName: mentionName,
                       },
                     )}
                     <li class="px-5 py-4 space-y-2 {msg.deletedAt ? 'bg-error/5' : ''}">
@@ -1799,7 +1805,7 @@
                         {/if}
                       </div>
                       <DiscordScope class="mcm-discord-message" entities={prepared.entities}>
-                        <Message message={prepared.view} />
+                        <Message message={prepared.view} onMentionClick={openMention} />
                       </DiscordScope>
                       {#if !msg.content && !(Array.isArray(msg.attachments) && msg.attachments.length > 0)}
                         <p class="text-xs italic text-on-surface-variant">

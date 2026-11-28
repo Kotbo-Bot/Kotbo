@@ -9,7 +9,6 @@ import './lib/guildFromUrl'
 import './lib/liveLocale.svelte'
 import './lib/kotboUiBridge'
 import { mount } from 'svelte'
-import '@kotbo/ui/styles'
 import './app.css'
 import App from './App.svelte'
 

@@ -17,6 +17,9 @@
 @import "@fontsource/outfit/latin-900.css";
 @import "@fontsource/jetbrains-mono/latin-700.css";
 @import "tailwindcss";
+/* Ici et en couche : importée hors couche, la bibliothèque écrase les
+   utilitaires (pl-10 sous une icône). Après tailwindcss pour rester au-dessus du preflight. */
+@import "@kotbo/ui/styles.css" layer(components);
 
 /*
  * Tailwind v4 a change le curseur par defaut des boutons de `pointer` a

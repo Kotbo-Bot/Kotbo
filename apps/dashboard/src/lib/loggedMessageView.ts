@@ -23,6 +23,20 @@ export interface LoggedMessageInput {
 export interface GuildEntitiesInput {
   roles?: readonly { id: string; name: string; color?: string | null }[];
   channels?: readonly { id: string; name: string }[];
+  /** Pseudo d'un membre mentionné ; `undefined` tant qu'il est inconnu. */
+  userName?: (userId: string) => string | undefined;
+}
+
+const USER_MENTION = /<@!?(\d{17,20})>/g;
+
+/** Noms des membres mentionnés dans un texte, sans quoi la lib affiche leur identifiant. */
+export function buildUserEntities(content: string, userName: GuildEntitiesInput['userName']): MessageEntities {
+  const users: NonNullable<MessageEntities['users']> = {};
+  for (const [, id] of content.matchAll(USER_MENTION)) {
+    const name = userName?.(id);
+    if (name) users[id] = { name };
+  }
+  return Object.keys(users).length ? { users } : {};
 }
 
 function toIsoTimestamp(value: string): string {
@@ -92,6 +106,10 @@ export function toLoggedMessageView(
       ...(media.length ? { media } : {}),
       ...(attachments.length ? { attachments } : {}),
     },
-    entities: mergeEntities([buildGuildEntities(guild), textEntities]),
+    entities: mergeEntities([
+      buildGuildEntities(guild),
+      buildUserEntities(msg.content || '', guild?.userName),
+      textEntities,
+    ]),
   };
 }

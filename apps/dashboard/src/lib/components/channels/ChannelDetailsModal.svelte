@@ -22,6 +22,7 @@
   import { Message } from '@arcscord/discord-ui-svelte';
   import DiscordScope from '../discord/DiscordScope.svelte';
   import { toLoggedMessageView } from '../../loggedMessageView';
+  import { memberIdentities } from '../../stores/memberIdentities.svelte';
   import { fetchChannelDetails } from '../../api';
   import { m, dateLocale } from '../../i18n';
   import { errorMessage } from '@kotbo/shared';
@@ -512,6 +513,7 @@
                   {
                     roles: dashboardStore.state.discordRoles,
                     channels: dashboardStore.state.discordChannels,
+                    userName: (id) => memberIdentities.get(id)?.displayName,
                   },
                 )}
                 <li class="px-5 py-3 space-y-1.5">
@@ -526,6 +528,9 @@
                       message={prepared.view}
                       onUserClick={!msg.isBot && memberCaseModal.canOpen
                         ? () => openMember(msg.authorId, msg.authorName)
+                        : undefined}
+                      onMentionClick={memberCaseModal.canOpen
+                        ? (target) => target.kind === 'user' && openMember(target.id, target.name)
                         : undefined}
                     />
                   </DiscordScope>
@@ -603,6 +608,7 @@
                       {
                         roles: dashboardStore.state.discordRoles,
                         channels: dashboardStore.state.discordChannels,
+                        userName: (id) => memberIdentities.get(id)?.displayName,
                       },
                     )}
                     <li class="px-5 py-3 space-y-1.5">
@@ -615,6 +621,9 @@
                           message={prepared.view}
                           onUserClick={!msg.isBot && memberCaseModal.canOpen
                             ? () => openMember(msg.authorId, msg.authorName)
+                            : undefined}
+                          onMentionClick={memberCaseModal.canOpen
+                            ? (target) => target.kind === 'user' && openMember(target.id, target.name)
                             : undefined}
                         />
                       </DiscordScope>

@@ -48,6 +48,24 @@ describe('toLoggedMessageView', () => {
     expect(entities.channels?.['10']?.name).toBe('general');
   });
 
+  test('nomme les membres mentionnés, y compris la forme <@!id>', () => {
+    const { entities } = toLoggedMessageView(
+      {
+        id: 'm3',
+        authorId: 'u3',
+        authorName: 'Alice',
+        content: 'Salut <@123456789012345678> et <@!223456789012345678> et <@323456789012345678>',
+        createdAt: '2026-11-26T10:00:00.000Z',
+      },
+      { userName: (id) => ({ '123456789012345678': 'Lina', '223456789012345678': 'Sam' })[id] },
+    );
+
+    expect(entities.users).toEqual({
+      '123456789012345678': { name: 'Lina' },
+      '223456789012345678': { name: 'Sam' },
+    });
+  });
+
   test('sépare images, vidéos et fichiers joints', () => {
     const { view } = toLoggedMessageView({
       id: 'm2',

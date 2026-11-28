@@ -18,6 +18,7 @@
   import { Message } from "@arcscord/discord-ui-svelte";
   import DiscordScope from "../lib/components/discord/DiscordScope.svelte";
   import { toLoggedMessageView } from "../lib/loggedMessageView";
+  import { memberIdentities } from "../lib/stores/memberIdentities.svelte";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
   import { themeStore } from "../lib/stores/theme.svelte";
   import {
@@ -609,6 +610,7 @@
               {@const prepared = toLoggedMessageView(message, {
                 roles: dashboardStore.state.discordRoles,
                 channels: guildChannels.length ? guildChannels : dashboardStore.state.discordChannels,
+                userName: (id) => memberIdentities.get(id)?.displayName,
               })}
               <li class="px-3 py-2 first:rounded-t-xl last:rounded-b-xl {message.deletedAt ? 'bg-error/5' : ''}">
                 <div class="flex items-center justify-between gap-2 min-h-8">
@@ -646,6 +648,9 @@
                     message={prepared.view}
                     onUserClick={!message.isBot && memberCaseModal.canOpen
                       ? () => memberCaseModal.show(message.authorId, message.authorName)
+                      : undefined}
+                    onMentionClick={memberCaseModal.canOpen
+                      ? (target) => target.kind === "user" && memberCaseModal.show(target.id, target.name)
                       : undefined}
                   />
                 </DiscordScope>
