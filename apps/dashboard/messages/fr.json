@@ -17233,6 +17233,7 @@
   "mdn_module_enabled": "« {name} » activé.",
   "mdn_paused_title": "{name} est en pause",
   "mdn_paused_body": "Ce module est en pause sur tous les serveurs. Ses données sont conservées, mais ses commandes, ses automatismes et cette page restent indisponibles pour le moment.",
+  "mdn_off_body": "Tant qu'il est éteint, ses commandes Discord, ses automatismes et cette page restent indisponibles sur ce serveur.",
   "onb_economy_currency_name_required": "Donne un nom à ta monnaie.",
   "onb_rules_saved_publish_later": "Le règlement est enregistré. Il sera publié depuis le tableau de bord, une fois son salon choisi.",
   "onb_moderation_unknown_level": "Niveau de protection inconnu.",

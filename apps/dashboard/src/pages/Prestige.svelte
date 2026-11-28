@@ -53,7 +53,6 @@
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
-  import ModuleDisabledNotice from '../lib/components/ModuleDisabledNotice.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import SimpleModeToggle from '../lib/components/SimpleModeToggle.svelte';
@@ -2494,9 +2493,8 @@
       </div>
     {/if}
   {:else if !moduleEnabled}
-    <!-- L'API refuse les routes d'un module eteint : il n'y a pas de
-         configuration a montrer, seulement la raison. -->
-    <ModuleDisabledNotice moduleKey="prestige" />
+    <!-- L'API refuse les routes d'un module eteint : rien a montrer, la
+         raison est deja dans l'encadre de ModulePage. -->
   {:else if loadFailed}
     <EmptyState icon="warning" title={m.prg_load_error()} description={m.prg_load_error_hint()}>
       {#snippet action()}

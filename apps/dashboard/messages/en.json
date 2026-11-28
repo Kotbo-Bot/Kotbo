@@ -17233,6 +17233,7 @@
   "mdn_module_enabled": "\"{name}\" turned on.",
   "mdn_paused_title": "{name} is on hold",
   "mdn_paused_body": "This module is on hold on every server. Its data is kept, but its commands, automations and this page are unavailable for now.",
+  "mdn_off_body": "While it's off, its Discord commands, automations and this page are unavailable on this server.",
   "onb_economy_currency_name_required": "Give your currency a name.",
   "onb_rules_saved_publish_later": "The rules are saved. They will be posted from the dashboard once their channel is chosen.",
   "onb_moderation_unknown_level": "Unknown protection level.",

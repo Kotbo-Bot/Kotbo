@@ -12,7 +12,8 @@
   import { dashboardStore } from '../stores/dashboard.svelte';
   import { updateModuleStatus } from '../api';
   import { toast } from '../stores/toast.svelte';
-  import Papicon from './Papicon.svelte';
+  import Button from './ui/Button.svelte';
+  import Callout from './ui/Callout.svelte';
 
   const { moduleKey = '' }: { moduleKey?: string } = $props();
 
@@ -41,45 +42,29 @@
   }
 </script>
 
-<div class="max-w-lg mx-auto px-4 py-24 text-center space-y-5">
-  <div class="w-14 h-14 mx-auto rounded-2xl bg-surface-container text-on-surface-variant flex items-center justify-center">
-    <Papicon icon={definition?.icon || 'Lock'} size={26} />
-  </div>
-
-  <div class="space-y-2">
-    {#if paused}
-      <h1 class="text-lg font-semibold text-on-surface">
-        {m.mdn_paused_title({ name: definition?.name ?? moduleKey })}
-      </h1>
-      <p class="text-body-sm text-on-surface-variant leading-relaxed">{m.mdn_paused_body()}</p>
-    {:else}
-      <h1 class="text-lg font-semibold text-on-surface">
-        {definition?.name ?? 'Ce module'} est désactivé
-      </h1>
-      <p class="text-body-sm text-on-surface-variant leading-relaxed">
-        {definition?.description ?? ''}
-        Tant qu'il est éteint, ses commandes Discord, ses automatismes et cette page
-        restent indisponibles sur ce serveur.
-      </p>
+<!-- Meme en-tete et meme encadre que ModulePage. -->
+<div class="flex flex-col gap-6">
+  <header>
+    <h1 class="text-2xl font-semibold tracking-tight text-on-surface font-headline leading-tight">
+      {definition?.name ?? moduleKey}
+    </h1>
+    {#if definition?.description}
+      <p class="mt-1 max-w-prose text-sm text-on-surface-variant">{definition.description}</p>
     {/if}
-  </div>
+  </header>
 
-  <div class="flex items-center justify-center gap-2">
-    <a
-      href="/modules"
-      class="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg border border-outline-variant/40 text-sm font-medium text-on-surface hover:bg-surface-container transition-colors"
-    >
-      {m.mdn_see_modules()}
-    </a>
-    {#if canEnable}
-      <button
-        type="button"
-        onclick={enable}
-        disabled={enabling}
-        class="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
-      >
-        {enabling ? 'Activation…' : 'Activer'}
-      </button>
-    {/if}
-  </div>
+  <Callout
+    variant="warning"
+    title={paused ? m.mdn_paused_title({ name: definition?.name ?? moduleKey }) : m.mp_module_off_title()}
+  >
+    {paused ? m.mdn_paused_body() : m.mdn_off_body()}
+    {#snippet actions()}
+      <Button href="/modules" variant="secondary" size="sm">{m.mdn_see_modules()}</Button>
+      {#if canEnable}
+        <Button variant="primary" size="sm" icon="power" loading={enabling} onclick={enable}>
+          {m.mp_module_off_action()}
+        </Button>
+      {/if}
+    {/snippet}
+  </Callout>
 </div>
