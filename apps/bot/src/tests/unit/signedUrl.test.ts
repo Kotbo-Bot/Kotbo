@@ -15,7 +15,7 @@ describe('liens signés', () => {
     const { expires, signature } = generateTranscriptSignature('abc123', 60);
     expect(verifyTranscriptSignature('abc123', String(expires), signature)).toBeTrue();
     expect(verifyTranscriptSignature('autre', String(expires), signature)).toBeFalse();
-    expect(verifyTranscriptSignature('abc123', String(expires), `${signature.slice(0, -1)}0`)).toBeFalse();
+    expect(verifyTranscriptSignature('abc123', String(expires), `${signature.slice(0, -1)}${signature.endsWith('0') ? '1' : '0'}`)).toBeFalse();
   });
 
   test('un lien expiré est refusé', () => {
