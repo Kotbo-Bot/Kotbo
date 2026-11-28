@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../../platform';
   import { explainDisabled } from '../../actions/explainDisabled';
   import { untrack } from 'svelte';
   import { SvelteFlow, Background, BackgroundVariant, Controls, type Edge, type Node } from '@xyflow/svelte';
@@ -613,7 +614,7 @@
       <button
         onclick={undo}
         disabled={!canUndo}
-        title={m.wf_undo_title()}
+        title={m.wf_undo_title({ mod: modKey })}
         class="px-3 py-2 rounded-xl text-xs font-semibold bg-surface-container-highest text-on-surface hover:bg-surface-container-highest/70 disabled:opacity-30 transition-all flex items-center gap-1.5"
       >
         <Papicon icon="ArrowLeft" size={14} />

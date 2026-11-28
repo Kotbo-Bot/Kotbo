@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../../platform';
   import { dialogFocus } from '../../actions/dialogFocus';
   import { stripCustomEmoji } from '../../emojiParser';
   import { explainDisabled } from '../../actions/explainDisabled';
@@ -1402,7 +1403,7 @@
         <span class="w-px h-5 bg-outline-variant/25 mx-0.5" aria-hidden="true"></span>
         <button type="button" onclick={exportFloor} use:explainDisabled={(layout.rooms.length === 0) ? m.common_reason_select_one() : ''} title={m.eco_tower_map_export_tip()} aria-label={m.eco_tower_map_export()}
           class="p-1.5 rounded-md hover:bg-outline-variant/25 flex disabled:opacity-40"><Papicon icon="Download" size={13} /></button>
-        <label title={m.eco_tower_map_import_tip()} aria-label={m.eco_tower_map_import()}
+        <label title={m.eco_tower_map_import_tip({ mod: modKey })} aria-label={m.eco_tower_map_import()}
           class="p-1.5 rounded-md hover:bg-outline-variant/25 flex {disabled ? 'opacity-40 pointer-events-none' : 'cursor-pointer'}">
           <Papicon icon="UploadCloud" size={13} />
           <input type="file" accept="application/json,.json" class="hidden" disabled={disabled} onchange={importFloor} />
@@ -1463,11 +1464,11 @@
         <button type="button" onclick={() => pickTool('ERASE')} title={m.eco_tower_map_tool_erase_tip()} class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 {tool === 'ERASE' ? 'border-error bg-error/15 text-on-error-container' : 'border-transparent hover:bg-outline-variant/10'}">
           <Papicon icon="Eraser" size={12} /> {m.eco_tower_map_tool_erase()}
         </button>
-        <button type="button" onclick={undo} disabled={disabled} use:explainDisabled={(past.length === 0) ? m.common_reason_select_one() : ''} title={m.eco_tower_map_undo_tip()} aria-label={m.eco_tower_map_undo()}
+        <button type="button" onclick={undo} disabled={disabled} use:explainDisabled={(past.length === 0) ? m.common_reason_select_one() : ''} title={m.eco_tower_map_undo_tip({ mod: modKey })} aria-label={m.eco_tower_map_undo()}
           class="p-1.5 rounded-lg border border-transparent hover:bg-outline-variant/10 transition-all flex items-center disabled:opacity-35">
           <Papicon icon="RotateCcw" size={13} />
         </button>
-        <button type="button" onclick={redo} disabled={disabled} use:explainDisabled={(future.length === 0) ? m.common_reason_select_one() : ''} title={m.eco_tower_map_redo_tip()} aria-label={m.eco_tower_map_redo()}
+        <button type="button" onclick={redo} disabled={disabled} use:explainDisabled={(future.length === 0) ? m.common_reason_select_one() : ''} title={m.eco_tower_map_redo_tip({ mod: modKey })} aria-label={m.eco_tower_map_redo()}
           class="p-1.5 rounded-lg border border-transparent hover:bg-outline-variant/10 transition-all flex items-center disabled:opacity-35">
           <span class="flex -scale-x-100"><Papicon icon="RotateCcw" size={13} /></span>
         </button>
@@ -1509,7 +1510,7 @@
           <p class="px-3 pb-2 text-2xs text-on-surface-variant flex items-start gap-1.5"><Papicon icon="Info" size={11} /> {m.eco_tower_category_exits_rule()}</p>
         {/if}
       {/each}
-      <p class="px-3 py-1.5 border-t border-outline-variant/10 text-2xs text-on-surface-variant/55 flex items-center gap-1.5"><Papicon icon="Keyboard" size={11} /> {m.eco_tower_map_shortcuts()}</p>
+      <p class="px-3 py-1.5 border-t border-outline-variant/10 text-2xs text-on-surface-variant/55 flex items-center gap-1.5"><Papicon icon="Keyboard" size={11} /> {m.eco_tower_map_shortcuts({ mod: modKey })}</p>
     </div>
     <p class="text-2xs text-on-surface-variant">{m.eco_tower_map_hint()}</p>
   {/if}

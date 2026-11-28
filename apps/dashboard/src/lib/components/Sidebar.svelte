@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../platform';
   import { fade } from 'svelte/transition';
   import { router } from 'tinro';
   import Papicon from './Papicon.svelte';
@@ -473,7 +474,7 @@
       <Papicon icon="search" size={14} class="shrink-0" />
       {#if !isCollapsed}
         <span class="flex-1 text-left text-body-sm">{m.sbx_search()}</span>
-        <kbd class="kbd-key hidden lg:inline-flex">Ctrl K</kbd>
+        <kbd class="kbd-key hidden lg:inline-flex">{modKey} K</kbd>
       {/if}
     </button>
   </div>

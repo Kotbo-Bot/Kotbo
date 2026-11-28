@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../platform';
   import { m } from "../i18n";
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
@@ -252,7 +253,7 @@
             ></span>
           {/if}
         </span>
-        <kbd class="kbd-key hidden md:inline-flex">Ctrl G</kbd>
+        <kbd class="kbd-key hidden md:inline-flex">{modKey} G</kbd>
         <Papicon
           icon="chevron-down"
           size={12}

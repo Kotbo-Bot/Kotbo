@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isApple, modKey } from '../platform';
   import { m, dateLocale } from '../i18n';
   import { onMount } from 'svelte';
   import { fetchWidgetData, activateWidget, deactivateWidget, refreshWidget, refreshAllWidgets, rotateWidgetToken, API_BASE_URL } from '../api';
@@ -200,7 +201,7 @@
         </div>
         <div class="flex items-start gap-3">
           <span class="shrink-0 w-7 h-7 bg-primary text-on-primary rounded-full flex items-center justify-center text-xs font-bold">3</span>
-          <span class="text-sm text-on-surface-variant leading-relaxed">{m.pwp_step3()} <kbd class="font-mono text-xs">Ctrl+R</kbd>.</span>
+          <span class="text-sm text-on-surface-variant leading-relaxed">{m.pwp_step3()} <kbd class="font-mono text-xs">{modKey}+R</kbd>.</span>
         </div>
       </div>
     </SectionCard>
@@ -219,7 +220,7 @@
             </p>
             <ol class="grid gap-2 text-xs text-on-surface-variant sm:grid-cols-2 lg:grid-cols-4">
               <li><span class="mr-1.5 font-mono text-warning">01</span> {m.pwp_board_s1()}</li>
-              <li><span class="mr-1.5 font-mono text-warning">02</span> {m.pwp_board_s2()}</li>
+              <li><span class="mr-1.5 font-mono text-warning">02</span> {m.pwp_board_s2({ shortcut: isApple ? '⌘+⌥+I' : 'Ctrl+Shift+I' })}</li>
               <li><span class="mr-1.5 font-mono text-warning">03</span> {m.pwp_board_s3()}</li>
               <li><span class="mr-1.5 font-mono text-warning">04</span> {m.pwp_board_s4()}</li>
             </ol>

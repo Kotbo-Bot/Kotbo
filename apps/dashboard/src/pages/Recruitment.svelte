@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../lib/platform';
   import { onMount, untrack } from 'svelte';
   import { DEMO_BASE } from '../lib/demo/mode';
   import { m, dateLocale } from '../lib/i18n';
@@ -977,7 +978,7 @@
         <li>{m.recruit_script_step2()}</li>
         <li>{m.recruit_script_step3()}</li>
         <li>{m.recruit_script_step4()}</li>
-        <li>{m.recruit_script_step5()}</li>
+        <li>{m.recruit_script_step5({ mod: modKey })}</li>
         <li>{m.recruit_script_step6()}</li>
       </ol>
     </Callout>

@@ -384,8 +384,8 @@
 
       if (isEditing) return;
 
-      // Check for Ctrl + Shift + key combinations
-      if (e.ctrlKey && e.shiftKey) {
+      // Check for Ctrl/Cmd + Shift + key combinations
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
         switch (e.key.toLowerCase()) {
           case 'd':
             e.preventDefault();
