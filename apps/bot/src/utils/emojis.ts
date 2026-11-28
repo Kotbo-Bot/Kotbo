@@ -138,6 +138,21 @@ const EMOJI_NAME_MAP: Record<string, string> = {
   rpgBarXpL: 'ktb_rpg_xp_l',
   rpgBarXpM: 'ktb_rpg_xp_m',
   rpgBarXpR: 'ktb_rpg_xp_r',
+
+  // ─── Musique ───
+  muNote: 'ktb_mu_note',
+  muPlay: 'ktb_mu_play',
+  muPause: 'ktb_mu_pause',
+  muStop: 'ktb_mu_stop',
+  muNext: 'ktb_mu_next',
+  muPrev: 'ktb_mu_prev',
+  muLoop: 'ktb_mu_loop',
+  muLoop1: 'ktb_mu_loop1',
+  muShuffle: 'ktb_mu_shuffle',
+  muVolDown: 'ktb_mu_voldown',
+  muVolUp: 'ktb_mu_volup',
+  muQueue: 'ktb_mu_queue',
+  muLive: 'ktb_mu_live',
   // ─── Branding ───
   kotbo: 'ktb_logo',
 };
@@ -171,6 +186,8 @@ export const UNICODE_FALLBACKS: Record<string, string> = {
   rpgBarHpL: '❤️', rpgBarHpM: '❤️', rpgBarHpR: '❤️',
   rpgBarEnL: '⚡', rpgBarEnM: '⚡', rpgBarEnR: '⚡',
   rpgBarXpL: '🟦', rpgBarXpM: '🟦', rpgBarXpR: '🟦',
+  muNote: '🎵', muPlay: '▶️', muPause: '⏸️', muStop: '⏹️', muNext: '⏭️', muPrev: '⏮️',
+  muLoop: '🔁', muLoop1: '🔂', muShuffle: '🔀', muVolDown: '🔉', muVolUp: '🔊', muQueue: '📜', muLive: '📻',
   kotbo: '🔮',
 };
 

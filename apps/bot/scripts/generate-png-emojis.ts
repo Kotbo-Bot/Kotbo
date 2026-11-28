@@ -445,6 +445,24 @@ const EMOJI_CONFIGS: Record<string, EmojiConfig> = {
   ...rpgBar('en', RPG.gold),
   ...rpgBar('xp', RPG.azure),
 
+  // --- Musique ---
+  // Posées sur les boutons du panneau de lecture : même palette pastel que le
+  // RPG, lisible sur les quatre fonds de bouton Discord. Les commandes de
+  // transport sont pleines, les bascules (boucle, mélange, volume) en trait.
+  ktb_mu_note: { type: 'lucide', lucideName: 'music', color: RPG.azure, fillType: 'none', strokeWidth: 3 },
+  ktb_mu_play: { type: 'lucide', lucideName: 'play', color: RPG.mint, fillType: 'full', strokeWidth: 3 },
+  ktb_mu_pause: { type: 'lucide', lucideName: 'pause', color: RPG.steel, fillType: 'full', strokeWidth: 3 },
+  ktb_mu_stop: { type: 'lucide', lucideName: 'square', color: RPG.ember, fillType: 'full', strokeWidth: 3 },
+  ktb_mu_next: { type: 'lucide', lucideName: 'skip-forward', color: RPG.steel, fillType: 'full', strokeWidth: 3 },
+  ktb_mu_prev: { type: 'lucide', lucideName: 'skip-back', color: RPG.steel, fillType: 'full', strokeWidth: 3 },
+  ktb_mu_loop: { type: 'lucide', lucideName: 'repeat', color: RPG.steel, fillType: 'none', strokeWidth: 3 },
+  ktb_mu_loop1: { type: 'lucide', lucideName: 'repeat-1', color: RPG.azure, fillType: 'none', strokeWidth: 3 },
+  ktb_mu_shuffle: { type: 'lucide', lucideName: 'shuffle', color: RPG.steel, fillType: 'none', strokeWidth: 3 },
+  ktb_mu_voldown: { type: 'lucide', lucideName: 'volume-1', color: RPG.steel, fillType: 'none', strokeWidth: 3 },
+  ktb_mu_volup: { type: 'lucide', lucideName: 'volume-2', color: RPG.steel, fillType: 'none', strokeWidth: 3 },
+  ktb_mu_queue: { type: 'lucide', lucideName: 'list-music', color: RPG.steel, fillType: 'none', strokeWidth: 3 },
+  ktb_mu_live: { type: 'lucide', lucideName: 'radio', color: RPG.ember, fillType: 'none', strokeWidth: 3 },
+
   // --- Branding ---
   ktb_logo: {
     type: 'lucide',
