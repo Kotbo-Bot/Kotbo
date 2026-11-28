@@ -189,7 +189,7 @@
       use:responsiveTables
       data-mobile-layout={mobilePageLayout}
       data-page={pageKey}
-      class="app-main w-full focus:outline-none {fullBleed ? 'app-main--bleed' : 'px-8 py-6 pb-20 max-w-[1400px] mx-auto'}"
+      class="app-main w-full focus:outline-none {fullBleed ? 'app-main--bleed' : 'px-8 py-6 pb-20 max-w-[clamp(1400px,90%,2200px)] mx-auto'}"
     >
       <DemoBanner />
       {#if !$isPhone && !fullBleed}
