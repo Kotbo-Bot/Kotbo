@@ -4,6 +4,7 @@
 //   2. Checklist        - floating panel tracking onboarding tasks
 //   3. Page tips        - contextual cards on first page visit
 
+import { modKey } from '../platform';
 import { m } from '../i18n';
 import { DEMO_MODE } from '../demo/mode';
 
@@ -107,7 +108,7 @@ export const checklistTasks: ChecklistTask[] = [
   {
     id: 'try-shortcuts',
     get title() { return m.chk_try_shortcuts_title(); },
-    get description() { return m.chk_try_shortcuts_desc(); },
+    get description() { return m.chk_try_shortcuts_desc({ mod: modKey }); },
     icon: 'keyboard',
   },
 ];

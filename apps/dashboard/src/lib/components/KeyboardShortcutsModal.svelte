@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../platform';
   import { dialogFocus } from '../actions/dialogFocus';
   import { portal } from '../actions/portal';
   import { fade, scale } from 'svelte/transition';
@@ -12,14 +13,14 @@
   }
 
   const shortcuts: Shortcut[] = [
-    { keys: ['G', 'D', 'ou', 'Ctrl', 'Shift', 'D'], get description() { return m.ksm_sc_dashboard(); }, category: 'nav' },
-    { keys: ['G', 'M', 'ou', 'Ctrl', 'Shift', 'M'], get description() { return m.ksm_sc_members(); }, category: 'nav' },
-    { keys: ['G', 'C', 'ou', 'Ctrl', 'Shift', 'C'], get description() { return m.ksm_sc_config(); }, category: 'nav' },
-    { keys: ['G', 'L', 'ou', 'Ctrl', 'Shift', 'L'], get description() { return m.ksm_sc_logs(); }, category: 'nav' },
+    { keys: ['G', 'D', 'ou', modKey, 'Shift', 'D'], get description() { return m.ksm_sc_dashboard(); }, category: 'nav' },
+    { keys: ['G', 'M', 'ou', modKey, 'Shift', 'M'], get description() { return m.ksm_sc_members(); }, category: 'nav' },
+    { keys: ['G', 'C', 'ou', modKey, 'Shift', 'C'], get description() { return m.ksm_sc_config(); }, category: 'nav' },
+    { keys: ['G', 'L', 'ou', modKey, 'Shift', 'L'], get description() { return m.ksm_sc_logs(); }, category: 'nav' },
     { keys: ['/'], get description() { return m.ksm_sc_search(); }, category: 'nav' },
-    { keys: ['Ctrl', 'K'], get description() { return m.ksm_sc_search_palette(); }, category: 'nav' },
-    { keys: ['Ctrl', 'G'], get description() { return m.ksm_sc_server_switch(); }, category: 'nav' },
-    { keys: ['Ctrl', 'Shift', 'N'], get description() { return m.ksm_sc_open_menu(); }, category: 'system' },
+    { keys: [modKey, 'K'], get description() { return m.ksm_sc_search_palette(); }, category: 'nav' },
+    { keys: [modKey, 'G'], get description() { return m.ksm_sc_server_switch(); }, category: 'nav' },
+    { keys: [modKey, 'Shift', 'N'], get description() { return m.ksm_sc_open_menu(); }, category: 'system' },
   ];
 
   const categories: { id: 'nav' | 'system'; label: string }[] = [
