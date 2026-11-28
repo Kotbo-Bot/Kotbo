@@ -541,6 +541,8 @@ function createThemeStore() {
 
     const mode = getMode();
     document.documentElement.classList.toggle('dark', mode === 'dark');
+    // Sans `.light`, @kotbo/ui applique ses jetons sombres aux thèmes clairs (lavande, océan, custom) si l'OS est en sombre.
+    document.documentElement.classList.toggle('light', mode === 'light');
     document.documentElement.dataset.theme = themeId;
 
     const preset = THEME_PRESETS.find(p => p.id === themeId);
