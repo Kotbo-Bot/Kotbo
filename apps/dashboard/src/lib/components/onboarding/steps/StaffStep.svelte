@@ -343,7 +343,7 @@
       onclick={skip}
       class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"

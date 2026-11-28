@@ -106,7 +106,7 @@
       disabled={loading}
       class="btn btn-primary"
     >
-      Continuer
+      {m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

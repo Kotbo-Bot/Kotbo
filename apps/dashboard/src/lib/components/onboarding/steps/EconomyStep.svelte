@@ -213,7 +213,11 @@
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="info" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
-        Entre {config.dailyRewardMin} et {config.dailyRewardMax} par jour, une fois toutes les {config.dailyCooldownHour} h.
+        {m.onb_economy_preview_daily_range({
+          min: config.dailyRewardMin,
+          max: config.dailyRewardMax,
+          hours: config.dailyCooldownHour,
+        })}
       </span>
     </p>
   {/snippet}
@@ -224,7 +228,7 @@
       onclick={skip}
       class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
@@ -232,7 +236,7 @@
       disabled={onboardingData.busy}
       class="btn btn-primary"
     >
-      {onboardingData.busy ? 'Enregistrement…' : 'Continuer'}
+      {onboardingData.busy ? m.obx_saving() : m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

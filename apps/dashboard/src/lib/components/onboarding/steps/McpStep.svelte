@@ -204,7 +204,7 @@
         onclick={skip}
         class="btn btn-ghost"
       >
-        Passer
+        {m.obx_skip()}
       </button>
       <button
         type="button"
@@ -221,7 +221,7 @@
         onclick={() => wizard.complete('mcp')}
         class="btn btn-primary"
       >
-        Continuer
+        {m.obx_continue()}
         <Papicon icon="ChevronRight" size={15} />
       </button>
     {/if}

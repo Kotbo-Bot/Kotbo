@@ -125,7 +125,7 @@
 
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="clock" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
-      <span>Conservé {days} jours, puis effacé automatiquement.</span>
+      <span>{m.onb_logs_retention_note({ days })}</span>
     </p>
   {/snippet}
 
@@ -135,7 +135,7 @@
       onclick={skip}
       class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
@@ -143,7 +143,7 @@
       disabled={onboardingData.busy}
       class="btn btn-primary"
     >
-      {onboardingData.busy ? 'Enregistrement…' : 'Continuer'}
+      {onboardingData.busy ? m.obx_saving() : m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}
