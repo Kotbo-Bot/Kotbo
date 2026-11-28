@@ -72,6 +72,11 @@
       adventureCooldownMin: Number(source.adventureCooldownMin) || 0,
       maxEnergy: Number(source.maxEnergy) || 0,
       energyRecoveryPerHour: Number(source.energyRecoveryPerHour) || 0,
+      workRewardMin: Number(source.workRewardMin) || 0,
+      workRewardMax: Number(source.workRewardMax) || 0,
+      workLevelBonus: Number(source.workLevelBonus) || 0,
+      workCooldownMin: Number(source.workCooldownMin) || 0,
+      workXpReward: Number(source.workXpReward) || 0,
     };
   }
 

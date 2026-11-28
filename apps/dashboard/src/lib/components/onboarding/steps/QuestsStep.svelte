@@ -118,7 +118,7 @@
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="info" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
-        Les récompenses se versent en {currency} et en XP, à la validation de chaque quête.
+        {m.onb_quests_reward_note({ currency })}
       </span>
     </p>
   {/snippet}
@@ -129,7 +129,7 @@
       onclick={skip}
       class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"

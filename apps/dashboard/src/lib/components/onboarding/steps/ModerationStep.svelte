@@ -66,7 +66,7 @@
       disabled={onboardingData.busy}
       class="btn btn-primary"
     >
-      {onboardingData.busy ? 'Enregistrement…' : 'Appliquer'}
+      {onboardingData.busy ? m.obx_saving() : m.obx_apply()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

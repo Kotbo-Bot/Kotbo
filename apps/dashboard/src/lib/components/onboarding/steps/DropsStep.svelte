@@ -13,7 +13,8 @@
    * peut pas savoir si ces modules seront la, et un drop qui annonce une
    * recompense que rien ne peut verser est pire que pas de drop du tout.
    */
-  import { m } from '../../../i18n';
+  import { m, dateLocale } from '../../../i18n';
+  import { formatDuration } from '../../../durationFormat';
   import { toast } from '../../../stores/toast.svelte';
   import { bot } from '../../../stores/botLocale.svelte';
   import { wizard } from '../../../stores/onboardingWizard.svelte';
@@ -117,8 +118,7 @@
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="clock" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
-        Environ toutes les {interval >= 60 ? `${Math.round(interval / 60)} h` : `${interval} min`},
-        à heure imprévisible. Chaque drop reste ouvert une heure.
+        {m.onb_drops_interval_note({ every: formatDuration(interval, dateLocale()) })}
       </span>
     </p>
   {/snippet}
@@ -129,7 +129,7 @@
       onclick={skip}
       class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
@@ -137,7 +137,7 @@
       disabled={onboardingData.busy}
       class="btn btn-primary"
     >
-      {onboardingData.busy ? 'Enregistrement…' : 'Continuer'}
+      {onboardingData.busy ? m.obx_saving() : m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

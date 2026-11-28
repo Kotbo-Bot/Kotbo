@@ -44,6 +44,7 @@ const TRANSLATED = [
   'lib/components/ModuleDisabledNotice.svelte',
   'lib/components/ModulePage.svelte',
   'lib/components/Navbar.svelte',
+  'lib/components/onboarding/BotInviteModal.svelte',
   'lib/components/onboarding/BuildSequence.svelte',
   'lib/components/onboarding/ChannelPicker.svelte',
   'lib/components/onboarding/DiscordPreview.svelte',

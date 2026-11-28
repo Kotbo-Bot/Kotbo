@@ -23,6 +23,7 @@ export * from './leveling/curve.js';
 export * from './leveling/clanPoints.js';
 export * from './clans/bets.js';
 export * from './drops/policy.js';
+export * from './economy/rewards.js';
 export * from './pagination/timeCursor.js';
 export * from './reputation/config.js';
 export * from './reputation/tiers.js';

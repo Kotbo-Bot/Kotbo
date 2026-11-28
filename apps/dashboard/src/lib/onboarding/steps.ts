@@ -154,8 +154,8 @@ export const PHASES: { key: PhaseKey; label: () => string }[] = [
   { key: 'discovery', label: () => m.obs_discovery() },
   { key: 'setup', label: () => m.obs_server() },
   { key: 'build', label: () => m.obs_building() },
-  { key: 'polish', label: () => 'Personnalisation' },
-  { key: 'launch', label: () => 'Lancement' },
+  { key: 'polish', label: () => m.obs_polish() },
+  { key: 'launch', label: () => m.obs_launch() },
 ];
 
 /** Ce que l'installation express regle sans le demander (voir `quickSetup`). */

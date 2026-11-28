@@ -11,6 +11,14 @@ model EconomyConfig {
   dailyRewardMin    Int      @default(50)
   dailyRewardMax    Int      @default(150)
   dailyCooldownHour Int      @default(20) // Heures de recharge du /daily
+
+  // Salaire de /travailler : tirage entre min et max, plus un bonus par niveau RPG.
+  // L'XP est fixe, sans tirage.
+  workRewardMin     Int      @default(50)
+  workRewardMax     Int      @default(99)
+  workLevelBonus    Int      @default(10)
+  workCooldownMin   Int      @default(60)
+  workXpReward      Int      @default(15)
   
   adventureCooldownMin Int   @default(30)  // Temps entre chaque aventure (en minutes)
   maxEnergy            Int   @default(100)

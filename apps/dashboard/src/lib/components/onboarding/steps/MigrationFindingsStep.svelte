@@ -165,7 +165,7 @@
       onclick={skip}
       class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
@@ -174,11 +174,11 @@
       class="btn btn-primary"
     >
       {#if onboardingData.busy}
-        Reprise…
+        {m.onb_migration_resuming()}
       {:else if kept.length > 0}
         {m.onb_migration_apply()}
       {:else}
-        Continuer
+        {m.obx_continue()}
       {/if}
       <Papicon icon="ChevronRight" size={15} />
     </button>

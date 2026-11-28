@@ -14,6 +14,7 @@ import { type McpToolContext, SNOWFLAKE, err, ok, resolveMember, toolError } fro
 import { RPG_ITEM_RARITIES, RPG_ITEM_TYPES, type RpgItemPayload } from '@kotbo/contracts';
 import { saveGuildShopItem } from '../../../services/features/rpg/rpgShopItemService.js';
 import { ANNOUNCE_MODE_VALUES, updateEconomySettings } from '../../../services/features/rpg/rpgEconomyConfigService.js';
+import { DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE } from '@kotbo/shared';
 import { RAID_TEAM_MODES } from '../../../services/features/rpg/rpgRaidPolicy.js';
 import { FIRST_KILL_ANNOUNCE_MODES } from '../../../services/features/rpg/rpgBestiaryPolicy.js';
 import { setGamblingState } from '../../../services/features/gamblingCommandsService.js';
@@ -22,6 +23,8 @@ import { CELL_ROLE_REFUSAL, cellRoleIds } from '../../../services/staff/wellbein
 
 const nonNegative = z.number().int().min(0);
 const announceMode = z.enum(ANNOUNCE_MODE_VALUES);
+
+const rewardAmount = z.number().int().min(ECONOMY_REWARD_RANGE.min).max(ECONOMY_REWARD_RANGE.max);
 
 /** Mêmes noms et mêmes bornes de saisie que la page Économie du dashboard. */
 const economySettingsSchema = z.object({
@@ -32,9 +35,14 @@ const economySettingsSchema = z.object({
   currencyName: z.string().min(1),
   currencyEmoji: z.string().min(1),
   currencyIcon: z.string().nullable(),
-  dailyRewardMin: nonNegative,
-  dailyRewardMax: nonNegative,
-  dailyCooldownHour: nonNegative,
+  dailyRewardMin: rewardAmount,
+  dailyRewardMax: rewardAmount,
+  dailyCooldownHour: z.number().int().min(DAILY_COOLDOWN_HOURS_RANGE.min).max(DAILY_COOLDOWN_HOURS_RANGE.max).describe('Délai entre deux /daily, en heures'),
+  workRewardMin: rewardAmount.describe('Salaire minimal de /travailler, avant le bonus de niveau'),
+  workRewardMax: rewardAmount.describe('Salaire maximal de /travailler, avant le bonus de niveau'),
+  workLevelBonus: z.number().int().min(WORK_LEVEL_BONUS_RANGE.min).max(WORK_LEVEL_BONUS_RANGE.max).describe('Pièces ajoutées au salaire par niveau RPG du membre'),
+  workCooldownMin: z.number().int().min(WORK_COOLDOWN_MINUTES_RANGE.min).max(WORK_COOLDOWN_MINUTES_RANGE.max).describe('Délai entre deux /travailler, en minutes'),
+  workXpReward: z.number().int().min(WORK_XP_RANGE.min).max(WORK_XP_RANGE.max).describe('XP RPG gagnée à chaque /travailler'),
   adventureCooldownMin: nonNegative,
   fightCooldownSec: nonNegative.describe('Délai entre deux combats de monstres, en secondes (0 = aucun)'),
   bossCooldownMin: nonNegative.describe('Délai entre deux boss, même différents, en minutes (0 = enchaînement libre)'),
@@ -762,8 +770,8 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
         inputSchema: {
           currency_name: z.string().optional().describe('Nom de la monnaie (ex: "Kotcoins")'),
           currency_emoji: z.string().optional().describe('Emoji de la monnaie'),
-          daily_min: z.number().int().min(0).optional(),
-          daily_max: z.number().int().min(0).optional(),
+          daily_min: rewardAmount.optional(),
+          daily_max: rewardAmount.optional(),
           max_energy: z.number().int().min(1).optional(),
           energy_recovery_per_hour: z.number().int().min(0).optional(),
           settings: economySettingsSchema.optional().describe('Réglages complets, mêmes noms que le dashboard'),

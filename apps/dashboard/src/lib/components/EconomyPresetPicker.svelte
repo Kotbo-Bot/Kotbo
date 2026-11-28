@@ -1,7 +1,8 @@
 <script lang="ts">
   import { explainDisabled } from '../actions/explainDisabled';
   import Papicon from './Papicon.svelte';
-  import { m } from '../i18n';
+  import { dateLocale, m } from '../i18n';
+  import { formatDuration } from '../durationFormat';
   import {
     ECONOMY_PRESETS,
     economyDailyCoins,
@@ -174,6 +175,13 @@
 
           <p class="text-2xs text-on-surface-variant mt-3">
             {m.eco_presets_adventure({ minutes: values.adventureCooldownMin })}
+          </p>
+          <p class="text-2xs text-on-surface-variant mt-1">
+            {m.eco_presets_work({
+              min: values.workRewardMin,
+              max: values.workRewardMax,
+              every: formatDuration(values.workCooldownMin, dateLocale()),
+            })}
           </p>
         {:else}
           <p class="flex items-center gap-1.5 mt-5 text-body-sm font-semibold text-primary/80">
