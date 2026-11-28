@@ -18,6 +18,8 @@ import {
   TextDisplayBuilder,
   TextInputBuilder,
   TextInputStyle,
+  TimestampStyles,
+  time,
   type ButtonInteraction,
   type Client,
   type GuildMember,
@@ -6354,10 +6356,7 @@ async function handleWork(interaction: ButtonInteraction, guildId: string, owner
   if (result.cooldown) {
     await replyPanelError(
       interaction,
-      new Error(m.b5_work_cooldown_desc({
-        minutes: result.remainingMinutes ?? 0,
-        seconds: result.remainingSeconds ?? 0,
-      }, { locale })),
+      new Error(m.b5_work_cooldown_desc({ when: time(result.availableAt ?? new Date(), TimestampStyles.RelativeTime) }, { locale })),
       locale,
     );
     return;

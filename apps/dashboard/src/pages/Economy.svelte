@@ -23,6 +23,19 @@
   import EmojiText from "../lib/components/EmojiText.svelte";
   import SearchableSelect from "../lib/components/SearchableSelect.svelte";
   import MultiSelect from "../lib/components/MultiSelect.svelte";
+  import AmountRangeSlider from "../lib/components/AmountRangeSlider.svelte";
+  import DurationPresets from "../lib/components/DurationPresets.svelte";
+  import Field from "../lib/components/ui/Field.svelte";
+  import { presetsWithin } from "../lib/durationFormat";
+  import {
+    DAILY_COOLDOWN_HOURS_RANGE,
+    DEFAULT_WORK_REWARD,
+    ECONOMY_REWARD_RANGE,
+    WORK_COOLDOWN_MINUTES_RANGE,
+    WORK_LEVEL_BONUS_RANGE,
+    WORK_XP_RANGE,
+    workSalary,
+  } from "@kotbo/shared";
   import RpgEventsPanel from "../lib/components/economy/RpgEventsPanel.svelte";
   import RpgFishPanel from "../lib/components/economy/RpgFishPanel.svelte";
   import RpgDungeonsPanel from "../lib/components/economy/RpgDungeonsPanel.svelte";
@@ -164,6 +177,21 @@
       !!dashboardStore.state.access?.canManageSettings,
   );
 
+  /** Crans proposés sous les délais, en minutes ; le champ garde la saisie libre. */
+  const DAILY_COOLDOWN_PRESETS = presetsWithin(
+    [12, 20, 24, 48].map((hours) => hours * 60),
+    {
+      min: DAILY_COOLDOWN_HOURS_RANGE.min * 60,
+      max: DAILY_COOLDOWN_HOURS_RANGE.max * 60,
+    },
+  );
+  const WORK_COOLDOWN_PRESETS = presetsWithin(
+    [15, 30, 60, 120, 240, 480],
+    WORK_COOLDOWN_MINUTES_RANGE,
+  );
+  /** Niveau d'exemple de l'aperçu du salaire, pour rendre le bonus par niveau concret. */
+  const WORK_PREVIEW_LEVEL = 10;
+
   const DEFAULT_CONFIG = {
     enabled: false,
     rpgEnabled: false,
@@ -175,6 +203,7 @@
     dailyRewardMin: 50,
     dailyRewardMax: 150,
     dailyCooldownHour: 20,
+    ...DEFAULT_WORK_REWARD,
     adventureCooldownMin: 30,
     fightCooldownSec: 120,
     bossCooldownMin: 2,
@@ -1317,6 +1346,10 @@
       toast.error(m.eco_toast_daily_invalid());
       return false;
     }
+    if (config.workRewardMax < config.workRewardMin) {
+      toast.error(m.eco_toast_work_invalid());
+      return false;
+    }
     if (config.blackMarketDiscountMax < config.blackMarketDiscountMin) {
       toast.error(m.eco_toast_bm_discount_invalid());
       return false;
@@ -2370,51 +2403,6 @@
 
             <div class="space-y-1.5">
               <label
-                for="dailyMin"
-                class="text-xs font-semibold text-on-surface-variant"
-                >{m.eco_daily_min()}</label
-              >
-              <input
-                id="dailyMin"
-                type="number"
-                bind:value={config.dailyRewardMin}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!canManageSettings}
-              />
-            </div>
-
-            <div class="space-y-1.5">
-              <label
-                for="dailyMax"
-                class="text-xs font-semibold text-on-surface-variant"
-                >{m.eco_daily_max()}</label
-              >
-              <input
-                id="dailyMax"
-                type="number"
-                bind:value={config.dailyRewardMax}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!canManageSettings}
-              />
-            </div>
-
-            <div class="space-y-1.5">
-              <label
-                for="dailyCd"
-                class="text-xs font-semibold text-on-surface-variant"
-                >{m.eco_daily_cd()}</label
-              >
-              <input
-                id="dailyCd"
-                type="number"
-                bind:value={config.dailyCooldownHour}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!canManageSettings}
-              />
-            </div>
-
-            <div class="space-y-1.5">
-              <label
                 for="advCd"
                 class="text-xs font-semibold text-on-surface-variant"
                 >{m.eco_adv_cd()}</label
@@ -2457,6 +2445,144 @@
                 disabled={!canManageSettings}
               />
             </div>
+          </div>
+        </div>
+
+        <!-- Ce que rapportent les boutons Daily et Travailler du hub /rpg, et leurs
+             commandes /daily et /travailler. -->
+        <div
+          class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6 h-fit"
+        >
+          <div class="border-b border-outline-variant/15 pb-4">
+            <h3 class="text-lg font-semibold">{m.eco_rewards_title()}</h3>
+            <p class="text-xs text-on-surface-variant mt-1">
+              {m.eco_rewards_desc()}
+            </p>
+          </div>
+
+          <div
+            class="bg-surface-container-high/20 border border-outline-variant/10 rounded-lg p-5 space-y-4"
+          >
+            <div>
+              <h4 class="text-sm font-bold">{m.eco_daily_title()}</h4>
+              <p class="text-2xs text-on-surface-variant mt-0.5">
+                {m.eco_daily_desc()}
+              </p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {@render rewardBounds(
+                "daily",
+                "dailyRewardMin",
+                "dailyRewardMax",
+                m.eco_daily_min(),
+                m.eco_daily_max(),
+              )}
+              <Field id="dailyCd" label={m.eco_daily_cd()}>
+                {#snippet children(id, describedBy)}
+                  <input
+                    {id}
+                    aria-describedby={describedBy}
+                    type="number"
+                    bind:value={config.dailyCooldownHour}
+                    min={DAILY_COOLDOWN_HOURS_RANGE.min}
+                    max={DAILY_COOLDOWN_HOURS_RANGE.max}
+                    class="input"
+                    disabled={!canManageSettings}
+                  />
+                  <DurationPresets
+                    bind:value={
+                      () => config.dailyCooldownHour * 60,
+                      (minutes: number) =>
+                        (config.dailyCooldownHour = Math.round(minutes / 60))
+                    }
+                    presets={DAILY_COOLDOWN_PRESETS}
+                    label={m.eco_cooldown_presets_label()}
+                    disabled={!canManageSettings}
+                  />
+                {/snippet}
+              </Field>
+            </div>
+          </div>
+
+          <div
+            class="bg-surface-container-high/20 border border-outline-variant/10 rounded-lg p-5 space-y-4"
+          >
+            <div>
+              <h4 class="text-sm font-bold">{m.eco_work_title()}</h4>
+              <p class="text-2xs text-on-surface-variant mt-0.5">
+                {m.eco_work_desc()}
+              </p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {@render rewardBounds(
+                "work",
+                "workRewardMin",
+                "workRewardMax",
+                m.eco_work_min(),
+                m.eco_work_max(),
+              )}
+              <Field
+                id="workLevelBonus"
+                label={m.eco_work_level_bonus()}
+                hint={m.eco_work_level_bonus_hint()}
+              >
+                {#snippet children(id, describedBy)}
+                  <input
+                    {id}
+                    aria-describedby={describedBy}
+                    type="number"
+                    bind:value={config.workLevelBonus}
+                    min={WORK_LEVEL_BONUS_RANGE.min}
+                    max={WORK_LEVEL_BONUS_RANGE.max}
+                    class="input"
+                    disabled={!canManageSettings}
+                  />
+                {/snippet}
+              </Field>
+              <Field id="workXp" label={m.eco_work_xp()}>
+                {#snippet children(id, describedBy)}
+                  <input
+                    {id}
+                    aria-describedby={describedBy}
+                    type="number"
+                    bind:value={config.workXpReward}
+                    min={WORK_XP_RANGE.min}
+                    max={WORK_XP_RANGE.max}
+                    class="input"
+                    disabled={!canManageSettings}
+                  />
+                {/snippet}
+              </Field>
+              <Field id="workCd" label={m.eco_work_cd()} class="sm:col-span-2">
+                {#snippet children(id, describedBy)}
+                  <input
+                    {id}
+                    aria-describedby={describedBy}
+                    type="number"
+                    bind:value={config.workCooldownMin}
+                    min={WORK_COOLDOWN_MINUTES_RANGE.min}
+                    max={WORK_COOLDOWN_MINUTES_RANGE.max}
+                    class="input"
+                    disabled={!canManageSettings}
+                  />
+                  <DurationPresets
+                    bind:value={config.workCooldownMin}
+                    presets={WORK_COOLDOWN_PRESETS}
+                    label={m.eco_cooldown_presets_label()}
+                    disabled={!canManageSettings}
+                  />
+                {/snippet}
+              </Field>
+            </div>
+            <p class="text-2xs text-on-surface-variant">
+              {m.eco_work_preview({
+                level: WORK_PREVIEW_LEVEL,
+                min: workSalary(config, WORK_PREVIEW_LEVEL, () => 0),
+                max: workSalary(config, WORK_PREVIEW_LEVEL, () => 0.999999),
+                currency: config.currencyName,
+                xp: config.workXpReward,
+              })}
+            </p>
           </div>
         </div>
 
@@ -5512,6 +5638,43 @@
     {/if}
   {/if}
 </ModulePage>
+
+<!-- Le curseur vise vite une valeur ronde ; les champs dessous gardent la saisie libre. -->
+{#snippet rewardBounds(
+  prefix: string,
+  minKey: "dailyRewardMin" | "workRewardMin",
+  maxKey: "dailyRewardMax" | "workRewardMax",
+  labelMin: string,
+  labelMax: string,
+)}
+  <div class="col-span-full">
+    <AmountRangeSlider
+      range={ECONOMY_REWARD_RANGE}
+      bind:min={config[minKey]}
+      bind:max={config[maxKey]}
+      {labelMin}
+      {labelMax}
+      labelRange={m.eco_reward_range_label()}
+      disabled={!canManageSettings}
+    />
+  </div>
+  {#each [{ key: minKey, label: labelMin, suffix: "min" }, { key: maxKey, label: labelMax, suffix: "max" }] as bound (bound.key)}
+    <Field id="{prefix}-reward-{bound.suffix}" label={bound.label}>
+      {#snippet children(id, describedBy)}
+        <input
+          {id}
+          aria-describedby={describedBy}
+          type="number"
+          bind:value={config[bound.key]}
+          min={ECONOMY_REWARD_RANGE.min}
+          max={ECONOMY_REWARD_RANGE.max}
+          class="input"
+          disabled={!canManageSettings}
+        />
+      {/snippet}
+    </Field>
+  {/each}
+{/snippet}
 
 <!-- ITEM MODAL EDITOR -->
 {#if editingItem}

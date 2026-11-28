@@ -42,6 +42,14 @@ import {
 import { resyncScheduledRaidBoss } from './rpgRaidService.js';
 import { MARKETPLACE_TAX_RANGE } from '../../economy/marketplacePolicy.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
+import {
+  clampEconomyInt,
+  DAILY_COOLDOWN_HOURS_RANGE,
+  ECONOMY_REWARD_RANGE,
+  WORK_COOLDOWN_MINUTES_RANGE,
+  WORK_LEVEL_BONUS_RANGE,
+  WORK_XP_RANGE,
+} from '@kotbo/shared';
 
 export const ANNOUNCE_MODE_VALUES = ['NONE', 'CHANNEL', 'CHANNEL_ROLE'] as const;
 export const ANNOUNCE_MODES = new Set<string>(ANNOUNCE_MODE_VALUES);
@@ -65,6 +73,11 @@ export type EconomySettingsInput = {
   dailyRewardMin?: number;
   dailyRewardMax?: number;
   dailyCooldownHour?: number;
+  workRewardMin?: number;
+  workRewardMax?: number;
+  workLevelBonus?: number;
+  workCooldownMin?: number;
+  workXpReward?: number;
   adventureCooldownMin?: number;
   fightCooldownSec?: number;
   bossCooldownMin?: number;
@@ -244,6 +257,21 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
     }
   }
 
+  // Une fourchette inversée déjà en base ne bloque pas les autres réglages : seule
+  // une fourchette qu'on modifie doit être dans le bon ordre.
+  const dailyRewardMin = clampEconomyInt(body.dailyRewardMin, ECONOMY_REWARD_RANGE);
+  const dailyRewardMax = clampEconomyInt(body.dailyRewardMax, ECONOMY_REWARD_RANGE);
+  const touchesDaily = changes('dailyRewardMin', dailyRewardMin) || changes('dailyRewardMax', dailyRewardMax);
+  if (touchesDaily && (dailyRewardMax ?? current.dailyRewardMax) < (dailyRewardMin ?? current.dailyRewardMin)) {
+    throw new EconomyConfigError('Le gain quotidien maximal doit être supérieur ou égal au gain minimal.');
+  }
+  const workRewardMin = clampEconomyInt(body.workRewardMin, ECONOMY_REWARD_RANGE);
+  const workRewardMax = clampEconomyInt(body.workRewardMax, ECONOMY_REWARD_RANGE);
+  const touchesWork = changes('workRewardMin', workRewardMin) || changes('workRewardMax', workRewardMax);
+  if (touchesWork && (workRewardMax ?? current.workRewardMax) < (workRewardMin ?? current.workRewardMin)) {
+    throw new EconomyConfigError('Le salaire maximal du travail doit être supérieur ou égal au salaire minimal.');
+  }
+
   const config = await prisma.economyConfig.update({
     where: { guildId },
     data: {
@@ -254,9 +282,14 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
       currencyName: body.currencyName,
       currencyEmoji: body.currencyEmoji,
       currencyIcon: body.currencyIcon,
-      dailyRewardMin: body.dailyRewardMin,
-      dailyRewardMax: body.dailyRewardMax,
-      dailyCooldownHour: body.dailyCooldownHour,
+      dailyRewardMin,
+      dailyRewardMax,
+      dailyCooldownHour: clampEconomyInt(body.dailyCooldownHour, DAILY_COOLDOWN_HOURS_RANGE),
+      workRewardMin,
+      workRewardMax,
+      workLevelBonus: clampEconomyInt(body.workLevelBonus, WORK_LEVEL_BONUS_RANGE),
+      workCooldownMin: clampEconomyInt(body.workCooldownMin, WORK_COOLDOWN_MINUTES_RANGE),
+      workXpReward: clampEconomyInt(body.workXpReward, WORK_XP_RANGE),
       adventureCooldownMin: body.adventureCooldownMin,
       fightCooldownSec: clampOptional(body.fightCooldownSec, FIGHT_COOLDOWN_SEC_RANGE),
       bossCooldownMin: clampOptional(body.bossCooldownMin, BOSS_COOLDOWN_MIN_RANGE),

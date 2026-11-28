@@ -1,5 +1,5 @@
 import type { SlashCommandDefinition } from '../../commands.js';
-import { SlashCommandBuilder, type ChatInputCommandInteraction, MessageFlags, EmbedBuilder } from 'discord.js';
+import { SlashCommandBuilder, type ChatInputCommandInteraction, MessageFlags, EmbedBuilder, TimestampStyles, time } from 'discord.js';
 import { work, getOrCreateEconomyConfig } from '../../services/features/economyService.js';
 import { errorEmbed, COLORS } from '../../utils/embeds.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
@@ -33,7 +33,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         embeds: [
           errorEmbed(
             m.b5_work_tired_title({}, { locale }),
-            m.b5_work_cooldown_desc({ minutes: result.remainingMinutes ?? 0, seconds: result.remainingSeconds ?? 0 }, { locale })
+            m.b5_work_cooldown_desc({ when: time(result.availableAt ?? new Date(), TimestampStyles.RelativeTime) }, { locale })
           )
         ],
         flags: [MessageFlags.Ephemeral]
