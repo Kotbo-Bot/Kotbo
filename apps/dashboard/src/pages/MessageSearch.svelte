@@ -19,7 +19,16 @@
   import DiscordScope from "../lib/components/discord/DiscordScope.svelte";
   import { toLoggedMessageView } from "../lib/loggedMessageView";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import ToggleSwitch from "../lib/components/ToggleSwitch.svelte";
+  import { themeStore } from "../lib/stores/theme.svelte";
+  import {
+    Button,
+    Callout,
+    EmptyState,
+    SettingsGroup,
+    SettingsRow,
+    Tabs,
+    ToggleSwitch,
+  } from "../lib/components/ui";
   import MultiSelect from "../lib/components/MultiSelect.svelte";
   import { m, dateLocale } from "../lib/i18n";
 
@@ -43,6 +52,7 @@
   let includeDeleted = $state(false);
   let order = $state<"desc" | "asc">("desc");
   let showFilters = $state(false);
+  let tab = $state("search");
 
   // Config / stats
   let channels = $state<
@@ -72,6 +82,17 @@
 
   const isAdmin = $derived(
     dashboardStore.state.access?.canManageSettings === true,
+  );
+
+  const activeFilters = $derived(
+    [
+      channelId,
+      authorId.trim(),
+      botFilter !== "all",
+      onlyAttachments,
+      includeDeleted,
+      order !== "desc",
+    ].filter(Boolean).length,
   );
 
   const ignoredDirty = $derived(
@@ -282,97 +303,17 @@
   {/snippet}
 
   {#snippet children()}
-    <div class="flex flex-col gap-6">
-      <!-- Logging config / status -->
-      <div
-        class="flex flex-col sm:flex-row sm:items-center gap-4 p-4 bg-surface-container-low/60 border border-outline-variant/20 rounded-xl"
-      >
-        <div class="flex items-center gap-3 flex-1">
-          <div
-            class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 {stats?.enabled
-              ? 'bg-primary/10'
-              : 'bg-surface-container'}"
-          >
-            <Papicon
-              icon="message"
-              size={18}
-              class={stats?.enabled
-                ? "text-primary"
-                : "text-on-surface-variant"}
-            />
-          </div>
-          <div>
-            <p class="text-sm font-semibold text-on-surface">
-              {m.ms_logging_label()}
-              {stats?.enabled ? m.common_enabled() : m.common_disabled()}
-            </p>
-            <p class="text-xs text-on-surface-variant">
-              {stats
-                ? m.ms_messages_recorded({ count: stats.total })
-                : m.common_loading()}
-            </p>
-          </div>
-        </div>
-
-        {#if isAdmin}
-          <div class="flex items-center gap-4">
-            <div class="flex items-center gap-2">
-              <label for="retention" class="text-xs text-on-surface-variant"
-                >{m.ms_retention_days()}</label
-              >
-              <input
-                id="retention"
-                type="number"
-                min="0"
-                max="3650"
-                bind:value={retentionInput}
-                onchange={saveRetention}
-                disabled={savingConfig}
-                class="w-20 px-2 py-1.5 bg-surface-container border border-field-border rounded-md text-sm text-on-surface focus:outline-none focus:border-primary/60"
-              />
-            </div>
-            <ToggleSwitch
-              checked={stats?.enabled ?? false}
-              disabled={savingConfig}
-              onToggle={toggleLogging}
-              size="lg"
-            />
-          </div>
-        {/if}
-      </div>
-
+    <div class="flex flex-col gap-4">
       {#if isAdmin}
-        <div
-          class="p-4 bg-surface-container-low/60 border border-outline-variant/20 rounded-xl space-y-1.5"
-        >
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-sm font-semibold text-on-surface"
-              >{m.ms_ignored_channels_label()}</span
-            >
-            {#if ignoredDirty}
-              <button
-                class="px-3 py-1.5 bg-primary text-on-primary text-xs font-medium rounded-lg active:scale-[0.98] transition-all"
-                onclick={saveIgnoredChannels}
-                disabled={savingConfig}
-              >
-                {m.common_save()}
-              </button>
-            {/if}
-          </div>
-          <MultiSelect
-            id="message-log-ignored-channels"
-            bind:values={ignoredDraft}
-            options={guildChannels.map((c) => ({
-              id: c.id,
-              name: `#${c.name}`,
-            }))}
-            disabled={savingConfig}
-            accentClass="bg-error/20 text-rose-300 border-error/40"
-          />
-          <p class="text-2xs text-on-surface-variant">
-            {m.ms_ignored_channels_help()}
-          </p>
-        </div>
+        <Tabs
+          label={m.ms_page_title()}
+          tabs={[
+            { id: "search", label: m.ms_tab_search() },
+            { id: "settings", label: m.ms_tab_settings() },
+          ]}
+          active={tab}
+          onchange={(id) => (tab = id)}
+        />
       {/if}
 
       <!-- Delay-before-data notice: logging only captures messages sent after activation -->
@@ -463,37 +404,93 @@
         </div>
       {/if}
 
-      <!-- Search bar -->
-      <div class="flex items-center gap-3">
-        <div class="relative flex-1">
-          <div
-            class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
+      {#if isAdmin && tab === "settings"}
+        <SettingsGroup>
+          <SettingsRow
+            label={`${m.ms_logging_label()} ${stats?.enabled ? m.common_enabled() : m.common_disabled()}`}
+            description={stats
+              ? m.ms_messages_recorded({ count: stats.total })
+              : m.common_loading()}
           >
-            <Papicon icon="search" size={18} />
-          </div>
-          <input
-            aria-label={m.ms_search_placeholder()}
-            type="text"
-            bind:value={query}
-            oninput={onQueryInput}
-            placeholder={m.ms_search_placeholder()}
-            class="w-full pl-10 pr-4 py-2.5 bg-surface-container-low border border-field-border rounded-lg text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary/60 transition-colors"
-          />
-        </div>
-        <button
-          onclick={() => (showFilters = !showFilters)}
-          class="flex items-center gap-2 px-4 py-2.5 bg-surface-container-low border border-outline-variant/30 text-on-surface rounded-lg hover:bg-surface-container transition-colors text-sm font-medium"
-        >
-          <Papicon icon="filter" size={16} />
-          {m.ms_filters_btn()}
-        </button>
-      </div>
+            <ToggleSwitch
+              checked={stats?.enabled ?? false}
+              disabled={savingConfig}
+              onToggle={toggleLogging}
+              size="lg"
+            />
+          </SettingsRow>
+          <SettingsRow label={m.ms_retention_days()} labelFor="retention">
+            <input
+              id="retention"
+              type="number"
+              min="0"
+              max="3650"
+              bind:value={retentionInput}
+              onchange={saveRetention}
+              disabled={savingConfig}
+              class="input !w-24"
+            />
+          </SettingsRow>
+          <SettingsRow
+            label={m.ms_ignored_channels_label()}
+            labelFor="message-log-ignored-channels"
+            description={m.ms_ignored_channels_help()}
+            stacked
+          >
+            <div class="flex flex-col items-end gap-2 w-full">
+              <div class="w-full">
+                <MultiSelect
+                  id="message-log-ignored-channels"
+                  bind:values={ignoredDraft}
+                  options={guildChannels.map((c) => ({
+                    id: c.id,
+                    name: `#${c.name}`,
+                  }))}
+                  disabled={savingConfig}
+                  accentClass="bg-error-container text-on-error-container border-error/40"
+                />
+              </div>
+              {#if ignoredDirty}
+                <Button variant="primary" size="sm" onclick={saveIgnoredChannels} disabled={savingConfig}>
+                  {m.common_save()}
+                </Button>
+              {/if}
+            </div>
+          </SettingsRow>
+        </SettingsGroup>
+      {:else}
+        {#if isAdmin && stats && !stats.enabled}
+          <Callout variant="warning">
+            {m.ms_empty_disabled()}
+            {#snippet actions()}
+              <Button variant="primary" size="sm" onclick={() => toggleLogging(true)} loading={savingConfig}>
+                {m.ms_enable_logging()}
+              </Button>
+            {/snippet}
+          </Callout>
+        {/if}
 
-      <!-- Filters panel -->
-      {#if showFilters}
-        <div
-          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-4 bg-surface-container-low/40 border border-outline-variant/20 rounded-xl"
-        >
+        <div class="flex flex-col sm:flex-row gap-2">
+          <div class="relative flex-1">
+            <div class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">
+              <Papicon icon="search" size={18} />
+            </div>
+            <input
+              aria-label={m.ms_search_placeholder()}
+              type="search"
+              bind:value={query}
+              oninput={onQueryInput}
+              placeholder={m.ms_search_placeholder()}
+              class="input !py-2.5 !pl-10"
+            />
+          </div>
+          <Button icon="filter" aria-expanded={showFilters} onclick={() => (showFilters = !showFilters)}>
+            {m.ms_filters_btn()}{activeFilters ? ` (${activeFilters})` : ""}
+          </Button>
+        </div>
+
+        {#if showFilters}
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-surface-container-lowest border border-outline-variant/30 rounded-xl">
           <div class="flex flex-col gap-1.5">
             <label for="f-channel" class="field-label"
               >{m.ms_filter_channel()}</label
@@ -502,7 +499,7 @@
               id="f-channel"
               bind:value={channelId}
               onchange={() => search(true)}
-              class="px-3 py-2 bg-surface-container border border-field-border rounded-md text-sm text-on-surface focus:outline-none focus:border-primary/60"
+              class="input"
             >
               <option value="">{m.ms_all_channels()}</option>
               {#each channels as c (c.channelId)}
@@ -520,7 +517,7 @@
               bind:value={authorId}
               onchange={() => search(true)}
               placeholder="123456789012345678"
-              class="px-3 py-2 bg-surface-container border border-field-border rounded-md text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none focus:border-primary/60"
+              class="input"
             />
           </div>
 
@@ -530,7 +527,7 @@
               id="f-bot"
               bind:value={botFilter}
               onchange={() => search(true)}
-              class="px-3 py-2 bg-surface-container border border-field-border rounded-md text-sm text-on-surface focus:outline-none focus:border-primary/60"
+              class="input"
             >
               <option value="all">{m.ms_authors_all()}</option>
               <option value="false">{m.ms_humans_only()}</option>
@@ -544,7 +541,7 @@
               id="f-order"
               bind:value={order}
               onchange={() => search(true)}
-              class="px-3 py-2 bg-surface-container border border-field-border rounded-md text-sm text-on-surface focus:outline-none focus:border-primary/60"
+              class="input"
             >
               <option value="desc">{m.ms_newer_first()}</option>
               <option value="asc">{m.ms_older_first()}</option>
@@ -558,7 +555,7 @@
               type="checkbox"
               bind:checked={onlyAttachments}
               onchange={() => search(true)}
-              class="accent-primary"
+              class="w-4 h-4 accent-primary"
             />
             {m.ms_with_attachments()}
           </label>
@@ -570,133 +567,97 @@
               type="checkbox"
               bind:checked={includeDeleted}
               onchange={() => search(true)}
-              class="accent-primary"
+              class="w-4 h-4 accent-primary"
             />
             {m.ms_include_deleted()}
           </label>
 
-          <div class="sm:col-span-2 lg:col-span-3 flex justify-end">
-            <button
-              onclick={resetFilters}
-              class="px-3 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors"
-              >{m.ms_reset_filters()}</button
-            >
           </div>
-        </div>
-      {/if}
+        {/if}
 
-      <div class="flex items-center justify-between">
-        <p class="text-sm text-on-surface-variant">
-          {m.ms_results_count({
-            count: formatMessageSearchTotal({ total, totalCapped }),
-          })}
-        </p>
-      </div>
-
-      <!-- Results -->
-      {#if loading}
-        <div class="flex items-center justify-center py-16">
-          <div
-            class="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full"
-          ></div>
-        </div>
-      {:else if messages.length === 0}
-        <div
-          class="flex flex-col items-center justify-center py-16 text-center"
-        >
-          <div
-            class="w-16 h-16 bg-surface-container-low rounded-2xl flex items-center justify-center mb-4"
-          >
-            <Papicon
-              icon="message"
-              size={32}
-              class="text-on-surface-variant/40"
-            />
-          </div>
-          <h3 class="text-lg font-semibold text-on-surface mb-1">
-            {m.ms_no_message_title()}
-          </h3>
-          <p class="text-sm text-on-surface-variant max-w-sm">
-            {#if !stats?.enabled}
-              {m.ms_empty_disabled()}
-            {:else if enabledButEmpty}
-              {m.ms_empty_just_started()}
-            {:else if hasSearched}
-              {m.ms_empty_no_match()}
-            {:else}
-              {m.ms_empty_default()}
-            {/if}
-          </p>
-        </div>
-      {:else}
-        <div class="flex flex-col gap-2">
-          {#each messages as message (message.id)}
-            {@const prepared = toLoggedMessageView(message, {
-              roles: dashboardStore.state.discordRoles,
-              channels: guildChannels.length ? guildChannels : dashboardStore.state.discordChannels,
+        <div class="flex items-center justify-between gap-3 min-h-8">
+          <p class="text-sm text-on-surface-variant" aria-live="polite">
+            {m.ms_results_count({
+              count: formatMessageSearchTotal({ total, totalCapped }),
             })}
-            <div
-              class="p-3 bg-surface-container-low/60 border border-outline-variant/20 rounded-lg hover:border-outline-variant/40 transition-colors space-y-2 {message.deletedAt
-                ? 'opacity-70'
-                : ''}"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-xs font-medium text-on-surface-variant">#{message.channelName}</span>
-                  {#if message.deletedAt}
-                    <span class="px-1.5 py-0.5 text-2xs font-bold bg-error/20 text-on-error-container rounded">
-                      {m.ms_deleted_badge()}
-                    </span>
+          </p>
+          {#if activeFilters}
+            <Button variant="ghost" size="sm" onclick={resetFilters}>{m.ms_reset_filters()}</Button>
+          {/if}
+        </div>
+
+        {#if loading}
+          <div class="flex items-center justify-center py-16">
+            <div class="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full"></div>
+          </div>
+        {:else if messages.length === 0}
+          <EmptyState
+            icon="message"
+            title={m.ms_no_message_title()}
+            description={!stats?.enabled
+              ? m.ms_empty_disabled()
+              : enabledButEmpty
+                ? m.ms_empty_just_started()
+                : hasSearched
+                  ? m.ms_empty_no_match()
+                  : m.ms_empty_default()}
+            reason={enabledButEmpty ? "accumulating" : "nothing-matches"}
+          />
+        {:else}
+          <ul class="bg-surface-container-lowest border border-outline-variant/30 rounded-xl divide-y divide-outline-variant/30">
+            {#each messages as message (message.id)}
+              {@const prepared = toLoggedMessageView(message, {
+                roles: dashboardStore.state.discordRoles,
+                channels: guildChannels.length ? guildChannels : dashboardStore.state.discordChannels,
+              })}
+              <li class="px-3 py-2 first:rounded-t-xl last:rounded-b-xl {message.deletedAt ? 'bg-error/5' : ''}">
+                <div class="flex items-center justify-between gap-2 min-h-8">
+                  <div class="flex items-center gap-2 flex-wrap min-w-0">
+                    <span class="text-xs font-medium text-on-surface-variant truncate">#{message.channelName}</span>
+                    {#if message.deletedAt}
+                      <span class="px-1.5 py-0.5 text-2xs font-bold bg-error-container text-on-error-container rounded">
+                        {m.ms_deleted_badge()}
+                      </span>
+                    {/if}
+                  </div>
+
+                  {#if isAdmin}
+                    {#if pendingDeleteId === message.id}
+                      <div class="flex items-center gap-2 shrink-0">
+                        <Button variant="danger" size="sm" onclick={() => confirmDelete(message.id)}>{m.common_delete()}</Button>
+                        <Button size="sm" onclick={() => (pendingDeleteId = null)}>{m.common_cancel()}</Button>
+                      </div>
+                    {:else}
+                      <button
+                        type="button"
+                        onclick={() => (pendingDeleteId = message.id)}
+                        class="flex items-center justify-center w-8 h-8 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-md transition-colors shrink-0"
+                        title={m.ms_delete_history_title()}
+                        aria-label={m.ms_delete_aria()}
+                      >
+                        <Papicon icon="trash" size={15} />
+                      </button>
+                    {/if}
                   {/if}
                 </div>
 
-                {#if isAdmin}
-                  {#if pendingDeleteId === message.id}
-                    <div class="flex items-center gap-2 shrink-0">
-                      <button
-                        onclick={() => confirmDelete(message.id)}
-                        class="px-2.5 py-1 text-xs font-medium bg-error text-on-error rounded-md hover:bg-error/90 transition-colors"
-                      >{m.common_delete()}</button>
-                      <button
-                        onclick={() => (pendingDeleteId = null)}
-                        class="px-2.5 py-1 text-xs font-medium bg-surface-container text-on-surface rounded-md hover:bg-surface-container-high transition-colors"
-                      >{m.common_cancel()}</button>
-                    </div>
-                  {:else}
-                    <button
-                      onclick={() => (pendingDeleteId = message.id)}
-                      class="flex items-center justify-center w-8 h-8 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-md transition-colors shrink-0"
-                      title={m.ms_delete_history_title()}
-                      aria-label={m.ms_delete_aria()}
-                    >
-                      <Papicon icon="trash" size={15} />
-                    </button>
-                  {/if}
-                {/if}
-              </div>
+                <DiscordScope class="ms-discord-message" theme={themeStore.mode} entities={prepared.entities}>
+                  <Message
+                    message={prepared.view}
+                    onUserClick={!message.isBot && memberCaseModal.canOpen
+                      ? () => memberCaseModal.show(message.authorId, message.authorName)
+                      : undefined}
+                  />
+                </DiscordScope>
+              </li>
+            {/each}
+          </ul>
 
-              <DiscordScope class="ms-discord-message" entities={prepared.entities}>
-                <Message
-                  message={prepared.view}
-                  onUserClick={!message.isBot && memberCaseModal.canOpen
-                    ? () => memberCaseModal.show(message.authorId, message.authorName)
-                    : undefined}
-                />
-              </DiscordScope>
+          {#if hasMore}
+            <div class="flex justify-center">
+              <Button onclick={loadMore} loading={loadingMore}>{m.ms_load_more()}</Button>
             </div>
-          {/each}
-        </div>
-
-        {#if hasMore}
-          <div class="flex justify-center">
-            <button
-              onclick={loadMore}
-              disabled={loadingMore}
-              class="px-4 py-2 text-sm font-medium bg-surface-container-low border border-outline-variant/30 text-on-surface rounded-lg hover:bg-surface-container transition-colors disabled:opacity-50"
-            >
-              {loadingMore ? m.common_loading() : m.ms_load_more()}
-            </button>
-          </div>
+          {/if}
         {/if}
       {/if}
     </div>
@@ -704,8 +665,9 @@
 </ModulePage>
 
 <style>
-  :global(.arcscord-discord-ui.ms-discord-message) {
-    border-radius: 0.5rem;
-    padding: 0.25rem 0;
+  /* Le message prend le fond de sa carte : il suit ainsi tous les thèmes. */
+  :global(.arcscord-discord-ui.ms-discord-message),
+  :global(.arcscord-discord-ui.ms-discord-message .dui-message) {
+    background: transparent;
   }
 </style>
