@@ -15,6 +15,7 @@ import { excuseCommand } from './commands/fun/excuse.js';
 import { confessionCommand } from './commands/fun/confession.js';
 import { countingStatsCommand } from './commands/fun/countingStats.js';
 import { giveawayCommand } from './commands/fun/giveaway.js';
+import { musicCommand } from './commands/music/music.js';
 import { helpCommand } from './commands/utility/help.js';
 import { infoCommand } from './commands/utility/info.js';
 import { invitesCommand } from './commands/utility/invites.js';
@@ -152,6 +153,7 @@ export const commands: SlashCommandDefinition[] = [
   prestigeCommand,
   prestigeAdminCommand,
   giveawayCommand,
+  musicCommand,
   suggestCommand,
   suggestionConfigCommand,
   clearCommand,
@@ -304,6 +306,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   // Communauté
   [ticketCommand, 'tickets'],
   [giveawayCommand, 'giveaways'],
+  [musicCommand, 'music'],
   [suggestCommand, 'suggestions'],
   [wikiCommand, 'site_wiki'],
   [regleCommand, 'regulation'],

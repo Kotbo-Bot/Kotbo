@@ -604,6 +604,15 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     interactionPrefixes: ['giveaway_join:', 'giveaway_val_approve:', 'giveaway_val_reroll:'],
   },
   {
+    key: 'music',
+    name: 'Musique',
+    description: 'Lecture de musique en vocal (YouTube, SoundCloud, Spotify, radios) avec file, panneau et commande /music.',
+    category: 'community',
+    icon: 'Music',
+    defaultEnabled: true,
+    interactionPrefixes: ['music:'],
+  },
+  {
     key: 'events',
     name: 'Événements & quiz',
     description: 'Organisation de quiz et événements communautaires.',

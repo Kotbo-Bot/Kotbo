@@ -111,6 +111,7 @@ import { registerAegisModule } from './modules/aegis.module.js';
 import { registerAdminLockModule } from './modules/adminLock.module.js';
 import { registerAutoThreadBusSubscribers } from './modules/autoThread.module.js';
 import { registerStickyMessageBusSubscribers } from './modules/stickyMessage.module.js';
+import { registerMusicModule } from './modules/music.module.js';
 import { registerWelcomeGoodbyeBusSubscribers } from './modules/welcomeGoodbye.module.js';
 import { registerModerationBusSubscribers } from './modules/moderation.module.js';
 import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
@@ -1279,6 +1280,8 @@ process.on('unhandledRejection', (reason, promise) => {
   logger.error('System', 'Unhandled Rejection at:', promise, 'reason:', reason);
   logErrorToDb(reason instanceof Error ? reason : new Error(String(reason)), 'unhandledRejection');
 });
+
+registerMusicModule(client);
 
 client.login(token).catch((error) => {
   const reason = explainLoginError(error);

@@ -519,6 +519,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Panneau de lecture musique ──────────────────────────────────────
+  if (customId.startsWith('music:')) {
+    const { handleMusicButton } = await import('../services/music/musicPanel.js');
+    await handleMusicButton(interaction);
+    return;
+  }
+
   // ── Reaction Role buttons ───────────────────────────────────────────
   if (customId.startsWith('role_toggle:')) {
     const { handleRoleToggleInteraction } = await import('../services/features/reactionRoleService.js');
@@ -1356,6 +1363,12 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
   if (customId.startsWith('help_')) {
     const { handleHelpInteraction } = await import('../commands/utility/help.js');
     await handleHelpInteraction(interaction);
+    return;
+  }
+
+  if (customId.startsWith('music:pick:') && interaction.isStringSelectMenu()) {
+    const { handleMusicPick } = await import('../commands/music/music.js');
+    await handleMusicPick(interaction);
     return;
   }
 

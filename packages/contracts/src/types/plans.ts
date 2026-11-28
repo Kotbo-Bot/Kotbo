@@ -129,6 +129,8 @@ export const FREE_MODULES = [
   'leveling',
   'tickets',
   'giveaways',
+  // Musique : cœur gratuit, extras (filtres, paroles, autoplay…) réservés à Plus.
+  'music',
   'events',
   'suggestions',
   'starboard',
