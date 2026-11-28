@@ -1,5 +1,23 @@
 import { describe, expect, test } from 'bun:test';
 import { MusicQueue, QUEUE_LIMIT, type QueuedTrack } from '../../services/music/musicQueue.js';
+import { formatDuration, parsePosition } from '../../services/music/musicFormat.js';
+
+describe('formats musique', () => {
+  test('formatDuration', () => {
+    expect(formatDuration(174_000)).toBe('2:54');
+    expect(formatDuration(3_774_000)).toBe('1:02:54');
+    expect(formatDuration(-5)).toBe('0:00');
+  });
+
+  test('parsePosition accepte secondes et m:s, refuse le reste', () => {
+    expect(parsePosition('90')).toBe(90_000);
+    expect(parsePosition(' 1:30 ')).toBe(90_000);
+    expect(parsePosition('1:02:30')).toBe(3_750_000);
+    expect(parsePosition('abc')).toBeNull();
+    expect(parsePosition('1:2:3:4')).toBeNull();
+    expect(parsePosition('')).toBeNull();
+  });
+});
 
 const track = (title: string): QueuedTrack => ({
   encoded: title, title, author: 'a', length: 1000, isStream: false, sourceName: 'youtube', requesterId: 'u',
