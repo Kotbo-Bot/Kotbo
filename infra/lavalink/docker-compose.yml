@@ -1,0 +1,29 @@
+# Nœud audio du module musique.
+#
+# Autonome : ce dossier se copie tel quel sur une autre machine. Le bot s'y
+# connecte via LAVALINK_NODES (voir .env.example), local ou distant.
+#
+#   LAVALINK_PASSWORD=... docker compose -f infra/lavalink/docker-compose.yml up -d
+#
+# Sur un serveur distant, ouvre le port 2333 uniquement à l'IP du bot (pare-feu),
+# ou place le nœud derrière un proxy TLS et passe `secure: true` côté bot.
+services:
+  lavalink:
+    image: ghcr.io/lavalink-devs/lavalink:4.1.1
+    container_name: kotbo-lavalink
+    restart: unless-stopped
+    environment:
+      _JAVA_OPTIONS: '-Xmx1G'
+      LAVALINK_SERVER_PASSWORD: '${LAVALINK_PASSWORD:?LAVALINK_PASSWORD manquant}'
+      # Clés Spotify pour LavaSrc (liens Spotify). Facultatives : sans elles,
+      # les liens Spotify sont refusés, le reste fonctionne.
+      PLUGINS_LAVASRC_SPOTIFY_CLIENTID: '${SPOTIFY_CLIENT_ID:-}'
+      PLUGINS_LAVASRC_SPOTIFY_CLIENTSECRET: '${SPOTIFY_CLIENT_SECRET:-}'
+    volumes:
+      - ./application.yml:/opt/Lavalink/application.yml:ro
+      - lavalink_plugins:/opt/Lavalink/plugins
+    ports:
+      - '${LAVALINK_PORT:-2333}:2333'
+
+volumes:
+  lavalink_plugins:

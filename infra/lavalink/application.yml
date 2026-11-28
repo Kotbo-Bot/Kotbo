@@ -1,0 +1,84 @@
+# Configuration Lavalink v4 du module musique Kotbo.
+# Le mot de passe et les clés Spotify arrivent par variables d'environnement
+# (voir docker-compose.yml), jamais en clair ici.
+server:
+  port: 2333
+  address: 0.0.0.0
+
+plugins:
+  youtube:
+    enabled: true
+    allowSearch: true
+    allowDirectVideoIds: true
+    allowDirectPlaylistIds: true
+    # Ordre d'essai des clients YouTube : le premier qui répond sert la piste.
+    clients:
+      - MUSIC
+      - ANDROID_VR
+      - WEB
+      - WEBEMBEDDED
+  lavasrc:
+    providers:
+      # Un lien Spotify/Deezer/Apple ne donne que les métadonnées : le son est
+      # cherché d'abord par ISRC, puis par titre + artiste.
+      - 'ytsearch:"%ISRC%"'
+      - 'ytsearch:%QUERY%'
+      - 'scsearch:%QUERY%'
+    sources:
+      spotify: true
+      deezer: true
+      applemusic: true
+    spotify:
+      countryCode: FR
+      playlistLoadLimit: 6
+      albumLoadLimit: 6
+    deezer:
+      # Métadonnées publiques seulement : pas de compte Deezer.
+      formats: []
+    applemusic:
+      countryCode: FR
+
+lavalink:
+  plugins:
+    # À relever à chaque montée de version : https://github.com/lavalink-devs/youtube-source/releases
+    - dependency: 'dev.lavalink.youtube:youtube-plugin:1.13.3'
+      snapshot: false
+    # https://github.com/topi314/LavaSrc/releases
+    - dependency: 'com.github.topi314.lavasrc:lavasrc-plugin:4.7.2'
+      snapshot: false
+  server:
+    sources:
+      # Le plugin youtube remplace la source intégrée, retirée de Lavalink.
+      youtube: false
+      soundcloud: true
+      http: true
+      bandcamp: false
+      twitch: false
+      vimeo: false
+      nico: false
+      local: false
+    filters:
+      volume: true
+      equalizer: true
+      karaoke: true
+      timescale: true
+      tremolo: true
+      vibrato: true
+      distortion: true
+      rotation: true
+      channelMix: true
+      lowPass: true
+    # Qualité maximale : Opus rééchantillonné en haute qualité, tampon large.
+    opusEncodingQuality: 10
+    resamplingQuality: HIGH
+    bufferDurationMs: 400
+    frameBufferDurationMs: 5000
+    trackStuckThresholdMs: 10000
+    youtubePlaylistLoadLimit: 6
+    playerUpdateInterval: 5
+    gc-warnings: true
+
+logging:
+  level:
+    root: INFO
+    lavalink: INFO
