@@ -1,7 +1,12 @@
 <script lang="ts">
   import { m } from '../../../i18n';
   /**
-   * « Quel salon est quoi ? », section par section.
+   * « Quel salon est quoi ? », sur un seul ecran.
+   *
+   * Huit ecrans se suivaient, un par section, pour confirmer presque partout ce
+   * que Kotbo avait reconnu. Tout est maintenant pre-rempli et « Continuer »
+   * accepte l'ensemble ; une section ne s'ouvre d'office que si elle porte une
+   * ligne a creer, les seules qui meritent un regard.
    *
    * Le seul ecran du parcours ou c'est le serveur qui parle et Kotbo qui
    * ecoute. Avant lui, la reprise procedait par ressemblance de noms : ce
@@ -24,32 +29,43 @@
    * s'efface d'elle-meme quand tous ses salons ont ete ecartes.
    */
   import { wizard } from '../../../stores/onboardingWizard.svelte';
+  import { bot } from '../../../stores/botLocale.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';
   import {
     dormantModules,
     isSkippable,
     linesOf,
-    mappingScreen,
+    screensFor,
     type MappingDecision,
     type ThemeKey,
   } from '../../../onboarding';
   import type { ServerTemplatePlanItem } from '../../../api';
   import Papicon from '../../Papicon.svelte';
+  import SearchableSelect from '../../SearchableSelect.svelte';
   import WizardShell from '../WizardShell.svelte';
+  import InfoTip from '../InfoTip.svelte';
+  import { LINE_INFO } from '../../../onboarding/lineInfo';
 
-  const { onEditTracks }: { onEditTracks: () => void } = $props();
+  const { onEditTracks, skip }: { onEditTracks: () => void; skip?: () => void } = $props();
 
   const template = $derived(onboardingData.template);
   const theme = $derived<ThemeKey>(wizard.theme ?? 'communaute');
-  const screen = $derived(mappingScreen(wizard.step));
   const mapping = $derived(wizard.mapping);
   const matches = $derived(template?.matches ?? {});
 
-  const lines = $derived(
-    template && screen ? linesOf(template.plan, screen, theme) : []
+  const sections = $derived(
+    (template ? screensFor(template.plan, theme) : []).map((screen) => {
+      const lines = linesOf(template!.plan, screen, theme);
+      return {
+        screen,
+        category: lines.find((line) => line.kind === 'category') ?? null,
+        contents: lines.filter((line) => line.kind !== 'category'),
+      };
+    }),
   );
-  const category = $derived(lines.find((line) => line.kind === 'category') ?? null);
-  const contents = $derived(lines.filter((line) => line.kind !== 'category'));
+  const contents = $derived(sections.flatMap((section) => section.contents));
+
+  type Section = (typeof sections)[number];
 
   const decisionOf = (key: string): MappingDecision =>
     mapping[key] ?? { mode: 'create', id: null };
@@ -81,9 +97,11 @@
     if (!inventory) return [] as { id: string; name: string; disabled: boolean; note: string | null }[];
 
     // Un meme salon ne peut pas tenir deux roles du plan : il recevrait deux
-    // cablages contradictoires, et le second effacerait le premier.
+    // cablages contradictoires, et le second effacerait le premier. Une categorie
+    // n'est cablee a rien : plusieurs sections peuvent vivre dans la meme.
     const takenBy = new Map<string, string>();
     for (const [key, decision] of Object.entries(mapping)) {
+      if (item.kind === 'category') break;
       if (key === item.key || decision.mode !== 'adopt' || !decision.id) continue;
       const other = template?.plan.find((entry) => entry.key === key);
       if (other) takenBy.set(decision.id, other.name);
@@ -114,21 +132,41 @@
       }));
   }
 
-  /** L'etat du menu, encode en une valeur : c'est ce que le `select` porte. */
+  /** L'etat du menu : l'identifiant adopte, sinon `create` ou `skip`. */
   const valueOf = (key: string): string => {
     const decision = decisionOf(key);
-    return decision.mode === 'adopt' && decision.id ? `adopt:${decision.id}` : decision.mode;
+    return decision.mode === 'adopt' && decision.id ? decision.id : decision.mode;
   };
 
-  function choose(item: ServerTemplatePlanItem, raw: string): void {
-    if (raw.startsWith('adopt:')) {
-      wizard.decide(item.key, { mode: 'adopt', id: raw.slice(6) });
-    } else if (raw === 'skip') {
+  /**
+   * « Creer » et « ne rien faire » en tete, puis ce que le serveur porte.
+   *
+   * Un candidat indisponible (deja pris, role hors de portee) est retire, sauf
+   * s'il est celui de la ligne : le menu doit pouvoir le nommer.
+   */
+  function optionsFor(item: ServerTemplatePlanItem) {
+    const current = valueOf(item.key);
+    return [
+      { id: 'create', name: m.obx_mp_create({ name: item.name }), icon: 'plus' },
+      ...(item.kind !== 'category' && isSkippable(item)
+        ? [{ id: 'skip', name: m.obx_mp_skip(), icon: 'Cross' }]
+        : []),
+      ...candidatesFor(item)
+        .filter((option) => !option.disabled || option.id === current)
+        .map((option) => ({ id: option.id, name: option.name })),
+    ];
+  }
+
+  /** La croix vaut « ne rien faire ». */
+  function choose(section: Section, item: ServerTemplatePlanItem, value: string | null): void {
+    if (value === null || value === 'skip') {
       wizard.decide(item.key, { mode: 'skip', id: null });
-    } else {
+    } else if (value === 'create') {
       wizard.decide(item.key, { mode: 'create', id: null });
+    } else {
+      wizard.decide(item.key, { mode: 'adopt', id: value });
     }
-    syncCategory();
+    syncCategory(section);
   }
 
   /**
@@ -139,7 +177,7 @@
    * decochee quand un salon y va serait un ecran qui raconte autre chose que ce
    * qui se passe. On la deduit donc, on ne la demande pas.
    */
-  function syncCategory(): void {
+  function syncCategory({ category, contents }: Section): void {
     if (!category) return;
     const anyKept = contents.some((line) => decisionOf(line.key).mode !== 'skip');
     const current = decisionOf(category.key);
@@ -152,8 +190,8 @@
     }
   }
 
-  /** Ou atterrira ce que cet ecran cree. */
-  const destination = $derived.by(() => {
+  /** Ou atterrira ce qu'une section cree. */
+  function destinationOf(category: ServerTemplatePlanItem | null): string {
     if (!category) return m.obx_mp_root();
     const decision = decisionOf(category.key);
     if (decision.mode === 'skip') return m.obx_mp_root();
@@ -162,6 +200,21 @@
       return found ? m.obx_mp_in({ name: found.name }) : m.obx_mp_in_chosen();
     }
     return m.obx_mp_in_new({ name: category.name });
+  }
+
+  const countOf = (lines: ServerTemplatePlanItem[], mode: MappingDecision['mode']) =>
+    lines.filter((line) => decisionOf(line.key).mode === mode).length;
+
+  /**
+   * Les sections ouvertes d'office, figees a la premiere lecture : une section
+   * qui se refermerait sous le doigt pendant qu'on la regle serait pire.
+   */
+  let initiallyOpen = $state<Set<string> | null>(null);
+  $effect(() => {
+    if (initiallyOpen || sections.length === 0) return;
+    initiallyOpen = new Set(
+      sections.filter((section) => countOf(section.contents, 'create') > 0).map((section) => section.screen.step),
+    );
   });
 
   /** Les modules que les lignes ecartees de cet ecran laisseront eteints. */
@@ -173,19 +226,37 @@
       : []
   );
 
-  const tally = $derived({
-    adopted: contents.filter((line) => decisionOf(line.key).mode === 'adopt').length,
-    created: contents.filter((line) => decisionOf(line.key).mode === 'create').length,
-    skipped: contents.filter((line) => decisionOf(line.key).mode === 'skip').length,
-  });
+  const summary = (lines: ServerTemplatePlanItem[]) =>
+    m.onb_map_tally({
+      adopted: countOf(lines, 'adopt'),
+      created: countOf(lines, 'create'),
+      skipped: countOf(lines, 'skip'),
+    });
 </script>
 
 <WizardShell
-  title={screen?.title}
-  lead={screen?.lead}
+  title={m.onb_map_title()}
+  lead={m.onb_map_lead()}
   {onEditTracks}
 >
-  <div class="space-y-5">
+  <div class="space-y-3">
+    <p class="text-sm font-semibold text-on-surface" aria-live="polite">{summary(contents)}</p>
+
+    {#each sections as section (section.screen.step)}
+      {@const category = section.category}
+      <details class="section-card-flush" open={initiallyOpen?.has(section.screen.step)}>
+        <summary class="list-row list-row--pressable">
+          <span class="list-row__text">
+            <span class="icon-disc" aria-hidden="true"><Papicon icon={section.screen.icon} size={15} /></span>
+            <span class="min-w-0">
+              <span class="list-row__label">{section.screen.title}</span>
+              <span class="list-row__desc">{summary(section.contents)}</span>
+            </span>
+          </span>
+          <Papicon icon="chevron-down" size={15} class="shrink-0 text-on-surface-variant" />
+        </summary>
+
+        <div class="space-y-3 border-t border-outline-variant p-3">
     <!-- ── La catégorie : où tout ça vit ─────────────────────────────────── -->
     {#if category}
       {@const locked = isLocked(category.key)}
@@ -206,30 +277,23 @@
             {m.obx_mp_empty_category()}
           </p>
         {:else}
-          <select aria-label={m.obx_mp_category()}
+          <label for="map-{category.key}" class="sr-only">{m.obx_mp_category()}</label>
+          <SearchableSelect
+            id="map-{category.key}"
             value={valueOf(category.key)}
+            options={optionsFor(category)}
+            clearable={false}
+            showId={false}
             disabled={locked}
-            onchange={(event) => choose(category, event.currentTarget.value)}
-            class="w-full rounded-lg border border-field-border bg-surface-container-lowest/60 px-3 py-2 text-body-sm text-on-surface disabled:opacity-50"
-          >
-            <optgroup label={m.obx_mp_server_categories()}>
-              {#each candidatesFor(category) as option (option.id)}
-                <option value="adopt:{option.id}" disabled={option.disabled}>
-                  {option.name}{option.note ? ` (${option.note})` : ''}
-                </option>
-              {/each}
-            </optgroup>
-            <optgroup label={m.obx_mp_otherwise()}>
-              <option value="create">{m.obx_mp_create({ name: category.name })}</option>
-            </optgroup>
-          </select>
+            onchange={(next) => choose(section, category, next)}
+          />
         {/if}
       </div>
     {/if}
 
     <!-- ── Les lignes ────────────────────────────────────────────────────── -->
     <div class="space-y-2.5">
-      {#each contents as line (line.key)}
+      {#each section.contents as line (line.key)}
         {@const locked = isLocked(line.key)}
         {@const decision = decisionOf(line.key)}
         <div
@@ -239,16 +303,30 @@
         >
           <div class="flex items-start justify-between gap-4">
             <div class="min-w-0 pt-1.5">
-              <p class="flex items-center gap-1.5 text-body-sm font-medium text-on-surface truncate">
-                <Papicon
-                  icon={line.kind === 'role' ? 'shield' : line.kind === 'voice' ? 'mic' : 'message-circle'}
-                  size={12}
-                  class="shrink-0 text-on-surface-variant/45"
-                />
-                <span class="truncate {decision.mode === 'skip' ? 'text-on-surface-variant/45 line-through' : ''}">
-                  {line.name}
-                </span>
-              </p>
+              <div class="flex items-center gap-1">
+                <p class="flex items-center gap-1.5 text-body-sm font-medium text-on-surface truncate">
+                  <Papicon
+                    icon={line.kind === 'role' ? 'shield' : line.kind === 'voice' ? 'mic' : 'message-circle'}
+                    size={12}
+                    class="shrink-0 text-on-surface-variant/45"
+                  />
+                  <span class="truncate {decision.mode === 'skip' ? 'text-on-surface-variant/45 line-through' : ''}">
+                    {line.name}
+                  </span>
+                </p>
+                {#if LINE_INFO[line.key]}
+                  {@const info = LINE_INFO[line.key]()}
+                  <InfoTip
+                    id="line-info-{line.key}"
+                    icon={line.kind === 'role' ? 'shield' : line.kind === 'voice' ? 'mic' : 'message-circle'}
+                    label={line.name}
+                    description={info.description}
+                    channel={line.kind === 'text' ? line.name : m.bot_ch_general({}, bot())}
+                    content={info.sample}
+                    class="-my-1"
+                  />
+                {/if}
+              </div>
               {#if locked}
                 <p class="mt-1 text-2xs text-primary/70">{m.obx_mp_locked_line()}</p>
               {:else if isSuggested(line.key)}
@@ -260,35 +338,31 @@
                 </p>
               {:else if decision.mode === 'create'}
                 <p class="mt-1 text-2xs text-on-surface-variant/45">
-                  {m.obx_mp_will_create({ where: destination })}
+                  {m.obx_mp_will_create({ where: destinationOf(category) })}
                 </p>
               {/if}
             </div>
 
-            <select aria-label={line.name}
-              value={valueOf(line.key)}
-              disabled={locked}
-              onchange={(event) => choose(line, event.currentTarget.value)}
-              class="shrink-0 w-[15.5rem] max-w-[52%] rounded-lg border border-field-border bg-surface-container-lowest/60 px-3 py-2 text-body-sm text-on-surface disabled:opacity-50"
-            >
-              <optgroup label={line.kind === 'role' ? m.obx_mp_server_roles() : m.obx_mp_server_channels()}>
-                {#each candidatesFor(line) as option (option.id)}
-                  <option value="adopt:{option.id}" disabled={option.disabled}>
-                    {option.name}{option.note ? ` (${option.note})` : ''}
-                  </option>
-                {/each}
-              </optgroup>
-              <optgroup label={m.obx_mp_otherwise()}>
-                <option value="create">{m.obx_mp_create({ name: line.name })}</option>
-                {#if isSkippable(line)}
-                  <option value="skip">{m.obx_mp_skip()}</option>
-                {/if}
-              </optgroup>
-            </select>
+            <div class="shrink-0 w-[15.5rem] max-w-[52%]">
+              <label for="map-{line.key}" class="sr-only">{line.name}</label>
+              <SearchableSelect
+                id="map-{line.key}"
+                value={valueOf(line.key)}
+                options={optionsFor(line)}
+                clearable={isSkippable(line) && decision.mode !== 'skip'}
+                showId={false}
+                disabled={locked}
+                onchange={(next) => choose(section, line, next)}
+              />
+            </div>
           </div>
         </div>
       {/each}
     </div>
+
+        </div>
+      </details>
+    {/each}
 
     {#if dormant.length > 0}
       <!-- Ecarter une ligne est un choix legitime ; le faire sans savoir ce qui
@@ -303,61 +377,22 @@
     {/if}
   </div>
 
-  {#snippet preview()}
-    <div class="rounded-2xl border border-outline-variant/30 bg-surface-container-lowest/50 overflow-hidden">
-      <div class="px-4 py-2.5 border-b border-outline-variant/20 flex items-center gap-2">
-        <Papicon icon="list" size={12} class="text-on-surface-variant/40" />
-        <span class="text-xs font-semibold text-on-surface">{m.obx_mp_result()}</span>
-      </div>
-
-      <div class="p-3 space-y-1">
-        {#if category && decisionOf(category.key).mode !== 'skip'}
-          <p class="px-1 pb-1 text-xs font-semibold text-on-surface-variant/40 truncate">
-            {decisionOf(category.key).mode === 'adopt'
-              ? template?.inventory.channels.find((c) => c.id === decisionOf(category.key).id)?.name ?? category.name
-              : category.name}
-          </p>
-        {/if}
-
-        {#each contents as line (line.key)}
-          {@const decision = decisionOf(line.key)}
-          {@const adopted = decision.mode === 'adopt'
-            ? (line.kind === 'role'
-                ? template?.inventory.roles.find((r) => r.id === decision.id)?.name
-                : template?.inventory.channels.find((c) => c.id === decision.id)?.name)
-            : null}
-          <p class="flex items-center gap-2 px-1 text-body-sm">
-            {#if decision.mode === 'skip'}
-              <Papicon icon="minus" size={11} class="shrink-0 text-on-surface-variant/30" />
-              <span class="truncate text-on-surface-variant/35 line-through">{line.name}</span>
-            {:else if decision.mode === 'adopt'}
-              <Papicon icon="link" size={11} class="shrink-0 text-primary/70" />
-              <span class="truncate text-on-surface-variant/85">{adopted ?? line.name}</span>
-              <span class="shrink-0 text-2xs text-on-surface-variant/40">{m.obx_mp_linked()}</span>
-            {:else}
-              <Papicon icon="plus" size={11} class="shrink-0 text-success" />
-              <span class="truncate text-on-surface-variant/85">{line.name}</span>
-              <span class="shrink-0 text-2xs text-success/70">{m.obx_mp_new()}</span>
-            {/if}
-          </p>
-        {/each}
-      </div>
-
-      <div class="px-4 py-2.5 border-t border-outline-variant/20 text-2xs text-on-surface-variant/55">
-        {tally.adopted} relié{tally.adopted > 1 ? 's' : ''} ·
-        {tally.created} à créer ·
-        {tally.skipped} laissé{tally.skipped > 1 ? 's' : ''} de côté
-      </div>
-    </div>
-  {/snippet}
-
   {#snippet footer()}
+    {#if skip}
+      <button
+        type="button"
+        onclick={skip}
+        class="btn btn-ghost"
+      >
+        {m.obx_skip()}
+      </button>
+    {/if}
     <button
       type="button"
-      onclick={() => wizard.complete(wizard.step)}
-      class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity"
+      onclick={() => wizard.complete('map-access')}
+      class="btn btn-primary"
     >
-      {m.obx_continue()}
+      {m.onb_map_accept()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

@@ -15,12 +15,13 @@
   import { wizard } from '../../../stores/onboardingWizard.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';
   import { celebrateStep } from '../../../onboarding';
-  import { fetchWelcomeConfig, updateWelcomeConfig } from '../../../api';
+  import { fetchWelcomeConfig } from '../../../api';
   import DiscordPreview from '../DiscordPreview.svelte';
   import Papicon from '../../Papicon.svelte';
   import WizardShell from '../WizardShell.svelte';
+  import { saveInBackground } from '../../../onboarding/backgroundSave';
+  import { saveGreeting } from '../../../onboarding/quickSetup';
 
-  import { errorMessage } from '@kotbo/shared';
   const { onEditTracks }: { onEditTracks: () => void } = $props();
 
   /** Variables Discord laissees telles quelles dans le texte. */
@@ -60,22 +61,13 @@
     })();
   });
 
-  async function apply() {
-    if (onboardingData.busy) return;
-    onboardingData.busy = true;
-    try {
-      await updateWelcomeConfig(
-        { welcomeEnabled: true, welcomeMessage: message },
-        undefined,
-        { silent: true },
-      );
-      celebrateStep();
-      wizard.complete('greeting');
-    } catch (err) {
-      toast.error(errorMessage(err) || m.onb_greeting_save_failed());
-    } finally {
-      onboardingData.busy = false;
-    }
+  function apply() {
+    // Pas encore chargé : ne pas écraser le message par du vide.
+    if (!message) return;
+    const text = message;
+    void saveInBackground('greeting', () => saveGreeting(text), m.onb_greeting_save_failed());
+    celebrateStep();
+    wizard.next();
   }
 </script>
 
@@ -88,7 +80,7 @@
     {#each TONES as tone (tone.key)}
       <button
         type="button"
-        onclick={() => { message = tone.text; celebrateStep(); }}
+        onclick={() => { message = tone.text }}
         class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/40 bg-surface-container-low/40 px-3 py-1.5 text-xs font-medium text-on-surface-variant/80
                hover:border-primary/45 hover:text-on-surface transition-colors"
       >
@@ -105,15 +97,14 @@
     id="welcome-message"
     bind:value={message}
     rows="5"
-    class="w-full rounded-xl border border-field-border bg-surface-container-low/40 px-4 py-3 text-sm text-on-surface
-           placeholder-on-surface-variant/40 focus:outline-none focus:border-primary/50 resize-none"
+    class="input resize-none"
     placeholder={m.bot_greet_placeholder(VARS, bot())}
   ></textarea>
 
-  <p class="mt-2 text-xs text-on-surface-variant/55 leading-relaxed">
-    <code class="px-1 py-0.5 rounded bg-surface-container text-on-surface-variant">{'{user}'}</code>
+  <p class="mt-2 text-xs text-on-surface-variant leading-relaxed">
+    <code class="px-1.5 py-0.5 rounded-md bg-surface-container text-on-surface-variant">{'{user}'}</code>
     {m.obx_gr_user_hint()}
-    <code class="px-1 py-0.5 rounded bg-surface-container text-on-surface-variant">{'{server}'}</code>
+    <code class="px-1.5 py-0.5 rounded-md bg-surface-container text-on-surface-variant">{'{server}'}</code>
     {m.obx_gr_server_hint()}
   </p>
 
@@ -127,7 +118,7 @@
       onclick={apply}
       disabled={onboardingData.busy}
       use:explainDisabled={(!message.trim()) ? m.common_reason_fill_field() : ''}
-      class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40"
+      class="btn btn-primary"
     >
       {onboardingData.busy ? m.obx_saving() : m.common_save()}
       <Papicon icon="ChevronRight" size={15} />

@@ -33,9 +33,11 @@ import {
   planForMemberCount,
   type PlanKey,
 } from '@kotbo/contracts';
+import { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { requireAuth } from '../middleware/auth.js';
+import { resolveDashboardAccess } from '../../shared.js';
 import { requireGuildAccess } from '../middleware/guildAccess.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { dashboardSensitiveRateLimiter } from '../../limiters.js';
@@ -45,11 +47,16 @@ import {
   ensureCustomer,
   getStripe,
   isBillingEnabled,
+  planForPriceId,
   sellablePlans,
   type Stripe,
 } from '../../../services/billing/stripeService.js';
 import { syncSubscription, guildIdForSubscription, transferSubscription, TransferError } from '../../../services/billing/subscriptionSync.js';
+import { LIVE_STATUSES } from '../../../services/billing/entitlingStatuses.js';
 import { recordBillingConsent } from '../../../services/billing/consentService.js';
+import { getGuildPlan } from '../../../services/system/planService.js';
+import { invalidateNetworkScope } from '../../../services/network/networkScope.js';
+import { mergeGuildIntoPrimary } from '../../../services/network/networkMergeService.js';
 import {
   recordFailedInvoice,
   recordInvoice,
@@ -141,9 +148,15 @@ export function createBillingRouter(client: Client): OpenAPIHono {
       await prisma.billingEvent.create({
         data: { id: event.id, type: event.type, payload: event as unknown as object },
       });
-    } catch {
-      logger.debug('Billing', `Événement ${event.id} déjà traité, ignoré.`);
-      return c.json({ received: true, duplicate: true }, 200);
+    } catch (err) {
+      // Seule une clé primaire en double (P2002) prouve un doublon : toute autre
+      // erreur renvoie 500 pour que Stripe rejoue l'événement au lieu de le perdre.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        logger.debug('Billing', `Événement ${event.id} déjà traité, ignoré.`);
+        return c.json({ received: true, duplicate: true }, 200);
+      }
+      logger.error('Billing', `Enregistrement de l'idempotence de ${event.id} impossible :`, err);
+      return c.json({ error: 'Enregistrement en échec' }, 500);
     }
 
     try {
@@ -185,6 +198,9 @@ export function createBillingRouter(client: Client): OpenAPIHono {
           // Avant d'appliquer quoi que ce soit : la preuve de ce qui a ete
           // accepte doit survivre meme si l'application echoue ensuite.
           await recordBillingConsent(session, 'GIFT');
+          // Un paiement différé (prélèvement SEPA...) termine la session avant
+          // l'encaissement : le cadeau attend alors async_payment_succeeded.
+          if (session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required') return null;
           return applyGiftPayment(session);
         }
 
@@ -204,6 +220,21 @@ export function createBillingRouter(client: Client): OpenAPIHono {
         const subscription = await stripe!.subscriptions.retrieve(subscriptionId);
         await syncSubscription(subscription);
         return guildId ?? (await guildIdForSubscription(subscription));
+      }
+
+      case 'checkout.session.async_payment_succeeded': {
+        // Second temps d'un paiement différé : c'est maintenant qu'un cadeau
+        // est réellement payé. Un abonnement, lui, suit customer.subscription.*.
+        const session = event.data.object as Stripe.Checkout.Session;
+        return session.metadata?.kind === GIFT_METADATA_KIND ? applyGiftPayment(session) : null;
+      }
+
+      case 'checkout.session.async_payment_failed': {
+        // Prélèvement refusé : la session est close sans paiement et n'expirera
+        // jamais, c'est donc ici que le cadeau en attente disparaît.
+        const session = event.data.object as Stripe.Checkout.Session;
+        await releaseGiftSession(session.id);
+        return null;
       }
 
       case 'checkout.session.expired': {
@@ -320,7 +351,10 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     status: z.string().nullable(),
     currentPeriodEnd: z.string().nullable(),
     cancelAtPeriodEnd: z.boolean(),
+    /** Un abonnement Stripe est rattaché, même clos : portail et factures. */
     hasSubscription: z.boolean(),
+    /** Il vit encore chez Stripe, même impayé : ni second paiement ni code cadeau. */
+    hasLiveSubscription: z.boolean(),
     /** Taille du serveur, `null` si le bot ne la connaît pas encore. */
     memberCount: z.number().nullable(),
     /** Offre imposée par cette taille : la seule souscriptible en ligne. */
@@ -381,8 +415,11 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     });
 
     const isOwner = Boolean(guild?.billingOwnerId && guild.billingOwnerId === userId);
-    const canManage = level === 'admin' || isOwner;
-    const canRead = canManage || (level === 'moderator' && Boolean(guild?.billingStaffAccess));
+    // Un payeur connu est seul maître de la facturation ; les administrateurs
+    // ne reprennent la main que tant que personne n'a encore engagé de dépense
+    // (ils doivent pouvoir ouvrir le tout premier paiement).
+    const canManage = guild?.billingOwnerId ? isOwner : level === 'admin';
+    const canRead = canManage || (level !== 'viewer' && Boolean(guild?.billingStaffAccess));
 
     if (!canRead) {
       throw new HTTPException(403, {
@@ -453,6 +490,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
       currentPeriodEnd: guild?.stripeCurrentPeriodEnd?.toISOString() ?? null,
       cancelAtPeriodEnd: guild?.stripeCancelAtPeriodEnd ?? false,
       hasSubscription: Boolean(guild?.stripeSubscriptionId),
+      hasLiveSubscription: LIVE_STATUSES.has(guild?.stripeSubscriptionStatus ?? ''),
       memberCount,
       eligiblePlan,
       canManage: c.var.billingAccess.canManage,
@@ -527,8 +565,14 @@ export function createBillingRouter(client: Client): OpenAPIHono {
 
     const guild = await prisma.guild.findUnique({
       where: { id: guildId },
-      select: { stripeCustomerId: true },
+      select: { stripeCustomerId: true, stripeSubscriptionStatus: true },
     });
+
+    // Un abonnement encore vivant, même impayé, se gère dans le portail Stripe
+    // (offre, prorata, régularisation) : un second serait payé en double.
+    if (LIVE_STATUSES.has(guild?.stripeSubscriptionStatus ?? '')) {
+      return c.json({ error: 'Ce serveur a déjà un abonnement en cours : gère-le depuis le portail de facturation.' }, 409);
+    }
 
     const discordGuild = client.guilds.cache.get(guildId) ?? null;
 
@@ -578,12 +622,15 @@ export function createBillingRouter(client: Client): OpenAPIHono {
         create: { id: guildId, stripeCustomerId: customerId, billingOwnerId: auth.userId },
       });
 
-      // L'essai n'existe qu'avec un code de parrainage. Il est réservé *avant*
-      // d'appeler Stripe : l'insertion en base est le verrou qui garantit « une
-      // fois par compte Discord », et un aller-retour réseau laisserait passer
-      // un second clic. En échec de réservation, on ouvre un parcours d'achat
-      // sans essai ni remise plutôt que de renvoyer une erreur.
-      const trialReserved = referral !== null && (await reserveTrial(guildId, auth.userId, plan as PlanKey, interval, referral));
+      // Essai gratuit de 15 jours offert à toute première souscription éligible
+      // (code de parrainage ou essai standard). La réservation en base garantit
+      // l'unicité « une fois par compte Discord / serveur ».
+      const trialEligibility = referral
+        ? { eligible: true }
+        : await checkTrialEligibility(guildId, auth.userId, plan as PlanKey);
+      const trialReserved =
+        trialEligibility.eligible &&
+        (await reserveTrial(guildId, auth.userId, plan as PlanKey, interval, referral ?? 'DIRECT'));
 
       let session: { id: string; url: string };
       try {
@@ -594,7 +641,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
           interval,
           initiatedBy: auth.userId,
           trialDays: trialReserved ? TRIAL_DAYS : 0,
-          referralDiscount: trialReserved,
+          referralDiscount: referral !== null && trialReserved,
         });
       } catch (err) {
         // Stripe n'a pas ouvert la page : l'essai n'a jamais démarré, la
@@ -905,6 +952,262 @@ export function createBillingRouter(client: Client): OpenAPIHono {
       },
       200,
     );
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Multi-serveurs publics (Associations / Réseaux)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  router.get(`${GUARDED}/network`, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const membership = await prisma.guildNetworkMember.findFirst({
+      where: { guildId },
+      include: {
+        network: {
+          include: {
+            members: { orderBy: { addedAt: 'asc' } },
+          },
+        },
+      },
+    });
+    const network = membership?.network ?? null;
+    return c.json({
+      network: network
+        ? {
+            id: network.id,
+            name: network.name,
+            planKey: network.planKey,
+            maxGuilds: network.maxGuilds,
+            billingStatus: network.billingStatus,
+            members: network.members.map((m) => {
+              const g = client.guilds.cache.get(m.guildId);
+              return {
+                guildId: m.guildId,
+                // `Guild` n'a pas de nom en base : seul le cache Discord le connaît.
+                name: g?.name ?? m.guildId,
+                iconUrl: g?.iconURL({ size: 64, extension: 'png' }) ?? null,
+                role: m.role,
+                addedAt: m.addedAt.toISOString(),
+              };
+            }),
+          }
+        : null,
+    });
+  });
+
+  router.post(`${GUARDED}/network`, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const userId = c.var.auth.userId;
+    const raw = await c.req.json().catch(() => ({})) as { name?: string };
+    const name = raw.name?.trim().slice(0, 80) || 'Réseau multi-serveurs';
+
+    const existing = await prisma.guildNetworkMember.findFirst({ where: { guildId } });
+    if (existing) {
+      const updated = await prisma.guildNetwork.update({
+        where: { id: existing.networkId },
+        data: { name },
+      });
+      return c.json({ network: updated });
+    }
+
+    // Le serveur principal doit avoir une offre payante (Plus, Pro, Ultimate ou sur mesure).
+    if ((await getGuildPlan(guildId)) === 'FREE') {
+      return c.json({ error: 'Le réseau de serveurs demande l’offre Plus (ou sur mesure) sur le serveur principal.' }, 402);
+    }
+
+    const created = await prisma.guildNetwork.create({
+      data: {
+        name,
+        ownerUserId: userId,
+        members: {
+          create: {
+            guildId,
+            role: 'PRIMARY',
+            addedById: userId,
+          },
+        },
+      },
+    });
+    return c.json({ network: created }, 201);
+  });
+
+  router.post(`${GUARDED}/network/guilds`, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const userId = c.var.auth.userId;
+    const raw = await c.req.json().catch(() => ({})) as { targetGuildId?: string; mode?: string };
+    const targetGuildId = raw.targetGuildId?.trim() ?? '';
+    // merge : les données du sous-serveur rejoignent le principal ; fresh : on repart du principal.
+    const mode = raw.mode === 'fresh' ? 'fresh' : 'merge';
+    if (!/^\d{17,20}$/.test(targetGuildId)) {
+      return c.json({ error: 'Identifiant de serveur invalide.' }, 400);
+    }
+
+    const membership = await prisma.guildNetworkMember.findFirst({
+      where: { guildId },
+      include: { network: { include: { members: true } } },
+    });
+    if (!membership) {
+      return c.json({ error: "Créez d'abord le réseau sur ce serveur." }, 404);
+    }
+    if (membership.network.members.length >= membership.network.maxGuilds) {
+      return c.json({ error: `Limite atteinte (${membership.network.maxGuilds} serveurs max).` }, 400);
+    }
+
+    const already = await prisma.guildNetworkMember.findFirst({ where: { guildId: targetGuildId } });
+    if (already) {
+      return c.json({ error: 'Ce serveur appartient déjà à un réseau.' }, 409);
+    }
+
+    const targetAccess = await resolveDashboardAccess(client, targetGuildId, userId);
+    if (!targetAccess.canManageSettings) {
+      return c.json({ error: 'Vous devez administrer le serveur à rattacher.' }, 403);
+    }
+
+    // Chaque sous-serveur doit lui aussi avoir une offre payante (Plus, Pro, Ultimate ou sur mesure).
+    if ((await getGuildPlan(targetGuildId)) === 'FREE') {
+      return c.json({ error: 'Le serveur à rattacher doit avoir l’offre Plus (ou sur mesure).' }, 402);
+    }
+
+    // La fusion doit précéder le rattachement : ensuite, la redirection s'applique.
+    const primary = await prisma.guildNetworkMember.findFirst({
+      where: { networkId: membership.networkId, role: 'PRIMARY' },
+      select: { guildId: true },
+    });
+    const merge = mode === 'merge' && primary
+      ? await mergeGuildIntoPrimary(targetGuildId, primary.guildId)
+      : null;
+
+    await prisma.guildNetworkMember.create({
+      data: {
+        networkId: membership.networkId,
+        guildId: targetGuildId,
+        role: 'MEMBER',
+        addedById: userId,
+      },
+    });
+    invalidateNetworkScope();
+
+    return c.json({ ok: true, mode, merge }, 201);
+  });
+
+  router.delete(`${GUARDED}/network/guilds/:targetGuildId`, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const targetGuildId = c.req.param('targetGuildId')!;
+    const membership = await prisma.guildNetworkMember.findFirst({ where: { guildId } });
+    if (!membership) return c.json({ error: 'Réseau introuvable.' }, 404);
+    if (targetGuildId === guildId) {
+      return c.json({ error: 'Impossible de retirer le serveur principal.' }, 400);
+    }
+
+    await prisma.guildNetworkMember.deleteMany({
+      where: { networkId: membership.networkId, guildId: targetGuildId },
+    });
+    invalidateNetworkScope();
+    return c.json({ ok: true });
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Vue d'ensemble : tous les serveurs que l'utilisateur paye
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Hors `GUARDED` : elle ne dépend d'aucun serveur, seulement du payeur
+   * (`billingOwnerId`) ; on ne liste donc que ce que l'appelant a lui-même engagé.
+   * Les montants sont ceux du catalogue : un code de parrainage ou une remise
+   * Stripe n'y apparaît pas (shortcut: lire l'abonnement Stripe si on veut le réel).
+   */
+  router.get('/api/dashboard/billing/overview', requireAuth, async (c) => {
+    const userId = c.var.auth.userId;
+    const rows = await prisma.guild.findMany({
+      where: {
+        billingOwnerId: userId,
+        OR: [{ plan: { not: 'FREE' } }, { stripeSubscriptionId: { not: null } }],
+      },
+      select: {
+        id: true,
+        plan: true,
+        stripePriceId: true,
+        stripeSubscriptionStatus: true,
+        stripeCurrentPeriodEnd: true,
+        stripeCancelAtPeriodEnd: true,
+        accessExpiresAt: true,
+        stripeCustomerId: true,
+      },
+    });
+
+    // Le réseau est un plus : si ses tables manquent, la liste doit quand même s'afficher.
+    const networkOf = new Map<string, { name: string; role: string }>();
+    try {
+      const memberships = await prisma.guildNetworkMember.findMany({
+        where: { guildId: { in: rows.map((r) => r.id) } },
+        select: { guildId: true, role: true, network: { select: { name: true } } },
+      });
+      for (const m of memberships) networkOf.set(m.guildId, { name: m.network.name, role: m.role });
+    } catch (err) {
+      logger.warn('Billing', 'Réseaux illisibles dans la vue d\'ensemble :', err);
+    }
+
+    let totalMonthlyCents = 0;
+    const guilds = rows.map((row) => {
+      const plan = normalizePlanKey(row.plan);
+      const live = LIVE_STATUSES.has(row.stripeSubscriptionStatus ?? '');
+      const interval = row.stripePriceId ? planForPriceId(row.stripePriceId)?.interval ?? null : null;
+      // Rien n'est débité sans abonnement Stripe en cours (cadeau, accès offert).
+      const amountCents = live && interval ? getPlanDefinition(plan).displayPriceCents?.[interval] ?? 0 : 0;
+      const monthlyCents = interval === 'year' ? Math.round(amountCents / 12) : amountCents;
+      // Une résiliation demandée ne reviendra pas : elle ne compte plus dans le mensuel.
+      if (!row.stripeCancelAtPeriodEnd) totalMonthlyCents += monthlyCents;
+      const cached = client.guilds.cache.get(row.id);
+      return {
+        guildId: row.id,
+        name: cached?.name ?? row.id,
+        iconUrl: cached?.iconURL({ size: 64, extension: 'png' }) ?? null,
+        plan,
+        planName: getPlanDefinition(plan).name,
+        status: row.stripeSubscriptionStatus ?? null,
+        interval,
+        amountCents,
+        currentPeriodEnd: row.stripeCurrentPeriodEnd?.toISOString() ?? null,
+        cancelAtPeriodEnd: row.stripeCancelAtPeriodEnd,
+        accessExpiresAt: row.accessExpiresAt?.toISOString() ?? null,
+        network: networkOf.get(row.id) ?? null,
+        // Factures et résiliation restent accessibles par le portail, même
+        // quand le serveur ne s'ouvre plus dans le dashboard.
+        hasPortal: Boolean(row.stripeCustomerId),
+      };
+    });
+
+    guilds.sort((a, b) => a.name.localeCompare(b.name));
+    return c.json({ guilds, totalMonthlyCents });
+  });
+
+  /**
+   * Portail Stripe d'un serveur que l'appelant paie, hors `GUARDED` : un bot
+   * retiré du serveur, ou un payeur qui l'a quitté, ne doit pas l'empêcher de
+   * consulter ses factures ni de résilier. Seul le payeur y a droit ; tout
+   * autre compte reçoit la même réponse qu'un serveur inconnu.
+   */
+  const OWNED_PORTAL = '/api/dashboard/billing/owned/:guildId/portal';
+  router.use(OWNED_PORTAL, rateLimit(dashboardSensitiveRateLimiter, 10, 60 * 1000));
+  router.post(OWNED_PORTAL, requireAuth, async (c) => {
+    if (!isBillingEnabled()) return c.json({ error: 'Facturation non configurée sur cette instance.' }, 503);
+
+    const guildId = c.req.param('guildId');
+    const guild = await prisma.guild.findUnique({
+      where: { id: guildId },
+      select: { billingOwnerId: true, stripeCustomerId: true },
+    });
+    if (!guild?.stripeCustomerId || guild.billingOwnerId !== c.var.auth.userId) {
+      return c.json({ error: "Aucun abonnement à ton nom sur ce serveur." }, 404);
+    }
+
+    try {
+      const url = await createPortalSession(guildId, guild.stripeCustomerId);
+      return c.json({ url }, 200);
+    } catch (err) {
+      logger.error('Billing', `Ouverture du portail impossible pour ${guildId}:`, err);
+      throw new HTTPException(502, { message: "Stripe n'a pas pu ouvrir le portail client." });
+    }
   });
 
   return router;

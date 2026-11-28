@@ -2,6 +2,7 @@ import { type Client, type Guild, type GuildMember, type Message, type TextChann
 import { createCanvas, loadImage, type Image } from '@napi-rs/canvas';
 import { fetchExternal } from '../../utils/http.js';
 import crypto from 'node:crypto';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { notifyJoinBlocked } from '../notifications/notifyService.js';
 import { logger } from '../../utils/logger.js';
@@ -471,6 +472,12 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
       await restorePersistedRoles(message.member, config).catch((err) => {
         logger.error('Captcha', `Restauration des rôles impossible pour ${message.author.id}`, err);
       });
+      kotboEventBus.publish('verification:passed', {
+        guildId: message.guild.id,
+        userId: message.author.id,
+        method: 'CAPTCHA',
+        timestamp: Date.now(),
+      });
     }
 
     // Le membre a bien répondu : lui annoncer une réussite alors qu'il n'a rien
@@ -586,7 +593,8 @@ export async function expireOverdueCaptchaSessions(client: Client): Promise<void
   // entendu son code. L'expulser pour un délai qu'il ne maîtrise pas ferait de
   // la file d'attente une machine à sanctionner les membres légitimes.
   const overdue = await prisma.captchaSession.findMany({
-    where: { status: 'PENDING', awaitingTurn: false, expiresAt: { lte: new Date() } },
+    // Ce shard seul : expirée par un autre, sans expulsion ni retrait de rôle, la session bloquerait le membre.
+    where: { status: 'PENDING', awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: [...client.guilds.cache.keys()] } },
     take: 100,
   });
 

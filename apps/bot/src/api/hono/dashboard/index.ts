@@ -16,6 +16,10 @@ import { createGeneralRouter, createGuildGeneralRouter } from '../../routes/dash
 import { createLeadershipRouter } from '../../routes/dashboard/leadership.js';
 import { createStaffRouter } from '../../routes/dashboard/leadership/staff.js';
 import { createTutoringRouter } from '../../routes/dashboard/leadership/tutoring.js';
+import { createWellbeingRouter } from '../../routes/dashboard/leadership/wellbeing.js';
+import { createWellbeingNetworkRouter } from '../../routes/dashboard/leadership/wellbeingNetwork.js';
+import { createWellbeingProfilesRouter } from '../../routes/dashboard/leadership/wellbeingProfiles.js';
+import { createMemberCaseLayoutsRouter } from '../../routes/dashboard/leadership/memberCaseLayouts.js';
 import { createDoingListsRouter } from '../../routes/dashboard/doingLists.js';
 import { createRecruitmentRouter } from '../../routes/dashboard/recruitment.js';
 import { createCustomBotRouter } from '../../routes/dashboard/customBot.js';
@@ -45,6 +49,7 @@ import { createVerificationModuleRouter } from '../../routes/dashboard/modules/v
 import { createChannelLinksRouter } from '../../routes/dashboard/channelLinks.js';
 import { createDropsRouter } from '../../routes/dashboard/drops.js';
 import { createCustomFormsRouter } from '../../routes/dashboard/customForms.js';
+import { createPublicThemeRouter } from '../../routes/dashboard/publicTheme.js';
 import { createStaffServerRouter } from '../../routes/dashboard/staffServer.js';
 import { createRecruitmentFormsRouter } from '../../routes/dashboard/recruitmentForms.js';
 import { createMessageLogsRouter } from '../../routes/dashboard/messageLogs.js';
@@ -70,8 +75,10 @@ import { createSimulationRouter } from '../../routes/dashboard/simulation.js';
 import { createSeasonsRouter } from '../../routes/dashboard/seasons.js';
 import { createTelemetryRouter } from '../../routes/dashboard/telemetry.js';
 import { createNotificationInboxRouter } from '../../routes/dashboard/notificationInbox.js';
+import { createUpdatesRouter } from '../../routes/dashboard/updates.js';
 import { createMemberProfileRouter } from '../../routes/dashboard/memberProfile.js';
 import { createAutomodSimulationRouter } from '../../routes/dashboard/automodSimulation.js';
+import { createDiscordAutomodRouter } from '../../routes/dashboard/discordAutomod.js';
 import { createSetupRouter } from '../../routes/dashboard/setup.js';
 import { createLogsRouter } from '../../routes/dashboard/modules/logs.js';
 import { createNotificationsRouter } from '../../routes/dashboard/modules/notifications.js';
@@ -126,10 +133,12 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createLogsRouter(client));
   router.route('/', createSetupRouter(client));
   router.route('/', createAutomodSimulationRouter(client));
+  router.route('/', createDiscordAutomodRouter(client));
   router.route('/', createMemberProfileRouter(client));
   // Hors serveur : session seule, sans garde de guilde.
   router.route('/', createTelemetryRouter(client));
   router.route('/', createNotificationInboxRouter(client));
+  router.route('/', createUpdatesRouter());
   router.route('/', createSeasonsRouter(client));
   router.route('/', createSimulationRouter(client));
   router.route('/', createWelcomeExperimentsRouter(client));
@@ -154,6 +163,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createRecruitmentFormsRouter(client));
   router.route('/', createStaffServerRouter(client));
   router.route('/', createCustomFormsRouter(client));
+  router.route('/', createPublicThemeRouter(client));
   router.route('/', createDropsRouter(client));
   router.route('/', createChannelLinksRouter(client));
   router.route('/', createVerificationModuleRouter(client));
@@ -183,6 +193,10 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createRecruitmentRouter(client));
   router.route('/', createDoingListsRouter(client));
   router.route('/', createTutoringRouter(client));
+  router.route('/', createWellbeingRouter(client));
+  router.route('/', createWellbeingNetworkRouter(client));
+  router.route('/', createWellbeingProfilesRouter(client));
+  router.route('/', createMemberCaseLayoutsRouter(client));
   router.route('/', createStaffRouter(client));
   router.route('/', createLeadershipRouter(client));
   router.route('/', createGeneralRouter(client));

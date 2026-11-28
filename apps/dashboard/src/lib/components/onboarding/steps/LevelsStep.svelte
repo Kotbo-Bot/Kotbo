@@ -44,6 +44,7 @@
   import DiscordPreview from '../DiscordPreview.svelte';
   import DiscordEmbed from '../DiscordEmbed.svelte';
   import Papicon from '../../Papicon.svelte';
+  import SearchableSelect from '../../SearchableSelect.svelte';
   import WizardShell from '../WizardShell.svelte';
 
   import { errorMessage } from '@kotbo/shared';
@@ -157,7 +158,7 @@
         icon={entry.icon}
         selected={rhythm === entry.key}
         badge={entry.key === 'standard' ? m.obx_recommended() : undefined}
-        onclick={() => { wizard.answer({ rhythm: entry.key }); celebrateStep(); }}
+        onclick={() => { wizard.answer({ rhythm: entry.key }) }}
       />
     {/each}
   </div>
@@ -197,7 +198,7 @@
             pitch={entry.pitch}
             icon={entry.icon}
             selected={ladderKey === entry.key}
-            onclick={() => { ladderKey = entry.key; celebrateStep(); }}
+            onclick={() => { ladderKey = entry.key }}
           />
         {/each}
       </div>
@@ -210,7 +211,7 @@
               type="button"
               role="radio"
               aria-checked={count === option}
-              onclick={() => { count = option; celebrateStep(); }}
+              onclick={() => { count = option }}
               class="min-w-13 rounded-xl border px-3.5 py-2 text-body-sm font-semibold tabular-nums transition
                      focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40
                      {count === option
@@ -241,16 +242,20 @@
               </span>
               {m.obx_lv_level({ level })}
             </span>
-            <select
-              bind:value={rewards[level]}
-              aria-label={m.obx_lv_reward_aria({ level })}
-              class="flex-1 min-w-0 rounded-lg border border-field-border bg-surface-container-lowest/60 px-3 py-1.5 text-body-sm text-on-surface focus:outline-none focus:border-primary/50"
-            >
-              <option value={undefined}>{m.obx_lv_no_role()}</option>
-              {#each roles as role (role.id)}
-                <option value={role.id}>@{role.name}</option>
-              {/each}
-            </select>
+            <label for="level-reward-{level}" class="sr-only">{m.obx_lv_reward_aria({ level })}</label>
+            <SearchableSelect
+              id="level-reward-{level}"
+              value={rewards[level] || null}
+              options={roles.map((role) => ({
+                id: role.id,
+                name: `@${role.name}`,
+                color: role.color === '#000000' ? null : role.color,
+              }))}
+              placeholder={m.obx_lv_no_role()}
+              className="flex-1 min-w-0"
+              showId={false}
+              onchange={(next) => (rewards[level] = next ?? '')}
+            />
           </div>
         {/each}
       </div>
@@ -304,7 +309,7 @@
     <button
       type="button"
       onclick={skip}
-      class="text-body-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+      class="btn btn-ghost"
     >
       {m.obx_skip()}
     </button>
@@ -312,7 +317,7 @@
       type="button"
       onclick={apply}
       disabled={onboardingData.busy}
-      class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40"
+      class="btn btn-primary"
     >
       {onboardingData.busy ? m.obx_saving() : m.obx_lv_apply()}
       <Papicon icon="ChevronRight" size={15} />

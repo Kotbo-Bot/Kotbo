@@ -15,8 +15,10 @@
   import { channelDetailsModal } from "./lib/stores/channelDetailsModal.svelte";
   import { serverDetailsModal } from "./lib/stores/serverDetailsModal.svelte";
   import { memberCaseModal } from "./lib/stores/memberCaseModal.svelte";
+  import { staff } from "./lib/components/staff/staffStore.svelte";
   import ToastContainer from "./lib/components/ToastContainer.svelte";
   import BackendDownBanner from "./lib/components/BackendDownBanner.svelte";
+  import InstanceBlockedBanner from "./lib/components/InstanceBlockedBanner.svelte";
   import GlobalConfirmDialog from "./lib/components/GlobalConfirmDialog.svelte";
   import GlobalNoticeModal from "./lib/components/GlobalNoticeModal.svelte";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
@@ -101,6 +103,9 @@
       $router.path.startsWith("/sanction-evidence/") ||
       $router.path.startsWith("/form/") ||
       $router.path.startsWith("/appeal/") ||
+      // Formulaire de support et boutique : ouverts sans compte Discord.
+      $router.path.startsWith("/support/") ||
+      $router.path.startsWith("/boutique/") ||
       $router.path.startsWith("/verify/"),
   );
 
@@ -237,8 +242,10 @@
     if (path.startsWith("/social-networks")) return "social_networks";
     if (path.startsWith("/backups")) return "settings";
     if (path.startsWith("/schedules")) return "settings";
+    if (path.startsWith("/public-pages")) return "settings";
     if (path.startsWith("/mcp-settings")) return "settings";
     if (path.startsWith("/webhooks")) return "settings";
+    if (path.startsWith("/network")) return "settings";
     if (path.startsWith("/fun")) return "fun";
     if (path.startsWith("/channel-health")) return "channel_health";
     if (path.startsWith("/channel-links")) return "channel_links";
@@ -300,7 +307,7 @@
   const ADMIN_ROUTES = [
     "/management", "/modules", "/server-template", "/setup",
     "/migration", "/campaigns", "/module-settings", "/alerts",
-    "/command-access", "/backups", "/schedules", "/mcp-settings", "/webhooks",
+    "/command-access", "/backups", "/schedules", "/public-pages", "/mcp-settings", "/webhooks", "/network",
     "/custom-bot", "/automations", "/staff-management", "/channels-management",
   ];
 
@@ -698,6 +705,18 @@
         props={(meta) => ({ guildId: meta.params.guildId })}
       />
       <LazyRoute
+        path="/support/track/:token"
+        load={() => import("./pages/PublicTicketForm.svelte")}
+      />
+      <LazyRoute
+        path="/support/:guildId"
+        load={() => import("./pages/PublicTicketForm.svelte")}
+      />
+      <LazyRoute
+        path="/boutique/:guildId"
+        load={() => import("./pages/PublicShop.svelte")}
+      />
+      <LazyRoute
         path="/verify/:guildId/:token"
         load={() => import("./pages/Verify.svelte")}
         props={(meta) => ({ guildId: meta.params.guildId, token: meta.params.token })}
@@ -815,6 +834,10 @@
               load={() => import("./pages/admin/Shards.svelte")}
             />
             <LazyRoute
+              path="/admin/messages"
+              load={() => import("./pages/admin/MessageSearch.svelte")}
+            />
+            <LazyRoute
               path="/admin/security"
               load={() => import("./pages/admin/Security.svelte")}
             />
@@ -880,6 +903,10 @@
               load={() => import("./pages/admin/Audit.svelte")}
             />
             <LazyRoute
+              path="/admin/feedback"
+              load={() => import("./pages/admin/Feedback.svelte")}
+            />
+            <LazyRoute
               path="/admin/sites"
               load={() => import("./pages/admin/Sites.svelte")}
             />
@@ -902,6 +929,9 @@
               path="/"
               load={() => import("./pages/Home.svelte")}
             />
+            <Route path="/onboarding">
+              <div use:navigate={"/"}></div>
+            </Route>
 
             <LazyRoute
               path="/analytics/*"
@@ -1036,6 +1066,10 @@
                 load={() => import("./pages/Schedules.svelte")}
               />
               <LazyRoute
+                path="/public-pages"
+                load={() => import("./pages/PublicPagesAppearance.svelte")}
+              />
+              <LazyRoute
                 path="/mcp-settings"
                 load={() => import("./pages/MCPSettings.svelte")}
               />
@@ -1108,6 +1142,10 @@
               load={() => import("./pages/Billing.svelte")}
             />
             <LazyRoute
+              path="/network"
+              load={() => import("./pages/Network.svelte")}
+            />
+            <LazyRoute
               path="/channel-links"
               load={() => import("./pages/ChannelLinks.svelte")}
             />
@@ -1171,8 +1209,16 @@
               load={() => import("./pages/Notifications.svelte")}
             />
             <LazyRoute
+              path="/updates"
+              load={() => import("./pages/Updates.svelte")}
+            />
+            <LazyRoute
               path="/tutoring/*"
               load={() => import("./pages/Tutoring.svelte")}
+            />
+            <LazyRoute
+              path="/wellbeing"
+              load={() => import("./pages/Wellbeing.svelte")}
             />
             <LazyRoute
               path="/doing-lists"
@@ -1289,6 +1335,18 @@
               load={() => import("./pages/UserSettings.svelte")}
             />
 
+            <!-- Retirés en v10.0 : un ancien lien explique au lieu d'une 404. -->
+            <LazyRoute
+              path="/partnerships/*"
+              load={() => import("./pages/RetiredFeature.svelte")}
+              props={() => ({ feature: "partnerships" })}
+            />
+            <LazyRoute
+              path="/daily-algo/*"
+              load={() => import("./pages/RetiredFeature.svelte")}
+              props={() => ({ feature: "daily_algo" })}
+            />
+
             <!-- Fallback for authenticated users -->
             <Route fallback>
               <NotFound />
@@ -1317,6 +1375,7 @@
 {/if}
 
 <BackendDownBanner />
+<InstanceBlockedBanner />
 <ToastContainer />
 <GlobalConfirmDialog />
 <GlobalNoticeModal />
@@ -1347,6 +1406,13 @@
   {#await import("./lib/components/MemberCaseModalHost.svelte") then module}
     {@const MemberCaseModalHost = module.default}
     <MemberCaseModalHost />
+  {/await}
+{/if}
+
+{#if staff.dialogs.addMember || staff.dialogs.warn || staff.dialogs.blacklist || staff.dialogs.grades || staff.dialogs.settings}
+  {#await import("./lib/components/staff/StaffDialogs.svelte") then module}
+    {@const StaffDialogs = module.default}
+    <StaffDialogs />
   {/await}
 {/if}
 

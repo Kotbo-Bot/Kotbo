@@ -34,6 +34,8 @@ export type SanctionItem = {
   moderatorTag: string;
   reason: string;
   durationSeconds: number | null;
+  /** Gravite d'un warn ; 0 = rappel, qui ne compte dans aucun seuil. */
+  weight: number;
   expiresAt: string | null;
   createdAt: string;
   resolvedAt: string | null;
@@ -263,7 +265,7 @@ export type MemberCaseServerTag = {
 export type MemberCaseVerificationEntry = {
   id: string;
   status: 'PENDING' | 'VERIFIED' | 'FLAGGED' | 'EXPIRED';
-  level: 'LOW' | 'MEDIUM' | 'HIGH';
+  level: 'LINK' | 'LOW' | 'MEDIUM' | 'HIGH';
   requestedAt: string;
   verifiedAt: string | null;
   expiresAt: string | null;

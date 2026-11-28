@@ -1,6 +1,6 @@
 <script lang="ts">
   import { explainDisabled } from '../lib/actions/explainDisabled';
-  import { channelDisplayName } from '../lib/channelUtils';
+  import { channelDisplayName, exemptionOptions } from '../lib/channelUtils';
   import { m } from '../lib/i18n';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { router } from 'tinro';
@@ -14,12 +14,14 @@
   import ModulePage from '../lib/components/ModulePage.svelte';
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
+  import { HATE_SYMBOLS } from '@kotbo/shared';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import AntiSpamPanel from '../lib/components/AntiSpamPanel.svelte';
   import RuleSimulator from '../lib/components/automod/RuleSimulator.svelte';
   import EmojiBansPanel from '../lib/components/automod/EmojiBansPanel.svelte';
+  import { hasUnsavedAutoModChanges, parseListLines } from '../lib/components/automod/automodDirty';
   import Button from '../lib/components/ui/Button.svelte';
   import type { SimulatedRule, SimulatedRuleKind } from '../lib/api';
   import {
@@ -48,6 +50,7 @@
   let isOwner = $state(false);
 
   const availableChannels = $derived(dashboardStore.state.discordChannels || []);
+  const availableCategories = $derived(dashboardStore.state.discordCategories || []);
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
 
   let config = $state({
@@ -69,7 +72,12 @@
     linksEnabled: false,
     linksAction: 'DELETE_AND_WARN',
     linksWhitelist: [] as string[],
+    linksLevel: 1,
+    discordRulesWarn: false,
 
+    hateSymbolsEnabled: false,
+    hateSymbolsAction: 'DELETE_AND_WARN',
+    hateSymbolsAllowed: [] as string[],
     capsEnabled: false,
     capsThresholdPercent: 80,
     capsMinLength: 10,
@@ -125,6 +133,14 @@
     bypassChannels: [] as string[]
   });
 
+  const HATE_SYMBOL_LABELS: Record<string, () => string> = {
+    swastika: () => m.am_hate_sym_swastika(),
+    manji: () => m.am_hate_sym_manji(),
+    svasti_tibetan: () => m.am_hate_sym_svasti_tibetan(),
+    ss_runes: () => m.am_hate_sym_ss_runes(),
+    ss_lightning: () => m.am_hate_sym_ss_lightning(),
+  };
+
   // Snapshot of last-saved state
   let savedConfig = $state(JSON.parse(JSON.stringify({
     discordAutoModEnabled: true,
@@ -132,7 +148,8 @@
     spamGroupSlowmodeEnabled: false, spamGroupSlowmodeSeconds: 10, spamGroupSlowmodeMinutes: 5,
     preventiveSlowmodeEnabled: false, preventiveSlowmodeMsgThreshold: 15, preventiveSlowmodeMinUsers: 3,
     preventiveSlowmodeWindowSec: 10, preventiveSlowmodeSeconds: 5, preventiveSlowmodeMinutes: 5,
-    linksEnabled: false, linksAction: 'DELETE_AND_WARN', linksWhitelist: [],
+    linksEnabled: false, linksAction: 'DELETE_AND_WARN', linksWhitelist: [], linksLevel: 1, discordRulesWarn: false,
+    hateSymbolsEnabled: false, hateSymbolsAction: 'DELETE_AND_WARN', hateSymbolsAllowed: [],
     capsEnabled: false, capsThresholdPercent: 80, capsMinLength: 10,
     emojisEnabled: false, emojisLimit: 10,
     mentionsEnabled: false, mentionsLimit: 5,
@@ -148,7 +165,13 @@
   })));
 
   $effect(() => {
-    const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig);
+    const dirty = hasUnsavedAutoModChanges(config, savedConfig, {
+      linksWhitelist: whitelistInput,
+      customWords: customWordsInput,
+      customWordsAllowList: customWordsAllowInput,
+      profanityAllowList: profanityAllowInput,
+      inviteFilterAllowedGuilds: inviteAllowedGuildsInput,
+    });
     if (dirty && canManageSettings) {
       untrack(() => {
         unsavedChanges.register({
@@ -157,11 +180,7 @@
           onSave: () => handleSave(),
           onReset: () => {
             config = JSON.parse(JSON.stringify(savedConfig));
-            whitelistInput = config.linksWhitelist.join('\n');
-            customWordsInput = (config.customWords || []).join('\n');
-            customWordsAllowInput = (config.customWordsAllowList || []).join('\n');
-            profanityAllowInput = (config.profanityAllowList || []).join('\n');
-            inviteAllowedGuildsInput = (config.inviteFilterAllowedGuilds || []).join('\n');
+            syncListInputs();
           }
         });
       });
@@ -187,6 +206,14 @@
   let antiBotBypassInput = $state('');
   let selectedAdminLockSecurityRole = $state('');
 
+  function syncListInputs() {
+    whitelistInput = (config.linksWhitelist || []).join('\n');
+    customWordsInput = (config.customWords || []).join('\n');
+    customWordsAllowInput = (config.customWordsAllowList || []).join('\n');
+    profanityAllowInput = (config.profanityAllowList || []).join('\n');
+    inviteAllowedGuildsInput = (config.inviteFilterAllowedGuilds || []).join('\n');
+  }
+
   onMount(async () => {
     loading = true;
     try {
@@ -195,11 +222,7 @@
       if (res && res.config) {
         config = res.config;
         savedConfig = JSON.parse(JSON.stringify(res.config));
-        whitelistInput = config.linksWhitelist.join('\n');
-        customWordsInput = (config.customWords || []).join('\n');
-        customWordsAllowInput = (config.customWordsAllowList || []).join('\n');
-        profanityAllowInput = (config.profanityAllowList || []).join('\n');
-        inviteAllowedGuildsInput = (config.inviteFilterAllowedGuilds || []).join('\n');
+        syncListInputs();
         if (res.isOwner) isOwner = true;
       }
     } catch (err) {
@@ -212,16 +235,11 @@
   async function handleSave(): Promise<boolean> {
     if (!canManageSettings) return false;
 
-    config.linksWhitelist = whitelistInput
-      .split('\n').map(d => d.trim().toLowerCase()).filter(d => d.length > 0);
-    config.customWords = customWordsInput
-      .split('\n').map(w => w.trim().toLowerCase()).filter(w => w.length > 0);
-    config.customWordsAllowList = customWordsAllowInput
-      .split('\n').map(w => w.trim().toLowerCase()).filter(w => w.length > 0);
-    config.profanityAllowList = profanityAllowInput
-      .split('\n').map(w => w.trim().toLowerCase()).filter(w => w.length > 0);
-    config.inviteFilterAllowedGuilds = inviteAllowedGuildsInput
-      .split('\n').map(g => g.trim()).filter(g => g.length > 0);
+    config.linksWhitelist = parseListLines(whitelistInput, true);
+    config.customWords = parseListLines(customWordsInput, true);
+    config.customWordsAllowList = parseListLines(customWordsAllowInput, true);
+    config.profanityAllowList = parseListLines(profanityAllowInput, true);
+    config.inviteFilterAllowedGuilds = parseListLines(inviteAllowedGuildsInput, false);
     let success = false;
     let syncWarning: string | null = null;
     await actionState.run(async () => {
@@ -230,6 +248,8 @@
         if (!res || !res.config) throw new Error(m.am_err_save_automod());
         config = res.config;
         savedConfig = JSON.parse(JSON.stringify(res.config));
+        // Les textarea reprennent les listes normalisées par l'enregistrement.
+        syncListInputs();
         syncWarning = res.syncWarning ?? null;
       }
 
@@ -273,7 +293,9 @@
 
   function getChannelName(channelId: string) {
     const chan = availableChannels.find(c => c.id === channelId);
-    return chan ? `#${chan.name}` : channelId;
+    if (chan) return `#${chan.name}`;
+    const category = availableCategories.find(c => c.id === channelId);
+    return category ? category.name.toUpperCase() : channelId;
   }
 
   function addAntiBotBypassUser() {
@@ -591,8 +613,19 @@
                   {/if}
                 </div>
 
+                <div class="space-y-2">
+                  <label for="linksLevel" class="text-xs font-semibold text-on-surface-variant ml-2">{m.am_links_level_label()}</label>
+                  <input id="linksLevel" type="range" min="0" max="2" step="1" bind:value={config.linksLevel} class="w-full accent-primary" disabled={!canManageSettings} />
+                  <div class="flex justify-between text-2xs text-on-surface-variant px-1">
+                    <span>{m.am_links_level_0()}</span><span>{m.am_links_level_1()}</span><span>{m.am_links_level_2()}</span>
+                  </div>
+                  <p class="text-2xs text-on-surface-variant ml-2">
+                    {config.linksLevel === 0 ? m.am_links_level_0_hint() : config.linksLevel === 2 ? m.am_links_level_2_hint() : m.am_links_level_1_hint()}
+                  </p>
+                </div>
+
                 <div class="space-y-1.5">
-                  <label for="whitelist" class="text-xs font-semibold text-on-surface-variant ml-2">{m.am_links_whitelist_label()}</label>
+                  <label for="whitelist"class="text-xs font-semibold text-on-surface-variant ml-2">{m.am_links_whitelist_label()}</label>
                   <textarea 
                     id="whitelist"
                     bind:value={whitelistInput} 
@@ -601,6 +634,66 @@
                     disabled={!canManageSettings}
                   ></textarea>
                 </div>
+              </div>
+            {/if}
+          </section>
+
+          <!-- Symboles haineux (liste prédéfinie, #22) -->
+          <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">
+            <div class="flex items-center justify-between border-b border-outline-variant/15 pb-4">
+              <div>
+                <h3 class="text-lg font-semibold flex items-center gap-3">
+                  <Papicon icon="shield" size={20} class="text-error" />
+                  {m.am_hate_title()}
+                </h3>
+                <p class="text-xs text-on-surface-variant mt-1">{m.am_hate_desc()}</p>
+              </div>
+              <ToggleSwitch
+                checked={config.hateSymbolsEnabled}
+                onToggle={(v: boolean) => config.hateSymbolsEnabled = v}
+                disabled={!canManageSettings}
+              />
+            </div>
+
+            {#if config.hateSymbolsEnabled}
+              <div class="space-y-4 animate-in fade-in duration-300">
+                <div class="space-y-1.5">
+                  <label for="hateSymbolsAction" class="text-xs font-semibold text-on-surface-variant ml-2">{m.am_action_label()}</label>
+                  <select
+                    id="hateSymbolsAction"
+                    bind:value={config.hateSymbolsAction}
+                    class="w-full bg-surface-container-high/45 border border-field-border rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    disabled={!canManageSettings}
+                  >
+                    <option value="DELETE_AND_WARN">{m.am_action_delete_warn()}</option>
+                    <option value="DELETE_ONLY">{m.am_action_delete_silent()}</option>
+                    <option value="TIMEOUT">{m.am_action_block_timeout()}</option>
+                  </select>
+                </div>
+
+                <fieldset class="space-y-2">
+                  <legend class="text-xs font-semibold text-on-surface-variant ml-2">{m.am_hate_allowed_label()}</legend>
+                  <p class="text-2xs text-on-surface-variant ml-2">{m.am_hate_allowed_hint()}</p>
+                  {#each HATE_SYMBOLS as symbol (symbol.id)}
+                    <label class="flex items-center gap-3 rounded-lg border border-outline-variant/20 px-3 py-2 text-sm text-on-surface">
+                      <input
+                        type="checkbox"
+                        checked={!config.hateSymbolsAllowed.includes(symbol.id)}
+                        onchange={(e) => {
+                          config.hateSymbolsAllowed = e.currentTarget.checked
+                            ? config.hateSymbolsAllowed.filter((id) => id !== symbol.id)
+                            : [...config.hateSymbolsAllowed, symbol.id];
+                        }}
+                        disabled={!canManageSettings}
+                      />
+                      <span class="w-10 text-center text-base" aria-hidden="true">{symbol.sample}</span>
+                      <span class="flex-1">
+                        {HATE_SYMBOL_LABELS[symbol.id]?.() ?? symbol.label}
+                        {#if symbol.religious}<span class="block text-2xs text-on-surface-variant">{m.am_hate_religious()}</span>{/if}
+                      </span>
+                    </label>
+                  {/each}
+                </fieldset>
               </div>
             {/if}
           </section>
@@ -806,6 +899,13 @@
 
     {:else if activeTab === 'discord'}
       <div class="space-y-6 animate-in fade-in duration-300">
+        <label class="flex items-start gap-3 bg-surface-container-low/40 p-4 rounded-xl border border-outline-variant/20 text-body-sm">
+          <input type="checkbox" class="mt-0.5" bind:checked={config.discordRulesWarn} disabled={!canManageSettings} />
+          <span>
+            <span class="font-semibold text-on-surface">{m.dam_warn_label()}</span>
+            <span class="block text-on-surface-variant">{m.dam_warn_hint()}</span>
+          </span>
+        </label>
         <!-- Native Discord AutoMod Header -->
         <div class="bg-surface-container-low/40 p-6 rounded-xl border border-outline-variant/20 flex flex-col md:flex-row md:items-center gap-4">
           <div class="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center text-primary shrink-0">
@@ -1421,7 +1521,7 @@
                     <SearchableSelect 
                       id="bypassChanSelect"
                       bind:value={selectedBypassChannel} 
-                      options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
+                      options={exemptionOptions(availableChannels, availableCategories)} 
                       placeholder={m.am_add_channel_placeholder()} 
                       className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-primary/20 transition-all"
                     />

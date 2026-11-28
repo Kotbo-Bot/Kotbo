@@ -21,7 +21,11 @@
   import { onboardingData } from '../../../stores/onboardingData.svelte';
   import { activateGuildWithCode, completeOnboarding, startCheckout } from '../../../api';
   import type { BillingInterval } from '../../../api/billing';
-  import KotboMark from '../KotboMark.svelte';
+  import { trackOf, type TrackKey } from '../../../onboarding';
+  import { onMount } from 'svelte';
+  import RecapSummary from '../RecapSummary.svelte';
+  import { applyExpress } from '../../../onboarding/quickSetup';
+  import { settleSaves } from '../../../onboarding/backgroundSave';
   import Papicon from '../../Papicon.svelte';
   import WizardShell from '../WizardShell.svelte';
 
@@ -67,18 +71,9 @@
   }
 
   const billing = $derived(onboardingData.billing);
-  const selectedGuild = $derived(
-    authStore.guilds.find((guild) => guild.id === authStore.selectedGuildId)
-  );
-  const guildIconUrl = $derived(
-    selectedGuild?.icon
-      ? `https://cdn.discordapp.com/icons/${selectedGuild.id}/${selectedGuild.icon}.png?size=128`
-      : null
-  );
-
   /** L'offre proposee, deduite de ce que l'instance sait vendre. */
   const offer = $derived(
-    billing?.plans.find((card) => card.purchasable && card.key !== 'FREE') ?? null
+    billing?.plans?.find((card) => card.purchasable && card.key !== 'FREE') ?? null
   );
 
   /**
@@ -93,8 +88,16 @@
     dashboardStore.state.onboardingCanFinishWithoutPayment === true
   );
 
-  // L'essai n'existe qu'avec un code de parrainage.
-  const trialDays = $derived(billing?.trial.available && referralCode ? billing.trial.days : 0);
+  // Essai gratuit de 15 jours offert à toute première souscription éligible.
+  const trialDays = $derived(billing?.trial?.available ? billing.trial.days : 0);
+
+  const PRO_TRACK_KEYS: TrackKey[] = ['economy', 'animation', 'staff', 'mcp', 'logs'];
+  const configuredProTracks = $derived(
+    wizard.tracks
+      .filter((key) => PRO_TRACK_KEYS.includes(key))
+      .map((key) => trackOf(key))
+      .filter((t): t is NonNullable<typeof t> => !!t),
+  );
 
   /**
    * Periodicite de l'abonnement. Le mensuel reste le choix par defaut : c'est
@@ -121,9 +124,21 @@
     return (cents / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
   }
 
+  onMount(() => {
+    if (wizard.express) applyExpress();
+  });
+
+  /** Rien ne doit se perdre en quittant le parcours (paiement compris). */
+  async function saved(): Promise<boolean> {
+    const ok = await settleSaves();
+    if (!ok) toast.error(m.onb_save_pending_failed());
+    return ok;
+  }
+
   async function goToCheckout() {
     if (onboardingData.busy || !offer) return;
     onboardingData.busy = true;
+    if (!(await saved())) { onboardingData.busy = false; return; }
     let url: string | null = null;
     try {
       url = await startCheckout(offer.key as 'PLUS' | 'PRO' | 'ULTIMATE', effectiveInterval, referralCode || undefined);
@@ -153,6 +168,7 @@
     if (onboardingData.busy) return;
     onboardingData.busy = true;
     try {
+      if (!(await saved())) return;
       await completeOnboarding();
       wizard.complete('checkout');
       // Le drapeau `onboardingRequired` vient du bot : sans relecture, la page
@@ -172,20 +188,7 @@
   lead={m.obx_co_lead()}
   {onEditTracks}
 >
-  <div class="flex items-center gap-3.5 rounded-2xl border border-primary/35 bg-primary/[0.04] px-5 py-4 mb-5">
-    {#if guildIconUrl}
-      <img src={guildIconUrl} alt="" class="w-12 h-12 rounded-2xl object-cover shrink-0" />
-    {:else}
-      <div class="w-12 h-12 rounded-2xl bg-surface-container flex items-center justify-center text-base font-bold text-on-surface-variant shrink-0">
-        {(selectedGuild?.name ?? '?').slice(0, 1).toUpperCase()}
-      </div>
-    {/if}
-    <div class="min-w-0">
-      <p class="text-[15px] font-semibold text-on-surface truncate">{selectedGuild?.name ?? m.obx_co_your_server()}</p>
-      <p class="text-xs text-on-surface-variant">{m.obx_co_configured()}</p>
-    </div>
-    <KotboMark size={28} class="ml-auto shrink-0" />
-  </div>
+  <RecapSummary />
 
   {#if billing && !billing.enabled}
     <div class="rounded-2xl border border-outline-variant/30 bg-surface-container-low/40 p-5">
@@ -257,12 +260,41 @@
         {offer.description}
       </p>
       {#if trialDays > 0}
+        <div class="mt-3 rounded-xl border border-success/30 bg-success/[0.06] px-4 py-3">
+          <p class="flex items-center gap-2 text-body-sm font-semibold text-success">
+            <Papicon icon="sparkles" size={14} class="shrink-0" />
+            <span>{m.obx_co_trial_banner({ days: trialDays })}</span>
+          </p>
+          <p class="mt-1 text-xs text-on-surface-variant leading-relaxed">
+            {m.obx_co_trial_banner_desc()}
+          </p>
+        </div>
+      {/if}
+      {#if trialDays > 0 && referralCode}
         <p class="mt-3 flex items-start gap-2 text-body-sm font-medium text-success">
           <Papicon icon="gift" size={14} class="mt-0.5 shrink-0" />
           <span>
             {m.obx_co_referral({ code: referralCode ?? '', days: trialDays, percent: REFERRAL_DISCOUNT_PERCENT })}
           </span>
         </p>
+      {/if}
+      {#if configuredProTracks.length > 0}
+        <div class="mt-4 rounded-xl border border-outline-variant/25 bg-surface-container-lowest/40 px-4 py-3">
+          <p class="text-xs font-semibold text-on-surface mb-1.5">{m.obx_co_pro_summary_title()}</p>
+          <div class="flex flex-wrap gap-1.5">
+            {#each configuredProTracks as track (track.key)}
+              <span class="inline-flex items-center gap-1 rounded-md border border-outline-variant/30 bg-surface-container-low px-2 py-0.5 text-2xs font-medium text-on-surface-variant">
+                <Papicon icon={track.icon} size={11} class="text-primary" />
+                {track.label()}
+              </span>
+            {/each}
+          </div>
+          {#if trialDays > 0}
+            <p class="mt-1.5 text-2xs text-on-surface-variant/75">
+              {m.obx_co_pro_summary_desc({ days: trialDays })}
+            </p>
+          {/if}
+        </div>
       {/if}
       <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
         <Papicon icon="lock" size={12} class="mt-0.5 shrink-0" />
@@ -315,7 +347,7 @@
         type="button"
         onclick={finishWithoutBilling}
         disabled={onboardingData.busy}
-        class="inline-flex items-center px-4 py-2.5 rounded-xl text-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors disabled:opacity-40"
+        class="btn btn-tonal"
       >
         {m.obx_co_free()}
       </button>
@@ -323,7 +355,7 @@
         type="button"
         onclick={goToCheckout}
         disabled={onboardingData.busy}
-        class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40"
+        class="btn btn-primary"
       >
         {onboardingData.busy ? m.obx_co_opening() : trialDays > 0 ? m.obx_co_trial({ days: trialDays }) : m.obx_co_start()}
         <Papicon icon="ChevronRight" size={15} />
@@ -333,7 +365,7 @@
         type="button"
         onclick={finishWithoutBilling}
         disabled={onboardingData.busy}
-        class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40"
+        class="btn btn-primary"
       >
         {m.obx_co_dashboard()}
         <Papicon icon="ChevronRight" size={15} />

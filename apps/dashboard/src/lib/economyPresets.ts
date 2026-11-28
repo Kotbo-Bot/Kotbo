@@ -1,6 +1,8 @@
+import { DEFAULT_WORK_REWARD } from '@kotbo/shared';
+
 /**
- * Prereglages d'economie : rythme des gains et de l'energie pose d'un coup,
- * sans reprendre les six champs un par un.
+ * Prereglages d'economie : rythme des gains, du travail et de l'energie pose
+ * d'un coup, sans reprendre les champs un par un.
  *
  * Un prereglage ne touche qu'au rythme. Le nom de la monnaie, son emoji et les
  * interrupteurs de modules (RPG, boutique, guildes) tiennent a l'identite du
@@ -14,6 +16,27 @@ export type EconomyPresetValues = {
   adventureCooldownMin: number;
   maxEnergy: number;
   energyRecoveryPerHour: number;
+  workRewardMin: number;
+  workRewardMax: number;
+  workLevelBonus: number;
+  workCooldownMin: number;
+  workXpReward: number;
+};
+
+/**
+ * Travail de chaque rythme, repris par les rythmes de l'onboarding. Le standard
+ * est le reglage par defaut : un serveur qui l'avait choisi avant l'arrivee du
+ * travail dans les prereglages s'y reconnait toujours.
+ */
+export type WorkPace = Pick<
+  EconomyPresetValues,
+  'workRewardMin' | 'workRewardMax' | 'workLevelBonus' | 'workCooldownMin' | 'workXpReward'
+>;
+
+export const WORK_PACES: Readonly<Record<'calm' | 'standard' | 'generous', WorkPace>> = {
+  calm: { workRewardMin: 25, workRewardMax: 60, workLevelBonus: 5, workCooldownMin: 120, workXpReward: 10 },
+  standard: { ...DEFAULT_WORK_REWARD },
+  generous: { workRewardMin: 100, workRewardMax: 200, workLevelBonus: 20, workCooldownMin: 30, workXpReward: 25 },
 };
 
 export type EconomyPreset = {
@@ -35,6 +58,7 @@ export const ECONOMY_PRESETS: readonly EconomyPreset[] = [
       adventureCooldownMin: 60,
       maxEnergy: 60,
       energyRecoveryPerHour: 5,
+      ...WORK_PACES.calm,
     },
   },
   {
@@ -48,6 +72,7 @@ export const ECONOMY_PRESETS: readonly EconomyPreset[] = [
       adventureCooldownMin: 30,
       maxEnergy: 100,
       energyRecoveryPerHour: 10,
+      ...WORK_PACES.standard,
     },
   },
   {
@@ -60,6 +85,7 @@ export const ECONOMY_PRESETS: readonly EconomyPreset[] = [
       adventureCooldownMin: 15,
       maxEnergy: 150,
       energyRecoveryPerHour: 20,
+      ...WORK_PACES.generous,
     },
   },
 ];

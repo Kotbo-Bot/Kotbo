@@ -17,6 +17,7 @@ import {
 import { SanctionType } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import { memberProfileIdentity } from '../../moderation/memberIdentityService.js';
 import type { WorkflowEffects } from './engine.js';
@@ -25,6 +26,10 @@ import { MEMBER_NOTE_MAX_LENGTH, appendAutomaticNoteLine, formatAutomaticNoteLin
 import { expectBotNickname } from './nicknameEcho.js';
 import { expectBotRoleChange } from './roleEcho.js';
 import { keepMessage, serialized } from './keptMessage.js';
+import { buildEmbedMessage } from './embedMessage.js';
+import { buildRankings } from './rankings.js';
+import { findTicketType } from './ticketTypeRef.js';
+import { infoMenuRow, parseInfoMenu } from './infoMenu.js';
 import {
   coerceToNumber,
   coerceToString,
@@ -68,6 +73,7 @@ export function toMemberValue(member: GuildMember): MemberValue {
     roleIds: [...member.roles.cache.keys()],
     accountCreatedAt: member.user.createdTimestamp ?? null,
     joinedAt: member.joinedTimestamp ?? null,
+    hasAvatar: member.user.avatar !== null,
   };
 }
 
@@ -382,6 +388,12 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
     getVariable: (name, subject) => getVariable(guild.id, name, subject),
     updateVariable: (name, subject, operation, amount) => updateVariable(guild.id, name, subject, operation, amount),
 
+    // Une panne de la base ne doit pas faire échouer une condition : score nul.
+    async getMemberRisk(userId) {
+      const { getMemberRiskLevel } = await import('../../analytics/memberInsightsService.js');
+      return getMemberRiskLevel(guild.id, userId).catch(() => 0);
+    },
+
     async getRole(roleId) {
       if (!roleId) return null;
       const role = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
@@ -405,6 +417,8 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
     async getGuildInfo() {
       return { name: guild.name, memberCount: guild.memberCount };
     },
+
+    getRankings: () => buildRankings(guild.id),
 
     checkAction: (type, inputs) => checkAction(guild, type, inputs),
 
@@ -452,13 +466,23 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
 
         case 'SendEmbed': {
           const channel = await resolveTextChannel(guild, inputs.channel);
-          const embed = new EmbedBuilder().setColor(parseColor(config.color));
-          const title = coerceToString(inputs.title).slice(0, 256);
-          const description = coerceToString(inputs.description).slice(0, 4096);
-          if (title) embed.setTitle(title);
-          if (description) embed.setDescription(description);
-          if (!title && !description) throw new WorkflowActionError('Envoyer un embed', 'titre et description vides');
-          await channel.send({ embeds: [embed] });
+          const payload = buildEmbedMessage({
+            title: coerceToString(inputs.title),
+            description: coerceToString(inputs.description),
+            content: coerceToString(inputs.content),
+            color: parseColor(config.color),
+            thumbnail: coerceToString(inputs.thumbnail),
+            image: coerceToString(inputs.image),
+            footer: coerceToString(inputs.footer),
+            footerIcon: coerceToString(inputs.footerIcon),
+          });
+          if (!payload) throw new WorkflowActionError('Envoyer un embed', 'titre et description vides');
+          // Sans workflow enregistré (essai) le menu n'a pas de quoi se relire : il est omis.
+          const menuItems = parseInfoMenu(config.infoMenu);
+          const components = workflowId && context?.nodeId && menuItems.length > 0
+            ? [infoMenuRow(workflowId, context.nodeId, menuItems)]
+            : [];
+          await channel.send({ ...payload, components });
           return {};
         }
 
@@ -473,7 +497,21 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
             return {};
           }
           // Des MP fermés sont un cas normal, pas une erreur de workflow.
-          await member.send(safeContent(inputs.text, 'Envoyer un message privé')).catch(() => {
+          const dmEmbed = buildEmbedMessage({
+            title: coerceToString(inputs.title),
+            description: coerceToString(inputs.description),
+            content: '',
+            color: parseColor(config.color),
+            thumbnail: coerceToString(inputs.thumbnail),
+            image: coerceToString(inputs.image),
+            footer: coerceToString(inputs.footer),
+            footerIcon: coerceToString(inputs.footerIcon),
+          });
+          // Texte seul (comportement historique), embed seul, ou les deux.
+          const dmText = coerceToString(inputs.text).trim().slice(0, 2000);
+          if (!dmEmbed && !dmText) throw new WorkflowActionError('Envoyer un message privé', 'le texte est vide');
+          const dmPayload = { ...(dmText ? { content: dmText } : {}), ...(dmEmbed ? { embeds: dmEmbed.embeds } : {}) };
+          await member.send(dmPayload).catch(() => {
             logger.debug('Workflow', `MP impossible vers ${member.user.tag} (messages privés fermés).`);
           });
           return {};
@@ -483,6 +521,9 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
         case 'RemoveRole': {
           const member = await resolveMember(guild, inputs.member);
           const role = await resolveManageableRole(guild, inputs.role, 'Rôle');
+          if (type === 'AddRole' && !isAutoGrantableRole(role)) {
+            throw new WorkflowActionError('Rôle', `${role.name} donne la permission Administrateur et ne s'attribue pas par une automatisation`);
+          }
 
           // Annoncé avant d'agir : l'événement que Discord renverra est le
           // nôtre, à dépêcher dans la cascade en cours (cf. roleEcho.ts). Pas
@@ -639,8 +680,28 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
         case 'CreateTicket': {
           const member = await resolveMember(guild, inputs.member);
           const subject = coerceToString(inputs.subject).slice(0, 100) || 'Ticket automatique';
-          const channel = await createTicketChannel(guild, member, subject);
+          const channel = await createTicketChannel(guild, member, subject, {
+            typeRef: coerceToString(inputs.type),
+            channelName: coerceToString(inputs.name),
+          });
           return { channel: toChannelValue(channel) };
+        }
+
+        case 'RenameChannel': {
+          const action = 'Renommer un salon';
+          const target = inputs.channel;
+          if (!isChannel(target)) throw new WorkflowActionError(action, 'salon absent ou invalide');
+          const channel = guild.channels.cache.get(target.id) ?? await guild.channels.fetch(target.id).catch(() => null);
+          if (!channel) throw new WorkflowActionError(action, `${target.name} est introuvable`);
+          const name = coerceToString(inputs.name).trim().slice(0, 100);
+          if (!name) throw new WorkflowActionError(action, 'le nouveau nom est vide');
+          if (channel.name === name) return {};
+          try {
+            await channel.setName(name, 'Automatisation');
+          } catch {
+            throw new WorkflowActionError(action, 'refusé par Discord : permission « Gérer les salons » manquante');
+          }
+          return {};
         }
 
         case 'ReplyToMessage': {
@@ -675,6 +736,10 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           // Une prolongation ne raccourcit jamais une échéance plus lointaine.
           const requested = new Date(Date.now() + minutes * 60_000);
           const expiresAt = existing && existing.expiresAt > requested ? existing.expiresAt : requested;
+
+          if (!isAutoGrantableRole(role)) {
+            throw new WorkflowActionError('Rôle temporaire', `${role.name} donne la permission Administrateur et ne s'attribue pas par une automatisation`);
+          }
 
           // L'échéance est écrite avant le rôle : dans l'ordre inverse, une panne
           // de base entre les deux laisserait un rôle que personne ne retirerait.
@@ -823,23 +888,49 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
  * workflow ne dispose pas : on recrée donc ici le strict nécessaire, en
  * réutilisant la catégorie et le rôle staff configurés pour le serveur.
  */
-async function createTicketChannel(guild: Guild, member: GuildMember, subject: string): Promise<TextChannel> {
-  const config = await prisma.guild.findUnique({
+async function createTicketChannel(
+  guild: Guild,
+  member: GuildMember,
+  subject: string,
+  options: { typeRef: string; channelName: string },
+): Promise<TextChannel> {
+  const guildConfig = await prisma.guild.findUnique({
     where: { id: guild.id },
-    select: { ticketCategoryId: true, ticketStaffRoleId: true },
+    select: {
+      ticketCategoryId: true,
+      ticketStaffRoleId: true,
+      ticketTypes: true,
+      ticketEmbedButtonText: true,
+      ticketEmbedDesc: true,
+    },
   });
 
+  // Sans type demandé : catégorie et rôle staff du serveur, comme avant.
+  // Avec un type : ceux du type, qui retombent sur ceux du serveur s'il n'en a pas.
+  let ticketType: { id: string; label: string } | null = null;
+  let categoryId = guildConfig?.ticketCategoryId ?? null;
+  let staffRoleId = guildConfig?.ticketStaffRoleId ?? null;
+  if (options.typeRef.trim()) {
+    const { listTicketPanelTypes } = await import('../ticketService.js');
+    const found = findTicketType(listTicketPanelTypes(guildConfig ?? {}), options.typeRef);
+    if (!found) throw new WorkflowActionError('Ouvrir un ticket', `type de ticket « ${options.typeRef.trim()} » introuvable`);
+    ticketType = { id: found.id, label: found.label };
+    categoryId = found.categoryId ?? categoryId;
+    staffRoleId = found.staffRoleId ?? staffRoleId;
+  }
+  const config = { ticketCategoryId: categoryId, ticketStaffRoleId: staffRoleId };
+
   const channel = await guild.channels.create({
-    name: `ticket-${member.user.username}`.slice(0, 100),
+    name: (options.channelName.trim() || `ticket-${member.user.username}`).slice(0, 100),
     type: ChannelType.GuildText,
-    parent: config?.ticketCategoryId ?? undefined,
+    parent: config.ticketCategoryId ?? undefined,
     permissionOverwrites: [
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
       {
         id: member.id,
         allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
       },
-      ...(config?.ticketStaffRoleId
+      ...(config.ticketStaffRoleId
         ? [{
           id: config.ticketStaffRoleId,
           allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
@@ -857,13 +948,15 @@ async function createTicketChannel(guild: Guild, member: GuildMember, subject: s
       username: member.user.username,
       reason: subject,
       description: 'Ticket ouvert automatiquement par un workflow.',
-      staffRoleId: config?.ticketStaffRoleId ?? null,
-      categoryId: config?.ticketCategoryId ?? null,
+      staffRoleId: config.ticketStaffRoleId ?? null,
+      categoryId: config.ticketCategoryId ?? null,
+      ticketTypeId: ticketType?.id ?? null,
+      ticketTypeLabel: ticketType?.label ?? null,
     },
   });
 
   await channel.send({
-    content: `${member}${config?.ticketStaffRoleId ? ` <@&${config.ticketStaffRoleId}>` : ''}`,
+    content: `${member}${config.ticketStaffRoleId ? ` <@&${config.ticketStaffRoleId}>` : ''}`,
     embeds: [
       new EmbedBuilder()
         .setColor(0x5865f2)

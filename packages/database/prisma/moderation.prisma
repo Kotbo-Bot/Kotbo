@@ -208,6 +208,8 @@ model SanctionTier {
   level           Int          // 1, 2, 3...
   action          SanctionType
   durationSeconds Int?
+  // Gravité du warn posé par un palier WARN (0 = rappel), ignorée pour les autres actions.
+  weight          Int          @default(1)
   customReason    String?
   
   table           SanctionTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
@@ -244,6 +246,30 @@ model SanctionEvidenceFile {
   @@index([guildId, sanctionId])
   @@index([guildId, createdAt])
   @@map("sanction_evidence_files")
+}
+
+// Corbeille des sanctions supprimées : instantané JSON de la ligne et ids des
+// rapports/preuves qu'elle portait (leur sanctionId passe à null à la
+// suppression). Permet de relire puis restaurer. Purgée après 90 jours.
+model SanctionDeletion {
+  id String @id @default(cuid())
+
+  guildId String
+  sanctionId String
+  snapshot Json
+  reportIds String[] @default([])
+  evidenceFileIds String[] @default([])
+
+  deletedByUserId String
+  deletedByTag String?
+  deletedAt DateTime @default(now())
+  restoredAt DateTime?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, deletedAt])
+  @@index([deletedAt])
+  @@map("sanction_deletions")
 }
 
 model SanctionReport {

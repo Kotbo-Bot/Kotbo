@@ -50,15 +50,17 @@ import {
 } from '../../services/system/broadcastMediaService.js';
 import {
   BroadcastValidationError,
-  deliverBroadcast,
+  NO_BROADCAST_SOURCE_MESSAGE,
+  countBroadcastGuilds,
   deliverBroadcastViaSource,
   finalizeBroadcast,
   getBroadcastSourceConfig,
   getPollResults,
-  loadGuildChannelMap,
+  invalidateGuildSubscriptionCache,
   normalizeBroadcastContent,
-  resolveTargetGuildIds,
+  notifyBroadcastToDashboardUsers,
   setBroadcastSourceConfig,
+  sourceModeConflict,
   subscribeAllGuildsToBroadcastSource,
   subscribeGuildToBroadcastSource,
   validateBroadcastSourceChannel,
@@ -84,6 +86,7 @@ import {
   resolveErrorGroup,
 } from '../../services/system/botErrorLogService.js';
 import { listLinkedGroups } from '../../services/moderation/adminLinkedAccountsService.js';
+import { MIN_TEXT_LENGTH, parseMessageQuery, searchMessagesEverywhere } from '../../services/analytics/adminMessageSearchService.js';
 import { handleAdminAnalyticsRoutes } from './admin/analytics.js';
 import { handleAdminInsightRoutes } from './admin/insights.js';
 import { handleAdminAchievementRoutes } from './admin/achievements.js';
@@ -265,6 +268,29 @@ export async function handleAdminRoutes(
 
   }
 
+  // GET /api/admin/messages/search - D'ou vient un message, tous serveurs confondus
+  if (parts[2] === 'messages' && parts[3] === 'search' && parts.length === 4 && method === 'GET') {
+    const query = parseMessageQuery(url.searchParams.get('q') ?? '');
+    if (!query) {
+      return reply(c, 400, { error: `Saisis au moins ${MIN_TEXT_LENGTH} caractères, un identifiant ou un lien de message.` });
+    }
+    const offset = Math.max(Math.floor(Number(url.searchParams.get('offset')) || 0), 0);
+    try {
+      // Lire des messages de tous les serveurs est sensible : chaque recherche est tracee.
+      if (offset === 0) {
+        await audit({
+          action: 'message.search',
+          summary: `Recherche de messages sur tous les serveurs : ${url.searchParams.get('q')?.trim()}`,
+        });
+      }
+      return reply(c, 200, await searchMessagesEverywhere(client, query, offset));
+    } catch (err) {
+      logger.error('AdminAPI', 'GET admin message search error:', err);
+      return fail(c, err, 'Impossible de chercher ce message. Réessaie.', 'AdminAPI');
+    }
+
+  }
+
   // GET /api/admin/stats
   if (parts[2] === 'stats' && method === 'GET') {
     try {
@@ -346,6 +372,14 @@ export async function handleAdminRoutes(
       });
       const dbGuildsMap = new Map(dbGuilds.map((guild) => [guild.id, guild] as const));
 
+      // Poids par serveur : images du site (fichiers sur disque) et sauvegardes (JSON en base).
+      const [assetSizes, backupSizes] = await Promise.all([
+        prisma.siteAsset.groupBy({ by: ['guildId'], _sum: { sizeBytes: true } }),
+        prisma.serverBackup.groupBy({ by: ['guildId'], _sum: { sizeBytes: true } }),
+      ]);
+      const assetBytesById = new Map(assetSizes.map((r) => [r.guildId, r._sum.sizeBytes ?? 0] as const));
+      const backupBytesById = new Map(backupSizes.map((r) => [r.guildId, r._sum.sizeBytes ?? 0] as const));
+
       const shardGuilds = await collectShardGuilds(client);
       interface ShardGuild {
         id: string;
@@ -371,6 +405,8 @@ export async function handleAdminRoutes(
           serverTemplateAppliedBy: dbGuild?.serverTemplateAppliedBy ?? null,
           onboardingCompletedAt: dbGuild?.onboardingCompletedAt?.toISOString() ?? null,
           shardId: g.shardId ?? 0,
+          assetsBytes: assetBytesById.get(g.id) ?? 0,
+          backupsBytes: backupBytesById.get(g.id) ?? 0,
         };
       });
 
@@ -1261,7 +1297,10 @@ export async function handleAdminRoutes(
         const nameById = new Map(names.map((row) => [row.guildId, row.guildName]));
         return reply(c, 200, {
           ...results,
-          byGuild: results.byGuild.map((row) => ({ ...row, guildName: nameById.get(row.guildId) ?? row.guildId })),
+          byGuild: results.byGuild.map((row) => ({
+            ...row,
+            guildName: nameById.get(row.guildId) ?? client.guilds.cache.get(row.guildId)?.name ?? row.guildId,
+          })),
         });
       } catch (err) {
         logger.error('AdminAPI', 'GET broadcast poll error:', err);
@@ -1288,7 +1327,7 @@ export async function handleAdminRoutes(
             id: row.id,
             userId: row.userId,
             guildId: row.guildId,
-            guildName: nameById.get(row.guildId) ?? row.guildId,
+            guildName: nameById.get(row.guildId) ?? client.guilds.cache.get(row.guildId)?.name ?? row.guildId,
             content: row.content,
             createdAt: row.createdAt.toISOString(),
           })),
@@ -1427,15 +1466,32 @@ export async function handleAdminRoutes(
 
         const config = { guildId, channelId };
         await setBroadcastSourceConfig(config);
+        const subscribeSummary = await subscribeAllGuildsToBroadcastSource(client, config.channelId, {
+          sourceGuildId: config.guildId,
+          maxImmediate: 25,
+        });
         await audit({
           action: 'broadcast.source.update',
           targetType: 'broadcast_source',
           targetId: channelId,
-          summary: `Salon d'annonces source défini : #${check.channelName} (${check.guildName})`,
-          metadata: config,
+          summary: `Salon d'annonces source défini : #${check.channelName} (${check.guildName}) — ${subscribeSummary.subscribed} abonné(s), ${subscribeSummary.alreadySubscribed} déjà abonné(s)`,
+          metadata: {
+            ...config,
+            subscribed: subscribeSummary.subscribed,
+            alreadySubscribed: subscribeSummary.alreadySubscribed,
+            skipped: subscribeSummary.skipped,
+            failed: subscribeSummary.failed,
+            pending: subscribeSummary.pending ?? 0,
+          },
         });
 
-        return reply(c, 200, { ok: true, sourceChannel: config, guildName: check.guildName, channelName: check.channelName });
+        return reply(c, 200, {
+          ok: true,
+          sourceChannel: config,
+          guildName: check.guildName,
+          channelName: check.channelName,
+          subscribeSummary,
+        });
       } catch (err) {
         logger.error('AdminAPI', 'PUT broadcast source error:', err);
         return fail(c, err, "Erreur lors de la configuration du salon d'annonces source", 'AdminAPI');
@@ -1450,7 +1506,9 @@ export async function handleAdminRoutes(
           return reply(c, 400, { error: "Aucun salon d'annonces source n'est configuré." });
         }
 
-        const summary = await subscribeAllGuildsToBroadcastSource(client, source.channelId);
+        const summary = await subscribeAllGuildsToBroadcastSource(client, source.channelId, {
+          sourceGuildId: source.guildId,
+        });
         await audit({
           action: 'broadcast.source.subscribe_all',
           targetType: 'broadcast_source',
@@ -1532,11 +1590,12 @@ export async function handleAdminRoutes(
           update: { broadcastChannelId: channelId },
           create: { id: guildId, broadcastChannelId: channelId },
         });
+        invalidateGuildSubscriptionCache(guildId);
 
         let subscription = null;
         if (channelId) {
           const source = await getBroadcastSourceConfig();
-          if (source) {
+          if (source && guildId !== source.guildId) {
             subscription = await subscribeGuildToBroadcastSource(client, guildId, source.channelId, channelId);
           }
         }
@@ -1604,49 +1663,30 @@ export async function handleAdminRoutes(
           throw err;
         }
 
+        // Une seule voie d'envoi : le salon source, que Discord diffuse aux salons abonnes.
+        // Plus d'envoi serveur par serveur, c'est lui qui declenchait les 429.
         const sourceConfig = await getBroadcastSourceConfig();
-        const useSourceChannel = Boolean(
-          sourceConfig
-          && normalized.target === 'ALL'
-          && normalized.pollOptions.length === 0
-          && !normalized.feedbackLabel,
-        );
-
-        const allowedGuildIds = useSourceChannel
-          ? new Set<string>([sourceConfig!.guildId])
-          : await resolveTargetGuildIds(
-              client,
-              normalized.target,
-              normalized.targetGuilds,
-              collectShardGuilds,
-            );
-        const totalTargeted = allowedGuildIds.size;
+        if (!sourceConfig) {
+          return reply(c, 400, { error: NO_BROADCAST_SOURCE_MESSAGE });
+        }
+        const conflict = sourceModeConflict(normalized);
+        if (conflict) {
+          return reply(c, 400, { error: conflict });
+        }
+        const totalTargeted = Math.max(1, await countBroadcastGuilds(client));
 
         // Simulation : on renvoie la cible et les avertissements sans rien envoyer.
         if (body.dryRun === true) {
-          if (useSourceChannel) {
-            return reply(c, 200, {
-              dryRun: true,
-              viaSourceChannel: true,
-              sourceChannel: sourceConfig,
-              totalTargeted,
-              target: normalized.target,
-              channelPref: normalized.channelPref,
-              warnings: normalized.warnings,
-              unconfiguredCount: 0,
-            });
-          }
-          const channelMap = await loadGuildChannelMap();
-          const unconfigured = [...allowedGuildIds].filter((id) => !channelMap[id]?.broadcastChannelId);
           return reply(c, 200, {
             dryRun: true,
+            viaSourceChannel: true,
+            sourceChannel: sourceConfig,
             totalTargeted,
             target: normalized.target,
             channelPref: normalized.channelPref,
             warnings: normalized.warnings,
-            unconfiguredCount: unconfigured.length,
+            unconfiguredCount: 0,
           });
-
         }
 
         // Programmation : on persiste sans envoyer, le planificateur reprend la main.
@@ -1702,40 +1742,39 @@ export async function handleAdminRoutes(
 
         }
 
-        const deliveries = useSourceChannel && sourceConfig
-          ? await deliverBroadcastViaSource(client, sourceConfig, {
-              title: normalized.title,
-              message: normalized.message,
-              color: normalized.color,
-              thumbnailUrl: normalized.thumbnailUrl,
-              imageUrl: normalized.imageUrl,
-              footerText: normalized.footerText,
-            })
-          : await deliverBroadcast(client, {
-              title: normalized.title,
-              message: normalized.message,
-              color: normalized.color,
-              thumbnailUrl: normalized.thumbnailUrl,
-              imageUrl: normalized.imageUrl,
-              footerText: normalized.footerText,
-              channelPref: normalized.channelPref,
-              allowedIds: [...allowedGuildIds],
-              channelMap: await loadGuildChannelMap(),
-              translations: normalized.translations,
-              poll: { broadcastId: record.id, options: normalized.pollOptions },
-              feedback: normalized.feedbackLabel ? { broadcastId: record.id, label: normalized.feedbackLabel } : undefined,
-            });
+        const deliveries = await deliverBroadcastViaSource(client, sourceConfig, {
+          broadcastId: record.id,
+          title: normalized.title,
+          message: normalized.message,
+          color: normalized.color,
+          thumbnailUrl: normalized.thumbnailUrl,
+          imageUrl: normalized.imageUrl,
+          footerText: normalized.footerText,
+          hasPoll: normalized.pollOptions.length > 0,
+          feedbackLabel: normalized.feedbackLabel,
+        });
 
-        const { successCount, failCount } = await finalizeBroadcast(record.id, deliveries, totalTargeted);
+        const finalTotal = deliveries.length;
+        const { successCount, failCount } = await finalizeBroadcast(record.id, deliveries, finalTotal);
         await markBroadcastMediaUsed([normalized.imageUrl, normalized.thumbnailUrl]);
+
+        if (successCount > 0) {
+          void notifyBroadcastToDashboardUsers({
+            id: record.id,
+            title: normalized.title,
+            message: normalized.message,
+            pollOptions: normalized.pollOptions,
+            feedbackLabel: normalized.feedbackLabel,
+          }).catch((err) => logger.warn('AdminAPI', `Notifications dashboard en échec pour ${record.id}: ${(err as Error).message}`));
+        }
 
         await audit({
           action: 'broadcast.send',
           targetType: 'broadcast',
           targetId: record.id,
-          summary: `Annonce envoyée : ${successCount} succès, ${failCount} échec(s) sur ${totalTargeted} serveur(s)`,
+          summary: `Annonce envoyée : ${successCount} succès, ${failCount} échec(s) sur ${finalTotal} serveur(s)`,
           metadata: { target: normalized.target, channelPref: normalized.channelPref, hasImage: Boolean(normalized.imageUrl) },
-          outcome: successCount > 0 || totalTargeted === 0 ? 'OK' : 'FAILED',
+          outcome: successCount > 0 ? 'OK' : 'FAILED',
         });
 
         return reply(c, 200, {
@@ -1743,7 +1782,7 @@ export async function handleAdminRoutes(
           broadcastId: record.id,
           successCount,
           failCount,
-          totalTargeted,
+          totalTargeted: finalTotal,
           warnings: normalized.warnings,
           // Detail borne : la page en affiche l'essentiel, le reste vient de
           // `/api/admin/broadcast/:id/deliveries` a la demande.
@@ -3096,10 +3135,12 @@ export async function handleAdminRoutes(
   if (parts[2] === 'instances' && parts.length === 3 && method === 'GET') {
     try {
       const ONLINE_WINDOW_MS = 20 * 60 * 1000; // cadence de ping (15min) + marge
-      const [instances, activeBans] = await Promise.all([
+      const [instances, activeBans, authorizations] = await Promise.all([
         prisma.botInstanceStats.findMany({ orderBy: { lastPingAt: 'desc' } }),
         prisma.bannedInstance.findMany({ where: { unbannedAt: null } }),
+        prisma.authorizedInstance.findMany({ where: { revokedAt: null } }),
       ]);
+      const authorizedIds = new Set(authorizations.map(a => a.botClientId));
 
       const byClientId = new Map(activeBans.filter(b => b.botClientId).map(b => [b.botClientId as string, b]));
       const byFingerprint = new Map(activeBans.filter(b => b.machineFingerprint).map(b => [b.machineFingerprint as string, b]));
@@ -3112,6 +3153,7 @@ export async function handleAdminRoutes(
           status: (Date.now() - inst.lastPingAt.getTime() < ONLINE_WINDOW_MS ? 'online' : 'stale') as 'online' | 'stale',
           banned: !!ban,
           ban: ban ? { reason: ban.reason, mode: ban.mode, bannedBy: ban.bannedBy, createdAt: ban.createdAt } : null,
+          authorized: authorizedIds.has(inst.botClientId),
         };
       });
 
@@ -3220,6 +3262,61 @@ export async function handleAdminRoutes(
     } catch (err) {
       logger.error('AdminAPI', 'POST instances/:id/unban error:', err);
       return fail(c, err, "Erreur lors du débannissement de l'instance.", 'AdminAPI');
+    }
+
+  }
+
+  // POST /api/admin/instances/:botClientId/authorize - autorise une instance externe
+  // (liste blanche : voir instanceRegistry.ts). L'instance doit avoir déjà pingué.
+  if (parts.length === 5 && parts[2] === 'instances' && parts[4] === 'authorize' && method === 'POST') {
+    const botClientId = parts[3];
+    try {
+      const instance = await prisma.botInstanceStats.findUnique({ where: { botClientId } });
+      if (!instance) {
+        return reply(c, 404, { error: "Instance introuvable : elle doit avoir envoyé au moins un ping." });
+      }
+
+      await prisma.authorizedInstance.upsert({
+        where: { botClientId },
+        create: { botClientId, label: instance.botName, authorizedBy: user.userId },
+        update: { revokedAt: null, revokedBy: null, authorizedBy: user.userId },
+      });
+
+      await audit({
+        action: 'instance.authorize',
+        targetType: 'botInstance',
+        targetId: botClientId,
+        summary: `Instance ${instance.botName} (${botClientId}) autorisée`,
+      });
+
+      return reply(c, 200, { ok: true });
+    } catch (err) {
+      logger.error('AdminAPI', 'POST instances/:id/authorize error:', err);
+      return fail(c, err, "Erreur lors de l'autorisation de l'instance.", 'AdminAPI');
+    }
+
+  }
+
+  // POST /api/admin/instances/:botClientId/revoke - retire l'autorisation
+  if (parts.length === 5 && parts[2] === 'instances' && parts[4] === 'revoke' && method === 'POST') {
+    const botClientId = parts[3];
+    try {
+      const { count } = await prisma.authorizedInstance.updateMany({
+        where: { botClientId, revokedAt: null },
+        data: { revokedAt: new Date(), revokedBy: user.userId },
+      });
+
+      await audit({
+        action: 'instance.revoke',
+        targetType: 'botInstance',
+        targetId: botClientId,
+        summary: `Autorisation de l'instance ${botClientId} révoquée (${count} entrée(s))`,
+      });
+
+      return reply(c, 200, { ok: true });
+    } catch (err) {
+      logger.error('AdminAPI', 'POST instances/:id/revoke error:', err);
+      return fail(c, err, "Erreur lors de la révocation de l'instance.", 'AdminAPI');
     }
 
   }

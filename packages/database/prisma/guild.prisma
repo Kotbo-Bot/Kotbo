@@ -100,6 +100,10 @@ model Guild {
   youtubeShortRoleId       String?
   youtubeVideoRoleId       String?
 
+  // Habillage commun des pages publiques du serveur (classements, clans, giveaways...).
+  // Thème structuré, validé par `sanitizePublicTheme` ; null = apparence par défaut.
+  publicTheme              Json?
+
   // Configuration de la modération du personnel
   warnsToDemote               Int      @default(3)
   warnsToBlacklist            Int      @default(5)
@@ -388,12 +392,16 @@ model Guild {
   sanctionTables SanctionTable[]
   sanctionReports SanctionReport[]
   sanctionEvidenceFiles SanctionEvidenceFile[]
+  sanctionDeletions SanctionDeletion[]
+  dashboardFeatureUserAccesses DashboardFeatureUserAccess[]
+  memberCaseLayouts MemberCaseLayout[]
   regulationArticles GuildRegulationArticle[]
   memberProfiles MemberProfile[]
   memberProfileHistories MemberProfileHistory[]
   staffMembers StaffMember[] @relation("GuildStaffMembers")
   staffRoles StaffRole[] @relation("GuildStaffRoles")
   staffHierarchies StaffHierarchy[] @relation("GuildStaffHierarchies")
+  staffOrgCanvas StaffOrgCanvas? @relation("GuildStaffOrgCanvas")
   chiefStaffRoleId String?   // Rôle Discord du Resp Staff global
   chiefStaffUserId String?   // UserId Discord du Resp Staff actuel
   staffAbsences StaffAbsence[]
@@ -496,6 +504,11 @@ model Guild {
   // `ticketStaffReminderMinutes`, le bot relance le staff dans le ticket.
   ticketStaffReminderEnabled  Boolean  @default(false)
   ticketStaffReminderMinutes  Int      @default(60)
+  // Où part la relance : "TICKET" (dans le ticket), "DASHBOARD" (notification
+  // du dashboard, MP si la personne l'a activé, résumé du jour compris) ou
+  // "CHANNEL" (salon choisi, y compris sur le serveur du staff).
+  ticketStaffReminderTarget    String   @default("TICKET")
+  ticketStaffReminderChannelId String?
   // Blacklist commune aux modules de progression (niveaux, saisons, RPG,
   // économie, quêtes...) : ni gain passif, ni commande, ni bouton. Les salons
   // couvrent aussi leurs fils et les salons d'une catégorie listée.
@@ -570,10 +583,20 @@ model Guild {
   ticketSelfReopenEnabled     Boolean  @default(true)
   // Le membre peut-il supprimer définitivement l'un de ses anciens tickets ?
   ticketSelfDeleteEnabled     Boolean  @default(false)
+  ticketWebFormEnabled        Boolean  @default(false)
+  ticketInboundEmailEnabled   Boolean  @default(false)
+  ticketInboundEmailAddress   String?
+  ticketInboundEmailSecret    String?
   tickets                Ticket[]
   ticketBlacklist        TicketBlacklist[]
   ticketMacros           TicketMacro[]
   ticketStaffSignatures  TicketStaffSignature[]
+  wellbeingConfig        WellbeingConfig?
+  wellbeingCases         WellbeingCase[]
+  wellbeingProfiles      WellbeingProfile[]
+  wellbeingBreakGlassLogs WellbeingBreakGlassLog[]
+  wellbeingDistressSignals WellbeingDistressSignal[]
+  networkMemberships     GuildNetworkMember[]
   campaigns              Campaign[]
 
   autoThreadEnabled  Boolean   @default(false)
@@ -752,6 +775,8 @@ model Guild {
   // Quand actif, les seuils (vérif auto, escalade) utilisent le score pondéré au lieu du compte brut.
   warnWeightingEnabled Boolean @default(false)
   warnDecayDays        Int?    // null = pas de décroissance. Un warn ne compte plus après N jours.
+  // Poids des warns posés par l'AutoMod et les filtres ; 0 = rappel, qui ne compte dans aucun seuil.
+  automodWarnWeight    Int     @default(1)
 
   // Une sanction archivée est « désactivée mais conservée ». Par défaut elle
   // sort du score de warns et de l'escalade automatique ; ce commutateur permet
@@ -851,6 +876,7 @@ model Guild {
   scamImageHashes      ScamImageHash[]
   visionLists       VisionList[]
   visionReviews     VisionReview[]
+  visionBlocks      VisionBlock[]
   memberJails          MemberJail[]
   fileFilterRules      FileFilterRule[]
   scamDomains          ScamDomain[]
@@ -971,6 +997,11 @@ model MemberProfile {
   presenceTrackingOptOut Boolean @default(false)
   presenceOptOutAt DateTime?
 
+  // Rappel de bump : le membre ne veut plus être mentionné par le rappel qui
+  // suit son bump (`/bump-ping desactiver`). Le rappel part quand même, son
+  // nom reste affiché sans notification. Propre au serveur, comme le reste.
+  bumpReminderPingOptOut Boolean @default(false)
+
   // Salons vocaux temporaires : membres pour lesquels ce membre, propriétaire,
   // ne veut plus qu'on lui demande en MP d'appliquer un changement de mode
   // d'écriture à leur exception (`["<userId>", ...]`). `null` = aucun.
@@ -1075,6 +1106,7 @@ model WelcomeThreadConfig {
 
   steps WelcomeThreadStep[]
   pages WelcomeMenuPage[]
+  threads WelcomeThreadCreated[]
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
@@ -1125,6 +1157,19 @@ model WelcomeMenuPage {
 
   @@index([guildId, order])
   @@map("welcome_menu_pages")
+}
+
+// Thread d'accueil ouvert par le bot à l'arrivée d'un membre : la purge des threads
+// inactifs ne supprime que ceux-là, pas ses autres threads du salon (tickets...).
+model WelcomeThreadCreated {
+  threadId  String   @id
+  guildId   String
+  createdAt DateTime @default(now())
+
+  config WelcomeThreadConfig @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@index([guildId])
+  @@map("welcome_threads_created")
 }
 
 model GuildLogEventConfig {

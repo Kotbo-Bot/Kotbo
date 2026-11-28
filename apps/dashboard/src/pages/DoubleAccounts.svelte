@@ -4,10 +4,11 @@
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { pageTabItems } from '../lib/config/pageTabs';
+import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents.svelte';
   import { Tabs, FilterPills, Button } from '../lib/components/ui';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
-  import { fetchLinkedAccounts, updateLinkedAccountStatus, deleteLinkedAccount, fetchFeatureConfigurations, updateFeatureConfiguration, scanSuspectedDetections, fetchSuspectedDetections, linkDetectedAccount, dismissDetection, restoreDetection, fetchMessageLogStats, updateMessageLogConfig } from '../lib/api';
+  import { fetchLinkedAccounts, updateLinkedAccountStatus, deleteLinkedAccount, fetchFeatureConfigurations, updateFeatureConfiguration, scanSuspectedDetections, fetchSuspectedDetections, fetchDetectionEvidence, linkDetectedAccount, dismissDetection, restoreDetection, fetchMessageLogStats, updateMessageLogConfig } from '../lib/api';
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
@@ -26,8 +27,8 @@
 
   import { errorMessage } from '@kotbo/shared';
   // ── Tabs ──
-  type Tab = 'links' | 'detections' | 'network' | 'verification' | 'config';
-  const daTabs = ['links', 'detections', 'network', 'verification', 'config'] as const;
+  type Tab = 'links' | 'detections' | 'network' | 'verification' | 'config' | 'automod';
+  const daTabs = ['links', 'detections', 'network', 'verification', 'config', 'automod'] as const;
   let activeTab = $state<Tab>('links');
 
   $effect(() => {
@@ -140,7 +141,26 @@
 
   let detections = $state<DetectionItem[]>([]);
   let loadingDetections = $state(true);
+  let detectionsError = $state('');
   let reportModalDetection = $state<DetectionItem | null>(null);
+  let loadingReportEvidence = $state(false);
+
+  // La liste ne porte que les preuves légères : le rapport charge l'analyse
+  // complète (messages, vocal, technique) du seul membre ouvert.
+  async function openReport(detection: DetectionItem) {
+    reportModalDetection = detection;
+    loadingReportEvidence = true;
+    try {
+      const res = await fetchDetectionEvidence(detection.id);
+      if (res && reportModalDetection?.id === detection.id) {
+        reportModalDetection = { ...detection, evidence: res.evidence, suspectedAlts: res.suspectedAlts };
+      }
+    } catch {
+      // Le rapport garde les preuves légères de la liste.
+    } finally {
+      if (reportModalDetection?.id === detection.id) loadingReportEvidence = false;
+    }
+  }
 
   const detectionStats = $derived({
     total: detections.length,
@@ -201,10 +221,14 @@
   async function loadDetections() {
     if (!authStore.selectedGuildId) return;
     loadingDetections = true;
+    detectionsError = '';
     try {
       const res = await fetchSuspectedDetections(authStore.selectedGuildId);
       detections = res?.detections ?? [];
-    } catch { detections = []; }
+    } catch (err) {
+      detections = [];
+      detectionsError = errorMessage(err) || m.da_error_load();
+    }
     finally { loadingDetections = false; }
   }
 
@@ -823,6 +847,11 @@
           </div>
         {/each}
       </div>
+    {:else if detectionsError}
+      <div class="rounded-lg border border-error/20 bg-error/5 p-6 text-center">
+        <p class="text-error font-bold text-sm">{detectionsError}</p>
+        <button onclick={loadDetections} class="mt-3 text-xs font-semibold text-primary">{m.da_retry()}</button>
+      </div>
     {:else if detections.length === 0}
       <div class="flex flex-col items-center py-20 text-center rounded-lg border border-outline-variant/10 bg-surface-container-low/30">
         <div class="h-14 w-14 rounded-xl bg-success/10 flex items-center justify-center text-on-success-container">
@@ -981,7 +1010,7 @@
                   <Papicon icon="Link2" size={12} /> {m.da_link()}
                 </button>
               {/if}
-              <button onclick={() => reportModalDetection = d}
+              <button onclick={() => openReport(d)}
                 class="flex-1 py-2 rounded-lg bg-primary/10 text-primary text-xs font-medium hover:bg-primary hover:text-white transition-all flex items-center justify-center gap-1.5 min-w-25">
                 <Papicon icon="FileSearch" size={12} /> {m.da_report()}
               </button>
@@ -1163,6 +1192,8 @@
     </div>
 
   <!-- ═══ TAB: Vérification ═══ -->
+  {:else if activeTab === 'automod'}
+    <DiscordAutomodEvents />
   {:else if activeTab === 'verification'}
     <IdentityVerificationPanel />
 
@@ -1174,15 +1205,15 @@
         <div class="grid gap-4 grid-cols-1 sm:grid-cols-3">
           <label class="space-y-1.5">
             <span class="text-xs font-medium text-on-surface-variant/40">{m.da_validation_role()}</span>
-            <SearchableSelect bind:value={workflowDraft.validationRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 px-3 py-2.5 text-sm" />
+            <SearchableSelect bind:value={workflowDraft.validationRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
           </label>
           <label class="space-y-1.5">
             <span class="text-xs font-medium text-on-surface-variant/40">{m.da_sanction_role()}</span>
-            <SearchableSelect bind:value={workflowDraft.sanctionRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 px-3 py-2.5 text-sm" />
+            <SearchableSelect bind:value={workflowDraft.sanctionRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
           </label>
           <label class="space-y-1.5">
             <span class="text-xs font-medium text-on-surface-variant/40">{m.da_ds_role()}</span>
-            <SearchableSelect bind:value={workflowDraft.dsRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 px-3 py-2.5 text-sm" />
+            <SearchableSelect bind:value={workflowDraft.dsRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
           </label>
         </div>
 
@@ -1250,6 +1281,12 @@
               <p class="text-2xs text-on-surface-variant">{det.evidence.totalScore >= 60 ? m.da_risk_high() : det.evidence.totalScore >= 30 ? m.da_risk_medium() : m.da_risk_low()} - {det.evidence.reasons.length > 1 ? m.da_signal_other({ count: det.evidence.reasons.length }) : m.da_signal_one({ count: det.evidence.reasons.length })}</p>
             </div>
           </div>
+        {/if}
+        {#if loadingReportEvidence}
+          <p class="flex items-center gap-2 text-2xs text-on-surface-variant" role="status">
+            <span class="h-3 w-3 animate-spin rounded-full border-2 border-primary border-t-transparent"></span>
+            {m.da_deep_analysis_loading()}
+          </p>
         {/if}
 
         <!-- Suspected alts -->

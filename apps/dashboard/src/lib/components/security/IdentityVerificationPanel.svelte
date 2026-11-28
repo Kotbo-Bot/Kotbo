@@ -41,6 +41,7 @@
     verificationWarnThreshold: number | null;
     warnWeightingEnabled: boolean;
     warnDecayDays: number | null;
+    automodWarnWeight: number;
     countArchivedInWarnScore: boolean;
     warnAutoArchiveDays: number | null;
     wordStatsEnabled: boolean;
@@ -82,6 +83,7 @@
       verificationWarnThreshold: data?.verificationWarnThreshold ?? null,
       warnWeightingEnabled: data?.warnWeightingEnabled ?? false,
       warnDecayDays: data?.warnDecayDays ?? null,
+      automodWarnWeight: data?.automodWarnWeight ?? 1,
       countArchivedInWarnScore: data?.countArchivedInWarnScore ?? false,
       warnAutoArchiveDays: data?.warnAutoArchiveDays ?? null,
       wordStatsEnabled: data?.wordStatsEnabled ?? false,
@@ -189,6 +191,7 @@
         <label class="space-y-1.5">
           <span class="text-xs font-medium text-on-surface-variant/40">{m.da_level_command()}</span>
           <select bind:value={verifConfig.verificationLevelCommand} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
+            <option value="LINK">{m.da_level_link()}</option>
             <option value="LOW">{m.da_level_low()}</option>
             <option value="MEDIUM">{m.da_level_medium()}</option>
             <option value="HIGH">{m.da_level_high()}</option>
@@ -197,6 +200,7 @@
         <label class="space-y-1.5">
           <span class="text-xs font-medium text-on-surface-variant/40">{m.da_level_join()}</span>
           <select bind:value={verifConfig.verificationLevelJoin} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
+            <option value="LINK">{m.da_level_link()}</option>
             <option value="LOW">{m.da_level_low()}</option>
             <option value="MEDIUM">{m.da_level_medium()}</option>
             <option value="HIGH">{m.da_level_high()}</option>
@@ -209,19 +213,19 @@
       <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
         <label class="space-y-1.5">
           <span class="text-xs font-medium text-on-surface-variant/40">{m.da_verify_channel()}</span>
-          <SearchableSelect bind:value={verifConfig.verificationChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_no_channel()} className="w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 px-3 py-2.5 text-sm" />
+          <SearchableSelect bind:value={verifConfig.verificationChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_no_channel()} className="w-full" />
         </label>
         <label class="space-y-1.5">
           <span class="text-xs font-medium text-on-surface-variant/40">{m.da_verified_role()}</span>
-          <SearchableSelect bind:value={verifConfig.verificationRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 px-3 py-2.5 text-sm" />
+          <SearchableSelect bind:value={verifConfig.verificationRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
         </label>
         <label class="space-y-1.5">
           <span class="text-xs font-medium text-on-surface-variant/40">{m.da_log_channel()}</span>
-          <SearchableSelect bind:value={verifConfig.verificationLogChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_default()} className="w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 px-3 py-2.5 text-sm" />
+          <SearchableSelect bind:value={verifConfig.verificationLogChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_default()} className="w-full" />
         </label>
         <label class="space-y-1.5 sm:col-span-2 lg:col-span-3">
           <span class="text-xs font-semibold text-on-surface-variant/40">{m.da_fallback_channel()}</span>
-          <SearchableSelect bind:value={verifConfig.verificationFallbackChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_default_verify_channel()} className="w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 px-3 py-2.5 text-sm" />
+          <SearchableSelect bind:value={verifConfig.verificationFallbackChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_default_verify_channel()} className="w-full" />
           <span class="block text-2xs text-on-surface-variant">{m.da_fallback_channel_desc()}</span>
         </label>
       </div>
@@ -392,6 +396,17 @@
                   <strong>{m.da_weighted_warns_score()}</strong> {m.da_weighted_warns_desc_3()}
                 </span>
               </span>
+            </label>
+
+            <label class="space-y-1.5 block">
+              <span class="text-xs font-medium text-on-surface-variant/40">{m.da_automod_warn_weight()}</span>
+              <select bind:value={verifConfig.automodWarnWeight} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
+                <option value={0}>{m.da_automod_warn_weight_0()}</option>
+                <option value={1}>{m.aegis_weight_1()}</option>
+                <option value={2}>{m.aegis_weight_2()}</option>
+                <option value={3}>{m.aegis_weight_3()}</option>
+              </select>
+              <p class="text-2xs text-on-surface-variant/40">{m.da_automod_warn_weight_hint()}</p>
             </label>
 
             {#if verifConfig.warnWeightingEnabled}

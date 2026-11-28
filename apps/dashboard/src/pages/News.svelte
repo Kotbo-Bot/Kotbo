@@ -25,14 +25,17 @@
     deleteNewsCategoryConfig 
   } from '../lib/api';
   import Papicon from '../lib/components/Papicon.svelte';
+  import { DEMO_BASE } from '../lib/demo/mode';
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
+  import { errorMessage } from '@kotbo/shared';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
 
   const { serverId = '' }: { serverId?: string } = $props();
 
   // State management
   let articles = $state<any[]>([]);
+  let articlesError = $state('');
   let loading = $state(false);
   let showEditor = $state(false);
   let isEditing = $state(false);
@@ -155,13 +158,14 @@
 
   async function loadArticles() {
     loading = true;
+    articlesError = '';
     try {
       // dashboardRequest renvoie null quand aucun serveur n'est sélectionné
       const result = isPublicView ? await fetchPublicNews(guildId) : await fetchNews();
       articles = Array.isArray(result) ? result : [];
     } catch (err) {
-      console.error(err);
       articles = [];
+      articlesError = errorMessage(err) || m.news_load_error();
     } finally {
       loading = false;
     }
@@ -562,6 +566,17 @@
               <Papicon icon="copy" size={18} />
             </button>
           </div>
+          {#if !isPublicView && currentGuildId}
+            <a
+              href="{DEMO_BASE}/{currentGuildId}/news"
+              target="_blank"
+              rel="noopener"
+              class="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline shrink-0"
+            >
+              <Papicon icon="external-link" size={16} />
+              {m.news_public_page_link()}
+            </a>
+          {/if}
         </section>
 
         <!-- Articles list table/cards -->
@@ -607,6 +622,11 @@
                   <Skeleton width="8%" height="32px" radius="8px" />
                 </div>
               {/each}
+            </div>
+          {:else if articlesError}
+            <div class="rounded-lg border border-error/20 bg-error/5 p-6 text-center">
+              <p class="text-error font-bold text-sm">{articlesError}</p>
+              <button onclick={loadArticles} class="mt-3 text-xs font-semibold text-primary">{m.common_retry()}</button>
             </div>
           {:else if filteredArticles.length > 0}
             {#if isPublicView}
@@ -919,7 +939,7 @@
                   <!-- Discord Channel Selector -->
                   <div class="space-y-1.5">
                     <label for="config-channel" class="text-xs font-semibold text-on-surface-variant ml-2">{m.news_config_channel_label()}</label>
-                    <SearchableSelect id="config-channel" bind:value={configChannelId} options={(dashboardStore.state.discordChannels || []).map(channel => ({ id: channel.id, name: channelDisplayName(channel) }))} placeholder={m.news_config_channel_ph()} className="w-full bg-surface-container-high/45 border border-outline-variant/10 rounded-lg px-5 py-3 text-sm focus:ring-2 focus:ring-primary/30 outline-none transition-all" />
+                    <SearchableSelect id="config-channel" bind:value={configChannelId} options={(dashboardStore.state.discordChannels || []).map(channel => ({ id: channel.id, name: channelDisplayName(channel) }))} placeholder={m.news_config_channel_ph()} className="w-full" />
                   </div>
 
                   <!-- Save Config Button -->

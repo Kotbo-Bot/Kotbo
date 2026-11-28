@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { trackActiveTask } from '../../observability/eventLoopLag.js';
 import { captureException } from '../../observability/sentry.js';
 import { getCurrentInstance } from '../../utils/instanceContext.js';
+import { isInstanceBlocked, isJobAllowedWhileBlocked } from '../../services/system/instanceBlock.js';
 
 export type BackgroundJobName =
   | 'rss'
@@ -32,6 +33,7 @@ export type BackgroundJobName =
   | 'data-retention'
   | 'channel-health-analysis'
   | 'analytics-alerts'
+  | 'staff-night-report'
   | 'analytics-reports'
   | 'pulse-snapshot'
   | 'widget-refresh'
@@ -55,6 +57,8 @@ export type BackgroundJobName =
   | 'server-tag-roles-resync'
   | 'server-tag-holders-snapshot'
   | 'site-analytics-prune'
+  | 'wellbeing-cases-prune'
+  | 'wellbeing-reminders'
   | 'site-scheduled-publish'
   | 'notification-dm-flush'
   | 'site-vote-reminders'
@@ -64,6 +68,7 @@ export type BackgroundJobName =
   | 'acquisition-alerts-check'
   | 'acquisition-weekly-recap'
   | 'word-stats-prune'
+  | 'stats-retention-prune'
   | 'aegis-prune'
   | 'workflow-executions-prune'
   | 'ban-hygiene-scan'
@@ -126,6 +131,8 @@ function readPositiveInteger(value: string | undefined, fallback: number): numbe
 
 function getProcessor(): Processor<BackgroundJobPayload, void, BackgroundJobName> {
   return async (job) => {
+    // Un job mis en file avant le blocage ne s'exécute pas après.
+    if (isInstanceBlocked() && !isJobAllowedWhileBlocked(job.name)) return;
     const handler = handlers[job.name as BackgroundJobName];
     if (!handler) {
       // Un succès silencieux supprimait définitivement le job de BullMQ alors

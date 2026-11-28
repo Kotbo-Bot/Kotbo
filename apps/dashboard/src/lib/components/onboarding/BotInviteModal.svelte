@@ -2,12 +2,17 @@
   import Modal from '../Modal.svelte';
   import Papicon from '../Papicon.svelte';
   import { Button, Callout } from '../ui';
+  import { DEMO_MODE } from '../../demo/mode';
+  import { toast } from '../../stores/toast.svelte';
   import {
     ADMIN_INVITE_PERMISSIONS,
     DETAILED_INVITE_PERMISSIONS,
     buildBotInviteUrl,
+    buildBotInstallUrl,
     type ManageableServer,
   } from '../../api';
+  import { brandingStore } from '../../stores/branding.svelte';
+  import { m } from '../../i18n';
 
   let {
     open = $bindable(false),
@@ -37,19 +42,26 @@
     onClose();
   }
 
-  function inviteWithAdmin() {
-    const url = buildBotInviteUrl(clientId, ADMIN_INVITE_PERMISSIONS, guild?.id);
+  function invite(permissions: 'admin' | 'detailed') {
+    if (DEMO_MODE) {
+      onInviteStarted(guild?.id);
+      toast.success(guild ? m.bim_added_demo_server({ server: guild.name }) : m.bim_added_demo());
+      handleClose();
+      return;
+    }
     onInviteStarted(guild?.id);
-    window.open(url, '_blank', 'noopener,noreferrer');
-    handleClose();
+    // Domaine perso : autre application Discord, sans retour automatique.
+    if (brandingStore.isWhiteLabel) {
+      const raw = permissions === 'admin' ? ADMIN_INVITE_PERMISSIONS : DETAILED_INVITE_PERMISSIONS;
+      window.open(buildBotInviteUrl(clientId, raw, guild?.id), '_blank', 'noopener,noreferrer');
+      handleClose();
+      return;
+    }
+    window.location.href = buildBotInstallUrl(guild?.id, permissions);
   }
 
   function inviteWithDetailed() {
-    if (!acknowledgedRisks) return;
-    const url = buildBotInviteUrl(clientId, DETAILED_INVITE_PERMISSIONS, guild?.id);
-    onInviteStarted(guild?.id);
-    window.open(url, '_blank', 'noopener,noreferrer');
-    handleClose();
+    if (acknowledgedRisks) invite('detailed');
   }
 </script>
 
@@ -57,24 +69,24 @@
   bind:open
   onClose={handleClose}
   size="md"
-  title={guild ? `Installer Kotbo sur ${guild.name}` : 'Installer Kotbo'}
-  subtitle="Choisissez les autorisations accordées au bot sur Discord."
+  title={guild ? m.bim_title_guild({ guild: guild.name }) : m.bim_title()}
+  subtitle={m.bim_subtitle()}
 >
   <div class="space-y-4">
-    <div class="rounded-xl border border-outline-variant bg-surface-container-low/50 p-4 space-y-3 text-left">
+    <div class="section-card p-4 space-y-3 text-left">
       <div class="flex items-start gap-3">
-        <div class="w-9 h-9 rounded-lg bg-surface-container text-on-surface-variant flex items-center justify-center shrink-0 mt-0.5">
+        <div class="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
           <Papicon icon="shield" size={17} />
         </div>
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="text-sm font-semibold text-on-surface">Permission Administrateur</h3>
-            <span class="rounded-md bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary">
-              Recommandé
+            <h3 class="text-sm font-semibold text-on-surface">{m.bim_admin_title()}</h3>
+            <span class="rounded-full bg-primary/10 px-2.5 py-0.5 text-2xs font-medium text-primary">
+              {m.bim_recommended()}
             </span>
           </div>
           <p class="mt-1 text-body-sm text-on-surface-variant leading-relaxed">
-            Évite les conflits d'accès avec vos salons existants et permet d'isoler automatiquement les tickets privés et les salons de journalisation.
+            {m.bim_admin_desc()}
           </p>
         </div>
       </div>
@@ -83,9 +95,9 @@
         variant="primary"
         iconRight="ExternalLink"
         fullWidth
-        onclick={inviteWithAdmin}
+        onclick={() => invite('admin')}
       >
-        Continuer sur Discord
+        {m.bim_continue_discord()}
       </Button>
     </div>
 
@@ -96,12 +108,12 @@
           onclick={() => (showDetailedSection = true)}
           class="text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors"
         >
-          Utiliser les permissions au détail…
+          {m.bim_detailed_toggle()}
         </button>
       {:else}
         <div class="space-y-3">
-          <Callout variant="warning" title="Permissions au détail">
-            Sans le droit Administrateur, Discord applique les restrictions de chaque catégorie. Les salons de tickets ou de logs peuvent nécessiter un réglage manuel dans Discord.
+          <Callout variant="warning" title={m.bim_detailed_title()}>
+            {m.bim_detailed_desc()}
           </Callout>
 
           <label class="flex items-start gap-2.5 cursor-pointer select-none">
@@ -111,7 +123,7 @@
               class="mt-0.5 rounded border-field-border text-primary focus:ring-primary"
             />
             <span class="text-xs text-on-surface-variant leading-relaxed">
-              Je préfère configurer manuellement les permissions des salons si nécessaire.
+              {m.bim_detailed_ack()}
             </span>
           </label>
 
@@ -124,7 +136,7 @@
                 acknowledgedRisks = false;
               }}
             >
-              Annuler
+              {m.common_cancel()}
             </Button>
             <Button
               variant="secondary"
@@ -133,7 +145,7 @@
               disabled={!acknowledgedRisks}
               onclick={inviteWithDetailed}
             >
-              Installer en mode restreint
+              {m.bim_install_restricted()}
             </Button>
           </div>
         </div>

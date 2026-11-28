@@ -64,8 +64,10 @@ export {
   getModuleForPath,
   getModuleRequirements,
   isCoreModule,
+  isRestrictedModule,
   isModulePaused,
   withoutPausedModulePermissions,
+  withoutRestrictedModules,
 } from './types/modules.js';
 export type {
   ModuleCategory,
@@ -160,14 +162,18 @@ export {
   ACTIVATION_ORIGINS,
   ANALYTICS_DIMENSIONS,
   CHURN_REASONS,
+  ONBOARDING_FUNNEL_STEPS,
+  ONBOARDING_MERGED_STEPS,
   ONBOARDING_STEPS,
   SIZE_BUCKETS,
   VISITOR_ID_RETENTION_DAYS,
   classifyReferrer,
+  funnelStepOf,
   isAcquisitionStep,
   isOnboardingBacktrack,
   isPublicAcquisitionStep,
   normalizeAcquisitionSource,
+  normalizeInviteContent,
   sizeBucketFor,
 } from './types/acquisition.js';
 export type {

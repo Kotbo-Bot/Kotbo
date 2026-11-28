@@ -111,7 +111,13 @@ model Ticket {
   peakToxicity  Float?
   moodUpdatedAt DateTime?
 
-  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  // ── Support hors Discord (Web / E-mail) ───────────────────────────────────
+  source         String  @default("DISCORD") // DISCORD | WEB | EMAIL
+  requesterEmail String?
+  webAccessToken String? @unique
+
+  guild       Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  webMessages TicketWebMessage[]
 
   @@index([guildId, createdAt])
   @@index([guildId, status, createdAt])
@@ -160,7 +166,16 @@ model Transcript {
   guildId        String
   channelId      String
   channelName    String
-  html           String
+  /// Page HTML complète des transcriptions historiques (`format` = "html").
+  /// Nulle pour les transcriptions JSON.
+  html           String?
+  /// Transcription JSON (`format` = "json") : `TranscriptDataV1`, messages au
+  /// format de l'API Discord et noms figés à la capture.
+  data           Json?
+  /// "html" (historique) ou "json". Permet de choisir le lecteur sans charger le contenu.
+  format         String    @default("html")
+  /// Nombre de messages, renseigné à la création (nul pour les anciennes).
+  messageCount   Int?
   startMessageId String?
   endMessageId   String?
   startTime      DateTime?
@@ -239,4 +254,21 @@ model TicketStaffSignature {
 
   @@id([guildId, userId])
   @@map("ticket_staff_signatures")
+}
+
+model TicketWebMessage {
+  id          String   @id @default(cuid())
+  ticketId    String
+  authorId    String?
+  authorName  String
+  authorEmail String?
+  isStaff     Boolean  @default(false)
+  source      String   @default("WEB") // WEB | EMAIL | DASHBOARD
+  content     String
+  createdAt   DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_web_messages")
 }

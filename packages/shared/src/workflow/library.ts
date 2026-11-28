@@ -53,6 +53,14 @@ const RUN_TOKENS: ContextToken[] = (getNodeDef('RunInfo')?.outputs ?? []).map((p
   root: false,
 }));
 
+/** Classements du serveur, disponibles quel que soit le déclencheur. */
+const RANKING_TOKENS: ContextToken[] = (getNodeDef('RankingInfo')?.outputs ?? []).map((port) => ({
+  path: `ranking.${port.id}`,
+  label: `Classements › ${port.label}`,
+  type: port.type,
+  root: false,
+}));
+
 /** Propriétés du serveur, disponibles quel que soit le déclencheur. */
 const GUILD_TOKENS: ContextToken[] = (getNodeDef('GuildInfo')?.outputs ?? []).map((port) => ({
   path: `guild.${port.id}`,
@@ -70,7 +78,7 @@ const GUILD_TOKENS: ContextToken[] = (getNodeDef('GuildInfo')?.outputs ?? []).ma
  */
 export function contextTokens(triggerType: string): ContextToken[] {
   const def = getNodeDef(triggerType);
-  if (!def || def.category !== 'trigger') return [...GUILD_TOKENS];
+  if (!def || def.category !== 'trigger') return [...GUILD_TOKENS, ...RANKING_TOKENS];
 
   const tokens: ContextToken[] = [];
 
@@ -93,7 +101,7 @@ export function contextTokens(triggerType: string): ContextToken[] {
   }
 
   const hasMember = def.outputs.some((port) => port.type === 'Member');
-  return [...tokens, ...(hasMember ? RUN_TOKENS : []), ...GUILD_TOKENS];
+  return [...tokens, ...(hasMember ? RUN_TOKENS : []), ...GUILD_TOKENS, ...RANKING_TOKENS];
 }
 
 export function findToken(triggerType: string, path: string): ContextToken | undefined {
@@ -489,6 +497,22 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'moderation',
     icon: 'Shield',
     example: 'Ajouter une note au membre et prévenir le staff après trois alertes dans l\'heure.',
+  },
+  {
+    type: 'OnAegisAlert',
+    sentence: 'Quand AegisAI émet une alerte',
+    short: 'AegisAI',
+    group: 'moderation',
+    icon: 'Shield',
+    example: 'Noter l\'alerte sur la fiche du membre et prévenir un salon du staff au-delà d\'un score de 90.',
+  },
+  {
+    type: 'OnVerificationPassed',
+    sentence: 'Quand un membre réussit la vérification',
+    short: 'Vérification',
+    group: 'moderation',
+    icon: 'Shield',
+    example: 'Souhaiter la bienvenue au membre une fois vérifié et lui donner ses rôles de départ.',
   },
   {
     type: 'OnSanctionRevoked',
@@ -997,6 +1021,29 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     }),
   },
   {
+    key: 'member.riskScore',
+    sentence: 'le score de risque du membre est {operator} {value}',
+    negativeSentence: "le score de risque du membre n'est pas {operator} {value}",
+    group: 'member',
+    requires: ['member.riskScore'],
+    valueKind: 'number',
+    operators: NUMBER_OPERATORS,
+    defaultOperator: 'gt',
+    build: (test) => ({
+      node: 'Compare',
+      inputs: { a: ctx('member.riskScore'), b: userValue(test) },
+      config: { operator: test.operator ?? 'gt' },
+    }),
+  },
+  {
+    key: 'member.hasAvatar',
+    sentence: 'le membre a une photo de profil',
+    negativeSentence: "le membre n'a pas de photo de profil",
+    group: 'member',
+    requires: ['member.hasAvatar'],
+    build: () => ({ direct: ctx('member.hasAvatar') }),
+  },
+  {
     key: 'member.tenure',
     sentence: 'le membre est sur le serveur depuis {operator} {value} jours',
     negativeSentence: 'le membre n\'est pas sur le serveur depuis {operator} {value} jours',
@@ -1143,6 +1190,69 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     group: 'context',
     requires: ['isSoftban'],
     build: () => ({ direct: ctx('isSoftban') }),
+  },
+  {
+    key: 'aegis.isToxic',
+    sentence: 'l\'alerte porte sur des propos toxiques',
+    negativeSentence: 'l\'alerte ne porte pas sur des propos toxiques',
+    group: 'context',
+    requires: ['isToxic'],
+    build: () => ({ direct: ctx('isToxic') }),
+  },
+  {
+    key: 'aegis.isHarassment',
+    sentence: 'l\'alerte porte sur du harcèlement',
+    negativeSentence: 'l\'alerte ne porte pas sur du harcèlement',
+    group: 'context',
+    requires: ['isHarassment'],
+    build: () => ({ direct: ctx('isHarassment') }),
+  },
+  {
+    key: 'aegis.isConflict',
+    sentence: 'l\'alerte porte sur une escalade de conflit',
+    negativeSentence: 'l\'alerte ne porte pas sur une escalade de conflit',
+    group: 'context',
+    requires: ['isConflict'],
+    build: () => ({ direct: ctx('isConflict') }),
+  },
+  {
+    key: 'aegis.isDistress',
+    sentence: 'l\'alerte porte sur une détresse',
+    negativeSentence: 'l\'alerte ne porte pas sur une détresse',
+    group: 'context',
+    requires: ['isDistress'],
+    build: () => ({ direct: ctx('isDistress') }),
+  },
+  {
+    key: 'aegis.isAutomatic',
+    sentence: 'AegisAI a traité l\'alerte seul',
+    negativeSentence: 'l\'alerte attend le staff',
+    group: 'context',
+    requires: ['isAutomatic'],
+    build: () => ({ direct: ctx('isAutomatic') }),
+  },
+  {
+    key: 'aegis.score',
+    sentence: 'le score AegisAI est {operator} {value}',
+    negativeSentence: 'le score AegisAI n\'est pas {operator} {value}',
+    group: 'context',
+    requires: ['score', 'isToxic'],
+    valueKind: 'number',
+    operators: NUMBER_OPERATORS,
+    defaultOperator: 'gte',
+    build: (test) => ({
+      node: 'Compare',
+      inputs: { a: ctx('score'), b: userValue(test) },
+      config: { operator: test.operator ?? 'gte' },
+    }),
+  },
+  {
+    key: 'verification.isCaptcha',
+    sentence: 'la vérification s\'est faite par captcha',
+    negativeSentence: 'la vérification ne s\'est pas faite par captcha',
+    group: 'context',
+    requires: ['isCaptcha'],
+    build: () => ({ direct: ctx('isCaptcha') }),
   },
   {
     key: 'sanction.isUnban',

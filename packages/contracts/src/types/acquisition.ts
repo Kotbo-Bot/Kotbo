@@ -198,6 +198,23 @@ export function normalizeAcquisitionSource(value: unknown): AcquisitionSource {
 }
 
 /**
+ * Normalise l'identifiant d'un bouton d'invitation (`utm_content`).
+ *
+ * Les pages d'articles ou de fonctionnalités ajoutaient parfois un suffixe
+ * `-final` qui créait deux lignes distinctes dans `/admin/analytics` pour le
+ * même CTA. Le bouton dédié `'final'` de la landing est préservé tel quel.
+ */
+export function normalizeInviteContent(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  let cleaned = value.trim().toLowerCase().slice(0, 64);
+  if (!cleaned) return null;
+  if (cleaned !== 'final' && cleaned.endsWith('-final')) {
+    cleaned = cleaned.slice(0, -'-final'.length);
+  }
+  return cleaned || null;
+}
+
+/**
  * Origine de l'activation d'un serveur, pour l'axe « qu'est-ce qui rapporte ».
  * Distincte de la provenance du clic : un serveur peut arriver depuis Google
  * puis être activé par un code partenaire.
@@ -319,6 +336,34 @@ export const ONBOARDING_STEPS = [
 ] as const;
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+
+/**
+ * Les écrans fusionnés depuis, et celui qui a repris leur contenu.
+ *
+ * Ils restent dans `ONBOARDING_STEPS` : les parcours déjà mesurés les citent.
+ * L'entonnoir ne les liste plus et reverse leurs passages sur l'écran repreneur,
+ * sans quoi ils s'afficheraient à zéro et l'historique serait perdu.
+ */
+export const ONBOARDING_MERGED_STEPS: Partial<Record<OnboardingStep, OnboardingStep>> = {
+  welcome: 'tracks',
+  identity: 'tracks',
+  'map-staff': 'map-access',
+  'map-tickets': 'map-access',
+  'map-welcome': 'map-access',
+  'map-stats': 'map-access',
+  'map-text': 'map-access',
+  'map-fun': 'map-access',
+  'map-voice': 'map-access',
+  recap: 'checkout',
+};
+
+/** Les écrans que le parcours traverse aujourd'hui, dans l'ordre. */
+export const ONBOARDING_FUNNEL_STEPS = ONBOARDING_STEPS.filter((step) => !(step in ONBOARDING_MERGED_STEPS));
+
+/** Sous quel écran actuel compter un écran enregistré. Un inconnu reste tel quel. */
+export function funnelStepOf(step: string): string {
+  return ONBOARDING_MERGED_STEPS[step as OnboardingStep] ?? step;
+}
 
 const ONBOARDING_ORDER = new Map<string, number>(
   ONBOARDING_STEPS.map((step, index) => [step, index]),

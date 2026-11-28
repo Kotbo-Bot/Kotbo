@@ -13,7 +13,8 @@
    * peut pas savoir si ces modules seront la, et un drop qui annonce une
    * recompense que rien ne peut verser est pire que pas de drop du tout.
    */
-  import { m } from '../../../i18n';
+  import { m, dateLocale } from '../../../i18n';
+  import { formatDuration } from '../../../durationFormat';
   import { toast } from '../../../stores/toast.svelte';
   import { bot } from '../../../stores/botLocale.svelte';
   import { wizard } from '../../../stores/onboardingWizard.svelte';
@@ -26,8 +27,8 @@
   import DiscordEmbed from '../DiscordEmbed.svelte';
   import Papicon from '../../Papicon.svelte';
   import WizardShell from '../WizardShell.svelte';
+  import { saveInBackground } from '../../../onboarding/backgroundSave';
 
-  import { errorMessage } from '@kotbo/shared';
   const { onEditTracks, skip }: { onEditTracks: () => void; skip: () => void } = $props();
 
   const channels = $derived(onboardingData.channels);
@@ -49,34 +50,25 @@
 
   const panelColor = $derived(wizard.panelColor ?? '#10B981');
 
-  async function apply() {
-    if (onboardingData.busy) return;
+  function apply() {
     if (!channelId) {
       toast.error(m.onb_drops_channel_required());
       return;
     }
-
-    onboardingData.busy = true;
-    try {
+    const [dropChannelId, intervalMinutes] = [channelId, interval];
+    wizard.answer({ dropRhythm: rhythm, dropChannelId });
+    void saveInBackground('animation-drops', async () => {
       await updateDropGlobalSettings({
         dropsEnabled: true,
-        dropChannelId: channelId,
+        dropChannelId,
         // Une heure pour reagir : assez pour qu'un drop de nuit trouve preneur
         // au reveil, assez court pour qu'il ne traine pas trois jours.
         dropLifetimeMinutes: 60,
       });
-      await updateDropTypeSettings('XP', {
-        enabled: true,
-        intervalMinutes: interval,
-      });
-      wizard.answer({ dropRhythm: rhythm, dropChannelId: channelId });
-      celebrateStep();
-      wizard.complete('animation-drops');
-    } catch (err) {
-      toast.error(errorMessage(err) || m.onb_drops_save_failed());
-    } finally {
-      onboardingData.busy = false;
-    }
+      await updateDropTypeSettings('XP', { enabled: true, intervalMinutes });
+    }, m.onb_drops_save_failed());
+    celebrateStep();
+    wizard.next();
   }
 </script>
 
@@ -105,7 +97,7 @@
             detail={entry.detail()}
             icon={entry.icon}
             selected={rhythm === entry.key}
-            onclick={() => { wizard.answer({ dropRhythm: entry.key }); celebrateStep(); }}
+            onclick={() => { wizard.answer({ dropRhythm: entry.key }) }}
           />
         {/each}
       </div>
@@ -126,8 +118,7 @@
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="clock" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
-        Environ toutes les {interval >= 60 ? `${Math.round(interval / 60)} h` : `${interval} min`},
-        à heure imprévisible. Chaque drop reste ouvert une heure.
+        {m.onb_drops_interval_note({ every: formatDuration(interval, dateLocale()) })}
       </span>
     </p>
   {/snippet}
@@ -136,18 +127,17 @@
     <button
       type="button"
       onclick={skip}
-      class="text-body-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+      class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
       onclick={apply}
       disabled={onboardingData.busy}
-      class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary
-             hover:brightness-110 transition disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      class="btn btn-primary"
     >
-      {onboardingData.busy ? 'Enregistrement…' : 'Continuer'}
+      {onboardingData.busy ? m.obx_saving() : m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

@@ -298,13 +298,16 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         if (!drop) throw new Error("Ce drop n'existe plus.");
         if (drop.claimed) throw new Error('Ce drop a déjà été réclamé.');
 
-        await tx.rpgDrop.update({
-          where: { id: dropId },
+        // Réservation atomique : deux clics concurrents lisent tous deux
+        // claimed=false, seule cette écriture conditionnelle tranche.
+        const reserved = await tx.rpgDrop.updateMany({
+          where: { id: dropId, claimed: false },
           data: {
             claimed: true,
             claimedBy: user.id
           }
         });
+        if (reserved.count === 0) throw new Error('Ce drop a déjà été réclamé.');
 
         // Find or create profile:
         let userProfile = await tx.rpgProfile.findUnique({
@@ -483,6 +486,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   }
 
   // ── Giveaway buttons ────────────────────────────────────────────────
+  if (customId.startsWith('giveaway_check:')) {
+    const { handleGiveawayCheck } = await import('../services/features/giveawayService.js');
+    await handleGiveawayCheck(interaction);
+    return;
+  }
+
   if (customId.startsWith('giveaway_join:')) {
     const { handleGiveawayJoin } = await import('../services/features/giveawayService.js');
     await handleGiveawayJoin(interaction);
@@ -640,6 +649,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('staffserver:')) {
     const { handleStaffServerButton } = await import('../services/staff/staffServerService.js');
     await handleStaffServerButton(client, customId, interaction);
+    return;
+  }
+
+  // Cellule de suivi : message permanent (écrire, ressources).
+  if (customId.startsWith('wellbeing:open:') || customId === 'wellbeing:resources') {
+    const { handleWellbeingPanelButton } = await import('../commands/utility/wellbeing.js');
+    await handleWellbeingPanelButton(interaction);
     return;
   }
 
@@ -1344,6 +1360,17 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
   }
 
   // Verdict par sanction contestée, dans l'embed staff des appels
+  if (customId.startsWith('wfinfo:') && interaction.isStringSelectMenu() && interaction.guildId) {
+    const { resolveInfoMenuAnswer } = await import('../services/features/workflow/infoMenu.js');
+    const answer = await resolveInfoMenuAnswer(interaction.guildId, customId, interaction.values[0] ?? '');
+    await interaction.reply({
+      content: answer ?? 'Cette information n\'est plus disponible.',
+      flags: MessageFlags.Ephemeral,
+      allowedMentions: { parse: [] },
+    });
+    return;
+  }
+
   if (customId.startsWith('appeal_item:') && interaction.isStringSelectMenu()) {
     const { handleAppealItemSelect } = await import('../services/moderation/banAppealService.js');
     await handleAppealItemSelect(client, customId, interaction);
@@ -1677,6 +1704,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         content: gvwMessages.b5_suggest_error({ error: publicErrorMessage(err, gvwMessages.b5_unknown_error({}, { locale })) }, { locale }),
       });
     }
+    return;
+  }
+
+  if (customId.startsWith('wellbeing:report:')) {
+    const { handleWellbeingReportModal } = await import('../commands/utility/wellbeing.js');
+    await handleWellbeingReportModal(interaction);
     return;
   }
 

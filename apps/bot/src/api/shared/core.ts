@@ -1,4 +1,5 @@
 import { type IncomingMessage, ServerResponse } from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 
 import { type Client, TextChannel, Collection, GuildMember, Guild } from 'discord.js';
@@ -817,6 +818,8 @@ export type AuthClaims = {
   username?: string;
   avatar?: string;
   discordToken?: string;
+  /** Ouverture de la session (ms) : la cellule de suivi exige une connexion récente. */
+  sessionCreatedAt?: number;
 };
 
 function legacyBearerAuthEnabled(): boolean {
@@ -839,7 +842,8 @@ export const verifyAuthHeaders = async (
   if (legacyBearerAuthEnabled() && authHeader?.startsWith('Bearer ')) {
     const token = authHeader.split(' ')[1];
     try {
-      return jwt.verify(token, getJwtSecret()) as AuthClaims;
+      const claims = jwt.verify(token, getJwtSecret()) as AuthClaims & { iat?: number };
+      return { ...claims, sessionCreatedAt: typeof claims.iat === 'number' ? claims.iat * 1000 : undefined };
     } catch {
       // Continue with the cookie session. Frontends may still send a harmless
       // compatibility marker in the Authorization header during migration.
@@ -854,6 +858,7 @@ export const verifyAuthHeaders = async (
     username: session.username,
     avatar: session.avatar ?? undefined,
     discordToken: session.discordAccessToken,
+    sessionCreatedAt: session.createdAt,
   };
 };
 
@@ -1263,12 +1268,24 @@ export const getOrCreateRuntime = async (guildId: string): Promise<RuntimeState>
   }
 };
 
+/**
+ * Personne connectée au dashboard pour la requête en cours. Les routes écrivent
+ * le seul pseudo dans le journal : `pushAudit` y joint l'identifiant pour que la
+ * page des actions staff affiche le profil complet, comme pour une action Discord.
+ */
+export const auditActorStore = new AsyncLocalStorage<{ userId: string; username: string | null }>();
+
+const auditUserWithId = (user: string): string => {
+  const actor = auditActorStore.getStore();
+  return actor && user === (actor.username ?? `User${actor.userId}`) ? `${user} (${actor.userId})` : user;
+};
+
 export const pushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source'>) => {
   await prisma.dashboardAuditLog.create({
     data: {
       guildId,
       channelId: entry.channelId,
-      user: entry.user,
+      user: auditUserWithId(entry.user),
       action: entry.action,
       context: entry.context,
       module: entry.module,

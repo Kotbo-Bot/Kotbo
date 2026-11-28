@@ -9,6 +9,7 @@
  */
 import { m } from '../i18n';
 import { bot } from '../stores/botLocale.svelte';
+import { WORK_PACES, type WorkPace } from '../economyPresets';
 
 // ── Écran « économie » ───────────────────────────────────────────────────────
 
@@ -19,8 +20,8 @@ export type EconomyRhythm = 'discreet' | 'standard' | 'generous';
  *
  * Ce qui distingue reellement deux economies de serveur, c'est la vitesse a
  * laquelle on accumule : une monnaie qui pleut ne s'echange plus contre rien,
- * une monnaie rare ne circule pas. Les trois allures encadrent le `/daily` et
- * sa recharge, le reste suit.
+ * une monnaie rare ne circule pas. Les trois allures encadrent le `/daily`, sa
+ * recharge et le travail, le reste suit.
  */
 export const ECONOMY_RHYTHMS: {
   key: EconomyRhythm;
@@ -28,7 +29,7 @@ export const ECONOMY_RHYTHMS: {
   label: () => string;
   pitch: () => string;
   detail: () => string;
-  config: { dailyRewardMin: number; dailyRewardMax: number; dailyCooldownHour: number };
+  config: { dailyRewardMin: number; dailyRewardMax: number; dailyCooldownHour: number } & WorkPace;
 }[] = [
   {
     key: 'discreet',
@@ -36,7 +37,7 @@ export const ECONOMY_RHYTHMS: {
     label: () => m.onb_economy_rhythm_discreet(),
     pitch: () => m.onb_economy_rhythm_discreet_pitch(),
     detail: () => m.onb_economy_rhythm_discreet_detail(),
-    config: { dailyRewardMin: 20, dailyRewardMax: 60, dailyCooldownHour: 24 },
+    config: { dailyRewardMin: 20, dailyRewardMax: 60, dailyCooldownHour: 24, ...WORK_PACES.calm },
   },
   {
     key: 'standard',
@@ -44,7 +45,7 @@ export const ECONOMY_RHYTHMS: {
     label: () => m.onb_economy_rhythm_standard(),
     pitch: () => m.onb_economy_rhythm_standard_pitch(),
     detail: () => m.onb_economy_rhythm_standard_detail(),
-    config: { dailyRewardMin: 50, dailyRewardMax: 150, dailyCooldownHour: 20 },
+    config: { dailyRewardMin: 50, dailyRewardMax: 150, dailyCooldownHour: 20, ...WORK_PACES.standard },
   },
   {
     key: 'generous',
@@ -52,7 +53,7 @@ export const ECONOMY_RHYTHMS: {
     label: () => m.onb_economy_rhythm_generous(),
     pitch: () => m.onb_economy_rhythm_generous_pitch(),
     detail: () => m.onb_economy_rhythm_generous_detail(),
-    config: { dailyRewardMin: 120, dailyRewardMax: 300, dailyCooldownHour: 12 },
+    config: { dailyRewardMin: 120, dailyRewardMax: 300, dailyCooldownHour: 12, ...WORK_PACES.generous },
   },
 ];
 

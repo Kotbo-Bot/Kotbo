@@ -1,8 +1,14 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import MemberTag from './MemberTag.svelte';
   import BoosterBadge from './BoosterBadge.svelte';
   import HintTip from './economy/HintTip.svelte';
   import { Tabs, Button, Callout, SectionCard, EmptyState, Field } from './ui';
+  import { Markdown, Message } from '@arcscord/discord-ui-svelte';
+  import DiscordScope from './discord/DiscordScope.svelte';
+  import { mergeEntities, toPreviewMarkdown } from './discord/previewEntities.svelte';
+  import { buildGuildEntities, buildUserEntities, toLoggedMessageView } from '../loggedMessageView';
+  import { memberIdentities } from '../stores/memberIdentities.svelte';
   import { memberAvatarSrc } from '../discordMedia';
   import MemberContentPanel from './analytics/MemberContentPanel.svelte';
   import MetricTabs from './analytics/MetricTabs.svelte';
@@ -19,7 +25,11 @@
   import { inviteDetailsModal } from '../stores/inviteDetailsModal.svelte';
   import { channelDetailsModal } from '../stores/channelDetailsModal.svelte';
   import { serverDetailsModal } from '../stores/serverDetailsModal.svelte';
-  import { fetchMemberCase, fetchMemberDetailedAnalytics, updateSanctionReport, linkMemberAccount, unlinkMemberAccount, updateMemberNote, runMemberCaseAction, searchMessages, formatMessageSearchTotal, fetchMessageLogChannels } from '../api';
+  import MemberWellbeingPanel from './MemberWellbeingPanel.svelte';
+  import MemberCaseLayoutEditor from './MemberCaseLayoutEditor.svelte';
+  import StaffCaseTab from './staff/StaffCaseTab.svelte';
+  import { staff } from './staff/staffStore.svelte';
+  import { dashboardFetch, fetchMemberCase, fetchMemberDetailedAnalytics, updateSanctionReport, linkMemberAccount, unlinkMemberAccount, updateMemberNote, runMemberCaseAction, searchMessages, formatMessageSearchTotal, fetchMessageLogChannels } from '../api';
   import { toDateTimeLocal, typeLabel as formatTypeLabel } from '../sanctions/formatters';
   import { buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules, buildBrokenRulesPayload } from '../sanctions/reportRules';
   import SelectedRuleChips from './sanctions/SelectedRuleChips.svelte';
@@ -43,7 +53,7 @@
   import MemberReputationCard from './members/MemberReputationCard.svelte';
 
   import { errorMessage } from '@kotbo/shared';
-  type MemberCaseTab = 'extra' | 'resume' | 'identite' | 'activite' | 'messages' | 'logs' | 'sanctions' | 'invites' | 'connexions' | 'analytics' | 'contenu' | 'candidatures' | 'linked_accounts' | 'notes';
+  type MemberCaseTab = 'extra' | 'resume' | 'identite' | 'activite' | 'messages' | 'logs' | 'sanctions' | 'invites' | 'connexions' | 'analytics' | 'contenu' | 'candidatures' | 'linked_accounts' | 'notes' | 'wellbeing';
 
   type MemberAnalyticsResponse = {
     totalMessages: number;
@@ -100,6 +110,47 @@
   }>();
 
   let activeTab = $state<MemberCaseTab>('resume');
+  // Disposition des onglets propre au rôle du lecteur (réglée par les admins).
+  let layout = $state<{ tabOrder: string[]; hiddenTabs: string[] } | null>(null);
+  let layoutEditorOpen = $state(false);
+  async function loadLayout() {
+    layout = null;
+    if (!open || caseGuildId) return;
+    try {
+      const res = await dashboardFetch('/member-case-layout');
+      if (res.ok) layout = (await res.json()).mine ?? null;
+    } catch { /* disposition par défaut */ }
+  }
+  $effect(() => { void open; untrack(loadLayout); });
+
+  const staffGuildId = $derived(caseGuildId || authStore.selectedGuildId);
+  const hasStaffAccess = $derived(staff.isAdmin || !!staff.directoryAccess.canView || !!staff.rolesAccess.canView);
+  const isStaffMember = $derived(
+    hasStaffAccess && !!userId && (!!staff.memberByUserId(userId) || !!caseData?.profile?.staffGrade)
+  );
+  $effect(() => {
+    if (!open || !userId || !staffGuildId || !hasStaffAccess) return;
+    void staff.ensureLoaded(staffGuildId);
+  });
+
+  // Onglet Suivi confidentiel : seulement pour la cellule, et sur le serveur sélectionné.
+  let wellbeingAccess = $state(false);
+  // Sous accès d'urgence, l'onglet se lit sans permettre d'écrire.
+  let wellbeingCanWrite = $state(false);
+  $effect(() => {
+    const id = userId;
+    wellbeingAccess = false;
+    wellbeingCanWrite = false;
+    if (!open || !id || caseGuildId) return;
+    dashboardFetch('/wellbeing/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((st) => {
+        if (userId !== id) return;
+        wellbeingAccess = !!st?.hasCaseAccess;
+        wellbeingCanWrite = !!st?.canWriteCases;
+      })
+      .catch(() => {});
+  });
   let analyticsData = $state<MemberAnalyticsResponse | null>(null);
   /** Les 30 jours d'avant, jour par jour : la courbe les montre en pointilles, comme Analytics. */
   let previousTrend = $state<Array<{ dateKey: string; messages: number; voiceMinutes: number }>>([]);
@@ -763,7 +814,11 @@
   );
 
   const tabs: { id: MemberCaseTab; label: string; icon: string; count?: () => number }[] = $derived([
-    ...(extraTab ? [{ id: 'extra' as const, label: extraTab.label, icon: extraTab.icon }] : []),
+    ...(extraTab
+      ? [{ id: 'extra' as const, label: extraTab.label, icon: extraTab.icon }]
+      : isStaffMember
+        ? [{ id: 'extra' as const, label: m.sx_case_tab(), icon: 'shield' }]
+        : []),
     { id: 'resume', label: m.mcm_tab_summary(), icon: 'layout' },
     { id: 'identite', label: m.mcm_tab_identity(), icon: 'user' },
     { id: 'activite', label: m.mcm_tab_activity(), icon: 'trending-up' },
@@ -777,15 +832,35 @@
     { id: 'connexions', label: m.mcm_tab_connections(), icon: 'link' },
     { id: 'linked_accounts', label: m.mcm_tab_linked(), icon: 'link-2', count: () => (caseData?.linkedAccounts?.length ?? 0) + pendingCrossServerLinks.length },
     { id: 'notes', label: m.mcm_tab_notes(), icon: 'edit-3' },
+    ...(wellbeingAccess ? [{ id: 'wellbeing' as const, label: m.wb_tab_label(), icon: 'heart' }] : []),
   ]);
 
   const displayName = $derived(caseData?.profile?.displayName || caseData?.profile?.globalName || userName);
+  const guildEntities = $derived(buildGuildEntities({
+    roles: dashboardStore.state.discordRoles,
+    channels: dashboardStore.state.discordChannels,
+  }));
+  const mentionName = (id: string) => memberIdentities.get(id)?.displayName;
+  const openMention = (target: { kind: string; id: string }) => {
+    if (target.kind === 'user') onSelectUser(target.id);
+  };
   const activeSanctionCount = $derived(sanctions.filter((s) => s.status === 'ACTIVE').length);
   const riskTone = $derived(moderationRiskScore < 30 ? 'success' : moderationRiskScore < 70 ? 'warning' : 'error');
-  const visibleTabs = $derived(tabs.map((tab) => {
-    const count = tab.count && caseData ? tab.count() : 0;
-    return { id: tab.id, label: tab.label, icon: tab.icon, badge: count > 0 ? count : undefined };
-  }));
+  const visibleTabs = $derived.by(() => {
+    const rank = (id: string) => { const i = layout?.tabOrder.indexOf(id) ?? -1; return i === -1 ? 999 : i; };
+    return tabs
+      .filter((tab) => tab.id === 'resume' || !layout?.hiddenTabs.includes(tab.id))
+      .map((tab, index) => ({ tab, index }))
+      .sort((a, b) => rank(a.tab.id) - rank(b.tab.id) || a.index - b.index)
+      .map(({ tab }) => {
+        const count = tab.count && caseData ? tab.count() : 0;
+        return { id: tab.id, label: tab.label, icon: tab.icon, badge: count > 0 ? count : undefined };
+      });
+  });
+  // Un onglet masqué par la règle ne doit pas rester affiché.
+  $effect(() => {
+    if (visibleTabs.length && !visibleTabs.some((tab) => tab.id === activeTab)) activeTab = visibleTabs[0].id as MemberCaseTab;
+  });
 
   function formatDateTime(value: string | null | undefined) {
     if (!value) return 'Inconnu';
@@ -1159,6 +1234,10 @@
     <!-- ── Onglets ────────────────────────────────────────── -->
     <div class="mc-tabs">
       <Tabs label={m.nav_members()} class="max-w-full" tabs={visibleTabs} active={activeTab} onchange={(id) => (activeTab = id as typeof activeTab)} />
+      {#if authStore.isAdmin && !caseGuildId}
+        <button type="button" class="text-xs text-on-surface-variant underline" onclick={() => (layoutEditorOpen = true)}>Disposition des onglets</button>
+        <MemberCaseLayoutEditor bind:open={layoutEditorOpen} onSaved={loadLayout} />
+      {/if}
     </div>
 
     <!-- ── Contenu ────────────────────────────────────────── -->
@@ -1187,8 +1266,12 @@
               <Callout variant="danger" icon="alert-octagon" title={m.mcm_dc_title()}>{m.mcm_dc_desc()}</Callout>
             {/if}
 
-            {#if activeTab === 'extra' && extraTab}
-              {@render extraTab.content()}
+            {#if activeTab === 'extra'}
+              {#if extraTab}
+                {@render extraTab.content()}
+              {:else if userId && isStaffMember}
+                <StaffCaseTab {userId} />
+              {/if}
 
             {:else if activeTab === 'resume'}
               <!-- Chiffres -->
@@ -1282,12 +1365,21 @@
                   {#if recent.length}
                     <ul class="divide-y divide-outline-variant">
                       {#each recent as msg, i (i)}
-                        <li class="px-5 py-3">
+                        <li class="px-5 py-3 space-y-1.5">
                           <div class="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
                             <span class="font-medium text-primary">#{msg.channelName}</span>
                             <span>{formatRelative(msg.dateIso)}</span>
                           </div>
-                          <p class="mt-1 line-clamp-2 text-sm text-on-surface">{msg.content || m.mcm_empty_content()}</p>
+                          {#if msg.content}
+                            <DiscordScope
+                              class="mcm-discord-snippet"
+                              entities={mergeEntities([guildEntities, buildUserEntities(msg.content, mentionName), toPreviewMarkdown(msg.content, { mentions: false }).entities])}
+                            >
+                              <Markdown content={msg.content} onMentionClick={openMention} />
+                            </DiscordScope>
+                          {:else}
+                            <p class="mt-1 text-sm text-on-surface-variant italic">{m.mcm_empty_content()}</p>
+                          {/if}
                         </li>
                       {/each}
                     </ul>
@@ -1490,6 +1582,7 @@
                         icon="history"
                         title={m.mcm_history_empty()}
                         description={m.mcm_history_empty_desc()}
+                        reason={historyFilter === 'all' ? 'accumulating' : 'nothing-matches'}
                       />
                     {:else}
                       <ul class="space-y-3">
@@ -1681,14 +1774,28 @@
               {:else}
                 <ul class="section-card divide-y divide-outline-variant overflow-hidden">
                   {#each messagesList as msg (msg.id)}
-                    <li class="px-5 py-4 {msg.deletedAt ? 'bg-error/5' : ''}">
+                    {@const prepared = toLoggedMessageView(
+                      {
+                        id: msg.id,
+                        authorId: userId,
+                        authorName: displayName,
+                        authorAvatar: caseData?.profile?.avatarUrl ?? null,
+                        isBot: Boolean(caseData?.profile?.bot),
+                        content: msg.content || '',
+                        createdAt: msg.createdAt,
+                        editedAt: msg.editedAt,
+                        attachments: Array.isArray(msg.attachments) ? msg.attachments : null,
+                      },
+                      {
+                        roles: dashboardStore.state.discordRoles,
+                        channels: dashboardStore.state.discordChannels,
+                        userName: mentionName,
+                      },
+                    )}
+                    <li class="px-5 py-4 space-y-2 {msg.deletedAt ? 'bg-error/5' : ''}">
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <div class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
                           <span class="font-medium text-primary">#{msg.channelName}</span>
-                          <span>{formatDateTime(msg.createdAt)}</span>
-                          {#if msg.editedAt}
-                            <span class="badge badge-warning" title={m.mcm_edited_on({ date: formatDateTime(msg.editedAt) })}>{m.mcm_edited()}</span>
-                          {/if}
                           {#if msg.deletedAt}
                             <span class="badge badge-danger" title={m.mcm_deleted_on({ date: formatDateTime(msg.deletedAt) })}>{m.mcm_deleted()}</span>
                           {/if}
@@ -1697,23 +1804,13 @@
                           <Button size="sm" variant="ghost" icon="arrow-up-right" aria-label={m.mcx_open_in_discord()} title={m.mcx_open_in_discord()} href="https://discord.com/channels/{authStore.selectedGuildId}/{msg.channelId}/{msg.messageId}" target="_blank" />
                         {/if}
                       </div>
-                      <p class="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-on-surface">
-                        {msg.content || (msg.hasAttachment ? m.mcm_empty_with_attachments() : m.mcm_empty_content())}
-                      </p>
-                      {#if Array.isArray(msg.attachments) && msg.attachments.length > 0}
-                        <div class="mt-3 flex flex-wrap gap-2">
-                          {#each msg.attachments as att, ai (ai)}
-                            {#if att.contentType?.startsWith('image/')}
-                              <a href={att.url} target="_blank" rel="noopener noreferrer" class="block max-h-40 max-w-60 overflow-hidden rounded-lg border border-outline-variant">
-                                <img src={att.url} alt={att.name} class="h-full w-full object-cover" />
-                              </a>
-                            {:else}
-                              <a href={att.url} target="_blank" rel="noopener noreferrer" class="mc-role text-primary">
-                                <Papicon icon="file" size={13} /><span class="max-w-40 truncate" title={att.name}>{att.name}</span>
-                              </a>
-                            {/if}
-                          {/each}
-                        </div>
+                      <DiscordScope class="mcm-discord-message" entities={prepared.entities}>
+                        <Message message={prepared.view} onMentionClick={openMention} />
+                      </DiscordScope>
+                      {#if !msg.content && !(Array.isArray(msg.attachments) && msg.attachments.length > 0)}
+                        <p class="text-xs italic text-on-surface-variant">
+                          {msg.hasAttachment ? m.mcm_empty_with_attachments() : m.mcm_empty_content()}
+                        </p>
                       {/if}
                     </li>
                   {/each}
@@ -1844,7 +1941,7 @@
                               <span class="inline-flex items-center gap-2">
                                 <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg {style.tile}"><Papicon icon={style.icon} size={13} /></span>
                                 <span>
-                                  <span class="block font-medium text-on-surface">{formatTypeLabel(sanction.type)}</span>
+                                  <span class="block font-medium text-on-surface">{formatTypeLabel(sanction.type, sanction.weight)}</span>
                                   <span class="block text-xs text-on-surface-variant">{m.mcm_by_moderator({ moderator: sanction.moderatorTag })}</span>
                                 </span>
                               </span>
@@ -2076,6 +2173,8 @@
                   {/if}
                 </div>
               </SectionCard>
+            {:else if activeTab === 'wellbeing' && userId}
+              <MemberWellbeingPanel {userId} userName={displayName} canWrite={wellbeingCanWrite} />
             {/if}
           </div>
 
@@ -2166,7 +2265,7 @@
   open={!!(viewingReportSanctionId && selectedSanctionForReport)}
   onClose={() => { viewingReportSanctionId = null; isEditingReport = false; }}
   size="lg"
-  title={selectedSanctionForReport ? formatTypeLabel(selectedSanctionForReport.type) : m.mcm_sanction_report()}
+  title={selectedSanctionForReport ? formatTypeLabel(selectedSanctionForReport.type, selectedSanctionForReport.weight) : m.mcm_sanction_report()}
   subtitle={selectedSanctionForReport ? m.mcm_applied_on({ date: formatDateTime(selectedSanctionForReport.createdAt), moderator: selectedSanctionForReport.moderatorTag }) : ''}
 >
   <div class="space-y-5">
@@ -2510,4 +2609,14 @@
   }
   .mc-table tbody tr:last-child td { border-bottom: none; }
   .mc-table tbody tr:hover { background: var(--surface-hover); }
+
+  :global(.arcscord-discord-ui.mcm-discord-snippet) {
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  :global(.arcscord-discord-ui.mcm-discord-message) {
+    border-radius: 0.5rem;
+    padding: 0.25rem 0;
+  }
 </style>

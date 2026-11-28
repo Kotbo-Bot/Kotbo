@@ -1,6 +1,7 @@
 <script lang="ts">
   import { dialogFocus } from '../actions/dialogFocus';
   import { portal } from '../actions/portal';
+  import { tick } from 'svelte';
   import { fade, scale } from 'svelte/transition';
   import { router } from 'tinro';
   import Papicon from './Papicon.svelte';
@@ -88,6 +89,13 @@
     }
   });
 
+  let listEl = $state<HTMLDivElement>();
+  /** Au clavier, la ligne choisie doit rester à l'écran. */
+  $effect(() => {
+    void selectedIndex;
+    void tick().then(() => listEl?.querySelector('[data-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
+  });
+
   function close() {
     serverSwitcherStore.close();
   }
@@ -162,28 +170,28 @@
     ></button>
 
     <div
-      class="server-switcher-modal__panel relative z-10 w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-xl shadow-lg overflow-hidden"
+      class="server-switcher-modal__panel tafac-panel relative z-10 w-full max-w-md overflow-hidden"
       role="document"
       transition:scale={{ start: 0.98, duration: 150 }}
     >
-      <div class="flex items-center gap-2.5 px-3 py-2.5 border-b border-outline-variant">
-        <Papicon icon="Search" size={15} class="text-on-surface-variant/40 shrink-0" />
-        <input aria-label={m.d7_search_server()}
-          bind:this={inputEl}
-          bind:value={query}
-          oninput={() => selectedIndex = 0}
-          onkeydown={handleKeydown}
-          type="text"
-          placeholder={m.d7_search_server()}
-          class="flex-1 bg-transparent text-sm text-on-surface placeholder-on-surface-variant/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        />
-        <kbd class="hidden sm:flex px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant text-2xs font-medium text-on-surface-variant/40 leading-none">
-          ESC
-        </kbd>
+      <div class="flex items-center gap-2 p-3">
+        <label class="flex flex-1 min-w-0 items-center gap-2.5 rounded-full bg-surface-container pl-4 focus-within:ring-2 focus-within:ring-primary/60">
+          <Papicon icon="Search" size={16} class="text-on-surface-variant shrink-0" />
+          <input aria-label={m.d7_search_server()}
+            bind:this={inputEl}
+            bind:value={query}
+            oninput={() => selectedIndex = 0}
+            onkeydown={handleKeydown}
+            type="text"
+            placeholder={m.d7_search_server()}
+            class="min-h-11 flex-1 min-w-0 rounded-r-full bg-transparent pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus-visible:outline-none!"
+          />
+        </label>
+        <button type="button" class="kbd-key hidden sm:inline-flex cursor-pointer" onclick={close} aria-label={m.common_close()}>Esc</button>
       </div>
 
-      <div class="max-h-[50vh] overflow-y-auto py-1">
-        <p class="text-xs font-medium text-on-surface-variant px-3 py-1.5">
+      <div bind:this={listEl} class="max-h-[50vh] overflow-y-auto px-1.5 pb-1.5">
+        <p class="text-xs font-semibold text-on-surface-variant px-2.5 py-1.5">
           {m.d7_servers_count({ count: filteredGroups.length })}
         </p>
 
@@ -195,17 +203,14 @@
           {@const group = row.nested ? null : filteredGroups.find((g) => g.main.id === guild.id)}
           {@const isExpanded = expandedGroups.has(guild.id)}
 
-          <div
-            class="w-full flex items-center gap-1 mx-1 rounded-lg"
-            style="width: calc(100% - 0.5rem)"
-          >
+          <div class="flex w-full items-center gap-1">
             {#if row.nested}
               <div class="w-5 shrink-0"></div>
             {:else if group?.staffChild}
               <button
                 type="button"
                 onclick={(e) => { e.stopPropagation(); toggleGroup(guild.id); }}
-                class="w-5 h-5 shrink-0 flex items-center justify-center rounded text-on-surface-variant/40 hover:text-on-surface transition-transform duration-150 {isExpanded ? 'rotate-90' : ''}"
+                class="w-5 h-5 shrink-0 flex items-center justify-center rounded-md text-on-surface-variant hover:text-on-surface transition-transform duration-150 {isExpanded ? 'rotate-90' : ''}"
                 aria-label={isExpanded ? m.d7_collapse() : m.d7_show_linked_staff()}
               >
                 <Papicon icon="ChevronRight" size={12} />
@@ -215,41 +220,35 @@
             {/if}
 
             <button
+              type="button"
               onclick={() => selectGuild(guild.id)}
               onmouseenter={() => selectedIndex = idx}
-              class="flex-1 flex items-center gap-2.5 px-2 py-2 rounded-lg text-left transition-colors duration-100
- {isSelected ? 'bg-primary/8 text-primary' : 'text-on-surface-variant hover:bg-surface-container'}"
+              data-selected={isSelected}
+              aria-current={isActive ? 'true' : undefined}
+              class="pick-row flex-1"
             >
               {#if iconUrl}
-                <img
-                  src={iconUrl}
-                  alt=""
-                  referrerpolicy="no-referrer"
-                  class="w-6 h-6 rounded object-cover"
-                />
+                <img src={iconUrl} alt="" referrerpolicy="no-referrer" class="w-9 h-9 rounded-full object-cover shrink-0" />
               {:else}
-                <div class="w-6 h-6 rounded bg-primary/10 flex items-center justify-center text-[10px] font-medium text-on-primary-container">
-                  {guild.name.charAt(0)}
-                </div>
+                <span class="icon-disc text-sm font-bold" aria-hidden="true">{guild.name.charAt(0).toUpperCase()}</span>
               {/if}
 
-              <div class="flex-1 min-w-0">
-                <p class="text-sm leading-none truncate flex items-center gap-1.5">
-                  {guild.name}
+              <span class="flex-1 min-w-0">
+                <span class="flex items-center gap-1.5">
+                  <span class="pick-row__label truncate">{guild.name}</span>
                   {#if guild.isStaffServer}
-                    <span class="text-xs font-medium px-1 py-0.5 rounded bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/20">{m.d7_staff()}</span>
+                    <span class="shrink-0 text-2xs font-medium px-2 py-0.5 rounded-full border border-outline-variant text-on-surface-variant">{m.d7_staff()}</span>
                   {/if}
-                  {#if isActive}
-                    <span class="text-xs font-medium px-1 py-0.5 rounded bg-primary/10 text-primary">{m.d7_current()}</span>
-                  {/if}
-                </p>
-                <p class="text-2xs text-on-surface-variant mt-0.5 truncate">
+                </span>
+                <span class="pick-row__desc truncate">
                   {guild.accessLevel === 'admin' ? m.d7_admin() : guild.accessLevel === 'moderator' ? m.d7_moderator() : m.d7_member()}
-                </p>
-              </div>
+                </span>
+              </span>
 
-              {#if isSelected}
-                <kbd class="text-2xs text-primary/50 leading-none">↵</kbd>
+              {#if isActive}
+                <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-2xs font-semibold text-primary">
+                  <Papicon icon="check" size={11} /> {m.d7_current()}
+                </span>
               {/if}
             </button>
 
@@ -260,45 +259,39 @@
                 onclick={(e) => toggleFavorite(guild.id, e)}
                 aria-label={m.nav_favorite({ name: guild.name })}
                 aria-pressed={isFav}
-                class="w-6 h-6 shrink-0 flex items-center justify-center rounded-md transition-opacity duration-150
-                  {isFav ? 'opacity-100 text-warning' : 'opacity-40 hover:opacity-100 focus-visible:opacity-100 text-on-surface-variant hover:text-warning'}"
+                class="w-9 h-9 shrink-0 flex items-center justify-center rounded-full cursor-pointer transition-colors duration-150
+                  {isFav ? 'text-warning' : 'text-on-surface-variant hover:text-warning hover:bg-surface-container'}"
               >
-                <Papicon icon="star" size={12} class={isFav ? 'fill-current' : ''} />
+                <Papicon icon="star" size={13} class={isFav ? 'fill-current' : ''} />
               </button>
             {/if}
           </div>
         {:else}
           <div class="flex flex-col items-center py-8 gap-1.5 text-center">
-            <Papicon icon="SearchX" size={24} class="text-on-surface-variant/30" />
+            <Papicon icon="SearchX" size={24} class="text-on-surface-variant" />
             <p class="text-sm text-on-surface-variant">{m.d7_no_server_found()}</p>
           </div>
         {/each}
       </div>
 
-      <div class="border-t border-outline-variant p-1">
-        <button
-          type="button"
-          onclick={goToServers}
-          class="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg text-left text-on-surface-variant hover:bg-surface-container transition-colors duration-100"
-        >
-          <span class="w-6 h-6 rounded border border-dashed border-outline-variant flex items-center justify-center text-on-surface-variant">
-            <Papicon icon="Plus" size={13} />
-          </span>
+      <div class="border-t border-outline-variant p-1.5">
+        <button type="button" onclick={goToServers} class="pick-row">
+          <span class="icon-disc" aria-hidden="true"><Papicon icon="Plus" size={15} /></span>
           <span class="min-w-0 flex-1">
-            <span class="block text-sm leading-none truncate">{m.d7_add_to_server()}</span>
-            <span class="block text-2xs text-on-surface-variant mt-0.5 truncate">{m.d7_add_to_server_hint()}</span>
+            <span class="pick-row__label truncate">{m.d7_add_to_server()}</span>
+            <span class="pick-row__desc truncate">{m.d7_add_to_server_hint()}</span>
           </span>
-          <Papicon icon="ChevronRight" size={12} class="shrink-0 text-on-surface-variant/40" />
+          <Papicon icon="ChevronRight" size={14} class="shrink-0 text-on-surface-variant" />
         </button>
       </div>
 
-      <div class="flex items-center gap-3 px-3 py-2 border-t border-outline-variant bg-surface-container">
-        <div class="flex items-center gap-1 text-2xs text-on-surface-variant/40">
-          <kbd class="px-1 py-0.5 rounded bg-surface-container-highest border border-outline-variant font-mono text-2xs">↑↓</kbd>
+      <div class="hidden sm:flex items-center gap-4 px-4 py-2.5 border-t border-outline-variant bg-surface-container-low">
+        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+          <kbd class="kbd-key">↑↓</kbd>
           {m.d7_navigate()}
         </div>
-        <div class="flex items-center gap-1 text-2xs text-on-surface-variant/40">
-          <kbd class="px-1 py-0.5 rounded bg-surface-container-highest border border-outline-variant font-mono text-2xs">↵</kbd>
+        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+          <kbd class="kbd-key">↵</kbd>
           {m.d7_select()}
         </div>
       </div>

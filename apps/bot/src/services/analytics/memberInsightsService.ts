@@ -1,8 +1,10 @@
 import { SanctionType } from '@prisma/client';
+import { mergeChannelRows } from './channelRows.js';
 import { normalizeTimezone } from '@kotbo/contracts';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { BucketZoner } from './zonedBuckets.js';
 import { getWarnScore, countWarns } from '../moderation/sanctionService.js';
+import { REMINDER_WEIGHT } from '../moderation/warnWeight.js';
 import * as altAccountService from '../moderation/altAccountService.js';
 
 /**
@@ -226,11 +228,11 @@ async function computeRisk(guildId: string, userId: string, userIds: string[]): 
       take: 500,
     }),
     prismaRead.sanction.aggregate({
-      where: { guildId, type: SanctionType.WARN },
+      where: { guildId, type: SanctionType.WARN, weight: { gt: REMINDER_WEIGHT } },
       _sum: { weight: true },
     }),
     prismaRead.sanction.findMany({
-      where: { guildId, type: SanctionType.WARN },
+      where: { guildId, type: SanctionType.WARN, weight: { gt: REMINDER_WEIGHT } },
       select: { targetUserId: true },
       distinct: ['targetUserId'],
     }),
@@ -298,7 +300,8 @@ async function computeSocial(
       where: { guildId, authorId: { in: userIds }, createdAt: { gte: since } },
       _count: { _all: true },
       orderBy: { _count: { channelId: 'desc' } },
-      take: 10,
+      // Plus large que le classement : un salon renommé occupe plusieurs lignes.
+      take: 30,
     }),
     prismaRead.messageLog.findMany({
       where: { guildId, authorId: { in: userIds }, createdAt: { gte: since } },
@@ -307,12 +310,14 @@ async function computeSocial(
     }),
   ]);
 
-  const totalInTopChannels = channelRows.reduce((sum, row) => sum + row._count._all, 0);
-  const topChannels = channelRows.map((row) => ({
-    channelId: row.channelId,
-    channelName: row.channelName,
-    count: row._count._all,
-    share: totalInTopChannels > 0 ? Math.round((row._count._all / totalInTopChannels) * 100) : 0,
+  const mergedChannels = mergeChannelRows(
+    channelRows.map((row) => ({ channelId: row.channelId, channelName: row.channelName, count: row._count._all })),
+    10,
+  );
+  const totalInTopChannels = mergedChannels.reduce((sum, row) => sum + row.count, 0);
+  const topChannels = mergedChannels.map((row) => ({
+    ...row,
+    share: totalInTopChannels > 0 ? Math.round((row.count / totalInTopChannels) * 100) : 0,
   }));
 
   const counters = new Map<string, { mentions: number; replies: number }>();
@@ -441,6 +446,13 @@ async function computeRanking(
       percentChange(sum(recent, 'voiceMinutes'), sum(older, 'voiceMinutes')),
     ),
   };
+}
+
+/** Score de risque seul (0-100), sans le reste des statistiques du membre. */
+export async function getMemberRiskLevel(guildId: string, userId: string): Promise<number> {
+  const linkedUserIds = await altAccountService.getAllLinkedUserIds(guildId, userId).catch(() => [] as string[]);
+  const userIds = [...new Set([userId, ...linkedUserIds])];
+  return (await computeRisk(guildId, userId, userIds)).riskLevel;
 }
 
 export async function getMemberInsights(

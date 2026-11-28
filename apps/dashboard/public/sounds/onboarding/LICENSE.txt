@@ -1,0 +1,5 @@
+Sons du parcours de configuration, composés pour Kotbo et produits par
+scripts/generate-onboarding-sounds.ts. Aucun échantillon tiers.
+
+Placés dans le domaine public (CC0 1.0) :
+https://creativecommons.org/publicdomain/zero/1.0/

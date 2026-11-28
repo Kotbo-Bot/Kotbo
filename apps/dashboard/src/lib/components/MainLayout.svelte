@@ -26,7 +26,6 @@
   import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
   import { searchStore } from '../stores/search.svelte';
   import { unsavedChanges } from '../stores/unsavedChanges.svelte';
-  import { confirmDialog } from '../stores/confirmDialog.svelte';
   import { isMobile, isPhone } from '../stores/media.svelte';
   import { navigationStore } from '../stores/navigation.svelte';
   import { mobileNav } from '../stores/mobileNav.svelte';
@@ -162,24 +161,6 @@
       historyStore.redo();
     }
   }
-
-  // Expose a navigation guard used by Sidebar & other nav elements
-  export async function guardedNavigate(href: string) {
-    if (!unsavedChanges.isDirty) {
-      router.goto(href);
-      return;
-    }
-    const confirmed = await confirmDialog.ask({
-      title: m.banner_unsaved_title(),
-      description: m.banner_unsaved_desc({ page: unsavedChanges.pageLabel }),
-      confirmLabel: m.banner_unsaved_leave(),
-      variant: 'warning',
-    });
-    if (confirmed) {
-      unsavedChanges.clear();
-      router.goto(href);
-    }
-  }
 </script>
 
 <svelte:window onkeydown={handleGlobalKeyDown} />
@@ -208,7 +189,7 @@
       use:responsiveTables
       data-mobile-layout={mobilePageLayout}
       data-page={pageKey}
-      class="app-main w-full focus:outline-none {fullBleed ? 'app-main--bleed' : 'px-8 py-6 pb-20 max-w-[1400px] mx-auto'}"
+      class="app-main w-full focus:outline-none {fullBleed ? 'app-main--bleed' : 'px-8 py-6 pb-20 max-w-[clamp(1400px,90%,2200px)] mx-auto'}"
     >
       <DemoBanner />
       {#if !$isPhone && !fullBleed}

@@ -496,17 +496,21 @@ export function createUserRouter(client: Client) {
       const mainGuildToStaff = new Map(staffLinks.map((l) => [l.mainGuildId, l.staffGuildId]));
 
       const oauthById = new Map((oauthGuilds ?? []).map((guild) => [guild.id, guild]));
-      const candidates = Array.from(client.guilds.cache.values()).filter((botGuild) => {
-        if (instanceGuildIds && !instanceGuildIds.has(botGuild.id)) return false;
-        if (!isGuildActivated(botGuild.id) && !isGlobalAdmin) return false;
+      // Tous les fragments : `client.guilds.cache` ne connaît que celui qui sert l'API.
+      const presentGuildIds = await resolvePresentGuildIds(client);
+      const candidates = [...presentGuildIds].filter((guildId) => {
+        if (instanceGuildIds && !instanceGuildIds.has(guildId)) return false;
+        if (!isGuildActivated(guildId) && !isGlobalAdmin) return false;
         // Un administrateur global conserve la vue de toutes les guildes. Pour
         // les autres, l'intersection OAuth élimine immédiatement les serveurs
         // dont ils ne sont pas membres, sans un appel REST par guilde.
-        return isGlobalAdmin || oauthGuilds === null || oauthById.has(botGuild.id);
+        return isGlobalAdmin || oauthGuilds === null || oauthById.has(guildId);
       });
 
-      const resolved = await mapWithConcurrency(candidates, 8, async (botGuild) => {
-        const oauthGuild = oauthById.get(botGuild.id);
+      const resolved = await mapWithConcurrency(candidates, 8, async (guildId) => {
+        const oauthGuild = oauthById.get(guildId);
+        // Absent hors du fragment courant, où OAuth et resolveDashboardAccess suffisent.
+        const localGuild = client.guilds.cache.get(guildId);
         let permissions = BigInt(0);
         try {
           permissions = oauthGuild?.permissions ? BigInt(oauthGuild.permissions) : BigInt(0);
@@ -515,30 +519,30 @@ export function createUserRouter(client: Client) {
         }
 
         if (isGlobalAdmin || hasDashboardAdminPermission(permissions)) {
-          return { botGuild, accessLevel: 'admin' as const, owner: oauthGuild?.owner ?? botGuild.ownerId === user.userId };
+          return { guildId, accessLevel: 'admin' as const, owner: oauthGuild?.owner ?? localGuild?.ownerId === user.userId };
         }
 
         // Repli lorsque Discord OAuth est momentanément indisponible : la
         // concurrence est bornée, contrairement à l'ancienne waterfall.
         if (!oauthGuilds) {
-          const member = await botGuild.members.fetch(user.userId).catch(() => null);
+          const member = await localGuild?.members.fetch(user.userId).catch(() => null);
           if (!member) return null;
           permissions = member.permissions.bitfield;
           if (hasDashboardAdminPermission(permissions)) {
-            return { botGuild, accessLevel: 'admin' as const, owner: botGuild.ownerId === user.userId };
+            return { guildId, accessLevel: 'admin' as const, owner: localGuild?.ownerId === user.userId };
           }
         }
 
         try {
-          const access = await resolveDashboardAccess(client, botGuild.id, user.userId, permissions);
+          const access = await resolveDashboardAccess(client, guildId, user.userId, permissions);
           if (!access.canViewDashboard) return null;
           return {
-            botGuild,
+            guildId,
             accessLevel: access.level === 'admin' ? 'admin' as const : 'moderator' as const,
-            owner: oauthGuild?.owner ?? botGuild.ownerId === user.userId,
+            owner: oauthGuild?.owner ?? localGuild?.ownerId === user.userId,
           };
         } catch (err) {
-          logger.warn('DashboardAPI', `Failed to resolve access for guild ${botGuild.id}:`, err);
+          logger.warn('DashboardAPI', `Failed to resolve access for guild ${guildId}:`, err);
           return null;
         }
       });
@@ -548,7 +552,7 @@ export function createUserRouter(client: Client) {
       // montant débité et une adresse. Elle est ouverte aux administrateurs, à
       // celui qui paie (`billingOwnerId`, même s'il a perdu ses droits Discord)
       // et au reste du staff seulement si le serveur l'a décidé.
-      const resolvedIds = resolved.filter((entry) => entry !== null).map((entry) => entry!.botGuild.id);
+      const resolvedIds = resolved.filter((entry) => entry !== null).map((entry) => entry!.guildId);
       const billingRows = resolvedIds.length
         ? await prisma.guild.findMany({
             where: { id: { in: resolvedIds } },
@@ -557,23 +561,46 @@ export function createUserRouter(client: Client) {
         : [];
       const billingById = new Map(billingRows.map((row) => [row.id, row]));
 
+      // Serveur d'un autre fragment absent de la liste OAuth (vue administrateur
+      // global) : nom et icône lus par diffusion plutôt qu'un identifiant brut.
+      const missingMetaIds = resolvedIds.filter((id) => !client.guilds.cache.has(id) && !oauthById.has(id));
+      const shardMetaById = new Map<string, { name: string; icon: string | null }>();
+      if (missingMetaIds.length && client.shard) {
+        try {
+          const perShard = await client.shard.broadcastEval(
+            (shardClient, ids) => ids.flatMap((id) => {
+              const guild = shardClient.guilds.cache.get(id);
+              return guild ? [{ id, name: guild.name, icon: guild.icon }] : [];
+            }),
+            { context: missingMetaIds },
+          );
+          for (const { id, ...meta } of perShard.flat()) shardMetaById.set(id, meta);
+        } catch (err) {
+          logger.warn('DashboardAPI', 'Noms des serveurs multi-fragments indisponibles :', err);
+        }
+      }
+
       for (const entry of resolved) {
         if (!entry) continue;
-        const { botGuild, accessLevel, owner } = entry;
-        const billing = billingById.get(botGuild.id);
+        const { guildId, accessLevel, owner } = entry;
+        const localGuild = client.guilds.cache.get(guildId);
+        const oauthGuild = oauthById.get(guildId);
+        const meta = shardMetaById.get(guildId);
+        const billing = billingById.get(guildId);
         accessibleGuildsList.push({
-          id: botGuild.id,
-          name: botGuild.name ?? botGuild.id,
-          icon: botGuild.icon ?? null,
+          id: guildId,
+          name: localGuild?.name ?? oauthGuild?.name ?? meta?.name ?? guildId,
+          icon: localGuild?.icon ?? oauthGuild?.icon ?? meta?.icon ?? null,
           owner,
           botPresent: true,
           accessLevel,
-          isStaffServer: staffGuildToMain.has(botGuild.id),
-          pairedGuildId: staffGuildToMain.get(botGuild.id) ?? mainGuildToStaff.get(botGuild.id) ?? null,
-          billingAccess:
-            accessLevel === 'admin' ||
-            billing?.billingOwnerId === user.userId ||
-            Boolean(billing?.billingStaffAccess),
+          isStaffServer: staffGuildToMain.has(guildId),
+          pairedGuildId: staffGuildToMain.get(guildId) ?? mainGuildToStaff.get(guildId) ?? null,
+          // Même règle que `requireBillingAccess` : un payeur connu est seul à
+          // la gérer ; le staff ne la voit que si le serveur l'a ouverte.
+          billingAccess: billing?.billingOwnerId
+            ? billing.billingOwnerId === user.userId || Boolean(billing.billingStaffAccess)
+            : accessLevel === 'admin' || Boolean(billing?.billingStaffAccess),
         });
       }
 
@@ -582,6 +609,164 @@ export function createUserRouter(client: Client) {
     } catch (err) {
       logger.error('API', 'Unexpected error in /api/user/guilds:', err);
       return fail(c, err, 'Une erreur interne est survenue', 'API');
+    }
+  });
+
+  // Espace de suivi membre (/me) : liste des tickets du membre connecté
+  router.get('/api/user/me/tickets', async (c) => {
+    const user = c.var.dashboardUser;
+    try {
+      const tickets = await prisma.ticket.findMany({
+        where: { userId: user.userId },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+      });
+      return send(c, {
+        tickets: tickets.map((t) => {
+          const g = client.guilds.cache.get(t.guildId);
+          return {
+            id: t.id,
+            guildId: t.guildId,
+            guildName: g?.name ?? t.guildId,
+            guildIconUrl: g?.iconURL({ size: 64, extension: 'png' }) ?? null,
+            reason: t.reason,
+            description: t.description,
+            status: t.status,
+            source: t.source,
+            ticketTypeLabel: t.ticketTypeLabel,
+            createdAt: t.createdAt.toISOString(),
+            updatedAt: t.updatedAt.toISOString(),
+            closedAt: t.closedAt?.toISOString() ?? null,
+            lastStaffMessageAt: t.lastStaffMessageAt?.toISOString() ?? null,
+            lastMemberMessageAt: t.lastMemberMessageAt?.toISOString() ?? null,
+          };
+        }),
+      });
+    } catch (err) {
+      logger.error('API', 'Error fetching member tickets:', err);
+      return fail(c, err, 'Impossible de charger vos tickets', 'API');
+    }
+  });
+
+  router.get('/api/user/me/tickets/:ticketId', async (c) => {
+    const user = c.var.dashboardUser;
+    const ticketId = c.req.param('ticketId');
+    try {
+      const ticket = await prisma.ticket.findFirst({
+        where: { id: ticketId, userId: user.userId },
+        include: {
+          webMessages: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+      if (!ticket) return send(c, { error: 'Ticket introuvable' }, 404);
+
+      const g = client.guilds.cache.get(ticket.guildId);
+      let messages = ticket.webMessages.map((m) => ({
+        id: m.id,
+        authorName: m.authorName,
+        isStaff: m.isStaff,
+        source: m.source,
+        content: m.content,
+        createdAt: m.createdAt.toISOString(),
+      }));
+
+      const conversationId = ticket.channelId ?? ticket.threadId;
+      if (conversationId) {
+        const ch = client.channels.cache.get(conversationId) ?? await client.channels.fetch(conversationId).catch(() => null);
+        if (ch && ch.isTextBased()) {
+          const fetched = await ch.messages.fetch({ limit: 40 }).catch(() => null);
+          if (fetched) {
+            const discordMsgs = [...fetched.values()]
+              // Seuls les messages du membre : le salon contient aussi les échanges internes du staff.
+              .filter((m) => m.author.id === user.userId && m.content?.trim())
+              .map((m) => ({
+                id: m.id,
+                authorName: m.member?.displayName ?? m.author.displayName ?? m.author.username,
+                isStaff: false,
+                source: 'DISCORD',
+                content: m.content,
+                createdAt: m.createdAt.toISOString(),
+              }));
+            messages = [...discordMsgs, ...messages].sort(
+              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+            );
+          }
+        }
+      }
+
+      return send(c, {
+        ticket: {
+          id: ticket.id,
+          guildId: ticket.guildId,
+          guildName: g?.name ?? ticket.guildId,
+          reason: ticket.reason,
+          description: ticket.description,
+          status: ticket.status,
+          source: ticket.source,
+          createdAt: ticket.createdAt.toISOString(),
+          closedAt: ticket.closedAt?.toISOString() ?? null,
+          messages,
+        },
+      });
+    } catch (err) {
+      logger.error('API', 'Error fetching member ticket detail:', err);
+      return fail(c, err, 'Impossible de charger ce ticket', 'API');
+    }
+  });
+
+  router.post('/api/user/me/tickets/:ticketId/reply', async (c) => {
+    const user = c.var.dashboardUser;
+    const ticketId = c.req.param('ticketId');
+    try {
+      const ticket = await prisma.ticket.findFirst({ where: { id: ticketId, userId: user.userId } });
+      if (!ticket) return send(c, { error: 'Ticket introuvable' }, 404);
+
+      const body = await readBody<{ content?: string }>(c);
+      const content = body?.content?.trim().slice(0, 1800) ?? '';
+      if (!content) return send(c, { error: 'Message requis' }, 400);
+
+      const now = new Date();
+      const msg = await prisma.ticketWebMessage.create({
+        data: {
+          ticketId: ticket.id,
+          authorId: user.userId,
+          authorName: user.username ?? 'Membre',
+          isStaff: false,
+          source: 'WEB',
+          content,
+        },
+      });
+
+      const conversationId = ticket.channelId ?? ticket.threadId;
+      if (conversationId) {
+        const ch = client.channels.cache.get(conversationId) ?? await client.channels.fetch(conversationId).catch(() => null);
+        if (ch && ch.isTextBased() && 'send' in ch) {
+          await ch.send({
+            content: `💬 **[${user.username ?? 'Membre'} via /me]** ${content}`.slice(0, 2000),
+            allowedMentions: { parse: [] },
+          }).catch(() => null);
+        }
+      }
+
+      await prisma.ticket.update({
+        where: { id: ticket.id },
+        data: { lastMemberMessageAt: now },
+      });
+
+      return send(c, {
+        ok: true,
+        message: {
+          id: msg.id,
+          authorName: msg.authorName,
+          isStaff: false,
+          source: 'WEB',
+          content: msg.content,
+          createdAt: msg.createdAt.toISOString(),
+        },
+      }, 201);
+    } catch (err) {
+      logger.error('API', 'Error replying to member ticket:', err);
+      return fail(c, err, "Impossible d'envoyer la réponse", 'API');
     }
   });
 

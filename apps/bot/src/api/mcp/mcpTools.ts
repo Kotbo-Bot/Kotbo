@@ -45,6 +45,7 @@ import { registerReadStats2Tools } from './tools/read-stats-2.js';
 import { registerWriteMembers2Tools } from './tools/write-members-2.js';
 import { registerWriteWelcomeThreadTools } from './tools/write-welcome-thread.js';
 import { registerDashboardAccessTools } from './tools/dashboard-access.js';
+import { registerAntiraidConfigTools } from './tools/antiraid-config.js';
 import { registerManagementCenterTools } from './tools/management-center.js';
 import { registerRpgTools } from './tools/rpg.js';
 import { registerRpgTowerTools } from './tools/rpg-tower.js';
@@ -52,7 +53,9 @@ import { registerRpgClanTowerTools } from './tools/rpg-clan-tower.js';
 import { registerSiteTools } from './tools/site.js';
 import { registerShopTools } from './tools/shop.js';
 import { registerRegulationTools } from './tools/regulation.js';
-import { withModuleGate } from './toolModules.js';
+import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
+import { withWellbeingChannelGuard, type ChannelRef } from './wellbeingGuard.js';
+import { cache } from '../../utils/cache.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 
 export function registerMcpTools(
@@ -60,8 +63,34 @@ export function registerMcpTools(
   guildId: string,
   permissions: McpKeyPermission[],
   client: Client,
-  options: { ownerId?: string | null; listAllTools?: boolean; wwwAuthenticate?: string; securitySchemes?: ToolSecurityScheme[] } = {}
+  options: { keyId?: string | null; ownerId?: string | null; listAllTools?: boolean; wwwAuthenticate?: string; securitySchemes?: ToolSecurityScheme[] } = {}
 ) {
+  // Relu à chaque appel (une session dure plus longtemps qu'une règle) ; le
+  // cache `guild:` est purgé à l'écriture des règles.
+  const loadKeyRules = async (): Promise<McpKeyRule[]> => {
+    const cacheKey = `guild:${guildId}:mcp-key-access:${options.keyId}`;
+    const cached = await cache.get<McpKeyRule[]>(cacheKey);
+    if (cached) return cached;
+    const rows = await prisma.mcpKeyFeatureAccess.findMany({
+      where: { keyId: options.keyId! },
+      select: { featureKey: true, canView: true, canModerate: true, canConfigure: true, canDelete: true },
+    });
+    await cache.set(cacheKey, rows, 15);
+    return rows;
+  };
+
+  // Salon d'alerte de la cellule de suivi, avec son nom pour reconnaître « #alertes ».
+  const loadWellbeingAlertChannel = async (): Promise<ChannelRef | null> => {
+    const cacheKey = `guild:${guildId}:wellbeing-alert-channel`;
+    const cached = await cache.get<{ id: string | null }>(cacheKey);
+    const id = cached
+      ? cached.id
+      : (await prisma.wellbeingConfig.findUnique({ where: { guildId }, select: { alertChannelId: true } }))?.alertChannelId ?? null;
+    if (!cached) await cache.set(cacheKey, { id }, 15);
+    if (!id) return null;
+    return { id, name: client.guilds.cache.get(guildId)?.channels.cache.get(id)?.name ?? null };
+  };
+
   // Vue NON GÉNÉRIQUE de `mcpServer.registerTool` - ne pas remplacer par un
   // appel direct au SDK.
   //
@@ -89,7 +118,14 @@ export function registerMcpTools(
       mcpServer.registerTool(
         name,
         config as never,
-        withModuleGate(name, cb, (moduleKey) => isModuleEnabled(guildId, moduleKey)) as never,
+        withWellbeingChannelGuard(
+          withModuleGate(
+            name,
+            options.keyId ? withKeyAccessGate(name, cb, loadKeyRules) : cb,
+            (moduleKey) => isModuleEnabled(guildId, moduleKey),
+          ),
+          loadWellbeingAlertChannel,
+        ) as never,
       ),
   };
 
@@ -170,6 +206,7 @@ export function registerMcpTools(
   registerWriteMembers2Tools(ctx);
   registerWriteWelcomeThreadTools(ctx);
   registerDashboardAccessTools(ctx);
+  registerAntiraidConfigTools(ctx);
   registerManagementCenterTools(ctx);
   registerSiteTools(ctx);
   registerShopTools(ctx);

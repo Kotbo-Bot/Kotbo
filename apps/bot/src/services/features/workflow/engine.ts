@@ -58,7 +58,11 @@ export interface WorkflowEffects {
   getRole(roleId: string): Promise<RoleValue | null>;
   getChannel(channelId: string): Promise<ChannelValue | null>;
   getMember(userId: string): Promise<MemberValue | null>;
+  /** Score de risque 0-100 du membre ; absent (essai à blanc, tests) = 0. */
+  getMemberRisk?(userId: string): Promise<number>;
   getGuildInfo(): Promise<{ name: string; memberCount: number }>;
+  /** Classements en texte ; absent (essai à blanc, tests) = vides. */
+  getRankings?(): Promise<Partial<Record<'topMessagesMonth' | 'topVoiceMonth' | 'topThanksMonth' | 'topXp', string>>>;
   /** Exécute une action à effet de bord et retourne ses éventuelles sorties. */
   runAction(
     type: string,
@@ -120,6 +124,12 @@ export interface ExecutionState {
   triggerOutputs: Record<string, unknown>;
   /** Élément et index courants de chaque boucle en cours */
   loopValues: Record<string, { item: unknown; index: number }>;
+  /**
+   * Sorties de la dernière exécution de chaque action, par nœud puis par port.
+   * Contrairement au cache des valeurs, elles survivent aux itérations et aux
+   * reprises. Absente d'un état sérialisé avant son introduction.
+   */
+  actionOutputs?: Record<string, Record<string, unknown>>;
   nodeVisits: number;
   iterations: number;
   /**
@@ -234,6 +244,11 @@ export async function runWorkflow(options: RunOptions): Promise<ExecutionOutcome
         const value = state.triggerOutputs[portId] ?? null;
         memo.set(key, value);
         return value;
+      }
+
+      // Action : ses sorties sont celles de sa dernière exécution
+      if (def.category === 'action') {
+        return state.actionOutputs?.[nodeId]?.[portId] ?? null;
       }
 
       // Fréquence du membre : comptée au déclenchement, voir `workflowService`
@@ -446,6 +461,7 @@ export async function runWorkflow(options: RunOptions): Promise<ExecutionOutcome
         for (const [outId, outValue] of Object.entries(outputs)) {
           memo.set(`${generation}:${node.id}:${outId}`, outValue);
         }
+        (state.actionOutputs ??= {})[node.id] = outputs;
         steps.push(step(state.stepOrder++, node, inputs, outputs, now() - stepStart));
 
         const next = execTarget(graph, node.id, 'next');
@@ -550,6 +566,15 @@ export async function evaluatePureNode(
       return { role: await effects.getRole(String(config.roleId ?? '')) };
     case 'SelectChannel':
       return { channel: await effects.getChannel(String(config.channelId ?? '')) };
+    case 'RankingInfo': {
+      const rankings = (await effects.getRankings?.()) ?? {};
+      return {
+        topMessagesMonth: rankings.topMessagesMonth ?? '',
+        topVoiceMonth: rankings.topVoiceMonth ?? '',
+        topThanksMonth: rankings.topThanksMonth ?? '',
+        topXp: rankings.topXp ?? '',
+      };
+    }
     case 'GuildInfo': {
       const guild = await effects.getGuildInfo();
       return { name: guild.name, memberCount: guild.memberCount };
@@ -559,7 +584,7 @@ export async function evaluatePureNode(
     case 'MemberInfo': {
       const member = inputs.member;
       if (!isMember(member)) {
-        return { displayName: '', tag: '', id: '', accountAgeDays: 0, joinedDaysAgo: 0, isBot: false, roles: [] };
+        return { displayName: '', tag: '', id: '', accountAgeDays: 0, joinedDaysAgo: 0, isBot: false, hasAvatar: true, riskScore: 0, roles: [] };
       }
       // Les rôles sont résolus en entités pour rester utilisables en aval
       const roles = await Promise.all(member.roleIds.map((id) => effects.getRole(id)));
@@ -570,6 +595,8 @@ export async function evaluatePureNode(
         accountAgeDays: daysSince(member.accountCreatedAt, now),
         joinedDaysAgo: daysSince(member.joinedAt, now),
         isBot: member.isBot,
+        hasAvatar: member.hasAvatar ?? true,
+        riskScore: (await effects.getMemberRisk?.(member.id)) ?? 0,
         roles: roles.filter((role): role is RoleValue => role !== null),
       };
     }

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { DEFAULT_WORK_REWARD, rollReward, workCooldownMs, workSalary } from '@kotbo/shared';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { logger } from '../../utils/logger.js';
 import { isShopItemAvailable, normalizeRpgGuildLevel, type ShopModuleState } from './economyPolicy.js';
@@ -95,7 +96,8 @@ export async function getOrCreateEconomyConfig(guildId: string) {
       maxBetAmount: 1000,
       maxDailyBets: 20,
       maxTransferAmount: 5000,
-      transferCooldownMin: 15
+      transferCooldownMin: 15,
+      ...DEFAULT_WORK_REWARD
     }
   }));
 }
@@ -350,7 +352,7 @@ export async function claimDaily(guildId: string, userId: string) {
     }
   }
 
-  const baseReward = Math.floor(Math.random() * (config.dailyRewardMax - config.dailyRewardMin + 1)) + config.dailyRewardMin;
+  const baseReward = rollReward(config.dailyRewardMin, config.dailyRewardMax);
   const streak = nextDailyStreak(profile.lastDaily, profile.dailyStreak ?? 0, now, cooldownMs);
   const reward = applyDailyStreak(baseReward, streak);
 
@@ -1459,7 +1461,7 @@ export async function adminSetStats(guildId: string, userId: string, stats: {
 }
 
 /**
- * Travaille pour gagner des pièces et de l'expérience (cooldown d'une heure).
+ * Travaille pour gagner des pièces et de l'expérience, au salaire et au délai réglés par le serveur.
  */
 export async function work(guildId: string, userId: string) {
   const config = await getOrCreateEconomyConfig(guildId);
@@ -1467,27 +1469,22 @@ export async function work(guildId: string, userId: string) {
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   const now = new Date();
-  const cooldownMs = 60 * 60 * 1000; // 1 heure
+  const cooldownMs = workCooldownMs(config);
 
   if (profile.lastWork) {
     const diff = now.getTime() - profile.lastWork.getTime();
 
     if (diff < cooldownMs) {
-      const remainingMs = cooldownMs - diff;
-      const minutes = Math.floor(remainingMs / (1000 * 60));
-      const seconds = Math.floor((remainingMs % (1000 * 60)) / 1000);
       return {
         success: false,
         cooldown: true,
-        remainingMinutes: minutes,
-        remainingSeconds: seconds
+        availableAt: new Date(profile.lastWork.getTime() + cooldownMs)
       };
     }
   }
 
-  // Salaire de base : 50 pièces + 10 par niveau RPG + random(0, 50)
-  const salary = 50 + profile.level * 10 + Math.floor(Math.random() * 50);
-  const xpReward = 15;
+  const salary = workSalary(config, profile.level);
+  const xpReward = config.workXpReward;
 
   const worked = await prisma.rpgProfile.updateMany({
     where: {
@@ -1510,12 +1507,10 @@ export async function work(guildId: string, userId: string) {
       select: { lastWork: true },
     });
     const lastWork = current?.lastWork ?? now;
-    const remainingMs = Math.max(0, cooldownMs - (now.getTime() - lastWork.getTime()));
     return {
       success: false,
       cooldown: true,
-      remainingMinutes: Math.floor(remainingMs / (1000 * 60)),
-      remainingSeconds: Math.floor((remainingMs % (1000 * 60)) / 1000)
+      availableAt: new Date(lastWork.getTime() + cooldownMs)
     };
   }
 
@@ -1565,20 +1560,36 @@ export async function transferCoins(guildId: string, senderId: string, receiverI
 
   // Atomic guard on the balance check to avoid a race between two concurrent transfers
   // from the same sender both passing the balance check above against a stale value.
+  // Le délai entre transferts est dans la même condition que le solde : deux envois
+  // simultanés ne peuvent pas passer tous les deux. Débit et crédit partent dans une
+  // transaction, sans quoi un crédit en échec ferait disparaître les pièces débitées.
   const now = new Date();
-  const debited = await prisma.rpgProfile.updateMany({
-    where: { id: senderProfile.id, balance: { gte: amount } },
-    data: { balance: { decrement: amount }, lastTransferAt: now }
+  const cooldownFloor = new Date(now.getTime() - config.transferCooldownMin * 60 * 1000);
+  const transferred = await prisma.$transaction(async (tx) => {
+    const debited = await tx.rpgProfile.updateMany({
+      where: {
+        id: senderProfile.id,
+        balance: { gte: amount },
+        OR: [{ lastTransferAt: null }, { lastTransferAt: { lte: cooldownFloor } }],
+      },
+      data: { balance: { decrement: amount }, lastTransferAt: now }
+    });
+    if (debited.count === 0) return false;
+
+    await tx.rpgProfile.update({
+      where: { id: receiverProfile.id },
+      data: { balance: { increment: amount } }
+    });
+    return true;
   });
 
-  if (debited.count === 0) {
-    throw new Error(`Solde insuffisant. Vous possédez actuellement **${senderProfile.balance}** pièces.`);
+  if (!transferred) {
+    const current = await prisma.rpgProfile.findUnique({ where: { id: senderProfile.id }, select: { balance: true } });
+    if ((current?.balance ?? 0) < amount) {
+      throw new Error(`Solde insuffisant. Vous possédez actuellement **${current?.balance ?? 0}** pièces.`);
+    }
+    throw new Error("Un transfert est déjà en cours ou le délai entre deux transferts n'est pas écoulé. Réessayez dans un instant.");
   }
-
-  await prisma.rpgProfile.update({
-    where: { id: receiverProfile.id },
-    data: { balance: { increment: amount } }
-  });
 
   return {
     senderBalance: senderProfile.balance - amount,

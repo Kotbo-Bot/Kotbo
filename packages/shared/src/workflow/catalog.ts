@@ -61,6 +61,14 @@ export const STARBOARD_REMOVAL_LABELS: Record<string, string> = {
 const EXEC_IN: PortDef = { id: 'exec', label: '', type: 'Exec' };
 const EXEC_OUT: PortDef = { id: 'next', label: '', type: 'Exec' };
 
+/** Éléments optionnels d'un embed (images en https), communs au salon et au MP. */
+const EMBED_EXTRA_INPUTS: PortDef[] = [
+  { id: 'thumbnail', label: 'Vignette (URL https)', type: 'String', optional: true },
+  { id: 'image', label: 'Grande image (URL https)', type: 'String', optional: true },
+  { id: 'footer', label: 'Pied de page', type: 'String', optional: true },
+  { id: 'footerIcon', label: 'Icône du pied de page (URL https)', type: 'String', optional: true },
+];
+
 // ============================================================================
 // DÉCLENCHEURS - sans entrée d'exécution, ils démarrent le graphe
 // ============================================================================
@@ -774,6 +782,44 @@ const TRIGGERS: NodeDef[] = [
     config: [CHANNEL_FILTER_FIELD],
   },
   {
+    type: 'OnAegisAlert',
+    label: 'Alerte AegisAI',
+    category: 'trigger',
+    description:
+      "Se déclenche à chaque détection d'AegisAI (propos toxiques, harcèlement, escalade de conflit, détresse), qu'il ait agi seul ou laissé l'alerte au staff. Le score va de 0 à 100 et vaut 0 pour le harcèlement et l'escalade, qui n'en ont pas.",
+    event: 'aegis:alert',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'categoryLabel', label: 'Catégorie', type: 'String' },
+      { id: 'score', label: 'Score', type: 'Number' },
+      { id: 'isToxic', label: 'Propos toxiques', type: 'Boolean' },
+      { id: 'isHarassment', label: 'Harcèlement', type: 'Boolean' },
+      { id: 'isConflict', label: 'Escalade de conflit', type: 'Boolean' },
+      { id: 'isDistress', label: 'Détresse', type: 'Boolean' },
+      { id: 'isAutomatic', label: 'Traitée par AegisAI', type: 'Boolean' },
+      { id: 'category', label: 'Code de la catégorie', type: 'String' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
+    type: 'OnVerificationPassed',
+    label: 'Vérification réussie',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre réussit la vérification de sécurité ou le captcha d'arrivée, une fois son accès donné. Un double compte repéré ou un appel de bannissement ne comptent pas comme une réussite.",
+    event: 'verification:passed',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'methodLabel', label: 'Méthode', type: 'String' },
+      { id: 'isCaptcha', label: 'Par captcha', type: 'Boolean' },
+    ],
+  },
+  {
     type: 'OnSanctionRevoked',
     label: 'Sanction levée',
     category: 'trigger',
@@ -1075,29 +1121,45 @@ const ACTIONS: NodeDef[] = [
     type: 'SendEmbed',
     label: 'Envoyer un embed',
     category: 'action',
-    description: 'Poste un message enrichi dans un salon.',
+    description:
+      "Poste un message enrichi dans un salon. Une mention dans l'embed ne notifie personne : le texte au-dessus sert à pinger un membre ou un rôle (jamais @everyone ni @here). Le menu d'informations ajoute un menu déroulant : une entrée par ligne, « Libellé | Texte », 25 au plus ; le texte s'affiche en privé à celui qui choisit.",
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },
       { id: 'title', label: 'Titre', type: 'String' },
       { id: 'description', label: 'Description', type: 'String' },
+      { id: 'content', label: "Texte au-dessus de l'embed", type: 'String', optional: true },
+      ...EMBED_EXTRA_INPUTS,
     ],
     outputs: [EXEC_OUT],
     config: [
       { key: 'color', label: 'Couleur', type: 'text', placeholder: '#5865F2', defaultValue: '#5865F2' },
+      {
+        key: 'infoMenu',
+        label: "Menu d'informations",
+        type: 'textarea',
+        placeholder: 'Règlement | Lis le règlement dans #règlement\nRecrutement | Les candidatures sont ouvertes',
+        defaultValue: '',
+      },
     ],
   },
   {
     type: 'SendDM',
     label: 'Envoyer un message privé',
     category: 'action',
-    description: 'Envoie un message privé à un membre. Sans effet si ses MP sont fermés.',
+    description: 'Envoie un message privé à un membre, en texte et/ou en embed (titre ou description renseignés). Sans effet si ses MP sont fermés.',
     inputs: [
       EXEC_IN,
       { id: 'member', label: 'Membre', type: 'Member' },
-      { id: 'text', label: 'Texte', type: 'String' },
+      { id: 'text', label: 'Texte', type: 'String', optional: true },
+      { id: 'title', label: "Titre de l'embed", type: 'String', optional: true },
+      { id: 'description', label: "Description de l'embed", type: 'String', optional: true },
+      ...EMBED_EXTRA_INPUTS,
     ],
     outputs: [EXEC_OUT],
+    config: [
+      { key: 'color', label: "Couleur de l'embed", type: 'text', placeholder: '#5865F2', defaultValue: '#5865F2' },
+    ],
   },
   {
     type: 'AddRole',
@@ -1223,13 +1285,27 @@ const ACTIONS: NodeDef[] = [
     type: 'CreateTicket',
     label: 'Ouvrir un ticket',
     category: 'action',
-    description: 'Ouvre un ticket de support au nom d\'un membre.',
+    description: 'Ouvre un ticket au nom d\'un membre. Le type (son nom ou son identifiant) choisit la catégorie et le rôle staff ; sans type, ceux du serveur. Le nom du salon accepte les variables.',
     inputs: [
       EXEC_IN,
       { id: 'member', label: 'Membre', type: 'Member' },
       { id: 'subject', label: 'Sujet', type: 'String' },
+      { id: 'type', label: 'Type de ticket', type: 'String', optional: true },
+      { id: 'name', label: 'Nom du salon', type: 'String', optional: true },
     ],
     outputs: [EXEC_OUT, { id: 'channel', label: 'Salon créé', type: 'Channel' }],
+  },
+  {
+    type: 'RenameChannel',
+    label: 'Renommer un salon',
+    category: 'action',
+    description: 'Renomme un salon, par exemple pour marquer l\'état d\'un ticket (pris en charge, en attente, validé). Discord limite à deux renommages par salon toutes les dix minutes.',
+    inputs: [
+      EXEC_IN,
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'name', label: 'Nouveau nom', type: 'String' },
+    ],
+    outputs: [EXEC_OUT],
   },
   {
     type: 'ReplyToMessage',
@@ -1436,6 +1512,8 @@ const DATA: NodeDef[] = [
       { id: 'accountAgeDays', label: 'Âge du compte (j)', type: 'Number' },
       { id: 'joinedDaysAgo', label: 'Arrivé il y a (j)', type: 'Number' },
       { id: 'isBot', label: 'Est un bot', type: 'Boolean' },
+      { id: 'hasAvatar', label: 'A une photo de profil', type: 'Boolean' },
+      { id: 'riskScore', label: 'Score de risque (0-100)', type: 'Number' },
       { id: 'roles', label: 'Rôles', type: 'List', itemType: 'Role' },
     ],
   },
@@ -1488,6 +1566,19 @@ const DATA: NodeDef[] = [
     inputs: [{ id: 'member', label: 'Membre', type: 'Member', optional: true }],
     outputs: [{ id: 'value', label: 'Valeur', type: 'Number' }],
     config: [{ key: 'name', label: 'Nom de la variable', type: 'text', defaultValue: '', placeholder: 'points' }],
+  },
+  {
+    type: 'RankingInfo',
+    label: 'Classements du serveur',
+    category: 'data',
+    description: "Les trois premiers membres du mois (messages, vocal, remerciements) et du classement d'XP, prêts à insérer dans un texte. Vide quand personne n'est classé.",
+    inputs: [],
+    outputs: [
+      { id: 'topMessagesMonth', label: 'Top 3 messages du mois', type: 'String' },
+      { id: 'topVoiceMonth', label: 'Top 3 vocal du mois', type: 'String' },
+      { id: 'topThanksMonth', label: 'Top 3 remerciements du mois', type: 'String' },
+      { id: 'topXp', label: 'Top 3 XP', type: 'String' },
+    ],
   },
   {
     type: 'GuildInfo',

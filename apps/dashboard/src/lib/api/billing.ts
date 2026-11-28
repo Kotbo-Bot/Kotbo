@@ -1,6 +1,6 @@
 /** Facturation Stripe : offre du serveur, souscription, portail client. */
 import { authStore } from '../stores/auth.svelte';
-import { dashboardRequest } from './client';
+import { apiRequest, dashboardRequest } from './client';
 
 export type PlanKey = 'FREE' | 'PLUS' | 'PRO' | 'ULTIMATE' | 'CUSTOM';
 export type BillingInterval = 'month' | 'year';
@@ -34,7 +34,10 @@ export interface BillingStatus {
   status: string | null;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  /** Un abonnement Stripe est rattaché, même clos : portail et factures. */
   hasSubscription: boolean;
+  /** Il vit encore chez Stripe, même impayé : il se gère au portail, pas par un second paiement. */
+  hasLiveSubscription: boolean;
   /**
    * Dépend de l'administrateur connecté autant que du serveur : l'essai se
    * consomme une fois par compte Discord, deux administrateurs du même serveur
@@ -54,6 +57,35 @@ export interface BillingStatus {
 
 export async function fetchBillingStatus(guildId = authStore.selectedGuildId ?? undefined): Promise<BillingStatus | null> {
   return dashboardRequest('/billing', { method: 'GET', guildId, errorContext: 'API Error (Billing):' });
+}
+
+/** Un serveur que l'utilisateur paye, dans la vue d'ensemble de la facturation. */
+export interface BillingOverviewGuild {
+  guildId: string;
+  name: string;
+  iconUrl: string | null;
+  plan: PlanKey;
+  planName: string;
+  status: string | null;
+  interval: BillingInterval | null;
+  /** Montant du catalogue pour la période, 0 sans abonnement Stripe en cours. */
+  amountCents: number;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  accessExpiresAt: string | null;
+  network: { name: string; role: string } | null;
+  /** Un client Stripe existe : factures et résiliation passent par le portail. */
+  hasPortal: boolean;
+}
+
+export interface BillingOverview {
+  guilds: BillingOverviewGuild[];
+  totalMonthlyCents: number;
+}
+
+/** Tous les serveurs dont l'utilisateur est le payeur, avec le total mensuel. */
+export async function fetchBillingOverview(): Promise<BillingOverview> {
+  return apiRequest('/api/dashboard/billing/overview', { method: 'GET', errorContext: 'API Error (Billing overview):' });
 }
 
 /**
@@ -94,6 +126,18 @@ export async function transferSubscription(
     silent: true,
     errorContext: 'API Error (Transfer):',
   });
+}
+
+/**
+ * Portail Stripe d'un serveur payé par l'utilisateur, sans l'ouvrir dans le
+ * dashboard : il sert quand Kotbo n'y est plus ou que le payeur l'a quitté.
+ */
+export async function openOwnedGuildPortal(guildId: string): Promise<string | null> {
+  const result = await apiRequest<{ url?: string }>(`/api/dashboard/billing/owned/${guildId}/portal`, {
+    method: 'POST',
+    errorContext: 'API Error (Owned portal):',
+  });
+  return result?.url ?? null;
 }
 
 /** Portail Stripe : factures, moyen de paiement, changement d'offre, résiliation. */

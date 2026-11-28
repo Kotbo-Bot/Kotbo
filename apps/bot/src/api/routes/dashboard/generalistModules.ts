@@ -4,7 +4,7 @@ import { Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { defaultLevelUpMessage, getOrCreateLevelConfig, updateMemberLevelRoles, getXpForLevel, getLevelFromXp, getGuildLevelCurve, invalidateLevelConfigCache, levelCurveFromConfig, resyncGuildLevels, countCurveImpact, invalidateLevelRewardsCache, getRoleResyncStatus, startRoleResync, stopRoleResync } from '../../../services/progression/levelingService.js';
-import { clampXp, normalizeLevelCurve } from '@kotbo/shared';
+import { HATE_SYMBOLS, clampXp, normalizeLevelCurve } from '@kotbo/shared';
 import { externalLevelsJob, forgetExternalLevels, isLevelImportSource, type ExternalLevel } from '../../../services/progression/levelImportSources.js';
 import { extractLeaderboardWithLlm, type LlmImportInput } from '../../../services/progression/levelImportLlm.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
@@ -27,6 +27,7 @@ import {
   refreshActiveGiveaways,
   rerollGiveaway,
 } from '../../../services/features/giveawayService.js';
+import { normalizeConditions, type GiveawayCondition } from '../../../services/features/giveawayConditions.js';
 import {
   canManageGiveaways,
   getGiveawayConfig,
@@ -53,10 +54,11 @@ import {
   updateGiveawayTemplate,
   type GiveawayTemplateInput,
 } from '../../../services/features/giveawayTemplateService.js';
+import { roleGrantRefusal } from '../../shared/roleGrantGuard.js';
 import { createReactionRoleMenu, deleteReactionRoleMenu, updateReactionRoleMenu, getBotRoleAccess, menuMessageStatus, roleMemberCounts, normalizeEmbedColor, normalizeMenuDescription, normalizeMenuMode, MAX_REACTION_ROLE_BUTTONS, type ReactionRoleOption } from '../../../services/features/reactionRoleService.js';
 import { hasNewRoles, materializeNewRoles, previewReactionRolePreset, type ReactionRoleOptionInput } from '../../../services/features/reactionRolePresets.js';
 import { REACTION_ROLE_PRESET_KEYS, type ReactionRolePresetKey } from '@kotbo/contracts';
-import { invalidateAutoResponseCache } from '../../../services/features/autoResponseService.js';
+import { invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
 import { normalizeAnswer } from '../../../services/features/funService.js';
 import { normalizeConfessionCooldown } from '../../../services/features/confessionPolicy.js';
 import { checkRateLimit, getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
@@ -73,6 +75,8 @@ import { regexProblem } from '../../../utils/safeRegex.js';
 const LEADERBOARD_PAGE_SIZE = 25;
 /** Plafond des profils retenus par une recherche, avant pagination. */
 const LEADERBOARD_SEARCH_LIMIT = 500;
+/** Actions proposées pour les symboles haineux : supprimer, avec ou sans avertissement, ou exclure temporairement. */
+const HATE_SYMBOL_ACTIONS = ['DELETE_ONLY', 'DELETE_AND_WARN', 'TIMEOUT'];
 
 /**
  * Complète des lignes de classement avec de quoi les afficher : le profil connu
@@ -1411,6 +1415,8 @@ export function createGeneralistModulesRouter(client: Client) {
         channelId?: string;
         styleOverrides?: unknown;
         ignoreBonuses?: boolean;
+        conditions?: unknown;
+        createDiscordEvent?: boolean;
         rpgXp?: number;
         rpgCoins?: number;
         rpgItemId?: string;
@@ -1435,6 +1441,18 @@ export function createGeneralistModulesRouter(client: Client) {
 
       const styleOverrides = normalizeAppearancePatch(body.styleOverrides);
 
+      // Absent : le concours reprend le filtre du serveur. Une condition
+      // invalide est refusée plutôt qu'écartée, sinon le concours s'ouvrirait
+      // plus large que ce que l'écran annonce.
+      let conditions: GiveawayCondition[] | undefined;
+      if (body.conditions !== undefined && body.conditions !== null) {
+        const normalized = normalizeConditions(body.conditions);
+        if (normalized.rejected > 0) {
+          return send(c, { error: `${normalized.rejected} condition(s) invalide(s)` }, 400);
+        }
+        conditions = normalized.conditions;
+      }
+
       const giveaway = await createGiveaway(
         client,
         guildId,
@@ -1449,7 +1467,9 @@ export function createGeneralistModulesRouter(client: Client) {
         body.needValidation === true,
         user.userId,
         styleOverrides,
-        body.ignoreBonuses === true
+        body.ignoreBonuses === true,
+        body.createDiscordEvent === true,
+        conditions
       );
 
       // Même forme que le GET : la page insère le concours en tête de liste
@@ -1979,6 +1999,10 @@ export function createGeneralistModulesRouter(client: Client) {
         return send(c, { error: `Un panneau ne peut pas dépasser ${MAX_REACTION_ROLE_BUTTONS} boutons` }, 400);
       }
 
+      // Le bot donnera ces rôles : ils ne doivent pas dépasser ceux de qui configure.
+      const grantRefusal = await roleGrantRefusal(client, guildId, user.userId, body.options.map((option) => option.roleId));
+      if (grantRefusal) return send(c, { error: grantRefusal }, 403);
+
       const options = await withNewRolesCreated(client, guildId, body.options, auditUser);
       if ('refused' in options) return send(c, { error: options.refused.error }, options.refused.status);
 
@@ -2065,6 +2089,11 @@ export function createGeneralistModulesRouter(client: Client) {
 
       if (body.options !== undefined && body.options.length > MAX_REACTION_ROLE_BUTTONS) {
         return send(c, { error: `Un panneau ne peut pas dépasser ${MAX_REACTION_ROLE_BUTTONS} boutons` }, 400);
+      }
+
+      if (body.options !== undefined) {
+        const grantRefusal = await roleGrantRefusal(client, guildId, user.userId, body.options.map((option) => option.roleId));
+        if (grantRefusal) return send(c, { error: grantRefusal }, 403);
       }
 
       const options = body.options === undefined
@@ -2166,6 +2195,9 @@ export function createGeneralistModulesRouter(client: Client) {
         return send(c, { error: 'Au moins une action doit être configurée (réponse, ajout/retrait de rôle, suppression du message, fermeture de ticket, rejet de formulaire, réaction ou action avancée)' }, 400);
       }
 
+      const triggerGrantRefusal = await roleGrantRefusal(client, guildId, c.var.dashboardUser.userId, [body.roleIdToAdd]);
+      if (triggerGrantRefusal) return send(c, { error: triggerGrantRefusal }, 403);
+
       const autoResponse = await prisma.autoResponse.create({
         data: {
           guildId,
@@ -2195,7 +2227,7 @@ export function createGeneralistModulesRouter(client: Client) {
         },
       });
 
-      invalidateAutoResponseCache(guildId);
+      await invalidateAutoResponseCacheAcrossShards(client, guildId);
       return send(c, { autoResponse });
     } catch (err) {
       logger.error('AutoResponsesAPI', 'Error creating trigger:', err);
@@ -2273,6 +2305,11 @@ export function createGeneralistModulesRouter(client: Client) {
         return send(c, { error: 'Au moins une action doit être configurée (réponse, ajout/retrait de rôle, suppression du message, fermeture de ticket, rejet de formulaire, réaction ou action avancée)' }, 400);
       }
 
+      if (body.roleIdToAdd) {
+        const triggerGrantRefusal = await roleGrantRefusal(client, guildId, c.var.dashboardUser.userId, [body.roleIdToAdd]);
+        if (triggerGrantRefusal) return send(c, { error: triggerGrantRefusal }, 403);
+      }
+
       const autoResponse = await prisma.autoResponse.update({
         where: { id },
         data: {
@@ -2302,7 +2339,7 @@ export function createGeneralistModulesRouter(client: Client) {
         },
       });
 
-      invalidateAutoResponseCache(guildId);
+      await invalidateAutoResponseCacheAcrossShards(client, guildId);
       return send(c, { autoResponse });
     } catch (err) {
       logger.error('AutoResponsesAPI', 'Error updating trigger:', err);
@@ -2320,7 +2357,7 @@ export function createGeneralistModulesRouter(client: Client) {
       if (removed.count === 0) {
         return send(c, { error: 'Déclencheur introuvable' }, 404);
       }
-      invalidateAutoResponseCache(guildId);
+      await invalidateAutoResponseCacheAcrossShards(client, guildId);
       return send(c, { success: true });
     } catch (err) {
       logger.error('AutoResponsesAPI', 'Error deleting trigger:', err);
@@ -2382,7 +2419,12 @@ export function createGeneralistModulesRouter(client: Client) {
         linksEnabled?: boolean;
         linksAction?: string;
         linksWhitelist?: string[];
+        linksLevel?: number;
+        discordRulesWarn?: boolean;
         capsEnabled?: boolean;
+        hateSymbolsEnabled?: boolean;
+        hateSymbolsAction?: string;
+        hateSymbolsAllowed?: string[];
         capsThresholdPercent?: number;
         capsMinLength?: number;
         emojisEnabled?: boolean;
@@ -2518,7 +2560,15 @@ export function createGeneralistModulesRouter(client: Client) {
         linksEnabled: body.linksEnabled,
         linksAction: body.linksAction,
         linksWhitelist: body.linksWhitelist,
+        linksLevel: clampInt(body.linksLevel, 0, 2),
+        discordRulesWarn: body.discordRulesWarn,
         capsEnabled: body.capsEnabled,
+        hateSymbolsEnabled: body.hateSymbolsEnabled,
+        hateSymbolsAction: HATE_SYMBOL_ACTIONS.includes(body.hateSymbolsAction ?? '') ? body.hateSymbolsAction : undefined,
+        // Seuls les identifiants du catalogue sont gardés.
+        hateSymbolsAllowed: Array.isArray(body.hateSymbolsAllowed)
+          ? body.hateSymbolsAllowed.filter((id) => HATE_SYMBOLS.some((symbol) => symbol.id === id))
+          : undefined,
         capsThresholdPercent: body.capsThresholdPercent,
         capsMinLength: body.capsMinLength,
         emojisEnabled: body.emojisEnabled,
@@ -2575,6 +2625,8 @@ export function createGeneralistModulesRouter(client: Client) {
           linksEnabled: body.linksEnabled ?? false,
           linksAction: body.linksAction ?? 'DELETE_AND_WARN',
           linksWhitelist: body.linksWhitelist ?? [],
+          linksLevel: clampInt(body.linksLevel, 0, 2) ?? 1,
+          discordRulesWarn: body.discordRulesWarn ?? false,
           capsEnabled: body.capsEnabled ?? false,
           capsThresholdPercent: body.capsThresholdPercent ?? 80,
           capsMinLength: body.capsMinLength ?? 10,
@@ -2750,9 +2802,16 @@ export function createGeneralistModulesRouter(client: Client) {
         return send(c, { error: "Vous devez fournir du texte de message ou au moins un champ d'embed." }, 400);
       }
 
+      // Hors du cache des membres, `permissionsFor(id)` rend null : on récupère l'auteur.
+      const author = await discordGuild.members.fetch(user.userId).catch(() => null);
       const messageOptions = {
         content: body.content || undefined,
-        embeds: hasEmbedData ? [embed] : undefined
+        embeds: hasEmbedData ? [embed] : undefined,
+        // Comme /say : le bot écrit à la place de l'auteur, il ne notifie donc
+        // @everyone et les rôles que si l'auteur en a lui-même le droit ici.
+        allowedMentions: author && channel.permissionsFor(author).has(PermissionFlagsBits.MentionEveryone)
+          ? undefined
+          : { parse: ['users' as const] },
       };
 
       let messageSent;

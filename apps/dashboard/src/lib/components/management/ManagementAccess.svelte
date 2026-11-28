@@ -14,6 +14,7 @@
    */
   const LEGACY_CATEGORIES: Record<string, string> = {
     content: 'moderation',
+    mcp_integrations: 'integrations',
   };
 
   export function featureCategory(featureKey: string): string {
@@ -73,11 +74,13 @@
   let {
     features = $bindable([]),
     availableRoles = [],
+    keys = [],
     modules = new Map<string, any>(),
     onApplyPreset = (_preset: string) => {},
   }: {
     features?: any[];
     availableRoles?: any[];
+    keys?: Array<{ id: string; name: string }>;
     modules?: Map<string, any>;
     onApplyPreset?: (preset: string) => void | Promise<void>;
   } = $props();
@@ -93,6 +96,13 @@
   const roleEntries = $derived(
     [...availableRoles].sort((a, b) => (b.position ?? 0) - (a.position ?? 0))
   );
+
+  // Les cles MCP sont des lignes de plus dans la meme matrice : meme droits,
+  // meme liste blanche (par cle, elle : sans regle, la cle garde ses permissions globales).
+  const keyEntries = $derived(keys.map((key) => ({ id: key.id, name: key.name, kind: 'key' })));
+  const entries = $derived<any[]>([...roleEntries, ...keyEntries]);
+  const listProp = (entry: any) => (entry.kind === 'key' ? 'keyAccess' : 'roleAccessByRole');
+  const idProp = (entry: any) => (entry.kind === 'key' ? 'keyId' : 'roleId');
 
   const permissions = $derived([
     { key: 'canView', label: m.ma_perm_view(), icon: 'Eye', desc: m.ma_perm_view_desc() },
@@ -115,23 +125,24 @@
     !query || moduleName(feature.featureKey, feature.featureName).toLowerCase().includes(query.toLowerCase())
       || feature.featureKey?.toLowerCase().includes(query.toLowerCase());
 
-  const ruleOf = (feature: any, roleId: string) =>
-    feature.roleAccessByRole?.find((rule: any) => rule.roleId === roleId) ?? {};
+  const ruleOf = (feature: any, who: any) =>
+    feature[listProp(who)]?.find((rule: any) => rule[idProp(who)] === who.id) ?? {};
 
-  const grantedCount = (feature: any, roleId: string) =>
-    permissions.filter((perm) => ruleOf(feature, roleId)[perm.key]).length;
+  const grantedCount = (feature: any, who: any) =>
+    permissions.filter((perm) => ruleOf(feature, who)[perm.key]).length;
 
-  /** Aucune regle sur la fonctionnalite : tout le staff la voit. */
+  /** Aucune regle de role sur la fonctionnalite : tout le staff la voit. */
   const isOpen = (feature: any) => (feature.roleAccessByRole?.length ?? 0) === 0;
 
-  function togglePermission(featureIdx: number, roleId: string, permKey: string) {
+  function togglePermission(featureIdx: number, who: any, permKey: string) {
     const feature = features[featureIdx];
-    if (!feature.roleAccessByRole) feature.roleAccessByRole = [];
+    const list = listProp(who);
+    if (!feature[list]) feature[list] = [];
 
-    let rule = feature.roleAccessByRole.find((entry: any) => entry.roleId === roleId);
+    let rule = feature[list].find((entry: any) => entry[idProp(who)] === who.id);
     if (!rule) {
-      rule = { roleId, canView: false, canModerate: false, canConfigure: false, canDelete: false };
-      feature.roleAccessByRole.push(rule);
+      rule = { [idProp(who)]: who.id, canView: false, canModerate: false, canConfigure: false, canDelete: false };
+      feature[list].push(rule);
     }
     rule[permKey] = !rule[permKey];
     features = [...features];
@@ -144,18 +155,45 @@
    * administrateurs Discord. C'est en retirant la derniere regle qu'on la rend
    * a tout le staff.
    */
-  function removeRule(featureIdx: number, roleId: string) {
+  function removeRule(featureIdx: number, who: any) {
     const feature = features[featureIdx];
-    if (!feature.roleAccessByRole) return;
-    feature.roleAccessByRole = feature.roleAccessByRole.filter((entry: any) => entry.roleId !== roleId);
+    const list = listProp(who);
+    if (!feature[list]) return;
+    feature[list] = feature[list].filter((entry: any) => entry[idProp(who)] !== who.id);
     features = [...features];
   }
 
-  const hasRule = (feature: any, roleId: string) =>
-    !!feature.roleAccessByRole?.some((rule: any) => rule.roleId === roleId);
+  const hasRule = (feature: any, who: any) =>
+    !!feature[listProp(who)]?.some((rule: any) => rule[idProp(who)] === who.id);
 
-  const ruledFeatureCount = (roleId: string) =>
-    features.filter((feature: any) => hasRule(feature, roleId)).length;
+  // Copie des droits d'un role modele vers d'autres, dans la matrice seulement :
+  // l'enregistrement habituel les applique. Une fonctionnalite ou le modele n'a
+  // aucune regle retire celle de la cible, sinon elle garderait un droit que le
+  // modele n'a pas.
+  let copyOpen = $state(false);
+  let copySource = $state('');
+  let copyTargets = $state<string[]>([]);
+  let copyDone = $state(false);
+
+  function copyRoleRights() {
+    if (!copySource) return;
+    const targets = copyTargets.filter((id) => id !== copySource);
+    features = features.map((feature: any) => {
+      const list: any[] = feature.roleAccessByRole ?? [];
+      const source = list.find((rule) => rule.roleId === copySource);
+      const kept = list.filter((rule) => !targets.includes(rule.roleId));
+      if (!source) return list.length === kept.length ? feature : { ...feature, roleAccessByRole: kept };
+      const { canView, canModerate, canConfigure, canDelete } = source;
+      return {
+        ...feature,
+        roleAccessByRole: [...kept, ...targets.map((roleId) => ({ roleId, canView, canModerate, canConfigure, canDelete }))],
+      };
+    });
+    copyDone = true;
+  }
+
+  const ruledFeatureCount = (who: any) =>
+    features.filter((feature: any) => hasRule(feature, who)).length;
 </script>
 
 <div class="space-y-6">
@@ -177,7 +215,7 @@
       </div>
     {/snippet}
 
-    {#if roleEntries.length === 0}
+    {#if entries.length === 0}
       <p class="text-body-sm text-warning/90 leading-relaxed">{m.ma_roles_empty()}</p>
     {:else}
       <div class="space-y-4">
@@ -211,6 +249,57 @@
               />
             </label>
           </div>
+        </div>
+
+        <div class="rounded-xl border border-outline-variant/10 bg-surface-container-high/10">
+          <button
+            type="button"
+            onclick={() => (copyOpen = !copyOpen)}
+            aria-expanded={copyOpen}
+            class="w-full flex items-center justify-between gap-2 px-4 py-3 text-body-sm font-medium text-on-surface"
+          >
+            {m.ma_copy_title()}
+            <Papicon icon="CaretDown" size={14} class={copyOpen ? 'rotate-180' : ''} />
+          </button>
+          {#if copyOpen}
+            <div class="px-4 pb-4 space-y-3">
+              <label class="block space-y-1">
+                <span class="text-xs text-on-surface-variant">{m.ma_copy_source()}</span>
+                <select
+                  bind:value={copySource}
+                  onchange={() => (copyDone = false)}
+                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2 text-xs"
+                >
+                  <option value=""></option>
+                  {#each roleEntries as role (role.id)}
+                    <option value={role.id}>{role.name}</option>
+                  {/each}
+                </select>
+              </label>
+              <fieldset class="space-y-1">
+                <legend class="text-xs text-on-surface-variant">{m.ma_copy_targets()}</legend>
+                <div class="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1">
+                  {#each roleEntries.filter((role) => role.id !== copySource) as role (role.id)}
+                    <label class="flex items-center gap-2 text-xs">
+                      <input type="checkbox" value={role.id} bind:group={copyTargets} onchange={() => (copyDone = false)} />
+                      {role.name}
+                    </label>
+                  {/each}
+                </div>
+              </fieldset>
+              <div class="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={!copySource || copyTargets.length === 0}
+                  onclick={copyRoleRights}
+                  class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold disabled:opacity-40"
+                >
+                  {m.ma_copy_action({ count: copyTargets.filter((id) => id !== copySource).length })}
+                </button>
+                {#if copyDone}<span class="text-xs text-on-surface-variant" role="status">{m.ma_copy_done()}</span>{/if}
+              </div>
+            </div>
+          {/if}
         </div>
 
         <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 p-4 rounded-xl border border-outline-variant/10 bg-surface-container-high/10">
@@ -278,15 +367,20 @@
                                 </tr>
                               </thead>
                               <tbody class="divide-y divide-outline-variant/5">
-                                {#each roleEntries as role}
-                                  {@const rule = ruleOf(feature, role.id)}
+                                {#each entries as role (`${role.kind ?? 'role'}:${role.id}`)}
+                                  {@const rule = ruleOf(feature, role)}
                                   <tr>
                                     <td class="py-2 pr-4">
                                       <span class="inline-flex items-center gap-2">
-                                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color:{roleDotColor(role.color)}"></span>
+                                        {#if role.kind === 'key'}
+                                          <Papicon icon="key" size={12} class="shrink-0 text-on-surface-variant" />
+                                        {:else}
+                                          <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color:{roleDotColor(role.color)}"></span>
+                                        {/if}
                                         <span class="text-body-sm font-medium">{role.name}</span>
+                                        {#if role.kind === 'key'}<span class="text-2xs text-on-surface-variant">{m.ma_key_badge()}</span>{/if}
                                       </span>
-                                      <span class="ml-2 text-2xs text-on-surface-variant/40">{grantedCount(feature, role.id)}/{permissions.length}</span>
+                                      <span class="ml-2 text-2xs text-on-surface-variant/40">{grantedCount(feature, role)}/{permissions.length}</span>
                                     </td>
                                     {#each permissions as perm}
                                       <td class="py-2 px-2 text-center">
@@ -294,7 +388,7 @@
                                           type="button"
                                           aria-label="{role.name} - {perm.label}"
                                           aria-pressed={!!rule[perm.key]}
-                                          onclick={() => togglePermission(idx, role.id, perm.key)}
+                                          onclick={() => togglePermission(idx, role, perm.key)}
                                           class="w-7 h-7 rounded-lg inline-flex items-center justify-center transition-all {rule[perm.key] ? 'bg-success/20 text-success hover:bg-success/30' : 'bg-surface-container-high/40 text-on-surface-variant/30 hover:bg-surface-container-high/70'}"
                                         >
                                           <Papicon icon={rule[perm.key] ? 'Check' : 'X'} size={12} />
@@ -302,10 +396,10 @@
                                       </td>
                                     {/each}
                                     <td class="py-2 pl-2 text-right">
-                                      {#if hasRule(feature, role.id)}
+                                      {#if hasRule(feature, role)}
                                         <button
                                           type="button"
-                                          onclick={() => removeRule(idx, role.id)}
+                                          onclick={() => removeRule(idx, role)}
                                           class="text-2xs font-medium text-on-surface-variant hover:text-error transition-colors"
                                         >
                                           {m.ma_remove_rule()}
@@ -327,9 +421,9 @@
           {/each}
         {:else}
           <div class="rounded-xl border border-outline-variant/10 divide-y divide-outline-variant/10 overflow-hidden">
-            {#each roleEntries as role (role.id)}
+            {#each entries as role (`${role.kind ?? 'role'}:${role.id}`)}
               {@const expanded = expandedRole === role.id}
-              {@const ruled = ruledFeatureCount(role.id)}
+              {@const ruled = ruledFeatureCount(role)}
               <div class="bg-surface-container-high/10">
                 <button
                   type="button"
@@ -337,8 +431,13 @@
                   onclick={() => (expandedRole = expanded ? null : role.id)}
                 >
                   <span class="flex items-center gap-3 min-w-0">
-                    <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color:{roleDotColor(role.color)}"></span>
+                    {#if role.kind === 'key'}
+                      <Papicon icon="key" size={12} class="shrink-0 text-on-surface-variant" />
+                    {:else}
+                      <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color:{roleDotColor(role.color)}"></span>
+                    {/if}
                     <span class="text-sm font-medium truncate">{role.name}</span>
+                    {#if role.kind === 'key'}<span class="text-2xs text-on-surface-variant">{m.ma_key_badge()}</span>{/if}
                   </span>
                   <span class="flex items-center gap-3 shrink-0">
                     <span class="text-2xs font-medium {ruled > 0 ? 'text-primary' : 'text-on-surface-variant/40'}">
@@ -352,7 +451,7 @@
 
                 {#if expanded}
                   <div class="px-4 pb-4 space-y-3">
-                    <p class="text-xs text-on-surface-variant leading-relaxed">{m.ma_role_hint()}</p>
+                    <p class="text-xs text-on-surface-variant leading-relaxed">{role.kind === 'key' ? m.ma_key_hint() : m.ma_role_hint()}</p>
                     <div class="overflow-x-auto">
                       <table class="w-full text-left border-collapse min-w-[26rem]">
                         <thead>
@@ -381,7 +480,7 @@
                               </tr>
 
                               {#each items as { feature, idx } (feature.featureKey)}
-                                {@const rule = ruleOf(feature, role.id)}
+                                {@const rule = ruleOf(feature, role)}
                                 {@const moduleActive = featureModuleState(modules, feature.featureKey)}
                                 <tr>
                                   <td class="py-2 pr-4">
@@ -389,7 +488,7 @@
                                       <span class="w-1.5 h-1.5 rounded-full shrink-0 {moduleActive === false ? 'bg-on-surface-variant/30' : 'bg-emerald-500'}"></span>
                                       <span class="text-body-sm font-medium">{moduleName(feature.featureKey, feature.featureName)}</span>
                                     </span>
-                                    {#if isOpen(feature)}
+                                    {#if role.kind !== 'key' && isOpen(feature)}
                                       <span class="ml-2 text-2xs text-on-surface-variant/40">{m.ma_state_open()}</span>
                                     {/if}
                                   </td>
@@ -399,7 +498,7 @@
                                         type="button"
                                         aria-label="{moduleName(feature.featureKey, feature.featureName)} - {perm.label}"
                                         aria-pressed={!!rule[perm.key]}
-                                        onclick={() => togglePermission(idx, role.id, perm.key)}
+                                        onclick={() => togglePermission(idx, role, perm.key)}
                                         class="w-7 h-7 rounded-lg inline-flex items-center justify-center transition-all {rule[perm.key] ? 'bg-success/20 text-success hover:bg-success/30' : 'bg-surface-container-high/40 text-on-surface-variant/30 hover:bg-surface-container-high/70'}"
                                       >
                                         <Papicon icon={rule[perm.key] ? 'Check' : 'X'} size={12} />
@@ -407,10 +506,10 @@
                                     </td>
                                   {/each}
                                   <td class="py-2 pl-2 text-right">
-                                    {#if hasRule(feature, role.id)}
+                                    {#if hasRule(feature, role)}
                                       <button
                                         type="button"
-                                        onclick={() => removeRule(idx, role.id)}
+                                        onclick={() => removeRule(idx, role)}
                                         class="text-2xs font-medium text-on-surface-variant hover:text-error transition-colors"
                                       >
                                         {m.ma_remove_rule()}

@@ -16,8 +16,8 @@
  *
  * Comme le reste du tunnel, ce module n'échoue jamais bruyamment : une facture
  * non recopiée est un trou dans une courbe, pas une raison de faire échouer un
- * webhook portant un paiement déjà encaissé. Le cron `billing-invoice-sync` la
- * rattrapera.
+ * webhook portant un paiement déjà encaissé. Seule la reprise manuelle
+ * `scripts/backfill-acquisition.ts` la rattrape.
  */
 
 import { normalizePlanKey, type BillingInterval, type PlanKey } from '@kotbo/contracts';
@@ -185,9 +185,19 @@ export async function recordInvoice(
       where: { guildId, status: 'paid', id: { not: invoice.id } },
     });
 
+    const lifecycle = await prisma.guildLifecycle
+      .findUnique({
+        where: { guildId },
+        select: { source: true, content: true, campaign: true },
+      })
+      .catch(() => null);
+
     trackAcquisitionStep({
       step: priorPaid === 0 ? 'first_payment' : 'payment',
       guildId,
+      source: lifecycle?.source ?? null,
+      content: lifecycle?.content ?? null,
+      campaign: lifecycle?.campaign ?? null,
       metadata: {
         amountCents: data.amountPaidCents,
         mrrCents: monthlyCents(data.totalCents, interval),

@@ -17,7 +17,8 @@ import { isModuleEnabled } from '../../../../services/core/moduleGate.js';
 import { getMemberIdentities, resolveMemberAvatarUrl } from '../../../../services/moderation/memberIdentityService.js';
 import { getGuildLadder } from '../../../../services/progression/ranked/rankedConfigService.js';
 import { getRankedLeaderboard } from '../../../../services/progression/ranked/rankedLeaderboardService.js';
-import { resolveDashboardAccess } from '../../../shared.js';
+import { resolveDashboardAccess, resolveMemberFeatureAccess } from '../../../shared.js';
+import { sanitizePublicTheme } from '../../../../utils/publicTheme.js';
 import { SNOWFLAKE, authOf, fail, headersOf, readBody, send, underLimit } from './kit.js';
 
 /**
@@ -166,6 +167,26 @@ export function createPublicCommunityRouter(client: Client): Hono {
 
   const guildOf = async (guildId: string) =>
     client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+
+  // Habillage commun des pages publiques : une requête légère, indépendante du module affiché.
+  router.get('/api/public/guilds/:guildId/theme', async (c) => {
+    const guildId = c.req.param('guildId');
+    if (!SNOWFLAKE.test(guildId)) return send(c, { error: 'ID de guilde invalide' }, 400);
+    if (!isBrowserPageRequest(headersOf(c))) return send(c, SCRAPE_REFUSED, 403);
+    if (!underLimit(c, publicLevelingRateLimiter, 60, 60_000)) return send(c, { error: 'Trop de requêtes, réessaie dans une minute.' }, 429);
+    try {
+      const row = await prisma.guild.findUnique({ where: { id: guildId }, select: { publicTheme: true } });
+      const discordGuild = client.guilds.cache.get(guildId);
+      return send(c, {
+        theme: sanitizePublicTheme(row?.publicTheme),
+        guildName: discordGuild?.name ?? null,
+        guildIcon: discordGuild?.iconURL({ size: 128 }) ?? null,
+      });
+    } catch (err: unknown) {
+      logger.error('PublicAPI', `Error fetching public theme for guild ${guildId}: ${err instanceof Error ? err.message : String(err)}`);
+      return send(c, { error: "Erreur lors du chargement de l'habillage" }, 500);
+    }
+  });
 
   router.get('/api/public/guilds/:guildId/leveling', async (c) => {
     const guildId = c.req.param('guildId');
@@ -495,13 +516,20 @@ export function createPublicCommunityRouter(client: Client): Hono {
     try {
       const transcript = await prisma.transcript.findUnique({
         where: { id: transcriptId },
-        select: { id: true, guildId: true },
+        select: { id: true, guildId: true, format: true },
       });
       if (!transcript) return send(c, { error: 'Transcription introuvable' }, 404);
 
       // Le staff du serveur voit toutes les transcriptions.
       const access = await resolveDashboardAccess(client, transcript.guildId, auth.userId).catch(() => null);
-      let authorized = !!access?.canViewDashboard;
+      // Même règle que les routes Tickets du dashboard : staff, et section ouverte
+      // par son rôle. Sans cela, un rôle à qui la page est interdite obtenait quand
+      // même le lien.
+      let authorized = false;
+      if (access?.canViewDashboard && (access.level === 'admin' || access.level === 'moderator')) {
+        const featureAccess = await resolveMemberFeatureAccess(client, transcript.guildId, access, auth.userId).catch(() => null);
+        authorized = !!featureAccess?.tickets?.canView;
+      }
 
       // Sinon, un participant du ticket associé (ouvreur / staff ayant claim / staff ayant fermé).
       if (!authorized) {
@@ -517,7 +545,8 @@ export function createPublicCommunityRouter(client: Client): Hono {
 
       const { generateTranscriptSignature } = await import('@kotbo/core');
       const { expires, signature } = generateTranscriptSignature(transcriptId, 3600);
-      return send(c, { signedUrl: `/api/public/transcripts/${transcriptId}?expires=${expires}&sig=${signature}` });
+      // `format` : la page affiche le HTML historique en iframe, le JSON en rendu natif.
+      return send(c, { format: transcript.format, signedUrl: `/api/public/transcripts/${transcriptId}?expires=${expires}&sig=${signature}` });
     } catch (err: unknown) {
       logger.error('PublicAPI', `Error issuing transcript access for ${transcriptId}: ${err instanceof Error ? err.message : String(err)}`);
       return send(c, { error: 'Erreur interne du serveur' }, 500);

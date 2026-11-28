@@ -6,6 +6,7 @@ import { casierCommand, casierContextCommand } from './commands/moderation/casie
 import { configCommand } from './commands/admin/config.js';
 import { dcCommand } from './commands/moderation/dc.js';
 import { demissionCommand } from './commands/admin/demission.js';
+import { wellbeingCommand } from './commands/utility/wellbeing.js';
 import { devutilsCommand } from './commands/admin/devutils.js';
 import { epochCommand } from './commands/utility/epoch.js';
 import { eventCommand } from './commands/utility/event.js';
@@ -23,6 +24,7 @@ import { meetingCommand } from './commands/admin/meeting.js';
 import { noteCommand, noteContextCommand } from './commands/moderation/note.js';
 import { convoquerCommand } from './commands/moderation/convoquer.js';
 import { optOutCommand } from './commands/utility/optout.js';
+import { bumpPingCommand } from './commands/utility/bump-ping.js';
 import { privacyCommand } from './commands/utility/privacy.js';
 import { pingCommand } from './commands/utility/ping.js';
 import { profilCommand } from './commands/profile/profil.js';
@@ -145,6 +147,7 @@ export const commands: SlashCommandDefinition[] = [
   ticketCommand,
   sayCommand,
   demissionCommand,
+  wellbeingCommand,
   rankCommand,
   prestigeCommand,
   prestigeAdminCommand,
@@ -201,6 +204,7 @@ export const commands: SlashCommandDefinition[] = [
   reportCommand,
   optOutCommand,
   privacyCommand,
+  bumpPingCommand,
   wikiCommand,
   regleCommand,
   confessionCommand,
@@ -293,6 +297,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [absentCommand, 'absences'],
   [meetingCommand, 'meetings'],
   [demissionCommand, 'staff_directory'],
+  [wellbeingCommand, 'wellbeing'],
   [evaluationsCommand, 'evaluations'],
   [staffserverCommand, 'staff_server'],
 
@@ -349,6 +354,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [widgetCommand, 'analytics'],
   [pulseCommand, 'analytics'],
   [linkCommand, 'channel_links'],
+  [bumpPingCommand, 'bump_reminder'],
 ]);
 
 const COMMAND_MODULE_BY_NAME = new Map<string, string>();

@@ -4,6 +4,7 @@ import {
   Message,
   PartialMessage,
   ChannelType,
+  MessageFlags,
 } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../utils/db.js';
@@ -102,6 +103,8 @@ async function logMessage(message: Message): Promise<void> {
   if (!guild || !author) return;
   if (channel.type === ChannelType.DM) return;
   if (!LOGGABLE_CHANNEL_TYPES.has(channel.type)) return;
+  // Le bot reçoit ses propres réponses éphémères : visibles d'une seule personne, elles ne s'archivent pas.
+  if (message.flags?.has(MessageFlags.Ephemeral)) return;
 
   const config = await resolveLoggingConfig(guild.id, channel);
   if (!config) return;

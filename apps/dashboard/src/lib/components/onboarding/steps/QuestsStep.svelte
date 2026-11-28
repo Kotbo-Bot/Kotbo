@@ -19,14 +19,14 @@
   import { wizard } from '../../../stores/onboardingWizard.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';
   import { QUEST_PRESETS, celebrateStep } from '../../../onboarding';
-  import { createQuest } from '../../../api';
+  import { saveQuest } from '../../../api';
   import ToggleCard from '../ToggleCard.svelte';
   import DiscordPreview from '../DiscordPreview.svelte';
   import DiscordEmbed from '../DiscordEmbed.svelte';
   import Papicon from '../../Papicon.svelte';
   import WizardShell from '../WizardShell.svelte';
+  import { saveInBackground } from '../../../onboarding/backgroundSave';
 
-  import { errorMessage } from '@kotbo/shared';
   const { onEditTracks, skip }: { onEditTracks: () => void; skip: () => void } = $props();
 
   const selection = $derived(
@@ -43,39 +43,36 @@
         ? selection.filter((entry) => entry !== key)
         : [...selection, key],
     });
-    celebrateStep();
   }
 
-  async function apply() {
-    if (onboardingData.busy) return;
+  function apply() {
     if (chosen.length === 0) {
       wizard.complete('animation');
       return;
     }
-
-    onboardingData.busy = true;
-    try {
+    const quests = [...chosen];
+    wizard.answer({ questKeys: [...selection] });
+    // Ce qui est passe ne se recree pas quand on reessaie.
+    const created = new Set<string>();
+    void saveInBackground('animation', async () => {
       // En serie, comme le reglement : la route relit la liste a chaque
       // creation, et deux ecritures concurrentes se disputeraient l'ordre.
-      for (const quest of chosen) {
-        await createQuest({
+      for (const quest of quests) {
+        if (created.has(quest.name)) continue;
+        await saveQuest({
           name: quest.name,
           description: quest.description,
-          type: quest.type,
-          frequency: quest.frequency,
+          objective: quest.type,
+          windowHours: quest.frequency === 'WEEKLY' ? 168 : 24,
           target: quest.target,
           rewardCoins: quest.rewardCoins,
-          rewardXp: quest.rewardXp,
+          rewards: quest.rewardXp > 0 ? [{ type: 'LEVEL_XP', amount: quest.rewardXp }] : [],
         });
+        created.add(quest.name);
       }
-      wizard.answer({ questKeys: selection });
-      celebrateStep();
-      wizard.complete('animation');
-    } catch (err) {
-      toast.error(errorMessage(err) || m.onb_quests_save_failed());
-    } finally {
-      onboardingData.busy = false;
-    }
+    }, m.onb_quests_save_failed());
+    celebrateStep();
+    wizard.next();
   }
 </script>
 
@@ -121,7 +118,7 @@
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="info" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
-        Les récompenses se versent en {currency} et en XP, à la validation de chaque quête.
+        {m.onb_quests_reward_note({ currency })}
       </span>
     </p>
   {/snippet}
@@ -130,16 +127,15 @@
     <button
       type="button"
       onclick={skip}
-      class="text-body-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+      class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
       onclick={apply}
       disabled={onboardingData.busy}
-      class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary
-             hover:brightness-110 transition disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      class="btn btn-primary"
     >
       {onboardingData.busy ? m.obx_creating() : m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />

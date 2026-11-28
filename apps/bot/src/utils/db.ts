@@ -1,10 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config as loadEnv } from 'dotenv';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { queryMetricsExtension, trackQueryPool } from '../observability/queryMetrics.js';
+import { isSynced, redirectGuildIds, resolveDataGuild } from '../services/network/networkScope.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -37,13 +38,55 @@ const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
  * purement interne : on rétablit donc le type nominal.
  */
 function withInstrumentation(client: PrismaClient): PrismaClient {
-  return client.$extends(queryMetricsExtension) as unknown as PrismaClient;
+  return client
+    .$extends(queryMetricsExtension)
+    .$extends(networkScopeExtension(client)) as unknown as PrismaClient;
 }
 
+/**
+ * Réseau de serveurs : redirige vers le serveur principal tout ce qui est lu ou
+ * écrit au nom d'un sous-serveur, sur les modèles partagés (cf. `networkScope.ts`).
+ * La recherche du principal passe par le client NON étendu : pas de récursion.
+ */
+function networkScopeExtension(base: PrismaClient) {
+  const syncedModels = new Set(
+    Prisma.dmmf.datamodel.models
+      .filter((m) => m.fields.some((f) => f.name === 'guildId' && f.kind === 'scalar'))
+      .map((m) => m.name)
+      .filter(isSynced),
+  );
+  const lookupPrimary = async (guildId: string): Promise<string | null> => {
+    const row = await base.guildNetworkMember.findFirst({
+      where: { guildId },
+      select: {
+        role: true,
+        network: { select: { members: { where: { role: 'PRIMARY' }, select: { guildId: true }, take: 1 } } },
+      },
+    });
+    return row && row.role !== 'PRIMARY' ? (row.network.members[0]?.guildId ?? null) : null;
+  };
+  const resolve = (guildId: string) => resolveDataGuild(guildId, lookupPrimary);
+
+  return Prisma.defineExtension({
+    name: 'networkScope',
+    query: {
+      $allModels: {
+        async $allOperations({ model, args, query }) {
+          if (!syncedModels.has(model)) return query(args);
+          return query(await redirectGuildIds(args, resolve));
+        },
+      },
+    },
+  });
+}
+
+// `<Prisma.PrismaClientOptions>` est obligatoire à chaque `new PrismaClient` passé
+// comme `PrismaClient` : sinon TypeScript infère un type par jeu d'options puis le
+// compare modèle par modèle (typecheck : +1 Go de RAM, durée doublée ou plus).
 export const prisma: PrismaClient =
   globalForPrisma.prisma ||
   withInstrumentation(
-    new PrismaClient({
+    new PrismaClient<Prisma.PrismaClientOptions>({
       adapter,
       log: process.env.LOG_LEVEL === 'debug' ? ['error', 'warn'] : ['error'],
     }),
@@ -79,7 +122,7 @@ export const prismaRead: PrismaClient = readReplicaUrl
         max: readPoolSize,
         idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
       });
-      const client = withInstrumentation(new PrismaClient({
+      const client = withInstrumentation(new PrismaClient<Prisma.PrismaClientOptions>({
         adapter: readAdapter,
         log: ['error'],
       }));

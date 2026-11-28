@@ -13,19 +13,18 @@
  * Les réactions ne sont pas analysées, seulement le contenu des messages.
  */
 
-import type { Client, Guild, Message } from 'discord.js';
-import type { EmojiBanRule } from '@prisma/client';
+import { GuildFeature, type Client, type Guild, type Message } from 'discord.js';
+import type { EmojiBanRule, Prisma } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { AUTO_SANCTIONS, applyAutoSanction, autoSanctionLabel, normalizeAutoSanction, type AutoSanction } from './autoSanction.js';
+import { AUTO_SANCTIONS, MAX_AUTO_SANCTION_DURATION_MIN, applyAutoSanction, autoSanctionLabel, normalizeAutoSanction, type AutoSanction } from './autoSanction.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
 
 export const EMOJI_BAN_KINDS = ['EMOJI', 'UNICODE', 'STICKER', 'SOURCE_GUILD'] as const;
 export type EmojiBanKind = (typeof EMOJI_BAN_KINDS)[number];
 
 export const MAX_EMOJI_BAN_RULES = 200;
-const MAX_DURATION_MIN = 28 * 24 * 60;
 const CACHE_TTL_MS = 60_000;
 
 // ── Règles (cache court, invalidé à chaque écriture) ─────────────────────────
@@ -74,7 +73,7 @@ export function sanitizeEmojiBan(input: EmojiBanInput): {
   const action = normalizeAutoSanction(input.action, 'DELETE');
   const needsDuration = action === 'TIMEOUT' || action === 'BAN' || action === 'JAIL';
   const duration = needsDuration && typeof input.durationMin === 'number' && Number.isFinite(input.durationMin)
-    ? Math.min(MAX_DURATION_MIN, Math.max(1, Math.round(input.durationMin)))
+    ? Math.min(MAX_AUTO_SANCTION_DURATION_MIN, Math.max(1, Math.round(input.durationMin)))
     : null;
   const iconUrl = typeof input.iconUrl === 'string' && input.iconUrl.startsWith('https://cdn.discordapp.com/') ? input.iconUrl : null;
   return {
@@ -142,6 +141,19 @@ export function extractUnicodeEmojis(content: string): string[] {
     if (isUnicodeEmoji(segment)) found.add(normalizeUnicodeEmoji(segment));
   }
   return [...found];
+}
+
+// Fiches que Kotbo tient de sa propre présence : comme Discord, un serveur privé ne se révèle pas à un autre.
+const PRIVATE_SOURCES = new Set(['bot', 'cache']);
+
+export function isPublicGuildRecord(client: Client, row: { guildId: string; source: string }): boolean {
+  return !PRIVATE_SOURCES.has(row.source) || Boolean(client.guilds.cache.get(row.guildId)?.features.includes(GuildFeature.Discoverable));
+}
+
+/** La même règle en filtre de requête, pour l'appliquer avant toute limite de résultats. */
+export function publicGuildRecordWhere(client: Client): Prisma.DiscordExternalGuildWhereInput {
+  const discoverable = client.guilds.cache.filter((guild) => guild.features.includes(GuildFeature.Discoverable)).map((guild) => guild.id);
+  return { OR: [{ source: { notIn: [...PRIVATE_SOURCES] } }, { guildId: { in: discoverable } }] };
 }
 
 export function customEmojiUrl(id: string, animated: boolean): string {

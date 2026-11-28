@@ -31,16 +31,21 @@
   import RolePermissionSettings from '../lib/components/RolePermissionSettings.svelte';
   import { buildBrokenRulesPayload, buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules } from '../lib/sanctions/reportRules';
   import EvidenceInputList from '../lib/components/sanctions/EvidenceInputList.svelte';
+  import DeletedSanctions from '../lib/components/sanctions/DeletedSanctions.svelte';
   import ImportSanctionsModal from '../lib/components/sanctions/ImportSanctionsModal.svelte';
   import { normalizeEvidenceLinks, sanitizeEvidenceLinks } from '../lib/sanctions/evidenceLinks';
   import { durationLabel, statusLabel, toDateTimeLocal, typeLabel } from '../lib/sanctions/formatters';
+  import { DEFAULT_TIER_DURATION_SECONDS, MAX_TIER_REPEAT, actionPatch, groupTiers, patchGroup, removeGroup, resizeGroup, type TierLike } from '../lib/sanctions/tierGroups';
   import { filterAndSortSanctions, type SanctionFilters, type SortField, type SortOption, type Sanction } from '../lib/sanctions/filterSort';
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { downloadSingleSheetXlsx } from '../lib/xlsxExport';
+  import { exportRows } from '../lib/exportData';
+  import ExportDropdown from '../lib/components/analytics/ExportDropdown.svelte';
+import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents.svelte';
 
   // « appeals » est rendu par la page enveloppe (security/Sanctions) : il figure ici pour que l'onglet existe.
-  const sanctionTabs = ['sanctions', 'settings', 'appeals'] as const;
+  const sanctionTabs = ['sanctions', 'settings', 'appeals', 'automod'] as const;
   let activeTab = $state('sanctions');
 
   $effect(() => {
@@ -105,6 +110,7 @@
           level: 1,
           action: 'WARN',
           durationSeconds: null,
+          weight: 1,
           customReason: m.sc_auto_warn_reason({ name })
         }
       ]
@@ -134,7 +140,7 @@
     if (table.tiers.length > 0) {
       const prevTier = table.tiers[table.tiers.length - 1];
       defaultAction = prevTier.action === 'WARN' ? 'TIMEOUT' : prevTier.action === 'TIMEOUT' ? 'KICK' : 'BAN';
-      defaultDuration = defaultAction === 'TIMEOUT' ? 3600 : null;
+      defaultDuration = defaultAction === 'TIMEOUT' ? DEFAULT_TIER_DURATION_SECONDS : null;
     }
 
     table.tiers.push({
@@ -142,17 +148,43 @@
       level: nextLevel,
       action: defaultAction,
       durationSeconds: defaultDuration,
+      weight: 1,
       customReason: m.sc_repeat_reason({ name: table.name, level: nextLevel })
     });
   }
 
-  function removeTier(tableIndex: number, tierIndex: number) {
+  // Une ligne de l'éditeur couvre un groupe de paliers identiques qui se suivent (« × N ») :
+  // chaque modification s'applique à tout le groupe, qui reste ainsi regroupé.
+  function removeTierGroup(tableIndex: number, start: number, count: number) {
     const table = guildSettings.sanctionTables[tableIndex];
     if (!table) return;
-    table.tiers.splice(tierIndex, 1);
-    table.tiers.forEach((tier: any, i: number) => {
-      tier.level = i + 1;
-    });
+    table.tiers = removeGroup(table.tiers, start, count);
+  }
+
+  function patchTierGroup(tableIndex: number, start: number, count: number, patch: Partial<TierLike>) {
+    const table = guildSettings.sanctionTables[tableIndex];
+    if (!table) return;
+    table.tiers = patchGroup(table.tiers, start, count, patch);
+  }
+
+  function setTierRepeat(tableIndex: number, start: number, count: number, nextCount: number) {
+    const table = guildSettings.sanctionTables[tableIndex];
+    if (!table) return;
+    table.tiers = resizeGroup(table.tiers, start, count, nextCount);
+  }
+
+  const TIER_ACTION_LABELS: Record<string, () => string> = {
+    TIMEOUT: () => m.sc_action_timeout(),
+    KICK: () => m.sc_action_kick(),
+    TEMP_BAN: () => m.sc_action_temp_ban(),
+    BAN: () => m.sc_action_ban(),
+    SOFTBAN: () => m.sc_action_softban(),
+  };
+
+  /** Libellé d'un palier dans le résumé : « Rappel », « Timeout 1h »… */
+  function tierSummaryLabel(tier: TierLike): string {
+    const base = tier.action === 'WARN' ? typeLabel('WARN', tier.weight) : (TIER_ACTION_LABELS[tier.action]?.() ?? tier.action);
+    return ['TIMEOUT', 'TEMP_BAN'].includes(tier.action) && tier.durationSeconds ? `${base} ${formatSeconds(tier.durationSeconds)}` : base;
   }
 
   function getDurationValue(seconds: number | null): number {
@@ -170,16 +202,19 @@
     return 'm';
   }
 
-  function updateTierDuration(tableIndex: number, tierIndex: number, value: number, unit: 'm' | 'h' | 'd') {
-    const table = guildSettings.sanctionTables[tableIndex];
-    const tier = table?.tiers[tierIndex];
-    if (!tier) return;
+  function tierWeightLabel(weight: number): string {
+    if (weight === 0) return m.da_automod_warn_weight_0();
+    if (weight === 3) return m.aegis_weight_3();
+    if (weight === 2) return m.aegis_weight_2();
+    return m.aegis_weight_1();
+  }
 
+  function updateTierDuration(tableIndex: number, start: number, count: number, value: number, unit: 'm' | 'h' | 'd') {
     let multiplier = 60;
     if (unit === 'h') multiplier = 3600;
     if (unit === 'd') multiplier = 86400;
 
-    tier.durationSeconds = value * multiplier;
+    patchTierGroup(tableIndex, start, count, { durationSeconds: value * multiplier });
   }
 
   function exportTableToImage(table: any) {
@@ -294,7 +329,7 @@
       ctx.fillStyle = '#ffffff';
       
       let actionLabel = tier.action;
-      if (tier.action === 'WARN') actionLabel = m.sc_action_warn();
+      if (tier.action === 'WARN') actionLabel = tier.weight === 0 ? m.fmt_type_reminder() : `${m.sc_action_warn()} (${tierWeightLabel(tier.weight)})`;
       else if (tier.action === 'TIMEOUT') actionLabel = `TIMEOUT (${formatSeconds(tier.durationSeconds)})`;
       else if (tier.action === 'TEMP_BAN') actionLabel = m.sc_action_temp_ban({ d: formatSeconds(tier.durationSeconds) });
       else if (tier.action === 'KICK') actionLabel = m.sc_action_kick();
@@ -401,6 +436,21 @@
     document.body.removeChild(link);
   }
 
+  function exportSanctionsList(format: 'csv' | 'json') {
+    const rows = filteredAndSortedSanctions ?? [];
+    exportRows(format, 'kotbo_sanctions', rows, [
+      { label: 'ID', value: (s) => s.id },
+      { label: 'Date', value: (s) => s.createdAt },
+      { label: 'Type', value: (s) => typeLabel(s.type, s.weight) },
+      { label: 'Statut', value: (s) => statusLabel(s.status) },
+      { label: 'Cible', value: (s) => s.targetTag ?? s.targetUserId ?? '' },
+      { label: 'ID Cible', value: (s) => s.targetUserId ?? '' },
+      { label: 'Modérateur', value: (s) => s.moderatorTag ?? s.moderatorUserId ?? '' },
+      { label: 'Raison', value: (s) => s.reason ?? '' },
+      { label: 'Durée', value: (s) => durationLabel(s.durationSeconds) },
+    ]);
+  }
+
   let creatingReport = $state(false);
   let reportMessage = $state('');
   let reportMessageIsError = $state(false);
@@ -408,7 +458,7 @@
   let deletionMessage = $state('');
   let deletionMessageIsError = $state(false);
   let deleteModalOpen = $state(false);
-  let pendingDeletion = $state<{ id: string; type: string; targetTag: string } | null>(null);
+  let pendingDeletion = $state<{ id: string; type: string; targetTag: string; weight?: number } | null>(null);
   let deleteConfirmationText = $state('');
 
   let modalOpen = $state(false);
@@ -567,6 +617,7 @@
   }
 
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
+  const currentTierGroups = $derived(groupTiers(guildSettings.sanctionTables[selectedTableIndex]?.tiers ?? []));
 
   function toggleRuleSelection(ruleId: string, checked: boolean) {
     if (checked) {
@@ -619,6 +670,18 @@
   const sanctions = $derived((dashboardStore.state.sanctions || []) as Sanction[]);
   const sanctionReports = $derived((dashboardStore.state.sanctionReports || []) as any[]);
   const showSanctionsSkeleton = $derived(dashboardStore.state.loading && sanctions.length === 0);
+
+  let pendingSanctionId = $state(
+    typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('sanction') ?? '')
+  );
+
+  $effect(() => {
+    if (!pendingSanctionId || sanctions.length === 0) return;
+    const target = sanctions.find((entry) => entry.id === pendingSanctionId);
+    if (!target) return;
+    pendingSanctionId = '';
+    untrack(() => openReportModal(target));
+  });
 
   // Get unique values for filter options
   const uniqueStatuses = $derived([...new Set(sanctions.map((s) => s.status))].sort());
@@ -1085,6 +1148,10 @@
           label={m.sc_import_sanctions()}
         />
       {/if}
+      <ExportDropdown
+        onExportCSV={() => exportSanctionsList('csv')}
+        onExportJSON={() => exportSanctionsList('json')}
+      />
       <RefreshButton
         onClick={() => dashboardStore.refresh()}
         loading={dashboardStore.state.loading}
@@ -1102,6 +1169,10 @@
       active={activeTab}
       onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
     />
+
+    {#if activeTab === 'automod'}
+      <DiscordAutomodEvents />
+    {/if}
 
     {#if activeTab === 'sanctions'}
       <section class="section-card-flush font-inter" data-tour="sanctions-list">
@@ -1247,7 +1318,7 @@
               </td>
               <td class="px-4 py-4 text-xs font-medium">{new Date(entry.createdAt).toLocaleString('fr-FR')}</td>
               <td class="px-4 py-4 text-xs font-bold text-primary">
-                {typeLabel(entry.type)}
+                {typeLabel(entry.type, entry.weight)}
                 {#if entry.archivedAt}
                   <span class="ml-1 inline-flex items-center rounded-full bg-success/10 px-2 py-0.5 text-2xs font-bold text-on-success-container"
                     title={entry.archiveReason || ''}>{m.sc_badge_archived()}</span>
@@ -1324,8 +1395,11 @@
     </table>
   </div>
 </section>
+      {#if canDeleteSanctions}
+        <DeletedSanctions />
+      {/if}
     {/if}
-    
+
     {#if activeTab === 'settings'}
       <section class="space-y-8 animate-in fade-in duration-500">
         <div class="premium-card p-10 rounded-xl space-y-8">
@@ -1335,7 +1409,7 @@
                 <p class="text-sm font-semibold text-on-surface">{m.sc_mod_role()}</p>
                 <p class="text-xs text-on-surface-variant mt-1">{m.sc_mod_role_desc()}</p>
               </div>
-              <SearchableSelect bind:value={guildSettings.moderatorRoleId} options={availableRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.sc_no_role_ph()} className="w-full rounded-lg bg-surface-container-high/40 border border-outline-variant/10 px-4 py-3 text-sm text-on-surface focus:ring-2 focus:ring-primary/30 transition-all" />
+              <SearchableSelect bind:value={guildSettings.moderatorRoleId} options={availableRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.sc_no_role_ph()} className="w-full" />
             </div>
 
             <div class="space-y-4" data-guide="sanctions-alert-channel">
@@ -1343,7 +1417,7 @@
                 <p class="text-sm font-semibold text-on-surface">{m.sc_alert_channel()}</p>
                 <p class="text-xs text-on-surface-variant mt-1">{m.sc_alert_channel_desc()}</p>
               </div>
-              <SearchableSelect bind:value={guildSettings.sanctionAlertChannelId} options={(dashboardStore.state.discordChannels || []).map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.sc_alert_channel_ph()} className="w-full rounded-lg bg-surface-container-high/40 border border-outline-variant/10 px-4 py-3 text-sm text-on-surface focus:ring-2 focus:ring-primary/30 transition-all" />
+              <SearchableSelect bind:value={guildSettings.sanctionAlertChannelId} options={(dashboardStore.state.discordChannels || []).map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.sc_alert_channel_ph()} className="w-full" />
             </div>
 
             <div class="space-y-4">
@@ -1561,23 +1635,37 @@
                           <tr class="bg-surface-container-high/40 text-xs font-semibold text-on-surface-variant border-b border-outline-variant/15 select-none">
                             <th class="py-3 px-4 w-20 text-center border-r border-outline-variant/10">{m.sc_col_tier()}</th>
                             <th class="py-3 px-4 w-48 border-r border-outline-variant/10">{m.sc_col_action()}</th>
-                            <th class="py-3 px-4 w-48 border-r border-outline-variant/10">{m.sc_col_duration()}</th>
+                            <th class="py-3 px-4 w-48 border-r border-outline-variant/10">{m.sc_col_duration_weight()}</th>
                             <th class="py-3 px-4 border-r border-outline-variant/10">{m.sc_col_custom_reason()}</th>
                             <th class="py-3 px-2 w-12 text-center"></th>
                           </tr>
                         </thead>
                         <tbody class="divide-y divide-outline-variant/10">
-                          {#each currentTable.tiers as tier, tierIdx}
+                          {#each currentTierGroups as group (group.start)}
+                            {@const tier = group.tier}
                             <tr class="group hover:bg-surface-hover/10 transition-colors">
-                              <!-- Palier -->
-                              <td class="py-2.5 px-4 font-semibold text-center text-primary/80 select-none bg-surface-container-high/15 border-r border-outline-variant/10">
-                                T{tier.level}
+                              <!-- Palier, et nombre de fois de suite -->
+                              <td class="py-2 px-3 font-semibold text-center text-primary/80 bg-surface-container-high/15 border-r border-outline-variant/10">
+                                <div class="select-none">T{group.start + 1}{#if group.count > 1}–T{group.start + group.count}{/if}</div>
+                                <label class="mt-1 flex items-center justify-center gap-1 text-2xs font-semibold text-on-surface-variant" title={m.sc_tier_repeat_hint()}>
+                                  <span aria-hidden="true">×</span>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max={MAX_TIER_REPEAT}
+                                    value={group.count}
+                                    onchange={(e) => setTierRepeat(selectedTableIndex, group.start, group.count, Number((e.target as HTMLInputElement).value))}
+                                    aria-label={m.sc_tier_repeat()}
+                                    class="w-12 text-center py-0.5 px-1 rounded-md bg-surface-container-high/30 text-on-surface border border-field-border focus:border-primary/40 outline-hidden text-2xs font-bold"
+                                  />
+                                </label>
                               </td>
                               
                               <!-- Action -->
                               <td class="py-2 px-3 border-r border-outline-variant/10">
                                 <select 
-                                  bind:value={tier.action}
+                                  value={tier.action}
+                                  onchange={(e) => patchTierGroup(selectedTableIndex, group.start, group.count, actionPatch(tier, (e.target as HTMLSelectElement).value))}
                                   class="w-full bg-transparent font-bold py-1.5 px-2 rounded-lg cursor-pointer outline-hidden focus:bg-surface-container-high/40 border border-transparent focus:border-primary/20 transition-all
  {tier.action === 'WARN' ? 'text-warning' : ''}
                                     {tier.action === 'TIMEOUT' ? 'text-blue-500 dark:text-blue-400' : ''}
@@ -1604,13 +1692,13 @@
                                     <input 
                                       type="number" 
                                       value={initialVal} 
-                                      oninput={(e) => updateTierDuration(selectedTableIndex, tierIdx, Number((e.target as HTMLInputElement).value), initialUnit)}
+                                      oninput={(e) => updateTierDuration(selectedTableIndex, group.start, group.count, Number((e.target as HTMLInputElement).value), initialUnit)}
                                       class="w-16 text-center py-1 px-1.5 rounded-lg bg-surface-container-high/30 text-on-surface border border-field-border focus:border-primary/40 focus:bg-surface-container-high/60 outline-hidden transition-all text-xs font-bold"
                                       min="1"
                                     />
                                     <select 
                                       value={initialUnit}
-                                      onchange={(e) => updateTierDuration(selectedTableIndex, tierIdx, initialVal, (e.target as HTMLSelectElement).value as any)}
+                                      onchange={(e) => updateTierDuration(selectedTableIndex, group.start, group.count, initialVal, (e.target as HTMLSelectElement).value as any)}
                                       class="flex-1 bg-transparent py-1 px-1.5 rounded-lg border border-transparent hover:border-outline-variant/10 focus:border-primary/30 outline-hidden transition-all text-xs font-semibold cursor-pointer"
                                     >
                                       <option value="m" class="text-on-surface bg-surface-container-lowest">{m.sc_unit_minutes()}</option>
@@ -1618,6 +1706,17 @@
                                       <option value="d" class="text-on-surface bg-surface-container-lowest">{m.sc_unit_days()}</option>
                                     </select>
                                   </div>
+                                {:else if tier.action === 'WARN'}
+                                  <select
+                                    value={tier.weight}
+                                    onchange={(e) => patchTierGroup(selectedTableIndex, group.start, group.count, { weight: Number((e.target as HTMLSelectElement).value) })}
+                                    aria-label={m.sc_tier_weight()}
+                                    class="w-full bg-transparent py-1 px-1.5 rounded-lg border border-transparent hover:border-outline-variant/10 focus:border-primary/30 outline-hidden transition-all text-xs font-semibold cursor-pointer"
+                                  >
+                                    {#each [0, 1, 2, 3] as weight}
+                                      <option value={weight} class="text-on-surface bg-surface-container-lowest">{tierWeightLabel(weight)}</option>
+                                    {/each}
+                                  </select>
                                 {:else}
                                   <div class="h-7 flex items-center justify-center text-2xs font-semibold tracking-wider text-on-surface-variant/30 select-none bg-linear-to-br from-outline-variant/5 to-transparent rounded-lg">
                                     {m.sc_not_applicable()}
@@ -1629,7 +1728,8 @@
                               <td class="py-2 px-3 border-r border-outline-variant/10">
                                 <input 
                                   type="text"
-                                  bind:value={tier.customReason}
+                                  value={tier.customReason ?? ''}
+                                  onchange={(e) => patchTierGroup(selectedTableIndex, group.start, group.count, { customReason: (e.target as HTMLInputElement).value })}
                                   placeholder={m.sc_reason_ph()}
                                   class="w-full bg-transparent py-1.5 px-2 rounded-lg border border-transparent hover:border-outline-variant/10 focus:border-primary/30 focus:bg-surface-container-high/30 outline-hidden transition-all text-xs text-on-surface"
                                 />
@@ -1637,9 +1737,9 @@
 
                               <!-- Supprimer -->
                               <td class="py-2 px-2 text-center">
-                                {#if currentTable.tiers.length > 1}
+                                {#if currentTable.tiers.length > group.count}
                                   <button 
-                                    onclick={() => removeTier(selectedTableIndex, tierIdx)}
+                                    onclick={() => removeTierGroup(selectedTableIndex, group.start, group.count)}
                                     class="text-on-surface-variant/40 hover:text-error active:scale-95 transition-all p-1.5 rounded-lg hover:bg-error/10 opacity-0 group-hover:opacity-100 cursor-pointer flex items-center justify-center mx-auto"
                                     title={m.sc_delete_tier()}
                                   >
@@ -1666,6 +1766,23 @@
                       </table>
                     </div>
                   </div>
+
+                  <!-- Résumé en phrases, dont ce qui se passe au-delà du dernier palier -->
+                  {#if currentTierGroups.length > 0}
+                    <div class="rounded-lg border border-outline-variant/10 bg-surface-container-low/20 px-4 py-3">
+                      <p class="text-xs font-semibold text-on-surface-variant">{m.sc_summary_title()}</p>
+                      <ul class="mt-1.5 space-y-0.5 text-xs text-on-surface">
+                        {#each currentTierGroups as group (group.start)}
+                          <li>
+                            {group.count > 1
+                              ? m.sc_summary_range({ from: group.start + 1, to: group.start + group.count, action: tierSummaryLabel(group.tier) })
+                              : m.sc_summary_single({ n: group.start + 1, action: tierSummaryLabel(group.tier) })}
+                          </li>
+                        {/each}
+                        <li class="text-on-surface-variant">{m.sc_summary_after({ action: tierSummaryLabel(currentTierGroups[currentTierGroups.length - 1].tier) })}</li>
+                      </ul>
+                    </div>
+                  {/if}
                 {/if}
               {/if}
             </div>
@@ -1696,7 +1813,7 @@
         <div class="flex items-start justify-between gap-4">
           <div>
             <p class="text-xs font-semibold text-primary">{m.sc_sanction_file()}</p>
-            <h3 id="modal-title" class="text-2xl font-semibold text-on-surface mt-1">{typeLabel(selectedSanction.type)}</h3>
+            <h3 id="modal-title" class="text-2xl font-semibold text-on-surface mt-1">{typeLabel(selectedSanction.type, selectedSanction.weight)}</h3>
             <p class="text-xs font-bold text-on-surface-variant mt-1">
               {m.sc_applied_to()}
               <button use:explainDisabled={(!memberCase.canOpen) ? m.common_reason_no_permission() : ''} onclick={() => openCaseModal(selectedSanction.targetUserId, selectedSanction.targetTag)} class="text-on-surface transition-colors font-semibold enabled:hover:text-primary disabled:cursor-default">
@@ -1908,7 +2025,7 @@
         <p class="text-xs font-semibold text-error">{m.sc_sensitive_action()}</p>
         <h3 id="delete-sanction-title" class="mt-1 text-xl font-semibold text-on-surface">{m.sc_confirm_deletion()}</h3>
         <p class="mt-2 text-sm text-on-surface-variant">
-          {m.sc_delete_confirm_pre()} <span class="font-bold text-on-surface">{typeLabel(pendingDeletion.type)}</span>
+          {m.sc_delete_confirm_pre()} <span class="font-bold text-on-surface">{typeLabel(pendingDeletion.type, pendingDeletion.weight)}</span>
           {m.sc_for_target()} <span class="font-bold text-on-surface">{pendingDeletion.targetTag}</span>. {m.sc_irreversible()}
         </p>
       </div>
@@ -1931,7 +2048,7 @@
           onClick={confirmDeleteSanction}
           variant="danger"
           label={deletingSanctionId ? m.sc_deleting() : m.sc_delete_permanently()}
-          disabled={Boolean(deletingSanctionId)}
+          disabled={Boolean(deletingSanctionId) || deleteConfirmationText.trim().toUpperCase() !== m.sc_delete_keyword()}
         />
       </div>
     </div>

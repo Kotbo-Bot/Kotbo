@@ -2,6 +2,7 @@
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { Client } from 'discord.js';
+import { randomBytes } from 'node:crypto';
 import { cache } from '../../../../utils/cache.js';
 import prisma from '../../../../utils/db.js';
 import { COLORS, successEmbed } from '../../../../utils/embeds.js';
@@ -9,12 +10,12 @@ import { errorMessage, errorStack } from '../../../../utils/errors.js';
 import { resolveGuildLocale } from '../../../../utils/i18n.js';
 import { logger } from '../../../../utils/logger.js';
 import * as m from '../../../../lib/paraglide/messages.js';
-import { broadcastDashboardStateChange, extractMediaUrls, getDashboardUrl, getGuildName, parseDiscordMarkdown, pushAudit, resolveMemberFeatureAccess, type FeatureAccessMap } from '../../../shared.js';
+import { broadcastDashboardStateChange, getDashboardUrl, getGuildName, pushAudit, resolveMemberFeatureAccess, type FeatureAccessMap } from '../../../shared.js';
 import { type ProvisionedEntry, acquireProvisionLock, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../../services/core/channelProvisioningService.js';
 import { Prisma } from '@prisma/client';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ColorResolvable, EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
-import { msgComponentsV2Map, msgEmbedsMap, msgReactionsMap } from './_shared.js';
-import { parseTranscriptHtml } from '../../../../services/features/transcriptService.js';
+import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
+import { addExternalMessage, buildConversation, type DiscordConversation } from '../../../../services/features/transcriptData.js';
 import { clampCommentTimeout } from '../../../../services/features/ticketSatisfactionService.js';
 import { INBOX_VIEWS, computeSla, normalizeView, viewWhere, waitingOn, type SlaConfig } from '../../../../services/features/ticketHelpdesk.js';
 import { noticeSeconds } from '../../../../services/features/ticketRecordingNotice.js';
@@ -29,6 +30,12 @@ import { publicErrorMessage } from '../../../../utils/publicError.js';
  * colonne oubliee ici revient a `undefined`, s'affiche a sa valeur par defaut
  * et ecrase la base au prochain enregistrement.
  */
+/** Un e-mail entrant sans secret serait ouvert à tous : on en garde un, ou on en génère un. */
+async function inboundSecretFallback(guildId: string): Promise<string> {
+  const g = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketInboundEmailSecret: true } });
+  return g?.ticketInboundEmailSecret || `ies_${randomBytes(24).toString('hex')}`;
+}
+
 const TICKET_CONFIG_SELECT = {
   ticketRecordingNoticeEnabled: true,
   ticketRecordingNoticeSeconds: true,
@@ -68,6 +75,8 @@ const TICKET_CONFIG_SELECT = {
   ticketInactivityMessage: true,
   ticketStaffReminderEnabled: true,
   ticketStaffReminderMinutes: true,
+  ticketStaffReminderTarget: true,
+  ticketStaffReminderChannelId: true,
   ticketSatisfactionCommentEnabled: true,
   ticketSatisfactionCommentQuestion: true,
   ticketSatisfactionCommentTimeout: true,
@@ -93,6 +102,10 @@ const TICKET_CONFIG_SELECT = {
   ticketQuotaStaffLoadBypassRoleIds: true,
   ticketQuotaReopenEnabled: true,
   ticketQuotaReopenMax: true,
+  ticketWebFormEnabled: true,
+  ticketInboundEmailEnabled: true,
+  ticketInboundEmailAddress: true,
+  ticketInboundEmailSecret: true,
 } satisfies Prisma.GuildSelect;
 
 /** Objectif de service : entier strictement positif et borne, ou `null` pour « aucun ». */
@@ -106,6 +119,9 @@ function slaTarget(value: unknown, max: number): number | null {
  * Garde des routes Tickets, partagée avec le centre de support : réservé au
  * staff, et à qui le rôle ouvre la section.
  */
+/** Discord refuse au-delà de 2 000 caractères ; l'en-tête ajouté en prend une part. */
+const TICKET_DASHBOARD_MESSAGE_MAX = 1800;
+
 export function ticketsGate(client: Client) {
   const ticketAccess = createMiddleware<{ Variables: { ticketFeatureAccess: FeatureAccessMap } }>(async (c, next) => {
     const access = c.var.effectiveAccess;
@@ -262,6 +278,10 @@ export function createTicketsRouter(client: Client) {
     }
 
     interface TicketConfigInput {
+      ticketWebFormEnabled?: boolean;
+      ticketInboundEmailEnabled?: boolean;
+      ticketInboundEmailAddress?: string | null;
+      ticketInboundEmailSecret?: string | null;
       ticketCategoryId?: string | null;
       ticketLogChannelId?: string | null;
       ticketStaffRoleId?: string | null;
@@ -294,6 +314,8 @@ export function createTicketsRouter(client: Client) {
       ticketInactivityMessage?: unknown;
       ticketStaffReminderEnabled?: unknown;
       ticketStaffReminderMinutes?: unknown;
+      ticketStaffReminderTarget?: unknown;
+      ticketStaffReminderChannelId?: string | null;
       ticketSatisfactionCommentEnabled?: unknown;
       ticketSatisfactionCommentQuestion?: unknown;
       ticketSatisfactionCommentTimeout?: unknown;
@@ -473,6 +495,13 @@ export function createTicketsRouter(client: Client) {
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',
           ...('ticketStaffReminderEnabled' in body ? { ticketStaffReminderEnabled: body.ticketStaffReminderEnabled === true } : {}),
           ...('ticketStaffReminderMinutes' in body ? { ticketStaffReminderMinutes: quotaNumber(body.ticketStaffReminderMinutes, 60, 7 * 24 * 60) } : {}),
+          ...('ticketStaffReminderTarget' in body
+            ? { ticketStaffReminderTarget: ['TICKET', 'DASHBOARD', 'CHANNEL'].includes(String(body.ticketStaffReminderTarget)) ? String(body.ticketStaffReminderTarget) : 'TICKET' }
+            : {}),
+          // Identifiant Discord seulement : le salon peut être sur un autre serveur (celui du staff).
+          ...('ticketStaffReminderChannelId' in body
+            ? { ticketStaffReminderChannelId: /^\d{15,25}$/.test(String(body.ticketStaffReminderChannelId ?? '')) ? String(body.ticketStaffReminderChannelId) : null }
+            : {}),
           ticketSatisfactionCommentEnabled: typeof body.ticketSatisfactionCommentEnabled === 'boolean' ? body.ticketSatisfactionCommentEnabled : true,
           // Vide = le bot pose sa question par defaut, comme pour les textes d'embed.
           ticketSatisfactionCommentQuestion: typeof body.ticketSatisfactionCommentQuestion === 'string' ? body.ticketSatisfactionCommentQuestion.trim().slice(0, 200) : '',
@@ -489,6 +518,15 @@ export function createTicketsRouter(client: Client) {
           ticketHistoryPanelEnabled: body.ticketHistoryPanelEnabled !== false,
           ticketSelfReopenEnabled: body.ticketSelfReopenEnabled !== false,
           ticketSelfDeleteEnabled: body.ticketSelfDeleteEnabled === true,
+          ...('ticketWebFormEnabled' in body ? { ticketWebFormEnabled: body.ticketWebFormEnabled === true } : {}),
+          ...('ticketInboundEmailEnabled' in body ? { ticketInboundEmailEnabled: body.ticketInboundEmailEnabled === true } : {}),
+          ...('ticketInboundEmailAddress' in body ? { ticketInboundEmailAddress: typeof body.ticketInboundEmailAddress === 'string' ? body.ticketInboundEmailAddress.trim().slice(0, 160) || null : null } : {}),
+          ...('ticketInboundEmailSecret' in body || body.ticketInboundEmailEnabled === true
+            ? {
+                ticketInboundEmailSecret: (typeof body.ticketInboundEmailSecret === 'string' ? body.ticketInboundEmailSecret.trim().slice(0, 120) : '')
+                  || (body.ticketInboundEmailEnabled === true ? await inboundSecretFallback(guildId) : null),
+              }
+            : {}),
           // Quotas : chaque interrupteur commande, la valeur n'est qu'un seuil.
           ticketQuotaOpenEnabled: body.ticketQuotaOpenEnabled === true,
           ticketQuotaOpenMax: quotaNumber(body.ticketQuotaOpenMax, 1, 50),
@@ -929,6 +967,8 @@ export function createTicketsRouter(client: Client) {
             closedAt: true,
             lastMemberMessageAt: true,
             lastStaffMessageAt: true,
+            source: true,
+            requesterEmail: true,
             // Humeur du demandeur (Kotbo × AegisAI).
             moodLabel: true,
             moodScore: true,
@@ -971,7 +1011,8 @@ export function createTicketsRouter(client: Client) {
     const ticketId = c.req.param('ticketId');
     try {
       const ticket = await prisma.ticket.findFirst({
-        where: { id: ticketId, guildId }
+        where: { id: ticketId, guildId },
+        include: { webMessages: { orderBy: { createdAt: 'asc' } } },
       });
 
       if (!ticket) {
@@ -979,7 +1020,9 @@ export function createTicketsRouter(client: Client) {
       }
 
       let channelName: string | null = null;
-      let messages: unknown[] = [];
+      // Messages au format de l'API Discord, rendus par @arcscord/discord-ui
+      // (Components V2 compris), avec les noms des mentions et les auteurs.
+      let conversation: DiscordConversation = { messages: [], entities: {}, authors: {} };
       // Salon du ticket, ou fil pour les modes « fil » et MP relayé : sans
       // le fil, ces tickets s'affichaient vides.
       const conversationId = ticket.channelId ?? ticket.threadId;
@@ -990,79 +1033,32 @@ export function createTicketsRouter(client: Client) {
           channelName = discordChannel.name;
           try {
             const fetched = await discordChannel.messages.fetch({ limit: 50 });
-            const guild = discordChannel.guild;
-            messages = fetched.map(m => {
-              // Les messages du bot sont en Components V2 : leur texte et
-              // leurs « embeds » vivent dans des conteneurs, pas dans
-              // `content` ni `embeds`.
-              const v2 = msgComponentsV2Map(m.components, guild);
-              const content = [m.content, v2.text].filter(Boolean).join('\n');
-              return {
-                id: m.id,
-                authorId: m.author.id,
-                authorName: m.member?.displayName || m.author.displayName || m.author.username,
-                authorAvatar: m.author.displayAvatarURL(),
-                isStaff: m.author.bot,
-                content,
-                htmlContent: parseDiscordMarkdown(content, guild),
-                mediaUrls: extractMediaUrls(content),
-                stickers: m.stickers ? m.stickers.map(s => ({ id: s.id, name: s.name, url: s.url })) : [],
-                attachments: m.attachments.map(a => ({ url: a.url, contentType: a.contentType })),
-                embeds: [...msgEmbedsMap(m.embeds, guild), ...v2.cards],
-                buttons: v2.buttons,
-                reactions: msgReactionsMap(m.reactions.cache.values()),
-                createdAt: m.createdAt.toISOString()
-              };
-            });
-            messages.reverse();
+            // Vue rafraîchie à chaque message : pas d'appel Discord pour les citations hors fenêtre.
+            conversation = await buildConversation(discordChannel.guild, [...fetched.values()].reverse(), { fetchMissingReferences: false });
           } catch { /* ignored */ }
         }
       }
 
       // Un ticket fermé n'a plus de salon à lire : on relit alors sa transcription
       // archivée, sans quoi le panneau affiche « Aucun message ».
-      if (messages.length === 0 && ticket.transcriptId) {
+      if (conversation.messages.length === 0 && ticket.transcriptId) {
         try {
           const transcript = await prisma.transcript.findFirst({
             where: { id: ticket.transcriptId, guildId },
-            select: { html: true, endTime: true, createdAt: true },
+            select: { ...STORED_TRANSCRIPT_SELECT, endTime: true, createdAt: true },
           });
           if (transcript) {
-            const fallbackDate = (transcript.endTime ?? transcript.createdAt).toISOString();
-            messages = parseTranscriptHtml(transcript.html).map((m, i) => {
-              const parsed = new Date(m.timestamp);
-              return {
-                id: `transcript-${i}`,
-                authorId: '',
-                authorName: m.username,
-                authorAvatar: m.avatarUrl,
-                isStaff: m.isBot,
-                content: m.content,
-                htmlContent: parseDiscordMarkdown(m.content, null),
-                mediaUrls: extractMediaUrls(m.content),
-                stickers: [],
-                attachments: m.imageUrls.map(url => ({ url, contentType: 'image/png' })),
-                embeds: m.embeds.map(e => ({
-                  title: e.title,
-                  description: e.description,
-                  htmlDescription: e.description ? parseDiscordMarkdown(e.description, null) : '',
-                  color: e.color,
-                  fields: e.fields.map(f => ({
-                    name: f.name,
-                    value: f.value,
-                    htmlValue: f.value ? parseDiscordMarkdown(f.value, null) : '',
-                  })),
-                  image: e.imageUrl ? { url: e.imageUrl } : null,
-                  thumbnail: e.thumbnailUrl ? { url: e.thumbnailUrl } : null,
-                  video: null,
-                })),
-                createdAt: Number.isNaN(parsed.getTime()) ? fallbackDate : parsed.toISOString(),
-              };
-            });
+            conversation = transcriptConversation(transcript, (transcript.endTime ?? transcript.createdAt).toISOString());
           }
         } catch (err) {
           logger.warn('TicketsAPI', `Transcript fallback failed for ticket ${ticketId}: ${(err as Error).message}`);
         }
+      }
+
+      // Messages écrits hors Discord (formulaire web, e-mail, dashboard).
+      if (ticket.webMessages.length > 0) {
+        for (const wm of ticket.webMessages) addExternalMessage(conversation, wm);
+        conversation.messages.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
       }
 
       const fetchAvatarDetail = async (discordId: string, size = 128): Promise<string | null> => {
@@ -1078,7 +1074,7 @@ export function createTicketsRouter(client: Client) {
         ticket.claimedById ? fetchAvatarDetail(ticket.claimedById) : Promise.resolve(null),
       ]);
 
-      return send(c, { ticket: { ...ticket, channelName, userAvatar, claimedByAvatar }, messages });
+      return send(c, { ticket: { ...ticket, channelName, userAvatar, claimedByAvatar }, ...conversation });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error reading ticket details: ${errorStack(err)}`);
       return send(c, { error: `Erreur lors de la récupération du ticket: ${errorStack(err)}` }, 500);
@@ -1091,13 +1087,53 @@ export function createTicketsRouter(client: Client) {
     const ticketId = c.req.param('ticketId');
     try {
       const ticket = await prisma.ticket.findFirst({ where: { id: ticketId, guildId } });
-      if (!ticket || !ticket.channelId) {
-        return send(c, { error: 'Ticket introuvable ou salon inactif' }, 404);
+      if (!ticket) {
+        return send(c, { error: 'Ticket introuvable' }, 404);
       }
 
       const body = await readBody<{ content: string }>(c);
-      if (!body?.content) {
+      if (typeof body?.content !== 'string' || !body.content.trim()) {
         return send(c, { error: 'Contenu du message requis' }, 400);
+      }
+      if (body.content.length > TICKET_DASHBOARD_MESSAGE_MAX) {
+        return send(c, { error: `Message trop long (${TICKET_DASHBOARD_MESSAGE_MAX} caractères maximum).` }, 400);
+      }
+
+      // Ticket hors Discord (formulaire web / e-mail) : la réponse est enregistrée en base.
+      if (!ticket.channelId) {
+        const now = new Date();
+        const saved = await prisma.ticketWebMessage.create({
+          data: {
+            ticketId: ticket.id,
+            authorId: user.userId,
+            authorName: user.username ?? 'Staff',
+            isStaff: true,
+            source: 'DASHBOARD',
+            content: body.content.trim(),
+          },
+        });
+        await prisma.ticket.update({
+          where: { id: ticket.id },
+          data: {
+            lastStaffMessageAt: now,
+            ...(ticket.firstResponseAt ? {} : { firstResponseAt: now, firstResponderId: user.userId }),
+          },
+        }).catch(() => null);
+        return send(c, {
+          success: true,
+          message: {
+            id: saved.id,
+            author: {
+              id: user.userId,
+              username: user.username ?? 'Staff',
+              displayName: user.username ?? 'Staff',
+              avatar: '',
+              bot: false,
+            },
+            content: saved.content,
+            createdAt: saved.createdAt.toISOString(),
+          },
+        });
       }
 
       const discordChannel = client.channels.cache.get(ticket.channelId);
@@ -1105,7 +1141,12 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Salon Discord introuvable' }, 400);
       }
 
-      const sent = await discordChannel.send(`💬 **[Kotbo Dashboard - ${user.username}]** ${body.content}`);
+      // Aucune mention : un message parti sous le nom du bot ne doit pas pouvoir
+      // pinguer @everyone, @here ou un rôle.
+      const sent = await discordChannel.send({
+        content: `💬 **[Kotbo Dashboard - ${user.username}]** ${body.content}`.slice(0, 2000),
+        allowedMentions: { parse: [] },
+      });
       // Envoyé sous le nom du bot : le suivi du tour de parole, qui ignore les
       // bots, ne le compterait pas comme une réponse du staff.
       await prisma.ticket.update({

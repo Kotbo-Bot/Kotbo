@@ -6,6 +6,8 @@
  * et que le dashboard peut embarquer dans son bundle.
  */
 export * from './textDiff.js';
+export * from './regexSafety.js';
+export * from './staffSeparator.js';
 export * from './workflow/types.js';
 export * from './workflow/cron.js';
 export * from './workflow/catalog.js';
@@ -21,6 +23,7 @@ export * from './leveling/curve.js';
 export * from './leveling/clanPoints.js';
 export * from './clans/bets.js';
 export * from './drops/policy.js';
+export * from './economy/rewards.js';
 export * from './pagination/timeCursor.js';
 export * from './reputation/config.js';
 export * from './reputation/tiers.js';
@@ -42,6 +45,9 @@ export * from './rankCard/normalize.js';
 export * from './rankCard/achievements.js';
 export * from './rankCard/decor.js';
 export * from './automod/presets.js';
+export * from './automod/hateSymbols.js';
+export * from './automod/serverTag.js';
+export * from './automod/tagPresetLists.js';
 export * from './tempVoice/types.js';
 export * from './tempVoice/diff.js';
 export * from './autoThread/index.js';

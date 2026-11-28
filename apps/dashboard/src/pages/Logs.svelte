@@ -2,6 +2,7 @@
   import { m } from "../lib/i18n";
   import { channelDisplayName } from "../lib/channelUtils";
   import { router } from "tinro";
+  import DiscordAutomodEvents from "../lib/components/automod/DiscordAutomodEvents.svelte";
   import { resolveTabFromUrl, gotoTab } from "../lib/tabRouting";
   import { pageTabItems } from "../lib/config/pageTabs";
   import {
@@ -17,6 +18,7 @@
   import { dashboardStore } from "../lib/stores/dashboard.svelte";
   import { parseDetailsMetadata } from "../lib/logDetails";
   import { logEntryUser } from "../lib/logEntryUser";
+  import { resyncDraft } from "../lib/draftSync";
   import RefreshButton from "../lib/components/RefreshButton.svelte";
   import Papicon from "../lib/components/Papicon.svelte";
   import MemberCaseModal from "../lib/components/MemberCaseModal.svelte";
@@ -71,8 +73,14 @@
     selectedLogChannelId = dashboardStore.state.logChannelId || "";
   });
 
+  let syncedIgnoredChannelIds: string[] = [];
+
   $effect(() => {
-    ignoredChannelIds = [...(dashboardStore.state.logIgnoredChannelIds || [])];
+    const stored = [...(dashboardStore.state.logIgnoredChannelIds || [])];
+    untrack(() => {
+      ignoredChannelIds = resyncDraft(ignoredChannelIds, syncedIgnoredChannelIds, stored);
+      syncedIgnoredChannelIds = stored;
+    });
   });
 
   const ignoredChannelsDirty = $derived(
@@ -404,8 +412,8 @@
       }),
   );
 
-  const logsTabs = ["logs", "audit", "config"] as const;
-  let activeTab = $state<"logs" | "audit" | "config">("logs");
+  const logsTabs = ["logs", "audit", "config", "automod"] as const;
+  let activeTab = $state<"logs" | "audit" | "config" | "automod">("logs");
 
   $effect(() => {
     const _path = $router.path;
@@ -458,6 +466,10 @@
     active={activeTab}
     onchange={(id) => gotoTab("/logs", id, "logs")}
   />
+
+  {#if activeTab === "automod"}
+    <DiscordAutomodEvents />
+  {/if}
 
   {#if activeTab === "audit"}
     <!-- Audit structurel : autonome, charge ses propres données -->
@@ -719,7 +731,7 @@
                   </td>
                   <td>
                     <span
-                      class="badge {entry.eventType === 'Automatique'
+                      class="badge max-w-full break-all {entry.eventType === 'Automatique'
                         ? 'badge-info'
                         : 'badge-warning'}"
                     >

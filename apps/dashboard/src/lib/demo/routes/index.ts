@@ -24,6 +24,29 @@ import { registerRankCardRoutes } from './rankCard';
 import { registerServerRoutes } from './server';
 import { registerCommunityRoutes } from './community';
 import { registerPlanningRoutes } from './planning';
+import { registerToolsRoutes } from './tools';
+import { registerChannelsRoutes } from './channels';
+import { registerWebhookRoutes } from './webhooks';
+import { registerTutoringRoutes } from './tutoring';
+import { registerShopRoutes } from './shop';
+import { registerTagAutomodRoutes } from './tagAutomod';
+import { registerRaidRoutes } from './raid';
+import { registerFilterRoutes, registerSecurityRoutes } from './security';
+import { registerWelcomeRoutes } from './welcome';
+import { registerSiteRoutes } from './site';
+import { registerLinksRoutes } from './links';
+import { registerDoingListRoutes } from './doingLists';
+import { registerEventRoutes } from './events';
+import { registerFormRoutes } from './forms';
+import { registerDetailRoutes } from './details';
+import { registerNotificationRoutes } from './notifications';
+import { registerEngagementRoutes } from './engagement';
+import { registerContentRoutes } from './content';
+import { registerWorkflowRoutes } from './workflows';
+import { registerProgressionRoutes } from './progression';
+import { registerClanRoutes } from './clans';
+import { registerRpgRoutes } from './rpg';
+import { registerOnboardingRoutes } from './onboarding';
 
 export function registerDemoRoutes(): void {
   // Avant les routes Analytics historiques : la première route qui correspond gagne.
@@ -33,6 +56,29 @@ export function registerDemoRoutes(): void {
   registerServerRoutes();
   registerCommunityRoutes();
   registerPlanningRoutes();
+  registerToolsRoutes();
+  registerChannelsRoutes();
+  registerWebhookRoutes();
+  registerTutoringRoutes();
+  registerShopRoutes();
+  registerTagAutomodRoutes();
+  registerRaidRoutes();
+  registerSecurityRoutes();
+  registerFilterRoutes();
+  registerWelcomeRoutes();
+  registerSiteRoutes();
+  registerLinksRoutes();
+  registerDoingListRoutes();
+  registerEventRoutes();
+  registerFormRoutes();
+  registerDetailRoutes();
+  registerNotificationRoutes();
+  registerEngagementRoutes();
+  registerContentRoutes();
+  registerWorkflowRoutes();
+  registerProgressionRoutes();
+  registerClanRoutes();
+  registerRpgRoutes();
   registerSessionRoutes();
   registerHomeRoutes();
   registerTelemetryRoutes();
@@ -46,4 +92,5 @@ export function registerDemoRoutes(): void {
   registerLogsRoutes();
   registerModulesRoutes();
   registerPulseRoutes();
+  registerOnboardingRoutes();
 }

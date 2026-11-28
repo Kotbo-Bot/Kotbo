@@ -91,6 +91,7 @@ export const NOTIFICATION_KINDS = {
   // Tickets
   'tickets.update': { category: 'tickets', mandatory: true },
   'tickets.queue': { category: 'tickets' },
+  'tickets.staff_reminder': { category: 'tickets' },
 
   // Communauté
   'community.level_up': { category: 'community' },
@@ -102,6 +103,8 @@ export const NOTIFICATION_KINDS = {
   'system.workflow_failed': { category: 'system' },
   'system.reaction_role_blocked': { category: 'system' },
   'system.reaction_role_message_deleted': { category: 'system' },
+  // Annonce globale Kotbo (mise à jour, sondage) : lue sur la page /updates.
+  'system.announcement': { category: 'system' },
   // Repli pour ce qui n'a pas encore de type
   'system.generic': { category: 'system' },
 } as const satisfies Record<string, NotificationKindMeta>;

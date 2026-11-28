@@ -61,6 +61,7 @@ export const generalItems: PageConfig[] = [
   // les serveurs, y compris ceux qui n'ont jamais eu d'autre bot.
   { get name() { return m.nav_pulse(); },        icon: "activity",  href: "/pulse",     featureKey: "dashboard", beta: true, wip: false },
   { get name() { return m.nav_inbox(); },             icon: "inbox",     href: "/notifications", beta: false, wip: false },
+  { get name() { return m.nav_updates(); },           icon: "megaphone", href: "/updates",       beta: false, wip: false },
   { get name() { return m.nav_analytics(); },         icon: "pie-chart", href: "/analytics", featureKey: "analytics", beta: false, wip: false, plan: "freemium" },
 ];
 
@@ -203,6 +204,7 @@ export const staffItems: PageConfig[] = [
   { get name() { return m.nav_tickets(); }, icon: "message-square",href: "/tickets",          featureKey: "tickets", beta: false, wip: false },
 // { name: m.nav_staff_evaluations(),   icon: "award",         href: "/evaluations",      featureKey: "staff_directory", beta: true, wip: false },
   { get name() { return m.nav_tutoring(); },             icon: "book-open",     href: "/tutoring",         featureKey: "tutoring", beta: false, wip: false },
+  { get name() { return m.wb_title(); },                icon: "heart",         href: "/wellbeing",        featureKey: "wellbeing", beta: true, wip: false },
   { get name() { return m.nav_planning(); },            icon: "calendar",      href: "/planning",         featureKey: "absences", beta: false, wip: false },
   { get name() { return m.nav_doing_lists(); },         icon: "list-checks",   href: "/doing-lists",      featureKey: "doing_lists", beta: true, wip: false },
   // Sondages et Discipline sont des onglets de la page staff : ils quittent le
@@ -224,12 +226,14 @@ export const configItems: PageConfig[] = [
   { get name() { return m.nav_commands(); },           icon: "terminal",      href: "/command-access",       featureKey: "commands", beta: false, wip: false },
   { get name() { return m.nav_backups(); },         icon: "archive",        href: "/backups",              featureKey: "settings", beta: false, wip: false },
   { get name() { return m.nav_schedules(); },      icon: "calendar",      href: "/schedules",            featureKey: "settings", beta: false, wip: false },
+  { get name() { return m.nav_public_pages(); },    icon: "palette",       href: "/public-pages",         featureKey: "settings", beta: false, wip: false },
 ];
 
 /** Ce qui relie Kotbo a l'exterieur : agents, services tiers, autres serveurs. */
 export const integrationItems: PageConfig[] = [
-  { get name() { return m.nav_mcp_api(); },             icon: "cpu",           href: "/mcp-settings",         featureKey: "settings", beta: false, wip: false, plan: "plus" },
+  { get name() { return m.nav_mcp_api(); },             icon: "cpu",           href: "/mcp-settings",         featureKey: "mcp_integrations", beta: false, wip: false, plan: "plus" },
   { get name() { return m.nav_outgoing_webhooks(); },   icon: "send",          href: "/webhooks",             featureKey: "settings", beta: true, wip: false },
+  { get name() { return m.nav_network(); },             icon: "network",       href: "/network",              featureKey: "settings", beta: false, wip: false, plan: "plus" },
 ];
 
 export const otherPages: PageConfig[] = [

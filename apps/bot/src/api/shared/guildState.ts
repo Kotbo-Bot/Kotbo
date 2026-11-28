@@ -36,10 +36,12 @@ import {
   normalizePlanKey,
   planForMemberCount,
   planIncludesModule,
+  withoutRestrictedModules,
 } from '@kotbo/contracts';
 import { getModuleStates } from '../../services/core/moduleGate.js';
 import { canFinishOnboardingWithoutPayment, isOnboardingFeatureEnabled } from '../../services/core/onboardingGate.js';
 import { getGuildName, getOrCreateRuntime, isRecruitmentAutoRejectEnabled, resolveAdminAccess } from './core.js';
+import { withoutManagedRoles } from '../../services/core/dashboardAccessRoles.js';
 import type { AuditEntry, CommandCatalogEntry, DashboardAccess, DashboardChannel, DashboardState, FeatureAccess, FeatureAccessMap, ModuleItem, ModuleStatus, RegulationRuleItem } from './core.js';
 
 export async function resolveFeatureAccessMap(
@@ -50,8 +52,11 @@ export async function resolveFeatureAccessMap(
   roleIds: string[],
 ): Promise<FeatureAccessMap> {
   const { getOrCreateFeatureConfigs } = await import('../../services/core/dashboardManagementService.js');
-  const featureConfigs = await getOrCreateFeatureConfigs(guildId);
+  // Un module confidentiel n'a pas de droits ici : son accès se décide dans sa
+  // propre configuration, aucune règle de rôle ni déblocage ne s'y applique.
+  const featureConfigs = withoutRestrictedModules(await getOrCreateFeatureConfigs(guildId));
   const isGlobalAdmin = userId ? await resolveAdminAccess(client, userId) : false;
+  const discordGuild = client.guilds.cache.get(guildId);
 
   const moderationFeatureKeys = new Set([
     'content',
@@ -94,7 +99,8 @@ export async function resolveFeatureAccessMap(
       continue;
     }
 
-    const hasFeatureRoleOverrides = (feature.roleAccessByRole?.length ?? 0) > 0;
+    const roleRules = withoutManagedRoles(discordGuild, feature.roleAccessByRole ?? []);
+    const hasFeatureRoleOverrides = roleRules.length > 0;
     
     if (!hasFeatureRoleOverrides) {
       const isModeration = moderationFeatureKeys.has(feature.featureKey);
@@ -111,7 +117,7 @@ export async function resolveFeatureAccessMap(
       continue;
     }
 
-    const permissions = feature.roleAccessByRole?.filter((entry) => roleIds.includes(entry.roleId)) ?? [];
+    const permissions = roleRules.filter((entry) => roleIds.includes(entry.roleId));
     if (permissions.length === 0) {
       featureAccess[feature.featureKey] = {
         canView: false,
@@ -135,6 +141,21 @@ export async function resolveFeatureAccessMap(
       canConfigure: false,
       canDelete: false,
     });
+  }
+
+  // Droits accordés à la personne elle-même (tutorat validé) : ils s'ajoutent
+  // aux droits par rôle, sans jamais en retirer. Jamais configure/delete.
+  if (userId && !isGlobalAdmin && access.level !== 'admin') {
+    const grants = await prisma.dashboardFeatureUserAccess.findMany({ where: { guildId, userId } });
+    for (const grant of grants) {
+      const current = featureAccess[grant.featureKey];
+      if (!current) continue;
+      featureAccess[grant.featureKey] = {
+        ...current,
+        canView: current.canView || grant.canView,
+        canModerate: current.canModerate || grant.canModerate,
+      };
+    }
   }
 
   return featureAccess;
@@ -442,6 +463,7 @@ export const getGuildState = async (
     moderatorTag: entry.moderatorTag ?? `Modérateur ${entry.moderatorUserId}`,
     reason: entry.reason,
     durationSeconds: entry.durationSeconds,
+    weight: entry.weight,
     expiresAt: entry.expiresAt?.toISOString() ?? null,
     createdAt: entry.createdAt.toISOString(),
     resolvedAt: entry.resolvedAt?.toISOString() ?? null,
@@ -805,6 +827,7 @@ export const getGuildState = async (
         level: tier.level,
         action: tier.action,
         durationSeconds: tier.durationSeconds,
+        weight: tier.weight,
         customReason: tier.customReason,
       })),
     })),

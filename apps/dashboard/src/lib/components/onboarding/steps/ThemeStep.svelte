@@ -14,7 +14,7 @@
    */
   import { wizard } from '../../../stores/onboardingWizard.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';
-  import { THEMES, celebrateStep, selectionFor, type ThemeKey } from '../../../onboarding';
+  import { THEMES, selectionFor, type ThemeKey } from '../../../onboarding';
   import ChoiceCard from '../ChoiceCard.svelte';
   import Papicon from '../../Papicon.svelte';
   import WizardShell from '../WizardShell.svelte';
@@ -76,7 +76,7 @@
         pitch={entry.pitch}
         icon={entry.icon}
         selected={theme === entry.key}
-        onclick={() => { wizard.answer({ theme: entry.key }); celebrateStep(); }}
+        onclick={() => { wizard.answer({ theme: entry.key }) }}
       />
     {/each}
   </div>
@@ -129,7 +129,7 @@
     <button
       type="button"
       onclick={() => { wizard.answer({ theme }); wizard.complete('theme'); }}
-      class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity"
+      class="btn btn-primary"
     >
       {m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />

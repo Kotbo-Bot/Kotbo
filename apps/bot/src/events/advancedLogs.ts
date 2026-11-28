@@ -13,6 +13,7 @@ import {
   type Role,
   type VoiceState,
 } from 'discord.js';
+import type { LogExecutor } from '../utils/logExecutor.js';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../utils/db.js';
 import { upsertRetryingRace } from '../utils/upsertRetry.js';
@@ -95,6 +96,9 @@ const MESSAGE_SNAPSHOT_TTL_MS = 2 * 60 * 60 * 1000;
 const MESSAGE_SNAPSHOT_MAX_SIZE = Number.parseInt(process.env.MESSAGE_SNAPSHOT_MAX_SIZE ?? '30000', 10);
 const AUDIT_LOOKBACK_MS = 12_000;
 const MAX_BULK_AUTHOR_PREVIEW = 8;
+// Un champ d'embed s'arrête à 1024 caractères et une mention de rôle en compte
+// jusqu'à 24 : au-delà de ce nombre, les deux listes ne tiendraient plus.
+const MAX_ROLE_MENTIONS_PREVIEW = 15;
 const advancedLogsRegisteredClients = new WeakSet<Client>();
 
 function getDateKey(date = new Date()): string {
@@ -598,13 +602,14 @@ async function resolveAuditEntry(
   guild: Guild,
   type: AuditLogEvent,
   targetId?: string | null,
-): Promise<{ executor: string | null; reason: string | null }> {
+): Promise<{ executor: { tag: string; id: string } | null; reason: string | null }> {
   try {
     const audit = await guild.fetchAuditLogs({ type, limit: 6 });
     const matching = pickRecentAuditEntry(audit.entries.values(), targetId, Date.now(), AUDIT_LOOKBACK_MS);
     const executor = matching?.executor;
     return {
-      executor: executor ? executor.tag ?? executor.username ?? `Utilisateur ${executor.id}` : null,
+      // L'identifiant suit le pseudo jusqu'au journal : l'auteur y devient cliquable.
+      executor: executor ? { tag: executor.tag ?? executor.username ?? `Utilisateur ${executor.id}`, id: executor.id } : null,
       reason: matching?.reason ?? null,
     };
   } catch {
@@ -669,7 +674,7 @@ async function resolveAuditExecutorName(
   guild: Guild,
   type: AuditLogEvent,
   targetId?: string | null,
-): Promise<string | null> {
+): Promise<{ tag: string; id: string } | null> {
   return (await resolveAuditEntry(guild, type, targetId)).executor;
 }
 
@@ -677,7 +682,7 @@ async function resolveAuditExecutorName(
  * Qui a supprime le message : `display` pour le champ de l'embed (mention
  * cliquable), `name` pour le pied de page, ou Discord ne resout aucune mention.
  */
-type LogActor = { display: string; name: string | null };
+type LogActor = { display: string; name: string | null; id: string | null };
 
 async function resolveMessageDeleteActor(
   guild: Guild,
@@ -688,11 +693,11 @@ async function resolveMessageDeleteActor(
   const authorTag = snapshot?.authorTag ?? message.author?.tag;
 
   if (!authorId || !authorTag) {
-    return { display: 'Inconnu', name: null };
+    return { display: 'Inconnu', name: null, id: null };
   }
 
   // Aucune entree d'audit : personne d'autre que l'auteur n'a touche au message.
-  const selfDelete: LogActor = { display: formatUser(authorId, authorTag), name: authorTag };
+  const selfDelete: LogActor = { display: formatUser(authorId, authorTag), name: authorTag, id: authorId };
 
   try {
     const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 6 });
@@ -722,10 +727,16 @@ async function resolveMessageDeleteActor(
     }
 
     const executorName = matching.executor.tag ?? matching.executor.username ?? `Utilisateur ${executorId}`;
-    return { display: formatUser(executorId, executorName), name: executorName };
+    return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
   } catch {
     return selfDelete;
   }
+}
+
+/** Auteur d'un log tiré d'un `LogActor` : identifiant compris quand il est connu. */
+function logActor(actor: LogActor): LogExecutor {
+  if (!actor.name) return null;
+  return actor.id ? { tag: actor.name, id: actor.id } : actor.name;
 }
 
 async function resolveBulkDeleteActor(
@@ -752,11 +763,11 @@ async function resolveBulkDeleteActor(
 
     const executor = matching?.executor;
     const executorId = executor?.id;
-    if (!executor || !executorId) return { display: 'Inconnu', name: null };
+    if (!executor || !executorId) return { display: 'Inconnu', name: null, id: null };
     const executorName = executor.tag ?? executor.username ?? `Utilisateur ${executorId}`;
-    return { display: formatUser(executorId, executorName), name: executorName };
+    return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
   } catch {
-    return { display: 'Inconnu', name: null };
+    return { display: 'Inconnu', name: null, id: null };
   }
 }
 
@@ -878,7 +889,8 @@ function buildChannelEventEmbed(title: string, color: number, channel: GuildBase
     .setTitle(title)
     .addFields(
       { name: 'Salon', value: formatChannelName(channel), inline: false },
-      { name: 'Détails', value: details, inline: false },
+      // EmbedBuilder lève une exception au-delà de 1024 caractères.
+      { name: 'Détails', value: truncate(details, 1024), inline: false },
     )
     .setTimestamp();
 }
@@ -922,10 +934,14 @@ function summarizeMemberRoleChanges(oldMember: GuildMember, newMember: GuildMemb
 
   if (added.length === 0 && removed.length === 0) return null;
 
-  const addedText = added.length > 0 ? added.map((role) => `<@&${role.id}>`).join(', ') : 'Aucun';
-  const removedText = removed.length > 0 ? removed.map((role) => `<@&${role.id}>`).join(', ') : 'Aucun';
+  return `Rôles ajoutés: ${formatRoleMentions(added)}\nRôles retirés: ${formatRoleMentions(removed)}`;
+}
 
-  return `Rôles ajoutés: ${addedText}\nRôles retirés: ${removedText}`;
+function formatRoleMentions(roles: Role[]): string {
+  if (roles.length === 0) return 'Aucun';
+  const shown = roles.slice(0, MAX_ROLE_MENTIONS_PREVIEW).map((role) => `<@&${role.id}>`).join(', ');
+  const hidden = roles.length - MAX_ROLE_MENTIONS_PREVIEW;
+  return hidden > 0 ? `${shown}, … et ${hidden} autre${hidden > 1 ? 's' : ''}` : shown;
 }
 
 function buildModerationEmbed(
@@ -995,7 +1011,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     const deletedBy = await resolveMessageDeleteActor(message.guild, message, snapshot);
     const embed = buildMessageDeleteEmbed(snapshot, deletedBy.display);
     const components = [buildMemberCaseActionRow(snapshot.authorId)];
-    await sendLogEmbed(message.guild, embed, 'message_delete', components, deletedBy.name, [message.channelId]);
+    await sendLogEmbed(message.guild, embed, 'message_delete', components, logActor(deletedBy), [message.channelId]);
   });
 
   client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
@@ -1030,7 +1046,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       createdAt: Date.now(),
     });
 
-    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId)], snapshot.authorTag, [newMessage.channelId]);
+    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId]);
   });
 
   client.on(Events.MessageBulkDelete, async (messages, channel) => {
@@ -1068,7 +1084,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       preview.length > 0 ? preview : 'Auteur non déterminé (messages non présents en cache).',
     );
 
-    await sendLogEmbed(guild, embed, 'message_bulk_delete', undefined, deletedBy.name, [channelId]);
+    await sendLogEmbed(guild, embed, 'message_bulk_delete', undefined, logActor(deletedBy), [channelId]);
   });
 
   client.on(Events.VoiceStateUpdate, async (oldState: VoiceState, newState: VoiceState) => {
@@ -1101,7 +1117,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         });
       }
 
-      await sendLogEmbed(guild, embed, 'voice_join', [buildMemberCaseActionRow(userId)], safeTag(member, userId), [newState.channelId]);
+      await sendLogEmbed(guild, embed, 'voice_join', [buildMemberCaseActionRow(userId)], { tag: safeTag(member, userId), id: userId }, [newState.channelId]);
       return;
     }
 
@@ -1491,7 +1507,9 @@ export function registerAdvancedLogsListener(client: Client): void {
     }
 
     if ('topic' in oldChannel && 'topic' in newChannel && oldChannel.topic !== newChannel.topic) {
-      details.push(`Sujet: ${(oldChannel.topic ?? 'Aucun')} -> ${(newChannel.topic ?? 'Aucun')}`);
+      // Un sujet va jusqu'à 1024 caractères (4096 pour un forum) : on borne
+      // chacun pour que l'ancien et le nouveau tiennent ensemble dans le champ.
+      details.push(`Sujet: ${truncate(oldChannel.topic ?? 'Aucun', 350)} -> ${truncate(newChannel.topic ?? 'Aucun', 350)}`);
     }
 
     if ('nsfw' in oldChannel && 'nsfw' in newChannel && oldChannel.nsfw !== newChannel.nsfw) {
@@ -1649,7 +1667,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         moderatorTag,
         reason,
       );
-      await sendLogEmbed(guild, embed, 'moderation_kick', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], moderatorTag);
+      await sendLogEmbed(guild, embed, 'moderation_kick', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
       return;
     }
 
@@ -1663,7 +1681,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         moderatorTag,
         reason,
       );
-      await sendLogEmbed(guild, embed, 'moderation_ban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], moderatorTag);
+      await sendLogEmbed(guild, embed, 'moderation_ban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
       return;
     }
 
@@ -1677,7 +1695,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         moderatorTag,
         reason,
       );
-      await sendLogEmbed(guild, embed, 'moderation_unban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], moderatorTag);
+      await sendLogEmbed(guild, embed, 'moderation_unban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
       return;
     }
 
@@ -1705,7 +1723,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         );
         // Un modérateur peut se couper le micro : Discord refuse deux `custom_id` identiques.
         const casiers = [...new Set([targetId, executorId])].map((id) => buildMemberCaseActionRow(id));
-        await sendLogEmbed(guild, embed, 'voice_moderation', casiers, moderatorTag);
+        await sendLogEmbed(guild, embed, 'voice_moderation', casiers, { tag: moderatorTag, id: executorId });
       }
 
       const timeoutChange = entry.changes.find((change) => change.key === 'communication_disabled_until');
@@ -1732,7 +1750,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         ],
       );
 
-      await sendLogEmbed(guild, embed, 'moderation_timeout', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], moderatorTag);
+      await sendLogEmbed(guild, embed, 'moderation_timeout', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
     }
   });
 
@@ -1760,7 +1778,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       action: actionLabel,
       context: guild.name,
       module: 'Membres',
-      eventType: 'MEMBER_TAG_UPDATE',
+      eventType: 'Discord',
       details: `${formatTag(payload.oldTag, payload.oldGuildId)} → ${formatTag(payload.newTag, payload.newGuildId)}`,
     });
 
@@ -1781,7 +1799,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       .setTimestamp();
 
     if (badgeUrl) embed.setThumbnail(badgeUrl);
-    await sendLogEmbed(guild, embed, 'member_tag_update', [buildMemberCaseActionRow(payload.userId)], payload.userTag);
+    await sendLogEmbed(guild, embed, 'member_tag_update', [buildMemberCaseActionRow(payload.userId)], { tag: payload.userTag, id: payload.userId });
   });
 
   logger.success('Logs', 'Écouteur de logs avancés enregistré');

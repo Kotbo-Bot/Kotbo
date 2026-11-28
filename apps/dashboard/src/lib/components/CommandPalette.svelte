@@ -1,8 +1,10 @@
 <script lang="ts">
   import { dialogFocus } from '../actions/dialogFocus';
   import { portal } from '../actions/portal';
+  import { tick } from 'svelte';
+  import { fade, scale } from 'svelte/transition';
   import { m } from '../i18n';
-  import { router } from 'tinro';
+  import { guardedNavigate } from '../navigationGuard';
   import Papicon from './Papicon.svelte';
   import { authStore } from '../stores/auth.svelte';
   import { themeStore } from '../stores/theme.svelte';
@@ -13,7 +15,8 @@
   import { navigationStore } from '../stores/navigation.svelte';
   import { tabsForPage } from '../config/pageTabs';
   import { markNavigationSource, trackEvent } from '../telemetry/telemetry';
-  import { fuzzyScore, moduleKeywords, normalize, score } from '../utils/paletteSearch';
+  import { contentScore, fuzzyScore, moduleKeywords, normalize, pageWords, score, type SearchIndex } from '../utils/paletteSearch';
+import { getLocale } from '../i18n';
 
   const GROUP_ICONS: Record<string, string> = {
     general: 'home',
@@ -44,6 +47,8 @@
     icon: string;
     group: string;
     keywords?: string;
+    /** Chemin dont le texte est cherché (page ou onglet). */
+    contentPath?: string;
     href?: string;
     action: () => void;
   }
@@ -82,8 +87,9 @@
       icon: item.icon || fallbackIcon,
       group,
       keywords: moduleKeywords(item.href),
+      contentPath: item.href,
       href: item.href,
-      action: () => router.goto(item.href)
+      action: () => guardedNavigate(item.href)
     });
 
     for (const tab of tabsForPage(item.href)) {
@@ -94,7 +100,8 @@
         icon: tab.icon || item.icon || fallbackIcon,
         group,
         keywords: moduleKeywords(tab.href),
-        action: () => router.goto(tab.href)
+        contentPath: tab.href,
+        action: () => guardedNavigate(tab.href)
       });
     }
   };
@@ -110,21 +117,21 @@
 
     // Admin Items (only if isBotAdmin is true)
     if (authStore.isBotAdmin) {
-      items.push({ id: 'admin-overview', label: m.cp_adm_overview(), sublabel: m.cp_adm_overview_sub(), icon: 'activity', group: GROUP_ADMIN, action: () => router.goto('/admin') });
-      items.push({ id: 'admin-servers',  label: m.cp_adm_servers(), sublabel: m.cp_adm_servers_sub(), icon: 'Server', group: GROUP_ADMIN, action: () => router.goto('/admin/servers') });
-      items.push({ id: 'admin-shards',   label: m.cp_adm_shards(), sublabel: m.cp_adm_shards_sub(), icon: 'Zap', group: GROUP_ADMIN, action: () => router.goto('/admin/shards') });
-      items.push({ id: 'admin-analytics', label: m.cp_adm_analytics(), sublabel: m.cp_adm_analytics_sub(), icon: 'TrendingUp', group: GROUP_ADMIN, action: () => router.goto('/admin/analytics') });
-      items.push({ id: 'admin-dashboard-usage', label: m.cp_adm_usage(), sublabel: m.cp_adm_usage_sub(), icon: 'Eye', group: GROUP_ADMIN, action: () => router.goto('/admin/analytics/usage') });
-      items.push({ id: 'admin-modules',  label: m.cp_adm_modules(), sublabel: m.cp_adm_modules_sub(), icon: 'Box', group: GROUP_ADMIN, action: () => router.goto('/admin/analytics/modules') });
-      items.push({ id: 'admin-broadcast', label: m.cp_adm_broadcast(), sublabel: m.cp_adm_broadcast_sub(), icon: 'Megaphone', group: GROUP_ADMIN, action: () => router.goto('/admin/broadcast') });
-      items.push({ id: 'admin-security', label: m.cp_adm_security(), sublabel: m.cp_adm_security_sub(), icon: 'ShieldCheck', group: GROUP_ADMIN, action: () => router.goto('/admin/security') });
-      items.push({ id: 'admin-content',  label: m.cp_adm_content(), sublabel: m.cp_adm_content_sub(), icon: 'filter', group: GROUP_ADMIN, action: () => router.goto('/admin/content') });
-      items.push({ id: 'admin-activation', label: m.cp_adm_activation(), sublabel: m.cp_adm_activation_sub(), icon: 'Key', group: GROUP_ADMIN, action: () => router.goto('/admin/activation') });
-      items.push({ id: 'admin-audit',    label: m.cp_adm_audit(), sublabel: m.cp_adm_audit_sub(), icon: 'ClipboardList', group: GROUP_ADMIN, action: () => router.goto('/admin/audit') });
-      items.push({ id: 'admin-whitelabel', label: m.cp_adm_whitelabel(), sublabel: m.cp_adm_whitelabel_sub(), icon: 'Layers', group: GROUP_ADMIN, action: () => router.goto('/admin/whitelabel') });
-      items.push({ id: 'admin-instances', label: m.cp_adm_instances(), sublabel: m.cp_adm_instances_sub(), icon: 'Server', group: GROUP_ADMIN, action: () => router.goto('/admin/instances') });
-      items.push({ id: 'admin-gdpr',     label: m.cp_adm_gdpr(), sublabel: m.cp_adm_gdpr_sub(), icon: 'ShieldCheck', group: GROUP_ADMIN, action: () => router.goto('/admin/gdpr') });
-      items.push({ id: 'admin-config',   label: m.cp_adm_config(), sublabel: m.cp_adm_config_sub(), icon: 'Settings', group: GROUP_ADMIN, action: () => router.goto('/admin/config') });
+      items.push({ id: 'admin-overview', label: m.cp_adm_overview(), sublabel: m.cp_adm_overview_sub(), icon: 'activity', group: GROUP_ADMIN, action: () => guardedNavigate('/admin') });
+      items.push({ id: 'admin-servers',  label: m.cp_adm_servers(), sublabel: m.cp_adm_servers_sub(), icon: 'Server', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/servers') });
+      items.push({ id: 'admin-shards',   label: m.cp_adm_shards(), sublabel: m.cp_adm_shards_sub(), icon: 'Zap', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/shards') });
+      items.push({ id: 'admin-analytics', label: m.cp_adm_analytics(), sublabel: m.cp_adm_analytics_sub(), icon: 'TrendingUp', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/analytics') });
+      items.push({ id: 'admin-dashboard-usage', label: m.cp_adm_usage(), sublabel: m.cp_adm_usage_sub(), icon: 'Eye', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/analytics/usage') });
+      items.push({ id: 'admin-modules',  label: m.cp_adm_modules(), sublabel: m.cp_adm_modules_sub(), icon: 'Box', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/analytics/modules') });
+      items.push({ id: 'admin-broadcast', label: m.cp_adm_broadcast(), sublabel: m.cp_adm_broadcast_sub(), icon: 'Megaphone', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/broadcast') });
+      items.push({ id: 'admin-security', label: m.cp_adm_security(), sublabel: m.cp_adm_security_sub(), icon: 'ShieldCheck', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/security') });
+      items.push({ id: 'admin-content',  label: m.cp_adm_content(), sublabel: m.cp_adm_content_sub(), icon: 'filter', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/content') });
+      items.push({ id: 'admin-activation', label: m.cp_adm_activation(), sublabel: m.cp_adm_activation_sub(), icon: 'Key', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/activation') });
+      items.push({ id: 'admin-audit',    label: m.cp_adm_audit(), sublabel: m.cp_adm_audit_sub(), icon: 'ClipboardList', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/audit') });
+      items.push({ id: 'admin-whitelabel', label: m.cp_adm_whitelabel(), sublabel: m.cp_adm_whitelabel_sub(), icon: 'Layers', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/whitelabel') });
+      items.push({ id: 'admin-instances', label: m.cp_adm_instances(), sublabel: m.cp_adm_instances_sub(), icon: 'Server', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/instances') });
+      items.push({ id: 'admin-gdpr',     label: m.cp_adm_gdpr(), sublabel: m.cp_adm_gdpr_sub(), icon: 'ShieldCheck', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/gdpr') });
+      items.push({ id: 'admin-config',   label: m.cp_adm_config(), sublabel: m.cp_adm_config_sub(), icon: 'Settings', group: GROUP_ADMIN, action: () => guardedNavigate('/admin/config') });
     }
 
     // Profil page. Son URL porte l'identifiant du membre : les onglets sont
@@ -137,7 +144,7 @@
       sublabel: m.cp_user_profile(),
       icon: 'user',
       group: GROUP_ACCOUNT,
-      action: () => router.goto(profileBase)
+      action: () => guardedNavigate(profileBase)
     });
     for (const tab of tabsForPage('/profile')) {
       items.push({
@@ -146,7 +153,7 @@
         sublabel: m.cp_tab_of({ page: m.cp_my_profile() }),
         icon: tab.icon || 'user',
         group: GROUP_ACCOUNT,
-        action: () => router.goto(`${profileBase}/${tab.id}`)
+        action: () => guardedNavigate(`${profileBase}/${tab.id}`)
       });
     }
 
@@ -157,7 +164,7 @@
         sublabel: m.cp_tab_of({ page: m.cp_preferences() }),
         icon: tab.icon || 'settings',
         group: GROUP_ACCOUNT,
-        action: () => router.goto(tab.href)
+        action: () => guardedNavigate(tab.href)
       });
     }
 
@@ -217,7 +224,7 @@
       sublabel: m.cp_page(),
       icon: page.icon || 'home',
       group,
-      action: () => router.goto(page.href),
+      action: () => guardedNavigate(page.href),
     });
     const groups: Record<string, PaletteItem[]> = {};
     const pinned = navigationStore.favoriteItems.slice(0, 5);
@@ -233,6 +240,15 @@
     return groups;
   });
 
+  // Texte des pages : un gros fichier, charge a la premiere saisie plutot qu'au demarrage.
+  let searchIndex = $state<SearchIndex | null>(null);
+  let indexRequested = false;
+  $effect(() => {
+    if (indexRequested || !normalize(query)) return;
+    indexRequested = true;
+    import('../generated/searchIndex.json').then((module) => (searchIndex = module.default as SearchIndex)).catch(() => (indexRequested = false));
+  });
+
   /** Resultats classes pour la saisie : exacts d'abord, sinon avec une faute toleree. */
   const ranked = $derived.by(() => {
     const q = normalize(query);
@@ -240,7 +256,11 @@
 
     const exact = allPaletteItems
       .map((item) => {
-        const value = score(item, q);
+        let value = score(item, q);
+        // Ni le nom ni les mots-cles : on cherche alors dans le texte de la page.
+        if (value === 0 && searchIndex && item.contentPath && !item.label.includes('›')) {
+          value = contentScore(pageWords(searchIndex, item.contentPath, getLocale() === 'fr' ? 'fr' : 'en'), q);
+        }
         return { item, value: value > 0 ? value + (habitBonus.get(item.href ?? '') ?? 0) : 0 };
       })
       .filter((entry) => entry.value > 0)
@@ -307,6 +327,13 @@
       trackEvent('palette', noMatch ? 'search_empty' : 'search_hit');
     }, 800);
     return () => clearTimeout(timer);
+  });
+
+  let listEl = $state<HTMLDivElement>();
+  /** Au clavier, la ligne choisie doit rester à l'écran. */
+  $effect(() => {
+    void selectedIndex;
+    void tick().then(() => listEl?.querySelector('[data-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
   });
 
   function close() {
@@ -380,65 +407,64 @@
     <!-- Backdrop -->
     <button
       type="button"
-      class="absolute inset-0 bg-black/40 animate-in fade-in duration-100 border-none cursor-default w-full h-full text-left p-0"
+      class="absolute inset-0 bg-black/40 border-none cursor-default w-full h-full text-left p-0"
       onclick={close}
       aria-label={m.common_close()}
+      transition:fade={{ duration: 100 }}
     ></button>
 
     <!-- Palette panel -->
     <div
-      class="command-palette__panel relative z-10 w-full max-w-xl bg-surface-container-lowest border border-outline-variant rounded-xl shadow-lg overflow-hidden animate-in fade-in slide-up duration-150"
+      class="command-palette__panel tafac-panel relative z-10 w-full max-w-xl overflow-hidden"
       role="document"
+      transition:scale={{ start: 0.98, duration: 150 }}
     >
-      <!-- Search input -->
-      <div class="flex items-center gap-2.5 px-3 py-2.5 border-b border-outline-variant">
-        <Papicon icon="Search" size={15} class="text-on-surface-variant/40 shrink-0" />
-        <input aria-label={m.cp_search_ph()}
-          bind:this={inputEl}
-          bind:value={query}
-          oninput={() => selectedIndex = 0}
-          onkeydown={handleKeydown}
-          type="text"
-          placeholder={m.cp_search_ph()}
-          class="flex-1 bg-transparent text-sm text-on-surface placeholder-on-surface-variant/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        />
-        <kbd class="hidden sm:flex px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant text-2xs font-medium text-on-surface-variant/40 leading-none">
-          ESC
-        </kbd>
+      <div class="flex items-center gap-2 p-3">
+        <label class="flex flex-1 min-w-0 items-center gap-2.5 rounded-full bg-surface-container pl-4 focus-within:ring-2 focus-within:ring-primary/60">
+          <Papicon icon="Search" size={16} class="text-on-surface-variant shrink-0" />
+          <input aria-label={m.cp_search_ph()}
+            bind:this={inputEl}
+            bind:value={query}
+            oninput={() => selectedIndex = 0}
+            onkeydown={handleKeydown}
+            type="text"
+            placeholder={m.cp_search_ph()}
+            class="min-h-11 flex-1 min-w-0 rounded-r-full bg-transparent pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus-visible:outline-none!"
+          />
+        </label>
+        <button type="button" class="kbd-key hidden sm:inline-flex cursor-pointer" onclick={close} aria-label={m.common_close()}>Esc</button>
       </div>
 
       <!-- Results -->
-      <div class="max-h-[60vh] overflow-y-auto py-1">
+      <div bind:this={listEl} class="max-h-[55vh] overflow-y-auto pb-1.5">
         {#if noMatch}
-          <p class="flex items-center gap-2 px-3.5 pt-2 pb-1 text-sm text-on-surface-variant">
+          <p class="flex items-center gap-2 px-4 pt-2 pb-1 text-sm text-on-surface-variant">
             <Papicon icon="SearchX" size={15} class="shrink-0" />
             {m.cp_no_result({ query: query.trim() })}
           </p>
         {/if}
         {#each Object.entries(filteredItems()) as [group, items]}
-          <div class="px-1 pb-0.5">
-            <p class="text-xs font-medium text-on-surface-variant px-2.5 py-1.5">{group}</p>
+          <div class="px-1.5 pb-1">
+            <p class="text-xs font-semibold text-on-surface-variant px-2.5 py-1.5">{group}</p>
             {#each items as item}
               {@const globalIdx = flatItems().indexOf(item)}
               {@const isSelected = globalIdx === selectedIndex}
               <button
+                type="button"
                 onclick={() => runItem(item)}
                 onmouseenter={() => selectedIndex = globalIdx}
-                class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors duration-100
- {isSelected ? 'bg-primary/8 text-primary' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'}"
+                data-selected={isSelected}
+                class="pick-row"
               >
-                <div class="w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors
- {isSelected ? 'bg-primary/15 text-primary' : 'bg-surface-container text-on-surface-variant'}">
-                  <Papicon icon={item.icon} size={13} />
-                </div>
-                <div class="flex-1 min-w-0">
-                  <p class="text-sm leading-none truncate">{item.label}</p>
+                <span class="icon-disc" aria-hidden="true"><Papicon icon={item.icon} size={15} /></span>
+                <span class="flex-1 min-w-0">
+                  <span class="pick-row__label truncate">{item.label}</span>
                   {#if item.sublabel}
-                    <p class="text-2xs text-on-surface-variant mt-0.5 truncate">{item.sublabel}</p>
+                    <span class="pick-row__desc truncate">{item.sublabel}</span>
                   {/if}
-                </div>
+                </span>
                 {#if isSelected}
-                  <kbd class="text-2xs text-primary/50 leading-none">↵</kbd>
+                  <kbd class="kbd-key hidden sm:inline-flex">↵</kbd>
                 {/if}
               </button>
             {/each}
@@ -448,17 +474,17 @@
       </div>
 
       <!-- Footer hint -->
-      <div class="flex items-center gap-3 px-3 py-2 border-t border-outline-variant bg-surface-container">
-        <div class="flex items-center gap-1 text-2xs text-on-surface-variant/40">
-          <kbd class="px-1 py-0.5 rounded bg-surface-container-highest border border-outline-variant font-mono text-2xs">↑↓</kbd>
+      <div class="hidden sm:flex items-center gap-4 px-4 py-2.5 border-t border-outline-variant bg-surface-container-low">
+        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+          <kbd class="kbd-key">↑↓</kbd>
           {m.cp_hint_navigate()}
         </div>
-        <div class="flex items-center gap-1 text-2xs text-on-surface-variant/40">
-          <kbd class="px-1 py-0.5 rounded bg-surface-container-highest border border-outline-variant font-mono text-2xs">↵</kbd>
+        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+          <kbd class="kbd-key">↵</kbd>
           {m.cp_hint_open()}
         </div>
-        <div class="flex items-center gap-1 text-2xs text-on-surface-variant/40">
-          <kbd class="px-1 py-0.5 rounded bg-surface-container-highest border border-outline-variant font-mono text-2xs">Esc</kbd>
+        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+          <kbd class="kbd-key">Esc</kbd>
           {m.common_close()}
         </div>
       </div>

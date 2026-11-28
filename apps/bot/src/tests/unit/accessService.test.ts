@@ -8,9 +8,14 @@ const mockDb = {
     findUnique: mock(() => Promise.resolve(null as unknown)),
     findMany: mock(() => Promise.resolve([] as unknown[])),
     update: mock(() => Promise.resolve({} as unknown)),
+    updateMany: mock(() => Promise.resolve({ count: 1 })),
   },
   activationCode: {
     findFirst: mock(() => Promise.resolve(null as unknown)),
+  },
+  // `setGuildPlan` relit les serveurs staff liés après chaque changement d'offre.
+  staffServerLink: {
+    findMany: mock(() => Promise.resolve([] as unknown[])),
   },
 };
 

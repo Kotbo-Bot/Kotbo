@@ -166,7 +166,7 @@
         ] as suggestion (suggestion.name)}
           <button
             type="button"
-            onclick={() => { wizard.answer({ currencyName: suggestion.name, currencyEmoji: suggestion.emoji }); celebrateStep(); }}
+            onclick={() => { wizard.answer({ currencyName: suggestion.name, currencyEmoji: suggestion.emoji }) }}
             class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/40 px-3 py-1.5
                    text-xs font-medium text-on-surface-variant/75 hover:border-primary/45 hover:text-on-surface transition-colors"
           >
@@ -187,7 +187,7 @@
             detail={entry.detail()}
             icon={entry.icon}
             selected={rhythm === entry.key}
-            onclick={() => { wizard.answer({ economyRhythm: entry.key }); celebrateStep(); }}
+            onclick={() => { wizard.answer({ economyRhythm: entry.key }) }}
           />
         {/each}
       </div>
@@ -213,7 +213,11 @@
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="info" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
-        Entre {config.dailyRewardMin} et {config.dailyRewardMax} par jour, une fois toutes les {config.dailyCooldownHour} h.
+        {m.onb_economy_preview_daily_range({
+          min: config.dailyRewardMin,
+          max: config.dailyRewardMax,
+          hours: config.dailyCooldownHour,
+        })}
       </span>
     </p>
   {/snippet}
@@ -222,18 +226,17 @@
     <button
       type="button"
       onclick={skip}
-      class="text-body-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+      class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
       onclick={apply}
       disabled={onboardingData.busy}
-      class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary
-             hover:brightness-110 transition disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      class="btn btn-primary"
     >
-      {onboardingData.busy ? 'Enregistrement…' : 'Continuer'}
+      {onboardingData.busy ? m.obx_saving() : m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

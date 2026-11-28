@@ -17,6 +17,7 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { resolveEmojiShortcodes, resolveEmojiShortcodesToUnicode } from '../../utils/emojis.js';
 import { checkEmbedImageUrl, markBroadcastMediaUsed } from './broadcastMediaService.js';
+import { dashboardOrigin, notify } from '../notifications/notifyService.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
 export type BroadcastTarget = 'ALL' | 'ACTIVATED' | 'CUSTOM';
@@ -79,14 +80,6 @@ export function pickBroadcastText(
   return locale === 'en' && en?.message
     ? { title: en.title || base.title, message: en.message, footerText: en.footerText || base.footerText }
     : base;
-}
-
-interface GuildChannelConfig {
-  language: string | null;
-  broadcastChannelId: string | null;
-  newsChannelId: string | null;
-  publicChannelId: string | null;
-  staffAnnouncementChannelId: string | null;
 }
 
 export interface DeliveryResult {
@@ -227,317 +220,20 @@ export function normalizeBroadcastContent(content: BroadcastContent): {
   };
 }
 
-/** Rangee de boutons du sondage, en JSON brut : `broadcastEval` ne transporte pas de builders. */
-function buildPollComponents(broadcastId: string, options: string[]) {
-  return [{
-    type: 1,
-    components: options.map((label, index) => ({
-      type: 2,
-      style: 2,
-      label,
-      custom_id: `${POLL_BUTTON_PREFIX}${broadcastId}:${index}`,
-    })),
-  }];
-}
-
-/** Bouton unique qui ouvre le formulaire d'avis. */
-function buildFeedbackComponents(broadcastId: string, label: string) {
-  return [{
-    type: 1,
-    components: [{ type: 2, style: 1, label, custom_id: `${FEEDBACK_BUTTON_PREFIX}${broadcastId}` }],
-  }];
-}
-
-/** Ordre de repli des salons, identique dans le processus principal et dans les shards. */
-function buildChannelPreference(config: GuildChannelConfig | undefined, pref: BroadcastChannelPref): string[] {
-  const order: (string | null | undefined)[] = [config?.broadcastChannelId];
-  if (pref === 'NEWS') order.push(config?.newsChannelId, config?.publicChannelId);
-  else if (pref === 'PUBLIC') order.push(config?.publicChannelId, config?.newsChannelId);
-  else if (pref === 'STAFF') order.push(config?.staffAnnouncementChannelId, config?.newsChannelId);
-  else if (pref === 'FALLBACK') order.push(config?.newsChannelId, config?.publicChannelId, config?.staffAnnouncementChannelId);
-  else order.push(config?.newsChannelId, config?.publicChannelId, config?.staffAnnouncementChannelId);
-  return order.filter((id): id is string => Boolean(id));
-}
-
-export async function loadGuildChannelMap(): Promise<Record<string, GuildChannelConfig>> {
-  const rows = await prisma.guild.findMany({
-    select: {
-      id: true,
-      language: true,
-      broadcastChannelId: true,
-      newsChannelId: true,
-      publicChannelId: true,
-      staffAnnouncementChannelId: true,
-    },
-  });
-  const map: Record<string, GuildChannelConfig> = Object.create(null);
-  for (const row of rows) {
-    map[row.id] = {
-      language: row.language,
-      broadcastChannelId: row.broadcastChannelId,
-      newsChannelId: row.newsChannelId,
-      publicChannelId: row.publicChannelId,
-      staffAnnouncementChannelId: row.staffAnnouncementChannelId,
-    };
-  }
-  return map;
-}
-
 /**
- * Resout la liste des serveurs cibles.
- *
- * `ALL` inclut les serveurs presents en cache Discord meme s'ils n'ont pas
- * encore de ligne en base : sinon un serveur fraichement rejoint ne recevrait
- * aucune annonce globale.
+ * Une annonce suivie par les salons abonnes est un message unique : pas de ciblage
+ * serveur par serveur (les sondages et avis passent par le dashboard `/updates`).
  */
-export async function resolveTargetGuildIds(
-  client: Client,
-  target: BroadcastTarget,
-  targetGuilds: string[],
-  collectShardGuilds: (client: Client) => Promise<{ id: string }[]>,
-): Promise<Set<string>> {
-  const dbGuilds = await prisma.guild.findMany({ select: { id: true, activated: true } });
-  const allowed = new Set<string>();
-
-  for (const guild of dbGuilds) {
-    if (target === 'ALL') allowed.add(guild.id);
-    else if (target === 'ACTIVATED' && guild.activated) allowed.add(guild.id);
-    else if (target === 'CUSTOM' && targetGuilds.includes(guild.id)) allowed.add(guild.id);
-  }
-
-  if (target === 'ALL') {
-    for (const guild of await collectShardGuilds(client)) allowed.add(guild.id);
-  }
-
-  return allowed;
+export function sourceModeConflict(content: {
+  target: BroadcastTarget;
+  pollOptions?: string[];
+  feedbackLabel?: string | null;
+}): string | null {
+  if (content.target !== 'ALL') return 'Les annonces passent par le salon source : elles vont à tous les serveurs abonnés, le ciblage n’est plus possible.';
+  return null;
 }
 
-interface ShardBroadcastContext {
-  embed: {
-    title: string;
-    message: string;
-    color: string;
-    thumbnailUrl: string | null;
-    imageUrl: string | null;
-    footerText: string;
-  };
-  channelMap: Record<string, GuildChannelConfig>;
-  allowedIds: string[];
-  channelPref: BroadcastChannelPref;
-  translations: BroadcastTranslations | null;
-  components: ReturnType<typeof buildPollComponents> | ReturnType<typeof buildFeedbackComponents> | undefined;
-}
-
-/**
- * Diffuse l'annonce et renvoie le detail par serveur.
- *
- * Le corps de `broadcastEval` est serialise puis execute dans chaque shard :
- * il ne peut donc rien capturer du scope courant, d'ou la duplication de la
- * logique de choix de salon dans la fonction inline.
- */
-export async function deliverBroadcast(
-  client: Client,
-  params: {
-    title: string;
-    message: string;
-    color: string;
-    thumbnailUrl: string | null;
-    imageUrl: string | null;
-    footerText: string;
-    channelPref: BroadcastChannelPref;
-    allowedIds: string[];
-    channelMap: Record<string, GuildChannelConfig>;
-    /** Variante par langue, choisie serveur par serveur d'apres sa configuration. */
-    translations?: BroadcastTranslations | null;
-    /** Present = l'annonce porte un sondage ; `broadcastId` sert d'ancre aux boutons. */
-    poll?: { broadcastId: string; options: string[] };
-    /** Present = demande d'avis : un bouton ouvre un formulaire. */
-    feedback?: { broadcastId: string; label: string };
-  },
-): Promise<DeliveryResult[]> {
-  const components = params.feedback
-    ? buildFeedbackComponents(params.feedback.broadcastId, params.feedback.label)
-    : params.poll && params.poll.options.length > 0
-      ? buildPollComponents(params.poll.broadcastId, params.poll.options)
-      : undefined;
-  const context: ShardBroadcastContext = {
-    components,
-    embed: {
-      title: params.title,
-      message: params.message,
-      color: params.color,
-      thumbnailUrl: params.thumbnailUrl,
-      imageUrl: params.imageUrl,
-      footerText: params.footerText,
-    },
-    channelMap: params.channelMap,
-    allowedIds: params.allowedIds,
-    channelPref: params.channelPref,
-    translations: params.translations ?? null,
-  };
-
-  if (client.shard) {
-    const results = await client.shard.broadcastEval<DeliveryResult[], ShardBroadcastContext>(
-      async (shardClient, ctx) => {
-        const { EmbedBuilder: ShardEmbed } = await import('discord.js');
-        const out: DeliveryResult[] = [];
-
-        for (const [id, guild] of shardClient.guilds.cache) {
-          if (!ctx.allowedIds.includes(id)) continue;
-
-          const config = ctx.channelMap[id];
-          const order: (string | null | undefined)[] = [config?.broadcastChannelId];
-          if (ctx.channelPref === 'NEWS') order.push(config?.newsChannelId, config?.publicChannelId);
-          else if (ctx.channelPref === 'PUBLIC') order.push(config?.publicChannelId, config?.newsChannelId);
-          else if (ctx.channelPref === 'STAFF') order.push(config?.staffAnnouncementChannelId, config?.newsChannelId);
-          else order.push(config?.newsChannelId, config?.publicChannelId, config?.staffAnnouncementChannelId);
-
-          let channel = null as null | { id: string; name: string; isTextBased: () => boolean; send: (payload: unknown) => Promise<{ id: string }> };
-
-          for (const channelId of order) {
-            if (!channelId) continue;
-            const found = guild.channels.cache.get(channelId);
-            if (found && (found.type === 0 || found.type === 5)) {
-              channel = found as unknown as typeof channel;
-              break;
-            }
-          }
-
-          if (!channel) {
-            const fallback = guild.channels.cache.find(
-              (c) => c.type === 0 && c.permissionsFor(shardClient.user!)?.has('SendMessages'),
-            );
-            channel = (fallback ?? null) as unknown as typeof channel;
-          }
-
-          if (!channel) {
-            out.push({
-              guildId: id,
-              guildName: guild.name,
-              channelId: null,
-              channelName: null,
-              status: 'SKIPPED',
-              reason: "Aucun salon textuel accessible : configurez un salon de broadcast pour ce serveur.",
-              messageId: null,
-            });
-            continue;
-          }
-
-          try {
-            // Meme cascade que pickBroadcastLocale/pickBroadcastText (non capturables ici).
-            const lang = config?.language === 'fr' || config?.language === 'en'
-              ? config.language
-              : String(guild.preferredLocale ?? '').toLowerCase().startsWith('fr') ? 'fr' : 'en';
-            const en = ctx.translations?.en;
-            const useEn = lang === 'en' && Boolean(en?.message);
-            const embed = new ShardEmbed()
-              .setTitle(useEn ? (en!.title || ctx.embed.title) : ctx.embed.title)
-              .setDescription(useEn ? en!.message! : ctx.embed.message)
-              .setColor(parseInt(ctx.embed.color.replace('#', ''), 16))
-              .setFooter({ text: useEn ? (en!.footerText || ctx.embed.footerText) : ctx.embed.footerText })
-              .setTimestamp();
-            if (ctx.embed.thumbnailUrl) embed.setThumbnail(ctx.embed.thumbnailUrl);
-            if (ctx.embed.imageUrl) embed.setImage(ctx.embed.imageUrl);
-
-            const sent = await channel.send({ embeds: [embed], ...(ctx.components ? { components: ctx.components } : {}) });
-            out.push({
-              guildId: id,
-              guildName: guild.name,
-              channelId: channel.id,
-              channelName: channel.name,
-              status: 'SENT',
-              reason: null,
-              messageId: sent.id,
-            });
-          } catch (err) {
-            out.push({
-              guildId: id,
-              guildName: guild.name,
-              channelId: channel.id,
-              channelName: channel.name,
-              status: 'FAILED',
-              reason: (err as Error).message?.slice(0, 300) ?? 'Erreur inconnue',
-              messageId: null,
-            });
-          }
-        }
-
-        return out;
-      },
-      { context },
-    );
-
-    return results.flat();
-  }
-
-  // Processus unique (developpement, ou bot non sharde).
-  const out: DeliveryResult[] = [];
-  for (const [id, guild] of client.guilds.cache) {
-    if (!params.allowedIds.includes(id)) continue;
-
-    const order = buildChannelPreference(params.channelMap[id], params.channelPref);
-    let channel = order
-      .map((channelId) => guild.channels.cache.get(channelId))
-      .find((found) => found && (found.type === 0 || found.type === 5));
-
-    if (!channel) {
-      channel = guild.channels.cache.find(
-        (c) => c.type === 0 && c.permissionsFor(client.user!)?.has('SendMessages'),
-      );
-    }
-
-    if (!channel || !channel.isTextBased()) {
-      out.push({
-        guildId: id,
-        guildName: guild.name,
-        channelId: null,
-        channelName: null,
-        status: 'SKIPPED',
-        reason: "Aucun salon textuel accessible : configurez un salon de broadcast pour ce serveur.",
-        messageId: null,
-      });
-      continue;
-    }
-
-    try {
-      const text = pickBroadcastText(
-        { title: params.title, message: params.message, footerText: params.footerText },
-        params.translations,
-        pickBroadcastLocale(params.channelMap[id]?.language, guild.preferredLocale),
-      );
-      const embed = new EmbedBuilder()
-        .setTitle(text.title)
-        .setDescription(text.message)
-        .setColor(params.color as ColorResolvable)
-        .setFooter({ text: text.footerText })
-        .setTimestamp();
-      if (params.thumbnailUrl) embed.setThumbnail(params.thumbnailUrl);
-      if (params.imageUrl) embed.setImage(params.imageUrl);
-
-      const sent = await channel.send({ embeds: [embed], ...(components ? { components } : {}) });
-      out.push({
-        guildId: id,
-        guildName: guild.name,
-        channelId: channel.id,
-        channelName: 'name' in channel ? String(channel.name) : null,
-        status: 'SENT',
-        reason: null,
-        messageId: sent.id,
-      });
-    } catch (err) {
-      out.push({
-        guildId: id,
-        guildName: guild.name,
-        channelId: channel.id,
-        channelName: 'name' in channel ? String(channel.name) : null,
-        status: 'FAILED',
-        reason: (err as Error).message?.slice(0, 300) ?? 'Erreur inconnue',
-        messageId: null,
-      });
-    }
-  }
-  return out;
-}
+export const NO_BROADCAST_SOURCE_MESSAGE = 'Aucun salon source configuré : choisis le serveur principal et son salon d’annonces avant d’envoyer.';
 
 export interface PollResults {
   options: { label: string; votes: number }[];
@@ -738,7 +434,53 @@ export interface BroadcastSubscribeAllSummary {
   alreadySubscribed: number;
   skipped: number;
   failed: number;
+  pending?: number;
   results: BroadcastSubscribeResult[];
+}
+
+interface CachedSubscription {
+  guildName: string;
+  channelId: string;
+  channelName: string | null;
+  verifiedAt: number;
+}
+
+const SUBSCRIPTION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const RETRY_COOLDOWN_MS = 30 * 60 * 1000;
+const SYNC_BATCH_SIZE = 10;
+
+let trackedSourceChannelId: string | null = null;
+const confirmedSubscriptions = new Map<string, CachedSubscription>();
+const failedSubscriptionRetryAt = new Map<string, number>();
+let subscriptionSyncRunning = false;
+
+function ensureCacheSource(sourceChannelId: string): void {
+  if (trackedSourceChannelId === sourceChannelId) return;
+  trackedSourceChannelId = sourceChannelId;
+  confirmedSubscriptions.clear();
+  failedSubscriptionRetryAt.clear();
+}
+
+export function resetBroadcastSubscriptionCache(sourceChannelId: string | null = null): void {
+  trackedSourceChannelId = sourceChannelId;
+  confirmedSubscriptions.clear();
+  failedSubscriptionRetryAt.clear();
+}
+
+export function invalidateGuildSubscriptionCache(guildId: string): void {
+  confirmedSubscriptions.delete(guildId);
+  failedSubscriptionRetryAt.delete(guildId);
+}
+
+async function collectAllGuildIds(client: Client): Promise<string[]> {
+  const guildIds: string[] = client.shard
+    ? (await client.shard.broadcastEval((c) => [...c.guilds.cache.keys()])).flat()
+    : [...client.guilds.cache.keys()];
+  return [...new Set(guildIds)];
+}
+
+export async function countBroadcastGuilds(client: Client): Promise<number> {
+  return (await collectAllGuildIds(client)).length;
 }
 
 export async function getBroadcastSourceConfig(): Promise<BroadcastSourceConfig | null> {
@@ -758,6 +500,7 @@ export async function getBroadcastSourceConfig(): Promise<BroadcastSourceConfig 
 export async function setBroadcastSourceConfig(config: BroadcastSourceConfig | null): Promise<void> {
   if (!config) {
     await prisma.botGlobalConfig.deleteMany({ where: { key: BROADCAST_SOURCE_CHANNEL_KEY } });
+    resetBroadcastSubscriptionCache(null);
     return;
   }
   const value = JSON.stringify({ guildId: config.guildId, channelId: config.channelId });
@@ -766,6 +509,7 @@ export async function setBroadcastSourceConfig(config: BroadcastSourceConfig | n
     update: { value },
     create: { key: BROADCAST_SOURCE_CHANNEL_KEY, value },
   });
+  resetBroadcastSubscriptionCache(config.channelId);
 }
 
 /** Verifie que le salon source existe, est un salon d'annonce (type 5) et reste accessible au bot. */
@@ -814,27 +558,40 @@ export async function validateBroadcastSourceChannel(
   return result ?? { ok: false, error: 'Serveur introuvable dans le cache du bot.' };
 }
 
+/** Construit l'URL publique de la page Mises a jour pour un broadcast donne. */
+export function buildUpdatesPageUrl(broadcastId?: string): string {
+  const origin = dashboardOrigin().replace(/\/$/, '');
+  return broadcastId ? `${origin}/updates?id=${encodeURIComponent(broadcastId)}` : `${origin}/updates`;
+}
+
 /**
- * Publie l'annonce une seule fois dans le salon d'annonces source puis la
- * crossposte : Discord se charge ensuite de la diffuser a tous les serveurs abonnes.
+ * Publie l'annonce en Components V2 (avec repli sur Embed classique si refuse)
+ * dans le salon d'annonces source puis la crossposte vers tous les abonnes.
  */
-export async function deliverBroadcastViaSource(
+async function sendAndCrosspostSource(
   client: Client,
   source: BroadcastSourceConfig,
   params: {
+    broadcastId?: string;
     title: string;
     message: string;
     color: string;
     thumbnailUrl: string | null;
     imageUrl: string | null;
     footerText: string;
+    hasPoll?: boolean;
+    feedbackLabel?: string | null;
   },
-): Promise<DeliveryResult[]> {
+  updatesUrl: string,
+  linkLabel: string,
+): Promise<DeliveryResult> {
   if (client.shard) {
     const results = await client.shard.broadcastEval<DeliveryResult | null, {
       guildId: string;
       channelId: string;
       embed: typeof params;
+      updatesUrl: string;
+      linkLabel: string;
     }>(
       async (shardClient, ctx) => {
         const guild = shardClient.guilds.cache.get(ctx.guildId);
@@ -853,17 +610,74 @@ export async function deliverBroadcastViaSource(
         }
 
         try {
-          const { EmbedBuilder: ShardEmbed } = await import('discord.js');
-          const embed = new ShardEmbed()
-            .setTitle(ctx.embed.title)
-            .setDescription(ctx.embed.message)
-            .setColor(parseInt(ctx.embed.color.replace('#', ''), 16))
-            .setFooter({ text: ctx.embed.footerText })
-            .setTimestamp();
-          if (ctx.embed.thumbnailUrl) embed.setThumbnail(ctx.embed.thumbnailUrl);
-          if (ctx.embed.imageUrl) embed.setImage(ctx.embed.imageUrl);
+          const {
+            ActionRowBuilder: ShardRow,
+            ButtonBuilder: ShardButton,
+            ButtonStyle: ShardButtonStyle,
+            ContainerBuilder: ShardContainer,
+            EmbedBuilder: ShardEmbed,
+            MediaGalleryBuilder: ShardGallery,
+            MediaGalleryItemBuilder: ShardGalleryItem,
+            MessageFlags: ShardFlags,
+            SectionBuilder: ShardSection,
+            SeparatorBuilder: ShardSeparator,
+            SeparatorSpacingSize: ShardSpacing,
+            TextDisplayBuilder: ShardText,
+            ThumbnailBuilder: ShardThumb,
+          } = await import('discord.js');
 
-          const sent = await (ch as import('discord.js').NewsChannel).send({ embeds: [embed] });
+          const newsCh = ch as import('discord.js').NewsChannel;
+          const colorInt = parseInt(ctx.embed.color.replace('#', ''), 16) || 0x5865f2;
+
+          let sent: import('discord.js').Message;
+          try {
+            const container = new ShardContainer().setAccentColor(colorInt);
+            if (ctx.embed.thumbnailUrl) {
+              container.addSectionComponents(
+                new ShardSection()
+                  .addTextDisplayComponents(new ShardText().setContent(`## ${ctx.embed.title}`))
+                  .setThumbnailAccessory(new ShardThumb({ media: { url: ctx.embed.thumbnailUrl } })),
+              );
+            } else {
+              container.addTextDisplayComponents(new ShardText().setContent(`## ${ctx.embed.title}`));
+            }
+            container.addSeparatorComponents(new ShardSeparator().setDivider(true).setSpacing(ShardSpacing.Small));
+            container.addTextDisplayComponents(new ShardText().setContent(ctx.embed.message));
+            if (ctx.embed.imageUrl) {
+              container.addMediaGalleryComponents(
+                new ShardGallery().addItems(new ShardGalleryItem({ media: { url: ctx.embed.imageUrl } })),
+              );
+            }
+            container.addActionRowComponents(
+              new ShardRow<import('discord.js').ButtonBuilder>().addComponents(
+                new ShardButton()
+                  .setStyle(ShardButtonStyle.Link)
+                  .setLabel(ctx.linkLabel)
+                  .setURL(ctx.updatesUrl),
+              ),
+            );
+            container.addSeparatorComponents(new ShardSeparator().setDivider(false).setSpacing(ShardSpacing.Small));
+            container.addTextDisplayComponents(
+              new ShardText().setContent(`-# ${ctx.embed.footerText} • <t:${Math.floor(Date.now() / 1000)}:d>`),
+            );
+
+            sent = await newsCh.send({ components: [container], flags: ShardFlags.IsComponentsV2 });
+          } catch {
+            // Repli sur l'embed classique si le salon ou Discord refuse Components V2.
+            const embed = new ShardEmbed()
+              .setTitle(ctx.embed.title)
+              .setDescription(ctx.embed.message)
+              .setColor(colorInt)
+              .setFooter({ text: ctx.embed.footerText })
+              .setTimestamp();
+            if (ctx.embed.thumbnailUrl) embed.setThumbnail(ctx.embed.thumbnailUrl);
+            if (ctx.embed.imageUrl) embed.setImage(ctx.embed.imageUrl);
+            const row = new ShardRow<import('discord.js').ButtonBuilder>().addComponents(
+              new ShardButton().setStyle(ShardButtonStyle.Link).setLabel(ctx.linkLabel).setURL(ctx.updatesUrl),
+            );
+            sent = await newsCh.send({ embeds: [embed], components: [row] });
+          }
+
           await sent.crosspost().catch((err: unknown) => {
             throw new Error(`Message envoyé mais publication (crosspost) refusée : ${(err as Error).message}`);
           });
@@ -888,11 +702,11 @@ export async function deliverBroadcastViaSource(
           };
         }
       },
-      { context: { guildId: source.guildId, channelId: source.channelId, embed: params } },
+      { context: { guildId: source.guildId, channelId: source.channelId, embed: params, updatesUrl, linkLabel } },
     );
 
     const found = results.find((r) => r !== null);
-    return found ? [found] : [{
+    return found ?? {
       guildId: source.guildId,
       guildName: source.guildId,
       channelId: source.channelId,
@@ -900,12 +714,12 @@ export async function deliverBroadcastViaSource(
       status: 'FAILED',
       reason: 'Serveur source introuvable sur les shards.',
       messageId: null,
-    }];
+    };
   }
 
   const guild = client.guilds.cache.get(source.guildId);
   if (!guild) {
-    return [{
+    return {
       guildId: source.guildId,
       guildName: source.guildId,
       channelId: source.channelId,
@@ -913,12 +727,12 @@ export async function deliverBroadcastViaSource(
       status: 'FAILED',
       reason: 'Serveur source introuvable.',
       messageId: null,
-    }];
+    };
   }
 
   const ch = guild.channels.cache.get(source.channelId);
   if (!ch || ch.type !== ChannelType.GuildAnnouncement) {
-    return [{
+    return {
       guildId: guild.id,
       guildName: guild.name,
       channelId: source.channelId,
@@ -926,22 +740,72 @@ export async function deliverBroadcastViaSource(
       status: 'FAILED',
       reason: "Salon d'annonces source introuvable ou invalide.",
       messageId: null,
-    }];
+    };
   }
 
   try {
-    const embed = new EmbedBuilder()
-      .setTitle(params.title)
-      .setDescription(params.message)
-      .setColor(params.color as ColorResolvable)
-      .setFooter({ text: params.footerText })
-      .setTimestamp();
-    if (params.thumbnailUrl) embed.setThumbnail(params.thumbnailUrl);
-    if (params.imageUrl) embed.setImage(params.imageUrl);
+    const {
+      ButtonBuilder,
+      ButtonStyle,
+      ContainerBuilder,
+      MediaGalleryBuilder,
+      MediaGalleryItemBuilder,
+      SectionBuilder,
+      SeparatorBuilder,
+      SeparatorSpacingSize,
+      TextDisplayBuilder,
+      ThumbnailBuilder,
+    } = await import('discord.js');
 
-    const sent = await ch.send({ embeds: [embed] });
+    const colorInt = parseInt(params.color.replace('#', ''), 16) || 0x5865f2;
+    let sent;
+    try {
+      const container = new ContainerBuilder().setAccentColor(colorInt);
+      if (params.thumbnailUrl) {
+        container.addSectionComponents(
+          new SectionBuilder()
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${params.title}`))
+            .setThumbnailAccessory(new ThumbnailBuilder({ media: { url: params.thumbnailUrl } })),
+        );
+      } else {
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${params.title}`));
+      }
+      container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+      container.addTextDisplayComponents(new TextDisplayBuilder().setContent(params.message));
+      if (params.imageUrl) {
+        container.addMediaGalleryComponents(
+          new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder({ media: { url: params.imageUrl } })),
+        );
+      }
+      container.addActionRowComponents(
+        new ActionRowBuilder<InstanceType<typeof ButtonBuilder>>().addComponents(
+          new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(linkLabel).setURL(updatesUrl),
+        ),
+      );
+      container.addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(SeparatorSpacingSize.Small));
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(`-# ${params.footerText} • <t:${Math.floor(Date.now() / 1000)}:d>`),
+      );
+
+      sent = await ch.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
+    } catch (v2Err) {
+      logger.warn('Broadcast', `Envoi Components V2 refuse sur ${ch.id}, repli sur embed classique: ${(v2Err as Error).message}`);
+      const embed = new EmbedBuilder()
+        .setTitle(params.title)
+        .setDescription(params.message)
+        .setColor(params.color as ColorResolvable)
+        .setFooter({ text: params.footerText })
+        .setTimestamp();
+      if (params.thumbnailUrl) embed.setThumbnail(params.thumbnailUrl);
+      if (params.imageUrl) embed.setImage(params.imageUrl);
+      const row = new ActionRowBuilder<InstanceType<typeof ButtonBuilder>>().addComponents(
+        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(linkLabel).setURL(updatesUrl),
+      );
+      sent = await ch.send({ embeds: [embed], components: [row] });
+    }
+
     await sent.crosspost();
-    return [{
+    return {
       guildId: guild.id,
       guildName: guild.name,
       channelId: ch.id,
@@ -949,9 +813,9 @@ export async function deliverBroadcastViaSource(
       status: 'SENT',
       reason: null,
       messageId: sent.id,
-    }];
+    };
   } catch (err) {
-    return [{
+    return {
       guildId: guild.id,
       guildName: guild.name,
       channelId: ch.id,
@@ -959,8 +823,105 @@ export async function deliverBroadcastViaSource(
       status: 'FAILED',
       reason: (err as Error).message?.slice(0, 300) ?? 'Erreur inconnue',
       messageId: null,
-    }];
+    };
   }
+}
+
+export async function deliverBroadcastViaSource(
+  client: Client,
+  source: BroadcastSourceConfig,
+  params: {
+    broadcastId?: string;
+    title: string;
+    message: string;
+    color: string;
+    thumbnailUrl: string | null;
+    imageUrl: string | null;
+    footerText: string;
+    hasPoll?: boolean;
+    feedbackLabel?: string | null;
+  },
+): Promise<DeliveryResult[]> {
+  const updatesUrl = buildUpdatesPageUrl(params.broadcastId);
+  const linkLabel = params.hasPoll
+    ? '📊 Voter sur le dashboard'
+    : params.feedbackLabel
+      ? `💬 ${params.feedbackLabel}`.slice(0, 80)
+      : '📋 Voir sur le dashboard';
+
+  // S'assurer avant le crosspost que chaque serveur connu est abonne au salon source.
+  const followerDeliveries = await ensureFollowerDeliveries(client, source);
+  const sourceDelivery = await sendAndCrosspostSource(client, source, params, updatesUrl, linkLabel);
+
+  if (sourceDelivery.status === 'SENT') {
+    return [sourceDelivery, ...followerDeliveries];
+  }
+  return [
+    sourceDelivery,
+    ...followerDeliveries.map((d) => ({
+      ...d,
+      status: 'FAILED' as const,
+      reason: sourceDelivery.reason,
+    })),
+  ];
+}
+
+/**
+ * Envoie une notification dans la boite du dashboard (sans MP) a chaque
+ * membre du staff distinct connu de Kotbo pour l'informer d'une MAJ ou d'un sondage.
+ */
+export async function notifyBroadcastToDashboardUsers(broadcast: {
+  id: string;
+  title: string;
+  message: string;
+  pollOptions: string[];
+  feedbackLabel: string | null;
+}): Promise<{ notified: number }> {
+  const staffRows = await prisma.staffMember.findMany({
+    distinct: ['userId'],
+    select: { userId: true, guildId: true },
+  });
+  if (staffRows.length === 0) return { notified: 0 };
+
+  const hasPoll = broadcast.pollOptions.length > 0;
+  const hasFeedback = Boolean(broadcast.feedbackLabel);
+  const plainPreview = resolveEmojiShortcodesToUnicode(broadcast.message)
+    .replace(/<a?:(\w+):\d+>/g, ':$1:')
+    .replace(/[#*_`~>|]/g, '')
+    .trim()
+    .slice(0, 180);
+  const suffix = hasPoll
+    ? ' — Sondage ouvert sur la page Mises à jour.'
+    : hasFeedback
+      ? ' — Donnez votre avis sur la page Mises à jour.'
+      : '';
+  const notifMessage = `${plainPreview}${broadcast.message.length > 180 ? '…' : ''}${suffix}`;
+  const link = `/updates?id=${broadcast.id}`;
+
+  let notified = 0;
+  for (let i = 0; i < staffRows.length; i += 25) {
+    const batch = staffRows.slice(i, i + 25);
+    const settled = await Promise.allSettled(
+      batch.map((row) =>
+        notify({
+          guildId: row.guildId,
+          userId: row.userId,
+          kind: 'system.announcement',
+          title: broadcast.title,
+          message: notifMessage,
+          severity: 'INFO',
+          link,
+          data: { broadcastId: broadcast.id, hasPoll, hasFeedback },
+          // Jamais de MP pour les annonces globales.
+          dm: false,
+        }),
+      ),
+    );
+    notified += settled.filter((r) => r.status === 'fulfilled' && r.value.notification !== null).length;
+  }
+
+  logger.info('Broadcast', `Notifications dashboard envoyées pour ${broadcast.id} : ${notified}/${staffRows.length} utilisateur(s).`);
+  return { notified };
 }
 
 interface TargetChannelResolution {
@@ -1131,6 +1092,8 @@ export async function subscribeGuildToBroadcastSource(
   sourceChannelId: string,
   explicitChannelId?: string | null,
 ): Promise<BroadcastSubscribeResult> {
+  ensureCacheSource(sourceChannelId);
+
   const dbGuild = await prisma.guild.findUnique({
     where: { id: guildId },
     select: {
@@ -1152,6 +1115,8 @@ export async function subscribeGuildToBroadcastSource(
 
   const resolved = await resolveTargetChannelForFollow(client, guildId, sourceChannelId, candidates);
   if (!resolved) {
+    confirmedSubscriptions.delete(guildId);
+    failedSubscriptionRetryAt.set(guildId, Date.now() + RETRY_COOLDOWN_MS);
     return {
       guildId,
       guildName: guildId,
@@ -1163,6 +1128,8 @@ export async function subscribeGuildToBroadcastSource(
   }
 
   if (!resolved.channelId || resolved.skipReason) {
+    confirmedSubscriptions.delete(guildId);
+    failedSubscriptionRetryAt.set(guildId, Date.now() + RETRY_COOLDOWN_MS);
     return {
       guildId: resolved.guildId,
       guildName: resolved.guildName,
@@ -1181,6 +1148,13 @@ export async function subscribeGuildToBroadcastSource(
         create: { id: guildId, broadcastChannelId: resolved.channelId },
       }).catch(() => {});
     }
+    confirmedSubscriptions.set(guildId, {
+      guildName: resolved.guildName,
+      channelId: resolved.channelId,
+      channelName: resolved.channelName,
+      verifiedAt: Date.now(),
+    });
+    failedSubscriptionRetryAt.delete(guildId);
     return {
       guildId: resolved.guildId,
       guildName: resolved.guildName,
@@ -1205,6 +1179,14 @@ export async function subscribeGuildToBroadcastSource(
       }).catch(() => {});
     }
 
+    confirmedSubscriptions.set(guildId, {
+      guildName: resolved.guildName,
+      channelId: resolved.channelId,
+      channelName: resolved.channelName,
+      verifiedAt: Date.now(),
+    });
+    failedSubscriptionRetryAt.delete(guildId);
+
     return {
       guildId: resolved.guildId,
       guildName: resolved.guildName,
@@ -1214,6 +1196,8 @@ export async function subscribeGuildToBroadcastSource(
       reason: null,
     };
   } catch (err) {
+    confirmedSubscriptions.delete(guildId);
+    failedSubscriptionRetryAt.set(guildId, Date.now() + RETRY_COOLDOWN_MS);
     return {
       guildId: resolved.guildId,
       guildName: resolved.guildName,
@@ -1225,20 +1209,67 @@ export async function subscribeGuildToBroadcastSource(
   }
 }
 
+async function ensureFollowerDeliveries(
+  client: Client,
+  source: BroadcastSourceConfig,
+): Promise<DeliveryResult[]> {
+  ensureCacheSource(source.channelId);
+  const guildIds = (await collectAllGuildIds(client)).filter((id) => id !== source.guildId);
+  const now = Date.now();
+  const out: DeliveryResult[] = [];
+
+  for (const guildId of guildIds) {
+    const cached = confirmedSubscriptions.get(guildId);
+    if (cached && now - cached.verifiedAt < SUBSCRIPTION_CACHE_TTL_MS) {
+      out.push({
+        guildId,
+        guildName: cached.guildName,
+        channelId: cached.channelId,
+        channelName: cached.channelName,
+        status: 'SENT',
+        reason: null,
+        messageId: null,
+      });
+      continue;
+    }
+
+    const sub = await subscribeGuildToBroadcastSource(client, guildId, source.channelId);
+    out.push({
+      guildId: sub.guildId,
+      guildName: sub.guildName,
+      channelId: sub.channelId,
+      channelName: sub.channelName,
+      status: sub.status === 'SUBSCRIBED' || sub.status === 'ALREADY_SUBSCRIBED'
+        ? 'SENT'
+        : sub.status === 'SKIPPED'
+          ? 'SKIPPED'
+          : 'FAILED',
+      reason: sub.reason,
+      messageId: null,
+    });
+  }
+
+  return out;
+}
+
 /** Abonne tous les serveurs connus du bot au salon d'annonces source configure. */
 export async function subscribeAllGuildsToBroadcastSource(
   client: Client,
   sourceChannelId: string,
+  options?: { sourceGuildId?: string; maxImmediate?: number },
 ): Promise<BroadcastSubscribeAllSummary> {
-  const guildIds: string[] = client.shard
-    ? (await client.shard.broadcastEval((c) => [...c.guilds.cache.keys()])).flat()
-    : [...client.guilds.cache.keys()];
-
-  const uniqueIds = [...new Set(guildIds)];
+  ensureCacheSource(sourceChannelId);
+  const effectiveSourceGuildId = options?.sourceGuildId ?? (await getBroadcastSourceConfig())?.guildId ?? null;
+  const allIds = await collectAllGuildIds(client);
+  const targetIds = effectiveSourceGuildId ? allIds.filter((id) => id !== effectiveSourceGuildId) : allIds;
+  const batch = options?.maxImmediate && targetIds.length > options.maxImmediate
+    ? targetIds.slice(0, options.maxImmediate)
+    : targetIds;
+  const pending = targetIds.length - batch.length;
   const results: BroadcastSubscribeResult[] = [];
 
   // Traitement sequentiel : `client.rest` gere le rate-limit Discord sans saturer les webhooks.
-  for (const guildId of uniqueIds) {
+  for (const guildId of batch) {
     results.push(await subscribeGuildToBroadcastSource(client, guildId, sourceChannelId));
   }
 
@@ -1248,6 +1279,7 @@ export async function subscribeAllGuildsToBroadcastSource(
     alreadySubscribed: results.filter((r) => r.status === 'ALREADY_SUBSCRIBED').length,
     skipped: results.filter((r) => r.status === 'SKIPPED').length,
     failed: results.filter((r) => r.status === 'FAILED').length,
+    ...(pending > 0 ? { pending } : {}),
     results,
   };
 }
@@ -1255,12 +1287,53 @@ export async function subscribeAllGuildsToBroadcastSource(
 /** Abonne automatiquement un serveur nouvellement rejoint si un salon source est configure. */
 export async function subscribeGuildIfBroadcastSourceConfigured(client: Client, guildId: string): Promise<void> {
   const source = await getBroadcastSourceConfig();
-  if (!source) return;
+  if (!source || guildId === source.guildId) return;
   const res = await subscribeGuildToBroadcastSource(client, guildId, source.channelId);
   if (res.status === 'SUBSCRIBED') {
     logger.info('Broadcast', `Serveur ${res.guildName} (${guildId}) abonné automatiquement au salon source (${res.channelName ?? res.channelId}).`);
   } else if (res.status === 'FAILED') {
     logger.warn('Broadcast', `Abonnement auto échoué pour ${res.guildName} (${guildId}) : ${res.reason}`);
+  }
+}
+
+/**
+ * Rattrape progressivement les serveurs non encore abonnes au salon source
+ * (nouveaux droits accordes, redemarrage, ou lot differe apres selection de la source).
+ */
+export async function syncPendingBroadcastSubscriptions(
+  client: Client,
+  batchSize = SYNC_BATCH_SIZE,
+): Promise<{ checked: number; subscribed: number }> {
+  if (subscriptionSyncRunning) return { checked: 0, subscribed: 0 };
+  subscriptionSyncRunning = true;
+  try {
+    const source = await getBroadcastSourceConfig();
+    if (!source) return { checked: 0, subscribed: 0 };
+
+    ensureCacheSource(source.channelId);
+    const now = Date.now();
+    const guildIds = (await collectAllGuildIds(client)).filter((id) => id !== source.guildId);
+    const pendingIds = guildIds.filter((id) => {
+      const cached = confirmedSubscriptions.get(id);
+      if (cached && now - cached.verifiedAt < SUBSCRIPTION_CACHE_TTL_MS) return false;
+      const retryAt = failedSubscriptionRetryAt.get(id);
+      if (retryAt && now < retryAt) return false;
+      return true;
+    });
+
+    let subscribed = 0;
+    const batch = pendingIds.slice(0, batchSize);
+    for (const guildId of batch) {
+      const res = await subscribeGuildToBroadcastSource(client, guildId, source.channelId);
+      if (res.status === 'SUBSCRIBED') subscribed++;
+    }
+
+    if (subscribed > 0) {
+      logger.info('Broadcast', `Synchronisation progressive : ${subscribed} serveur(s) abonné(s) au salon source (${batch.length} vérifié(s)).`);
+    }
+    return { checked: batch.length, subscribed };
+  } finally {
+    subscriptionSyncRunning = false;
   }
 }
 
@@ -1271,10 +1344,7 @@ export async function subscribeGuildIfBroadcastSourceConfigured(client: Client, 
  * perd rien puisque l'etat vit en base, l'envoi est simplement repris au tick
  * suivant.
  */
-export function startBroadcastScheduler(
-  client: Client,
-  collectShardGuilds: (client: Client) => Promise<{ id: string }[]>,
-): () => void {
+export function startBroadcastScheduler(client: Client): () => void {
   const TICK_MS = 60_000;
 
   const tick = async () => {
@@ -1295,52 +1365,37 @@ export function startBroadcastScheduler(
 
         try {
           const sourceConfig = await getBroadcastSourceConfig();
-          const useSourceChannel = Boolean(
-            sourceConfig
-            && broadcast.target === 'ALL'
-            && broadcast.pollOptions.length === 0
-            && !broadcast.feedbackLabel,
-          );
+          if (!sourceConfig) throw new Error(NO_BROADCAST_SOURCE_MESSAGE);
+          const conflict = sourceModeConflict({
+            target: broadcast.target as BroadcastTarget,
+            pollOptions: broadcast.pollOptions,
+            feedbackLabel: broadcast.feedbackLabel,
+          });
+          if (conflict) throw new Error(conflict);
 
-          if (useSourceChannel && sourceConfig) {
-            const deliveries = await deliverBroadcastViaSource(client, sourceConfig, {
+          const deliveries = await deliverBroadcastViaSource(client, sourceConfig, {
+            broadcastId: broadcast.id,
+            title: broadcast.title,
+            message: resolveEmojiShortcodes(broadcast.message),
+            color: broadcast.color,
+            thumbnailUrl: broadcast.thumbnailUrl,
+            imageUrl: broadcast.imageUrl,
+            footerText: broadcast.footerText ?? DEFAULT_BROADCAST_FOOTER,
+            hasPoll: broadcast.pollOptions.length > 0,
+            feedbackLabel: broadcast.feedbackLabel,
+          });
+          const { successCount } = await finalizeBroadcast(broadcast.id, deliveries, deliveries.length);
+          await markBroadcastMediaUsed([broadcast.imageUrl, broadcast.thumbnailUrl]);
+          if (successCount > 0) {
+            void notifyBroadcastToDashboardUsers({
+              id: broadcast.id,
               title: broadcast.title,
               message: resolveEmojiShortcodes(broadcast.message),
-              color: broadcast.color,
-              thumbnailUrl: broadcast.thumbnailUrl,
-              imageUrl: broadcast.imageUrl,
-              footerText: broadcast.footerText ?? DEFAULT_BROADCAST_FOOTER,
-            });
-            await finalizeBroadcast(broadcast.id, deliveries, deliveries.length);
-            await markBroadcastMediaUsed([broadcast.imageUrl, broadcast.thumbnailUrl]);
-            logger.info('Broadcast', `Annonce programmee ${broadcast.id} publiee sur le salon source ${sourceConfig.channelId}`);
-          } else {
-            const allowed = await resolveTargetGuildIds(
-              client,
-              broadcast.target as BroadcastTarget,
-              broadcast.targetGuilds,
-              collectShardGuilds,
-            );
-            const channelMap = await loadGuildChannelMap();
-            const deliveries = await deliverBroadcast(client, {
-              title: broadcast.title,
-              message: resolveEmojiShortcodes(broadcast.message),
-              color: broadcast.color,
-              thumbnailUrl: broadcast.thumbnailUrl,
-              imageUrl: broadcast.imageUrl,
-              footerText: broadcast.footerText ?? DEFAULT_BROADCAST_FOOTER,
-              channelPref: broadcast.channelPref as BroadcastChannelPref,
-              allowedIds: [...allowed],
-              channelMap,
-              translations: broadcast.translations as BroadcastTranslations | null,
-              poll: { broadcastId: broadcast.id, options: broadcast.pollOptions },
-              feedback: broadcast.feedbackLabel ? { broadcastId: broadcast.id, label: broadcast.feedbackLabel } : undefined,
-            });
-
-            await finalizeBroadcast(broadcast.id, deliveries, allowed.size);
-            await markBroadcastMediaUsed([broadcast.imageUrl, broadcast.thumbnailUrl]);
-            logger.info('Broadcast', `Annonce programmee ${broadcast.id} envoyee (${deliveries.length} serveurs)`);
+              pollOptions: broadcast.pollOptions,
+              feedbackLabel: broadcast.feedbackLabel,
+            }).catch((err) => logger.warn('Broadcast', `Notifications dashboard en échec pour ${broadcast.id}: ${(err as Error).message}`));
           }
+          logger.info('Broadcast', `Annonce programmee ${broadcast.id} publiee sur le salon source ${sourceConfig.channelId}`);
         } catch (err) {
           await prisma.broadcastLog.update({
             where: { id: broadcast.id },
@@ -1348,6 +1403,10 @@ export function startBroadcastScheduler(
           }).catch(() => {});
           logger.error('Broadcast', `Annonce programmee ${broadcast.id} en echec:`, err);
         }
+      }
+
+      if (client.shard || client.isReady()) {
+        await syncPendingBroadcastSubscriptions(client);
       }
     } catch (err) {
       logger.warn('Broadcast', `Tick du planificateur en echec: ${(err as Error).message}`);

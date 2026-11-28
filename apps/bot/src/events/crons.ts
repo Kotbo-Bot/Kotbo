@@ -26,6 +26,7 @@ import { pruneOldWordStats } from '../services/analytics/wordStatsService.js';
 import { runBanHygieneScan } from '../services/moderation/banHygieneService.js';
 import { refreshPhishingFeeds } from '../services/moderation/phishingFeedService.js';
 import { isModuleEnabled } from '../services/core/moduleGate.js';
+import { isInstanceBlocked, isJobAllowedWhileBlocked } from '../services/system/instanceBlock.js';
 
 const runningJobs = new Set<string>();
 
@@ -53,6 +54,13 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// shortcut: hash simple, deux noms peuvent tomber sur la même seconde ; suffisant pour étaler.
+function defaultJitterMs(name: string): number {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return (h % 30) * 1000;
+}
+
 /**
  * Planifie un job, en file d'attente si Redis repond, en local sinon.
  *
@@ -63,7 +71,12 @@ function delay(ms: number): Promise<void> {
  * declenchement sur un « Aucun handler enregistre ». C'est ce qui est arrive aux
  * quatre cycles de partenariats, restes muets depuis leur arrivee.
  */
-async function runCronJob(name: BackgroundJobName, task: () => Promise<void>, jitterMs = 0): Promise<void> {
+async function runCronJob(name: BackgroundJobName, task: () => Promise<void>, jitterMs?: number): Promise<void> {
+  // Instance bloquée : seuls le ping et les purges tournent (voir instanceBlock.ts).
+  if (isInstanceBlocked() && !isJobAllowedWhileBlocked(name)) return;
+  // Sans décalage explicite : un décalage fixe par nom, pour que la vingtaine de
+  // tâches « chaque minute » ne démarrent plus toutes à la seconde 0 (pics de CPU).
+  jitterMs ??= defaultJitterMs(name);
   const minuteTimestamp = Math.floor(Date.now() / 60000);
   const enqueued = await enqueueBackgroundJob(name, { jitterMs }, { jobId: `cron-${name}-${minuteTimestamp}` });
   if (enqueued) {
@@ -105,9 +118,11 @@ async function runCronJob(name: BackgroundJobName, task: () => Promise<void>, ji
 const runningSweeps = new Set<string>();
 
 async function runLocalSweep(name: string, task: () => Promise<void>): Promise<void> {
+  if (isInstanceBlocked() && !isJobAllowedWhileBlocked(name)) return;
   if (runningSweeps.has(name)) return;
   runningSweeps.add(name);
   try {
+    await delay(defaultJitterMs(name));
     await task();
   } catch (error) {
     logger.error('Cron', `Erreur balayage ${name}:`, error);
@@ -214,6 +229,10 @@ export async function registerCrons(client: Client): Promise<void> {
     },
     'staff-warnings-expiration': expireStaffWarnings,
     'staff-blacklist-expiration': expireStaffBlacklist,
+    'staff-night-report': async () => {
+      const { sendNightReports } = await import('../services/staff/staffNightReport.js');
+      await sendNightReports(client);
+    },
     'activity-10min-snapshot': async () => {
       await runActivitySnapshot(client);
     },
@@ -323,11 +342,6 @@ export async function registerCrons(client: Client): Promise<void> {
       const { processExpiredListings } = await import('../services/economy/marketplaceService.js');
       await processExpiredListings();
     },
-    'quest-expiration': async () => {
-      logger.debug('Cron', 'Expiration des quêtes anciennes...');
-      const { expireOldProgress } = await import('../services/community/questService.js');
-      await expireOldProgress();
-    },
     'widget-refresh': async () => {
       logger.debug('Cron', 'Rafraîchissement des widgets staff...');
       const { refreshAllStaffWidgets } = await import('../services/integrations/widgetService.js');
@@ -427,6 +441,14 @@ export async function registerCrons(client: Client): Promise<void> {
       const { pruneSiteAnalytics } = await import('../services/site/siteAnalyticsService.js');
       await pruneSiteAnalytics();
     },
+    'wellbeing-cases-prune': async () => {
+      const { pruneClosedWellbeingCases } = await import('../services/staff/wellbeingRetention.js');
+      await pruneClosedWellbeingCases();
+    },
+    'wellbeing-reminders': async () => {
+      const { runWellbeingReminders } = await import('../services/staff/wellbeingReminders.js');
+      await runWellbeingReminders(client);
+    },
     'server-tag-roles-resync': () => resyncServerTagRoles(client),
     'server-tag-holders-snapshot': () => runTagHoldersSnapshot(client),
     'site-scheduled-publish': async () => {
@@ -480,7 +502,8 @@ export async function registerCrons(client: Client): Promise<void> {
       await runBoostSnapshots(client);
     },
     'warn-auto-archive': async () => {
-      const { runWarnAutoArchive } = await import('../services/moderation/sanctionArchiveService.js');
+      const { runWarnAutoArchive, purgeOldSanctionDeletions } = await import('../services/moderation/sanctionArchiveService.js');
+      await purgeOldSanctionDeletions();
       const archived = await runWarnAutoArchive();
       if (archived > 0) logger.info('Cron', `${archived} warn(s) archivé(s) automatiquement`);
     },
@@ -763,6 +786,22 @@ export async function registerCrons(client: Client): Promise<void> {
     }, 2000);
   });
 
+  // Cellule de suivi : relance des échéances de suivi et des dossiers critiques inactifs (toutes les heures, à 20).
+  cron.schedule('20 * * * *', async () => {
+    await runCronJob('wellbeing-reminders', async () => {
+      const { runWellbeingReminders } = await import('../services/staff/wellbeingReminders.js');
+      await runWellbeingReminders(client);
+    }, 2000);
+  });
+
+  // Cellule de suivi : suppression des dossiers fermés au-delà de la durée de conservation (03:58).
+  cron.schedule('58 3 * * *', async () => {
+    await runCronJob('wellbeing-cases-prune', async () => {
+      const { pruneClosedWellbeingCases } = await import('../services/staff/wellbeingRetention.js');
+      await pruneClosedWellbeingCases();
+    }, 2000);
+  });
+
   // 🌐 Frequentation des sites communautaires : purge au-dela de 180 jours (03:57).
   cron.schedule('57 3 * * *', async () => {
     await runCronJob('site-analytics-prune', async () => {
@@ -805,6 +844,17 @@ export async function registerCrons(client: Client): Promise<void> {
   // Hors file d'attente, volontairement : un job en file n'est traité que par
   // un seul processus par minute, qui ne voit que les serveurs de son shard.
   // Chaque processus balaie ici les siens.
+  // Rattrapage ponctuel : à lancer avec RESCAN_WORKFLOW_RIGHTS=1 pour désactiver
+  // les workflows enregistrés avant le contrôle des droits de leur auteur.
+  if (process.env.RESCAN_WORKFLOW_RIGHTS === '1') {
+    setTimeout(() => {
+      void runLocalSweep('workflow-rights-rescan', async () => {
+        const { rescanWorkflowActorRights } = await import('../services/features/workflow/workflowActorRescan.js');
+        await rescanWorkflowActorRights(client);
+      });
+    }, 30_000);
+  }
+
   cron.schedule('* * * * *', async () => {
     await runLocalSweep('workflow-resume', () => resumePendingExecutions(client));
   });
@@ -887,6 +937,15 @@ export async function registerCrons(client: Client): Promise<void> {
     }, 2000);
   });
 
+  // 📊 Agrégats analytics fins: purge au-delà de la plage affichable, par lots (tous les jours à 04:05)
+  cron.schedule('5 4 * * *', async () => {
+    await runCronJob('stats-retention-prune', async () => {
+      const { pruneOldStats } = await import('../services/analytics/statsRetentionService.js');
+      const deleted = await pruneOldStats();
+      if (deleted > 0) logger.info('Cron', `${deleted} ligne(s) d'agrégats analytics purgée(s)`);
+    }, 2000);
+  });
+
   // 🛡️ Kotbo × AegisAI: extraits à l'échéance de la rétention des logs, détections et agrégats anciens (tous les jours à 03:50)
   cron.schedule('50 3 * * *', async () => {
     await runCronJob('aegis-prune', async () => {
@@ -913,7 +972,8 @@ export async function registerCrons(client: Client): Promise<void> {
   // 📦 Sanctions: expiration automatique des warns (tous les jours à 05:30)
   cron.schedule('30 5 * * *', async () => {
     await runCronJob('warn-auto-archive', async () => {
-      const { runWarnAutoArchive } = await import('../services/moderation/sanctionArchiveService.js');
+      const { runWarnAutoArchive, purgeOldSanctionDeletions } = await import('../services/moderation/sanctionArchiveService.js');
+      await purgeOldSanctionDeletions();
       const archived = await runWarnAutoArchive();
       if (archived > 0) logger.info('Cron', `${archived} warn(s) archivé(s) automatiquement`);
     }, 3000);
@@ -923,6 +983,14 @@ export async function registerCrons(client: Client): Promise<void> {
   cron.schedule('0 12 * * *', async () => {
     await runCronJob('missing-reports-check', async () => {
       await checkMissingReports();
+    }, 2000);
+  }, { timezone: 'Europe/Paris' });
+
+  // 🌙 Rapport de la nuit dans le salon de logs du serveur staff (8h, heure de Paris)
+  cron.schedule('0 8 * * *', async () => {
+    await runCronJob('staff-night-report', async () => {
+      const { sendNightReports } = await import('../services/staff/staffNightReport.js');
+      await sendNightReports(client);
     }, 2000);
   }, { timezone: 'Europe/Paris' });
 
@@ -1185,14 +1253,6 @@ export async function registerCrons(client: Client): Promise<void> {
     }, 2000);
   });
 
-  // 📋 Quests: Expiration des quêtes quotidiennes à minuit
-  cron.schedule('0 0 * * *', async () => {
-    await runCronJob('quest-expiration', async () => {
-      const { expireOldProgress } = await import('../services/community/questService.js');
-      await expireOldProgress();
-    }, 2000);
-  }, { timezone: 'Europe/Paris' });
-
   // 🎨 Widget: Refresh des widgets staff toutes les 30 minutes
   cron.schedule('*/30 * * * *', async () => {
     await runCronJob('widget-refresh', async () => {
@@ -1250,6 +1310,14 @@ export async function registerCrons(client: Client): Promise<void> {
     .catch((err) => logger.error('Cron', 'Échec de la synchro des serveurs mis en avant :', err));
   cron.schedule('17 * * * *', syncFeatured);
   setTimeout(syncFeatured, 15_000);
+
+  // Publication des statistiques vers les annuaires de bots (Botillon, Top.gg, Discordium).
+  // Hors runCronJob pour garantir l'exécution sur le shard 0 qui agrège tous les shards.
+  const syncBotLists = () => isInstanceBlocked() ? Promise.resolve() : import('../services/integrations/botListStatsService.js')
+    .then(({ syncBotListStats }) => syncBotListStats(client))
+    .catch((err) => logger.error('Cron', 'Échec de la publication des stats botlists :', err));
+  cron.schedule('*/30 * * * *', syncBotLists);
+  setTimeout(syncBotLists, 20_000);
 
   logger.success('Cron', "Tous les jobs cron sont enregistrés (Suivi d'activité minute activé)");
 }

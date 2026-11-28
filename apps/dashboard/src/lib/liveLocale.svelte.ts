@@ -11,6 +11,7 @@
  */
 import { getLocale, locales, overwriteGetLocale, setLocale, type Locale } from './paraglide/runtime.js';
 import { fetchGuildLanguage } from './api/guild';
+import { syncKotboUiConfig } from './kotboUiBridge';
 import { authStore } from './stores/auth.svelte';
 import { botLocale } from './stores/botLocale.svelte';
 
@@ -45,14 +46,23 @@ class LiveLocaleStore {
     if (!locales.includes(lang as Locale) || lang === this.current) return;
     setLocale(lang as Locale, { reload: false });
     this.current = lang as Locale;
+    syncKotboUiConfig();
   }
 }
 
-let liveLocaleStore: LiveLocaleStore | null = null;
+// `var` et non `let` : userPreferences appelle applyLocale pendant le cycle
+// d'import, avant cette ligne. Un `let` serait encore en TDZ (ReferenceError).
+// eslint-disable-next-line no-var
+var liveLocaleStore: LiveLocaleStore | undefined;
 
 liveLocaleStore = new LiveLocaleStore();
 
 /** Aligne la langue sur la preference utilisateur et la memorise, sans rechargement. */
 export function applyLocale(lang: string): void {
-  liveLocaleStore?.apply(lang);
+  if (liveLocaleStore) {
+    liveLocaleStore.apply(lang);
+    return;
+  }
+  // Appel premature : on memorise via Paraglide, le store la relira a sa creation.
+  if (locales.includes(lang as Locale)) setLocale(lang as Locale, { reload: false });
 }

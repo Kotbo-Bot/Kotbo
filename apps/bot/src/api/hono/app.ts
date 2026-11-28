@@ -13,6 +13,9 @@ import { createPublicInviteRouter } from './routes/public/invite.js';
 import { createPublicStatsRouter } from './routes/public/stats.js';
 import { createPublicFunnelRouter } from './routes/public/funnel.js';
 import { createPublicWidgetDataRouter } from './routes/public/widgetData.js';
+import { createPublicEmbedWidgetsRouter } from './routes/public/embedWidgets.js';
+import { createPublicTicketsRouter } from './routes/public/publicTickets.js';
+import { createPublicShopRouter } from './routes/public/publicShop.js';
 import { createPublicPlanningCalendarRouter } from './routes/public/planningCalendar.js';
 import { createVerificationRouter } from './routes/verification.js';
 import { createChangelogRouter } from './routes/public/changelog.js';
@@ -38,6 +41,7 @@ import { createPublicRpgClansRouter } from './routes/public/publicRpgClans.js';
 import { createPublicFilesRouter } from './routes/public/publicFiles.js';
 import { createPublicFormsRouter } from './routes/public/publicForms.js';
 import { fail } from './dashboard/kit.js';
+import { INSTANCE_BLOCKED_MESSAGE, instanceBlockReason, isInstanceBlocked, isPathAllowedWhileBlocked } from '../../services/system/instanceBlock.js';
 
 /**
  * Crée et configure l'application Hono avec tous les middlewares et routes.
@@ -62,6 +66,16 @@ export function createHonoApp(client: Client): OpenAPIHono {
     logger.info('HonoAPI', `${c.req.method} ${c.req.path} → ${c.res.status} (${ms}ms)`);
   });
 
+  // Instance bloquée (sans bail ou bannie) : tout est fermé sauf la connexion et
+  // ce qu'il faut au dashboard pour afficher le motif (voir instanceBlock.ts).
+  // Un 403 et non un 503 : le dashboard lirait un 503 comme une panne.
+  app.use('*', async (c, next) => {
+    if (isInstanceBlocked() && !isPathAllowedWhileBlocked(c.req.path)) {
+      return c.json({ error: INSTANCE_BLOCKED_MESSAGE, code: 'instance_blocked', reason: instanceBlockReason() }, 403);
+    }
+    await next();
+  });
+
   // ---------------------------------------------------------------------------
   // Routes
   // ---------------------------------------------------------------------------
@@ -81,6 +95,9 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.route('/', createPublicStatsRouter(client));
   app.route('/', createPublicFunnelRouter());
   app.route('/', createPublicWidgetDataRouter(client));
+  app.route('/', createPublicEmbedWidgetsRouter(client));
+  app.route('/', createPublicTicketsRouter(client));
+  app.route('/', createPublicShopRouter(client));
   app.route('/', createPublicPlanningCalendarRouter(client));
   app.route('/', createVerificationRouter(client));
   app.route('/', createChangelogRouter());

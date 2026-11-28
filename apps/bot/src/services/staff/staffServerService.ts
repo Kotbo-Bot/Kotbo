@@ -12,6 +12,7 @@ import {
 } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { resolveLogChannel } from '../../utils/logChannel.js';
 import { COLORS } from '../../utils/embeds.js';
 import { cache } from '../../utils/cache.js';
@@ -150,11 +151,12 @@ export async function isStaffServerGuild(guildId: string): Promise<boolean> {
 
 // ── Notifications cross-serveur vers le serveur staff ──────
 
-export type StaffNotifyKind = 'modlog' | 'sanctionReport' | 'recruitment' | 'offboarding' | 'onboardingInvite';
+export type StaffNotifyKind = 'modlog' | 'sanctionReport' | 'internalReport' | 'recruitment' | 'offboarding' | 'onboardingInvite';
 
 const NOTIFY_KIND_TO_FIELD: Record<StaffNotifyKind, keyof StaffServerLink> = {
   modlog: 'modlogMirrorChannelId',
   sanctionReport: 'sanctionReportChannelId',
+  internalReport: 'internalReportChannelId',
   recruitment: 'recruitmentAlertChannelId',
   offboarding: 'offboardingAlertChannelId',
   onboardingInvite: 'onboardingInviteChannelId',
@@ -216,6 +218,27 @@ export async function mirrorModlogToStaffServer(
   const mirrored = EmbedBuilder.from(embed.toJSON()).setFooter({ text: `Depuis ${mainGuildName}` });
 
   await channel.send({ embeds: [mirrored], allowedMentions: { parse: [] } }).catch(() => null);
+}
+
+/** Copie un rapport interne sur le salon dédié du serveur staff lié (rien si pas de lien ou de salon). */
+export async function mirrorInternalReportToStaffServer(
+  client: Client,
+  mainGuildId: string,
+  report: { title?: string | null; category: string; content: string; targetName: string; authorName: string },
+): Promise<void> {
+  const channel = await getStaffServerNotifyChannel(client, mainGuildId, 'internalReport');
+  if (!channel) return;
+
+  const mainGuildName = client.guilds.cache.get(mainGuildId)?.name ?? mainGuildId;
+  const embed = new EmbedBuilder()
+    .setTitle(`🗂️ Rapport interne · ${report.targetName}`)
+    .setDescription(`${report.title ? `**${report.title}**\n` : ''}${report.content}`.slice(0, 4000))
+    .setColor(COLORS.warning)
+    .addFields({ name: 'Catégorie', value: report.category, inline: true }, { name: 'Auteur', value: report.authorName, inline: true })
+    .setFooter({ text: `Depuis ${mainGuildName}` })
+    .setTimestamp();
+
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
 }
 
 export async function listStaffServerLinks(guildId: string): Promise<StaffServerLinkWithMappings[]> {
@@ -605,7 +628,7 @@ async function applyRoleSync(
 
   for (const roleId of rolesToAdd) {
     const role = targetMember.guild.roles.cache.get(roleId);
-    if (role && !targetMember.roles.cache.has(roleId)) {
+    if (role && isAutoGrantableRole(role) && !targetMember.roles.cache.has(roleId)) {
       await targetMember.roles.add(role, 'Kotbo StaffServer: Sync automatique').catch((err) =>
         logger.warn(TAG, `Impossible d'ajouter le rôle ${roleId} à ${targetMember.user.tag}`, err),
       );
@@ -652,7 +675,7 @@ async function applySimpleStaffRole(
     const simpleRole = destGuild.roles.cache.get(link.simpleStaffRoleId);
     if (!simpleRole) return;
 
-    if (hasAnyStaffRole && !targetMember.roles.cache.has(simpleRole.id)) {
+    if (hasAnyStaffRole && isAutoGrantableRole(simpleRole) && !targetMember.roles.cache.has(simpleRole.id)) {
       await targetMember.roles.add(simpleRole, 'Kotbo StaffServer: Ajout rôle staff simple').catch(() => null);
     } else if (!hasAnyStaffRole && targetMember.roles.cache.has(simpleRole.id)) {
       await targetMember.roles.remove(simpleRole, 'Kotbo StaffServer: Retrait rôle staff simple').catch(() => null);
@@ -819,7 +842,7 @@ export async function syncMemberOnJoin(
 
         if (otherMember.roles.cache.has(sourceRoleId)) {
           const role = member.guild.roles.cache.get(targetRoleId);
-          if (role && !member.roles.cache.has(targetRoleId)) {
+          if (role && isAutoGrantableRole(role) && !member.roles.cache.has(targetRoleId)) {
             await member.roles.add(role, 'Kotbo StaffServer: Sync à l\'arrivée').catch((err) =>
               logger.warn(TAG, `Impossible d'ajouter le rôle ${targetRoleId} à ${member.user.tag} à l'arrivée`, err),
             );
@@ -836,7 +859,7 @@ export async function syncMemberOnJoin(
 
         if (hasAnyStaffRole) {
           const simpleRole = member.guild.roles.cache.get(link.simpleStaffRoleId);
-          if (simpleRole && !member.roles.cache.has(simpleRole.id)) {
+          if (simpleRole && isAutoGrantableRole(simpleRole) && !member.roles.cache.has(simpleRole.id)) {
             await member.roles.add(simpleRole, 'Kotbo StaffServer: Rôle staff simple à l\'arrivée').catch(() => null);
           }
         }
@@ -907,7 +930,7 @@ export async function fullSyncStaffRoles(linkId: string, client: Client): Promis
 
         if (hasSourceRole && !hasTargetRole) {
           const role = targetGuild.roles.cache.get(targetRoleId);
-          if (role) {
+          if (role && isAutoGrantableRole(role)) {
             await targetMember.roles.add(role, 'Kotbo StaffServer: Sync complète');
             synced++;
           }
@@ -926,7 +949,7 @@ export async function fullSyncStaffRoles(linkId: string, client: Client): Promis
         const simpleRole = targetGuild.roles.cache.get(link.simpleStaffRoleId);
 
         if (simpleRole) {
-          if (hasAnyStaffRole && !targetMember.roles.cache.has(simpleRole.id)) {
+          if (hasAnyStaffRole && isAutoGrantableRole(simpleRole) && !targetMember.roles.cache.has(simpleRole.id)) {
             await targetMember.roles.add(simpleRole, 'Kotbo StaffServer: Sync complète');
             synced++;
           } else if (!hasAnyStaffRole && targetMember.roles.cache.has(simpleRole.id)) {

@@ -14,13 +14,17 @@ import { type McpToolContext, SNOWFLAKE, err, ok, resolveMember, toolError } fro
 import { RPG_ITEM_RARITIES, RPG_ITEM_TYPES, type RpgItemPayload } from '@kotbo/contracts';
 import { saveGuildShopItem } from '../../../services/features/rpg/rpgShopItemService.js';
 import { ANNOUNCE_MODE_VALUES, updateEconomySettings } from '../../../services/features/rpg/rpgEconomyConfigService.js';
+import { DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE } from '@kotbo/shared';
 import { RAID_TEAM_MODES } from '../../../services/features/rpg/rpgRaidPolicy.js';
 import { FIRST_KILL_ANNOUNCE_MODES } from '../../../services/features/rpg/rpgBestiaryPolicy.js';
 import { setGamblingState } from '../../../services/features/gamblingCommandsService.js';
 import { GAMBLING_COMMANDS, type GamblingCommand } from '../../../utils/commandAccess.js';
+import { CELL_ROLE_REFUSAL, cellRoleIds } from '../../../services/staff/wellbeingRoles.js';
 
 const nonNegative = z.number().int().min(0);
 const announceMode = z.enum(ANNOUNCE_MODE_VALUES);
+
+const rewardAmount = z.number().int().min(ECONOMY_REWARD_RANGE.min).max(ECONOMY_REWARD_RANGE.max);
 
 /** Mêmes noms et mêmes bornes de saisie que la page Économie du dashboard. */
 const economySettingsSchema = z.object({
@@ -31,9 +35,14 @@ const economySettingsSchema = z.object({
   currencyName: z.string().min(1),
   currencyEmoji: z.string().min(1),
   currencyIcon: z.string().nullable(),
-  dailyRewardMin: nonNegative,
-  dailyRewardMax: nonNegative,
-  dailyCooldownHour: nonNegative,
+  dailyRewardMin: rewardAmount,
+  dailyRewardMax: rewardAmount,
+  dailyCooldownHour: z.number().int().min(DAILY_COOLDOWN_HOURS_RANGE.min).max(DAILY_COOLDOWN_HOURS_RANGE.max).describe('Délai entre deux /daily, en heures'),
+  workRewardMin: rewardAmount.describe('Salaire minimal de /travailler, avant le bonus de niveau'),
+  workRewardMax: rewardAmount.describe('Salaire maximal de /travailler, avant le bonus de niveau'),
+  workLevelBonus: z.number().int().min(WORK_LEVEL_BONUS_RANGE.min).max(WORK_LEVEL_BONUS_RANGE.max).describe('Pièces ajoutées au salaire par niveau RPG du membre'),
+  workCooldownMin: z.number().int().min(WORK_COOLDOWN_MINUTES_RANGE.min).max(WORK_COOLDOWN_MINUTES_RANGE.max).describe('Délai entre deux /travailler, en minutes'),
+  workXpReward: z.number().int().min(WORK_XP_RANGE.min).max(WORK_XP_RANGE.max).describe('XP RPG gagnée à chaque /travailler'),
   adventureCooldownMin: nonNegative,
   fightCooldownSec: nonNegative.describe('Délai entre deux combats de monstres, en secondes (0 = aucun)'),
   bossCooldownMin: nonNegative.describe('Délai entre deux boss, même différents, en minutes (0 = enchaînement libre)'),
@@ -80,6 +89,32 @@ const economySettingsSchema = z.object({
   raidChannelId: z.string().nullable(),
   raidRoleId: z.string().nullable(),
 }).partial();
+
+/** Couleurs du style holographique de Discord (valeurs fixes imposées par l'API). */
+const HOLOGRAPHIC = { primaryColor: 11127295, secondaryColor: 16759788, tertiaryColor: 16761760 } as const;
+
+const ROLE_STYLE_SCHEMA = {
+  gradient_end_color: z.string().regex(/^#?[0-9a-fA-F]{6}$/).optional().describe("Couleur d'arrivée du dégradé (hex). Combinée à `color` (départ). Serveur boost niveau 3."),
+  holographic: z.boolean().optional().describe('Style holographique (remplace les couleurs). Serveur boost niveau 3.'),
+  icon_url: z.string().url().startsWith('https://').optional().describe("Icône du rôle : URL https d'une image. Serveur boost niveau 2."),
+  unicode_emoji: z.string().max(32).optional().describe('Icône du rôle : emoji Unicode (alternative à icon_url).'),
+};
+
+type RoleStyleInput = { color?: string; gradient_end_color?: string; holographic?: boolean; icon_url?: string; unicode_emoji?: string };
+
+/** Options discord.js du style d'un rôle ; undefined pour ce qui n'est pas demandé. */
+function roleStyleOptions(input: RoleStyleInput) {
+  const colors = input.holographic
+    ? { ...HOLOGRAPHIC }
+    : input.gradient_end_color
+      ? { primaryColor: (input.color ?? '#99AAB5') as `#${string}`, secondaryColor: (input.gradient_end_color.startsWith('#') ? input.gradient_end_color : `#${input.gradient_end_color}`) as `#${string}` }
+      : undefined;
+  return {
+    ...(colors ? { colors } : {}),
+    ...(input.icon_url ? { icon: input.icon_url } : {}),
+    ...(input.unicode_emoji ? { unicodeEmoji: input.unicode_emoji } : {}),
+  };
+}
 
 export function registerWriteMembersNewTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
@@ -145,6 +180,8 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
         }
 
         if (resolvedRoles.length === 0) return err('Aucun rôle valide trouvé');
+        const cellRoles = await cellRoleIds(guildId);
+        if (resolvedRoles.some((role) => cellRoles.has(role.id))) return err(CELL_ROLE_REFUSAL);
 
         try {
           if (action === 'add') {
@@ -733,8 +770,8 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
         inputSchema: {
           currency_name: z.string().optional().describe('Nom de la monnaie (ex: "Kotcoins")'),
           currency_emoji: z.string().optional().describe('Emoji de la monnaie'),
-          daily_min: z.number().int().min(0).optional(),
-          daily_max: z.number().int().min(0).optional(),
+          daily_min: rewardAmount.optional(),
+          daily_max: rewardAmount.optional(),
           max_energy: z.number().int().min(1).optional(),
           energy_recovery_per_hour: z.number().int().min(0).optional(),
           settings: economySettingsSchema.optional().describe('Réglages complets, mêmes noms que le dashboard'),
@@ -937,7 +974,7 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ name, color, hoist, mentionable, permissions, reason, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ name, color, hoist, mentionable, permissions, gradient_end_color, holographic, icon_url, unicode_emoji, reason, key_name }) => {
         try {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
@@ -981,9 +1018,12 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
             }
           }
 
+          const style = roleStyleOptions({ color, gradient_end_color, holographic, icon_url, unicode_emoji });
           const role = await guild.roles.create({
             name,
-            color: color || undefined,
+            // Avec `colors`, la couleur simple est redondante et refusée par Discord.
+            ...(style.colors ? {} : { color: color || undefined }),
+            ...style,
             hoist: hoist ?? false,
             mentionable: mentionable ?? false,
             permissions: permBits !== undefined ? permBits : undefined,
@@ -1008,12 +1048,13 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
           color: z.string().optional().describe('Nouvelle couleur hexadécimale (ex: "#00FF00")'),
           hoist: z.boolean().optional().describe('Afficher les membres ayant ce rôle séparément'),
           mentionable: z.boolean().optional().describe('Rendre le rôle mentionnable'),
+          ...ROLE_STYLE_SCHEMA,
           reason: z.string().optional().describe('Raison de la modification'),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ role, name, color, hoist, mentionable, reason, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ role, name, color, hoist, mentionable, gradient_end_color, holographic, icon_url, unicode_emoji, reason, key_name }) => {
         try {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
@@ -1025,9 +1066,11 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
 
           if (!discordRole) return err(`Rôle « ${role} » introuvable`);
 
+          const style = roleStyleOptions({ color, gradient_end_color, holographic, icon_url, unicode_emoji });
           const updated = await discordRole.edit({
             name: name !== undefined ? name : undefined,
-            color: color !== undefined ? color : undefined,
+            ...(style.colors ? {} : { color: color !== undefined ? color : undefined }),
+            ...style,
             hoist: hoist !== undefined ? hoist : undefined,
             mentionable: mentionable !== undefined ? mentionable : undefined,
             reason: reason || 'Modifié via MCP',

@@ -12,6 +12,15 @@ import {
   projectProgressionBlacklist,
   type GdprSource,
 } from './gdprProjections.js';
+import { openNote, openProfileNote } from '../staff/wellbeingCrypto.js';
+
+type StoredProfileNote = { profileId: string; content: string; sensitive: boolean; createdAt: Date; expiresAt: Date; extendedAt: Date | null };
+
+/** Note de fiche remise à la personne qu'elle concerne : le texte et ses dates, sans qui l'a écrite ni prolongée. */
+export const projectProfileNote = (record: Record<string, unknown>): unknown => {
+  const { content, sensitive, expiresAt, createdAt, extendedAt } = openProfileNote(record as unknown as StoredProfileNote);
+  return { content, sensitive, createdAt, expiresAt, extendedAt: extendedAt ?? null };
+};
 
 /**
  * Service d'export RGPD (droit d'accès / portabilité).
@@ -114,6 +123,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'seasonBaseline', label: 'XP au début des saisons', model: 'seasonBaseline', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberDailyStat', label: 'Statistiques quotidiennes', model: 'memberDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'boostEvent', label: 'Boosts du serveur', model: 'boostEvent', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'moderation', key: 'discordAutoModEvent', label: "Événements de l'automod Discord", model: 'discordAutoModEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'tagAutomodEvent', label: "Événements de l'automod des tags", model: 'tagAutomodEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'dashboardCommandUsage', label: 'Usage des commandes dashboard', model: 'dashboardCommandUsage', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'dashboardUserSettings', label: 'Préférences dashboard', model: 'dashboardUserSettings', where: ({ discordId }) => ({ userId: discordId }) },
@@ -150,6 +160,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'moderation', key: 'aegisMemberDailyStat', label: 'Statistiques Aegis', model: 'aegisMemberDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'banHygieneRecord', label: 'Suivi des bannissements', model: 'banHygieneRecord', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'memberJail', label: "Mises à l'isolement", model: 'memberJail', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'moderation', key: 'visionBlock', label: "Images bloquées par Kotbo Vision", model: 'visionBlock', where: ({ discordId }) => ({ authorId: discordId }) },
   { category: 'moderation', key: 'visionReview', label: "Analyses d'images", model: 'visionReview', where: ({ discordId }) => ({ authorId: discordId }) },
   { category: 'moderation', key: 'inviteApprovalRequest', label: "Demandes d'approbation d'invitation", model: 'inviteApprovalRequest', where: ({ discordId }) => ({ creatorId: discordId }) },
   { category: 'moderation', key: 'memberReport', label: 'Signalements', model: 'memberReport', where: ({ discordId }) => ({ OR: [{ reporterId: discordId }, { targetId: discordId }] }), project: projectMemberReport },
@@ -232,6 +243,8 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'engagement', key: 'rankedSeasonEntry', label: 'Saisons classées', model: 'rankedSeasonEntry', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'funCountingPlayer', label: 'Jeu du comptage', model: 'funCountingPlayer', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'broadcastPollVote', label: 'Votes aux sondages diffusés', model: 'broadcastPollVote', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'engagement', key: 'feedback', label: 'Retours envoyés depuis le dashboard', model: 'feedback', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'engagement', key: 'feedbackMessage', label: 'Réponses dans les retours', model: 'feedbackMessage', where: ({ discordId }) => ({ authorId: discordId }) },
   { category: 'engagement', key: 'broadcastFeedback', label: 'Avis laissés sur les annonces diffusées', model: 'broadcastFeedback', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'eventQuizResponse', label: 'Réponses aux quiz', model: 'eventQuizResponse', where: ({ discordId }) => ({ participant: { userId: discordId } }) },
   { category: 'engagement', key: 'eventCtfSolve', label: 'Épreuves CTF résolues', model: 'eventCtfSolve', where: ({ discordId }) => ({ participant: { userId: discordId } }) },
@@ -240,12 +253,14 @@ const STATIC_SOURCES: GdprSource[] = [
 
   // ── Tickets & support ──────────────────────────────────────────
   { category: 'tickets', key: 'ticket', label: 'Tickets', model: 'ticket', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'tickets', key: 'ticketWebMessage', label: 'Messages web/e-mail de tickets', model: 'ticketWebMessage', where: ({ discordId }) => ({ authorId: discordId }) },
   { category: 'tickets', key: 'ticketBlacklist', label: 'Exclusions des tickets', model: 'ticketBlacklist', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'tickets', key: 'siteTicketLink', label: 'Tickets ouverts depuis le site', model: 'siteTicketLink', where: ({ discordId }) => ({ userId: discordId }) },
 
   // ── Staff ──────────────────────────────────────────────────────
   // Les tables staff référencent selon les cas l'ID Discord ou l'ID cuid du
   // StaffMember. On interroge donc l'ensemble des identifiants connus.
+  { category: 'staff', key: 'dashboardFeatureUserAccess', label: 'Accès au dashboard accordés à titre personnel', model: 'dashboardFeatureUserAccess', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'staff', key: 'staffMember', label: 'Fiches staff', model: 'staffMember', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'staff', key: 'staffActivity', label: 'Activité staff', model: 'staffActivity', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffVoiceSession', label: 'Sessions vocales staff', model: 'staffVoiceSession', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
@@ -268,6 +283,18 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'staff', key: 'staffManagerNote', label: 'Notes de suivi', model: 'staffManagerNote', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffPollVote', label: 'Votes aux sondages staff', model: 'staffPollVote', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffProcedureRead', label: 'Lectures de procédures', model: 'staffProcedureRead', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
+  // Droit d'accès : ce que la cellule a noté sur la personne, avec ses dates
+  // d'écriture et d'effacement. Ni l'auteur ni le motif d'une prolongation,
+  // qui disent qui l'a suivie (article 15 § 4).
+  { category: 'staff', key: 'wellbeingProfileNote', label: 'Notes de fiche cellule de suivi vous concernant', model: 'wellbeingProfileNote', where: ({ discordId }) => ({ profile: { subjectUserId: discordId } }), project: projectProfileNote },
+  // Notes écrites sur d'autres : leur texte concerne la personne suivie, seule la trace sort.
+  { category: 'staff', key: 'wellbeingProfileNoteAuthored', label: 'Notes de fiche cellule de suivi écrites', model: 'wellbeingProfileNote', where: ({ discordId }) => ({ authorId: discordId }), project: (record) => ({ id: record.id, createdAt: record.createdAt, expiresAt: record.expiresAt }) },
+  { category: 'staff', key: 'wellbeingCaseNote', label: 'Notes cellule de suivi', model: 'wellbeingCaseNote', where: ({ discordId }) => ({ authorId: discordId }), project: (record) => openNote(record as unknown as { caseId: string; content: string }) },
+
+  // Messages envoyés à un signaleur : leur texte concerne le dossier, seule la trace sort.
+  { category: 'staff', key: 'wellbeingReporterMessage', label: 'Messages écrits à un signaleur', model: 'wellbeingReporterMessage', where: ({ discordId }) => ({ authorId: discordId }), project: (record) => ({ id: record.id, createdAt: record.createdAt }) },
+  // Messages de la personne repérés par la veille : sans qui les a traités ni le dossier ouvert (article 15 § 4).
+  { category: 'staff', key: 'wellbeingDistressSignal', label: 'Messages signalés à la cellule de suivi', model: 'wellbeingDistressSignal', where: ({ discordId }) => ({ userId: discordId }), project: ({ id, guildId, channelId, messageId, createdAt, handledAt, outcome }) => ({ id, guildId, channelId, messageId, createdAt, handledAt, outcome }) },
 
   // ── Système ────────────────────────────────────────────────────
   { category: 'system', key: 'scheduledTask', label: 'Tâches planifiées', model: 'scheduledTask', where: ({ discordId }) => ({ targetId: discordId }) },
@@ -277,6 +304,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'system', key: 'mcpApiKey', label: 'Clés MCP', model: 'mcpApiKey', where: ({ discordId }) => ({ ownerId: discordId }), project: projectMcpApiKey },
   { category: 'system', key: 'workflowTemporaryRole', label: 'Rôles temporaires des workflows', model: 'workflowTemporaryRole', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'system', key: 'workflowMemberRun', label: 'Passages dans les workflows', model: 'workflowMemberRun', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'system', key: 'guildNetwork', label: 'Réseaux multi-serveurs possédés', model: 'guildNetwork', where: ({ discordId }) => ({ ownerUserId: discordId }) },
 ];
 
 /**

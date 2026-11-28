@@ -23,6 +23,7 @@ import {
 import type { TagAutomodConfig, TagAutomodRule } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import { extractPrimaryGuildTag, guildIconUrl } from '../../core/serverTagService.js';
 import { applyAutoSanction, autoSanctionLabel, formatMinutes } from '../autoSanction.js';
@@ -119,12 +120,12 @@ const TRIGGER_LABELS: Record<BotLocale, Record<TagTrigger, string>> = {
   fr: {
     JOIN: 'Arrivée', TAG_CHANGE: 'Changement de tag', RESCAN: 'Analyse du serveur', WAVE: 'Vague d\'arrivées',
     NEW_ACCOUNT: 'Compte récent', MASS_ADOPT: 'Adoption en masse', IMPERSONATION: 'Imitation du tag du serveur',
-    SHARED_LIST: 'Liste partagée Kotbo', ALLOWLIST: 'Tag hors liste blanche', ESCALATION: 'Escalade',
+    SHARED_LIST: 'Liste partagée Kotbo', PRESET_LIST: 'Liste prédéfinie Kotbo', ALLOWLIST: 'Tag hors liste blanche', ESCALATION: 'Escalade',
   },
   en: {
     JOIN: 'Join', TAG_CHANGE: 'Tag change', RESCAN: 'Server scan', WAVE: 'Join wave',
     NEW_ACCOUNT: 'New account', MASS_ADOPT: 'Mass adoption', IMPERSONATION: 'Server tag impersonation',
-    SHARED_LIST: 'Kotbo shared list', ALLOWLIST: 'Tag outside the allowlist', ESCALATION: 'Escalation',
+    SHARED_LIST: 'Kotbo shared list', PRESET_LIST: 'Kotbo predefined list', ALLOWLIST: 'Tag outside the allowlist', ESCALATION: 'Escalation',
   },
 };
 
@@ -296,10 +297,14 @@ export async function applyTagHit(
           if (await recentTicketExists(guild.id, member.id)) status = 'SKIPPED';
           else await openTagTicket(member, t.ticketReason(tagText), renderTagMessage(hit.message || t.defaultTicket, vars));
           break;
-        case 'ROLE':
-          if (!hit.roleId) status = 'FAILED';
-          else await member.roles.add(hit.roleId, t.reason(label, tagText));
+        case 'ROLE': {
+          // Le bot ne distribue pas un rôle Administrateur, géré ou placé au-dessus
+          // de lui : une règle ne contourne pas l'Admin Lock par ce biais.
+          const role = hit.roleId ? guild.roles.cache.get(hit.roleId) : null;
+          if (!role || role.managed || !role.editable || !isAutoGrantableRole(role)) status = 'FAILED';
+          else await member.roles.add(role, t.reason(label, tagText));
           break;
+        }
         default: {
           const result = await applyAutoSanction({
             client: member.client,

@@ -163,7 +163,7 @@
         <div class="flex items-start gap-3 p-4">
           <button
             type="button"
-            onclick={() => { rule.selected = !rule.selected; celebrateStep(); }}
+            onclick={() => { rule.selected = !rule.selected }}
             aria-pressed={rule.selected}
             aria-label={rule.selected ? m.onb_rules_remove_aria({ title: rule.title }) : m.onb_rules_add_aria({ title: rule.title })}
             class="mt-0.5 w-5 h-5 shrink-0 rounded-md border flex items-center justify-center transition-colors
@@ -242,7 +242,7 @@
     <button
       type="button"
       onclick={skip}
-      class="text-body-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+      class="btn btn-ghost"
     >
       {m.obx_skip()}
     </button>
@@ -250,7 +250,7 @@
       type="button"
       onclick={apply}
       disabled={onboardingData.busy || incomplete}
-      class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40"
+      class="btn btn-primary"
     >
       {#if onboardingData.busy}
         {m.onb_rules_publishing()}

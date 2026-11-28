@@ -24,8 +24,10 @@ import { logger } from '../../utils/logger.js';
 import { getKnownGuildNames, guildNameCache } from '../core/serverTagService.js';
 import {
   ANALYTICS_DIMENSIONS,
-  ONBOARDING_STEPS,
+  ONBOARDING_FUNNEL_STEPS,
+  funnelStepOf,
   SIZE_BUCKETS,
+  normalizeInviteContent,
   normalizePlanKey,
   planForMemberCount,
   sizeBucketFor,
@@ -173,14 +175,34 @@ async function computeFunnelCounts(from: Date, to: Date): Promise<{
       select: { step: true, source: true, content: true, metadata: true, occurredAt: true, visitorId: true, guildId: true },
     }).catch(() => []);
 
+    const unresolvedGuildIds = Array.from(
+      new Set(
+        events
+          .filter((ev) => (ev.step === 'bot_joined' || ev.step === 'first_payment') && ev.guildId && (!ev.source || !ev.content))
+          .map((ev) => ev.guildId!),
+      ),
+    );
+    const lifecycleAttr = new Map<string, { source: string | null; content: string | null }>();
+    if (unresolvedGuildIds.length > 0) {
+      const rows = await prisma.guildLifecycle.findMany({
+        where: { guildId: { in: unresolvedGuildIds } },
+        select: { guildId: true, source: true, content: true },
+      }).catch(() => []);
+      for (const row of rows) {
+        lifecycleAttr.set(row.guildId, { source: row.source, content: row.content });
+      }
+    }
+
     for (const ev of events) {
       const currentCount = counts.get(ev.step);
       if (currentCount !== undefined) {
         counts.set(ev.step, currentCount + 1);
       }
 
-      if (ev.source) {
-        const src = ev.source;
+      const lc = ev.guildId ? lifecycleAttr.get(ev.guildId) : undefined;
+      const src = ev.source ?? (ev.step === 'bot_joined' || ev.step === 'first_payment' ? lc?.source ?? null : null);
+
+      if (src) {
         if (!sourceMap.has(src)) sourceMap.set(src, { visits: 0, joins: 0, paid: 0 });
         const sm = sourceMap.get(src)!;
         if (ev.step === 'site_visit') sm.visits += 1;
@@ -188,13 +210,16 @@ async function computeFunnelCounts(from: Date, to: Date): Promise<{
         if (ev.step === 'first_payment') sm.paid += 1;
       }
 
-      if (ev.content) {
-        const cnt = ev.content;
-        if (!contentMap.has(cnt)) contentMap.set(cnt, { clicks: 0, joins: 0, paid: 0 });
-        const cm = contentMap.get(cnt)!;
-        if (ev.step === 'invite_clicked') cm.clicks += 1;
-        if (ev.step === 'bot_joined') cm.joins += 1;
-        if (ev.step === 'first_payment') cm.paid += 1;
+      if (ev.step === 'invite_clicked' || ev.step === 'bot_joined' || ev.step === 'first_payment') {
+        const rawCnt = ev.content ?? (ev.step !== 'invite_clicked' ? lc?.content ?? null : null);
+        const cnt = normalizeInviteContent(rawCnt);
+        if (cnt) {
+          if (!contentMap.has(cnt)) contentMap.set(cnt, { clicks: 0, joins: 0, paid: 0 });
+          const cm = contentMap.get(cnt)!;
+          if (ev.step === 'invite_clicked') cm.clicks += 1;
+          if (ev.step === 'bot_joined') cm.joins += 1;
+          if (ev.step === 'first_payment') cm.paid += 1;
+        }
       }
     }
 
@@ -374,7 +399,8 @@ const STEP_TRACK_MAP: Record<string, string | null> = {
 };
 
 function isStepEligible(step: OnboardingStep, serverKind: string | null, tracks: string[]): boolean {
-  if (step === 'migration-bots' || step === 'migration-findings') {
+  // La reprise (`kind` compris) n'est proposée qu'à un serveur déjà en place.
+  if (step === 'kind' || step === 'migration-bots' || step === 'migration-findings') {
     return serverKind === 'existing';
   }
   const requiredTrack = STEP_TRACK_MAP[step];
@@ -419,18 +445,18 @@ export async function getOnboardingFunnelStats(options: {
   const backtrackCounts = new Map<string, number>();
   for (const ev of backEvents) {
     const meta = ev.metadata as { from?: string; step?: string } | null;
-    const fromStep = meta?.from;
+    const fromStep = meta?.from ? funnelStepOf(meta.from) : undefined;
     if (fromStep) {
       backtrackCounts.set(fromStep, (backtrackCounts.get(fromStep) || 0) + 1);
     }
   }
 
   const stepDurations = new Map<string, number[]>();
-  for (const s of ONBOARDING_STEPS) {
+  for (const s of ONBOARDING_FUNNEL_STEPS) {
     stepDurations.set(s, []);
   }
 
-  const stepsData: OnboardingStepStats[] = ONBOARDING_STEPS.map((step) => {
+  const stepsData: OnboardingStepStats[] = ONBOARDING_FUNNEL_STEPS.map((step) => {
     let eligible = 0;
     let reached = 0;
     let dropOffCount = 0;
@@ -440,10 +466,10 @@ export async function getOnboardingFunnelStats(options: {
       if (eligibleForGuild) {
         eligible += 1;
         const stepsObj = (g.onboardingSteps as Record<string, string> | null) ?? {};
-        if (stepsObj[step]) {
+        if (Object.keys(stepsObj).some((seen) => funnelStepOf(seen) === step)) {
           reached += 1;
         }
-        if (g.onboardingLastStep === step && !g.onboardingCompletedAt) {
+        if (g.onboardingLastStep && funnelStepOf(g.onboardingLastStep) === step && !g.onboardingCompletedAt) {
           dropOffCount += 1;
         }
       }

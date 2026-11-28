@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { trackGhostSignal } from './services/analytics/ghostActivityTracker.js';
 import { recordModuleExecution, wasModuleExecutionTracked } from './services/analytics/moduleUsageBuffer.js';
 import { commandLabel, recordCommandUsage } from './services/analytics/commandStatsService.js';
+import { WELLBEING_COMMAND } from './services/staff/wellbeingAccessPolicy.js';
+import { INSTANCE_BLOCKED_MESSAGE, isInstanceBlocked, shouldDeliverEvent } from './services/system/instanceBlock.js';
 import dotenv from 'dotenv';
 import path from 'path';
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
@@ -14,6 +16,7 @@ import {
   Partials,
   Collection,
   Events,
+  Options,
   ActivityType,
   ApplicationCommandType,
   MessageFlags,
@@ -29,9 +32,10 @@ import { ensureDashboardSchemaPatches } from './utils/schemaPatches.js';
 import { parseInstanceIdFromArgs, setCurrentInstance, getCurrentInstance, isWhiteLabelInstance } from './utils/instanceContext.js';
 import { loadAllInstances, getInstanceById, getDefaultInstance } from './utils/instanceResolver.js';
 import { customBotOnlyGuild, servesGuild, startGuildOwnershipSync } from './utils/guildOwnership.js';
+import { startGlobalFlagsSync } from './utils/globalFlags.js';
 import { presenceFrom } from './services/system/customBotProfile.js';
 import { queueAuditLog } from './utils/auditLogger.js';
-import { replyOrFollowUp } from './utils/interactionResponses.js';
+import { notifyInteractionFailure, replyOrFollowUp } from './utils/interactionResponses.js';
 import { interactionFailureMessage } from './utils/failureKind.js';
 import { registerCrons } from './events/crons.js';
 import {
@@ -40,7 +44,7 @@ import {
   handleModalSubmit,
 } from './handlers/interactionHandler.js';
 import prisma from './utils/db.js';
-import { trackAcquisitionStep } from './services/analytics/acquisitionService.js';
+import { consumeGuildAttribution, trackAcquisitionStep } from './services/analytics/acquisitionService.js';
 import { successEmbed } from './utils/embeds.js';
 import { loadApplicationEmojis } from './utils/emojis.js';
 import { getCachedDashboardSettings, cache } from './utils/cache.js';
@@ -100,6 +104,7 @@ import { registerAnalyticsBusSubscribers } from './modules/analytics.module.js';
 import { registerWorkflowBusSubscribers } from './modules/workflow.module.js';
 import { registerOutgoingWebhookSubscribers } from './services/integrations/outgoingWebhookService.js';
 import { registerLevelingBusSubscribers } from './modules/leveling.module.js';
+import { registerQuestsBusSubscribers } from './modules/quests.module.js';
 import { registerRankedBusSubscribers } from './modules/ranked.module.js';
 import { registerAutoModBusSubscribers } from './modules/autoMod.module.js';
 import { registerAegisModule } from './modules/aegis.module.js';
@@ -108,6 +113,8 @@ import { registerAutoThreadBusSubscribers } from './modules/autoThread.module.js
 import { registerStickyMessageBusSubscribers } from './modules/stickyMessage.module.js';
 import { registerWelcomeGoodbyeBusSubscribers } from './modules/welcomeGoodbye.module.js';
 import { registerModerationBusSubscribers } from './modules/moderation.module.js';
+import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
+import { registerWellbeingWatch } from './events/wellbeingWatch.js';
 import { registerTicketsBusSubscribers } from './modules/tickets.module.js';
 import { loadActivatedGuilds, isGuildActivated, activateGuildSelfServe } from './utils/activation.js';
 import {
@@ -176,6 +183,23 @@ const client = new Client({
     GatewayIntentBits.AutoModerationExecution,
   ],
   partials: [Partials.Message, Partials.Reaction],
+  // Par defaut discord.js garde 200 messages par salon, sans jamais les purger :
+  // c'est le premier poste de RAM d'un bot present sur beaucoup de serveurs.
+  // Les messages sont relus a la demande (fetch) quand ils manquent du cache ;
+  // les membres et leurs presences restent en cache, des fonctions en dependent.
+  makeCache: Options.cacheWithLimits({
+    ...Options.DefaultMakeCacheSettings,
+    MessageManager: 40,
+  }),
+  sweepers: {
+    ...Options.DefaultSweeperSettings,
+    // Toutes les 5 min, on retire les messages en cache depuis plus de 30 min.
+    messages: { interval: 300, lifetime: 1800 },
+    // Les fils archives n'ont plus besoin d'etre en memoire apres 1 h.
+    threads: { interval: 3600, lifetime: 3600 },
+    // Les autres bots ne servent a rien en cache (le notre est conserve).
+    users: { interval: 3600, filter: () => (user) => user.bot && user.id !== user.client.user?.id },
+  },
 });
 
 setClient(client);
@@ -210,6 +234,10 @@ client.emit = function (eventName: string | symbol, ...args: unknown[]) {
   if (PASSTHROUGH_EVENTS.has(eventName)) {
     return originalEmit.call(client, eventName, ...args);
   }
+
+  // Instance bloquée : plus aucune fonction automatique (automod, logs,
+  // accueil...). Les interactions passent pour recevoir le message de blocage.
+  if (!shouldDeliverEvent(eventName, isInstanceBlocked())) return false;
 
   // Les evenements Discord transportent des objets heterogenes : la resolution
   // balaye tous les arguments, la guilde n'etant pas toujours portee par le
@@ -495,22 +523,11 @@ client.once(Events.ClientReady, async (c) => {
   void checkTranslationProviderHealth();
 
   // Load global config & blacklist into memory
-  try {
-    const config = await prisma.botGlobalConfig.findUnique({ where: { key: 'MAINTENANCE_MODE' } });
-    global.KOTBO_MAINTENANCE_MODE = config?.value === 'true';
+  await startGlobalFlagsSync();
 
-    const blacklist = await prisma.globalBlacklist.findMany({ select: { userId: true } });
-    global.KOTBO_BLACKLIST = new Set(blacklist.map(b => b.userId));
-
-    // Refreshed by chaque reponse de ping (voir statsService.ts) : null tant
-    // que le premier ping de demarrage n'a pas repondu.
-    global.KOTBO_INSTANCE_BANNED = null;
-  } catch (err) {
-    logger.error('System', 'Erreur lors du chargement de la config globale', err);
-    global.KOTBO_MAINTENANCE_MODE = false;
-    global.KOTBO_BLACKLIST = new Set();
-    global.KOTBO_INSTANCE_BANNED = null;
-  }
+  // Refreshed by chaque reponse de ping (voir statsService.ts) : null tant
+  // que le premier ping de demarrage n'a pas repondu.
+  global.KOTBO_INSTANCE_BANNED = null;
 
   // ── Event Bus Bridge (Phase 1: in-process) ──────────────────
   // The bridge captures raw Discord events and publishes normalized
@@ -543,6 +560,7 @@ client.once(Events.ClientReady, async (c) => {
   registerWorkflowBusSubscribers(client);
   registerOutgoingWebhookSubscribers();
   registerLevelingBusSubscribers(client);
+  registerQuestsBusSubscribers(client);
   registerRankedBusSubscribers(client);
   registerAutoModBusSubscribers(scopeClientToModule(client, 'automod'));
   registerAdminLockModule(scopeClientToModule(client, 'automod'));
@@ -553,6 +571,10 @@ client.once(Events.ClientReady, async (c) => {
   registerStickyMessageBusSubscribers(client);
   registerWelcomeGoodbyeBusSubscribers(client);
   registerModerationBusSubscribers(scopeClientToModule(client, 'sanctions'));
+  // Cellule de suivi : seul le propriétaire donne ses rôles, chaque changement est signalé.
+  registerWellbeingRoleWatch(scopeClientToModule(client, 'wellbeing'));
+  // Signal aux modérateurs et repérage des mots de détresse, si la cellule les active.
+  registerWellbeingWatch(scopeClientToModule(client, 'wellbeing'));
   // Vue filtrée : le module garde quelques `client.on()` (fils supprimés ou
   // archivés, messages des fils) qui ne passent pas par le bus.
   registerTicketsBusSubscribers(scopeClientToModule(client, 'tickets'));
@@ -824,7 +846,7 @@ async function recordBotArrival(guild: Guild): Promise<void> {
   try {
     const known = await prisma.guildLifecycle.findUnique({
       where: { guildId: guild.id },
-      select: { invitedAt: true, source: true },
+      select: { invitedAt: true, source: true, content: true, campaign: true },
     });
 
     const row = await prisma.guild.findUnique({
@@ -832,9 +854,14 @@ async function recordBotArrival(guild: Guild): Promise<void> {
       select: { instanceId: true, language: true, timezone: true },
     });
 
+    const pending = consumeGuildAttribution(guild.id);
+
     trackAcquisitionStep({
       step: known?.invitedAt ? 'bot_reinstalled' : 'bot_joined',
       guildId: guild.id,
+      source: pending?.source ?? known?.source ?? null,
+      content: pending?.content ?? known?.content ?? null,
+      campaign: pending?.campaign ?? known?.campaign ?? null,
       metadata: {
         memberCount: guild.memberCount ?? null,
         locale: row?.language ?? guild.preferredLocale ?? null,
@@ -909,7 +936,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (global.KOTBO_INSTANCE_BANNED) {
       if (interaction.isRepliable()) {
         await interaction.reply({
-          content: "❌ Cette instance auto-hébergée a été désactivée par l'administration Kotbo.",
+          content: `❌ ${INSTANCE_BLOCKED_MESSAGE}`,
           flags: [MessageFlags.Ephemeral]
         });
       }
@@ -946,7 +973,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
 
-      if (interaction.guildId) {
+      // La cellule de suivi n'entre pas au journal : ses arguments (code de
+      // suivi, message au signaleur) relieraient un signalement anonyme à son auteur.
+      if (interaction.guildId && interaction.commandName !== WELLBEING_COMMAND) {
         const optionsString = interaction.options.data.map(opt => {
           if (opt.value !== undefined) {
             return `${opt.name}: ${opt.value}`;
@@ -974,12 +1003,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
         await cache.invalidateGuild(interaction.guildId);
       }
 
-      // Track command usage for analytics (buffered)
-      try {
-        const usageKey = `${interaction.guildId || 'DM'}:${interaction.commandName}:${interaction.user.id}`;
-        commandUsageBuffer.set(usageKey, (commandUsageBuffer.get(usageKey) || 0) + 1);
-      } catch (e) {
-        logger.error('Analytics', 'Erreur lors de la mise en buffer de commande', e);
+      // Track command usage for analytics (buffered), sauf la cellule de suivi (anonymat).
+      if (interaction.commandName !== WELLBEING_COMMAND) {
+        try {
+          const usageKey = `${interaction.guildId || 'DM'}:${interaction.commandName}:${interaction.user.id}`;
+          commandUsageBuffer.set(usageKey, (commandUsageBuffer.get(usageKey) || 0) + 1);
+        } catch (e) {
+          logger.error('Analytics', 'Erreur lors de la mise en buffer de commande', e);
+        }
       }
     }
 
@@ -1054,16 +1085,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
     captureException(err, 'interaction-create');
     logger.error('Event', 'InteractionCreate error:', err);
     try {
-      if (interaction.isRepliable() && !interaction.deferred && !interaction.replied) {
-        // « Une erreur est survenue » ne disait ni quoi faire, ni si cela
-        // valait la peine de reessayer. Une base injoignable, une permission
-        // Discord manquante et un bug de commande appellent trois reactions
-        // differentes : on nomme la panne quand on sait la reconnaitre.
-        await replyOrFollowUp(interaction, {
-          content: `❌ ${interactionFailureMessage(err)}`,
-          flags: [MessageFlags.Ephemeral],
-        });
-      } else {
+      // « Une erreur est survenue » ne disait ni quoi faire, ni si cela
+      // valait la peine de reessayer. Une base injoignable, une permission
+      // Discord manquante et un bug de commande appellent trois reactions
+      // differentes : on nomme la panne quand on sait la reconnaitre.
+      if (!(await notifyInteractionFailure(interaction, `❌ ${interactionFailureMessage(err)}`))) {
         logger.warn('Event', "Interaction déjà acquittée au moment de la gestion d'erreur; aucun message supplémentaire envoyé.");
       }
     } catch (e) {
@@ -1080,8 +1106,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
       logger.error('Event', 'InteractionCreate error:', e);
     }
   } finally {
-    // Analytics des commandes : une ligne par jour, commande et membre.
-    if (interaction.isChatInputCommand() && interaction.guildId && !interaction.user.bot) {
+    // Analytics des commandes : une ligne par jour, commande et membre. La
+    // cellule de suivi n'y figure pas : un signalement anonyme se retrouverait
+    // à son auteur par le classement des commandes.
+    if (interaction.isChatInputCommand() && interaction.guildId && !interaction.user.bot
+      && interaction.commandName !== WELLBEING_COMMAND) {
       void recordCommandUsage({
         guildId: interaction.guildId,
         commandName: commandLabel(
@@ -1099,7 +1128,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         guildId: interaction.guildId,
         moduleName: moduleTracking.moduleKey,
         actionType: moduleTracking.actionType,
-        userId: interaction.user.bot ? undefined : interaction.user.id,
+        userId: interaction.user.bot || moduleTracking.moduleKey === 'wellbeing' ? undefined : interaction.user.id,
         durationMs: Date.now() - moduleTracking.startedAt,
         success: !interactionFailed,
       });

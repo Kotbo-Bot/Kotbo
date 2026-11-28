@@ -27,8 +27,8 @@
   import DiscordEmbed from '../DiscordEmbed.svelte';
   import Papicon from '../../Papicon.svelte';
   import WizardShell from '../WizardShell.svelte';
+  import { saveInBackground } from '../../../onboarding/backgroundSave';
 
-  import { errorMessage } from '@kotbo/shared';
   const { onEditTracks, skip }: { onEditTracks: () => void; skip: () => void } = $props();
 
   const retention = $derived<RetentionKey>(wizard.retention ?? 'standard');
@@ -60,22 +60,18 @@
     RETENTIONS.find((entry) => entry.key === retention)?.days ?? 30
   );
 
-  async function apply() {
-    if (onboardingData.busy) return;
-    onboardingData.busy = true;
-    try {
-      // Deux ecritures, deux endroits : la conservation vit avec les journaux
-      // de messages, le salon de publication avec les reglages de la guilde.
-      await updateMessageLogConfig({ enabled: true, retentionDays: days });
-      await updateGlobalSettings({ logChannelId: channelId || null });
-      wizard.answer({ retention, logChannelId: channelId || null });
-      celebrateStep();
-      wizard.complete('logs');
-    } catch (err) {
-      toast.error(errorMessage(err) || m.onb_logs_save_failed());
-    } finally {
-      onboardingData.busy = false;
-    }
+  function apply() {
+    // Lus maintenant : l'ecran aura disparu quand l'ecriture partira.
+    const [retentionDays, logChannelId] = [days, channelId || null];
+    wizard.answer({ retention, logChannelId: channelId });
+    // Deux ecritures, deux endroits : la conservation vit avec les journaux
+    // de messages, le salon de publication avec les reglages de la guilde.
+    void saveInBackground('logs', async () => {
+      await updateMessageLogConfig({ enabled: true, retentionDays });
+      await updateGlobalSettings({ logChannelId });
+    }, m.onb_logs_save_failed());
+    celebrateStep();
+    wizard.next();
   }
 </script>
 
@@ -107,7 +103,7 @@
             detail={entry.detail()}
             icon={entry.icon}
             selected={retention === entry.key}
-            onclick={() => { wizard.answer({ retention: entry.key }); celebrateStep(); }}
+            onclick={() => { wizard.answer({ retention: entry.key }) }}
           />
         {/each}
       </div>
@@ -129,7 +125,7 @@
 
     <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
       <Papicon icon="clock" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
-      <span>Conservé {days} jours, puis effacé automatiquement.</span>
+      <span>{m.onb_logs_retention_note({ days })}</span>
     </p>
   {/snippet}
 
@@ -137,18 +133,17 @@
     <button
       type="button"
       onclick={skip}
-      class="text-body-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+      class="btn btn-ghost"
     >
-      Passer
+      {m.obx_skip()}
     </button>
     <button
       type="button"
       onclick={apply}
       disabled={onboardingData.busy}
-      class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary
-             hover:brightness-110 transition disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      class="btn btn-primary"
     >
-      {onboardingData.busy ? 'Enregistrement…' : 'Continuer'}
+      {onboardingData.busy ? m.obx_saving() : m.obx_continue()}
       <Papicon icon="ChevronRight" size={15} />
     </button>
   {/snippet}

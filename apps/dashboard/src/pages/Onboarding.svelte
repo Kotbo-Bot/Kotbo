@@ -34,14 +34,11 @@
   import { onboardingData } from '../lib/stores/onboardingData.svelte';
   import { globalNotice } from '../lib/stores/globalNotice.svelte';
   import KotboMark from '../lib/components/onboarding/KotboMark.svelte';
-  import { MAPPING_STEPS, defaultMapping, type MappingState, type ThemeKey } from '../lib/onboarding';
+  import { defaultMapping, type MappingState, type ThemeKey } from '../lib/onboarding';
 
-  import WelcomeStep from '../lib/components/onboarding/steps/WelcomeStep.svelte';
-  import KindStep from '../lib/components/onboarding/steps/KindStep.svelte';
   import MigrationBotsStep from '../lib/components/onboarding/steps/MigrationBotsStep.svelte';
   import MigrationFindingsStep from '../lib/components/onboarding/steps/MigrationFindingsStep.svelte';
   import TracksStep from '../lib/components/onboarding/steps/TracksStep.svelte';
-  import IdentityStep from '../lib/components/onboarding/steps/IdentityStep.svelte';
   import ThemeStep from '../lib/components/onboarding/steps/ThemeStep.svelte';
   import TicketsStep from '../lib/components/onboarding/steps/TicketsStep.svelte';
   import MappingStep from '../lib/components/onboarding/steps/MappingStep.svelte';
@@ -57,7 +54,6 @@
   import QuestsStep from '../lib/components/onboarding/steps/QuestsStep.svelte';
   import DropsStep from '../lib/components/onboarding/steps/DropsStep.svelte';
   import McpStep from '../lib/components/onboarding/steps/McpStep.svelte';
-  import RecapStep from '../lib/components/onboarding/steps/RecapStep.svelte';
   import CheckoutStep from '../lib/components/onboarding/steps/CheckoutStep.svelte';
 
   import { errorMessage, errorStatus } from '@kotbo/shared';
@@ -83,6 +79,14 @@
          * ecrans de mappage entrent au programme.
          */
         wizard.answer({ structured: template.structured });
+
+        // Le type de serveur se propose d'apres ce que le bot voit : il decide
+        // si le parcours commence par la reprise ou directement par le choix.
+        if (!wizard.kind) {
+          wizard.answer({ kind: template.maturity.maturity === 'established' ? 'existing' : 'new' });
+        }
+        if (wizard.step === 'kind' && wizard.kind === 'new') wizard.goto('tracks');
+        if (wizard.kind === 'existing') void onboardingData.loadMigration();
 
         /**
          * Une structure posee ne se repropose que s'il y reste quelque chose a
@@ -177,47 +181,40 @@
   <div class="min-h-screen bg-background flex flex-col items-center justify-center gap-6">
     <KotboMark size={52} halo />
     <div class="w-full max-w-2xl px-6 space-y-3">
-      <div class="h-8 w-1/2 rounded-lg bg-surface-container-low/50 animate-pulse"></div>
-      <div class="h-24 rounded-2xl bg-surface-container-low/40 animate-pulse"></div>
-      <div class="h-24 rounded-2xl bg-surface-container-low/40 animate-pulse"></div>
+      <div class="h-8 w-1/2 rounded-full bg-surface-container-low animate-pulse"></div>
+      <div class="section-card h-24 animate-pulse"></div>
+      <div class="section-card h-24 animate-pulse"></div>
     </div>
   </div>
 
 {:else if loadError}
   <div class="min-h-screen bg-background flex flex-col items-center justify-center gap-4 px-6 text-center">
     <KotboMark size={44} />
-    <p class="text-[15px] text-on-surface-variant/80 max-w-sm leading-relaxed">{loadError}</p>
+    <p class="text-[15px] text-on-surface-variant max-w-sm leading-relaxed">{loadError}</p>
     <button
       type="button"
       onclick={load}
-      class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity"
+      class="btn btn-primary"
     >
       {m.common_retry()}
     </button>
   </div>
 
-{:else if wizard.step === 'welcome'}
-  <WelcomeStep />
-{:else if wizard.step === 'kind'}
-  <KindStep />
+{:else if wizard.step === 'kind' || wizard.step === 'tracks'}
+  <!-- Une seule branche : changer de type de serveur garde les saisies. -->
+  <TracksStep />
 {:else if wizard.step === 'migration-bots'}
   <MigrationBotsStep />
 {:else if wizard.step === 'migration-findings'}
   <MigrationFindingsStep {skip} />
-{:else if wizard.step === 'tracks'}
-  <TracksStep />
-{:else if wizard.step === 'identity'}
-  <IdentityStep onEditTracks={editTracks} />
 {:else if wizard.step === 'theme'}
   <ThemeStep onEditTracks={editTracks} />
 {:else if wizard.step === 'tickets'}
   <TicketsStep onEditTracks={editTracks} {skip} />
-{:else if MAPPING_STEPS.includes(wizard.step)}
-  <!-- Un composant pour tous : les ecrans de mappage ne different que par la
-       section qu'ils interrogent, et c'est `wizard.step` qui la designe. -->
-  <MappingStep onEditTracks={editTracks} />
+{:else if wizard.step === 'map-access'}
+  <MappingStep onEditTracks={editTracks} {skip} />
 {:else if wizard.step === 'structure'}
-  <StructureStep onEditTracks={editTracks} />
+  <StructureStep onEditTracks={editTracks} {skip} />
 {:else if wizard.step === 'moderation'}
   <ModerationStep onEditTracks={editTracks} />
 {:else if wizard.step === 'logs'}
@@ -240,8 +237,6 @@
   <DropsStep onEditTracks={editTracks} {skip} />
 {:else if wizard.step === 'mcp'}
   <McpStep onEditTracks={editTracks} {skip} />
-{:else if wizard.step === 'recap'}
-  <RecapStep onEditTracks={editTracks} />
 {:else}
   <CheckoutStep onEditTracks={editTracks} />
 {/if}

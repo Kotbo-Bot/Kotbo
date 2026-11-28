@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
+import { DEFAULT_WORK_REWARD } from '@kotbo/shared';
 import {
   RPG_ADVENTURE_EVENTS,
   RPG_ITEMS,
@@ -90,6 +91,7 @@ const mockDb = {
       dailyRewardMin: 50,
       dailyRewardMax: 50,
       dailyCooldownHour: 20,
+      ...DEFAULT_WORK_REWARD,
       maxBetAmount: 1_000,
       maxDailyBets: 1,
       currencyEmoji: 'coins',
