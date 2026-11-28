@@ -46,10 +46,14 @@
     },
   ];
 
-  // `allItems` porte deja les droits du compte et les modules eteints.
+  // `allItems` porte deja les droits du compte, pas l'etat des modules.
   const available = $derived(
     ASSISTANTS.filter((assistant) =>
-      navigationStore.allItems.some((item) => item.href === assistant.href),
+      navigationStore.allItems.some(
+        (item) =>
+          item.href === assistant.href
+          && !navigationStore.isModuleDisabled(item.featureKey, item.href),
+      ),
     ),
   );
 </script>

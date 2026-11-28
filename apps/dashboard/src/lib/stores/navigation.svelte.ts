@@ -153,13 +153,10 @@ class NavigationStore {
   };
 
   /**
-   * Une entrée de navigation dont le module est coupé disparaît : sa page
-   * renverrait de toute façon une erreur 403, l'API filtrant les routes du
-   * module. La griser aurait laissé un lien menant à un mur.
+   * Un module éteint reste au menu (grisé) : sa route affiche
+   * ModuleDisabledNotice, qui propose de le rallumer.
    */
-  #isReachable = (item: PageConfig): boolean => {
-    return this.canViewFeature(item.featureKey) && !this.isModuleDisabled(item.featureKey, item.href);
-  };
+  #isReachable = (item: PageConfig): boolean => this.canViewFeature(item.featureKey);
 
   /**
    * « Créer mon serveur » avait ici son propre filtre : sa page etait reservee

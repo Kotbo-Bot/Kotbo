@@ -258,11 +258,13 @@
   {@const active = isActive(item.href)}
   {@const badge = badgeFor(item)}
   {@const pinned = navigationStore.isFavorite(item.href)}
+  {@const off = navigationStore.isModuleDisabled(item.featureKey, item.href)}
   <li class="navsheet__item" class:navsheet__item--active={active}>
     <button
       type="button"
       class="navsheet__row"
       class:navsheet__row--plain={!opts.icon}
+      class:opacity-50={off}
       aria-current={active ? 'page' : undefined}
       onclick={() => go(item.href)}
     >
@@ -270,6 +272,7 @@
         <span class="navsheet__icon"><Papicon icon={item.icon ?? 'circle'} size={20} /></span>
       {/if}
       <span class="navsheet__label">{item.name}</span>
+      {#if off}<span class="sr-only">{m.mp_module_off_title()}</span>{/if}
       {#if opts.context}
         <span class="navsheet__context">{opts.context}</span>
       {/if}

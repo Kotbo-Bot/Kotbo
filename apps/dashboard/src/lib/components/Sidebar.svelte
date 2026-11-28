@@ -283,6 +283,7 @@
 
 {#snippet pageLink(item: PageConfig, withIcon: boolean)}
   {@const active = isActiveNavItem(item.href)}
+  {@const off = navigationStore.isModuleDisabled(item.featureKey, item.href)}
   {@const plan = !userPrefs.prefs.showPlanCrowns && dashboardStore.state.plan !== 'FREE' ? null : pagePlan(item)}
   <div data-href={item.href} class="nav-row group relative flex items-center rounded-xl transition-colors duration-150 {active ? 'is-active' : ''}">
     {#if !withIcon}
@@ -296,12 +297,14 @@
       onmouseenter={() => prefetchRoute(item.href)}
       onfocus={() => prefetchRoute(item.href)}
       aria-current={active ? 'page' : undefined}
-      class="flex-1 flex items-center gap-2.5 min-w-0 py-1.5 {withIcon ? 'pl-2.5' : 'pl-3'} pr-1.5"
+      title={off ? m.mp_module_off_title() : undefined}
+      class="flex-1 flex items-center gap-2.5 min-w-0 py-1.5 {withIcon ? 'pl-2.5' : 'pl-3'} pr-1.5 {off ? 'opacity-50' : ''}"
     >
       {#if withIcon}
         <Papicon icon={item.icon} size={16} class="shrink-0 nav-row__icon" />
       {/if}
       <span class="flex-1 min-w-0 truncate text-body-sm">{item.name}</span>
+      {#if off}<span class="sr-only">{m.mp_module_off_title()}</span>{/if}
       {#if plan}
         {@const planLabel = plan === 'plus' ? m.nav_plan_plus() : m.nav_plan_freemium()}
         <span title={planLabel} class="shrink-0 flex {plan === 'plus' ? 'text-warning' : 'text-on-surface-variant'}">
