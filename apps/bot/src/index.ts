@@ -129,8 +129,8 @@ import {
   contextCommands as contextCommandDefinitions,
   getCommandModuleKey,
   type SlashCommandDefinition,
-  UserContextCommandDefinition,
-  MessageContextCommandDefinition,
+  type UserContextCommandDefinition,
+  type MessageContextCommandDefinition,
 } from './commands.js';
 import { getModuleDefinition, getModuleForCustomId } from '@kotbo/contracts';
 import { isModuleEnabled } from './services/core/moduleGate.js';

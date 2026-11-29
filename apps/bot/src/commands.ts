@@ -110,7 +110,7 @@ export type UserContextCommandDefinition = {
 
 export type MessageContextCommandDefinition = {
   data: { name: string; toJSON: () => unknown };
-  execute:(interaction: MessageContextMenuCommandInteraction) => Promise<unknown>;
+  execute: (interaction: MessageContextMenuCommandInteraction) => Promise<unknown>;
 };
 
 export type ApplicationCommandDefinition = SlashCommandDefinition | UserContextCommandDefinition | MessageContextCommandDefinition;
