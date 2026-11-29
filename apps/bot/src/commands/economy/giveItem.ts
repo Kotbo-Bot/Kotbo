@@ -4,7 +4,7 @@ import { getOrCreateRpgProfile, giveInventoryItem } from '../../services/feature
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { localizedErrorMessage } from '../../utils/publicError.js';
 
 interface LocalRpgItem {
   id: string;
@@ -111,7 +111,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     });
   } catch (err: unknown) {
     await interaction.reply({
-      embeds: [errorEmbed(m.b2_giveitem_failed_title({}, { locale }), publicErrorMessage(err, m.b2_giveitem_failed_desc({}, { locale })))],
+      embeds: [errorEmbed(m.b2_giveitem_failed_title({}, { locale }), localizedErrorMessage(err, locale, m.b2_giveitem_failed_desc({}, { locale })))],
       flags: [MessageFlags.Ephemeral]
     });
   }

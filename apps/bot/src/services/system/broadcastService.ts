@@ -927,6 +927,7 @@ interface TargetChannelResolution {
   channelId: string | null;
   channelName: string | null;
   alreadySubscribed: boolean;
+  preferredLocale?: string;
   skipReason?: string;
 }
 
@@ -1003,6 +1004,7 @@ async function resolveTargetChannelForFollow(
             channelId: target.id,
             channelName: target.name,
             alreadySubscribed: already,
+            preferredLocale: guild.preferredLocale,
           };
         } catch (err) {
           return {
@@ -1066,6 +1068,7 @@ async function resolveTargetChannelForFollow(
       channelId: target.id,
       channelName: target.name,
       alreadySubscribed: already,
+      preferredLocale: guild.preferredLocale,
     };
   } catch (err) {
     return {
@@ -1077,6 +1080,67 @@ async function resolveTargetChannelForFollow(
       skipReason: (err as Error).message?.slice(0, 200) ?? 'Lecture des webhooks impossible.',
     };
   }
+}
+
+const CHANNEL_PERMS_MESSAGE = 'Le bot a besoin des permissions Voir le salon et Gérer les webhooks dans ce salon.';
+
+async function announceDefaultChannel(client: Client, channelId: string, locale: 'fr' | 'en'): Promise<void> {
+  const url = buildUpdatesPageUrl();
+  const content = locale === 'fr'
+    ? `📢 Les notes de mise à jour de Kotbo seront publiées dans ce salon. Si vous souhaitez en changer, [allez ici](<${url}>).`
+    : `📢 Kotbo patch notes will be posted in this channel. If you want to change it, [go here](<${url}>).`;
+  await client.rest.post(Routes.channelMessages(channelId), { body: { content } })
+    .catch((err: unknown) => logger.warn('Broadcast', `Message du salon par défaut non envoyé dans ${channelId} : ${(err as Error).message}`));
+}
+
+/** Retire l'abonnement au salon source dans un salon ; `false` si Discord refuse. */
+async function unfollowChannel(client: Client, channelId: string, sourceChannelId: string): Promise<boolean> {
+  try {
+    const webhooks = await client.rest.get(Routes.channelWebhooks(channelId)) as { id: string; type: number; source_channel?: { id: string } }[];
+    for (const webhook of webhooks) {
+      if (webhook.type === WebhookType.ChannelFollower && webhook.source_channel?.id === sourceChannelId) {
+        await client.rest.delete(Routes.webhook(webhook.id), { reason: 'Salon des notes de mise à jour déplacé' });
+      }
+    }
+    return true;
+  } catch (err) {
+    // Salon supprime : plus rien a retirer.
+    if ((err as { status?: number }).status === 404) return true;
+    logger.warn('Broadcast', `Ancien abonnement non retiré dans ${channelId} : ${(err as Error).message}`);
+    return false;
+  }
+}
+
+/** Choix du salon des notes de mise a jour par un administrateur du serveur. */
+export async function changeGuildBroadcastChannel(
+  client: Client,
+  guildId: string,
+  channelId: string,
+): Promise<{ ok: true; oldFollowKept: boolean } | { ok: false; error: string }> {
+  const source = await getBroadcastSourceConfig();
+  if (source?.guildId === guildId) {
+    return { ok: false, error: 'Ce serveur publie les annonces : son salon source se règle côté administration.' };
+  }
+  const previous = (await prisma.guild.findUnique({ where: { id: guildId }, select: { broadcastChannelId: true } }))?.broadcastChannelId;
+
+  if (source) {
+    const result = await subscribeGuildToBroadcastSource(client, guildId, source.channelId, channelId);
+    if (result.status !== 'SUBSCRIBED' && result.status !== 'ALREADY_SUBSCRIBED') {
+      return { ok: false, error: result.reason ?? 'Abonnement impossible.' };
+    }
+  } else {
+    const resolved = await resolveTargetChannelForFollow(client, guildId, '', [channelId]);
+    if (resolved?.channelId !== channelId || resolved.skipReason) return { ok: false, error: CHANNEL_PERMS_MESSAGE };
+  }
+
+  await prisma.guild.upsert({
+    where: { id: guildId },
+    update: { broadcastChannelId: channelId },
+    create: { id: guildId, broadcastChannelId: channelId },
+  });
+
+  if (!source || !previous || previous === channelId) return { ok: true, oldFollowKept: false };
+  return { ok: true, oldFollowKept: !(await unfollowChannel(client, previous, source.channelId)) };
 }
 
 /**
@@ -1098,6 +1162,7 @@ export async function subscribeGuildToBroadcastSource(
       newsChannelId: true,
       publicChannelId: true,
       staffAnnouncementChannelId: true,
+      language: true,
     },
   });
 
@@ -1124,7 +1189,10 @@ export async function subscribeGuildToBroadcastSource(
     };
   }
 
-  if (!resolved.channelId || resolved.skipReason) {
+  // Un salon demande explicitement ne doit jamais retomber en silence sur un autre.
+  const wrongChannel = Boolean(explicitChannelId) && resolved.channelId !== explicitChannelId;
+
+  if (!resolved.channelId || resolved.skipReason || wrongChannel) {
     confirmedSubscriptions.delete(guildId);
     failedSubscriptionRetryAt.set(guildId, Date.now() + RETRY_COOLDOWN_MS);
     return {
@@ -1133,7 +1201,9 @@ export async function subscribeGuildToBroadcastSource(
       channelId: resolved.channelId,
       channelName: resolved.channelName,
       status: 'SKIPPED',
-      reason: resolved.skipReason ?? 'Aucun salon compatible.',
+      reason: wrongChannel
+        ? CHANNEL_PERMS_MESSAGE
+        : resolved.skipReason ?? 'Aucun salon compatible.',
     };
   }
 
@@ -1174,6 +1244,10 @@ export async function subscribeGuildToBroadcastSource(
         update: { broadcastChannelId: resolved.channelId },
         create: { id: guildId, broadcastChannelId: resolved.channelId },
       }).catch(() => {});
+      // Salon choisi par defaut : on le signale une fois, avec le lien pour en changer.
+      if (!explicitChannelId) {
+        await announceDefaultChannel(client, resolved.channelId, pickBroadcastLocale(dbGuild?.language, resolved.preferredLocale));
+      }
     }
 
     confirmedSubscriptions.set(guildId, {

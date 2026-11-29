@@ -68,6 +68,7 @@ import {
   RARITY_COLORS,
   work,
   RPG_GUILD_NAME_MAX,
+  RPG_GUILD_CREATE_COST,
   RPG_GUILD_NAME_MIN,
   adminSetStats,
   transferCoins,
@@ -236,7 +237,7 @@ import {
   getMemberBlackMarketOffers,
   type BlackMarketOfferView,
 } from './rpg/rpgBlackMarketService.js';
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { localizedErrorMessage } from '../../utils/publicError.js';
 
 export type Locale = BotLocale;
 export type PanelInteraction = ButtonInteraction | StringSelectMenuInteraction | UserSelectMenuInteraction | ModalSubmitInteraction;
@@ -347,7 +348,7 @@ export async function ensureOwner(interaction: PanelInteraction, ownerId: string
 }
 
 export async function replyPanelError(interaction: PanelInteraction, err: unknown, locale: Locale): Promise<void> {
-  const embed = errorEmbed(m.rpg_generic_error_title({}, { locale }), publicErrorMessage(err));
+  const embed = errorEmbed(m.rpg_generic_error_title({}, { locale }), localizedErrorMessage(err, locale, m.rpg_generic_error_desc({}, { locale })));
 
   // Les écrans qui défèrent l'interaction (combat, boss) ne peuvent plus utiliser `reply` :
   // l'appel échouait alors en silence et le joueur ne voyait jamais l'erreur.
@@ -3008,8 +3009,7 @@ async function handleArenaFight(interaction: StringSelectMenuInteraction, guildI
     if (!(error instanceof ArenaError)) {
       logger.error('RpgPanel', `Duel d'arène en échec sur ${guildId} :`, error);
     }
-    const reason = error instanceof ArenaError ? error.message : m.rpg_arena_failed({}, { locale });
-    await replyPanelError(interaction, new Error(reason), locale);
+    await replyPanelError(interaction, error instanceof ArenaError ? error : new Error(m.rpg_arena_failed({}, { locale })), locale);
     return;
   }
 
@@ -3631,7 +3631,7 @@ async function handleGuildLeaveConfirm(interaction: ButtonInteraction, guildId: 
 }
 
 function buildGuildCreateModal(ownerId: string, locale: Locale): ModalBuilder {
-  const modal = new ModalBuilder().setCustomId(`rpg:guildcreatesubmit:${ownerId}`).setTitle(m.rpg_hub_guild_create_modal_title({}, { locale }));
+  const modal = new ModalBuilder().setCustomId(`rpg:guildcreatesubmit:${ownerId}`).setTitle(m.rpg_hub_guild_create_modal_title({ cost: RPG_GUILD_CREATE_COST }, { locale }));
   const nameInput = new TextInputBuilder().setCustomId('nom').setStyle(TextInputStyle.Short).setMaxLength(32).setRequired(true);
   const descInput = new TextInputBuilder().setCustomId('description').setStyle(TextInputStyle.Paragraph).setMaxLength(256).setRequired(false);
   modal.addLabelComponents(

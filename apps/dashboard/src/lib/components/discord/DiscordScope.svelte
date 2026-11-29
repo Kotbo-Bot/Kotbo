@@ -1,8 +1,7 @@
 <script lang="ts">
   /**
    * Cadre commun des aperçus Discord rendus par @arcscord/discord-ui-svelte :
-   * thème sombre par défaut (un aperçu montre Discord, pas le dashboard ;
-   * une liste de messages passe `theme` pour suivre le mode clair),
+   * thème clair ou sombre comme le dashboard,
    * langue du dashboard et fuseau du navigateur pour les dates. `entities`
    * donne les noms des mentions du Markdown (`<@id>`, `<@&id>`, `<#id>`).
    */
@@ -10,13 +9,13 @@
   import { DiscordUI, type MessageEntities, type UILabels } from '@arcscord/discord-ui-svelte';
   import '@arcscord/discord-ui-svelte/styles.css';
   import { getLocale, m } from '../../i18n';
+  import { themeStore } from '../../stores/theme.svelte';
 
   const {
     class: className,
     entities = {},
-    theme = 'dark',
     children,
-  }: { class?: string; entities?: MessageEntities; theme?: 'light' | 'dark'; children: Snippet } = $props();
+  }: { class?: string; entities?: MessageEntities; children: Snippet } = $props();
 
   const locale = $derived(getLocale() === 'fr' ? 'fr-FR' : 'en-US');
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -56,7 +55,7 @@
   });
 </script>
 
-<DiscordUI {theme} {locale} {timeZone} {entities} {labels} class={className}>
+<DiscordUI theme={themeStore.mode} {locale} {timeZone} {entities} {labels} class={className}>
   {@render children()}
 </DiscordUI>
 

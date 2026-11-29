@@ -20,7 +20,6 @@
   import { toLoggedMessageView } from "../lib/loggedMessageView";
   import { memberIdentities } from "../lib/stores/memberIdentities.svelte";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { themeStore } from "../lib/stores/theme.svelte";
   import {
     Button,
     Callout,
@@ -643,7 +642,7 @@
                   {/if}
                 </div>
 
-                <DiscordScope class="ms-discord-message" theme={themeStore.mode} entities={prepared.entities}>
+                <DiscordScope class="ms-discord-message" entities={prepared.entities}>
                   <Message
                     message={prepared.view}
                     onUserClick={!message.isBot && memberCaseModal.canOpen
