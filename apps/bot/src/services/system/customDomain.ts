@@ -154,6 +154,9 @@ const SCOPED_PATHS = new Set([
   '/api/config',
   '/api/user/me',
   '/api/user/guilds',
+  // Bouton « Retour » et rapport d'erreur du dashboard.
+  '/api/report-feedback',
+  '/api/report-error',
 ]);
 const SCOPED_PATH_PREFIXES = [
   '/api/auth/',
@@ -161,9 +164,15 @@ const SCOPED_PATH_PREFIXES = [
   '/api/site-admin/',
   '/api/shop-admin/',
   '/api/site/collab/',
+  '/api/feedback/',
+  // Pages publiques désignant leur serveur dans le chemin (vérifié ci-dessous), plus le suivi de ticket par jeton.
+  '/api/public/tickets/',
+  '/api/public/appeal/',
+  '/api/public/shop/',
+  '/api/public/guilds/',
 ];
 // Seuls ces emplacements désignent un serveur : ailleurs, un identifiant Discord est un membre, un salon ou un rôle.
-const GUILD_ID_IN_PATH = /\/(?:guilds|servers|sources|owned|site-admin|shop-admin|site\/collab)\/(\d{17,20})/g;
+const GUILD_ID_IN_PATH = /\/(?:guilds|servers|sources|owned|site-admin|shop-admin|site\/collab|public\/(?:tickets|appeal|shop))\/(\d{17,20})/g;
 
 /**
  * Filtre d'une requête reçue sur un domaine perso. Renvoie la réponse de refus,
