@@ -799,7 +799,7 @@
             <!-- Actions : elles passent à la ligne. En défilement horizontal à barre
                  masquée, celles qui dépassaient de la colonne disparaissaient. -->
             <div class="flex flex-wrap items-center gap-2 mt-3">
-              {#if memberCase.canOpen}
+              {#if memberCase.canOpen && selectedTicketDetail}
                 <button
                   onclick={() => openMemberCase(selectedTicketDetail.userId, selectedTicketDetail.username)}
                   class="px-3 py-1.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-lg text-xs font-semibold hover:bg-indigo-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
