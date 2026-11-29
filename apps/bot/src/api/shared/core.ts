@@ -1060,6 +1060,11 @@ const computeMemberDashboardAccess = async (
   const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
   if (!discordGuild) return DASHBOARD_ACCESS_NONE;
 
+  // Serveur pas encore reçu de Discord (démarrage, panne) : ni rôles ni propriétaire, et un refus serait mis en cache.
+  if (discordGuild.available === false && !discordGuild.ownerId) {
+    throw new HttpError(503, 'Serveur Discord momentanément indisponible');
+  }
+
   const member = await discordGuild.members.fetch(userId).catch(() => null);
   if (!member) return DASHBOARD_ACCESS_NONE;
 

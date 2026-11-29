@@ -1382,6 +1382,14 @@ describe('Accès dashboard des admins globaux', () => {
     expect(access.viaGlobalAdmin).toBeUndefined();
   });
 
+  test('un serveur pas encore reçu de Discord répond 503 au lieu de planter', async () => {
+    mockDb.guild.findUnique.mockResolvedValueOnce({ moderatorRoleId: null });
+    getGuild.mockImplementationOnce((() => ({ available: false })) as never);
+
+    await expect(resolveDashboardAccess(mockClient, 'guild-down-1', 'plain-user-2'))
+      .rejects.toMatchObject({ statusCode: 503 });
+  });
+
   test('un admin Discord du serveur garde son accès, sans marque admin global', async () => {
     mockDb.guild.findUnique.mockResolvedValueOnce({ moderatorRoleId: null });
 

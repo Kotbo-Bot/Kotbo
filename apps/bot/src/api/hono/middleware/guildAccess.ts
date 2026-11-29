@@ -56,6 +56,9 @@ export const requireGuildAccess = (client: Client, minimumLevel: AccessLevel = '
     if (!guild) {
       throw new HTTPException(404, { message: 'Serveur introuvable ou bot non présent' });
     }
+    if (guild.available === false && !guild.ownerId) {
+      throw new HTTPException(503, { message: 'Serveur Discord momentanément indisponible' });
+    }
 
     // Ce middleware s'execute sur chaque appel du dashboard, et une page en
     // declenche une dizaine : lire la ligne du serveur en base a chaque fois

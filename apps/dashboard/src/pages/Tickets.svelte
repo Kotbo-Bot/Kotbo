@@ -260,7 +260,7 @@
         setTimeout(scrollToBottom, 50);
       }
     } catch (err) {
-      console.error(err);
+      if (seq === detailLoadSeq) toast.error(errorMessage(err) || m.e1_tickets_err_load_detail());
     } finally {
       if (seq === detailLoadSeq) loadingDetail = false;
     }
@@ -286,6 +286,11 @@
   }
 
   function selectTicket(ticketId: string) {
+    // Sans cela, un chargement raté laisse le ticket précédent à l'écran.
+    if (ticketId !== selectedTicketId) {
+      selectedTicketDetail = null;
+      conversation = EMPTY_CONVERSATION;
+    }
     selectedTicketId = ticketId;
     void loadTicketDetail(ticketId, true);
   }
@@ -1011,7 +1016,7 @@
                 <Papicon icon="send" size={18} />
               </button>
             </div>
-          {:else}
+          {:else if selectedTicketDetail?.status === 'CLOSED' || selectedTicketDetail?.status === 'ARCHIVED'}
             <div class="p-3 lg:p-4 border-t border-outline-variant/10 bg-error/10 text-on-error-container flex items-center justify-center text-xs font-medium gap-2">
               <Papicon icon="lock" size={14} /> {m.e1_tickets_closed_banner()}
             </div>

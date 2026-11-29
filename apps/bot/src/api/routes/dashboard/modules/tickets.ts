@@ -1062,6 +1062,8 @@ export function createTicketsRouter(client: Client) {
       }
 
       const fetchAvatarDetail = async (discordId: string, size = 128): Promise<string | null> => {
+        // Un ticket web ou e-mail porte `web:…` / `email:…` : aucun avatar Discord à calculer.
+        if (!/^\d+$/.test(discordId)) return null;
         try {
           const u = client.users.cache.get(discordId) || await client.users.fetch(discordId);
           return u.displayAvatarURL({ size: size as 64 | 128 });
@@ -1084,7 +1086,7 @@ export function createTicketsRouter(client: Client) {
       return send(c, { ticket: { ...ticket, channelName, userAvatar, claimedByAvatar, reopenMax }, ...conversation });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error reading ticket details: ${errorStack(err)}`);
-      return send(c, { error: `Erreur lors de la récupération du ticket: ${errorStack(err)}` }, 500);
+      return send(c, { error: 'Erreur lors de la récupération du ticket' }, 500);
     }
   });
 
