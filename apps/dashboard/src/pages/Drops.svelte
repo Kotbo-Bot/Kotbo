@@ -4,7 +4,6 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { fade } from 'svelte/transition';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
-  import { authStore } from '../lib/stores/auth.svelte';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';

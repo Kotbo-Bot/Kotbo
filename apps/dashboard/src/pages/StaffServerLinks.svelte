@@ -83,7 +83,6 @@
   // Salons du serveur staff lié, pour les pickers de notifications cross-serveur
   let staffChannels = $state<any[]>([]);
   let staffCategories = $state<any[]>([]);
-  let staffGuildChannelsName = $state<string | null>(null);
 
   async function loadStaffChannels() {
     try {
@@ -91,7 +90,6 @@
       if (data?.staffGuildId) {
         staffChannels = data.channels ?? [];
         staffCategories = data.categories ?? [];
-        staffGuildChannelsName = data.staffGuildName ?? data.staffGuildId;
       }
     } catch {
       // pas de lien actif côté principal

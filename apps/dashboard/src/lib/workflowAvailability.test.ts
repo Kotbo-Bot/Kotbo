@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { NODE_CATALOG, TRIGGER_LIBRARY } from '@kotbo/shared';
-import { OFFERED_NODE_CATALOG, OFFERED_TRIGGERS, isNodeOffered } from './workflowAvailability';
+import { OFFERED_TRIGGERS, isNodeOffered } from './workflowAvailability';
 
 describe('workflowAvailability', () => {
   it('garde les déclencheurs dont le module tourne', () => {

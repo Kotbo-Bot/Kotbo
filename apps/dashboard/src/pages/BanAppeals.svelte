@@ -3,7 +3,7 @@
   import { pageTabItems } from '../lib/config/pageTabs';
   import { gotoTab } from '../lib/tabRouting';
   import { onMount } from 'svelte';
-  import { API_BASE_URL, dashboardFetch } from '../lib/api';
+  import { dashboardFetch } from '../lib/api';
   import { authStore } from '../lib/stores/auth.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';

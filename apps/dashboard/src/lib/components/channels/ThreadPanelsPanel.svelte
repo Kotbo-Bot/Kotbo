@@ -20,10 +20,9 @@
     defaultThreadPanelButton,
     maxThreadPanelFields,
     normalizeThreadPanel,
-    type ThreadPanelButton,
     type ThreadPanelButtonStyle,
     type ThreadPanelData,
-    type ThreadPanelTarget,
+    type ThreadPanelTarget
   } from '@kotbo/shared';
   import { Button, Callout, EmptyState, Field, ToggleSwitch } from '../ui';
   import SearchableSelect from '../SearchableSelect.svelte';

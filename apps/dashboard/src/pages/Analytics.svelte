@@ -21,7 +21,7 @@
   import { fetchAnalytics, fetchGlobalInteractions } from "../lib/api";
   import Papicon from "../lib/components/Papicon.svelte";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { Button, Callout, SectionCard, Tabs } from "../lib/components/ui";
+  import { Button, Callout, Tabs } from "../lib/components/ui";
   import ExportDropdown from "../lib/components/analytics/ExportDropdown.svelte";
   import AnalyticsFilterBar from "../lib/components/analytics/AnalyticsFilterBar.svelte";
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
@@ -550,21 +550,6 @@
       });
   }
 
-  const isWeeklyView = $derived(!filters.isCustom && filters.days > 90);
-  const chartLabels = $derived(
-    legacy?.dailyTrend?.map((d: any) => {
-      if (isWeeklyView) {
-        const parts = d.dateKey?.slice(5)?.split("-");
-        return {
-          ...d,
-          label: parts
-            ? m.an_week_short({ date: `${parts[1]}/${parts[0]}` })
-            : d.dateKey?.slice(5),
-        };
-      }
-      return { ...d, label: d.dateKey?.slice(5) };
-    }) ?? [],
-  );
 
   const fmt = (n: number) => n?.toLocaleString(dateLocale()) ?? "0";
   const fmtH = (mins: number) => {
@@ -1077,7 +1062,6 @@
               />{/if}
             <ModerationAudit
               data={legacy}
-              {chartLabels}
               onOpenMember={openMember}
             />
           </div>

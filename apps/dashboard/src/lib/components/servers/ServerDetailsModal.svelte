@@ -4,7 +4,6 @@
    * `serverDetailsModal.show(guildId, name)` depuis les analytics (tags, emojis,
    * stickers) ou la fiche d'un membre.
    */
-  import Papicon from "../Papicon.svelte";
   import DetailSheet from "../DetailSheet.svelte";
   import { Button, Callout, EmptyState, SectionCard } from "../ui";
   import KpiTile from "../analytics/KpiTile.svelte";

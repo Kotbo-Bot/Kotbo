@@ -538,14 +538,11 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       },
     });
 
-    loadingConfig = true;
     try {
       const configs = await fetchFeatureConfigurations();
       featureConfig = configs?.features?.find((c: any) => c.featureKey === 'sanctions') || null;
     } catch (err) {
       console.error('Error fetching sanctions config:', err);
-    } finally {
-      loadingConfig = false;
     }
     await loadBanAppealNotifyConfig();
   });
@@ -591,7 +588,6 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   });
 
   let featureConfig = $state<any>(null);
-  let loadingConfig = $state(false);
 
   async function handleSaveSettings(): Promise<boolean> {
     let success = false;

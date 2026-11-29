@@ -5,7 +5,7 @@ import type { SanctionItem, SanctionReportItem } from '@kotbo/contracts';
 import { route } from '../backend';
 import { demoDb } from '../db';
 import { ME } from '../fixtures';
-import { sanctionsSeed, auditSeed } from '../stories';
+import { sanctionsSeed } from '../stories';
 
 export function registerSanctionsRoutes(): void {
   // GET /api/dashboard/guilds/:id/notifications/features

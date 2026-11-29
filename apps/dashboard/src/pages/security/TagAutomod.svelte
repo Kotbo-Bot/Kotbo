@@ -20,10 +20,9 @@
   import Papicon from '../../lib/components/Papicon.svelte';
   import MultiSelect from '../../lib/components/MultiSelect.svelte';
   import SearchableSelect from '../../lib/components/SearchableSelect.svelte';
-  import DurationPresets from '../../lib/components/DurationPresets.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import TagRuleWizard from '../../lib/components/tagAutomod/TagRuleWizard.svelte';
-  import { DURATION_PRESETS, TAG_ACTIONS, tagActionMeta, tagStatusMeta, tagTriggerLabel } from '../../lib/components/tagAutomod/tagAutomodLabels';
+  import { TAG_ACTIONS, tagActionMeta, tagStatusMeta, tagTriggerLabel } from '../../lib/components/tagAutomod/tagAutomodLabels';
   import { m, dateLocale } from '../../lib/i18n';
   import { authStore } from '../../lib/stores/auth.svelte';
   import { dashboardStore } from '../../lib/stores/dashboard.svelte';

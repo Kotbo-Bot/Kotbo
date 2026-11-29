@@ -55,7 +55,6 @@
   let hoveredEdge = $state<any | null>(null);
 
   let simNodes = $state<SimNode[]>([]);
-  let simulationDone = $state(false);
 
   function handleMouseDown(e: MouseEvent) {
     if (e.button !== 0) return;
@@ -242,7 +241,6 @@
     }
 
     simNodes = sNodes;
-    simulationDone = true;
   }
 
   $effect(() => {

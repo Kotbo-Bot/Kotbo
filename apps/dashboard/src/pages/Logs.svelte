@@ -355,7 +355,6 @@
     );
   }
 
-  const sanctions = $derived((dashboardStore.state.sanctions as any[]) || []);
 
   const filteredLogs = $derived(
     [...discordLogs]

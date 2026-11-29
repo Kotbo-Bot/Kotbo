@@ -570,7 +570,7 @@
     if (!(await confirmDialog.ask({ title: m.mcm_verif_title(), description: m.mcm_verif_desc(), confirmLabel: m.mcm_verif_confirm(), variant: 'warning' }))) return;
     requestVerificationBusy = true;
     try {
-      const res = await runMemberCaseAction(memberId, 'REQUEST_VERIFICATION', {
+      await runMemberCaseAction(memberId, 'REQUEST_VERIFICATION', {
         reason: m.mcm_verif_reason()
       });
       toast.success(m.mcm_verif_sent());

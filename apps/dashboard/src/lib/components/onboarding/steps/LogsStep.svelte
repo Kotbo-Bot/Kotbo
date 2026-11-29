@@ -16,7 +16,6 @@
    * consultable » est une promesse ; l'embed qui l'affiche est la preuve.
    */
   import { m } from '../../../i18n';
-  import { toast } from '../../../stores/toast.svelte';
   import { wizard } from '../../../stores/onboardingWizard.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';
   import { RETENTIONS, celebrateStep, type RetentionKey } from '../../../onboarding';

@@ -118,7 +118,6 @@
   let savedLadder = $state<RankedLadder>([]);
   let tierRoles = $state<Array<{ tierKey: string; roleId: string }>>([]);
   let stats = $state<any>(null);
-  let leaderboard = $state<LeaderboardEntry[]>([]);
   let streaks = $state<StreakEntry[]>([]);
   let events = $state<RankedEvent[]>([]);
   let decayPreview = $state<{ affected: number; rpLost: number } | null>(null);
@@ -384,7 +383,6 @@
     savedLadder = data.ladder ?? [];
     tierRoles = data.tierRoles ?? [];
     stats = data.stats;
-    leaderboard = data.leaderboard ?? [];
     streaks = data.streaks ?? [];
     events = data.events ?? [];
     if (data.tierRoleSync) {

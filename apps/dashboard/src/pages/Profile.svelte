@@ -36,7 +36,6 @@
   let isBlacklisted = $state(false);
   let blacklistReason = $state('');
   let blacklistEndDate: string | null = $state(null);
-  let blacklistHistory: any[] = $state([]);
   let warnings: any[] = $state([]);
   let absences: any[] = $state([]);
   let testingPeriods: TestingPeriod[] = $state([]);
@@ -46,7 +45,6 @@
   let stats: any = $state(null);
   let visibility = $state({ discipline: false, absences: false, tutoring: false, managerNotes: false, apiKeys: false });
   let scorecard = $state<any>(null);
-  let loadingScorecard = $state(false);
   
   let loading = $state(true);
   let error = $state('');
@@ -154,7 +152,6 @@
         isBlacklisted = data.isBlacklisted;
         blacklistReason = data.blacklistReason;
         blacklistEndDate = data.blacklistEndDate;
-        blacklistHistory = data.blacklistHistory || [];
         visibility = { ...visibility, ...data.visibility };
         
         // Default active tab
@@ -201,7 +198,6 @@
   }
 
   async function loadScorecard(guildId: string, userId: string) {
-    loadingScorecard = true;
     try {
       const res = await dashboardFetch(`/staff/members/${userId}/scorecard`, { guildId,
         });
@@ -214,8 +210,6 @@
     } catch (err) {
       console.error('Error loading staff scorecard:', err);
       scorecard = null;
-    } finally {
-      loadingScorecard = false;
     }
   }
 

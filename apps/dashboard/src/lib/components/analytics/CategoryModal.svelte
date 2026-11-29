@@ -73,7 +73,6 @@
   ]);
 
   const labels = $derived((detail?.series.current ?? []).map((d) => shortDate(d.dateKey)));
-  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
   const metrics: MetricTab[] = $derived.by(() => {
     if (!detail) return [];

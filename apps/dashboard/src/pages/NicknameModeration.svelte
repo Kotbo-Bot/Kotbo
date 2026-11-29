@@ -17,7 +17,6 @@
   import UserDisplay from '../lib/components/UserDisplay.svelte';
   import { m, getLocale } from '../lib/i18n';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
-  import { authStore } from '../lib/stores/auth.svelte';
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import {

@@ -20,13 +20,11 @@
     HomeWidgetsData,
     HomeWidgetSection,
   } from "../lib/api";
-  import RefreshButton from "../lib/components/RefreshButton.svelte";
   import Papicon from "../lib/components/Papicon.svelte";
   import HomeTodo from "../lib/components/home/HomeTodo.svelte";
   import HomeWellbeingAgenda from "../lib/components/home/HomeWellbeingAgenda.svelte";
   import HomeActivityCard from "../lib/components/home/HomeActivityCard.svelte";
   import TopList from "../lib/components/analytics/TopList.svelte";
-  import Sparkline from "../lib/components/analytics/Sparkline.svelte";
   import { SERIES } from "../lib/components/analytics/analyticsFormat";
   import { channelDetailsModal } from "../lib/stores/channelDetailsModal.svelte";
   import ServerLocaleSettings from "../lib/components/ServerLocaleSettings.svelte";
@@ -699,7 +697,7 @@
     }
   }
 
-  function handleDragLeave(e: DragEvent) {
+  function handleDragLeave() {
     dragOverIndex = null;
   }
 
@@ -1542,20 +1540,6 @@
 
   const handleMarkAsRead = async (id: string) => {
     await notificationsStore.markAsRead(id);
-  };
-
-  const handleRefresh = () => {
-    todoRefreshKey += 1;
-    analyticsRefreshKey += 1;
-    dashboardStore.refresh();
-    notificationsStore.fetchNotifications(true);
-
-    const visibleIds = new Set(visibleLayout.map((item) => item.id));
-    if (visibleIds.has("staff")) staffStore.fetchAll(true);
-    if (["liveStats", "moderation"].some((id) => visibleIds.has(id))) {
-      loadAnalytics(true);
-    }
-    void loadHomeWidgets(sectionsFor(visibleIds), true);
   };
 
   function formatNumber(n: number): string {

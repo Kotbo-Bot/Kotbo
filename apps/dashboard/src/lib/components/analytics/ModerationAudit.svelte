@@ -6,10 +6,9 @@
   import DetailedAnalyticsModal from './DetailedAnalyticsModal.svelte';
   import { m } from '../../i18n';
 
-  const { data, onOpenMember, chartLabels } = $props<{ 
+  const { data, onOpenMember } = $props<{ 
     data: any; 
     onOpenMember?: (id: string, name: string) => void;
-    chartLabels?: any;
   }>();
 
   const recentSanctions = $derived(data?.recentSanctions || []);

@@ -12,7 +12,6 @@
  * La liste des routes manquantes est enregistrée dans `window.__kotboDemoMisses`
  * pour faciliter la complétion future de la démo.
  */
-import { DEMO_BASE } from './mode';
 
 export type DemoRequest = {
   method: string;
