@@ -9,7 +9,7 @@
     "dev:demo": "vite --mode demo",
     "check": "svelte-check --output human --incremental",
     "typecheck:test": "bun run build:i18n && tsc -p tsconfig.test.json --noEmit",
-    "lint": "eslint src --ext .ts,.svelte --cache --cache-location node_modules/.cache/eslint",
+    "lint": "eslint src --ext .ts,.svelte --max-warnings 0 --cache --cache-location node_modules/.cache/eslint",
     "build": "vite build",
     "build:demo": "vite build --mode demo --base /demo/ --outDir dist-demo",
     "preview": "vite preview",
