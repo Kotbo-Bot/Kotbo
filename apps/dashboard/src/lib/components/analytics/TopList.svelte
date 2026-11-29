@@ -165,14 +165,6 @@
 
   {#snippet renderRowName(entry)}
     {#if kind === 'members'}
-      <img
-        class="h-6 w-6 shrink-0 rounded-full object-cover"
-        src={memberAvatarSrc(entry.raw.avatarUrl, entry.raw.name, entry.raw.id)}
-        alt=""
-        loading="lazy"
-        width="24"
-        height="24"
-      />
       <UserDisplay
         userId={entry.raw.id}
         name={entry.raw.name}
