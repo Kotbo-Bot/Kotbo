@@ -29,7 +29,7 @@ import {
   isOnboardingFeatureEnabled,
   markOnboardingComplete,
 } from '../../../services/core/onboardingGate.js';
-import { getGuildName, resolveAdminAccess, resolveDashboardAccess, getGuildState } from '../../shared.js';
+import { getGuildName, resolveAdminAccess, resolveDashboardAccess, getGuildState, HttpError } from '../../shared.js';
 
 /**
  * Limites du dépôt d'emoji, imposées par Discord et non par nous : 256 Ko et
@@ -247,8 +247,12 @@ export function createGeneralRouter(client: Client) {
       const resolved = await Promise.all(
         visibleGuilds.map(({ guild, activated }) =>
           limit(async () => {
-            const access = await resolveDashboardAccess(client, guild.id, user.userId);
-            if (!access.canViewDashboard) return null;
+            // Un serveur indisponible côté Discord ne doit pas faire tomber toute la liste.
+            const access = await resolveDashboardAccess(client, guild.id, user.userId).catch((err) => {
+              if (err instanceof HttpError && err.statusCode === 503) return null;
+              throw err;
+            });
+            if (!access?.canViewDashboard) return null;
 
             return {
               id: guild.id,
