@@ -134,6 +134,15 @@ describe('atomic marketplace purchase', () => {
     expect(state.inventoryQuantity).toBe(1);
     expect(state.transactionCount).toBe(1);
   });
+
+  test('le refus garde son texte français et se traduit pour le joueur', async () => {
+    await buyListing('guild-1', 'buyer-1', 'listing-1');
+    const refused = await buyListing('guild-1', 'buyer-1', 'listing-1');
+
+    expect(refused.success).toBe(false);
+    expect(refused.error).toBe('Annonce introuvable ou déjà vendue.');
+    expect(refused.reason?.translate('en')).toBe('Listing not found or already sold.');
+  });
 });
 
 describe('taxe du marché', () => {

@@ -38,6 +38,8 @@ import {
   unlockedSlots,
   type EquipmentSlot,
 } from './rpgEquipment.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 // Le vocabulaire des emplacements vit dans `rpgEquipment.ts`. Il reste réexporté ici
 // parce que la forge en est le principal consommateur historique, et que les modules
@@ -63,18 +65,18 @@ export const MAX_HEALTH_PER_POINT = 8;
 export const RECLASS_COST = 2_500;
 
 export async function chooseRpgClass(guildId: string, userId: string, classId: string) {
-  if (!isRpgClassId(classId)) throw new Error('Classe inconnue.');
+  if (!isRpgClassId(classId)) throw new LocalizedError((locale) => m.rpg_err_class_unknown({}, { locale }));
 
   const profile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
   });
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   if (profile.level < CLASS_UNLOCK_LEVEL) {
-    throw new Error(`Le choix de classe se débloque au niveau ${CLASS_UNLOCK_LEVEL}. Vous êtes niveau ${profile.level}.`);
+    throw new LocalizedError((locale) => m.rpg_err_class_locked({ level: CLASS_UNLOCK_LEVEL, current: profile.level }, { locale }));
   }
   if (profile.className === classId) {
-    throw new Error('Vous appartenez déjà à cette classe.');
+    throw new LocalizedError((locale) => m.rpg_err_class_same({}, { locale }));
   }
 
   const isReclass = profile.className !== null;
@@ -82,7 +84,7 @@ export async function chooseRpgClass(guildId: string, userId: string, classId: s
   // le joueur l'a acheté pour ça.
   const voucher = isReclass && profile.reclassVouchers > 0;
   if (isReclass && !voucher && profile.balance < RECLASS_COST) {
-    throw new Error(`Changer de classe coûte ${RECLASS_COST} pièces. Vous en avez ${profile.balance}.`);
+    throw new LocalizedError((locale) => m.rpg_err_reclass_cost({ cost: RECLASS_COST, balance: profile.balance }, { locale }));
   }
 
   // Garde atomique sur le solde (ou les bons) : deux changements simultanés ne peuvent pas
@@ -100,7 +102,7 @@ export async function chooseRpgClass(guildId: string, userId: string, classId: s
   });
 
   if (updated.count === 0) {
-    throw new Error('Le changement de classe a échoué, réessayez.');
+    throw new LocalizedError((locale) => m.rpg_err_class_change_failed({}, { locale }));
   }
 
   // Les branches de l'arbre appartiennent à une classe : garder les nœuds de l'ancienne
@@ -123,14 +125,14 @@ export async function chooseRpgClass(guildId: string, userId: string, classId: s
 // ════════════════════════════════════════════════════════════════════════════
 
 export async function allocateStatPoint(guildId: string, userId: string, stat: AllocatableStat, amount = 1) {
-  if (!Number.isInteger(amount) || amount <= 0) throw new Error('Quantité invalide.');
+  if (!Number.isInteger(amount) || amount <= 0) throw new LocalizedError((locale) => m.rpg_err_quantity_invalid({}, { locale }));
 
   const profile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
   });
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
   if (profile.statPoints < amount) {
-    throw new Error(`Vous n'avez que ${profile.statPoints} point(s) à répartir.`);
+    throw new LocalizedError((locale) => m.rpg_err_stat_points_short({ points: profile.statPoints }, { locale }));
   }
 
   const gain = stat === 'maxHealth' ? amount * MAX_HEALTH_PER_POINT : amount;
@@ -150,7 +152,7 @@ export async function allocateStatPoint(guildId: string, userId: string, stat: A
   });
 
   if (updated.count === 0) {
-    throw new Error("Ces points ont déjà été dépensés.");
+    throw new LocalizedError((locale) => m.rpg_err_stat_points_spent({}, { locale }));
   }
 
   return { stat, spent: amount, gain, remaining: profile.statPoints - amount };
@@ -233,20 +235,20 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
     where: { guildId_userId: { guildId, userId } },
     include: { inventory: { where: { quantity: { gt: 0 } }, include: { item: true } } },
   });
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const recipe = await prisma.rpgRecipe.findUnique({
     where: { id: recipeId },
     include: { resultItem: true },
   });
   if (!recipe || (recipe.guildId !== null && recipe.guildId !== guildId)) {
-    throw new Error('Recette introuvable.');
+    throw new LocalizedError((locale) => m.rpg_err_recipe_missing({}, { locale }));
   }
   if (profile.level < recipe.levelRequired) {
-    throw new Error(`Cette recette requiert le niveau ${recipe.levelRequired}.`);
+    throw new LocalizedError((locale) => m.rpg_err_recipe_level({ level: recipe.levelRequired }, { locale }));
   }
   if (profile.balance < recipe.coinCost) {
-    throw new Error(`Il vous manque des pièces (coût : ${recipe.coinCost}).`);
+    throw new LocalizedError((locale) => m.rpg_err_recipe_coins({ cost: recipe.coinCost }, { locale }));
   }
 
   const ingredients = recipe.ingredients as unknown as RecipeIngredient[];
@@ -257,7 +259,7 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
   for (const ingredient of ingredients) {
     const entry = entriesByName.get(ingredient.itemName);
     if (!entry || entry.quantity < ingredient.quantity) {
-      throw new Error(`Matériau manquant : ${ingredient.itemName} (${entry?.quantity ?? 0}/${ingredient.quantity}).`);
+      throw new LocalizedError((locale) => m.rpg_err_material_short({ item: ingredient.itemName, owned: entry?.quantity ?? 0, needed: ingredient.quantity }, { locale }));
     }
     consumptions.push({ itemId: entry.itemId, itemName: ingredient.itemName, quantity: ingredient.quantity });
   }
@@ -273,20 +275,20 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
     // joueur ne possède plus, ou une forge payée partirait dans le creuset.
     for (const consumption of consumptions) {
       if ((await freePlainCopies(tx, profile.id, consumption.itemId)) < consumption.quantity) {
-        throw new Error(`Il vous manque des « ${consumption.itemName} » ordinaires : l'exemplaire porté et les exemplaires forgés ne se consomment pas.`);
+        throw new LocalizedError((locale) => m.rpg_err_material_plain({ item: consumption.itemName }, { locale }));
       }
     }
 
     for (const consumption of consumptions) {
       const taken = await takeInventoryQuantity(tx, profile.id, consumption.itemId, consumption.quantity);
-      if (!taken) throw new Error(`Matériau manquant : ${consumption.itemName}.`);
+      if (!taken) throw new LocalizedError((locale) => m.rpg_err_material_missing({ item: consumption.itemName }, { locale }));
     }
 
     const paid = await tx.rpgProfile.updateMany({
       where: { id: profile.id, balance: { gte: recipe.coinCost } },
       data: { balance: { decrement: recipe.coinCost } },
     });
-    if (paid.count === 0) throw new Error(`Il vous manque des pièces (coût : ${recipe.coinCost}).`);
+    if (paid.count === 0) throw new LocalizedError((locale) => m.rpg_err_recipe_coins({ cost: recipe.coinCost }, { locale }));
 
     await addInventoryQuantity(tx, profile.id, recipe.resultItemId, 1);
   });
@@ -370,10 +372,10 @@ export async function salvageItem(guildId: string, userId: string, itemId: strin
     where: { guildId_userId: { guildId, userId } },
     select: { id: true },
   });
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const returned = await getSalvageQuote(guildId, itemId);
-  if (!returned) throw new Error('Cet objet ne peut pas être démantelé.');
+  if (!returned) throw new LocalizedError((locale) => m.rpg_err_salvage_impossible({}, { locale }));
 
   // Les matériaux sont désignés par leur nom : l'objet du serveur l'emporte sur le livré
   // du même nom, comme partout ailleurs.
@@ -386,7 +388,7 @@ export async function salvageItem(guildId: string, userId: string, itemId: strin
     if (!byName.has(material.name) || material.guildId !== null) byName.set(material.name, material);
   }
   const missing = returned.find((ingredient) => !byName.has(ingredient.itemName));
-  if (missing) throw new Error(`Le matériau « ${missing.itemName} » n'existe plus sur ce serveur.`);
+  if (missing) throw new LocalizedError((locale) => m.rpg_err_material_gone({ item: missing.itemName }, { locale }));
 
   const item = await prisma.$transaction(async (tx) => {
     await lockRpgProfile(tx, profile.id);
@@ -397,17 +399,17 @@ export async function salvageItem(guildId: string, userId: string, itemId: strin
     let taken;
     if (instanceId) {
       const copy = await takeItemInstance(tx, profile.id, instanceId);
-      if (!copy || copy.item.id !== itemId) throw new Error('Vous ne possédez plus cet exemplaire.');
+      if (!copy || copy.item.id !== itemId) throw new LocalizedError((locale) => m.rpg_err_copy_gone({}, { locale }));
       taken = copy;
     } else {
       const current = await tx.rpgProfile.findUniqueOrThrow({ where: { id: profile.id } });
       if ((await freePlainCopies(tx, profile.id, itemId)) < 1) {
-        throw new Error(equippedItemIds(current).includes(itemId)
-          ? "Vous ne pouvez pas démanteler un objet équipé. Déséquipez-le d'abord."
-          : 'Il ne vous reste que des exemplaires forgés : démantelez-les depuis leur fiche.');
+        throw equippedItemIds(current).includes(itemId)
+          ? new LocalizedError((locale) => m.rpg_err_salvage_equipped({}, { locale }))
+          : new LocalizedError((locale) => m.rpg_err_salvage_forged_only({}, { locale }));
       }
       taken = await takeInventoryQuantity(tx, profile.id, itemId, 1);
-      if (!taken) throw new Error('Vous ne possédez plus cet objet dans votre inventaire.');
+      if (!taken) throw new LocalizedError((locale) => m.rpg_err_item_not_owned({}, { locale }));
     }
 
     for (const ingredient of returned) {
@@ -489,13 +491,13 @@ export async function upgradeEquipment(guildId: string, userId: string, slot: Eq
   const profile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
   });
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const itemId = profile[SLOT_ITEM_FIELD[slot]];
-  if (!itemId) throw new Error("Aucun objet équipé dans cet emplacement.");
+  if (!itemId) throw new LocalizedError((locale) => m.rpg_err_slot_empty({}, { locale }));
 
   const item = await prisma.rpgItem.findUnique({ where: { id: itemId } });
-  if (!item) throw new Error('Objet équipé introuvable.');
+  if (!item) throw new LocalizedError((locale) => m.rpg_err_equipped_missing({}, { locale }));
 
   // Un exemplaire ordinaire porté part de zéro : sa première réussite le détache de la
   // pile, les autres exemplaires du sac restant ordinaires.
@@ -503,12 +505,12 @@ export async function upgradeEquipment(guildId: string, userId: string, slot: Eq
 
   const currentLevel = instance?.upgrade ?? 0;
   if (currentLevel >= MAX_UPGRADE_LEVEL) {
-    throw new Error(`${item.name} est déjà au niveau maximum (+${MAX_UPGRADE_LEVEL}).`);
+    throw new LocalizedError((locale) => m.rpg_err_upgrade_max({ item: item.name, max: MAX_UPGRADE_LEVEL }, { locale }));
   }
 
   const cost = upgradeCost(item.price, currentLevel);
   if (profile.balance < cost) {
-    throw new Error(`Cette amélioration coûte ${cost} pièces, vous en avez ${profile.balance}.`);
+    throw new LocalizedError((locale) => m.rpg_err_upgrade_cost({ cost, balance: profile.balance }, { locale }));
   }
 
   // Débit atomique conditionné au solde ET à l'objet toujours porté : deux tentatives
@@ -523,7 +525,7 @@ export async function upgradeEquipment(guildId: string, userId: string, slot: Eq
   });
 
   if (paid.count === 0) {
-    throw new Error("L'amélioration a échoué, réessayez.");
+    throw new LocalizedError((locale) => m.rpg_err_upgrade_failed({}, { locale }));
   }
 
   // Garde sur le niveau au moment de l'incrément : deux réussites simultanées ne peuvent

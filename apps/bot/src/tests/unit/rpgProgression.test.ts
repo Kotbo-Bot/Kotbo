@@ -248,6 +248,7 @@ mock.module(dbJsPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mock
 
 const { checkLevelUp, equipInventoryItem, resolveTravel } = await import('../../services/features/economyService.js');
 const { allocateStatPoint, chooseRpgClass, upgradeEquipment } = await import('../../services/features/rpg/rpgProgressionService.js');
+const { localizedErrorMessage } = await import('../../utils/publicError.js');
 
 beforeEach(() => {
   const now = new Date();
@@ -418,6 +419,11 @@ describe('equipInventoryItem', () => {
     expect(equipInventoryItem('guild-1', 'user-1', 'ore')).rejects.toThrow(/accessoires/);
   });
 
+  test('le refus d équipement se traduit dans la langue du joueur', async () => {
+    const error = await equipInventoryItem('guild-1', 'user-1', 'ore').catch((err: unknown) => err);
+    expect(localizedErrorMessage(error, 'en')).toBe('Only weapons, armour and accessories can be equipped.');
+  });
+
   test('refuse un objet dont le niveau requis n est pas atteint', () => {
     expect(equipInventoryItem('guild-1', 'user-1', 'gate')).rejects.toThrow(/niveau 10/);
   });
@@ -465,6 +471,12 @@ describe('choix de classe', () => {
   test('refuse avant le niveau de déblocage', () => {
     profile.level = 4;
     expect(chooseRpgClass('guild-1', 'user-1', 'WARRIOR')).rejects.toThrow(/niveau 5/);
+  });
+
+  test('le refus se traduit dans la langue du joueur', async () => {
+    profile.level = 4;
+    const error = await chooseRpgClass('guild-1', 'user-1', 'WARRIOR').catch((err: unknown) => err);
+    expect(localizedErrorMessage(error, 'en')).toBe('Choosing a class unlocks at level 5. You are level 4.');
   });
 
   test('la reconversion est payante et refusée sans le solde', async () => {

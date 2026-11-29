@@ -6,7 +6,8 @@ import type { Prisma, RpgTitle } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { NO_PERMANENT_BONUSES, type PermanentBonuses } from './rpgStats.js';
 import { normalizeTitleInput, type TitleInput } from './rpgTitlePolicy.js';
-import { UserFacingError } from '../../../utils/userFacingError.js';
+import { LocalizedError, UserFacingError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 export class TitleError extends UserFacingError {
   constructor(message: string, readonly status: number) {
@@ -161,7 +162,7 @@ export async function setActiveTitle(profileId: string, titleId: string | null):
     where: { profileId_titleId: { profileId, titleId } },
     include: { title: true },
   });
-  if (!owned) throw new TitleError('Vous ne possédez pas ce titre.', 400);
+  if (!owned) throw new LocalizedError((locale) => m.rpg_err_title_not_owned({}, { locale }));
 
   await prisma.rpgProfile.update({ where: { id: profileId }, data: { activeTitleId: titleId } });
   return owned.title;

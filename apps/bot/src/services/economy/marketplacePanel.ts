@@ -631,7 +631,7 @@ async function handleSellSubmit(
     durationHours: hours,
   });
   if (!result.success) {
-    await replyPanelError(interaction, new Error(result.error ?? m.mkt_generic_error({}, { locale })), locale);
+    await replyPanelError(interaction, result.reason ?? new Error(m.mkt_generic_error({}, { locale })), locale);
     return;
   }
 
@@ -673,7 +673,7 @@ async function handleBidSubmit(interaction: ModalSubmitInteraction, guildId: str
 
   const result = await placeBid(guildId, ownerId, listingId, amount);
   if (!result.success) {
-    await replyPanelError(interaction, new Error(result.error ?? m.mkt_generic_error({}, { locale })), locale);
+    await replyPanelError(interaction, result.reason ?? new Error(m.mkt_generic_error({}, { locale })), locale);
     return;
   }
   const view = await buildListingView(guildId, ownerId, interaction.guild, listingId, locale, parseMarketState(back));
@@ -684,7 +684,7 @@ async function handleBuy(interaction: ButtonInteraction, guildId: string, ownerI
   const [listingId, ...back] = rest;
   const result = await buyListing(guildId, ownerId, listingId);
   if (!result.success || !result.listing) {
-    await replyPanelError(interaction, new Error(result.error ?? m.mkt_generic_error({}, { locale })), locale);
+    await replyPanelError(interaction, result.reason ?? new Error(m.mkt_generic_error({}, { locale })), locale);
     return;
   }
   const view = await buildMarketView(guildId, ownerId, interaction.guild, locale, parseMarketState(back));
@@ -695,7 +695,7 @@ async function handleCancel(interaction: ButtonInteraction, guildId: string, own
   const [listingId, ...back] = rest;
   const result = await cancelListing(guildId, ownerId, listingId);
   if (!result.success) {
-    await replyPanelError(interaction, new Error(result.error ?? m.mkt_generic_error({}, { locale })), locale);
+    await replyPanelError(interaction, result.reason ?? new Error(m.mkt_generic_error({}, { locale })), locale);
     return;
   }
   const view = await buildMarketView(guildId, ownerId, interaction.guild, locale, parseMarketState(back));

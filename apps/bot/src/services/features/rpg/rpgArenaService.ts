@@ -33,10 +33,11 @@ import {
   ratingExchange,
   type ArenaCandidate,
 } from './rpgArenaPolicy.js';
-import { UserFacingError } from '../../../utils/userFacingError.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 /** Erreur attendue : elle se dit au joueur, elle ne part pas au journal. */
-export class ArenaError extends UserFacingError {}
+export class ArenaError extends LocalizedError {}
 
 const PROFILE_FOR_DUEL = {
   id: true, guildId: true, userId: true, rpgGuildId: true,
@@ -196,7 +197,7 @@ export async function getArenaState(guildId: string, userId: string): Promise<Ar
     where: { guildId_userId: { guildId, userId } },
     select: { level: true, energy: true },
   });
-  if (!profile) throw new ArenaError('Profil RPG introuvable.');
+  if (!profile) throw new ArenaError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const record = await getOrCreateArenaRecord(guildId, userId);
 
@@ -269,17 +270,17 @@ export type DuelOutcome = {
  * écriraient un classement calculé sur le même état de départ.
  */
 export async function fightArenaDuel(guildId: string, userId: string, opponentId: string): Promise<DuelOutcome> {
-  if (opponentId === userId) throw new ArenaError('Vous ne pouvez pas vous affronter vous-même.');
+  if (opponentId === userId) throw new ArenaError((locale) => m.rpg_err_arena_self({}, { locale }));
 
   const [challengerProfile, opponentProfile] = await Promise.all([
     prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } }, select: PROFILE_FOR_DUEL }),
     prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId: opponentId } }, select: PROFILE_FOR_DUEL }),
   ]);
 
-  if (!challengerProfile) throw new ArenaError('Profil RPG introuvable.');
-  if (!opponentProfile) throw new ArenaError("Cet adversaire n'a pas encore de personnage.");
+  if (!challengerProfile) throw new ArenaError((locale) => m.rpg_err_profile_missing({}, { locale }));
+  if (!opponentProfile) throw new ArenaError((locale) => m.rpg_err_arena_opponent_no_profile({}, { locale }));
   if (opponentProfile.level < ARENA_MIN_LEVEL) {
-    throw new ArenaError(`L'arène s'ouvre au niveau ${ARENA_MIN_LEVEL} : cet adversaire n'y est pas encore.`);
+    throw new ArenaError((locale) => m.rpg_err_arena_opponent_level({ level: ARENA_MIN_LEVEL }, { locale }));
   }
 
   const [challengerRecord, opponentRecord] = await Promise.all([
@@ -289,9 +290,9 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
 
   const entry = canEnterArena(challengerProfile, challengerRecord.lastMatchAt, new Date());
   if (!entry.ok) {
-    if (entry.reason === 'level') throw new ArenaError(`L'arène s'ouvre au niveau ${ARENA_MIN_LEVEL}.`);
-    if (entry.reason === 'energy') throw new ArenaError(`Il vous faut ${ARENA_ENERGY_COST} d'énergie pour entrer en lice.`);
-    throw new ArenaError(`Reprenez votre souffle : ${Math.ceil((entry.retryInMs ?? 0) / 1000)} s avant le prochain duel.`);
+    if (entry.reason === 'level') throw new ArenaError((locale) => m.rpg_err_arena_level({ level: ARENA_MIN_LEVEL }, { locale }));
+    if (entry.reason === 'energy') throw new ArenaError((locale) => m.rpg_err_arena_energy({ cost: ARENA_ENERGY_COST }, { locale }));
+    throw new ArenaError((locale) => m.rpg_err_arena_cooldown({ seconds: Math.ceil((entry.retryInMs ?? 0) / 1000) }, { locale }));
   }
 
   // Débit d'énergie ET verrou de cooldown en une seule écriture conditionnelle.
@@ -301,7 +302,7 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
     data: { energy: { decrement: ARENA_ENERGY_COST } },
   });
   if (spent.count === 0) {
-    throw new ArenaError(`Il vous faut ${ARENA_ENERGY_COST} d'énergie pour entrer en lice.`);
+    throw new ArenaError((locale) => m.rpg_err_arena_energy({ cost: ARENA_ENERGY_COST }, { locale }));
   }
 
   const locked = await prisma.rpgArenaRecord.updateMany({
@@ -321,7 +322,7 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
       where: { id: challengerProfile.id },
       data: { energy: { increment: ARENA_ENERGY_COST } },
     }).catch(() => null);
-    throw new ArenaError('Un duel est déjà en cours de résolution.');
+    throw new ArenaError((locale) => m.rpg_err_arena_busy({}, { locale }));
   }
 
   const [challenger, opponent] = await Promise.all([
@@ -344,7 +345,7 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
       tx.rpgArenaRecord.findUnique({ where: { id: challengerRecord.id } }),
       tx.rpgArenaRecord.findUnique({ where: { id: opponentRecord.id } }),
     ]);
-    if (!challengerFresh || !opponentFresh) throw new ArenaError('Classement introuvable.');
+    if (!challengerFresh || !opponentFresh) throw new ArenaError((locale) => m.rpg_err_arena_ranking_missing({}, { locale }));
 
     const ratingChange = won
       ? ratingExchange(challengerFresh.rating, opponentFresh.rating)
