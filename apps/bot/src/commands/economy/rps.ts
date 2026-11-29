@@ -4,7 +4,7 @@ import { getOrCreateRpgProfile, getOrCreateEconomyConfig, registerGambleAttempt,
 import { errorEmbed, COLORS } from '../../utils/embeds.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { localizedErrorMessage } from '../../utils/publicError.js';
 
 const CHOICES = ['pierre', 'feuille', 'ciseaux'];
 
@@ -148,7 +148,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.reply({ embeds: [embed] });
   } catch (err: unknown) {
     await interaction.reply({
-      embeds: [errorEmbed(m.b2_err_title({}, { locale }), publicErrorMessage(err, m.b2_rps_error({}, { locale })))],
+      embeds: [errorEmbed(m.b2_err_title({}, { locale }), localizedErrorMessage(err, locale, m.b2_rps_error({}, { locale })))],
       flags: [MessageFlags.Ephemeral]
     });
   }

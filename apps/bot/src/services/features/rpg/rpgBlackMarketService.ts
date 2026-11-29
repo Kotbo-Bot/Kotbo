@@ -19,6 +19,7 @@ import {
   drawBlackMarketOffers,
   planNextBlackMarketWindow,
 } from './rpgBlackMarketPolicy.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
 
 type EconomyConfig = Awaited<ReturnType<typeof getOrCreateEconomyConfig>>;
 
@@ -200,21 +201,21 @@ export interface BlackMarketPurchase {
  */
 export async function buyBlackMarketOffer(guildId: string, userId: string, offerId: string): Promise<BlackMarketPurchase> {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.enabled || !config.blackMarketEnabled) throw new Error('Le marché noir est désactivé.');
+  if (!config.enabled || !config.blackMarketEnabled) throw new LocalizedError((locale) => m.rpg_err_black_market_disabled({}, { locale }));
 
   const session = await getOpenBlackMarketSession(guildId);
-  if (!session) throw new Error('Le marché noir est fermé.');
+  if (!session) throw new LocalizedError((locale) => m.rpg_err_black_market_closed({}, { locale }));
 
   const offer = await prisma.rpgBlackMarketOffer.findUnique({
     where: { id: offerId },
     include: { item: true },
   });
   if (!offer || offer.userId !== userId || offer.sessionId !== session.id) {
-    throw new Error('Cette offre ne vous est pas destinée ou a expiré.');
+    throw new LocalizedError((locale) => m.rpg_err_black_market_offer_invalid({}, { locale }));
   }
   const modules = await getShopModuleState(guildId);
   if (!isShopItemAvailable(offer.item, guildId, modules) || !isBlackMarketEligible(offer.item, modules)) {
-    throw new Error("Cet objet n'est plus disponible à l'achat.");
+    throw new LocalizedError((locale) => m.rpg_err_item_unavailable({}, { locale }));
   }
 
   // Crée le profil hors transaction : `getOrCreateRpgProfile` gère ses propres écritures.
@@ -225,14 +226,14 @@ export async function buyBlackMarketOffer(guildId: string, userId: string, offer
       where: { id: offer.id, purchased: { lt: offer.stock } },
       data: { purchased: { increment: 1 } },
     });
-    if (claimed.count === 0) throw new Error('Vous avez déjà épuisé cette offre.');
+    if (claimed.count === 0) throw new LocalizedError((locale) => m.rpg_err_black_market_sold_out({}, { locale }));
 
     const debited = await tx.rpgProfile.updateMany({
       where: { id: profile.id, balance: { gte: offer.price } },
       data: { balance: { decrement: offer.price } },
     });
     if (debited.count === 0) {
-      throw new Error(`Vous n'avez pas assez de ${config.currencyName} (requis: ${offer.price} ${config.currencyEmoji}).`);
+      throw new LocalizedError((locale) => m.rpg_err_black_market_funds({ currency: config.currencyName, price: offer.price, emoji: config.currencyEmoji }, { locale }));
     }
 
     await tx.rpgInventoryItem.upsert({

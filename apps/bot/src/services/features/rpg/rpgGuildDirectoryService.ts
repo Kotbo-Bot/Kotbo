@@ -11,6 +11,8 @@ import prisma from '../../../utils/db.js';
 import { RPG_GUILD_NAME_MIN, RPG_GUILD_NAME_MAX } from '../economyService.js';
 import { rpgGuildXpNeeded } from '../economyPolicy.js';
 import { aggregateGuildPerks, type GuildPerks } from './rpgGuildBuildings.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 /** Description : assez pour se présenter, pas assez pour faire déborder un embed. */
 export const RPG_GUILD_DESCRIPTION_MAX = 300;
@@ -184,7 +186,7 @@ export async function prepareGuildEdit(
   if (edit.name !== undefined) {
     const cleanName = edit.name.trim();
     if (cleanName.length < RPG_GUILD_NAME_MIN || cleanName.length > RPG_GUILD_NAME_MAX) {
-      throw new Error(`Le nom de la guilde doit faire entre ${RPG_GUILD_NAME_MIN} et ${RPG_GUILD_NAME_MAX} caractères.`);
+      throw new LocalizedError((locale) => m.rpg_err_guild_name_length({ min: RPG_GUILD_NAME_MIN, max: RPG_GUILD_NAME_MAX }, { locale }));
     }
 
     if (cleanName.toLowerCase() !== rpgGuild.name.toLowerCase()) {
@@ -194,7 +196,7 @@ export async function prepareGuildEdit(
       const twin = await prisma.rpgGuild.findFirst({
         where: { guildId, name: { equals: cleanName, mode: 'insensitive' }, id: { not: rpgGuild.id } },
       });
-      if (twin) throw new Error(`Une guilde se nomme déjà « ${twin.name} ».`);
+      if (twin) throw new LocalizedError((locale) => m.rpg_err_guild_name_taken({ name: twin.name }, { locale }));
     }
 
     data.name = cleanName;
@@ -203,7 +205,7 @@ export async function prepareGuildEdit(
   if (edit.description !== undefined) {
     const cleanDescription = edit.description.trim();
     if (cleanDescription.length > RPG_GUILD_DESCRIPTION_MAX) {
-      throw new Error(`La description ne peut pas dépasser ${RPG_GUILD_DESCRIPTION_MAX} caractères.`);
+      throw new LocalizedError((locale) => m.rpg_err_guild_description_length({ max: RPG_GUILD_DESCRIPTION_MAX }, { locale }));
     }
     data.description = cleanDescription || null;
   }
@@ -211,7 +213,7 @@ export async function prepareGuildEdit(
   if (edit.emoji !== undefined && edit.emoji.trim().length > 0) {
     const cleanEmoji = edit.emoji.trim();
     if (!isSingleEmoji(cleanEmoji)) {
-      throw new Error("L'étendard doit être un seul emoji.");
+      throw new LocalizedError((locale) => m.rpg_err_guild_emoji({}, { locale }));
     }
     data.emoji = cleanEmoji;
   }
@@ -230,15 +232,15 @@ export async function editRpgGuild(guildId: string, userId: string, edit: GuildE
     where: { guildId_userId: { guildId, userId } },
     select: { rpgGuildId: true },
   });
-  if (!profile?.rpgGuildId) throw new Error("Vous n'appartenez à aucune guilde.");
+  if (!profile?.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_guild_none({}, { locale }));
 
   const rpgGuild = await prisma.rpgGuild.findUnique({ where: { id: profile.rpgGuildId } });
-  if (!rpgGuild) throw new Error('Guilde introuvable.');
-  if (rpgGuild.ownerId !== userId) throw new Error('Seul le chef de guilde peut modifier la fiche.');
+  if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
+  if (rpgGuild.ownerId !== userId) throw new LocalizedError((locale) => m.rpg_err_guild_edit_owner({}, { locale }));
 
   const data = await prepareGuildEdit(guildId, rpgGuild, edit);
   if (Object.keys(data).length === 0) {
-    throw new Error("Rien à modifier : laissez au moins un champ rempli.");
+    throw new LocalizedError((locale) => m.rpg_err_guild_edit_empty({}, { locale }));
   }
 
   return prisma.rpgGuild.update({ where: { id: rpgGuild.id }, data });

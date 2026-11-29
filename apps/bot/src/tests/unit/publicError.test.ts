@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Prisma } from '@prisma/client';
-import { isUserFacing, publicErrorMessage, UserFacingError } from '../../utils/publicError';
+import { isUserFacing, LocalizedError, localizedErrorMessage, publicErrorMessage, UserFacingError } from '../../utils/publicError';
 import { HttpError } from '../../api/shared/core';
 
 const FALLBACK = 'Impossible de créer le salon.';
@@ -48,5 +48,30 @@ describe('publicErrorMessage', () => {
   test('HttpError : 4xx affiché, 5xx masqué', () => {
     expect(isUserFacing(new HttpError(400, 'Nom requis.'))).toBe(true);
     expect(isUserFacing(new HttpError(500, 'pool exhausted'))).toBe(false);
+  });
+});
+
+describe('localizedErrorMessage', () => {
+  const notEnough = () => new LocalizedError((locale) => (locale === 'fr' ? 'Solde insuffisant.' : 'Not enough coins.'));
+
+  test('traduit une LocalizedError dans la langue demandée', () => {
+    expect(localizedErrorMessage(notEnough(), 'en', FALLBACK)).toBe('Not enough coins.');
+    expect(localizedErrorMessage(notEnough(), 'fr', FALLBACK)).toBe('Solde insuffisant.');
+  });
+
+  test('garde le français comme message de base pour les journaux, le dashboard et le MCP', () => {
+    const err = notEnough();
+    expect(err.message).toBe('Solde insuffisant.');
+    expect(publicErrorMessage(err, FALLBACK)).toBe('Solde insuffisant.');
+  });
+
+  test('une sous-classe de domaine se traduit aussi', () => {
+    class ArenaError extends LocalizedError {}
+    expect(localizedErrorMessage(new ArenaError(() => 'Duel refused.'), 'en', FALLBACK)).toBe('Duel refused.');
+  });
+
+  test('retombe sur publicErrorMessage pour les autres erreurs', () => {
+    expect(localizedErrorMessage(new Error('Solde insuffisant.'), 'en', FALLBACK)).toBe('Solde insuffisant.');
+    expect(localizedErrorMessage(new TypeError('x is not a function'), 'en', FALLBACK)).toBe(FALLBACK);
   });
 });

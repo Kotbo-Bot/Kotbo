@@ -29,6 +29,8 @@ import {
   unlockedSlots,
   type EquipmentSlot,
 } from './rpgEquipment.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 /** Type d'objet des parchemins d'enchantement. */
 export const SCROLL_ITEM_TYPE = 'SCROLL';
@@ -212,10 +214,10 @@ export async function applyEnchantScroll(
   const profile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
   });
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const itemId = profile[SLOT_ITEM_FIELD[slot]];
-  if (!itemId) throw new Error("Aucun objet équipé dans cet emplacement.");
+  if (!itemId) throw new LocalizedError((locale) => m.rpg_err_slot_empty({}, { locale }));
 
   const [item, scrollEntry] = await Promise.all([
     prisma.rpgItem.findUnique({ where: { id: itemId } }),
@@ -225,22 +227,22 @@ export async function applyEnchantScroll(
     }),
   ]);
 
-  if (!item) throw new Error('Objet équipé introuvable.');
-  if (!scrollEntry || scrollEntry.quantity <= 0) throw new Error('Vous ne possédez pas ce parchemin.');
+  if (!item) throw new LocalizedError((locale) => m.rpg_err_equipped_missing({}, { locale }));
+  if (!scrollEntry || scrollEntry.quantity <= 0) throw new LocalizedError((locale) => m.rpg_err_scroll_not_owned({}, { locale }));
 
   const scroll = scrollEntry.item;
   if (scroll.type !== SCROLL_ITEM_TYPE || !scroll.enchantId) {
-    throw new Error("Cet objet n'est pas un parchemin d'enchantement.");
+    throw new LocalizedError((locale) => m.rpg_err_scroll_invalid({}, { locale }));
   }
 
   const enchant = getEnchantment(scroll.enchantId);
-  if (!enchant) throw new Error("Cet enchantement n'existe plus.");
+  if (!enchant) throw new LocalizedError((locale) => m.rpg_err_enchant_gone({}, { locale }));
 
   // L'emplacement de l'objet doit figurer dans ceux acceptés par l'enchantement : c'est la
   // seule barrière qui empêche de poser « Rempart » sur une épée.
   const itemSlot = slotForItemType(item.type);
   if (!itemSlot || !enchant.slots.includes(itemSlot)) {
-    throw new Error(`${enchant.name} ne peut pas être posé sur ${item.name}.`);
+    throw new LocalizedError((locale) => m.rpg_err_enchant_wrong_slot({ enchant: enchant.name, item: item.name }, { locale }));
   }
 
   // Un exemplaire ordinaire porté n'a encore aucun enchantement : la première pose le
@@ -251,19 +253,17 @@ export async function applyEnchantScroll(
   const tier = Math.min(enchant.maxTier, Math.max(1, scroll.enchantTier));
 
   if (existing && tier <= previousTier) {
-    throw new Error(`${item.name} porte déjà ${enchant.name} à un palier au moins égal.`);
+    throw new LocalizedError((locale) => m.rpg_err_enchant_already({ item: item.name, enchant: enchant.name }, { locale }));
   }
 
   const capacity = enchantCapacity(item.rarity);
   if (!existing && instance.enchants.length >= capacity) {
-    throw new Error(
-      `${item.name} n'a plus d'emplacement libre (${capacity}). Retirez un enchantement pour en poser un autre.`,
-    );
+    throw new LocalizedError((locale) => m.rpg_err_enchant_no_slot({ item: item.name, capacity }, { locale }));
   }
 
   const coinCost = enchantCost(enchant, tier);
   if (profile.balance < coinCost) {
-    throw new Error(`Cette pose coûte ${coinCost} pièces, vous en avez ${profile.balance}.`);
+    throw new LocalizedError((locale) => m.rpg_err_enchant_cost({ cost: coinCost, balance: profile.balance }, { locale }));
   }
 
   // Paiement atomique : solde suffisant, parchemin encore en stock et objet toujours porté.
@@ -275,13 +275,13 @@ export async function applyEnchantScroll(
       where: { id: profile.id, balance: { gte: coinCost }, [SLOT_ITEM_FIELD[slot]]: itemId },
       data: { balance: { decrement: coinCost } },
     });
-    if (paid.count === 0) throw new Error("L'enchantement a échoué, réessayez.");
+    if (paid.count === 0) throw new LocalizedError((locale) => m.rpg_err_enchant_failed({}, { locale }));
 
     const consumed = await tx.rpgInventoryItem.updateMany({
       where: { id: scrollEntry.id, quantity: { gte: 1 } },
       data: { quantity: { decrement: 1 } },
     });
-    if (consumed.count === 0) throw new Error("L'enchantement a échoué, réessayez.");
+    if (consumed.count === 0) throw new LocalizedError((locale) => m.rpg_err_enchant_failed({}, { locale }));
 
     await tx.rpgInventoryItem.deleteMany({ where: { id: scrollEntry.id, quantity: { lte: 0 } } });
   });
@@ -337,27 +337,27 @@ export async function removeEnchant(
   const profile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
   });
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const itemId = profile[SLOT_ITEM_FIELD[slot]];
-  if (!itemId) throw new Error("Aucun objet équipé dans cet emplacement.");
+  if (!itemId) throw new LocalizedError((locale) => m.rpg_err_slot_empty({}, { locale }));
 
   const [item, current] = await Promise.all([
     prisma.rpgItem.findUnique({ where: { id: itemId } }),
     getWornInstance(profile.id, itemId),
   ]);
 
-  if (!item) throw new Error('Objet équipé introuvable.');
+  if (!item) throw new LocalizedError((locale) => m.rpg_err_equipped_missing({}, { locale }));
 
   const enchant = getEnchantment(enchantId);
-  if (!enchant) throw new Error("Cet enchantement n'existe plus.");
+  if (!enchant) throw new LocalizedError((locale) => m.rpg_err_enchant_gone({}, { locale }));
 
   if (!current || !current.enchants.some((stack) => stack.id === enchantId)) {
-    throw new Error(`${item.name} ne porte pas ${enchant.name}.`);
+    throw new LocalizedError((locale) => m.rpg_err_enchant_not_on({ item: item.name, enchant: enchant.name }, { locale }));
   }
 
   if (profile.balance < DISENCHANT_COST) {
-    throw new Error(`Ce retrait coûte ${DISENCHANT_COST} pièces, vous en avez ${profile.balance}.`);
+    throw new LocalizedError((locale) => m.rpg_err_disenchant_cost({ cost: DISENCHANT_COST, balance: profile.balance }, { locale }));
   }
 
   const paid = await prisma.rpgProfile.updateMany({
@@ -366,7 +366,7 @@ export async function removeEnchant(
   });
 
   if (paid.count === 0) {
-    throw new Error('Le retrait a échoué, réessayez.');
+    throw new LocalizedError((locale) => m.rpg_err_disenchant_failed({}, { locale }));
   }
 
   // Un exemplaire qui perd son dernier enchantement sans être forgé redevient ordinaire.

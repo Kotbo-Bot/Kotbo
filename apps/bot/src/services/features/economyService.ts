@@ -28,6 +28,8 @@ import { deleteAllGuildTitles, grantTitle } from './rpg/rpgTitleService.js';
 import { buildFishBook, type FishBook } from './rpg/rpgFishBook.js';
 import { rollFishSpecies } from './rpg/rpgFishCatalog.js';
 import { listActiveFish } from './rpg/rpgFishService.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 // Cooldown tracker for in-memory message activity (to prevent spam farming)
 const messageActivityCooldown = new Map<string, number>();
@@ -330,7 +332,7 @@ export async function checkLevelUp(guildId: string, userId: string) {
  */
 export async function claimDaily(guildId: string, userId: string) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.enabled) throw new Error("Le module d'économie est désactivé sur ce serveur.");
+  if (!config.enabled) throw new LocalizedError((locale) => m.eco_err_module_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   const now = new Date();
@@ -410,19 +412,19 @@ export const ADVENTURE_ENERGY_COST = 20;
  */
 export async function startTravel(guildId: string, userId: string, destination: string, durationMin: number) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.rpgEnabled) throw new Error("Le module RPG d'aventures est désactivé.");
+  if (!config.rpgEnabled) throw new LocalizedError((locale) => m.rpg_err_adventure_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  if (profile.isTraveling) throw new Error('Vous êtes déjà en cours de voyage !');
-  if (profile.health <= 0) throw new Error("Vous n'avez plus de PV (0 PV). Prenez des potions ou attendez de vous reposer pour regagner des forces.");
-  if (profile.energy < ADVENTURE_ENERGY_COST) throw new Error(`Vous n'avez pas assez d'énergie (requis: ${ADVENTURE_ENERGY_COST} énergie). Restez inactif pour regagner de l'énergie.`);
+  if (profile.isTraveling) throw new LocalizedError((locale) => m.rpg_err_travel_already({}, { locale }));
+  if (profile.health <= 0) throw new LocalizedError((locale) => m.rpg_err_travel_no_health({}, { locale }));
+  if (profile.energy < ADVENTURE_ENERGY_COST) throw new LocalizedError((locale) => m.rpg_err_travel_energy({ cost: ADVENTURE_ENERGY_COST }, { locale }));
 
   if (profile.lastTravelEndedAt) {
     const cooldownMs = config.adventureCooldownMin * 60 * 1000;
     const diff = Date.now() - profile.lastTravelEndedAt.getTime();
     if (diff < cooldownMs) {
       const remainingMin = Math.ceil((cooldownMs - diff) / (1000 * 60));
-      throw new Error(`Vous devez attendre encore ${remainingMin} minute(s) avant de repartir à l'aventure.`);
+      throw new LocalizedError((locale) => m.rpg_err_travel_cooldown({ minutes: remainingMin }, { locale }));
     }
   }
 
@@ -441,7 +443,7 @@ export async function startTravel(guildId: string, userId: string, destination: 
   });
 
   if (result.count === 0) {
-    throw new Error("Vous n'avez pas assez d'énergie ou un voyage est déjà en cours.");
+    throw new LocalizedError((locale) => m.rpg_err_travel_start_failed({}, { locale }));
   }
 
   return {
@@ -480,10 +482,10 @@ function pickTravelEvent<T extends { id: string }>(events: T[], profileId: strin
  */
 export async function resolveTravel(guildId: string, userId: string) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.rpgEnabled) throw new Error("Le module RPG d'aventures est désactivé.");
+  if (!config.rpgEnabled) throw new LocalizedError((locale) => m.rpg_err_adventure_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  if (!profile.isTraveling) throw new Error("Vous n'êtes pas en voyage actuellement.");
+  if (!profile.isTraveling) throw new LocalizedError((locale) => m.rpg_err_travel_none_current({}, { locale }));
 
   const now = Date.now();
   const start = profile.travelStartedAt ? profile.travelStartedAt.getTime() : 0;
@@ -541,17 +543,17 @@ export async function resolveTravel(guildId: string, userId: string) {
  */
 export async function chooseAdventureOutcome(guildId: string, userId: string, eventId: string, choiceIndex: number) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.rpgEnabled) throw new Error("Le module RPG d'aventures est désactivé.");
+  if (!config.rpgEnabled) throw new LocalizedError((locale) => m.rpg_err_adventure_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  if (!profile.isTraveling) throw new Error("Vous n'êtes pas en voyage.");
+  if (!profile.isTraveling) throw new LocalizedError((locale) => m.rpg_err_travel_none({}, { locale }));
 
   // Le voyage doit réellement être arrivé à son terme : sans ce contrôle, un bouton
   // encore affiché dans un ancien message permettait de résoudre instantanément un
   // nouveau voyage sans en attendre la durée.
   const elapsedMin = (Date.now() - (profile.travelStartedAt?.getTime() ?? 0)) / (1000 * 60);
   if (elapsedMin < profile.travelDurationMin) {
-    throw new Error(`Votre voyage n'est pas terminé (encore ${Math.ceil(profile.travelDurationMin - elapsedMin)} minute(s)).`);
+    throw new LocalizedError((locale) => m.rpg_err_travel_unfinished({ minutes: Math.ceil(profile.travelDurationMin - elapsedMin) }, { locale }));
   }
 
   // …et il doit s'agir de l'événement réellement tiré pour CE voyage, sinon un bouton
@@ -561,16 +563,16 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
     ? pickTravelEvent(availableEvents, profile.id, profile.travelStartedAt)
     : null;
   if (!event || event.id !== eventId) {
-    throw new Error("Cet événement ne correspond pas à votre voyage en cours. Rouvrez l'onglet Voyage.");
+    throw new LocalizedError((locale) => m.rpg_err_travel_event_mismatch({}, { locale }));
   }
 
   const choice = event.choices[choiceIndex];
 
-  if (!choice) throw new Error('Choix invalide.');
+  if (!choice) throw new LocalizedError((locale) => m.rpg_err_choice_invalid({}, { locale }));
 
   // Validate Level Requirement
   if (choice.minLevel && profile.level < choice.minLevel) {
-    throw new Error(`Ce choix requiert le niveau ${choice.minLevel}. Vous êtes niveau ${profile.level}.`);
+    throw new LocalizedError((locale) => m.rpg_err_choice_level({ level: choice.minLevel, current: profile.level }, { locale }));
   }
 
   // Apply consequences. Add modifiers based on ATK, DEF, SPD depending on event choices
@@ -619,7 +621,7 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
   });
 
   if (resolved.count === 0) {
-    throw new Error('Cette aventure a déjà été résolue.');
+    throw new LocalizedError((locale) => m.rpg_err_adventure_resolved({}, { locale }));
   }
 
   // Une dépense faite entre la lecture et l'écriture a pu faire passer la perte sous zéro :
@@ -711,7 +713,7 @@ export const MAX_SHOP_BUY_QUANTITY = 25;
  */
 export async function buyShopItem(guildId: string, userId: string, itemId: string, quantity = 1) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.shopEnabled) throw new Error('La boutique RPG est désactivée.');
+  if (!config.shopEnabled) throw new LocalizedError((locale) => m.rpg_err_shop_disabled({}, { locale }));
 
   const qty = Math.min(Math.max(Math.floor(quantity) || 1, 1), MAX_SHOP_BUY_QUANTITY);
 
@@ -722,7 +724,7 @@ export async function buyShopItem(guildId: string, userId: string, itemId: strin
   ]);
 
   if (!isShopItemAvailable(item, guildId, modules)) {
-    throw new Error("Objet introuvable ou indisponible à l'achat.");
+    throw new LocalizedError((locale) => m.rpg_err_shop_item_unavailable({}, { locale }));
   }
 
   // L'échoppe du village applique sa remise ici, sur le prix réellement débité : la
@@ -794,13 +796,13 @@ export async function equipInventoryItem(guildId: string, userId: string, itemId
   });
 
   if (!inventoryEntry || inventoryEntry.quantity <= 0) {
-    throw new Error('Vous ne possédez pas cet objet dans votre inventaire.');
+    throw new LocalizedError((locale) => m.rpg_err_item_not_in_inventory({}, { locale }));
   }
 
   const item = inventoryEntry.item;
   const kind = slotForItemType(item.type);
   if (!kind) {
-    throw new Error('Seuls les armes, armures et accessoires peuvent être équipés.');
+    throw new LocalizedError((locale) => m.rpg_err_equip_type({}, { locale }));
   }
 
   return prisma.$transaction(async (tx) => {
@@ -821,7 +823,7 @@ export async function equipInventoryItem(guildId: string, userId: string, itemId
     const target = copy ?? (occupied ? wornCopy : (instances[0]?.id ?? 'plain'));
 
     if (target === 'plain' ? plainCount < 1 : !instances.some((instance) => instance.id === target)) {
-      throw new Error("Cet exemplaire n'est plus dans votre inventaire.");
+      throw new LocalizedError((locale) => m.rpg_err_copy_not_in_inventory({}, { locale }));
     }
 
     const markWorn = (instanceId: string | null) => Promise.all([
@@ -846,7 +848,7 @@ export async function equipInventoryItem(guildId: string, userId: string, itemId
     }
 
     if (item.levelRequired > 0 && current.level < item.levelRequired) {
-      throw new Error(`Cet objet requiert le niveau ${item.levelRequired}. Vous êtes niveau ${current.level}.`);
+      throw new LocalizedError((locale) => m.rpg_err_item_level({ level: item.levelRequired, current: current.level }, { locale }));
     }
 
     // Un accessoire va dans le premier emplacement ouvert et libre. Quand ils sont tous
@@ -857,9 +859,7 @@ export async function equipInventoryItem(guildId: string, userId: string, itemId
       const free = firstFreeAccessorySlot(current, current.level);
       if (!free) {
         const open = unlockedAccessorySlots(current.level).length;
-        throw new Error(
-          `Vos ${open} emplacement(s) d'accessoire sont occupés. Retirez-en un avant d'équiper ${item.name}.`,
-        );
+        throw new LocalizedError((locale) => m.rpg_err_accessory_slots_full({ slots: open, item: item.name }, { locale }));
       }
       slot = free;
     }
@@ -883,10 +883,10 @@ export async function consumePotionItem(guildId: string, userId: string, itemId:
   const profile = await getOrCreateRpgProfile(guildId, userId);
 
   const owned = profile.inventory.find((entry) => entry.itemId === itemId);
-  if (!owned) throw new Error('Vous ne possédez pas cette potion.');
+  if (!owned) throw new LocalizedError((locale) => m.rpg_err_potion_not_owned({}, { locale }));
 
   const item = owned.item;
-  if (item.type !== 'POTION') throw new Error("Cet objet n'est pas consommable.");
+  if (item.type !== 'POTION') throw new LocalizedError((locale) => m.rpg_err_not_consumable({}, { locale }));
 
   const restoredHp = item.hpRestore || 0;
   const restoredEnergy = item.energyRestore || 0;
@@ -901,7 +901,7 @@ export async function consumePotionItem(guildId: string, userId: string, itemId:
   const vitals = await prisma.$transaction(async (tx) => {
     await lockRpgProfile(tx, profile.id);
     const taken = await takeInventoryQuantity(tx, profile.id, itemId, 1);
-    if (!taken) throw new Error('Vous ne possédez plus cette potion.');
+    if (!taken) throw new LocalizedError((locale) => m.rpg_err_potion_gone({}, { locale }));
 
     return restoreVitals(tx, profile.id, {
       hp: restoredHp,
@@ -928,6 +928,7 @@ export async function consumePotionItem(guildId: string, userId: string, itemId:
   };
 }
 
+export const RPG_GUILD_CREATE_COST = 500;
 export const RPG_GUILD_NAME_MIN = 3;
 export const RPG_GUILD_NAME_MAX = 32;
 
@@ -992,36 +993,35 @@ export async function awardRpgGuildXp(rpgGuildId: string, amount: number): Promi
  */
 export async function createRpgGuild(guildId: string, userId: string, name: string, description?: string) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.guildsEnabled) throw new Error('Le système de guildes RPG est désactivé.');
+  if (!config.guildsEnabled) throw new LocalizedError((locale) => m.rpg_err_guilds_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  if (profile.rpgGuildId) throw new Error("Vous faites déjà partie d'une guilde !");
+  if (profile.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_guild_already_member({}, { locale }));
 
-  // Creation costs 500 KotboCoins
-  if (profile.balance < 500) {
-    throw new Error('Créer une guilde requiert 500 KotboCoins.');
+  if (profile.balance < RPG_GUILD_CREATE_COST) {
+    throw new LocalizedError((locale) => m.rpg_err_guild_create_cost({ cost: RPG_GUILD_CREATE_COST }, { locale }));
   }
 
   const cleanName = name.trim();
   if (cleanName.length < RPG_GUILD_NAME_MIN || cleanName.length > RPG_GUILD_NAME_MAX) {
-    throw new Error(`Le nom de la guilde doit faire entre ${RPG_GUILD_NAME_MIN} et ${RPG_GUILD_NAME_MAX} caractères.`);
+    throw new LocalizedError((locale) => m.rpg_err_guild_name_length({ min: RPG_GUILD_NAME_MIN, max: RPG_GUILD_NAME_MAX }, { locale }));
   }
 
   // L'unicité en base est sensible à la casse, la recherche par nom ne l'est pas : sans ce
   // contrôle, « Les Loups » et « les loups » coexistaient et rejoindre l'une revenait à
   // tomber sur l'autre. Les doublons exacts, eux, remontaient l'erreur Prisma brute.
   const twin = await findRpgGuildByName(guildId, cleanName);
-  if (twin) throw new Error(`Une guilde se nomme déjà « ${twin.name} ».`);
+  if (twin) throw new LocalizedError((locale) => m.rpg_err_guild_name_taken({ name: twin.name }, { locale }));
 
   // Débit et adhésion dans une seule transaction, sous condition : un double clic créait
   // deux guildes et débitait deux fois un solde qui ne couvrait qu'une création.
   return prisma.$transaction(async (tx) => {
     const paid = await tx.rpgProfile.updateMany({
-      where: { id: profile.id, rpgGuildId: null, balance: { gte: 500 } },
-      data: { balance: { decrement: 500 } }
+      where: { id: profile.id, rpgGuildId: null, balance: { gte: RPG_GUILD_CREATE_COST } },
+      data: { balance: { decrement: RPG_GUILD_CREATE_COST } }
     });
     if (paid.count === 0) {
-      throw new Error("Créer une guilde requiert 500 KotboCoins, et de ne faire partie d'aucune guilde.");
+      throw new LocalizedError((locale) => m.rpg_err_guild_create_failed({ cost: RPG_GUILD_CREATE_COST }, { locale }));
     }
 
     const rpgGuild = await tx.rpgGuild.create({
@@ -1039,7 +1039,7 @@ export async function createRpgGuild(guildId: string, userId: string, name: stri
       where: { id: profile.id, rpgGuildId: null },
       data: { rpgGuildId: rpgGuild.id }
     });
-    if (joined.count === 0) throw new Error("Vous faites déjà partie d'une guilde !");
+    if (joined.count === 0) throw new LocalizedError((locale) => m.rpg_err_guild_already_member({}, { locale }));
 
     return rpgGuild;
   });
@@ -1050,10 +1050,10 @@ export async function createRpgGuild(guildId: string, userId: string, name: stri
  */
 export async function joinRpgGuild(guildId: string, userId: string, rpgGuildId: string) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.guildsEnabled) throw new Error('Le système de guildes RPG est désactivé.');
+  if (!config.guildsEnabled) throw new LocalizedError((locale) => m.rpg_err_guilds_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  if (profile.rpgGuildId) throw new Error("Vous devez d'abord quitter votre guilde actuelle.");
+  if (profile.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_guild_leave_first({}, { locale }));
 
   const targetGuild = await prisma.rpgGuild.findUnique({
     where: { id: rpgGuildId },
@@ -1061,13 +1061,13 @@ export async function joinRpgGuild(guildId: string, userId: string, rpgGuildId: 
   });
 
   if (!targetGuild || targetGuild.guildId !== guildId) {
-    throw new Error('Guilde introuvable.');
+    throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
   }
 
   // Guild member limit: 10 members + 2 per guild level
   const maxMembers = 10 + targetGuild.level * 2;
   if (targetGuild._count.members >= maxMembers) {
-    throw new Error('Cette guilde est complète !');
+    throw new LocalizedError((locale) => m.rpg_err_guild_full({}, { locale }));
   }
 
   await prisma.rpgProfile.update({
@@ -1085,14 +1085,14 @@ export async function joinRpgGuild(guildId: string, userId: string, rpgGuildId: 
  */
 export async function leaveRpgGuild(guildId: string, userId: string) {
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  if (!profile.rpgGuildId) throw new Error("Vous n'êtes dans aucune guilde.");
+  if (!profile.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_guild_not_member({}, { locale }));
 
   const rpgGuild = await prisma.rpgGuild.findUnique({
     where: { id: profile.rpgGuildId },
     include: { members: true }
   });
 
-  if (!rpgGuild) throw new Error('Guilde introuvable.');
+  if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
 
   if (rpgGuild.ownerId === userId) {
     // If owner leaves, pick another owner or dissolve
@@ -1129,13 +1129,13 @@ export async function leaveRpgGuild(guildId: string, userId: string) {
  * Deposits KotboCoins into the RPG Guild treasury.
  */
 export async function depositToRpgGuildTreasury(guildId: string, userId: string, amount: number) {
-  if (amount <= 0) throw new Error('Montant invalide.');
+  if (amount <= 0) throw new LocalizedError((locale) => m.rpg_err_amount_invalid({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  if (!profile.rpgGuildId) throw new Error('Vous devez appartenir à une guilde pour donner au trésor.');
+  if (!profile.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_treasury_no_guild({}, { locale }));
 
   if (profile.balance < amount) {
-    throw new Error('Solde de KotboCoins insuffisant.');
+    throw new LocalizedError((locale) => m.rpg_err_coins_insufficient({}, { locale }));
   }
 
   // Guild level up logic based on treasury contributions: 1 XP per coin deposited
@@ -1143,7 +1143,7 @@ export async function depositToRpgGuildTreasury(guildId: string, userId: string,
     where: { id: profile.rpgGuildId }
   });
 
-  if (!rpgGuild) throw new Error('Guilde introuvable.');
+  if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
 
   // Trésor et XP montent par incrément, les paliers se règlent après : deux dons versés
   // dans la même seconde partiraient sinon du même état lu, et l'un des deux serait perdu.
@@ -1154,7 +1154,7 @@ export async function depositToRpgGuildTreasury(guildId: string, userId: string,
       where: { id: profile.id, rpgGuildId: rpgGuild.id, balance: { gte: amount } },
       data: { balance: { decrement: amount } }
     });
-    if (debited.count === 0) throw new Error('Solde de KotboCoins insuffisant.');
+    if (debited.count === 0) throw new LocalizedError((locale) => m.rpg_err_coins_insufficient({}, { locale }));
 
     return tx.rpgGuild.update({
       where: { id: rpgGuild.id },
@@ -1190,12 +1190,12 @@ export async function sellShopItem(
   options: { minOwned?: number; instanceId?: string } = {},
 ) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.shopEnabled) throw new Error('La boutique RPG est désactivée.');
+  if (!config.shopEnabled) throw new LocalizedError((locale) => m.rpg_err_shop_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   const owned = profile.inventory.find((entry) => entry.itemId === itemId);
   if (!owned) {
-    throw new Error('Vous ne possédez pas cet objet dans votre inventaire.');
+    throw new LocalizedError((locale) => m.rpg_err_item_not_in_inventory({}, { locale }));
   }
 
   const item = owned.item;
@@ -1211,25 +1211,25 @@ export async function sellShopItem(
       select: { quantity: true },
     });
 
-    if (!stock || stock.quantity <= 0) throw new Error('Vous ne possédez plus cet objet dans votre inventaire.');
+    if (!stock || stock.quantity <= 0) throw new LocalizedError((locale) => m.rpg_err_item_not_owned({}, { locale }));
 
     if (options.minOwned !== undefined && stock.quantity < options.minOwned) {
-      throw new Error('Cet exemplaire a déjà été vendu ou utilisé.');
+      throw new LocalizedError((locale) => m.rpg_err_copy_already_used({}, { locale }));
     }
 
     // Un exemplaire forgé se vend désigné, et sa progression part avec lui. Sans
     // désignation, seul un exemplaire ordinaire que le joueur ne porte pas peut partir.
     if (options.instanceId) {
       const taken = await takeItemInstance(tx, profile.id, options.instanceId);
-      if (!taken || taken.item.id !== item.id) throw new Error('Vous ne possédez plus cet exemplaire.');
+      if (!taken || taken.item.id !== item.id) throw new LocalizedError((locale) => m.rpg_err_copy_gone({}, { locale }));
     } else {
       if ((await freePlainCopies(tx, profile.id, item.id)) < 1) {
-        throw new Error(isItemEquipped(current, item.id)
-          ? "Vous ne pouvez pas vendre un objet équipé. Déséquipez-le d'abord depuis l'onglet Inventaire de `/rpg`."
-          : 'Il ne vous reste que des exemplaires forgés : vendez-les depuis leur fiche.');
+        throw isItemEquipped(current, item.id)
+          ? new LocalizedError((locale) => m.rpg_err_sell_equipped({}, { locale }))
+          : new LocalizedError((locale) => m.rpg_err_sell_forged_only({}, { locale }));
       }
       const taken = await takeInventoryQuantity(tx, profile.id, item.id, 1);
-      if (!taken) throw new Error('Vous ne possédez plus cet objet dans votre inventaire.');
+      if (!taken) throw new LocalizedError((locale) => m.rpg_err_item_not_owned({}, { locale }));
     }
 
     const credited = await tx.rpgProfile.update({
@@ -1465,7 +1465,7 @@ export async function adminSetStats(guildId: string, userId: string, stats: {
  */
 export async function work(guildId: string, userId: string) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.enabled) throw new Error("Le module d'économie est désactivé sur ce serveur.");
+  if (!config.enabled) throw new LocalizedError((locale) => m.eco_err_module_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   const now = new Date();
@@ -1534,17 +1534,17 @@ export async function work(guildId: string, userId: string) {
  * Transfère des pièces d'un membre à un autre.
  */
 export async function transferCoins(guildId: string, senderId: string, receiverId: string, amount: number) {
-  if (amount <= 0) throw new Error("Le montant doit être supérieur à 0.");
-  if (senderId === receiverId) throw new Error("Vous ne pouvez pas vous envoyer des pièces à vous-même.");
+  if (amount <= 0) throw new LocalizedError((locale) => m.eco_err_amount_positive({}, { locale }));
+  if (senderId === receiverId) throw new LocalizedError((locale) => m.eco_err_transfer_self({}, { locale }));
 
   const config = await getOrCreateEconomyConfig(guildId);
   if (amount > config.maxTransferAmount) {
-    throw new Error(`Le montant maximal autorisé par transfert est de **${config.maxTransferAmount}** ${config.currencyEmoji}.`);
+    throw new LocalizedError((locale) => m.eco_err_transfer_max({ max: config.maxTransferAmount, emoji: config.currencyEmoji }, { locale }));
   }
 
   const senderProfile = await getOrCreateRpgProfile(guildId, senderId);
   if (senderProfile.balance < amount) {
-    throw new Error(`Solde insuffisant. Vous possédez actuellement **${senderProfile.balance}** pièces.`);
+    throw new LocalizedError((locale) => m.eco_err_balance_insufficient({ balance: senderProfile.balance }, { locale }));
   }
 
   if (senderProfile.lastTransferAt) {
@@ -1552,7 +1552,7 @@ export async function transferCoins(guildId: string, senderId: string, receiverI
     const diff = Date.now() - senderProfile.lastTransferAt.getTime();
     if (diff < cooldownMs) {
       const remainingMin = Math.ceil((cooldownMs - diff) / (1000 * 60));
-      throw new Error(`Vous devez attendre encore ${remainingMin} minute(s) avant de faire un nouveau transfert.`);
+      throw new LocalizedError((locale) => m.eco_err_transfer_cooldown({ minutes: remainingMin }, { locale }));
     }
   }
 
@@ -1586,9 +1586,9 @@ export async function transferCoins(guildId: string, senderId: string, receiverI
   if (!transferred) {
     const current = await prisma.rpgProfile.findUnique({ where: { id: senderProfile.id }, select: { balance: true } });
     if ((current?.balance ?? 0) < amount) {
-      throw new Error(`Solde insuffisant. Vous possédez actuellement **${current?.balance ?? 0}** pièces.`);
+      throw new LocalizedError((locale) => m.eco_err_balance_insufficient({ balance: current?.balance ?? 0 }, { locale }));
     }
-    throw new Error("Un transfert est déjà en cours ou le délai entre deux transferts n'est pas écoulé. Réessayez dans un instant.");
+    throw new LocalizedError((locale) => m.eco_err_transfer_busy({}, { locale }));
   }
 
   return {
@@ -1659,7 +1659,7 @@ export async function registerGambleAttempt(guildId: string, userId: string, bet
   const config = await getOrCreateEconomyConfig(guildId);
 
   if (betAmount > config.maxBetAmount) {
-    throw new Error(`La mise maximale autorisée est de **${config.maxBetAmount}** ${config.currencyEmoji}.`);
+    throw new LocalizedError((locale) => m.eco_err_bet_max({ max: config.maxBetAmount, emoji: config.currencyEmoji }, { locale }));
   }
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
@@ -1693,7 +1693,7 @@ export async function registerGambleAttempt(guildId: string, userId: string, bet
     });
 
     if (incremented.count === 0) {
-      throw new Error(`Vous avez atteint la limite de **${config.maxDailyBets}** parties de jeux d'argent par jour. Réessayez plus tard.`);
+      throw new LocalizedError((locale) => m.eco_err_bet_daily_limit({ max: config.maxDailyBets }, { locale }));
     }
   }
 
@@ -1706,15 +1706,15 @@ export async function registerGambleAttempt(guildId: string, userId: string, bet
  * Donne un objet de son inventaire à un autre membre.
  */
 export async function giveInventoryItem(guildId: string, senderId: string, receiverId: string, itemId: string, quantity: number) {
-  if (quantity <= 0) throw new Error("La quantité doit être supérieure à 0.");
-  if (senderId === receiverId) throw new Error("Vous ne pouvez pas vous donner un objet à vous-même.");
+  if (quantity <= 0) throw new LocalizedError((locale) => m.eco_err_quantity_positive({}, { locale }));
+  if (senderId === receiverId) throw new LocalizedError((locale) => m.eco_err_give_self({}, { locale }));
 
   const senderProfile = await getOrCreateRpgProfile(guildId, senderId);
   const receiverProfile = await getOrCreateRpgProfile(guildId, receiverId);
 
   const senderEntry = senderProfile.inventory.find((e: { itemId: string; quantity: number }) => e.itemId === itemId);
   if (!senderEntry || senderEntry.quantity < quantity) {
-    throw new Error("Vous ne possédez pas cet objet en quantité suffisante dans votre inventaire.");
+    throw new LocalizedError((locale) => m.eco_err_give_not_enough({}, { locale }));
   }
 
   const item = senderEntry.item;
@@ -1727,14 +1727,14 @@ export async function giveInventoryItem(guildId: string, senderId: string, recei
     // forgé, dont la progression ne doit pas faire le tour du serveur pour une forge payée
     // une seule fois.
     if ((await freePlainCopies(tx, senderProfile.id, itemId)) < quantity) {
-      throw new Error(isItemEquipped(sender, itemId)
-        ? "Cet objet est actuellement équipé. Déséquipez-le depuis l'onglet Inventaire de `/rpg` avant de pouvoir le donner."
-        : "Vous n'avez pas assez d'exemplaires ordinaires de cet objet : les exemplaires forgés ne se donnent pas.");
+      throw isItemEquipped(sender, itemId)
+        ? new LocalizedError((locale) => m.eco_err_give_equipped({}, { locale }))
+        : new LocalizedError((locale) => m.eco_err_give_forged({}, { locale }));
     }
 
     const taken = await takeInventoryQuantity(tx, senderProfile.id, itemId, quantity);
     if (!taken) {
-      throw new Error("Vous ne possédez pas cet objet en quantité suffisante dans votre inventaire.");
+      throw new LocalizedError((locale) => m.eco_err_give_not_enough({}, { locale }));
     }
 
     await addInventoryQuantity(tx, receiverProfile.id, itemId, quantity);
@@ -1750,7 +1750,7 @@ export async function giveInventoryItem(guildId: string, senderId: string, recei
  * Retire des pièces à un membre. (Admin)
  */
 export async function adminRemoveCoins(guildId: string, userId: string, amount: number) {
-  if (amount <= 0) throw new Error("Le montant doit être supérieur à 0.");
+  if (amount <= 0) throw new LocalizedError((locale) => m.eco_err_amount_positive({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   const newBalance = await removeBalanceFloored(profile.id, amount);
@@ -1770,9 +1770,9 @@ export async function adminRemoveCoins(guildId: string, userId: string, amount: 
  */
 export async function adminDeleteShopItem(guildId: string, itemId: string) {
   const item = await prisma.rpgItem.findUnique({ where: { id: itemId } });
-  if (!item) throw new Error('Objet introuvable.');
+  if (!item) throw new LocalizedError((locale) => m.eco_err_item_missing({}, { locale }));
   if (item.guildId !== guildId) {
-    throw new Error('Vous ne pouvez supprimer que les objets spécifiques à votre serveur.');
+    throw new LocalizedError((locale) => m.eco_err_delete_foreign_item({}, { locale }));
   }
 
   const equippedProfiles = await prisma.rpgProfile.findMany({
@@ -1814,14 +1814,14 @@ export async function adminDeleteShopItem(guildId: string, itemId: string) {
  * Fait apparaître un objet dans l'inventaire d'un joueur. (Admin)
  */
 export async function adminSpawnItem(guildId: string, userId: string, itemId: string, quantity: number) {
-  if (quantity <= 0) throw new Error("La quantité doit être supérieure à 0.");
+  if (quantity <= 0) throw new LocalizedError((locale) => m.eco_err_quantity_positive({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   const item = await prisma.rpgItem.findUnique({
     where: { id: itemId }
   });
 
-  if (!item) throw new Error("Objet introuvable.");
+  if (!item) throw new LocalizedError((locale) => m.eco_err_item_missing({}, { locale }));
 
   await prisma.$transaction((tx) => addInventoryQuantity(tx, profile.id, itemId, quantity));
 
@@ -1835,7 +1835,7 @@ export async function adminSpawnItem(guildId: string, userId: string, itemId: st
  * Retire un objet de l'inventaire d'un joueur. (Admin)
  */
 export async function adminRemoveItem(guildId: string, userId: string, itemId: string, quantity: number) {
-  if (quantity <= 0) throw new Error("La quantité doit être supérieure à 0.");
+  if (quantity <= 0) throw new LocalizedError((locale) => m.eco_err_quantity_positive({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
 
@@ -1850,7 +1850,7 @@ export async function adminRemoveItem(guildId: string, userId: string, itemId: s
     });
 
     if (!inventoryEntry || inventoryEntry.quantity <= 0) {
-      throw new Error("Ce joueur ne possède pas cet objet.");
+      throw new LocalizedError((locale) => m.eco_err_target_not_owner({}, { locale }));
     }
 
     const actualRemoveQty = Math.min(inventoryEntry.quantity, quantity);
@@ -1920,7 +1920,7 @@ export const FISH_COOLDOWN_MS = 5 * 60 * 1000;
 
 export async function fish(guildId: string, userId: string) {
   const config = await getOrCreateEconomyConfig(guildId);
-  if (!config.enabled) throw new Error("Le module d'économie est désactivé sur ce serveur.");
+  if (!config.enabled) throw new LocalizedError((locale) => m.eco_err_module_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
 

@@ -356,7 +356,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
           if (!(await isModuleEnabled(guildId, 'marketplace'))) return c.json({ error: m.site_err_unavailable({}, o) }, 403);
           if (!CUID.test(id)) return c.json({ error: m.site_err_invalid({}, o) }, 400);
           const result = await buyListing(guildId, viewer.userId, id);
-          return result.success ? c.json({ ok: true, message: m.site_market_bought({}, o) }) : c.json({ error: result.error ?? m.site_error_generic({}, o) }, 409);
+          return result.success ? c.json({ ok: true, message: m.site_market_bought({}, o) }) : c.json({ error: result.reason?.translate(o.locale) ?? m.site_error_generic({}, o) }, 409);
         }
         default:
           return c.json({ error: m.site_err_invalid({}, o) }, 400);

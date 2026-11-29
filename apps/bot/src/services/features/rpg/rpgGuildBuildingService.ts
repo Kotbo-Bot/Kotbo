@@ -19,6 +19,8 @@ import {
   type GuildBuilding,
   type GuildPerks,
 } from './rpgGuildBuildings.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 /** Un bâtiment tel que la guilde le voit : ce qu'il donne, et ce qu'il faut pour l'agrandir. */
 export type BuildingView = {
@@ -77,7 +79,7 @@ export async function getGuildVillageState(rpgGuildId: string, viewerId: string)
     where: { id: rpgGuildId },
     include: { buildings: { select: { buildingId: true, level: true } } },
   });
-  if (!rpgGuild) throw new Error('Guilde introuvable.');
+  if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
 
   const levelById = new Map(rpgGuild.buildings.map((entry) => [entry.buildingId, entry.level]));
 
@@ -141,34 +143,32 @@ export async function buildGuildBuilding(
   buildingId: string,
 ): Promise<BuildResult> {
   const building = getGuildBuilding(buildingId);
-  if (!building) throw new Error('Bâtiment inconnu.');
+  if (!building) throw new LocalizedError((locale) => m.rpg_err_building_unknown({}, { locale }));
 
   return prisma.$transaction(async (tx) => {
     const profile = await tx.rpgProfile.findUnique({
       where: { guildId_userId: { guildId, userId } },
       select: { rpgGuildId: true },
     });
-    if (!profile?.rpgGuildId) throw new Error("Vous n'appartenez à aucune guilde.");
+    if (!profile?.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_guild_none({}, { locale }));
 
     const rpgGuild = await tx.rpgGuild.findUnique({
       where: { id: profile.rpgGuildId },
       include: { buildings: { where: { buildingId }, select: { level: true } } },
     });
-    if (!rpgGuild) throw new Error('Guilde introuvable.');
+    if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
 
     if (rpgGuild.ownerId !== userId) {
-      throw new Error('Seul le chef de guilde peut bâtir dans le village.');
+      throw new LocalizedError((locale) => m.rpg_err_building_owner({}, { locale }));
     }
 
     const level = rpgGuild.buildings[0]?.level ?? 0;
     const tier = nextTier(building, level);
     if (!tier) {
-      throw new Error(`${building.name} est déjà au niveau maximum (${maxBuildingLevel(building)}).`);
+      throw new LocalizedError((locale) => m.rpg_err_building_max({ building: building.name, max: maxBuildingLevel(building) }, { locale }));
     }
     if (rpgGuild.level < tier.guildLevel) {
-      throw new Error(
-        `${building.name} niveau ${level + 1} demande une guilde de niveau ${tier.guildLevel}. La vôtre est niveau ${rpgGuild.level}.`,
-      );
+      throw new LocalizedError((locale) => m.rpg_err_building_guild_level({ building: building.name, level: level + 1, required: tier.guildLevel, current: rpgGuild.level }, { locale }));
     }
 
     // Garde atomique sur le trésor : deux constructions simultanées ne peuvent pas être
@@ -178,7 +178,7 @@ export async function buildGuildBuilding(
       data: { treasury: { decrement: tier.cost } },
     });
     if (paid.count === 0) {
-      throw new Error(`${building.name} niveau ${level + 1} coûte ${tier.cost} pièces. Le trésor en contient ${rpgGuild.treasury}.`);
+      throw new LocalizedError((locale) => m.rpg_err_building_cost({ building: building.name, level: level + 1, cost: tier.cost, treasury: rpgGuild.treasury }, { locale }));
     }
 
     const newLevel = level + 1;
