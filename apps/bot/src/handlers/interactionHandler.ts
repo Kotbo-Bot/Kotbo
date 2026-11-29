@@ -402,7 +402,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
 
     await interaction.deferUpdate();
-    
+
     const { adminResetGuildEconomy } = await import('../services/features/economyService.js');
     const { restored } = await adminResetGuildEconomy(guildId!, component);
 
@@ -1067,7 +1067,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         },
       });
       const dashboardUrl = getDashboardUrl();
-      const token = await createVerificationSession(guildId!, targetUserId, (guildConfig?.verificationLevelCommand as any) || 'HIGH');
+      const token = await createVerificationSession(guildId!, targetUserId, guildConfig?.verificationLevelCommand || 'HIGH');
       const verifyUrl = buildVerificationUrl(dashboardUrl, guildId!, token);
       const { embed, row } = buildVerificationEmbed(
         interaction.guild?.name ?? 'Serveur',
@@ -1173,13 +1173,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
 
     try {
-      const labels: Record<string, string> = { 
-        PRESENT: 'Présent ✅', 
-        ABSENT: 'Absent ❌' 
+      const labels: Record<string, string> = {
+        PRESENT: 'Présent ✅',
+        ABSENT: 'Absent ❌'
       };
 
       await checkInMeeting(client, meetingId, staffMember.id, status);
-      
+
       let response = `✅ Votre statut pour cette réunion est désormais : **${labels[status] || status}**.`;
       if (status === 'ABSENT') {
         response += '\n⚠️ **Note :** Une absence automatique a été enregistrée dans votre dossier pour cette réunion.';
@@ -1314,7 +1314,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       orderBy: { createdAt: 'desc' },
       take: 25
     });
-    
+
     const embed = new EmbedBuilder()
       .setTitle('📈 Tes Résultats de Quiz')
       .setDescription('Sélectionne un événement pour voir le détail de tes réponses.')

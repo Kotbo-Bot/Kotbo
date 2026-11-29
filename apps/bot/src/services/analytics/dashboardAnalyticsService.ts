@@ -2,6 +2,7 @@ import { DEFAULT_TIMEZONE, toWallClockUtcMs, zonedTimeToInstant } from '@kotbo/c
 import { prismaRead as prisma } from '../../utils/db.js';
 import { findPresenceOptOuts } from '../core/presencePrivacyService.js';
 import { BucketZoner, ZONE_MARGIN_DAYS, shiftKey } from './zonedBuckets.js';
+import { Client } from 'discord.js';
 
 /** Instant reel auquel commence le jour `dateKey` dans un fuseau donne. */
 function zonedDayStart(dateKey: string, timezone: string): Date {
@@ -72,7 +73,7 @@ export const getStaffPerformanceAnalytics = async (guildId: string, options: { s
   const performance = staffMembers.map(staff => {
     const staffSanctions = sanctions.filter(s => s.moderatorUserId === staff.userId);
     const staffReports = reports.filter(r => r.createdByUserId === staff.userId);
-    
+
     return {
       userId: staff.userId,
       username: staff.username,
@@ -441,7 +442,7 @@ export const getGrowthAndRetention = async (guildId: string, options: { days?: n
     dailyStats.reduce((sum, s) => sum + s.activeMembers, 0) / (dailyStats.length || 1)
   );
   const lastDayStats = dailyStats[dailyStats.length - 1];
-  const currentRetention = lastDayStats 
+  const currentRetention = lastDayStats
     ? Math.round((lastDayStats.activeMembers / (lastDayStats.totalMembers || 1)) * 100)
     : 0;
 
@@ -460,7 +461,7 @@ export const getGrowthAndRetention = async (guildId: string, options: { days?: n
 /**
  * Get global member-to-member interaction graph
  */
-export const getGlobalInteractions = async (client: any, guildId: string, options: { days?: number, startDate?: string, endDate?: string } = {}) => {
+export const getGlobalInteractions = async (client: Client, guildId: string, options: { days?: number, startDate?: string, endDate?: string } = {}) => {
   const days = options.days || 30;
   const endKey = options.endDate || new Date().toISOString().split('T')[0];
   let startKey = options.startDate;
@@ -541,7 +542,7 @@ export const getGlobalInteractions = async (client: any, guildId: string, option
     if (log.action === 'Message envoyé') {
       if (fromStats) continue;
       const details = log.details || '';
-      
+
       // Parse mentions
       const mentionRegex = /<@!?(\d+)>/g;
       let match;
@@ -640,7 +641,7 @@ export const getGlobalInteractions = async (client: any, guildId: string, option
         user: topUsers,
         withPresences: true
       });
-      memberList.forEach((member: any) => {
+      memberList.forEach((member) => {
         statusMap.set(member.id, resolveStatus(member.id, member.presence?.status));
       });
     } catch (fetchErr) {

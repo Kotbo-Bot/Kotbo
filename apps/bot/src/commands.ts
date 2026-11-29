@@ -103,14 +103,17 @@ export type SlashCommandDefinition = {
   autocomplete?: (interaction: AutocompleteInteraction) => Promise<unknown>;
 };
 
-export type ContextCommandDefinition = {
+export type UserContextCommandDefinition = {
   data: { name: string; toJSON: () => unknown };
-  execute:
-    | ((interaction: UserContextMenuCommandInteraction) => Promise<unknown>)
-    | ((interaction: MessageContextMenuCommandInteraction) => Promise<unknown>);
+  execute: (interaction: UserContextMenuCommandInteraction) => Promise<unknown>;
 };
 
-export type ApplicationCommandDefinition = SlashCommandDefinition | ContextCommandDefinition;
+export type MessageContextCommandDefinition = {
+  data: { name: string; toJSON: () => unknown };
+  execute:(interaction: MessageContextMenuCommandInteraction) => Promise<unknown>;
+};
+
+export type ApplicationCommandDefinition = SlashCommandDefinition | UserContextCommandDefinition | MessageContextCommandDefinition;
 
 export const commands: SlashCommandDefinition[] = [
   setupCommand,
@@ -218,7 +221,7 @@ export const commands: SlashCommandDefinition[] = [
  * feature passe par le hub (`services/core/contextActionRegistry.ts`) ou par le
  * scope guilde ci-dessous.
  */
-export const globalContextCommands: ContextCommandDefinition[] = [
+export const globalContextCommands: (UserContextCommandDefinition|MessageContextCommandDefinition)[] = [
   // User (5/5)
   sanctionContextCommand,
   casierContextCommand,
@@ -236,14 +239,14 @@ export const globalContextCommands: ContextCommandDefinition[] = [
  * Chaque guild dispose de son propre quota de 5 User + 5 Message, distinct du
  * quota global.
  */
-export const guildContextCommands: ContextCommandDefinition[] = [
+export const guildContextCommands: (UserContextCommandDefinition|MessageContextCommandDefinition)[] = [
   // User (1/5)
   signalContextCommand,
   // Message (1/5)
   reportMessageContextCommand,
 ];
 
-export const contextCommands: ContextCommandDefinition[] = [
+export const contextCommands: (UserContextCommandDefinition|MessageContextCommandDefinition)[] = [
   ...globalContextCommands,
   ...guildContextCommands,
 ];
@@ -426,7 +429,7 @@ export function getCommandDeploymentScope(
  * au-delà du plafond : ils ne peuvent pas tous descendre au scope guilde. Leur
  * garde reste donc celle de l'exécution (`enforceModuleGate`).
  */
-export const globalOnlyContextCommands: ContextCommandDefinition[] = globalContextCommands;
+export const globalOnlyContextCommands: (UserContextCommandDefinition|MessageContextCommandDefinition)[] = globalContextCommands;
 
 /** Commandes slash candidates au déploiement par serveur. */
 export const guildScopedCommands: SlashCommandDefinition[] = commands.filter(

@@ -5,6 +5,7 @@ import {
   PermissionFlagsBits,
   EmbedBuilder,
   MessageFlags,
+  Guild,
 } from 'discord.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import prisma from '../../utils/db.js';
@@ -84,7 +85,7 @@ export const data = new SlashCommandBuilder()
       .setName('dedupe')
       .setDescription(m.c4_clan_dedupe_desc({}, { locale: 'en' }))
       .setDescriptionLocalizations({ fr: m.c4_clan_dedupe_desc({}, { locale: 'fr' }) })
-  ) as any;
+  );
 
 export async function autocomplete(interaction: AutocompleteInteraction) {
     const guildId = interaction.guildId;
@@ -282,7 +283,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
       });
 
       const embed = new EmbedBuilder()
-        .setColor(role?.color ?? COLORS_RAW.primary)
+        .setColor(role?.colors.primaryColor ?? COLORS_RAW.primary)
         .setTitle(m.c4_clan_info_title({ name: clan.name }, { locale }))
         .setDescription(clan.description || m.c4_clan_no_description({}, { locale }))
         .addFields(
@@ -413,7 +414,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 export const clanCommand = { data, autocomplete, execute } satisfies SlashCommandDefinition;
 
 // ── HELPER: Rendu de l'historique d'une saison ────────────────────────────────
-export async function renderSeasonHistoryEmbed(guildId: string, season: number, discordGuild: any, locale: 'fr' | 'en' = 'fr') {
+export async function renderSeasonHistoryEmbed(guildId: string, season: number, discordGuild: Guild, locale: 'fr' | 'en' = 'fr') {
   // 1. Récupérer les clans
   const clans = await prisma.clan.findMany({ where: { guildId } });
 

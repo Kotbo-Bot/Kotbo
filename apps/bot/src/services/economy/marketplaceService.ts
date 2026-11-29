@@ -510,7 +510,7 @@ export async function getActiveListings(guildId: string, page = 0, limit = 20) {
 }
 
 export async function getTransactionHistory(guildId: string, userId?: string, limit = 30) {
-  const where: any = { guildId };
+  const where: Record<string, unknown> = { guildId };
   if (userId) where.OR = [{ sellerId: userId }, { buyerId: userId }];
 
   return prismaRead.marketplaceTransaction.findMany({
