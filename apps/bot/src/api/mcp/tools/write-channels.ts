@@ -1,5 +1,5 @@
 /** Outils MCP - write channels (permission WRITE_MEMBERS). */
-import { ChannelType, PermissionFlagsBits } from 'discord.js';
+import { ChannelType, PermissionFlagsBits, type GuildChannel, type GuildChannelTypes } from 'discord.js';
 import { z } from 'zod';
 import { type McpToolContext, err, ok, resolveGuildChannel, resolveMember, toolError } from '../toolkit.js';
 
@@ -78,7 +78,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
           parentId = cat.id;
         }
 
-        const channelTypeMap: Record<string, number> = {
+        const channelTypeMap: Record<string, GuildChannelTypes> = {
           text: ChannelType.GuildText,
           voice: ChannelType.GuildVoice,
           announcement: ChannelType.GuildAnnouncement,
@@ -93,7 +93,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
         try {
           const ch = await guild.channels.create({
             name,
-            type: channelTypeMap[type] as any,
+            type: channelTypeMap[type],
             parent: parentId,
             topic: topic?.slice(0, 1024),
             nsfw,
@@ -134,7 +134,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
       guard('WRITE_MEMBERS', async ({ channel, name, topic, category, nsfw, slowmode, user_limit, bitrate, position, reason, key_name }) => {
         const resolved = resolveGuildChannel(guildId, client, channel);
         if (!resolved.ok) return resolved.response;
-        const ch = resolved.channel as any;
+        const ch = resolved.channel as GuildChannel;
 
         const guild = client.guilds.cache.get(guildId)!;
         let parentId: string | null | undefined = undefined;
@@ -162,7 +162,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
         if (position !== undefined) options.position = position;
 
         try {
-          await ch.edit(options, reason);
+          await ch.edit({ ...options, reason });
           await audit(key_name, 'Modification salon MCP', `#${ch.name}`, JSON.stringify(options).slice(0, 200));
           return ok({ ok: true, channelId: ch.id, updates: Object.keys(options) });
         } catch (e) {
@@ -194,7 +194,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
       guard('WRITE_MEMBERS', async ({ channel, target, target_type, allow, deny, reset, key_name }) => {
         const resolved = resolveGuildChannel(guildId, client, channel);
         if (!resolved.ok) return resolved.response;
-        const ch = resolved.channel as any;
+        const ch = resolved.channel as GuildChannel;
 
         const guild = client.guilds.cache.get(guildId)!;
 
@@ -223,10 +223,10 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
           // Construire l'objet de surcharge : { ViewChannel: true, SendMessages: false, ... }
           const overwrite: Record<string, boolean> = {};
           for (const p of allow) {
-            if ((PermissionFlagsBits as any)[p] !== undefined) overwrite[p] = true;
+            if ((PermissionFlagsBits as Record<string, bigint | undefined>)[p] !== undefined) overwrite[p] = true;
           }
           for (const p of deny) {
-            if ((PermissionFlagsBits as any)[p] !== undefined) overwrite[p] = false;
+            if ((PermissionFlagsBits as Record<string, bigint | undefined>)[p] !== undefined) overwrite[p] = false;
           }
 
           if (Object.keys(overwrite).length === 0) {
@@ -273,7 +273,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
         try {
           const savedName = ch.name;
           const savedId = ch.id;
-          await (ch as any).delete(reason ?? 'Suppression via MCP');
+          await ch.delete(reason ?? 'Suppression via MCP');
           await audit(key_name, 'Suppression salon MCP', `#${savedName}`, `ID: ${savedId}${reason ? ` | ${reason}` : ''}`);
           return ok({ ok: true, deletedId: savedId, name: savedName });
         } catch (e) {

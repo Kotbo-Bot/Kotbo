@@ -899,9 +899,11 @@ export async function fullSyncStaffRoles(linkId: string, client: Client): Promis
     try {
       sourceMembers = await sourceGuild.members.fetch();
       break;
-    } catch (err: any) {
-      if (err?.name === 'GatewayRateLimitError' && err?.data?.retry_after && attempt < 2) {
-        await new Promise((r) => setTimeout(r, err.data.retry_after * 1000 + 500));
+    } catch (err) {
+      const rateLimit = err as { name?: string; data?: { retry_after?: number } } | null | undefined;
+      const retryAfter = rateLimit?.data?.retry_after;
+      if (rateLimit?.name === 'GatewayRateLimitError' && retryAfter && attempt < 2) {
+        await new Promise((r) => setTimeout(r, retryAfter * 1000 + 500));
         continue;
       }
       throw err;

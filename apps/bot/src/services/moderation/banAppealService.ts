@@ -602,7 +602,7 @@ type AppealRecord = {
   staffChannelId: string | null;
   staffMessageId: string | null;
   createdAt: Date;
-  messages?: any;
+  messages?: unknown;
   sanctions?: AppealItemRecord[];
 };
 
@@ -1164,7 +1164,7 @@ export async function decideAppeal(
       const token = await createVerificationSession(
         params.guildId,
         appeal.userId,
-        (config as any).appealVerificationLevel || 'HIGH',
+        config.appealVerificationLevel || 'HIGH',
         appeal.id
       );
       const verifyUrl = buildVerificationUrl(DASHBOARD_URL, params.guildId, token);
@@ -1293,7 +1293,7 @@ export async function requestAppealInfo(
   client: Client,
   params: { appealId: string; guildId: string; question: string; staffUserId: string; staffTag?: string }
 ) {
-  const appeal = await (prisma.banAppeal as any).findFirst({
+  const appeal = await prisma.banAppeal.findFirst({
     where: { id: params.appealId, guildId: params.guildId },
   });
   if (!appeal) return { ok: false as const, error: 'Appel introuvable' };
@@ -1301,7 +1301,7 @@ export async function requestAppealInfo(
     return { ok: false as const, error: 'Cet appel a déjà été tranché' };
   }
 
-  const currentMessages = Array.isArray((appeal as any).messages) ? ((appeal as any).messages as any[]) : [];
+  const currentMessages = Array.isArray(appeal.messages) ? appeal.messages : [];
   const newMessages = [
     ...currentMessages,
     {
@@ -1313,14 +1313,14 @@ export async function requestAppealInfo(
     },
   ];
 
-  const updated = await (prisma.banAppeal as any).update({
+  const updated = await prisma.banAppeal.update({
     where: { id: appeal.id },
     data: {
       status: 'NEEDS_INFO',
       infoRequest: params.question,
       infoResponse: null,
       infoRequestedAt: new Date(),
-      messages: newMessages as any,
+      messages: newMessages,
     },
   });
 
@@ -1337,13 +1337,13 @@ export async function requestAppealInfo(
 }
 
 export async function submitAppealInfoResponse(client: Client, guildId: string, userId: string, response: string) {
-  const appeal = await (prisma.banAppeal as any).findFirst({
+  const appeal = await prisma.banAppeal.findFirst({
     where: { guildId, userId, status: 'NEEDS_INFO' },
     orderBy: { createdAt: 'desc' },
   });
   if (!appeal) return { ok: false as const, error: "Aucune demande d'informations en attente" };
 
-  const currentMessages = Array.isArray((appeal as any).messages) ? ((appeal as any).messages as any[]) : [];
+  const currentMessages = Array.isArray(appeal.messages) ? appeal.messages : [];
   const newMessages = [
     ...currentMessages,
     {
@@ -1353,12 +1353,12 @@ export async function submitAppealInfoResponse(client: Client, guildId: string, 
     },
   ];
 
-  const updated = await (prisma.banAppeal as any).update({
+  const updated = await prisma.banAppeal.update({
     where: { id: appeal.id },
     data: {
       status: 'PENDING',
       infoResponse: response.slice(0, 2000),
-      messages: newMessages as any,
+      messages: newMessages,
     },
   });
 

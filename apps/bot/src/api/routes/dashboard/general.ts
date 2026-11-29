@@ -734,7 +734,16 @@ export function createGuildGeneralRouter(client: Client) {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
     try {
-      const body = await readBody<any>(c);
+      const body = await readBody<{
+        bentoLayout?: Prisma.InputJsonValue;
+        themeId?: string;
+        customTheme?: Prisma.InputJsonValue;
+        accentColor?: string;
+        sidebarBehavior?: string;
+        compactMode?: boolean;
+        timezone?: unknown;
+        homeTodoPrefs?: unknown;
+      }>(c);
       // JSON libre cote base : on n'ecrit que la forme reconnue, jamais le
       // corps tel qu'il arrive.
       const homeTodoPrefs = body?.homeTodoPrefs !== undefined
@@ -750,9 +759,9 @@ export function createGuildGeneralRouter(client: Client) {
         create: {
           guildId,
           userId: user.userId,
-          bentoLayout: body?.bentoLayout ?? null,
+          bentoLayout: body?.bentoLayout ?? Prisma.DbNull,
           themeId: body?.themeId ?? 'dark',
-          customTheme: body?.customTheme ?? null,
+          customTheme: body?.customTheme ?? Prisma.DbNull,
           accentColor: body?.accentColor ?? 'violet',
           sidebarBehavior: body?.sidebarBehavior ?? 'auto',
           compactMode: body?.compactMode ?? false,
@@ -809,7 +818,7 @@ export function createGuildGeneralRouter(client: Client) {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
     try {
-      const body = await readBody<{ name: string; description?: string; layout: any[]; isPublic?: boolean }>(c);
+      const body = await readBody<{ name: string; description?: string; layout: Prisma.InputJsonValue[]; isPublic?: boolean }>(c);
       if (!body?.name || !body?.layout) {
         return send(c, { error: 'Nom et layout requis.' }, 400);
       }
@@ -834,7 +843,7 @@ export function createGuildGeneralRouter(client: Client) {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
     try {
-      const body = await readBody<{ name: string; description?: string; layout: any[] }>(c);
+      const body = await readBody<{ name: string; description?: string; layout: Prisma.InputJsonValue[] }>(c);
       if (!body?.name || !body?.layout) {
         return send(c, { error: 'Nom et layout requis.' }, 400);
       }

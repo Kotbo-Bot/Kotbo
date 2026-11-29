@@ -1,3 +1,4 @@
+import type { Client } from 'discord.js';
 import { DEFAULT_TIMEZONE, toWallClockUtcMs, zonedTimeToInstant } from '@kotbo/contracts';
 import { prismaRead as prisma } from '../../utils/db.js';
 import { findPresenceOptOuts } from '../core/presencePrivacyService.js';
@@ -460,7 +461,7 @@ export const getGrowthAndRetention = async (guildId: string, options: { days?: n
 /**
  * Get global member-to-member interaction graph
  */
-export const getGlobalInteractions = async (client: any, guildId: string, options: { days?: number, startDate?: string, endDate?: string } = {}) => {
+export const getGlobalInteractions = async (client: Client, guildId: string, options: { days?: number, startDate?: string, endDate?: string } = {}) => {
   const days = options.days || 30;
   const endKey = options.endDate || new Date().toISOString().split('T')[0];
   let startKey = options.startDate;
@@ -640,7 +641,7 @@ export const getGlobalInteractions = async (client: any, guildId: string, option
         user: topUsers,
         withPresences: true
       });
-      memberList.forEach((member: any) => {
+      memberList.forEach((member) => {
         statusMap.set(member.id, resolveStatus(member.id, member.presence?.status));
       });
     } catch (fetchErr) {

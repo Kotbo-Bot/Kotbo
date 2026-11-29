@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { Hono } from 'hono';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
@@ -192,7 +193,7 @@ export function createClansRouter(client: Client) {
         if (rights.clans?.canConfigure !== true) return send(c, { error: 'Accès refusé', code: 'feature_denied', featureKey: 'clans' }, 403);
       }
 
-      const updateData: Record<string, any> = {};
+      const updateData: Prisma.GuildUncheckedUpdateInput & { clanSeasonStartsAt?: Date | null; clanSeasonEndsAt?: Date | null } = {};
       if (body?.clanAutoAssignOnJoin !== undefined) updateData.clanAutoAssignOnJoin = body.clanAutoAssignOnJoin;
       if (body?.clanWeeklyDigest !== undefined) updateData.clanWeeklyDigest = body.clanWeeklyDigest;
       if (body?.clanXpFromLevelUp !== undefined) updateData.clanXpFromLevelUp = body.clanXpFromLevelUp;

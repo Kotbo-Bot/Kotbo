@@ -25,6 +25,8 @@ import {
   type ChatInputCommandInteraction,
   type Guild,
   type Interaction,
+  type MessageContextMenuCommandInteraction,
+  type UserContextMenuCommandInteraction,
 } from 'discord.js';
 import { logger } from './utils/logger.js';
 import { explainLoginError } from './utils/discordLoginError.js';
@@ -1034,7 +1036,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             details: `Commande de menu contextuel "${interaction.commandName}" exécutée sur l'utilisateur <@${interaction.targetId}> (${interaction.targetId}).`,
           });
         }
-        await (cmd.execute as any)(interaction);
+        await (cmd.execute as (i: UserContextMenuCommandInteraction) => Promise<unknown>)(interaction);
       }
     }
 
@@ -1053,7 +1055,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             details: `Commande de menu contextuel de message "${interaction.commandName}" exécutée sur le message ${interaction.targetId}.`,
           });
         }
-        await (cmd.execute as any)(interaction);
+        await (cmd.execute as (i: MessageContextMenuCommandInteraction) => Promise<unknown>)(interaction);
       }
     }
 

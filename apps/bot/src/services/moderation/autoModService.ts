@@ -1,4 +1,4 @@
-import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember } from 'discord.js';
+import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type TextChannel } from 'discord.js';
 import type { AutoModConfig } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import { findHateSymbol } from '@kotbo/shared';
@@ -1057,8 +1057,8 @@ async function applySanction(message: Message, action: string, reason: string, c
     tag: message.author.tag,
   };
   const moderator = {
-    id: (client as any).user.id,
-    tag: (client as any).user.tag,
+    id: client.user!.id,
+    tag: client.user!.tag,
   };
 
   // Publié avant tout le reste : un salon de logs absent ou une sanction qui
@@ -1088,7 +1088,7 @@ async function applySanction(message: Message, action: string, reason: string, c
   if (action === 'WARN' || action === 'DELETE_AND_WARN' || action === 'TIMEOUT') {
     try {
       const { generateTranscriptFromMessages } = await import('../features/transcriptService.js');
-      const transcript = await generateTranscriptFromMessages(message.channel as any, [message]);
+      const transcript = await generateTranscriptFromMessages(message.channel as TextChannel, [message]);
       const { getDashboardUrl } = await import('../../api/shared.js');
       const dashboardUrl = getDashboardUrl();
       const transcriptUrl = `${dashboardUrl}${transcript.url}`;
@@ -1131,7 +1131,7 @@ async function applySanction(message: Message, action: string, reason: string, c
       target,
       moderator,
       reason,
-      client: client as any,
+      client,
       evidenceLinks,
       weight: await getAutomodWarnWeight(guildId),
     });
@@ -1145,7 +1145,7 @@ async function applySanction(message: Message, action: string, reason: string, c
       reason,
       durationMs: tenMinutesMs,
       member: message.member!,
-      client: client as any,
+      client,
       evidenceLinks,
     });
   }
