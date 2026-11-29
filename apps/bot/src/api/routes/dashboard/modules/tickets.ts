@@ -1074,7 +1074,14 @@ export function createTicketsRouter(client: Client) {
         ticket.claimedById ? fetchAvatarDetail(ticket.claimedById) : Promise.resolve(null),
       ]);
 
-      return send(c, { ticket: { ...ticket, channelName, userAvatar, claimedByAvatar }, ...conversation });
+      const { resolveReopenMax } = await import('../../../../services/features/ticketQuotaService.js');
+      const quotaConfig = await prisma.guild.findUnique({
+        where: { id: guildId },
+        select: { ticketQuotaReopenEnabled: true, ticketQuotaReopenMax: true, ticketTypes: true },
+      });
+      const reopenMax = resolveReopenMax((quotaConfig ?? {}) as Record<string, unknown>, ticket.ticketTypeId);
+
+      return send(c, { ticket: { ...ticket, channelName, userAvatar, claimedByAvatar, reopenMax }, ...conversation });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error reading ticket details: ${errorStack(err)}`);
       return send(c, { error: `Erreur lors de la récupération du ticket: ${errorStack(err)}` }, 500);
@@ -1421,14 +1428,14 @@ export function createTicketsRouter(client: Client) {
       // bouton Discord de l'historique membre applique exactement les memes
       // regles, ce que deux implantations paralleles ne garantiraient pas.
       const { checkRestoreEligibility, restoreTicketFromTranscript } = await import('../../../../services/features/ticketLifecycleService.js');
-      const { resolveTicketQuotas } = await import('../../../../services/features/ticketQuotaService.js');
+      const { resolveReopenMax } = await import('../../../../services/features/ticketQuotaService.js');
       const quotaConfig = await prisma.guild.findUnique({
         where: { id: guildId },
-        select: { ticketQuotaReopenEnabled: true, ticketQuotaReopenMax: true },
+        select: { ticketQuotaReopenEnabled: true, ticketQuotaReopenMax: true, ticketTypes: true },
       });
       const eligibility = checkRestoreEligibility(
         ticket,
-        resolveTicketQuotas((quotaConfig ?? {}) as Record<string, unknown>).reopenMax,
+        resolveReopenMax((quotaConfig ?? {}) as Record<string, unknown>, ticket.ticketTypeId),
       );
       if (!eligibility.ok) {
         return send(c, { error: eligibility.error }, 429);

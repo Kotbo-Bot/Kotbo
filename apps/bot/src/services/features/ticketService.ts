@@ -40,6 +40,7 @@ import {
   checkStaffTicketLoad,
   relativeTimestamp,
   resolveTicketQuotas,
+  resolveReopenMax,
 } from './ticketQuotaService.js';
 import {
   archiveTicket,
@@ -1220,7 +1221,7 @@ function historyStatusBadge(status: string): string {
 
 type HistoryTicket = Pick<Ticket,
   'id' | 'reason' | 'description' | 'status' | 'createdAt' | 'closedAt' | 'transcriptId'
-  | 'restoreCount' | 'lastRestoredAt' | 'ticketTypeLabel' | 'channelId'
+  | 'restoreCount' | 'lastRestoredAt' | 'ticketTypeId' | 'ticketTypeLabel' | 'channelId'
   | 'deletionLocked' | 'deletionLockedUntil' | 'deletionLockReason' | 'deletionLockedById' | 'deletionLockedByName'
 >;
 
@@ -1231,7 +1232,7 @@ async function fetchTicketHistory(guildId: string, userId: string): Promise<Hist
     take: HISTORY_PAGE_SIZE,
     select: {
       id: true, reason: true, description: true, status: true, createdAt: true, closedAt: true,
-      transcriptId: true, restoreCount: true, lastRestoredAt: true, ticketTypeLabel: true, channelId: true,
+      transcriptId: true, restoreCount: true, lastRestoredAt: true, ticketTypeId: true, ticketTypeLabel: true, channelId: true,
       deletionLocked: true, deletionLockedUntil: true, deletionLockReason: true,
       deletionLockedById: true, deletionLockedByName: true,
     },
@@ -1294,7 +1295,7 @@ function buildTicketHistoryDetail(
 ): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
   // `null` quand le serveur n'active pas le quota : le nombre de reouvertures
   // n'est alors plus plafonne, seuls les delais entre deux subsistent.
-  const maxRestores = resolveTicketQuotas(guildConfig).reopenMax;
+  const maxRestores = resolveReopenMax(guildConfig, ticket.ticketTypeId);
   const eligibility = checkRestoreEligibility(ticket, maxRestores);
   const lock = resolveDeletionLock(ticket);
   const nextRestore = nextRestoreAvailableAt(ticket);
@@ -1408,7 +1409,7 @@ async function handleTicketHistoryAction(
       return;
     }
 
-    const eligibility = checkRestoreEligibility(ticket, resolveTicketQuotas(guildConfig).reopenMax);
+    const eligibility = checkRestoreEligibility(ticket, resolveReopenMax(guildConfig, ticket.ticketTypeId));
     if (!eligibility.ok) {
       await interaction.reply({ content: `⏳ ${eligibility.error}`, flags: [MessageFlags.Ephemeral] });
       return;
@@ -1442,7 +1443,7 @@ async function handleTicketHistoryAction(
         embeds: [successEmbed(
           'Ticket réouvert',
           `Votre ticket a été réouvert dans <#${result.channelId}>. L'historique de la conversation y a été restitué.\n\n`
-          + reopenCapLabel(result.ticket.restoreCount, resolveTicketQuotas(guildConfig).reopenMax),
+          + reopenCapLabel(result.ticket.restoreCount, resolveReopenMax(guildConfig, ticket.ticketTypeId)),
         )],
         components: [],
       });
