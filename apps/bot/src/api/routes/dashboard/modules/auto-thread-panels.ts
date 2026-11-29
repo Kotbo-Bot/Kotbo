@@ -136,7 +136,6 @@ export function createThreadPanelsRouter(client: Client) {
   router.put(`${base}/auto-thread/panels/:id`, ...ownedGate, async (c) => {
     const existing = c.var.existing;
     const guildId = c.req.param('guildId');
-    const id = c.req.param('id');
     const { audit, readPanel } = helpers(c);
     try {
       const input = await readPanel();
@@ -167,7 +166,6 @@ export function createThreadPanelsRouter(client: Client) {
   router.post(`${base}/auto-thread/panels/:id/publish`, ...ownedGate, async (c) => {
     const existing = c.var.existing;
     const guildId = c.req.param('guildId');
-    const id = c.req.param('id');
     const { audit } = helpers(c);
     try {
       const messageId = await publishThreadPanel(client, guildId, existing.id);
@@ -180,7 +178,6 @@ export function createThreadPanelsRouter(client: Client) {
 
   router.delete(`${base}/auto-thread/panels/:id`, ...ownedGate, async (c) => {
     const existing = c.var.existing;
-    const id = c.req.param('id');
     const { audit } = helpers(c);
     try {
       await unpublishThreadPanel(client, existing);

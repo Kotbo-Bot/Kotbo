@@ -8,7 +8,6 @@
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 import { readFileSync } from 'node:fs';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
@@ -101,23 +100,6 @@ const { createEventsRouter } = await import('../../api/routes/dashboard/events.j
 const { createStaffServerRouter } = await import('../../api/routes/dashboard/staffServer.js');
 const { createMembersRouter } = await import('../../api/routes/dashboard/members.js');
 
-function request(method: string, body: unknown = {}): any {
-  const req: any = Readable.from([Buffer.from(JSON.stringify(body))]);
-  req.method = method;
-  req.headers = { 'content-type': 'application/json' };
-  return req;
-}
-
-function response(): any {
-  const res: any = { statusCode: 200, headersSent: false, body: '' };
-  res.setHeader = () => undefined;
-  res.writeHead = (status: number) => { res.statusCode = status; return res; };
-  res.end = (chunk?: string) => { if (chunk) res.body += chunk; res.headersSent = true; };
-  return res;
-}
-
-const user = { userId: 'staff-1', username: 'staff' } as any;
-const access = { level: 'admin', canManageSettings: true, canModerateContent: true } as any;
 const client: any = { guilds: { cache: new Map(), fetch: async () => null }, channels: { cache: new Map() } };
 
 

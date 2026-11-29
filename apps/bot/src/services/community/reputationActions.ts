@@ -100,7 +100,7 @@ export async function recordRep(client: Client, input: RecordRepInput): Promise<
 
 /** Suites d'un vote accepté. Aucune n'en bloque une autre, aucune ne remonte. */
 async function afterVote(client: Client, input: RecordRepInput, newTotal: number, voteId: string): Promise<void> {
-  const { guildId, giverId, receiverId, channelId } = input;
+  const { guildId, receiverId, channelId } = input;
   const settings = await getReputationConfig(guildId);
   const outcomes = await Promise.allSettled([
     // Un vote vaut toujours +1 : le total d'avant se déduit, sans relire la base.

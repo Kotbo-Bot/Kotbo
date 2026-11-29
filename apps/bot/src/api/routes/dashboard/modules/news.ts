@@ -97,7 +97,6 @@ export function createNewsRouter(client: Client) {
 
   router.patch(`${base}/news/:articleId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const articleId = c.req.param('articleId');
     try {
@@ -166,7 +165,6 @@ export function createNewsRouter(client: Client) {
 
   router.delete(`${base}/news/:articleId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const articleId = c.req.param('articleId');
     try {
@@ -215,7 +213,6 @@ export function createNewsRouter(client: Client) {
 
   router.post(`${base}/news/category-configs`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     try {
       const body = await readBody<{
@@ -279,7 +276,6 @@ export function createNewsRouter(client: Client) {
 
   router.delete(`${base}/news/category-configs/:id`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const id = c.req.param('id');
     const configId = id;

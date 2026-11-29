@@ -5,18 +5,15 @@
  */
 import { afterAll, describe, expect, mock, setSystemTime, test } from 'bun:test';
 import path from 'node:path';
-import { Events, PermissionFlagsBits, PermissionsBitField, type Client } from 'discord.js';
+import { PermissionFlagsBits, type Client } from 'discord.js';
 
 import { completeModuleMock } from '../helpers/moduleMock.js';
 import {
   FauxDiscord,
   IDS,
-  clesBrutes,
   trouverComposant,
-  horsLangue,
   suivreEcouteurs,
-  textesVisibles,
-  type AppelRest,
+  textesVisibles
 } from '../helpers/bancDiscord.js';
 
 // ─── Base de données et cache simulés, au temps virtuel du monde courant ───
@@ -117,7 +114,6 @@ for (const [relatif, fabrique] of mocks) {
 
 const tv = await import('../../events/tempVoice.js');
 const { logger } = await import('../../utils/logger.js');
-const m = await import('../../lib/paraglide/messages.js');
 
 // Les erreurs que le code avale (`.catch(() => null)` puis un log) restent visibles ici.
 const avertissements: string[] = [];
@@ -147,17 +143,6 @@ function avancer(ms: number) {
 type Langue = 'fr' | 'en';
 type Format = 'V1' | 'V2';
 type ModePanneau = 'CLASSIC' | 'FLAT';
-type ModeChat = 'inherit' | 'everyone' | 'inVoice' | 'ownerOnly' | 'nobody';
-type Role = 'proprietaire' | 'autorise' | 'staff' | 'staffSansDroits' | 'inconnu' | 'admin';
-
-const ACTEUR: Record<Role, string> = {
-  proprietaire: IDS.PROPRIO,
-  autorise: IDS.AUTORISE,
-  staff: IDS.STAFF,
-  staffSansDroits: IDS.STAFF,
-  inconnu: IDS.INCONNU,
-  admin: IDS.ADMIN,
-};
 
 interface OptionsScene {
   langue: Langue;

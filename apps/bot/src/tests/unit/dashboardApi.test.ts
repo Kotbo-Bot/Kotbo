@@ -6,7 +6,6 @@ import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { Socket, type AddressInfo } from 'node:net';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 import { resetCurrentInstance } from '../../utils/instanceContext.js';
-import jwt from 'jsonwebtoken';
 import { PermissionFlagsBits, type Client } from 'discord.js';
 
 // Setup DB Mock before importing route modules
@@ -209,7 +208,7 @@ mock.module(path.resolve(import.meta.dir, '../../services/system/planService.ts'
 mock.module(path.resolve(import.meta.dir, '../../services/system/planService.js'), () => mockPlanService);
 
 // Import router modules and helpers after mocks are set up
-import { JWT_SECRET, splitPath, resolveDashboardAccess } from '../../api/shared.js';
+import { splitPath, resolveDashboardAccess } from '../../api/shared.js';
 import { createPublicMiscRouter } from '../../api/hono/routes/public/publicMisc.js';
 import { createPublicCommunityRouter } from '../../api/hono/routes/public/publicCommunity.js';
 import { authRouter } from '../../api/hono/routes/auth.js';
@@ -476,7 +475,6 @@ async function requestMcpWithMismatchedRawContentType(body: unknown) {
 }
 
 describe('Modular Routers Unit Tests', () => {
-  let testUserToken: string;
 
   beforeEach(() => {
     // Reset all mock functions
@@ -531,11 +529,6 @@ describe('Modular Routers Unit Tests', () => {
     // repart d'un contexte vierge pour ne pas dependre de l'ordre d'execution.
     resetCurrentInstance();
 
-    testUserToken = jwt.sign(
-      { userId: '123456789012345678', username: 'TestUser' },
-      JWT_SECRET!,
-      { expiresIn: '1h' }
-    );
   });
 
   describe('1. Public Routes', () => {

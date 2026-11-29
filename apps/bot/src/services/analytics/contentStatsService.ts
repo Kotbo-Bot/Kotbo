@@ -11,7 +11,6 @@
  * serveur plutôt qu'à chaque message.
  */
 
-import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { buildBulkRow, flushBulk, type BulkRow, type BulkTarget } from './analyticsBulkFlush.js';
 import {

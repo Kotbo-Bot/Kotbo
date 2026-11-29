@@ -556,7 +556,7 @@ client.once(Events.ClientReady, async (c) => {
   // ── Bus-based modules (decoupled, error-isolated) ─────────
   // Les abonnés au bus filtrent eux-mêmes via `subscribeForModule`. Ceux qui
   // sont restés sur `client.on()` reçoivent la vue filtrée du client.
-  registerAnalyticsBusSubscribers(client);
+  registerAnalyticsBusSubscribers();
   registerWorkflowBusSubscribers(client);
   registerOutgoingWebhookSubscribers();
   registerLevelingBusSubscribers(client);

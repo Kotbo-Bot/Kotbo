@@ -293,7 +293,6 @@ export function createReputationRouter(client: Client) {
     const user = c.var.dashboardUser;
     const access = c.var.effectiveAccess;
     const auditUser = `${user.username} (${user.userId})`;
-    const userId = c.req.param('userId');
     if (!access.canManageSettings) {
       return send(c, { error: 'Permissions insuffisantes' }, 403);
     }
