@@ -1,8 +1,10 @@
 import { Hono } from 'hono';
+import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
-import { getPollResults } from '../../../services/system/broadcastService.js';
+import { changeGuildBroadcastChannel, getPollResults } from '../../../services/system/broadcastService.js';
+import { getGuildName, pushAudit } from '../../shared.js';
 import { resolveEmojiShortcodes } from '../../../utils/emojis.js';
-import { dashboardAuth, fail, readBody, send } from '../../hono/dashboard/kit.js';
+import { dashboardAuth, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 
 /**
  * Page publique (pour toute personne connectée au dashboard) des annonces et
@@ -11,14 +13,60 @@ import { dashboardAuth, fail, readBody, send } from '../../hono/dashboard/kit.js
  *   GET  /api/dashboard/updates
  *   POST /api/dashboard/updates/:id/vote     { optionIndex, guildId? }
  *   POST /api/dashboard/updates/:id/feedback { content, guildId? }
+ *   GET  /api/dashboard/guilds/:guildId/patch-notes
+ *   PUT  /api/dashboard/guilds/:guildId/patch-notes { channelId }
  */
 const SCOPE = 'DashboardUpdates';
 const FAILURE = 'Erreur sur les mises à jour';
 const SNOWFLAKE = /^\d{17,20}$/;
 
-export function createUpdatesRouter() {
+export function createUpdatesRouter(client: Client) {
   const router = new Hono();
   const base = '/api/dashboard/updates';
+
+  const channelPath = '/api/dashboard/guilds/:guildId/patch-notes';
+  const gate = guildRoute(client);
+
+  router.get(channelPath, ...gate, async (c) => {
+    try {
+      const guild = await prisma.guild.findUnique({
+        where: { id: c.req.param('guildId') },
+        select: { broadcastChannelId: true },
+      });
+      return send(c, { channelId: guild?.broadcastChannelId ?? null });
+    } catch (err) {
+      return fail(c, err, FAILURE, SCOPE);
+    }
+  });
+
+  router.put(channelPath, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    if (!c.var.effectiveAccess.canManageSettings) {
+      return send(c, { error: 'Permissions insuffisantes' }, 403);
+    }
+    try {
+      const body = await readBody<{ channelId?: unknown }>(c);
+      const channelId = typeof body?.channelId === 'string' && SNOWFLAKE.test(body.channelId) ? body.channelId : null;
+      if (!channelId) return send(c, { error: 'Salon invalide.' }, 400);
+
+      const result = await changeGuildBroadcastChannel(client, guildId, channelId);
+      if (!result.ok) return send(c, { error: result.error }, 400);
+
+      await pushAudit(guildId, {
+        user: `${user.username} (${user.userId})`,
+        action: 'Salon des notes de mise à jour',
+        context: getGuildName(client, guildId),
+        module: 'Mises à jour',
+        eventType: 'Manuel',
+        details: `Salon : <#${channelId}>`,
+        channelId,
+      });
+      return send(c, { channelId, oldFollowKept: result.oldFollowKept });
+    } catch (err) {
+      return fail(c, err, FAILURE, SCOPE);
+    }
+  });
 
   router.get(base, dashboardAuth, async (c) => {
     const userId = c.var.dashboardUser.userId;

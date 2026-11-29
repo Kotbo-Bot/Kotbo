@@ -138,7 +138,7 @@ export function createDashboardRouter(client: Client) {
   // Hors serveur : session seule, sans garde de guilde.
   router.route('/', createTelemetryRouter(client));
   router.route('/', createNotificationInboxRouter(client));
-  router.route('/', createUpdatesRouter());
+  router.route('/', createUpdatesRouter(client));
   router.route('/', createSeasonsRouter(client));
   router.route('/', createSimulationRouter(client));
   router.route('/', createWelcomeExperimentsRouter(client));
