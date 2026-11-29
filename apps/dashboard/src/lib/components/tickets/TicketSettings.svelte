@@ -127,6 +127,11 @@
     /** Tri-etat : '' herite du serveur, 'YES'/'NO' tranchent pour ce type. */
     lockUntilClaim: '' | 'YES' | 'NO';
     requireApproval: '' | 'YES' | 'NO';
+    /** Seuils propres au type : `null` herite du serveur. */
+    quotaOpenMax: number | null;
+    quotaCooldownMinutes: number | null;
+    quotaPeriodMax: number | null;
+    quotaReopenMax: number | null;
     formEnabled: boolean;
     formCustomFields: Array<{
       id: string;
@@ -429,6 +434,10 @@
       staffServerCategoryId: '',
       lockUntilClaim: '' as '' | 'YES' | 'NO',
       requireApproval: '' as '' | 'YES' | 'NO',
+      quotaOpenMax: null,
+      quotaCooldownMinutes: null,
+      quotaPeriodMax: null,
+      quotaReopenMax: null,
       formEnabled: true,
       formCustomFields: [] as Array<{
         id: string;
@@ -458,6 +467,11 @@
     /** Tri-etat : '' herite du serveur, 'YES'/'NO' tranchent pour ce type. */
     lockUntilClaim: '' | 'YES' | 'NO';
     requireApproval: '' | 'YES' | 'NO';
+    /** Seuils propres au type : `null` herite du serveur. */
+    quotaOpenMax: number | null;
+    quotaCooldownMinutes: number | null;
+    quotaPeriodMax: number | null;
+    quotaReopenMax: number | null;
     formEnabled: boolean;
     formCustomFields: Array<{
       id: string;
@@ -489,6 +503,10 @@
           staffServerCategoryId: typeof item.staffServerCategoryId === 'string' ? item.staffServerCategoryId : '',
           lockUntilClaim: inheritedToSelect(item.lockUntilClaim),
           requireApproval: inheritedToSelect(item.requireApproval),
+          quotaOpenMax: item.quotaOpenMax ?? null,
+          quotaCooldownMinutes: item.quotaCooldownMinutes ?? null,
+          quotaPeriodMax: item.quotaPeriodMax ?? null,
+          quotaReopenMax: item.quotaReopenMax ?? null,
           formEnabled: item.formEnabled !== undefined ? item.formEnabled : true,
           formCustomFields: Array.isArray(item.formCustomFields)
             ? item.formCustomFields.map((f: any, fieldIndex: number) => ({
@@ -1987,6 +2005,37 @@
                       </FormSelect>
                     </label>
                   </div>
+
+                  <!-- Seuils de quota propres au type : seuls les quotas actifs
+                       au niveau du serveur se surchargent. -->
+                  {#if ticketQuotaOpenEnabled || ticketQuotaCooldownEnabled || ticketQuotaPeriodEnabled || ticketQuotaReopenEnabled}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {#if ticketQuotaOpenEnabled}
+                        <label class="block">
+                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_open_max()}</span>
+                          <input type="number" bind:value={ticketType.quotaOpenMax} min={1} max={50} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaOpenMax) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
+                        </label>
+                      {/if}
+                      {#if ticketQuotaCooldownEnabled}
+                        <label class="block">
+                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_cooldown_minutes()}</span>
+                          <input type="number" bind:value={ticketType.quotaCooldownMinutes} min={1} max={10080} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaCooldownMinutes) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
+                        </label>
+                      {/if}
+                      {#if ticketQuotaPeriodEnabled}
+                        <label class="block">
+                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_period_max()}</span>
+                          <input type="number" bind:value={ticketType.quotaPeriodMax} min={1} max={500} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaPeriodMax) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
+                        </label>
+                      {/if}
+                      {#if ticketQuotaReopenEnabled}
+                        <label class="block">
+                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_reopen_max()}</span>
+                          <input type="number" bind:value={ticketType.quotaReopenMax} min={1} max={50} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaReopenMax) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
+                        </label>
+                      {/if}
+                    </div>
+                  {/if}
 
                   <!-- Toggle Options -->
                   {#if ticketType.mode === 'DM' || (ticketType.mode === '' && ticketMode === 'DM')}
