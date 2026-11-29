@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import type { Client } from 'discord.js';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
 /**
@@ -24,9 +25,11 @@ const ELSEWHERE = 'guild-elsewhere';
 /** Les écritures reçues, par « modèle.méthode ». */
 let writes: string[] = [];
 /** Le filtre `where` de chaque écriture, pour vérifier qu'il porte le serveur. */
-let writeWheres: Array<{ key: string; where: any }> = [];
+let writeWheres: Array<{ key: string; where: QueryArgs['where'] | undefined }> = [];
 
-const rows: Record<string, (args: any) => unknown> = {
+type QueryArgs = { where: { guildId?: string; id?: string; code?: string } };
+
+const rows: Record<string, (args: QueryArgs) => unknown> = {
   // Chaque élément appartient à l'autre serveur : un filtre sur `guildId: HERE` ne le trouve pas.
   'ticket.findFirst': ({ where }) => (where.guildId === ELSEWHERE ? { id: where.id, guildId: ELSEWHERE, channelId: 'c1' } : null),
   'ticket.findUnique': ({ where }) => ({ id: where.id, guildId: ELSEWHERE, channelId: 'c1' }),
@@ -41,12 +44,14 @@ const rows: Record<string, (args: any) => unknown> = {
 
 const WRITE_METHODS = new Set(['create', 'update', 'updateMany', 'delete', 'deleteMany', 'upsert']);
 
-const mockDb: any = new Proxy({}, {
+const mockDb: object = new Proxy({}, {
   get(_target, model: string) {
-    if (model === '$transaction') return async (arg: any) => (typeof arg === 'function' ? arg(mockDb) : Promise.all(arg));
+    if (model === '$transaction') {
+      return async (arg: unknown[] | ((tx: object) => unknown)) => (typeof arg === 'function' ? arg(mockDb) : Promise.all(arg));
+    }
     return new Proxy({}, {
       get(_t, method: string) {
-        return async (args: any) => {
+        return async (args: QueryArgs) => {
           const key = `${model}.${method}`;
           const row = rows[key];
           if (WRITE_METHODS.has(method)) {
@@ -100,7 +105,7 @@ const { createEventsRouter } = await import('../../api/routes/dashboard/events.j
 const { createStaffServerRouter } = await import('../../api/routes/dashboard/staffServer.js');
 const { createMembersRouter } = await import('../../api/routes/dashboard/members.js');
 
-const client: any = { guilds: { cache: new Map(), fetch: async () => null }, channels: { cache: new Map() } };
+const client = { guilds: { cache: new Map(), fetch: async () => null }, channels: { cache: new Map() } } as unknown as Client;
 
 
 beforeEach(() => { writes = []; writeWheres = []; });

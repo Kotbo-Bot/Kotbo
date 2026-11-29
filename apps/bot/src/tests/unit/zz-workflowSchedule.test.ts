@@ -65,21 +65,24 @@ const prismaMock = {
     // Réservation conditionnelle, comme la fait Postgres : l'écriture n'a lieu
     // que si la ligne satisfait encore le `where` au moment de l'UPDATE. Un
     // double qui rendrait toujours { count: 1 } ne saurait pas dire non.
-    updateMany: mock(async ({ where, data }: any) => {
-      const borne = where.OR?.[1]?.lastRunAt?.lt as Date | undefined;
+    updateMany: mock(async ({ where, data }: {
+      where: { id: string; OR?: Array<{ lastRunAt?: { lt?: Date } | null }> };
+      data: { lastRunAt: Date };
+    }) => {
+      const borne = where.OR?.[1]?.lastRunAt?.lt;
       const libre = row.lastRunAt === null
         || (borne !== undefined && row.lastRunAt.getTime() < borne.getTime());
       if (where.id !== row.id || !libre) return { count: 0 };
       row.lastRunAt = data.lastRunAt;
       return { count: 1 };
     }),
-    update: mock(async ({ data }: any) => {
+    update: mock(async ({ data }: { data: { lastRunAt?: Date } }) => {
       if (data.lastRunAt !== undefined) row.lastRunAt = data.lastRunAt;
       return { ...row };
     }),
   },
   workflowExecution: {
-    create: mock(async ({ data }: any) => {
+    create: mock(async ({ data }: { data: Record<string, unknown> }) => {
       executionsCreees.push(data);
       // L'exécution a duré : l'horloge avance entre la réservation de la minute
       // et l'écriture des compteurs, exactement comme en production.

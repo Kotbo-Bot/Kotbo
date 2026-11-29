@@ -26,6 +26,7 @@ import {
   DiscordAPIError,
   Events,
   GatewayIntentBits,
+  type NonThreadGuildBasedChannel,
   PermissionFlagsBits,
 } from 'discord.js';
 
@@ -107,7 +108,65 @@ interface EtatInteraction {
   refusLocaux: string[];
 }
 
-type Brut = Record<string, any>;
+/** Charge brute de l'API Discord : l'union des champs que le banc et ses tests lisent. */
+type MethodeReponse = (...args: unknown[]) => Promise<unknown>;
+/** Interaction discord.js interceptée par le banc, pilotable à la main. */
+export type BrutInteraction = Brut & Record<'reply' | 'deferReply' | 'deferUpdate' | 'update' | 'showModal' | 'editReply' | 'followUp', MethodeReponse>;
+
+export interface Brut {
+  [champ: string]: unknown;
+  id?: string;
+  type?: number;
+  name?: string;
+  flags?: number;
+  custom_id?: string;
+  channel_id?: string | null;
+  parent_id?: string | null;
+  recipient_id?: string;
+  permissions?: string;
+  allow?: string;
+  deny?: string;
+  user_limit?: number;
+  style?: number;
+  label?: string;
+  emoji?: unknown;
+  placeholder?: string;
+  value?: string;
+  description?: string;
+  default?: boolean;
+  disabled?: boolean;
+  default_values?: unknown[];
+  min_values?: number;
+  max_values?: number;
+  max_length?: number;
+  content?: string;
+  title?: string;
+  footer?: { text?: string };
+  author?: Brut;
+  user?: Brut;
+  roles?: string[];
+  components?: Brut[];
+  accessory?: Brut;
+  options?: Brut[];
+  embeds?: Brut[];
+  fields?: Brut[];
+  permission_overwrites?: Brut[];
+  allowed_mentions?: Brut;
+  message?: Brut;
+  data?: Brut;
+  resolved?: { [cle: string]: unknown };
+  users?: string[];
+  parse?: string[];
+  method?: string;
+  fullRoute?: string;
+  body?: Brut;
+  files?: unknown;
+}
+
+/** Actions internes de discord.js que le banc rejoue comme la passerelle. */
+type Actions = Record<'VoiceStateUpdate' | 'ChannelCreate' | 'ChannelDelete', { handle(charge: Brut): unknown }> & {
+  ChannelUpdate: { handle(charge: Brut): { old?: NonThreadGuildBasedChannel; updated?: NonThreadGuildBasedChannel } | undefined };
+};
 
 let compteurId = 1n;
 /** Snowflake neuf, unique dans le process. */
@@ -140,7 +199,7 @@ export class FauxDiscord {
   etatsVocaux = new Map<string, string>();
   interactions = new Map<string, EtatInteraction>();
   /** Les objets discord.js des interactions envoyées, par identifiant. */
-  objetsInteraction = new Map<string, Brut>();
+  objetsInteraction = new Map<string, BrutInteraction>();
   /** Messages créés ou édités, dans l'ordre : le résultat d'un clic s'y lit. */
   touches: string[] = [];
   /** Salons privés ouverts par `createDM`. */
@@ -202,7 +261,7 @@ export class FauxDiscord {
   creerClient(): Client {
     const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMembers] });
     (client.rest as unknown as { request: (o: Brut) => Promise<unknown> }).request = (o) => this.traiter(o);
-    const c = client as unknown as Brut;
+    const c = client as unknown as { user: ClientUser; application: ClientApplication };
     c.user = new (ClientUser as unknown as new (cl: Client, d: Brut) => ClientUser)(client, utilisateurBrut(IDS.BOT, 'Kotbo', true));
     client.users.cache.set(IDS.BOT, client.user as never);
     c.application = new (ClientApplication as unknown as new (cl: Client, d: Brut) => ClientApplication)(client, { id: IDS.APP });
@@ -239,7 +298,7 @@ export class FauxDiscord {
   bouger(userId: string, channelId: string | null): void {
     if (channelId) this.etatsVocaux.set(userId, channelId);
     else this.etatsVocaux.delete(userId);
-    const actions = (this.client as unknown as { actions: Brut }).actions;
+    const actions = (this.client as unknown as { actions: Actions }).actions;
     actions.VoiceStateUpdate.handle(this.etatVocalBrut(userId, channelId));
   }
 
@@ -249,7 +308,7 @@ export class FauxDiscord {
     delete brut.bitrate;
     delete brut.user_limit;
     this.salons.set(id, brut);
-    if (this.client) this.differer(() => (this.client as unknown as { actions: Brut }).actions.ChannelCreate.handle(structuredClone(brut)));
+    if (this.client) this.differer(() => (this.client as unknown as { actions: Actions }).actions.ChannelCreate.handle(structuredClone(brut)));
   }
 
   /** Remplace toutes les surcharges d'un salon (ou d'une catégorie) et l'annonce par CHANNEL_UPDATE. */
@@ -271,17 +330,17 @@ export class FauxDiscord {
     if (!salon || !membre) return false;
     const roles = membre.roles as string[];
     const role = (id: string) => this.roles.find((r) => r.id === id);
-    let perms = BigInt(role(IDS.GUILD)!.permissions);
+    let perms = BigInt(role(IDS.GUILD)!.permissions!);
     for (const id of roles) perms |= BigInt(role(id)?.permissions ?? '0');
     if ((perms & P.Administrator) === P.Administrator) return true;
     const surcharge = (id: string) => (salon.permission_overwrites as Brut[]).find((o) => o.id === id);
-    const appliquer = (o: Brut | undefined) => { if (o) perms = (perms & ~BigInt(o.deny)) | BigInt(o.allow); };
+    const appliquer = (o: Brut | undefined) => { if (o) perms = (perms & ~BigInt(o.deny!)) | BigInt(o.allow!); };
     appliquer(surcharge(IDS.GUILD));
     let allow = 0n;
     let deny = 0n;
     for (const id of roles) {
       const o = surcharge(id);
-      if (o) { allow |= BigInt(o.allow); deny |= BigInt(o.deny); }
+      if (o) { allow |= BigInt(o.allow!); deny |= BigInt(o.deny!); }
     }
     perms = (perms & ~deny) | allow;
     appliquer(surcharge(userId));
@@ -292,7 +351,7 @@ export class FauxDiscord {
   poserSurchargeDirecte(salonId: string, cible: string, type: 0 | 1, allow: bigint, deny = 0n): void {
     const salon = this.salons.get(salonId);
     if (!salon) return;
-    salon.permission_overwrites = salon.permission_overwrites.filter((o: Brut) => o.id !== cible);
+    salon.permission_overwrites = salon.permission_overwrites!.filter((o: Brut) => o.id !== cible);
     salon.permission_overwrites.push({ id: cible, type, allow: allow.toString(), deny: deny.toString() });
     this.annoncerSalon(salonId);
   }
@@ -304,7 +363,7 @@ export class FauxDiscord {
     // Comme le gestionnaire CHANNEL_UPDATE de la passerelle : l'action met le
     // cache à jour, puis l'événement est émis avec l'ancien et le nouveau salon.
     this.differer(() => {
-      const { old, updated } = (this.client as unknown as { actions: Brut }).actions.ChannelUpdate.handle(copie) ?? {};
+      const { old, updated } = (this.client as unknown as { actions: Actions }).actions.ChannelUpdate.handle(copie) ?? {};
       if (old && updated) this.client.emit(Events.ChannelUpdate, old, updated);
     });
   }
@@ -314,7 +373,7 @@ export class FauxDiscord {
     if (!brut) return;
     this.salons.delete(salonId);
     for (const [u, ch] of this.etatsVocaux) if (ch === salonId) this.etatsVocaux.delete(u);
-    this.differer(() => (this.client as unknown as { actions: Brut }).actions.ChannelDelete.handle(brut));
+    this.differer(() => (this.client as unknown as { actions: Actions }).actions.ChannelDelete.handle(brut));
   }
 
   /** Attend que plus rien ne bouge : passerelle rejouée, écouteurs finis, REST au repos. */
@@ -426,13 +485,13 @@ export class FauxDiscord {
     let r: RegExpMatchArray | null;
 
     // Interactions
-    if ((r = route.match(/^\/interactions\/(\d+)\/([^/]+)\/callback$/))) return this.callback(r[1], o.body, appel);
-    if ((r = route.match(/^\/webhooks\/(\d+)\/([^/]+)(?:\/messages\/([^/?]+))?$/))) return this.webhook(methode, r[2], r[3] ? decodeURIComponent(r[3]) : null, o.body, appel);
+    if ((r = route.match(/^\/interactions\/(\d+)\/([^/]+)\/callback$/))) return this.callback(r[1], o.body!, appel);
+    if ((r = route.match(/^\/webhooks\/(\d+)\/([^/]+)(?:\/messages\/([^/?]+))?$/))) return this.webhook(methode, r[2], r[3] ? decodeURIComponent(r[3]) : null, o.body!, appel);
 
     // Salons
     if ((r = route.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/))) {
       const salon = this.salonVivant(r[1], true);
-      salon.permission_overwrites = salon.permission_overwrites.filter((s: Brut) => s.id !== r![2]);
+      salon.permission_overwrites = salon.permission_overwrites!.filter((s: Brut) => s.id !== r![2]);
       if (methode === 'PUT') {
         salon.permission_overwrites.push({ id: r[2], type: o.body?.type ?? 1, allow: String(o.body?.allow ?? '0'), deny: String(o.body?.deny ?? '0') });
       }
@@ -444,19 +503,19 @@ export class FauxDiscord {
       const msg = this.messages.get(r[2]);
       if (!msg || msg.channel_id !== r[1]) throw new RefusDiscord(10008);
       if (methode === 'GET') return structuredClone(msg);
-      if (methode === 'PATCH') return this.editerMessage(msg, o.body, appel);
+      if (methode === 'PATCH') return this.editerMessage(msg, o.body!, appel);
       if (methode === 'DELETE') { this.messages.delete(r[2]); return undefined; }
     }
     if ((r = route.match(/^\/channels\/(\d+)\/messages$/))) {
       if (methode === 'GET') {
         this.salonVivant(r[1], false);
-        return [...this.messages.values()].filter((m) => m.channel_id === r![1] && !(m.flags & 64)).reverse().slice(0, 50).map((m) => structuredClone(m));
+        return [...this.messages.values()].filter((m) => m.channel_id === r![1] && !(m.flags! & 64)).reverse().slice(0, 50).map((m) => structuredClone(m));
       }
       if (methode === 'POST') {
         if (!this.salons.has(r[1]) && !this.mp.has(r[1])) throw new RefusDiscord(10003);
         if (this.mp.has(r[1]) && this.mpFermes.has(this.destinataireMp(r[1]))) throw new RefusDiscord(50007);
         appel.violations.push(...validerMessage(o.body, null));
-        return structuredClone(this.creerMessage(r[1], o.body));
+        return structuredClone(this.creerMessage(r[1], o.body!));
       }
     }
     if ((r = route.match(/^\/channels\/(\d+)$/))) {
@@ -480,7 +539,7 @@ export class FauxDiscord {
       const id = nouvelId();
       const b = o.body ?? {};
       if (b.parent_id && !this.salons.has(b.parent_id)) throw new RefusDiscord(50035, 'parent_id inconnu');
-      const salon = this.salonBrut(id, b.name, (b.permission_overwrites ?? []).map((s: Brut) => ({ id: s.id, type: s.type, allow: String(s.allow ?? '0'), deny: String(s.deny ?? '0') })));
+      const salon = this.salonBrut(id, b.name!, (b.permission_overwrites ?? []).map((s: Brut) => ({ id: s.id, type: s.type, allow: String(s.allow ?? '0'), deny: String(s.deny ?? '0') })));
       salon.user_limit = b.user_limit ?? 0;
       salon.parent_id = b.parent_id ?? null;
       this.salons.set(id, salon);
@@ -495,7 +554,7 @@ export class FauxDiscord {
       if (methode === 'PATCH') {
         if ('channel_id' in (o.body ?? {})) {
           if (!this.etatsVocaux.has(r[2])) throw new RefusDiscord(40032);
-          const vers = o.body.channel_id as string | null;
+          const vers = o.body!.channel_id as string | null;
           if (vers && !this.salons.has(vers)) throw new RefusDiscord(10003);
           const id = r[2];
           if (vers) this.etatsVocaux.set(id, vers); else this.etatsVocaux.delete(id);
@@ -562,9 +621,9 @@ export class FauxDiscord {
     if (corps && 'content' in corps) msg.content = corps.content ?? '';
     if (corps && 'embeds' in corps) msg.embeds = corps.embeds ?? [];
     if (corps && 'components' in corps) msg.components = corps.components ?? [];
-    if (corps && 'flags' in corps && corps.flags !== undefined) msg.flags = (msg.flags & 64) | Number(corps.flags);
+    if (corps && 'flags' in corps && corps.flags !== undefined) msg.flags = (msg.flags! & 64) | Number(corps.flags);
     msg.edited_timestamp = new Date(0).toISOString();
-    this.touches.push(msg.id);
+    this.touches.push(msg.id!);
     return structuredClone(msg);
   }
 
@@ -598,7 +657,7 @@ export class FauxDiscord {
         const cible = it.messageId ? this.messages.get(it.messageId) : null;
         if (!cible) throw new RefusDiscord(10008);
         // Un MP n'est lu que par son destinataire : le réécrire au clic est la règle.
-        if (!(cible.flags & 64) && !this.mp.has(cible.channel_id)) appel.violations.push('update() réécrit un message PUBLIC');
+        if (!(cible.flags! & 64) && !this.mp.has(cible.channel_id!)) appel.violations.push('update() réécrit un message PUBLIC');
         this.editerMessage(cible, data, appel);
         it.originalId = cible.id;
         break;
@@ -643,19 +702,19 @@ export class FauxDiscord {
     if (methode === 'GET') return structuredClone(msg);
     if (methode === 'PATCH') {
       // Un MP n'est lu que par son destinataire, comme pour update().
-      if (!(msg.flags & 64) && !this.mp.has(msg.channel_id) && msg.author?.id === IDS.BOT && msg.components?.length) {
+      if (!(msg.flags! & 64) && !this.mp.has(msg.channel_id!) && msg.author?.id === IDS.BOT && msg.components?.length) {
         appel.violations.push('editReply réécrit un message PUBLIC (le panneau du salon ?)');
       }
       it.enAttente = false;
       return this.editerMessage(msg, corps, appel);
     }
-    if (methode === 'DELETE') { this.messages.delete(msg.id); return undefined; }
+    if (methode === 'DELETE') { this.messages.delete(msg.id!); return undefined; }
     throw new RefusDiscord(0, `${methode} webhook`);
   }
 
   /** Branche le suivi des refus locaux de discord.js sur une interaction. */
   instrumenter(interaction: Brut): void {
-    this.objetsInteraction.set(interaction.id, interaction);
+    this.objetsInteraction.set(interaction.id!, interaction as BrutInteraction);
     for (const nom of ['reply', 'deferReply', 'deferUpdate', 'update', 'showModal', 'editReply', 'followUp']) {
       const original = interaction[nom];
       if (typeof original !== 'function') continue;
@@ -663,7 +722,7 @@ export class FauxDiscord {
         .then(() => original.apply(interaction, args))
         .catch((e: { code?: string; message?: string }) => {
           if (e?.code === 'InteractionAlreadyReplied' || e?.code === 'InteractionNotReplied') {
-            this.noterRefusLocal(interaction.id, `${nom} : ${e.code}`);
+            this.noterRefusLocal(interaction.id!, `${nom} : ${e.code}`);
           }
           throw e;
         });
@@ -731,7 +790,7 @@ function validerComposant(c: Brut, v: string[]): void {
         const defauts = (c.options ?? []).filter((o: Brut) => o.default).length;
         if (defauts > max) v.push(`${defauts} options par défaut pour max_values ${max}`);
       } else if ((c.default_values ?? []).length > max) {
-        v.push(`${c.default_values.length} default_values pour max_values ${max}`);
+        v.push(`${c.default_values!.length} default_values pour max_values ${max}`);
       }
       break;
     }
@@ -743,13 +802,13 @@ function validerComposant(c: Brut, v: string[]): void {
 export function validerMessage(corps: Brut | null | undefined, cible: Brut | null): string[] {
   const v: string[] = [];
   if (!corps) return v;
-  const flags = Number(corps.flags ?? 0) | (cible ? cible.flags & V2 : 0);
+  const flags = Number(corps.flags ?? 0) | (cible ? cible.flags! & V2 : 0);
   const estV2 = Boolean(flags & V2);
-  if (cible && cible.flags & V2 && corps.flags !== undefined && !(Number(corps.flags) & V2)) {
+  if (cible && cible.flags! & V2 && corps.flags !== undefined && !(Number(corps.flags) & V2)) {
     v.push('édition qui retire IS_COMPONENTS_V2 (refusé par Discord)');
   }
   // Un message classique édité en V2 garde ce que l'édition ne vide pas : ses embeds ou son texte le font refuser.
-  if (cible && !(cible.flags & V2) && estV2) {
+  if (cible && !(cible.flags! & V2) && estV2) {
     const garde = (cle: string) => !(cle in corps) && (cle === 'content' ? Boolean(cible.content) : (cible.embeds ?? []).length > 0);
     if (garde('content') || garde('embeds')) v.push('édition qui passe un message classique en V2 sans vider son texte ou ses embeds (refusé par Discord)');
   }
@@ -782,7 +841,7 @@ export function validerMessage(corps: Brut | null | undefined, cible: Brut | nul
       const t = String(e.title ?? ''); const d = String(e.description ?? '');
       if (t.length > 256) v.push(`titre d'embed de ${t.length}`);
       if (d.length > 4096) v.push(`description d'embed de ${d.length}`);
-      if ((e.fields ?? []).length > 25) v.push(`${e.fields.length} champs d'embed`);
+      if ((e.fields ?? []).length > 25) v.push(`${e.fields!.length} champs d'embed`);
       total += t.length + d.length + String(e.footer?.text ?? '').length + String(e.author?.name ?? '').length;
       for (const f of e.fields ?? []) {
         if (!f.name || String(f.name).length > 256) v.push(`nom de champ invalide (${String(f.name ?? '').length})`);
@@ -896,12 +955,14 @@ export function horsLangue(textes: string[], langue: 'fr' | 'en'): string[] {
   return v;
 }
 
+type Inscrire = (this: Client, evenement: string, ecouteur: (...a: unknown[]) => unknown) => Client;
+
 /** Inscrit le client sur les écouteurs de production en gardant la promesse de chaque appel. */
 export function suivreEcouteurs(client: Client): Array<Promise<unknown>> {
   const enCours: Array<Promise<unknown>> = [];
-  const c = client as unknown as Brut;
-  for (const nom of ['on', 'once']) {
-    const original = (Client.prototype as unknown as Brut)[nom];
+  const c = client as unknown as Record<'on' | 'once', Inscrire>;
+  for (const nom of ['on', 'once'] as const) {
+    const original = (Client.prototype as unknown as Record<'on' | 'once', Inscrire>)[nom];
     c[nom] = function (this: Client, evenement: string, ecouteur: (...a: unknown[]) => unknown) {
       return original.call(this, evenement, (...a: unknown[]) => {
         const p = Promise.resolve(ecouteur(...a));

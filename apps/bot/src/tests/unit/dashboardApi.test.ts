@@ -554,7 +554,14 @@ describe('Modular Routers Unit Tests', () => {
     test('GET standard MCP authorization server metadata returns concrete endpoints', async () => {
       const res = await publicApp().request('/.well-known/oauth-authorization-server/api/mcp/112233445566778899', { headers: fwd });
       expect(res.status).toBe(200);
-      const data = await res.json() as Record<string, any>;
+      const data = await res.json() as {
+        issuer: string;
+        authorization_endpoint: string;
+        token_endpoint: string;
+        grant_types_supported: string[];
+        token_endpoint_auth_methods_supported: string[];
+        client_id_metadata_document_supported: boolean;
+      };
       expect(data.issuer).toBe('https://api-kotbo.example/api/mcp/112233445566778899');
       expect(data.authorization_endpoint).toBe('https://api-kotbo.example/api/mcp/112233445566778899/oauth/authorize');
       expect(data.token_endpoint).toBe('https://api-kotbo.example/api/mcp/112233445566778899/oauth/token');

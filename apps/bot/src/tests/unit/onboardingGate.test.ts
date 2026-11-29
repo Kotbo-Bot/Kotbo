@@ -144,7 +144,7 @@ describe('markOnboardingComplete', () => {
   test('n\'ecrase pas une cloture deja posee, et vide le cache', async () => {
     await markOnboardingComplete('5', 'test');
 
-    const call = (mockDb.guild.updateMany as unknown as { mock: { calls: any[][] } }).mock.calls[0][0];
+    const call = (mockDb.guild.updateMany as unknown as { mock: { calls: Array<[{ where: unknown; data: { onboardingCompletedAt: unknown } }]> } }).mock.calls[0][0];
     expect(call.where).toEqual({ id: '5', onboardingCompletedAt: null });
     expect(call.data.onboardingCompletedAt).toBeInstanceOf(Date);
     expect(mockCache.delete).toHaveBeenCalledWith('guild:5:onboarding_required');

@@ -42,32 +42,55 @@ beforeEach(() => {
   profiles = [];
 });
 
+type StatRow = { dateKey: string } & Record<string, string | number | undefined>;
+type GroupByArgs = {
+  where: { dateKey?: { gte?: string; lte?: string } } & Record<string, unknown>;
+  _sum: Record<string, boolean>;
+  take?: number;
+};
+type ProfileArgs = {
+  where?: {
+    isBot?: boolean;
+    userId?: { in?: string[] };
+    messageCount?: { gt: number };
+    voiceTimeSeconds?: { gt: number };
+  };
+  take?: number;
+};
+type TopMember = { userId: string; messageCount: number; voiceTimeSeconds: number };
+type AnalyticsBody = {
+  topMessageMembers: TopMember[];
+  topVoiceMembers: TopMember[];
+  topChannels: { messagesCount: number }[];
+};
+
 /** Simule un `groupBy` Prisma : filtre par fenetre de dateKey (+ un eventuel filtre `{gt}` additionnel), somme, trie desc, applique `take`. */
-function makeDailyGroupBySim(getRows: () => Array<Record<string, unknown>>, idField: string) {
-  return mock(async (args: any) => {
+function makeDailyGroupBySim(getRows: () => StatRow[], idField: string) {
+  return mock(async (args: GroupByArgs) => {
     const dk = args?.where?.dateKey ?? {};
-    let filtered = getRows().filter((r: any) =>
+    let filtered = getRows().filter((r) =>
       (!dk.gte || r.dateKey >= dk.gte) && (!dk.lte || r.dateKey <= dk.lte));
 
     for (const key of Object.keys(args?.where ?? {})) {
       if (key === 'guildId' || key === 'dateKey') continue;
       const cond = args.where[key];
       if (cond && typeof cond === 'object' && 'gt' in cond) {
-        filtered = filtered.filter((r: any) => (r[key] ?? 0) > cond.gt);
+        filtered = filtered.filter((r) => Number(r[key] ?? 0) > Number(cond.gt));
       }
       if (cond && typeof cond === 'object' && 'notIn' in cond) {
         const excluded = new Set(cond.notIn as unknown[]);
-        filtered = filtered.filter((r: any) => !excluded.has(r[key]));
+        filtered = filtered.filter((r) => !excluded.has(r[key]));
       }
     }
 
     const sumKey = Object.keys(args._sum)[0];
     const sums = new Map<string, number>();
-    for (const r of filtered as any[]) {
-      sums.set(r[idField], (sums.get(r[idField]) ?? 0) + (r[sumKey] ?? 0));
+    for (const r of filtered) {
+      const id = r[idField] as string;
+      sums.set(id, (sums.get(id) ?? 0) + Number(r[sumKey] ?? 0));
     }
     let result = [...sums.entries()].map(([id, sum]) => ({ [idField]: id, _sum: { [sumKey]: sum } }));
-    result.sort((a: any, b: any) => b._sum[sumKey] - a._sum[sumKey]);
+    result.sort((a, b) => b._sum[sumKey] - a._sum[sumKey]);
     if (args?.take) result = result.slice(0, args.take);
     return result;
   });
@@ -77,7 +100,7 @@ function makeDailyGroupBySim(getRows: () => Array<Record<string, unknown>>, idFi
  * liste des bots du serveur (`isBot: true`, lue en amont pour le plafond), le
  * batch (`userId: {in: [...]}`, post-correctif) et l'ancien classement direct
  * sur le cumul a vie (`messageCount`/`voiceTimeSeconds` `{gt: ...}`, pre-correctif). */
-const memberProfileFindMany = mock(async (args: any) => {
+const memberProfileFindMany = mock(async (args: ProfileArgs) => {
   if (args?.where?.isBot === true && !args?.where?.userId) {
     return profiles.filter(p => p.isBot).map(p => ({ userId: p.userId }));
   }
@@ -98,9 +121,10 @@ const memberProfileFindMany = mock(async (args: any) => {
       }));
   }
 
-  if (args?.where?.messageCount?.gt !== undefined) {
+  const minMessages = args?.where?.messageCount?.gt;
+  if (minMessages !== undefined) {
     return profiles
-      .filter(p => !p.isBot && (p.messageCount ?? 0) > args.where.messageCount.gt)
+      .filter(p => !p.isBot && (p.messageCount ?? 0) > minMessages)
       .sort((a, b) => (b.messageCount ?? 0) - (a.messageCount ?? 0))
       .slice(0, args?.take ?? profiles.length)
       .map(p => ({
@@ -114,9 +138,10 @@ const memberProfileFindMany = mock(async (args: any) => {
       }));
   }
 
-  if (args?.where?.voiceTimeSeconds?.gt !== undefined) {
+  const minVoice = args?.where?.voiceTimeSeconds?.gt;
+  if (minVoice !== undefined) {
     return profiles
-      .filter(p => !p.isBot && (p.voiceTimeSeconds ?? 0) > args.where.voiceTimeSeconds.gt)
+      .filter(p => !p.isBot && (p.voiceTimeSeconds ?? 0) > minVoice)
       .sort((a, b) => (b.voiceTimeSeconds ?? 0) - (a.voiceTimeSeconds ?? 0))
       .slice(0, args?.take ?? profiles.length)
       .map(p => ({
@@ -133,7 +158,7 @@ const memberProfileFindMany = mock(async (args: any) => {
   return [];
 });
 
-const mockDb: any = {
+const mockDb = {
   guildDailyStat: { findMany: mock(async () => []) },
   guildHourlyStat: { findMany: mock(async () => []) },
   channelDailyStat: { groupBy: makeDailyGroupBySim(() => channelRows, 'channelId') },
@@ -169,7 +194,7 @@ const { createAnalyticsRouter } = await import('../../api/routes/dashboard/analy
 const mockClient = { guilds: { cache: { get: () => undefined } } } as unknown as Client;
 
 /** Appelle la route "GET /analytics" complete. */
-async function runAnalytics(guildId: string, query = 'period=7&tz=UTC'): Promise<any> {
+async function runAnalytics(guildId: string, query = 'period=7&tz=UTC'): Promise<AnalyticsBody> {
   const { status, body } = await dashboardCall(createAnalyticsRouter(mockClient), 'GET', `/api/dashboard/guilds/${guildId}/analytics?${query}`);
   expect(status).toBe(200);
   return body;
@@ -217,10 +242,10 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
     profiles.push({ userId: 'U1', isBot: false, messageCount: 6600, displayName: 'Alice' });
 
     const data = await runAnalytics(guildId);
-    const alice = data.topMessageMembers.find((m: any) => m.userId === 'U1');
+    const alice = data.topMessageMembers.find((m) => m.userId === 'U1');
 
     expect(alice).toBeDefined();
-    expect(alice.messageCount).toBe(30);
+    expect(alice?.messageCount).toBe(30);
   });
 
   test('defaut symetrique cote vocal : cumul a vie enorme, fenetre a 45 minutes -> doit ressortir a 45 min', async () => {
@@ -236,10 +261,10 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
     profiles.push({ userId: 'U1', isBot: false, voiceTimeSeconds: (45 + 6660) * 60, displayName: 'Alice' });
 
     const data = await runAnalytics(guildId);
-    const alice = data.topVoiceMembers.find((m: any) => m.userId === 'U1');
+    const alice = data.topVoiceMembers.find((m) => m.userId === 'U1');
 
     expect(alice).toBeDefined();
-    expect(alice.voiceTimeSeconds).toBe(45 * 60);
+    expect(alice?.voiceTimeSeconds).toBe(45 * 60);
   });
 
   test('un bot ne doit jamais apparaitre dans le classement, meme s\'il a des lignes memberDailyStat', async () => {
@@ -256,9 +281,9 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
 
     const data = await runAnalytics(guildId);
 
-    expect(data.topMessageMembers.some((m: any) => m.userId === 'BOT1')).toBe(false);
-    expect(data.topVoiceMembers.some((m: any) => m.userId === 'BOT1')).toBe(false);
-    expect(data.topMessageMembers.some((m: any) => m.userId === 'HUMAN1')).toBe(true);
+    expect(data.topMessageMembers.some((m) => m.userId === 'BOT1')).toBe(false);
+    expect(data.topVoiceMembers.some((m) => m.userId === 'BOT1')).toBe(false);
+    expect(data.topMessageMembers.some((m) => m.userId === 'HUMAN1')).toBe(true);
   });
 
   test('un membre sans ligne un jour de la fenetre reste classe correctement (pas de zero a tort, pas d\'oubli)', async () => {
@@ -275,10 +300,10 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
     profiles.push({ userId: 'U2', isBot: false, messageCount: 500, displayName: 'Bob' });
 
     const data = await runAnalytics(guildId);
-    const bob = data.topMessageMembers.find((m: any) => m.userId === 'U2');
+    const bob = data.topMessageMembers.find((m) => m.userId === 'U2');
 
     expect(bob).toBeDefined();
-    expect(bob.messageCount).toBe(9);
+    expect(bob?.messageCount).toBe(9);
   });
 
   test('invariant SERVEUR A UN SEUL SALON : la somme des messages des membres sur la fenetre ne peut pas depasser celle du salon unique sur la MEME fenetre', async () => {
@@ -313,8 +338,8 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
 
     const data = await runAnalytics(guildId);
 
-    const totalMembers = data.topMessageMembers.reduce((sum: number, m: any) => sum + m.messageCount, 0);
-    const totalChannels = data.topChannels.reduce((sum: number, c: any) => sum + c.messagesCount, 0);
+    const totalMembers = data.topMessageMembers.reduce((sum: number, m) => sum + m.messageCount, 0);
+    const totalChannels = data.topChannels.reduce((sum: number, c) => sum + c.messagesCount, 0);
 
     expect(totalMembers).toBeLessThanOrEqual(totalChannels);
   });
@@ -344,7 +369,7 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
     // etre borne (c'est LE plafond disparu).
     const groupByCalls = mockDb.memberDailyStat.groupBy.mock.calls
       .slice(groupByCallsBefore)
-      .filter((c: any) => Object.keys(c[0]?._sum ?? {})[0] === 'messagesCount');
+      .filter((c) => Object.keys(c[0]?._sum ?? {})[0] === 'messagesCount');
     expect(groupByCalls.length).toBeGreaterThan(0);
     for (const call of groupByCalls) {
       expect(call[0].take).toBe(100);
@@ -354,10 +379,10 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
     // pour en afficher 100.
     const hydrationCalls = mockDb.memberProfile.findMany.mock.calls
       .slice(hydrationCallsBefore)
-      .filter((c: any) => Array.isArray(c[0]?.where?.userId?.in));
+      .filter((c) => Array.isArray(c[0]?.where?.userId?.in));
     expect(hydrationCalls.length).toBeGreaterThan(0);
     for (const call of hydrationCalls) {
-      expect(call[0].where.userId.in.length).toBeLessThanOrEqual(100);
+      expect(call[0].where?.userId?.in?.length).toBeLessThanOrEqual(100);
     }
 
     expect(data.topMessageMembers.length).toBeLessThanOrEqual(100);
@@ -392,8 +417,8 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
 
     const data = await runAnalytics(guildId);
 
-    expect(data.topVoiceMembers.some((m: any) => m.userId === 'BOTMUSIQUE')).toBe(false);
-    expect(data.topVoiceMembers.some((m: any) => m.userId === 'HUMAIN')).toBe(true);
+    expect(data.topVoiceMembers.some((m) => m.userId === 'BOTMUSIQUE')).toBe(false);
+    expect(data.topVoiceMembers.some((m) => m.userId === 'HUMAIN')).toBe(true);
   });
 
   test('un membre actif mais jamais scrape n\'est pas invente dans le classement', async () => {
@@ -410,8 +435,8 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
 
     const data = await runAnalytics(guildId);
 
-    expect(data.topMessageMembers.some((m: any) => m.userId === 'INCONNU')).toBe(false);
-    expect(data.topMessageMembers.some((m: any) => m.userId === 'CONNU')).toBe(true);
+    expect(data.topMessageMembers.some((m) => m.userId === 'INCONNU')).toBe(false);
+    expect(data.topMessageMembers.some((m) => m.userId === 'CONNU')).toBe(true);
   });
 
   test('les bots restent exclus du classement sans faire descendre le top sous 100 membres reels quand il y en a assez', async () => {
@@ -441,7 +466,7 @@ describe('analytics.ts — top membres fenetre sur la periode (pas sur le cumul 
 
     const data = await runAnalytics(guildId);
 
-    expect(data.topMessageMembers.some((m: any) => String(m.userId).startsWith('BOT'))).toBe(false);
+    expect(data.topMessageMembers.some((m) => String(m.userId).startsWith('BOT'))).toBe(false);
     expect(data.topMessageMembers.length).toBe(100);
   });
 });

@@ -65,10 +65,12 @@ describe('transformUpdatePayload', () => {
   });
 });
 
+type RenderedNode = { type: number; content?: string; components?: RenderedNode[] };
+
 /** Concatene les TextDisplay d'un container pour inspecter son rendu. */
 function containerText(container: ReturnType<typeof embedToV2>): string {
-  const json = container.toJSON() as { components: any[] };
-  const collect = (nodes: any[]): string[] => nodes.flatMap((node) => {
+  const json = container.toJSON() as unknown as { components: RenderedNode[] };
+  const collect = (nodes: RenderedNode[]): string[] => nodes.flatMap((node) => {
     if (node.type === 10) return [node.content as string];
     if (Array.isArray(node.components)) return collect(node.components);
     return [];

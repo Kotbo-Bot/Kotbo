@@ -42,11 +42,27 @@ function matchesNullableDate(
   });
 }
 
+type ProfileWhere = {
+  id: string;
+  OR?: Array<Record<string, unknown>>;
+  dailyBetWindowStart?: { gt?: Date };
+  dailyBetCount?: { lt?: number };
+};
+type ProfileData = {
+  balance?: { increment?: number };
+  xp?: { increment?: number };
+  lastDaily?: Date;
+  dailyStreak?: number;
+  lastWork?: Date;
+  dailyBetCount?: number | { increment?: number };
+  dailyBetWindowStart?: Date;
+};
+
 const rpgProfile = {
   findUnique: mock(async () => ({ ...profile, inventory: [] })),
   create: mock(async () => ({ ...profile, inventory: [] })),
   update: mock(async () => ({ ...profile, inventory: [] })),
-  updateMany: mock(async ({ where, data }: any) => {
+  updateMany: mock(async ({ where, data }: { where: ProfileWhere; data: ProfileData }) => {
     if (where.id !== profile.id) return { count: 0 };
     if (where.OR) {
       const field = where.OR.some((clause: Record<string, unknown>) => 'lastDaily' in clause)
@@ -70,7 +86,7 @@ const rpgProfile = {
     if (typeof data.dailyStreak === 'number') profile.dailyStreak = data.dailyStreak;
     if (data.lastWork) profile.lastWork = data.lastWork;
     if (typeof data.dailyBetCount === 'number') profile.dailyBetCount = data.dailyBetCount;
-    if (data.dailyBetCount?.increment) profile.dailyBetCount += data.dailyBetCount.increment;
+    if (typeof data.dailyBetCount === 'object' && data.dailyBetCount.increment) profile.dailyBetCount += data.dailyBetCount.increment;
     if (data.dailyBetWindowStart) profile.dailyBetWindowStart = data.dailyBetWindowStart;
     return { count: 1 };
   }),

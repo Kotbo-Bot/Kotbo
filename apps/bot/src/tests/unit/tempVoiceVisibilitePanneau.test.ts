@@ -13,7 +13,8 @@ import {
   IDS,
   trouverComposant,
   suivreEcouteurs,
-  textesVisibles
+  textesVisibles,
+  type Brut,
 } from '../helpers/bancDiscord.js';
 
 // ─── Base de données et cache simulés, au temps virtuel du monde courant ───
@@ -232,12 +233,10 @@ async function monterScene(opts: OptionsScene): Promise<Scene> {
   m.poserSurchargeDirecte(salonId, IDS.AUTORISE, 1, PermissionFlagsBits.ViewChannel | PermissionFlagsBits.Connect);
   await m.calme(enCours);
   // Le panneau porte des composants : en `message`, la mention seule est postée au-dessus.
-  const panneau = [...m.messages.values()].find((msg) => msg.channel_id === salonId && !(msg.flags & 64) && msg.components.length);
+  const panneau = [...m.messages.values()].find((msg) => msg.channel_id === salonId && !(msg.flags! & 64) && msg.components!.length);
   if (!panneau) throw new Error(`Panneau non posté : ${avertissements.slice(-3).join(' | ')}`);
-  return { monde: m, client, salonId, panneauId: panneau.id, enCours, opts };
+  return { monde: m, client, salonId, panneauId: panneau.id!, enCours, opts };
 }
-
-type Brut = Record<string, any>;
 
 async function cliquer(sc: Scene, clic: { customId: string; genre: 'bouton' | 'menuTexte'; acteur: string; values?: string[]; porteur: Brut | null }) {
   avancer(1_500);

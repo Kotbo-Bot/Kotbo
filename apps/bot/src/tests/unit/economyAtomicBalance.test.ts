@@ -7,7 +7,10 @@ let profile: Profile;
 let treasury: number;
 let queue = Promise.resolve();
 
-function matchesBalance(where: any): boolean {
+type BalanceWhere = { id: string; balance?: { gte?: number; lt?: number }; rpgGuildId?: string | null };
+type BalanceData = { balance?: number | { decrement?: number; increment?: number } };
+
+function matchesBalance(where: BalanceWhere): boolean {
   if (where.id !== profile.id) return false;
   if (where.balance?.gte !== undefined && profile.balance < where.balance.gte) return false;
   if (where.balance?.lt !== undefined && profile.balance >= where.balance.lt) return false;
@@ -15,17 +18,20 @@ function matchesBalance(where: any): boolean {
   return true;
 }
 
-function applyData(data: any): void {
-  if (data.balance?.decrement !== undefined) profile.balance -= data.balance.decrement;
-  if (data.balance?.increment !== undefined) profile.balance += data.balance.increment;
-  if (typeof data.balance === 'number') profile.balance = data.balance;
+function applyData({ balance }: BalanceData): void {
+  if (typeof balance === 'number') {
+    profile.balance = balance;
+    return;
+  }
+  if (balance?.decrement !== undefined) profile.balance -= balance.decrement;
+  if (balance?.increment !== undefined) profile.balance += balance.increment;
 }
 
 const rpgProfile = {
   findUnique: mock(async () => ({ ...profile, lastEnergyTick: new Date(), inventory: [] })),
   create: mock(async () => ({ ...profile })),
-  update: mock(async ({ data }: any) => { applyData(data); return { ...profile }; }),
-  updateMany: mock(async ({ where, data }: any) => {
+  update: mock(async ({ data }: { data: BalanceData }) => { applyData(data); return { ...profile }; }),
+  updateMany: mock(async ({ where, data }: { where: BalanceWhere; data: BalanceData }) => {
     // Chaque écriture conditionnelle est atomique, comme en base.
     await Promise.resolve();
     if (!matchesBalance(where)) return { count: 0 };
@@ -37,7 +43,7 @@ const rpgProfile = {
 const tx = {
   rpgProfile,
   rpgGuild: {
-    update: mock(async ({ data }: any) => { treasury += data.treasury.increment; return { level: 1, xp: treasury }; }),
+    update: mock(async ({ data }: { data: { treasury: { increment: number } } }) => { treasury += data.treasury.increment; return { level: 1, xp: treasury }; }),
   },
 };
 
