@@ -148,9 +148,15 @@ export const customDomainScope = new AsyncLocalStorage<string>();
 export const scopedGuildId = (): string | null => customDomainScope.getStore() ?? null;
 
 /** Seules ces routes servent le dashboard d'un serveur ; tout le reste (admin, facturation, MCP, interne…) est fermé. */
+const SCOPED_PATHS = new Set([
+  '/api/branding',
+  // Appelées par la SPA pour se connecter ; le reste de /api/user reste fermé.
+  '/api/config',
+  '/api/user/me',
+  '/api/user/guilds',
+]);
 const SCOPED_PATH_PREFIXES = [
   '/api/auth/',
-  '/api/branding',
   '/api/dashboard/',
   '/api/site-admin/',
   '/api/shop-admin/',
@@ -173,7 +179,7 @@ export function customDomainGate(entry: Pick<CustomDomainEntry, 'guildId'>, rawP
   if (pathname.includes('..') || pathname.includes('//') || pathname.includes('\\')) {
     return Response.json({ error: 'Chemin invalide' }, { status: 400 });
   }
-  const allowed = pathname === '/api/branding' || SCOPED_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  const allowed = SCOPED_PATHS.has(pathname) || SCOPED_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   if (!allowed) return Response.json({ error: 'Non disponible sur ce domaine' }, { status: 404 });
   for (const id of pathname.match(SNOWFLAKE_SEGMENT) ?? []) {
     if (id !== entry.guildId) return Response.json({ error: 'Serveur non accessible depuis ce domaine' }, { status: 403 });

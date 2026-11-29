@@ -50,7 +50,7 @@ describe('domaine du dashboard perso', () => {
     const gate = (path: string) => customDomainGate({ guildId: own }, path);
 
     test('laisse passer son serveur et les routes de connexion', () => {
-      for (const ok of [`/api/dashboard/guilds/${own}/settings`, '/api/dashboard/guilds', '/api/auth/session', '/api/branding', `/api/site-admin/${own}`, '/api/dashboard/ws']) {
+      for (const ok of [`/api/dashboard/guilds/${own}/settings`, '/api/dashboard/guilds', '/api/auth/session', '/api/config', '/api/user/me', '/api/user/guilds','/api/branding', `/api/site-admin/${own}`, '/api/dashboard/ws']) {
         expect(gate(ok)).toBeNull();
       }
     });
@@ -62,7 +62,7 @@ describe('domaine du dashboard perso', () => {
     });
 
     test('ferme admin, facturation, MCP, interne et chemins douteux', () => {
-      for (const closed of ['/api/admin/guilds', '/api/billing/checkout', '/api/mcp/x', '/api/internal/custom-domains/traefik', '/api/public/invite', '/api/site-editor/mine', '/api/brandingx/..', '/']) {
+      for (const closed of ['/api/admin/guilds', '/api/billing/checkout', '/api/mcp/x', '/api/internal/custom-domains/traefik', '/api/public/invite', '/api/site-editor/mine', '/api/brandingx/..', '/api/user/servers', '/api/user/me/tickets', '/api/configx', '/']) {
         expect(gate(closed)?.status).toBeGreaterThanOrEqual(400);
       }
       expect(gate('/api/dashboard/../admin/guilds')?.status).toBe(400);
