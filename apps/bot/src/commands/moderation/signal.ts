@@ -13,7 +13,7 @@ import {
   type Client,
   type User
 } from 'discord.js';
-import type { SlashCommandDefinition, ContextCommandDefinition } from '../../commands.js';
+import type { SlashCommandDefinition, UserContextCommandDefinition } from '../../commands.js';
 import { errorEmbed, successEmbed, COLORS } from '../../utils/embeds.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -133,4 +133,4 @@ async function executeContext(interaction: UserContextMenuCommandInteraction): P
 }
 
 export const signalCommand = { data, execute: executeSlash } satisfies SlashCommandDefinition;
-export const signalContextCommand = { data: contextData, execute: executeContext } satisfies ContextCommandDefinition;
+export const signalContextCommand = { data: contextData, execute: executeContext } satisfies UserContextCommandDefinition;

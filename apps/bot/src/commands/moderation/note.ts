@@ -1,4 +1,4 @@
-import type { ContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
+import type { UserContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
 import {
   ContextMenuCommandBuilder,
   ModalBuilder,
@@ -100,4 +100,4 @@ function truncate(str: string, n: number) {
 }
 
 export const noteCommand = { data, execute } satisfies SlashCommandDefinition;
-export const noteContextCommand = { data: contextData, execute } satisfies ContextCommandDefinition;
+export const noteContextCommand = { data: contextData, execute } satisfies UserContextCommandDefinition;

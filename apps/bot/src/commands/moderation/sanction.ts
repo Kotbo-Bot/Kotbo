@@ -1,4 +1,4 @@
-import type { ContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
+import type { UserContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -1019,4 +1019,4 @@ async function autocomplete(interaction: AutocompleteInteraction) {
 }
 
 export const sanctionCommand = { data, execute, autocomplete } satisfies SlashCommandDefinition;
-export const sanctionContextCommand = { data: contextData, execute } satisfies ContextCommandDefinition;
+export const sanctionContextCommand = { data: contextData, execute } satisfies UserContextCommandDefinition;

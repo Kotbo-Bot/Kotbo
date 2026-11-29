@@ -10,7 +10,7 @@ import {
   type ChatInputCommandInteraction,
   type MessageContextMenuCommandInteraction,
 } from 'discord.js';
-import type { SlashCommandDefinition, ContextCommandDefinition } from '../../commands.js';
+import type { SlashCommandDefinition, MessageContextCommandDefinition } from '../../commands.js';
 import { successEmbed, errorEmbed } from '../../utils/embeds.js';
 import { createMemberReport, type CreateReportResult } from '../../services/moderation/reportService.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
@@ -105,7 +105,7 @@ async function executeContext(interaction: MessageContextMenuCommandInteraction)
 }
 
 export const reportCommand: SlashCommandDefinition = { data, execute: executeSlash };
-export const reportMessageContextCommand: ContextCommandDefinition = {
+export const reportMessageContextCommand: MessageContextCommandDefinition = {
   data: contextData,
   execute: executeContext,
 };
