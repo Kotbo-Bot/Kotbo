@@ -84,7 +84,7 @@ function languageLabel(target: BotLocale, locale: BotLocale): string {
 }
 
 function outcomeLine(outcome: PanelRerenderOutcome, locale: BotLocale): string {
-  const label = (m as any)[`languages_rerender_panel_${outcome.panel}`]({}, { locale }) as string;
+  const label = m[`languages_rerender_panel_${outcome.panel}`]({}, { locale });
   if (outcome.status === 'updated') {
     return `**${label}** - ${m.languages_rerender_status_updated({ count: outcome.count }, { locale })}`;
   }

@@ -8,7 +8,7 @@ import {
 import type { SlashCommandDefinition } from '../../commands.js';
 import { COLORS_RAW } from '../../utils/embeds.js';
 import { runSecurityAudit, type AuditCategory, type AuditFinding } from '../../services/moderation/securityAuditService.js';
-import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, plainMessage, isPlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('c1_audit');
@@ -49,9 +49,8 @@ function formatFinding(finding: AuditFinding): string {
 }
 
 function categoryLabel(category: AuditCategory, locale: 'fr' | 'en'): string {
-  const key = `c1_audit_cat_${category}` as keyof typeof m;
-  const fn = m[key] as ((inputs: Record<string, never>, opts: { locale: 'fr' | 'en' }) => string) | undefined;
-  return typeof fn === 'function' ? fn({}, { locale }) : category;
+  const key = `c1_audit_cat_${category}`;
+  return isPlainMessageKey(key) ? plainMessage(key)({}, { locale }) : category;
 }
 
 /** Barre de progression compacte pour le sous-score d'une catégorie. */

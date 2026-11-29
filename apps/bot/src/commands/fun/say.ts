@@ -15,8 +15,8 @@ import * as m from '../../lib/paraglide/messages.js';
 const COLOR_KEYS = ['blue', 'green', 'red', 'yellow', 'purple', 'dark', 'white'] as const;
 
 const COLOR_CHOICES = COLOR_KEYS.map((key) => ({
-  name: (m as any)[`b2_say_color_${key}`]({}, { locale: 'en' }) as string,
-  name_localizations: { fr: (m as any)[`b2_say_color_${key}`]({}, { locale: 'fr' }) as string },
+  name: m[`b2_say_color_${key}`]({}, { locale: 'en' }),
+  name_localizations: { fr: m[`b2_say_color_${key}`]({}, { locale: 'fr' }) },
   value: key,
 }));
 

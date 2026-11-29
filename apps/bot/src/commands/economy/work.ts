@@ -42,7 +42,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     }
 
     const workMessageKey = WORK_MESSAGE_KEYS[Math.floor(Math.random() * WORK_MESSAGE_KEYS.length)]!;
-    const workMessage = (m as unknown as Record<string, (args: object, opts: { locale: 'fr' | 'en' }) => string>)[workMessageKey]({}, { locale });
+    const workMessage = m[workMessageKey]({}, { locale });
 
     const embed = new EmbedBuilder()
       .setTitle(m.b5_work_done_title({}, { locale }))

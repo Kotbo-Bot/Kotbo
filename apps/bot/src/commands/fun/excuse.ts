@@ -13,8 +13,8 @@ const EXCUSE_CATEGORIES = [
 ] as const;
 
 const categoryChoice = (key: (typeof EXCUSE_CATEGORIES)[number]) => ({
-  name: (m as any)[`b2_excuse_choice_${key}`]({}, { locale: 'en' }) as string,
-  name_localizations: { fr: (m as any)[`b2_excuse_choice_${key}`]({}, { locale: 'fr' }) as string },
+  name: m[`b2_excuse_choice_${key}`]({}, { locale: 'en' }),
+  name_localizations: { fr: m[`b2_excuse_choice_${key}`]({}, { locale: 'fr' }) },
   value: key,
 });
 

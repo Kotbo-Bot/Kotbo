@@ -32,7 +32,7 @@ import {
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { errorEmbed, joinFieldEntries, successEmbed, truncate, COLORS } from '../../utils/embeds.js';
-import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
+import { getEffectiveLocale, type BotLocale, plainMessage, isPlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { parseRpgRoute } from '../../handlers/interactionRoutes.js';
 import { applyFirstWinBonus, FIRST_WIN_BONUS } from './rpg/rpgDailyBonusPolicy.js';
@@ -6340,8 +6340,7 @@ const WORK_STORY_KEYS = [
 
 function workStory(locale: Locale): string {
   const key = WORK_STORY_KEYS[Math.floor(Math.random() * WORK_STORY_KEYS.length)];
-  const messages = m as unknown as Record<string, (args: object, opts: { locale: Locale }) => string>;
-  return messages[key]({}, { locale });
+  return m[key]({}, { locale });
 }
 
 /**
@@ -6394,10 +6393,10 @@ async function handleWork(interaction: ButtonInteraction, guildId: string, owner
 
 /** Libellé d'un objectif de quête, dans la langue du lecteur. */
 function questObjectiveLabel(objective: string, locale: Locale): string {
-  const messages = m as unknown as Record<string, ((args: object, opts: { locale: Locale }) => string) | undefined>;
   // Le catalogue d'objectifs vit en base et peut contenir une valeur qu'aucune clé ne
   // traduit : on retombe sur le code brut plutôt que d'afficher un vide.
-  return messages[`rpg_quest_objective_${objective.toLowerCase()}`]?.({}, { locale }) ?? objective;
+  const key = `rpg_quest_objective_${objective.toLowerCase()}`;
+  return isPlainMessageKey(key) ? plainMessage(key)({}, { locale }) : objective;
 }
 
 /** Ligne d'une quête : sa consigne, son avancement et ce qu'elle rapporte. */
