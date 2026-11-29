@@ -5,7 +5,7 @@ import type { SanctionItem, SanctionReportItem } from '@kotbo/contracts';
 import { route } from '../backend';
 import { demoDb } from '../db';
 import { ME } from '../fixtures';
-import { sanctionsSeed, auditSeed } from '../stories';
+import { sanctionsSeed } from '../stories';
 
 export function registerSanctionsRoutes(): void {
   // GET /api/dashboard/guilds/:id/notifications/features
@@ -50,7 +50,7 @@ export function registerSanctionsRoutes(): void {
   // PATCH /api/dashboard/guilds/:id/notifications/features/:featureKey
   route('PATCH', '/api/dashboard/guilds/:id/notifications/features/:featureKey', ({ params, body }) => {
     const featureKey = params.featureKey;
-    demoDb.update<any[]>('feature-configs', () => [], (list) => {
+    demoDb.update<Array<{ featureKey: string }>>('feature-configs', () => [], (list) => {
       const idx = list.findIndex((f) => f.featureKey === featureKey);
       if (idx >= 0) {
         list[idx] = { ...list[idx], ...body };

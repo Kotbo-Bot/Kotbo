@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { Modal as KotboModal } from '@kotbo/ui';
 
   let {
@@ -27,8 +28,8 @@
     closeOnEscape?: boolean;
     aboveCase?: boolean;
     flush?: boolean;
-    children?: any;
-    footer?: any;
+    children?: Snippet;
+    footer?: Snippet;
   }>();
 </script>
 

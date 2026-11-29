@@ -71,7 +71,7 @@
   let editingFish = $state<{ key?: string; name: string; emoji: string; rarity: Rarity; value: number; xp: number; enabled: boolean; nameLocked: boolean } | null>(null);
   let editingReward = $state<{ tier: Tier; coinReward: number; xpReward: number; clanPoints: number; itemName: string | null; roleId: string | null; titleId: string | null } | null>(null);
 
-  const roles = $derived((dashboardStore.state.discordRoles || []).map((role: any) => ({ id: role.id, name: `@${role.name}` })));
+  const roles = $derived((dashboardStore.state.discordRoles || []).map((role) => ({ id: role.id, name: `@${role.name}` })));
   const itemOptions = $derived.by(() => {
     const byName = new Map<string, { name: string; emoji: string; guildId: string | null }>();
     for (const item of items) {
@@ -503,7 +503,7 @@
             clearable={true}
             showId={false}
             className="w-full"
-            on:change={(e: any) => { if (editingReward) editingReward.itemName = e.detail?.value ?? null; }}
+            on:change={(e: CustomEvent<{ value: string | null }>) => { if (editingReward) editingReward.itemName = e.detail?.value ?? null; }}
           />
         </div>
         <div class="col-span-2 space-y-1">
@@ -514,7 +514,7 @@
             placeholder={m.eco_fish_reward_role_none()}
             clearable={true}
             className="w-full"
-            on:change={(e: any) => { if (editingReward) editingReward.roleId = e.detail?.value ?? null; }}
+            on:change={(e: CustomEvent<{ value: string | null }>) => { if (editingReward) editingReward.roleId = e.detail?.value ?? null; }}
           />
           <p class="text-2xs text-on-surface-variant leading-relaxed mt-1">{m.eco_bestiary_first_kill_role_hint()}</p>
         </div>
@@ -527,7 +527,7 @@
             clearable={true}
             showId={false}
             className="w-full"
-            on:change={(e: any) => { if (editingReward) editingReward.titleId = e.detail?.value ?? null; }}
+            on:change={(e: CustomEvent<{ value: string | null }>) => { if (editingReward) editingReward.titleId = e.detail?.value ?? null; }}
           />
         </div>
       </div>

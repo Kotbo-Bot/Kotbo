@@ -39,8 +39,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       resources = data.resources ?? [];
       toast.success(m.toast_wb_resources_saved());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_resources_save_failed());
+    } catch (err) {
+      toast.error((err instanceof Error && err.message) || m.toast_wb_resources_save_failed());
     } finally {
       saving = false;
     }

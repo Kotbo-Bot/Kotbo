@@ -4,6 +4,9 @@
   la page reçoit le dossier créé et l'ouvre.
 -->
 <script lang="ts" module>
+  import type { WbCaseItem } from './CaseTasks.svelte';
+  /** Dossier complet renvoyé par l'API ; la page en lit le reste. */
+  export type CreatedCase = WbCaseItem;
   export type NewCasePrefill = { subjectUserId?: string; subjectName?: string; severity?: string; signalId?: string };
 </script>
 
@@ -30,7 +33,7 @@
     /** Membres de la cellule proposables comme référent, sans la personne concernée. */
     teamFor: (subjectUserId: string) => Array<{ id: string; name: string }>;
     /** Dossier créé ; `fromSignal` : il venait d'un signal de détresse, à relire. */
-    oncreated: (item: any, fromSignal: boolean) => void;
+    oncreated: (item: CreatedCase, fromSignal: boolean) => void;
   } = $props();
 
   // Membre choisi : lie le dossier à sa fiche. Le nom reste modifiable, ou libre hors serveur.
@@ -135,8 +138,8 @@
       signalId = '';
       oncreated(data.item, fromSignal);
       toast.success(m.toast_wb_file_created());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_create_failed());
+    } catch (err) {
+      toast.error((err instanceof Error && err.message) || m.toast_wb_create_failed());
     } finally {
       creating = false;
     }

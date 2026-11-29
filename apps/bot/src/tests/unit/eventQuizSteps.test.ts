@@ -8,6 +8,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
+import type { Client } from 'discord.js';
 
 const questions = [
   { id: 'q1', eventId: 'ev1', text: 'Capitale de la France ?', options: ['Lyon', 'Paris'], correctOptionIndex: 1, status: 'COMPLETED', imageUrl: null, startTime: null },
@@ -17,9 +18,9 @@ const questions = [
 
 let writes: string[] = [];
 
-const mockDb: any = new Proxy({}, {
+const mockDb: object = new Proxy({}, {
   get(_target, model: string) {
-    if (model === '$transaction') return async (arg: any) => { writes.push('$transaction'); return Promise.all(arg); };
+    if (model === '$transaction') return async (arg: unknown[]) => { writes.push('$transaction'); return Promise.all(arg); };
     return new Proxy({}, {
       get(_t, method: string) {
         return async () => {
@@ -46,7 +47,7 @@ for (const file of ['../../utils/db.ts', '../../utils/db.js']) {
 
 const { nextQuestion, prevQuestion, getPublicQuizState, buildEventResultsView } = await import('../../services/features/eventService.js');
 
-const clientWithoutChannel: any = { channels: { fetch: async () => null } };
+const clientWithoutChannel = { channels: { fetch: async () => null } } as unknown as Client;
 
 beforeEach(() => {
   writes = [];

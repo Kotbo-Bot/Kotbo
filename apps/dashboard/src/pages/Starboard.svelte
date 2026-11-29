@@ -119,7 +119,7 @@
   );
 
   const channels = $derived(
-    (dashboardStore.state.discordChannels || []).map((channel: any) => ({
+    (dashboardStore.state.discordChannels || []).map((channel) => ({
       id: channel.id as string,
       name: channelDisplayName(channel),
     }))

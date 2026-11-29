@@ -16,7 +16,6 @@ export function createRegulationRouter(client: Client) {
 
   router.post(`${base}/regulation/articles`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     try {
       const body = await readBody<{
@@ -76,7 +75,6 @@ export function createRegulationRouter(client: Client) {
 
   router.patch(`${base}/regulation/articles/reorder`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     try {
       const body = await readBody<{ articleIds?: unknown }>(c);
@@ -109,7 +107,6 @@ export function createRegulationRouter(client: Client) {
 
   router.patch(`${base}/regulation/articles/:articleId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const articleId = c.req.param('articleId');
     try {
@@ -168,7 +165,6 @@ export function createRegulationRouter(client: Client) {
 
   router.delete(`${base}/regulation/articles/:articleId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const articleId = c.req.param('articleId');
     try {
@@ -201,7 +197,6 @@ export function createRegulationRouter(client: Client) {
 
   router.post(`${base}/regulation/publish`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     try {
       const result = await publishOrUpdateRegulationMessage(client, guildId);

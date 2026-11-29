@@ -565,7 +565,7 @@
     form.endMode = mode;
   }
 
-  function applyGiveawaysResponse(res: any) {
+  function applyGiveawaysResponse(res: { giveaways?: typeof giveaways; canManage?: unknown } | null | undefined) {
     if (!res) return;
     if (res.giveaways) giveaways = res.giveaways;
     if (typeof res.canManage === 'boolean') canManageFromApi = res.canManage;
@@ -970,12 +970,12 @@
 
   const bonusRoleOptions = $derived(
     availableRoles
-      .filter((role: any) => !config.bonusEntries.some((entry) => entry.roleId === role.id))
-      .map((role: any) => ({ id: role.id, name: `@${role.name}` })),
+      .filter((role) => !config.bonusEntries.some((entry) => entry.roleId === role.id))
+      .map((role) => ({ id: role.id, name: `@${role.name}` })),
   );
 
   function roleName(roleId: string) {
-    return availableRoles.find((role: any) => role.id === roleId)?.name ?? m.giv_preview_role_fallback();
+    return availableRoles.find((role) => role.id === roleId)?.name ?? m.giv_preview_role_fallback();
   }
 
   function addBonusEntry() {
@@ -1421,7 +1421,7 @@
           <MultiSelect
             id="giveaway-manager-roles"
             bind:values={config.managerRoleIds}
-            options={availableRoles.map((r: any) => ({ id: r.id, name: `@${r.name}` }))}
+            options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
             accentClass="bg-primary/20 text-primary border-primary/40"
           />
           <p class="text-2xs text-on-surface-variant">{m.giv_cfg_managers_help()}</p>
@@ -1436,7 +1436,7 @@
         <SearchableSelect
           id="giveaway-default-channel"
           bind:value={config.defaultChannelId}
-          options={availableChannels.map((c: any) => ({ id: c.id, name: channelDisplayName(c) }))}
+          options={availableChannels.map((c) => ({ id: c.id, name: channelDisplayName(c) }))}
           placeholder={m.giv_select_channel_placeholder()}
           className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
         />
@@ -1453,7 +1453,7 @@
             <MultiSelect
               id="giveaway-required-roles"
               bind:values={config.requiredRoleIds}
-              options={availableRoles.map((r: any) => ({ id: r.id, name: `@${r.name}` }))}
+              options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
               accentClass="bg-success/20 text-emerald-300 border-success/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.giv_cfg_required_help()}</p>
@@ -1464,7 +1464,7 @@
             <MultiSelect
               id="giveaway-blocked-roles"
               bind:values={config.blockedRoleIds}
-              options={availableRoles.map((r: any) => ({ id: r.id, name: `@${r.name}` }))}
+              options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
               accentClass="bg-error/20 text-rose-300 border-error/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.giv_cfg_blocked_help()}</p>

@@ -16,7 +16,7 @@ import { COLORS } from '../../utils/embeds.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { generateTranscript, type ParsedTranscriptMessage } from './transcriptService.js';
 import { loadTranscriptMessages } from './transcriptReader.js';
-import { resolveTicketQuotas } from './ticketQuotaService.js';
+import { resolveReopenMax } from './ticketQuotaService.js';
 
 /**
  * Cycle de vie d'un ticket au-dela de « ouvert / ferme » : rangement en
@@ -453,8 +453,8 @@ export async function restoreTicketFromTranscript(
   const guildConfig = await prisma.guild.findUnique({ where: { id: ticket.guildId } });
   if (!guildConfig) throw new Error('Serveur introuvable.');
 
-  // Le plafond du serveur, comme chez les appelants (`null` : aucun plafond).
-  const maxRestores = resolveTicketQuotas(guildConfig).reopenMax;
+  // Le plafond du type de ticket, comme chez les appelants (`null` : aucun plafond).
+  const maxRestores = resolveReopenMax(guildConfig, ticket.ticketTypeId);
   const eligibility = checkRestoreEligibility(ticket, maxRestores);
   if (!eligibility.ok) throw new Error(eligibility.error);
   const restoreLabel = (count: number) => (maxRestores === null ? `${count}` : `${count}/${maxRestores}`);

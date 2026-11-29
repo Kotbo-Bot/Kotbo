@@ -6,6 +6,7 @@
   et bilan en dépendent.
 -->
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { onMount } from 'svelte';
   import { dashboardFetch } from '../../api';
   import { m } from '../../i18n';
@@ -63,8 +64,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       applyCustomization(data.customization, [kind]);
       toast.success(m.toast_wb_custom_saved());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_save_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_save_failed());
     } finally {
       saving = null;
     }
@@ -102,8 +103,8 @@
       applyCustomization(data.customization, kinds);
       picked = { ...picked, [source.guildId]: [] };
       toast.success(m.toast_wb_custom_imported());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_save_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_save_failed());
     } finally {
       importing = null;
     }

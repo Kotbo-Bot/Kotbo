@@ -48,10 +48,12 @@ function makeEmbedAndRow() {
   };
 }
 
+type DeliveryParams = Parameters<typeof deliverVerification>[0];
+
 interface Harness {
-  user: any;
-  member: any;
-  client: any;
+  user: DeliveryParams['user'];
+  member: NonNullable<DeliveryParams['member']>;
+  client: DeliveryParams['client'];
   threadSend: ReturnType<typeof mock>;
   threadMembersAdd: ReturnType<typeof mock>;
   logSend: ReturnType<typeof mock>;
@@ -108,7 +110,12 @@ function makeHarness(opts: { dmWorks: boolean; hasParent: boolean }): Harness {
   const client = { guilds: { fetch: mock(async () => guild) } };
   const member = { id: userId, user, guild, client };
 
-  return { user, member, client, threadSend, threadMembersAdd, logSend, channelCreate, createdChannelSend, threadsCreate };
+  return {
+    user: user as unknown as Harness['user'],
+    member: member as unknown as Harness['member'],
+    client: client as unknown as Harness['client'],
+    threadSend, threadMembersAdd, logSend, channelCreate, createdChannelSend, threadsCreate,
+  };
 }
 
 function setGuildConfig(config: Record<string, unknown>) {
@@ -180,13 +187,13 @@ describe('deliverVerification - MP fermés, repli en thread', () => {
     expect(sent.components).toHaveLength(1);
 
     // Le salon de repli est persisté pour le nettoyage ultérieur.
-    const updateArgs = prismaMock.securityVerification.update.mock.calls[0][0] as any;
+    const updateArgs = prismaMock.securityVerification.update.mock.calls[0][0] as { where: { id: string }; data: unknown };
     expect(updateArgs.where.id).toBe('verif-1');
     expect(updateArgs.data).toMatchObject({ fallbackChannelId: 'thread-1', fallbackKind: 'THREAD' });
 
     // Staff notifié du MP échoué, avec le lien vers le thread.
     expect(h.logSend).toHaveBeenCalledTimes(1);
-    const logEmbed = (h.logSend.mock.calls[0][0] as any).embeds[0].toJSON();
+    const logEmbed = (h.logSend.mock.calls[0][0] as { embeds: EmbedBuilder[] }).embeds[0].toJSON();
     expect(logEmbed.title).toContain('MP fermés');
     expect(JSON.stringify(logEmbed.fields)).toContain('thread-1');
 
@@ -225,7 +232,9 @@ describe('deliverVerification - MP fermés, repli en ticket', () => {
     expect(h.threadsCreate).not.toHaveBeenCalled();
 
     // Salon privé rattaché à la catégorie tickets.
-    const createArgs = h.channelCreate.mock.calls[0][0] as any;
+    const createArgs = h.channelCreate.mock.calls[0][0] as {
+      name: string; type: ChannelType; parent: string; permissionOverwrites: Array<{ id: string }>;
+    };
     expect(createArgs.name).toBe('verif-membre');
     expect(createArgs.type).toBe(ChannelType.GuildText);
     expect(createArgs.parent).toBe(TICKET_CATEGORY_ID);
@@ -234,7 +243,7 @@ describe('deliverVerification - MP fermés, repli en ticket', () => {
     expect(createArgs.permissionOverwrites[1].id).toBe(userId);
 
     // Entrée Ticket créée et lien posté.
-    const ticketArgs = prismaMock.ticket.create.mock.calls[0][0] as any;
+    const ticketArgs = prismaMock.ticket.create.mock.calls[0][0] as { data: unknown };
     expect(ticketArgs.data).toMatchObject({ guildId, userId, channelId: 'ticket-channel-1', status: 'OPEN' });
     expect(h.createdChannelSend).toHaveBeenCalledTimes(1);
   });
@@ -272,7 +281,7 @@ describe('deliverVerification - aucun repli possible', () => {
     expect(h.channelCreate).not.toHaveBeenCalled();
 
     // Le staff est prévenu qu'une action manuelle est nécessaire.
-    const logEmbed = (h.logSend.mock.calls[0][0] as any).embeds[0].toJSON();
+    const logEmbed = (h.logSend.mock.calls[0][0] as { embeds: EmbedBuilder[] }).embeds[0].toJSON();
     expect(logEmbed.title).toContain('non délivré');
     expect(logEmbed.description).toContain('action manuelle');
   });

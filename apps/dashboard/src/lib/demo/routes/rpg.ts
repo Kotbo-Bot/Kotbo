@@ -76,7 +76,7 @@ const dungeonsSeed = () => [
   defeats: [33, 28][i] ?? 0,
   completionTitle: null,
   firstClearTitle: null,
-  firstClear: d.firstClearUserId ? { userId: d.firstClearUserId, displayName: personById(d.firstClearUserId)?.displayName ?? null, at: d.firstClearAt } : null,
+  firstClear: d.firstClearUserId ? { userId: d.firstClearUserId, displayName: personById(String(d.firstClearUserId))?.displayName ?? null, at: d.firstClearAt } : null,
 }));
 
 const titlesSeed = () => [
@@ -96,7 +96,7 @@ const recipesSeed = () => [
 const raidSeed = () => ({
   bosses: [row('RpgRaidBoss', { id: 'rb-1', guildId: DEMO_GUILD_ID, name: 'Titan de lave', emoji: '🌋', level: 30, attack: 180, defense: 90, speed: 30, spells: [{ id: 'crushing_blow', name: 'Frappe écrasante', emoji: '💥', icon: 'AlertTriangle', description: 'Un coup massif à 190 % de dégâts.' }], enabled: true, description: 'Le boss de raid de la semaine.' })],
   spells: [{ id: 'crushing_blow', name: 'Frappe écrasante', emoji: '💥', icon: 'AlertTriangle', description: 'Un coup massif à 190 % de dégâts.' }],
-  state: { enabled: true, teamMode: 'CLANS', nextOpensAt: ago(-2 * DAY), open: null as any, teams: [] as any[] },
+  state: { enabled: true, teamMode: 'CLANS', nextOpensAt: ago(-2 * DAY), open: null as object | null, teams: [] as object[] },
   recap: null,
   history: [{
     id: 'raid-old', bossName: 'Titan de lave', bossEmoji: '🌋', opensAt: ago(9 * DAY), resolvedAt: ago(8 * DAY),

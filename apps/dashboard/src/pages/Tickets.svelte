@@ -36,6 +36,7 @@
   import { resolveUserAvatarSrc } from '../lib/discordMedia';
   import { MessageList } from '@arcscord/discord-ui-svelte';
   import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
+  import { themeStore } from '../lib/stores/theme.svelte';
   import { conversationOf, conversationViews, EMPTY_CONVERSATION, type DiscordApiMessage, type DiscordConversation } from '../lib/discordConversation';
   // Navigation & Tabs
   const ticketsTabs = ['tickets', 'performance', 'transcripts', 'satisfaction', 'macros', 'blacklist', 'config'] as const;
@@ -73,10 +74,32 @@
   }
   
   // Data State
-  let tickets = $state<any[]>([]);
-  let config = $state<any>({});
+  let tickets = $state<InboxTicket[]>([]);
+  type TicketsPageConfig = {
+    ticketSlaFirstResponseMinutes?: number | null;
+    ticketSlaResolutionHours?: number | null;
+    ticketAllowOverclaim?: boolean | null;
+    ticketOverclaimPermission?: string | null;
+    ticketTypes?: unknown;
+  };
+  let config = $state<TicketsPageConfig>({});
+  /** Détail d'un ticket (`GET /tickets/:id`) : la ligne de la boîte, sans l'échéance. */
+  type TicketDetail = Omit<InboxTicket, 'sla'> & {
+    mode?: string;
+    channelId?: string | null;
+    channelName?: string | null;
+    reviewedByName?: string | null;
+    rejectionReason?: string | null;
+    restoreCount?: number;
+    /** `null` : réouvertures non plafonnées. */
+    reopenMax?: number | null;
+    deletionLocked?: boolean;
+    deletionLockedUntil?: string | null;
+    deletionLockReason?: string | null;
+    deletionLockedByName?: string | null;
+  };
   let selectedTicketId = $state<string | null>(null);
-  let selectedTicketDetail = $state<any>(null);
+  let selectedTicketDetail = $state<TicketDetail | null>(null);
   /** Messages du ticket au format de l'API Discord, rendus par @arcscord/discord-ui. */
   let conversation = $state<DiscordConversation>(EMPTY_CONVERSATION);
   const messages = $derived(conversation.messages);
@@ -454,7 +477,7 @@
     permanent: null,
   };
 
-  async function postTicketAction(action: string, body?: unknown): Promise<any> {
+  async function postTicketAction(action: string, body?: unknown): Promise<unknown> {
     const res = await dashboardFetch(`/tickets/${selectedTicketId}/${action}`, {
         method: 'POST',
       headers: {
@@ -798,7 +821,7 @@
             <!-- Actions : elles passent à la ligne. En défilement horizontal à barre
                  masquée, celles qui dépassaient de la colonne disparaissaient. -->
             <div class="flex flex-wrap items-center gap-2 mt-3">
-              {#if memberCase.canOpen}
+              {#if memberCase.canOpen && selectedTicketDetail}
                 <button
                   onclick={() => openMemberCase(selectedTicketDetail.userId, selectedTicketDetail.username)}
                   class="px-3 py-1.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-lg text-xs font-semibold hover:bg-indigo-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
@@ -886,14 +909,15 @@
                   </button>
                 {/if}
                 {#if selectedTicketDetail?.transcriptId}
-                  {@const restoresLeft = 3 - (selectedTicketDetail.restoreCount ?? 0)}
+                  {@const restoreMax = selectedTicketDetail.reopenMax === undefined ? 3 : selectedTicketDetail.reopenMax}
+                  {@const restoresLeft = restoreMax === null ? Infinity : restoreMax - (selectedTicketDetail.restoreCount ?? 0)}
                   <button
                     onclick={() => { if (restoresLeft > 0) showRestoreModal = true; }}
                     disabled={restoresLeft <= 0}
-                    title={restoresLeft <= 0 ? m.e1_tickets_restore_limit_tooltip() : m.e1_tickets_restore_left_tooltip({ count: restoresLeft })}
+                    title={restoreMax === null ? undefined : restoresLeft <= 0 ? m.e1_tickets_restore_limit_tooltip({ max: restoreMax }) : m.e1_tickets_restore_left_tooltip({ count: restoresLeft })}
                     class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-all {restoresLeft > 0 ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20 hover:bg-purple-500 hover:text-white cursor-pointer' : 'bg-surface-container text-on-surface-variant/30 border border-outline-variant/10 cursor-not-allowed'}"
                   >
-                    <Papicon icon="refresh-ccw" size={12} /> {m.e1_tickets_btn_restore({ left: restoresLeft })}
+                    <Papicon icon="refresh-ccw" size={12} /> {restoreMax === null ? m.e1_tickets_btn_restore_unlimited() : m.e1_tickets_btn_restore({ left: restoresLeft, max: restoreMax })}
                   </button>
                 {/if}
               {/if}
@@ -951,14 +975,14 @@
           <!-- Chat Messages Container -->
           <div
             bind:this={chatScrollContainer}
-            class="flex-1 overflow-y-auto bg-[#313338] scrollbar-hide"
+            class="flex-1 overflow-y-auto scrollbar-hide {themeStore.mode === 'light' ? 'bg-[#fbfbfb]' : 'bg-[#313338]'}"
           >
             {#if loadingDetail && messages.length === 0}
               <div class="flex items-center justify-center h-full">
                 <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
               </div>
             {:else if messages.length === 0}
-              <div class="flex flex-col items-center justify-center text-white/30 h-full">
+              <div class="flex flex-col items-center justify-center h-full {themeStore.mode === 'light' ? 'text-black/50' : 'text-white/30'}">
                 <Papicon icon="forum" size={28} class="opacity-50 mb-2" />
                 <p class="text-xs">{m.e1_tickets_no_message()}</p>
               </div>
@@ -1139,8 +1163,7 @@
 <!-- Ticket Restore Modal -->
 {#if showRestoreModal}
   {@const rc = selectedTicketDetail?.restoreCount ?? 0}
-  {@const maxRestores = 3}
-  {@const remaining = maxRestores - rc}
+  {@const maxRestores = selectedTicketDetail?.reopenMax === undefined ? 3 : selectedTicketDetail.reopenMax}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
     <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-purple-400">
@@ -1157,7 +1180,7 @@
       <div class="flex items-start gap-2 p-3 rounded-lg bg-purple-500/5 border border-purple-500/15 mb-4">
         <Papicon icon="info" size={14} class="text-purple-400 mt-0.5 shrink-0" />
         <div class="text-2xs text-purple-300/80 leading-relaxed">
-          <p class="font-semibold mb-1">{m.e1_tickets_restore_limits_title({ remaining, max: maxRestores })}</p>
+          {#if maxRestores !== null}<p class="font-semibold mb-1">{m.e1_tickets_restore_limits_title({ remaining: maxRestores - rc, max: maxRestores })}</p>{/if}
           <p>{m.e1_tickets_restore_limits_desc()}</p>
         </div>
       </div>

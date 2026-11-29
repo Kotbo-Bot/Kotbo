@@ -19,14 +19,13 @@
     ChangelogCommit,
     HomeWidgetsData,
     HomeWidgetSection,
+    LayoutPreset,
   } from "../lib/api";
-  import RefreshButton from "../lib/components/RefreshButton.svelte";
   import Papicon from "../lib/components/Papicon.svelte";
   import HomeTodo from "../lib/components/home/HomeTodo.svelte";
   import HomeWellbeingAgenda from "../lib/components/home/HomeWellbeingAgenda.svelte";
   import HomeActivityCard from "../lib/components/home/HomeActivityCard.svelte";
   import TopList from "../lib/components/analytics/TopList.svelte";
-  import Sparkline from "../lib/components/analytics/Sparkline.svelte";
   import { SERIES } from "../lib/components/analytics/analyticsFormat";
   import { channelDetailsModal } from "../lib/stores/channelDetailsModal.svelte";
   import ServerLocaleSettings from "../lib/components/ServerLocaleSettings.svelte";
@@ -494,7 +493,7 @@
     startY: number;
     startSpan: number;
   } | null>(null);
-  let presets = $state<any[]>([]);
+  let presets = $state<LayoutPreset[]>([]);
   let presetName = $state("");
   let presetDescription = $state("");
   let loadingPresets = $state(false);
@@ -699,7 +698,7 @@
     }
   }
 
-  function handleDragLeave(e: DragEvent) {
+  function handleDragLeave() {
     dragOverIndex = null;
   }
 
@@ -859,7 +858,7 @@
     }
   }
 
-  function exportPreset(preset: any) {
+  function exportPreset(preset: LayoutPreset) {
     const data = JSON.stringify(
       {
         name: preset.name,
@@ -987,7 +986,14 @@
       return m.home_sync_bidirectional();
     },
   };
-  let staffServerLinks = $state<any[]>([]);
+  type StaffServerLink = {
+    enabled: boolean;
+    otherGuildName: string;
+    isMain: boolean;
+    syncMode: string;
+    roleMappings?: unknown[];
+  };
+  let staffServerLinks = $state<StaffServerLink[]>([]);
   let staffLinksGuildId: string | null = null;
 
   async function loadStaffServerLinks() {
@@ -1042,7 +1048,7 @@
         const preset = await importLayoutPreset({
           name: shared.name,
           description: shared.description || m.home_imported_via_link(),
-          layout: shared.layout as any[],
+          layout: shared.layout,
         });
         if (preset) {
           const parsed = ensureRowSpan(shared.layout as LayoutItem[]);
@@ -1060,7 +1066,7 @@
     window.history.replaceState({}, "", window.location.pathname);
   }
 
-  let timerInterval: any;
+  let timerInterval: ReturnType<typeof setInterval>;
   $effect(() => {
     updateDateTime();
     timerInterval = setInterval(updateDateTime, 1000);
@@ -1116,7 +1122,24 @@
     return count;
   }
 
-  let analyticsData = $state<any>(null);
+  /** Chiffres du moment et modération lus dans GET /analytics. */
+  type HomeAnalytics = {
+    live?: {
+      humansCount: number;
+      botsCount: number;
+      onlineMembers: number;
+      idleMembers: number;
+      dndMembers: number;
+      voiceConnected: number;
+    } | null;
+    totals?: { netGrowth: number; joins: number; leaves: number } | null;
+    moderation?: {
+      totals: { warns: number; timeouts: number; kicks: number; bans: number };
+      activeSanctions: number;
+      recentSanctions?: Array<{ targetName?: string | null; type: string }>;
+    } | null;
+  };
+  let analyticsData = $state<HomeAnalytics | null>(null);
   let analyticsLoading = $state(false);
   let analyticsGuildId: string | null = null;
 
@@ -1542,20 +1565,6 @@
 
   const handleMarkAsRead = async (id: string) => {
     await notificationsStore.markAsRead(id);
-  };
-
-  const handleRefresh = () => {
-    todoRefreshKey += 1;
-    analyticsRefreshKey += 1;
-    dashboardStore.refresh();
-    notificationsStore.fetchNotifications(true);
-
-    const visibleIds = new Set(visibleLayout.map((item) => item.id));
-    if (visibleIds.has("staff")) staffStore.fetchAll(true);
-    if (["liveStats", "moderation"].some((id) => visibleIds.has(id))) {
-      loadAnalytics(true);
-    }
-    void loadHomeWidgets(sectionsFor(visibleIds), true);
   };
 
   function formatNumber(n: number): string {
@@ -2098,7 +2107,7 @@
                     {m.home_mod_week_note()}
                   {/if}
                 </p>
-                {#if displayRowSpan(item) >= 2 && moderation.recentSanctions?.length > 0}
+                {#if displayRowSpan(item) >= 2 && moderation.recentSanctions?.length}
                   <div class="border-t border-outline-variant pt-2 space-y-1.5">
                     <span class="text-xs text-on-surface-variant"
                       >{m.home_recent_sanctions()}</span

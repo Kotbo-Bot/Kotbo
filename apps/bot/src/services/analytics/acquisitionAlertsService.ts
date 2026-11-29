@@ -26,7 +26,6 @@ import { getDashboardOrigin } from '../../api/shared/core.js';
 const COLOR_CRITICAL = 0xED4245; // Rouge vif
 const COLOR_WARNING = 0xFEE75C;  // Jaune avertissement
 const COLOR_INFO = 0x5865F2;     // Indigo Discord
-const COLOR_SUCCESS = 0x57F287;  // Vert succès
 
 /**
  * Charge d'un coup l'état d'anti-répétition de plusieurs alertes.
@@ -320,7 +319,6 @@ export async function runWeeklyAcquisitionRecap(client: Client): Promise<void> {
   // Les bots custom n'envoient pas ce récap : il passe par le bot principal.
   if (isWhiteLabelInstance()) return;
   logger.info('AcquisitionAlerts', 'Génération du récapitulatif hebdomadaire d\'acquisition et de revenus...');
-  const dashboard = getDashboardOrigin();
   const now = new Date();
 
   // Clé d'idempotence basée sur l'année et le numéro de semaine

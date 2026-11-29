@@ -3,7 +3,7 @@
   import { pageTabItems } from '../lib/config/pageTabs';
   import { gotoTab } from '../lib/tabRouting';
   import { onMount } from 'svelte';
-  import { API_BASE_URL, dashboardFetch } from '../lib/api';
+  import { dashboardFetch } from '../lib/api';
   import { authStore } from '../lib/stores/auth.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';
@@ -35,7 +35,7 @@
     infoRequest: string | null; infoResponse: string | null;
     decidedByTag: string | null; decisionReason: string | null; decidedAt: string | null;
     dmDelivered: boolean; createdAt: string;
-    messages?: any[] | null;
+    messages?: Array<{ author: string; authorTag?: string | null; content: string; createdAt: string }> | null;
     sanctions?: AppealItem[] | null;
   }
   interface AppealDetail {

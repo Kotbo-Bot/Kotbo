@@ -117,7 +117,6 @@ export function createCampaignsRouter(client: Client) {
   // personne, ou tout le serveur, se voit mieux avant l'envoi qu'apres.
   router.post(`${base}/campaigns/audience-preview`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     try {
       const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
       if (!guild) {
@@ -271,7 +270,6 @@ export function createCampaignsRouter(client: Client) {
   router.delete(`${base}/campaigns/:campaignId`, ...gate, async (c) => {
     const campaignId = c.req.param('campaignId');
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     try {
       const { count } = await prisma.campaign.deleteMany({ where: { id: campaignId, guildId } });
@@ -299,7 +297,6 @@ export function createCampaignsRouter(client: Client) {
   router.post(`${base}/campaigns/:campaignId/status`, ...gate, async (c) => {
     const campaignId = c.req.param('campaignId');
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     try {
       const existing = await prisma.campaign.findFirst({ where: { id: campaignId, guildId } });

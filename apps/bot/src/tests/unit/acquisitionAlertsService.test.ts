@@ -5,7 +5,7 @@
  * hebdomadaire du tunnel d'acquisition.
  */
 import { describe, expect, test } from 'bun:test';
-import { EmbedBuilder } from 'discord.js';
+import { EmbedBuilder, type Client } from 'discord.js';
 import { runAcquisitionAlertsCheck, runWeeklyAcquisitionRecap } from '../../services/analytics/acquisitionAlertsService.js';
 
 describe('acquisitionAlertsService', () => {
@@ -30,7 +30,7 @@ describe('acquisitionAlertsService', () => {
       guilds: {
         cache: new Map(),
       },
-    } as any;
+    } as unknown as Client;
 
     await expect(runAcquisitionAlertsCheck(mockClient)).resolves.toBeUndefined();
   });
@@ -43,7 +43,7 @@ describe('acquisitionAlertsService', () => {
       guilds: {
         cache: new Map(),
       },
-    } as any;
+    } as unknown as Client;
 
     await expect(runWeeklyAcquisitionRecap(mockClient)).resolves.toBeUndefined();
   });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../platform';
   import { Avatar, Markdown, MessageFrame, MessageHeader, type MessageAuthor } from '@arcscord/discord-ui-svelte';
   import DiscordScope from './discord/DiscordScope.svelte';
   import { toPreviewMarkdown } from './discord/previewEntities.svelte';
@@ -225,7 +226,7 @@
           {disabled}
           onclick={() => insertFormat(action)}
           class="w-7 h-7 flex items-center justify-center rounded-md text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface transition-all disabled:opacity-30 disabled:pointer-events-none"
-          title="{action.label}{action.icon === 'bold' ? ' (Ctrl+B)' : action.icon === 'italic' ? ' (Ctrl+I)' : action.icon === 'underline' ? ' (Ctrl+U)' : ''}"
+          title="{action.label}{action.icon === 'bold' ? ` (${modKey}+B)` : action.icon === 'italic' ? ` (${modKey}+I)` : action.icon === 'underline' ? ` (${modKey}+U)` : ''}"
         >
           <Papicon icon={action.icon} size={14} />
         </button>
@@ -356,10 +357,10 @@
   <div class="flex items-center justify-between px-3 py-1.5 border-t border-outline-variant/10 bg-surface-container-high/10">
     <div class="flex items-center gap-3 text-2xs text-on-surface-variant/40 font-medium">
       <span class="flex items-center gap-1">
-        <kbd class="px-1 py-0.5 rounded bg-surface-container-high/40 text-2xs font-mono">Ctrl+B</kbd> {m.d1_dme_bold()}
+        <kbd class="px-1 py-0.5 rounded bg-surface-container-high/40 text-2xs font-mono">{modKey}+B</kbd> {m.d1_dme_bold()}
       </span>
       <span class="flex items-center gap-1">
-        <kbd class="px-1 py-0.5 rounded bg-surface-container-high/40 text-2xs font-mono">Ctrl+I</kbd> {m.d1_dme_italic()}
+        <kbd class="px-1 py-0.5 rounded bg-surface-container-high/40 text-2xs font-mono">{modKey}+I</kbd> {m.d1_dme_italic()}
       </span>
       <span class="flex items-center gap-1">
         <kbd class="px-1 py-0.5 rounded bg-surface-container-high/40 text-2xs font-mono">Tab</kbd> {m.d1_dme_indent()}

@@ -1828,7 +1828,6 @@ async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet,
     .addOptions(
       occupied.map((side) => {
         const members = joinedOf(side);
-        const engaged = sideEngaged(side);
         const perHead = members.length > 0 ? Math.floor(pot / members.length) : 0;
         return {
           label: side.label.slice(0, 100),

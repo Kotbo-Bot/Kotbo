@@ -5,13 +5,14 @@
 import { DOING_LIST_MODULES } from '@kotbo/contracts';
 import { route } from '../backend';
 import { demoDb, demoId } from '../db';
+import type { DemoRow } from '../model';
 import { G } from '../crud';
 import { DAY, ME, ago } from '../fixtures';
 import { staffMembers } from './home';
 
 type Column = { id: string; listId: string; name: string; position: number; wipLimit: number | null; isDone: boolean };
-type Item = Record<string, any> & { id: string; listId: string; columnId: string; number: number; title: string; position: number };
-type Board = { lists: Array<{ id: string; name: string; key: string; description: string | null; modules: string[]; createdAt: string }>; columns: Column[]; items: Item[]; events: Record<string, any[]> };
+type Item = DemoRow & { id: string; listId: string; columnId: string; number: number; title: string; position: number };
+type Board = { lists: Array<{ id: string; name: string; key: string; description: string | null; modules: string[]; createdAt: string }>; columns: Column[]; items: Item[]; events: Record<string, Array<DemoRow & { id: string; body: string }>> };
 
 const assignee = (username: string) => {
   const m = staffMembers().find((s) => s.username === username) ?? staffMembers()[0];

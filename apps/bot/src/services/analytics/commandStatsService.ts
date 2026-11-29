@@ -14,7 +14,7 @@
  */
 
 import type { Client } from 'discord.js';
-import prisma, { prismaRead } from '../../utils/db.js';
+import { prismaRead } from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isAnalyticsCollectionEnabled } from './analyticsConsent.js';
 import { buildBulkRow, flushBulk, type BulkRow, type BulkTarget } from './analyticsBulkFlush.js';

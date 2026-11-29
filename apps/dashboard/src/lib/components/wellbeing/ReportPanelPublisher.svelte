@@ -5,6 +5,7 @@
   choisit parmi des modèles, montrés tels que le bot les publiera.
 -->
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { dashboardFetch } from '../../api';
   import { m } from '../../i18n';
   import { onMount } from 'svelte';
@@ -61,8 +62,8 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? '');
       toast.success(m.toast_wb_panel_posted());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       posting = false;
     }

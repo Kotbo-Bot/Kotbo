@@ -1,18 +1,19 @@
 <script lang="ts">
   import { Chart as KotboChart } from '@kotbo/ui/analytics';
-  import type { ChartTypeRegistry } from 'chart.js';
+  import type { ChartData, ChartOptions, ChartTypeRegistry, Plugin } from 'chart.js';
   import gradient from 'chartjs-plugin-gradient';
 
   // Le plugin lit `legend.legendItems[i].datasetIndex` sans verifier l'existence :
   // on saute le degrade cosmetique si la legende a moins d'items que de datasets.
   const safeGradient = {
     ...gradient,
-    afterUpdate(chartInstance: any, args: any, opts: any) {
+    afterUpdate(...hookArgs: Parameters<NonNullable<Plugin['afterUpdate']>>) {
+      const [chartInstance] = hookArgs;
       const items = chartInstance.legend?.legendItems;
       const count = chartInstance.data?.datasets?.length ?? 0;
-      if (!items || items.length < count || items.some((item: any) => !item)) return;
+      if (!items || items.length < count || items.some((item) => !item)) return;
       try {
-        (gradient as any).afterUpdate?.(chartInstance, args, opts);
+        gradient.afterUpdate?.(...hookArgs);
       } catch {
         // legende sans degrade, sans consequence sur le rendu des datasets
       }
@@ -25,15 +26,15 @@
     options = {},
     height = 300,
     width = null as number | null,
-    plugins = [] as any[],
+    plugins = [] as Plugin[],
     label = '',
   }: {
-    data: any;
+    data: ChartData;
     type?: keyof ChartTypeRegistry;
-    options?: any;
+    options?: ChartOptions;
     height?: number;
     width?: number | null;
-    plugins?: any[];
+    plugins?: Plugin[];
     label?: string;
   } = $props();
 </script>

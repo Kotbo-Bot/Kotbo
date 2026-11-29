@@ -5,6 +5,7 @@
   Chaque note a sa date d'effacement et se prolonge avec un motif.
 -->
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { onMount, type Snippet } from 'svelte';
   import { dashboardFetch, type GuildMemberSearchResult } from '../../api';
   import { dateLocale, m } from '../../i18n';
@@ -109,8 +110,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       profile = data.profile;
       if (profile) subject = { userId, name: profile.subjectName };
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_load_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_load_failed());
     } finally {
       loading = false;
     }
@@ -144,8 +145,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       profile = { ...current, tagIds: data.tagIds };
       profiles = profiles.map((item) => (item.subjectUserId === current.subjectUserId ? { ...item, tagIds: data.tagIds } : item));
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       savingTags = false;
     }
@@ -171,8 +172,8 @@
       sensitive = false;
       toast.success(m.toast_wb_note_saved());
       void loadList();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       saving = false;
     }
@@ -189,8 +190,8 @@
       profile = { ...profile, notes: profile.notes.filter((item) => item.id !== note.id) };
       toast.success(m.toast_wb_profile_note_deleted());
       void loadList();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       saving = false;
     }
@@ -212,8 +213,8 @@
       reason = '';
       toast.success(m.toast_wb_profile_note_extended());
       void loadList();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       saving = false;
     }

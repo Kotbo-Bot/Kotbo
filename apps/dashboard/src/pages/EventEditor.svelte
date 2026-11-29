@@ -5,7 +5,7 @@
   import { Button, Callout, Field, FilterPills, SectionCard, SettingsRow, ToggleSwitch } from '../lib/components/ui';
   import { eventTypeMeta, hasRegistrations } from '../lib/components/events/eventTypes';
   import { toLocalDateInput, toUtcIso } from '../lib/components/events/eventDates';
-  import { DEFAULT_TOURNAMENT_SETTINGS, type TournamentFormat } from '../lib/api/tournaments';
+  import { DEFAULT_TOURNAMENT_SETTINGS, type TournamentFormat, type TournamentSettings } from '../lib/api/tournaments';
   import { authStore } from '../lib/stores/auth.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { toast } from '../lib/stores/toast.svelte';
@@ -14,12 +14,30 @@
 
   const { eventId } = $props<{ eventId: string }>();
 
-  let event = $state<any>(null);
+  type Question = { text: string; options: string[]; correctOptionIndex: number; imageUrl: string };
+  type CtfChallenge = { title: string; description: string; flag: string; points: number; xpReward: number; roleIdReward: string; imageUrl: string };
+  type EventDraft = {
+    type: string;
+    title: string;
+    description: string;
+    status: string;
+    announcementChannelId: string | null;
+    formId: string | null;
+    channelId: string | null;
+    triggerType: string | null;
+    triggerValue: string;
+    triggerStatus: string | null;
+    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings };
+    questions?: Question[];
+    ctfChallenges?: CtfChallenge[];
+  };
+
+  let event = $state<EventDraft | null>(null);
   let isSaving = $state(false);
   let isPublishing = $state(false);
   let customForms = $state<{ id: string; name: string }[]>([]);
 
-  const textChannels = $derived((dashboardStore.state.discordChannels || []).filter((c: any) => c.type === 'text' || c.type === 'announcement'));
+  const textChannels = $derived((dashboardStore.state.discordChannels || []).filter((c) => c.type === 'text' || c.type === 'announcement'));
   const meta = $derived(event ? eventTypeMeta(event.type) : null);
   const registrationType = $derived(event ? hasRegistrations(event.type) : false);
   const isTournament = $derived(event?.type === 'TOURNAMENT');

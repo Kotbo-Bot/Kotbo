@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { renderSound, SOUND_NAMES } from '../../../scripts/generate-onboarding-sounds';
 
 const played: string[] = [];
-(globalThis as any).Audio = class {
+Object.assign(globalThis, { Audio: class {
   volume = 1;
   currentTime = 0;
   constructor(readonly src: string) {}
@@ -13,7 +13,7 @@ const played: string[] = [];
     // Navigateur qui refuse l'audio avant tout clic.
     return Promise.reject(new Error('NotAllowedError'));
   }
-};
+} });
 
 const { play, sound, celebrateStep } = await import('./celebrate');
 

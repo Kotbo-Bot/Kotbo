@@ -10,7 +10,6 @@
    * redevient une question a laquelle on peut repondre.
    */
   import { authStore } from '../../../stores/auth.svelte';
-  import { toast } from '../../../stores/toast.svelte';
   import { bot } from '../../../stores/botLocale.svelte';
   import { wizard } from '../../../stores/onboardingWizard.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';

@@ -21,7 +21,7 @@
   );
 
   const roles = $derived<Option[]>(
-    (dashboardStore.state.discordRoles ?? []).map((r: any) => ({ id: r.id, label: `@${r.name}` })),
+    (dashboardStore.state.discordRoles ?? []).map((r) => ({ id: r.id, label: `@${r.name}` })),
   );
 
   const labels = $derived(new Map(roles.map((o) => [o.id, o.label])));

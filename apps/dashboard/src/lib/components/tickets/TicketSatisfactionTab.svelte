@@ -21,13 +21,40 @@
 
   // Satisfaction State
   let satisfactionLoading = $state(false);
-  let satisfactionData: any = $state(null);
+  let satisfactionData = $state<SatisfactionData | null>(null);
 
   type SatisfactionPerson = {
     userId: string;
     username?: string | null;
     displayName?: string | null;
     avatarUrl?: string | null;
+  };
+
+  type SatisfactionReview = {
+    rating: number;
+    staffId: string;
+    userId: string;
+    comment: string | null;
+    createdAt: string;
+    ticketId: string;
+    user: SatisfactionPerson | null;
+  };
+
+  type SatisfactionData = {
+    global: {
+      averageRating: number;
+      totalResponses: number;
+      distribution: { rating: number; count: number }[];
+      recent: (SatisfactionReview & { staff: SatisfactionPerson | null })[];
+    };
+    byStaff: {
+      staffId: string;
+      staff: SatisfactionPerson | null;
+      averageRating: number;
+      totalResponses: number;
+      commentCount: number;
+      recentComments: SatisfactionReview[];
+    }[];
   };
 
   const ratingEmojis = ['', '\u{1F621}', '\u{1F615}', '\u{1F610}', '\u{1F642}', '\u{1F929}'];
@@ -83,7 +110,7 @@
   // Modale « Voir tous les avis » : la liste complete est paginee cote serveur.
   const STAFF_REVIEWS_PAGE_SIZE = 20;
   let reviewsModalStaff = $state<{ staffId: string; staff: SatisfactionPerson | null } | null>(null);
-  let reviewsModalItems = $state<any[]>([]);
+  let reviewsModalItems = $state<SatisfactionReview[]>([]);
   let reviewsModalTotal = $state(0);
   let reviewsModalOffset = $state(0);
   let reviewsModalHasMore = $state(false);

@@ -203,11 +203,6 @@ function roundRect(
   }
 }
 
-function truncate(value: string, max: number): string {
-  const clean = value.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
 /** Tronque un texte a la largeur disponible, avec la police deja posee sur le contexte. */
 function fitText(ctx: SKRSContext2D, value: string, maxWidth: number): string {
   let text = value.replace(/\s+/g, ' ').trim();

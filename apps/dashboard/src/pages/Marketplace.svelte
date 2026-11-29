@@ -13,8 +13,25 @@
   import UserDisplay from '../lib/components/UserDisplay.svelte';
   import { m } from '../lib/i18n';
 
+  type MarketEntry = {
+    id: string;
+    sellerId: string;
+    itemId: string;
+    quantity: number;
+    price: number;
+    upgrade?: number;
+    item?: { name: string; emoji: string } | null;
+  };
+  type MarketplaceData = {
+    activeListings: (MarketEntry & { type: string; status: string; currentBid: number | null; expiresAt: string })[];
+    recentTransactions: (MarketEntry & { buyerId: string; createdAt: string })[];
+    totalTransactions: number;
+    totalVolume: number;
+    members?: Record<string, { displayName: string | null; avatarUrl: string | null }>;
+  };
+
   let loading = $state(true);
-  let data: any = $state(null);
+  let data = $state<MarketplaceData | null>(null);
   const marketTabs = ['listings', 'history'] as const;
   let tab = $state<'listings' | 'history'>('listings');
 

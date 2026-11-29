@@ -33,8 +33,24 @@
 
   const { serverId = '' }: { serverId?: string } = $props();
 
+  type Article = {
+    id: string;
+    guildId: string;
+    title: string;
+    content: string;
+    summary?: string | null;
+    imageUrl?: string | null;
+    category: string;
+    subcategory?: string | null;
+    published: boolean;
+    publishedAt: string;
+    authorName: string;
+    authorAvatar?: string | null;
+  };
+  type CategoryConfig = { id: string; category: string; subcategory?: string | null; channelId: string };
+
   // State management
-  let articles = $state<any[]>([]);
+  let articles = $state<Article[]>([]);
   let articlesError = $state('');
   let loading = $state(false);
   let showEditor = $state(false);
@@ -48,7 +64,7 @@
     const _path = $router.path;
     activeTab = resolveTabFromUrl('/news', newsTabs, 'articles') as typeof activeTab;
   });
-  let categoryConfigs = $state<any[]>([]);
+  let categoryConfigs = $state<CategoryConfig[]>([]);
   let loadingConfigs = $state(false);
 
   // Category Config Form State
@@ -94,7 +110,7 @@
   );
 
   const forumSections = $derived.by(() => {
-    const categoryMap = new Map<string, Map<string, any[]>>();
+    const categoryMap = new Map<string, Map<string, Article[]>>();
 
     for (const article of filteredArticles) {
       const articleCategory = article?.category || m.news_uncategorized();
@@ -203,7 +219,7 @@
     showEditor = true;
   }
 
-  function openEdit(art: any) {
+  function openEdit(art: Article) {
     currentArticleId = art.id;
     title = art.title;
     content = art.content;
@@ -528,6 +544,7 @@
             <p class="text-sm font-medium text-on-surface-variant border-l-2 border-outline-variant/30 pl-4 py-1 italic mb-6">{summary}</p>
           {/if}
           <div class="text-sm text-on-surface-variant leading-relaxed">
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- interpretMarkdown passe par escapeHtml, et les liens par safeUrl -->
             {@html interpretMarkdown(content)}
           </div>
         </div>

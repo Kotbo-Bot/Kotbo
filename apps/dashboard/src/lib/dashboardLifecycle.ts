@@ -43,7 +43,7 @@ const RECONNECT_MAX_DELAY = 60_000;
 
 class DashboardLifecycleManager {
   private socket: WebSocket | null = null;
-  private reconnectTimer: any = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private unsubscribeState: (() => void) | null = null;
   private intentionallyClosed = false;

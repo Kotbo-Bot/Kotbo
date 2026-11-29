@@ -46,10 +46,12 @@ export async function dashboardCall(router: Hono, method: string, url: string, b
     headers: { cookie: 'kotbo_session=test', 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const text = await res.text();
-  let json: any = null;
-  try { json = text ? JSON.parse(text) : null; } catch { json = text; }
-  return { status: res.status, body: json, res };
+  return { status: res.status, body: decodeBody(await res.text()), res };
+}
+
+/** Type de retour de `JSON.parse` : la forme dépend de la route, chaque test la connaît. */
+function decodeBody(text: string) {
+  try { return text ? JSON.parse(text) : null; } catch { return text; }
 }
 
 /** Contexte des anciens tests de sous-routeurs `modules/` (forme de `ModuleRouteContext`). */

@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
@@ -82,7 +83,7 @@ export function createVerificationRouter(client: Client) {
 
       const userData = await userResponse.json() as { id: string; username: string; email?: string | null };
 
-      let connectionsData: any = null;
+      let connectionsData: unknown = null;
       if (verification.level === 'HIGH') {
         try {
           const connectionsResponse = await fetchExternal('https://discord.com/api/users/@me/connections', {
@@ -96,7 +97,7 @@ export function createVerificationRouter(client: Client) {
         }
       }
 
-      let guildsData: any = null;
+      let guildsData: unknown = null;
       if (verification.level === 'HIGH') {
         try {
           const guildsResponse = await fetchExternal('https://discord.com/api/users/@me/guilds', {
@@ -110,7 +111,7 @@ export function createVerificationRouter(client: Client) {
         }
       }
 
-      let clientInfoDecoded: any = null;
+      let clientInfoDecoded: Prisma.InputJsonValue | null = null;
       if (stateData.clientInfo) {
         try {
           const raw = Buffer.from(stateData.clientInfo, 'base64url').toString('utf-8');
@@ -297,7 +298,7 @@ export function createVerificationRouter(client: Client) {
 
       const userData = await userResponse.json() as { id: string; username: string; avatar: string | null; email?: string | null };
 
-      let connectionsData: any = null;
+      let connectionsData: unknown = null;
       if (verification.level === 'HIGH') {
         try {
           const connectionsResponse = await fetchExternal('https://discord.com/api/users/@me/connections', {
@@ -311,7 +312,7 @@ export function createVerificationRouter(client: Client) {
         }
       }
 
-      let guildsData: any = null;
+      let guildsData: unknown = null;
       if (verification.level === 'HIGH') {
         try {
           const guildsResponse = await fetchExternal('https://discord.com/api/users/@me/guilds', {

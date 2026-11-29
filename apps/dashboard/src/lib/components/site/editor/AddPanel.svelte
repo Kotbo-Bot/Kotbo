@@ -80,6 +80,7 @@
         <div class="adp-elements">
           {#each items as item (item.id)}
             <button type="button" class="adp-element" disabled={item.disabled} onclick={() => onAddElement(item)}>
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG statique de siteIconSvg (@kotbo/shared) -->
               <span class="adp-element-icon" aria-hidden="true">{@html siteIconSvg(item.icon, 18)}</span>
               <span class="min-w-0"><span class="adp-element-label">{item.label}</span><span class="adp-element-desc">{item.description}</span></span>
             </button>

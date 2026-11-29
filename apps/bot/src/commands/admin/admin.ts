@@ -80,7 +80,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const subcommand = interaction.options.getSubcommand() as string;
   const guildId = interaction.guildId;
   const locale = await getEffectiveLocale(interaction);
-  const t = (key: string, params: Record<string, unknown> = {}) => (m as any)[key](params, { locale }) as string;
+  const t = (key: string, params: Record<string, unknown> = {}) => (m as unknown as Record<string, (params: object, options: { locale: typeof locale }) => string>)[key](params, { locale });
   const errTitle = t('adm_error');
   const notSet = `${E.error} ${t('adm_not_configured')}`;
   const onOff = (on: boolean, detail = '') => (on ? `${E.success} ${t('adm_enabled')}${detail}` : `${E.error} ${t('adm_disabled')}`);

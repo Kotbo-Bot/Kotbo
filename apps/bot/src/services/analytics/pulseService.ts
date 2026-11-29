@@ -17,6 +17,7 @@
 import prisma, { prismaRead } from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import type { Client } from 'discord.js';
+import type { Prisma } from '@prisma/client';
 import {
   toDateKey,
   shiftDateKey,
@@ -336,9 +337,9 @@ async function loadPulseContexts(
   const toCount = (rows: Array<{ guildId: string; _count: { _all: number } }>) =>
     new Map(rows.map((r) => [r.guildId, r._count._all]));
 
-  const openMap = toCount(openTickets as any);
-  const resolvedMap = toCount(resolvedTickets as any);
-  const unhealthyMap = toCount(healthAlerts as any);
+  const openMap = toCount(openTickets);
+  const resolvedMap = toCount(resolvedTickets);
+  const unhealthyMap = toCount(healthAlerts);
 
   // Trié par dateKey décroissant : chaque liste va du plus récent au plus ancien.
   const previousMap = new Map<string, number[]>();
@@ -486,7 +487,7 @@ function snapshotWriteData(snap: ComputedSnapshot) {
     channelsUnhealthy: snap.metrics.channelsUnhealthy,
     trend: snap.trend,
     trendDelta: snap.trendDelta,
-    alerts: snap.alerts as any,
+    alerts: snap.alerts as unknown as Prisma.InputJsonValue,
     modelVersion: PULSE_MODEL_VERSION,
   };
 }

@@ -4,7 +4,7 @@
 import type { MemberCaseLogEntry, MemberCaseResponse, SanctionItem, SanctionReportItem } from '@kotbo/contracts';
 import { route } from '../backend';
 import { demoDb } from '../db';
-import { MEMBERS, ROLES, VOICE_CHANNELS, ago, avatarOf, role, ME, HOUR, DAY, channelByName, personById, personByName, type DemoPerson } from '../fixtures';
+import { MEMBERS, ROLES, VOICE_CHANNELS, ago, avatarOf, ME, HOUR, DAY, channelByName, personById, personByName, type DemoPerson } from '../fixtures';
 import { DEMO_GUILD_ID, DEMO_GUILD_NAME } from '../mode';
 import { sanctionsSeed, auditSeed } from '../stories';
 import { interactionEdges, messagesOf, type DemoMessage } from '../activity';
@@ -225,7 +225,7 @@ export function registerMembersRoutes(): void {
     } else if (sort === 'guildJoinedAt') {
       list.sort((a, b) => a.joinedMinutesAgo - b.joinedMinutesAgo);
     } else {
-      list.sort((a, b) => (a.status === 'online' ? -1 : 1));
+      list.sort((a) => (a.status === 'online' ? -1 : 1));
     }
 
     const totalFound = list.length;

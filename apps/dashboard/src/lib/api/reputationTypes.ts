@@ -1,4 +1,4 @@
-import type { ReputationPeriod, ReputationTier } from '@kotbo/shared';
+import type { ReputationTier } from '@kotbo/shared';
 
 export interface ReputationConfig {
   dailyLimit: number;

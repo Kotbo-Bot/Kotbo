@@ -278,9 +278,10 @@ describe('clan service DC sync tests', () => {
     mockDiscordMember2.roles.cache.has.mockImplementation((roleId) => roleId === 'role-clan-2');
 
     // Member 1 has 500 XP, Member 2 has 100 XP
-    mockDb.memberLevel.findUnique.mockImplementation(async (options: any) => {
-      if (options.where.guildId_userId.userId === 'user-1') return { xp: 500 };
-      if (options.where.guildId_userId.userId === 'user-2') return { xp: 100 };
+    mockDb.memberLevel.findUnique.mockImplementation(async (options?: unknown) => {
+      const { where } = options as { where: { guildId_userId: { userId: string } } };
+      if (where.guildId_userId.userId === 'user-1') return { xp: 500 };
+      if (where.guildId_userId.userId === 'user-2') return { xp: 100 };
       return null;
     });
 

@@ -12,7 +12,6 @@
  * La liste des routes manquantes est enregistrée dans `window.__kotboDemoMisses`
  * pour faciliter la complétion future de la démo.
  */
-import { DEMO_BASE } from './mode';
 
 export type DemoRequest = {
   method: string;
@@ -20,6 +19,8 @@ export type DemoRequest = {
   path: string;
   params: Record<string, string>;
   query: URLSearchParams;
+  // shortcut: corps libre pour les routes de démo ; à typer par route (environ 100 erreurs).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   body: any;
 };
 
@@ -74,7 +75,7 @@ function remember(method: string, path: string): void {
   (window as unknown as { __kotboDemoMisses?: string[] }).__kotboDemoMisses = [...misses];
 }
 
-async function readBody(input: RequestInfo | URL, init?: RequestInit): Promise<any> {
+async function readBody(input: RequestInfo | URL, init?: RequestInit): Promise<unknown> {
   const raw = init?.body ?? (input instanceof Request ? await input.clone().text() : null);
   if (raw == null || raw === '') return null;
   if (typeof raw === 'string') {
@@ -112,6 +113,11 @@ function fallbackGet(path: string): unknown {
   return {};
 }
 
+/** Ce qu'on lit d'un repli sans forme connue : à la fois objet, liste, nombre et texte vides. */
+export type Forgiving = number &
+  Forgiving[] &
+  Pick<string, 'startsWith' | 'trim'> & { [key: string]: Forgiving };
+
 /**
  * Valeur « vide mais sûre » pour une route que la démo ne connaît pas : chaque
  * propriété absente rend une autre valeur vide, `length` vaut 0, l'itération ne
@@ -120,7 +126,8 @@ function fallbackGet(path: string): unknown {
  * planter. Les propriétés réellement présentes (celles du repli) restent lues
  * telles quelles.
  */
-export function forgiving(value: unknown): any {
+export function forgiving<T>(value: T): [keyof T] extends [never] ? Forgiving : T;
+export function forgiving(value: unknown): unknown {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     return new Proxy(value as Record<PropertyKey, unknown>, {
       get(target, key) {

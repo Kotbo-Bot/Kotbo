@@ -14,7 +14,6 @@
    * cote serveur - le reclamer depuis le navigateur permettrait de le rejouer.
    */
   import { router } from 'tinro';
-  import { authStore } from '../../../stores/auth.svelte';
   import { dashboardStore } from '../../../stores/dashboard.svelte';
   import { toast } from '../../../stores/toast.svelte';
   import { wizard } from '../../../stores/onboardingWizard.svelte';

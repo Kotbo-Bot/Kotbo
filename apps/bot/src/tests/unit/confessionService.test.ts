@@ -16,14 +16,14 @@ function matches(row: ConfessionRow, where: Partial<ConfessionRow>): boolean {
 }
 
 const confession = {
-  findFirst: mock(async ({ where, orderBy }: any) => {
+  findFirst: mock(async ({ where, orderBy }: { where: Partial<ConfessionRow>; orderBy: object }) => {
     await tick();
     const [field] = Object.keys(orderBy) as Array<'number' | 'createdAt'>;
     const found = rows.filter((row) => matches(row, where))
       .sort((a, b) => Number(b[field]) - Number(a[field]))[0];
     return found ?? null;
   }),
-  create: mock(async ({ data }: any) => {
+  create: mock(async ({ data }: { data: Omit<ConfessionRow, 'id' | 'messageId' | 'createdAt'> & Partial<ConfessionRow> }) => {
     await tick();
     if (rows.some((row) => row.guildId === data.guildId && row.number === data.number)) {
       throw Object.assign(new Error('unique'), { code: 'P2002' });
@@ -32,12 +32,12 @@ const confession = {
     rows.push(row);
     return row;
   }),
-  update: mock(async ({ where, data }: any) => {
+  update: mock(async ({ where, data }: { where: { id: string }; data: Partial<ConfessionRow> }) => {
     const row = rows.find((entry) => entry.id === where.id)!;
     Object.assign(row, data);
     return row;
   }),
-  delete: mock(async ({ where }: any) => {
+  delete: mock(async ({ where }: { where: { id: string } }) => {
     rows = rows.filter((entry) => entry.id !== where.id);
     return {};
   }),

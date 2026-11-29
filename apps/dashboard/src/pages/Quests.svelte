@@ -16,6 +16,36 @@
     | { type: 'GIVEAWAY_ENTRY'; giveawayId: string }
     | { type: 'MESSAGE'; content: string; channelId: string };
 
+  type Reward =
+    | { type: 'LEVEL_XP'; amount: number }
+    | { type: 'ROLE'; roleId: string; durationHours?: number }
+    | { type: 'ITEM'; itemId: string; quantity?: number }
+    | { type: 'GIVEAWAY_ENTRY'; giveawayId: string }
+    | { type: 'MESSAGE'; content?: string; channelId?: string };
+
+  type Quest = {
+    id: string; name: string; description: string; emoji: string; objective: string; target: number;
+    windowHours: number; repeatable: boolean; scope: string; teamMode: string;
+    rewardClanPoints: number; rewardCoins: number; rewardXp: number;
+    conditions?: {
+      channelIds?: string[]; excludeChannelIds?: string[]; categoryIds?: string[];
+      roleIds?: string[]; excludeRoleIds?: string[];
+      minLength?: number; keywords?: string[];
+      requireAttachment?: boolean; requireLink?: boolean; requireMention?: boolean;
+      weekdays?: number[]; hourFrom?: number; hourTo?: number;
+    } | null;
+    rewards?: Reward[] | null;
+    activeFrom: string | null; activeUntil: string | null; prerequisiteQuestId: string | null;
+    enabled: boolean; participants?: number;
+  };
+
+  type QuestsData = {
+    definitions: Quest[];
+    totalClaimed: number;
+    giveaways?: Array<{ id: string; prize: string }>;
+    items?: Array<{ id: string; name: string; emoji?: string }>;
+  };
+
   const blankForm = () => ({
     id: undefined as string | undefined,
     name: '', description: '', emoji: '📜', objective: 'SEND_MESSAGES', target: 10,
@@ -25,14 +55,14 @@
     channelIds: [] as string[], excludeChannelIds: [] as string[], categoryIds: [] as string[],
     roleIds: [] as string[], excludeRoleIds: [] as string[],
     minLength: 0, keywords: '', requireAttachment: false, requireLink: false, requireMention: false,
-    weekdays: [] as number[], hourFrom: '', hourTo: '',
+    weekdays: [] as number[], hourFrom: '' as number | '' | null, hourTo: '' as number | '' | null,
     activeFrom: '', activeUntil: '', prerequisiteQuestId: '',
     extras: [] as Extra[],
   });
 
   let loading = $state(true);
   let saving = $state(false);
-  let data: any = $state(null);
+  let data = $state<QuestsData | null>(null);
   let showForm = $state(false);
   let showTemplates = $state(false);
   let form = $state(blankForm());
@@ -45,7 +75,7 @@
   const roleOptions = $derived(discordRoles.map((r) => ({ id: r.id, name: `@${r.name}` })));
   const giveawayOptions = $derived(((data?.giveaways ?? []) as Array<{ id: string; prize: string }>).map((g) => ({ id: g.id, name: g.prize })));
   const itemOptions = $derived(((data?.items ?? []) as Array<{ id: string; name: string; emoji?: string }>).map((i) => ({ id: i.id, name: `${i.emoji ?? ''} ${i.name}`.trim() })));
-  const prerequisiteOptions = $derived(((data?.definitions ?? []) as any[]).filter((q) => q.id !== form.id).map((q) => ({ id: q.id, name: q.name })));
+  const prerequisiteOptions = $derived((data?.definitions ?? []).filter((q) => q.id !== form.id).map((q) => ({ id: q.id, name: q.name })));
 
   const OBJECTIVE_LABELS: Record<string, () => string> = {
     SEND_MESSAGES: m.que_type_send_messages, REPLY_MESSAGES: m.que_type_reply_messages,
@@ -108,9 +138,9 @@
     showForm = true;
   }
 
-  function openEdit(quest: any) {
+  function openEdit(quest: Quest) {
     const c = quest.conditions ?? {};
-    const rewards: any[] = Array.isArray(quest.rewards) ? quest.rewards : [];
+    const rewards: Reward[] = Array.isArray(quest.rewards) ? quest.rewards : [];
     const level = rewards.find((r) => r.type === 'LEVEL_XP');
     const preset = quest.windowHours === 24 ? 'DAILY' : quest.windowHours === 168 ? 'WEEKLY' : 'CUSTOM';
     form = {
@@ -207,7 +237,7 @@
     }
   }
 
-  async function handleToggle(quest: any) {
+  async function handleToggle(quest: Quest) {
     try { await updateQuest(quest.id, { enabled: !quest.enabled }); await load(); } catch { toast.error(m.que_update_error()); }
   }
 
@@ -219,10 +249,10 @@
     return hours === 24 ? m.que_freq_daily() : hours === 168 ? m.que_freq_weekly() : `${hours} h`;
   }
 
-  function rewardSummary(quest: any): string {
+  function rewardSummary(quest: Quest): string {
     const parts: string[] = [];
     if (quest.rewardCoins) parts.push(`${quest.rewardCoins} coins`);
-    const rewards: any[] = Array.isArray(quest.rewards) ? quest.rewards : [];
+    const rewards: Reward[] = Array.isArray(quest.rewards) ? quest.rewards : [];
     const level = rewards.find((r) => r.type === 'LEVEL_XP');
     if (level) parts.push(`${level.amount} XP`);
     if (quest.rewardXp) parts.push(`${quest.rewardXp} ${m.quz_rew_rpg_xp()}`);
@@ -481,7 +511,7 @@
     <div class="bg-surface-container-high/30 rounded-xl p-4 flex items-center gap-3">
       <div class="h-9 w-9 rounded-lg bg-success/10 flex items-center justify-center text-on-success-container shrink-0"><Papicon icon="Check" size={20} /></div>
       <div class="flex flex-col">
-        <span class="text-xl font-bold text-on-surface">{data.definitions.filter((q: any) => q.enabled).length}</span>
+        <span class="text-xl font-bold text-on-surface">{data.definitions.filter((q) => q.enabled).length}</span>
         <span class="text-xs font-medium text-on-surface-variant">{m.que_stat_active()}</span>
       </div>
     </div>
@@ -499,7 +529,7 @@
   {:else}
     <div class="space-y-3">
       {#each data.definitions as quest (quest.id)}
-        {@const prereq = quest.prerequisiteQuestId ? data.definitions.find((q: any) => q.id === quest.prerequisiteQuestId) : null}
+        {@const prereq = quest.prerequisiteQuestId ? data.definitions.find((q) => q.id === quest.prerequisiteQuestId) : null}
         <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3 transition-all border-l-3 {quest.windowHours >= 168 ? 'border-l-pink-500' : 'border-l-primary'} {!quest.enabled ? 'opacity-50' : ''}">
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>

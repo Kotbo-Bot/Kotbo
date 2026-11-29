@@ -58,7 +58,7 @@
   let loading = $state(true);
   let showCreateModal = $state(false);
   let creating = $state(false);
-  let detailInstance = $state<any>(null);
+  let detailInstance = $state<(WLInstance & { discordToken?: string; guilds?: Array<{ id: string }> }) | null>(null);
   let detailOpen = $state(false);
   let allGuilds = $state<{ id: string; name: string }[]>([]);
 
@@ -111,7 +111,7 @@
   async function handleCreate() {
     creating = true;
     try {
-      const payload: Record<string, any> = { ...form };
+      const payload: Record<string, unknown> = { ...form };
       if (!payload.apiPort) delete payload.apiPort;
       if (!payload.discordRedirectUri) delete payload.discordRedirectUri;
       await createWhiteLabelInstance(payload);

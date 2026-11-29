@@ -42,7 +42,7 @@
   // verrou par offre, dependances, et surtout l'etat reel une fois la cascade et
   // l'offre appliquees. C'est lui qui fait foi pour tout ce qui est « actif » :
   // `DashboardFeatureConfig.enabled` ne connait ni l'un ni l'autre.
-  const registryModules = $derived((dashboardStore.state.modules as any[]) ?? []);
+  const registryModules = $derived<Array<{ id: string; status?: string; isFixed?: boolean }>>(dashboardStore.state.modules ?? []);
   const modulesById = $derived(new Map(registryModules.map((mod) => [mod.id, mod])));
   const analyticsActive = $derived(modulesById.get('analytics')?.status !== 'inactive');
 
@@ -53,6 +53,8 @@
     const declared = new Set(dashboardStore.state.staffRoleIds || []);
     return availableRoles.filter((role: { id: string }) => declared.has(role.id));
   });
+
+  type AccessRule = { roleId?: string; keyId?: string; canView?: boolean; canModerate?: boolean; canConfigure?: boolean; canDelete?: boolean };
 
   type FeatureConfig = {
     id: string;
@@ -67,11 +69,11 @@
     notifyViaDM: boolean;
     loggingEnabled: boolean;
     userActivityTracking: boolean;
-    roleAccess: any[];
-    roleAccessByRole: any[];
+    roleAccess: unknown[];
+    roleAccessByRole: AccessRule[];
     /** Droits des cles MCP sur ce module (liste blanche par cle). */
-    keyAccess: any[];
-    notificationTargets: any[];
+    keyAccess: AccessRule[];
+    notificationTargets: unknown[];
     metadata?: Record<string, unknown>;
   };
 
@@ -97,7 +99,7 @@
   const GUILD_TOGGLE_KEYS_DEFAULT_ON = ['crossServerSanctionsEnabled'] as const;
 
   const readGuildSettings = (): GuildSettings => {
-    const s = dashboardStore.state as any;
+    const s = dashboardStore.state;
     const draft: GuildSettings = {};
     for (const key of GUILD_SETTINGS_KEYS) draft[key] = s[key] || '';
     for (const key of GUILD_TOGGLE_KEYS) draft[key] = s[key] || false;
@@ -187,7 +189,7 @@
       if (!canManageSettings) return;
 
       const result = await fetchFeatureConfigurations();
-      const loaded: FeatureConfig[] = (result?.features ?? []).map((feature: any) => ({
+      const loaded: FeatureConfig[] = (result?.features ?? []).map((feature: FeatureConfig) => ({
         ...feature,
         metadata: feature.metadata || {},
         roleAccessByRole: feature.roleAccessByRole || [],

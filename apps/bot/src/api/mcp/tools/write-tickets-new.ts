@@ -1,6 +1,7 @@
 /** Outils MCP - write tickets new (permission WRITE_TICKETS). */
 import prisma from '../../../utils/db.js';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
+import type { Prisma } from '@prisma/client';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionFlagsBits, type ColorResolvable, type OverwriteResolvable } from 'discord.js';
 import { z } from 'zod';
 import { type McpToolContext, err, ok, resolveMember, toolError } from '../toolkit.js';
 import { clampCommentTimeout } from '../../../services/features/ticketSatisfactionService.js';
@@ -47,7 +48,7 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
         });
 
         // Configurer les permissions
-        const permissionOverwrites: any[] = [
+        const permissionOverwrites: OverwriteResolvable[] = [
           {
             id: guild.roles.everyone.id,
             deny: [PermissionFlagsBits.ViewChannel]
@@ -128,7 +129,7 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
           const welcomeEmbed = new EmbedBuilder()
             .setTitle(`🎫 Ticket d'Assistance · ${reason}`)
             .setDescription(`Bonjour <@${resolvedOpener.userId}> !\nUn membre du personnel va prendre en charge votre demande.\n\n**Description :**\n${description}\n\n${extraResolved.length > 0 ? `**Membres ajoutés :** ${extraResolved.map(m => `\`${m}\``).join(', ')}` : ''}`)
-            .setColor(guildConfig?.ticketEmbedColor as any || 0x5865F2)
+            .setColor(guildConfig?.ticketEmbedColor as ColorResolvable || 0x5865F2)
             .setTimestamp()
             .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
 
@@ -276,7 +277,7 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
       guard('WRITE_TICKETS', async ({ id, label, description, category_id, staff_role_id, emoji, fields, key_name }) => {
         try {
           const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketTypes: true } });
-          const currentTypes: any[] = Array.isArray(guild?.ticketTypes) ? (guild.ticketTypes as any[]) : [];
+          const currentTypes = Array.isArray(guild?.ticketTypes) ? (guild.ticketTypes as Prisma.JsonObject[]) : [];
 
           // Enlever si ID existe déjà pour mise à jour
           const filtered = currentTypes.filter(t => t.id !== id);
@@ -339,7 +340,7 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
       guard('WRITE_TICKETS', async ({ id, key_name }) => {
         try {
           const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketTypes: true } });
-          const currentTypes: any[] = Array.isArray(guild?.ticketTypes) ? (guild.ticketTypes as any[]) : [];
+          const currentTypes = Array.isArray(guild?.ticketTypes) ? (guild.ticketTypes as Prisma.JsonObject[]) : [];
 
           const filtered = currentTypes.filter(t => t.id !== id);
 

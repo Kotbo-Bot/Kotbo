@@ -17,8 +17,22 @@
   import { m } from '../lib/i18n';
 
   import { errorMessage } from '@kotbo/shared';
-  let forms = $state<any[]>([]);
-  let hierarchies = $state<any[]>([]);
+  type CustomForm = {
+    id: string;
+    name: string;
+    description?: string | null;
+    isActive: boolean;
+    isRecruitment: boolean;
+    requiresDiscordAuth: boolean;
+    hierarchyId?: string | null;
+    maxPendingCandidatures?: number | null;
+    maxAcceptedCandidatures?: number | null;
+    acceptedCapMode?: string;
+    autoClosedReason?: string | null;
+    _count?: { submissions?: number };
+  };
+  let forms = $state<CustomForm[]>([]);
+  let hierarchies = $state<Array<{ id: string; name: string }>>([]);
   let loading = $state(true);
   let error = $state('');
 

@@ -27,15 +27,15 @@ let groupRows: Record<string, unknown>[] = [];
 let mappingRows: MappingRow[] = [];
 
 /** Filtre minimal reproduisant les `where` que le service adresse aux mappings. */
-function matches(row: MappingRow, where: Record<string, any> = {}): boolean {
+function matches(row: MappingRow, where: Record<string, unknown> = {}): boolean {
   for (const [field, condition] of Object.entries(where)) {
     if (field === 'OR') {
-      if (!(condition as Record<string, any>[]).some((clause) => matches(row, clause))) return false;
+      if (!(condition as Record<string, unknown>[]).some((clause) => matches(row, clause))) return false;
       continue;
     }
-    const value = (row as Record<string, any>)[field];
+    const value = row[field as keyof MappingRow];
     if (condition && typeof condition === 'object' && 'in' in condition) {
-      if (!(condition.in as string[]).includes(value)) return false;
+      if (!(condition.in as unknown[]).includes(value)) return false;
     } else if (value !== condition) {
       return false;
     }
@@ -43,7 +43,7 @@ function matches(row: MappingRow, where: Record<string, any> = {}): boolean {
   return true;
 }
 
-const deleteMany = mock((args?: { where?: Record<string, any> }) => {
+const deleteMany = mock((args?: { where?: Record<string, unknown> }) => {
   const kept = mappingRows.filter((row) => !matches(row, args?.where));
   const removed = mappingRows.length - kept.length;
   mappingRows = kept;
@@ -53,9 +53,9 @@ const deleteMany = mock((args?: { where?: Record<string, any> }) => {
 const mockDb = {
   channelLinkGroup: { findMany: mock(() => Promise.resolve(groupRows)) },
   channelLinkGroupMessage: {
-    findMany: mock((args?: { where?: Record<string, any> }) =>
+    findMany: mock((args?: { where?: Record<string, unknown> }) =>
       Promise.resolve(mappingRows.filter((row) => matches(row, args?.where)))),
-    findFirst: mock((args?: { where?: Record<string, any> }) =>
+    findFirst: mock((args?: { where?: Record<string, unknown> }) =>
       Promise.resolve(mappingRows.find((row) => matches(row, args?.where)) ?? null)),
     deleteMany,
   },

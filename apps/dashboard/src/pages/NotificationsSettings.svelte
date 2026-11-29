@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ModuleSeverity } from '@kotbo/contracts';
   import { channelDisplayName } from '../lib/channelUtils';
   import { onDestroy, untrack } from 'svelte';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
@@ -34,7 +35,7 @@
     cloudBackup: true,
     debugLog: false,
     killSwitchEnabled: false,
-    severityByModule: [] as any[]
+    severityByModule: [] as ModuleSeverity[]
   };
   type Draft = typeof DEFAULTS;
   type ToggleKey = 'cloudBackup' | 'debugLog' | 'emailEnabled' | 'killSwitchEnabled';
@@ -255,7 +256,7 @@
           </li>
           <li class="flex items-center gap-3 text-body-sm text-on-surface">
             <Papicon icon="rss_feed" size={16} class="text-on-surface-variant" />
-            {m.nset_summary_feeds({ count: (dashboardStore.state as any).feeds?.length ?? 0 })}
+            {m.nset_summary_feeds({ count: (dashboardStore.state as typeof dashboardStore.state & { feeds?: unknown[] }).feeds?.length ?? 0 })}
           </li>
         </ul>
       </SectionCard>

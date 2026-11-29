@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { modKey } from '../lib/platform';
+  import { onMount, untrack, type ComponentProps } from 'svelte';
   import { DEMO_BASE } from '../lib/demo/mode';
   import { m, dateLocale } from '../lib/i18n';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -42,23 +43,55 @@
 
   const statusLabel = (status: string) => STATUS_LABEL[status as Status]?.() ?? status;
 
+  type Candidature = {
+    id: string;
+    status: string;
+    createdAt: string;
+    customFormId?: string | null;
+    formId?: string | null;
+    username?: string | null;
+    discordId?: string | null;
+    email?: string | null;
+    notes?: string | null;
+    data?: Record<string, unknown> | null;
+    autoRejected?: boolean;
+    autoRejectReason?: string | null;
+    rejectionReason?: string | null;
+    oralNotes?: string | null;
+    ticketChannelId?: string | null;
+    reapplyAfter?: string | null;
+  };
+  type Tutor = { userId: string; displayName?: string | null; username?: string | null; grade: string };
+  type Hierarchy = { id: string; name: string; roles?: Array<{ name: string; sortOrder?: number }> };
+  type RecruitmentSettings = { recruitmentCategoryId?: string | null; recruitmentLogChannelId?: string | null };
+  type FeatureConfig = { featureKey: string; roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'] };
+  type RecruitmentForm = {
+    id: string;
+    name: string;
+    description?: string | null;
+    isActive?: boolean;
+    apiKey?: { displayKey: string } | null;
+    structure?: { type?: string } | null;
+    _count?: { candidatures?: number };
+  };
+
   // ── Droits ──────────────────────────────────────────────
-  const rights = $derived((dashboardStore.state.featureAccess as any)?.recruitment);
+  const rights = $derived(dashboardStore.state.featureAccess?.recruitment);
   const isAdmin = $derived(!!dashboardStore.state.access?.canManageSettings);
   const canView = $derived(isAdmin || !!rights?.canView);
   const canModerate = $derived(isAdmin || !!rights?.canModerate);
   const canManageSettings = $derived(isAdmin || !!rights?.canConfigure);
 
   // ── Données ─────────────────────────────────────────────
-  let candidatures = $state<any[]>([]);
-  let tutors = $state<any[]>([]);
-  let hierarchies = $state<any[]>([]);
+  let candidatures = $state<Candidature[]>([]);
+  let tutors = $state<Tutor[]>([]);
+  let hierarchies = $state<Hierarchy[]>([]);
   // id de champ (ex: f_1782999782943_x469d) → intitulé de la question
   let fieldLabels = $state<Record<string, string>>({});
   // id de formulaire → nom du poste
   let formNames = $state<Record<string, string>>({});
-  let guildState = $state<any>(null);
-  let featureConfig = $state<any>(null);
+  let guildState = $state<RecruitmentSettings | null>(null);
+  let featureConfig = $state<FeatureConfig | null>(null);
   let loading = $state(true);
   let error = $state('');
 
@@ -70,14 +103,14 @@
   let selectedId = $state<string | null>(null);
   let wide = $state(true);
 
-  const formOf = (c: any): string => c.customFormId || c.formId || '';
-  const nameOf = (c: any): string => c.username || m.recruit_anonymous();
+  const formOf = (c: Candidature): string => c.customFormId || c.formId || '';
+  const nameOf = (c: Candidature): string => c.username || m.recruit_anonymous();
 
   function formatValue(value: unknown) {
     return Array.isArray(value) ? value.join(', ') : String(value);
   }
 
-  function answersOf(c: any): Array<[string, unknown]> {
+  function answersOf(c: Candidature): Array<[string, unknown]> {
     return Object.entries(c?.data ?? {}).filter(([, v]) => v !== null && v !== '' && (typeof v !== 'object' || Array.isArray(v)));
   }
 
@@ -149,16 +182,16 @@
   }
 
   // ── Modales ─────────────────────────────────────────────
-  let validateTarget = $state<any>(null);
+  let validateTarget = $state<Candidature | null>(null);
   let validationDiscordId = $state('');
-  let rejectTarget = $state<any>(null);
+  let rejectTarget = $state<Candidature | null>(null);
   let rejectReason = $state('');
-  let oralPassTarget = $state<any>(null);
+  let oralPassTarget = $state<Candidature | null>(null);
   let tutorSelected = $state<string | null>('');
   let oralPassNotes = $state('');
   let selectedHierarchyId = $state('');
   let selectedHierarchyGrade = $state('');
-  let oralFailTarget = $state<any>(null);
+  let oralFailTarget = $state<Candidature | null>(null);
   let oralFailReason = $state('');
   let configOpen = $state(false);
   let cfgCategoryId = $state<string | null>('');
@@ -233,7 +266,7 @@
   async function loadFeatureConfig() {
     try {
       const configs = await fetchFeatureConfigurations();
-      featureConfig = configs?.features?.find((c: any) => c.featureKey === 'recruitment') || null;
+      featureConfig = configs?.features?.find((c: FeatureConfig) => c.featureKey === 'recruitment') || null;
     } catch (err) {
       console.error('Error fetching recruitment config:', err);
     }
@@ -291,11 +324,11 @@
   }
 
   async function submitValidate() {
-    if (await decide(validateTarget.id, [['approve', { discordUserId: validationDiscordId.trim() }]])) validateTarget = null;
+    if (await decide(validateTarget!.id, [['approve', { discordUserId: validationDiscordId.trim() }]])) validateTarget = null;
   }
 
   async function submitReject() {
-    if (await decide(rejectTarget.id, [['reject', { reason: rejectReason }]])) rejectTarget = null;
+    if (await decide(rejectTarget!.id, [['reject', { reason: rejectReason }]])) rejectTarget = null;
   }
 
   async function submitOralPass() {
@@ -303,24 +336,24 @@
       ['oral_pass', { reason: oralPassNotes, hierarchyId: selectedHierarchyId || undefined, hierarchyGrade: selectedHierarchyGrade || undefined }],
     ];
     if (tutorSelected) steps.push(['assign_tutor', { tutorUserId: tutorSelected }]);
-    if (await decide(oralPassTarget.id, steps)) oralPassTarget = null;
+    if (await decide(oralPassTarget!.id, steps)) oralPassTarget = null;
   }
 
   async function submitOralFail() {
-    if (await decide(oralFailTarget.id, [['oral_fail', { reason: oralFailReason }]])) oralFailTarget = null;
+    if (await decide(oralFailTarget!.id, [['oral_fail', { reason: oralFailReason }]])) oralFailTarget = null;
   }
 
-  function openValidate(c: any) {
+  function openValidate(c: Candidature) {
     validateTarget = c;
     validationDiscordId = c.discordId || '';
   }
 
-  function openReject(c: any) {
+  function openReject(c: Candidature) {
     rejectTarget = c;
     rejectReason = '';
   }
 
-  function openOralPass(c: any) {
+  function openOralPass(c: Candidature) {
     oralPassTarget = c;
     tutorSelected = '';
     oralPassNotes = '';
@@ -328,12 +361,12 @@
     selectedHierarchyGrade = '';
   }
 
-  function openOralFail(c: any) {
+  function openOralFail(c: Candidature) {
     oralFailTarget = c;
     oralFailReason = '';
   }
 
-  async function deleteCandidature(c: any) {
+  async function deleteCandidature(c: Candidature) {
     if (!(await confirmDialog.danger(m.recruit_confirm_delete_title(), m.recruit_confirm_delete_desc()))) return;
     const index = visible.findIndex((x) => x.id === c.id);
     const nextId = visible[index + 1]?.id ?? visible[index - 1]?.id ?? null;
@@ -400,12 +433,12 @@
 
   // ── Google Forms ────────────────────────────────────────
   let activeTab = $state<'candidatures' | 'google-forms'>('candidatures');
-  let forms = $state<any[]>([]);
+  let forms = $state<RecruitmentForm[]>([]);
   let formsLoading = $state(false);
   let formsError = $state('');
   let showCreateModal = $state(false);
   let showScriptModal = $state(false);
-  let selectedForm = $state<any>(null);
+  let selectedForm = $state<RecruitmentForm | null>(null);
   let generatedScript = $state('');
   let newlyGeneratedKey = $state('');
   let showKeyModal = $state(false);
@@ -431,7 +464,7 @@
       const res = await dashboardFetch('/recruitment/forms');
       if (!res.ok) throw new Error(m.recruit_err_load_forms());
       const data = await res.json();
-      forms = (data.forms || []).filter((f: any) => f.structure?.type === 'google');
+      forms = (data.forms || []).filter((f: RecruitmentForm) => f.structure?.type === 'google');
     } catch (err) {
       formsError = errorMessage(err);
     } finally {
@@ -498,7 +531,7 @@
     }, { successMessage: m.recruit_key_regenerated() });
   }
 
-  async function showGoogleAppsScript(form: any) {
+  async function showGoogleAppsScript(form: RecruitmentForm) {
     selectedForm = form;
     try {
       const res = await dashboardFetch(`/recruitment/forms/${form.id}/script`);
@@ -666,7 +699,7 @@
                       {/if}
                       <span title={new Date(selected.createdAt).toLocaleString(dateLocale())}>{formatRelative(selected.createdAt)}</span>
                       {#if selected.discordId}
-                        <button type="button" class="inline-flex items-center gap-1 font-mono hover:text-primary" title={m.recruit_copy_id()} onclick={() => copyDiscordId(selected.discordId)}>
+                        <button type="button" class="inline-flex items-center gap-1 font-mono hover:text-primary" title={m.recruit_copy_id()} onclick={() => copyDiscordId(selected.discordId!)}>
                           {selected.discordId}
                           <Papicon icon="content_copy" size={11} />
                         </button>
@@ -919,7 +952,7 @@
         <SearchableSelect
           {id}
           bind:value={cfgLogChannelId}
-          options={(dashboardStore.state.discordChannels as any[]).map((c) => ({ id: c.id, name: `#${c.name}` }))}
+          options={dashboardStore.state.discordChannels.map((c) => ({ id: c.id, name: `#${c.name}` }))}
           placeholder={m.recruit_select_channel()}
           className="w-full"
         />
@@ -930,7 +963,7 @@
         <SearchableSelect {describedBy}
           {id}
           bind:value={cfgCategoryId}
-          options={(dashboardStore.state.discordCategories as any[]).map((c) => ({ id: c.id, name: c.name }))}
+          options={dashboardStore.state.discordCategories.map((c) => ({ id: c.id, name: c.name }))}
           placeholder={m.recruit_select_category()}
           className="w-full"
         />
@@ -977,7 +1010,7 @@
         <li>{m.recruit_script_step2()}</li>
         <li>{m.recruit_script_step3()}</li>
         <li>{m.recruit_script_step4()}</li>
-        <li>{m.recruit_script_step5()}</li>
+        <li>{m.recruit_script_step5({ mod: modKey })}</li>
         <li>{m.recruit_script_step6()}</li>
       </ol>
     </Callout>

@@ -16,7 +16,6 @@
   let query = $state('');
   let transcripts = $state<TranscriptSummary[]>([]);
   let loading = $state(false);
-  let total = $state(0);
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function load() {
@@ -24,11 +23,9 @@
     try {
       const res = await fetchTranscripts({ q: query.trim() || undefined, limit: 15 });
       transcripts = res.transcripts;
-      total = res.total;
     } catch (err) {
       console.error(err);
       transcripts = [];
-      total = 0;
     } finally {
       loading = false;
     }

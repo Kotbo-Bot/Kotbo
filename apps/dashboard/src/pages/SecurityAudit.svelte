@@ -546,6 +546,7 @@
               </div>
 
               <p class="mt-2.5 text-xs text-on-surface-variant leading-relaxed">
+                <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderDetail échappe « & » et « < » avant d'ajouter ses balises statiques, en contexte texte -->
                 {@html renderDetail(finding.detail)}
               </p>
 

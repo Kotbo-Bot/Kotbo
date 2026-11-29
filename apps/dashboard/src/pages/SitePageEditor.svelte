@@ -390,7 +390,9 @@
       {/if}
       {#if !narrow}
         <div class="spe-devices" role="group" aria-label={m.ste_device()}>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG statique de siteIconSvg (@kotbo/shared) -->
           <button type="button" aria-pressed={device === 'desktop'} title={m.ste_device_desktop()} aria-label={m.ste_device_desktop()} onclick={() => (device = 'desktop')}>{@html siteIconSvg('monitor', 18)}</button>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG statique de siteIconSvg (@kotbo/shared) -->
           <button type="button" aria-pressed={device === 'mobile'} title={m.ste_device_mobile()} aria-label={m.ste_device_mobile()} onclick={() => (device = 'mobile')}>{@html siteIconSvg('smartphone', 18)}</button>
         </div>
       {/if}
@@ -566,8 +568,11 @@
     </div>
 
     <nav class="spe-dock" aria-label={m.ste_toolbar_label()}>
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG statique de siteIconSvg (@kotbo/shared) -->
       <button type="button" aria-pressed={addOpen} onclick={() => togglePanel('add')}>{@html siteIconSvg('plus', 18)}<span>{m.ste_add()}</span></button>
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG statique de siteIconSvg (@kotbo/shared) -->
       <button type="button" aria-pressed={rightOpen && rightTab === 'section'} onclick={() => togglePanel('right', 'section')}>{@html siteIconSvg('sliders', 18)}<span>{m.ste_tab_section()}</span></button>
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG statique de siteIconSvg (@kotbo/shared) -->
       <button type="button" aria-pressed={rightOpen && rightTab === 'page'} onclick={() => togglePanel('right', 'page')}>{@html siteIconSvg('file-text', 18)}<span>{m.ste_tab_page()}</span></button>
     </nav>
   </div>

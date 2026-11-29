@@ -92,11 +92,11 @@ function upgradeOf(itemId: string): number {
 }
 
 /** Filtre Prisma réduit aux opérateurs utilisés sur les exemplaires : égalité, `in`, `not`. */
-function matches(instance: Instance, where: Record<string, any> = {}): boolean {
+function matches(instance: Instance, where: Record<string, unknown> = {}): boolean {
   return Object.entries(where).every(([key, expected]) => {
-    const actual = (instance as any)[key];
+    const actual = instance[key as keyof Instance];
     if (expected && typeof expected === 'object') {
-      if ('in' in expected) return expected.in.includes(actual);
+      if ('in' in expected) return (expected.in as unknown[]).includes(actual);
       if ('not' in expected) return actual !== expected.not;
     }
     return actual === expected;
@@ -104,26 +104,38 @@ function matches(instance: Instance, where: Record<string, any> = {}): boolean {
 }
 
 /** Applique le sous-ensemble d'opérateurs Prisma utilisé par les services. */
-function applyData(target: Profile, data: Record<string, any>): void {
+function applyData(target: object, data: Record<string, unknown>): void {
+  const record = target as Record<string, unknown>;
   for (const [key, value] of Object.entries(data)) {
     if (value && typeof value === 'object' && !(value instanceof Date)) {
-      if ('increment' in value) (target as any)[key] += value.increment;
-      else if ('decrement' in value) (target as any)[key] -= value.decrement;
+      if ('increment' in value) record[key] = (record[key] as number) + Number(value.increment);
+      else if ('decrement' in value) record[key] = (record[key] as number) - Number(value.decrement);
       continue;
     }
-    if (value !== undefined) (target as any)[key] = value;
+    if (value !== undefined) record[key] = value;
   }
 }
+
+type Data = Record<string, unknown>;
+type Where = Record<string, unknown>;
+type ProfileGuards = {
+  balance?: { gte?: number };
+  reclassVouchers?: { gte: number };
+  statPoints?: { gte?: number };
+  className?: string | null;
+  level?: number | object;
+  xp?: { gte?: number };
+};
 
 const rpgProfile = {
   findUnique: mock(async () => ({ ...profile })),
   findUniqueOrThrow: mock(async () => ({ ...profile })),
   create: mock(async () => ({ ...profile })),
-  update: mock(async ({ data }: any) => {
+  update: mock(async ({ data }: { data: Data }) => {
     applyData(profile, data);
     return { ...profile };
   }),
-  updateMany: mock(async ({ where, data }: any) => {
+  updateMany: mock(async ({ where, data }: { where?: ProfileGuards; data: Data }) => {
     // Reproduit les gardes atomiques dont dépendent les services.
     if (where?.balance?.gte !== undefined && profile.balance < where.balance.gte) return { count: 0 };
     if (where?.reclassVouchers?.gte !== undefined && profile.reclassVouchers < where.reclassVouchers.gte) return { count: 0 };
@@ -165,8 +177,8 @@ const mockDb = {
   rpgItem: {
     count: mock(async () => 1),
     createMany: mock(async () => ({ count: 0 })),
-    findUnique: mock(async ({ where }: any) => ITEMS[where.id] ?? null),
-    findMany: mock(async ({ where }: any) => {
+    findUnique: mock(async ({ where }: { where: { id: string } }) => ITEMS[where.id] ?? null),
+    findMany: mock(async ({ where }: { where?: { id?: { in: string[] } } }) => {
       // Lecture d'équipement (par identifiants) vs lecture du seed (catalogue complet).
       if (where?.id?.in) return where.id.in.map((id: string) => ITEMS[id]).filter(Boolean);
       return [...SEEDED_ITEM_NAMES, ...Object.values(ITEMS).map((item) => ({ ...item }))];
@@ -182,7 +194,7 @@ const mockDb = {
     createMany: mock(async () => ({ count: 0 })),
   },
   rpgInventoryItem: {
-    findUnique: mock(async ({ where }: any) => {
+    findUnique: mock(async ({ where }: { where: { rpgProfileId_itemId: { itemId: string } } }) => {
       const item = ITEMS[where.rpgProfileId_itemId.itemId];
       return item ? { id: `inv-${item.id}`, quantity: stock[item.id] ?? 1, item } : null;
     }),
@@ -190,34 +202,34 @@ const mockDb = {
   rpgAdventureEvent: {
     count: mock(async () => 1),
     createMany: mock(async () => ({ count: 0 })),
-    findMany: mock(async ({ select }: any) => (
+    findMany: mock(async ({ select }: { select?: { title?: boolean } }) => (
       // Le seed ne lit que les titres ; `resolveTravel` a besoin des événements complets.
       select?.title ? SEEDED_EVENT_TITLES : ADVENTURE_EVENTS.map((event) => ({ ...event }))
     )),
   },
   rpgProfile,
   rpgItemInstance: {
-    findFirst: mock(async ({ where }: any) => {
+    findFirst: mock(async ({ where }: { where?: Where }) => {
       const found = instances.find((instance) => matches(instance, where));
       return found ? { ...found } : null;
     }),
-    findMany: mock(async ({ where }: any) => instances.filter((instance) => matches(instance, where)).map((instance) => ({ ...instance }))),
-    create: mock(async ({ data }: any) => {
+    findMany: mock(async ({ where }: { where?: Where }) => instances.filter((instance) => matches(instance, where)).map((instance) => ({ ...instance }))),
+    create: mock(async ({ data }: { data: Pick<Instance, 'rpgProfileId' | 'itemId'> & Partial<Instance> }) => {
       const created = { id: `inst-${instances.length + 1}`, enchants: [], equipped: false, upgrade: 0, ...data };
       instances.push(created);
       return { ...created };
     }),
-    update: mock(async ({ where, data }: any) => {
+    update: mock(async ({ where, data }: { where: { id: string }; data: Data }) => {
       const instance = instances.find((candidate) => candidate.id === where.id)!;
-      applyData(instance as any, data);
+      applyData(instance, data);
       return { ...instance };
     }),
-    updateMany: mock(async ({ where, data }: any) => {
+    updateMany: mock(async ({ where, data }: { where?: Where; data: Data }) => {
       const targets = instances.filter((instance) => matches(instance, where));
-      for (const instance of targets) applyData(instance as any, data);
+      for (const instance of targets) applyData(instance, data);
       return { count: targets.length };
     }),
-    delete: mock(async ({ where }: any) => {
+    delete: mock(async ({ where }: { where: { id: string } }) => {
       const index = instances.findIndex((candidate) => candidate.id === where.id);
       const [removed] = instances.splice(index, 1);
       return removed;
@@ -227,8 +239,8 @@ const mockDb = {
   $queryRaw: mock(async () => []),
   // Arbre de compétences : la reconversion l'efface et rend les points investis.
   rpgSkillUnlock: {
-    findMany: mock(async ({ where }: any) => skillUnlocks.filter((unlock) => unlock.rpgProfileId === where.rpgProfileId)),
-    deleteMany: mock(async ({ where }: any) => {
+    findMany: mock(async ({ where }: { where: { rpgProfileId: string } }) => skillUnlocks.filter((unlock) => unlock.rpgProfileId === where.rpgProfileId)),
+    deleteMany: mock(async ({ where }: { where: { rpgProfileId: string } }) => {
       const before = skillUnlocks.length;
       skillUnlocks = skillUnlocks.filter((unlock) => unlock.rpgProfileId !== where.rpgProfileId);
       return { count: before - skillUnlocks.length };

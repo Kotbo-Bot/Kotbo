@@ -4,6 +4,7 @@
   Le bouton n'apparaît qu'aux membres de la cellule.
 -->
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { onMount } from 'svelte';
   import { router } from 'tinro';
   import { dashboardFetch } from '../../api';
@@ -40,8 +41,8 @@
       toast.success(m.toast_tk_wb_transferred());
       ontransferred();
       router.goto(`/wellbeing?case=${encodeURIComponent(data.caseId)}`);
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_create_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_create_failed());
     } finally {
       busy = false;
     }

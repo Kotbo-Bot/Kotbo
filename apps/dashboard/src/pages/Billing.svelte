@@ -19,7 +19,7 @@
   import { fetchBillingOverview, fetchBillingStatus, openBillingPortal, openOwnedGuildPortal, startCheckout, transferSubscription } from '../lib/api';
   import { authStore } from '../lib/stores/auth.svelte';
   import ConfirmModal from '../lib/components/ConfirmModal.svelte';
-  import type { BillingInterval, BillingOverview, BillingStatus, PlanCard, PlanKey } from '../lib/api/billing';
+  import type { BillingInterval, BillingOverview, BillingStatus, PlanKey } from '../lib/api/billing';
   import { toast } from '../lib/stores/toast.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import GuildSelect from '../lib/components/GuildSelect.svelte';

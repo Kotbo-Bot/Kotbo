@@ -4,6 +4,7 @@
   import { API_BASE_URL } from '../lib/api';
   import Papicon from '../lib/components/Papicon.svelte';
   import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
+  import { themeStore } from '../lib/stores/theme.svelte';
   import { conversationOf, conversationViews, type DiscordConversation } from '../lib/discordConversation';
   import { dateLocale, m } from '../lib/i18n';
 
@@ -93,10 +94,10 @@
   });
 </script>
 
-<div class="fixed inset-0 w-full h-full bg-[#313338] overflow-hidden flex flex-col">
+<div class="fixed inset-0 w-full h-full overflow-hidden flex flex-col {themeStore.mode === 'light' ? 'bg-[#fbfbfb] text-black/70' : 'bg-[#313338] text-white/70'}">
   {#if needsLogin}
     <div class="flex flex-col items-center justify-center h-full gap-4 px-6 text-center">
-      <p class="text-white/70 text-sm">
+      <p class="text-sm">
         {m.d7_ts_login_required()}
       </p>
       <a
@@ -108,7 +109,7 @@
       </a>
     </div>
   {:else if error}
-    <div class="flex items-center justify-center h-full text-white/50 text-sm">{error}</div>
+    <div class="flex items-center justify-center h-full text-sm">{error}</div>
   {:else if transcript && conversation}
     <DiscordScope class="transcript-view" entities={conversation.entities}>
       <!-- Colonne centrée, comme les transcriptions historiques et le salon Discord. -->
@@ -173,12 +174,12 @@
   .transcript-more button {
     padding: 0.5rem 1rem;
     border-radius: 0.375rem;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgb(128 128 128 / 0.16);
     color: inherit;
     font-size: 0.875rem;
   }
 
   .transcript-more button:hover {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgb(128 128 128 / 0.28);
   }
 </style>

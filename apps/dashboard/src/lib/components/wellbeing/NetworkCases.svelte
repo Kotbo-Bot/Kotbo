@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import { dashboardFetch } from '../../api';
   import { dateLocale, m } from '../../i18n';
+  import { errorMessage } from '@kotbo/shared';
   import { toast } from '../../stores/toast.svelte';
   import { wbSeverityLabel, wbStatusLabel } from '../../wellbeingLabels';
   import { wbCategoryName } from '../../wellbeingCustom';
@@ -61,8 +62,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       opened = data.item;
       text = '';
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       loadingId = null;
     }
@@ -83,8 +84,8 @@
       opened = { ...opened, notes: [...opened.notes, data.note] };
       text = '';
       toast.success(m.toast_wb_note_saved());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       sending = false;
     }

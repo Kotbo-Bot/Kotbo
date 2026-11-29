@@ -38,7 +38,7 @@ const { registerStatsChannelListener, updateGuildStats } = await import('../../e
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Renommages que Discord n'a pas encore appliqués (fenêtre de 10 minutes). */
-let heldRenames: Array<() => void> = [];
+const heldRenames: Array<() => void> = [];
 
 function discordAppliesHeldRenames(): void {
   for (const apply of heldRenames.splice(0)) apply();

@@ -24,6 +24,7 @@
 </script>
 
 <script lang="ts">
+  import { modKey } from '../../platform';
   /**
    * Coquille de la console admin.
    *
@@ -158,7 +159,7 @@
       >
         <Papicon icon="Search" size={18} />
         <span class="flex-1">Rechercher</span>
-        <kbd class="font-mono text-xs text-on-surface-variant">⌘K</kbd>
+        <kbd class="font-mono text-xs text-on-surface-variant">{modKey} K</kbd>
       </button>
       <a href="/" class="admin-press flex items-center gap-2.5 h-10 px-3 rounded-full text-base font-medium hover:bg-on-surface/8 focus-visible:outline-2 focus-visible:outline-primary">
         <Papicon icon="ArrowLeft" size={18} />

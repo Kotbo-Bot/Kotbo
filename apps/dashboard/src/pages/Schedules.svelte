@@ -29,10 +29,23 @@
   const runAction = createAsyncActionState();
 
   let loading = $state(false);
-  let schedules = $state<any[]>([]);
+  type Schedule = {
+    id: string;
+    name: string;
+    type: string;
+    cron: string;
+    targetId: string | null;
+    enabled: boolean;
+    lastRun: string | null;
+    message?: string | null;
+    messageEmbed?: { title?: string; description?: string; color?: string; imageUrl?: string } | null;
+    allowMentions?: boolean;
+    runOnce?: boolean;
+  };
+  let schedules = $state<Schedule[]>([]);
   let showCreateModal = $state(false);
   let showDeleteModal = $state(false);
-  let selectedSchedule = $state<any>(null);
+  let selectedSchedule = $state<Schedule | null>(null);
   let isEditing = $state(false);
 
   // Form states
@@ -107,7 +120,7 @@
     showCreateModal = true;
   }
 
-  function openEditModal(schedule: any) {
+  function openEditModal(schedule: Schedule) {
     isEditing = true;
     selectedSchedule = schedule;
     formName = schedule.name;
@@ -158,7 +171,7 @@
       type: formType,
       cron: formCron,
       targetId: formType === 'SERVER_BACKUP' ? null : formTargetId,
-      enabled: isEditing ? selectedSchedule.enabled : true,
+      enabled: isEditing ? selectedSchedule?.enabled : true,
       ...(formType === 'SEND_MESSAGE'
         ? {
             message: formMessage,
@@ -193,6 +206,7 @@
   async function handleDeleteSchedule() {
     if (!selectedSchedule) return;
     await deleteAction.run(async () => {
+      if (!selectedSchedule) return false;
       await deleteSchedule(selectedSchedule.id, authStore.selectedGuildId ?? '');
       showDeleteModal = false;
       selectedSchedule = null;
@@ -203,7 +217,7 @@
     });
   }
 
-  async function handleToggleActive(schedule: any, enabled: boolean) {
+  async function handleToggleActive(schedule: Schedule, enabled: boolean) {
     await updateAction.run(async () => {
       await updateSchedule(schedule.id, { enabled }, authStore.selectedGuildId ?? '');
       await loadSchedules();
@@ -213,7 +227,7 @@
     });
   }
 
-  async function handleRunNow(schedule: any) {
+  async function handleRunNow(schedule: Schedule) {
     await runAction.run(async () => {
       await runScheduleNow(schedule.id, authStore.selectedGuildId ?? '');
       await loadSchedules();
@@ -225,7 +239,7 @@
 
   function getChannelName(channelId: string | null): string {
     if (!channelId) return m.schedules_channel_none();
-    const found = availableChannels.find((c: any) => c.id === channelId);
+    const found = availableChannels.find((c) => c.id === channelId);
     return found ? `#${found.name}` : `#${channelId}`;
   }
 

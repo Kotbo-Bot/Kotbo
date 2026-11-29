@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 'discord.js';
@@ -2174,7 +2175,7 @@ export function createGeneralistModulesRouter(client: Client) {
         ticketTypeId?: string | null;
         ticketQuestionLabel?: string | null;
         reactions?: string[];
-        actions?: any;
+        actions?: Prisma.InputJsonValue;
         responseDestination?: string;
         responseChannelId?: string | null;
         relayToStaffServer?: boolean;
@@ -2220,7 +2221,7 @@ export function createGeneralistModulesRouter(client: Client) {
           ticketTypeId: body.ticketTypeId || null,
           ticketQuestionLabel: body.ticketQuestionLabel || null,
           reactions: body.reactions ?? [],
-          actions: body.actions ?? null,
+          actions: body.actions ?? Prisma.DbNull,
           responseDestination: body.responseDestination || 'DM',
           responseChannelId: body.responseChannelId || null,
           relayToStaffServer: body.relayToStaffServer ?? false,
@@ -2259,7 +2260,7 @@ export function createGeneralistModulesRouter(client: Client) {
         ticketTypeId?: string | null;
         ticketQuestionLabel?: string | null;
         reactions?: string[];
-        actions?: any;
+        actions?: Prisma.InputJsonValue;
         responseDestination?: string;
         responseChannelId?: string | null;
         relayToStaffServer?: boolean;

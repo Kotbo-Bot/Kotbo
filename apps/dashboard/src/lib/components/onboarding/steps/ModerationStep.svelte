@@ -13,7 +13,6 @@
    * anti-raid vivent dans deux configurations distinctes, et un prereglage
    * deplace les deux.
    */
-  import { toast } from '../../../stores/toast.svelte';
   import { wizard } from '../../../stores/onboardingWizard.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';
   import { MODERATION_LEVELS, celebrateStep, type ModerationLevel } from '../../../onboarding';

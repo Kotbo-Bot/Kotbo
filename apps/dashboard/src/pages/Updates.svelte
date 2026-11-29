@@ -23,6 +23,10 @@
   import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
   import { mergeEntities, toPreviewMarkdown } from '../lib/components/discord/previewEntities.svelte';
   import { Button } from '../lib/components/ui';
+  import Field from '../lib/components/ui/Field.svelte';
+  import SearchableSelect from '../lib/components/SearchableSelect.svelte';
+  import { dashboardStore } from '../lib/stores/dashboard.svelte';
+  import { channelDisplayName } from '../lib/channelUtils';
 
   const KOTBO_AUTHOR: MessageAuthor = {
     id: 'kotbo',
@@ -132,6 +136,43 @@
   let feedbackDrafts = $state<Record<string, string>>({});
   let highlightedId = $state<string | null>(null);
 
+  const canManageSettings = $derived(!!dashboardStore.state.access?.canManageSettings);
+  let channelId = $state('');
+  let savedChannelId = $state('');
+  let savingChannel = $state(false);
+
+  $effect(() => {
+    const guildId = authStore.selectedGuildId;
+    channelId = savedChannelId = '';
+    if (!guildId || !canManageSettings) return;
+    apiRequest<{ channelId: string | null }>(`/api/dashboard/guilds/${guildId}/patch-notes`)
+      .then((res) => {
+        if (guildId === authStore.selectedGuildId) channelId = savedChannelId = res.channelId ?? '';
+      })
+      .catch((err) => toast.error(err instanceof Error ? err.message : m.common_error()));
+  });
+
+  async function saveChannel() {
+    savingChannel = true;
+    try {
+      const res = await apiRequest<{ channelId: string; oldFollowKept: boolean }>(
+        `/api/dashboard/guilds/${authStore.selectedGuildId}/patch-notes`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channelId }),
+        },
+      );
+      savedChannelId = res.channelId;
+      if (res.oldFollowKept) toast.error(m.upd_channel_old_kept());
+      else toast.success(m.upd_channel_saved());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : m.common_error());
+    } finally {
+      savingChannel = false;
+    }
+  }
+
   onMount(() => {
     const params = new URLSearchParams(window.location.search);
     highlightedId = params.get('id');
@@ -220,6 +261,29 @@
   {#snippet actions()}
     <RefreshButton {loading} onclick={loadUpdates} />
   {/snippet}
+
+  {#if authStore.selectedGuildId && canManageSettings}
+    <SectionCard title={m.upd_channel_title()} description={m.upd_channel_desc()} icon="megaphone">
+      <div class="flex flex-col sm:flex-row gap-3 sm:items-end">
+        <div class="w-full sm:flex-1">
+          <Field label={m.upd_channel_placeholder()} id="patch-notes-channel">
+            {#snippet children(id)}
+              <SearchableSelect
+                {id}
+                bind:value={channelId}
+                options={(dashboardStore.state.discordChannels || []).map((c) => ({ id: c.id, name: channelDisplayName(c) }))}
+                placeholder={m.upd_channel_placeholder()}
+                className="w-full"
+              />
+            {/snippet}
+          </Field>
+        </div>
+        <Button loading={savingChannel} disabled={!channelId || channelId === savedChannelId} onclick={saveChannel}>
+          {m.upd_channel_save()}
+        </Button>
+      </div>
+    </SectionCard>
+  {/if}
 
   {#if loading}
     <div class="space-y-4">

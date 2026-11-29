@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modKey } from '../platform';
   import { m } from "../i18n";
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
@@ -6,7 +7,6 @@
   import { themeStore } from "../stores/theme.svelte";
   import { feedbackModal } from "../stores/feedbackModal.svelte";
   import { onboardingStore } from "../stores/tutorial.svelte";
-  import { API_BASE_URL } from "../api";
   import NotificationBell from "./NotificationBell.svelte";
   import Papicon from "./Papicon.svelte";
   import Segmented from "./ui/Segmented.svelte";
@@ -27,7 +27,6 @@
 
   const collapsed = $derived(sidebarStore.collapsed);
 
-  let config = $state({ discordClientId: "" });
   let userMenuOpen = $state(false);
 
   const languages = [
@@ -36,17 +35,6 @@
   ] as const;
 
   onMount(() => {
-    (async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/config`);
-        if (res.ok) {
-          config = await res.json();
-        }
-      } catch (err) {
-        console.error("Fetch config error:", err);
-      }
-    })();
-
     const handleClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target.closest(".user-menu-container")) {
@@ -252,7 +240,7 @@
             ></span>
           {/if}
         </span>
-        <kbd class="kbd-key hidden md:inline-flex">Ctrl G</kbd>
+        <kbd class="kbd-key hidden md:inline-flex">{modKey} G</kbd>
         <Papicon
           icon="chevron-down"
           size={12}

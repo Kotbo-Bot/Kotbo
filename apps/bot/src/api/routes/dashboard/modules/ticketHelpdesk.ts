@@ -151,6 +151,7 @@ export function createTicketHelpdeskRouter(client: Client) {
     try {
       if (decision === 'approve') {
         const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
+        if (!guildConfig) return send(c, { error: 'Demande introuvable' }, 404);
         const result = await approvePendingTicket(client, guild, guildConfig, ticket, reviewer);
         await pushAudit(guildId, {
           user: auditUser,
@@ -228,6 +229,7 @@ export function createTicketHelpdeskRouter(client: Client) {
 
       if (ticket.lockUntilClaim) {
         const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
+        if (!guildConfig) return send(c, { error: 'Demande introuvable' }, 404);
         if (guildConfig) {
           const { applyTicketLockState } = await import('../../../../services/features/ticketService.js');
           await applyTicketLockState(client, ticket, guildConfig, false).catch(() => null);

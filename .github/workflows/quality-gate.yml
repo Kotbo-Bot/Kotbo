@@ -56,7 +56,7 @@ jobs:
         run: bun run lint:bot
 
   dashboard-typecheck:
-    name: Dashboard / Typecheck
+    name: Dashboard / Typecheck & lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -85,6 +85,10 @@ jobs:
 
       - name: Typecheck dashboard
         run: bun run --filter @kotbo/dashboard check
+
+      - name: Lint dashboard
+        if: ${{ !cancelled() }}
+        run: bun run lint:dashboard
 
   dashboard-tests:
     name: Dashboard / Tests

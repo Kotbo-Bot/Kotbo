@@ -36,7 +36,57 @@
   type InviteTab = 'resume' | 'retention' | 'qualite' | 'temporalite' | 'invites';
   type Metric = 'arrivals' | 'departures' | 'net';
 
-  let details = $state<any>(null);
+  type JoinRow = { userId: string; userTag: string; avatarUrl: string | null; joinedAt: string; leftAt: string | null; messageCount: number };
+  type Survival = { rate: number | null; eligible: number };
+  /** Réponse JSON de GET /invitations/:code (routes members.ts + inviteDetailService). */
+  type InviteDetails = {
+    invite: {
+      code: string;
+      sourceLabel: string | null;
+      isSuspended: boolean;
+      isDeleted: boolean;
+      isTemporary: boolean;
+      createdAt: string;
+      uses: number;
+      maxUses: number | null;
+      expiresAt: string | null;
+      inviterId: string | null;
+      inviterTag: string | null;
+    };
+    defaultInvite: { isThis: boolean } | null;
+    trend: { labels: string[]; counts: number[]; departures: number[]; previousArrivals: number[]; previousDepartures: number[] };
+    joins: JoinRow[];
+    retention: {
+      total: number;
+      stayed: number;
+      left: number;
+      retentionPct: number | null;
+      survival: Record<string, Survival>;
+      avgLifetimeDays: number | null;
+      medianLifetimeDays: number | null;
+      sameDayLeavers: number;
+      sameDayLeaversPct: number | null;
+    };
+    quality: {
+      analyzed: number;
+      sampled: boolean;
+      avgMessages: number | null;
+      guildAvgMessages: number | null;
+      avgLevel: number | null;
+      guildAvgLevel: number | null;
+      ghost: Record<string, number>;
+      bots: number;
+      youngAccounts: number;
+      youngAccountsPct: number | null;
+      sanctionedMembers: number;
+      sanctionsCount: number;
+      topSanctioned: Array<{ userId: string; userTag: string; count: number }>;
+    };
+    timing: { hourly: number[]; weekday: number[]; cumulative: number[]; labels: string[]; peakHour: number | null; peakWeekday: number | null };
+    ranking: { rank: number | null; totalCodes: number; sharePct: number | null; topCodes: Array<{ code: string; joins: number }> };
+  };
+
+  let details = $state<InviteDetails | null>(null);
   let loading = $state(false);
   let error = $state('');
   let days = $state<'7' | '30' | '90'>('30');
@@ -220,7 +270,7 @@
   const trendLabels = $derived<string[]>((details?.trend?.labels ?? []).map((key: string) => shortDate(key)));
 
   const series = $derived.by(() => {
-    const t = details?.trend ?? {};
+    const t: Partial<InviteDetails['trend']> = details?.trend ?? {};
     const arrivals: number[] = t.counts ?? [];
     const departures: number[] = t.departures ?? [];
     const prevArrivals: number[] = t.previousArrivals ?? [];
@@ -258,7 +308,7 @@
   ]);
 
   const ghostEntries = $derived.by(() => {
-    const ghost = details?.quality?.ghost ?? {};
+    const ghost: Record<string, number> = details?.quality?.ghost ?? {};
     const labels: Record<string, () => string> = {
       ACTIVE: m.d7_inv_ghost_active,
       SPECTATOR: m.d7_inv_ghost_spectator,
@@ -278,7 +328,7 @@
   }
 
   const filteredJoins = $derived.by(() => {
-    const joins: any[] = details?.joins ?? [];
+    const joins = details?.joins ?? [];
     const query = joinSearch.trim().toLowerCase();
 
     const filtered = joins.filter((join) => {
@@ -320,7 +370,7 @@
     const headers = Object.keys(rows[0]);
     const csv = [
       headers.join(','),
-      ...rows.map((row) => headers.map((h) => `"${String((row as any)[h] ?? '').replace(/"/g, '""')}"`).join(',')),
+      ...rows.map((row) => headers.map((h) => `"${String((row as Record<string, unknown>)[h] ?? '').replace(/"/g, '""')}"`).join(',')),
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);

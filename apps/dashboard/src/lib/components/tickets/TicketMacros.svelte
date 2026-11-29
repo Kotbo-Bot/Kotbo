@@ -364,7 +364,7 @@
         <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tmac_types()}</span>
         <MultiSelect
           bind:values={macroForm.ticketTypeIds}
-          options={ticketTypes.map((t: any) => ({ id: t.id, name: t.label }))}
+          options={ticketTypes.map((t) => ({ id: t.id, name: t.label }))}
           placeholder={m.tmac_types_ph()}
         />
       </div>

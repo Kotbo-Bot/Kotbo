@@ -173,7 +173,7 @@ export function createChannelLinksRouter(client: Client) {
 
       // Le dashboard envoie une liste de cibles ; l'ancien couple
       // targetGuildId/targetChannelId reste accepté pour les appels existants.
-      const rawTargets: any[] = Array.isArray(body?.targets)
+      const rawTargets: ({ guildId?: unknown; channelId?: unknown; mode?: unknown; createChannel?: unknown } | null)[] = Array.isArray(body?.targets)
         ? body.targets
         : (body?.targetGuildId && body?.targetChannelId
           ? [{ guildId: body.targetGuildId, channelId: body.targetChannelId, mode: body?.direction === 'UNIDIRECTIONAL' ? 'RECEIVE_ONLY' : 'BOTH' }]
@@ -371,7 +371,7 @@ export function createChannelLinksRouter(client: Client) {
       const body = await readBody(c);
 
       const allowedFields = ['name', 'relayText', 'relayImages', 'relayEmbeds', 'relayReactions', 'relayEdits', 'relayDeletes', 'relayThreads', 'relayPolls', 'relayPins', 'enabled', 'updateTopic'];
-      const updateData: Record<string, any> = {};
+      const updateData: Record<string, unknown> = {};
       for (const field of allowedFields) {
         if (body?.[field] !== undefined) updateData[field] = body[field];
       }
@@ -379,7 +379,7 @@ export function createChannelLinksRouter(client: Client) {
       // Passe par le service : lui seul sait invalider le cache des ponts,
       // rouvrir ou refermer la garde des serveurs en liaison seule et purger les
       // correspondances de messages devenues inutiles.
-      const updated = await updateGroupConfig(groupId, updateData);
+      const updated = await updateGroupConfig(groupId, updateData as Parameters<typeof updateGroupConfig>[1]);
       if (!updated) {
         return send(c, { error: 'Pont introuvable' }, 404);
       }
@@ -460,7 +460,7 @@ export function createChannelLinksRouter(client: Client) {
       }
 
       const body = await readBody(c);
-      const data: Record<string, any> = {};
+      const data: Parameters<typeof updateGroupMemberConfig>[2] = {};
       if (body?.mode !== undefined) data.mode = readMode(body.mode);
       if (body?.relayMode !== undefined) data.relayMode = readRelayMode(body.relayMode);
       if (typeof body?.enabled === 'boolean') data.enabled = body.enabled;

@@ -63,7 +63,7 @@
   });
 
   console.info(
-    "%c✓ Widget Kotbo ajouté. Recharge Discord avec Ctrl+R.",
+    "%c✓ Widget Kotbo ajouté. Recharge Discord avec " + (/Mac/.test(navigator.platform) ? "⌘" : "Ctrl") + "+R.",
     "color:#22c55e;font-weight:700",
   );
 })();

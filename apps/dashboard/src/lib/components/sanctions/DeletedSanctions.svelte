@@ -97,7 +97,7 @@
               </p>
             </div>
             <button
-              class="btn-secondary shrink-0"
+              class="btn btn-tonal btn-sm"
               disabled={busyId === item.id}
               onclick={() => restore(item)}
             >{m.sc_trash_restore()}</button>

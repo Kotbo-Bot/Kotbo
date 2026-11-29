@@ -31,7 +31,79 @@
   type MetricKey = 'messages' | 'uniqueAuthors' | 'voiceMinutes';
   type DayRow = { dateKey: string; messages: number; uniqueAuthors: number; voiceMinutes: number };
 
-  let details = $state<any>(null);
+  type Contributor = { userId: string; userTag: string; avatarUrl: string | null; messages: number; sharePct: number };
+  type LoggedRow = {
+    id?: string;
+    authorId: string;
+    authorName: string;
+    authorAvatar: string | null;
+    isBot?: boolean;
+    content: string | null;
+    createdAt: string;
+    editedAt?: string | null;
+    deletedAt: string;
+    hasAttachment: boolean;
+    embedCount: number;
+  };
+  /** Réponse JSON de `getChannelDetail` (bot, channelDetailService). */
+  type ChannelDetails = {
+    channelId: string;
+    period: number;
+    channel: {
+      name: string;
+      type: string;
+      topic: string | null;
+      nsfw: boolean;
+      rateLimitPerUser: number;
+      position: number;
+      createdAt: string | null;
+      categoryName: string | null;
+      bitrate: number | null;
+      userLimit: number | null;
+      isPrivate: boolean;
+      roleOverwrites: Array<{ name: string; color: string | null; allow: number; deny: number; isEveryone: boolean }>;
+    } | null;
+    activity: {
+      daily: DayRow[];
+      previousDaily: DayRow[];
+      totals: {
+        activeDays: number;
+        uniqueAuthorsAvg: number;
+        avgMessagesPerDay: number;
+        voiceMinutes: number;
+        peakDateKey: string | null;
+        peakMessages: number;
+      };
+      share: { messagesPct: number; voicePct: number; rank: number | null; channelCount: number };
+    };
+    contributors: { available: boolean; total: number; items: Contributor[] };
+    heatmap: { available: boolean; matrix: number[][]; peak: { day: number; hour: number; count: number } | null };
+    health: {
+      configured: boolean;
+      excluded: boolean;
+      status: string;
+      metrics: { avgMsgPerDay: number; avgMsgPerHour: number; uniqueAuthorsAvg: number };
+      alerts: Array<{ type: string; status: string; confidence: number; reason: string | null; createdAt: string }>;
+    };
+    moderation: {
+      available: boolean;
+      deleted: number;
+      edited: number;
+      topDeleted: Array<{ userId: string; userTag: string; count: number }>;
+      recentDeleted: LoggedRow[];
+    };
+    content: {
+      logging: { available: boolean };
+      recentMessages: LoggedRow[];
+      counters: { attachments: number; botMessages: number; replies: number };
+      pinned: Array<{ authorName: string; content: string; createdAt: string | null }>;
+      threads: Array<{ name: string; archived: boolean; locked: boolean; messageCount: number | null; memberCount: number | null }>;
+      links: Array<{ enabled: boolean; direction: string; otherGuildId: string; otherChannelId: string; otherGuildName: string | null; otherChannelName: string | null }>;
+    };
+    auditTrail: Array<{ eventType: string; createdAt: string; executorName: string | null; changedFields?: string[] | null }>;
+  };
+
+  let details = $state<ChannelDetails | null>(null);
   let loading = $state(false);
   let error = $state('');
   let days = $state<'7' | '30' | '90'>('30');
@@ -199,7 +271,7 @@
   <p class="py-6 text-center text-sm text-on-surface-variant">{text}</p>
 {/snippet}
 
-{#snippet contributorRows(items: any[])}
+{#snippet contributorRows(items: Contributor[])}
   <ul class="divide-y divide-outline-variant">
     {#each items as person, index (person.userId)}
       <li>

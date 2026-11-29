@@ -48,6 +48,7 @@ const {
   deliverBroadcastViaSource,
   resetBroadcastSubscriptionCache,
   subscribeAllGuildsToBroadcastSource,
+  subscribeGuildToBroadcastSource,
   syncPendingBroadcastSubscriptions,
 } = await import('../../services/system/broadcastService.js');
 
@@ -61,7 +62,12 @@ interface FakeGuildOptions {
   failSend?: boolean;
 }
 
-function makeFakeClient(guilds: FakeGuildOptions[], onPostFollow?: (channelId: string) => void, onSendSource?: () => void): Client {
+function makeFakeClient(
+  guilds: FakeGuildOptions[],
+  onPostFollow?: (channelId: string) => void,
+  onSendSource?: () => void,
+  onDefaultNotice?: (route: string) => void,
+): Client {
   const guildMap = new Collection<string, unknown>();
 
   for (const g of guilds) {
@@ -110,7 +116,8 @@ function makeFakeClient(guilds: FakeGuildOptions[], onPostFollow?: (channelId: s
     guilds: { cache: guildMap },
     rest: {
       post: async (_route: string, opts?: { body?: { webhook_channel_id?: string } }) => {
-        onPostFollow?.(opts?.body?.webhook_channel_id ?? '');
+        if (opts?.body?.webhook_channel_id) onPostFollow?.(opts.body.webhook_channel_id);
+        else onDefaultNotice?.(_route);
         return {};
       },
     },
@@ -133,6 +140,7 @@ describe('broadcast source subscriptions & delivery', () => {
         { id: 'g-2', name: 'Serveur 2', channelId: 'ch-2' },
         { id: 'g-3', name: 'Serveur 3', channelId: 'ch-3' },
       ],
+      // Le message du salon par defaut passe aussi par rest.post, sans webhook_channel_id.
       (chId) => followedChannels.push(chId),
     );
 
@@ -219,5 +227,26 @@ describe('broadcast source subscriptions & delivery', () => {
     expect(deliveries).toHaveLength(2);
     expect(deliveries.every((d) => d.status === 'FAILED')).toBe(true);
     expect(deliveries[1].reason).toContain('Discord send error');
+  });
+
+  test('le message du salon par défaut part une fois, jamais pour un salon choisi', async () => {
+    const notices: string[] = [];
+    const client = makeFakeClient(
+      [
+        { id: 'g-1', name: 'Serveur 1', channelId: 'ch-1' },
+        { id: 'g-2', name: 'Serveur 2', channelId: 'ch-2' },
+      ],
+      undefined,
+      undefined,
+      (route) => notices.push(route),
+    );
+
+    await subscribeGuildToBroadcastSource(client, 'g-1', 'ch-source');
+    await subscribeGuildToBroadcastSource(client, 'g-1', 'ch-source');
+    await subscribeGuildToBroadcastSource(client, 'g-2', 'ch-source', 'ch-2');
+    expect(notices).toEqual(['/channels/ch-1/messages']);
+
+    const refused = await subscribeGuildToBroadcastSource(client, 'g-2', 'ch-source', 'salon-inconnu');
+    expect(refused.status).toBe('SKIPPED');
   });
 });

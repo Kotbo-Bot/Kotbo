@@ -28,11 +28,11 @@ import { isGuildActivated } from '../../utils/activation.js';
 import { isLinkGuestGuild } from '../../services/features/channelLinkGuestService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../../services/analytics/inviteService.js';
 
-const MODE_KEYS: Record<LinkMemberMode, string> = {
+const MODE_KEYS = {
   BOTH: 'lnk_choice_both',
   SEND_ONLY: 'lnk_choice_send_only',
   RECEIVE_ONLY: 'lnk_choice_receive_only',
-};
+} as const satisfies Record<LinkMemberMode, keyof typeof m>;
 const MODE_CHOICES = Object.entries(MODE_KEYS).map(([value, key]) => localizedChoice(key, value));
 
 const RELAY_MODE_CHOICES = [
@@ -311,7 +311,7 @@ async function handleInvite(interaction: ChatInputCommandInteraction, locale: Bo
     }
   }
 
-  const modeLabel = (m as any)[MODE_KEYS[memberMode]]({}, { locale }) as string;
+  const modeLabel = m[MODE_KEYS[memberMode]]({}, { locale });
   const description = [
     m.lnk_invite_code({ code: invite.code }, { locale }),
     m.lnk_invite_channel({ channel: `<#${channel.id}>` }, { locale }),
@@ -656,7 +656,7 @@ async function handleConfig(interaction: ChatInputCommandInteraction, locale: Bo
     return;
   }
 
-  const updates: Record<string, boolean | string | undefined> = {};
+  const updates: Parameters<typeof updateGroupConfig>[1] = {};
   const name = interaction.options.getString('name');
   const text = interaction.options.getBoolean('text');
   const images = interaction.options.getBoolean('images');
@@ -688,7 +688,7 @@ async function handleConfig(interaction: ChatInputCommandInteraction, locale: Bo
     return;
   }
 
-  const updated = await updateGroupConfig(groupId, updates as any);
+  const updated = await updateGroupConfig(groupId, updates);
   if (!updated) {
     await replyError(interaction, locale, m.lnk_bridge_not_found({}, { locale }));
     return;

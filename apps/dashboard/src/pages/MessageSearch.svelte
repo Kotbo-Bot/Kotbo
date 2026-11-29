@@ -20,7 +20,6 @@
   import { toLoggedMessageView } from "../lib/loggedMessageView";
   import { memberIdentities } from "../lib/stores/memberIdentities.svelte";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { themeStore } from "../lib/stores/theme.svelte";
   import {
     Button,
     Callout,
@@ -118,7 +117,7 @@
         pollInterval = setInterval(async () => {
           const st = await fetchMessageLogStats();
           if (st) {
-            stats = st as any;
+            stats = st;
             if (st.status?.status !== "IN_PROGRESS") {
               if (pollInterval) {
                 clearInterval(pollInterval);
@@ -213,7 +212,7 @@
               ...stats,
               enabled: res.enabled,
               retentionDays: res.retentionDays,
-              status: (res as any).status ?? null,
+              status: (res as typeof res & { status?: NonNullable<typeof stats>['status'] }).status ?? null,
             }
           : null;
         if (enabled) {
@@ -643,7 +642,7 @@
                   {/if}
                 </div>
 
-                <DiscordScope class="ms-discord-message" theme={themeStore.mode} entities={prepared.entities}>
+                <DiscordScope class="ms-discord-message" entities={prepared.entities}>
                   <Message
                     message={prepared.view}
                     onUserClick={!message.isBot && memberCaseModal.canOpen

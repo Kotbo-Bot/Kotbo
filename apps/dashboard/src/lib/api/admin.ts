@@ -1,6 +1,6 @@
 /** Administration du bot (instance globale). */
 import { authStore } from '../stores/auth.svelte';
-import { API_BASE_URL, BASE_URL, JSON_HEADERS, authorizedFetch, getGuildId, dashboardMutation } from './client';
+import { API_BASE_URL, BASE_URL, JSON_HEADERS, authorizedFetch, dashboardMutation } from './client';
 
 export async function fetchAdminStats() {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/stats`);

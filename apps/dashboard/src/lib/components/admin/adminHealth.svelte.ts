@@ -30,7 +30,9 @@ let timer: ReturnType<typeof setInterval> | null = null;
 export async function refreshAdminHealth(): Promise<void> {
   lastFetch = Date.now();
   try {
-    const stats = (await fetchAdminStats()) as Record<string, any>;
+    const stats = (await fetchAdminStats()) as Partial<Omit<AdminHealth, 'heapUsed' | 'heapTotal' | 'rss'>> & {
+      memoryUsage?: Partial<Pick<AdminHealth, 'heapUsed' | 'heapTotal' | 'rss'>>;
+    };
     adminHealth.data = {
       guildCount: stats.guildCount ?? 0,
       userCount: stats.userCount ?? 0,

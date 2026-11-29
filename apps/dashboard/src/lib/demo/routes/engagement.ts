@@ -62,7 +62,8 @@ const profile = (userId: string) => {
 };
 
 function giveawaysSeed() {
-  const g = (id: string, prize: string, extra: Record<string, unknown>) =>
+  type Extra = Record<string, unknown> & { participants: string[]; winners?: string[]; pendingWinners?: string[]; winnerCount?: number };
+  const g = (id: string, prize: string, extra: Extra) =>
     row('Giveaway', { id, guildId: DEMO_GUILD_ID, channelId: channelByName('annonces').id, messageId: demoId(), prize, winnerCount: 1, createdById: PEOPLE[1].id, ...extra });
   return [
     g('gw-1', 'Nitro Classic (1 mois)', { description: 'Pour fêter les 1 000 membres !', winnerCount: 2, endsAt: ago(-2 * DAY), participants: entrants(64), rpgCoins: 500, createdAt: ago(DAY) }),
@@ -108,7 +109,7 @@ const GAME_ROLES = [
 
 // ── Fun ──────────────────────────────────────────────────────────────────
 
-const funSeed = (): { config: Record<string, any>; gameState: Record<string, any> } => ({
+const funSeed = () => ({
   config: {
     funEnabled: true,
     funCountingChannelId: '900000000000000360',
@@ -170,7 +171,7 @@ export function registerEngagementRoutes(): void {
     return { success: true, giveaway };
   });
   route('POST', `${gb}/:id/reroll`, ({ params }) => {
-    let giveaway: any;
+    let giveaway: ReturnType<typeof giveawaysSeed>[number] | undefined;
     demoDb.set('giveaways', giveaways().map((g) => (g.id === params.id ? (giveaway = { ...g, winners: g.participants.slice(7, 7 + g.winnerCount) }) : g)));
     return { success: true, winners: giveaway?.winners ?? [] };
   });

@@ -3,6 +3,8 @@ import prisma from '../../../utils/db.js';
 import { z } from 'zod';
 import { type McpToolContext, ok, toolError } from '../toolkit.js';
 
+type LayoutModule = { id: string; colSpan?: number; rowSpan?: number; visible?: boolean };
+
 export function registerWriteMembers2Tools(ctx: McpToolContext) {
   const { server, guildId, shouldRegister, guard, audit, toolMeta } = ctx;
 
@@ -71,8 +73,8 @@ export function registerWriteMembers2Tools(ctx: McpToolContext) {
           ]);
 
           const sanitized = layout
-            .filter((m: any) => validModules.has(m.id))
-            .map((m: any) => ({
+            .filter((m: LayoutModule) => validModules.has(m.id))
+            .map((m: LayoutModule) => ({
               id: m.id,
               colSpan: Math.max(1, Math.min(3, m.colSpan ?? 1)),
               rowSpan: Math.max(1, Math.min(3, m.rowSpan ?? 1)),
@@ -91,7 +93,7 @@ export function registerWriteMembers2Tools(ctx: McpToolContext) {
             ok: true,
             userId: user_id,
             modulesCount: sanitized.length,
-            visibleCount: sanitized.filter((m: any) => m.visible).length,
+            visibleCount: sanitized.filter((m: LayoutModule) => m.visible).length,
           });
         } catch (e) {
           return toolError(e);

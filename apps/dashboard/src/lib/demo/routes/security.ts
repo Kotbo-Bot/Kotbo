@@ -149,7 +149,7 @@ export function registerSecurityRoutes(): void {
   route('POST', `${G}/aegis/detections/:id/:decision`, ({ params }) => {
     let detection: unknown;
     const status = params.decision === 'dismiss' ? 'DISMISSED' : 'CONFIRMED';
-    demoDb.set('aegis/detections', detections().map((d) => (d.id === params.id ? (detection = { ...d, status, reviewedAt: new Date().toISOString() } as any) : d)));
+    demoDb.set('aegis/detections', detections().map((d) => (d.id === params.id ? (detection = { ...d, status, reviewedAt: new Date().toISOString() }) as typeof d : d)));
     return { detection };
   });
 

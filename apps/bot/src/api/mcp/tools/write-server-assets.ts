@@ -3,7 +3,7 @@ import { guardAdminGrant, roleGrantsAdministrator } from '../../../services/mode
 import { addXp, removeXp } from '../../../services/progression/levelingService.js';
 import { MAX_XP } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
-import { PermissionFlagsBits } from 'discord.js';
+import { PermissionFlagsBits, type GuildDefaultMessageNotifications, type GuildEditOptions, type GuildVerificationLevel, type Locale } from 'discord.js';
 import { z } from 'zod';
 import { MENTION_CHANNEL, type McpToolContext, SNOWFLAKE, err, ok, resolveChannel, resolveMember, toolError } from '../toolkit.js';
 import { INVITE_SOURCE, recordBotInvite } from '../../../services/analytics/inviteService.js';
@@ -699,14 +699,14 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
 
-          const editData: Record<string, any> = {};
+          const editData: GuildEditOptions = {};
           if (name !== undefined) editData.name = name;
           if (icon_url !== undefined) editData.icon = icon_url;
           if (banner_url !== undefined) editData.banner = banner_url;
           if (splash_url !== undefined) editData.splash = splash_url;
-          if (verification_level !== undefined) editData.verificationLevel = parseInt(verification_level, 10);
-          if (default_message_notifications !== undefined) editData.defaultMessageNotifications = parseInt(default_message_notifications, 10);
-          if (preferred_locale !== undefined) editData.preferredLocale = preferred_locale;
+          if (verification_level !== undefined) editData.verificationLevel = parseInt(verification_level, 10) as GuildVerificationLevel;
+          if (default_message_notifications !== undefined) editData.defaultMessageNotifications = parseInt(default_message_notifications, 10) as GuildDefaultMessageNotifications;
+          if (preferred_locale !== undefined) editData.preferredLocale = preferred_locale as Locale;
           if (description !== undefined) editData.description = description;
           if (afk_timeout !== undefined) editData.afkTimeout = parseInt(afk_timeout, 10);
 

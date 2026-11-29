@@ -9,7 +9,7 @@ const prismaMock = {
   sanction: {
     count: mock(async () => 0),
     aggregate: mock(async (_args?: unknown): Promise<unknown> => ({ _sum: { weight: 0 } })),
-    create: mock(async (args: any) => ({ id: 'sanction-1', ...args.data })),
+    create: mock(async (args: { data: Record<string, unknown> }) => ({ id: 'sanction-1', ...args.data })),
     findFirst: mock(async (): Promise<unknown> => null),
   },
   guildDailyStat: { upsert: mock(async () => ({})) },
@@ -33,6 +33,8 @@ for (const [relativePath, factory] of moduleMocks) {
 }
 
 const { getWarnScore } = await import('../../services/moderation/sanctionService.js');
+
+type ScoreQuery = { where: { type?: string; createdAt?: { gte: Date } } };
 
 function setGuild(config: { warnWeightingEnabled: boolean; warnDecayDays: number | null }) {
   prismaMock.guild.findUnique = mock(async () => config);
@@ -66,7 +68,7 @@ describe('getWarnScore - pondération activée', () => {
     expect(prismaMock.sanction.count).not.toHaveBeenCalled();
 
     // Sans décroissance, aucun filtre de date n'est appliqué
-    const where = (prismaMock.sanction.aggregate.mock.calls[0][0] as any).where;
+    const where = (prismaMock.sanction.aggregate.mock.calls[0][0] as ScoreQuery).where;
     expect(where.type).toBe('WARN');
     expect(where.createdAt).toBeUndefined();
   });
@@ -76,12 +78,12 @@ describe('getWarnScore - pondération activée', () => {
 
     await getWarnScore(guildId, userId);
 
-    const where = (prismaMock.sanction.aggregate.mock.calls[0][0] as any).where;
+    const where = (prismaMock.sanction.aggregate.mock.calls[0][0] as ScoreQuery).where;
     expect(where.createdAt?.gte).toBeInstanceOf(Date);
 
     // La borne doit tomber ~30 jours avant maintenant (tolérance 1 min)
     const expected = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    expect(Math.abs(where.createdAt.gte.getTime() - expected)).toBeLessThan(60_000);
+    expect(Math.abs(where.createdAt!.gte.getTime() - expected)).toBeLessThan(60_000);
   });
 
   test('retourne 0 plutôt que null quand le membre n’a aucun warn vivant', async () => {
@@ -96,7 +98,7 @@ describe('getWarnScore - pondération activée', () => {
 
     await getWarnScore(guildId, userId, [userId, '555555555555555555']);
 
-    const where = (prismaMock.sanction.aggregate.mock.calls[0][0] as any).where;
+    const where = (prismaMock.sanction.aggregate.mock.calls[0][0] as ScoreQuery).where;
     // buildTargetUserWhere passe en mode "in" pour couvrir les alts
     expect(JSON.stringify(where)).toContain('555555555555555555');
   });

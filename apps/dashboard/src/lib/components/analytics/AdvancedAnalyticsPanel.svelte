@@ -16,7 +16,51 @@
     onOpenMember?: (userId: string, name: string) => void;
   } = $props();
 
-  let data: any = $state(null);
+  type Delta = { current: number; previous: number; changePct: number };
+  type DatedRecord = { date: string; value: number } | null;
+  type Member = { userId: string; name: string; avatarUrl: string | null };
+  type Trend = { channelId: string; recent: number; changePct: number };
+  /** Réponses de `advancedAnalyticsService` à plat : chaque bloc du gabarit ne lit que sa section. */
+  type AdvancedData = {
+    // retention
+    cohorts: Array<{ week: string; joined: number; d1: number | null; d7: number | null; d30: number | null }>;
+    returningMembers: number;
+    retentionBySource: Array<{ inviteCode: string; inviterTag: string | null; joined: number; retentionRate: number }>;
+    // activity
+    dau: number;
+    wau: number;
+    mau: number;
+    stickiness: number;
+    engagement: { messagesPerActive: number; voiceShare: number };
+    comparison: Record<'messages' | 'voiceMinutes' | 'joins' | 'leaves' | 'reactions' | 'avgActiveMembers', Delta>;
+    records: Record<'messages' | 'peakVoice' | 'peakOnline', DatedRecord>;
+    // churn
+    churnByTenure: Record<string, number>;
+    atRisk: Array<Member & { activeDays30: number; lastActive: string }>;
+    onboarding: { medianFirstMessageHours: number | null; joined30d: number; completed30d: number; completionRate: number | null };
+    // channels
+    trends: { rising: Trend[]; falling: Trend[] };
+    coActivation: { available: boolean; channels: string[]; matrix: number[][] };
+    // social
+    available: boolean;
+    centrality: Array<Member & { repliesReceived: number; mentionsReceived: number }>;
+    pingReaction: { medianSeconds: number | null; samples: number };
+    // words
+    enabled: boolean;
+    messageLoggingEnabled: boolean;
+    backfill?: { status?: string; processedMessages?: number; totalMessages?: number; error?: string | null };
+    topWords: Array<{ word: string; count: number }>;
+    // moderation
+    pressure: Array<{ week: string; per1000: number; sanctions: number }>;
+    recidivism: { firstWarned: number; recidivists: number; rate: number | null; avgDaysToNext: number | null };
+    moderatorLoad: Array<{ userId: string; tag: string | null; count: number }>;
+    hotHours: Array<{ dow: number; hour: number; count: number }>;
+    accountAgeBuckets: Record<string, number>;
+    toxicSources: Array<{ inviteCode: string; invited: number; sanctioned: number; ratePct: number }>;
+    cleanableBans: number;
+  };
+
+  let data = $state<AdvancedData | null>(null);
   /**
    * Section à laquelle `data` appartient. Indispensable : les $effect s'exécutent
    * après le rendu, donc le template voit d'abord la nouvelle `section` avec les
@@ -27,7 +71,7 @@
   let error = $state('');
   let enablingWords = $state(false);
 
-  const cache = new Map<string, any>();
+  const cache = new Map<string, AdvancedData | null>();
   let requestId = 0;
 
   /** Les données affichables correspondent bien à la section demandée. */
@@ -37,7 +81,7 @@
     const id = ++requestId;
 
     if (cache.has(s)) {
-      data = cache.get(s);
+      data = cache.get(s) ?? null;
       loadedSection = s;
       error = '';
       loading = false;
@@ -63,13 +107,13 @@
   $effect(() => { load(section); });
 
   function channelName(channelId: string): string {
-    const c = dashboardStore.state.discordChannels?.find((ch: any) => ch.id === channelId);
+    const c = dashboardStore.state.discordChannels?.find((ch) => ch.id === channelId);
     return c ? `#${c.name}` : `#${channelId.slice(-4)}`;
   }
 
   /** Nom sans le `#`, pour l'en-tête de la vue détaillée qui l'ajoute déjà. */
   function rawChannelName(channelId: string): string | null {
-    return dashboardStore.state.discordChannels?.find((ch: any) => ch.id === channelId)?.name ?? null;
+    return dashboardStore.state.discordChannels?.find((ch) => ch.id === channelId)?.name ?? null;
   }
 
   /**
@@ -635,7 +679,7 @@
           <EmptyState icon="gavel" title={m.an_adv_pressure_empty()} reason="accumulating" />
         {:else}
           {@const last = data.pressure.at(-1)}
-          {@const maxP = Math.max(0.01, ...data.pressure.map((p: any) => p.per1000))}
+          {@const maxP = Math.max(0.01, ...data.pressure.map((p) => p.per1000))}
           <p class="text-3xl font-bold text-on-surface">{last.per1000}</p>
           <p class="text-xs text-on-surface-variant mt-1 mb-3">{m.an_adv_pressure_current()}</p>
           <div class="flex items-end gap-1 h-12">
@@ -708,7 +752,7 @@
             <EmptyState icon="check" title={m.an_adv_toxic_empty()} reason="all-clear" />
           {:else}
             <div class="divide-y divide-outline-variant/40">
-              {#each data.toxicSources.filter((t: any) => t.sanctioned > 0) as t}
+              {#each data.toxicSources.filter((t) => t.sanctioned > 0) as t}
                 {@const clickable = isKnownInvite(t.inviteCode)}
                 <button
                   type="button"
@@ -732,8 +776,8 @@
     </div>
 
     <SectionCard title={m.an_adv_hot_hours_title()} description={m.an_adv_hot_hours_desc()} icon="Fire" flush>
-      {@const maxHot = Math.max(1, ...data.hotHours.map((h: any) => h.count))}
-      {@const hotMap = new Map<string, number>(data.hotHours.map((h: any) => [`${h.dow}-${h.hour}`, Number(h.count)]))}
+      {@const maxHot = Math.max(1, ...data.hotHours.map((h) => h.count))}
+      {@const hotMap = new Map<string, number>(data.hotHours.map((h) => [`${h.dow}-${h.hour}`, Number(h.count)]))}
       <div class="overflow-x-auto p-5">
         <div class="min-w-150">
           <div class="grid gap-0.5" style="grid-template-columns: 2.5rem repeat(24, 1fr)">

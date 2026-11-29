@@ -17,7 +17,27 @@
   }
   const { userId }: Props = $props();
 
-  let profile: any = $state(null);
+  /** Réponse de GET /api/public/profile/:userId ; les champs masqués d'un profil privé sont nuls. */
+  type PublicProfileData = {
+    userId: string;
+    username: string | null;
+    displayName: string | null;
+    avatar: string | null;
+    banner: string | null;
+    bio: string | null;
+    isPrivate: boolean;
+    roles?: { name: string }[];
+    accountCreatedAt: string | null;
+    guildJoinedAt: string | null;
+    lastSeenAt: string | null;
+    messageCount: number | null;
+    voiceTimeSeconds: number | null;
+    eventParticipations?: { title: string; type: string; date: string; score: number }[];
+    boostingSince?: string | null;
+    boost?: { boostingSince?: string | null; totalDays?: number | null } | null;
+  };
+
+  let profile = $state<PublicProfileData | null>(null);
   let loading = $state(true);
   let error = $state('');
 

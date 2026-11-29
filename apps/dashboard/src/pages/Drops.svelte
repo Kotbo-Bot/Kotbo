@@ -4,7 +4,6 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { fade } from 'svelte/transition';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
-  import { authStore } from '../lib/stores/auth.svelte';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
@@ -231,12 +230,12 @@
   let abandonedClaims = $state(0);
   /** Gabarits de l'annonce, dans la langue du serveur. `null` tant que la route n'a pas répondu. */
   let announcement = $state<DropAnnouncementLabels | null>(null);
-  let availableChannels = $state<any[]>([]);
+  let availableChannels = $state<Array<{ id: string; name: string; type?: string }>>([]);
 
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
   /** Module absent de la liste = actif, même lecture que ModulePage. */
   function moduleEntry(key: string) {
-    return ((dashboardStore.state.modules as any[]) ?? []).find((mod) => mod.id === key);
+    return ((dashboardStore.state.modules as Array<{ id: string; status: string; name?: string }>) ?? []).find((mod) => mod.id === key);
   }
 
   function isModuleActive(key: string): boolean {
@@ -664,7 +663,7 @@
       // des objets qui peuvent tomber n'aurait rien à proposer.
       const [items, economy] = await Promise.all([fetchRpgItems(), fetchEconomyConfig()]);
       if (items?.items) {
-        availableItems = items.items.map((item: any) => ({ id: item.id, name: item.name, emoji: item.emoji, rarity: item.rarity ?? 'COMMON' }));
+        availableItems = items.items.map((item: { id: string; name: string; emoji: string; rarity?: string | null }) => ({ id: item.id, name: item.name, emoji: item.emoji, rarity: item.rarity ?? 'COMMON' }));
       }
       if (economy?.config) {
         rpgEnabled = Boolean(economy.config.enabled && economy.config.rpgEnabled);

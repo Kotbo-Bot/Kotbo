@@ -10,6 +10,7 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import { dashboardFetch } from '../../api';
   import { dateLocale, m } from '../../i18n';
+  import { errorMessage } from '@kotbo/shared';
   import { toast } from '../../stores/toast.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { useUnsavedChanges } from '../../useUnsavedChanges.svelte';
@@ -113,8 +114,8 @@
       saved = clone(form);
       await onsaved();
       return true;
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_save_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_save_failed());
       return false;
     }
   }
@@ -139,8 +140,8 @@
       accessReviewedAt = data.accessReviewedAt;
       onreviewed();
       toast.success(m.toast_wb_review_confirmed());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_save_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_save_failed());
     } finally {
       confirmingReview = false;
     }

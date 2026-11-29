@@ -1118,7 +1118,7 @@
           {#if execHasMore}
             <button
               type="button"
-              onclick={() => loadExecutions(true).catch((e: any) => toast.error(e?.message || m.wf_error()))}
+              onclick={() => loadExecutions(true).catch((e: unknown) => toast.error(errorMessage(e) || m.wf_error()))}
               disabled={execLoading}
               class="w-full px-3 py-2 rounded-xl text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors disabled:opacity-50"
             >{m.wf_exec_load_more()}</button>

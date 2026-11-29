@@ -26,13 +26,16 @@ const row = (over: Partial<PresetRow> = {}): PresetRow => ({
   ...over,
 });
 
+type PresetFindArgs = { where?: { name?: { equals?: string }; id?: string | { not?: string } } };
+
 const mockDb = {
   giveawayConfigPreset: {
     findMany: mock(() => Promise.resolve(rows)),
-    findFirst: mock((args?: any) => {
+    findFirst: mock((args?: PresetFindArgs) => {
       const name = args?.where?.name?.equals;
-      const exceptId = args?.where?.id?.not;
-      const id = typeof args?.where?.id === 'string' ? args.where.id : null;
+      const idFilter = args?.where?.id;
+      const exceptId = typeof idFilter === 'object' ? idFilter.not : undefined;
+      const id = typeof idFilter === 'string' ? idFilter : null;
       const found = rows.find((entry) => (
         (id === null || entry.id === id)
         && (!name || entry.name.toLowerCase() === String(name).toLowerCase())
@@ -40,15 +43,15 @@ const mockDb = {
       ));
       return Promise.resolve(found ?? null);
     }),
-    create: mock((args: any) => {
+    create: mock((args: { data: Partial<PresetRow> }) => {
       created = args.data;
       return Promise.resolve(row({ ...args.data, id: 'new' }));
     }),
-    update: mock((args: any) => {
+    update: mock((args: { data: Partial<PresetRow>; where: { id: string } }) => {
       updated = args.data;
       return Promise.resolve(row({ ...args.data, id: args.where.id }));
     }),
-    deleteMany: mock((args: any) => Promise.resolve({
+    deleteMany: mock((args: { where: { id: string; guildId: string } }) => Promise.resolve({
       count: rows.filter((entry) => entry.id === args.where.id && entry.guildId === args.where.guildId).length,
     })),
   },

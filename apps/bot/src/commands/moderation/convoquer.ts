@@ -13,13 +13,17 @@ import { EXPIRY_ACTIONS, type ExpiryAction } from '../../services/moderation/con
 
 const meta = getCommandMetadata('b1_convoc');
 
-const localized = (key: string) => ({
-  en: (m as any)[key]({}, { locale: 'en' }) as string,
-  fr: (m as any)[key]({}, { locale: 'fr' }) as string,
+type ConvocKey =
+  | `b1_convoc_opt_${'membre' | 'raison' | 'delai' | 'expiration' | 'salon_attente'}`
+  | `b1_convoc_expiry_${Lowercase<ExpiryAction>}`;
+
+const localized = (key: ConvocKey) => ({
+  en: m[key]({}, { locale: 'en' }),
+  fr: m[key]({}, { locale: 'fr' }),
 });
 
 const expiryChoice = (action: ExpiryAction) => {
-  const label = localized(`b1_convoc_expiry_${action.toLowerCase()}`);
+  const label = localized(`b1_convoc_expiry_${action.toLowerCase() as Lowercase<ExpiryAction>}`);
   return { name: label.en, name_localizations: { fr: label.fr }, value: action };
 };
 

@@ -288,7 +288,7 @@
               </Field>
               {#if config.autoAction === 'DELETE_AND_WARN'}
                 <Field label={m.aegis_warn_weight()} hint={m.aegis_warn_weight_hint()}>
-                  {#snippet children(id, describedBy)}
+                  {#snippet children(_id, describedBy)}
                     <FilterPills {describedBy}
                       label={m.aegis_warn_weight()}
                       options={[
@@ -381,7 +381,7 @@
                 <li><Papicon icon="database" size={14} class="shrink-0 mt-0.5 text-on-surface-variant" /><span>{m.aegis_privacy_kept()}</span></li>
               </ul>
               <Field label={m.aegis_training_label()} hint={m.aegis_training_desc()}>
-                {#snippet children(id, describedBy)}
+                {#snippet children(_id, describedBy)}
                   <FilterPills {describedBy}
                     label={m.aegis_training_label()}
                     options={[
