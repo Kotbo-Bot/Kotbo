@@ -15,6 +15,7 @@ import {
   EmbedBuilder,
   MessageFlags,
   ModalBuilder,
+  LabelBuilder,
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -270,16 +271,12 @@ export async function handleShopButton(client: Client, customId: string, interac
     const offer = await prisma.shopOffer.findFirst({ where: { id: offerId, guildId: interaction.guild.id }, select: { name: true, kind: true } });
     if (!offer) return;
     const modal = new ModalBuilder().setCustomId(`shop:order:${offerId}`).setTitle(m.shop_cmd_modal_title({ name: offer.name }, o).slice(0, 45));
-    modal.addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('code').setLabel(m.shop_cmd_modal_code({}, o)).setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(32),
-      ),
+    modal.addLabelComponents(
+      new LabelBuilder().setLabel(m.shop_cmd_modal_code({}, o)).setTextInputComponent(new TextInputBuilder().setCustomId('code').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(32)),
     );
     if (offer.kind === 'CUSTOM') {
-      modal.addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-          new TextInputBuilder().setCustomId('note').setLabel(m.site_shop_note_label({}, o).slice(0, 45)).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(500),
-        ),
+      modal.addLabelComponents(
+        new LabelBuilder().setLabel(m.site_shop_note_label({}, o).slice(0, 45)).setTextInputComponent(new TextInputBuilder().setCustomId('note').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(500)),
       );
     }
     await interaction.showModal(modal);

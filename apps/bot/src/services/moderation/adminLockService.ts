@@ -20,6 +20,7 @@ import { type GuildMember,
   Events,
   MessageFlags,
   ModalBuilder,
+  LabelBuilder,
   PermissionsBitField,
   TextInputBuilder,
   TextInputStyle,
@@ -349,13 +350,12 @@ export async function handleAdminLockButton(client: Client, customId: string, in
     .setCustomId('adminlock_input')
     .setStyle(TextInputStyle.Paragraph)
     .setMaxLength(500)
-    .setLabel(action === 'approve' ? 'Note (optionnelle)' : 'Raison du rejet')
     .setRequired(action === 'reject');
 
   const modal = new ModalBuilder()
     .setCustomId(`adminlock_modal:${action}:${requestId}`)
     .setTitle(action === 'approve' ? 'Approuver la demande' : 'Rejeter la demande')
-    .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+    .addLabelComponents(new LabelBuilder().setLabel(action === 'approve' ? 'Note (optionnelle)' : 'Raison du rejet').setTextInputComponent(input));
 
   await interaction.showModal(modal);
 }

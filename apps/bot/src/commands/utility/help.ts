@@ -1,6 +1,6 @@
 import { isModulePaused } from '@kotbo/contracts';
 import type { SlashCommandDefinition } from '../../commands.js';
-import { ApplicationCommandOptionType, MessageFlags, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, PermissionsBitField, ModalBuilder, TextInputBuilder, TextInputStyle, type AutocompleteInteraction, type ChatInputCommandInteraction, type ButtonInteraction, type AnySelectMenuInteraction, type ModalSubmitInteraction } from 'discord.js';
+import { ApplicationCommandOptionType, MessageFlags, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, PermissionsBitField, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, type AutocompleteInteraction, type ChatInputCommandInteraction, type ButtonInteraction, type AnySelectMenuInteraction, type ModalSubmitInteraction } from 'discord.js';
 import { COLORS_RAW, kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { getEffectiveLocale, getCommandMetadata, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
@@ -330,12 +330,11 @@ export async function handleHelpInteraction(
       const modal = new ModalBuilder().setCustomId('help_search_modal').setTitle(m.help_search_modal_title({}, { locale }));
       const input = new TextInputBuilder()
         .setCustomId('command_name')
-        .setLabel(m.help_search_input_label({}, { locale }))
         .setStyle(TextInputStyle.Short)
         .setPlaceholder(m.help_search_input_placeholder({}, { locale }))
         .setRequired(true)
         .setMaxLength(32);
-      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+      modal.addLabelComponents(new LabelBuilder().setLabel(m.help_search_input_label({}, { locale })).setTextInputComponent(input));
       await interaction.showModal(modal);
       return;
     }

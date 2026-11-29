@@ -3,9 +3,9 @@ import {
   ApplicationCommandType,
   SlashCommandBuilder,
   ModalBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
-  ActionRowBuilder,
   EmbedBuilder,
   MessageFlags,
   type ChatInputCommandInteraction,
@@ -122,13 +122,12 @@ async function executeContext(interaction: UserContextMenuCommandInteraction): P
 
   const reasonInput = new TextInputBuilder()
     .setCustomId('raison')
-    .setLabel(m.b5_signal_modal_label({}, { locale }))
     .setStyle(TextInputStyle.Paragraph)
     .setPlaceholder(m.b5_signal_modal_placeholder({}, { locale }))
     .setRequired(true)
     .setMaxLength(1000);
 
-  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput));
+  modal.addLabelComponents(new LabelBuilder().setLabel(m.b5_signal_modal_label({}, { locale })).setTextInputComponent(reasonInput));
 
   await interaction.showModal(modal);
 }

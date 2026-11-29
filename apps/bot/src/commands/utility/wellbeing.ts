@@ -5,6 +5,7 @@ import {
   ButtonStyle,
   MessageFlags,
   ModalBuilder,
+  LabelBuilder,
   SlashCommandBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -77,15 +78,12 @@ async function showReportModal(interaction: ChatInputCommandInteraction | Button
   const modal = new ModalBuilder()
     .setCustomId(`${REPORT_MODAL_PREFIX}${anonymous ? '1' : '0'}`)
     .setTitle(anonymous ? m.wbc_modal_title_anonymous({}, { locale }) : m.wbc_modal_title({}, { locale }))
-    .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
-      new TextInputBuilder()
-        .setCustomId('message')
-        .setLabel(m.wbc_modal_label({}, { locale }))
-        .setPlaceholder(m.wbc_modal_ph({}, { locale }))
-        .setStyle(TextInputStyle.Paragraph)
-        .setRequired(true)
-        .setMaxLength(REPORT_MAX_LENGTH),
-    ));
+    .addLabelComponents(new LabelBuilder().setLabel(m.wbc_modal_label({}, { locale })).setTextInputComponent(new TextInputBuilder()
+      .setCustomId('message')
+      .setPlaceholder(m.wbc_modal_ph({}, { locale }))
+      .setStyle(TextInputStyle.Paragraph)
+      .setRequired(true)
+      .setMaxLength(REPORT_MAX_LENGTH)));
   await interaction.showModal(modal);
 }
 

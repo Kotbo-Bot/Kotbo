@@ -10,6 +10,7 @@ import {
   MediaGalleryItemBuilder,
   MessageFlags,
   ModalBuilder,
+  LabelBuilder,
   PermissionFlagsBits,
   SectionBuilder,
   SeparatorBuilder,
@@ -3376,7 +3377,6 @@ function buildGuildEditModal(ownerId: string, locale: Locale, current: { name: s
 
   const nameInput = new TextInputBuilder()
     .setCustomId('nom')
-    .setLabel(m.rpg_guild_edit_field_name({}, { locale }))
     .setStyle(TextInputStyle.Short)
     .setMinLength(RPG_GUILD_NAME_MIN)
     .setMaxLength(RPG_GUILD_NAME_MAX)
@@ -3385,7 +3385,6 @@ function buildGuildEditModal(ownerId: string, locale: Locale, current: { name: s
 
   const emojiInput = new TextInputBuilder()
     .setCustomId('embleme')
-    .setLabel(m.rpg_guild_edit_field_emoji({}, { locale }))
     .setStyle(TextInputStyle.Short)
     .setMaxLength(16)
     .setValue(current.emoji)
@@ -3393,16 +3392,15 @@ function buildGuildEditModal(ownerId: string, locale: Locale, current: { name: s
 
   const descriptionInput = new TextInputBuilder()
     .setCustomId('description')
-    .setLabel(m.rpg_guild_edit_field_description({}, { locale }))
     .setStyle(TextInputStyle.Paragraph)
     .setMaxLength(RPG_GUILD_DESCRIPTION_MAX)
     .setValue(current.description ?? '')
     .setRequired(false);
 
-  modal.addComponents(
-    new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(emojiInput),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(descriptionInput),
+  modal.addLabelComponents(
+    new LabelBuilder().setLabel(m.rpg_guild_edit_field_name({}, { locale })).setTextInputComponent(nameInput),
+    new LabelBuilder().setLabel(m.rpg_guild_edit_field_emoji({}, { locale })).setTextInputComponent(emojiInput),
+    new LabelBuilder().setLabel(m.rpg_guild_edit_field_description({}, { locale })).setTextInputComponent(descriptionInput),
   );
 
   return modal;
@@ -3634,26 +3632,26 @@ async function handleGuildLeaveConfirm(interaction: ButtonInteraction, guildId: 
 
 function buildGuildCreateModal(ownerId: string, locale: Locale): ModalBuilder {
   const modal = new ModalBuilder().setCustomId(`rpg:guildcreatesubmit:${ownerId}`).setTitle(m.rpg_hub_guild_create_modal_title({}, { locale }));
-  const nameInput = new TextInputBuilder().setCustomId('nom').setLabel(m.rpg_hub_guild_field_name({}, { locale })).setStyle(TextInputStyle.Short).setMaxLength(32).setRequired(true);
-  const descInput = new TextInputBuilder().setCustomId('description').setLabel(m.rpg_hub_guild_field_desc({}, { locale })).setStyle(TextInputStyle.Paragraph).setMaxLength(256).setRequired(false);
-  modal.addComponents(
-    new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(descInput),
+  const nameInput = new TextInputBuilder().setCustomId('nom').setStyle(TextInputStyle.Short).setMaxLength(32).setRequired(true);
+  const descInput = new TextInputBuilder().setCustomId('description').setStyle(TextInputStyle.Paragraph).setMaxLength(256).setRequired(false);
+  modal.addLabelComponents(
+    new LabelBuilder().setLabel(m.rpg_hub_guild_field_name({}, { locale })).setTextInputComponent(nameInput),
+    new LabelBuilder().setLabel(m.rpg_hub_guild_field_desc({}, { locale })).setTextInputComponent(descInput),
   );
   return modal;
 }
 
 function buildGuildJoinModal(ownerId: string, locale: Locale): ModalBuilder {
   const modal = new ModalBuilder().setCustomId(`rpg:guildjoinsubmit:${ownerId}`).setTitle(m.rpg_hub_guild_join_modal_title({}, { locale }));
-  const nameInput = new TextInputBuilder().setCustomId('nom').setLabel(m.rpg_hub_guild_field_name({}, { locale })).setStyle(TextInputStyle.Short).setRequired(true);
-  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput));
+  const nameInput = new TextInputBuilder().setCustomId('nom').setStyle(TextInputStyle.Short).setRequired(true);
+  modal.addLabelComponents(new LabelBuilder().setLabel(m.rpg_hub_guild_field_name({}, { locale })).setTextInputComponent(nameInput));
   return modal;
 }
 
 function buildGuildDepositModal(ownerId: string, locale: Locale): ModalBuilder {
   const modal = new ModalBuilder().setCustomId(`rpg:guilddepositsubmit:${ownerId}`).setTitle(m.rpg_hub_guild_deposit_modal_title({}, { locale }));
-  const amountInput = new TextInputBuilder().setCustomId('montant').setLabel(m.rpg_hub_guild_field_amount({}, { locale })).setStyle(TextInputStyle.Short).setRequired(true);
-  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(amountInput));
+  const amountInput = new TextInputBuilder().setCustomId('montant').setStyle(TextInputStyle.Short).setRequired(true);
+  modal.addLabelComponents(new LabelBuilder().setLabel(m.rpg_hub_guild_field_amount({}, { locale })).setTextInputComponent(amountInput));
   return modal;
 }
 
@@ -6501,14 +6499,11 @@ function buildPayAmountModal(ownerId: string, recipientId: string, recipientName
   return new ModalBuilder()
     .setCustomId(`rpg:paysubmit:${ownerId}:${recipientId}`)
     .setTitle(truncate(m.rpg_pay_amount_title({ name: recipientName }, { locale }), 45))
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('montant')
-          .setLabel(m.rpg_hub_pay_field_amount({}, { locale }))
-          .setStyle(TextInputStyle.Short)
-          .setRequired(true),
-      ),
+    .addLabelComponents(
+      new LabelBuilder().setLabel(m.rpg_hub_pay_field_amount({}, { locale })).setTextInputComponent(new TextInputBuilder()
+        .setCustomId('montant')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true)),
     );
 }
 
@@ -6579,8 +6574,8 @@ async function handlePaySubmit(
 
 function buildSellModal(ownerId: string, locale: Locale): ModalBuilder {
   const modal = new ModalBuilder().setCustomId(`rpg:sellsubmit:${ownerId}`).setTitle(m.rpg_hub_sell_modal_title({}, { locale }));
-  const itemInput = new TextInputBuilder().setCustomId('objet').setLabel(m.rpg_hub_sell_field_item({}, { locale })).setStyle(TextInputStyle.Short).setRequired(true);
-  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(itemInput));
+  const itemInput = new TextInputBuilder().setCustomId('objet').setStyle(TextInputStyle.Short).setRequired(true);
+  modal.addLabelComponents(new LabelBuilder().setLabel(m.rpg_hub_sell_field_item({}, { locale })).setTextInputComponent(itemInput));
   return modal;
 }
 
@@ -6654,22 +6649,22 @@ async function buildAdminView(ownerId: string, locale: Locale): Promise<PanelVie
 
 function buildAdminSetModal(ownerId: string, stat: AdminStat, locale: Locale): ModalBuilder {
   const modal = new ModalBuilder().setCustomId(`rpg:adminsetsubmit:${ownerId}:${stat}`).setTitle(m.rpg_hub_admin_set_modal_title({ stat }, { locale }));
-  const memberInput = new TextInputBuilder().setCustomId('membre').setLabel(m.rpg_hub_admin_field_member({}, { locale })).setStyle(TextInputStyle.Short).setPlaceholder('@membre ou ID').setRequired(true);
-  const valueInput = new TextInputBuilder().setCustomId('valeur').setLabel(m.rpg_hub_admin_field_value({}, { locale })).setStyle(TextInputStyle.Short).setRequired(true);
-  modal.addComponents(
-    new ActionRowBuilder<TextInputBuilder>().addComponents(memberInput),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(valueInput),
+  const memberInput = new TextInputBuilder().setCustomId('membre').setStyle(TextInputStyle.Short).setPlaceholder('@membre ou ID').setRequired(true);
+  const valueInput = new TextInputBuilder().setCustomId('valeur').setStyle(TextInputStyle.Short).setRequired(true);
+  modal.addLabelComponents(
+    new LabelBuilder().setLabel(m.rpg_hub_admin_field_member({}, { locale })).setTextInputComponent(memberInput),
+    new LabelBuilder().setLabel(m.rpg_hub_admin_field_value({}, { locale })).setTextInputComponent(valueInput),
   );
   return modal;
 }
 
 function buildAdminDropModal(ownerId: string, locale: Locale): ModalBuilder {
   const modal = new ModalBuilder().setCustomId(`rpg:admindropsubmit:${ownerId}`).setTitle(m.rpg_hub_admin_drop_modal_title({}, { locale }));
-  const typeInput = new TextInputBuilder().setCustomId('type').setLabel(m.rpg_hub_admin_drop_field_type({}, { locale })).setStyle(TextInputStyle.Short).setPlaceholder('COINS ou XP').setRequired(true);
-  const amountInput = new TextInputBuilder().setCustomId('montant').setLabel(m.rpg_hub_admin_drop_field_amount({}, { locale })).setStyle(TextInputStyle.Short).setRequired(true);
-  modal.addComponents(
-    new ActionRowBuilder<TextInputBuilder>().addComponents(typeInput),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(amountInput),
+  const typeInput = new TextInputBuilder().setCustomId('type').setStyle(TextInputStyle.Short).setPlaceholder('COINS ou XP').setRequired(true);
+  const amountInput = new TextInputBuilder().setCustomId('montant').setStyle(TextInputStyle.Short).setRequired(true);
+  modal.addLabelComponents(
+    new LabelBuilder().setLabel(m.rpg_hub_admin_drop_field_type({}, { locale })).setTextInputComponent(typeInput),
+    new LabelBuilder().setLabel(m.rpg_hub_admin_drop_field_amount({}, { locale })).setTextInputComponent(amountInput),
   );
   return modal;
 }
