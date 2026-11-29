@@ -1,8 +1,8 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import {
-  ActionRowBuilder,
   MessageFlags,
   ModalBuilder,
+  LabelBuilder,
   SlashCommandBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -62,13 +62,12 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
   const reasonInput = new TextInputBuilder()
     .setCustomId('reason')
-    .setLabel(m.b2_demission_modal_label({}, { locale }))
     .setStyle(TextInputStyle.Paragraph)
     .setPlaceholder(m.b2_demission_modal_placeholder({}, { locale }))
     .setRequired(true)
     .setMaxLength(500);
 
-  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput));
+  modal.addLabelComponents(new LabelBuilder().setLabel(m.b2_demission_modal_label({}, { locale })).setTextInputComponent(reasonInput));
   await interaction.showModal(modal);
 }
 

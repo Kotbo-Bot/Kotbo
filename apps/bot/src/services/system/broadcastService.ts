@@ -9,7 +9,7 @@
  */
 import type { ButtonInteraction, Client, ModalSubmitInteraction } from 'discord.js';
 import {
-  ActionRowBuilder, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder,
+  ActionRowBuilder, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, LabelBuilder,
   PermissionFlagsBits, Routes, TextInputBuilder, TextInputStyle, WebhookType,
   type ColorResolvable,
 } from 'discord.js';
@@ -338,15 +338,12 @@ export async function handleBroadcastFeedbackButton(interaction: ButtonInteracti
   const modal = new ModalBuilder()
     .setCustomId(`${FEEDBACK_MODAL_PREFIX}${broadcastId}`)
     .setTitle(broadcast.title.slice(0, 45))
-    .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
-      new TextInputBuilder()
-        .setCustomId('content')
-        .setLabel('Ton retour')
-        .setStyle(TextInputStyle.Paragraph)
-        .setMinLength(5)
-        .setMaxLength(1500)
-        .setRequired(true),
-    ));
+    .addLabelComponents(new LabelBuilder().setLabel('Ton retour').setTextInputComponent(new TextInputBuilder()
+      .setCustomId('content')
+      .setStyle(TextInputStyle.Paragraph)
+      .setMinLength(5)
+      .setMaxLength(1500)
+      .setRequired(true)));
   await interaction.showModal(modal);
 }
 

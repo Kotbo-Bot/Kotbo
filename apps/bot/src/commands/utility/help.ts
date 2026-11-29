@@ -1,9 +1,9 @@
 import { isModulePaused } from '@kotbo/contracts';
 import type { SlashCommandDefinition } from '../../commands.js';
-import { ApplicationCommandOptionType, MessageFlags, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, PermissionsBitField, ModalBuilder, TextInputBuilder, TextInputStyle, type AutocompleteInteraction, type ChatInputCommandInteraction, type ButtonInteraction, type AnySelectMenuInteraction, type ModalSubmitInteraction } from 'discord.js';
+import { ApplicationCommandOptionType, MessageFlags, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, PermissionsBitField, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, type AutocompleteInteraction, type ChatInputCommandInteraction, type ButtonInteraction, type AnySelectMenuInteraction, type ModalSubmitInteraction } from 'discord.js';
 import { COLORS_RAW, kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
-import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
 import { ContainerChild, separator, v2Message } from '@arcscord/components';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -36,11 +36,11 @@ const CATEGORY_META: Record<CategoryId, { emoji: string }> = {
 };
 
 function categoryLabel(id: CategoryId, locale: Locale) {
-  return (m as any)[`help_category_${id}`]({}, { locale }) as string;
+  return m[`help_category_${id}`]({}, { locale });
 }
 
 function categoryDesc(id: CategoryId, locale: Locale) {
-  return (m as any)[`help_category_${id}_desc`]({}, { locale }) as string;
+  return m[`help_category_${id}_desc`]({}, { locale });
 }
 
 const CATEGORY_COLORS: Record<CategoryId, number> = {
@@ -51,7 +51,7 @@ const CATEGORY_COLORS: Record<CategoryId, number> = {
   fun: COLORS_RAW.info,
 };
 
-const OPTION_TYPE_KEY: Record<number, string> = {
+const OPTION_TYPE_KEY: Record<number, PlainMessageKey> = {
   [ApplicationCommandOptionType.Subcommand]: 'help_opt_subcommand',
   [ApplicationCommandOptionType.SubcommandGroup]: 'help_opt_group',
   [ApplicationCommandOptionType.String]: 'help_opt_string',
@@ -67,7 +67,7 @@ const OPTION_TYPE_KEY: Record<number, string> = {
 
 function optionTypeLabel(type: number, locale: Locale) {
   const key = OPTION_TYPE_KEY[type] ?? 'help_opt_default';
-  return (m as any)[key]({}, { locale }) as string;
+  return plainMessage(key)({}, { locale });
 }
 
 let cachedCommands: SlashCommandDefinition[] | null = null;
@@ -330,12 +330,11 @@ export async function handleHelpInteraction(
       const modal = new ModalBuilder().setCustomId('help_search_modal').setTitle(m.help_search_modal_title({}, { locale }));
       const input = new TextInputBuilder()
         .setCustomId('command_name')
-        .setLabel(m.help_search_input_label({}, { locale }))
         .setStyle(TextInputStyle.Short)
         .setPlaceholder(m.help_search_input_placeholder({}, { locale }))
         .setRequired(true)
         .setMaxLength(32);
-      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+      modal.addLabelComponents(new LabelBuilder().setLabel(m.help_search_input_label({}, { locale })).setTextInputComponent(input));
       await interaction.showModal(modal);
       return;
     }

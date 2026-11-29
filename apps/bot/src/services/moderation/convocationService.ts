@@ -16,6 +16,7 @@ import {
   EmbedBuilder,
   MessageFlags,
   ModalBuilder,
+  LabelBuilder,
   PermissionFlagsBits,
   TextInputBuilder,
   TextInputStyle,
@@ -197,15 +198,12 @@ export async function handleConvocationButton(interaction: ButtonInteraction): P
       await interaction.showModal(new ModalBuilder()
         .setCustomId(`modal:convoc:propose:${conv.id}`)
         .setTitle('Proposer une date')
-        .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
-          new TextInputBuilder()
-            .setCustomId('slot')
-            .setLabel('Jour et heure proposés')
-            .setPlaceholder('Mercredi 28 octobre, 18 h')
-            .setStyle(TextInputStyle.Short)
-            .setMaxLength(200)
-            .setRequired(true),
-        )));
+        .addLabelComponents(new LabelBuilder().setLabel('Jour et heure proposés').setTextInputComponent(new TextInputBuilder()
+          .setCustomId('slot')
+          .setPlaceholder('Mercredi 28 octobre, 18 h')
+          .setStyle(TextInputStyle.Short)
+          .setMaxLength(200)
+          .setRequired(true))));
       return;
     }
     await markAnswered(conv.id);

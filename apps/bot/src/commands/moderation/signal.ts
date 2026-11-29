@@ -3,9 +3,9 @@ import {
   ApplicationCommandType,
   SlashCommandBuilder,
   ModalBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
-  ActionRowBuilder,
   EmbedBuilder,
   MessageFlags,
   type ChatInputCommandInteraction,
@@ -13,7 +13,7 @@ import {
   type Client,
   type User
 } from 'discord.js';
-import type { SlashCommandDefinition, ContextCommandDefinition } from '../../commands.js';
+import type { SlashCommandDefinition, UserContextCommandDefinition } from '../../commands.js';
 import { errorEmbed, successEmbed, COLORS } from '../../utils/embeds.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -122,16 +122,15 @@ async function executeContext(interaction: UserContextMenuCommandInteraction): P
 
   const reasonInput = new TextInputBuilder()
     .setCustomId('raison')
-    .setLabel(m.b5_signal_modal_label({}, { locale }))
     .setStyle(TextInputStyle.Paragraph)
     .setPlaceholder(m.b5_signal_modal_placeholder({}, { locale }))
     .setRequired(true)
     .setMaxLength(1000);
 
-  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput));
+  modal.addLabelComponents(new LabelBuilder().setLabel(m.b5_signal_modal_label({}, { locale })).setTextInputComponent(reasonInput));
 
   await interaction.showModal(modal);
 }
 
 export const signalCommand = { data, execute: executeSlash } satisfies SlashCommandDefinition;
-export const signalContextCommand = { data: contextData, execute: executeContext } satisfies ContextCommandDefinition;
+export const signalContextCommand = { data: contextData, execute: executeContext } satisfies UserContextCommandDefinition;

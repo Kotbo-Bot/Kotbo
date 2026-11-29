@@ -128,8 +128,9 @@ import {
   commands as slashCommandDefinitions,
   contextCommands as contextCommandDefinitions,
   getCommandModuleKey,
-  type ContextCommandDefinition,
   type SlashCommandDefinition,
+  type UserContextCommandDefinition,
+  type MessageContextCommandDefinition,
 } from './commands.js';
 import { getModuleDefinition, getModuleForCustomId } from '@kotbo/contracts';
 import { isModuleEnabled } from './services/core/moduleGate.js';
@@ -311,12 +312,12 @@ slashCommandDefinitions.forEach((cmd) => {
 
 // Discord autorise un menu User et un menu Message à porter le même nom : les
 // deux types doivent donc être indexés séparément, sinon l'un écrase l'autre.
-const userContextCommands = new Collection<string, ContextCommandDefinition>();
-const messageContextCommands = new Collection<string, ContextCommandDefinition>();
+const userContextCommands = new Collection<string, UserContextCommandDefinition>();
+const messageContextCommands = new Collection<string, MessageContextCommandDefinition>();
 contextCommandDefinitions.forEach((cmd) => {
   const { type } = cmd.data.toJSON() as { type?: number };
-  if (type === ApplicationCommandType.Message) messageContextCommands.set(cmd.data.name, cmd);
-  else userContextCommands.set(cmd.data.name, cmd);
+  if (type === ApplicationCommandType.Message) messageContextCommands.set(cmd.data.name, cmd as MessageContextCommandDefinition);
+  else userContextCommands.set(cmd.data.name, cmd as UserContextCommandDefinition);
 });
 
 async function enforceCommandAccess(interaction: ChatInputCommandInteraction): Promise<boolean> {
@@ -1034,7 +1035,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             details: `Commande de menu contextuel "${interaction.commandName}" exécutée sur l'utilisateur <@${interaction.targetId}> (${interaction.targetId}).`,
           });
         }
-        await (cmd.execute as any)(interaction);
+        await cmd.execute(interaction);
       }
     }
 
@@ -1053,7 +1054,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             details: `Commande de menu contextuel de message "${interaction.commandName}" exécutée sur le message ${interaction.targetId}.`,
           });
         }
-        await (cmd.execute as any)(interaction);
+        await cmd.execute(interaction);
       }
     }
 

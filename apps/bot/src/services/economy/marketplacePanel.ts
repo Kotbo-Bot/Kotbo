@@ -16,6 +16,7 @@ import {
   ButtonStyle,
   ContainerBuilder,
   ModalBuilder,
+  LabelBuilder,
   SectionBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
@@ -568,36 +569,29 @@ async function openSellModal(
 
   const priceInput = new TextInputBuilder()
     .setCustomId('prix')
-    .setLabel(truncate(auction ? m.mkt_modal_start_price({}, { locale }) : m.mkt_modal_unit_price({}, { locale }), 45))
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
     .setMaxLength(12)
     .setValue(String(suggested.unitPrice));
-  const rows = [new ActionRowBuilder<TextInputBuilder>().addComponents(priceInput)];
+  const rows = [new LabelBuilder().setLabel(truncate(auction ? m.mkt_modal_start_price({}, { locale }) : m.mkt_modal_unit_price({}, { locale }), 45)).setTextInputComponent(priceInput)];
 
   // Un exemplaire forgé se vend seul : lui demander une quantité serait proposer l'impossible.
   if (!copy.instanceId && copy.available > 1) {
-    rows.push(new ActionRowBuilder<TextInputBuilder>().addComponents(
-      new TextInputBuilder()
-        .setCustomId('quantite')
-        .setLabel(truncate(m.mkt_modal_quantity({ max: copy.available }, { locale }), 45))
-        .setStyle(TextInputStyle.Short)
-        .setRequired(true)
-        .setMaxLength(6)
-        .setValue('1'),
-    ));
-  }
-  rows.push(new ActionRowBuilder<TextInputBuilder>().addComponents(
-    new TextInputBuilder()
-      .setCustomId('duree')
-      .setLabel(truncate(m.mkt_modal_duration({ max: LISTING_DURATION_RANGE.max }, { locale }), 45))
+    rows.push(new LabelBuilder().setLabel(truncate(m.mkt_modal_quantity({ max: copy.available }, { locale }), 45)).setTextInputComponent(new TextInputBuilder()
+      .setCustomId('quantite')
       .setStyle(TextInputStyle.Short)
       .setRequired(true)
-      .setMaxLength(3)
-      .setValue(String(DEFAULT_DURATION_HOURS)),
-  ));
+      .setMaxLength(6)
+      .setValue('1')));
+  }
+  rows.push(new LabelBuilder().setLabel(truncate(m.mkt_modal_duration({ max: LISTING_DURATION_RANGE.max }, { locale }), 45)).setTextInputComponent(new TextInputBuilder()
+    .setCustomId('duree')
+    .setStyle(TextInputStyle.Short)
+    .setRequired(true)
+    .setMaxLength(3)
+    .setValue(String(DEFAULT_DURATION_HOURS))));
 
-  modal.addComponents(...rows);
+  modal.addLabelComponents(...rows);
   await interaction.showModal(modal);
 }
 
@@ -651,15 +645,12 @@ async function openBidModal(interaction: ButtonInteraction, guildId: string, own
   const modal = new ModalBuilder()
     .setCustomId(`mkt:bidsubmit:${ownerId}:${listingId}:${back.join(':')}`)
     .setTitle(truncate(m.mkt_modal_bid_title({}, { locale }), 45))
-    .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
-      new TextInputBuilder()
-        .setCustomId('montant')
-        .setLabel(truncate(m.mkt_modal_bid_amount({ min: minBid }, { locale }), 45))
-        .setStyle(TextInputStyle.Short)
-        .setRequired(true)
-        .setMaxLength(12)
-        .setValue(String(minBid)),
-    ));
+    .addLabelComponents(new LabelBuilder().setLabel(truncate(m.mkt_modal_bid_amount({ min: minBid }, { locale }), 45)).setTextInputComponent(new TextInputBuilder()
+      .setCustomId('montant')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true)
+      .setMaxLength(12)
+      .setValue(String(minBid))));
   await interaction.showModal(modal);
 }
 

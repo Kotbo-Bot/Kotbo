@@ -24,7 +24,7 @@ import { logger } from '../utils/logger.js';
 
 const MODULE_NAME = 'analytics';
 
-export function registerAnalyticsBusSubscribers(client: Client): void {
+export function registerAnalyticsBusSubscribers(_client: Client): void {
   // ── Messages ──────────────────────────────────────────────────
   subscribeForModule('analytics', 'message:new', async (payload) => {
     if (payload.isBot) return;

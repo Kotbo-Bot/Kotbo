@@ -1,7 +1,7 @@
 import type { Ticket, TicketMacro } from '@prisma/client';
 import type { ColorResolvable, GuildTextBasedChannel, MessageMentionOptions } from 'discord.js';
 import { AuditLogEvent } from 'discord.js';
-import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
+import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
@@ -804,7 +804,6 @@ async function showTicketOpeningModal(
     const rows = modalFields.map((f: any) => {
       const input = new TextInputBuilder()
         .setCustomId(f.id)
-        .setLabel(f.label.substring(0, 45))
         .setStyle(f.style === 'PARAGRAPH' ? TextInputStyle.Paragraph : TextInputStyle.Short)
         .setRequired(f.required !== false);
 
@@ -817,9 +816,9 @@ async function showTicketOpeningModal(
       if (typeof f.minLength === 'number') {
         input.setMinLength(f.minLength);
       }
-      return new ActionRowBuilder<TextInputBuilder>().addComponents(input);
+      return new LabelBuilder().setLabel(f.label.substring(0, 45)).setTextInputComponent(input);
     });
-    modal.addComponents(...rows);
+    modal.addLabelComponents(...rows);
   } else {
     // Rétrocompatibilité avec les champs par défaut du type
     const fieldsToUse = Array.isArray((ticketType as any).fields) && (ticketType as any).fields.length > 0
@@ -830,7 +829,6 @@ async function showTicketOpeningModal(
       const rows = fieldsToUse.map((f: any) => {
         const input = new TextInputBuilder()
           .setCustomId(f.id)
-          .setLabel(f.label.substring(0, 45))
           .setStyle(f.style === 'PARAGRAPH' ? TextInputStyle.Paragraph : TextInputStyle.Short)
           .setRequired(f.required !== false);
 
@@ -843,15 +841,14 @@ async function showTicketOpeningModal(
         if (typeof f.min_length === 'number') {
           input.setMinLength(f.min_length);
         }
-        return new ActionRowBuilder<TextInputBuilder>().addComponents(input);
+        return new LabelBuilder().setLabel(f.label.substring(0, 45)).setTextInputComponent(input);
       });
-      modal.addComponents(...rows);
+      modal.addLabelComponents(...rows);
     } else {
       const isSalon = ticketType.label.toLowerCase().includes('salon');
 
       const reasonInput = new TextInputBuilder()
         .setCustomId('reason')
-        .setLabel('Sujet / Raison de la demande')
         .setStyle(TextInputStyle.Short)
         .setPlaceholder('Ex : Problème avec mon grade, Plainte, etc.')
         .setRequired(true)
@@ -863,7 +860,6 @@ async function showTicketOpeningModal(
 
       const descInput = new TextInputBuilder()
         .setCustomId('description')
-        .setLabel('Description détaillée')
         .setStyle(TextInputStyle.Paragraph)
         .setPlaceholder('Détaillez au maximum votre demande afin de faciliter le traitement par notre staff...')
         .setRequired(true)
@@ -873,9 +869,9 @@ async function showTicketOpeningModal(
         descInput.setValue('Créé le pour moi');
       }
 
-      modal.addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput),
-        new ActionRowBuilder<TextInputBuilder>().addComponents(descInput)
+      modal.addLabelComponents(
+        new LabelBuilder().setLabel('Sujet / Raison de la demande').setTextInputComponent(reasonInput),
+        new LabelBuilder().setLabel('Description détaillée').setTextInputComponent(descInput)
       );
     }
   }
@@ -1743,21 +1739,17 @@ export async function handleTicketButton(client: Client, customId: string, inter
       await interaction.showModal(new ModalBuilder()
         .setCustomId(`modal:ticket:reply:${ticketId}`)
         .setTitle('Répondre au ticket')
-        .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
-          new TextInputBuilder()
-            .setCustomId('content')
-            .setLabel('Message (votre signature sera ajoutée)')
-            .setStyle(TextInputStyle.Paragraph)
-            .setMaxLength(2000)
-            .setRequired(true),
-        )));
+        .addLabelComponents(new LabelBuilder().setLabel('Message (votre signature sera ajoutée)').setTextInputComponent(new TextInputBuilder()
+          .setCustomId('content')
+          .setStyle(TextInputStyle.Paragraph)
+          .setMaxLength(2000)
+          .setRequired(true))));
       return;
     }
 
     const current = (await getStaffSignature(guildId, user.id)).content;
     const input = new TextInputBuilder()
       .setCustomId('signature')
-      .setLabel('Signature (vide = supprimer)')
       .setStyle(TextInputStyle.Paragraph)
       .setMaxLength(SIGNATURE_MAX_LENGTH)
       .setRequired(false)
@@ -1767,7 +1759,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
     await interaction.showModal(new ModalBuilder()
       .setCustomId('modal:ticket:signature')
       .setTitle('Ma signature de ticket')
-      .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input)));
+      .addLabelComponents(new LabelBuilder().setLabel('Signature (vide = supprimer)').setTextInputComponent(input)));
     return;
   }
 
@@ -1809,16 +1801,13 @@ export async function handleTicketButton(client: Client, customId: string, inter
     const modal = new ModalBuilder()
       .setCustomId(`modal:ticket:reject:${ticket.id}`)
       .setTitle('Refuser la demande')
-      .addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-          new TextInputBuilder()
-            .setCustomId('reason')
-            .setLabel('Motif communiqué au membre')
-            .setStyle(TextInputStyle.Paragraph)
-            .setPlaceholder('Ex : demande déjà traitée, informations insuffisantes...')
-            .setRequired(false)
-            .setMaxLength(500),
-        ),
+      .addLabelComponents(
+        new LabelBuilder().setLabel('Motif communiqué au membre').setTextInputComponent(new TextInputBuilder()
+          .setCustomId('reason')
+          .setStyle(TextInputStyle.Paragraph)
+          .setPlaceholder('Ex : demande déjà traitée, informations insuffisantes...')
+          .setRequired(false)
+          .setMaxLength(500)),
       );
 
     await interaction.showModal(modal);
@@ -2010,26 +1999,20 @@ export async function handleTicketButton(client: Client, customId: string, inter
     const modal = new ModalBuilder()
       .setCustomId(`modal:ticket:lock:${ticketId}`)
       .setTitle('Protéger contre la suppression')
-      .addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-          new TextInputBuilder()
-            .setCustomId('duration')
-            .setLabel('Durée')
-            .setStyle(TextInputStyle.Short)
-            .setPlaceholder(`Au choix : ${DELETION_LOCK_DURATIONS.map((d) => d.value).join(', ')}`)
-            .setValue('30d')
-            .setRequired(true)
-            .setMaxLength(16),
-        ),
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-          new TextInputBuilder()
-            .setCustomId('reason')
-            .setLabel('Motif de la protection')
-            .setStyle(TextInputStyle.Paragraph)
-            .setPlaceholder('Ex : litige en cours, pièce d\'un dossier de modération...')
-            .setRequired(false)
-            .setMaxLength(400),
-        ),
+      .addLabelComponents(
+        new LabelBuilder().setLabel('Durée').setTextInputComponent(new TextInputBuilder()
+          .setCustomId('duration')
+          .setStyle(TextInputStyle.Short)
+          .setPlaceholder(`Au choix : ${DELETION_LOCK_DURATIONS.map((d) => d.value).join(', ')}`)
+          .setValue('30d')
+          .setRequired(true)
+          .setMaxLength(16)),
+        new LabelBuilder().setLabel('Motif de la protection').setTextInputComponent(new TextInputBuilder()
+          .setCustomId('reason')
+          .setStyle(TextInputStyle.Paragraph)
+          .setPlaceholder('Ex : litige en cours, pièce d\'un dossier de modération...')
+          .setRequired(false)
+          .setMaxLength(400)),
       );
 
     await interaction.showModal(modal);

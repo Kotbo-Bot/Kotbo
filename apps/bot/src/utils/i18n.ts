@@ -85,11 +85,40 @@ export async function getEffectiveLocale(interaction: {
   return resolveGuildLocale(interaction.guildId, interaction.guildLocale);
 }
 
-export function getCommandMetadata(keyPrefix: string) {
-  const enName = (m as any)[`${keyPrefix}_name`]?.({}, { locale: 'en' }) || keyPrefix;
-  const frName = (m as any)[`${keyPrefix}_name`]?.({}, { locale: 'fr' }) || keyPrefix;
-  const enDesc = (m as any)[`${keyPrefix}_description`]?.({}, { locale: 'en' }) || 'No description';
-  const frDesc = (m as any)[`${keyPrefix}_description`]?.({}, { locale: 'fr' }) || 'Pas de description';
+export type MessageKey = keyof typeof m;
+
+/** Clés des messages sans paramètre. */
+export type PlainMessageKey = {
+  [K in MessageKey]: (typeof m)[K] extends (inputs: infer I, ...rest: never[]) => unknown
+    ? Record<never, never> extends I ? K : never
+    : never;
+}[MessageKey];
+
+type PlainMessage = (inputs: Record<never, never>, options: { locale: BotLocale }) => string;
+
+/** Message sans paramètre dont la clé n'est connue qu'à l'exécution. */
+export function plainMessage(key: PlainMessageKey): PlainMessage {
+  return m[key];
+}
+
+export function isPlainMessageKey(key: string): key is PlainMessageKey {
+  return Object.hasOwn(m, key);
+}
+
+/** Préfixes ayant une clé `${prefix}_name`. */
+export type CommandKeyPrefix = {
+  [K in MessageKey]: K extends `${infer P}_name` ? P : never;
+}[MessageKey];
+
+function optionalMessage(key: string, locale: BotLocale): string | undefined {
+  return isPlainMessageKey(key) ? plainMessage(key)({}, { locale }) : undefined;
+}
+
+export function getCommandMetadata(keyPrefix: CommandKeyPrefix) {
+  const enName = optionalMessage(`${keyPrefix}_name`, 'en') || keyPrefix;
+  const frName = optionalMessage(`${keyPrefix}_name`, 'fr') || keyPrefix;
+  const enDesc = optionalMessage(`${keyPrefix}_description`, 'en') || 'No description';
+  const frDesc = optionalMessage(`${keyPrefix}_description`, 'fr') || 'Pas de description';
 
   return {
     name: enName,
@@ -115,7 +144,7 @@ interface LocalizableBuilder {
  * les clés `${keyPrefix}_name` et `${keyPrefix}_description`. Le nom anglais
  * est le nom de base : c'est lui que l'interaction renvoie au code.
  */
-export function localized<T extends LocalizableBuilder>(builder: T, keyPrefix: string): T {
+export function localized<T extends LocalizableBuilder>(builder: T, keyPrefix: CommandKeyPrefix): T {
   const meta = getCommandMetadata(keyPrefix);
   return builder
     .setName(meta.name)
@@ -125,7 +154,7 @@ export function localized<T extends LocalizableBuilder>(builder: T, keyPrefix: s
 }
 
 /** Choix d'option fr/en lu dans la clé `key`. */
-export function localizedChoice<V extends string | number>(key: string, value: V) {
-  const msg = (m as any)[key];
-  return { name: msg({}, { locale: 'en' }) as string, name_localizations: { fr: msg({}, { locale: 'fr' }) as string }, value };
+export function localizedChoice<V extends string | number>(key: PlainMessageKey, value: V) {
+  const msg = plainMessage(key);
+  return { name: msg({}, { locale: 'en' }), name_localizations: { fr: msg({}, { locale: 'fr' }) }, value };
 }
