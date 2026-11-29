@@ -58,6 +58,8 @@
     PHONE_VIEWS,
     type CalendarEvent,
     type CalendarView,
+    type PlanningItem,
+    type PlanningPerson,
   } from "../lib/components/Calendar.svelte";
   import { isPhone } from "../lib/stores/media.svelte";
   import { MAX_REPEAT, repeatDates } from "../lib/planningRepeat";
@@ -93,12 +95,26 @@
     | ServerKind
     | DerivedKind;
   type CalendarData = {
-    absences: any[];
-    voiceSessions: any[];
-    meetings: any[];
-    calls: any[];
-    tasks: any[];
+    absences: PlanningItem[];
+    voiceSessions: PlanningItem[];
+    meetings: PlanningItem[];
+    calls: PlanningItem[];
+    tasks: PlanningItem[];
   };
+  type StaffMember = PlanningPerson & {
+    id: string;
+    userId: string;
+    username: string;
+    grade?: string | null;
+    blacklistEntries?: unknown[];
+  };
+  type DiscordMember = PlanningPerson & { id: string };
+  type CallPermConfig = {
+    mode?: "EVERYONE" | "RESTRICTED";
+    allowedRoleIds?: string[];
+    allowedUserIds?: string[];
+  };
+  type FeatureRights = { canModerate?: boolean; canConfigure?: boolean };
   const emptyCalendarData = (): CalendarData => ({
     absences: [],
     voiceSessions: [],
@@ -106,7 +122,9 @@
     calls: [],
     tasks: [],
   });
-  const normalize = (data: any): CalendarData => ({
+  const normalize = (
+    data: Partial<CalendarData> | null | undefined,
+  ): CalendarData => ({
     absences: data?.absences || [],
     voiceSessions: data?.voiceSessions || [],
     meetings: data?.meetings || [],
@@ -268,7 +286,7 @@
 
   // ── Donnees ─────────────────────────────────────────────
   let loading = $state(true);
-  let allStaff = $state<any[]>([]);
+  let allStaff = $state<StaffMember[]>([]);
   let superiors = $state<AbsenceSuperior[]>([]);
   let calendarData = $state<CalendarData>(emptyCalendarData());
   // Journee en cours pour toute l'equipe, quel que soit le filtre ou la periode affichee.
@@ -279,8 +297,8 @@
   let teamAbsences = $state<
     Array<{ staffName: string; start: string; end: string | null }>
   >([]);
-  let allRoles = $state<any[]>([]);
-  let userTasks = $state<any[]>([]);
+  let allRoles = $state<Array<{ name: string; sortOrder: number }>>([]);
+  let userTasks = $state<PlanningItem[]>([]);
   let loadError = $state(false);
 
   // ── Affichage ───────────────────────────────────────────
@@ -366,11 +384,11 @@
   let formError = $state("");
 
   let memberSearchQuery = $state("");
-  let memberSearchResults = $state<any[]>([]);
+  let memberSearchResults = $state<DiscordMember[]>([]);
   let memberSearchLoading = $state(false);
   let memberSearchTimeout: ReturnType<typeof setTimeout> | null = null;
   let formInviteeMemberIds = $state<string[]>([]);
-  let selectedMembers = $state<Map<string, any>>(new Map());
+  let selectedMembers = $state<Map<string, DiscordMember>>(new Map());
 
   // ── Fiche complete ──────────────────────────────────────
   let detailModalOpen = $state(false);
@@ -380,15 +398,15 @@
   let newReminderChannel = $state("DM");
 
   // ── Qui peut creer des appels ───────────────────────────
-  let callPermConfig = $state<any>(null);
+  let callPermConfig = $state<CallPermConfig | null>(null);
   let callPermCanCreate = $state(true);
   let permissionModalOpen = $state(false);
   let permMode = $state<"EVERYONE" | "RESTRICTED">("EVERYONE");
   let permRoleIds = $state<string[]>([]);
   let permUserIds = $state<string[]>([]);
-  let permSelectedUsersMap = $state<Map<string, any>>(new Map());
+  let permSelectedUsersMap = $state<Map<string, DiscordMember>>(new Map());
   let permMemberSearchQuery = $state("");
-  let permMemberSearchResults = $state<any[]>([]);
+  let permMemberSearchResults = $state<DiscordMember[]>([]);
   let permMemberSearchLoading = $state(false);
   let permMemberSearchTimeout: ReturnType<typeof setTimeout> | null = null;
   let permError = $state("");
@@ -402,8 +420,8 @@
   const canManageSettings = $derived(
     isAdmin || !!dashboardStore.state.access?.canManageSettings,
   );
-  const meetingsFeatureAccess = $derived(
-    (dashboardStore.state.featureAccess as any)?.meetings || {},
+  const meetingsFeatureAccess = $derived<FeatureRights>(
+    dashboardStore.state.featureAccess?.meetings || {},
   );
   const canManageMeetings = $derived(
     canManageSettings || !!meetingsFeatureAccess.canConfigure,
@@ -411,8 +429,8 @@
   const canModerateMeetings = $derived(
     canManageMeetings || !!meetingsFeatureAccess.canModerate,
   );
-  const absencesFeatureAccess = $derived(
-    (dashboardStore.state.featureAccess as any)?.absences || {},
+  const absencesFeatureAccess = $derived<FeatureRights>(
+    dashboardStore.state.featureAccess?.absences || {},
   );
   const canModerateAbsences = $derived(
     canManageSettings ||
@@ -437,7 +455,7 @@
   let savingMeetingEdit = $state(false);
 
   // ── Derives ─────────────────────────────────────────────
-  const myId = $derived((authStore.user as any)?.id);
+  const myId = $derived(authStore.user?.id);
   const myStaffRecord = $derived(allStaff.find((s) => s.userId === myId));
   const activeStaff = $derived(
     allStaff.filter(
@@ -460,7 +478,7 @@
     const rank = (grade: string) =>
       allRoles.find((r) => r.name === grade)?.sortOrder ??
       Number.MAX_SAFE_INTEGER;
-    const groups = new Map<string, any[]>();
+    const groups = new Map<string, StaffMember[]>();
     for (const s of filteredStaff) {
       const grade = s.grade || m.planning_no_grade();
       groups.set(grade, [...(groups.get(grade) ?? []), s]);
@@ -482,11 +500,11 @@
 
   /** Membre a qui appartient l'element, pour la couleur par personne. */
   function ownerOf(event: CalendarEvent): string | null {
-    const raw = event.raw ?? {};
+    const raw = event.raw;
     if (event.type === "absence" || event.type === "voice")
-      return raw.staffUserId ?? null;
-    if (event.type === "task") return raw.assigneeId ?? null;
-    if (event.type === "call") return raw.creatorId ?? null;
+      return raw?.staffUserId ?? null;
+    if (event.type === "task") return raw?.assigneeId ?? null;
+    if (event.type === "call") return raw?.creatorId ?? null;
     return null;
   }
 
@@ -497,7 +515,7 @@
   );
 
   /** Forme commune d'un element du planning, pour le calendrier comme pour les listes. */
-  function toEvent(type: PlanningType, raw: any): CalendarEvent {
+  function toEvent(type: PlanningType, raw: PlanningItem): CalendarEvent {
     if (type === "absence") {
       const start = new Date(raw.startDate);
       const end = raw.endDate
@@ -553,12 +571,12 @@
       type: x.kind,
       isAllDay: false,
       details: x.description ?? undefined,
-      raw: x,
+      raw: x as PlanningExtra & PlanningItem,
     };
   }
 
   /** Une session vocale du staff : qui etait en vocal, et quand. */
-  function voiceToEvent(raw: any): CalendarEvent {
+  function voiceToEvent(raw: PlanningItem): CalendarEvent {
     const start = new Date(raw.joinedAt);
     const end = raw.leftAt ? new Date(raw.leftAt) : new Date();
     const name = memberName(raw.staffMember);
@@ -610,7 +628,7 @@
         end: new Date(to - 1),
         type: "coverage",
         isAllDay: true,
-        raw: { names },
+        raw: { names } as PlanningItem,
       });
     }
     return result;
@@ -700,7 +718,7 @@
   const isToday = (d: Date) => isSameDay(d, new Date());
   const inRange = (d: Date) =>
     d.getTime() >= rangeStart.getTime() && d.getTime() <= rangeEnd.getTime();
-  const isOverdue = (task: any) =>
+  const isOverdue = (task: PlanningItem) =>
     task.dueDate &&
     task.status !== "COMPLETED" &&
     new Date(task.dueDate).getTime() < Date.now();
@@ -709,7 +727,7 @@
       hour: "2-digit",
       minute: "2-digit",
     });
-  const memberName = (x: any) =>
+  const memberName = (x: PlanningPerson | null | undefined) =>
     x?.displayName || x?.username || m.planning_member_fallback();
   const channelName = (id: string) =>
     [
@@ -844,7 +862,7 @@
         callPermCanCreate = callPermData.canCreate;
         const usersMap = new Map();
         for (const uid of callPermData.config?.allowedUserIds || []) {
-          const staff = allStaff.find((s: any) => s.userId === uid);
+          const staff = allStaff.find((s) => s.userId === uid);
           if (staff)
             usersMap.set(uid, {
               id: uid,
@@ -920,12 +938,16 @@
   /** Relit l'element ouvert apres un rechargement, pour que la fiche et l'apercu suivent. */
   function syncDetail() {
     const find = (type: string, id: string) =>
-      ((calendarData as any)[type + "s"] as any[] | undefined)?.find(
-        (x) => x.id === id,
-      ) ||
-      ((todayData as any)[type + "s"] as any[] | undefined)?.find(
-        (x) => x.id === id,
-      ) ||
+      (
+        calendarData[`${type}s` as keyof CalendarData] as
+          | PlanningItem[]
+          | undefined
+      )?.find((x) => x.id === id) ||
+      (
+        todayData[`${type}s` as keyof CalendarData] as
+          | PlanningItem[]
+          | undefined
+      )?.find((x) => x.id === id) ||
       userTasks.find((x) => x.id === id);
     if (currentItemDetail) {
       const updated = find(currentItemDetail.type, currentItemDetail.id);
@@ -981,10 +1003,10 @@
   function patchLocal(
     type: PlanningType,
     id: string,
-    change?: (raw: any) => any,
+    change?: (raw: PlanningItem) => PlanningItem,
   ) {
     const key = `${type}s` as keyof CalendarData;
-    const edit = (list: any[]) =>
+    const edit = (list: PlanningItem[]) =>
       change
         ? list.map((x) => (x.id === id ? change(x) : x))
         : list.filter((x) => x.id !== id);
@@ -994,7 +1016,7 @@
   }
 
   /** Brouillon affiche le temps que le serveur cree l'element ; le rechargement le remplace. */
-  function addLocal(type: PlanningType, raw: any) {
+  function addLocal(type: PlanningType, raw: PlanningItem) {
     const key = `${type}s` as keyof CalendarData;
     calendarData = { ...calendarData, [key]: [...calendarData[key], raw] };
     const when = raw.scheduledAt ?? raw.startDate ?? raw.dueDate;
@@ -1118,8 +1140,8 @@
   let rsvpExcuseOpen = $state(false);
   let rsvpNote = $state("");
   let rsvpSaving = $state(false);
-  const myPresence = (meeting: any): string | null =>
-    meeting?.presences?.find((p: any) => p.staffUserId === myStaffRecord?.id)
+  const myPresence = (meeting: PlanningItem): string | null =>
+    meeting?.presences?.find((p) => p.staffUserId === myStaffRecord?.id)
       ?.status ?? null;
 
   async function answerMeeting(
@@ -1284,7 +1306,7 @@
     const start = selectedStartDate;
     const end = selectedEndDate;
     const occurrences = repeatDates(start, end, formRepeat, formRepeatCount);
-    let drafts: any[] = [];
+    let drafts: Array<Partial<PlanningItem>> = [];
     let run: () => Promise<unknown>;
 
     if (type === "meeting") {
@@ -1409,7 +1431,10 @@
     const ok = await optimistic(
       () =>
         drafts.forEach((d, i) =>
-          addLocal(type as PlanningType, { ...d, id: `draft-${stamp}-${i}` }),
+          addLocal(type as PlanningType, {
+            ...d,
+            id: `draft-${stamp}-${i}`,
+          } as PlanningItem),
         ),
       run,
       (err) => {
@@ -1446,7 +1471,7 @@
       const absences = res?.absences ?? [];
       const notes = res?.notes ?? [];
       const combined = [
-        ...absences.map((a: any) => ({
+        ...absences.map((a) => ({
           kind: "ABSENCE",
           date: a.startDate,
           endDate: a.endDate ?? "",
@@ -1459,7 +1484,7 @@
           content: a.reason ?? a.message ?? "",
           note: a.decisionNote ?? "",
         })),
-        ...notes.map((n: any) => ({
+        ...notes.map((n) => ({
           kind: "NOTE_STAFF",
           date: n.createdAt,
           endDate: "",
@@ -1559,7 +1584,7 @@
     try {
       const data = await searchDiscordMembers(query, 15);
       memberSearchResults = (data?.members || []).filter(
-        (mem: any) =>
+        (mem: DiscordMember) =>
           !activeStaff.some((s) => s.userId === mem.id) && mem.id !== myId,
       );
     } catch (e) {
@@ -1576,7 +1601,7 @@
     memberSearchTimeout = setTimeout(() => searchMembers(value), 300);
   }
 
-  function toggleMemberInvitee(member: any) {
+  function toggleMemberInvitee(member: DiscordMember) {
     const next = new Map(selectedMembers);
     if (formInviteeMemberIds.includes(member.id)) {
       formInviteeMemberIds = formInviteeMemberIds.filter(
@@ -1596,7 +1621,7 @@
       : [...permRoleIds, roleId];
   }
 
-  function togglePermUser(member: any) {
+  function togglePermUser(member: DiscordMember) {
     const next = new Map(permSelectedUsersMap);
     if (permUserIds.includes(member.id)) {
       permUserIds = permUserIds.filter((id) => id !== member.id);
@@ -1617,7 +1642,7 @@
     try {
       const data = await searchDiscordMembers(query, 15);
       permMemberSearchResults = (data?.members || []).filter(
-        (mem: any) => !permUserIds.includes(mem.id),
+        (mem: DiscordMember) => !permUserIds.includes(mem.id),
       );
     } catch (e) {
       console.error("Permission member search error:", e);
@@ -1674,14 +1699,14 @@
     );
   }
 
-  function getAttendanceStats(meeting: any) {
+  function getAttendanceStats(meeting: PlanningItem) {
     const presences = meeting.presences || [];
     return {
-      present: presences.filter((p: any) => p.status === "PRESENT").length,
+      present: presences.filter((p) => p.status === "PRESENT").length,
       excused: presences.filter(
-        (p: any) => p.status === "EXCUSED" || p.status === "ABSENT_CHECKED",
+        (p) => p.status === "EXCUSED" || p.status === "ABSENT_CHECKED",
       ).length,
-      absent: presences.filter((p: any) => p.status === "ABSENT").length,
+      absent: presences.filter((p) => p.status === "ABSENT").length,
     };
   }
 
@@ -1708,7 +1733,7 @@
     }
   }
 
-  function openEditMeeting(meeting: any) {
+  function openEditMeeting(meeting: PlanningItem) {
     if (!canManageMeetings) return;
     peek = null;
     editMeetingId = meeting.id;
@@ -1757,7 +1782,7 @@
           scheduledAt: start.toISOString(),
           endedAt: end.toISOString(),
           timezone: editMeetingTimezone,
-        } as any);
+        });
         meetingEditModalOpen = false;
         await refreshAll();
       }
@@ -1808,7 +1833,7 @@
     );
   }
 
-  async function toggleTaskCompletion(task: any) {
+  async function toggleTaskCompletion(task: PlanningItem) {
     const nextStatus = task.status === "COMPLETED" ? "PENDING" : "COMPLETED";
     await optimistic(
       () =>
@@ -1834,7 +1859,7 @@
           ...payload,
           id: `draft-${Date.now()}`,
           status: "PENDING",
-        }),
+        } as PlanningItem),
       () => createTask(payload),
       (err) =>
         toast.error(errorMessage(err) || m.planning_err_create_generic()),
@@ -1859,8 +1884,8 @@
       return;
     }
     try {
-      const raw = currentItemDetail.raw;
-      const payload: any = {
+      const raw = currentItemDetail.raw!;
+      const payload: Parameters<typeof createReminder>[0] = {
         message: newReminderMessage,
         targetTime: parseServerLocal(newReminderTime).toISOString(),
         channelId:
@@ -2022,7 +2047,7 @@
   ></span>
 {/snippet}
 
-{#snippet taskRow(task: any)}
+{#snippet taskRow(task: PlanningItem)}
   <li class="pl-task">
     <input
       type="checkbox"
@@ -2161,9 +2186,9 @@
 {#snippet memberSearch(
   query: string,
   busy: boolean,
-  results: any[],
+  results: DiscordMember[],
   onInput: (v: string) => void,
-  onPick: (member: any) => void,
+  onPick: (member: DiscordMember) => void,
   picked: string[],
 )}
   <div class="relative">
@@ -2912,7 +2937,7 @@
 >
   {#if peek}
     {@const event = peek.event}
-    {@const raw = event.raw}
+    {@const raw = event.raw!}
     {@const type = event.type as PlanningType}
     {@const readOnly =
       isServerKind(type) || type === "voice" || type === "coverage"}
@@ -3540,7 +3565,7 @@
 >
   {#if currentItemDetail}
     {@const detail = currentItemDetail}
-    {@const raw = detail.raw}
+    {@const raw = detail.raw!}
     {@const type = detail.type as PlanningType}
     <div class="space-y-4">
       <div
@@ -3900,7 +3925,7 @@
         icon="edit-2"
         onclick={() => {
           detailModalOpen = false;
-          openEditMeeting(currentItemDetail?.raw);
+          openEditMeeting(currentItemDetail!.raw!);
         }}>{m.planning_detail_edit()}</Button
       >
     {/if}

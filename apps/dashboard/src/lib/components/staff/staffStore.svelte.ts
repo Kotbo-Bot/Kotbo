@@ -179,13 +179,13 @@ class StaffStore {
   // ── Droits ──────────────────────────────────────────────
 
   get isAdmin(): boolean {
-    return (authStore.guilds as any[]).find((g) => g.id === authStore.selectedGuildId)?.accessLevel === 'admin';
+    return authStore.guilds.find((g) => g.id === authStore.selectedGuildId)?.accessLevel === 'admin';
   }
-  get directoryAccess(): Record<string, boolean> {
-    return (dashboardStore.state.featureAccess as any)?.staff_directory || {};
+  get directoryAccess(): Record<string, boolean | undefined> {
+    return dashboardStore.state.featureAccess?.staff_directory || {};
   }
-  get rolesAccess(): Record<string, boolean> {
-    return (dashboardStore.state.featureAccess as any)?.staff_roles || {};
+  get rolesAccess(): Record<string, boolean | undefined> {
+    return dashboardStore.state.featureAccess?.staff_roles || {};
   }
   get canManageSettings(): boolean {
     return this.isAdmin || !!dashboardStore.state.access?.canManageSettings || !!this.directoryAccess.canConfigure || !!this.rolesAccess.canConfigure;

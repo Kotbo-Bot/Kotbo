@@ -14,7 +14,11 @@
   let copiedField: string | null = $state(null);
   let rotatingToken = $state(false);
   let showToken = $state(false);
-  let data: any = $state(null);
+  type WidgetData = {
+    mySubscription?: { enabled?: boolean; token?: string | null } | null;
+    subscriptions?: Array<{ userId: string; enabled: boolean; createdAt: string }>;
+  };
+  let data = $state<WidgetData | null>(null);
 
   const isActive = $derived(data?.mySubscription?.enabled === true);
   const subscriptionCount = $derived(data?.subscriptions?.length ?? 0);
@@ -131,7 +135,7 @@
       const result = await refreshAllWidgets();
       const failures = Array.isArray(result?.failures) ? result.failures : [];
       if (failures.length > 0) {
-        toast.warning(m.pwp_refresh_all_partial({ success: result?.success ?? 0, failed: result?.failed ?? 0, details: failures.map((f: any) => `${f.userId}: ${f.error}`).join(' · ') }));
+        toast.warning(m.pwp_refresh_all_partial({ success: result?.success ?? 0, failed: result?.failed ?? 0, details: failures.map((f: { userId: string; error: string }) => `${f.userId}: ${f.error}`).join(' · ') }));
       } else {
         toast.success(m.pwp_refresh_all_done({ success: result?.success ?? 0 }));
       }
@@ -362,10 +366,10 @@
       </div>
     {/if}
 
-    {#if data?.subscriptions?.length > 0}
+    {#if data?.subscriptions && data.subscriptions.length > 0}
       <SectionCard title={m.pwp_staff_title()} icon="users" flush>
         <div class="divide-y divide-outline-variant">
-          {#each data.subscriptions.filter((s: any) => s.enabled) as sub (sub.userId)}
+          {#each data.subscriptions.filter((s) => s.enabled) as sub (sub.userId)}
             <div class="flex items-center gap-4 px-5 py-3">
               <span class="flex-1 font-mono text-sm text-on-surface truncate">{sub.userId}</span>
               <span class="text-xs text-on-surface-variant">{new Date(sub.createdAt).toLocaleDateString(dateLocale())}</span>

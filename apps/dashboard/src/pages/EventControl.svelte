@@ -19,9 +19,56 @@
 
   const { eventId } = $props<{ eventId: string }>();
 
-  let event = $state<any>(null);
-  let stats = $state<any>(null);
-  let registrations = $state<any[]>([]);
+  type ControlledEvent = {
+    title: string;
+    type: string;
+    status: string;
+    formId?: string | null;
+    customForm?: { name?: string } | null;
+    questions?: Array<{ id: string; options: unknown; correctOptionIndex: number }>;
+    ctfChallenges?: unknown[];
+    participants?: Array<{
+      id: string;
+      userId: string;
+      userTag: string | null;
+      username: string | null;
+      score: number;
+      lastSolveAt: string | null;
+      profile?: { displayName?: string | null; avatarUrl?: string | null } | null;
+    }>;
+  };
+  type QuizAnswer = { userId: string; optionIndex: number; optionLabel?: string; isCorrect: boolean };
+  type EventStats = {
+    questionId?: string;
+    questionText: string;
+    distribution: Record<string, number>;
+    latestResponses?: QuizAnswer[];
+    responses?: QuizAnswer[];
+    challenges?: Array<{
+      id?: string;
+      title: string;
+      points: number;
+      xpReward: number;
+      solveCount: number;
+      solves?: Array<{ username: string; solvedAt: string }>;
+    }>;
+  };
+  type Registration = {
+    id: string;
+    userId: string;
+    userTag: string | null;
+    username: string | null;
+    avatarUrl?: string | null;
+    seed: number | null;
+    teamName?: string | null;
+    teamMembers?: Array<{ name: string }> | null;
+    formData?: Record<string, unknown> | null;
+    createdAt: string;
+  };
+
+  let event = $state<ControlledEvent | null>(null);
+  let stats = $state<EventStats | null>(null);
+  let registrations = $state<Registration[]>([]);
   let activeTab = $state<'stats' | 'participants'>('stats');
   let busy = $state(false);
   let unsubscribeRealtime: (() => void) | null = null;
@@ -29,8 +76,8 @@
   const meta = $derived(event ? eventTypeMeta(event.type) : null);
   const withRegistrations = $derived(event ? hasRegistrations(event.type) : false);
   const isQuiz = $derived(event?.type === 'QUIZ');
-  const currentQuestion = $derived(event?.questions?.find((q: any) => q.id === stats?.questionId) || event?.questions?.[event?.questions?.length - 1]);
-  const currentQIdx = $derived((event?.questions?.findIndex((q: any) => q.id === stats?.questionId) ?? -1) + 1);
+  const currentQuestion = $derived(event?.questions?.find((q) => q.id === stats?.questionId) || event?.questions?.[event?.questions?.length - 1]);
+  const currentQIdx = $derived((event?.questions?.findIndex((q) => q.id === stats?.questionId) ?? -1) + 1);
   const totalQ = $derived(event?.questions?.length || 0);
   const finished = $derived(event?.status === 'COMPLETED' || event?.status === 'CANCELLED');
 
@@ -320,7 +367,7 @@
                   </thead>
                   <tbody class="divide-y divide-outline-variant">
                     {#each event.participants as p (p.id)}
-                      {@const lastResp = stats?.latestResponses?.find((r: any) => r.userId === p.userId) ?? stats?.responses?.find((r: any) => r.userId === p.userId)}
+                      {@const lastResp = stats?.latestResponses?.find((r) => r.userId === p.userId) ?? stats?.responses?.find((r) => r.userId === p.userId)}
                       <tr>
                         <td class="px-4 py-3">
                           <UserDisplay userId={p.userId} name={p.profile?.displayName || p.username || p.userTag} avatarUrl={p.profile?.avatarUrl} size="sm" onClick={memberCaseModal.opener(p.profile?.displayName || p.username || p.userTag)} />

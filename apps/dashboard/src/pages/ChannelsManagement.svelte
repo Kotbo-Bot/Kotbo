@@ -332,6 +332,15 @@
   }
 
   // Config State
+  type CustomStat = {
+    enabled: boolean;
+    type: string;
+    channelId: string;
+    template: string;
+    roleTargetId?: string;
+    goalTarget?: number;
+  };
+
   let config = $state({
     autoThreadEnabled: false,
     autoThreadChannels: [] as string[],
@@ -357,7 +366,7 @@
       activityEnabled: false,
       activityChannelId: '',
       activityTemplate: '📈 Active 24h: {count}',
-      customStats: [] as any[],
+      customStats: [] as CustomStat[],
     },
     tempVoiceEnabled: false,
     tempVoiceChannelId: '',
@@ -406,7 +415,7 @@
       activityEnabled: false,
       activityChannelId: '',
       activityTemplate: '📈 Active 24h: {count}',
-      customStats: [] as any[],
+      customStats: [] as CustomStat[],
     },
     tempVoiceEnabled: false,
     tempVoiceChannelId: '',
@@ -646,10 +655,10 @@
     }, { successMessage: m.cm_scan_launched() });
   }
 
-  const availableChannels = $derived((dashboardStore.state.discordChannels || []) as any[]);
-  const availableVoiceChannels = $derived((dashboardStore.state.discordVoiceChannels || []) as any[]);
-  const availableCategories = $derived((dashboardStore.state.discordCategories || []) as any[]);
-  const availableRoles = $derived((dashboardStore.state.discordRoles || []) as any[]);
+  const availableChannels = $derived(dashboardStore.state.discordChannels || []);
+  const availableVoiceChannels = $derived(dashboardStore.state.discordVoiceChannels || []);
+  const availableCategories = $derived(dashboardStore.state.discordCategories || []);
+  const availableRoles = $derived(dashboardStore.state.discordRoles || []);
 
   // Les fils ne sont pas configurables ici : le bot les ecarte a l'execution,
   // qu'il s'agisse des fils automatiques ou du sticky. Les proposer ne faisait
@@ -735,7 +744,15 @@
     return current ? [...options, { id: current.id, name: channelDisplayName(current) }] : options;
   }
 
-  let activeTempChannels = $state([] as any[]);
+  type ActiveTempChannel = {
+    id: string;
+    name: string;
+    creatorName: string;
+    creatorAvatar?: string | null;
+    membersCount: number;
+    roleId?: string | null;
+  };
+  let activeTempChannels = $state([] as ActiveTempChannel[]);
   let loadingTempChannels = $state(false);
 
   async function loadActiveTempChannels() {
@@ -789,7 +806,7 @@
   let stickyBusy = $state(null as string | null);
   let stickiesLoaded = $state(false);
 
-  function toStickyDraft(raw: any): StickyDraft {
+  function toStickyDraft(raw: { [K in keyof StickyDraft]?: StickyDraft[K] | null }): StickyDraft {
     return {
       id: raw.id ?? null,
       channelId: raw.channelId ?? '',
@@ -1018,9 +1035,9 @@
         if (res.statsConfig) {
           config.statsConfig = {
             ...config.statsConfig,
-            ...(res.statsConfig as any)
+            ...(res.statsConfig as Partial<typeof config.statsConfig>)
           };
-          const sc = res.statsConfig as any;
+          const sc = res.statsConfig as Partial<typeof config.statsConfig>;
           config.statsConfig.memberEnabled = sc.memberEnabled ?? !!sc.memberChannelId;
           config.statsConfig.botEnabled = sc.botEnabled ?? !!sc.botChannelId;
           config.statsConfig.roleEnabled = sc.roleEnabled ?? !!sc.roleChannelId;
@@ -1063,7 +1080,7 @@
   // sur la seule copie locale ferait apparaitre une modification a enregistrer,
   // et l'enregistrement serait refuse par la garde des modules.
   $effect(() => {
-    const activeModule = (dashboardStore.state.modules as any[]).find(m => m.id === 'auto_thread');
+    const activeModule = (dashboardStore.state.modules as Array<{ id: string; status: string }>).find(m => m.id === 'auto_thread');
     const enabled = activeModule?.status === 'active';
     untrack(() => {
       config.autoThreadEnabled = enabled;

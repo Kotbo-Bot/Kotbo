@@ -117,7 +117,7 @@
         pollInterval = setInterval(async () => {
           const st = await fetchMessageLogStats();
           if (st) {
-            stats = st as any;
+            stats = st;
             if (st.status?.status !== "IN_PROGRESS") {
               if (pollInterval) {
                 clearInterval(pollInterval);
@@ -212,7 +212,7 @@
               ...stats,
               enabled: res.enabled,
               retentionDays: res.retentionDays,
-              status: (res as any).status ?? null,
+              status: (res as typeof res & { status?: NonNullable<typeof stats>['status'] }).status ?? null,
             }
           : null;
         if (enabled) {

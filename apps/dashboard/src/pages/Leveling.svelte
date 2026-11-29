@@ -53,7 +53,8 @@
     importLevelingData,
     extractLevelingLeaderboard,
     fetchClansData,
-    updateClanSettings
+    updateClanSettings,
+    type ClanEntry
   } from '../lib/api';
   import {
     DEFAULT_LEVEL_CURVE,
@@ -70,7 +71,7 @@
   // l'ancien interrupteur de la page : l'encadre le dit et la bascule repare.
   let levelingLoaded = $state(false);
   const levelingModuleActive = $derived(
-    (dashboardStore.state.modules as any[]).find((mod) => mod.id === 'leveling')?.status === 'active'
+    (dashboardStore.state.modules as Array<{ id: string; status: string }>).find((mod) => mod.id === 'leveling')?.status === 'active'
   );
 
   async function resumeLeveling() {
@@ -103,7 +104,7 @@
   let copySuccess = $state(false);
 
   const canManageSettings = $derived(
-    !!(dashboardStore.state.featureAccess as any)?.leveling?.canConfigure
+    !!dashboardStore.state.featureAccess?.leveling?.canConfigure
       || !!dashboardStore.state.access?.canManageSettings
   );
 
@@ -187,7 +188,7 @@
   let clanRewardXpBoost = $state(false);
   let clanRewardXpBoostRate = $state(1.2);
   let lastWinningClanId = $state<string | null>(null);
-  let clans = $state<any[]>([]);
+  let clans = $state<ClanEntry[]>([]);
 
   // Saved versions for dirty checking
   let savedClanRewardXpBoost = $state(false);
@@ -204,7 +205,7 @@
     if (!id) return 'origin';
     if (id === 'DM') return 'dm';
     // Liste vide = pas encore chargee, ce qui n'est pas un salon disparu.
-    if (availableChannels.length > 0 && !availableChannels.some((c: any) => c.id === id)) return 'missing';
+    if (availableChannels.length > 0 && !availableChannels.some((c) => c.id === id)) return 'missing';
     return 'channel';
   });
 
@@ -217,7 +218,7 @@
   );
 
   const levelUpChannelLabel = $derived.by(() => {
-    const channel = availableChannels.find((c: any) => c.id === config.levelUpChannelId);
+    const channel = availableChannels.find((c) => c.id === config.levelUpChannelId);
     return channel ? channelDisplayName(channel) : (config.levelUpChannelId ?? '');
   });
 

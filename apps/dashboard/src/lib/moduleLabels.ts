@@ -14,12 +14,15 @@
  */
 import { m } from './i18n';
 
+/** Messages lus par une clé calculée : une clé sans traduction rend `undefined`. */
+const byKey = m as Partial<Record<string, () => string>>;
+
 export function moduleName(key: string | undefined | null, fallback = ''): string {
   if (!key) return fallback;
-  return (m as any)[`mod_${key}_name`]?.() ?? (fallback || key);
+  return byKey[`mod_${key}_name`]?.() ?? (fallback || key);
 }
 
 export function moduleDescription(key: string | undefined | null, fallback = ''): string {
   if (!key) return fallback;
-  return (m as any)[`mod_${key}_desc`]?.() ?? fallback;
+  return byKey[`mod_${key}_desc`]?.() ?? fallback;
 }

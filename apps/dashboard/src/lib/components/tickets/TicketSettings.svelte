@@ -164,7 +164,7 @@
     if (section) untrack(() => (expandedConfigSection = section));
   });
 
-  let savedSettingsConfig = $state<any>(null);
+  let savedSettingsConfig = $state<typeof currentSettings | null>(null);
 
   const currentSettings = $derived({
     ticketCategoryId,
@@ -418,7 +418,22 @@
     return null;
   }
 
-  function createTicketTypeDraft(index = 0, legacy?: any) {
+  type TicketTypeDraft = (typeof ticketTypes)[number];
+
+  /** Type de ticket tel que la route le renvoie : tri-états en booléens, champs partiels. */
+  type RawTicketType = Partial<Omit<TicketTypeDraft, 'lockUntilClaim' | 'requireApproval' | 'formCustomFields'>> & {
+    lockUntilClaim?: unknown;
+    requireApproval?: unknown;
+    formCustomFields?: Partial<TicketTypeDraft['formCustomFields'][number]>[];
+  };
+
+  /** Réponse de GET /tickets/config. */
+  type TicketConfig = Partial<Omit<typeof currentSettings, 'ticketTypes'>> & {
+    ticketTypes?: RawTicketType[];
+    ticketTypeId?: string;
+  };
+
+  function createTicketTypeDraft(index = 0, legacy?: TicketConfig) {
     return {
       id: legacy?.ticketTypeId || crypto.randomUUID(),
       label: legacy?.ticketEmbedButtonText || m.e1_tickets_default_ticket_label({ index: index + 1 }),
@@ -451,7 +466,7 @@
     };
   }
 
-  function normalizeTicketTypes(config: any): Array<{
+  function normalizeTicketTypes(config: TicketConfig): Array<{
     id: string;
     label: string;
     description: string;
@@ -485,8 +500,8 @@
   }> {
     if (Array.isArray(config?.ticketTypes) && config.ticketTypes.length > 0) {
       return config.ticketTypes
-        .filter((item: any) => item && typeof item === 'object')
-        .map((item: any, index: number) => ({
+        .filter((item) => item && typeof item === 'object')
+        .map((item, index) => ({
           id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : crypto.randomUUID(),
           label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : m.e1_tickets_default_ticket_label({ index: index + 1 }),
           description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : '',
@@ -509,7 +524,7 @@
           quotaReopenMax: item.quotaReopenMax ?? null,
           formEnabled: item.formEnabled !== undefined ? item.formEnabled : true,
           formCustomFields: Array.isArray(item.formCustomFields)
-            ? item.formCustomFields.map((f: any, fieldIndex: number) => ({
+            ? item.formCustomFields.map((f, fieldIndex) => ({
                 // Un identifiant vide ferait doublon dans le modal Discord,
                 // qui refuse alors le formulaire entier.
                 id: typeof f.id === 'string' && f.id.trim() ? f.id.trim() : `field_${index + 1}_${fieldIndex + 1}`,
@@ -598,7 +613,7 @@
   }
 
   /** Reporte la configuration lue dans les champs, puis la garde comme référence. */
-  function applyConfig(config: any) {
+  function applyConfig(config: TicketConfig) {
     // Populate config bindings
     ticketCategoryId = config.ticketCategoryId || '';
     ticketLogChannelId = config.ticketLogChannelId || '';
@@ -739,6 +754,10 @@
       ticketWelcomeColor,
       ticketWelcomeThumbnail,
       ticketWelcomeImage,
+      ticketWebFormEnabled,
+      ticketInboundEmailEnabled,
+      ticketInboundEmailAddress,
+      ticketInboundEmailSecret,
       ticketWelcomeFooter
     };
   }
@@ -872,7 +891,7 @@
       const payload = await res.json().catch(() => null);
       if (!res.ok) throw new Error(payload?.error || m.e1_tickets_err_setup());
 
-      const created = (payload?.items ?? []).filter((item: any) => item.created).map((item: any) => `#${item.name}`);
+      const created = (payload?.items ?? []).filter((item: { created?: boolean; name: string }) => item.created).map((item: { name: string }) => `#${item.name}`);
       toast.success(created.length > 0
         ? m.e1_tickets_setup_created({ names: created.join(', ') })
         : m.e1_tickets_setup_nothing());
@@ -899,7 +918,7 @@
   }
 
   // Serveur staff lié - pour l'option "ticket interne"
-  let staffServerInfo = $state<{ staffGuildId: string | null; staffGuildName: string | null; categories: any[] }>({
+  let staffServerInfo = $state<{ staffGuildId: string | null; staffGuildName: string | null; categories: { id: string; name: string }[] }>({
     staffGuildId: null, staffGuildName: null, categories: [],
   });
 
@@ -1160,7 +1179,7 @@
               { value: 'DROPDOWN', label: m.e1_tickets_interaction_dropdown(), icon: 'list', desc: m.e1_tickets_interaction_dropdown_desc() }
             ] as typeOption}
               <button
-                onclick={() => ticketEmbedType = typeOption.value as any}
+                onclick={() => ticketEmbedType = typeOption.value as typeof ticketEmbedType}
                 class="p-4 rounded-xl border-2 text-left transition-all {ticketEmbedType === typeOption.value ? 'border-primary bg-primary/5' : 'border-outline-variant/10 hover:border-outline-variant/30 bg-surface-container/20'}"
               >
                 <div class="flex items-center gap-2.5 mb-2">
@@ -2070,7 +2089,7 @@
                       {#if ticketType.staffServerChannel}
                         <label class="block">
                           <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_staff_server_category()}</span>
-                          <SearchableSelect bind:value={ticketType.staffServerCategoryId} options={staffServerInfo.categories.map((c: any) => ({ id: c.id, name: c.name }))} placeholder={m.e1_tickets_select_category_ph()} className="w-full" />
+                          <SearchableSelect bind:value={ticketType.staffServerCategoryId} options={staffServerInfo.categories.map((c) => ({ id: c.id, name: c.name }))} placeholder={m.e1_tickets_select_category_ph()} className="w-full" />
                           {#if isMissingReference(ticketType.staffServerCategoryId, staffServerInfo.categories)}
                             <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
                           {/if}

@@ -7,6 +7,14 @@
   import ActionButton from './ActionButton.svelte';
   import { m } from '../i18n';
 
+  type RoleAccessEntry = {
+    roleId: string;
+    canView: boolean;
+    canModerate: boolean;
+    canConfigure: boolean;
+    canDelete: boolean;
+  };
+
   const {
     featureKey = '',
     roleAccess = [],
@@ -14,7 +22,7 @@
     description = undefined,
   }: {
     featureKey?: string;
-    roleAccess?: any[];
+    roleAccess?: RoleAccessEntry[];
     title?: string;
     description?: string;
   } = $props();
@@ -22,7 +30,7 @@
   const saveAction = createAsyncActionState();
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
 
-  let localRoleAccess = $state<any[]>([]);
+  let localRoleAccess = $state<RoleAccessEntry[]>([]);
   let initialized = $state(false);
   let open = $state(false);
   const configuredCount = $derived(localRoleAccess.filter(r => r.roleId).length);
@@ -33,7 +41,7 @@
       initialized = true;
     } else if (featureKey && !initialized) {
       // Try to find it in the store if not passed as prop
-      const feature = dashboardStore.state.modules?.find((m: any) => m.id === featureKey);
+      const feature = dashboardStore.state.modules?.find((m: { id: string; roleAccessByRole?: RoleAccessEntry[] }) => m.id === featureKey);
       if (feature?.roleAccessByRole) {
          localRoleAccess = JSON.parse(JSON.stringify(feature.roleAccessByRole));
          initialized = true;
@@ -61,7 +69,9 @@
     }, { successMessage: m.rp_updated_toast() });
   }
 
-  const permissions = $derived(
+  type Permission = { key: Exclude<keyof RoleAccessEntry, 'roleId'>; label: string; icon: string };
+
+  const permissions = $derived<Permission[]>(
     featureKey === 'double_accounts'
       ? [
           { key: 'canView', label: m.rp_perm_view(), icon: 'eye' },

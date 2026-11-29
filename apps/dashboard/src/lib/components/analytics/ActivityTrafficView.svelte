@@ -37,7 +37,7 @@
   }: {
     kind: 'messages' | 'voice';
     /** Réponse de l'ancien /analytics : sessions vocales et affluence. */
-    legacy: any;
+    legacy: { dailyTrend?: Array<{ voiceSessions?: number; peakVoice?: number }> } | null;
     legacyLoading: boolean;
     onOpenMember?: (userId: string, name: string) => void;
   } = $props();
@@ -87,8 +87,8 @@
   const format = $derived(kind === 'messages' ? fmtNumber : fmtMinutes);
 
   // Sessions et affluence : seule l'ancienne réponse les porte (période seule).
-  const voiceSessions = $derived((legacy?.dailyTrend ?? []).reduce((s: number, d: any) => s + (d.voiceSessions ?? 0), 0));
-  const peakVoice = $derived(Math.max(0, ...(legacy?.dailyTrend ?? []).map((d: any) => d.peakVoice ?? 0)));
+  const voiceSessions = $derived((legacy?.dailyTrend ?? []).reduce((s, d) => s + (d.voiceSessions ?? 0), 0));
+  const peakVoice = $derived(Math.max(0, ...(legacy?.dailyTrend ?? []).map((d) => d.peakVoice ?? 0)));
 </script>
 
 {#if loading && !activity}

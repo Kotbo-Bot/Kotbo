@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Component as SvelteComponent } from 'svelte';
   import { getCachedPage, loadPage, type RouteLoader } from '../lazyRoutes';
   import Skeleton from './Skeleton.svelte';
   import { dashboardStore } from '../stores/dashboard.svelte';
@@ -48,7 +49,7 @@
 </script>
 
 {#if Component}
-  {@const Page = Component as any}
+  {@const Page = Component as SvelteComponent<Record<string, unknown>>}
   {#key remountKey}
     <!-- Rallumer un module doit rejouer le chargement de la page, qui n'a lieu
          qu'au montage et qui s'etait pris un 403 tant que le module etait

@@ -32,9 +32,17 @@
   let saved = $state({ bio: '', isPublic: false });
 
   // Tickets du membre (Discord + hors Discord)
-  let myTickets = $state<any[]>([]);
+  type MyTicket = {
+    id: string;
+    reason: string;
+    status: string;
+    guildName: string;
+    createdAt: string;
+    messages?: Array<{ id: string; isStaff?: boolean; authorName: string; createdAt: string; content: string }>;
+  };
+  let myTickets = $state<MyTicket[]>([]);
   let ticketsLoading = $state(false);
-  let selectedTicket = $state<any>(null);
+  let selectedTicket = $state<MyTicket | null>(null);
   let ticketReply = $state('');
   let ticketReplying = $state(false);
 

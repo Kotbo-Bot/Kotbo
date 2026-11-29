@@ -287,7 +287,7 @@
     lastLoadedGraph = source;
 
     untrack(() => {
-      nodes = source.nodes.map((n: any) => ({
+      nodes = source.nodes.map((n) => ({
         id: n.id,
         type: 'kotbo',
         position: n.position,
@@ -295,7 +295,7 @@
         selected: n.id === focusNodeId,
       }));
       selectedId = source.nodes.some((n) => n.id === focusNodeId) ? focusNodeId : null;
-      edges = withEdgeAnimation(source, source.edges.map((e: any) => ({
+      edges = withEdgeAnimation(source, source.edges.map((e) => ({
         id: e.id,
         source: e.source,
         sourceHandle: e.sourceHandle,
@@ -329,7 +329,7 @@
   });
 
   function isExecEdge(current: WorkflowGraph, sourceId: string, handle: string): boolean {
-    const source = current.nodes.find((n: any) => n.id === sourceId);
+    const source = current.nodes.find((n) => n.id === sourceId);
     if (!source) return false;
     const port = resolveNodeOutputs(source, current).find((p: { id: string }) => p.id === handle);
     return port?.type === 'Exec';
@@ -410,7 +410,7 @@
     if (nodes.length > 0 && !(await confirmDialog.ask({ title: m.wf_apply_template_confirm(), variant: 'warning' }))) return;
 
     const source = template.graph;
-    nodes = source.nodes.map((n: any) => ({
+    nodes = source.nodes.map((n) => ({
       id: n.id,
       type: 'kotbo',
       position: n.position,
@@ -418,7 +418,7 @@
       data: { nodeType: n.type, config: { ...(n.config ?? {}) }, graph: source },
     }));
     // `revalidate` pose le drapeau d'animation juste après.
-    edges = source.edges.map((e: any) => ({
+    edges = source.edges.map((e) => ({
       id: e.id,
       source: e.source,
       sourceHandle: e.sourceHandle,
@@ -440,8 +440,8 @@
 
   function isValidConnection(connection: { source: string; sourceHandle?: string | null; target: string; targetHandle?: string | null }): boolean {
     const current = toGraph();
-    const source = current.nodes.find((n: any) => n.id === connection.source);
-    const target = current.nodes.find((n: any) => n.id === connection.target);
+    const source = current.nodes.find((n) => n.id === connection.source);
+    const target = current.nodes.find((n) => n.id === connection.target);
     if (!source || !target) return false;
 
     // `resolveNodeInputs` et pas `def.inputs` : les emplacements d'un « Texte
@@ -747,8 +747,8 @@
         onconnectend={handleConnectEnd}
         ondelete={revalidate}
         onnodedragstop={revalidate}
-        onnodeclick={({ node }: { node: any }) => { selectedId = node.id; selectedEdgeId = null; onSelectNode?.(node.id); }}
-        onedgeclick={({ edge }: { edge: any }) => { selectedEdgeId = edge.id; selectedId = null; onSelectNode?.(null); }}
+        onnodeclick={({ node }: { node: Node }) => { selectedId = node.id; selectedEdgeId = null; onSelectNode?.(node.id); }}
+        onedgeclick={({ edge }: { edge: Edge }) => { selectedEdgeId = edge.id; selectedId = null; onSelectNode?.(null); }}
         onpaneclick={() => { selectedId = null; selectedEdgeId = null; onSelectNode?.(null); }}
       >
         <!-- La trame se lit par contraste avec le fond du canevas : des points
@@ -781,8 +781,8 @@
           </div>
           <p class="text-2xs text-on-surface-variant/80">
             {m.wf_edge_links({
-              source: getNodeDef((selectedEdgeSourceNode?.data as any)?.nodeType)?.label ?? selectedEdge?.source ?? '',
-              target: getNodeDef((selectedEdgeTargetNode?.data as any)?.nodeType)?.label ?? selectedEdge?.target ?? '',
+              source: getNodeDef((selectedEdgeSourceNode?.data as { nodeType?: string } | undefined)?.nodeType ?? '')?.label ?? selectedEdge?.source ?? '',
+              target: getNodeDef((selectedEdgeTargetNode?.data as { nodeType?: string } | undefined)?.nodeType ?? '')?.label ?? selectedEdge?.target ?? '',
             })}
           </p>
           <p class="text-2xs text-on-surface-variant">{m.wf_edge_delete_hint()}</p>

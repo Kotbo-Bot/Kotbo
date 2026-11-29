@@ -30,7 +30,18 @@
   }: {
     onNavigate: (tab: string) => void;
     /** Réponse de l'ancien /analytics : présence en direct et totaux de la période. */
-    legacy?: any;
+    legacy?: {
+      live?: Record<'onlineMembers' | 'idleMembers' | 'dndMembers' | 'voiceConnected' | 'humansCount' | 'botsCount', number>;
+      totals?: {
+        activeDays: number;
+        sanctions: number;
+        retentionRate?: number;
+        avgTenureDays?: number;
+        inactiveMembers?: number;
+        messagesTrend?: number;
+      };
+      dailyTrend?: Array<{ dateKey: string; peakOnline?: number; peakVoice?: number }>;
+    } | null;
   } = $props();
 
   const live = $derived(legacy?.live ?? null);
@@ -40,7 +51,7 @@
   function peakOf(key: 'peakOnline' | 'peakVoice'): { value: number; date: string | null } {
     let best: { value: number; date: string | null } = { value: 0, date: null };
     for (const d of legacy?.dailyTrend ?? []) {
-      if ((d[key] ?? 0) > best.value) best = { value: d[key], date: d.dateKey };
+      if ((d[key] ?? 0) > best.value) best = { value: d[key]!, date: d.dateKey };
     }
     return best;
   }

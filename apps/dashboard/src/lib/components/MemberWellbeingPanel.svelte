@@ -9,6 +9,7 @@
   import { dashboardFetch } from '../api';
   import { toast } from '../stores/toast.svelte';
   import { dateLocale, m } from '../i18n';
+  import { errorMessage } from '@kotbo/shared';
   import { wbStatusLabel } from '../wellbeingLabels';
   import { Button } from './ui';
   import { authStore } from '../stores/auth.svelte';
@@ -112,8 +113,8 @@
       text = '';
       sensitive = false;
       toast.success(m.toast_wb_note_saved());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_save_error());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_save_error());
     } finally {
       busy = false;
     }
@@ -137,7 +138,7 @@
       <span>{m.wb_profiles_sensitive_label()} <span class="block text-2xs text-on-surface-variant">{m.wb_profiles_sensitive_hint()}</span></span>
     </label>
     <div class="mt-2 flex justify-end">
-      <button class="btn-primary" disabled={busy || !text.trim()} onclick={addQuickNote}>{m.wb_panel_save()}</button>
+      <button class="btn btn-primary"disabled={busy || !text.trim()} onclick={addQuickNote}>{m.wb_panel_save()}</button>
     </div>
   </div>
   {:else if !canWrite}

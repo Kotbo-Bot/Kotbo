@@ -37,7 +37,7 @@
   let accessError = $state<string | null>(null);
 
   const economyModule = $derived(
-    (dashboardStore.state.modules as any[]).find((mod) => mod.id === "economy"),
+    (dashboardStore.state.modules as Array<{ id: string; status: string; lockedByPlan?: unknown }>).find((mod) => mod.id === "economy"),
   );
   const economyBlocked = $derived(
     !!economyModule &&

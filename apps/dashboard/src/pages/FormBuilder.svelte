@@ -110,7 +110,11 @@
         if (res.ok) {
           const data = await res.json();
           const form = data.form;
-          const structure = form.structure as any;
+          const structure = form.structure as {
+            headerColor?: string;
+            sections?: typeof sections;
+            fields?: typeof fields;
+          };
           formName = form.name;
           formDescription = form.description || '';
           headerColor = structure.headerColor || '#6366f1';
@@ -333,7 +337,8 @@
   <div class="min-h-screen bg-surface/50 pf-root"
     style="{themeStyleVars(theme, headerColor)};{theme.backgroundColor ? `background:${theme.backgroundColor};` : ''}{theme.fontFamily ? `font-family:var(--form-font);` : ''}{theme.textColor ? `color:${theme.textColor};` : ''}">
     {#if customCss.trim()}
-      {@html `<style>${customCss.replace(/<\/style/gi, '')}</style>`}
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS sans aucun « < », la balise style ne peut pas être fermée -->
+      {@html `<style>${customCss.replace(/</g, '')}</style>`}
     {/if}
     <div class="sticky top-0 z-10 bg-surface border-b border-outline-variant/20 px-6 py-3 flex items-center justify-between">
       <span class="font-semibold text-on-surface">{m.fb_preview_title()}</span>

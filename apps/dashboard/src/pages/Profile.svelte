@@ -30,21 +30,56 @@
 
   const targetUserId = $derived(userId || authStore.user?.id || '');
 
+  type PublicProfile = {
+    displayName?: string | null;
+    username?: string | null;
+    avatar?: string | null;
+    bio?: string | null;
+    messageCount?: number | null;
+    voiceTimeSeconds?: number | null;
+    accountCreatedAt?: string | null;
+    guildJoinedAt?: string | null;
+    lastSeenAt?: string | null;
+    roles?: Array<{ name: string }>;
+    eventParticipations?: Array<{ title: string; type: string; date: string; score: number }>;
+  };
+  type Warning = { isActive: boolean; createdAt: string; reason: string; expiresAt?: string | null };
+  type Absence = { type: string; status: string; reason: string; startDate: string; endDate: string; isIndefinite?: boolean };
+  type Activity = { activityDate: string; messageCount: number; voiceMinutes?: number | null };
+  type GradeEvent = { details: string; dateIso: string; user: string };
+  type ProfileStats = { totalMessages?: number; totalVoiceMinutes?: number; sanctionsIssued?: number; activeWarnings?: number };
+  type Scorecard = {
+    burnoutRisk: boolean;
+    activityDropPercent: number;
+    scores: { overall: number; messages: number; voice: number; moderation: number; support: number };
+    messageCount: number;
+    previousMessageCount: number;
+    voiceMinutes: number;
+    previousVoiceMinutes: number;
+    sanctionsCount: number;
+    previousSanctionsCount: number;
+    ticketsClosed: number;
+    previousTicketsClosed: number;
+    meetingsAttended: number;
+    previousMeetingsAttended: number;
+  };
+  type Resignation = { id: string; staffUserId: string; status: string; reason: string; createdAt: string };
+
   let staffMember: StaffMember | null = $state(null);
-  let publicProfile: any = $state(null);
+  let publicProfile: PublicProfile | null = $state(null);
   let apiKeys: APIKey[] = $state([]);
   let isBlacklisted = $state(false);
   let blacklistReason = $state('');
   let blacklistEndDate: string | null = $state(null);
-  let warnings: any[] = $state([]);
-  let absences: any[] = $state([]);
+  let warnings: Warning[] = $state([]);
+  let absences: Absence[] = $state([]);
   let testingPeriods: TestingPeriod[] = $state([]);
-  let activities: any[] = $state([]);
+  let activities: Activity[] = $state([]);
   let notesAbout: StaffManagerNote[] = $state([]);
-  let gradeHistory: any[] = $state([]);
-  let stats: any = $state(null);
+  let gradeHistory: GradeEvent[] = $state([]);
+  let stats = $state<ProfileStats | null>(null);
   let visibility = $state({ discipline: false, absences: false, tutoring: false, managerNotes: false, apiKeys: false });
-  let scorecard = $state<any>(null);
+  let scorecard = $state<Scorecard | null>(null);
   
   let loading = $state(true);
   let error = $state('');
@@ -77,7 +112,7 @@
   let sendingNote = $state(false);
 
   // Resignation
-  let pendingResignation = $state<any>(null);
+  let pendingResignation = $state<Resignation | null>(null);
   let showResignationForm = $state(false);
   let resignationReason = $state('');
   let submittingResignation = $state(false);
@@ -346,7 +381,7 @@
         const data = await res.json();
         const myId = staffMember?.id;
         pendingResignation = (data.resignations || []).find(
-          (r: any) => r.staffUserId === myId && r.status === 'PENDING'
+          (r: Resignation) => r.staffUserId === myId && r.status === 'PENDING'
         ) || null;
       }
     } catch (err) {

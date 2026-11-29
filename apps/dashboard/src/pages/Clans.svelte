@@ -78,7 +78,7 @@
   let clansEnabled = $state(false);
   let clansLoaded = $state(false);
   const clansModuleActive = $derived(
-    (dashboardStore.state.modules as any[]).find((mod) => mod.id === 'clans')?.status === 'active'
+    (dashboardStore.state.modules as { id: string; status: string }[]).find((mod) => mod.id === 'clans')?.status === 'active'
   );
 
   // Relancer passe par la bascule de module : elle ecrit la colonne et la ligne
@@ -183,7 +183,7 @@
   let formGeneralChannelId = $state('');
   let formLeaderRoleId = $state('');
 
-  let availableChannels = $state<any[]>([]);
+  let availableChannels = $state<{ id: string; name: string; type?: string }[]>([]);
 
   // Part d'un ajout manuel partie en remboursement de dette, affichée après coup.
   let lastDebtRepaid = $state(0);

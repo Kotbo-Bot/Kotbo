@@ -3,6 +3,7 @@
   limitable à un membre. Selon les réglages, une seconde personne valide.
 -->
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { dashboardFetch } from '../../api';
   import { m } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
@@ -42,8 +43,8 @@
       subjectUserId = '';
       toast.success(data.pending ? m.toast_wb_break_glass_pending() : m.toast_wb_break_glass_on());
       await ondone();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_break_glass_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_break_glass_failed());
     } finally {
       submitting = false;
     }

@@ -20,12 +20,36 @@
   const restoreAction = createAsyncActionState();
 
   let loading = $state(false);
-  let backups = $state<any[]>([]);
+  type Backup = {
+    id: string;
+    name: string;
+    description?: string | null;
+    serverName: string;
+    serverIcon?: string | null;
+    createdAt: string;
+    createdByUserId?: string | null;
+    createdByUsername: string;
+    createdByTag?: string | null;
+    isPreset?: boolean;
+    rolesCount: number;
+    channelsCount: number;
+    membersCount: number;
+    emojisCount: number;
+    stickersCount: number;
+    sizeBytes: number;
+    includeMessages?: boolean;
+    includeMembers?: boolean;
+    includeRoles?: boolean;
+    includeChannels?: boolean;
+    includeEmojis?: boolean;
+    includeStickers?: boolean;
+  };
+  let backups = $state<Backup[]>([]);
   let showCreateModal = $state(false);
   let showDeleteModal = $state(false);
   let showImportModal = $state(false);
   let showRestoreModal = $state(false);
-  let selectedBackup = $state<any>(null);
+  let selectedBackup = $state<Backup | null>(null);
   let importFile = $state<File | null>(null);
 
   let creatingBackup = $state<{
@@ -170,7 +194,7 @@
     });
   }
 
-  async function handleExportBackup(backup: any) {
+  async function handleExportBackup(backup: Backup) {
     await exportAction.run(async () => {
       const response = await exportBackup(backup.id, authStore.selectedGuildId ?? '');
       if (!response) return false;

@@ -99,6 +99,63 @@
     bonusRpGranted: number;
   };
 
+  /** Réglages du module tels que la route `/ranked` les rend (modèle `RankedConfig`). */
+  type RankedConfigData = {
+    rpPerXp: number;
+    reactionRp: number;
+    reactionDailyCap: number;
+    dailyRpCap: number;
+    streakEnabled: boolean;
+    streakBonusPerDay: number;
+    streakMaxBonus: number;
+    streakGraceDays: number;
+    streakWeeklyFreezes: number;
+    streakMaxFreezes: number;
+    decayEnabled: boolean;
+    decayGraceDays: number;
+    decayRpPerDay: number;
+    decayPercentPerDay: number;
+    decayFloorTierKey: string | null;
+    ladderTierCount: number;
+    ladderBaseRp: number;
+    ladderExponent: number;
+    ladderDivisions: number;
+    tierRolesEnabled: boolean;
+    tierRolesExclusive: boolean;
+    announceChannelId: string | null;
+    announcePromotions: boolean;
+    announceDemotions: boolean;
+    announcePromotionMessage: string | null;
+    announceDemotionMessage: string | null;
+    globalLeaderboard: boolean;
+  };
+  type RankedStats = { rankedMembers: number; totalRp: number; activeStreaks: number; bestStreak: number };
+  type TierRole = { tierKey: string; roleId: string };
+  type RoleSync = { pending: number; done: number; updated: number; running: boolean };
+  type DecayReport = { affected: number; rpLost: number };
+  type RankedOverview = {
+    config: RankedConfigData;
+    ladder?: RankedLadder;
+    tierRoles?: TierRole[];
+    stats: RankedStats;
+    streaks?: StreakEntry[];
+    events?: RankedEvent[];
+    tierRoleSync?: RoleSync;
+  };
+  type MemberProfile = {
+    displayName?: string | null;
+    avatarUrl?: string | null;
+    rank: number | null;
+    totalRanked: number;
+    rp: number;
+    peakRp: number;
+    rpRemaining: number;
+    tier: Tier;
+    nextTier: Tier | null;
+    streakDays: number;
+    streakAlive: boolean;
+  };
+
   const prestigeTabs = ['accueil', 'gains', 'echelle', 'annonces', 'evenements', 'classement'] as const;
   type PrestigeTab = (typeof prestigeTabs)[number];
   const DEFAULT_TAB: PrestigeTab = 'accueil';
@@ -113,11 +170,11 @@
   const roleAction = createAsyncActionState();
 
   let loading = $state(true);
-  let config = $state<Record<string, any> | null>(null);
-  let savedConfig = $state<Record<string, any> | null>(null);
+  let config = $state<RankedConfigData | null>(null);
+  let savedConfig = $state<RankedConfigData | null>(null);
   let savedLadder = $state<RankedLadder>([]);
   let tierRoles = $state<Array<{ tierKey: string; roleId: string }>>([]);
-  let stats = $state<any>(null);
+  let stats = $state<RankedStats | null>(null);
   let streaks = $state<StreakEntry[]>([]);
   let events = $state<RankedEvent[]>([]);
   let decayPreview = $state<{ affected: number; rpLost: number } | null>(null);
@@ -150,7 +207,7 @@
    * un 403.
    */
   const canManageSettings = $derived(
-    !!(dashboardStore.state.featureAccess as any)?.prestige?.canConfigure
+    !!dashboardStore.state.featureAccess?.prestige?.canConfigure
       || !!dashboardStore.state.access?.canManageSettings,
   );
 
@@ -175,7 +232,7 @@
     'announceChannelId', 'announcePromotions', 'announceDemotions', 'globalLeaderboard',
   ] as const;
 
-  function editableSnapshot(source: Record<string, any> | null): Record<string, any> {
+  function editableSnapshot(source: RankedConfigData | null): Record<string, unknown> {
     if (!source) return {};
     return Object.fromEntries(EDITABLE_KEYS.map((key) => [key, source[key]]));
   }
@@ -187,7 +244,7 @@
    * quand on n'a touche qu'aux gains : une guilde dont l'echelle a ete
    * retouchee palier par palier la verrait remplacee sans l'avoir demande.
    */
-  function changedSnapshot(): Record<string, any> {
+  function changedSnapshot(): Record<string, unknown> {
     const current = editableSnapshot(config);
     const saved = editableSnapshot(savedConfig);
     return Object.fromEntries(
@@ -377,7 +434,7 @@
   // Chargement & enregistrement
   // ---------------------------------------------------------------------------
 
-  function applyOverview(data: any) {
+  function applyOverview(data: RankedOverview) {
     config = data.config;
     savedConfig = JSON.parse(JSON.stringify(data.config));
     savedLadder = data.ladder ?? [];
@@ -420,7 +477,8 @@
     if (!config) return false;
     let retiered = 0;
     const success = await saveAction.run(async () => {
-      const result: any = await updateRankedConfig(changedSnapshot());
+      const result: { config?: RankedConfigData; ladder?: RankedLadder; retiered?: number } | null =
+        await updateRankedConfig(changedSnapshot());
       if (!result?.config) throw new Error(m.prg_save_error());
       config = result.config;
       savedConfig = JSON.parse(JSON.stringify(result.config));
@@ -446,12 +504,14 @@
     if (!config) return;
     Object.assign(config, changes);
     try {
-      const result: any = await updateRankedConfig(changes);
+      const result: { config?: RankedConfigData; ladder?: RankedLadder } | null = await updateRankedConfig(changes);
       // Seules les colonnes envoyees passent dans l'instantane : reprendre la
       // config entiere effacerait les curseurs encore en attente d'un
       // enregistrement, sans que rien ne le signale.
       if (result?.config && savedConfig) {
-        for (const key of Object.keys(changes)) savedConfig[key] = result.config[key];
+        for (const key of Object.keys(changes)) {
+          (savedConfig as Record<string, unknown>)[key] = (result.config as Record<string, unknown>)[key];
+        }
         if (result.ladder) savedLadder = result.ladder;
       }
       toast.success(m.prg_saved());
@@ -503,7 +563,8 @@
 
   async function handleProvisionRoles() {
     await roleAction.run(async () => {
-      const result: any = await provisionRankedTierRoles();
+      const result: { error?: string; created: number; kept: number; tierRoles?: TierRole[] } | null =
+        await provisionRankedTierRoles();
       if (!result) throw new Error(m.prg_roles_err_failed());
       if (result.error && !result.created) {
         throw new Error((PROVISION_ERRORS[result.error] ?? m.prg_roles_err_failed)());
@@ -535,7 +596,8 @@
     if (!confirmed) return;
 
     await roleAction.run(async () => {
-      const result: any = await deleteRankedTierRoles();
+      const result: { error?: string; deleted: number; failed: number; tierRoles?: TierRole[] } | null =
+        await deleteRankedTierRoles();
       if (!result) throw new Error(m.prg_roles_err_failed());
       if (result.error) {
         throw new Error((PROVISION_ERRORS[result.error] ?? m.prg_roles_err_failed)());
@@ -558,7 +620,7 @@
   function watchRoleSync() {
     if (syncTimer) return;
     syncTimer = setInterval(async () => {
-      const status: any = await fetchRankedTierRoleSync().catch(() => null);
+      const status: RoleSync | null = await fetchRankedTierRoleSync().catch(() => null);
       if (status) roleSync = status;
       if (!roleSync.running && syncTimer) {
         clearInterval(syncTimer);
@@ -569,7 +631,7 @@
 
   async function startRoleSync() {
     await roleAction.run(async () => {
-      const status: any = await runRankedTierRoleSync();
+      const status: (Partial<RoleSync> & { error?: string; started?: boolean }) | null = await runRankedTierRoleSync();
       if (!status) throw new Error(m.prg_roles_err_failed());
       if (status.error && !status.started) {
         throw new Error((PROVISION_ERRORS[status.error] ?? m.prg_roles_err_failed)());
@@ -581,7 +643,7 @@
   }
 
   async function stopRoleSync() {
-    const status: any = await runRankedTierRoleSync({ stop: true }).catch(() => null);
+    const status: RoleSync | null = await runRankedTierRoleSync({ stop: true }).catch(() => null);
     if (status) roleSync = status;
   }
 
@@ -603,7 +665,7 @@
     let cancelled = false;
     // Debounce : sans lui, un curseur tire une requete par cran traverse.
     const timer = setTimeout(async () => {
-      const result: any = await fetchRankedLadderImpact({ curve }).catch(() => null);
+      const result: LadderImpact | null = await fetchRankedLadderImpact({ curve }).catch(() => null);
       if (!cancelled) impactRaw = Array.isArray(result?.distribution) ? result : null;
     }, 300);
     return () => {
@@ -826,7 +888,7 @@
   async function handleCreateAnnounceChannel() {
     if (!canManageSettings) return;
     await announceAction.run(async () => {
-      const result: any = await createRankedAnnounceChannel();
+      const result: { channelId?: string } | null = await createRankedAnnounceChannel();
       if (!result?.channelId) throw new Error(m.prg_announce_create_failed());
       // La liste des salons d'abord : le champ pointerait sinon sur un salon
       // qu'elle ne connait pas encore.
@@ -868,7 +930,8 @@
   async function loadBoard(page = boardPage) {
     boardLoading = true;
     try {
-      const result: any = await fetchRankedLeaderboard({ page, search: boardSearch.trim() }).catch(() => null);
+      const result: { rows?: BoardRow[]; page?: number; pageCount?: number; total?: number; searchLimited?: boolean } | null =
+        await fetchRankedLeaderboard({ page, search: boardSearch.trim() }).catch(() => null);
       if (!result || !Array.isArray(result.rows)) return;
       boardRows = result.rows;
       boardPage = result.page ?? 1;
@@ -897,7 +960,7 @@
   $effect(() => {
     if (boardView !== 'global' || globalRows.length > 0 || !config) return;
     untrack(async () => {
-      const result: any = await fetchRankedGlobalLeaderboard(25).catch(() => null);
+      const result: { leaderboard?: typeof globalRows } | null = await fetchRankedGlobalLeaderboard(25).catch(() => null);
       if (Array.isArray(result?.leaderboard)) globalRows = result.leaderboard;
     });
   });
@@ -927,7 +990,7 @@
 
   const adjustAction = createAsyncActionState();
   let openedMemberId = $state<string | null>(null);
-  let memberProfile = $state<any>(null);
+  let memberProfile = $state<MemberProfile | null>(null);
   let memberHistory = $state<Array<{ delta: number; rpAfter: number; source: string; createdAt: string }>>([]);
   let memberLoading = $state(false);
   let adjustDelta = $state<number | null>(null);
@@ -942,7 +1005,8 @@
     adjustAction.clearFeedback();
     memberLoading = true;
     try {
-      const result: any = await fetchRankedMember(userId).catch(() => null);
+      const result: { profile?: MemberProfile; history?: typeof memberHistory } | null =
+        await fetchRankedMember(userId).catch(() => null);
       memberProfile = result?.profile ?? null;
       memberHistory = Array.isArray(result?.history) ? result.history : [];
     } finally {
@@ -960,7 +1024,7 @@
     await adjustAction.run(async () => {
       const delta = Math.trunc(adjustDelta!) * sign;
       if (!delta) throw new Error(m.prg_member_adjust_zero());
-      const result: any = await adjustRankedMember(openedMemberId!, delta, adjustReason.trim() || undefined);
+      const result: { result?: unknown } | null = await adjustRankedMember(openedMemberId!, delta, adjustReason.trim() || undefined);
       if (!result?.result) throw new Error(m.prg_save_error());
       adjustDelta = null;
       adjustReason = '';
@@ -1001,7 +1065,7 @@
 
   async function handlePreviewDecay() {
     try {
-      decayPreview = (await previewRankedDecay()) as any;
+      decayPreview = (await previewRankedDecay()) as DecayReport | null;
     } catch {
       toast.error(m.prg_load_error());
     }
@@ -1009,7 +1073,7 @@
 
   async function handleRunDecay() {
     try {
-      const report: any = await runRankedDecay();
+      const report: DecayReport = await runRankedDecay();
       toast.success(m.prg_decay_ran({ affected: report.affected, rpLost: report.rpLost }));
       await load();
     } catch {

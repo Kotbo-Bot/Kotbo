@@ -35,7 +35,7 @@
     infoRequest: string | null; infoResponse: string | null;
     decidedByTag: string | null; decisionReason: string | null; decidedAt: string | null;
     dmDelivered: boolean; createdAt: string;
-    messages?: any[] | null;
+    messages?: Array<{ author: string; authorTag?: string | null; content: string; createdAt: string }> | null;
     sanctions?: AppealItem[] | null;
   }
   interface AppealDetail {

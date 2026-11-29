@@ -310,6 +310,46 @@ export async function toggleTutorStatus(userId, guildId = authStore.selectedGuil
   return dashboardMutation(`/staff/members/${userId}/tutor`, { method: 'POST', guildId });
 }
 
+type ExportStaffMember = { userId: string; username: string | null; displayName: string | null };
+
+/** Ligne `StaffAbsence` telle que `GET /absences/export` la sérialise. */
+export interface ExportedAbsence {
+  id: string;
+  guildId: string;
+  staffUserId: string;
+  startDate: string;
+  endDate: string | null;
+  reason: string;
+  type: string;
+  message: string | null;
+  isIndefinite: boolean;
+  notifyOnMention: boolean;
+  status: string;
+  isVoid: boolean;
+  decisionByUserId: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  staffMember: ExportStaffMember & { grade: string | null };
+}
+
+/** Note de manager exportée ; la liste est vide sans le droit de les lire. */
+export interface ExportedManagerNote {
+  id: string;
+  guildId: string;
+  staffUserId: string;
+  authorUserId: string;
+  content: string;
+  title: string | null;
+  category: string;
+  warningId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  staffMember: ExportStaffMember;
+  author: ExportStaffMember;
+}
+
 export async function fetchStaffNotesAbsencesExport(guildId = authStore.selectedGuildId) {
-  return dashboardRequest<{ absences: any[]; notes: any[] }>('/absences/export', { method: 'GET', guildId });
+  return dashboardRequest<{ absences: ExportedAbsence[]; notes: ExportedManagerNote[] }>('/absences/export', { method: 'GET', guildId });
 }

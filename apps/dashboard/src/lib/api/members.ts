@@ -145,8 +145,22 @@ export async function deleteLinkedAccount(id: string, guildId = authStore.select
   });
 }
 
+/** Une ligne de `GET /exports/progression`. */
+export interface MemberProgressionRow {
+  userId: string;
+  username: string;
+  level: number;
+  xp: number;
+  coins: number;
+  rpgLevel: number;
+  rpgXp: number;
+  dailyStreak: number;
+  questsCompleted: number;
+  rpgQuestsCompleted: number;
+}
+
 export async function fetchMemberProgressionExport(guildId = authStore.selectedGuildId) {
-  return dashboardRequest<{ members: any[] }>('/exports/progression', {
+  return dashboardRequest<{ members: MemberProgressionRow[] }>('/exports/progression', {
     method: 'GET',
     guildId,
     errorContext: 'API Error (Export Member Progression):'

@@ -11,6 +11,19 @@
   import { Button, EmptyState } from '../ui';
   import { wbStatusTone } from '../../wellbeingView';
 
+  type BreakGlassLog = {
+    id: string;
+    actorId: string;
+    actorName: string;
+    reason: string;
+    subjectUserId: string | null;
+    status: string;
+    createdAt: string;
+    expiresAt: string;
+    endedByName: string | null;
+    endedAt: string | null;
+  };
+
   const {
     logs,
     viewerId,
@@ -18,7 +31,7 @@
     endingLogId,
     onend,
   }: {
-    logs: any[];
+    logs: BreakGlassLog[];
     viewerId: string | undefined;
     /** Cellule et propriétaire : arrêtent aussi l'accès des autres. */
     canRevokeOthers: boolean;
@@ -40,8 +53,8 @@
   };
 
   const formatDate = (iso: string) => new Date(iso).toLocaleString(dateLocale());
-  const canEndLog = (log: any) => log.actorId === viewerId || canRevokeOthers;
-  const isLiveLog = (log: any) => ['APPROVED', 'PENDING'].includes(log.status) && new Date(log.expiresAt) > new Date();
+  const canEndLog = (log: BreakGlassLog) => log.actorId === viewerId || canRevokeOthers;
+  const isLiveLog = (log: BreakGlassLog) => ['APPROVED', 'PENDING'].includes(log.status) && new Date(log.expiresAt) > new Date();
 
   let exportingJournal = $state(false);
   /** Journal de la cellule en CSV, sans contenu de dossier, pour un audit externe. */
@@ -57,8 +70,8 @@
       link.download = `journal-cellule-bien-etre-${new Date().toISOString().slice(0, 10)}.csv`;
       link.click();
       URL.revokeObjectURL(url);
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_load_failed());
+    } catch (err) {
+      toast.error((err instanceof Error && err.message) || m.toast_wb_load_failed());
     } finally {
       exportingJournal = false;
     }

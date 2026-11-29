@@ -53,9 +53,9 @@
   const sections = $derived(form?.structure.sections || [{ id:'s0', title:'', description:'' }]);
   const theme = $derived(form?.theme || null);
   // CSS injecté : base générée depuis le thème + CSS custom (déjà sanitizé serveur,
-  // on retire </style par défense en profondeur)
+  // on retire tout `<` par défense en profondeur)
   const injectedCss = $derived(
-    [themeBaseCss(theme), (form?.customCss || '').replace(/<\/style/gi, '')].filter(Boolean).join('\n')
+    [themeBaseCss(theme), form?.customCss || ''].filter(Boolean).join('\n').replace(/</g, '')
   );
   const rootStyle = $derived([
     themeStyleVars(theme, form?.structure.headerColor || '#6366f1'),
@@ -234,6 +234,7 @@
 <div class="pf-root min-h-screen bg-gradient-to-br from-surface to-surface-container-low/50 py-8 px-4" style={rootStyle}>
 
   {#if injectedCss}
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS sans aucun « < », la balise style ne peut pas être fermée -->
     {@html `<style>${injectedCss}</style>`}
   {/if}
 

@@ -11,7 +11,9 @@ import { DEMO_GUILD_ID } from '../mode';
 
 // ── Campagnes ────────────────────────────────────────────────────────────
 
-const step = (campaignId: string, position: number, offsetMinutes: number, content: string, extra: Record<string, unknown> = {}) =>
+type StepExtra = Record<string, unknown> & { status?: string; recipientCount?: number; reactionCount?: number };
+
+const step = (campaignId: string, position: number, offsetMinutes: number, content: string, extra: StepExtra = {}) =>
   row('CampaignStep', { id: `${campaignId}-s${position}`, campaignId, position, offsetMinutes, content, channelId: channelByName('annonces').id, ...extra });
 
 function campaignsSeed() {
@@ -83,20 +85,21 @@ export function registerContentRoutes(): void {
     return { campaign };
   });
   route('PATCH', `${G}/campaigns/:campaignId`, ({ params, body }) => {
-    let campaign: any;
+    let campaign: unknown;
     demoDb.set('campaigns', campaigns().map((c) => {
       if (c.id !== params.campaignId) return c;
-      campaign = { ...c, ...(body ?? {}) };
-      if (Array.isArray(body?.steps)) campaign.steps = body.steps.map((s: Record<string, unknown>, i: number) => step(c.id, i, Number(s.offsetMinutes ?? 0), String(s.content ?? ''), s));
-      if (body?.status === 'RUNNING' && !c.startAt) campaign.startAt = new Date().toISOString();
-      return campaign;
+      const next: typeof c & { startAt?: string } = { ...c, ...(body ?? {}) };
+      if (Array.isArray(body?.steps)) next.steps = body.steps.map((s: Record<string, unknown>, i: number) => step(c.id, i, Number(s.offsetMinutes ?? 0), String(s.content ?? ''), s));
+      if (body?.status === 'RUNNING' && !('startAt' in c && c.startAt)) next.startAt = new Date().toISOString();
+      campaign = next;
+      return next;
     }));
     return { campaign };
   });
   route('GET', `${G}/campaigns/:campaignId/report`, ({ params }) => {
-    const sent = campaigns().find((c) => c.id === params.campaignId)?.steps.filter((x: any) => x.status === 'SENT') ?? [];
-    const recipients = sent.reduce((n: number, x: any) => n + x.recipientCount, 0);
-    return { report: { recipients, delivered: recipients, failed: 0, reactions: sent.reduce((n: number, x: any) => n + x.reactionCount, 0), joins: sent.length ? 9 : 0 } };
+    const sent = campaigns().find((c) => c.id === params.campaignId)?.steps.filter((x) => x.status === 'SENT') ?? [];
+    const recipients = sent.reduce((n, x) => n + x.recipientCount, 0);
+    return { report: { recipients, delivered: recipients, failed: 0, reactions: sent.reduce((n, x) => n + x.reactionCount, 0), joins: sent.length ? 9 : 0 } };
   });
   route('DELETE', `${G}/campaigns/:campaignId`, ({ params }) => {
     demoDb.set('campaigns', campaigns().filter((c) => c.id !== params.campaignId));
@@ -146,11 +149,11 @@ export function registerContentRoutes(): void {
     });
     route('PATCH', `${G}/social-follows/${kind}/:followId`, ({ params, body }) => {
       let follow: unknown;
-      demoDb.update('social-follows', socialSeed, (s) => ({ ...s, [kind]: s[kind].map((f: any) => (f.id === params.followId ? (follow = { ...f, ...(body ?? {}) }) : f)) }));
+      demoDb.update('social-follows', socialSeed, (s) => ({ ...s, [kind]: s[kind].map((f) => (f.id === params.followId ? (follow = { ...f, ...(body ?? {}) }) : f)) }));
       return follow;
     });
     route('DELETE', `${G}/social-follows/${kind}/:followId`, ({ params }) => {
-      demoDb.update('social-follows', socialSeed, (s) => ({ ...s, [kind]: s[kind].filter((f: any) => f.id !== params.followId) }));
+      demoDb.update('social-follows', socialSeed, (s) => ({ ...s, [kind]: s[kind].filter((f) => f.id !== params.followId) }));
       return { success: true };
     });
   }

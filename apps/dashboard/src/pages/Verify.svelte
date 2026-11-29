@@ -107,15 +107,23 @@
     }
   }
 
+  type ExtendedNavigator = Navigator & { userAgentData?: { platform?: string }; deviceMemory?: number };
+  type TurnstileWindow = Window & {
+    turnstile?: {
+      render: (el: HTMLElement, options: Record<string, unknown>) => string;
+      reset: (widgetId: string) => void;
+    };
+  };
+
   function collectClientInfo(): Record<string, unknown> {
     try {
       return {
         userAgent: navigator.userAgent,
-        platform: navigator.platform || (navigator as any).userAgentData?.platform || 'inconnu',
+        platform: navigator.platform || (navigator as ExtendedNavigator).userAgentData?.platform || 'inconnu',
         language: navigator.language,
         screenResolution: `${window.screen.width}x${window.screen.height}`,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'inconnu',
-        deviceMemory: (navigator as any).deviceMemory || null,
+        deviceMemory: (navigator as ExtendedNavigator).deviceMemory || null,
         hardwareConcurrency: navigator.hardwareConcurrency || null,
       };
     } catch (e) {
@@ -130,7 +138,7 @@
     if (!siteKey || !captchaEl) return;
     const el = captchaEl;
     const render = () => {
-      const ts = (window as any).turnstile;
+      const ts = (window as TurnstileWindow).turnstile;
       if (!ts || widgetId !== null) return;
       widgetId = ts.render(el, {
         sitekey: siteKey,
@@ -140,7 +148,7 @@
         'error-callback': () => { captchaToken = null; },
       });
     };
-    if ((window as any).turnstile) {
+    if ((window as TurnstileWindow).turnstile) {
       render();
     } else {
       const s = document.createElement('script');
@@ -167,7 +175,7 @@
         captchaError = data.error || m.vfy_err_generic();
         // Jeton à usage unique : on repart d'un widget neuf.
         captchaToken = null;
-        if (widgetId !== null) (window as any).turnstile?.reset(widgetId);
+        if (widgetId !== null) (window as TurnstileWindow).turnstile?.reset(widgetId);
       }
     } catch {
       captchaError = m.vfy_err_network();

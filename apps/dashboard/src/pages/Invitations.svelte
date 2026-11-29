@@ -35,11 +35,31 @@
   import { errorMessage } from '@kotbo/shared';
   type InviteStatus = 'active' | 'suspended' | 'deleted' | 'expired';
   type Tab = 'invites' | 'sources' | 'top' | 'suspensions';
+  type Invite = {
+    code: string;
+    inviterId: string | null;
+    inviterTag: string | null;
+    sourceLabel: string | null;
+    uses: number;
+    expiresAt: string | null;
+    createdAt: string;
+    isDeleted: boolean;
+    isSuspended: boolean;
+  };
+  type UsageCounts = {
+    _count?: { _all?: number; leftAt?: number };
+    _max?: { joinedAt?: string | null };
+  };
+  type InviteUsage = UsageCounts & { inviteCode: string | null };
+  type InviterUsage = UsageCounts & { inviterId: string; inviterTag: string | null; avatarUrl?: string | null };
+  type SuspendedInviter = { userId: string; userTag: string | null; reason: string | null; createdAt: string };
+  type InviteStats = { joinedCount: number; leftCount: number; lastJoinedAt: string | null };
+  type InviteWithStats = Invite & InviteStats & { retention: number; inviterSuspended: boolean };
 
-  let invitations = $state<any[]>([]);
-  let inviteUsage = $state<any[]>([]);
-  let inviterUsage = $state<any[]>([]);
-  let suspendedInviters = $state<any[]>([]);
+  let invitations = $state<Invite[]>([]);
+  let inviteUsage = $state<InviteUsage[]>([]);
+  let inviterUsage = $state<InviterUsage[]>([]);
+  let suspendedInviters = $state<SuspendedInviter[]>([]);
   let summary = $state({ totalJoined: 0, totalLeft: 0 });
 
   let loading = $state(false);
@@ -77,7 +97,7 @@
   );
 
   const usageMap = $derived.by(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, InviteStats>();
     inviteUsage.forEach((entry) => {
       if (entry.inviteCode) {
         map.set(entry.inviteCode, {
@@ -91,7 +111,7 @@
   });
 
   const suspendedInviterMap = $derived.by(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, SuspendedInviter>();
     suspendedInviters.forEach((entry) => {
       map.set(entry.userId, entry);
     });
@@ -153,7 +173,7 @@
   const sourceStats = $derived.by(() => {
     const sources = new Map<string, {
       name: string;
-      invites: any[];
+      invites: InviteWithStats[];
       joinedCount: number;
       leftCount: number;
     }>();
@@ -270,7 +290,7 @@
     return formatDate(value);
   }
 
-  function getInviteStatus(invite: any, now = Date.now()): InviteStatus {
+  function getInviteStatus(invite: Invite, now = Date.now()): InviteStatus {
     if (invite.isDeleted) return 'deleted';
     if (invite.isSuspended) return 'suspended';
     if (invite.expiresAt && new Date(invite.expiresAt).getTime() < now) return 'expired';
@@ -295,13 +315,13 @@
     }
   }
 
-  function isDormant(invite: any) {
+  function isDormant(invite: InviteWithStats) {
     if (!invite.lastJoinedAt) return true;
     const diff = Date.now() - new Date(invite.lastJoinedAt).getTime();
     return diff > 30 * 24 * 60 * 60 * 1000;
   }
 
-  async function toggleSuspend(invite: any) {
+  async function toggleSuspend(invite: Invite) {
     if (!canModerate) return;
     const nextValue = !invite.isSuspended;
     try {
@@ -314,7 +334,7 @@
     }
   }
 
-  async function purgeInvite(invite: any) {
+  async function purgeInvite(invite: Invite) {
     if (!canModerate) return;
     const confirmPurge = await confirmDialog.danger(m.iv_purge_confirm({ code: invite.code }), '', m.iv_purge());
     if (!confirmPurge) return;
@@ -328,7 +348,7 @@
     }
   }
 
-  async function deleteInvite(invite: any) {
+  async function deleteInvite(invite: Invite) {
     if (!canModerate) return;
     const confirmDelete = await confirmDialog.danger(m.iv_delete_confirm({ code: invite.code }), m.iv_delete_confirm_desc());
     if (!confirmDelete) return;
@@ -342,7 +362,7 @@
     }
   }
 
-  async function copyInvite(invite: any) {
+  async function copyInvite(invite: Invite) {
     const guildId = authStore.selectedGuildId;
     if (!guildId) return;
     const link = `https://discord.gg/${invite.code}`;
@@ -355,7 +375,7 @@
     }
   }
 
-  function beginSourceEdit(invite: any) {
+  function beginSourceEdit(invite: Invite) {
     if (!canManageInvites) return;
     editingSourceCode = invite.code;
     sourceDraft = invite.sourceLabel || '';
@@ -367,7 +387,7 @@
     sourceDraft = '';
   }
 
-  async function saveSource(invite: any) {
+  async function saveSource(invite: Invite) {
     if (!canManageInvites || savingSource) return;
     const nextSource = sourceDraft.trim();
     if (nextSource.length > 60) {

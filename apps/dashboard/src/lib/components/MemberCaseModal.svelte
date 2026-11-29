@@ -30,6 +30,7 @@
   import StaffCaseTab from './staff/StaffCaseTab.svelte';
   import { staff } from './staff/staffStore.svelte';
   import { dashboardFetch, fetchMemberCase, fetchMemberDetailedAnalytics, updateSanctionReport, linkMemberAccount, unlinkMemberAccount, updateMemberNote, runMemberCaseAction, searchMessages, formatMessageSearchTotal, fetchMessageLogChannels } from '../api';
+  import type { MessageLogEntry } from '../api/messageLogs';
   import { toDateTimeLocal, typeLabel as formatTypeLabel } from '../sanctions/formatters';
   import { buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules, buildBrokenRulesPayload } from '../sanctions/reportRules';
   import SelectedRuleChips from './sanctions/SelectedRuleChips.svelte';
@@ -166,12 +167,12 @@
   let messageFrom = $state('');
   let messageTo = $state('');
 
-  let messagesList = $state<any[]>([]);
+  let messagesList = $state<MessageLogEntry[]>([]);
   let messagesTotalCount = $state(0);
   let messagesTotalCapped = $state(false);
   let messagesHasMore = $state(false);
   let messagesLoading = $state(false);
-  let messagesChannels = $state<any[]>([]);
+  let messagesChannels = $state<Awaited<ReturnType<typeof fetchMessageLogChannels>>>([]);
 
   // --- FILTRES DE L'HISTORIQUE D'IDENTITÉ ---
   let historyFilter = $state<string>('all');
@@ -233,13 +234,13 @@
   let logOrder = $state<'desc' | 'asc'>('desc');
 
   const logModules = $derived(
-    [...new Set((caseData?.logs ?? []).map((log: any) => log.module).filter(Boolean))].sort(
-      (a: any, b: any) => String(a).localeCompare(String(b), 'fr'),
+    [...new Set((caseData?.logs ?? []).map((log) => log.module).filter(Boolean))].sort(
+      (a, b) => String(a).localeCompare(String(b), 'fr'),
     ),
   );
   const logSources = $derived(
-    [...new Set((caseData?.logs ?? []).map((log: any) => log.source).filter(Boolean))].sort(
-      (a: any, b: any) => String(a).localeCompare(String(b), 'fr'),
+    [...new Set((caseData?.logs ?? []).map((log) => log.source).filter(Boolean))].sort(
+      (a, b) => String(a).localeCompare(String(b), 'fr'),
     ),
   );
 
@@ -249,7 +250,7 @@
     const from = logFrom ? new Date(`${logFrom}T00:00:00`).getTime() : null;
     const to = logTo ? new Date(`${logTo}T23:59:59.999`).getTime() : null;
 
-    const matching = (caseData?.logs ?? []).filter((log: any) => {
+    const matching = (caseData?.logs ?? []).filter((log) => {
       if (logModule && log.module !== logModule) return false;
       if (logSource && log.source !== logSource) return false;
       if (from !== null || to !== null) {
@@ -264,7 +265,7 @@
     });
 
     return matching.toSorted(
-      (a: any, b: any) => {
+      (a, b) => {
         const delta = new Date(a.dateIso).getTime() - new Date(b.dateIso).getTime();
         return logOrder === 'asc' ? delta : -delta;
       },
@@ -713,7 +714,7 @@
     }
   }
 
-  function startEditingReport(report: any) {
+  function startEditingReport(report: NonNullable<typeof selectedReport>) {
     if (!canModerateSanctions) return;
     editReportData = {
       incidentAt: toDateTimeLocal(report.incidentAt),
@@ -810,7 +811,7 @@
   const editDraftRules = $derived(
     editReportData.selectedRuleIds
       .map(id => reportRuleOptions.find(r => r.id === id))
-      .filter((r): r is any => !!r)
+      .filter((r): r is NonNullable<typeof r> => !!r)
   );
 
   const tabs: { id: MemberCaseTab; label: string; icon: string; count?: () => number }[] = $derived([
@@ -1836,8 +1837,8 @@
                   <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-surface-variant"><Papicon icon="search" size={15} /></span>
                   <input type="search" class="input" style="padding-left: 2.25rem;" placeholder={m.mcm_search_logs()} aria-label={m.mcm_search_logs()} bind:value={logQuery} />
                 </div>
-                {@render toolbarSelect(logModule, (v) => (logModule = v), [{ value: '', label: m.mcm_all_modules() }, ...logModules.map((x: any) => ({ value: String(x), label: String(x) }))], m.mcm_all_modules())}
-                {@render toolbarSelect(logSource, (v) => (logSource = v), [{ value: '', label: m.mcm_all_sources() }, ...logSources.map((x: any) => ({ value: String(x), label: String(x) }))], m.mcm_all_sources())}
+                {@render toolbarSelect(logModule, (v) => (logModule = v), [{ value: '', label: m.mcm_all_modules() }, ...logModules.map((x) => ({ value: String(x), label: String(x) }))], m.mcm_all_modules())}
+                {@render toolbarSelect(logSource, (v) => (logSource = v), [{ value: '', label: m.mcm_all_sources() }, ...logSources.map((x) => ({ value: String(x), label: String(x) }))], m.mcm_all_sources())}
                 <label class="mc-date"><span>{m.mcm_date_from()}</span><input type="date" class="input" bind:value={logFrom} /></label>
                 <label class="mc-date"><span>{m.mcm_date_to()}</span><input type="date" class="input" bind:value={logTo} /></label>
                 {@render toolbarSelect(logOrder, (v) => (logOrder = v as 'asc' | 'desc'), [{ value: 'desc', label: m.mcm_sort_newest() }, { value: 'asc', label: m.mcm_sort_oldest() }], m.mcm_sort_newest())}

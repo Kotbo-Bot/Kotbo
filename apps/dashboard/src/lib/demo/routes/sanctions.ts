@@ -50,7 +50,7 @@ export function registerSanctionsRoutes(): void {
   // PATCH /api/dashboard/guilds/:id/notifications/features/:featureKey
   route('PATCH', '/api/dashboard/guilds/:id/notifications/features/:featureKey', ({ params, body }) => {
     const featureKey = params.featureKey;
-    demoDb.update<any[]>('feature-configs', () => [], (list) => {
+    demoDb.update<Array<{ featureKey: string }>>('feature-configs', () => [], (list) => {
       const idx = list.findIndex((f) => f.featureKey === featureKey);
       if (idx >= 0) {
         list[idx] = { ...list[idx], ...body };

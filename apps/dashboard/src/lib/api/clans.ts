@@ -543,17 +543,120 @@ export interface PublicBettorRewards {
   roleColor: string | null;
 }
 
+export interface PublicClanParticipant {
+  userId: string;
+  rank: number;
+  xp: number;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface PublicClan {
+  id: string;
+  name: string;
+  description: string | null;
+  roleId: string;
+  roleColor: string | null;
+  totalXp: number;
+  memberCount: number;
+  topParticipants: PublicClanParticipant[];
+}
+
 /**
- * Vue publique des clans.
- *
- * Le `any` est assume, et non un oubli : la route assemble sa reponse sur
- * pres de deux cents lignes, en fonction des modules actifs du serveur, et les
- * trois pages qui la consomment en lisent chacune une part differente. Lui
- * poser un type ecrit a la main donnerait une garantie fausse - le compilateur
- * validerait des champs que la route ne rend pas toujours. Le typer pour de
- * bon demande de faire decrire sa reponse par la route elle-meme.
+ * Réponse de `GET /api/public/guilds/:id/clans`. Clans éteints, la route ne rend
+ * que les quatre premiers champs : tous les autres sont donc facultatifs.
  */
-export async function fetchPublicClans(guildId: string): Promise<any | null> {
+export interface PublicClansView {
+  enabled: boolean;
+  guildName: string;
+  guildIcon: string | null;
+  clans: PublicClan[];
+  betsEnabled?: boolean;
+  recentBets?: PublicBetHistoryEntry[];
+  bettors?: PublicBettorStanding[];
+  bettorRewards?: PublicBettorRewards | null;
+  debtsEnabled?: boolean;
+  debts?: PublicClanDebts | null;
+  currentClanSeason?: number;
+  clanSeasonStartsAt?: string | null;
+  clanSeasonEndsAt?: string | null;
+  recentScores?: RecentScore[];
+}
+
+export interface PublicRpgQuest {
+  id: string;
+  name: string;
+  description: string;
+  objective: string;
+  target: number;
+  windowHours: number;
+  windowEndsAt: string;
+}
+
+export interface PublicRpgClan {
+  id: string;
+  name: string;
+  roleColor: string | null;
+  memberCount: number;
+  raid: { remaining: number; total: number; defeated: boolean } | null;
+  quests: { questId: string; current: number; target: number; completed: boolean }[];
+}
+
+export interface PublicRpgPlayer {
+  userId: string;
+  rank: number;
+  displayName: string;
+  avatarUrl: string | null;
+  level: number;
+  xp: number;
+  monstersKilled: number;
+  bossesKilled: number;
+  /** `null` quand la Tour est éteinte. */
+  towerFloor: number | null;
+}
+
+export interface PublicRpgSolo {
+  /** Absent quand la vue solo n'a pas pu être lue. */
+  towerEnabled?: boolean;
+  leaderboard: PublicRpgPlayer[];
+  quests: PublicRpgQuest[];
+}
+
+export interface PublicRpgRaid {
+  status: 'OPEN' | 'SCHEDULED';
+  /** `CLAN` ou guildes RPG. */
+  teamMode: string;
+  bossName: string;
+  bossLevel: number;
+  opensAt: string;
+  closesAt: string;
+}
+
+export interface PublicRpgRaidRecap {
+  bossName: string;
+  bossEmoji: string;
+  bossLevel: number;
+  resolvedAt: string | null;
+  teams: { teamName: string; totalHealth: number; remainingHealth: number; defeated: boolean }[];
+  strikers: { userId: string; damage: number; assaults: number; displayName: string; avatarUrl: string | null }[];
+}
+
+/** Réponse de `GET /api/public/guilds/:id/rpg`. */
+export interface PublicRpgClansView {
+  guildName: string;
+  guildIcon: string | null;
+  enabled: boolean;
+  clansEnabled: boolean;
+  clans: PublicRpgClan[];
+  quests: PublicRpgQuest[];
+  raid: PublicRpgRaid | null;
+  solo: PublicRpgSolo | null;
+  /** Absent quand l'économie est éteinte. */
+  raidRecap?: PublicRpgRaidRecap | null;
+}
+
+/** Vue publique des clans. */
+export async function fetchPublicClans(guildId: string): Promise<PublicClansView | null> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/clans`);
     if (!response.ok) return null;
@@ -564,11 +667,8 @@ export async function fetchPublicClans(guildId: string): Promise<any | null> {
   }
 }
 
-/**
- * Vue publique du RPG de clan : avancement de chaque clan sur le raid et les
- * quetes. Meme reserve que fetchPublicClans sur le `any`.
- */
-export async function fetchPublicRpgClans(guildId: string): Promise<any | null> {
+/** Vue publique du RPG de clan : avancement de chaque clan sur le raid et les quetes. */
+export async function fetchPublicRpgClans(guildId: string): Promise<PublicRpgClansView | null> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/rpg`);
     if (!response.ok) return null;

@@ -6,6 +6,34 @@
   import Chart from '../charts/Chart.svelte';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
   import { m, dateLocale } from '../../i18n';
+  import type { ChartData, ChartOptions } from 'chart.js';
+
+  /** Union des lignes affichées : chaque `type` n'en renseigne qu'une partie. */
+  type DetailItem = {
+    userId: string;
+    name: string;
+    username?: string;
+    avatarUrl?: string | null;
+    channelId: string;
+    channelName?: string;
+    messageCount: number;
+    messagesCount?: number;
+    messages: number;
+    voiceTimeSeconds: number;
+    voiceMinutes: number;
+    count: number;
+    score: number;
+    grade?: string;
+    type: string;
+    reason?: string | null;
+    createdAt: string;
+    targetUserId: string;
+    targetTag: string;
+    targetAvatarUrl?: string | null;
+    moderatorUserId: string;
+    moderatorTag: string;
+    moderatorAvatarUrl?: string | null;
+  };
 
   const {
     open = false,
@@ -31,9 +59,9 @@
     iconColorClass?: string;
     iconBgClass?: string;
     type: 'messages' | 'voice' | 'channels' | 'moderators' | 'sanctioned' | 'staff' | 'recent_sanctions';
-    data: any[];
-    chartData?: any;
-    chartOptions?: any;
+    data: DetailItem[];
+    chartData?: ChartData;
+    chartOptions?: ChartOptions;
     onClose: () => void;
     onOpenMember?: (id: string, name: string) => void;
     fmt?: (n: number) => string;

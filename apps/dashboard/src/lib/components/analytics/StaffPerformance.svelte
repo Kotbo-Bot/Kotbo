@@ -4,12 +4,24 @@
   import { m } from '../../i18n';
   import { memberAvatarSrc } from '../../discordMedia';
 
+  type StaffRow = {
+    userId: string;
+    username: string;
+    displayName?: string | null;
+    avatarUrl?: string | null;
+    reportRate: number;
+    sanctionsCount?: number;
+    reportsCount?: number;
+    warns?: number;
+    bans?: number;
+  };
+
   const { data = [], onOpenMember } = $props<{
-    data?: any[];
+    data?: StaffRow[];
     onOpenMember?: (id: string, name: string) => void;
   }>();
 
-  const metrics = [
+  const metrics: Array<{ key: 'sanctionsCount' | 'reportsCount' | 'warns' | 'bans'; readonly label: string; icon: string; color: string }> = [
     { key: 'sanctionsCount', get label() { return m.sp_metric_sanctions(); }, icon: 'Gavel', color: 'text-warning' },
     { key: 'reportsCount', get label() { return m.sp_metric_reports(); }, icon: 'Megaphone', color: 'text-error' },
     { key: 'warns', get label() { return m.sp_metric_warns(); }, icon: 'Warning', color: 'text-orange-400' },

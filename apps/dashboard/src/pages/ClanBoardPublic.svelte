@@ -30,6 +30,12 @@
     type PublicDebtor,
     EMPTY_CLAN_SEARCH,
     type RecentScore,
+    type PublicRpgClan,
+    type PublicRpgQuest,
+    type PublicRpgRaid,
+    type PublicRpgRaidRecap,
+    type PublicRpgSolo,
+    type PublicRpgPlayer,
   } from '../lib/api';
   import { m, dateLocale } from '../lib/i18n';
 
@@ -92,12 +98,12 @@
   let rpgReachable = $state(true);
 
   let rpgEnabled = $state(false);
-  let rpgClans = $state<any[]>([]);
-  let teamQuests = $state<any[]>([]);
-  let raid = $state<any>(null);
+  let rpgClans = $state<PublicRpgClan[]>([]);
+  let teamQuests = $state<PublicRpgQuest[]>([]);
+  let raid = $state<PublicRpgRaid | null>(null);
   /** Bilan du dernier raid, servi par l'API pendant les 24 h qui suivent sa cloture. */
-  let raidRecap = $state<any>(null);
-  let solo = $state<any>(null);
+  let raidRecap = $state<PublicRpgRaidRecap | null>(null);
+  let solo = $state<PublicRpgSolo | null>(null);
 
   type Tab = 'raid' | 'ranking' | 'bets' | 'debts' | 'solo';
   let activeTab = $state<Tab>('ranking');
@@ -226,8 +232,8 @@
   // classement qui contredirait le premier.
   const rankedClans = $derived([...clans].sort((a, b) => b.totalXp - a.totalXp));
 
-  const rpgById = $derived(new Map(rpgClans.map((entry: any) => [entry.id, entry])));
-  const questById = $derived(new Map(teamQuests.map((quest: any) => [quest.id, quest])));
+  const rpgById = $derived(new Map(rpgClans.map((entry) => [entry.id, entry])));
+  const questById = $derived(new Map(teamQuests.map((quest) => [quest.id, quest])));
 
   // Un raid livre en guildes RPG n'oppose pas les clans : afficher une barre de vie
   // par clan y promettrait un affrontement qu'aucun d'eux ne peut engager.
@@ -278,12 +284,12 @@
   );
 
   const bossesDown = $derived(
-    rpgClans.filter((entry: any) => entry.raid?.defeated).length,
+    rpgClans.filter((entry) => entry.raid?.defeated).length,
   );
   const clansEngaged = $derived(
-    rpgClans.filter((entry: any) => {
+    rpgClans.filter((entry) => {
       const raidPart = entry.raid ? (entry.raid.defeated || entry.raid.remaining < entry.raid.total) : false;
-      const questPart = (entry.quests ?? []).some((q: any) => q.current > 0);
+      const questPart = (entry.quests ?? []).some((q) => q.current > 0);
       return raidPart || questPart;
     }).length,
   );
@@ -310,7 +316,7 @@
     const players = solo?.leaderboard ?? [];
     if (!searchActive) return players;
     const q = normalize(searchQuery);
-    return players.filter((player: any) =>
+    return players.filter((player: PublicRpgPlayer) =>
       normalize(player.displayName).includes(q) || String(player.userId).includes(searchQuery.trim())
     );
   });

@@ -194,7 +194,7 @@
   // serveurs avec un module « actif » dont le bot ne verifie plus rien. Ce cas
   // s'affiche en encadre, et se repare par la bascule de module.
   const moduleActive = $derived(
-    (dashboardStore.state.modules as any[]).find((mod) => mod.id === 'nickname_moderation')?.status === 'active'
+    (dashboardStore.state.modules as Array<{ id: string; status: string }>).find((mod) => mod.id === 'nickname_moderation')?.status === 'active'
   );
 
   async function resumeModule() {

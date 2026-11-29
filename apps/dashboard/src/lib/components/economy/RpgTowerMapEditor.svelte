@@ -867,7 +867,7 @@
   }
 
   /** Étage lu dans un fichier exporté ; lève une erreur s'il n'en a pas la forme. */
-  function parseFloor(raw: any): Layout {
+  function parseFloor(raw: Partial<Layout> | null | undefined): Layout {
     const inRange = (value: unknown) => Number.isInteger(value) && (value as number) >= sizeLimits.min && (value as number) <= sizeLimits.max;
     if (!raw || !Array.isArray(raw.rooms) || raw.rooms.length > roomsMax || !inRange(raw.width) || !inRange(raw.height)) throw new Error('invalid');
     // Salles hors de la grille ou sur une case déjà prise : ignorées, la première posée l'emporte.
@@ -877,19 +877,19 @@
       if (!ROOM_TYPES.includes(entry.type as RoomType) || !Number.isInteger(entry.x) || !Number.isInteger(entry.y)) continue;
       const room: Room = { ...newRoom(entry.x!, entry.y!, entry.type!), ...entry, id: `${entry.x}-${entry.y}` };
       const cells = cellsOf(room);
-      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= raw.width || y >= raw.height || taken.has(`${x},${y}`))) continue;
+      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= raw.width! || y >= raw.height! || taken.has(`${x},${y}`))) continue;
       cells.forEach(([x, y]) => taken.add(`${x},${y}`));
       rooms.push(room);
     }
     return cloneLayout({
       name: typeof raw.name === 'string' ? raw.name.slice(0, 40) : '',
       fog: raw.fog === true,
-      modifier: MODIFIERS.includes(raw.modifier) ? raw.modifier : 'NONE',
-      theme: THEMES.includes(raw.theme) ? raw.theme : 'AUTO',
+      modifier: MODIFIERS.includes(raw.modifier!) ? raw.modifier! : 'NONE',
+      theme: THEMES.includes(raw.theme!) ? raw.theme! : 'AUTO',
       variant: raw.variant === true,
-      weight: Number.isInteger(raw.weight) ? Math.min(WEIGHT.max, Math.max(WEIGHT.min, raw.weight)) : WEIGHT.default,
-      width: raw.width,
-      height: raw.height,
+      weight: Number.isInteger(raw.weight) ? Math.min(WEIGHT.max, Math.max(WEIGHT.min, raw.weight!)) : WEIGHT.default,
+      width: raw.width!,
+      height: raw.height!,
       rooms,
     });
   }
@@ -1840,7 +1840,7 @@
                 clearable={true}
                 showId={false}
                 className="w-full"
-                on:change={(e: any) => updateSelected({ foe: e.detail?.value ?? null })}
+                on:change={(e: CustomEvent<{ value: string | null }>) => updateSelected({ foe: e.detail?.value ?? null })}
               />
             </div>
             {@render powerSettings(selected)}

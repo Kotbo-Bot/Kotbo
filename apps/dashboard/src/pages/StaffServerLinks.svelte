@@ -21,7 +21,29 @@
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import Modal from '../lib/components/Modal.svelte';
 
-  let links = $state<any[]>([]);
+  type ConfigField =
+    | 'modlogMirrorChannelId' | 'sanctionReportChannelId' | 'internalReportChannelId'
+    | 'recruitmentAlertChannelId' | 'offboardingAlertChannelId' | 'onboardingInviteChannelId';
+  type StaffLink = Partial<Record<ConfigField, string | null>> & {
+    id: string;
+    otherGuildName: string;
+    otherGuildIcon?: string | null;
+    isMain: boolean;
+    enabled: boolean;
+    syncMode: string;
+    hierarchy?: { name: string } | null;
+    staffRecruitmentCategoryId?: string | null;
+    onboardingInviteEnabled?: boolean;
+    recruitmentOnStaffServer?: boolean;
+    roleMappings: Array<{
+      id: string;
+      mainRoleName?: string | null;
+      mainRoleColor?: string | null;
+      staffRoleName?: string | null;
+      staffRoleColor?: string | null;
+    }>;
+  };
+  let links = $state<StaffLink[]>([]);
   let loading = $state(true);
 
   // Create link modal
@@ -50,7 +72,7 @@
   const saveAction = createAsyncActionState();
 
   const channels = $derived(
-    dashboardStore.state.discordChannels?.filter((c: any) => c.type === 'text') ?? []
+    dashboardStore.state.discordChannels?.filter((c) => c.type === 'text') ?? []
   );
   const roles = $derived(
     dashboardStore.state.discordRoles ?? []
@@ -81,8 +103,8 @@
   }
 
   // Salons du serveur staff lié, pour les pickers de notifications cross-serveur
-  let staffChannels = $state<any[]>([]);
-  let staffCategories = $state<any[]>([]);
+  let staffChannels = $state<Array<{ id: string; name: string }>>([]);
+  let staffCategories = $state<Array<{ id: string; name: string }>>([]);
 
   async function loadStaffChannels() {
     try {
@@ -376,7 +398,7 @@
                             <label for="config-{cfg.field}" class="block text-xs font-medium text-on-surface mb-1">{cfg.label}</label>
                             <select
                               id="config-{cfg.field}"
-                              value={link[cfg.field] ?? ''}
+                              value={link[cfg.field as ConfigField] ?? ''}
                               onchange={(e) => handleConfigChange(link.id, cfg.field, (e.target as HTMLSelectElement).value || null)}
                               class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >

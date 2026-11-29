@@ -28,12 +28,20 @@
   import { analyticsFilters as filters, relativeDelta } from './analyticsFilters.svelte';
   import { fmtDelta, fmtNumber, fmtPct, SERIES, SERIES_NEUTRAL } from './analyticsFormat';
 
+  type LegacyAnalytics = {
+    dailyTrend?: { dateKey: string; taggedMembersCount?: number }[];
+    roleDistribution?: { roleId: string; roleName: string; color?: string; count?: number }[];
+    clanTag?: string | null;
+    clanTagBadgeUrl?: string | null;
+    clanTaggedMembersCount?: number;
+  };
+
   const {
     legacy,
     onOpenMember,
   }: {
     /** Réponse de l'ancien /analytics : rôles, tag de clan. */
-    legacy: any;
+    legacy: LegacyAnalytics | null;
     onOpenMember?: (userId: string, name: string) => void;
   } = $props();
 
@@ -49,7 +57,7 @@
 
   // Tag de clan : courbe reprise de l'ancienne réponse quand elle est au pas du jour.
   const tagByDay = $derived(
-    new Map<string, number>((legacy?.dailyTrend ?? []).map((d: any) => [String(d.dateKey).slice(0, 10), d.taggedMembersCount ?? 0])),
+    new Map<string, number>((legacy?.dailyTrend ?? []).map((d) => [String(d.dateKey).slice(0, 10), d.taggedMembersCount ?? 0])),
   );
 
   const metrics: ChartMetric[] = $derived.by(() => {
@@ -173,7 +181,7 @@
 
   // ── Rôles ──────────────────────────────────────────────────────────────────
   const roleItems = $derived(
-    (legacy?.roleDistribution ?? []).map((r: any) => ({
+    (legacy?.roleDistribution ?? []).map((r) => ({
       id: r.roleId,
       label: r.roleName,
       value: r.count ?? 0,

@@ -25,7 +25,19 @@
     createdAt: string;
   }
 
-  interface FormInfo { id: string; name: string; structure?: any; _count?: { submissions?: number } }
+  interface FormField { id: string; label: string; type: string; options?: string[] }
+  interface FormInfo { id: string; name: string; structure?: { fields?: FormField[] }; _count?: { submissions?: number } }
+  interface FieldAnalytics {
+    fieldId: string;
+    label: string;
+    type: string;
+    totalResponses: number;
+    optionsCount?: Record<string, number>;
+    min?: number;
+    max?: number;
+    average?: number;
+    recentResponses?: string[];
+  }
 
   let form = $state<FormInfo | null>(null);
   let responses = $state<Submission[]>([]);
@@ -40,7 +52,7 @@
   const analytics = $derived(() => {
     if (!form || !form.structure || !form.structure.fields || !responses.length) return [];
     
-    return form.structure.fields.map((field: any) => {
+    return form.structure.fields.map((field): FieldAnalytics => {
       const fieldId = field.id;
       const label = field.label;
       const type = field.type;
@@ -106,7 +118,7 @@
     });
   });
 
-  function getChartData(fieldAnalytics: any) {
+  function getChartData(fieldAnalytics: FieldAnalytics) {
     const labels = Object.keys(fieldAnalytics.optionsCount || {});
     const counts = Object.values(fieldAnalytics.optionsCount || {});
     
@@ -139,7 +151,7 @@
   }
 
   const fieldLabelMap = $derived<Record<string, string>>(
-    Object.fromEntries((form?.structure?.fields || []).map((f: any) => [f.id, f.label]))
+    Object.fromEntries((form?.structure?.fields || []).map((f) => [f.id, f.label]))
   );
 
   const filtered = $derived(responses.filter(r => {
@@ -202,7 +214,7 @@
     const header = keys.join(',');
     const rows = filtered.map(r =>
       keys.map(k => {
-        const val = k in r ? (r as any)[k] : (r.data || {})[k];
+        const val = k in r ? r[k as keyof Submission] : (r.data || {})[k];
         const str = Array.isArray(val) ? val.join('; ') : (val ?? '');
         return `"${String(str).replace(/"/g, '""')}"`;
       }).join(',')

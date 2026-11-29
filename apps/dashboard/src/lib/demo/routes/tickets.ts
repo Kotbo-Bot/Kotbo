@@ -328,7 +328,7 @@ export function registerTicketsRoutes(): void {
 
   // GET /api/dashboard/guilds/:id/tickets/:ticketId
   route('GET', '/api/dashboard/guilds/:id/tickets/:ticketId', ({ params }) => {
-    const list = demoDb.get<any[]>('tickets-list', ticketsSeed);
+    const list = demoDb.get('tickets-list', ticketsSeed);
     const ticket = list.find((t) => t.id === params.ticketId);
     if (!ticket) return new Response(JSON.stringify({ error: 'Ticket introuvable' }), { status: 404 });
     return {
@@ -352,7 +352,7 @@ export function registerTicketsRoutes(): void {
       createdAt: new Date().toISOString(),
     };
 
-    demoDb.update<any[]>('tickets-list', ticketsSeed, (list) => {
+    demoDb.update('tickets-list', ticketsSeed, (list) => {
       const t = list.find((x) => x.id === params.ticketId);
       if (t) {
         t.messages = [...(t.messages || []), newMsg];
@@ -365,7 +365,7 @@ export function registerTicketsRoutes(): void {
 
   // POST /api/dashboard/guilds/:id/tickets/:ticketId/claim
   route('POST', '/api/dashboard/guilds/:id/tickets/:ticketId/claim', ({ params }) => {
-    demoDb.update<any[]>('tickets-list', ticketsSeed, (list) => {
+    demoDb.update('tickets-list', ticketsSeed, (list) => {
       const t = list.find((x) => x.id === params.ticketId);
       if (t) {
         t.claimedById = ME.id;
@@ -378,7 +378,7 @@ export function registerTicketsRoutes(): void {
 
   // POST /api/dashboard/guilds/:id/tickets/:ticketId/close
   route('POST', '/api/dashboard/guilds/:id/tickets/:ticketId/close', ({ params }) => {
-    demoDb.update<any[]>('tickets-list', ticketsSeed, (list) => {
+    demoDb.update('tickets-list', ticketsSeed, (list) => {
       const t = list.find((x) => x.id === params.ticketId);
       if (t) {
         t.status = 'CLOSED';
@@ -391,7 +391,7 @@ export function registerTicketsRoutes(): void {
 
   // POST /api/dashboard/guilds/:id/tickets/:ticketId/reopen
   route('POST', '/api/dashboard/guilds/:id/tickets/:ticketId/reopen', ({ params }) => {
-    demoDb.update<any[]>('tickets-list', ticketsSeed, (list) => {
+    demoDb.update('tickets-list', ticketsSeed, (list) => {
       const t = list.find((x) => x.id === params.ticketId);
       if (t) {
         t.status = 'OPEN';
@@ -405,7 +405,7 @@ export function registerTicketsRoutes(): void {
   // POST /api/dashboard/guilds/:id/tickets/:ticketId/rename
   route('POST', '/api/dashboard/guilds/:id/tickets/:ticketId/rename', ({ params, body }) => {
     const name = body?.name ?? '';
-    demoDb.update<any[]>('tickets-list', ticketsSeed, (list) => {
+    demoDb.update('tickets-list', ticketsSeed, (list) => {
       const t = list.find((x) => x.id === params.ticketId);
       if (t && name) {
         t.channelName = name;
@@ -419,7 +419,7 @@ export function registerTicketsRoutes(): void {
   route('GET', '/api/dashboard/guilds/:id/tickets/macros', () => ({ macros: [] }));
 
   // GET|POST|DELETE /api/dashboard/guilds/:id/tickets/blacklist
-  route('GET', '/api/dashboard/guilds/:id/tickets/blacklist', () => ({ entries: demoDb.get<any[]>('tickets-blacklist', blacklistSeed) }));
+  route('GET', '/api/dashboard/guilds/:id/tickets/blacklist', () => ({ entries: demoDb.get('tickets-blacklist', blacklistSeed) }));
   route('POST', '/api/dashboard/guilds/:id/tickets/blacklist', ({ body }) => {
     const person = MEMBERS.find((m) => m.id === body?.userId);
     const entry = {
@@ -432,11 +432,11 @@ export function registerTicketsRoutes(): void {
       addedByTag: ME.username,
       allowReopen: !!body?.allowReopen,
     };
-    demoDb.update<any[]>('tickets-blacklist', blacklistSeed, (list) => [entry, ...list.filter((e) => e.userId !== entry.userId)]);
+    demoDb.update('tickets-blacklist', blacklistSeed, (list) => [entry, ...list.filter((e) => e.userId !== entry.userId)]);
     return { success: true, entry };
   });
   route('DELETE', '/api/dashboard/guilds/:id/tickets/blacklist/:userId', ({ params }) => {
-    demoDb.update<any[]>('tickets-blacklist', blacklistSeed, (list) => list.filter((e) => e.userId !== params.userId));
+    demoDb.update('tickets-blacklist', blacklistSeed, (list) => list.filter((e) => e.userId !== params.userId));
     return { success: true };
   });
 

@@ -382,13 +382,15 @@
                               >{item.key}:</span
                             >
                             <span class="text-on-surface break-all"
-                              >{@html item.value}</span
+                              ><!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) dans lib/logDetails -->
+                              {@html item.value}</span
                             >
                           </div>
                         {:else}
                           <div
                             class="inline-flex items-center bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-2 py-0.5 text-2xs text-on-surface-variant break-all"
                           >
+                            <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) dans lib/logDetails -->
                             {@html item.value}
                           </div>
                         {/if}
@@ -405,6 +407,7 @@
                       <p
                         class="break-all whitespace-pre-wrap leading-relaxed text-on-surface"
                       >
+                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) dans lib/logDetails -->
                         {@html block.value}
                       </p>
                     </div>

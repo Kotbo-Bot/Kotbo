@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
   import ActivityTrafficView from './ActivityTrafficView.svelte';
   import HeatmapView from './HeatmapView.svelte';
   import PeriodComparisonView from './PeriodComparisonView.svelte';
@@ -23,7 +24,7 @@
   }: {
     view: ActivityView;
     /** Réponse de l'ancien /analytics, pour les sessions vocales. */
-    legacy: any;
+    legacy: ComponentProps<typeof ActivityTrafficView>['legacy'];
     legacyLoading: boolean;
     onOpenMember?: (userId: string, name: string) => void;
   } = $props();

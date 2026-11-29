@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dateLocale, m } from '../lib/i18n';
+  import { errorMessage } from '@kotbo/shared';
   import { onDestroy, onMount, tick } from 'svelte';
   import { dashboardFetch } from '../lib/api';
   import { toast } from '../lib/stores/toast.svelte';
@@ -15,6 +16,7 @@
   import CaseFollowUp from '../lib/components/wellbeing/CaseFollowUp.svelte';
   import WellbeingStats, { type WellbeingCellStats, type WellbeingProfileStats, type WellbeingReferentLoad, type WellbeingStageCount } from '../lib/components/wellbeing/WellbeingStats.svelte';
   import CaseTasks from '../lib/components/wellbeing/CaseTasks.svelte';
+  import type { WbCaseHeader, WbCaseItem } from '../lib/components/wellbeing/CaseTasks.svelte';
   import ReporterThread from '../lib/components/wellbeing/ReporterThread.svelte';
   import DistressSignals, { type DistressSignal } from '../lib/components/wellbeing/DistressSignals.svelte';
   import ReportPanelPublisher from '../lib/components/wellbeing/ReportPanelPublisher.svelte';
@@ -66,12 +68,24 @@
   let loading = $state(true);
   let status = $state<WellbeingStatus | null>(null);
   /** En-têtes des dossiers : la liste ne porte pas leur contenu. */
-  let cases = $state<any[]>([]);
-  let trashCases = $state<any[]>([]);
-  let logs = $state<any[]>([]);
+  let cases = $state<WbCaseHeader[]>([]);
+  let trashCases = $state<WbCaseHeader[]>([]);
+  type BreakGlassLog = {
+    id: string;
+    actorId: string;
+    actorName: string;
+    reason: string;
+    subjectUserId: string | null;
+    status: string;
+    createdAt: string;
+    expiresAt: string;
+    endedByName: string | null;
+    endedAt: string | null;
+  };
+  let logs = $state<BreakGlassLog[]>([]);
   let selectedCaseId = $state<string | null>(null);
   /** Dossier ouvert avec son contenu, lu à part : chaque ouverture est tracée côté bot. */
-  let detail = $state<any | null>(null);
+  let detail = $state<WbCaseItem | null>(null);
 
   const selectedHeader = $derived(cases.find((c) => c.id === selectedCaseId) ?? null);
   const selectedCase = $derived(detail && detail.id === selectedCaseId ? detail : null);
@@ -213,9 +227,9 @@
   }
 
   /** Dossier renvoyé par l'API après un geste : il devient le dossier ouvert et met son en-tête à jour. */
-  function applyItem(item: any) {
+  function applyItem(item: WbCaseItem) {
     if (item.id === selectedCaseId) detail = item;
-    cases = cases.map((c) => (c.id === item.id ? wbMergeHeader(c, item) : c));
+    cases = cases.map((c) => (c.id === item.id ? wbMergeHeader(c, { ...item }) : c));
   }
 
   /**
@@ -234,7 +248,7 @@
   }
 
   /** En-tête d'un dossier complet, pour l'ajouter à la liste. */
-  function headerOf(item: any) {
+  function headerOf(item: WbCaseItem) {
     const { summary: _summary, notes: _notes, events: _events, attachments: _attachments, ...header } = item;
     return { ...header, subjectIsTeamMember: false };
   }
@@ -261,8 +275,8 @@
       revealed = false;
       toast.success(m.toast_wb_case_restored());
       void refreshCaseList();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       restoringId = null;
     }
@@ -281,8 +295,8 @@
       toast.success(m.toast_wb_bg_ended());
       detail = null;
       await loadAll();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_decide_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_decide_failed());
     } finally {
       endingLogId = null;
     }
@@ -339,8 +353,8 @@
       void refreshCaseList();
       toast.success(m.toast_wb_board_saved());
       return true;
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
       return false;
     }
   }
@@ -507,15 +521,15 @@
       if (!res.ok) throw new Error(data.error ?? '');
       toast.success(m.toast_wb_decided());
       await loadAll();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_decide_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_decide_failed());
     } finally {
       decidingLogId = null;
     }
   }
 
   /** Dossier créé depuis la fenêtre : il rejoint la liste et s'ouvre, dévoilé. */
-  function onCaseCreated(item: any, fromSignal: boolean) {
+  function onCaseCreated(item: WbCaseItem, fromSignal: boolean) {
     cases = [headerOf(item), ...cases];
     selectedCaseId = item.id;
     detail = item;
@@ -551,8 +565,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       applyItem(data.item);
       toast.success(m.toast_wb_case_updated());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       updatingCase = false;
     }
@@ -623,8 +637,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       applyItem(data.item);
       toast.success(m.toast_wb_case_extended());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       extending = false;
     }
@@ -648,15 +662,15 @@
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? '');
-      const item = data.item;
+      const item: WbCaseItem = data.item;
       const when = formatDate(data.exportedAt);
       win.document.write(wbCaseExportHtml({
         title: item.title,
         meta: [item.subjectName, wbCategoryName(wbCustom.value, item.category), wbStatusLabel(item.status), wbSeverityLabel(item.severity), formatDay(item.createdAt)],
         summary: item.summary,
-        notes: (item.notes ?? []).map((note: any) => ({ author: note.authorName, date: formatDate(note.createdAt), content: note.content })),
-        tasks: (item.tasks ?? []).map((task: any) => ({ label: task.label, done: !!task.doneAt })),
-        attachments: (item.attachments ?? []).map((attachment: any) => ({ label: attachment.label, url: attachment.url })),
+        notes: (item.notes ?? []).map((note) => ({ author: note.authorName, date: formatDate(note.createdAt), content: note.content })),
+        tasks: (item.tasks ?? []).map((task) => ({ label: task.label, done: !!task.doneAt })),
+        attachments: (item.attachments ?? []).map((attachment) => ({ label: attachment.label, url: attachment.url })),
       }, {
         summary: m.wb_summary(),
         notes: m.wb_export_notes(),
@@ -668,9 +682,9 @@
       win.focus();
       win.print();
       applyItem(item);
-    } catch (err: any) {
+    } catch (err) {
       win.close();
-      toast.error(err?.message || m.toast_wb_update_failed());
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     }
   }
 
@@ -686,8 +700,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       toast.success(approve ? m.toast_wb_case_purged() : m.toast_wb_purge_requested());
       await loadTrash();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       purgingId = null;
     }
@@ -724,8 +738,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       toast.success(m.toast_wb_resources_sent());
       await loadDetail(target.id);
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_resources_send_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_resources_send_failed());
     } finally {
       sendingResources = false;
     }
@@ -742,8 +756,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       toast.success(m.toast_wb_dissolution_cancelled());
       await loadAll();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_save_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_save_failed());
     } finally {
       cancellingDissolution = false;
     }
@@ -798,7 +812,7 @@
   {/each}
 {/snippet}
 
-{#snippet caseRow(c: any)}
+{#snippet caseRow(c: WbCaseHeader)}
   {@const selected = selectedCaseId === c.id}
   <button
     type="button"

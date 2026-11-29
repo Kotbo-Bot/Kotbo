@@ -133,10 +133,34 @@
   // Selected profile details
   const selectedNode = $derived(selectedNodeId ? nodeById.get(selectedNodeId) ?? null : null);
 
+  interface GroupedEdge {
+    from: string;
+    to: string;
+    mentionCount: number;
+    replyCount: number;
+    reactionCount: number;
+    totalCount: number;
+    strongestType: GraphEdge['type'];
+    maxCount: number;
+  }
+
+  interface CurvedEdge {
+    from: string;
+    to: string;
+    totalCount: number;
+    sx: number;
+    sy: number;
+    tx: number;
+    ty: number;
+    cx: number;
+    cy: number;
+    strokeColor: string;
+  }
+
   // Group edges between any two users to avoid multiple overlapping lines
   const groupedEdges = $derived.by(() => {
     const safeEdges = edges || [];
-    const pairMap = new Map<string, any>();
+    const pairMap = new Map<string, GroupedEdge>();
 
     safeEdges.forEach(edge => {
       const u1 = edge.from;
@@ -175,7 +199,7 @@
 
   const EDGE_CAP = 250;
 
-  function capStrongest(list: any[]) {
+  function capStrongest(list: GroupedEdge[]) {
     if (list.length <= EDGE_CAP) return list;
     return [...list].sort((a, b) => b.totalCount - a.totalCount).slice(0, EDGE_CAP);
   }
@@ -195,7 +219,7 @@
   // Calculate coordinates for curved Bezier paths
   const edgesWithCoords = $derived.by(() => {
     const byId = nodeById;
-    const result: any[] = [];
+    const result: CurvedEdge[] = [];
 
     for (const edge of filteredEdges) {
       const fromNode = byId.get(edge.from);

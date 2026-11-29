@@ -13,7 +13,8 @@ import { DEMO_GUILD_ID } from '../mode';
 const field = (id: string, type: string, label: string, extra: Record<string, unknown> = {}) => ({ id, type, label, required: true, sectionIndex: 0, ...extra });
 
 function formsSeed() {
-  const form = (id: string, name: string, description: string, structure: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+  type Extra = Record<string, unknown> & { theme?: unknown; customCss?: unknown; isRecruitment?: boolean };
+  const form = (id: string, name: string, description: string, structure: Record<string, unknown>, extra: Extra = {}) => ({
     ...row('CustomForm', { id, guildId: DEMO_GUILD_ID, name, description, structure, createdAt: ago(20 * DAY), updatedAt: ago(2 * DAY) }),
     hierarchy: null,
     ...extra,
@@ -97,7 +98,7 @@ export function registerFormRoutes(): void {
     return { id: form.id, name: form.name, description: form.description, guildId: form.guildId, requiresDiscordAuth: false, formType: form.isRecruitment ? 'recruitment' : 'custom', structure: form.structure, theme: null, customCss: null };
   };
   route('GET', '/api/public/forms/:formId', ({ params }) => publicForm(params.formId));
-  const submit = ({ params, body }: { params: Record<string, string>; body: any }) => {
+  const submit = ({ params, body }: { params: Record<string, string>; body: { answers?: unknown; data?: unknown } | null }) => {
     const sub = row('CustomFormSubmission', { id: demoId(), formId: params.formId, guildId: DEMO_GUILD_ID, userId: null, username: 'Visiteur de la démo', data: body?.answers ?? body?.data ?? body ?? {} });
     demoDb.set('custom-forms/submissions', [sub, ...submissions()]);
     return { success: true, id: sub.id };

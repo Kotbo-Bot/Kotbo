@@ -254,7 +254,14 @@ export async function decideVisionReview(reviewId: string, decision: 'confirm' |
   });
 }
 
-export type ShieldResult = { previous: number; level: number; warnings: string[]; config: Record<string, any> };
+/** Ligne `RaidProtectionConfig` : seuls les champs typés ici sont décrits. */
+export type RaidProtectionConfig = Record<string, unknown> & {
+  shieldLevel: number;
+  /** Entrées `<guildId>|<nom>`. */
+  otherServers: string[];
+};
+
+export type ShieldResult = { previous: number; level: number; warnings: string[]; config: RaidProtectionConfig };
 
 export async function setShieldLevel(level: number, guildId = authStore.selectedGuildId) {
   return dashboardRequest<ShieldResult>('/raid-protection/shield', {
@@ -267,7 +274,7 @@ export async function setShieldLevel(level: number, guildId = authStore.selected
 
 /** `create` : Kotbo crée un salon #shield invisible pour @everyone. */
 export async function publishShieldPanel(target: { channelId?: string; create?: boolean }, guildId = authStore.selectedGuildId) {
-  return dashboardRequest<{ channelId: string; config: Record<string, any> }>('/raid-protection/shield/panel', {
+  return dashboardRequest<{ channelId: string; config: RaidProtectionConfig }>('/raid-protection/shield/panel', {
     method: 'POST',
     payload: target,
     guildId,
@@ -276,7 +283,7 @@ export async function publishShieldPanel(target: { channelId?: string; create?: 
 }
 
 export async function createShieldStatusChannel(guildId = authStore.selectedGuildId) {
-  return dashboardRequest<{ channelId: string; config: Record<string, any> }>('/raid-protection/shield/status', {
+  return dashboardRequest<{ channelId: string; config: RaidProtectionConfig }>('/raid-protection/shield/status', {
     method: 'POST',
     payload: {},
     guildId,
@@ -427,7 +434,7 @@ export type FileFilterRule = {
 
 /** Ajoute un serveur à la liste en collant une de ses invitations. */
 export async function addOtherServer(invite: string, guildId = authStore.selectedGuildId) {
-  return dashboardRequest<{ config: Record<string, any> }>('/raid-protection/other-servers', {
+  return dashboardRequest<{ config: RaidProtectionConfig }>('/raid-protection/other-servers', {
     method: 'POST',
     payload: { invite },
     guildId,

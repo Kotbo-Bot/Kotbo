@@ -2,7 +2,8 @@
   import { dialogFocus } from '../lib/actions/dialogFocus';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m } from '../lib/i18n';
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount, onDestroy, untrack, type ComponentProps } from 'svelte';
+  import type { SanctionReportItem, SanctionTable } from '@kotbo/contracts';
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { pageTabItems } from '../lib/config/pageTabs';
@@ -96,7 +97,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   function addSanctionTable() {
     const name = newTableName.trim();
     if (!name) return;
-    if (guildSettings.sanctionTables.some((t: any) => t.name.toLowerCase() === name.toLowerCase())) {
+    if (guildSettings.sanctionTables.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
       toast.error(m.sc_scale_exists());
       return;
     }
@@ -217,7 +218,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     patchTierGroup(tableIndex, start, count, { durationSeconds: value * multiplier });
   }
 
-  function exportTableToImage(table: any) {
+  function exportTableToImage(table: SanctionTable) {
     if (!table) return;
 
     const canvas = document.createElement('canvas');
@@ -270,7 +271,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     ctx.stroke();
 
     let y = 140;
-    table.tiers.forEach((tier: any, index: number) => {
+    table.tiers.forEach((tier, index) => {
       const cardX = 40;
       const cardY = y;
       const cardW = width - 80;
@@ -386,9 +387,9 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     return m.home_short_days({ n: days });
   }
 
-  async function exportTableToXlsx(table: any) {
+  async function exportTableToXlsx(table: SanctionTable) {
     if (!table) return;
-    const data = table.tiers.map((tier: any) => ({
+    const data = table.tiers.map((tier) => ({
       [m.sc_xlsx_table()]: table.name,
       [m.sc_xlsx_tier()]: `T${tier.level}`,
       [m.sc_xlsx_action()]: tier.action,
@@ -402,7 +403,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     );
   }
 
-  function exportTableToCsv(table: any) {
+  function exportTableToCsv(table: SanctionTable) {
     if (!table) return;
     const headers = [m.sc_xlsx_table(), m.sc_xlsx_tier(), m.sc_xlsx_action(), m.sc_xlsx_duration(), m.sc_xlsx_custom_reason()];
     const rows = [headers.join(",")];
@@ -425,7 +426,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     document.body.removeChild(link);
   }
 
-  function exportTableToJson(table: any) {
+  function exportTableToJson(table: SanctionTable) {
     if (!table) return;
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(table, null, 2));
     const link = document.createElement("a");
@@ -508,7 +509,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     propagateSanctions: false,
     sanctionReportEnabled: true,
     sanctionReportSkipBots: false,
-    sanctionTables: [] as any[]
+    sanctionTables: [] as SanctionTable[]
   });
 
   let savedSettings = $state({
@@ -517,7 +518,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     propagateSanctions: false,
     sanctionReportEnabled: true,
     sanctionReportSkipBots: false,
-    sanctionTables: [] as any[]
+    sanctionTables: [] as SanctionTable[]
   });
 
   let unsubscribeRealtime: (() => void) | null = null;
@@ -540,7 +541,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
     try {
       const configs = await fetchFeatureConfigurations();
-      featureConfig = configs?.features?.find((c: any) => c.featureKey === 'sanctions') || null;
+      featureConfig = configs?.features?.find((c: FeatureConfig) => c.featureKey === 'sanctions') || null;
     } catch (err) {
       console.error('Error fetching sanctions config:', err);
     }
@@ -552,9 +553,9 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       const loaded = {
         moderatorRoleId: dashboardStore.state.moderatorRoleId || '',
         sanctionAlertChannelId: dashboardStore.state.sanctionAlertChannelId || '',
-        propagateSanctions: (dashboardStore.state as any).propagateSanctions || false,
-        sanctionReportEnabled: (dashboardStore.state as any).sanctionReportEnabled ?? true,
-        sanctionReportSkipBots: (dashboardStore.state as any).sanctionReportSkipBots ?? false,
+        propagateSanctions: dashboardStore.state.propagateSanctions || false,
+        sanctionReportEnabled: dashboardStore.state.sanctionReportEnabled ?? true,
+        sanctionReportSkipBots: dashboardStore.state.sanctionReportSkipBots ?? false,
         sanctionTables: JSON.parse(JSON.stringify(dashboardStore.state.sanctionTables || []))
       };
       guildSettings = { ...loaded };
@@ -587,7 +588,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     unsavedChanges.release('sanctions');
   });
 
-  let featureConfig = $state<any>(null);
+  type FeatureConfig = { featureKey: string; roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'] };
+  let featureConfig = $state<FeatureConfig | null>(null);
 
   async function handleSaveSettings(): Promise<boolean> {
     let success = false;
@@ -664,7 +666,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   const regulationRules = $derived(dashboardStore.state.regulationRules || []);
   const reportRuleOptions = $derived(buildReportRuleOptions(regulationRules));
   const sanctions = $derived((dashboardStore.state.sanctions || []) as Sanction[]);
-  const sanctionReports = $derived((dashboardStore.state.sanctionReports || []) as any[]);
+  const sanctionReports = $derived(dashboardStore.state.sanctionReports || []);
   const showSanctionsSkeleton = $derived(dashboardStore.state.loading && sanctions.length === 0);
 
   let pendingSanctionId = $state(
@@ -838,10 +840,6 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     moderatorUserId: string;
   };
 
-  type SanctionReportListItem = {
-    sanctionId: string | null;
-  };
-
   type ReportActionState = {
     label: string;
     icon: string;
@@ -850,7 +848,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     hint: string;
   };
 
-  function getReportActionState(entry: SanctionListItem, linkedReport: SanctionReportListItem | any): ReportActionState {
+  function getReportActionState(entry: SanctionListItem, linkedReport: SanctionReportItem | null | undefined): ReportActionState {
     const canCreate = entry.moderatorUserId === authStore.user?.id;
 
     if (linkedReport) {
@@ -918,7 +916,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     isEditing = true;
   }
 
-  function openReportModal(sanction: any) {
+  function openReportModal(sanction: Parameters<typeof prepareDraftFromSanction>[0] & { moderatorUserId: string }) {
     prepareDraftFromSanction(sanction);
     const linkedReport = sanctionReports.find((entry) => entry.sanctionId === sanction.id);
     modalOpen = true;
@@ -1694,7 +1692,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                                     />
                                     <select 
                                       value={initialUnit}
-                                      onchange={(e) => updateTierDuration(selectedTableIndex, group.start, group.count, initialVal, (e.target as HTMLSelectElement).value as any)}
+                                      onchange={(e) => updateTierDuration(selectedTableIndex, group.start, group.count, initialVal, (e.target as HTMLSelectElement).value as ReturnType<typeof getDurationUnit>)}
                                       class="flex-1 bg-transparent py-1 px-1.5 rounded-lg border border-transparent hover:border-outline-variant/10 focus:border-primary/30 outline-hidden transition-all text-xs font-semibold cursor-pointer"
                                     >
                                       <option value="m" class="text-on-surface bg-surface-container-lowest">{m.sc_unit_minutes()}</option>

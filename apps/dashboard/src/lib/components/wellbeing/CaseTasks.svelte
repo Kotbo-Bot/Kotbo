@@ -2,15 +2,47 @@
   Plan d'action d'un dossier : des tâches à cocher au fil du suivi. Chaque
   geste renvoie le dossier à jour, transmis à la page par `onchange`.
 -->
+<script module lang="ts">
+  import type { WbCaseView } from '../../wellbeingView';
+
+  type Task = { id: string; label: string; dueAt: string | null; doneAt: string | null; createdByName: string };
+
+  /** En-tête d'un dossier, tel que la liste le renvoie. */
+  export type WbCaseHeader = WbCaseView & {
+    title: string;
+    subjectName: string;
+    category: string;
+    createdAt: string;
+    tagIds?: string[];
+    closedReason?: string | null;
+    subjectIsTeamMember?: boolean;
+    deletedAt?: string | null;
+    deletedByName?: string | null;
+    purgeRequestedById?: string | null;
+    purgeRequestedAt?: string | null;
+    purgeRequestedByName?: string | null;
+  };
+
+  /** Dossier ouvert, avec son contenu. */
+  export type WbCaseItem = WbCaseHeader & {
+    summary: string;
+    tasks?: Task[];
+    attachments?: Array<{ id: string; label: string; url: string; addedByName: string }>;
+    networkReferentId?: string | null;
+    networkReferentGuildId?: string | null;
+    hasTrackingCode?: boolean;
+    reporterMessages?: Array<{ id: string; fromReporter: boolean; content: string; createdAt: string }>;
+  };
+</script>
+
 <script lang="ts">
   import { dashboardFetch } from '../../api';
   import { dateLocale, m } from '../../i18n';
+  import { errorMessage } from '@kotbo/shared';
   import { toast } from '../../stores/toast.svelte';
   import { wbTaskProgress } from '../../wellbeingView';
   import { Button } from '../ui';
   import { wbCustom } from '../../stores/wellbeingCustomization.svelte';
-
-  type Task = { id: string; label: string; dueAt: string | null; doneAt: string | null; createdByName: string };
 
   const {
     caseId,
@@ -24,7 +56,7 @@
     canWrite: boolean;
     /** Mode discret : les libellés ne sont pas rendus. */
     hidden: boolean;
-    onchange: (item: any) => void;
+    onchange: (item: WbCaseItem) => void;
   } = $props();
 
   /** Même plafond que le bot (MAX_CASE_TASKS). */
@@ -46,8 +78,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       onchange(data.item);
       return true;
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
       return false;
     } finally {
       busyId = null;
@@ -95,8 +127,8 @@
       onchange(data.item);
       planId = '';
       toast.success(m.toast_wb_plan_applied({ count: data.added ?? 0 }));
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       applying = false;
     }

@@ -74,10 +74,32 @@
   }
   
   // Data State
-  let tickets = $state<any[]>([]);
-  let config = $state<any>({});
+  let tickets = $state<InboxTicket[]>([]);
+  type TicketsPageConfig = {
+    ticketSlaFirstResponseMinutes?: number | null;
+    ticketSlaResolutionHours?: number | null;
+    ticketAllowOverclaim?: boolean | null;
+    ticketOverclaimPermission?: string | null;
+    ticketTypes?: unknown;
+  };
+  let config = $state<TicketsPageConfig>({});
+  /** Détail d'un ticket (`GET /tickets/:id`) : la ligne de la boîte, sans l'échéance. */
+  type TicketDetail = Omit<InboxTicket, 'sla'> & {
+    mode?: string;
+    channelId?: string | null;
+    channelName?: string | null;
+    reviewedByName?: string | null;
+    rejectionReason?: string | null;
+    restoreCount?: number;
+    /** `null` : réouvertures non plafonnées. */
+    reopenMax?: number | null;
+    deletionLocked?: boolean;
+    deletionLockedUntil?: string | null;
+    deletionLockReason?: string | null;
+    deletionLockedByName?: string | null;
+  };
   let selectedTicketId = $state<string | null>(null);
-  let selectedTicketDetail = $state<any>(null);
+  let selectedTicketDetail = $state<TicketDetail | null>(null);
   /** Messages du ticket au format de l'API Discord, rendus par @arcscord/discord-ui. */
   let conversation = $state<DiscordConversation>(EMPTY_CONVERSATION);
   const messages = $derived(conversation.messages);
@@ -455,7 +477,7 @@
     permanent: null,
   };
 
-  async function postTicketAction(action: string, body?: unknown): Promise<any> {
+  async function postTicketAction(action: string, body?: unknown): Promise<unknown> {
     const res = await dashboardFetch(`/tickets/${selectedTicketId}/${action}`, {
         method: 'POST',
       headers: {

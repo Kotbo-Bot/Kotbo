@@ -12,7 +12,7 @@ import { demoDb, demoId } from './db';
 /** Préfixe commun des routes d'un serveur. */
 export const G = '/api/dashboard/guilds/:guildId';
 
-type Item = { id: string } & Record<string, any>;
+type Item = { id: string };
 
 export type CollectionOptions<T extends Item> = {
   /** Chemin sous le serveur, par exemple `/backups`. */
@@ -25,7 +25,7 @@ export type CollectionOptions<T extends Item> = {
   /** Clé de l'élément dans les réponses d'écriture (`{ backup: {...} }`). `null` rend l'élément nu. */
   itemKey?: string | null;
   /** Complète un élément créé : valeurs par défaut que l'API aurait posées. */
-  create?: (body: any, req: DemoRequest) => Omit<T, 'id'> & Partial<Pick<T, 'id'>>;
+  create?: (body: Record<string, unknown>, req: DemoRequest) => Omit<T, 'id'> & Partial<Pick<T, 'id'>>;
   /** Champs ajoutés à la réponse de liste (`total`, `stats`…). */
   extra?: (items: T[], req: DemoRequest) => Record<string, unknown>;
   /** Méthode de modification déclarée : PATCH, PUT ou les deux. */
@@ -95,7 +95,7 @@ export function collection<T extends Item>(options: CollectionOptions<T>): DemoC
 }
 
 /** Document unique (config d'un module) : `GET` le rend, `PATCH|PUT` le fusionne. */
-export function singleton<T extends Record<string, any>>(options: {
+export function singleton<T extends object>(options: {
   path: string;
   key: string;
   seed: () => T;

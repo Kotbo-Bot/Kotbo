@@ -10,7 +10,7 @@
    * Les anciens composants qui dépendent de la grosse réponse /analytics la
    * reçoivent d'ici, chargée seulement quand un sous-onglet en a besoin.
    */
-  import { untrack } from "svelte";
+  import { untrack, type ComponentProps } from "svelte";
   import { router } from "tinro";
   import { authStore } from "../lib/stores/auth.svelte";
   import { toast } from "../lib/stores/toast.svelte";
@@ -512,7 +512,15 @@
   }
 
   // ── Réponse /analytics historique, pour les anciens composants ─────────────
-  let legacy = $state<any>(null);
+  /** Réponse de l'ancien /analytics, décrite par ce que chaque vue en lit. */
+  type LegacyAnalytics = NonNullable<ComponentProps<typeof OverviewSection>["legacy"]> &
+    NonNullable<ComponentProps<typeof MembersView>["legacy"]> &
+    NonNullable<ComponentProps<typeof ModerationAudit>["data"]> &
+    NonNullable<ComponentProps<typeof StaffAudit>["data"]> & {
+      moderation?: { activeSanctions?: number };
+      staffPerformance?: ComponentProps<typeof StaffPerformance>["data"];
+    };
+  let legacy = $state<LegacyAnalytics | null>(null);
   let legacyKey = "";
   let legacyLoading = $state(false);
   let legacyError = $state("");
@@ -560,7 +568,9 @@
   };
 
   // ── Réseau d'interactions ──────────────────────────────────────────────────
-  let interactions = $state<any>(null);
+  let interactions = $state<Partial<
+    Pick<ComponentProps<typeof GlobalInteractionGraph>, "nodes" | "edges" | "hiddenMembersCount">
+  > | null>(null);
   let interactionsKey = "";
   let interactionsLoading = $state(false);
   let interactionsError = $state("");

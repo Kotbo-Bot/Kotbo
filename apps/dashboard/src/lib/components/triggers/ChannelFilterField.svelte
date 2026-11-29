@@ -26,13 +26,13 @@
   );
 
   const categories = $derived<Option[]>(
-    (dashboardStore.state.discordCategories ?? []).map((c: any) => ({ id: c.id, label: String(c.name).toUpperCase() })),
+    (dashboardStore.state.discordCategories ?? []).map((c) => ({ id: c.id, label: String(c.name).toUpperCase() })),
   );
   const textChannels = $derived<Option[]>(
-    (dashboardStore.state.discordChannels ?? []).map((c: any) => ({ id: c.id, label: channelDisplayName(c) })),
+    (dashboardStore.state.discordChannels ?? []).map((c) => ({ id: c.id, label: channelDisplayName(c) })),
   );
   const voiceChannels = $derived<Option[]>(
-    (dashboardStore.state.discordVoiceChannels ?? []).map((c: any) => ({ id: c.id, label: channelDisplayName({ ...c, type: 'voice' }) })),
+    (dashboardStore.state.discordVoiceChannels ?? []).map((c) => ({ id: c.id, label: channelDisplayName({ ...c, type: 'voice' }) })),
   );
 
   const labels = $derived(new Map([...categories, ...textChannels, ...voiceChannels].map((o) => [o.id, o.label])));

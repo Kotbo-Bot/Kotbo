@@ -47,6 +47,7 @@
 
 <div class="log-details {compact ? 'text-xs' : 'text-sm'} space-y-2">
   {#each messageBlocks as block, i (i)}
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) -->
     <p class="log-details__text whitespace-pre-wrap border-l-2 border-primary/40 pl-3 leading-relaxed text-on-surface">{@html block.value}</p>
   {/each}
 
@@ -55,6 +56,7 @@
       {#each diffBlocks as block, i (i)}
         <div class="rounded-lg border border-outline-variant/40 bg-surface-container-low px-3 py-2">
           <p class="text-2xs font-semibold {block.tone === 'after' ? 'text-primary' : 'text-on-surface-variant'}">{block.key}</p>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) -->
           <p class="log-details__text mt-0.5 whitespace-pre-wrap leading-relaxed {block.tone === 'after' ? 'text-on-surface' : 'text-on-surface-variant'}">{@html block.value}</p>
         </div>
       {/each}
@@ -64,6 +66,7 @@
   {#each otherBlocks as block, i (i)}
     <div class="rounded-lg bg-surface-container-low px-3 py-2">
       <p class="text-2xs font-semibold text-on-surface-variant">{block.key}</p>
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) -->
       <p class="log-details__text mt-0.5 whitespace-pre-wrap leading-relaxed text-on-surface">{@html block.value}</p>
     </div>
   {/each}
@@ -73,12 +76,14 @@
       {#if showChannel && resolvedChannelId}
         <span class="log-details__chip">
           <span class="text-on-surface-variant">{m.lg_channel_label()}</span>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) -->
           <span class="text-on-surface">{@html renderLogHtml(`<#${resolvedChannelId}>`, labels)}</span>
         </span>
       {/if}
       {#each parsed.badges as badge, i (i)}
         <span class="log-details__chip">
           {#if badge.key}<span class="text-on-surface-variant">{badge.key}</span>{/if}
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par renderLogHtml (escapeHtml) -->
           <span class="log-details__text text-on-surface">{@html badge.value}</span>
         </span>
       {/each}

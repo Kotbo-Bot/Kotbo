@@ -560,14 +560,23 @@
         aria-expanded={blockMenuOpen}
         ondragstart={(event) => editor && blockHandle && startNodeDrag(editor, blockHandle.pos, event)}
         onclick={() => (blockMenuOpen = !blockMenuOpen)}
-      >{@html siteIconSvg('grip', 16)}</button>
+      >
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
+        {@html siteIconSvg('grip', 16)}
+      </button>
       {#if blockMenuOpen}
         <div class="site-block-menu" role="menu">
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
           <button type="button" role="menuitem" onclick={() => blockAction((e, p) => moveBlock(e, p, 'up'))}>{@html siteIconSvg('arrow-up', 15)}{m.ste_move_up()}</button>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
           <button type="button" role="menuitem" onclick={() => blockAction((e, p) => moveBlock(e, p, 'down'))}>{@html siteIconSvg('arrow-down', 15)}{m.ste_move_down()}</button>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
           <button type="button" role="menuitem" onclick={() => blockAction((e, p) => moveBlock(e, p, 'left'))}>{@html siteIconSvg('arrow-left', 15)}{m.ste_move_left()}</button>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
           <button type="button" role="menuitem" onclick={() => blockAction((e, p) => moveBlock(e, p, 'right'))}>{@html siteIconSvg('arrow-right', 15)}{m.ste_move_right()}</button>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
           <button type="button" role="menuitem" onclick={() => blockAction(duplicateBlock)}>{@html siteIconSvg('copy', 15)}{m.ste_duplicate()}</button>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
           <button type="button" role="menuitem" class="is-danger" onclick={() => blockAction(deleteBlock)}>{@html siteIconSvg('trash', 15)}{m.common_delete()}</button>
         </div>
       {/if}
@@ -598,6 +607,7 @@
       <button type="button" class="site-bubble-btn" class:is-on={active.underline} aria-pressed={active.underline} title={m.ste_fmt_underline()} onclick={() => editor?.chain().focus().toggleUnderline().run()}><u>U</u></button>
       <button type="button" class="site-bubble-btn" class:is-on={active.strike} aria-pressed={active.strike} title={m.ste_fmt_strike()} onclick={() => editor?.chain().focus().toggleStrike().run()}><s>S</s></button>
       <button type="button" class="site-bubble-btn" class:is-on={active.code} aria-pressed={active.code} title={m.ste_fmt_code()} onclick={() => editor?.chain().focus().toggleCode().run()}>&lt;/&gt;</button>
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
       <button type="button" class="site-bubble-btn" class:is-on={active.link} aria-pressed={active.link} title={m.ste_fmt_link()} onclick={openLink}>{@html siteIconSvg('link', 16)}</button>
       <span class="site-bubble-sep" aria-hidden="true"></span>
       {#each SITE_HIGHLIGHT_COLORS as color (color)}
@@ -613,16 +623,22 @@
       {/each}
       <span class="site-bubble-sep" aria-hidden="true"></span>
       {#each [['left', 'align-left'], ['center', 'align-center'], ['right', 'align-right']] as const as [align, glyph] (align)}
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
         <button type="button" class="site-bubble-btn" class:is-on={active.align === align} aria-pressed={active.align === align} title={m.ste_fmt_align()} onclick={() => editor?.chain().focus().setTextAlign(align).run()}>{@html siteIconSvg(glyph, 16)}</button>
       {/each}
       <button type="button" class="site-bubble-btn" class:is-on={active.sup} aria-pressed={active.sup} title={m.ste_fmt_sup()} onclick={() => editor?.chain().focus().toggleSuperscript().run()}>x²</button>
       <button type="button" class="site-bubble-btn" class:is-on={active.sub} aria-pressed={active.sub} title={m.ste_fmt_sub()} onclick={() => editor?.chain().focus().toggleSubscript().run()}>x₂</button>
       {#if active.table}
         <span class="site-bubble-sep" aria-hidden="true"></span>
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
         <button type="button" class="site-bubble-btn" title={m.ste_table_row()} onclick={() => editor?.chain().focus().addRowAfter().run()}>{@html siteIconSvg('row-add', 16)}</button>
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
         <button type="button" class="site-bubble-btn" title={m.ste_table_col()} onclick={() => editor?.chain().focus().addColumnAfter().run()}>{@html siteIconSvg('col-add', 16)}</button>
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
         <button type="button" class="site-bubble-btn" title={m.ste_table_del_row()} onclick={() => editor?.chain().focus().deleteRow().run()}>{@html siteIconSvg('row-remove', 16)}</button>
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
         <button type="button" class="site-bubble-btn" title={m.ste_table_del_col()} onclick={() => editor?.chain().focus().deleteColumn().run()}>{@html siteIconSvg('col-remove', 16)}</button>
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
         <button type="button" class="site-bubble-btn" title={m.ste_table_delete()} onclick={() => editor?.chain().focus().deleteTable().run()}>{@html siteIconSvg('trash', 16)}</button>
       {/if}
     {/if}

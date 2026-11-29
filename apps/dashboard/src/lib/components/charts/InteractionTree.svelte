@@ -17,6 +17,18 @@
     count: number;
   }
 
+  /** Les interactions d'une même paire de membres, réunies en un seul trait. */
+  interface GroupedEdge {
+    from: string;
+    to: string;
+    mentionCount: number;
+    replyCount: number;
+    reactionCount: number;
+    totalCount: number;
+    strongestType: Edge['type'];
+    maxCount: number;
+  }
+
   interface SimNode extends Node {
     x: number;
     y: number;
@@ -52,7 +64,7 @@
 
   let hoveredNodeId = $state<string | null>(null);
   let selectedNodeId = $state<string | null>(null);
-  let hoveredEdge = $state<any | null>(null);
+  let hoveredEdge = $state<GroupedEdge | null>(null);
 
   let simNodes = $state<SimNode[]>([]);
 
@@ -262,7 +274,7 @@
   });
 
   const groupedEdges = $derived.by(() => {
-    const pairMap = new Map<string, any>();
+    const pairMap = new Map<string, GroupedEdge>();
 
     for (const edge of edges) {
       const key = edge.from < edge.to ? `${edge.from}-${edge.to}` : `${edge.to}-${edge.from}`;
@@ -275,7 +287,7 @@
           replyCount: 0,
           reactionCount: 0,
           totalCount: 0,
-          strongestType: 'mention' as const,
+          strongestType: 'mention',
           maxCount: 0,
         };
         pairMap.set(key, pair);

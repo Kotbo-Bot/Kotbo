@@ -250,7 +250,7 @@
                 <MultiSelect
                   {id}
                   bind:values={form.ignoredChannelIds}
-                  options={availableChannels.map((c: any) => ({ id: c.id, name: `#${c.name}` }))}
+                  options={availableChannels.map((c) => ({ id: c.id, name: `#${c.name}` }))}
                 />
               {/snippet}
             </Field>
@@ -259,7 +259,7 @@
                 <MultiSelect {describedBy}
                   {id}
                   bind:values={form.ignoredUserIds}
-                  options={availableRoles.map((r: any) => ({ id: r.id, name: `@${r.name}` }))}
+                  options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
                 />
               {/snippet}
             </Field>

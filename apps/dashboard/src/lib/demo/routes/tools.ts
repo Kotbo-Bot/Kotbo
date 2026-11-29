@@ -98,7 +98,7 @@ const scheduleSeed = () => [
   },
 ];
 
-const mcpSeed = (): Array<Record<string, any> & { id: string }> => [
+const mcpSeed = () => [
   {
     id: 'mcp-key-1',
     name: 'Claude du staff',

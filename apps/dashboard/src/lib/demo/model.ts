@@ -8,8 +8,10 @@
 import { PRISMA_DEFAULTS } from './generated/prismaDefaults';
 import { DEMO_GUILD_ID } from './mode';
 
-// `any` par défaut : une ligne de démo se complète et se déstructure librement, sans typer chaque modèle Prisma.
-export function row<T = any>(model: string, overrides: Record<string, unknown> = {}): T {
+/** Les retouches sont typées ; les autres colonnes restent `unknown`, sans typer chaque modèle Prisma. */
+export type DemoRow = Record<string, unknown>;
+
+export function row<O extends object = Record<never, never>>(model: string, overrides?: O): DemoRow & O {
   const defaults = PRISMA_DEFAULTS[model];
   if (!defaults) throw new Error(`[démo] modèle Prisma inconnu : ${model}`);
   const now = new Date().toISOString();
@@ -18,7 +20,7 @@ export function row<T = any>(model: string, overrides: Record<string, unknown> =
     base[key] = value === '__NOW__' ? now : Array.isArray(value) ? [...value] : value;
   }
   if ('guildId' in base) base.guildId = DEMO_GUILD_ID;
-  return { ...base, ...overrides } as T;
+  return { ...base, ...overrides } as DemoRow & O;
 }
 
 /** Fusionne un corps de PATCH dans une ligne, en ignorant les champs inconnus de la ligne. */

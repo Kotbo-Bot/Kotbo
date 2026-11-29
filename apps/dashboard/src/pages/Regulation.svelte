@@ -1,4 +1,7 @@
 <script lang="ts">
+  import type { RegulationRuleItem } from '@kotbo/contracts';
+  import type { ComponentProps } from 'svelte';
+  type FeatureAccessConfig = { featureKey: string; channelId?: string | null; roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'] };
   import { m } from '../lib/i18n';
   import { router } from 'tinro';
   import { channelDisplayName } from '../lib/channelUtils';
@@ -36,14 +39,7 @@
   } from '../lib/api';
   import { onMount } from 'svelte';
 
-  type RegulationRule = {
-    id: string;
-    title: string;
-    description: string;
-    emoji: string | null;
-    sortOrder: number;
-    enabled: boolean;
-  };
+  type RegulationRule = RegulationRuleItem;
 
   const regulationTabs = ['articles', 'verification', 'acces'] as const;
   type RegulationTab = (typeof regulationTabs)[number];
@@ -81,14 +77,14 @@
   });
   let draggingRuleId = $state<string | null>(null);
   let dragOverRuleId = $state<string | null>(null);
-  let featureConfig = $state<any>(null);
-  const guildState = $derived(dashboardStore.state as any);
+  let featureConfig = $state<FeatureAccessConfig | null>(null);
+  const guildState = $derived(dashboardStore.state);
 
   onMount(async () => {
     try {
       await dashboardStore.refresh();
       const configs = await fetchFeatureConfigurations();
-      featureConfig = configs?.features?.find((c: any) => c.featureKey === 'regulation') || null;
+      featureConfig = configs?.features?.find((c: FeatureAccessConfig) => c.featureKey === 'regulation') || null;
     } catch (err) {
       console.error('Error fetching regulation config:', err);
     }
@@ -108,7 +104,7 @@
       const isFallback = !guildState.regulationChannelId;
       const channelId = guildState.regulationChannelId || guildState.configChannelId;
       if (!channelId) return m.regulation_no_channel();
-      const channel = (guildState.discordChannels || []).find((c: any) => c.id === channelId);
+      const channel = (guildState.discordChannels || []).find((c) => c.id === channelId);
       const name = channel ? channelDisplayName(channel) : m.regulation_channel_hash({ channelId });
       return name + (isFallback ? ` ${m.regulation_default_config_suffix()}` : '');
     })()
@@ -116,7 +112,7 @@
   const availableRoles = $derived(guildState.discordRoles || []);
 
   function moduleActive(id: string) {
-    return (guildState.modules as any[] | undefined)?.find((mod) => mod.id === id)?.status === 'active';
+    return (guildState.modules as Array<{ id: string; status?: string }> | undefined)?.find((mod) => mod.id === id)?.status === 'active';
   }
 
   // ── Articles ──
@@ -378,9 +374,9 @@
     'captchaLogChannelId', 'captchaVoiceChannelId', 'captchaVoiceLocale', 'captchaVoiceQueueLimit',
     'captchaTimeoutMinutes', 'captchaMaxAttempts', 'captchaFailAction',
   ];
-  const pickCaptcha = (config: Record<string, any>) => Object.fromEntries(CAPTCHA_KEYS.map((key) => [key, config?.[key] ?? null]));
+  const pickCaptcha = (config: Record<string, unknown>) => Object.fromEntries(CAPTCHA_KEYS.map((key) => [key, config?.[key] ?? null]));
 
-  let captcha = $state<Record<string, any> | null>(null);
+  let captcha = $state<Record<string, unknown> | null>(null);
   let captchaSaved = $state('');
   let savingCaptcha = $state(false);
   let captchaFailed = $state(false);
@@ -464,7 +460,7 @@
           <SearchableSelect
             id="regulation-channel-select"
             bind:value={guildState.regulationChannelId}
-            options={(guildState.discordChannels || []).map((channel: any) => ({ id: channel.id, name: channelDisplayName(channel) }))}
+            options={(guildState.discordChannels || []).map((channel) => ({ id: channel.id, name: channelDisplayName(channel) }))}
             placeholder={m.regulation_channel_default_ph()}
             className="w-full"
             on:change={(e) => handleRegulationChannelChange(e.detail.value)}
@@ -664,7 +660,7 @@
                 <SearchableSelect
                   id="regulation-role-select"
                   bind:value={guildState.regulationRoleId}
-                  options={availableRoles.map((role: any) => ({ id: role.id, name: `@${role.name}` }))}
+                  options={availableRoles.map((role) => ({ id: role.id, name: `@${role.name}` }))}
                   placeholder={m.regulation_verif_role_ph()}
                   className="w-full mt-1"
                   on:change={(e) => saveSetting('regulationRoleId', e.detail.value ?? '', m.regulation_role_updated_toast())}

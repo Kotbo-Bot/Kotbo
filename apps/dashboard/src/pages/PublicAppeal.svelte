@@ -51,7 +51,7 @@
       latestAppeal: {
         id: string; status: string; createdAt: string; decidedAt: string | null;
         decisionReason: string | null; infoRequest: string | null; infoResponse: string | null;
-        messages?: any[] | null;
+        messages?: { author: 'staff' | 'user'; content: string; createdAt: string }[] | null;
       } | null;
     } | null;
   }
@@ -252,6 +252,7 @@
 <div class="pf-root min-h-screen bg-gradient-to-br from-surface to-surface-container-low/50 py-8 px-4" style={rootStyle}>
 
   {#if injectedCss}
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS assaini côté serveur : sanitizeCustomCss (chevrons retirés) et sanitizeFormTheme -->
     {@html `<style>${injectedCss}</style>`}
   {/if}
 

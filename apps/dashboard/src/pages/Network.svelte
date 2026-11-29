@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   /**
    * Réseau de serveurs : regroupe plusieurs serveurs publics sous un serveur
    * principal qui porte les données partagées (voir `networkScope.ts` côté bot).
@@ -95,8 +96,8 @@
         toast.info(m.toast_network_kept({ count: merge.kept.length }));
       }
       await loadNetwork();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_network_attach_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_network_attach_failed());
     } finally {
       networkBusy = false;
     }

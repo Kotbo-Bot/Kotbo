@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import { Route as RouteLegacy, router } from "tinro";
-  const Route = RouteLegacy as any;
+  import { onMount, untrack, type Snippet, type SvelteComponent } from "svelte";
+  import { Route as RouteLegacy, router, type meta } from "tinro";
+  // tinro ne déclare pas `Route` comme composant Svelte : on lui donne ses props et son slot.
+  const Route = RouteLegacy as unknown as typeof SvelteComponent<
+    { path?: string; fallback?: boolean; redirect?: string; firstmatch?: boolean; breadcrumb?: string; children?: Snippet },
+    Record<string, never>,
+    { default: { meta: ReturnType<typeof meta> } }
+  >;
   import MainLayout from "./lib/components/MainLayout.svelte";
   import AdminShellHost from "./lib/components/admin/AdminShellHost.svelte";
   import { authStore } from "./lib/stores/auth.svelte";
@@ -172,7 +177,7 @@
     // prime sur `featureAccess`, qui decrit la derniere guilde chargee.
     if (!fallbackCanView) return false;
     if (!featureKey) return true;
-    const feature = (featureAccess as Record<string, any>)?.[featureKey];
+    const feature = (featureAccess as typeof dashboardStore.state.featureAccess)?.[featureKey];
     if (feature?.canView !== undefined) return feature.canView;
     return true;
   }

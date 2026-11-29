@@ -438,7 +438,7 @@
     };
   }
 
-  function mapThreadConfig(raw: any) {
+  function mapThreadConfig(raw: Partial<ReturnType<typeof defaultThreadConfig>> | null | undefined) {
     const d = defaultThreadConfig();
     return {
       enabled: raw?.enabled ?? d.enabled,
@@ -462,7 +462,7 @@
     };
   }
 
-  function mapThreadSteps(raw: any[] | undefined): ThreadStep[] {
+  function mapThreadSteps(raw: Array<Partial<ThreadStep> & { id?: string }> | undefined): ThreadStep[] {
     return (raw || []).map((s) => ({
       localId: s.id ?? nextLocalId('step'),
       content: s.content ?? '',
@@ -472,7 +472,7 @@
     }));
   }
 
-  function mapThreadPages(raw: any[] | undefined): MenuPage[] {
+  function mapThreadPages(raw: Array<Partial<MenuPage> & { id?: string }> | undefined): MenuPage[] {
     return (raw || []).map((p) => {
       const linkUrl: string | null = p.linkUrl ?? null;
       const linkChannelId = parseChannelLink(linkUrl);

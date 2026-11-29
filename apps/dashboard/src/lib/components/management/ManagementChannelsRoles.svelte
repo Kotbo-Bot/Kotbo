@@ -8,20 +8,32 @@
   import { categoryIcons, categoryLabel, groupByCategory } from './ManagementAccess.svelte';
   import { m } from '../../i18n';
   import { moduleName } from '../../moduleLabels';
+  import type { DashboardChannel, DashboardRole } from '@kotbo/contracts';
+
+  type NotificationKey = 'notifyViaDiscordChannel' | 'notifyViaDM';
+  type FeatureSettings = {
+    featureKey: string;
+    featureName: string;
+    channelId?: string | null;
+    notificationRoleId?: string | null;
+    notifyViaDiscordChannel?: boolean;
+    notifyViaDM?: boolean;
+    metadata?: Record<string, unknown>;
+  };
 
   let {
     features = $bindable([]),
-    guildSettings = $bindable({} as any),
+    guildSettings = $bindable({}),
     availableChannels = [],
     availableVoiceChannels = [],
     availableRoles = [],
     analyticsActive = true,
   }: {
-    features?: any[];
-    guildSettings?: any;
-    availableChannels?: any[];
-    availableVoiceChannels?: any[];
-    availableRoles?: any[];
+    features?: FeatureSettings[];
+    guildSettings?: Record<string, string | boolean>;
+    availableChannels?: DashboardChannel[];
+    availableVoiceChannels?: DashboardChannel[];
+    availableRoles?: DashboardRole[];
     analyticsActive?: boolean;
   } = $props();
 
@@ -73,12 +85,12 @@
    */
   const NOTIFICATION_AWARE_FEATURES = ['absences'];
 
-  const notificationMethods = $derived([
+  const notificationMethods = $derived<Array<{ key: NotificationKey; label: string; desc: string }>>([
     { key: 'notifyViaDiscordChannel', label: m.mn_method_channel_label(), desc: m.mn_method_channel_desc() },
     { key: 'notifyViaDM', label: m.mn_method_dm_label(), desc: m.mn_method_dm_desc() },
   ]);
 
-  function setNotificationMethod(idx: number, key: string, value: boolean) {
+  function setNotificationMethod(idx: number, key: NotificationKey, value: boolean) {
     features[idx][key] = value;
     features = [...features];
   }
@@ -88,11 +100,11 @@
   let expandedFeature = $state<string | null>(null);
   let query = $state('');
 
-  const matches = (feature: any) =>
+  const matches = (feature: FeatureSettings) =>
     !query || moduleName(feature.featureKey, feature.featureName).toLowerCase().includes(query.toLowerCase())
       || feature.featureKey?.toLowerCase().includes(query.toLowerCase());
 
-  const assignedCount = (feature: any) =>
+  const assignedCount = (feature: FeatureSettings) =>
     [feature.channelId, feature.notificationRoleId].filter(Boolean).length;
 
   const selectClass = 'w-full md:w-72';
@@ -105,7 +117,7 @@
         <SettingsRow label={field.label} description={field.desc} labelFor="channel-{field.key}">
           <SearchableSelect
             id="channel-{field.key}"
-            bind:value={guildSettings[field.key]}
+            bind:value={() => guildSettings[field.key] as string, (value) => (guildSettings[field.key] = value as string)}
             options={field.isVoice ? voiceOptions : channelOptions}
             placeholder={m.mcr_none_placeholder()}
             className={selectClass}
@@ -121,7 +133,7 @@
         <SettingsRow label={field.label} description={field.desc} labelFor="role-{field.key}">
           <SearchableSelect
             id="role-{field.key}"
-            bind:value={guildSettings[field.key]}
+            bind:value={() => guildSettings[field.key] as string, (value) => (guildSettings[field.key] = value as string)}
             options={roleOptions}
             placeholder={m.mcr_none_placeholder()}
             className={selectClass}
@@ -136,7 +148,7 @@
       {#each integrationToggles as toggle}
         <SettingsRow label={toggle.label} description={toggle.desc}>
           <ToggleSwitch
-            checked={guildSettings[toggle.key]}
+            checked={guildSettings[toggle.key] as boolean}
             ariaLabel={toggle.label}
             onToggle={(value) => {
               guildSettings[toggle.key] = value;
@@ -246,7 +258,7 @@
                             id="feature-webhook-{feature.featureKey}"
                             type="url"
                             placeholder="https://discord.com/api/webhooks/..."
-                            bind:value={features[idx].metadata.webhookUrl}
+                            bind:value={features[idx].metadata!.webhookUrl}
                             class="w-full md:w-72 bg-surface-container-high text-on-surface text-sm px-4 py-2.5 rounded-xl border border-field-border outline-none focus:ring-2 focus:ring-primary/30 transition-all"
                           />
                         </SettingsRow>

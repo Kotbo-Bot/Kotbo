@@ -1,4 +1,7 @@
 <script lang="ts" module>
+  import type { ComponentProps } from 'svelte';
+  import type MapEditor from './RpgTowerMapEditor.svelte';
+
   export type ClanSettings = {
     enabled: boolean;
     name: string;
@@ -11,7 +14,7 @@
     podiumPoints: number[];
     milestones: number[];
     announceChannelId: string | null;
-    floors?: any[];
+    floors?: ComponentProps<typeof MapEditor>['initialFloors'];
   };
   export type ClanStanding = {
     clanId: string;
@@ -201,7 +204,7 @@
               placeholder={m.eco_tower_announce_none()}
               clearable={true}
               className="w-full"
-              on:change={(e: any) => { settings.announceChannelId = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { settings.announceChannelId = e.detail?.value ?? null; }}
             />
           </div>
         </div>
