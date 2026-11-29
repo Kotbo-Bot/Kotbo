@@ -99,6 +99,9 @@ function shortValue(value: string | undefined): string | null {
 export function createPublicInviteRouter(): OpenAPIHono {
   const router = new OpenAPIHono();
 
+  // Les robots n'ont rien à explorer dans ce lien : ils finissaient dans la Search Console.
+  router.get('/robots.txt', (c) => c.text('User-agent: *\nDisallow: /api/public/invite\n'));
+
   // GET /api/public/invite - mène à « Mes serveurs » du dashboard.
   //
   // `?direct=1` court-circuite le détour et repart vers l'écran d'autorisation
