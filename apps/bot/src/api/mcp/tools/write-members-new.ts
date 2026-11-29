@@ -983,7 +983,7 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
           if (permissions && permissions.length > 0) {
             permBits = 0n;
             for (const p of permissions) {
-              const bit = (PermissionFlagsBits as any)[p];
+              const bit = PermissionFlagsBits[p as keyof typeof PermissionFlagsBits];
               if (bit === undefined) return err(`Permission inconnue : « ${p} ». Exemples valides : ViewChannel, SendMessages, Administrator, ManageGuild…`);
               permBits |= bit;
             }

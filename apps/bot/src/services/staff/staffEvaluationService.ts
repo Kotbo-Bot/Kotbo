@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 
@@ -119,7 +120,7 @@ export async function generateStaffEvaluation(guildId: string, staffUserId: stri
 }
 
 export async function getStaffEvaluations(guildId: string, staffUserId?: string) {
-  const where: any = { guildId };
+  const where: Prisma.StaffEvaluationWhereInput = { guildId };
   if (staffUserId) where.staffUserId = staffUserId;
 
   return prismaRead.staffEvaluation.findMany({

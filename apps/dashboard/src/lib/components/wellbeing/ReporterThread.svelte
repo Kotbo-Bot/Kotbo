@@ -4,6 +4,8 @@
   (/confidentiel repondre) : la cellule ne sait jamais qui il est.
 -->
 <script lang="ts">
+  import type { WbCaseItem } from './CaseTasks.svelte';
+  import { errorMessage } from '@kotbo/shared';
   import { dashboardFetch } from '../../api';
   import { dateLocale, m } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
@@ -24,7 +26,7 @@
     canWrite: boolean;
     /** Mode discret : le contenu des messages n'est pas rendu. */
     hidden: boolean;
-    onchange: (item: any) => void;
+    onchange: (item: WbCaseItem) => void;
   } = $props();
 
   /** Même plafond que le bot (REPORTER_REPLY_MAX). */
@@ -48,8 +50,8 @@
       onchange(data.item);
       text = '';
       toast.success(m.toast_wb_reply_saved());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       sending = false;
     }

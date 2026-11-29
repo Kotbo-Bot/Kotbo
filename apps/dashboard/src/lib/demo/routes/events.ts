@@ -5,18 +5,22 @@
  */
 import { route } from '../backend';
 import { demoDb, demoId } from '../db';
-import { row } from '../model';
+import { row, type DemoRow } from '../model';
 import { G } from '../crud';
 import { DAY, PEOPLE, ago, channelByName } from '../fixtures';
 import { DEMO_GUILD_ID } from '../mode';
 
-type Question = Record<string, any> & { id: string; status: 'DRAFT' | 'ONGOING' | 'COMPLETED'; options: string[]; correctOptionIndex: number; sortOrder: number; text: string };
-type EventRow = Record<string, any> & { id: string; type: string; status: string; questions: Question[]; ctfChallenges: any[]; participants: any[]; registrations: any[] };
+type Question = DemoRow & { id: string; status: 'DRAFT' | 'ONGOING' | 'COMPLETED'; options: string[]; correctOptionIndex: number; sortOrder: number; text: string };
+type Challenge = DemoRow & { id: string; title: string; points: number };
+type Participant = DemoRow & { userId: string; username: string; score: number };
+type Registration = { id: string; eventId: string; userId: string; username: string; teamName: string; teamMemberIds: string[]; answers: object; status: string; createdAt: string };
+type EventRow = DemoRow & { id: string; type: string; status: string; questions: Question[]; ctfChallenges: Challenge[]; participants: Participant[]; registrations: Registration[] };
 
 const players = () => PEOPLE.filter((p) => !p.bot).slice(1, 12);
 
 const question = (eventId: string, n: number, text: string, options: string[], correct: number): Question =>
-  row('EventQuizQuestion', { id: `${eventId}-q${n}`, eventId, text, options, correctOptionIndex: correct, sortOrder: n }) as Question;
+  // `row` pose le même `status` par défaut : il est écrit ici pour que le type le connaisse.
+  ({ status: 'DRAFT' as const, ...row('EventQuizQuestion', { id: `${eventId}-q${n}`, eventId, text, options, correctOptionIndex: correct, sortOrder: n }) });
 
 function participant(eventId: string, p: (typeof PEOPLE)[number], score: number, minutes: number | null) {
   return { ...row('EventParticipant', { id: `${eventId}-p-${p.id}`, eventId, userId: p.id, guildId: DEMO_GUILD_ID, userTag: p.username, username: p.displayName, score, lastSolveAt: minutes === null ? null : ago(minutes) }), profile: null };

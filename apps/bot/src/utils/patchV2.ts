@@ -1,8 +1,9 @@
+import type { AsyncLocalStorage } from 'node:async_hooks';
 import * as discord from 'discord.js';
 import { E } from './emojis.js';
 import { getCurrentInstance } from './instanceContext.js';
 import { getClient } from './client.js';
-import { getGuildContext } from './guildContext.js';
+import { getGuildContext, type GuildContext } from './guildContext.js';
 
 const COLORS_RAW = {
   primary: 0x5865f2,
@@ -362,6 +363,19 @@ export function transformUpdatePayload(options: unknown, targetMessage: unknown)
   return transformed;
 }
 
+/** Formes de bouton rencontrées : builder discord.js, instance reçue ou JSON brut. */
+interface ComponentLike {
+  customId?: string | null;
+  custom_id?: string;
+  data?: { custom_id?: string };
+  toJSON?: () => { customId?: string };
+}
+
+interface RowLike {
+  components?: ComponentLike[];
+  toJSON?: () => { components?: ComponentLike[] };
+}
+
 function appendSendFromButton(transformed: unknown): unknown {
   if (typeof transformed === 'string') {
     transformed = { content: transformed };
@@ -372,12 +386,13 @@ function appendSendFromButton(transformed: unknown): unknown {
   const payload = transformed as { components?: unknown[] };
 
   // Check if a server origin button already exists to prevent duplicate buttons
-  const hasOriginButton = Array.isArray(payload.components) && payload.components.some((row: any) => {
+  const hasOriginButton = Array.isArray(payload.components) && payload.components.some((rawRow) => {
+    const row = rawRow as RowLike | null | undefined;
     if (!row) return false;
     const components = Array.isArray(row.components)
       ? row.components
       : (typeof row.toJSON === 'function' ? row.toJSON().components : []);
-    return Array.isArray(components) && components.some((comp: any) => {
+    return Array.isArray(components) && components.some((comp: ComponentLike) => {
       if (!comp) return false;
       const customId = comp.customId ||
         (typeof comp.toJSON === 'function' ? comp.toJSON().customId : null) ||
@@ -482,7 +497,7 @@ for (const patch of patches) {
         transformed = transformPayload(options);
       }
 
-      if (patch.target === (discord.User as any) || patch.target === (discord.DMChannel as any)) {
+      if ((patch.target as unknown) === discord.User || (patch.target as unknown) === discord.DMChannel) {
         transformed = appendSendFromButton(transformed);
       }
 
@@ -492,16 +507,20 @@ for (const patch of patches) {
 }
 
 // ── Client Event Listener Context Wrapping ──────────────────
-function wrapListener(listener: (...args: any[]) => void) {
-  return function (this: any, ...args: any[]) {
+type Listener = (...args: unknown[]) => void;
+type WrappedListener = Listener & { originalListener?: Listener };
+
+function wrapListener(listener: Listener) {
+  return function (this: unknown, ...args: unknown[]) {
     let guildId: string | undefined;
     let guildName: string | undefined;
 
     for (const arg of args) {
       if (arg && typeof arg === 'object') {
         if ('guild' in arg && arg.guild && typeof arg.guild === 'object') {
-          guildId = arg.guild.id;
-          guildName = arg.guild.name;
+          const guild = arg.guild as { id?: string; name?: string };
+          guildId = guild.id;
+          guildName = guild.name;
           break;
         } else if ('guildId' in arg && typeof arg.guildId === 'string' && arg.guildId) {
           guildId = arg.guildId;
@@ -517,7 +536,7 @@ function wrapListener(listener: (...args: any[]) => void) {
     }
 
     if (guildId) {
-      const storage = (globalThis as any)[Symbol.for('kotbo.guildContext')];
+      const storage = (globalThis as { [key: symbol]: AsyncLocalStorage<GuildContext> | undefined })[Symbol.for('kotbo.guildContext')];
       if (storage) {
         return storage.run({ guildId, guildName }, () => {
           return listener.apply(this, args);
@@ -529,34 +548,40 @@ function wrapListener(listener: (...args: any[]) => void) {
   };
 }
 
-const originalOn = discord.Client.prototype.on;
-discord.Client.prototype.on = function (this: any, event: string, listener: (...args: any[]) => void) {
+type ListenerMethod = (this: discord.Client, event: string, listener: Listener) => discord.Client;
+
+// Les surcharges génériques de discord.js ne permettent pas de réassigner ces méthodes telles quelles.
+const clientProto = discord.Client.prototype as unknown as
+  Record<'on' | 'once' | 'off' | 'removeListener', ListenerMethod>;
+
+const originalOn = clientProto.on;
+clientProto.on = function (event, listener) {
   const wrapped = wrapListener(listener);
-  (wrapped as any).originalListener = listener;
+  Object.assign(wrapped, { originalListener: listener });
   return originalOn.call(this, event, wrapped);
 };
 
-const originalOnce = discord.Client.prototype.once;
-discord.Client.prototype.once = function (this: any, event: string, listener: (...args: any[]) => void) {
+const originalOnce = clientProto.once;
+clientProto.once = function (event, listener) {
   const wrapped = wrapListener(listener);
-  (wrapped as any).originalListener = listener;
+  Object.assign(wrapped, { originalListener: listener });
   return originalOnce.call(this, event, wrapped);
 };
 
-const originalOff = discord.Client.prototype.off;
-discord.Client.prototype.off = function (this: any, event: string, listener: (...args: any[]) => void) {
-  const listeners = this.listeners(event);
-  const wrapped = listeners.find((l: any) => l.originalListener === listener || l === listener);
+const originalOff = clientProto.off;
+clientProto.off = function (event, listener) {
+  const listeners = this.listeners(event) as WrappedListener[];
+  const wrapped = listeners.find((l) => l.originalListener === listener || l === listener);
   if (wrapped) {
     return originalOff.call(this, event, wrapped);
   }
   return originalOff.call(this, event, listener);
 };
 
-const originalRemoveListener = discord.Client.prototype.removeListener;
-discord.Client.prototype.removeListener = function (this: any, event: string, listener: (...args: any[]) => void) {
-  const listeners = this.listeners(event);
-  const wrapped = listeners.find((l: any) => l.originalListener === listener || l === listener);
+const originalRemoveListener = clientProto.removeListener;
+clientProto.removeListener = function (event, listener) {
+  const listeners = this.listeners(event) as WrappedListener[];
+  const wrapped = listeners.find((l) => l.originalListener === listener || l === listener);
   if (wrapped) {
     return originalRemoveListener.call(this, event, wrapped);
   }

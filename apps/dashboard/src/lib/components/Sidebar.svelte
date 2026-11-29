@@ -7,7 +7,7 @@
   import { notificationsStore } from '../stores/notifications.svelte';
   import { sidebarStore } from '../stores/sidebar.svelte';
   import { searchStore } from '../stores/search.svelte';
-  import { navigationStore, isActiveNavItem as matchNavItem, type NavGroup } from '../stores/navigation.svelte';
+  import { navigationStore, isActiveNavItem as matchNavItem } from '../stores/navigation.svelte';
   import { prefetchRoute } from '../lazyRoutes';
   import { portal } from '../actions/portal';
   import { lockBodyScroll, unlockBodyScroll } from '../scrollLock';

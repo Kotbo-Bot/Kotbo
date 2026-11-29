@@ -1,4 +1,5 @@
 import {
+  type ButtonInteraction,
   type Client,
   type GuildMember,
   type Interaction,
@@ -13,7 +14,7 @@ import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRoleId } from '../../utils/adminLockPermissions.js';
-import { LinkedAccountType, LinkedAccountStatus, VerificationStatus, VerificationLevel } from '@prisma/client';
+import { type Prisma, LinkedAccountType, LinkedAccountStatus, VerificationStatus, VerificationLevel } from '@prisma/client';
 import * as altAccountService from './altAccountService.js';
 import { notifyMany } from '../notifications/notifyService.js';
 import {
@@ -307,10 +308,10 @@ export async function sendVerificationEmbed(
 }
 
 export async function handleVerifyButtonClick(
-  interaction: any,
+  interaction: ButtonInteraction,
   dashboardUrl: string,
 ): Promise<void> {
-  const guildId = interaction.guildId;
+  const guildId = interaction.guildId!;
   const userId = interaction.user.id;
 
   const guildConfig = await prisma.guild.findUnique({
@@ -366,10 +367,10 @@ export async function completeVerification(params: {
   dashboardUrl: string;
   client: Client;
   email?: string | null;
-  connections?: any;
-  guilds?: any;
-  userFetched?: any;
-  clientInfo?: any;
+  connections?: unknown;
+  guilds?: unknown;
+  userFetched?: unknown;
+  clientInfo?: Prisma.InputJsonValue | null;
 }): Promise<{ success: boolean; message: string; duplicateDetected: boolean; duplicateUserId?: string; inviteUrl?: string | null }> {
   const { token, verifiedDiscordId, ipAddress, client } = params;
 
@@ -468,7 +469,7 @@ export async function completeVerification(params: {
 
   let duplicateDetected = false;
   let duplicateUserId: string | undefined;
-  let evidence: any = null;
+  let evidence: (Prisma.InputJsonObject & { method: string }) | null = null;
 
   if (sameIpVerifications.length > 0) {
     duplicateDetected = true;

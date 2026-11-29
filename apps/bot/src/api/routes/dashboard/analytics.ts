@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { Client, Routes } from 'discord.js';
+import { Client, Routes, type Guild, type GuildMember } from 'discord.js';
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { cache } from '../../../utils/cache.js';
@@ -32,6 +32,21 @@ export type LiveGuildCounts = {
   dndNow: number;
   voiceNow: number;
   botsCount: number;
+};
+
+/** Point de la courbe : ligne `guildDailyStat`, ou créneau de 30 min reconstitué. */
+type DailyStatRow = {
+  dateKey: string;
+  messagesCount: number;
+  voiceMinutes: number;
+  voiceSessionsCount: number;
+  membersJoined: number;
+  membersLeft: number;
+  totalMembers: number;
+  onlineMembers: number;
+  peakOnline: number;
+  peakVoice: number;
+  sanctionsCount: number;
 };
 
 type LiveMemberLike = {
@@ -1078,7 +1093,7 @@ export function createAnalyticsRouter(client: Client) {
                 .filter(({ bucket }) => bucket.dateKey >= startDateKey && bucket.dateKey <= endDateKey)
                 .slice(-48);
 
-              const result: any[] = [];
+              const result: DailyStatRow[] = [];
               for (const { stat: h, bucket } of inRange) {
                 const hourStr = String(bucket.hour).padStart(2, '0');
                 result.push({
@@ -1268,9 +1283,9 @@ export function createAnalyticsRouter(client: Client) {
       ]);
 
       // ── Process daily stats for weekly aggregation if needed ──
-      let dailyStats: any[] = dailyStatsRaw as any[];
+      let dailyStats: DailyStatRow[] = dailyStatsRaw;
       if (useWeeklyAggregation && !use30Min) {
-        const weekMap = new Map<string, any>();
+        const weekMap = new Map<string, DailyStatRow & { _dayCount: number }>();
         for (const d of dailyStats) {
           const date = new Date(d.dateKey + 'T12:00:00Z');
           const dayOfWeek = date.getUTCDay();
@@ -1297,7 +1312,7 @@ export function createAnalyticsRouter(client: Client) {
           w.sanctionsCount += d.sanctionsCount;
           w._dayCount++;
         }
-        dailyStats = [...weekMap.values()].sort((a: any, b: any) => a.dateKey.localeCompare(b.dateKey));
+        dailyStats = [...weekMap.values()].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
       }
 
       // ── Wave 2: Queries that depend on Wave 1 results (in parallel) ──
@@ -1347,25 +1362,26 @@ export function createAnalyticsRouter(client: Client) {
         // nom du serveur dans leur pseudo, et ratait ceux qui portent le vrai
         // tag sans le mentionner.
         (async () => {
-          if (!discordGuild) return { clanTag: null as string | null, clanTagBadgeUrl: null as string | null, clanTaggedMembersCount: 0, taggedMembersList: [] as any[] };
+          if (!discordGuild) return { clanTag: null as string | null, clanTagBadgeUrl: null as string | null, clanTaggedMembersCount: 0, taggedMembersList: [] as GuildMember[] };
           let clanTag: string | null = null;
           let clanTagBadgeUrl: string | null = null;
           try {
-            const rawGuild = await client.rest.get(Routes.guild(guildId)) as any;
+            const rawGuild = await client.rest.get(Routes.guild(guildId)) as { clan?: { tag?: string; badge?: string } };
             if (rawGuild.clan?.tag) clanTag = rawGuild.clan.tag;
             clanTagBadgeUrl = guildTagBadgeUrl(guildId, rawGuild.clan?.badge);
           } catch (err) {
             logger.debug('AnalyticsAPI', 'Error fetching raw guild clan info (non-critical): ' + String(err));
           }
-          if (!clanTag) clanTag = (discordGuild as any).clan?.tag || (discordGuild as any).clanTag;
+          const legacyGuild = discordGuild as Guild & { clan?: { tag?: string }; clanTag?: string };
+          if (!clanTag) clanTag = legacyGuild.clan?.tag || legacyGuild.clanTag || null;
 
           let clanTaggedMembersCount = 0;
-          let taggedMembersList: any[] = [];
+          let taggedMembersList: GuildMember[] = [];
           try {
             const allMembers = await getGuildMembers(discordGuild);
             if (!clanTag) {
               for (const [_, m] of allMembers) {
-                const primaryGuild = (m.user as any).primaryGuild;
+                const primaryGuild = m.user.primaryGuild;
                 if (primaryGuild && primaryGuild.identityGuildId === guildId && primaryGuild.tag) {
                   clanTag = primaryGuild.tag;
                   break;
@@ -1612,29 +1628,29 @@ export function createAnalyticsRouter(client: Client) {
           invitesMap.get(key)!.push({ userId: i.userId, inviteCode: i.inviteCode, inviterId: i.inviterId, inviterTag: i.inviterTag, joinedAt: (i.joinedAt as Date)?.toISOString(), leftAt: (i.leftAt as Date | null)?.toISOString() ?? null });
         }
 
-        dailyJoinsLeaves = dailyStats.map((d: any) => ({
+        dailyJoinsLeaves = dailyStats.map((d) => ({
           dateKey: d.dateKey,
           joins: joinsMap.get(d.dateKey.split(' ')[0]) ?? [],
           leaves: leavesMap.get(d.dateKey.split(' ')[0]) ?? [],
           invites: invitesMap.get(d.dateKey.split(' ')[0]) ?? [],
         }));
       } else {
-        dailyJoinsLeaves = dailyStats.map((d: any) => ({ dateKey: d.dateKey, joins: [], leaves: [], invites: [] }));
+        dailyJoinsLeaves = dailyStats.map((d) => ({ dateKey: d.dateKey, joins: [], leaves: [], invites: [] }));
       }
 
-      const totalMessages = dailyStats.reduce((sum: number, d: any) => sum + d.messagesCount, 0);
-      const totalVoiceMinutes = dailyStats.reduce((sum: number, d: any) => sum + d.voiceMinutes, 0);
-      const totalJoins = dailyStats.reduce((sum: number, d: any) => sum + d.membersJoined, 0);
-      const totalLeaves = dailyStats.reduce((sum: number, d: any) => sum + d.membersLeft, 0);
+      const totalMessages = dailyStats.reduce((sum, d) => sum + d.messagesCount, 0);
+      const totalVoiceMinutes = dailyStats.reduce((sum, d) => sum + d.voiceMinutes, 0);
+      const totalJoins = dailyStats.reduce((sum, d) => sum + d.membersJoined, 0);
+      const totalLeaves = dailyStats.reduce((sum, d) => sum + d.membersLeft, 0);
 
       const halfPeriod = Math.floor(periodDays / 2);
       const midDate = new Date(endDate);
       midDate.setDate(midDate.getDate() - halfPeriod);
       const midDateKey = `${midDate.getFullYear()}-${String(midDate.getMonth() + 1).padStart(2, '0')}-${String(midDate.getDate()).padStart(2, '0')}`;
-      const recentStats = dailyStats.filter((d: any) => d.dateKey >= midDateKey);
-      const olderStats = dailyStats.filter((d: any) => d.dateKey < midDateKey);
-      const recentMessages = recentStats.reduce((s: number, d: any) => s + d.messagesCount, 0);
-      const olderMessages = olderStats.reduce((s: number, d: any) => s + d.messagesCount, 0);
+      const recentStats = dailyStats.filter((d) => d.dateKey >= midDateKey);
+      const olderStats = dailyStats.filter((d) => d.dateKey < midDateKey);
+      const recentMessages = recentStats.reduce((s, d) => s + d.messagesCount, 0);
+      const olderMessages = olderStats.reduce((s, d) => s + d.messagesCount, 0);
       const messagesTrend = olderMessages > 0 ? Math.round((recentMessages - olderMessages) / olderMessages * 100) : 0;
 
       const { clanTag, clanTagBadgeUrl, clanTaggedMembersCount, taggedMembersList } = clanData;
@@ -1685,11 +1701,11 @@ export function createAnalyticsRouter(client: Client) {
           totalLeaves,
           messagesTrend,
         },
-        dailyTrend: dailyStats.map((d: any) => {
+        dailyTrend: dailyStats.map((d) => {
           const datePart = d.dateKey.split(' ')[0];
           const trendDate = new Date(datePart + 'T23:59:59.999Z');
           const count = clanTag
-            ? taggedMembersList.filter((m: any) => m.joinedAt && m.joinedAt <= trendDate).length
+            ? taggedMembersList.filter((m) => m.joinedAt && m.joinedAt <= trendDate).length
             : 0;
           const dayData = dailyJoinsLeaves.find(jl => jl.dateKey === d.dateKey);
           return {

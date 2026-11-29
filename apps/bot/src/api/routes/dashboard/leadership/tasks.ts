@@ -103,7 +103,6 @@ export function createTasksRouter(client: Client) {
 
   router.patch(`${base}/tasks/:taskId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const taskId = c.req.param('taskId');
     try {
@@ -146,7 +145,6 @@ export function createTasksRouter(client: Client) {
 
   router.delete(`${base}/tasks/:taskId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const taskId = c.req.param('taskId');
     try {

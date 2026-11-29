@@ -1,4 +1,4 @@
-import { SanctionType, LinkedAccountType, LinkedAccountStatus } from '@prisma/client';
+import { SanctionType, LinkedAccountType, LinkedAccountStatus, type Sanction, type SanctionReport } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { type Client  } from 'discord.js';
@@ -312,7 +312,7 @@ export async function synchronizeSanction(params: {
 /**
  * Trouve les sanctions équivalentes sur les comptes alternatifs
  */
-export async function findLinkedSanctionsForAltAccounts(sanction: any): Promise<any[]> {
+export async function findLinkedSanctionsForAltAccounts(sanction: Sanction): Promise<Sanction[]> {
   const linkedIds = await getAllLinkedUserIds(sanction.guildId, sanction.targetUserId);
   const altIds = linkedIds.filter(id => id !== sanction.targetUserId);
   if (altIds.length === 0) return [];
@@ -350,7 +350,7 @@ export async function syncAltAccountSanctionReports(
   guildId: string,
   sanctionId: string,
   evidenceLinks: string[],
-  sourceReportData?: any
+  sourceReportData?: SanctionReport | null
 ) {
   const sanction = await prisma.sanction.findUnique({
     where: { id: sanctionId }

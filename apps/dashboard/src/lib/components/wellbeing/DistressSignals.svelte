@@ -17,6 +17,7 @@
   import { onMount } from 'svelte';
   import { dashboardFetch } from '../../api';
   import { dateLocale, m } from '../../i18n';
+  import { errorMessage } from '@kotbo/shared';
   import { toast } from '../../stores/toast.svelte';
   import Papicon from '../Papicon.svelte';
   import { Button } from '../ui';
@@ -44,8 +45,8 @@
       if (!res.ok) throw new Error(data.error ?? '');
       signals = signals.filter((item) => item.id !== signal.id);
       toast.success(m.toast_wb_signal_dismissed());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       busyId = null;
     }

@@ -11,7 +11,23 @@
 
   let loading = $state(true);
   let generating = $state(false);
-  let data: any = $state(null);
+  type Evaluation = {
+    staffUserId: string;
+    activityScore: number;
+    moderationScore: number;
+    presenceScore: number;
+    overallScore: number;
+    trend: string;
+    trendDelta: number;
+    periodStart: string;
+    periodEnd: string;
+    totalMessages: number;
+    totalVoiceMinutes: number;
+    sanctionsHandled: number;
+    ticketsResolved: number;
+    createdAt: string;
+  };
+  let data = $state<{ averageScore: number; latestByStaff: Evaluation[]; evaluations: Evaluation[] } | null>(null);
 
   async function load() {
     loading = true;

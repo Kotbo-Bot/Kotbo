@@ -14,7 +14,6 @@
    * du tableau de bord garde ce reglage pour plus tard.
    */
   import { m } from '../../../i18n';
-  import { toast } from '../../../stores/toast.svelte';
   import { bot } from '../../../stores/botLocale.svelte';
   import { wizard } from '../../../stores/onboardingWizard.svelte';
   import { onboardingData } from '../../../stores/onboardingData.svelte';

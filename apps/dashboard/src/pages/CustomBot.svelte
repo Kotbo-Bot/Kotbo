@@ -39,7 +39,26 @@
     invitePermissions: string;
     kotboClientId: string;
   };
-  type Config = Record<string, any> & { domain?: DomainInfo };
+  type Config = {
+    enabled?: boolean;
+    isRunning?: boolean;
+    lastError?: string | null;
+    secretsUnreadable?: boolean;
+    botToken?: string | null;
+    botClientId?: string | null;
+    botClientSecret?: string | null;
+    botName?: string | null;
+    botAvatarUrl?: string | null;
+    botBannerUrl?: string | null;
+    botBio?: string | null;
+    botStatus?: string | null;
+    activityType?: string | null;
+    activityText?: string | null;
+    activityUrl?: string | null;
+    customDashboardUrl?: string | null;
+    customDomainVerifiedAt?: string | null;
+    domain?: DomainInfo;
+  };
   type Draft = {
     botName: string;
     botAvatarUrl: string;

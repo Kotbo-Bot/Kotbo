@@ -1,5 +1,5 @@
 declare module "@getpapillon/papicons" {
-  type PapiconComponent = (...args: any[]) => any;
+  type PapiconComponent = (props: Record<string, unknown>) => unknown;
   export const Papicons: PapiconComponent;
   export const Accessibility: PapiconComponent;
   export const Add: PapiconComponent;

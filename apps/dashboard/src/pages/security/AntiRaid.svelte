@@ -40,7 +40,19 @@
   import { formatRelative } from '../../lib/components/staff/format';
   import { useUnsavedChanges } from '../../lib/useUnsavedChanges.svelte';
 
-  type Config = Record<string, any>;
+  /** Champs lus par la page ; les autres réglages passent par les snippets, par leur nom. */
+  type Config = {
+    [field: string]: unknown;
+    antiRaidAutoDisableMinutes?: number;
+    accountAgeMinUnit?: string;
+    accountAgeMinValue?: number;
+    accountAgeWhitelist?: string[];
+    rolePersistRoleIds?: string[];
+    scamFilterCustomDomains?: string[];
+    scamFilterWhitelist?: string[];
+    inviteBypassRoleIds?: string[];
+    visionSanction?: string;
+  };
 
   type Report = {
     id: string;
@@ -215,7 +227,7 @@
   /** Les bascules d'urgence agissent immédiatement : elles ne passent pas par le formulaire. */
   async function runEmergency(
     id: string,
-    fn: () => Promise<any>,
+    fn: () => Promise<unknown>,
     successMessage: string,
     confirmMessage?: string
   ) {
@@ -229,7 +241,7 @@
 
     busyAction = id;
     try {
-      const res = await fn();
+      const res = (await fn()) as { config?: Config } | null | undefined;
       if (res?.config) {
         config = { ...res.config };
         original = { ...res.config };
@@ -354,7 +366,7 @@
   }
 
   function toggleInList(field: string, value: string) {
-    const list: string[] = config[field] ?? [];
+    const list = (config[field] as string[] | undefined) ?? [];
     config[field] = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
   }
 

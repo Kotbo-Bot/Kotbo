@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { onMount, onDestroy } from 'svelte';
   import { router } from 'tinro';
   import { API_BASE_URL } from '../lib/api/client';
@@ -69,8 +70,8 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Boutique introuvable');
       shop = data;
-    } catch (err: any) {
-      error = err?.message || 'Impossible de charger la boutique.';
+    } catch (err) {
+      error = errorMessage(err) || 'Impossible de charger la boutique.';
     } finally {
       loading = false;
     }

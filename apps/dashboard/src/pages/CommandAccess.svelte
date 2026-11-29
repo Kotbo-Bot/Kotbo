@@ -23,6 +23,15 @@
     blockedUserIds: string[];
   };
 
+  /** Option d'une commande slash du catalogue ; types 1 et 2 : sous-commande et groupe. */
+  type CommandOption = {
+    name: string;
+    type: number;
+    description?: string;
+    required?: boolean;
+    options?: CommandOption[];
+  };
+
   const availableChannels = $derived(dashboardStore.state.discordChannels || []);
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
   const commandCatalog = $derived(dashboardStore.state.commandCatalog || []);
@@ -53,7 +62,7 @@
     blockedUserIds: [],
   });
 
-  const cloneRule = (rule: any): Rule => ({
+  const cloneRule = (rule: Partial<Rule> & Pick<Rule, 'commandName'>): Rule => ({
     commandName: rule.commandName,
     enabled: rule.enabled !== false,
     allowedChannelIds: [...(rule.allowedChannelIds || [])],
@@ -137,8 +146,8 @@
     userIdInputs = { ...userIdInputs, [commandName]: '' };
   }
 
-  const roleName = (id: string) => availableRoles.find((role: any) => role.id === id)?.name || id;
-  const channelName = (id: string) => availableChannels.find((channel: any) => channel.id === id)?.name || id;
+  const roleName = (id: string) => availableRoles.find((role) => role.id === id)?.name || id;
+  const channelName = (id: string) => availableChannels.find((channel) => channel.id === id)?.name || id;
 
   function summaryFor(ids: string[], resolve: (id: string) => string, fallback: string) {
     if (ids.length === 0) return fallback;
@@ -173,7 +182,7 @@
     const search = commandSearch.trim().toLowerCase();
 
     return commandCatalog
-      .filter((command: any) => {
+      .filter((command) => {
         const rule = rules[command.name];
         if (catalogFilter === 'active' && !(rule && restrictionCount(rule) > 0)) return false;
         if (catalogFilter === 'disabled' && rule?.enabled !== false) return false;
@@ -184,7 +193,7 @@
           || (command.label || '').toLowerCase().includes(search)
           || (command.description || '').toLowerCase().includes(search);
       })
-      .sort((a: any, b: any) => a.name.localeCompare(b.name, 'fr'));
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   });
 
   // L'action groupée ne vise que ce que le filtre ou la recherche a retenu : sans filtre, un
@@ -194,7 +203,7 @@
       && filteredCommands.length > 0
       && (commandSearch.trim().length > 0 || (catalogFilter !== 'all' && catalogFilter !== 'active')),
   );
-  const shownDisabledCount = $derived(filteredCommands.filter((command: any) => rules[command.name]?.enabled === false).length);
+  const shownDisabledCount = $derived(filteredCommands.filter((command) => rules[command.name]?.enabled === false).length);
 
   function setShownCommandsEnabled(enabled: boolean) {
     if (!canManageSettings) return;
@@ -205,13 +214,13 @@
     rules = next;
   }
 
-  const subcommandsOf = (command: any) =>
-    (command.options || []).filter((opt: any) => opt.type === 1 || opt.type === 2);
+  const subcommandsOf = (command: { options?: unknown[] }) =>
+    ((command.options || []) as CommandOption[]).filter((opt) => opt.type === 1 || opt.type === 2);
 
-  function buildSignature(name: string, subName?: string, options?: any[]): string {
+  function buildSignature(name: string, subName?: string, options?: unknown[]): string {
     const parts = [`/${name}`];
     if (subName) parts.push(subName);
-    for (const opt of options || []) {
+    for (const opt of (options || []) as CommandOption[]) {
       if (opt.type === 1 || opt.type === 2) continue;
       parts.push(opt.required ? `<${opt.name}>` : `[${opt.name}]`);
     }
@@ -670,7 +679,7 @@
     {#if canManageSettings}
       <div class="flex items-center justify-end gap-2">
         {#if isDirty}
-          <button type="button" onclick={hydrateFromStore} class="cmd-mini-btn">
+          <button type="button" onclick={hydrateFromStore} class="btn btn-ghost">
             {m.common_cancel()}
           </button>
         {/if}
@@ -679,7 +688,7 @@
           disabled={saveAction.state.loading}
           use:explainDisabled={(!isDirty) ? m.common_reason_no_changes() : ''}
           onclick={save}
-          class="btn-primary"
+          class="btn btn-primary"
         >
           {m.common_save()}
         </button>

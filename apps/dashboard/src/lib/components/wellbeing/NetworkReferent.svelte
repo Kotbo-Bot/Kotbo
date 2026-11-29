@@ -4,6 +4,7 @@
   Rien n'est affiché hors réseau, ou tant que la cellule ne partage pas.
 -->
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { dashboardFetch } from '../../api';
   import { m } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
@@ -25,7 +26,7 @@
     referentId: string | null;
     referentGuildId: string | null;
     canWrite: boolean;
-    onchange: (item: any) => void;
+    onchange: (item: { id: string }) => void;
   } = $props();
 
   let available = $state(false);
@@ -61,8 +62,8 @@
       onchange(data.item);
       choice = '';
       toast.success(entry ? m.toast_wb_network_referent_set() : m.toast_wb_network_referent_cleared());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_update_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_update_failed());
     } finally {
       saving = false;
     }

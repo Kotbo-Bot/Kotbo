@@ -412,7 +412,7 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
       },
       guard('WRITE_SANCTIONS', async ({ enabled, form_id, staff_channel_id, invite_channel_id, cooldown_days, welcome_text, accept_message, deny_message, notify_on_ban_dm, create_default_form, key_name }) => {
         try {
-          const updateData: any = {};
+          const updateData: Parameters<typeof upsertAppealConfig>[1] = {};
           if (enabled !== undefined) updateData.enabled = enabled;
           if (form_id !== undefined) updateData.formId = form_id;
           if (staff_channel_id !== undefined) updateData.staffChannelId = staff_channel_id;

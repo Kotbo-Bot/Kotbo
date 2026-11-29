@@ -61,14 +61,17 @@
     if (staff.guildId) void staff.loadWarnings();
   });
 
+  type Clearances = { generalClearance?: number | null; poleClearances?: Record<string, number> | null };
+
   let savingClearances = $state(false);
   let generalClearance = $state(0);
   let poleClearances = $state<Record<string, number>>({});
 
   $effect(() => {
     if (member) {
-      generalClearance = Number((member as any).generalClearance ?? 0);
-      poleClearances = { ...((member as any).poleClearances ?? {}) };
+      const clearances: typeof member & Clearances = member;
+      generalClearance = Number(clearances.generalClearance ?? 0);
+      poleClearances = { ...(clearances.poleClearances ?? {}) };
     }
   });
 
@@ -83,8 +86,9 @@
       });
       if (!res.ok) throw new Error('clearances');
       if (member) {
-        (member as any).generalClearance = generalClearance;
-        (member as any).poleClearances = { ...poleClearances };
+        const clearances: typeof member & Clearances = member;
+        clearances.generalClearance = generalClearance;
+        clearances.poleClearances = { ...poleClearances };
       }
       toast.success(m.toast_clearances_saved());
     } catch {

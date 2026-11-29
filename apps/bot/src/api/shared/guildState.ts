@@ -1,5 +1,5 @@
 /** Etat complet d une guilde et acces par fonctionnalite. */
-import { ChannelType, PermissionFlagsBits, type Client } from 'discord.js';
+import { ChannelType, PermissionFlagsBits, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isStaffServerGuild } from '../../services/staff/staffServerService.js';
@@ -279,7 +279,7 @@ export function buildRichCommandCatalog(): CommandCatalogEntry[] {
 
   // Une commande d'un module en pause n'est deployee nulle part : rien a regler.
   richCommandCatalog = commands.filter((cmd) => !isModulePaused(getCommandModuleKey(cmd.data.name))).map(cmd => {
-    const serialized = typeof (cmd.data as any).toJSON === 'function' ? (cmd.data as any).toJSON() : cmd.data;
+    const serialized = (typeof cmd.data.toJSON === 'function' ? cmd.data.toJSON() : cmd.data) as RESTPostAPIChatInputApplicationCommandsJSONBody;
     const name = serialized.name;
     const staticMeta = catalogMap.get(name);
     
@@ -322,7 +322,7 @@ export function buildRichCommandCatalog(): CommandCatalogEntry[] {
       name,
       label,
       description: serialized.description || staticMeta?.description || '',
-      defaultAccess: defaultAccess as any,
+      defaultAccess: defaultAccess as CommandCatalogEntry['defaultAccess'],
       category,
       options: serialized.options || []
     };

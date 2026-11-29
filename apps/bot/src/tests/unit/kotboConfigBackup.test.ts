@@ -4,10 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Prisma } from '@prisma/client';
 
-const calls: Array<{ model: string; args: any }> = [];
+type Args = { where: Record<string, unknown>; create: Record<string, unknown>; data: Record<string, unknown> };
+const calls: Array<{ model: string; args: Args }> = [];
 const fakeDelegate = (model: string) => ({
-  upsert: async (args: unknown) => { calls.push({ model, args }); },
-  update: async (args: unknown) => { calls.push({ model, args }); },
+  upsert: async (args: Args) => { calls.push({ model, args }); },
+  update: async (args: Args) => { calls.push({ model, args }); },
 });
 mock.module('../../utils/db.js', () => ({
   default: new Proxy({}, { get: (_t, key) => fakeDelegate(String(key)) }),

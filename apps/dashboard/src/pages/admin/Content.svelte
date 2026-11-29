@@ -164,10 +164,11 @@
         }
 
         if (row && typeof row === 'object') {
+          const entry = row as { word?: unknown; category?: unknown; enabled?: unknown };
           addDraft(
-            String((row as any).word ?? ''),
-            String((row as any).category ?? 'custom'),
-            (row as any).enabled !== false,
+            String(entry.word ?? ''),
+            String(entry.category ?? 'custom'),
+            entry.enabled !== false,
           );
         }
       }

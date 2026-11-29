@@ -6,10 +6,26 @@
   import DetailedAnalyticsModal from './DetailedAnalyticsModal.svelte';
   import { m } from '../../i18n';
 
-  const { data, onOpenMember, chartLabels } = $props<{ 
-    data: any; 
+  type ModerationData = {
+    recentSanctions?: Array<{
+      targetUserId: string;
+      targetTag: string;
+      targetAvatarUrl?: string | null;
+      type: string;
+      reason?: string | null;
+      moderatorUserId: string;
+      moderatorTag: string;
+      moderatorAvatarUrl?: string | null;
+    }>;
+    topModerators?: Array<{ userId: string; moderatorTag: string; avatarUrl?: string | null; count: number }>;
+    topSanctionedMembers?: Array<{ targetUserId: string; targetTag: string; avatarUrl?: string | null; count: number }>;
+    totals?: { warns?: number; kicks?: number; bans?: number; timeouts?: number };
+    dailyTrend?: Array<{ dateKey: string; sanctions?: number }>;
+  };
+
+  const { data, onOpenMember } = $props<{ 
+    data: ModerationData | null;
     onOpenMember?: (id: string, name: string) => void;
-    chartLabels?: any;
   }>();
 
   const recentSanctions = $derived(data?.recentSanctions || []);
@@ -42,13 +58,13 @@
   };
 
   const trendChartData = $derived({
-    labels: data?.dailyTrend?.map((d: any) => {
+    labels: data?.dailyTrend?.map((d) => {
       const parts = d.dateKey.split(' ')[0].split('-');
       return `${parts[2]}/${parts[1]}`;
     }) || [],
     datasets: [{
       label: m.d4_mod_sanctions(),
-      data: data?.dailyTrend?.map((d: any) => d.sanctions || 0) || [],
+      data: data?.dailyTrend?.map((d) => d.sanctions || 0) || [],
       borderColor: '#f43f5e',
       backgroundColor: 'rgba(244, 63, 94, 0.1)',
       fill: true,

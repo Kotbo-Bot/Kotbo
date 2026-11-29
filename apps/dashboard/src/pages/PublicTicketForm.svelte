@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { m } from '../lib/i18n';
   import { onMount } from 'svelte';
   import { router } from 'tinro';
@@ -52,7 +53,13 @@
     }
   }
 
-  let trackedTicket = $state<any>(null);
+  type TrackedTicket = {
+    guildName: string;
+    reason: string;
+    status: string;
+    messages: Array<{ id: string; authorName: string; isStaff: boolean; content: string; createdAt: string }>;
+  };
+  let trackedTicket = $state<TrackedTicket | null>(null);
   let replyContent = $state('');
   let replying = $state(false);
 
@@ -74,8 +81,8 @@
           ticketTypeId = data.ticketTypes[0].id;
         }
       }
-    } catch (err: any) {
-      error = err?.message || 'Impossible de charger la page.';
+    } catch (err) {
+      error = errorMessage(err) || 'Impossible de charger la page.';
     } finally {
       loading = false;
     }
@@ -107,8 +114,8 @@
       if (!res.ok) throw new Error(data.error || 'Impossible de créer le ticket.');
       createdToken = data.trackingToken;
       createdTicketId = data.ticketId;
-    } catch (err: any) {
-      error = err?.message || 'Erreur lors de la création du ticket.';
+    } catch (err) {
+      error = errorMessage(err) || 'Erreur lors de la création du ticket.';
     } finally {
       submitting = false;
     }
@@ -128,12 +135,12 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Impossible d'envoyer la réponse.");
       trackedTicket = {
-        ...trackedTicket,
+        ...trackedTicket!,
         messages: [...(trackedTicket?.messages ?? []), data.message],
       };
       replyContent = '';
-    } catch (err: any) {
-      error = err?.message || "Erreur lors de l'envoi.";
+    } catch (err) {
+      error = errorMessage(err) || "Erreur lors de l'envoi.";
     } finally {
       replying = false;
     }

@@ -25,6 +25,7 @@ import {
   suivreEcouteurs,
   textesVisibles,
   type AppelRest,
+  type Brut,
 } from '../helpers/bancDiscord.js';
 import { legacyModuleCall, mockDashboardGate, type LegacyModuleContext } from '../helpers/honoDashboard.js';
 // Session et garde serveur simulées : la route est servie par Hono.
@@ -261,14 +262,12 @@ async function monterScene(opts: OptionsScene): Promise<Scene> {
   m.poserSurchargeDirecte(salonId, IDS.AUTORISE, 1, PermissionFlagsBits.ViewChannel | PermissionFlagsBits.Connect);
   await m.calme(enCours);
   // Le panneau porte des composants : en `message`, la mention seule est postée au-dessus.
-  const panneau = [...m.messages.values()].find((msg) => msg.channel_id === salonId && !(msg.flags & 64) && msg.components.length);
+  const panneau = [...m.messages.values()].find((msg) => msg.channel_id === salonId && !(msg.flags! & 64) && msg.components!.length);
   if (!panneau) throw new Error(`Panneau non posté : ${avertissements.slice(-3).join(' | ')}`);
-  return { monde: m, client, salonId, panneauId: panneau.id, enCours, opts };
+  return { monde: m, client, salonId, panneauId: panneau.id!, enCours, opts };
 }
 
 type Genre = 'bouton' | 'menuTexte' | 'menuMembres' | 'menuRoles' | 'modale';
-type Brut = Record<string, any>;
-
 interface Clic {
   customId: string;
   genre: Genre;
@@ -388,7 +387,7 @@ function ephemeresVisibles(m: FauxDiscord): Record<string, number> {
   const parMembre: Record<string, number> = {};
   for (const a of m.appels) {
     const msg = a.cree ? m.messages.get(a.cree) : null;
-    if (!msg || !(msg.flags & 64) || !a.interactionId) continue;
+    if (!msg || !(msg.flags! & 64) || !a.interactionId) continue;
     const qui = String(m.objetsInteraction.get(a.interactionId)?.user?.id ?? '?');
     parMembre[qui] = (parMembre[qui] ?? 0) + 1;
   }
@@ -691,7 +690,7 @@ describe('Le banc lui-même', () => {
     for (const format of FORMATS) for (const mode of MODES) {
       const sc = await monterScene({ langue: 'fr', format, mode });
       const panneau = sc.monde.messages.get(sc.panneauId)!;
-      expect(Boolean(panneau.flags & (1 << 15))).toBe(format === 'V2');
+      expect(Boolean(panneau.flags! & (1 << 15))).toBe(format === 'V2');
       expect(sc.monde.appels.filter((a) => a.violations.length || a.erreur).map((a) => [a.route, a.violations, a.erreur])).toEqual([]);
     }
   });
@@ -706,7 +705,7 @@ describe('Le banc lui-même', () => {
     await i.reply({ content: 'un', flags: 64 });
     await i.reply({ content: 'deux', flags: 64 }).catch(() => null);
     await sc.client.rest.post(`/interactions/${i.id}/${i.token}/callback`, { body: { type: 4, data: { content: 'trois' } }, auth: false }).catch(() => null);
-    expect(sc.monde.etatInteraction(i.id)!.refusLocaux).toEqual(['editReply : InteractionNotReplied', 'reply : InteractionAlreadyReplied']);
+    expect(sc.monde.etatInteraction(i.id!)!.refusLocaux).toEqual(['editReply : InteractionNotReplied', 'reply : InteractionAlreadyReplied']);
     expect(sc.monde.appels.at(-1)?.erreur?.code).toBe(40060);
 
     const r2 = await cliquer(sc, { customId: 'banc:vieux', genre: 'bouton', acteur: IDS.PROPRIO, porteur, ageMs: 3_500 });
@@ -714,7 +713,7 @@ describe('Le banc lui-même', () => {
     await vieille.deferReply({ flags: 64 }).catch(() => null);
     await vieille.followUp({ content: 'x', flags: 64 }).catch(() => null);
     expect(sc.monde.appels.slice(-1).map((a) => a.erreur?.code)).toEqual([10062]);
-    expect(sc.monde.etatInteraction(vieille.id)!.refusLocaux).toEqual(['followUp : InteractionNotReplied']);
+    expect(sc.monde.etatInteraction(vieille.id!)!.refusLocaux).toEqual(['followUp : InteractionNotReplied']);
 
     const r3 = await cliquer(sc, { customId: 'banc:public', genre: 'bouton', acteur: IDS.PROPRIO, porteur });
     const pub = sc.monde.objetsInteraction.get(r3.interactionId)!;
@@ -994,7 +993,7 @@ describe('Cas limite : redémarrage du bot (nouveau client, cache vidé, relance
     const reecrit = r.appels.find((a) => a.methode === 'PATCH' && a.route === `/channels/${sc.salonId}/messages/${sc.panneauId}`);
     expect(reecrit).toBeDefined();
     expect(reecrit!.violations).toEqual([]);
-    expect(sc.monde.messages.get(sc.panneauId)!.flags & (1 << 15)).toBe(1 << 15);
+    expect(sc.monde.messages.get(sc.panneauId)!.flags! & (1 << 15)).toBe(1 << 15);
   });
 
   test('salon supprimé pendant l\'arrêt : oublié au démarrage, son panneau répond proprement', async () => {
@@ -1052,7 +1051,7 @@ function notifie(corps: Brut, id: string): boolean {
 /** Mentions du propriétaire visibles dans le salon (messages publics, état courant). */
 function mentionsVisibles(sc: Scene): number {
   return [...sc.monde.messages.values()]
-    .filter((msg) => msg.channel_id === sc.salonId && !(msg.flags & 64))
+    .filter((msg) => msg.channel_id === sc.salonId && !(msg.flags! & 64))
     .flatMap((msg) => textesVisibles(msg))
     .reduce((n, t) => n + t.split(`<@${IDS.PROPRIO}>`).length - 1, 0);
 }
@@ -1296,7 +1295,7 @@ describe('B — mention du propriétaire : du PATCH du dashboard au salon créé
 
       // Création par le vrai événement voiceStateUpdate, lue sur la ligne que le PATCH vient d'écrire.
       const sc = await monterScene({ langue: 'fr', format, mode: 'CLASSIC', garderBase: true });
-      const publics = [...sc.monde.messages.values()].filter((msg) => msg.channel_id === sc.salonId && !(msg.flags & 64));
+      const publics = [...sc.monde.messages.values()].filter((msg) => msg.channel_id === sc.salonId && !(msg.flags! & 64));
       const mentionsDe = (msg: Brut) => textesVisibles(msg).join(' ').split(`<@${IDS.PROPRIO}>`).length - 1;
       expect(publics.reduce((n, msg) => n + mentionsDe(msg), 0)).toBe(visibles);
       expect(mentionsDe(publics.find((msg) => msg.id === sc.panneauId)!)).toBe(dansPanneau);
@@ -1308,7 +1307,7 @@ describe('B — mention du propriétaire : du PATCH du dashboard au salon créé
 
 describe('« Le propriétaire est parti » : le message dit qui a récupéré le salon', () => {
   const messageRecuperer = (sc: Scene) => [...sc.monde.messages.values()]
-    .find((msg) => msg.channel_id === sc.salonId && !(msg.flags & 64) && trouverComposant(msg, 'tempvoice:reclamer'));
+    .find((msg) => msg.channel_id === sc.salonId && !(msg.flags! & 64) && trouverComposant(msg, 'tempvoice:reclamer'));
 
   for (const format of FORMATS) for (const depuis of ['message', 'panneau'] as const) {
     test(`${format} · clic depuis le ${depuis} : la réécriture est acceptée par Discord et nomme le nouveau propriétaire`, async () => {
@@ -1331,11 +1330,11 @@ describe('« Le propriétaire est parti » : le message dit qui a récupéré le
       const reecritures = sc.monde.appels.filter((a) => a.methode === 'PATCH' && a.route === `/channels/${sc.salonId}/messages/${avant!.id}`);
       expect(reecritures.length).toBeGreaterThan(0);
       expect(reecritures.flatMap((a) => [...a.violations, ...(a.erreur ? [String(a.erreur)] : [])])).toEqual([]);
-      const apres = sc.monde.messages.get(avant!.id)!;
+      const apres = sc.monde.messages.get(avant!.id!)!;
       expect(textesVisibles(apres).join(' ')).toContain(`<@${IDS.AUTORISE}>`);
       expect(trouverComposant(apres, 'tempvoice:reclamer')?.disabled).toBe(true);
       // Le format du message ne change pas : un message V1 reste en embeds.
-      expect(Boolean(apres.flags & (1 << 15))).toBe(format === 'V2');
+      expect(Boolean(apres.flags! & (1 << 15))).toBe(format === 'V2');
       tracer(`récupération ${format} ${depuis}`, r);
     });
   }

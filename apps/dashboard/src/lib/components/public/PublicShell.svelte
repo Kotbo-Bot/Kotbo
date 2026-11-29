@@ -57,12 +57,13 @@
   function switchLocale(loc: Locale) {
     if (loc !== currentLocale) userPrefs.set('language', loc);
   }
-  // Le CSS personnalisé a déjà été assaini par l'API ; on le circonscrit à la coque.
-  const customCss = $derived((theme?.customCss ?? '').replace(/<\/style/gi, ''));
+  // L'API assainit ce CSS, mais pas le brouillon de l'aperçu : sans `<`, rien ne peut fermer la balise.
+  const customCss = $derived((theme?.customCss ?? '').replace(/</g, ''));
 </script>
 
 <svelte:head>
   {#if customCss}
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS sans aucun « < », la balise style ne peut pas être fermée -->
     {@html `<style>${customCss}</style>`}
   {/if}
 </svelte:head>

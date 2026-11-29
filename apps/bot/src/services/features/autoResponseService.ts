@@ -1,4 +1,4 @@
-import { Message, EmbedBuilder, Client, ChannelType, PermissionFlagsBits, type TextBasedChannel, type GuildMember, type User } from 'discord.js';
+import { Message, EmbedBuilder, Client, ChannelType, PermissionFlagsBits, type TextBasedChannel, type ColorResolvable, type GuildChannelTypes, type GuildMember, type User } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { neutralizeMassMentions } from '../../utils/mentions.js';
@@ -15,7 +15,7 @@ function parseWeightedResponses(response: string | null): WeightedMessage[] | nu
   try {
     const parsed = JSON.parse(response);
     if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].message !== undefined) {
-      return parsed.filter((m: any) => m.message && m.weight > 0) as WeightedMessage[];
+      return parsed.filter((m: WeightedMessage) => m.message && m.weight > 0) as WeightedMessage[];
     }
   } catch {}
   return null;
@@ -137,6 +137,20 @@ async function dispatchTriggerResponse(
   }
 }
 
+/** JSON libre saisi côté dashboard ou MCP : les champs `unknown` sont vérifiés à l'exécution. */
+interface AutoResponseActions {
+  sendDm?: unknown;
+  timeoutSeconds?: unknown;
+  staffAlertChannelId?: unknown;
+  staffAlertMessage?: string;
+  addXp?: unknown;
+  createChannel?: { name?: unknown; type: string; categoryId?: string };
+  deleteChannelId?: unknown;
+  createRole?: { name?: unknown; color?: ColorResolvable };
+  deleteRoleId?: unknown;
+  createThread?: unknown;
+}
+
 interface AutoResponse {
   id: string;
   guildId: string;
@@ -159,7 +173,7 @@ interface AutoResponse {
   closeTicket: boolean;
   rejectForm: boolean;
   reactions: string[];
-  actions: any;
+  actions: string | AutoResponseActions | null;
   responseDestination: string | null;
   responseChannelId: string | null;
   relayToStaffServer: boolean;
@@ -289,7 +303,7 @@ export async function handleAutoResponse(message: Message) {
         // 2.6. Actions complexes (CRUD, DMs, timeouts, etc.)
         if (item.actions) {
           try {
-            const actions = typeof item.actions === 'string' ? JSON.parse(item.actions) : item.actions;
+            const actions: AutoResponseActions = typeof item.actions === 'string' ? JSON.parse(item.actions) : item.actions;
 
             // Envoi de DM
             if (actions.sendDm && typeof actions.sendDm === 'string') {
@@ -328,7 +342,7 @@ export async function handleAutoResponse(message: Message) {
             if (actions.createChannel) {
               const cc = actions.createChannel;
               if (cc.name && typeof cc.name === 'string') {
-                const channelTypeMap: Record<string, number> = {
+                const channelTypeMap: Record<string, GuildChannelTypes> = {
                   text: ChannelType.GuildText,
                   voice: ChannelType.GuildVoice,
                   category: ChannelType.GuildCategory,
@@ -372,7 +386,7 @@ export async function handleAutoResponse(message: Message) {
               const channel = message.channel;
               if (!channel.isThread() && ('guild' in channel)) {
                 const botMember = message.guild?.members.me ?? await message.guild?.members.fetchMe();
-                const permissions = botMember?.permissionsIn(channel as any);
+                const permissions = botMember?.permissionsIn(channel);
                 if (permissions?.has(PermissionFlagsBits.CreatePublicThreads) &&
                     permissions?.has(PermissionFlagsBits.SendMessagesInThreads)) {
 

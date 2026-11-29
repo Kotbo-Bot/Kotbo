@@ -20,9 +20,9 @@
     channels = [],
     onSynced,
   }: {
-    config: Record<string, any>;
+    config: Record<string, unknown>;
     channels?: { id: string; name: string }[];
-    onSynced: (fresh: Record<string, any>) => void;
+    onSynced: (fresh: Record<string, unknown>) => void;
   } = $props();
 
   const LEVELS = [

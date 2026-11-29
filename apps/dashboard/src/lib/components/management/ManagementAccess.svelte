@@ -22,7 +22,8 @@
   }
 
   export function categoryLabel(id: string): string {
-    return (m as any)[`mgmt_cat_${id}`]?.() ?? m.mgmt_cat_other();
+    const label = (m as Record<string, unknown>)[`mgmt_cat_${id}`] as (() => string) | undefined;
+    return label?.() ?? m.mgmt_cat_other();
   }
 
   export const categoryIcons: Record<string, string> = Object.fromEntries(
@@ -60,7 +61,7 @@
    * module vert alors que la garde de lecture l'eteignait. `null` pour une
    * fonctionnalite qui n'est pas un module du registre - elle n'a pas d'etat.
    */
-  export function featureModuleState(modules: Map<string, any>, featureKey: string): boolean | null {
+  export function featureModuleState(modules: Map<string, { status?: string }>, featureKey: string): boolean | null {
     const mod = modules.get(featureKey);
     return mod ? mod.status === 'active' : null;
   }
@@ -71,17 +72,27 @@
   import SettingsGroup from './SettingsGroup.svelte';
   import { roleDotColor } from '../../discordVisuals';
 
+  type PermKey = 'canView' | 'canModerate' | 'canConfigure' | 'canDelete';
+  type AccessRule = { roleId?: string; keyId?: string } & Partial<Record<PermKey, boolean>>;
+  type AccessFeature = {
+    featureKey: string;
+    featureName: string;
+    roleAccessByRole?: AccessRule[];
+    keyAccess?: AccessRule[];
+  };
+  type AccessEntry = { id: string; name: string; kind?: 'key'; color?: string | null; position?: number };
+
   let {
     features = $bindable([]),
     availableRoles = [],
     keys = [],
-    modules = new Map<string, any>(),
+    modules = new Map<string, { status?: string }>(),
     onApplyPreset = (_preset: string) => {},
   }: {
-    features?: any[];
-    availableRoles?: any[];
+    features?: AccessFeature[];
+    availableRoles?: AccessEntry[];
     keys?: Array<{ id: string; name: string }>;
-    modules?: Map<string, any>;
+    modules?: Map<string, { status?: string }>;
     onApplyPreset?: (preset: string) => void | Promise<void>;
   } = $props();
 
@@ -99,12 +110,12 @@
 
   // Les cles MCP sont des lignes de plus dans la meme matrice : meme droits,
   // meme liste blanche (par cle, elle : sans regle, la cle garde ses permissions globales).
-  const keyEntries = $derived(keys.map((key) => ({ id: key.id, name: key.name, kind: 'key' })));
-  const entries = $derived<any[]>([...roleEntries, ...keyEntries]);
-  const listProp = (entry: any) => (entry.kind === 'key' ? 'keyAccess' : 'roleAccessByRole');
-  const idProp = (entry: any) => (entry.kind === 'key' ? 'keyId' : 'roleId');
+  const keyEntries = $derived(keys.map((key): AccessEntry => ({ id: key.id, name: key.name, kind: 'key' })));
+  const entries = $derived<AccessEntry[]>([...roleEntries, ...keyEntries]);
+  const listProp = (entry: AccessEntry) => (entry.kind === 'key' ? 'keyAccess' : 'roleAccessByRole');
+  const idProp = (entry: AccessEntry) => (entry.kind === 'key' ? 'keyId' : 'roleId');
 
-  const permissions = $derived([
+  const permissions = $derived<Array<{ key: PermKey; label: string; icon: string; desc: string }>>([
     { key: 'canView', label: m.ma_perm_view(), icon: 'Eye', desc: m.ma_perm_view_desc() },
     { key: 'canModerate', label: m.ma_perm_moderate(), icon: 'Gavel', desc: m.ma_perm_moderate_desc() },
     { key: 'canConfigure', label: m.ma_perm_configure(), icon: 'Settings', desc: m.ma_perm_configure_desc() },
@@ -121,25 +132,25 @@
   let expandedRole = $state<string | null>(null);
   let query = $state('');
 
-  const matches = (feature: any) =>
+  const matches = (feature: AccessFeature) =>
     !query || moduleName(feature.featureKey, feature.featureName).toLowerCase().includes(query.toLowerCase())
       || feature.featureKey?.toLowerCase().includes(query.toLowerCase());
 
-  const ruleOf = (feature: any, who: any) =>
-    feature[listProp(who)]?.find((rule: any) => rule[idProp(who)] === who.id) ?? {};
+  const ruleOf = (feature: AccessFeature, who: AccessEntry): AccessRule =>
+    feature[listProp(who)]?.find((rule) => rule[idProp(who)] === who.id) ?? {};
 
-  const grantedCount = (feature: any, who: any) =>
+  const grantedCount = (feature: AccessFeature, who: AccessEntry) =>
     permissions.filter((perm) => ruleOf(feature, who)[perm.key]).length;
 
   /** Aucune regle de role sur la fonctionnalite : tout le staff la voit. */
-  const isOpen = (feature: any) => (feature.roleAccessByRole?.length ?? 0) === 0;
+  const isOpen = (feature: AccessFeature) => (feature.roleAccessByRole?.length ?? 0) === 0;
 
-  function togglePermission(featureIdx: number, who: any, permKey: string) {
+  function togglePermission(featureIdx: number, who: AccessEntry, permKey: PermKey) {
     const feature = features[featureIdx];
     const list = listProp(who);
     if (!feature[list]) feature[list] = [];
 
-    let rule = feature[list].find((entry: any) => entry[idProp(who)] === who.id);
+    let rule = feature[list].find((entry) => entry[idProp(who)] === who.id);
     if (!rule) {
       rule = { [idProp(who)]: who.id, canView: false, canModerate: false, canConfigure: false, canDelete: false };
       feature[list].push(rule);
@@ -155,16 +166,16 @@
    * administrateurs Discord. C'est en retirant la derniere regle qu'on la rend
    * a tout le staff.
    */
-  function removeRule(featureIdx: number, who: any) {
+  function removeRule(featureIdx: number, who: AccessEntry) {
     const feature = features[featureIdx];
     const list = listProp(who);
     if (!feature[list]) return;
-    feature[list] = feature[list].filter((entry: any) => entry[idProp(who)] !== who.id);
+    feature[list] = feature[list].filter((entry) => entry[idProp(who)] !== who.id);
     features = [...features];
   }
 
-  const hasRule = (feature: any, who: any) =>
-    !!feature[listProp(who)]?.some((rule: any) => rule[idProp(who)] === who.id);
+  const hasRule = (feature: AccessFeature, who: AccessEntry) =>
+    !!feature[listProp(who)]?.some((rule) => rule[idProp(who)] === who.id);
 
   // Copie des droits d'un role modele vers d'autres, dans la matrice seulement :
   // l'enregistrement habituel les applique. Une fonctionnalite ou le modele n'a
@@ -178,10 +189,10 @@
   function copyRoleRights() {
     if (!copySource) return;
     const targets = copyTargets.filter((id) => id !== copySource);
-    features = features.map((feature: any) => {
-      const list: any[] = feature.roleAccessByRole ?? [];
+    features = features.map((feature) => {
+      const list = feature.roleAccessByRole ?? [];
       const source = list.find((rule) => rule.roleId === copySource);
-      const kept = list.filter((rule) => !targets.includes(rule.roleId));
+      const kept = list.filter((rule) => !targets.includes(rule.roleId ?? ''));
       if (!source) return list.length === kept.length ? feature : { ...feature, roleAccessByRole: kept };
       const { canView, canModerate, canConfigure, canDelete } = source;
       return {
@@ -192,8 +203,8 @@
     copyDone = true;
   }
 
-  const ruledFeatureCount = (who: any) =>
-    features.filter((feature: any) => hasRule(feature, who)).length;
+  const ruledFeatureCount = (who: AccessEntry) =>
+    features.filter((feature) => hasRule(feature, who)).length;
 </script>
 
 <div class="space-y-6">

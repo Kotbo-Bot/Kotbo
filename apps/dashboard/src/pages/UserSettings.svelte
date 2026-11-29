@@ -1,7 +1,6 @@
 <script lang="ts">
   import NotificationPreferencesGrid from '../lib/components/NotificationPreferencesGrid.svelte';
   import { router } from 'tinro';
-  import { authStore } from '../lib/stores/auth.svelte';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { Tabs, Button, ListGroup, ListRow, Segmented } from '../lib/components/ui';
   import ProfileWidgetPanel from '../lib/components/ProfileWidgetPanel.svelte';

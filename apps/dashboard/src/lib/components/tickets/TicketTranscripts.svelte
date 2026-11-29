@@ -7,7 +7,7 @@
   import { authStore } from '../../stores/auth.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
-  import { dashboardFetch, deleteTranscript } from '../../api';
+  import { dashboardFetch, deleteTranscript, type TranscriptSummary } from '../../api';
   import { errorMessage } from '@kotbo/shared';
   import Papicon from '../Papicon.svelte';
   import Button from '../ui/Button.svelte';
@@ -16,7 +16,7 @@
   /** Incrémenté par la page (bouton Actualiser) pour relire la liste. */
   const { refreshToken = 0 }: { refreshToken?: number } = $props();
 
-  let transcripts = $state<any[]>([]);
+  let transcripts = $state<TranscriptSummary[]>([]);
   let loading = $state(true);
   let error = $state('');
 

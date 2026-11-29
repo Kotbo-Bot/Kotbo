@@ -57,7 +57,9 @@ function parseConventionalCommit(message: string): { type: string; scope: string
   };
 }
 
-let cachedResult: { commits: any[]; fetchedAt: number } | null = null;
+type ChangelogCommit = ReturnType<typeof parseConventionalCommit> & { hash: string; date: string };
+
+let cachedResult: { commits: ChangelogCommit[]; fetchedAt: number } | null = null;
 const CACHE_TTL = 5 * 60 * 1000;
 
 export function createChangelogRouter() {

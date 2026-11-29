@@ -105,7 +105,18 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   }
 
   // ── Linked Accounts ──
-  let linkedAccounts = $state<any[]>([]);
+  type LinkedRow = {
+    id: string;
+    status: string;
+    type: string;
+    reason: string | null;
+    createdAt: string;
+    user1Id: string;
+    user2Id: string;
+    user1: { tag: string; avatar: string | null };
+    user2: { tag: string; avatar: string | null };
+  };
+  let linkedAccounts = $state<LinkedRow[]>([]);
   let loading = $state(true);
   let error = $state('');
   let filterStatus = $state<'ALL' | 'PENDING' | 'VALIDATED' | 'REJECTED'>('ALL');
@@ -380,7 +391,17 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   }
 
   // ── Config ──
-  let doubleAccountsConfig = $state<any>(null);
+  type DoubleAccountsFeature = {
+    featureKey: string;
+    channelId: string | null;
+    secondaryChannelId: string | null;
+    notificationRoleId: string | null;
+    notifyViaDiscordChannel: boolean;
+    notifyViaDM: boolean;
+    metadata?: { validationRoleId?: string; sanctionRoleId?: string; dsRoleId?: string; autoDetectionEnabled?: boolean } | null;
+    roleAccessByRole?: Array<{ roleId: string; canView: boolean; canModerate: boolean; canConfigure: boolean; canDelete: boolean }>;
+  };
+  let doubleAccountsConfig = $state<DoubleAccountsFeature | null>(null);
   let workflowDraft = $state({ validationRoleId: '', sanctionRoleId: '', dsRoleId: '', autoDetectionEnabled: true });
   let savedConfig = $state({ validationRoleId: '', sanctionRoleId: '', dsRoleId: '', autoDetectionEnabled: true });
   const saveAction = createAsyncActionState();
@@ -410,7 +431,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   async function loadConfig() {
     try {
       const configs = await fetchFeatureConfigurations();
-      doubleAccountsConfig = configs?.features?.find((c: any) => c.featureKey === 'double_accounts') || null;
+      doubleAccountsConfig = configs?.features?.find((c: DoubleAccountsFeature) => c.featureKey === 'double_accounts') || null;
       if (doubleAccountsConfig) {
         // `meta` et non `m` : ce nom masquait les messages i18n dans toute la
         // fonction, et le premier `m.xxx()` ajoute ici aurait lu la metadonnee.
@@ -678,13 +699,13 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   {#if activeTab === 'links'}
     <div class="flex flex-wrap items-center gap-2 mb-6">
       {#each [
-        { key: 'ALL', label: m.da_filter_all(), color: 'text-primary' },
-        { key: 'PENDING', label: m.da_filter_pending(), color: 'text-warning' },
-        { key: 'VALIDATED', label: m.da_filter_validated(), color: 'text-success' },
-        { key: 'REJECTED', label: m.da_filter_rejected(), color: 'text-error' },
+        { key: 'ALL' as const, label: m.da_filter_all(), color: 'text-primary' },
+        { key: 'PENDING' as const, label: m.da_filter_pending(), color: 'text-warning' },
+        { key: 'VALIDATED' as const, label: m.da_filter_validated(), color: 'text-success' },
+        { key: 'REJECTED' as const, label: m.da_filter_rejected(), color: 'text-error' },
       ] as f (f.key)}
         <button
-          onclick={() => filterStatus = f.key as any}
+          onclick={() => filterStatus = f.key}
           class="rounded-lg px-3 py-1.5 text-xs font-bold transition-all {filterStatus === f.key ? `bg-surface ${f.color} shadow-sm` : 'text-on-surface-variant hover:text-on-surface'}"
         >
           {f.label}

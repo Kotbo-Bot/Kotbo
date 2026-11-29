@@ -17,12 +17,12 @@
   import Papicon from '../lib/components/Papicon.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import PublicShell from '../lib/components/public/PublicShell.svelte';
-  import { fetchPublicRpgClans } from '../lib/api';
+  import { fetchPublicRpgClans, type PublicRpgClan, type PublicRpgClansView } from '../lib/api';
 
   const { serverId }: { serverId: string } = $props();
 
   let loading = $state(true);
-  let data = $state<any>(null);
+  let data = $state<PublicRpgClansView | null>(null);
   let now = $state(Date.now());
 
   let ticker: ReturnType<typeof setInterval> | null = null;
@@ -120,12 +120,12 @@
    * boss passerait derriere un clan qui a coche trois quetes faciles, alors que c'est
    * l'inverse que la page doit montrer.
    */
-  function clanScore(clan: any): number {
+  function clanScore(clan: PublicRpgClan): number {
     const raid = clan.raid
       ? (clan.raid.defeated ? 1 : 1 - clan.raid.remaining / Math.max(1, clan.raid.total))
       : 0;
     const quests = (clan.quests ?? []).reduce(
-      (sum: number, quest: any) => sum + Math.min(1, quest.current / Math.max(1, quest.target)),
+      (sum, quest) => sum + Math.min(1, quest.current / Math.max(1, quest.target)),
       0,
     );
     return raid + quests;
@@ -133,10 +133,10 @@
 
   // Une page qui dit ou en est chaque clan se lit du plus avance au moins avance : l'ordre
   // alphabetique n'apprend rien a qui vient comparer.
-  const rankedClans = $derived([...clans].sort((a: any, b: any) => clanScore(b) - clanScore(a)));
+  const rankedClans = $derived([...clans].sort((a, b) => clanScore(b) - clanScore(a)));
 
-  const clansEngaged = $derived(rankedClans.filter((clan: any) => clanScore(clan) > 0).length);
-  const bossesDown = $derived(rankedClans.filter((clan: any) => clan.raid?.defeated).length);
+  const clansEngaged = $derived(rankedClans.filter((clan) => clanScore(clan) > 0).length);
+  const bossesDown = $derived(rankedClans.filter((clan) => clan.raid?.defeated).length);
 
   // Un raid livre en guildes RPG n'oppose pas les clans : afficher une barre de vie par
   // clan y ferait promettre un affrontement qu'aucun d'eux ne peut engager.
@@ -340,7 +340,7 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
             {#each clan.quests ?? [] as progress (progress.questId)}
-              {@const quest = quests.find((entry: any) => entry.id === progress.questId)}
+              {@const quest = quests.find((entry) => entry.id === progress.questId)}
               {#if quest}
                 <div class="space-y-1">
                   <div class="flex flex-wrap items-baseline justify-between gap-2 text-xs">

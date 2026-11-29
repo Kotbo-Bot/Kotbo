@@ -3,6 +3,7 @@
   la première règle dont un rôle correspond au staff qui consulte s'applique.
 -->
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   import { m } from '../i18n';
   import { dashboardFetch } from '../api';
   import { toast } from '../stores/toast.svelte';
@@ -68,8 +69,8 @@
       toast.success(m.toast_layout_saved());
       open = false;
       onSaved();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_save_error());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_save_error());
     } finally {
       saving = false;
     }

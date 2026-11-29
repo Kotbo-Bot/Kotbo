@@ -27,6 +27,8 @@ const questRewardsSchema = z.array(z.record(z.string(), z.unknown())).optional()
 );
 
 
+type QuestionInput = { id?: string; label: string; type: string; required?: boolean; placeholder?: string; options?: string[] };
+
 export function registerWriteCommunityNewTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta, ownerId } = ctx;
 
@@ -115,7 +117,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             if (!hierarchy) return err('Hiérarchie introuvable pour ce serveur');
           }
 
-          const mappedFields = questions.map((q: any, i: number) => ({
+          const mappedFields = questions.map((q: QuestionInput, i: number) => ({
             id: q.id || q.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 30) || `field_${i}`,
             label: q.label,
             type: q.type === 'text' ? 'short_text'
@@ -177,7 +179,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
         const embed = new EmbedBuilder()
           .setTitle(title)
           .setDescription(description)
-          .setColor(color.startsWith('#') ? (color as any) : `#${color}`)
+          .setColor(color.startsWith('#') ? (color as `#${string}`) : `#${color}`)
           .setTimestamp();
 
         if (image_url) embed.setImage(image_url);
@@ -446,7 +448,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             return err(roleError instanceof Error ? roleError.message : 'Rôle invalide.');
           }
 
-          let parsedActions: any = null;
+          let parsedActions: Prisma.InputJsonValue | null = null;
           if (actions) {
             try {
               parsedActions = JSON.parse(actions);
@@ -470,7 +472,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
               allowedRoleIds: allowed_roles || [],
               bannedRoleIds: banned_roles || [],
               reactions: reactions || [],
-              actions: parsedActions,
+              actions: parsedActions as Prisma.InputJsonValue,
               closeTicket: close_ticket,
               rejectForm: reject_form,
               formId: form_id || null,
@@ -565,7 +567,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             if (!hierarchy) return err('Hiérarchie introuvable pour ce serveur');
           }
 
-          const updateData: any = {};
+          const updateData: Prisma.CustomFormUncheckedUpdateManyInput = {};
           if (name !== undefined) updateData.name = name;
           if (description !== undefined) updateData.description = description;
           if (is_recruitment !== undefined) updateData.isRecruitment = is_recruitment;
@@ -580,7 +582,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           if (custom_css !== undefined) updateData.customCss = sanitizeCustomCss(custom_css);
 
           if (questions !== undefined) {
-            const mappedFields = questions.map((q: any, i: number) => ({
+            const mappedFields = questions.map((q: QuestionInput, i: number) => ({
               id: q.id || q.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 30) || `field_${i}`,
               label: q.label,
               type: q.type === 'text' ? 'short_text'
@@ -594,8 +596,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
               sectionIndex: 0,
             }));
             updateData.structure = {
-              title: name || (existing as any).name,
-              description: description || (existing as any).description || undefined,
+              title: name || existing.name,
+              description: description || existing.description || undefined,
               fields: mappedFields,
             };
           }
@@ -608,7 +610,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             where: { id: form_id, guildId },
             data: prismaData,
           });
-          await audit(key_name, 'Mise à jour formulaire MCP', name || (existing as any).name, `ID: ${form_id}`);
+          await audit(key_name, 'Mise à jour formulaire MCP', name || existing.name, `ID: ${form_id}`);
           return ok({ ok: true, formId: form_id });
         } catch (e) {
           return toolError(e);
@@ -662,7 +664,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           const existing = await prisma.event.findFirst({ where: { id: event_id, guildId } });
           if (!existing) return err('Événement introuvable');
 
-          const updateData: any = {};
+          // Bug connu : `startDate`, `endDate` et `location` n'existent pas sur `Event`, Prisma refuse l'écriture.
+          const updateData: Prisma.EventUncheckedUpdateInput & { startDate?: Date; endDate?: Date; location?: string } = {};
           if (title !== undefined) updateData.title = title;
           if (description !== undefined) updateData.description = description;
           if (start_time !== undefined) updateData.startDate = new Date(start_time);
@@ -737,7 +740,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           if (!existing) return err('Giveaway introuvable');
           if (existing.ended) return err('Impossible de modifier un giveaway terminé');
 
-          const updateData: any = {};
+          const updateData: Prisma.GiveawayUncheckedUpdateInput = {};
           if (conditions !== undefined) {
             const normalized = normalizeConditions(conditions);
             if (normalized.rejected > 0) return err(`${normalized.rejected} condition(s) invalide(s) : vérifie les champs requis de chaque type.`);
@@ -933,7 +936,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             }
           }
 
-          const updateData: any = {};
+          const updateData: Prisma.AutoResponseUncheckedUpdateInput = {};
           if (trigger !== undefined) updateData.trigger = trigger;
           if (response !== undefined) updateData.response = response;
           if (trigger_type !== undefined) updateData.triggerType = trigger_type;
@@ -955,7 +958,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           if (ticket_question_label !== undefined) updateData.ticketQuestionLabel = ticket_question_label || null;
           if (actions !== undefined) {
             if (actions === '') {
-              updateData.actions = null;
+              updateData.actions = Prisma.DbNull;
             } else {
               try {
                 updateData.actions = JSON.parse(actions);
@@ -1026,7 +1029,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
 
           if (cron !== undefined && !nodeCron.validate(cron)) return err('Expression Cron invalide');
 
-          const updateData: any = {};
+          const updateData: Prisma.ScheduledTaskUncheckedUpdateInput = {};
           if (name !== undefined) updateData.name = name;
           if (type !== undefined) updateData.type = type;
           if (cron !== undefined) updateData.cron = cron;

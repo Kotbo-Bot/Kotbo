@@ -6,7 +6,6 @@
  * if this module throws, leveling/moderation/etc. are unaffected.
  */
 
-import type { Client } from 'discord.js';
 import { subscribeForModule } from '../services/core/moduleScope.js';
 import {
   trackMessage,
@@ -24,7 +23,7 @@ import { logger } from '../utils/logger.js';
 
 const MODULE_NAME = 'analytics';
 
-export function registerAnalyticsBusSubscribers(client: Client): void {
+export function registerAnalyticsBusSubscribers(): void {
   // ── Messages ──────────────────────────────────────────────────
   subscribeForModule('analytics', 'message:new', async (payload) => {
     if (payload.isBot) return;

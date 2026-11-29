@@ -7,24 +7,24 @@
 
   const {
     features = [],
-    guildSettings = {} as any,
-    modules = [] as any[],
+    guildSettings = {},
+    modules = [],
     onNavigate = (_section: string) => {},
   }: {
-    features?: any[];
-    guildSettings?: any;
-    modules?: any[];
+    features?: Array<{ featureKey: string; featureName: string; roleAccessByRole?: unknown[] }>;
+    guildSettings?: Record<string, string | boolean>;
+    modules?: Array<{ id: string; status?: string; isFixed?: boolean }>;
     onNavigate?: (section: string) => void;
   } = $props();
 
-  const modulesById = $derived(new Map(modules.map((mod: any) => [mod.id, mod])));
+  const modulesById = $derived(new Map(modules.map((mod) => [mod.id, mod])));
 
   // Compte les modules du registre, pas les lignes de configuration : celles-ci
   // ignorent la cascade des dependances et l'offre du serveur, et affichaient
   // « 47 / 47 actifs » sur une offre gratuite ou presque tout est verrouille.
-  const togglableModules = $derived(modules.filter((mod: any) => !mod.isFixed));
-  const enabledCount = $derived(togglableModules.filter((mod: any) => mod.status === 'active').length);
-  const restrictedCount = $derived(features.filter((f: any) => (f.roleAccessByRole?.length ?? 0) > 0).length);
+  const togglableModules = $derived(modules.filter((mod) => !mod.isFixed));
+  const enabledCount = $derived(togglableModules.filter((mod) => mod.status === 'active').length);
+  const restrictedCount = $derived(features.filter((f) => (f.roleAccessByRole?.length ?? 0) > 0).length);
 
   const criticalChannels = $derived([
     { label: m.mgmt_chan_logs(), value: guildSettings.logChannelId },

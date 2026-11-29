@@ -22,6 +22,8 @@ let levelConfigRow: { enabled: boolean } | null = null;
 let rankedConfigRow: { enabled: boolean } | null = null;
 let banAppealConfigRow: { enabled: boolean } | null = null;
 
+type ToggleArgs = { create: { enabled: boolean }; update?: { enabled?: boolean } };
+
 const mockDb = {
   guild: {
     findUnique: mock(async () => guildRow),
@@ -29,7 +31,11 @@ const mockDb = {
   },
   dashboardFeatureConfig: {
     findMany: mock(async () => featureRows),
-    upsert: mock(async ({ where, create, update }: any) => {
+    upsert: mock(async ({ where, create, update }: {
+      where: { guildId_featureKey: { featureKey: string } };
+      create: FeatureRow;
+      update: { enabled: boolean };
+    }) => {
       const key = where.guildId_featureKey.featureKey;
       const existing = featureRows.find((row) => row.featureKey === key);
       if (existing) existing.enabled = update.enabled;
@@ -39,21 +45,21 @@ const mockDb = {
   },
   levelConfig: {
     findUnique: mock(async () => levelConfigRow),
-    upsert: mock(async ({ create, update }: any) => {
+    upsert: mock(async ({ create, update }: ToggleArgs) => {
       levelConfigRow = { enabled: update?.enabled ?? create.enabled };
       return levelConfigRow;
     }),
   },
   rankedConfig: {
     findUnique: mock(async () => rankedConfigRow),
-    upsert: mock(async ({ create, update }: any) => {
+    upsert: mock(async ({ create, update }: ToggleArgs) => {
       rankedConfigRow = { enabled: update?.enabled ?? create.enabled };
       return rankedConfigRow;
     }),
   },
   banAppealConfig: {
     findUnique: mock(async () => banAppealConfigRow),
-    upsert: mock(async ({ create, update }: any) => {
+    upsert: mock(async ({ create, update }: ToggleArgs) => {
       banAppealConfigRow = { enabled: update?.enabled ?? create.enabled };
       return banAppealConfigRow;
     }),

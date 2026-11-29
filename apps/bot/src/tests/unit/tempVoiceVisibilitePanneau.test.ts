@@ -5,18 +5,16 @@
  */
 import { afterAll, describe, expect, mock, setSystemTime, test } from 'bun:test';
 import path from 'node:path';
-import { Events, PermissionFlagsBits, PermissionsBitField, type Client } from 'discord.js';
+import { PermissionFlagsBits, type Client } from 'discord.js';
 
 import { completeModuleMock } from '../helpers/moduleMock.js';
 import {
   FauxDiscord,
   IDS,
-  clesBrutes,
   trouverComposant,
-  horsLangue,
   suivreEcouteurs,
   textesVisibles,
-  type AppelRest,
+  type Brut,
 } from '../helpers/bancDiscord.js';
 
 // ─── Base de données et cache simulés, au temps virtuel du monde courant ───
@@ -117,7 +115,6 @@ for (const [relatif, fabrique] of mocks) {
 
 const tv = await import('../../events/tempVoice.js');
 const { logger } = await import('../../utils/logger.js');
-const m = await import('../../lib/paraglide/messages.js');
 
 // Les erreurs que le code avale (`.catch(() => null)` puis un log) restent visibles ici.
 const avertissements: string[] = [];
@@ -147,17 +144,6 @@ function avancer(ms: number) {
 type Langue = 'fr' | 'en';
 type Format = 'V1' | 'V2';
 type ModePanneau = 'CLASSIC' | 'FLAT';
-type ModeChat = 'inherit' | 'everyone' | 'inVoice' | 'ownerOnly' | 'nobody';
-type Role = 'proprietaire' | 'autorise' | 'staff' | 'staffSansDroits' | 'inconnu' | 'admin';
-
-const ACTEUR: Record<Role, string> = {
-  proprietaire: IDS.PROPRIO,
-  autorise: IDS.AUTORISE,
-  staff: IDS.STAFF,
-  staffSansDroits: IDS.STAFF,
-  inconnu: IDS.INCONNU,
-  admin: IDS.ADMIN,
-};
 
 interface OptionsScene {
   langue: Langue;
@@ -247,12 +233,10 @@ async function monterScene(opts: OptionsScene): Promise<Scene> {
   m.poserSurchargeDirecte(salonId, IDS.AUTORISE, 1, PermissionFlagsBits.ViewChannel | PermissionFlagsBits.Connect);
   await m.calme(enCours);
   // Le panneau porte des composants : en `message`, la mention seule est postée au-dessus.
-  const panneau = [...m.messages.values()].find((msg) => msg.channel_id === salonId && !(msg.flags & 64) && msg.components.length);
+  const panneau = [...m.messages.values()].find((msg) => msg.channel_id === salonId && !(msg.flags! & 64) && msg.components!.length);
   if (!panneau) throw new Error(`Panneau non posté : ${avertissements.slice(-3).join(' | ')}`);
-  return { monde: m, client, salonId, panneauId: panneau.id, enCours, opts };
+  return { monde: m, client, salonId, panneauId: panneau.id!, enCours, opts };
 }
-
-type Brut = Record<string, any>;
 
 async function cliquer(sc: Scene, clic: { customId: string; genre: 'bouton' | 'menuTexte'; acteur: string; values?: string[]; porteur: Brut | null }) {
   avancer(1_500);

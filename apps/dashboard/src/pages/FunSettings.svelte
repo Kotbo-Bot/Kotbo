@@ -117,7 +117,7 @@
     unsavedChanges.release('fun-settings');
   });
 
-  function mapConfig(source: any) {
+  function mapConfig(source: Partial<typeof config>) {
     return {
       funCountingChannelId: source.funCountingChannelId ?? null,
       funOneWordStoryChannelId: source.funOneWordStoryChannelId ?? null,
@@ -135,7 +135,7 @@
     };
   }
 
-  function mapGameState(source: any) {
+  function mapGameState(source: Partial<typeof gameState>) {
     return {
       countingCurrent: source.countingCurrent ?? 0,
       countingLastUserId: source.countingLastUserId ?? null,

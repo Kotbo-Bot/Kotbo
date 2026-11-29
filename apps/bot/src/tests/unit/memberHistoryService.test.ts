@@ -1,4 +1,4 @@
-import { describe, expect, test, mock } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import {
   recordMemberIdentityChange,
   compareAndRecordIdentityChanges,
@@ -13,7 +13,7 @@ describe('memberHistoryService', () => {
     // @ts-expect-error test mock
     prisma.memberProfileHistory.create = async () => {
       created = true;
-      return {} as any;
+      return {};
     };
 
     try {
@@ -38,9 +38,9 @@ describe('memberHistoryService', () => {
     // @ts-expect-error test mock
     prisma.memberProfileHistory.findFirst = async () => null;
     // @ts-expect-error test mock
-    prisma.memberProfileHistory.create = async ({ data }: any) => {
+    prisma.memberProfileHistory.create = async ({ data }: { data: { field: string; oldValue: string | null; newValue: string | null } }) => {
       recorded.push({ field: data.field, oldValue: data.oldValue, newValue: data.newValue });
-      return {} as any;
+      return {};
     };
 
     try {
@@ -110,9 +110,9 @@ describe('memberHistoryService', () => {
     // @ts-expect-error test mock
     prisma.memberProfileHistory.findFirst = async () => null;
     // @ts-expect-error test mock
-    prisma.memberProfileHistory.create = async ({ data }: any) => {
+    prisma.memberProfileHistory.create = async ({ data }: { data: { field: string } }) => {
       recorded.push({ field: data.field });
-      return {} as any;
+      return {};
     };
 
     try {

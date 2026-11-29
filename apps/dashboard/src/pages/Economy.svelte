@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, untrack } from "svelte";
-  import { RPG_ENCHANTMENTS, RPG_ITEM_RARITIES } from "@kotbo/contracts";
+  import { RPG_ENCHANTMENTS, RPG_ITEM_RARITIES, type RpgItemPayload } from "@kotbo/contracts";
   import { rpgRarityLabel } from "../lib/rpgRarity";
   import { router } from "tinro";
   import { resolveTabFromUrl, gotoTab } from "../lib/tabRouting";
@@ -98,6 +98,86 @@
   } from "../lib/api";
   import { isDashboardApiError } from "../lib/api/errors";
   import { m } from "../lib/i18n";
+
+  type RpgItem = RpgItemPayload & { id: string; guildId: string | null; emoji: string };
+  /** Objet en cours d'édition : sans identifiant tant qu'il n'est pas créé. */
+  type ItemDraft = RpgItemPayload & { guildId?: string | null };
+
+  type MonsterDrop = { itemName: string; emoji: string; chance: number; coinBonus: number };
+  type Monster = {
+    id: string; name: string; description: string; emoji: string; level: number;
+    health: number; attack: number; defense: number; speed: number;
+    xpReward: number; coinReward: number; isBoss: boolean; bossRespawnHours: number | null;
+    clanPoints: number; firstKillCoinReward: number; firstKillXpReward: number; firstKillClanPoints: number;
+    firstKillItemName: string | null; firstKillRoleId: string | null;
+    firstKillTitleId: string | null; winTitleId: string | null; enabled: boolean;
+    scope: string; overridesGlobal: boolean; drops: MonsterDrop[];
+    battles?: BattleSample; offDifficulty?: boolean | null;
+    firstKill?: { userId: string; displayName: string | null; at: string } | null;
+  };
+  type DropDraft = { itemName: string; emoji: string; chancePercent: number; coinBonus: number };
+  type MonsterDraft = Omit<Monster, "id" | "drops"> & { id?: string; drops: DropDraft[]; firstKillOn: boolean };
+
+  type RecipeIngredient = { itemName: string; quantity: number };
+  type Recipe = {
+    id: string; resultItemId: string; resultItem: { name: string; emoji: string };
+    ingredients: RecipeIngredient[]; coinCost: number; levelRequired: number; editable: boolean;
+  };
+  type RecipeDraft = Pick<Recipe, "resultItemId" | "ingredients" | "coinCost" | "levelRequired"> & { id?: string };
+
+  type TitleOwner = { userId: string; displayName: string };
+  type Title = {
+    id: string; name: string; description: string; color: string;
+    attackBonus: number; defenseBonus: number; speedBonus: number; healthBonus: number; critBonus: number;
+    owners: TitleOwner[];
+  };
+  type TitleDraft = Omit<Title, "id" | "owners"> & { id?: string };
+
+  type Quest = {
+    id: string; name: string; description: string; emoji: string; objective: string; target: number;
+    scope: string; teamMode: string; repeatable: boolean; windowHours: number;
+    rewardCoins: number; rewardXp: number; rewardClanPoints: number; enabled: boolean;
+    windowEndsAt?: string;
+  };
+  type QuestDraft = Omit<Quest, "id" | "windowEndsAt"> & { id?: string };
+
+  type RaidSpell = {
+    id: string; name: string; description: string; icon: string;
+    cooldownTurns: number; triggerBelowHealth?: number | null;
+  };
+  type RaidBoss = {
+    id: string; name: string; description: string; emoji: string; level: number;
+    attack: number; defense: number; speed: number; enabled: boolean; spells?: RaidSpell[];
+  };
+  type RaidBossDraft = Omit<RaidBoss, "id" | "spells"> & { id?: string; spellIds: string[] };
+  type RaidTeam = {
+    id: string; teamName: string; totalHealth: number; remainingHealth: number; defeatedAt: string | null;
+  };
+  type RaidState = {
+    open: { bossName: string; bossEmoji: string } | null;
+    nextOpensAt: string | null;
+    teams?: RaidTeam[];
+  };
+  type RaidRecap = {
+    raid: { id: string; bossName: string; bossEmoji: string; resolvedAt: string };
+    teams: RaidTeam[];
+    strikers: { userId: string; displayName: string; damage: number; assaults: number }[];
+  };
+  type PastRaid = {
+    id: string; bossName: string; bossEmoji: string; opensAt: string; resolvedAt: string | null;
+    teams: { defeated: boolean }[];
+  };
+
+  type Player = {
+    userId: string; username: string; displayName: string; avatarUrl: string | null;
+    level: number; xp: number; balance: number; health: number; maxHealth: number; energy: number;
+    attack: number; defense: number; speed: number; skillPoints: number; statPoints: number;
+    weapon: { name: string; emoji: string; atkBonus: number } | null;
+    armor: { name: string; emoji: string; defBonus: number } | null;
+    accessories?: { name: string; emoji: string }[];
+    bagSize: number; isTraveling: boolean; travelDestination: string | null;
+    rpgGuild: { name: string; emoji: string } | null;
+  };
 
   const actionState = createAsyncActionState();
   let loading = $state(false);
@@ -264,9 +344,9 @@
   let savedConfig = $state(JSON.parse(JSON.stringify(DEFAULT_CONFIG)));
 
   // Shop items list
-  let items = $state<any[]>([]);
+  let items = $state<RpgItem[]>([]);
   let itemsLoading = $state(false);
-  let editingItem = $state<any>(null); // For Item Modal
+  let editingItem = $state<ItemDraft | null>(null); // For Item Modal
 
   type ItemFilter =
     | "all"
@@ -308,9 +388,9 @@
 
   // Bestiaire (monstres et boss)
   const DROPS_MAX = 8;
-  let monsters = $state<any[]>([]);
+  let monsters = $state<Monster[]>([]);
   let monstersLoading = $state(false);
-  let editingMonster = $state<any>(null);
+  let editingMonster = $state<MonsterDraft | null>(null);
   let bestiaryFilter = $state<"all" | "boss" | "monster">("boss");
 
   // Renseignes par la liste du bestiaire : taux de victoire observe et palier qu'il suggere.
@@ -326,26 +406,26 @@
   let bestiaryFileInput = $state<HTMLInputElement | null>(null);
 
   // Titres RPG
-  let titles = $state<any[]>([]);
+  let titles = $state<Title[]>([]);
   let titlesLoading = $state(false);
-  let editingTitle = $state<any>(null);
+  let editingTitle = $state<TitleDraft | null>(null);
   // Membre choisi dans le selecteur d'attribution, par titre.
   let titleGrantPick = $state<Record<string, string | null>>({});
 
   // Quetes RPG
-  let quests = $state<any[]>([]);
+  let quests = $state<Quest[]>([]);
   let questObjectives = $state<string[]>([]);
   let questsLoading = $state(false);
-  let editingQuest = $state<any>(null);
+  let editingQuest = $state<QuestDraft | null>(null);
 
   // Raid hebdomadaire
-  let raidBosses = $state<any[]>([]);
-  let raidSpells = $state<any[]>([]);
-  let raidState = $state<any>(null);
+  let raidBosses = $state<RaidBoss[]>([]);
+  let raidSpells = $state<RaidSpell[]>([]);
+  let raidState = $state<RaidState | null>(null);
   // Bilan du dernier raid clos, servi par l'API tant qu'il a moins d'un jour.
-  let raidRecap = $state<any>(null);
+  let raidRecap = $state<RaidRecap | null>(null);
   /** Raids clos, du plus récent au plus ancien. Ne périme pas, contrairement au bilan. */
-  let raidHistory = $state<any[]>([]);
+  let raidHistory = $state<PastRaid[]>([]);
 
   // Le bilan détaille déjà la dernière fenêtre : la répéter juste en dessous, en une ligne,
   // ferait lire deux fois le même raid.
@@ -353,12 +433,12 @@
     raidHistory.filter((past) => past.id !== raidRecap?.raid?.id),
   );
   let raidLoading = $state(false);
-  let editingRaidBoss = $state<any>(null);
+  let editingRaidBoss = $state<RaidBossDraft | null>(null);
 
   // Players list
-  let players = $state<any[]>([]);
+  let players = $state<Player[]>([]);
   let playersLoading = $state(false);
-  let editingPlayer = $state<any>(null); // For Player Modal
+  let editingPlayer = $state<Player | null>(null); // For Player Modal
   let searchQuery = $state("");
 
   // Reset component state
@@ -531,7 +611,7 @@
   });
 
   const economyModule = $derived(
-    (dashboardStore.state.modules as any[]).find((mod) => mod.id === "economy"),
+    (dashboardStore.state.modules as { id: string; status: string; lockedByPlan?: boolean }[]).find((mod) => mod.id === "economy"),
   );
   const economyBlocked = $derived(
     !!economyModule &&
@@ -662,9 +742,9 @@
   /** Même plafond que la validation du bot : la page ne doit pas proposer un refus. */
   const RECIPE_INGREDIENTS_MAX = 6;
 
-  let recipes = $state<any[]>([]);
+  let recipes = $state<Recipe[]>([]);
   let recipesLoading = $state(false);
-  let editingRecipe = $state<any>(null);
+  let editingRecipe = $state<RecipeDraft | null>(null);
 
   async function loadRecipes() {
     recipesLoading = true;
@@ -688,8 +768,8 @@
    * liste recevait deux options de même identifiant et Svelte refuse une clé en double.
    * L'objet du serveur l'emporte, comme côté bot.
    */
-  function itemNameOptions(source: any[]) {
-    const byName = new Map<string, any>();
+  function itemNameOptions(source: RpgItem[]) {
+    const byName = new Map<string, RpgItem>();
     for (const item of source) {
       if (!byName.has(item.name) || item.guildId) byName.set(item.name, item);
     }
@@ -708,7 +788,7 @@
           (item) =>
             item.type === "MATERIAL" ||
             editingRecipe?.ingredients.some(
-              (ing: any) => ing.itemName === item.name,
+              (ing) => ing.itemName === item.name,
             ),
         )
         .sort((a, b) => a.name.localeCompare(b.name)),
@@ -743,7 +823,7 @@
       toast.error(m.eco_recipe_result_required());
       return;
     }
-    if (editingRecipe.ingredients.some((ing: any) => !ing.itemName)) {
+    if (editingRecipe.ingredients.some((ing) => !ing.itemName)) {
       toast.error(m.eco_recipe_material_required());
       return;
     }
@@ -791,15 +871,15 @@
   }
 
   const titleOptions = $derived(
-    titles.map((title: any) => ({ id: title.id, name: title.name })),
+    titles.map((title) => ({ id: title.id, name: title.name })),
   );
 
   function titleName(titleId: string | null | undefined): string | null {
     if (!titleId) return null;
-    return titles.find((title: any) => title.id === titleId)?.name ?? null;
+    return titles.find((title) => title.id === titleId)?.name ?? null;
   }
 
-  function titleBonusBadges(title: any): { label: string; value: string }[] {
+  function titleBonusBadges(title: Title): { label: string; value: string }[] {
     return [
       { label: m.eco_atk(), value: title.attackBonus },
       { label: m.eco_def(), value: title.defenseBonus },
@@ -827,7 +907,7 @@
     };
   }
 
-  function openEditTitle(title: any) {
+  function openEditTitle(title: Title) {
     editingTitle = { ...title };
   }
 
@@ -857,7 +937,7 @@
     });
   }
 
-  async function handleDeleteTitle(title: any) {
+  async function handleDeleteTitle(title: Title) {
     if (
       !(await confirmDialog.danger(
         m.eco_title_delete_confirm({ name: title.name }),
@@ -872,7 +952,7 @@
     });
   }
 
-  async function handleGrantTitle(title: any) {
+  async function handleGrantTitle(title: Title) {
     const userId = titleGrantPick[title.id];
     if (!userId) return;
 
@@ -886,7 +966,7 @@
     });
   }
 
-  async function handleRevokeTitle(title: any, owner: any) {
+  async function handleRevokeTitle(title: Title, owner: TitleOwner) {
     if (
       !(await confirmDialog.danger(
         m.eco_title_revoke_confirm({
@@ -1020,7 +1100,7 @@
     editingQuest = blankQuest();
   }
 
-  function openEditQuest(quest: any) {
+  function openEditQuest(quest: Quest) {
     editingQuest = { ...quest };
   }
 
@@ -1068,7 +1148,7 @@
     );
   }
 
-  async function handleDeleteQuest(quest: any) {
+  async function handleDeleteQuest(quest: Quest) {
     if (
       !(await confirmDialog.danger(
         m.eco_quest_delete_confirm({ name: quest.name }),
@@ -1122,10 +1202,10 @@
     editingRaidBoss = blankRaidBoss();
   }
 
-  function openEditRaidBoss(boss: any) {
+  function openEditRaidBoss(boss: RaidBoss) {
     editingRaidBoss = {
       ...boss,
-      spellIds: (boss.spells ?? []).map((spell: any) => spell.id),
+      spellIds: (boss.spells ?? []).map((spell) => spell.id),
     };
   }
 
@@ -1166,7 +1246,7 @@
     );
   }
 
-  async function handleDeleteRaidBoss(boss: any) {
+  async function handleDeleteRaidBoss(boss: RaidBoss) {
     if (
       !(await confirmDialog.danger(
         m.eco_raid_delete_confirm({ name: boss.name }),
@@ -1230,7 +1310,7 @@
   }
 
   const selectableRaidBosses = $derived(
-    raidBosses.filter((boss: any) => boss.enabled),
+    raidBosses.filter((boss) => boss.enabled),
   );
 
   // Un boss fixe puis desactive ne figure plus dans la liste : sans cette option, le
@@ -1241,7 +1321,7 @@
       raidBosses.length > 0 &&
       config.raidBossName &&
       !selectableRaidBosses.some(
-        (boss: any) => boss.name === config.raidBossName,
+        (boss) => boss.name === config.raidBossName,
       )
       ? config.raidBossName
       : null,
@@ -1249,7 +1329,7 @@
 
   // Une <option> ne rend pas d'image : un emoji personnalise du serveur y serait lu comme
   // son code source. Il est retire plutot qu'affiche brut.
-  function bossOptionLabel(boss: any): string {
+  function bossOptionLabel(boss: RaidBoss): string {
     const emoji = stripCustomEmoji(boss.emoji);
     return emoji ? `${emoji} ${boss.name}` : boss.name;
   }
@@ -1309,7 +1389,7 @@
    * elle est active et proposee en bas de la configuration sinon.
    */
   const economyModuleActive = $derived(
-    (dashboardStore.state.modules as any[]).find((mod) => mod.id === "economy")
+    (dashboardStore.state.modules as { id: string; status: string; lockedByPlan?: boolean }[]).find((mod) => mod.id === "economy")
       ?.status === "active",
   );
 
@@ -1453,7 +1533,7 @@
     };
   }
 
-  function openEditItem(item: any) {
+  function openEditItem(item: RpgItem) {
     editingItem = { ...item };
   }
 
@@ -1536,7 +1616,7 @@
       emoji: isBoss ? "👑" : "👹",
       level,
       ...stats,
-      drops: [] as any[],
+      drops: [] as DropDraft[],
       isBoss,
       bossRespawnHours: isBoss ? 2 : null,
       clanPoints: 0,
@@ -1560,7 +1640,7 @@
 
   // La chance est stockée en fraction (0-1) et saisie en pourcentage : la conversion se
   // fait aux deux bouts de la fiche pour ne jamais exposer un 0.35 à l'utilisateur.
-  function openEditMonster(monster: any) {
+  function openEditMonster(monster: Monster) {
     editingMonster = {
       ...monster,
       firstKillOn:
@@ -1570,7 +1650,7 @@
         Boolean(monster.firstKillItemName) ||
         Boolean(monster.firstKillRoleId) ||
         Boolean(monster.firstKillTitleId),
-      drops: (monster.drops ?? []).map((drop: any) => ({
+      drops: (monster.drops ?? []).map((drop) => ({
         itemName: drop.itemName,
         emoji: drop.emoji ?? "📦",
         chancePercent: Math.round((drop.chance ?? 0) * 100),
@@ -1592,7 +1672,7 @@
 
   function removeDrop(index: number) {
     editingMonster.drops = editingMonster.drops.filter(
-      (_: any, i: number) => i !== index,
+      (_: unknown, i: number) => i !== index,
     );
   }
 
@@ -1645,8 +1725,8 @@
       winTitleId: editingMonster.winTitleId || null,
       enabled: editingMonster.enabled,
       drops: editingMonster.drops
-        .filter((drop: any) => drop.itemName)
-        .map((drop: any) => ({
+        .filter((drop) => drop.itemName)
+        .map((drop) => ({
           itemName: drop.itemName,
           emoji: drop.emoji,
           chance:
@@ -1668,7 +1748,7 @@
     );
   }
 
-  async function handleToggleMonster(monster: any, enabled: boolean) {
+  async function handleToggleMonster(monster: Monster, enabled: boolean) {
     await actionState.run(
       async () => {
         await setRpgMonsterEnabled(monster.id, enabled);
@@ -1683,7 +1763,7 @@
     );
   }
 
-  async function handleDeleteMonster(monster: any) {
+  async function handleDeleteMonster(monster: Monster) {
     const restoring = monster.overridesGlobal;
     const confirmed = await confirmDialog.danger(
       restoring
@@ -1735,7 +1815,9 @@
     );
   }
 
-  function describeStatPreview(rows: any[]): string {
+  function describeStatPreview(
+    rows: { name: string; before: { health: number }; after: { health: number } }[],
+  ): string {
     return previewSample(rows)
       .map((row) =>
         m.eco_difficulty_preview_row({
@@ -1749,7 +1831,7 @@
 
   // L'essai a blanc ne passe pas par `actionState` : celui-ci ne rend qu'un booleen, et c'est
   // justement le detail de l'apercu qu'on vient chercher.
-  async function runPreview(request: () => Promise<any>): Promise<any | null> {
+  async function runPreview<T>(request: () => Promise<T>): Promise<T | null> {
     try {
       return await request();
     } catch (err) {
@@ -1831,7 +1913,7 @@
       const details = [
         m.eco_shop_difficulty_confirm_count({ count: dry.updated }),
         previewSample(dry.preview ?? [])
-          .map((row: any) =>
+          .map((row: { name: string; before: number; after: number }) =>
             m.eco_difficulty_preview_price({
               name: row.name,
               before: row.before,
@@ -1986,14 +2068,14 @@
   const dropItemOptions = $derived(itemNameOptions(items));
 
   // Player Editing actions
-  function openEditPlayer(player: any) {
+  function openEditPlayer(player: Player) {
     editingPlayer = { ...player };
   }
 
   // L'inventaire a besoin du catalogue pour proposer des objets à donner.
-  let inventoryPlayer = $state<any>(null);
+  let inventoryPlayer = $state<Player | null>(null);
 
-  function openInventory(player: any) {
+  function openInventory(player: Player) {
     inventoryPlayer = player;
     if (items.length === 0) void loadItems();
   }
@@ -2247,7 +2329,7 @@
               <MultiSelect
                 id="rpgChannels"
                 bind:values={rpgChannelIds}
-                options={availableChannels.map((c: any) => ({
+                options={availableChannels.map((c) => ({
                   id: c.id,
                   name: channelDisplayName(c),
                 }))}
@@ -2875,7 +2957,7 @@
                   <SearchableSelect
                     id="firstKillChannel"
                     bind:value={config.firstKillChannelId}
-                    options={availableChannels.map((c: any) => ({
+                    options={availableChannels.map((c) => ({
                       id: c.id,
                       name: channelDisplayName(c),
                     }))}
@@ -3878,7 +3960,7 @@
                   </p>
                   <p class="text-2xs text-on-surface-variant mt-1">
                     {recipe.ingredients
-                      .map((ing: any) => `${ing.quantity} × ${ing.itemName}`)
+                      .map((ing) => `${ing.quantity} × ${ing.itemName}`)
                       .join(" + ")}
                   </p>
                   <p class="text-2xs text-on-surface-variant mt-0.5">
@@ -3896,7 +3978,7 @@
                       onclick={() =>
                         (editingRecipe = {
                           ...recipe,
-                          ingredients: recipe.ingredients.map((ing: any) => ({
+                          ingredients: recipe.ingredients.map((ing) => ({
                             ...ing,
                           })),
                         })}
@@ -3963,7 +4045,7 @@
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {#each titles as title (title.id)}
               {@const ownerIds = new Set(
-                title.owners.map((owner: any) => owner.userId),
+                title.owners.map((owner) => owner.userId),
               )}
               <div
                 class="bg-surface-container-high/30 border border-outline-variant/10 p-6 rounded-xl flex flex-col justify-between"
@@ -4026,16 +4108,16 @@
                           value={titleGrantPick[title.id] ?? null}
                           options={players
                             .filter(
-                              (player: any) => !ownerIds.has(player.userId),
+                              (player) => !ownerIds.has(player.userId),
                             )
-                            .map((player: any) => ({
+                            .map((player) => ({
                               id: player.userId,
                               name: player.displayName,
                             }))}
                           placeholder={m.eco_title_grant_placeholder()}
                           clearable={true}
                           className="flex-1 min-w-0"
-                          on:change={(e: any) =>
+                          on:change={(e: CustomEvent<{ value: string | null }>) =>
                             (titleGrantPick[title.id] =
                               e.detail?.value ?? null)}
                         />
@@ -4737,7 +4819,7 @@
                 <SearchableSelect
                   id="raidChannel"
                   bind:value={config.raidChannelId}
-                  options={availableChannels.map((c: any) => ({
+                  options={availableChannels.map((c) => ({
                     id: c.id,
                     name: channelDisplayName(c),
                   }))}
@@ -4757,7 +4839,7 @@
                 <SearchableSelect
                   id="raidRole"
                   bind:value={config.raidRoleId}
-                  options={availableRoles.map((r: any) => ({
+                  options={availableRoles.map((r) => ({
                     id: r.id,
                     name: `@${r.name}`,
                   }))}
@@ -4813,7 +4895,7 @@
             </h4>
             {#each pastRaids as past (past.id)}
               {@const downed = past.teams.filter(
-                (team: any) => team.defeated,
+                (team) => team.defeated,
               ).length}
               <div
                 class="flex flex-wrap items-baseline justify-between gap-2 text-xs border-b border-outline-variant/10 last:border-0 py-1.5"
@@ -5263,7 +5345,7 @@
                 <SearchableSelect
                   id="bmChannel"
                   bind:value={config.blackMarketChannelId}
-                  options={availableChannels.map((c: any) => ({
+                  options={availableChannels.map((c) => ({
                     id: c.id,
                     name: channelDisplayName(c),
                   }))}
@@ -5283,7 +5365,7 @@
                 <SearchableSelect
                   id="bmRole"
                   bind:value={config.blackMarketRoleId}
-                  options={availableRoles.map((r: any) => ({
+                  options={availableRoles.map((r) => ({
                     id: r.id,
                     name: `@${r.name}`,
                   }))}
@@ -6419,7 +6501,7 @@
                 : m.eco_bestiary_title_empty()}
               clearable={true}
               className="w-full"
-              on:change={(e: any) =>
+              on:change={(e: CustomEvent<{ value: string | null }>) =>
                 (editingMonster.winTitleId = e.detail?.value ?? null)}
             />
             <p class="text-2xs text-on-surface-variant leading-relaxed mt-1">
@@ -6518,7 +6600,7 @@
                     placeholder={m.eco_bestiary_first_kill_item_none()}
                     clearable={true}
                     className="w-full"
-                    on:change={(e: any) =>
+                    on:change={(e: CustomEvent<{ value: string | null }>) =>
                       (editingMonster.firstKillItemName =
                         e.detail?.value ?? null)}
                   />
@@ -6529,14 +6611,14 @@
                   >
                   <SearchableSelect
                     value={editingMonster.firstKillRoleId || null}
-                    options={availableRoles.map((r: any) => ({
+                    options={availableRoles.map((r) => ({
                       id: r.id,
                       name: `@${r.name}`,
                     }))}
                     placeholder={m.eco_bestiary_first_kill_role_none()}
                     clearable={true}
                     className="w-full"
-                    on:change={(e: any) =>
+                    on:change={(e: CustomEvent<{ value: string | null }>) =>
                       (editingMonster.firstKillRoleId =
                         e.detail?.value ?? null)}
                   />
@@ -6558,7 +6640,7 @@
                       : m.eco_bestiary_title_empty()}
                     clearable={true}
                     className="w-full"
-                    on:change={(e: any) =>
+                    on:change={(e: CustomEvent<{ value: string | null }>) =>
                       (editingMonster.firstKillTitleId =
                         e.detail?.value ?? null)}
                   />
@@ -6607,7 +6689,7 @@
                   placeholder={m.eco_bestiary_drop_select()}
                   clearable={false}
                   className="w-full"
-                  on:change={(e: any) =>
+                  on:change={(e: CustomEvent<{ value: string | null }>) =>
                     onDropItemChange(index, e.detail?.value ?? null)}
                 />
               </div>
@@ -6924,7 +7006,7 @@
               clearable={false}
               showId={false}
               className="flex-1 min-w-0"
-              on:change={(e: any) =>
+              on:change={(e: CustomEvent<{ value: string | null }>) =>
                 (ingredient.itemName = e.detail?.value ?? "")}
             />
             <input

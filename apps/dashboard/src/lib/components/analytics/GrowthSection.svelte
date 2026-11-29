@@ -15,13 +15,25 @@
   import { analyticsFilters as filters } from './analyticsFilters.svelte';
   import { fmtNumber, fmtPct, SERIES } from './analyticsFormat';
 
+  type RawMember = { userId: string; name?: string | null; avatarUrl?: string | null; date?: string | null };
+
+  /** Sous-ensemble de la réponse de GET /analytics lu ici. */
+  type LegacyGrowth = {
+    totals?: { retentionRate?: number; avgTenureDays?: number; inactiveMembers?: number; netGrowth?: number } | null;
+    dailyTrend?: Array<{ dateKey: string; membersJoined?: number; membersLeft?: number }>;
+    topInviters?: Array<{ inviterId: string; tag?: string | null; count?: number }>;
+    recruitmentPipeline?: Array<{ status: string; count?: number }>;
+    recentJoins?: RawMember[];
+    recentLeaves?: RawMember[];
+  };
+
   const {
     legacy,
     legacyLoading,
     onOpenMember,
   }: {
     /** Réponse de l'ancien /analytics : rétention, inviteurs, candidatures, arrivées. */
-    legacy: any;
+    legacy: LegacyGrowth | null;
     legacyLoading: boolean;
     onOpenMember?: (userId: string, name: string) => void;
   } = $props();
@@ -47,7 +59,7 @@
   const trend = $derived(legacy?.dailyTrend ?? []);
 
   const inviters: BarListItem[] = $derived(
-    (legacy?.topInviters ?? []).slice(0, 10).map((i: any) => ({
+    (legacy?.topInviters ?? []).slice(0, 10).map((i) => ({
       id: i.inviterId ?? i.tag,
       label: i.tag ?? m.an_member_fallback(),
       value: i.count ?? 0,
@@ -63,7 +75,7 @@
   })[status] ?? status;
 
   const pipeline: BarListItem[] = $derived(
-    (legacy?.recruitmentPipeline ?? []).map((p: any, i: number) => ({
+    (legacy?.recruitmentPipeline ?? []).map((p, i) => ({
       id: p.status,
       label: statusLabel(p.status),
       value: p.count ?? 0,
@@ -81,7 +93,7 @@
     date: string;
   }
 
-  const toRecent = (list: any[] | undefined): RecentMember[] =>
+  const toRecent = (list: RawMember[] | undefined): RecentMember[] =>
     (list ?? []).slice(0, 10).map((j) => ({ id: j.userId, name: j.name ?? m.an_member_fallback(), avatarUrl: j.avatarUrl ?? null, date: fmtDate(j.date) }));
 
   const recentJoins = $derived(toRecent(legacy?.recentJoins));
@@ -117,8 +129,8 @@
         <div class="span-6">
           <SectionCard title={m.anx_growth_joins_chart()}>
             <TrendChart
-              dates={trend.map((d: any) => d.dateKey)}
-              values={trend.map((d: any) => d.membersJoined ?? 0)}
+              dates={trend.map((d) => d.dateKey)}
+              values={trend.map((d) => d.membersJoined ?? 0)}
               label={m.anx_growth_joined()}
               previousLabel=""
               color={SERIES[2]}
@@ -130,8 +142,8 @@
         <div class="span-6">
           <SectionCard title={m.anx_growth_leaves_chart()}>
             <TrendChart
-              dates={trend.map((d: any) => d.dateKey)}
-              values={trend.map((d: any) => d.membersLeft ?? 0)}
+              dates={trend.map((d) => d.dateKey)}
+              values={trend.map((d) => d.membersLeft ?? 0)}
               label={m.anx_growth_left()}
               previousLabel=""
               color={SERIES[7]}

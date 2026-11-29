@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import { fade, scale } from 'svelte/transition';
   import { router } from 'tinro';
+  import type { SessionGuild } from '@kotbo/contracts';
   import Papicon from './Papicon.svelte';
   import { authStore } from '../stores/auth.svelte';
   import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
@@ -17,7 +18,7 @@
 
   const open = $derived(serverSwitcherStore.open);
 
-  type GuildGroup = { main: any; staffChild: any | null };
+  type GuildGroup = { main: SessionGuild; staffChild: SessionGuild | null };
 
   // shortcut: favoris stockés par navigateur (localStorage), pas synchronisés entre appareils.
   const FAV_KEY = 'kotbo:favoriteGuilds';
@@ -70,7 +71,7 @@
   // Liste à plat des lignes visibles (principal + staff imbriqué déplié) pour la navigation clavier.
   const visibleRows = $derived.by(() => {
     const q = query.toLowerCase().trim();
-    const rows: Array<{ guild: any; nested: boolean }> = [];
+    const rows: Array<{ guild: SessionGuild; nested: boolean }> = [];
     for (const { main, staffChild } of filteredGroups) {
       rows.push({ guild: main, nested: false });
       const forceExpand = !!q && staffChild?.name.toLowerCase().includes(q);

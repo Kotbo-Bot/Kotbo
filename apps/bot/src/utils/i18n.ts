@@ -85,11 +85,14 @@ export async function getEffectiveLocale(interaction: {
   return resolveGuildLocale(interaction.guildId, interaction.guildLocale);
 }
 
+type Message = (params: object, options: { locale: BotLocale }) => string;
+
 export function getCommandMetadata(keyPrefix: string) {
-  const enName = (m as any)[`${keyPrefix}_name`]?.({}, { locale: 'en' }) || keyPrefix;
-  const frName = (m as any)[`${keyPrefix}_name`]?.({}, { locale: 'fr' }) || keyPrefix;
-  const enDesc = (m as any)[`${keyPrefix}_description`]?.({}, { locale: 'en' }) || 'No description';
-  const frDesc = (m as any)[`${keyPrefix}_description`]?.({}, { locale: 'fr' }) || 'Pas de description';
+  const messages = m as unknown as Record<string, Message | undefined>;
+  const enName = messages[`${keyPrefix}_name`]?.({}, { locale: 'en' }) || keyPrefix;
+  const frName = messages[`${keyPrefix}_name`]?.({}, { locale: 'fr' }) || keyPrefix;
+  const enDesc = messages[`${keyPrefix}_description`]?.({}, { locale: 'en' }) || 'No description';
+  const frDesc = messages[`${keyPrefix}_description`]?.({}, { locale: 'fr' }) || 'Pas de description';
 
   return {
     name: enName,
@@ -126,6 +129,6 @@ export function localized<T extends LocalizableBuilder>(builder: T, keyPrefix: s
 
 /** Choix d'option fr/en lu dans la clé `key`. */
 export function localizedChoice<V extends string | number>(key: string, value: V) {
-  const msg = (m as any)[key];
-  return { name: msg({}, { locale: 'en' }) as string, name_localizations: { fr: msg({}, { locale: 'fr' }) as string }, value };
+  const msg = (m as unknown as Record<string, Message>)[key];
+  return { name: msg({}, { locale: 'en' }), name_localizations: { fr: msg({}, { locale: 'fr' }) }, value };
 }

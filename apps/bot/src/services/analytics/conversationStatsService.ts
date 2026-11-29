@@ -16,7 +16,6 @@
  * La collecte suit `Guild.analyticsEnabled` (vérifié par l'appelant).
  */
 
-import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { buildBulkRow, flushBulk, type BulkRow, type BulkTarget } from './analyticsBulkFlush.js';
 

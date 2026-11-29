@@ -152,7 +152,6 @@ export function createAutoThreadRouter(client: Client) {
   router.put(`${base}/auto-thread/configs/:id`, ...ownedGate, async (c) => {
     const existing = c.var.existing;
     const guildId = c.req.param('guildId');
-    const id = c.req.param('id');
     const { audit } = helpers(c);
     try {
       const body = await readBody<Record<string, unknown>>(c);
@@ -191,7 +190,6 @@ export function createAutoThreadRouter(client: Client) {
   router.post(`${base}/auto-thread/configs/:id/duplicate`, ...ownedGate, async (c) => {
     const existing = c.var.existing;
     const guildId = c.req.param('guildId');
-    const id = c.req.param('id');
     const { audit } = helpers(c);
     try {
       const inChannel = await prisma.autoThreadConfig.aggregate({
@@ -226,7 +224,6 @@ export function createAutoThreadRouter(client: Client) {
   router.delete(`${base}/auto-thread/configs/:id`, ...ownedGate, async (c) => {
     const existing = c.var.existing;
     const guildId = c.req.param('guildId');
-    const id = c.req.param('id');
     const { audit } = helpers(c);
     try {
       await prisma.autoThreadConfig.delete({ where: { id: existing.id } });

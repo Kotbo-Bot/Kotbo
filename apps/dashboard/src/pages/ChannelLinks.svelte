@@ -24,11 +24,45 @@
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import Modal from '../lib/components/Modal.svelte';
 
-  let groups = $state<any[]>([]);
+  type LinkCounts = { sent: number; received: number; failed: number };
+  type LinkMember = {
+    id: string;
+    guildId: string;
+    guildName: string;
+    guildIcon: string | null;
+    channelId: string;
+    channelName: string;
+    mode: string;
+    relayMode: string;
+    enabled: boolean;
+    isLocal: boolean;
+    isLinkOnly: boolean;
+    missingBotPermissions: string[];
+    missingEveryonePermissions: string[];
+    channelMissing: boolean;
+  };
+  type LinkGroup = {
+    id: string;
+    name: string | null;
+    enabled: boolean;
+    relayText: boolean;
+    relayImages: boolean;
+    relayEmbeds: boolean;
+    relayReactions: boolean;
+    relayEdits: boolean;
+    relayDeletes: boolean;
+    relayPins: boolean;
+    members: LinkMember[];
+    remoteGuildCount: number;
+    stats: (LinkCounts & { daily: number[]; channels: Record<string, LinkCounts> }) | null;
+  };
+  type OtherGuild = { id: string; name: string; icon: string | null; channels: Array<{ id: string; name: string }> };
+
+  let groups = $state<LinkGroup[]>([]);
   let loading = $state(true);
 
   // Other guilds for direct linking
-  let otherGuilds = $state<any[]>([]);
+  let otherGuilds = $state<OtherGuild[]>([]);
   let loadingGuilds = $state(false);
 
   // Create group modal
@@ -43,7 +77,7 @@
 
   // Config modal
   let showConfigModal = $state(false);
-  let configGroup = $state<any>(null);
+  let configGroup = $state<LinkGroup | null>(null);
   let configInviteUrl = $state<string | null>(null);
   let generatingInvite = $state(false);
 
@@ -62,12 +96,12 @@
   const channels = $derived(dashboardStore.state.discordChannels ?? []);
 
   function guildChannels(guildId: string) {
-    return otherGuilds.find((g: any) => g.id === guildId)?.channels ?? [];
+    return otherGuilds.find((g) => g.id === guildId)?.channels ?? [];
   }
 
   const addGuildChannels = $derived.by(() => {
-    const taken = new Set((configGroup?.members ?? []).filter((mb: any) => mb.guildId === addGuildId).map((mb: any) => mb.channelId));
-    return guildChannels(addGuildId).filter((c: any) => !taken.has(c.id));
+    const taken = new Set((configGroup?.members ?? []).filter((mb) => mb.guildId === addGuildId).map((mb) => mb.channelId));
+    return guildChannels(addGuildId).filter((c) => !taken.has(c.id));
   });
 
   async function loadData() {
@@ -75,7 +109,8 @@
     try {
       groups = (await fetchChannelLinks()) ?? [];
       if (configGroup) {
-        configGroup = groups.find((g: any) => g.id === configGroup.id) ?? null;
+        const openId = configGroup.id;
+        configGroup = groups.find((g) => g.id === openId) ?? null;
         if (!configGroup) showConfigModal = false;
       }
     } catch (err) {
@@ -193,7 +228,7 @@
     }, { successMessage: m.channel_links_config_updated_toast() });
   }
 
-  async function handleMemberChange(memberId: string, data: Record<string, any>) {
+  async function handleMemberChange(memberId: string, data: Record<string, unknown>) {
     if (!configGroup) return;
     const updated = await updateChannelLinkMember(configGroup.id, memberId, data);
     if (updated) {
@@ -263,7 +298,7 @@
     }
   }
 
-  function openConfig(group: any) {
+  function openConfig(group: LinkGroup) {
     configGroup = { ...group };
     configInviteUrl = null;
     addGuildId = '';
@@ -301,13 +336,13 @@
     return daily.map((v, i) => `${(i * step).toFixed(1)},${(15 - (v / max) * 14).toFixed(1)}`).join(' ');
   }
 
-  function groupTitle(group: any) {
+  function groupTitle(group: LinkGroup) {
     return group.name || m.channel_links_group_default_name({ count: group.members.length });
   }
 
   // Les deux manques sont montrés ensemble : en corriger un pour découvrir
   // l'autre au rechargement suivant ferait perdre un aller-retour.
-  function memberWarnings(member: any): string[] {
+  function memberWarnings(member: LinkMember): string[] {
     if (member.channelMissing) return [m.channel_links_perm_channel_missing()];
 
     const warnings: string[] = [];
@@ -565,7 +600,7 @@
                       >
                         <option value="">{m.channel_links_select_channel_ph()}</option>
                         <option value={CREATE_CHANNEL}>{m.channel_links_create_channel_option()}</option>
-                        {#each guild.channels.filter((c: any) => !(guild.id === authStore.selectedGuildId && c.id === newSourceChannelId)) as ch}
+                        {#each guild.channels.filter((c) => !(guild.id === authStore.selectedGuildId && c.id === newSourceChannelId)) as ch}
                           <option value={ch.id}>#{ch.name}</option>
                         {/each}
                       </select>
@@ -621,7 +656,7 @@
             <span class="text-primary">{modeArrow(newOwnerMode)}</span>
             {#each newTargets as target, i}
               {@const guild = otherGuilds.find((g) => g.id === target.guildId)}
-              {@const channel = guildChannels(target.guildId).find((c: any) => c.id === target.channelId)}
+              {@const channel = guildChannels(target.guildId).find((c) => c.id === target.channelId)}
               <span class="text-sm font-medium text-on-surface">
                 {i > 0 ? '+ ' : ''}#{target.channelId === CREATE_CHANNEL ? `${sourceChannel?.name} (${m.channel_links_new_channel_tag()})` : channel?.name}
                 <span class="text-xs text-on-surface-variant">({guild?.name})</span>

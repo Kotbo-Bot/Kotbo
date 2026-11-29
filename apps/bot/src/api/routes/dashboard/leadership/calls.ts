@@ -125,7 +125,6 @@ export function createCallsRouter(client: Client) {
 
   router.patch(`${base}/calls/:callId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const callId = c.req.param('callId');
     try {
@@ -167,7 +166,6 @@ export function createCallsRouter(client: Client) {
 
   router.delete(`${base}/calls/:callId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const callId = c.req.param('callId');
     try {
@@ -214,7 +212,6 @@ export function createCallsRouter(client: Client) {
 
   router.post(`${base}/calls/config`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const access = c.var.effectiveAccess;
     const auditUser = auditUserOf(c);
     if (!access.canManageSettings) {

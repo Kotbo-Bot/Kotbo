@@ -184,7 +184,6 @@ export function createMeetingsRouter(client: Client) {
 
   router.patch(`${base}/meetings/:meetingId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const meetingId = c.req.param('meetingId');
     try {
@@ -231,7 +230,6 @@ export function createMeetingsRouter(client: Client) {
 
   router.delete(`${base}/meetings/:meetingId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const user = c.var.dashboardUser;
     const auditUser = auditUserOf(c);
     const meetingId = c.req.param('meetingId');
     const deleteEvent = (c.req.query('deleteEvent') ?? null) === 'true';

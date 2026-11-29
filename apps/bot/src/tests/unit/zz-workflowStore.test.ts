@@ -13,36 +13,43 @@ interface VariableRow { guildId: string; name: string; subjectKey: string; value
 let cooldowns: CooldownRow[] = [];
 let variables: VariableRow[] = [];
 
-const sameCooldown = (row: CooldownRow, where: Partial<CooldownRow>) => (
+type CooldownKey = Pick<CooldownRow, 'workflowId' | 'nodeId' | 'subjectKey'>;
+type VariableKey = Omit<VariableRow, 'value'>;
+
+const sameCooldown = (row: CooldownRow, where: CooldownKey) => (
   row.workflowId === where.workflowId && row.nodeId === where.nodeId && row.subjectKey === where.subjectKey
 );
 
 const mockDb = {
   workflowCooldown: {
-    updateMany: mock(async ({ where, data }: any) => {
+    updateMany: mock(async ({ where, data }: { where: CooldownKey & { until: { lte: Date } }; data: { until: Date } }) => {
       const due = cooldowns.filter((row) => sameCooldown(row, where) && row.until.getTime() <= where.until.lte.getTime());
       for (const row of due) row.until = data.until;
       return { count: due.length };
     }),
-    create: mock(async ({ data }: any) => {
+    create: mock(async ({ data }: { data: CooldownRow }) => {
       if (cooldowns.some((row) => sameCooldown(row, data))) {
         throw Object.assign(new Error('unique'), { code: 'P2002' });
       }
       cooldowns.push({ ...data });
       return data;
     }),
-    deleteMany: mock(async ({ where }: any) => {
+    deleteMany: mock(async ({ where }: { where: { until: { lt: Date } } }) => {
       const before = cooldowns.length;
       cooldowns = cooldowns.filter((row) => row.until.getTime() >= where.until.lt.getTime());
       return { count: before - cooldowns.length };
     }),
   },
   workflowVariable: {
-    findUnique: mock(async ({ where }: any) => {
+    findUnique: mock(async ({ where }: { where: { guildId_name_subjectKey: VariableKey } }) => {
       const key = where.guildId_name_subjectKey;
       return variables.find((row) => row.guildId === key.guildId && row.name === key.name && row.subjectKey === key.subjectKey) ?? null;
     }),
-    upsert: mock(async ({ where, create, update }: any) => {
+    upsert: mock(async ({ where, create, update }: {
+      where: { guildId_name_subjectKey: VariableKey };
+      create: VariableRow;
+      update: { value: number | { increment: number } };
+    }) => {
       const key = where.guildId_name_subjectKey;
       const row = variables.find((entry) => entry.guildId === key.guildId && entry.name === key.name && entry.subjectKey === key.subjectKey);
       if (!row) {

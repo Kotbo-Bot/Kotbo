@@ -7,7 +7,7 @@ import { m } from '../i18n';
 import { toReputationConfig, toReputationData } from '../reputationData';
 
 export * from './reputationTypes';
-import type { ReputationConfig, ReputationData, ReputationVote, ReputationVotePage } from './reputationTypes';
+import type { ReputationConfig, ReputationData, ReputationVotePage } from './reputationTypes';
 
 export async function fetchReputationData(
   period: ReputationPeriod = 'all',

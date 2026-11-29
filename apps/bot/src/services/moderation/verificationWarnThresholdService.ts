@@ -13,7 +13,7 @@ import type { Client, GuildMember, User } from 'discord.js';
 import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { VerificationStatus } from '@prisma/client';
+import { VerificationStatus, type VerificationLevel } from '@prisma/client';
 import {
   createVerificationSessionRecord,
   buildVerificationUrl,
@@ -125,7 +125,7 @@ async function triggerFullAuto(params: {
   const verification = await createVerificationSessionRecord(
     guildId,
     targetUser.id,
-    (guildConfig.verificationLevelCommand as any) || 'HIGH',
+    (guildConfig.verificationLevelCommand as VerificationLevel) || 'HIGH',
   );
   const verifyUrl = buildVerificationUrl(dashboardUrl, guildId, verification.token);
 

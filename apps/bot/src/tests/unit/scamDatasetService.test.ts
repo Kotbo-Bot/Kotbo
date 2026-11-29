@@ -6,7 +6,8 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
+type Query = { where?: Row; select?: Row; distinct?: string[] };
 
 /** Table en mémoire qui implémente juste ce que le service appelle. */
 function fakeTable() {
@@ -20,7 +21,7 @@ function fakeTable() {
 
   return {
     rows,
-    findMany: async ({ where, select, distinct }: Row = {}) => {
+    findMany: async ({ where, select, distinct }: Query = {}) => {
       let found = rows.filter((r) => matches(r, where));
       if (distinct?.[0]) {
         const seen = new Set<unknown>();
@@ -28,19 +29,19 @@ function fakeTable() {
       }
       return select ? found.map((r) => Object.fromEntries(Object.keys(select).map((k) => [k, r[k]]))) : found;
     },
-    findFirst: async ({ where }: Row) => rows.find((r) => matches(r, where)) ?? null,
-    create: async ({ data }: Row) => {
+    findFirst: async ({ where }: Query) => rows.find((r) => matches(r, where)) ?? null,
+    create: async ({ data }: { data: Row }) => {
       const row = { id: String(nextId++), hits: 1, ...data };
       rows.push(row);
       return row;
     },
-    createMany: async ({ data }: Row) => {
+    createMany: async ({ data }: { data: Row[] }) => {
       for (const item of data) rows.push({ id: String(nextId++), hits: 1, ...item });
       return { count: data.length };
     },
-    update: async ({ where, data }: Row) => {
+    update: async ({ where, data }: { where: { id: string }; data: { hits?: { increment?: number } } }) => {
       const row = rows.find((r) => r.id === where.id)!;
-      if (data.hits?.increment) row.hits += data.hits.increment;
+      if (data.hits?.increment) row.hits = Number(row.hits) + data.hits.increment;
       return row;
     },
   };

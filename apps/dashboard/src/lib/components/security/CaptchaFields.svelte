@@ -8,7 +8,7 @@
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import ToggleSwitch from '../ToggleSwitch.svelte';
 
-  let { config = $bindable() }: { config: Record<string, any> } = $props();
+  let { config = $bindable() }: { config: Record<string, unknown> } = $props();
 
   const channels = $derived((dashboardStore.state.discordChannels ?? []) as { id: string; name: string }[]);
   const voiceChannels = $derived((dashboardStore.state.discordVoiceChannels ?? []) as { id: string; name: string }[]);

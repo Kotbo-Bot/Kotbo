@@ -22,7 +22,7 @@ const prismaMock = {
     findMany: mock(async (_args?: unknown) => [] as Array<{ id: string; content: string; createdAt: Date }>),
   },
   guildWordStat: {
-    upsert: mock(() => ({})),
+    upsert: mock((_args?: unknown) => ({})),
     deleteMany: mock(async () => ({ count: 0 })),
   },
   $transaction: mock(async (ops: unknown[]) => ops),
@@ -53,11 +53,23 @@ function setGuild(config: Record<string, unknown>) {
   prismaMock.guild.findUnique = mock(async () => config as never);
 }
 
+type FindArgs = {
+  where: { id?: { gt?: string }; createdAt: { lt: Date }; isBot: boolean; guildId: string };
+  orderBy: unknown;
+  take?: number;
+};
+type BackfillStatus = { status: string; processedMessages?: number; error?: string };
+type UpsertArgs = {
+  where: { guildId_dateKey_word: { dateKey: string; word: string } };
+  create: { count: number };
+};
+
 /** Simule une table message_logs paginée par curseur d'id. */
 function setMessages(messages: Array<{ id: string; content: string; createdAt: Date }>) {
   prismaMock.messageLog.count = mock(async () => messages.length);
-  prismaMock.messageLog.findMany = mock(async (args?: any) => {
-    const after = args?.where?.id?.gt as string | undefined;
+  prismaMock.messageLog.findMany = mock(async (raw?: unknown) => {
+    const args = raw as FindArgs | undefined;
+    const after = args?.where?.id?.gt;
     return messages
       .filter((m) => (after ? m.id > after : true))
       .sort((a, b) => a.id.localeCompare(b.id))
@@ -67,16 +79,17 @@ function setMessages(messages: Array<{ id: string; content: string; createdAt: D
 
 beforeEach(() => {
   prismaMock.guild.update = mock(async () => ({}));
-  prismaMock.guildWordStat.upsert = mock(() => ({}));
+  prismaMock.guildWordStat.upsert = mock((_args?: unknown) => ({}));
   prismaMock.guildWordStat.deleteMany = mock(async () => ({ count: 0 }));
   prismaMock.$transaction = mock(async (ops: unknown[]) => ops);
   setMessages([]);
 });
 
 /** Dernier statut écrit via guild.update. */
-function lastStatus(): any {
+function lastStatus(): BackfillStatus {
   const calls = prismaMock.guild.update.mock.calls;
-  return (calls.at(-1)?.[0] as any)?.data?.wordStatsBackfillStatus;
+  const written = calls.at(-1)?.[0] as { data?: { wordStatsBackfillStatus?: BackfillStatus } } | undefined;
+  return written?.data?.wordStatsBackfillStatus as BackfillStatus;
 }
 
 describe('startWordStatsBackfill - garde-fous', () => {
@@ -149,7 +162,7 @@ describe('startWordStatsBackfill - indexation', () => {
     await startWordStatsBackfill(guildId);
     await settle();
 
-    const upserts = prismaMock.guildWordStat.upsert.mock.calls.map((c: any) => c[0]);
+    const upserts = prismaMock.guildWordStat.upsert.mock.calls.map((c) => c[0] as UpsertArgs);
     const find = (dateKey: string, word: string) =>
       upserts.find((u) => u.where.guildId_dateKey_word.dateKey === dateKey && u.where.guildId_dateKey_word.word === word);
 
@@ -173,7 +186,7 @@ describe('startWordStatsBackfill - indexation', () => {
 
     // La frontière createdAt < cutoff est ce qui empêche de compter deux fois
     // les messages que le tracker live traite déjà.
-    const where = (prismaMock.messageLog.findMany.mock.calls[0][0] as any).where;
+    const where = (prismaMock.messageLog.findMany.mock.calls[0][0] as FindArgs).where;
     expect(where.createdAt.lt).toBeInstanceOf(Date);
     expect(where.isBot).toBe(false);
     expect(where.guildId).toBe(guildId);
@@ -186,7 +199,7 @@ describe('startWordStatsBackfill - indexation', () => {
     await startWordStatsBackfill(guildId);
     await settle();
 
-    const args = prismaMock.messageLog.findMany.mock.calls[0][0] as any;
+    const args = prismaMock.messageLog.findMany.mock.calls[0][0] as FindArgs;
     expect(args.orderBy).toEqual({ id: 'asc' });
   });
 

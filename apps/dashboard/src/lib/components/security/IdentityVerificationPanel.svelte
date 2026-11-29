@@ -57,7 +57,7 @@
     // Un refus ne doit pas laisser l'onglet vide : la verification est un module
     // a part, eteint par defaut, et sa route se ferme avec lui. Sans valeurs par
     // defaut, il n'y avait plus d'interrupteur pour l'allumer.
-    let data: any = null;
+    let data: Partial<NonNullable<typeof verifConfig>> | null = null;
     try {
       data = await fetchVerificationConfig();
       verifModuleEnabled = !!data;

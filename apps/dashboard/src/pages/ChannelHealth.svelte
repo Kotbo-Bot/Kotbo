@@ -33,11 +33,38 @@ import {
 
 let loading = $state(true);
 let error = $state('');
-let data: any = $state(null);
-let analysis: any = $state(null);
+type HealthConfig = typeof CHANNEL_HEALTH_DEFAULT_CONFIG;
+type HealthAlert = {
+  id: string;
+  channelId: string;
+  channelName: string | null;
+  type: string;
+  status: string;
+  reason: string | null;
+  confidence: number;
+  avgMsgPerDay?: number | null;
+  uniqueUsersAvg?: number | null;
+  analysisPeriod: number;
+  createdAt: string;
+};
+type HealthData = { config?: HealthConfig | null; pendingAlerts: HealthAlert[]; history: HealthAlert[] };
+type AnalysisRow = {
+  channelId: string;
+  channelName: string;
+  status: string;
+  avgMsgPerDay: number;
+  uniqueUsersAvg: number;
+  totalMessages: number;
+  trend: string;
+  confidence: number;
+};
+type HealthAnalysis = { channels?: AnalysisRow[]; [status: string]: AnalysisRow[] | undefined };
+
+let data = $state<HealthData | null>(null);
+let analysis = $state<HealthAnalysis | null>(null);
 let analysisLoading = $state(false);
-let configDraft: any = $state(null);
-let savedConfig: any = $state(null);
+let configDraft = $state<HealthConfig | null>(null);
+let savedConfig = $state<HealthConfig | null>(null);
 let savingConfig = $state(false);
 let availableChannels: Array<{ id: string; name: string; type: string }> = $state([]);
 const healthTabs = ['accueil', 'overview', 'alerts', 'config'] as const;
@@ -72,7 +99,7 @@ const excludedDirty = $derived(
 const configDirty = $derived(
   !!configDraft
     && (!savedConfig
-      || CHANNEL_HEALTH_EDITABLE_FIELDS.some((key) => configDraft[key] !== savedConfig[key])
+      || CHANNEL_HEALTH_EDITABLE_FIELDS.some((key) => configDraft?.[key] !== savedConfig?.[key])
       || excludedDirty),
 );
 
@@ -231,7 +258,7 @@ onMount(async () => {
   // L'analyse ne porte que sur les salons textuels : proposer les forums et les
   // fils ferait croire qu'ils entrent dans le rapport.
   if (channelsData) {
-    availableChannels = (channelsData.textChannels || []).filter((c: any) => c.type === 'text');
+    availableChannels = (channelsData.textChannels || []).filter((c: { type?: string }) => c.type === 'text');
   }
 });
 </script>
@@ -405,7 +432,7 @@ onMount(async () => {
         <p class="text-sm text-on-surface-variant max-w-md">{m.channel_health_no_alerts_desc()}</p>
       </div>
     {:else}
-      {#if data?.pendingAlerts?.length > 0}
+      {#if data?.pendingAlerts?.length}
         <h3 class="text-base font-semibold flex items-center gap-2.5 mb-4">
           <Papicon icon="bell" size={18} />
           {m.channel_health_pending_alerts_heading({ count: data.pendingAlerts.length })}
@@ -444,7 +471,7 @@ onMount(async () => {
         </div>
       {/if}
 
-      {#if data?.history?.length > 0}
+      {#if data?.history?.length}
         <h3 class="text-base font-semibold flex items-center gap-2.5 mb-4 mt-8">
           <Papicon icon="clock" size={18} />
           {m.channel_health_history_heading()}

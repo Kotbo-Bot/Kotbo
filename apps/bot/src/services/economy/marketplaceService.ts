@@ -79,7 +79,7 @@ export async function createListing(guildId: string, sellerId: string, data: {
   price: number;
   type: 'FIXED_PRICE' | 'AUCTION';
   durationHours?: number;
-}): Promise<{ success: boolean; error?: string; reason?: LocalizedError; listing?: any }> {
+}): Promise<{ success: boolean; error?: string; reason?: LocalizedError; listing?: MarketplaceListing }> {
   const quantity = data.instanceId ? 1 : Math.trunc(Number(data.quantity));
   if (!Number.isFinite(quantity) || quantity < 1) {
     return marketFailure(new MarketplacePurchaseError((locale) => m.mkt_err_quantity_min({}, { locale })));
@@ -509,7 +509,7 @@ export async function getActiveListings(guildId: string, page = 0, limit = 20) {
 }
 
 export async function getTransactionHistory(guildId: string, userId?: string, limit = 30) {
-  const where: any = { guildId };
+  const where: Prisma.MarketplaceTransactionWhereInput = { guildId };
   if (userId) where.OR = [{ sellerId: userId }, { buyerId: userId }];
 
   return prismaRead.marketplaceTransaction.findMany({

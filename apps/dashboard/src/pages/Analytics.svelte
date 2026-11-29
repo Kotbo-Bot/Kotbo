@@ -10,7 +10,7 @@
    * Les anciens composants qui dépendent de la grosse réponse /analytics la
    * reçoivent d'ici, chargée seulement quand un sous-onglet en a besoin.
    */
-  import { untrack } from "svelte";
+  import { untrack, type ComponentProps } from "svelte";
   import { router } from "tinro";
   import { authStore } from "../lib/stores/auth.svelte";
   import { toast } from "../lib/stores/toast.svelte";
@@ -21,7 +21,7 @@
   import { fetchAnalytics, fetchGlobalInteractions } from "../lib/api";
   import Papicon from "../lib/components/Papicon.svelte";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { Button, Callout, SectionCard, Tabs } from "../lib/components/ui";
+  import { Button, Callout, Tabs } from "../lib/components/ui";
   import ExportDropdown from "../lib/components/analytics/ExportDropdown.svelte";
   import AnalyticsFilterBar from "../lib/components/analytics/AnalyticsFilterBar.svelte";
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
@@ -512,7 +512,15 @@
   }
 
   // ── Réponse /analytics historique, pour les anciens composants ─────────────
-  let legacy = $state<any>(null);
+  /** Réponse de l'ancien /analytics, décrite par ce que chaque vue en lit. */
+  type LegacyAnalytics = NonNullable<ComponentProps<typeof OverviewSection>["legacy"]> &
+    NonNullable<ComponentProps<typeof MembersView>["legacy"]> &
+    NonNullable<ComponentProps<typeof ModerationAudit>["data"]> &
+    NonNullable<ComponentProps<typeof StaffAudit>["data"]> & {
+      moderation?: { activeSanctions?: number };
+      staffPerformance?: ComponentProps<typeof StaffPerformance>["data"];
+    };
+  let legacy = $state<LegacyAnalytics | null>(null);
   let legacyKey = "";
   let legacyLoading = $state(false);
   let legacyError = $state("");
@@ -550,21 +558,6 @@
       });
   }
 
-  const isWeeklyView = $derived(!filters.isCustom && filters.days > 90);
-  const chartLabels = $derived(
-    legacy?.dailyTrend?.map((d: any) => {
-      if (isWeeklyView) {
-        const parts = d.dateKey?.slice(5)?.split("-");
-        return {
-          ...d,
-          label: parts
-            ? m.an_week_short({ date: `${parts[1]}/${parts[0]}` })
-            : d.dateKey?.slice(5),
-        };
-      }
-      return { ...d, label: d.dateKey?.slice(5) };
-    }) ?? [],
-  );
 
   const fmt = (n: number) => n?.toLocaleString(dateLocale()) ?? "0";
   const fmtH = (mins: number) => {
@@ -575,7 +568,9 @@
   };
 
   // ── Réseau d'interactions ──────────────────────────────────────────────────
-  let interactions = $state<any>(null);
+  let interactions = $state<Partial<
+    Pick<ComponentProps<typeof GlobalInteractionGraph>, "nodes" | "edges" | "hiddenMembersCount">
+  > | null>(null);
   let interactionsKey = "";
   let interactionsLoading = $state(false);
   let interactionsError = $state("");
@@ -1077,7 +1072,6 @@
               />{/if}
             <ModerationAudit
               data={legacy}
-              {chartLabels}
               onOpenMember={openMember}
             />
           </div>

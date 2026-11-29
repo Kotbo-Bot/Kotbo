@@ -12,7 +12,8 @@
       "argsIgnorePattern": "^_",
       "varsIgnorePattern": "^_",
       "caughtErrorsIgnorePattern": "^_",
-      "destructuredArrayIgnorePattern": "^_"
+      "destructuredArrayIgnorePattern": "^_",
+      "ignoreRestSiblings": true
     }],
     "@typescript-eslint/no-explicit-any": "warn",
     "no-restricted-syntax": "off",

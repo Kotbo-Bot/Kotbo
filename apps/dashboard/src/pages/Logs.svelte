@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
+  type FeatureAccessConfig = { featureKey: string; channelId?: string | null; roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'] };
   import { m } from "../lib/i18n";
   import { channelDisplayName } from "../lib/channelUtils";
   import { router } from "tinro";
@@ -92,13 +94,13 @@
   // channelDisplayName les afficherait avec un dièse.
   const ignorableChannels = $derived([
     ...(dashboardStore.state.discordChannels || []),
-    ...(dashboardStore.state.discordVoiceChannels || []).map((c: any) => ({
+    ...(dashboardStore.state.discordVoiceChannels || []).map((c) => ({
       ...c,
       type: "voice",
     })),
   ]);
 
-  let logsConfig = $state<any>(null);
+  let logsConfig = $state<FeatureAccessConfig | null>(null);
   let loadingConfig = $state(false);
   let eventConfigs = $state<LogEventConfig[]>([]);
   let savedEventConfigs = $state<LogEventConfig[]>([]);
@@ -140,7 +142,7 @@
         fetchLogEventConfigs(),
       ]);
       logsConfig =
-        configs?.features?.find((c: any) => c.featureKey === "logs") || null;
+        configs?.features?.find((c: FeatureAccessConfig) => c.featureKey === "logs") || null;
       eventConfigs = eventConfigsRes?.configs || [];
       savedEventConfigs = JSON.parse(JSON.stringify(eventConfigs));
       moduleChannels = eventConfigsRes?.moduleChannels || {};
@@ -203,7 +205,7 @@
 
   // Filter to only Discord logs
   const discordLogs = $derived(
-    (dashboardStore.state.auditTrail as any[]).filter(
+    dashboardStore.state.auditTrail.filter(
       (entry) => entry.source === "discord",
     ),
   );
@@ -355,7 +357,6 @@
     );
   }
 
-  const sanctions = $derived((dashboardStore.state.sanctions as any[]) || []);
 
   const filteredLogs = $derived(
     [...discordLogs]
@@ -508,7 +509,7 @@
                 <MultiSelect
                   id="log-ignored-channels"
                   bind:values={ignoredChannelIds}
-                  options={ignorableChannels.map((c: any) => ({
+                  options={ignorableChannels.map((c) => ({
                     id: c.id,
                     name: channelDisplayName(c),
                   }))}

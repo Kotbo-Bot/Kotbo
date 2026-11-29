@@ -45,7 +45,7 @@
     description?: string | null;
     showCounts?: boolean;
     embedColor?: string | null;
-    options: any; // Array of { emoji?: string; label: string; roleId: string; mode?: 'toggle' | 'add_only' }
+    options: { emoji?: string; label: string; roleId: string; mode?: 'toggle' | 'add_only'; style?: string }[];
     createdAt: string;
   }>>([]);
 
@@ -269,7 +269,7 @@
     formButtonMode = normalizeMenuMode(menu.buttonMode);
 
     const options = Array.isArray(menu.options) ? menu.options : [];
-    formOptions = options.map((opt: any) => ({
+    formOptions = options.map((opt) => ({
       emoji: opt?.emoji ?? '',
       label: opt?.label ?? '',
       roleId: opt?.roleId ?? '',
@@ -591,6 +591,7 @@
               <div class="flex items-start justify-between gap-4">
                 <!-- Menu info -->
                 <div class="space-y-1.5 flex-1 min-w-0">
+                  <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par parseDiscordEmojisAndMarkdown (escapeHtml, safeUrl) -->
                   <h4 class="text-lg font-semibold text-on-surface leading-tight group-hover:text-primary transition-colors duration-300 wrap-break-word">{@html parseDiscordEmojisAndMarkdown(menu.title)}</h4>
                   <div class="flex flex-wrap gap-2 text-2xs text-on-surface-variant font-semibold">
                     <span class="flex items-center gap-1 bg-surface-container-high/40 px-2 py-0.5 rounded"><Papicon icon="Hash" size={10} />{getChannelName(menu.channelId)}</span>
@@ -1190,6 +1191,7 @@
           <div class="rounded-lg border border-outline-variant/15 bg-surface-container/60 p-3 space-y-3">
             <p class="flex items-center gap-2 text-xs font-semibold text-on-surface min-w-0">
               <span class="text-2xs text-on-surface-variant shrink-0">{idx + 1}</span>
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML échappé par parseDiscordEmojisAndMarkdown (escapeHtml, safeUrl) -->
               {#if opt.emoji}<span class="shrink-0">{@html parseDiscordEmojisAndMarkdown(opt.emoji)}</span>{/if}
               <span class="truncate">{buttonLabel(opt) || m.reaction_roles_preview_button_default()}</span>
             </p>

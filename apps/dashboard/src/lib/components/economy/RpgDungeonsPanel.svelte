@@ -113,7 +113,7 @@
     id: boss.name,
     name: `${stripCustomEmoji(boss.emoji)} ${boss.name} · ${m.eco_dungeon_level_short({ level: boss.level })}${boss.enabled ? '' : ` · ${m.eco_dungeon_boss_exclusive()}`}`,
   })));
-  const roles = $derived((dashboardStore.state.discordRoles || []).map((role: any) => ({ id: role.id, name: `@${role.name}` })));
+  const roles = $derived((dashboardStore.state.discordRoles || []).map((role) => ({ id: role.id, name: `@${role.name}` })));
   const titleOptions = $derived(titles.map((title) => ({ id: title.id, name: title.name })));
   const itemOptions = $derived.by(() => {
     const byName = new Map<string, { name: string; emoji: string; guildId: string | null }>();
@@ -552,7 +552,7 @@
               clearable={false}
               showId={false}
               className="w-full"
-              on:change={(e: any) => addFloor(e.detail?.value ?? null)}
+              on:change={(e: CustomEvent<{ value: string | null }>) => addFloor(e.detail?.value ?? null)}
             />
           {/key}
         {/if}
@@ -587,7 +587,7 @@
               clearable={true}
               showId={false}
               className="w-full"
-              on:change={(e: any) => { if (editing) editing.completionItemName = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { if (editing) editing.completionItemName = e.detail?.value ?? null; }}
             />
           </div>
           <div class="space-y-1">
@@ -599,7 +599,7 @@
               clearable={true}
               showId={false}
               className="w-full"
-              on:change={(e: any) => { if (editing) editing.completionTitleId = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { if (editing) editing.completionTitleId = e.detail?.value ?? null; }}
             />
           </div>
           <div class="space-y-1">
@@ -610,7 +610,7 @@
               placeholder={m.eco_fish_reward_role_none()}
               clearable={true}
               className="w-full"
-              on:change={(e: any) => { if (editing) editing.completionRoleId = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { if (editing) editing.completionRoleId = e.detail?.value ?? null; }}
             />
           </div>
         </div>
@@ -647,7 +647,7 @@
               clearable={true}
               showId={false}
               className="w-full"
-              on:change={(e: any) => { if (editing) editing.firstClearItemName = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { if (editing) editing.firstClearItemName = e.detail?.value ?? null; }}
             />
           </div>
           <div class="space-y-1">
@@ -659,7 +659,7 @@
               clearable={true}
               showId={false}
               className="w-full"
-              on:change={(e: any) => { if (editing) editing.firstClearTitleId = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { if (editing) editing.firstClearTitleId = e.detail?.value ?? null; }}
             />
           </div>
           <div class="space-y-1">
@@ -670,7 +670,7 @@
               placeholder={m.eco_fish_reward_role_none()}
               clearable={true}
               className="w-full"
-              on:change={(e: any) => { if (editing) editing.firstClearRoleId = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { if (editing) editing.firstClearRoleId = e.detail?.value ?? null; }}
             />
           </div>
         </div>

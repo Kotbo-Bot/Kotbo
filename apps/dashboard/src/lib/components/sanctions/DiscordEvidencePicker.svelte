@@ -152,7 +152,7 @@
       generateErrors = data?.errors ?? [];
 
       if (results.length > 0) {
-        onImport(results.map((result: any) => result.url));
+        onImport(results.map((result) => result.url));
       }
 
       generateSummary = results.length > 0

@@ -1,5 +1,5 @@
-import type { Ticket, TicketMacro } from '@prisma/client';
-import type { ColorResolvable, GuildTextBasedChannel, MessageMentionOptions } from 'discord.js';
+import type { Guild as GuildConfig, Ticket, TicketMacro } from '@prisma/client';
+import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteraction, MessageMentionOptions, OverwriteResolvable, User } from 'discord.js';
 import { AuditLogEvent } from 'discord.js';
 import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
@@ -40,6 +40,7 @@ import {
   checkStaffTicketLoad,
   relativeTimestamp,
   resolveTicketQuotas,
+  resolveReopenMax,
 } from './ticketQuotaService.js';
 import {
   archiveTicket,
@@ -79,6 +80,21 @@ export function buildTicketChannelName(input: string, fallbackSeed: string): str
   return prefixedName.slice(0, 100);
 }
 
+/** Question d'un formulaire de ticket, telle que relue du JSON de configuration (non validee). */
+export type TicketFormField = {
+  id: string;
+  label: string;
+  style?: string;
+  required?: boolean;
+  placeholder?: string;
+  choices?: string[];
+  // Les questions personnalisees ecrivent `maxLength`, les champs d'un type `max_length`.
+  maxLength?: number;
+  minLength?: number;
+  max_length?: number;
+  min_length?: number;
+};
+
 export type TicketPanelTypeConfig = {
   id: string;
   label: string;
@@ -96,7 +112,10 @@ export type TicketPanelTypeConfig = {
   // Tri-etat : `null` signifie « suivre la configuration du serveur ».
   lockUntilClaim?: boolean | null;
   requireApproval?: boolean | null;
-  fields?: any[] | null;
+  fields?: TicketFormField[] | null;
+  // Lus a l'ouverture, mais `normalizeTicketPanelTypes` ne les recopie pas.
+  formEnabled?: unknown;
+  formCustomFields?: unknown;
   // Surcharges de quota, meme convention tri-etat que ci-dessus.
   quotaOpenMax?: number | null;
   quotaCooldownMinutes?: number | null;
@@ -676,10 +695,10 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
 }
 
 function buildTicketWelcomeContainer(
-  guildConfig: any,
+  guildConfig: GuildConfig,
   ticketType: TicketPanelTypeConfig,
-  ticket: any,
-  user: any,
+  ticket: Pick<Ticket, 'id'>,
+  user: { id: string; username: string },
   staffMention: string | null,
   reason: string,
   description: string,
@@ -734,9 +753,9 @@ function buildTicketWelcomeContainer(
 const INTERACTIVE_FIELD_STYLES = new Set(['SELECT', 'RADIO', 'FILE']);
 
 /** Questions personnalisees configurees pour ce type, sinon celles du serveur. */
-function resolveCustomFormFields(ticketType: any, guildConfig: any): any[] {
-  const fields = (ticketType?.formCustomFields ?? guildConfig?.ticketFormCustomFields) as unknown;
-  return Array.isArray(fields) ? fields.filter((f) => !!f && typeof f === 'object') : [];
+function resolveCustomFormFields(ticketType: TicketPanelTypeConfig, guildConfig: GuildConfig): TicketFormField[] {
+  const fields: unknown = ticketType?.formCustomFields ?? guildConfig?.ticketFormCustomFields;
+  return Array.isArray(fields) ? fields.filter((f): f is TicketFormField => !!f && typeof f === 'object') : [];
 }
 
 /**
@@ -746,11 +765,11 @@ function resolveCustomFormFields(ticketType: any, guildConfig: any): any[] {
  * aussi les champs sans identifiant, sans intitule ou en doublon, qu'un modal
  * refuse en bloc - un seul champ invalide empechait toute ouverture.
  */
-function resolveModalFormFields(ticketType: any, guildConfig: any): any[] {
+function resolveModalFormFields(ticketType: TicketPanelTypeConfig, guildConfig: GuildConfig): TicketFormField[] {
   const seenIds = new Set<string>();
   return resolveCustomFormFields(ticketType, guildConfig)
-    .filter((f: any) => {
-      if (INTERACTIVE_FIELD_STYLES.has(f.style)) return false;
+    .filter((f) => {
+      if (INTERACTIVE_FIELD_STYLES.has(f.style ?? '')) return false;
       const id = typeof f.id === 'string' ? f.id.trim() : '';
       const label = typeof f.label === 'string' ? f.label.trim() : '';
       if (!id || !label || seenIds.has(id)) return false;
@@ -764,10 +783,10 @@ async function showTicketOpeningModal(
   client: Client,
   interaction: StringSelectMenuInteraction | ButtonInteraction,
   ticketType: TicketPanelTypeConfig,
-  guildConfig: any
+  guildConfig: GuildConfig
 ): Promise<void> {
-  const isFormEnabled = (ticketType as any).formEnabled !== undefined
-    ? (ticketType as any).formEnabled
+  const isFormEnabled = ticketType.formEnabled !== undefined
+    ? ticketType.formEnabled
     : (guildConfig.ticketFormEnabled !== undefined ? guildConfig.ticketFormEnabled : true);
 
   if (isFormEnabled === false) {
@@ -801,7 +820,7 @@ async function showTicketOpeningModal(
     .setTitle((ticketType.label || guildConfig.ticketEmbedTitle || 'Ouvrir un ticket').substring(0, 45));
 
   if (modalFields.length > 0) {
-    const rows = modalFields.map((f: any) => {
+    const rows = modalFields.map((f) => {
       const input = new TextInputBuilder()
         .setCustomId(f.id)
         .setLabel(f.label.substring(0, 45))
@@ -822,12 +841,12 @@ async function showTicketOpeningModal(
     modal.addComponents(...rows);
   } else {
     // Rétrocompatibilité avec les champs par défaut du type
-    const fieldsToUse = Array.isArray((ticketType as any).fields) && (ticketType as any).fields.length > 0
-      ? (ticketType as any).fields.slice(0, 5)
+    const fieldsToUse = Array.isArray(ticketType.fields) && ticketType.fields.length > 0
+      ? ticketType.fields.slice(0, 5)
       : null;
 
     if (fieldsToUse) {
-      const rows = fieldsToUse.map((f: any) => {
+      const rows = fieldsToUse.map((f) => {
         const input = new TextInputBuilder()
           .setCustomId(f.id)
           .setLabel(f.label.substring(0, 45))
@@ -1220,7 +1239,7 @@ function historyStatusBadge(status: string): string {
 
 type HistoryTicket = Pick<Ticket,
   'id' | 'reason' | 'description' | 'status' | 'createdAt' | 'closedAt' | 'transcriptId'
-  | 'restoreCount' | 'lastRestoredAt' | 'ticketTypeLabel' | 'channelId'
+  | 'restoreCount' | 'lastRestoredAt' | 'ticketTypeId' | 'ticketTypeLabel' | 'channelId'
   | 'deletionLocked' | 'deletionLockedUntil' | 'deletionLockReason' | 'deletionLockedById' | 'deletionLockedByName'
 >;
 
@@ -1231,7 +1250,7 @@ async function fetchTicketHistory(guildId: string, userId: string): Promise<Hist
     take: HISTORY_PAGE_SIZE,
     select: {
       id: true, reason: true, description: true, status: true, createdAt: true, closedAt: true,
-      transcriptId: true, restoreCount: true, lastRestoredAt: true, ticketTypeLabel: true, channelId: true,
+      transcriptId: true, restoreCount: true, lastRestoredAt: true, ticketTypeId: true, ticketTypeLabel: true, channelId: true,
       deletionLocked: true, deletionLockedUntil: true, deletionLockReason: true,
       deletionLockedById: true, deletionLockedByName: true,
     },
@@ -1294,7 +1313,7 @@ function buildTicketHistoryDetail(
 ): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
   // `null` quand le serveur n'active pas le quota : le nombre de reouvertures
   // n'est alors plus plafonne, seuls les delais entre deux subsistent.
-  const maxRestores = resolveTicketQuotas(guildConfig).reopenMax;
+  const maxRestores = resolveReopenMax(guildConfig, ticket.ticketTypeId);
   const eligibility = checkRestoreEligibility(ticket, maxRestores);
   const lock = resolveDeletionLock(ticket);
   const nextRestore = nextRestoreAvailableAt(ticket);
@@ -1390,7 +1409,7 @@ async function handleTicketHistoryAction(
   interaction: ButtonInteraction,
   action: 'hist_reopen' | 'hist_delete' | 'hist_delconf',
   ticket: Ticket,
-  guildConfig: any,
+  guildConfig: GuildConfig,
 ): Promise<void> {
   const { user } = interaction;
 
@@ -1408,7 +1427,7 @@ async function handleTicketHistoryAction(
       return;
     }
 
-    const eligibility = checkRestoreEligibility(ticket, resolveTicketQuotas(guildConfig).reopenMax);
+    const eligibility = checkRestoreEligibility(ticket, resolveReopenMax(guildConfig, ticket.ticketTypeId));
     if (!eligibility.ok) {
       await interaction.reply({ content: `⏳ ${eligibility.error}`, flags: [MessageFlags.Ephemeral] });
       return;
@@ -1442,7 +1461,7 @@ async function handleTicketHistoryAction(
         embeds: [successEmbed(
           'Ticket réouvert',
           `Votre ticket a été réouvert dans <#${result.channelId}>. L'historique de la conversation y a été restitué.\n\n`
-          + reopenCapLabel(result.ticket.restoreCount, resolveTicketQuotas(guildConfig).reopenMax),
+          + reopenCapLabel(result.ticket.restoreCount, resolveReopenMax(guildConfig, ticket.ticketTypeId)),
         )],
         components: [],
       });
@@ -2137,7 +2156,7 @@ export type TicketWorkspaceParams = {
   guild: Guild;
   user: { id: string; username: string };
   ticketType: TicketPanelTypeConfig;
-  guildConfig: any;
+  guildConfig: GuildConfig;
   reason: string;
   description: string;
   locale: BotLocale;
@@ -2290,7 +2309,7 @@ async function queueTicketWorkspace(
  * alerte, au premier ticket : c'est au staff de liberer de la place, et un
  * message par ticket noierait le salon de logs.
  */
-async function alertStaffQueueStarted(client: Client, guildConfig: any, err: TicketCapacityError): Promise<void> {
+async function alertStaffQueueStarted(client: Client, guildConfig: GuildConfig, err: TicketCapacityError): Promise<void> {
   const logChannelId = guildConfig.ticketLogChannelId;
   if (!logChannelId) return;
   const channel = await client.channels.fetch(logChannelId).catch(() => null);
@@ -2367,7 +2386,7 @@ async function buildTicketWorkspace(
     }
 
     if (!relayChannel) {
-      const relayChannelId = (guildConfig as any).ticketDmRelayChannelId || guildConfig.ticketLogChannelId;
+      const relayChannelId = guildConfig.ticketDmRelayChannelId || guildConfig.ticketLogChannelId;
       const fetched = relayChannelId ? await client.channels.fetch(relayChannelId).catch(() => null) : null;
       if (fetched instanceof TextChannel) relayChannel = fetched;
     }
@@ -2590,7 +2609,7 @@ async function buildTicketWorkspace(
       ...(lockUntilClaim ? { deny: [PermissionFlagsBits.SendMessages] } : {}),
     });
 
-    const permissionOverwrites: any[] = [
+    const permissionOverwrites: OverwriteResolvable[] = [
       {
         id: targetGuild.roles.everyone.id,
         deny: [PermissionFlagsBits.ViewChannel]
@@ -2837,7 +2856,7 @@ async function reservePendingTicket(ticketId: string, reviewer: { id: string; us
 export async function approvePendingTicket(
   client: Client,
   guild: Guild,
-  guildConfig: any,
+  guildConfig: GuildConfig,
   ticket: Ticket,
   reviewer: { id: string; username: string },
 ): Promise<{ userMessage: string; ticketId: string | null }> {
@@ -3182,7 +3201,7 @@ export async function handleTicketModalSubmit(client: Client, customId: string, 
 
     if (modalFields.length > 0) {
       const answers: string[] = [];
-      modalFields.forEach((f: any) => {
+      modalFields.forEach((f) => {
         try {
           const val = interaction.fields.getTextInputValue(f.id);
           answers.push(`**${f.label}** :\n${val || '_Non renseigné_'}`);
@@ -3197,8 +3216,8 @@ export async function handleTicketModalSubmit(client: Client, customId: string, 
       }
     } else {
       // Rétrocompatibilité avec les champs par défaut du type
-      const fieldsToUse = Array.isArray((ticketType as any).fields) && (ticketType as any).fields.length > 0
-        ? (ticketType as any).fields.slice(0, 5)
+      const fieldsToUse = Array.isArray(ticketType.fields) && ticketType.fields.length > 0
+        ? ticketType.fields.slice(0, 5)
         : null;
 
       if (fieldsToUse) {
@@ -3306,7 +3325,7 @@ async function handleDmDirectTicket(
   }
 
   if (!relayChannel) {
-    const relayChannelId = (guildConfig as any).ticketDmRelayChannelId || guildConfig.ticketLogChannelId;
+    const relayChannelId = guildConfig.ticketDmRelayChannelId || guildConfig.ticketLogChannelId;
     if (relayChannelId) {
       const fetched = await client.channels.fetch(relayChannelId).catch(() => null);
       if (fetched instanceof TextChannel) relayChannel = fetched;
@@ -3371,7 +3390,7 @@ async function handleDmDirectTicket(
       `**Description :**\n${description}\n\n` +
       `> Les messages envoyés ici seront relayés en MP à l'utilisateur.`,
     )
-    .setColor(COLORS.primary as any)
+    .setColor(COLORS.primary)
     .setTimestamp()
     .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
 
@@ -3392,7 +3411,7 @@ async function handleDmDirectTicket(
       `Le personnel va prendre en charge votre demande. **Répondez directement ici** pour communiquer avec le staff.\n\n` +
       `**Raison :** ${reason}\n**Description :** ${description}`,
     )
-    .setColor(COLORS.primary as any)
+    .setColor(COLORS.primary)
     .setTimestamp()
     .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
 
@@ -3440,7 +3459,7 @@ export async function relayDmToThread(client: Client, message: Message): Promise
     const relayEmbed = new EmbedBuilder()
       .setAuthor({ name: authorName, ...(authorIcon ? { iconURL: authorIcon } : {}) })
       .setDescription(message.content || '*Pièce jointe*')
-      .setColor(COLORS.primary as any)
+      .setColor(COLORS.primary)
       .setTimestamp();
 
     const files = message.attachments.map(a => a.url);
@@ -3869,8 +3888,8 @@ async function refreshClosedTicketButtons(client: Client, ticket: Ticket): Promi
 
     const marker = `ticket:delete:${ticket.id}`;
     const target = messages.find((msg) => msg.author.id === client.user?.id
-      && msg.components.some((row: any) => row.type === ComponentType.ActionRow
-        && row.components.some((c: any) => c.type === ComponentType.Button && c.customId === marker)));
+      && msg.components.some((row) => row.type === ComponentType.ActionRow
+        && row.components.some((c) => c.type === ComponentType.Button && c.customId === marker)));
     if (!target) return;
 
     await target.edit({
@@ -3886,7 +3905,7 @@ export async function closeTicket(
   ticketId: string,
   closedByUserId: string,
   closedByUsername: string
-): Promise<any> {
+): Promise<Ticket | null> {
   const ticket = await prisma.ticket.findUnique({
     where: { id: ticketId }
   });
@@ -3941,12 +3960,12 @@ export async function closeTicket(
 
           // Disable all button components carried over from the original message
           const disabledRows = welcomeMessage.components
-            .filter((component: any) => component.type === ComponentType.ActionRow)
-            .map((actionRow: any) => {
+            .filter((component) => component.type === ComponentType.ActionRow)
+            .map((actionRow) => {
               const newRow = new ActionRowBuilder<ButtonBuilder>();
               for (const comp of actionRow.components) {
                 if (comp.type === ComponentType.Button) {
-                  newRow.addComponents(ButtonBuilder.from(comp as any).setDisabled(true));
+                  newRow.addComponents(ButtonBuilder.from(comp).setDisabled(true));
                 }
               }
               return newRow;
@@ -4201,19 +4220,19 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
 
 async function setupInteractiveTicketQuestions(
   client: Client,
-  channel: any,
+  channel: User | TextChannel | ThreadChannel,
   userId: string,
-  ticketType: any,
-  guildConfig: any
+  ticketType: TicketPanelTypeConfig,
+  guildConfig: GuildConfig
 ): Promise<void> {
   // Un type qui ouvre sans formulaire ne doit rien demander non plus ici.
-  const isFormEnabled = (ticketType as any)?.formEnabled !== undefined
-    ? (ticketType as any).formEnabled
+  const isFormEnabled = ticketType?.formEnabled !== undefined
+    ? ticketType.formEnabled
     : (guildConfig?.ticketFormEnabled !== undefined ? guildConfig.ticketFormEnabled : true);
   if (isFormEnabled === false) return;
 
   const postFields = resolveCustomFormFields(ticketType, guildConfig).filter(
-    (f: any) => INTERACTIVE_FIELD_STYLES.has(f.style) && typeof f.label === 'string' && f.label.trim().length > 0,
+    (f) => INTERACTIVE_FIELD_STYLES.has(f.style ?? '') && typeof f.label === 'string' && f.label.trim().length > 0,
   );
   if (postFields.length === 0) return;
 
@@ -4234,7 +4253,7 @@ async function setupInteractiveTicketQuestions(
           components: [row]
         });
 
-        const filter = (i: any) => i.customId === `ticket:question:select:${f.id}` && i.user.id === userId;
+        const filter = (i: MessageComponentInteraction) => i.customId === `ticket:question:select:${f.id}` && i.user.id === userId;
         const collected = await msg.awaitMessageComponent({ filter, time: 300000 }).catch(() => null);
 
         if (collected && collected.isStringSelectMenu()) {
@@ -4266,7 +4285,7 @@ async function setupInteractiveTicketQuestions(
           components: [row]
         });
 
-        const filter = (i: any) => i.customId.startsWith(`ticket:question:radio:${f.id}:`) && i.user.id === userId;
+        const filter = (i: MessageComponentInteraction) => i.customId.startsWith(`ticket:question:radio:${f.id}:`) && i.user.id === userId;
         const collected = await msg.awaitMessageComponent({ filter, time: 300000 }).catch(() => null);
 
         if (collected && collected.isButton()) {
@@ -4287,7 +4306,8 @@ async function setupInteractiveTicketQuestions(
         });
 
         const filter = (candidate: Message) => candidate.author.id === userId && candidate.attachments.size > 0;
-        const collected = await channel.awaitMessages({ filter, max: 1, time: 300000 }).catch(() => null);
+        // Un `User` (ticket MP) n'a pas `awaitMessages` : l'appel leve, et le catch ci-dessous journalise.
+        const collected = await (channel as TextChannel | ThreadChannel).awaitMessages({ filter, max: 1, time: 300000 }).catch(() => null);
 
         if (collected && collected.first()) {
           const firstMsg = collected.first()!;

@@ -35,20 +35,23 @@ const tx = {
     findFirst: mock(async () => state.listingStatus === 'ACTIVE'
       ? { ...listing, status: state.listingStatus }
       : null),
-    updateMany: mock(async ({ data }: any) => {
+    updateMany: mock(async ({ data }: { data: { status: MarketplaceState['listingStatus'] } }) => {
       if (state.listingStatus !== 'ACTIVE') return { count: 0 };
       state.listingStatus = data.status;
       return { count: 1 };
     }),
   },
   rpgProfile: {
-    findUnique: mock(async ({ where }: any) => {
+    findUnique: mock(async ({ where }: { where: { guildId_userId: { userId: string } } }) => {
       const userId = where.guildId_userId.userId;
       if (userId === 'buyer-1') return { id: 'buyer-profile' };
       if (userId === 'seller-1') return { id: 'seller-profile' };
       return null;
     }),
-    updateMany: mock(async ({ where, data }: any) => {
+    updateMany: mock(async ({ where, data }: {
+      where: { id?: string; balance: { gte: number } };
+      data: { balance: { increment?: number; decrement?: number } };
+    }) => {
       // Remboursement : désigné par son couple serveur/membre, sans condition de solde.
       if (data.balance?.increment !== undefined) {
         state.refunded += data.balance.increment;
@@ -57,16 +60,16 @@ const tx = {
       if (where.id !== 'buyer-profile' || state.buyerBalance < where.balance.gte) {
         return { count: 0 };
       }
-      state.buyerBalance -= data.balance.decrement;
+      state.buyerBalance -= data.balance.decrement!;
       return { count: 1 };
     }),
-    update: mock(async ({ data }: any) => {
+    update: mock(async ({ data }: { data: { balance: { increment: number } } }) => {
       state.sellerBalance += data.balance.increment;
       return {};
     }),
   },
   rpgInventoryItem: {
-    upsert: mock(async ({ update, create }: any) => {
+    upsert: mock(async ({ update, create }: { update: { quantity: { increment: number } }; create: { quantity: number } }) => {
       state.inventoryQuantity += state.inventoryQuantity > 0
         ? update.quantity.increment
         : create.quantity;

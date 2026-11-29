@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '@kotbo/shared';
   /**
    * Réseau de serveurs : regroupe plusieurs serveurs publics sous un serveur
    * principal qui porte les données partagées (voir `networkScope.ts` côté bot).
@@ -31,18 +32,23 @@
     ),
   );
 
-  let loadFailed = $state(false);
+  let loadError = $state('');
 
   async function loadNetwork() {
     try {
       const res = await dashboardFetch('/billing/network');
+      // 403 voulu (facturation réservée) : son texte explique le refus, ce n'est pas une panne.
+      if (res.status === 403) {
+        loadError = await res.text();
+        return;
+      }
       if (!res.ok) throw new Error('network');
       const data = await res.json();
       network = data.network;
       if (network?.name) networkName = network.name;
-      loadFailed = false;
+      loadError = '';
     } catch {
-      loadFailed = true;
+      loadError = "Impossible de charger le réseau. Réessaie dans un instant ; si ça persiste, préviens l'équipe Kotbo.";
     }
   }
 
@@ -90,8 +96,8 @@
         toast.info(m.toast_network_kept({ count: merge.kept.length }));
       }
       await loadNetwork();
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_network_attach_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_network_attach_failed());
     } finally {
       networkBusy = false;
     }
@@ -135,10 +141,8 @@
       </div>
     {/if}
 
-    {#if loadFailed}
-      <p class="text-sm text-error">
-        Impossible de charger le réseau. Réessaie dans un instant ; si ça persiste, préviens l'équipe Kotbo.
-      </p>
+    {#if loadError}
+      <p class="text-sm text-error">{loadError}</p>
       <Button size="sm" variant="secondary" onclick={() => void loadNetwork()}>Réessayer</Button>
     {:else if !network}
       <form onsubmit={createOrRenameNetwork} class="flex flex-wrap gap-2">

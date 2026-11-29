@@ -32,7 +32,7 @@
     type FileFilterRule,
   } from '../lib/api';
 
-  type Config = Record<string, any>;
+  type Config = Record<string, unknown> & { fileGroups?: string[]; fileExtensions?: string[] };
 
   const MODES = [
     { value: 'OFF', get label() { return m.common_disabled(); } },
@@ -215,7 +215,7 @@
       </select>
       <p class="text-2xs text-on-surface-variant mt-1">{m.sff_sanction_hint()}</p>
     </label>
-    {#if ['TIMEOUT', 'BAN', 'JAIL'].includes(config[sanctionField])}
+    {#if ['TIMEOUT', 'BAN', 'JAIL'].includes(config[sanctionField] as string)}
       <label class="block">
         <span class="text-xs font-medium text-on-surface-variant">{m.arx_vision_duration()}</span>
         <select bind:value={config[durationField]} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">

@@ -416,7 +416,7 @@
             <MultiSelect
               id="ghost-protected-roles"
               bind:values={form.protectedRoleIds}
-              options={availableRoles.map((r: any) => ({ id: r.id, name: `@${r.name}` }))}
+              options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
               accentClass="bg-success/20 text-emerald-300 border-success/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.ghost_protected_roles_help()}</p>

@@ -3,7 +3,7 @@
   import { m } from '../i18n';
 
   const { data = [], labelKey = 'label', valueKey = 'value', color = '#6366f1', height = 200 }: {
-    data: any[]; labelKey?: string; valueKey?: string; color?: string; height?: number;
+    data: object[]; labelKey?: string; valueKey?: string; color?: string; height?: number;
   } = $props();
 
   function getResolvedColor(c: string) {
@@ -17,11 +17,14 @@
 
   const resolvedColor = $derived(getResolvedColor(color));
 
+  // Les colonnes lues sont choisies par labelKey et valueKey.
+  const rows = $derived(data as Record<string, unknown>[]);
+
   const chartData = $derived({
-    labels: data.map(d => d[labelKey]),
+    labels: rows.map(d => d[labelKey]),
     datasets: [{
       label: m.d4_linechart_activity(),
-      data: data.map(d => d[valueKey]),
+      data: rows.map(d => d[valueKey] as number),
       borderColor: resolvedColor,
       borderWidth: 3,
       pointRadius: 0,
@@ -33,7 +36,7 @@
       fill: true,
       gradient: {
         backgroundColor: {
-          axis: 'y',
+          axis: 'y' as const,
           colors: {
             0: resolvedColor + '00',
             100: resolvedColor + '44'

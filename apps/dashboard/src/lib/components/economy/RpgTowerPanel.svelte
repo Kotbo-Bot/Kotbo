@@ -2,7 +2,7 @@
   import { stripCustomEmoji } from '../../emojiParser';
   import { explainDisabled } from '../../actions/explainDisabled';
   /** La Tour (mode roguelite du RPG) et la Tour de clan, dans une coque façon Analytics. */
-  import { onMount } from 'svelte';
+  import { onMount, type ComponentProps } from 'svelte';
   import { m } from '../../i18n';
   import { bot } from '../../stores/botLocale.svelte';
   import { channelDisplayName } from '../../channelUtils';
@@ -91,7 +91,7 @@
     dailyEnabled: boolean;
     announceChannelId: string | null;
     seasonStartedAt?: string;
-    floors?: any[];
+    floors?: ComponentProps<typeof RpgTowerMapEditor>['initialFloors'];
   };
   type Reward = {
     id: string;
@@ -237,8 +237,8 @@
   let clanNextOpensAt = $state<string | null>(null);
   let clanMapVersion = $state(0);
 
-  const channels = $derived(((dashboardStore.state.discordChannels ?? []) as any[]).map((channel) => ({ id: channel.id, name: channelDisplayName(channel) })));
-  const roles = $derived((dashboardStore.state.discordRoles || []).map((role: any) => ({ id: role.id, name: `@${role.name}` })));
+  const channels = $derived((dashboardStore.state.discordChannels ?? []).map((channel) => ({ id: channel.id, name: channelDisplayName(channel) })));
+  const roles = $derived((dashboardStore.state.discordRoles || []).map((role) => ({ id: role.id, name: `@${role.name}` })));
   const titleOptions = $derived(titles.map((title) => ({ id: title.id, name: title.name })));
   const itemOptions = $derived.by(() => {
     const byName = new Map<string, { name: string; emoji: string; guildId: string | null }>();
@@ -968,7 +968,7 @@
               clearable={true}
               showId={false}
               className="w-full"
-              on:change={(e: any) => { draft.titleId = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { draft.titleId = e.detail?.value ?? null; }}
             />
           </div>
           <div class="col-span-2 flex flex-col gap-1.5">
@@ -980,7 +980,7 @@
               clearable={true}
               showId={false}
               className="w-full"
-              on:change={(e: any) => { draft.itemName = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { draft.itemName = e.detail?.value ?? null; }}
             />
           </div>
           <div class="flex flex-col gap-1.5">
@@ -1010,7 +1010,7 @@
               placeholder={m.eco_fish_reward_role_none()}
               clearable={true}
               className="w-full"
-              on:change={(e: any) => { draft.roleId = e.detail?.value ?? null; }}
+              on:change={(e: CustomEvent<{ value: string | null }>) => { draft.roleId = e.detail?.value ?? null; }}
             />
           </div>
         </div>
@@ -1363,7 +1363,7 @@
                       placeholder={m.eco_tower_announce_none()}
                       clearable={true}
                       className="w-full"
-                      on:change={(e: any) => { settings.announceChannelId = e.detail?.value ?? null; }}
+                      on:change={(e: CustomEvent<{ value: string | null }>) => { settings.announceChannelId = e.detail?.value ?? null; }}
                     />
                   </div>
                 </div>

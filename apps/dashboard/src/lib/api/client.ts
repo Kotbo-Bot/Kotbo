@@ -595,6 +595,9 @@ export async function dashboardMutation(path: string, options: RequestOptions = 
  * Le `null` du retour n'est pas un echec : c'est l'absence de serveur
  * selectionne, seul cas ou aucun appel n'est emis.
  */
+// shortcut: les appels sans type explicite restent non vérifiés ; passer le défaut à `unknown` (#817)
+// demande de typer les appelants (environ 670 erreurs dans 88 fichiers).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function dashboardRequest<T = any>(
   path: string,
   options: RequestOptions = {},
@@ -648,7 +651,7 @@ export async function dashboardRequest<T = any>(
  * `/api/dashboard/guilds/<id>` (sites communautaires, par exemple) : `path`
  * part de la racine de l'API. Même délai, mêmes rejeux, mêmes erreurs.
  */
-export async function apiRequest<T = any>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function apiRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
   const errorContext = options.errorContext || 'API Error';
 

@@ -6,7 +6,7 @@
  */
 import { route } from '../backend';
 import { demoDb, demoId } from '../db';
-import { row } from '../model';
+import { row, type DemoRow } from '../model';
 import { ME, VOICE_CHANNELS, personByName, role } from '../fixtures';
 import { staffMembers } from './home';
 
@@ -24,7 +24,10 @@ const CALL_CONFIG = 'planning/call-config';
 const staffOf = (name: string) => staffMembers().find((s) => s.username === personByName(name).username)!;
 const meStaff = () => staffMembers().find((s) => s.userId === ME.id)!;
 
-function tasksSeed(): Record<string, any>[] {
+type DemoTask = DemoRow & { id: string; assigneeId: string; creatorId: string };
+type DemoCall = DemoRow & { id: string; scheduledAt: string };
+
+function tasksSeed(): DemoTask[] {
   const task = (n: number, title: string, description: string | null, assignee: string, creator: string, status: string, priority: string, dueDays: number | null) =>
     row('StaffTask', {
       id: `task-${n}`,
@@ -46,7 +49,7 @@ function tasksSeed(): Record<string, any>[] {
   ];
 }
 
-function callsSeed(): Record<string, any>[] {
+function callsSeed(): DemoCall[] {
   const call = (n: number, title: string, description: string | null, days: number, hour: number, creator: string, invitees: string[], ended = false) => ({
     ...row('StaffCall', {
       id: `call-${n}`,
@@ -71,9 +74,9 @@ function callsSeed(): Record<string, any>[] {
   ];
 }
 
-function meetingsFor(start: number, end: number): Record<string, any>[] {
+function meetingsFor(start: number, end: number) {
   const members = staffMembers().filter((s) => s.blacklistEntries.length === 0);
-  const meeting = (n: number, title: string, description: string, days: number, done: boolean): Record<string, any> => ({
+  const meeting = (n: number, title: string, description: string, days: number, done: boolean) => ({
     ...row('StaffMeeting', {
       id: `meet-${n}`,
       title,
@@ -100,7 +103,7 @@ function meetingsFor(start: number, end: number): Record<string, any>[] {
   });
 }
 
-function absencesFor(): Record<string, any>[] {
+function absencesFor() {
   const absence = (n: number, name: string, reason: string, type: string, from: number, to: number, status: string) => {
     const staff = staffOf(name);
     return { ...row('StaffAbsence', { id: `abs${n}`, staffUserId: staff.id, startDate: at(from, 0), endDate: at(to, 23, 59), reason, type, status }), staffMember: staff };
@@ -108,8 +111,8 @@ function absencesFor(): Record<string, any>[] {
   return [absence(1, 'Kylian', 'Partiels à la fac', 'Études', 3, 5, 'PENDING'), absence(2, 'Zenox', 'Vacances', 'Vacances', -1, 4, 'ACKNOWLEDGED')];
 }
 
-function voiceSessionsFor(start: number, end: number): Record<string, any>[] {
-  const list: Record<string, any>[] = [];
+function voiceSessionsFor(start: number, end: number) {
+  const list: Array<DemoRow & { staffUserId: string; joinedAt: string }> = [];
   const members = staffMembers().filter((s) => s.blacklistEntries.length === 0);
   for (let d = -21; d <= 0; d++) {
     members.forEach((s, i) => {
@@ -144,7 +147,7 @@ export function registerPlanningRoutes(): void {
     const end = new Date(query.get('end') ?? Date.now() + 30 * DAY_MS).getTime();
     const ids = query.get('staffIds')?.split(',').filter(Boolean);
     const keep = (staffId: string) => !ids || ids.length === 0 || ids.includes(staffId);
-    const tasks: Record<string, any>[] = demoDb.get(TASKS, tasksSeed).map((t) => ({ ...t, assignee: staffMembers().find((s) => s.id === t.assigneeId) ?? null }));
+    const tasks = demoDb.get(TASKS, tasksSeed).map((t) => ({ ...t, assignee: staffMembers().find((s) => s.id === t.assigneeId) ?? null }));
     return {
       absences: absencesFor().filter((a) => keep(a.staffUserId)),
       voiceSessions: voiceSessionsFor(start, end).filter((v) => keep(v.staffUserId)),

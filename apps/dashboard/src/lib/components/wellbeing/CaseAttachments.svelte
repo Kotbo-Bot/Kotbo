@@ -3,6 +3,8 @@
   bot ; l'accès au fichier reste réglé par son partage dans Drive.
 -->
 <script lang="ts">
+  import type { WbCaseItem } from './CaseTasks.svelte';
+  import { errorMessage } from '@kotbo/shared';
   import { dashboardFetch } from '../../api';
   import { m } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
@@ -24,7 +26,7 @@
     canWrite: boolean;
     /** Mode discret : les liens ne sont pas rendus. */
     hidden: boolean;
-    onchange: (item: any) => void;
+    onchange: (item: WbCaseItem) => void;
   } = $props();
 
   /** Même plafond que le bot (MAX_CASE_ATTACHMENTS). */
@@ -53,8 +55,8 @@
       label = '';
       url = '';
       toast.success(m.toast_wb_attachment_added());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_attachment_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_attachment_failed());
     } finally {
       adding = false;
     }
@@ -69,8 +71,8 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? '');
       onchange(data.item);
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_attachment_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_attachment_failed());
     } finally {
       removingId = null;
     }

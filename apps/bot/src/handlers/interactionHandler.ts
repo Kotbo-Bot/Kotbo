@@ -1067,7 +1067,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         },
       });
       const dashboardUrl = getDashboardUrl();
-      const token = await createVerificationSession(guildId!, targetUserId, (guildConfig?.verificationLevelCommand as any) || 'HIGH');
+      const token = await createVerificationSession(guildId!, targetUserId, guildConfig?.verificationLevelCommand || 'HIGH');
       const verifyUrl = buildVerificationUrl(dashboardUrl, guildId!, token);
       const { embed, row } = buildVerificationEmbed(
         interaction.guild?.name ?? 'Serveur',

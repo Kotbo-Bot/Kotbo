@@ -1,6 +1,6 @@
 {
   "name": "@kotbo/bot",
-  "version": "10.1",
+  "version": "10.1.1",
   "private": true,
   "scripts": {
     "migrate:deploy": "cd ../.. && bun run db:migrate:deploy",
@@ -19,7 +19,7 @@
     "typecheck": "bun x tsgo -p tsconfig.json --noEmit --checkers 2",
     "typecheck:tsc": "bun x tsc -p tsconfig.json --noEmit",
     "quality:gate": "bun run build:i18n && bun run typecheck && bun run lint && bun run test:unit && bun run coverage:gate",
-    "lint": "eslint src --ext .ts --cache --cache-location node_modules/.cache/eslint"
+    "lint": "eslint src --ext .ts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

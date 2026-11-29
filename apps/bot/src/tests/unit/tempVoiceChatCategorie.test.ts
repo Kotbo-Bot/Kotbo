@@ -20,9 +20,7 @@ import path from 'node:path';
 import { Events, PermissionFlagsBits, type Client } from 'discord.js';
 
 import { completeModuleMock } from '../helpers/moduleMock.js';
-import { FauxDiscord, IDS, clesBrutes, suivreEcouteurs, textesVisibles } from '../helpers/bancDiscord.js';
-
-type Brut = Record<string, any>;
+import { FauxDiscord, IDS, clesBrutes, suivreEcouteurs, textesVisibles, type Brut } from '../helpers/bancDiscord.js';
 
 const base = {
   salons: new Map<string, Record<string, unknown>>(),
@@ -490,7 +488,7 @@ describe('A — « Hérité » suit les changements de sa catégorie', () => {
     await cliquer({ ...sc, salonId: salonsCat[2] }, 'tempvoice:mode_select', ['everyone'], IDS.STAFF);
     expect(sc.tv.tempChannels.get(salonsCat[2])?.modeEcriture).toBe('everyone');
     for (const id of salonsCat) expect(w.peutEcrire(id, AMI)).toBe(true);
-    const connectAvant = w.salons.get(salonsCat[0])!.permission_overwrites.find((o: Brut) => o.id === IDS.PROPRIO);
+    const connectAvant = w.salons.get(salonsCat[0])!.permission_overwrites!.find((o: Brut) => o.id === IDS.PROPRIO);
     const vol = compterEnVol(w);
     journal.length = 0;
 
@@ -508,7 +506,7 @@ describe('A — « Hérité » suit les changements de sa catégorie', () => {
     expect(vol.puts.some((r) => r.endsWith(`/permissions/${IDS.ROLE_ADMIN}`))).toBe(false);
     expect(vol.puts.every((r) => r.endsWith(`/permissions/${IDS.GUILD}`) || r.endsWith(`/permissions/${ROLE_MEMBRE}`))).toBe(true);
     // Seul SendMessages a changé : la surcharge du propriétaire est intacte.
-    expect(w.salons.get(salonsCat[0])!.permission_overwrites.find((o: Brut) => o.id === IDS.PROPRIO)).toEqual(connectAvant);
+    expect(w.salons.get(salonsCat[0])!.permission_overwrites!.find((o: Brut) => o.id === IDS.PROPRIO)).toEqual(connectAvant);
     // Journal : UNE ligne pour la catégorie, acteur Système, motif, avant → après.
     const lignes = lignesCategorie();
     expect(lignes).toHaveLength(1);
@@ -529,7 +527,7 @@ describe('A — « Hérité » suit les changements de sa catégorie', () => {
     const avant = w.appels.length;
     journal.length = 0;
     w.salons.get(CAT)!.name = 'Renommée';
-    w.remplacerSurcharges(CAT, w.salons.get(CAT)!.permission_overwrites);
+    w.remplacerSurcharges(CAT, w.salons.get(CAT)!.permission_overwrites!);
     await w.calme(sc.enCours);
     expect(w.mutations(avant).filter((a) => a.route.includes('/permissions/'))).toEqual([]);
     expect(lignesCategorie()).toHaveLength(0);
@@ -542,9 +540,9 @@ describe('A — « Hérité » suit les changements de sa catégorie', () => {
     // La catégorie rouvre tout : le verrou, lui, refuse toujours.
     w.remplacerSurcharges(CAT, [{ id: IDS.GUILD, type: 0, allow: ENVOI, deny: '0' }, { id: IDS.ROLE_BOT, type: 0, allow: ENVOI, deny: '0' }]);
     await w.calme(sc.enCours);
-    const everyone = w.salons.get(salonsCat[0])!.permission_overwrites.find((o: Brut) => o.id === IDS.GUILD);
-    expect((BigInt(everyone.deny) & P.SendMessages) === P.SendMessages).toBe(true);
-    expect((BigInt(everyone.deny) & P.Connect) === P.Connect).toBe(true);
+    const everyone = w.salons.get(salonsCat[0])!.permission_overwrites!.find((o: Brut) => o.id === IDS.GUILD);
+    expect((BigInt(everyone!.deny!) & P.SendMessages) === P.SendMessages).toBe(true);
+    expect((BigInt(everyone!.deny!) & P.Connect) === P.Connect).toBe(true);
   });
 
   test('A2 — le balayage rattrape un écart, ne PUT rien quand tout est aligné, minuterie unique et arrêtée', async () => {
@@ -625,8 +623,8 @@ describe('A — « Hérité » suit les changements de sa catégorie', () => {
 function bitDe(w: FauxDiscord, salonId: string, cible: string): boolean | null {
   const o = (w.salons.get(salonId)!.permission_overwrites as Brut[]).find((x) => x.id === cible);
   if (!o) return null;
-  if ((BigInt(o.deny) & P.SendMessages) === P.SendMessages) return false;
-  if ((BigInt(o.allow) & P.SendMessages) === P.SendMessages) return true;
+  if ((BigInt(o.deny!) & P.SendMessages) === P.SendMessages) return false;
+  if ((BigInt(o.allow!) & P.SendMessages) === P.SendMessages) return true;
   return null;
 }
 
@@ -722,7 +720,7 @@ describe('B — règle par rôle, rôles administrateurs ignorés, exception par
       const corps = sc.monde.appels.slice(avant).map((a) => (a.corps as Brut)?.data ?? a.corps).filter(Boolean);
       const menu = JSON.stringify(corps).includes(`tempvoice:m_ecrire:${AMI}`);
       expect(menu).toBe(true);
-      const textes = corps.flatMap((c: Brut) => textesVisibles(c));
+      const textes = (corps as Brut[]).flatMap((c) => textesVisibles(c));
       expect(clesBrutes(textes)).toEqual([]);
       expect(JSON.stringify(corps)).toContain(langue === 'fr' ? 'Ne peut pas écrire' : 'Cannot write');
       const avant2 = sc.monde.appels.length;
@@ -737,7 +735,7 @@ describe('B — règle par rôle, rôles administrateurs ignorés, exception par
 interface ResultatClic { crees: string[]; publicEdite: boolean; erreurs: string[]; violations: string[] }
 
 const panneauPublic = (sc: Scene): Brut =>
-  [...sc.monde.messages.values()].find((x) => x.channel_id === sc.salonId && !(x.flags & 64) && x.components.length)!;
+  [...sc.monde.messages.values()].find((x) => x.channel_id === sc.salonId && !(x.flags! & 64) && x.components!.length)!;
 
 /** Qui a cliqué, par interaction : les éphémères se comptent par personne. */
 const acteurs = new Map<string, string>();
@@ -780,7 +778,7 @@ function visibles(sc: Scene): Record<string, number> {
   const n: Record<string, number> = {};
   for (const a of sc.monde.appels) {
     const msg = a.cree ? sc.monde.messages.get(a.cree) : null;
-    if (!msg || !(msg.flags & 64) || !a.interactionId) continue;
+    if (!msg || !(msg.flags! & 64) || !a.interactionId) continue;
     const qui = acteurs.get(a.interactionId) ?? '?';
     n[qui] = (n[qui] ?? 0) + 1;
   }
@@ -799,7 +797,7 @@ describe('D — le panneau public et UN sous-panneau par membre', () => {
       expect(r.violations).toEqual([]);
       expect(r.publicEdite).toBe(false);
       expect(r.crees).toHaveLength(1);
-      expect(sc.monde.messages.get(r.crees[0])!.flags & 64).toBe(64);
+      expect(sc.monde.messages.get(r.crees[0])!.flags! & 64).toBe(64);
       expect(contient(sc.monde.messages.get(r.crees[0]), 'tempvoice:rename')).toBe(true);
     });
 
@@ -1029,11 +1027,11 @@ async function cliquerMp(sc: Scene, msg: Brut, action: string, acteur: string = 
   avancer(1_500);
   const w = sc.monde;
   const customId = idsBoutons(msg).find((id) => id.startsWith(`tempvoice:${action}:`))!;
-  const brut = w.interactionBrute({ customId, genre: 'bouton', acteur, channelId: msg.channel_id, message: msg });
+  const brut = w.interactionBrute({ customId, genre: 'bouton', acteur, channelId: msg.channel_id!, message: msg });
   (sc.client as unknown as { actions: { InteractionCreate: { handle: (d: unknown) => void } } }).actions.InteractionCreate.handle(brut);
   await w.calme(sc.enCours);
   const acks = w.appels.filter((a) => a.interactionId === brut.id && a.typeCallback !== undefined && !a.erreur).map((a) => a.typeCallback as number);
-  const apres = w.messages.get(msg.id)!;
+  const apres = w.messages.get(msg.id!)!;
   return { acks, texte: textesVisibles(apres).join(' '), msg: apres };
 }
 
@@ -1058,7 +1056,7 @@ describe('E — changement de mode : MP au propriétaire pour une exception pré
       expect(idsBoutons(mps[0]).filter((id) => id.startsWith('tempvoice:ecr_'))).toEqual(
         ['ecr_appliquer', 'ecr_garder', 'ecr_jamais'].map((a) => `tempvoice:${a}:${AMI}:${sc.salonId}`),
       );
-      expect(Boolean(mps[0].flags & (1 << 15))).toBe(format === 'V2');
+      expect(Boolean(mps[0].flags! & (1 << 15))).toBe(format === 'V2');
       const textes = textesVisibles(mps[0]);
       expect(clesBrutes(textes)).toEqual([]);
       const L = { locale: langue };
@@ -1141,7 +1139,7 @@ describe('E — changement de mode : MP au propriétaire pour une exception pré
       expect(ecrit(sc, AMI)).toBe(true);
       expect(boutonsDesactives(r.msg)).toEqual([true, true, true]);
       expect(r.texte).toContain(m.panel_tempvoice_chat_ask_applied({ name: 'cible' }, { locale: 'fr' }));
-      expect(Boolean(r.msg.flags & (1 << 15))).toBe(format === 'V2');
+      expect(Boolean(r.msg.flags! & (1 << 15))).toBe(format === 'V2');
       const L = { locale: 'fr' as const };
       const lignes = lignesPanneau('ecr_appliquer');
       expect(lignes).toHaveLength(1);
@@ -1274,7 +1272,7 @@ describe('E — changement de mode : MP au propriétaire pour une exception pré
     expect(r.acks).toEqual([7]);
     expect(r.texte).toContain(m.panel_tempvoice_err_not_temp({}, { locale: 'fr' }));
     expect(boutonsDesactives(r.msg)).toEqual([true, true, true]);
-    expect(Boolean(r.msg.flags & (1 << 15))).toBe(false);
+    expect(Boolean(r.msg.flags! & (1 << 15))).toBe(false);
   });
 
   test('E8 — MP fermés (50007) : silencieux, un avertissement au journal, le mode est posé', async () => {
@@ -1381,7 +1379,7 @@ const brutMode = (sc: Scene, mode: string): Brut => {
   return w.interactionBrute({ customId: 'tempvoice:mode_select', genre: 'menuTexte', acteur: IDS.PROPRIO, channelId: sc.salonId, message: porteur, values: [mode] });
 };
 const brutMp = (sc: Scene, msg: Brut, action: string, acteur: string = IDS.PROPRIO): Brut => sc.monde.interactionBrute({
-  customId: idsBoutons(msg).find((id) => id.startsWith(`tempvoice:${action}:`))!, genre: 'bouton', acteur, channelId: msg.channel_id, message: msg,
+  customId: idsBoutons(msg).find((id) => id.startsWith(`tempvoice:${action}:`))!, genre: 'bouton', acteur, channelId: msg.channel_id!, message: msg,
 });
 const acquittements = (sc: Scene, brut: Brut) => sc.monde.appels.filter((a) => a.interactionId === brut.id && a.typeCallback !== undefined && !a.erreur).map((a) => a.typeCallback as number);
 

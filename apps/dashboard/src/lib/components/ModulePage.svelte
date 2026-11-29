@@ -30,7 +30,8 @@
 
   const saveAction = createAsyncActionState();
 
-  const module = $derived((dashboardStore.state.modules as any[]).find((m) => m.id === featureKey));
+  const module = $derived((dashboardStore.state.modules as Array<{ id: string; status: string; lockedByPlan?: boolean; requiredPlan?: string | null }>)
+    .find((m) => m.id === featureKey));
   const isModuleEnabled = $derived(!module || module.status === 'active');
   // Les modules du coeur (parametres, membres, commandes...) ne s'eteignent
   // pas : le catalogue les montre verrouilles, la page n'a pas a proposer de

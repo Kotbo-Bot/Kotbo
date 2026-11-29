@@ -5,6 +5,8 @@
   retenu par navigateur. La page monte un composant par dossier ouvert.
 -->
 <script lang="ts">
+  import type { WbCaseItem } from './CaseTasks.svelte';
+  import { errorMessage } from '@kotbo/shared';
   import { tick } from 'svelte';
   import { dashboardFetch } from '../../api';
   import { dateLocale, m } from '../../i18n';
@@ -26,7 +28,7 @@
     onreload,
   }: {
     /** Dossier ouvert, avec ses notes et son historique. */
-    item: any;
+    item: WbCaseItem;
     canWrite: boolean;
     /** Mode discret : le contenu des notes n'est pas rendu. */
     hidden: boolean;
@@ -34,7 +36,7 @@
     /** Collègues de la cellule à prévenir d'une note. */
     candidates: Array<{ id: string; name: string }>;
     /** Dossier renvoyé par le bot après un geste. */
-    onchange: (item: any) => void;
+    onchange: (item: WbCaseItem) => void;
     /** Relit le dossier depuis le bot. */
     onreload: () => Promise<void>;
   } = $props();
@@ -91,7 +93,7 @@
   let editingText = $state('');
   let savingNote = $state(false);
   let originalShown = $state<Record<string, boolean>>({});
-  const canEditNote = (note: any) => canWrite && note.authorId === viewerId && Date.now() - new Date(note.createdAt).getTime() < NOTE_EDIT_MS;
+  const canEditNote = (note: { authorId?: string; createdAt: string }) => canWrite && note.authorId === viewerId && Date.now() - new Date(note.createdAt).getTime() < NOTE_EDIT_MS;
 
   async function saveNoteEdit() {
     const noteId = editingNoteId;
@@ -108,8 +110,8 @@
       onchange(data.item);
       editingNoteId = null;
       toast.success(m.toast_wb_note_edited());
-    } catch (err: any) {
-      toast.error(err?.message || m.toast_wb_note_failed());
+    } catch (err) {
+      toast.error(errorMessage(err) || m.toast_wb_note_failed());
     } finally {
       savingNote = false;
     }

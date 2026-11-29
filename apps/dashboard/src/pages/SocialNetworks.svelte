@@ -37,13 +37,42 @@
 
   let loading = $state(true);
   let saving = $state(false);
-  let follows = $state<Record<Network, any[]>>({ youtube: [], twitch: [], github: [], huggingface: [] });
+  /** Brouillon d'un suivi : chaque réseau n'en renseigne qu'une partie. */
+  type Follow = {
+    id?: string;
+    discordChannelId?: string | null;
+    mention?: string | null;
+    mentionKey?: string;
+    query?: string;
+    channelId?: string;
+    channelName?: string;
+    streamerName?: string;
+    repo?: string;
+    branch?: string | null;
+    kind?: HuggingFaceKind;
+    target?: string;
+    isLive?: boolean;
+    liveMessage?: string | null;
+    videoMessage?: string | null;
+    shortMessage?: string | null;
+    message?: string | null;
+    commitMessage?: string | null;
+    releaseMessage?: string | null;
+    pullRequestMessage?: string | null;
+    issueMessage?: string | null;
+    notifyCommits?: boolean;
+    notifyReleases?: boolean;
+    notifyPullRequests?: boolean;
+    notifyIssues?: boolean;
+  };
+  type SavedFollow = Follow & { id: string };
+  let follows = $state<Record<Network, SavedFollow[]>>({ youtube: [], twitch: [], github: [], huggingface: [] });
   /** Suivi en cours d'edition dans la fenetre ; sans `id`, c'est un ajout. */
-  let draft = $state<any>(null);
+  let draft = $state<Follow | null>(null);
 
-  const guildState = $derived(dashboardStore.state as any);
+  const guildState = $derived(dashboardStore.state);
   const channelOptions = $derived(
-    ((guildState.discordChannels || []) as any[]).map((ch) => ({ id: ch.id, name: channelDisplayName(ch) })),
+    (guildState.discordChannels || []).map((ch) => ({ id: ch.id, name: channelDisplayName(ch) })),
   );
   const mentionOptions = $derived(buildMentionOptions(guildState.discordRoles || []));
   const canManage = $derived(
@@ -64,7 +93,7 @@
     { value: 'AUTHOR', label: m.social_hf_kind_author() },
   ]);
 
-  const base = (d: any) => ({ discordChannelId: d.discordChannelId || null, mention: keyToMention(d.mentionKey) });
+  const base = (d: Follow) => ({ discordChannelId: d.discordChannelId || null, mention: keyToMention(d.mentionKey) });
 
   /**
    * Ce qui change d'un reseau a l'autre. `key` est le champ qui identifie le
@@ -73,10 +102,10 @@
   const NETWORKS = {
     youtube: {
       key: 'query',
-      name: (f: any) => f.channelName,
-      href: (f: any) => `https://www.youtube.com/channel/${f.channelId}`,
+      name: (f: Follow) => f.channelName,
+      href: (f: Follow) => `https://www.youtube.com/channel/${f.channelId}`,
       blank: () => ({ query: '', liveMessage: '', videoMessage: '', shortMessage: '' }),
-      save: (d: any) => addYoutubeFollow({
+      save: (d: Follow) => addYoutubeFollow({
         query: d.query?.trim(), channelId: d.channelId, ...base(d),
         liveMessage: d.liveMessage || null, videoMessage: d.videoMessage || null, shortMessage: d.shortMessage || null,
       }),
@@ -89,10 +118,10 @@
     },
     twitch: {
       key: 'streamerName',
-      name: (f: any) => f.streamerName,
-      href: (f: any) => `https://www.twitch.tv/${f.streamerName}`,
+      name: (f: Follow) => f.streamerName,
+      href: (f: Follow) => `https://www.twitch.tv/${f.streamerName}`,
       blank: () => ({ streamerName: '', liveMessage: '' }),
-      save: (d: any) => addTwitchFollow({ streamerName: d.streamerName.trim(), ...base(d), liveMessage: d.liveMessage || null }),
+      save: (d: Follow) => addTwitchFollow({ streamerName: d.streamerName!.trim(), ...base(d), liveMessage: d.liveMessage || null }),
       remove: deleteTwitchFollow,
       text: () => ({
         title: m.social_twitch_form_title(), list: m.social_twitch_list_title({ n: follows.twitch.length }), empty: m.social_twitch_empty_title(),
@@ -102,14 +131,14 @@
     },
     github: {
       key: 'repo',
-      name: (f: any) => f.repo,
-      href: (f: any) => `https://github.com/${f.repo}`,
+      name: (f: Follow) => f.repo,
+      href: (f: Follow) => `https://github.com/${f.repo}`,
       blank: () => ({
         repo: '', branch: '', notifyCommits: true, notifyReleases: true, notifyPullRequests: false, notifyIssues: false,
         commitMessage: '', releaseMessage: '', pullRequestMessage: '', issueMessage: '',
       }),
-      save: (d: any) => saveGithubFollow({
-        repo: d.repo.trim(), branch: d.branch?.trim() || null, ...base(d),
+      save: (d: Follow) => saveGithubFollow({
+        repo: d.repo!.trim(), branch: d.branch?.trim() || null, ...base(d),
         ...Object.fromEntries(GH_TYPES.flatMap((t) => [[t.key, !!d[t.key]], [t.message, d[t.message] || null]])),
       }),
       remove: deleteGithubFollow,
@@ -121,10 +150,10 @@
     },
     huggingface: {
       key: 'target',
-      name: (f: any) => f.target,
-      href: (f: any) => `https://huggingface.co/${f.kind === 'DATASET' ? 'datasets/' : f.kind === 'SPACE' ? 'spaces/' : ''}${f.target}`,
-      blank: () => ({ kind: 'MODEL', target: '', message: '' }),
-      save: (d: any) => saveHuggingFaceFollow({ kind: d.kind, target: d.target.trim(), ...base(d), message: d.message || null }),
+      name: (f: Follow) => f.target,
+      href: (f: Follow) => `https://huggingface.co/${f.kind === 'DATASET' ? 'datasets/' : f.kind === 'SPACE' ? 'spaces/' : ''}${f.target}`,
+      blank: () => ({ kind: 'MODEL' as HuggingFaceKind, target: '', message: '' }),
+      save: (d: Follow) => saveHuggingFaceFollow({ kind: d.kind!, target: d.target!.trim(), ...base(d), message: d.message || null }),
       remove: deleteHuggingFaceFollow,
       text: () => ({
         title: m.social_hf_form_title(), list: m.social_hf_list_title({ n: follows.huggingface.length }), empty: m.social_hf_empty_title(),
@@ -143,7 +172,7 @@
   // YouTube et Twitch ont chacun leur module d'annonces, en plus de celui de la page.
   const announcerOff = $derived(
     activeTab === 'youtube' || activeTab === 'twitch'
-      ? (guildState.modules as any[] | undefined)?.some((mod) => mod.id === activeTab && mod.status !== 'active')
+      ? (guildState.modules as Array<{ id: string; status: string }> | undefined)?.some((mod) => mod.id === activeTab && mod.status !== 'active')
       : false,
   );
 
@@ -173,7 +202,7 @@
     draft = { ...net.blank(), discordChannelId: '', mentionKey: '' };
   }
 
-  function openEdit(follow: any) {
+  function openEdit(follow: Follow) {
     draft = { ...follow };
   }
 
@@ -196,7 +225,7 @@
     }
   }
 
-  function remove(follow: any) {
+  function remove(follow: SavedFollow) {
     const network = activeTab;
     return removeWithUndo({
       get: () => follows[network],
@@ -208,7 +237,7 @@
   }
 
   /** Ligne de details sous le nom : salon, mention, puis ce qui est propre au reseau. */
-  function details(follow: any): string[] {
+  function details(follow: Follow): string[] {
     const parts = [
       channelOptions.find((c) => c.id === follow.discordChannelId)?.name ?? m.social_default_channel_short_ph(),
       mentionOptions.find((o) => o.id === follow.mentionKey)?.name,

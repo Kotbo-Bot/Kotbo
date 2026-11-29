@@ -4,8 +4,28 @@
   import DetailedAnalyticsModal from './DetailedAnalyticsModal.svelte';
   import { m } from '../../i18n';
 
+  /** Part « staff » de la réponse /analytics. */
+  type StaffLeader = {
+    userId: string;
+    name: string;
+    grade: string | null;
+    avatarUrl: string | null;
+    messages: number;
+    voiceMinutes: number;
+    score: number;
+  };
+  type StaffAnalytics = {
+    staff: {
+      leaderboard: StaffLeader[];
+      activeAbsences: number;
+      totalStaff: number;
+      meetings: number;
+      avgMeetingAttendance: number;
+    };
+  };
+
   const { data, onOpenMember, fmt, fmtH } = $props<{ 
-    data: any; 
+    data: StaffAnalytics; 
     onOpenMember?: (id: string, name: string) => void;
     fmt: (n: number) => string;
     fmtH: (mins: number) => string;

@@ -36,11 +36,11 @@ const CATEGORY_META: Record<CategoryId, { emoji: string }> = {
 };
 
 function categoryLabel(id: CategoryId, locale: Locale) {
-  return (m as any)[`help_category_${id}`]({}, { locale }) as string;
+  return m[`help_category_${id}`]({}, { locale });
 }
 
 function categoryDesc(id: CategoryId, locale: Locale) {
-  return (m as any)[`help_category_${id}_desc`]({}, { locale }) as string;
+  return m[`help_category_${id}_desc`]({}, { locale });
 }
 
 const CATEGORY_COLORS: Record<CategoryId, number> = {
@@ -51,7 +51,9 @@ const CATEGORY_COLORS: Record<CategoryId, number> = {
   fun: COLORS_RAW.info,
 };
 
-const OPTION_TYPE_KEY: Record<number, string> = {
+type OptionTypeKey = `help_opt_${'subcommand' | 'group' | 'string' | 'integer' | 'boolean' | 'user' | 'channel' | 'role' | 'mentionable' | 'number' | 'attachment'}`;
+
+const OPTION_TYPE_KEY: Record<number, OptionTypeKey> = {
   [ApplicationCommandOptionType.Subcommand]: 'help_opt_subcommand',
   [ApplicationCommandOptionType.SubcommandGroup]: 'help_opt_group',
   [ApplicationCommandOptionType.String]: 'help_opt_string',
@@ -67,7 +69,7 @@ const OPTION_TYPE_KEY: Record<number, string> = {
 
 function optionTypeLabel(type: number, locale: Locale) {
   const key = OPTION_TYPE_KEY[type] ?? 'help_opt_default';
-  return (m as any)[key]({}, { locale }) as string;
+  return m[key]({}, { locale });
 }
 
 let cachedCommands: SlashCommandDefinition[] | null = null;

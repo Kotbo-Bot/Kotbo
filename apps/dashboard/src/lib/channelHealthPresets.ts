@@ -113,7 +113,7 @@ export const CHANNEL_HEALTH_EDITABLE_FIELDS = [
 ] as const satisfies readonly (keyof typeof CHANNEL_HEALTH_DEFAULT_CONFIG)[];
 
 /** Ne retient d'une configuration que les champs qu'un prereglage pose. */
-export function channelHealthValuesOf(source: any): ChannelHealthPresetValues | null {
+export function channelHealthValuesOf(source: ChannelHealthPresetValues | null | undefined): ChannelHealthPresetValues | null {
   if (!source) return null;
   const values = {} as ChannelHealthPresetValues;
   for (const key of CHANNEL_HEALTH_PRESET_FIELDS) values[key] = source[key];

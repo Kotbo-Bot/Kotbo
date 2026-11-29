@@ -1,8 +1,54 @@
 <script lang="ts" module>
   export { EVENT_TYPE_COLOR, CALENDAR_VIEWS, PHONE_VIEWS } from '@kotbo/ui';
   export type CalendarView = import('@kotbo/ui').CalendarView;
+  export type PlanningPerson = {
+    displayName?: string | null;
+    username?: string | null;
+    avatarUrl?: string | null;
+  };
+  type PlanningPresence = {
+    id?: string;
+    staffUserId: string;
+    status: string;
+    note?: string | null;
+    staffMember?: PlanningPerson | null;
+  };
+  // Sac commun aux objets API du planning : les champs non optionnels n'existent que sur leur genre d'élément.
+  export type PlanningItem = {
+    id: string;
+    title: string;
+    reason: string;
+    status: string;
+    priority: string;
+    startDate: string;
+    scheduledAt: string;
+    joinedAt: string;
+    href: string;
+    externalUrl: string | null;
+    meta: Record<string, string | number | boolean | null>;
+    names: string[];
+    type?: string;
+    description?: string | null;
+    endDate?: string | null;
+    endedAt?: string | null;
+    dueDate?: string | null;
+    leftAt?: string | null;
+    timezone?: string | null;
+    isIndefinite?: boolean;
+    staffUserId?: string;
+    assigneeId?: string;
+    creatorId?: string;
+    staffMember?: PlanningPerson | null;
+    assignee?: PlanningPerson | null;
+    channelName?: string | null;
+    channelMode?: string;
+    discordChannelId?: string | null;
+    presences?: PlanningPresence[];
+    invitees?: Array<{ id?: string; staffMember?: PlanningPerson | null }>;
+    reminders?: Array<{ id: string; message: string; targetTime: string; fired?: boolean }>;
+  };
   // `raw` porte l'objet API brut, différent selon le type d'élément : @kotbo/ui le laisse `unknown`.
-  export type CalendarEvent = Omit<import('@kotbo/ui').CalendarEvent, 'raw'> & { raw?: any };
+  export type CalendarEvent = Omit<import('@kotbo/ui').CalendarEvent, 'raw'> & { raw?: PlanningItem };
 </script>
 
 <script lang="ts">

@@ -6,11 +6,12 @@ export interface GuildContext {
 }
 
 const key = Symbol.for('kotbo.guildContext');
+const globalStore = globalThis as { [key: symbol]: AsyncLocalStorage<GuildContext> | undefined };
 if (!(key in globalThis)) {
-  (globalThis as any)[key] = new AsyncLocalStorage<GuildContext>();
+  globalStore[key] = new AsyncLocalStorage<GuildContext>();
 }
 
-export const guildContextStorage: AsyncLocalStorage<GuildContext> = (globalThis as any)[key];
+export const guildContextStorage: AsyncLocalStorage<GuildContext> = globalStore[key]!;
 
 export function runWithGuildContext<T>(context: GuildContext, fn: () => T): T {
   return guildContextStorage.run(context, fn);

@@ -2,6 +2,7 @@ import prisma from '../../utils/db.js';
 import { resolveMemberAvatarUrl } from '../moderation/memberIdentityService.js';
 import { logger } from '../../utils/logger.js';
 import { Client, GuildMember } from 'discord.js';
+import type { Prisma } from '@prisma/client';
 import { getDateKey } from './analyticsService.js';
 import { fetchAllMembers } from '../../utils/discord.js';
 import { extractPrimaryGuildTag } from '../core/serverTagService.js';
@@ -67,7 +68,7 @@ export async function startMemberScraping(
     return { status: 'NOT_ACTIVATED' };
   }
 
-  let statsConfig = (guildDb.statsConfig as any) || {};
+  let statsConfig = (guildDb.statsConfig as Prisma.JsonObject) || {};
   const status = statsConfig.memberScrapeStatus || 'NOT_STARTED';
 
   if (status === 'IN_PROGRESS' && !force) {
@@ -204,7 +205,7 @@ async function runMemberScrapeTask(client: Client, guildId: string, _force = fal
         where: { id: guildId },
         select: { statsConfig: true },
       });
-      const cfg = (guildDb?.statsConfig as any) || {};
+      const cfg = (guildDb?.statsConfig as Prisma.JsonObject) || {};
       cfg.memberScrapedCount = scrapedCount;
       cfg.memberScrapeProgress = {
         scrapedCount,
@@ -320,7 +321,7 @@ async function runMemberScrapeTask(client: Client, guildId: string, _force = fal
       where: { id: guildId },
       select: { statsConfig: true },
     });
-    const finalConfig = (finalGuild?.statsConfig as any) || {};
+    const finalConfig = (finalGuild?.statsConfig as Prisma.JsonObject) || {};
     finalConfig.memberScrapeStatus = 'COMPLETED';
     finalConfig.memberScrapeError = null;
     finalConfig.memberScrapedCount = scrapedCount;
@@ -346,7 +347,7 @@ async function markScrapeFailed(guildId: string, errorMsg: string): Promise<void
       select: { statsConfig: true },
     });
 
-    const statsConfig = (guildDb?.statsConfig as any) || {};
+    const statsConfig = (guildDb?.statsConfig as Prisma.JsonObject) || {};
     statsConfig.memberScrapeStatus = 'FAILED';
     statsConfig.memberScrapeError = errorMsg;
     delete statsConfig.memberScrapeProgress;

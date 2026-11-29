@@ -72,14 +72,14 @@ const tableauMeta = getCommandMetadata('b1_sanction_tableau');
 const contextMeta = getCommandMetadata('b1_sanction_context');
 
 /** Décrit une option en anglais avec sa localisation française. */
-const describe = (key: string) => ({
-  en: (m as any)[key]({}, { locale: 'en' }) as string,
-  fr: (m as any)[key]({}, { locale: 'fr' }) as string,
+const describe = (key: Extract<keyof typeof m, `b1_sanction_${string}_opt_${string}`>) => ({
+  en: m[key]({}, { locale: 'en' }),
+  fr: m[key]({}, { locale: 'fr' }),
 });
 
 const graviteChoice = (level: 0 | 1 | 2 | 3) => ({
-  name: (m as any)[`b1_sanction_gravite_${level}`]({}, { locale: 'en' }) as string,
-  name_localizations: { fr: (m as any)[`b1_sanction_gravite_${level}`]({}, { locale: 'fr' }) as string },
+  name: m[`b1_sanction_gravite_${level}`]({}, { locale: 'en' }),
+  name_localizations: { fr: m[`b1_sanction_gravite_${level}`]({}, { locale: 'fr' }) },
   value: level,
 });
 
