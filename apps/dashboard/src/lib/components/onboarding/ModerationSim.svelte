@@ -221,8 +221,8 @@
     margin-left: 0.375rem;
     padding: 0 0.25rem;
     border-radius: 0.25rem;
-    background: #4e5058;
-    color: #dbdee1;
+    background: rgb(128 128 128 / 0.28);
+    color: var(--discord-ui-text);
     font-size: 0.6875rem;
     font-weight: 600;
   }
@@ -236,13 +236,13 @@
     padding: 0.125rem 0.375rem;
     border-radius: 0.25rem;
     background: rgb(242 63 67 / 0.15);
-    color: #f77f81;
+    color: light-dark(#b3262a, #f77f81);
     font-size: 0.6875rem;
     font-weight: 500;
     animation: appear 200ms ease-out both;
   }
-  .verdict.held { background: rgb(250 166 26 / 0.15); color: #f0b232; }
-  .reason { color: #949ba4; }
+  .verdict.held { background: rgb(250 166 26 / 0.15); color: light-dark(#8a5a00, #f0b232); }
+  .reason { color: var(--discord-ui-muted); }
 
   .replay {
     display: inline-flex;
@@ -250,14 +250,14 @@
     align-items: center;
     gap: 0.25rem;
     min-height: 1.75rem;
-    color: #949ba4;
+    color: var(--discord-ui-muted);
     font-size: 0.6875rem;
     font-weight: 500;
     cursor: pointer;
   }
-  .replay:hover { color: #dbdee1; }
+  .replay:hover { color: var(--discord-ui-text); }
 
-  .waiting { padding: 1.5rem 0; text-align: center; color: #949ba4; font-size: 0.75rem; }
+  .waiting { padding: 1.5rem 0; text-align: center; color: var(--discord-ui-muted); font-size: 0.75rem; }
 
   @keyframes appear {
     from { opacity: 0; transform: translateY(5px); }

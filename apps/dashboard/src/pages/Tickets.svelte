@@ -36,6 +36,7 @@
   import { resolveUserAvatarSrc } from '../lib/discordMedia';
   import { MessageList } from '@arcscord/discord-ui-svelte';
   import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
+  import { themeStore } from '../lib/stores/theme.svelte';
   import { conversationOf, conversationViews, EMPTY_CONVERSATION, type DiscordApiMessage, type DiscordConversation } from '../lib/discordConversation';
   // Navigation & Tabs
   const ticketsTabs = ['tickets', 'performance', 'transcripts', 'satisfaction', 'macros', 'blacklist', 'config'] as const;
@@ -951,14 +952,14 @@
           <!-- Chat Messages Container -->
           <div
             bind:this={chatScrollContainer}
-            class="flex-1 overflow-y-auto bg-[#313338] scrollbar-hide"
+            class="flex-1 overflow-y-auto scrollbar-hide {themeStore.mode === 'light' ? 'bg-[#fbfbfb]' : 'bg-[#313338]'}"
           >
             {#if loadingDetail && messages.length === 0}
               <div class="flex items-center justify-center h-full">
                 <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
               </div>
             {:else if messages.length === 0}
-              <div class="flex flex-col items-center justify-center text-white/30 h-full">
+              <div class="flex flex-col items-center justify-center h-full {themeStore.mode === 'light' ? 'text-black/50' : 'text-white/30'}">
                 <Papicon icon="forum" size={28} class="opacity-50 mb-2" />
                 <p class="text-xs">{m.e1_tickets_no_message()}</p>
               </div>
