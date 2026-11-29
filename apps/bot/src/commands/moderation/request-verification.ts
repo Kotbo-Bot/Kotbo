@@ -1,4 +1,4 @@
-import type { ContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
+import type { UserContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
 import {
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -121,11 +121,11 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
         verificationEmbedColor: true,
       },
     });
-    
+
     const embedTitle = guildConfig?.verificationEmbedTitle || "Vérification de sécurité";
     const embedDesc = guildConfig?.verificationEmbedDesc || "Vous devez vérifier votre identité pour regagner l'accès au serveur.";
     const embedColor = guildConfig?.verificationEmbedColor || "#5865F2";
-    
+
     const { embed, row } = buildVerificationEmbed(
       interaction.guild?.name || 'Serveur',
       embedTitle,
@@ -181,4 +181,4 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
 }
 
 export const requestVerificationCommand = { data, execute } satisfies SlashCommandDefinition;
-export const requestVerificationContextCommand = { data: contextData, execute } satisfies ContextCommandDefinition;
+export const requestVerificationContextCommand = { data: contextData, execute } satisfies UserContextCommandDefinition;

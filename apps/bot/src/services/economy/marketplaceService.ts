@@ -20,9 +20,15 @@ import {
   takeInventoryQuantity,
   takeItemInstance,
 } from '../features/rpg/rpgInventoryWrites.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
 
-class MarketplacePurchaseError extends UserFacingError {}
+class MarketplacePurchaseError extends LocalizedError {}
+
+/** Refus d'une opération du marché : `error` pour les appels en français, `reason` pour traduire. */
+function marketFailure(reason: LocalizedError) {
+  return { success: false, error: reason.message, reason };
+}
 
 /** Durées proposées à la mise en vente, en heures. */
 export const LISTING_DURATION_RANGE = { min: 1, max: 168 } as const;
@@ -73,13 +79,13 @@ export async function createListing(guildId: string, sellerId: string, data: {
   price: number;
   type: 'FIXED_PRICE' | 'AUCTION';
   durationHours?: number;
-}): Promise<{ success: boolean; error?: string; listing?: MarketplaceListing }> {
+}): Promise<{ success: boolean; error?: string; reason?: LocalizedError; listing?: MarketplaceListing }> {
   const quantity = data.instanceId ? 1 : Math.trunc(Number(data.quantity));
   if (!Number.isFinite(quantity) || quantity < 1) {
-    return { success: false, error: 'La quantité doit être d\'au moins un.' };
+    return marketFailure(new MarketplacePurchaseError((locale) => m.mkt_err_quantity_min({}, { locale })));
   }
   if (!Number.isSafeInteger(data.price) || data.price < LISTING_PRICE_RANGE.min || data.price > LISTING_PRICE_RANGE.max) {
-    return { success: false, error: `Le prix doit être un entier entre ${LISTING_PRICE_RANGE.min} et ${LISTING_PRICE_RANGE.max}.` };
+    return marketFailure(new MarketplacePurchaseError((locale) => m.mkt_err_price_range({ min: LISTING_PRICE_RANGE.min, max: LISTING_PRICE_RANGE.max }, { locale })));
   }
 
   const hours = Math.min(LISTING_DURATION_RANGE.max, Math.max(LISTING_DURATION_RANGE.min, Math.trunc(data.durationHours ?? 24)));
@@ -92,7 +98,7 @@ export async function createListing(guildId: string, sellerId: string, data: {
         where: { guildId_userId: { guildId, userId: sellerId } },
         select: { id: true },
       });
-      if (!found) throw new MarketplacePurchaseError('Profil RPG introuvable.');
+      if (!found) throw new MarketplacePurchaseError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
       // Sous verrou : l'objet a pu être équipé depuis une autre fenêtre entre-temps.
       await lockRpgProfile(tx, found.id);
@@ -101,21 +107,21 @@ export async function createListing(guildId: string, sellerId: string, data: {
       let progression = { upgrade: 0, enchants: [] as ReturnType<typeof parseEnchants> };
       if (data.instanceId) {
         // Un exemplaire forgé se vend seul et désigné : l'exemplaire porté est refusé.
-        const copy = await takeItemInstance(tx, profile.id, data.instanceId).catch((error: Error) => {
-          throw new MarketplacePurchaseError(error.message);
+        const copy = await takeItemInstance(tx, profile.id, data.instanceId).catch((error: unknown) => {
+          throw error instanceof LocalizedError ? new MarketplacePurchaseError(error.translate) : error;
         });
-        if (!copy || copy.item.id !== data.itemId) throw new MarketplacePurchaseError('Cet exemplaire n\'est plus dans votre inventaire.');
+        if (!copy || copy.item.id !== data.itemId) throw new MarketplacePurchaseError((locale) => m.rpg_err_copy_not_in_inventory({}, { locale }));
         progression = { upgrade: copy.upgrade, enchants: copy.enchants };
       } else {
         // Seuls des exemplaires ordinaires que le vendeur ne porte pas partent en vente : un
         // exemplaire forgé garde sa progression et ne se confond pas avec la pile.
         if ((await freePlainCopies(tx, profile.id, data.itemId)) < quantity) {
-          throw new MarketplacePurchaseError(equippedItemIds(profile).includes(data.itemId)
-            ? "Cet objet est équipé : déséquipez-le d'abord, ou mettez en vente un exemplaire de moins."
-            : 'Vous n\'avez pas assez d\'exemplaires ordinaires de cet objet.');
+          throw equippedItemIds(profile).includes(data.itemId)
+            ? new MarketplacePurchaseError((locale) => m.mkt_err_sell_equipped({}, { locale }))
+            : new MarketplacePurchaseError((locale) => m.mkt_err_sell_not_enough_plain({}, { locale }));
         }
         const taken = await takeInventoryQuantity(tx, profile.id, data.itemId, quantity);
-        if (!taken) throw new MarketplacePurchaseError('Vous n\'avez pas assez de cet objet.');
+        if (!taken) throw new MarketplacePurchaseError((locale) => m.mkt_err_sell_not_enough({}, { locale }));
       }
 
       return tx.marketplaceListing.create({
@@ -135,9 +141,7 @@ export async function createListing(guildId: string, sellerId: string, data: {
 
     return { success: true, listing };
   } catch (error) {
-    if (error instanceof MarketplacePurchaseError) {
-      return { success: false, error: error.message };
-    }
+    if (error instanceof MarketplacePurchaseError) return marketFailure(error);
     throw error;
   }
 }
@@ -158,6 +162,7 @@ export async function buyListing(
 ): Promise<{
   success: boolean;
   error?: string;
+  reason?: LocalizedError;
   /** Details de l'annonce achetee, utilises pour le message de confirmation. */
   listing?: { itemId: string; quantity: number; price: number; sellerId: string; tax: number };
 }> {
@@ -167,33 +172,33 @@ export async function buyListing(
         where: { id: listingId, guildId, status: 'ACTIVE', type: 'FIXED_PRICE' },
       });
 
-      if (!listing) throw new MarketplacePurchaseError('Annonce introuvable ou déjà vendue.');
+      if (!listing) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_gone_or_sold({}, { locale }));
       if (listing.sellerId === buyerId) {
-        throw new MarketplacePurchaseError('Vous ne pouvez pas acheter votre propre annonce.');
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_own_listing_buy({}, { locale }));
       }
       if (listing.expiresAt < new Date()) {
-        throw new MarketplacePurchaseError('Cette annonce a expiré.');
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_expired({}, { locale }));
       }
 
       const buyerProfile = await tx.rpgProfile.findUnique({
         where: { guildId_userId: { guildId, userId: buyerId } },
         select: { id: true },
       });
-      if (!buyerProfile) throw new MarketplacePurchaseError('Fonds insuffisants.');
+      if (!buyerProfile) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
       const claimed = await tx.marketplaceListing.updateMany({
         where: { id: listingId, guildId, status: 'ACTIVE', type: 'FIXED_PRICE' },
         data: { status: 'SOLD' },
       });
       if (claimed.count === 0) {
-        throw new MarketplacePurchaseError('Annonce introuvable ou déjà vendue.');
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_gone_or_sold({}, { locale }));
       }
 
       const debited = await tx.rpgProfile.updateMany({
         where: { id: buyerProfile.id, balance: { gte: listing.price } },
         data: { balance: { decrement: listing.price } },
       });
-      if (debited.count === 0) throw new MarketplacePurchaseError('Fonds insuffisants.');
+      if (debited.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
       // L'acheteur paie le prix affiché ; le vendeur touche ce prix moins la taxe du marché.
       const tax = marketplaceTax(listing.price, await readTaxPercent(tx, guildId));
@@ -227,9 +232,7 @@ export async function buyListing(
     publishGuildSignal(guildId, 'module:marketplace');
     return { success: true, listing: purchased };
   } catch (error) {
-    if (error instanceof MarketplacePurchaseError) {
-      return { success: false, error: error.message };
-    }
+    if (error instanceof MarketplacePurchaseError) return marketFailure(error);
     throw error;
   }
 }
@@ -250,22 +253,22 @@ export async function placeBid(
   bidderId: string,
   listingId: string,
   amount: number,
-): Promise<{ success: boolean; error?: string; listing?: { itemId: string } }> {
+): Promise<{ success: boolean; error?: string; reason?: LocalizedError; listing?: { itemId: string } }> {
   try {
     const listing = await prisma.$transaction(async (tx) => {
       const current = await tx.marketplaceListing.findFirst({
         where: { id: listingId, guildId, status: 'ACTIVE', type: 'AUCTION' },
       });
 
-      if (!current) throw new MarketplacePurchaseError('Enchère introuvable.');
+      if (!current) throw new MarketplacePurchaseError((locale) => m.mkt_err_auction_missing({}, { locale }));
       if (current.sellerId === bidderId) {
-        throw new MarketplacePurchaseError('Vous ne pouvez pas enchérir sur votre propre annonce.');
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_own_listing_bid({}, { locale }));
       }
-      if (current.expiresAt < new Date()) throw new MarketplacePurchaseError('Cette enchère a expiré.');
+      if (current.expiresAt < new Date()) throw new MarketplacePurchaseError((locale) => m.mkt_err_auction_expired({}, { locale }));
 
       const minBid = (current.currentBid ?? current.price) + 1;
       if (amount < minBid) {
-        throw new MarketplacePurchaseError(`L'enchère minimum est de ${minBid} coins.`);
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_bid_min({ min: minBid }, { locale }));
       }
 
       // L'annonce doit être restée dans l'état qui a servi à décider. Sans cette
@@ -282,7 +285,7 @@ export async function placeBid(
         data: { currentBid: amount, bidderId },
       });
       if (claimed.count === 0) {
-        throw new MarketplacePurchaseError('Quelqu\'un vient de surenchérir : reprenez au montant affiché.');
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_outbid({}, { locale }));
       }
 
       // Débit conditionnel, comme à l'achat : un solde lu puis décrémenté sans garde peut
@@ -291,7 +294,7 @@ export async function placeBid(
         where: { guildId, userId: bidderId, balance: { gte: amount } },
         data: { balance: { decrement: amount } },
       });
-      if (debited.count === 0) throw new MarketplacePurchaseError('Fonds insuffisants.');
+      if (debited.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
       if (current.bidderId && current.currentBid) {
         await tx.rpgProfile.updateMany({
@@ -305,9 +308,7 @@ export async function placeBid(
 
     return { success: true, listing };
   } catch (error) {
-    if (error instanceof MarketplacePurchaseError) {
-      return { success: false, error: error.message };
-    }
+    if (error instanceof MarketplacePurchaseError) return marketFailure(error);
     throw error;
   }
 }
@@ -323,19 +324,19 @@ export async function cancelListing(
   guildId: string,
   userId: string,
   listingId: string,
-): Promise<{ success: boolean; error?: string; listing?: { itemId: string } }> {
+): Promise<{ success: boolean; error?: string; reason?: LocalizedError; listing?: { itemId: string } }> {
   try {
     const cancelled = await prisma.$transaction(async (tx) => {
       const listing = await tx.marketplaceListing.findFirst({
         where: { id: listingId, guildId, sellerId: userId, status: 'ACTIVE' },
       });
-      if (!listing) throw new MarketplacePurchaseError('Annonce introuvable.');
+      if (!listing) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
 
       const claimed = await tx.marketplaceListing.updateMany({
         where: { id: listingId, status: 'ACTIVE' },
         data: { status: 'CANCELLED' },
       });
-      if (claimed.count === 0) throw new MarketplacePurchaseError('Annonce introuvable.');
+      if (claimed.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
 
       if (listing.bidderId && listing.currentBid) {
         await tx.rpgProfile.updateMany({
@@ -355,9 +356,7 @@ export async function cancelListing(
 
     return { success: true, listing: cancelled };
   } catch (error) {
-    if (error instanceof MarketplacePurchaseError) {
-      return { success: false, error: error.message };
-    }
+    if (error instanceof MarketplacePurchaseError) return marketFailure(error);
     throw error;
   }
 }

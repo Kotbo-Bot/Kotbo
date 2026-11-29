@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, type Client, type ButtonInteraction, type ModalSubmitInteraction } from 'discord.js';
+import { ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, type Client, type ButtonInteraction, type ModalSubmitInteraction } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { Prisma } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
@@ -319,7 +319,6 @@ export function buildFormModal(
   for (const field of textFields) {
     const input = new TextInputBuilder()
       .setCustomId(field.id)
-      .setLabel(field.label.slice(0, 45))
       .setStyle(field.type === 'paragraph' ? TextInputStyle.Paragraph : TextInputStyle.Short)
       .setRequired(field.required);
 
@@ -327,19 +326,16 @@ export function buildFormModal(
       input.setPlaceholder(field.description.slice(0, 100));
     }
 
-    modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+    modal.addLabelComponents(new LabelBuilder().setLabel(field.label.slice(0, 45)).setTextInputComponent(input));
   }
 
   // Si aucun champ texte, ajouter un champ par défaut
   if (textFields.length === 0) {
-    modal.addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('default_response')
-          .setLabel('Votre message')
-          .setStyle(TextInputStyle.Paragraph)
-          .setRequired(true)
-      )
+    modal.addLabelComponents(
+      new LabelBuilder().setLabel('Votre message').setTextInputComponent(new TextInputBuilder()
+        .setCustomId('default_response')
+        .setStyle(TextInputStyle.Paragraph)
+        .setRequired(true))
     );
   }
 

@@ -15,8 +15,10 @@
 import { classifyFailure } from './failureKind.js';
 import { logger } from './logger.js';
 import { captureException } from '../observability/sentry.js';
+import type { BotLocale } from './i18n.js';
+import { LocalizedError } from './userFacingError.js';
 
-export { UserFacingError } from './userFacingError.js';
+export { LocalizedError, UserFacingError } from './userFacingError.js';
 
 export const GENERIC_ERROR_MESSAGE = 'Une erreur inattendue est survenue. Réessayez dans quelques instants.';
 
@@ -73,4 +75,10 @@ export function publicErrorMessage(err: unknown, fallback = GENERIC_ERROR_MESSAG
   logger.error(scope, `${fallback} (détail masqué à l'utilisateur)`, err);
   captureException(err, scope);
   return fallback;
+}
+
+/** Comme `publicErrorMessage`, en traduisant une `LocalizedError` dans `locale`. */
+export function localizedErrorMessage(err: unknown, locale: BotLocale, fallback = GENERIC_ERROR_MESSAGE, scope = 'Erreur'): string {
+  if (err instanceof LocalizedError) return err.translate(locale);
+  return publicErrorMessage(err, fallback, scope);
 }

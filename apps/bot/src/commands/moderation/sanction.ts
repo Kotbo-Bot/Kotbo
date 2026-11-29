@@ -1,4 +1,4 @@
-import type { ContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
+import type { UserContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -43,7 +43,7 @@ import { sendBanAppealNotificationDM, sendPreActionAppealDM } from '../../servic
 import * as altAccountService from '../../services/moderation/altAccountService.js';
 import { buildMemberCaseActionRow } from '../../services/moderation/memberCaseService.js';
 import { extractTrackingInfo, resolveModuleFromCommand, wrapModuleTracking } from '../../utils/moduleTracking.js';
-import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { logger } from '../../utils/logger.js';
@@ -72,9 +72,9 @@ const tableauMeta = getCommandMetadata('b1_sanction_tableau');
 const contextMeta = getCommandMetadata('b1_sanction_context');
 
 /** Décrit une option en anglais avec sa localisation française. */
-const describe = (key: Extract<keyof typeof m, `b1_sanction_${string}_opt_${string}`>) => ({
-  en: m[key]({}, { locale: 'en' }),
-  fr: m[key]({}, { locale: 'fr' }),
+const describe = (key: PlainMessageKey) => ({
+  en: plainMessage(key)({}, { locale: 'en' }),
+  fr: plainMessage(key)({}, { locale: 'fr' }),
 });
 
 const graviteChoice = (level: 0 | 1 | 2 | 3) => ({
@@ -1019,4 +1019,4 @@ async function autocomplete(interaction: AutocompleteInteraction) {
 }
 
 export const sanctionCommand = { data, execute, autocomplete } satisfies SlashCommandDefinition;
-export const sanctionContextCommand = { data: contextData, execute } satisfies ContextCommandDefinition;
+export const sanctionContextCommand = { data: contextData, execute } satisfies UserContextCommandDefinition;

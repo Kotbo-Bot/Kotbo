@@ -21,6 +21,8 @@ import {
   type SkillNode,
   type SkillNodeBonus,
 } from './rpgSkillTree.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 export type SkillUnlock = { nodeId: string; rank: number };
 
@@ -94,7 +96,7 @@ export async function getSkillTreeState(guildId: string, userId: string): Promis
     include: { skillUnlocks: { select: { nodeId: true, rank: true } } },
   });
 
-  if (!profile) throw new Error('Profil RPG introuvable.');
+  if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const rpgClass = getRpgClass(profile.className);
   const unlocks: SkillUnlock[] = profile.skillUnlocks;
@@ -141,7 +143,7 @@ export type UnlockResult = { node: SkillNode; newRank: number; remainingPoints: 
  */
 export async function unlockSkillNode(guildId: string, userId: string, nodeId: string): Promise<UnlockResult> {
   const node = getSkillNode(nodeId);
-  if (!node) throw new Error('Compétence inconnue.');
+  if (!node) throw new LocalizedError((locale) => m.rpg_err_skill_unknown({}, { locale }));
 
   return prisma.$transaction(async (tx) => {
     // Verrou avant de lire l'arbre : un respec concurrent rembourserait sinon des rangs
@@ -153,33 +155,33 @@ export async function unlockSkillNode(guildId: string, userId: string, nodeId: s
       where: { guildId_userId: { guildId, userId } },
       include: { skillUnlocks: { select: { nodeId: true, rank: true } } },
     });
-    if (!profile) throw new Error('Profil RPG introuvable.');
+    if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
     const rpgClass = getRpgClass(profile.className);
     if (!rpgClass) {
-      throw new Error(`L'arbre de compétences s'ouvre avec le choix de classe, au niveau ${SKILL_TREE_UNLOCK_LEVEL}.`);
+      throw new LocalizedError((locale) => m.rpg_err_skill_tree_locked({ level: SKILL_TREE_UNLOCK_LEVEL }, { locale }));
     }
     if (node.classId !== rpgClass.id) {
-      throw new Error(`${node.name} appartient à une autre classe.`);
+      throw new LocalizedError((locale) => m.rpg_err_skill_other_class({ skill: node.name }, { locale }));
     }
     if (profile.level < node.levelRequired) {
-      throw new Error(`${node.name} demande le niveau ${node.levelRequired}. Vous êtes niveau ${profile.level}.`);
+      throw new LocalizedError((locale) => m.rpg_err_skill_level({ skill: node.name, level: node.levelRequired, current: profile.level }, { locale }));
     }
 
     const rankByNode = new Map(profile.skillUnlocks.map((unlock) => [unlock.nodeId, unlock.rank]));
     const currentRank = rankByNode.get(node.id) ?? 0;
 
     if (currentRank >= node.maxRank) {
-      throw new Error(`${node.name} est déjà au rang maximum (${node.maxRank}).`);
+      throw new LocalizedError((locale) => m.rpg_err_skill_max({ skill: node.name, max: node.maxRank }, { locale }));
     }
     if (!requirementsMet(node, rankByNode)) {
       const missing = node.requires
         .map((id) => getSkillNode(id)?.name)
         .filter((name): name is string => Boolean(name));
-      throw new Error(`${node.name} demande d'abord : ${missing.join(', ')}.`);
+      throw new LocalizedError((locale) => m.rpg_err_skill_requires({ skill: node.name, missing: missing.join(', ') }, { locale }));
     }
     if (profile.skillPoints < node.cost) {
-      throw new Error(`Il vous faut ${node.cost} point(s) de compétence. Vous en avez ${profile.skillPoints}.`);
+      throw new LocalizedError((locale) => m.rpg_err_skill_points_short({ cost: node.cost, points: profile.skillPoints }, { locale }));
     }
 
     // Le débit est conditionné au solde dans le WHERE : deux clics simultanés ne peuvent
@@ -189,7 +191,7 @@ export async function unlockSkillNode(guildId: string, userId: string, nodeId: s
       data: { skillPoints: { decrement: node.cost } },
     });
     if (debited.count === 0) {
-      throw new Error('Points de compétence insuffisants.');
+      throw new LocalizedError((locale) => m.rpg_err_skill_points_insufficient({}, { locale }));
     }
 
     const newRank = currentRank + 1;
@@ -216,7 +218,7 @@ export async function respecSkillTree(guildId: string, userId: string): Promise<
     const profile = await tx.rpgProfile.findUnique({
       where: { guildId_userId: { guildId, userId } },
     });
-    if (!profile) throw new Error('Profil RPG introuvable.');
+    if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
     // Verrou avant de relire les nœuds : deux respec concurrents rembourseraient sinon deux fois.
     await lockRpgProfile(tx, profile.id);
@@ -226,7 +228,7 @@ export async function respecSkillTree(guildId: string, userId: string): Promise<
       select: { nodeId: true, rank: true },
     });
     if (unlocks.length === 0) {
-      throw new Error("Votre arbre de compétences est déjà vierge.");
+      throw new LocalizedError((locale) => m.rpg_err_skill_tree_empty({}, { locale }));
     }
 
     const refunded = pointsSpent(unlocks);
@@ -236,7 +238,7 @@ export async function respecSkillTree(guildId: string, userId: string): Promise<
       data: { balance: { decrement: RESPEC_COST }, skillPoints: { increment: refunded } },
     });
     if (paid.count === 0) {
-      throw new Error(`La remise à zéro coûte ${RESPEC_COST} pièces. Vous en avez ${profile.balance}.`);
+      throw new LocalizedError((locale) => m.rpg_err_respec_cost({ cost: RESPEC_COST, balance: profile.balance }, { locale }));
     }
 
     await tx.rpgSkillUnlock.deleteMany({ where: { rpgProfileId: profile.id } });

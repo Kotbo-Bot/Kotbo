@@ -1,4 +1,4 @@
-import { type Interaction, type Client, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, StringSelectMenuBuilder } from 'discord.js';
+import { type Interaction, type Client, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../utils/db.js';
 import { getCachedGuild } from '../utils/cache.js';
 import { logger } from '../utils/logger.js';
@@ -42,27 +42,25 @@ function buildSanctionReasonModal(action: string, targetUserId: string, targetUs
 
   const reasonInput = new TextInputBuilder()
     .setCustomId('reason')
-    .setLabel(gvwMessages.sfm_reason_label({ action: actionLabel }, { locale }))
     .setStyle(TextInputStyle.Paragraph)
     .setPlaceholder(gvwMessages.sfm_reason_placeholder({}, { locale }))
     .setRequired(true)
     .setMaxLength(500);
 
-  const rows: ActionRowBuilder<TextInputBuilder>[] = [];
+  const rows: LabelBuilder[] = [];
 
   if (action === 'timeout') {
     const durationInput = new TextInputBuilder()
       .setCustomId('duration')
-      .setLabel(gvwMessages.sfm_duration_label({}, { locale }))
       .setStyle(TextInputStyle.Short)
       .setPlaceholder(gvwMessages.sfm_duration_placeholder({}, { locale }))
       .setRequired(true)
       .setMaxLength(50);
-    rows.push(new ActionRowBuilder<TextInputBuilder>().addComponents(durationInput));
+    rows.push(new LabelBuilder().setLabel(gvwMessages.sfm_duration_label({}, { locale })).setTextInputComponent(durationInput));
   }
 
-  rows.push(new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput));
-  modal.addComponents(rows);
+  rows.push(new LabelBuilder().setLabel(gvwMessages.sfm_reason_label({ action: actionLabel }, { locale })).setTextInputComponent(reasonInput));
+  modal.addLabelComponents(rows);
   return modal;
 }
 
@@ -402,7 +400,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
 
     await interaction.deferUpdate();
-    
+
     const { adminResetGuildEconomy } = await import('../services/features/economyService.js');
     const { restored } = await adminResetGuildEconomy(guildId!, component);
 
@@ -1159,27 +1157,26 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
       const reasonInput = new TextInputBuilder()
         .setCustomId('excuse_reason')
-        .setLabel('Raison de votre absence')
         .setStyle(TextInputStyle.Paragraph)
         .setPlaceholder('Expliquez pourquoi vous ne pouvez pas venir...')
         .setRequired(true)
         .setMaxLength(500);
 
-      const row = new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput);
-      modal.addComponents(row);
+      const row = new LabelBuilder().setLabel('Raison de votre absence').setTextInputComponent(reasonInput);
+      modal.addLabelComponents(row);
 
       await interaction.showModal(modal);
       return;
     }
 
     try {
-      const labels: Record<string, string> = { 
-        PRESENT: 'Présent ✅', 
-        ABSENT: 'Absent ❌' 
+      const labels: Record<string, string> = {
+        PRESENT: 'Présent ✅',
+        ABSENT: 'Absent ❌'
       };
 
       await checkInMeeting(client, meetingId, staffMember.id, status);
-      
+
       let response = `✅ Votre statut pour cette réunion est désormais : **${labels[status] || status}**.`;
       if (status === 'ABSENT') {
         response += '\n⚠️ **Note :** Une absence automatique a été enregistrée dans votre dossier pour cette réunion.';
@@ -1218,12 +1215,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     const flagInput = new TextInputBuilder()
       .setCustomId('ctf_flag_input')
-      .setLabel('Flag')
       .setStyle(TextInputStyle.Short)
       .setPlaceholder('FLAG{...}')
       .setRequired(true);
 
-    modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(flagInput));
+    modal.addLabelComponents(new LabelBuilder().setLabel('Flag').setTextInputComponent(flagInput));
     await interaction.showModal(modal);
     return;
   }
@@ -1314,7 +1310,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       orderBy: { createdAt: 'desc' },
       take: 25
     });
-    
+
     const embed = new EmbedBuilder()
       .setTitle('📈 Tes Résultats de Quiz')
       .setDescription('Sélectionne un événement pour voir le détail de tes réponses.')
@@ -1380,18 +1376,14 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
   // DM guild select for /ticket open in DMs
   if (customId === 'ticket:dm_guild_select' && interaction.isStringSelectMenu()) {
     const selectedGuildId = interaction.values[0];
-    const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = await import('discord.js');
+    const { ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle } = await import('discord.js');
     const selectedGuild = client.guilds.cache.get(selectedGuildId);
     const modal = new ModalBuilder()
       .setCustomId(`modal:ticket:open:dm_direct:${selectedGuildId}`)
       .setTitle(`Ticket · ${selectedGuild?.name || 'Serveur'}`.slice(0, 45));
-    modal.addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('reason').setLabel('Sujet du ticket').setStyle(TextInputStyle.Short).setPlaceholder('Ex: Problème de rôles').setMaxLength(100).setRequired(true),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('description').setLabel('Description détaillée').setStyle(TextInputStyle.Paragraph).setPlaceholder('Décrivez votre problème...').setMaxLength(1000).setRequired(true),
-      ),
+    modal.addLabelComponents(
+      new LabelBuilder().setLabel('Sujet du ticket').setTextInputComponent(new TextInputBuilder().setCustomId('reason').setStyle(TextInputStyle.Short).setPlaceholder('Ex: Problème de rôles').setMaxLength(100).setRequired(true)),
+      new LabelBuilder().setLabel('Description détaillée').setTextInputComponent(new TextInputBuilder().setCustomId('description').setStyle(TextInputStyle.Paragraph).setPlaceholder('Décrivez votre problème...').setMaxLength(1000).setRequired(true)),
     );
     await interaction.showModal(modal);
     return;

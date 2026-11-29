@@ -81,8 +81,8 @@
     { path: 'giveaways', label: () => m.pph_page_giveaways() },
   ];
 
-  const backgroundOptions = $derived(PUBLIC_BACKGROUNDS.map((v) => ({ value: v, label: m[`pph_bg_${v}` as 'pph_bg_plain']() })));
-  const densityOptions = $derived(PUBLIC_DENSITIES.map((v) => ({ value: v, label: m[`pph_density_${v}` as 'pph_density_comfortable']() })));
+  const backgroundOptions = $derived(PUBLIC_BACKGROUNDS.map((v) => ({ value: v, label: m[`pph_bg_${v}`]() })));
+  const densityOptions = $derived(PUBLIC_DENSITIES.map((v) => ({ value: v, label: m[`pph_density_${v}`]() })));
 
   const input = 'w-full bg-surface-container rounded-lg px-3 py-2 text-sm outline-none border border-field-border focus:border-primary';
 </script>

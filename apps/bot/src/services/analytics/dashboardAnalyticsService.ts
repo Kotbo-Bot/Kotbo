@@ -73,7 +73,7 @@ export const getStaffPerformanceAnalytics = async (guildId: string, options: { s
   const performance = staffMembers.map(staff => {
     const staffSanctions = sanctions.filter(s => s.moderatorUserId === staff.userId);
     const staffReports = reports.filter(r => r.createdByUserId === staff.userId);
-    
+
     return {
       userId: staff.userId,
       username: staff.username,
@@ -442,7 +442,7 @@ export const getGrowthAndRetention = async (guildId: string, options: { days?: n
     dailyStats.reduce((sum, s) => sum + s.activeMembers, 0) / (dailyStats.length || 1)
   );
   const lastDayStats = dailyStats[dailyStats.length - 1];
-  const currentRetention = lastDayStats 
+  const currentRetention = lastDayStats
     ? Math.round((lastDayStats.activeMembers / (lastDayStats.totalMembers || 1)) * 100)
     : 0;
 
@@ -542,7 +542,7 @@ export const getGlobalInteractions = async (client: Client, guildId: string, opt
     if (log.action === 'Message envoyé') {
       if (fromStats) continue;
       const details = log.details || '';
-      
+
       // Parse mentions
       const mentionRegex = /<@!?(\d+)>/g;
       let match;

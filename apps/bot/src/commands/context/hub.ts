@@ -1,5 +1,5 @@
 import { ApplicationCommandType, ContextMenuCommandBuilder } from 'discord.js';
-import type { ContextCommandDefinition } from '../../commands.js';
+import type { MessageContextCommandDefinition, UserContextCommandDefinition } from '../../commands.js';
 import { openMessageHub, openUserHub } from '../../services/core/contextMenuHubService.js';
 import { getCommandMetadata } from '../../utils/i18n.js';
 
@@ -29,9 +29,9 @@ const messageHubData = new ContextMenuCommandBuilder()
 export const userHubContextCommand = {
   data: userHubData,
   execute: openUserHub,
-} satisfies ContextCommandDefinition;
+} satisfies UserContextCommandDefinition;
 
 export const messageHubContextCommand = {
   data: messageHubData,
   execute: openMessageHub,
-} satisfies ContextCommandDefinition;
+} satisfies MessageContextCommandDefinition;

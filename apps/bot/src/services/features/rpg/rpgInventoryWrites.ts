@@ -11,6 +11,8 @@ import type { Prisma } from '@prisma/client';
 import { parseEnchants, type EnchantStack } from './rpgEnchantments.js';
 import { equippedItemIds } from './rpgEquipment.js';
 import { countCopies, isBlankProgression } from './rpgItemInstanceService.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 /**
  * Verrouille la ligne du profil jusqu'à la fin de la transaction.
@@ -139,7 +141,7 @@ export async function takeItemInstance(tx: Prisma.TransactionClient, rpgProfileI
       select: { weaponId: true, armorId: true, accessoryId: true, accessory2Id: true, accessory3Id: true },
     });
     if (equippedItemIds(profile).includes(instance.itemId)) {
-      throw new Error(`Cet exemplaire de ${instance.item.name} est équipé : retirez-le d'abord.`);
+      throw new LocalizedError((locale) => m.rpg_err_copy_equipped({ item: instance.item.name }, { locale }));
     }
   }
 

@@ -80,15 +80,14 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const subcommand = interaction.options.getSubcommand() as string;
   const guildId = interaction.guildId;
   const locale = await getEffectiveLocale(interaction);
-  const t = (key: string, params: Record<string, unknown> = {}) => (m as unknown as Record<string, (params: object, options: { locale: typeof locale }) => string>)[key](params, { locale });
-  const errTitle = t('adm_error');
-  const notSet = `${E.error} ${t('adm_not_configured')}`;
-  const onOff = (on: boolean, detail = '') => (on ? `${E.success} ${t('adm_enabled')}${detail}` : `${E.error} ${t('adm_disabled')}`);
+  const errTitle = m.adm_error({}, { locale });
+  const notSet = `${E.error} ${m.adm_not_configured({}, { locale })}`;
+  const onOff = (on: boolean, detail = '') => (on ? `${E.success} ${m.adm_enabled({}, { locale })}${detail}` : `${E.error} ${m.adm_disabled({}, { locale })}`);
 
   if (!guildId) {
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      errorContainer(errTitle, t('adm_guild_only')),
+      errorContainer(errTitle, m.adm_guild_only({}, { locale })),
     ));
     return;
   }
@@ -109,12 +108,12 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       { flags: MessageFlags.Ephemeral },
       kotboContainer({
         color: 'info',
-        title: `${E.settings} ${t('adm_info_title')}`,
+        title: `${E.settings} ${m.adm_info_title({}, { locale })}`,
         fields: [
-          t('adm_info_subtitle'),
+          m.adm_info_subtitle({}, { locale }),
           separator({ divider: true, spacing: 'small' }),
-          `**${t('adm_info_releases_channel')}**\n${guild?.githubReleasesChannelId ? `<#${guild.githubReleasesChannelId}>` : notSet}`,
-          `**${t('adm_info_releases')}**\n${onOff(!!guild?.githubReleasesEnabled, ` (${guild?.githubRepositories.length} repos)`)}`,
+          `**${m.adm_info_releases_channel({}, { locale })}**\n${guild?.githubReleasesChannelId ? `<#${guild.githubReleasesChannelId}>` : notSet}`,
+          `**${m.adm_info_releases({}, { locale })}**\n${onOff(!!guild?.githubReleasesEnabled, ` (${guild?.githubRepositories.length} repos)`)}`,
         ],
       }),
     ));
@@ -124,14 +123,14 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     if (channel.type !== 0 && channel.type !== 5) { // 5 = GUILD_NEWS (announce channel)
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        errorContainer(errTitle, t('adm_not_text')),
+        errorContainer(errTitle, m.adm_not_text({}, { locale })),
       ));
       return;
     }
 
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      successContainer(t('adm_releases_set_title'), t('adm_releases_set_desc', { channel: channel.toString() })),
+      successContainer(m.adm_releases_set_title({}, { locale }), m.adm_releases_set_desc({ channel: channel.toString() }, { locale })),
     ));
 
     await prisma.guild.update({
@@ -150,7 +149,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     if (requestedModule && !moduleName) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        errorContainer(t('adm_unknown_module_title'), t('adm_unknown_module_desc', { module: requestedModule })),
+        errorContainer(m.adm_unknown_module_title({}, { locale }), m.adm_unknown_module_desc({ module: requestedModule }, { locale })),
       ));
       return;
     }
@@ -181,15 +180,15 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         await interaction.editReply(v2Message(
           kotboContainer({
             color: 'info',
-            title: `${E.stats} ${t('adm_global_title')}`,
+            title: `${E.stats} ${m.adm_global_title({}, { locale })}`,
             fields: [
-              t('adm_period', { days: period }),
+              m.adm_period({ days: period }, { locale }),
               separator({ divider: true, spacing: 'small' }),
-              `**${t('adm_global_servers')}**\n${guildCount}`,
-              `**${t('adm_global_users')}**\n${userCount}`,
-              `**${t('adm_global_sanctions')}**\n${activeSanctions}`,
+              `**${m.adm_global_servers({}, { locale })}**\n${guildCount}`,
+              `**${m.adm_global_users({}, { locale })}**\n${userCount}`,
+              `**${m.adm_global_sanctions({}, { locale })}**\n${activeSanctions}`,
               `**Uptime**\n${uptimeHours}h ${uptimeMinutes}m ${uptimeSeconds}s`,
-              `**${t('adm_global_memory')}**\n${memoryMB} MB`,
+              `**${m.adm_global_memory({}, { locale })}**\n${memoryMB} MB`,
             ],
           }),
         ));
@@ -197,15 +196,15 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         const summary = await getModuleStatsSummary({ guildId, periodDays: period });
 
         const lines = summary.topModules.slice(0, 10).map((mod, i) =>
-          `**${i + 1}. ${mod.moduleName}**\n${t('adm_modules_line', { usage: mod.totalUsage, ms: Math.round(mod.avgExecutionTimeMs), errors: Math.round(mod.errorRate) })}`
+          `**${i + 1}. ${mod.moduleName}**\n${m.adm_modules_line({ usage: mod.totalUsage, ms: Math.round(mod.avgExecutionTimeMs), errors: Math.round(mod.errorRate) }, { locale })}`
         );
 
         await interaction.editReply(v2Message(
           kotboContainer({
             color: 'info',
-            title: `${E.stats} ${t('adm_modules_title')}`,
+            title: `${E.stats} ${m.adm_modules_title({}, { locale })}`,
             fields: [
-              t('adm_period_top', { days: period }),
+              m.adm_period_top({ days: period }, { locale }),
               separator({ divider: true, spacing: 'small' }),
               ...lines,
             ],
@@ -223,9 +222,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         await interaction.editReply(v2Message(
           kotboContainer({
             color: 'info',
-            title: `${E.stats} ${t('adm_activation_title')}`,
+            title: `${E.stats} ${m.adm_activation_title({}, { locale })}`,
             fields: [
-              `${E.success} ${t('adm_activation_summary', { enabled: enabledCount })} | ${E.error} ${t('adm_activation_summary_off', { disabled: disabledCount })}`,
+              `${E.success} ${m.adm_activation_summary({ enabled: enabledCount }, { locale })} | ${E.error} ${m.adm_activation_summary_off({ disabled: disabledCount }, { locale })}`,
               separator({ divider: true, spacing: 'small' }),
               ...lines,
             ],
@@ -256,9 +255,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         await interaction.editReply(v2Message(
           kotboContainer({
             color: 'info',
-            title: `${E.stats} ${t('adm_usage_title')}`,
+            title: `${E.stats} ${m.adm_usage_title({}, { locale })}`,
             fields: [
-              `${t('adm_period', { days: period })}${moduleName ? t('adm_period_module', { module: moduleName }) : ''}`,
+              `${m.adm_period({ days: period }, { locale })}${moduleName ? m.adm_period_module({ module: moduleName }, { locale }) : ''}`,
               separator({ divider: true, spacing: 'small' }),
               ...lines,
             ],
@@ -283,15 +282,15 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           .slice(0, 15);
 
         const lines = sorted.map((mod, i) =>
-          `**${i + 1}. ${mod.moduleName}**\n${t('adm_performance_line', { runs: mod.totalExecutions, ms: Math.round(mod.avgExecutionTimeMs), errors: Math.round(mod.errorRate) })}`
+          `**${i + 1}. ${mod.moduleName}**\n${m.adm_performance_line({ runs: mod.totalExecutions, ms: Math.round(mod.avgExecutionTimeMs), errors: Math.round(mod.errorRate) }, { locale })}`
         );
 
         await interaction.editReply(v2Message(
           kotboContainer({
             color: 'info',
-            title: `${E.stats} ${t('adm_performance_title')}`,
+            title: `${E.stats} ${m.adm_performance_title({}, { locale })}`,
             fields: [
-              `${t('adm_period', { days: period })}${moduleName ? t('adm_period_module', { module: moduleName }) : ''}`,
+              `${m.adm_period({ days: period }, { locale })}${moduleName ? m.adm_period_module({ module: moduleName }, { locale }) : ''}`,
               separator({ divider: true, spacing: 'small' }),
               ...lines,
             ],
@@ -301,7 +300,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     } catch (err) {
       logger.error('AdminCommand', 'Error fetching stats:', err);
       await interaction.editReply(v2Message(
-        errorContainer(errTitle, t('adm_stats_failed')),
+        errorContainer(errTitle, m.adm_stats_failed({}, { locale })),
       ));
     }
   } else if (subcommand === 'rescan-stats') {
@@ -315,14 +314,14 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
       await interaction.editReply(v2Message(
         successContainer(
-          t('adm_rescan_title'),
-          t('adm_rescan_desc', { arrow: E.arrow, forced: force ? t('adm_rescan_forced_yes') : t('adm_rescan_forced_no') }),
+          m.adm_rescan_title({}, { locale }),
+          m.adm_rescan_desc({ arrow: E.arrow, forced: force ? m.adm_rescan_forced_yes({}, { locale }) : m.adm_rescan_forced_no({}, { locale }) }, { locale }),
         ),
       ));
     } catch (err) {
       console.error('Error starting historical scraping from admin:', err);
       await interaction.editReply(v2Message(
-        errorContainer(errTitle, t('adm_rescan_failed', { error: publicErrorMessage(err) })),
+        errorContainer(errTitle, m.adm_rescan_failed({ error: publicErrorMessage(err) }, { locale })),
       ));
     }
   }

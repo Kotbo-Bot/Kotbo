@@ -4,7 +4,7 @@ import { work, getOrCreateEconomyConfig } from '../../services/features/economyS
 import { errorEmbed, COLORS } from '../../utils/embeds.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { localizedErrorMessage } from '../../utils/publicError.js';
 
 const meta = getCommandMetadata('b5_work');
 
@@ -42,7 +42,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     }
 
     const workMessageKey = WORK_MESSAGE_KEYS[Math.floor(Math.random() * WORK_MESSAGE_KEYS.length)]!;
-    const workMessage = (m as unknown as Record<string, (args: object, opts: { locale: 'fr' | 'en' }) => string>)[workMessageKey]({}, { locale });
+    const workMessage = m[workMessageKey]({}, { locale });
 
     const embed = new EmbedBuilder()
       .setTitle(m.b5_work_done_title({}, { locale }))
@@ -61,7 +61,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.reply({ embeds: [embed] });
   } catch (err: unknown) {
     await interaction.reply({
-      embeds: [errorEmbed(m.b5_err_title({}, { locale }), publicErrorMessage(err, m.b5_work_error({}, { locale })))],
+      embeds: [errorEmbed(m.b5_err_title({}, { locale }), localizedErrorMessage(err, locale, m.b5_work_error({}, { locale })))],
       flags: [MessageFlags.Ephemeral]
     });
   }

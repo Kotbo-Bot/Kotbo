@@ -32,7 +32,7 @@ import prisma from '../utils/db.js';
 import { COLORS } from '../utils/embeds.js';
 import { acknowledgeInteraction, renderPanelTarget } from '../utils/interactionResponses.js';
 import { publicErrorMessage } from '../utils/publicError.js';
-import { resolveGuildLocale, type BotLocale } from '../utils/i18n.js';
+import { resolveGuildLocale, type BotLocale, plainMessage, isPlainMessageKey } from '../utils/i18n.js';
 import * as m from '../lib/paraglide/messages.js';
 import { computeSetupJourney, type SetupStep } from '../services/core/setupJourney.js';
 import { setDashboardModuleStatus } from '../services/core/moduleActivationService.js';
@@ -43,8 +43,6 @@ import { honeypotChannelName, provisionHoneypotChannel } from '../services/moder
 import { dashboardUrl } from '../services/core/adminLifecycleService.js';
 
 type Row = ActionRowBuilder<MessageActionRowComponentBuilder>;
-type Msg = (params: Record<string, never>, options: { locale: BotLocale }) => string;
-
 const STEP_EMOJI: Record<string, string> = {
   logs: '📜',
   'moderator-role': '🛡️',
@@ -77,9 +75,8 @@ const GUILD_FIELD: Record<string, 'logChannelId' | 'moderatorRoleId' | 'sanction
 
 const SECURITY_TOOLS = ['jail', 'honeypot', 'shield', 'captcha', 'scam', 'spam'] as const;
 
-function text(key: string, locale: BotLocale, params: Record<string, unknown> = {}): string {
-  const fn = (m as unknown as Record<string, Msg>)[key];
-  return fn ? fn(params as Record<string, never>, { locale }) : key;
+function text(key: string, locale: BotLocale): string {
+  return isPlainMessageKey(key) ? plainMessage(key)({}, { locale }) : key;
 }
 
 function stepLabel(key: string, locale: BotLocale): string {

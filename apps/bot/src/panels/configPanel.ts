@@ -5,6 +5,7 @@ import {
   EmbedBuilder,
   StringSelectMenuBuilder,
   ModalBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
   type Client,
@@ -272,22 +273,12 @@ export function buildAddFeedModal(): ModalBuilder {
   return new ModalBuilder()
     .setCustomId('modal:feed:add')
     .setTitle('➕ Ajouter un flux RSS')
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('feed_name').setLabel('Nom du flux').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('feed_url').setLabel('URL du flux RSS').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(500),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('feed_category').setLabel('Catégorie (ex: Actualité Tech Générale (France), Cybersécurité & Open Source...)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(50).setPlaceholder('Général'),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('feed_lang').setLabel('Langue source (ex: fr, en) · Traduction cible (ex: FR)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(10).setPlaceholder('ex: en → FR pour auto-traduire'),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId('feed_autopublish').setLabel('Auto-publier sans validation ? (oui/non)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(3).setPlaceholder('non'),
-      ),
+    .addLabelComponents(
+      new LabelBuilder().setLabel('Nom du flux').setTextInputComponent(new TextInputBuilder().setCustomId('feed_name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100)),
+      new LabelBuilder().setLabel('URL du flux RSS').setTextInputComponent(new TextInputBuilder().setCustomId('feed_url').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(500)),
+      new LabelBuilder().setLabel('Catégorie').setDescription('Ex : Actualité Tech Générale (France), Cybersécurité & Open Source...').setTextInputComponent(new TextInputBuilder().setCustomId('feed_category').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(50).setPlaceholder('Général')),
+      new LabelBuilder().setLabel('Langue source').setDescription('Ex : fr, en · Traduction cible : FR').setTextInputComponent(new TextInputBuilder().setCustomId('feed_lang').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(10).setPlaceholder('ex: en → FR pour auto-traduire')),
+      new LabelBuilder().setLabel('Auto-publier sans validation ? (oui/non)').setTextInputComponent(new TextInputBuilder().setCustomId('feed_autopublish').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(3).setPlaceholder('non')),
     );
 }
 
@@ -364,13 +355,9 @@ export function buildDigestModal(guild?: { digestTime?: string | null, digestCus
   return new ModalBuilder()
     .setCustomId('modal:digest:config')
     .setTitle('📅 Paramètres du digest')
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId("digest_time").setLabel("Heure d'envoi (HH:MM)").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(5).setValue(guild?.digestTime ?? "08:00"),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId("digest_text").setLabel("Texte d'introduction (optionnel)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500).setValue(guild?.digestCustomText ?? ""),
-      ),
+    .addLabelComponents(
+      new LabelBuilder().setLabel("Heure d'envoi (HH:MM)").setTextInputComponent(new TextInputBuilder().setCustomId("digest_time").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(5).setValue(guild?.digestTime ?? "08:00")),
+      new LabelBuilder().setLabel("Texte d'introduction (optionnel)").setTextInputComponent(new TextInputBuilder().setCustomId("digest_text").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500).setValue(guild?.digestCustomText ?? "")),
     );
 }
 
@@ -504,14 +491,11 @@ export function buildKeywordModal(
   return new ModalBuilder()
     .setCustomId(customId)
     .setTitle(truncate(title, 45))
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('keywords_input')
-          .setLabel('Nouveau(x) mot(s) (séparés par ",")')
-          .setStyle(TextInputStyle.Paragraph)
-          .setRequired(true)
-          .setPlaceholder('ex: appel, iphone, ios\n\n(Ceux-ci seront ajoutés à la liste existante)'),
-      ),
+    .addLabelComponents(
+      new LabelBuilder().setLabel('Nouveau(x) mot(s) (séparés par ",")').setTextInputComponent(new TextInputBuilder()
+        .setCustomId('keywords_input')
+        .setStyle(TextInputStyle.Paragraph)
+        .setRequired(true)
+        .setPlaceholder('ex: appel, iphone, ios\n\n(Ceux-ci seront ajoutés à la liste existante)')),
     );
 }

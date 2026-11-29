@@ -15,7 +15,7 @@ function parseWeightedResponses(response: string | null): WeightedMessage[] | nu
   try {
     const parsed = JSON.parse(response);
     if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].message !== undefined) {
-      return parsed.filter((m: WeightedMessage) => m.message && m.weight > 0) as WeightedMessage[];
+      return parsed.filter((m) => m.message && m.weight > 0) as WeightedMessage[];
     }
   } catch {}
   return null;
@@ -401,7 +401,7 @@ export async function handleAutoResponse(message: Message) {
 
                   const cleanContent = rawName.substring(0, 40);
                   let threadName = '';
-                  
+
                   if (typeof actions.createThread === 'string') {
                     threadName = actions.createThread
                       .replace(/{user}/g, authorName)

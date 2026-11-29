@@ -8,7 +8,7 @@ import {
   TextChannel,
   type Message
 } from 'discord.js';
-import type { ContextCommandDefinition } from '../../commands.js';
+import type { MessageContextCommandDefinition } from '../../commands.js';
 import prisma from '../../utils/db.js';
 import { successEmbed, errorEmbed } from '../../utils/embeds.js';
 import { generateTranscriptFromMessages } from '../../services/features/transcriptService.js';
@@ -198,5 +198,5 @@ async function executeContext(interaction: MessageContextMenuCommandInteraction)
   }
 }
 
-export const messageTranscriptFromContextCommand = { data: fromData, execute: executeFrom } satisfies ContextCommandDefinition;
-export const messageTranscriptContextCommand = { data: contextData, execute: executeContext } satisfies ContextCommandDefinition;
+export const messageTranscriptFromContextCommand = { data: fromData, execute: executeFrom } satisfies MessageContextCommandDefinition;
+export const messageTranscriptContextCommand = { data: contextData, execute: executeContext } satisfies MessageContextCommandDefinition;

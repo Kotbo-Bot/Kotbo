@@ -1,6 +1,6 @@
 <script module>
   import { MODULE_CATEGORIES, getModuleDefinition } from '@kotbo/contracts';
-  import { m } from '../../i18n';
+  import { m, dynamicMessage } from '../../i18n';
   import { moduleName } from '../../moduleLabels';
 
   /**
@@ -22,8 +22,7 @@
   }
 
   export function categoryLabel(id: string): string {
-    const label = (m as Record<string, unknown>)[`mgmt_cat_${id}`] as (() => string) | undefined;
-    return label?.() ?? m.mgmt_cat_other();
+    return dynamicMessage(`mgmt_cat_${id}`) ?? m.mgmt_cat_other();
   }
 
   export const categoryIcons: Record<string, string> = Object.fromEntries(

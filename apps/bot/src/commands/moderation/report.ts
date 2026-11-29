@@ -3,14 +3,14 @@ import {
   ContextMenuCommandBuilder,
   ApplicationCommandType,
   ModalBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
-  ActionRowBuilder,
   MessageFlags,
   type ChatInputCommandInteraction,
   type MessageContextMenuCommandInteraction,
 } from 'discord.js';
-import type { SlashCommandDefinition, ContextCommandDefinition } from '../../commands.js';
+import type { SlashCommandDefinition, MessageContextCommandDefinition } from '../../commands.js';
 import { successEmbed, errorEmbed } from '../../utils/embeds.js';
 import { createMemberReport, type CreateReportResult } from '../../services/moderation/reportService.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
@@ -92,23 +92,20 @@ async function executeContext(interaction: MessageContextMenuCommandInteraction)
   const modal = new ModalBuilder()
     .setCustomId(`report_modal:${message.author.id}:${message.channelId}:${message.id}`)
     .setTitle(m.b2_report_modal_title({}, { locale }))
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('reason')
-          .setLabel(m.b2_report_modal_label({}, { locale }))
-          .setStyle(TextInputStyle.Paragraph)
-          .setMaxLength(1000)
-          .setRequired(true)
-          .setPlaceholder(m.b2_report_modal_placeholder({}, { locale }))
-      )
+    .addLabelComponents(
+      new LabelBuilder().setLabel(m.b2_report_modal_label({}, { locale })).setTextInputComponent(new TextInputBuilder()
+        .setCustomId('reason')
+        .setStyle(TextInputStyle.Paragraph)
+        .setMaxLength(1000)
+        .setRequired(true)
+        .setPlaceholder(m.b2_report_modal_placeholder({}, { locale })))
     );
 
   await interaction.showModal(modal);
 }
 
 export const reportCommand: SlashCommandDefinition = { data, execute: executeSlash };
-export const reportMessageContextCommand: ContextCommandDefinition = {
+export const reportMessageContextCommand: MessageContextCommandDefinition = {
   data: contextData,
   execute: executeContext,
 };

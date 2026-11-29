@@ -1,5 +1,5 @@
 import type { SlashCommandDefinition } from '../../commands.js';
-import { ActionRowBuilder, SlashCommandBuilder, type ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags, TextChannel, Role, User, type GuildMember, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
+import { ActionRowBuilder, SlashCommandBuilder, type ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags, TextChannel, Role, User, type GuildMember, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { canManageTicket, findActiveTicketBlacklist, renameTicketChannel, renameChannelToOpen, closeTicket, logTicketEvent, ticketBlacklistMessage, applyTicketLockState } from '../../services/features/ticketService.js';
 import {
@@ -784,7 +784,6 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
 
   const reasonInput = new TextInputBuilder()
     .setCustomId('reason')
-    .setLabel(m.c7_ticket_open_modal_reason_label({}, { locale }))
     .setStyle(TextInputStyle.Short)
     .setPlaceholder(m.c7_ticket_open_modal_reason_placeholder({}, { locale }))
     .setMaxLength(100)
@@ -792,15 +791,14 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
 
   const descInput = new TextInputBuilder()
     .setCustomId('description')
-    .setLabel(m.c7_ticket_open_modal_desc_label({}, { locale }))
     .setStyle(TextInputStyle.Paragraph)
     .setPlaceholder(m.c7_ticket_open_modal_desc_placeholder({}, { locale }))
     .setMaxLength(1000)
     .setRequired(true);
 
-  modal.addComponents(
-    new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(descInput),
+  modal.addLabelComponents(
+    new LabelBuilder().setLabel(m.c7_ticket_open_modal_reason_label({}, { locale })).setTextInputComponent(reasonInput),
+    new LabelBuilder().setLabel(m.c7_ticket_open_modal_desc_label({}, { locale })).setTextInputComponent(descInput),
   );
 
   await interaction.showModal(modal);

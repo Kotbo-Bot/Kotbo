@@ -5,7 +5,7 @@ import {
   PermissionFlagsBits,
   EmbedBuilder,
   MessageFlags,
-  type Guild,
+  Guild,
 } from 'discord.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import prisma from '../../utils/db.js';
@@ -283,7 +283,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
       });
 
       const embed = new EmbedBuilder()
-        .setColor(role?.color ?? COLORS_RAW.primary)
+        .setColor(role?.colors.primaryColor ?? COLORS_RAW.primary)
         .setTitle(m.c4_clan_info_title({ name: clan.name }, { locale }))
         .setDescription(clan.description || m.c4_clan_no_description({}, { locale }))
         .addFields(

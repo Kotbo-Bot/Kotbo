@@ -1,8 +1,8 @@
-import type { ContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
+import type { UserContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
 import {
-  ActionRowBuilder,
   ContextMenuCommandBuilder,
   ModalBuilder,
+  LabelBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
   TextInputBuilder,
@@ -75,14 +75,13 @@ export async function showModeratorNoteModal(
 
     const noteInput = new TextInputBuilder()
       .setCustomId('note_content')
-      .setLabel('Note Modérateur')
       .setStyle(TextInputStyle.Paragraph)
       .setPlaceholder('Ajoutez des informations importantes sur ce membre...')
       .setValue(currentNote)
       .setRequired(false)
       .setMaxLength(1000);
 
-    modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(noteInput));
+    modal.addLabelComponents(new LabelBuilder().setLabel('Note Modérateur').setTextInputComponent(noteInput));
 
     await interaction.showModal(modal);
   } catch (error) {
@@ -101,4 +100,4 @@ function truncate(str: string, n: number) {
 }
 
 export const noteCommand = { data, execute } satisfies SlashCommandDefinition;
-export const noteContextCommand = { data: contextData, execute } satisfies ContextCommandDefinition;
+export const noteContextCommand = { data: contextData, execute } satisfies UserContextCommandDefinition;
