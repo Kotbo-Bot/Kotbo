@@ -162,7 +162,8 @@ const SCOPED_PATH_PREFIXES = [
   '/api/shop-admin/',
   '/api/site/collab/',
 ];
-const SNOWFLAKE_SEGMENT = /\d{17,20}/g;
+// Seuls ces emplacements désignent un serveur : ailleurs, un identifiant Discord est un membre, un salon ou un rôle.
+const GUILD_ID_IN_PATH = /\/(?:guilds|servers|sources|owned|site-admin|shop-admin|site\/collab)\/(\d{17,20})/g;
 
 /**
  * Filtre d'une requête reçue sur un domaine perso. Renvoie la réponse de refus,
@@ -181,7 +182,7 @@ export function customDomainGate(entry: Pick<CustomDomainEntry, 'guildId'>, rawP
   }
   const allowed = SCOPED_PATHS.has(pathname) || SCOPED_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   if (!allowed) return Response.json({ error: 'Non disponible sur ce domaine' }, { status: 404 });
-  for (const id of pathname.match(SNOWFLAKE_SEGMENT) ?? []) {
+  for (const [, id] of pathname.matchAll(GUILD_ID_IN_PATH)) {
     if (id !== entry.guildId) return Response.json({ error: 'Serveur non accessible depuis ce domaine' }, { status: 403 });
   }
   return null;

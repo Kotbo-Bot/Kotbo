@@ -55,8 +55,24 @@ describe('domaine du dashboard perso', () => {
       }
     });
 
+    test('laisse passer les identifiants de membres, salons et rôles', () => {
+      for (const ok of [`/api/dashboard/guilds/${own}/analytics/members/${other}`, `/api/dashboard/guilds/${own}/analytics/channels/${other}`, `/api/dashboard/users/${other}/profile`]) {
+        expect(gate(ok)).toBeNull();
+      }
+    });
+
     test('refuse tout autre serveur, même encodé ou mêlé à son serveur', () => {
-      for (const bad of [`/api/dashboard/guilds/${other}/settings`, `/api/dashboard/guilds/${own}/x/${other}`, `/api/site-admin/${other}`, `/api/dashboard/guilds/%32${other.slice(1)}/x`]) {
+      for (const bad of [
+        `/api/dashboard/guilds/${other}/settings`,
+        `/api/dashboard/guilds/${own}/analytics/servers/${other}`,
+        `/api/dashboard/guilds/${own}/emoji-bans/sources/${other}`,
+        `/api/dashboard/guilds/${own}/billing/network/guilds/${other}`,
+        `/api/dashboard/billing/owned/${other}/portal`,
+        `/api/site-admin/${other}`,
+        `/api/shop-admin/${other}/offers`,
+        `/api/site/collab/${other}/page`,
+        `/api/dashboard/guilds/%32${other.slice(1)}/x`,
+      ]) {
         expect(gate(bad)?.status).toBe(403);
       }
     });
