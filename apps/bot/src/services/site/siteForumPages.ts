@@ -153,10 +153,10 @@ function solvedPill(o: { locale: SiteLocale }): string {
   return `<span class="pill pill-ok">${siteIconSvg('check', 12)} ${esc(m.site_forum_solved({}, o))}</span>`;
 }
 
-export async function renderForumTopics(ctx: BlockContext, category: SiteForumCategory, page: number): Promise<string> {
+export async function renderForumTopics(ctx: BlockContext, category: SiteForumCategory, page: number): Promise<{ html: string; pages: number }> {
   const o = { locale: ctx.locale };
   const { topics, pages } = await listForumTopics(category.id, page);
-  if (topics.length === 0) return emptyState(m.site_forum_no_topics({}, o));
+  if (topics.length === 0) return { html: emptyState(m.site_forum_no_topics({}, o)), pages };
   const base = `${ctx.basePath}/forum/${category.slug}`;
   const ids = [...new Set(topics.flatMap((t) => [t.authorId, t.lastPostBy].filter((id): id is string => Boolean(id))))];
   const [people, hidden] = await Promise.all([getMemberIdentities(ctx.client, ctx.site.guildId, ids), hiddenAuthors(ctx.site.guildId, ids)]);
@@ -173,7 +173,7 @@ export async function renderForumTopics(ctx: BlockContext, category: SiteForumCa
 </li>`,
     )
     .join('');
-  return `<ul class="forum-topics">${rows}</ul>${pager(base, page, pages, o)}`;
+  return { html: `<ul class="forum-topics">${rows}</ul>${pager(base, page, pages, o)}`, pages };
 }
 
 export async function forumCategoryPage(ctx: BlockContext, slug: string, page: number): Promise<ForumPage | null> {
@@ -190,14 +190,16 @@ export async function forumCategoryPage(ctx: BlockContext, slug: string, page: n
     <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">${esc(m.site_forum_publish({}, o))}</button></div>
   </form>
 </details>`;
+  const topics = await renderForumTopics(ctx, category, page);
   return {
     title: category.name,
     lead: category.description || undefined,
     description: category.description || undefined,
-    main: `<div class="forum-toolbar">${form}</div><div${attrs({ 'data-forum-live': category.id, 'data-forum-kind': 'topics', 'data-page': page })}>${await renderForumTopics(ctx, category, page)}</div>`,
+    main: `<div class="forum-toolbar">${form}</div><div${attrs({ 'data-forum-live': category.id, 'data-forum-kind': 'topics', 'data-page': page })}>${topics.html}</div>`,
     path: page > 1 ? `${base}?page=${page}` : base,
     breadcrumbs: [{ label: m.site_home({}, o), href: ctx.basePath }, { label: m.site_forum_title({}, o), href: `${ctx.basePath}/forum` }, { label: category.name }],
-    noindex: page > 1 || !isForumCategoryIndexable(ctx.guild, category),
+    // Un numéro de page hors limites ne montre rien : il ne s’indexe pas.
+    noindex: page > topics.pages || !isForumCategoryIndexable(ctx.guild, category),
   };
 }
 
@@ -326,7 +328,8 @@ export async function forumTopicPage(
     listRelatedTopics(category.id, topic.id),
     page === 1 ? listForumPosts(topic.id, 1) : Promise.resolve(null),
   ]);
-  const indexable = isForumCategoryIndexable(ctx.guild, category) && page === 1 && (firstPage?.posts.length ?? 0) > 0;
+  // La page 1 peut être vide (messages supprimés), les suivantes seulement si elles dépassent le total.
+  const indexable = isForumCategoryIndexable(ctx.guild, category) && page <= posts.pages && firstPage?.posts.length !== 0;
 
   // Description et balisage, à partir de la première page seulement.
   let description: string | undefined;
