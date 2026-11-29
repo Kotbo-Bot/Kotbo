@@ -138,7 +138,7 @@
       <span>{m.wb_profiles_sensitive_label()} <span class="block text-2xs text-on-surface-variant">{m.wb_profiles_sensitive_hint()}</span></span>
     </label>
     <div class="mt-2 flex justify-end">
-      <button class="btn btn-primary"disabled={busy || !text.trim()} onclick={addQuickNote}>{m.wb_panel_save()}</button>
+      <button class="btn btn-primary" disabled={busy || !text.trim()} onclick={addQuickNote}>{m.wb_panel_save()}</button>
     </div>
   </div>
   {:else if !canWrite}
