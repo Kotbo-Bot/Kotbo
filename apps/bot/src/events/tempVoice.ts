@@ -22,6 +22,7 @@ import {
   ButtonStyle,
   Interaction,
   ModalBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
   PermissionFlagsBits,
@@ -4660,16 +4661,13 @@ function textModal(customId: string, title: string, label: string, placeholder: 
   return new ModalBuilder()
     .setCustomId(customId)
     .setTitle(title)
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('value')
-          .setLabel(label)
-          .setStyle(TextInputStyle.Short)
-          .setPlaceholder(placeholder)
-          .setMaxLength(maxLength)
-          .setRequired(true),
-      ),
+    .addLabelComponents(
+      new LabelBuilder().setLabel(label).setTextInputComponent(new TextInputBuilder()
+        .setCustomId('value')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder(placeholder)
+        .setMaxLength(maxLength)
+        .setRequired(true)),
     );
 }
 

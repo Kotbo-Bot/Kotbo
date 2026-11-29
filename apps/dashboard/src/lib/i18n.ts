@@ -16,5 +16,13 @@ export function dateLocale(): string {
   return getLocale() === 'fr' ? 'fr-FR' : 'en-GB';
 }
 
+/** Message sans paramètre dont la clé n'est connue qu'à l'exécution ; `undefined` si elle n'existe pas. */
+export function dynamicMessage(key: string): string | undefined {
+  if (!Object.hasOwn(m, key)) return undefined;
+  const messages: object = m;
+  const message: unknown = Reflect.get(messages, key);
+  return typeof message === 'function' ? String(message()) : undefined;
+}
+
 export { m, getLocale, locales, baseLocale };
 export type { Locale };

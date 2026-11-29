@@ -1,6 +1,6 @@
 import {
-  ActionRowBuilder,
   ModalBuilder,
+  LabelBuilder,
   PermissionFlagsBits,
   TextInputBuilder,
   TextInputStyle,
@@ -912,14 +912,13 @@ export function buildActionModal(action: ContextAction, targetRef: string): Moda
   for (const field of action.modal.fields) {
     const input = new TextInputBuilder()
       .setCustomId(field.id)
-      .setLabel(truncate(field.label, 45))
       .setStyle(field.style)
       .setRequired(field.required ?? true);
 
     if (field.placeholder) input.setPlaceholder(field.placeholder);
     if (field.maxLength) input.setMaxLength(field.maxLength);
 
-    modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+    modal.addLabelComponents(new LabelBuilder().setLabel(truncate(field.label, 45)).setTextInputComponent(input));
   }
 
   return modal;

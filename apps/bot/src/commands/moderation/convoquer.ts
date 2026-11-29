@@ -6,24 +6,19 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from 'discord.js';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
-import * as m from '../../lib/paraglide/messages.js';
 import { EXPIRY_ACTIONS, type ExpiryAction } from '../../services/moderation/convocationRules.js';
 
 const meta = getCommandMetadata('b1_convoc');
 
-type ConvocKey =
-  | `b1_convoc_opt_${'membre' | 'raison' | 'delai' | 'expiration' | 'salon_attente'}`
-  | `b1_convoc_expiry_${Lowercase<ExpiryAction>}`;
-
-const localized = (key: ConvocKey) => ({
-  en: m[key]({}, { locale: 'en' }),
-  fr: m[key]({}, { locale: 'fr' }),
+const localized = (key: PlainMessageKey) => ({
+  en: plainMessage(key)({}, { locale: 'en' }),
+  fr: plainMessage(key)({}, { locale: 'fr' }),
 });
 
 const expiryChoice = (action: ExpiryAction) => {
-  const label = localized(`b1_convoc_expiry_${action.toLowerCase() as Lowercase<ExpiryAction>}`);
+  const label = localized(`b1_convoc_expiry_${action.toLowerCase() as Lowercase<typeof action>}`);
   return { name: label.en, name_localizations: { fr: label.fr }, value: action };
 };
 

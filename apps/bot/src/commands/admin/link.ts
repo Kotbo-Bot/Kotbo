@@ -7,7 +7,7 @@ import {
   EmbedBuilder,
 } from 'discord.js';
 import { COLORS, successEmbed, errorEmbed } from '../../utils/embeds.js';
-import { getEffectiveLocale, localized, localizedChoice, type BotLocale } from '../../utils/i18n.js';
+import { getEffectiveLocale, localized, localizedChoice, type BotLocale, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import {
   createLinkInvite,
@@ -28,7 +28,7 @@ import { isGuildActivated } from '../../utils/activation.js';
 import { isLinkGuestGuild } from '../../services/features/channelLinkGuestService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../../services/analytics/inviteService.js';
 
-const MODE_KEYS = {
+const MODE_KEYS: Record<LinkMemberMode, PlainMessageKey> = {
   BOTH: 'lnk_choice_both',
   SEND_ONLY: 'lnk_choice_send_only',
   RECEIVE_ONLY: 'lnk_choice_receive_only',
@@ -311,7 +311,7 @@ async function handleInvite(interaction: ChatInputCommandInteraction, locale: Bo
     }
   }
 
-  const modeLabel = m[MODE_KEYS[memberMode]]({}, { locale });
+  const modeLabel = plainMessage(MODE_KEYS[memberMode])({}, { locale });
   const description = [
     m.lnk_invite_code({ code: invite.code }, { locale }),
     m.lnk_invite_channel({ channel: `<#${channel.id}>` }, { locale }),

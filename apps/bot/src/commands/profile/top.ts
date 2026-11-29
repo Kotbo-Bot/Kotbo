@@ -17,8 +17,8 @@ import { publicErrorMessage } from '../../utils/publicError.js';
 const meta = getCommandMetadata('c5_top');
 
 const choice = (key: 'argent' | 'rpg' | 'items' | 'monstres' | 'peche') => ({
-  name: m[`c5_top_choice_${key}` as const]({}, { locale: 'en' }),
-  name_localizations: { fr: m[`c5_top_choice_${key}` as const]({}, { locale: 'fr' }) },
+  name: m[`c5_top_choice_${key}`]({}, { locale: 'en' }),
+  name_localizations: { fr: m[`c5_top_choice_${key}`]({}, { locale: 'fr' }) },
   value: key,
 });
 

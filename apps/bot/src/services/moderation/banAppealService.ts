@@ -17,6 +17,7 @@ import {
   EmbedBuilder,
   MessageFlags,
   ModalBuilder,
+  LabelBuilder,
   PermissionFlagsBits,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
@@ -1559,19 +1560,23 @@ export async function handleAppealButton(client: Client, customId: string, inter
     .setCustomId('appeal_input')
     .setStyle(TextInputStyle.Paragraph)
     .setMaxLength(1000);
+  const label = new LabelBuilder().setTextInputComponent(input);
 
   if (action === 'info') {
-    input.setLabel('Question à poser au membre').setRequired(true).setPlaceholder('Ex: Peux-tu préciser ce qui s\'est passé le soir du ban ?');
+    label.setLabel('Question à poser au membre');
+    input.setRequired(true).setPlaceholder('Ex: Peux-tu préciser ce qui s\'est passé le soir du ban ?');
   } else if (action === 'accept') {
-    input.setLabel('Note (optionnelle)').setRequired(false).setPlaceholder('Visible par le membre dans le DM de verdict.');
+    label.setLabel('Note (optionnelle)');
+    input.setRequired(false).setPlaceholder('Visible par le membre dans le DM de verdict.');
   } else {
-    input.setLabel('Raison du refus').setRequired(true).setPlaceholder('Communiquée au membre par DM.');
+    label.setLabel('Raison du refus');
+    input.setRequired(true).setPlaceholder('Communiquée au membre par DM.');
   }
 
   const modal = new ModalBuilder()
     .setCustomId(`appeal_modal:${action}:${appealId}`)
     .setTitle(title.slice(0, 45))
-    .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+    .addLabelComponents(label);
 
   await interaction.showModal(modal);
 }

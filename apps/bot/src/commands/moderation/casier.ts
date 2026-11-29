@@ -1,4 +1,4 @@
-import type { ContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
+import type { UserContextCommandDefinition, SlashCommandDefinition } from '../../commands.js';
 import {
   MessageFlags,
   PermissionFlagsBits,
@@ -83,4 +83,4 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
 }
 
 export const casierCommand = { data, execute } satisfies SlashCommandDefinition;
-export const casierContextCommand = { data: contextData, execute } satisfies ContextCommandDefinition;
+export const casierContextCommand = { data: contextData, execute } satisfies UserContextCommandDefinition;

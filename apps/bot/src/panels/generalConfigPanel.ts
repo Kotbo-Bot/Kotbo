@@ -6,6 +6,7 @@ import {
   ChannelType,
   EmbedBuilder,
   ModalBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
@@ -420,14 +421,11 @@ export async function buildSetReposModal(): Promise<ModalBuilder> {
   return new ModalBuilder()
     .setCustomId('cfg:modal:github-releases:repos')
     .setTitle('Configurer les dépôts GitHub')
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('repos')
-          .setLabel('Dépôts (un par ligne)')
-          .setStyle(TextInputStyle.Paragraph)
-          .setPlaceholder('facebook/react\ndocker/compose\nmicrosoft/typescript')
-          .setRequired(true)
-      )
+    .addLabelComponents(
+      new LabelBuilder().setLabel('Dépôts (un par ligne)').setTextInputComponent(new TextInputBuilder()
+        .setCustomId('repos')
+        .setStyle(TextInputStyle.Paragraph)
+        .setPlaceholder('facebook/react\ndocker/compose\nmicrosoft/typescript')
+        .setRequired(true))
     );
 }

@@ -7,6 +7,7 @@ import {
   ButtonStyle,
   EmbedBuilder,
   ModalBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
   type Client,
@@ -477,18 +478,13 @@ export function buildCommentModal(guildId: string, ticketId: string, config: Sat
   return new ModalBuilder()
     .setCustomId(`satcomment_modal:${guildId}:${ticketId}`)
     .setTitle('Votre commentaire')
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('comment')
-          // Discord plafonne le label d'un champ à 45 caractères : une question
-          // personnalisée plus longue passe en placeholder.
-          .setLabel(config.question.length <= 45 ? config.question : 'Votre commentaire')
-          .setPlaceholder(config.question.slice(0, 100))
-          .setStyle(TextInputStyle.Paragraph)
-          .setRequired(false)
-          .setMaxLength(SATISFACTION_COMMENT_MAX_LENGTH),
-      ),
+    .addLabelComponents(
+      new LabelBuilder().setLabel(config.question.length <= 45 ? config.question : 'Votre commentaire').setTextInputComponent(new TextInputBuilder()
+        .setCustomId('comment')
+        .setPlaceholder(config.question.slice(0, 100))
+        .setStyle(TextInputStyle.Paragraph)
+        .setRequired(false)
+        .setMaxLength(SATISFACTION_COMMENT_MAX_LENGTH)),
     );
 }
 
