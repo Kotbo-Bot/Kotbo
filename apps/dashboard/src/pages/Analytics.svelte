@@ -998,6 +998,27 @@
     gap: 0.25rem 0.75rem;
   }
 
+  /* Tuiles de mesures compactes : le libellé, puis la valeur et son écart sur une ligne. */
+  .analytics-v2 :global(.metric-tab) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .analytics-v2 :global(.metric-tab__label) {
+    flex-basis: 100%;
+  }
+
+  .analytics-v2 :global(.metric-tab__value) {
+    font-size: 1.1875rem;
+  }
+
+  .analytics-v2 :global(.metric-tabs) {
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  }
+
   /* Grilles partagées par les sections. */
   .analytics-v2 :global(.kpi-grid) {
     display: grid;

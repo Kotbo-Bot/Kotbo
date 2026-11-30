@@ -458,8 +458,6 @@
         {/each}
       </div>
     </div>
-  </div>
-
   <div class="chart-card__layers">
     <button type="button" class="filter-pill" aria-pressed={smooth} disabled={stacked} onclick={() => (smooth = !smooth)}>
       {m.anx_opt_smooth()}
@@ -486,6 +484,7 @@
         </Button>
       </span>
     {/if}
+  </div>
   </div>
 
   {#if noteOpen}
@@ -634,9 +633,9 @@
   .chart-card {
     display: flex;
     flex-direction: column;
-    gap: 0.875rem;
+    gap: 0.625rem;
     min-width: 0;
-    padding: 1rem;
+    padding: 0.875rem;
     border-radius: 0.875rem;
     border: 1px solid var(--color-outline-variant);
     background: var(--color-surface-container-lowest, var(--color-surface));
@@ -646,8 +645,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 1rem;
+    gap: 0.5rem 0.75rem;
   }
 
   .chart-card__tools {
@@ -658,6 +656,7 @@
 
   .chart-card__layers {
     display: flex;
+    flex: 1;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
@@ -781,23 +780,24 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Les chiffres de la période tiennent sur une ligne, libellé et valeur côte à côte. */
   .facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    gap: 0.5rem 1.5rem;
-    padding-top: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    padding-top: 0.625rem;
     border-top: 1px solid var(--color-outline-variant);
   }
 
   .facts__item {
     display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
+    align-items: baseline;
+    gap: 0.375rem;
     min-width: 0;
   }
 
   .facts__item--wide {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 
   .facts__item dt {
@@ -806,12 +806,9 @@
   }
 
   .facts__item dd {
-    font-size: 0.9375rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--color-on-surface);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .facts__sub {
@@ -896,5 +893,21 @@
   .marker__remove:hover {
     color: var(--color-error);
     background: var(--color-surface-container);
+  }
+  /* Téléphone : le pas suit la période et les chiffres sont déjà au-dessus ; restent les affichages puis les calques. */
+  @media (max-width: 639px) {
+    .chart-card__toolbar > :global(:first-child),
+    .facts {
+      display: none;
+    }
+
+    .chart-card__tools,
+    .icon-group {
+      width: 100%;
+    }
+
+    .icon-group__btn {
+      flex: 1;
+    }
   }
 </style>
