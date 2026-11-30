@@ -1,8 +1,8 @@
 <!--
-  Filtres globaux de la page Analytics, sur une seule rangée au-dessus des
-  sections. La période et la comparaison valent partout ; le salon, le rôle
-  et l'exclusion du staff ne valent que là où les données le permettent, et
-  la barre le dit quand la section ouverte les ignore.
+  Filtres globaux de la page Analytics, ouverts depuis sa barre : la période et
+  la comparaison d’un côté, le salon, le rôle, le staff et les bots de l’autre.
+  Ces derniers ne valent que là où les données le permettent ; chaque bloc qui
+  les ignore le dit.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -12,12 +12,7 @@
   import { m } from '../../i18n';
   import { analyticsFilters as filters, type PeriodPreset } from './analyticsFilters.svelte';
 
-  const {
-    scopeSupport = 'full',
-  }: {
-    /** full : tous les filtres ; period : la période seule. */
-    scopeSupport?: 'full' | 'period';
-  } = $props();
+  const { part }: { part: 'period' | 'scope' } = $props();
 
   let options = $state<AnalyticsFilterOptions | null>(null);
 
@@ -52,9 +47,32 @@
       color: r.color === '#000000' ? null : r.color,
     })),
   );
+
+  /** Filtres à choix courts : un second toucher sur le choix actif le retire. */
+  const choices = $derived([
+    {
+      label: m.anx_filter_channel_type(),
+      value: filters.channelType,
+      set: (v: string | null) => (filters.channelType = v),
+      options: [{ value: 'text', label: m.anx_filter_type_text() }, { value: 'voice', label: m.anx_filter_type_voice() }, { value: 'forum', label: m.anx_filter_type_forum() }],
+    },
+    {
+      label: m.anx_filter_tenure(),
+      value: filters.tenure,
+      set: (v: string | null) => (filters.tenure = v),
+      options: [{ value: '7d', label: m.anx_filter_tenure_7d() }, { value: '30d', label: m.anx_filter_tenure_30d() }, { value: '6m', label: m.anx_filter_tenure_6m() }, { value: 'older', label: m.anx_filter_tenure_older() }],
+    },
+    {
+      label: m.anx_filter_tag(),
+      value: filters.tag,
+      set: (v: string | null) => (filters.tag = v),
+      options: options?.tags?.length ? [...options.tags.map((t) => ({ value: t.tag, label: `${t.tag} (${t.members})` })), { value: 'none', label: m.anx_filter_tag_none() }] : [],
+    },
+  ]);
 </script>
 
 <div class="filter-bar">
+  {#if part === 'period'}
   <div class="flex flex-wrap items-center gap-2">
     <FilterPills
       label={m.anx_filter_period_label()}
@@ -87,13 +105,15 @@
     </div>
   {/if}
 
+  {/if}
+
   {#if filters.limitDays}
     <p class="text-body-sm text-on-surface-variant">
       En gratuit, Analytics garde {filters.limitDays} jours d'historique. Avec Plus : 30 jours, 90 jours, un an, des dates libres et les filtres par salon ou rôle.
       <a href="/billing" class="font-medium text-primary hover:underline">{m.afb_see_plus()}</a>
     </p>
-  {:else}
-  <div class="flex flex-wrap items-center gap-3">
+  {:else if part === 'scope'}
+  <div class="flex flex-col gap-3">
     <div class="filter-bar__select">
       <SearchableSelect
         bind:value={filters.channel}
@@ -110,6 +130,18 @@
         showId={false}
       />
     </div>
+    {#each choices as choice (choice.label)}
+      {#if choice.options.length > 0}
+        <div class="flex flex-col gap-1" role="group" aria-label={choice.label}>
+          <span class="text-2xs font-semibold text-on-surface-variant">{choice.label}</span>
+          <div class="flex flex-wrap gap-1.5">
+            {#each choice.options as option (option.value)}
+              <button type="button" class="filter-pill" aria-pressed={choice.value === option.value} onclick={() => choice.set(choice.value === option.value ? null : option.value)}>{option.label}</button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    {/each}
     <label class="inline-flex items-center gap-2 text-body-sm text-on-surface">
       <input type="checkbox" class="h-4 w-4 rounded accent-primary" bind:checked={filters.excludeStaff} />
       {m.anx_filter_exclude_staff()}
@@ -124,9 +156,6 @@
   </div>
   {/if}
 
-  {#if scopeSupport === 'period' && filters.activeScopeFilters > 0}
-    <p class="text-2xs text-on-surface-variant">{m.anx_filter_period_only()}</p>
-  {/if}
 </div>
 
 <style>
@@ -134,20 +163,16 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    padding: 0.875rem 1.125rem;
-    border-radius: var(--radius-card);
-    corner-shape: superellipse(1.3);
-    border: 1px solid var(--color-outline-variant);
-    background: var(--surface-card);
-    box-shadow: var(--glass-quiet-shadow), var(--glass-quiet-rim);
+    width: min(18rem, calc(100vw - 2.25rem));
+    max-height: 70vh;
   }
 
   .filter-bar__select {
-    width: min(100%, 15rem);
+    width: 100%;
   }
 
   @media (max-width: 639px) {
-    .filter-bar__select {
+    .filter-bar {
       width: 100%;
     }
   }

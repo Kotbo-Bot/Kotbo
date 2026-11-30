@@ -38,6 +38,8 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { swipeable } from './swipe';
   import { Button, Callout, FilterPills } from '../ui';
   import Papicon from '../Papicon.svelte';
   import MetricTabs from './MetricTabs.svelte';
@@ -134,6 +136,12 @@
   });
 
   const metric = $derived(metrics.find((mt) => mt.id === active) ?? metrics[0]!);
+  const phone = new MediaQuery('max-width: 639px');
+  const swipe = $derived({
+    index: metrics.indexOf(metric),
+    count: metrics.length,
+    onselect: (i: number) => onchange(metrics[i]!.id),
+  });
   const stacked = $derived(view === 'stack-channel' || view === 'stack-category');
 
   // ── Données chargées à la demande ──────────────────────────────────────────
@@ -432,7 +440,29 @@
 </script>
 
 <section class="chart-card" aria-busy={busy}>
-  <MetricTabs {metrics} {active} {onchange} {compare} label={m.anx_metrics_label()} />
+  {#if phone.current}
+    <!-- Une mesure à la fois : on la choisit, ou on balaie le grand chiffre. -->
+    <div class="hero-rail" role="radiogroup" aria-label={m.anx_metrics_label()}>
+      {#each metrics as item (item.id)}
+        <button type="button" role="radio" class="hero-rail__btn" aria-checked={item.id === metric.id} onclick={() => onchange(item.id)}>{item.label}</button>
+      {/each}
+    </div>
+    <div class="hero-clip">
+      {#key metric.id}
+        <div class="hero" use:swipeable={swipe}>
+          <span class="hero__value">{metric.value}</span>
+          <span class="hero__label">{metric.label}</span>
+          {#if compare && metric.previous !== undefined}
+            <span class="hero__delta">{m.anx_previous_period({ value: metric.previous })}</span>
+          {:else if compare && metric.delta !== undefined && metric.delta !== null}
+            <span class="hero__delta {(metric.delta > 0) !== Boolean(metric.invert) ? 'text-success' : 'text-error'}">{fmtDelta(metric.delta, 'pct')}</span>
+          {/if}
+        </div>
+      {/key}
+    </div>
+  {:else}
+    <MetricTabs {metrics} {active} {onchange} {compare} label={m.anx_metrics_label()} />
+  {/if}
 
   <div class="chart-card__toolbar">
     <FilterPills
@@ -458,8 +488,6 @@
         {/each}
       </div>
     </div>
-  </div>
-
   <div class="chart-card__layers">
     <button type="button" class="filter-pill" aria-pressed={smooth} disabled={stacked} onclick={() => (smooth = !smooth)}>
       {m.anx_opt_smooth()}
@@ -486,6 +514,7 @@
         </Button>
       </span>
     {/if}
+  </div>
   </div>
 
   {#if noteOpen}
@@ -634,9 +663,9 @@
   .chart-card {
     display: flex;
     flex-direction: column;
-    gap: 0.875rem;
+    gap: 0.625rem;
     min-width: 0;
-    padding: 1rem;
+    padding: 0.875rem;
     border-radius: 0.875rem;
     border: 1px solid var(--color-outline-variant);
     background: var(--color-surface-container-lowest, var(--color-surface));
@@ -646,8 +675,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 1rem;
+    gap: 0.5rem 0.75rem;
   }
 
   .chart-card__tools {
@@ -658,6 +686,7 @@
 
   .chart-card__layers {
     display: flex;
+    flex: 1;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
@@ -781,23 +810,24 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Les chiffres de la période tiennent sur une ligne, libellé et valeur côte à côte. */
   .facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    gap: 0.5rem 1.5rem;
-    padding-top: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    padding-top: 0.625rem;
     border-top: 1px solid var(--color-outline-variant);
   }
 
   .facts__item {
     display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
+    align-items: baseline;
+    gap: 0.375rem;
     min-width: 0;
   }
 
   .facts__item--wide {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 
   .facts__item dt {
@@ -806,12 +836,9 @@
   }
 
   .facts__item dd {
-    font-size: 0.9375rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--color-on-surface);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .facts__sub {
@@ -896,5 +923,86 @@
   .marker__remove:hover {
     color: var(--color-error);
     background: var(--color-surface-container);
+  }
+  .hero-rail {
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    border-radius: 1.25rem;
+    background: var(--color-surface-container);
+  }
+
+  .hero-rail__btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 2.25rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    font-size: 0.6875rem;
+    line-height: 1.15;
+    color: var(--color-on-surface-variant);
+    transition: background-color 250ms ease;
+  }
+
+  .hero-rail__btn[aria-checked='true'] {
+    background: var(--color-surface-container-highest, var(--color-surface-container-high));
+    font-weight: 600;
+    color: var(--color-on-surface);
+  }
+
+  .hero-clip {
+    overflow-x: clip;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+    animation: hero-in 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  @keyframes hero-in {
+    from {
+      opacity: 0;
+      transform: translateX(2rem);
+    }
+  }
+
+  .hero__value {
+    font-size: 3rem;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-on-surface);
+  }
+
+  .hero__label,
+  .hero__delta {
+    font-size: 0.8125rem;
+    color: var(--color-on-surface-variant);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero {
+      animation: none;
+    }
+  }
+
+  /* Téléphone : le pas suit la période et les chiffres sont déjà au-dessus ; restent les affichages puis les calques. */
+  @media (max-width: 639px) {
+    .chart-card__toolbar > :global(:first-child),
+    .facts {
+      display: none;
+    }
+
+    .chart-card__tools,
+    .icon-group {
+      width: 100%;
+    }
+
+    .icon-group__btn {
+      flex: 1;
+    }
   }
 </style>

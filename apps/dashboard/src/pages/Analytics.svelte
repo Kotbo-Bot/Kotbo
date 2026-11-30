@@ -1,29 +1,28 @@
 <script lang="ts">
   /**
-   * Page Analytics : huit sections dans une barre latérale repliable (des onglets sur
-   * mobile), chacune découpée en sous-onglets comme les autres pages. L'adresse
-   * porte le sous-onglet (/analytics/emojis), la section s'en déduit : les
-   * anciens liens d'onglets restent valables.
+   * Page Analytics : une barre de catégories, et chaque catégorie empile toutes
+   * ses vues sur une seule page, chargées à l’approche. L’adresse porte la vue
+   * (/analytics/emojis) : la catégorie s’en déduit et la page descend dessus, les
+   * anciens liens restent valables.
    *
-   * Chaque sous-onglet dit ce qu'il suit : tous les filtres, la période seule,
-   * ou sa propre fenêtre de temps (la barre de filtres est alors masquée).
-   * Les anciens composants qui dépendent de la grosse réponse /analytics la
-   * reçoivent d'ici, chargée seulement quand un sous-onglet en a besoin.
+   * Chaque vue dit ce qu’elle suit : tous les filtres, la période seule, ou sa
+   * propre fenêtre de temps. Les anciens composants qui dépendent de la grosse
+   * réponse /analytics la reçoivent d’ici, chargée seulement quand l’un d’eux
+   * approche de l’écran.
    */
-  import { untrack, type ComponentProps } from "svelte";
+  import { tick, untrack, type ComponentProps } from "svelte";
   import { router } from "tinro";
   import { authStore } from "../lib/stores/auth.svelte";
-  import { toast } from "../lib/stores/toast.svelte";
-  import { downloadXlsx } from "../lib/xlsxExport";
   import { gotoTab, resolveTabFromUrl } from "../lib/tabRouting";
   import { m, dateLocale } from "../lib/i18n";
   import { errorMessage } from "@kotbo/shared";
   import { fetchAnalytics, fetchGlobalInteractions } from "../lib/api";
-  import Papicon from "../lib/components/Papicon.svelte";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { Button, Callout, Tabs } from "../lib/components/ui";
-  import ExportDropdown from "../lib/components/analytics/ExportDropdown.svelte";
-  import AnalyticsFilterBar from "../lib/components/analytics/AnalyticsFilterBar.svelte";
+  import { Button, Callout } from "../lib/components/ui";
+  import ExportModal from "../lib/components/analytics/ExportModal.svelte";
+  import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
+  import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
+  import { swipeable } from "../lib/components/analytics/swipe";
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
   import AnalyticsSkeleton from "../lib/components/analytics/AnalyticsSkeleton.svelte";
   import OverviewSection from "../lib/components/analytics/OverviewSection.svelte";
@@ -93,7 +92,7 @@
     tabs: SubTab[];
   }
 
-  const sections: Section[] = $derived([
+  const groups: Section[] = $derived([
     {
       id: "overview",
       label: m.an_tab_overview(),
@@ -411,6 +410,21 @@
     },
   ]);
 
+  /** Ordre des catégories et leur place dans la barre. La vue d’ensemble ouvre « Activité ». */
+  const PLACES = [
+    ["activity", "main"], ["members", "main"], ["growth", "main"], ["channels", "main"],
+    ["content", "wide"], ["moderation", "more"], ["staff", "more"], ["climate", "more"],
+    ["website", "more"], ["automation", "more"],
+  ] as const;
+
+  const sections = $derived(
+    PLACES.map(([id, place]) => {
+      const group = groups.find((g) => g.id === id)!;
+      const lead = id === "activity" ? groups.find((g) => g.id === "overview")!.tabs : [];
+      return { ...group, place, tabs: [...lead, ...group.tabs] };
+    }),
+  );
+
   const allTabIds = $derived(sections.flatMap((s) => s.tabs.map((t) => t.id)));
 
   // ── Offre gratuite ─────────────────────────────────────────────────────────
@@ -457,51 +471,6 @@
     sections.find((s) => s.tabs.some((t) => t.id === activeTab)) ??
       sections[0]!,
   );
-  const tab = $derived(
-    section.tabs.find((t) => t.id === activeTab) ?? section.tabs[0]!,
-  );
-
-  // ── Barre latérale repliable ───────────────────────────────────────────────
-  // Dépliée sur grand écran, repliée en icônes en dessous, sauf choix manuel
-  // retenu dans le navigateur.
-  const SIDEBAR_KEY = "kotbo.analytics.sidebar";
-
-  function readSidebarChoice(): "open" | "closed" | null {
-    try {
-      const value = localStorage.getItem(SIDEBAR_KEY);
-      return value === "open" || value === "closed" ? value : null;
-    } catch {
-      return null;
-    }
-  }
-
-  let sidebarChoice = $state<"open" | "closed" | null>(
-    typeof window === "undefined" ? null : readSidebarChoice(),
-  );
-  let wideScreen = $state(true);
-
-  $effect(() => {
-    const query = window.matchMedia("(min-width: 1440px)");
-    wideScreen = query.matches;
-    const onChange = (event: MediaQueryListEvent) =>
-      (wideScreen = event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  });
-
-  const sidebarCollapsed = $derived(
-    sidebarChoice ? sidebarChoice === "closed" : !wideScreen,
-  );
-
-  function toggleSidebar() {
-    sidebarChoice = sidebarCollapsed ? "open" : "closed";
-    try {
-      localStorage.setItem(SIDEBAR_KEY, sidebarChoice);
-    } catch {
-      /* stockage indisponible : le choix vaut pour la visite */
-    }
-  }
-
   function goTab(id: string) {
     gotoTab("/analytics", id, "overview");
   }
@@ -510,6 +479,54 @@
     const target = sections.find((s) => s.id === id);
     if (target) goTab(target.tabs[0]!.id);
   }
+
+  const categories = $derived(
+    sections.map((s) => ({ id: s.id, label: s.label, place: s.place, locked: s.tabs.every((t) => isLocked(t.id)) })),
+  );
+  const openTabs = $derived(section.tabs.filter((t) => !isLocked(t.id)));
+  const lockedTabs = $derived(section.tabs.filter((t) => isLocked(t.id)));
+
+  const searchable = $derived(
+    sections.flatMap((s) => s.tabs.map((t) => ({ id: t.id, title: t.label, section: s.label }))),
+  );
+
+  /** Sur téléphone, on balaie d’une catégorie à l’autre dans l’ordre de la barre. */
+  const pages = $derived({
+    index: sections.findIndex((s) => s.id === section.id),
+    count: sections.length,
+    label: (i: number) => sections[i]?.label ?? "",
+    onselect: (i: number) => goSection(sections[i]!.id),
+  });
+
+  // ── Chargement à l’approche ────────────────────────────────────────────────
+  /** Vues déjà montées : elles le restent, on ne les recharge pas en remontant. */
+  let seen = $state<Record<string, boolean>>({});
+
+  function reveal(node: HTMLElement, id: string) {
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        seen[id] = true;
+        observer.disconnect();
+      },
+      { rootMargin: "600px" },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
+
+  // L’adresse désigne une vue : on y descend. La première d’une catégorie ne fait que remonter en haut.
+  $effect(() => {
+    const id = activeTab;
+    untrack(async () => {
+      seen[id] = true;
+      await tick();
+      const first = section.tabs[0]?.id === id;
+      const target = document.getElementById(first ? "analytics-export-root" : `anx-${id}`);
+      if (target && (!first || target.getBoundingClientRect().top < 0))
+        target.scrollIntoView({ block: "start" });
+    });
+  });
 
   // ── Réponse /analytics historique, pour les anciens composants ─────────────
   /** Réponse de l'ancien /analytics, décrite par ce que chaque vue en lit. */
@@ -526,7 +543,7 @@
   let legacyError = $state("");
 
   $effect(() => {
-    if (!tab.legacy || isLocked(tab.id)) return;
+    if (!openTabs.some((t) => t.legacy && seen[t.id])) return;
     const period = filters.periodQuery;
     untrack(() => loadLegacy(period));
   });
@@ -576,7 +593,7 @@
   let interactionsError = $state("");
 
   $effect(() => {
-    if (activeTab !== "interactions" || isLocked(activeTab)) return;
+    if (!openTabs.some((t) => t.id === "interactions" && seen[t.id])) return;
     const period = filters.periodQuery;
     untrack(() => loadInteractions(period));
   });
@@ -614,341 +631,32 @@
     memberCaseModal.canOpen ? openMemberDetails : undefined,
   );
 
-  // ── Export ─────────────────────────────────────────────────────────────────
-  type ExportRow = Record<string, string | number | boolean | null>;
-  type ExportSheet = { name: string; rows: ExportRow[] };
-
-  function cell(value: unknown): string | number | boolean | null {
-    if (value === null || value === undefined) return null;
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    )
-      return value;
-    return JSON.stringify(value);
-  }
-
-  function appendSheets(sheets: ExportSheet[], name: string, value: unknown) {
-    if (value === null || value === undefined) return;
-    if (Array.isArray(value)) {
-      if (value.length === 0) return;
-      sheets.push({
-        name,
-        rows: value.map((entry, index) =>
-          typeof entry === "object" && entry !== null
-            ? Object.fromEntries(
-                Object.entries(entry).map(([k, v]) => [k, cell(v)]),
-              )
-            : { index: index + 1, value: cell(entry) },
-        ),
-      });
-      return;
-    }
-    if (typeof value === "object") {
-      const entries = Object.entries(value as Record<string, unknown>);
-      for (const [key, nested] of entries) {
-        if (Array.isArray(nested))
-          appendSheets(sheets, `${name}_${key}`, nested);
-      }
-      const scalars = entries.filter(([, v]) => !Array.isArray(v));
-      if (scalars.length > 0)
-        sheets.push({
-          name: `${name}_resume`,
-          rows: scalars.map(([key, v]) => ({ key, value: cell(v) })),
-        });
-    }
-  }
-
-  function collectSheets(): ExportSheet[] {
-    const sheets: ExportSheet[] = [];
-    for (const [name, value] of Object.entries(analyticsExport))
-      appendSheets(sheets, name, value);
-    return sheets;
-  }
-
-  function triggerDownload(
-    content: BlobPart,
-    fileName: string,
-    mimeType: string,
-  ) {
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
-  const csvCell = (v: string | number | boolean | null) => {
-    if (v === null) return "";
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-
-  function exportCSV() {
-    const sheets = collectSheets();
-    if (sheets.length === 0) return toast.error(m.an_export_no_data());
-    const lines: string[] = [];
-    for (const sheet of sheets) {
-      const headers = [...new Set(sheet.rows.flatMap((r) => Object.keys(r)))];
-      lines.push(
-        `# ${sheet.name}`,
-        headers.join(","),
-        ...sheet.rows.map((r) =>
-          headers.map((h) => csvCell(r[h] ?? null)).join(","),
-        ),
-        "",
-      );
-    }
-    triggerDownload(
-      lines.join("\n"),
-      `analytics_kotbo_${new Date().toISOString().slice(0, 10)}.csv`,
-      "text/csv;charset=utf-8",
-    );
-    toast.success(m.an_export_csv_done());
-  }
-
-  async function exportXLSX() {
-    const sheets = collectSheets();
-    if (sheets.length === 0) return toast.error(m.an_export_no_data());
-    const ok = await downloadXlsx(
-      `analytics_kotbo_${new Date().toISOString().slice(0, 10)}.xlsx`,
-      sheets,
-    );
-    if (ok) toast.success(m.an_export_xlsx_done());
-    else toast.error(m.an_export_no_data());
-  }
-
-  async function exportImages() {
-    const root = document.getElementById("analytics-export-root");
-    const canvases = root
-      ? [...root.querySelectorAll("canvas")].filter(
-          (c) => c.width >= 280 && c.height >= 160,
-        )
-      : [];
-    if (canvases.length === 0)
-      return toast.error(m.an_export_no_visible_chart());
-    let count = 0;
-    for (const [index, canvas] of canvases.entries()) {
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png"),
-      );
-      if (!blob) continue;
-      triggerDownload(
-        blob,
-        `analytics_${activeTab}_${String(index + 1).padStart(2, "0")}.png`,
-        "image/png",
-      );
-      count += 1;
-    }
-    if (count === 0) toast.error(m.an_export_images_failed());
-    else toast.success(m.an_export_images_done({ count }));
-  }
+  // ── Export, alertes et rapports ────────────────────────────────────────────
+  let exporting = $state(false);
 </script>
 
-<div
-  id="analytics-export-root"
-  class="analytics-v2 mx-auto flex w-full max-w-[96rem] flex-col gap-5 pb-20"
->
-  <header
-    class="flex flex-col md:flex-row md:items-end justify-between gap-x-6 gap-y-3"
-  >
-    <div class="min-w-0">
-      <h1
-        class="text-2xl font-semibold tracking-tight text-on-surface font-headline leading-tight"
-      >
-        {m.anx_page_title()}
-      </h1>
-      <p class="mt-1 max-w-prose text-sm text-on-surface-variant">
-        {section.description}
-      </p>
-    </div>
-    {#if !onFreePlan}
-      <div class="flex items-center flex-wrap md:justify-end gap-2 shrink-0">
-        <SavedViewsMenu {activeTab} onApply={goTab} />
-        <ExportDropdown
-          onExportCSV={exportCSV}
-          onExportXLSX={exportXLSX}
-          onExportImage={exportImages}
-        />
-      </div>
-    {/if}
-  </header>
-
-  <div
-    class="analytics-v2__layout"
-    class:analytics-v2__layout--collapsed={sidebarCollapsed}
-  >
-    <aside class="analytics-v2__sidebar">
-      <button
-        type="button"
-        class="side-link side-link--quiet side-toggle"
-        aria-expanded={!sidebarCollapsed}
-        aria-label={sidebarCollapsed
-          ? m.anx_sidebar_expand()
-          : m.anx_sidebar_collapse()}
-        title={sidebarCollapsed
-          ? m.anx_sidebar_expand()
-          : m.anx_sidebar_collapse()}
-        onclick={toggleSidebar}
-      >
-        <Papicon
-          icon={sidebarCollapsed ? "panel-left-open" : "panel-left-close"}
-          size={16}
-        />
-        {#if !sidebarCollapsed}<span class="truncate"
-            >{m.anx_sidebar_collapse()}</span
-          >{/if}
-      </button>
-      <nav aria-label={m.anx_nav_label()} class="flex flex-col gap-0.5">
-        {#each sections as s (s.id)}
-          <button
-            type="button"
-            class="side-link"
-            aria-current={s.id === section.id ? "page" : undefined}
-            aria-label={sidebarCollapsed ? s.label : undefined}
-            title={sidebarCollapsed ? s.label : undefined}
-            onclick={() => goSection(s.id)}
-          >
-            <Papicon icon={s.icon} size={18} />
-            {#if sidebarCollapsed}
-              {#if s.isNew}<span class="side-link__dot" aria-hidden="true"
-                ></span>{/if}
-            {:else}
-              <span class="truncate">{s.label}</span>
-              {#if s.isNew}<span class="side-link__badge"
-                  >{m.anx_badge_new()}</span
-                >{/if}
-              {#if s.tabs.every((t) => isLocked(t.id))}
-                <span class="side-link__count" title={m.anx_plus_plan()}
-                  ><Papicon icon="Lock" size={14} /></span
-                >
-              {:else if s.tabs.length > 1}<span class="side-link__count"
-                  >{s.tabs.length}</span
-                >{/if}
-            {/if}
-          </button>
-        {/each}
-      </nav>
-      <div class="flex flex-col gap-1 border-t border-outline-variant pt-3">
-        {#if !sidebarCollapsed}<span
-            class="px-3 text-2xs text-on-surface-variant"
-            >{m.anx_nav_elsewhere()}</span
-          >{/if}
-        <a
-          class="side-link side-link--quiet"
-          href="/pulse"
-          title={sidebarCollapsed ? m.nav_pulse() : undefined}
-          aria-label={sidebarCollapsed ? m.nav_pulse() : undefined}
-        >
-          <Papicon
-            icon="activity"
-            size={16}
-          />{#if !sidebarCollapsed}{m.nav_pulse()}{/if}
-        </a>
-        <a
-          class="side-link side-link--quiet"
-          href="/invitations"
-          title={sidebarCollapsed ? m.nav_invitations() : undefined}
-          aria-label={sidebarCollapsed ? m.nav_invitations() : undefined}
-        >
-          <Papicon
-            icon="link"
-            size={16}
-          />{#if !sidebarCollapsed}{m.nav_invitations()}{/if}
-        </a>
-      </div>
-    </aside>
-
-    <div class="flex min-w-0 flex-col gap-4">
-      <div class="analytics-v2__mobile-sections">
-        <Tabs
-          label={m.anx_nav_label()}
-          tabs={sections.map((s) => ({
-            id: s.id,
-            label: s.label,
-            icon: s.icon,
-            badge: s.isNew ? m.anx_badge_new() : undefined,
-          }))}
-          active={section.id}
-          onchange={goSection}
-        />
-      </div>
-
-      {#if section.tabs.length > 1}
-        <Tabs
-          label={m.anx_subtabs_label({ section: section.label })}
-          tabs={section.tabs.map((t) => ({
-            id: t.id,
-            label: t.label,
-            icon: isLocked(t.id) ? "Lock" : t.icon,
-          }))}
-          active={tab.id}
-          onchange={goTab}
-        />
-      {/if}
-
-      {#if isLocked(activeTab)}
-        <!-- Rien n'est chargé : le bot refuserait. On dit ce que l'onglet apporte et on montre la démo. -->
-        <Callout
-          variant="info"
-          icon="Lock"
-          title={m.anx_tab_locked({ tab: tab.label })}
-        >
-          {section.description}
-          {m.anx_free_limit({ days: FREE_ANALYTICS_DAYS })}
-          {#snippet actions()}
-            <Button
-              href="https://kotbo.fr/demo/analytics/{tab.id}"
-              target="_blank"
-              variant="secondary"
-              size="sm"
-              icon="Eye">Voir un exemple rempli</Button
-            >
-            <Button
-              href="/billing"
-              variant="primary"
-              size="sm"
-              iconRight="ArrowRight">{m.anx_unlock_plus()}</Button
-            >
-          {/snippet}
-        </Callout>
-      {:else if tab.scope === "own"}
-        <Callout variant="info">{m.anx_filter_own_window()}</Callout>
-      {:else}
-        <AnalyticsFilterBar
-          scopeSupport={tab.scope === "full" ? "full" : "period"}
-        />
-      {/if}
-
-      {#key activeTab}
-        {#if isLocked(activeTab)}
-          <!-- Encadré ci-dessus. -->
-        {:else if activeTab === "overview"}
+{#snippet view(id: string)}
+        {#if id === "overview"}
           <OverviewSection onNavigate={goTab} {legacy} />
-        {:else if ["messages", "voice", "heatmap", "pulse", "weekly", "commands"].includes(activeTab)}
+        {:else if ["messages", "voice", "heatmap", "pulse", "weekly", "commands"].includes(id)}
           <ActivitySection
-            view={activeTab as ActivityView}
+            view={id as ActivityView}
             {legacy}
             {legacyLoading}
             onOpenMember={openMember}
           />
-        {:else if ["content", "emojis", "stickers", "gifs", "sites", "formatting"].includes(activeTab)}
-          <ContentSection view={activeTab as ContentView} />
-        {:else if activeTab === "words"}
+        {:else if ["content", "emojis", "stickers", "gifs", "sites", "formatting"].includes(id)}
+          <ContentSection view={id as ContentView} />
+        {:else if id === "words"}
           <div class="flex flex-col gap-4">
             <RisingWordsView />
             <AdvancedAnalyticsPanel section="words" onOpenMember={openMember} />
           </div>
-        {:else if activeTab === "channels"}
+        {:else if id === "channels"}
           <ChannelsSection onOpenMember={openMember} />
-        {:else if activeTab === "responses"}
+        {:else if id === "responses"}
           <ResponseTimesView />
-        {:else if activeTab === "channel-health"}
+        {:else if id === "channel-health"}
           <div class="flex flex-col gap-4">
             <ChannelHealthView />
             <AdvancedAnalyticsPanel
@@ -956,13 +664,13 @@
               onOpenMember={openMember}
             />
           </div>
-        {:else if activeTab === "concentration"}
+        {:else if id === "concentration"}
           <ConcentrationView />
-        {:else if activeTab === "reaction-roles"}
+        {:else if id === "reaction-roles"}
           <ReactionRolesView />
-        {:else if activeTab === "climate"}
+        {:else if id === "climate"}
           <ClimateView onOpenMember={openMember} />
-        {:else if activeTab === "interactions"}
+        {:else if id === "interactions"}
           {#if interactions}
             <div class="flex flex-col gap-4">
               <GlobalInteractionGraph
@@ -985,38 +693,38 @@
           {:else}
             <AnalyticsSkeleton />
           {/if}
-        {:else if activeTab === "social"}
+        {:else if id === "social"}
           <AdvancedAnalyticsPanel section="social" onOpenMember={openMember} />
-        {:else if activeTab === "server-tags"}
+        {:else if id === "server-tags"}
           <ServerTagsSection />
-        {:else if activeTab === "boosts"}
+        {:else if id === "boosts"}
           <BoostsSection />
-        {:else if activeTab === "ghosts"}
+        {:else if id === "ghosts"}
           <GhostMembersPanel onOpenMember={openMember} />
-        {:else if activeTab === "growth"}
+        {:else if id === "growth"}
           <div class="flex flex-col gap-4">
             <GrowthSection {legacy} {legacyLoading} onOpenMember={openMember} />
             {#if !onFreePlan}<GrowthInsightsView />{/if}
           </div>
-        {:else if activeTab === "website"}
+        {:else if id === "website"}
           <SiteAnalyticsPanel guildId={authStore.selectedGuildId ?? ""} />
-        {:else if activeTab === "tickets"}
+        {:else if id === "tickets"}
           <StaffInsightsView onOpenMember={openMember} />
-        {:else if activeTab === "compare"}
+        {:else if id === "compare"}
           <CompareView />
-        {:else if activeTab === "alerts"}
+        {:else if id === "alerts"}
           <AlertsView />
-        {:else if activeTab === "reports"}
+        {:else if id === "reports"}
           <ReportsView />
-        {:else if activeTab === "live"}
+        {:else if id === "live"}
           <LivePanel />
-        {:else if activeTab === "engagement"}
+        {:else if id === "engagement"}
           <EngagementView />
-        {:else if activeTab === "lifecycle"}
+        {:else if id === "lifecycle"}
           <LifecycleView onOpenMember={openMember} />
-        {:else if activeTab === "funnel"}
+        {:else if id === "funnel"}
           <FunnelView />
-        {:else if activeTab === "cohorts"}
+        {:else if id === "cohorts"}
           <div class="flex flex-col gap-4">
             <CohortTriangle />
             <AdvancedAnalyticsPanel
@@ -1024,9 +732,9 @@
               onOpenMember={openMember}
             />
           </div>
-        {:else if activeTab === "churn"}
+        {:else if id === "churn"}
           <AdvancedAnalyticsPanel section="churn" onOpenMember={openMember} />
-        {:else if activeTab === "mod-advanced"}
+        {:else if id === "mod-advanced"}
           <AdvancedAnalyticsPanel
             section="moderation"
             onOpenMember={openMember}
@@ -1037,9 +745,9 @@
           >
         {:else if !legacy}
           <AnalyticsSkeleton />
-        {:else if activeTab === "members"}
+        {:else if id === "members"}
           <MembersView {legacy} onOpenMember={openMember} />
-        {:else if activeTab === "moderation"}
+        {:else if id === "moderation"}
           <div class="flex flex-col gap-4">
             <div class="kpi-grid kpi-grid--4">
               <KpiTile
@@ -1075,9 +783,9 @@
               onOpenMember={openMember}
             />
           </div>
-        {:else if activeTab === "staff"}
+        {:else if id === "staff"}
           <StaffAudit data={legacy} onOpenMember={openMember} {fmt} {fmtH} />
-        {:else if activeTab === "performance"}
+        {:else if id === "performance"}
           {#if legacy.staffPerformance}
             <StaffPerformance
               data={legacy.staffPerformance}
@@ -1085,123 +793,179 @@
             />
           {/if}
         {/if}
-      {/key}
-    </div>
+{/snippet}
+
+<div
+  id="analytics-export-root"
+  class="analytics-v2 mx-auto flex w-full max-w-[96rem] flex-col gap-5 pb-20"
+>
+  <h1 class="sr-only">{m.anx_page_title()}</h1>
+
+  <AnalyticsBar {categories} active={section.id} onselect={goSection}>
+    {#snippet actions()}
+      <StatsSearch views={searchable} onopen={goTab} />
+      {#if !onFreePlan}
+        <SavedViewsMenu {activeTab} onApply={goTab} />
+        <Button variant="primary" size="sm" icon="download" onclick={() => (exporting = true)}><span class="max-sm:sr-only">{m.anx_exp_button()}</span></Button>
+      {/if}
+    {/snippet}
+  </AnalyticsBar>
+
+  {#if exporting}
+    <ExportModal bind:open={exporting} category={section.id} {categories} />
+  {/if}
+
+  <div class="anx-pages">
+  <div class="anx-page" use:swipeable={pages}>
+  {#key section.id}
+    {#each openTabs as t (t.id)}
+      <section id="anx-{t.id}" class="anx-block" aria-labelledby="anx-title-{t.id}" use:reveal={t.id}>
+        <header class="anx-block__head">
+          <h2 id="anx-title-{t.id}" class="text-base font-semibold text-on-surface">{t.label}</h2>
+          {#if t.scope === "own"}
+            <p class="text-2xs text-on-surface-variant">{m.anx_scope_own()}</p>
+          {:else if t.scope === "period" && filters.activeScopeFilters > 0}
+            <p class="text-2xs text-on-surface-variant">{m.anx_period_only_note()}</p>
+          {/if}
+        </header>
+        {#if seen[t.id]}
+          {@render view(t.id)}
+        {:else}
+          <AnalyticsSkeleton />
+        {/if}
+      </section>
+    {/each}
+
+    {#if lockedTabs.length > 0}
+      <!-- Rien n'est chargé : le bot refuserait. On dit ce que la catégorie apporte et on montre la démo. -->
+      <Callout
+        variant="info"
+        icon="Lock"
+        title={m.anx_tab_locked({ tab: lockedTabs.map((t) => t.label).join(", ") })}
+      >
+        {section.description}
+        {m.anx_free_limit({ days: FREE_ANALYTICS_DAYS })}
+        {#snippet actions()}
+          <Button
+            href="https://kotbo.fr/demo/analytics/{lockedTabs.some((t) => t.id === activeTab) ? activeTab : lockedTabs[0]!.id}"
+            target="_blank"
+            variant="secondary"
+            size="sm"
+            icon="Eye">Voir un exemple rempli</Button
+          >
+          <Button
+            href="/billing"
+            variant="primary"
+            size="sm"
+            iconRight="ArrowRight">{m.anx_unlock_plus()}</Button
+          >
+        {/snippet}
+      </Callout>
+    {/if}
+  {/key}
+  </div>
   </div>
 </div>
 
 <style>
-  .analytics-v2__layout {
-    display: grid;
-    grid-template-columns: 13.5rem minmax(0, 1fr);
-    gap: 1.5rem;
-    align-items: start;
-    transition: grid-template-columns 180ms ease;
+  /* clip et non hidden : la barre reste collante. */
+  .anx-pages {
+    overflow-x: clip;
   }
 
-  .analytics-v2__layout--collapsed {
-    grid-template-columns: 2.75rem minmax(0, 1fr);
-    gap: 1rem;
-  }
-
-  .analytics-v2__layout--collapsed .side-link {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .side-link__dot {
-    position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
-    width: 0.4375rem;
-    height: 0.4375rem;
-    border-radius: 999px;
-    background: var(--color-primary);
-  }
-
-  .side-toggle {
-    color: var(--color-on-surface-variant);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .analytics-v2__layout {
-      transition: none;
-    }
-  }
-
-  .analytics-v2__sidebar {
-    position: sticky;
-    top: calc(var(--app-navbar-height) + 1rem);
+  .anx-page {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    padding: 0.5rem;
-    border-radius: var(--radius-card);
-    corner-shape: superellipse(1.3);
-    border: 1px solid var(--color-outline-variant);
-    background: var(--surface-card);
-    box-shadow: var(--glass-quiet-shadow), var(--glass-quiet-rim);
+    gap: 1.25rem;
+    min-height: 60vh;
   }
 
-  .analytics-v2__mobile-sections {
-    display: none;
-  }
-
-  .side-link {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
+  /* La voisine pendant un balayage : son nom et l’ossature de ses blocs. */
+  .anx-page :global(.swipe-ghost) {
+    position: absolute;
+    top: 0;
     width: 100%;
-    min-height: 2.375rem;
-    padding: 0 0.75rem;
-    border-radius: 999px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    text-align: left;
-    color: var(--color-on-surface-variant);
-    transition: background-color 150ms ease, color 150ms ease;
+    height: 100%;
+    padding: 0 0.5rem;
+    background:
+      linear-gradient(var(--color-surface-container-low) 0 0) 0.5rem 2.5rem / calc(100% - 1rem) 11rem no-repeat,
+      linear-gradient(var(--color-surface-container-low) 0 0) 0.5rem 14.5rem / calc(100% - 1rem) 18rem no-repeat;
   }
 
-  .side-link:hover {
-    background: var(--color-surface-container);
+  .anx-page :global(.swipe-ghost)::before {
+    content: attr(data-label);
+    font-weight: 600;
     color: var(--color-on-surface);
   }
 
-  .side-link:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 1px;
+  /* Les barres poussent et les petites courbes se tracent à leur arrivée. */
+  .analytics-v2 :global(.bar-fill),
+  .analytics-v2 :global(.share-bar) {
+    transform-origin: left;
+    animation: anx-grow 700ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
 
-  .side-link[aria-current="page"] {
-    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
-    color: var(--color-primary);
+  .analytics-v2 :global(.sparkline) {
+    animation: anx-draw 900ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
 
-  .side-link--quiet {
-    min-height: 2.25rem;
-    font-size: 0.8125rem;
+  @keyframes anx-grow {
+    from {
+      transform: scaleX(0);
+    }
   }
 
-  .side-link__badge {
-    margin-left: auto;
-    padding: 0.0625rem 0.4375rem;
-    border-radius: 999px;
-    font-size: 0.6875rem;
-    font-weight: 600;
-    background: var(--color-primary);
-    color: var(--color-on-primary);
+  @keyframes anx-draw {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
   }
 
-  .side-link__count {
-    margin-left: auto;
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--color-on-surface-variant);
+  @media (prefers-reduced-motion: reduce) {
+    .analytics-v2 :global(.bar-fill),
+    .analytics-v2 :global(.share-bar),
+    .analytics-v2 :global(.sparkline) {
+      animation: none;
+    }
   }
 
-  .side-link__badge + .side-link__count {
-    margin-left: 0.375rem;
+  .anx-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    scroll-margin-top: calc(var(--app-navbar-height) + 4.5rem);
+  }
+
+  .anx-block__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+  }
+
+  /* Tuiles de mesures compactes : le libellé, puis la valeur et son écart sur une ligne. */
+  .analytics-v2 :global(.metric-tab) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .analytics-v2 :global(.metric-tab__label) {
+    flex-basis: 100%;
+  }
+
+  .analytics-v2 :global(.metric-tab__value) {
+    font-size: 1.1875rem;
+  }
+
+  .analytics-v2 :global(.metric-tabs) {
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
   }
 
   /* Grilles partagées par les sections. */
@@ -1255,16 +1019,8 @@
   }
 
   @media (max-width: 1023px) {
-    .analytics-v2__layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .analytics-v2__sidebar {
-      display: none;
-    }
-
-    .analytics-v2__mobile-sections {
-      display: block;
+    .anx-block {
+      scroll-margin-top: calc(var(--app-navbar-height) + 8rem);
     }
 
     .analytics-v2 :global(.span-6) {

@@ -204,6 +204,12 @@ export interface AnalyticsQuery {
   /** Salon ou catégorie. */
   channel?: string | null;
   role?: string | null;
+  /** `text`, `voice` ou `forum`. */
+  channelType?: string | null;
+  /** Tag de serveur porté, ou `none`. */
+  tag?: string | null;
+  /** `7d`, `30d`, `6m` ou `older`. */
+  tenure?: string | null;
   excludeStaff?: boolean;
   includeBots?: boolean;
   userId?: string | null;
@@ -407,6 +413,8 @@ export interface CategoryDetail {
 export interface AnalyticsFilterOptions {
   categories: Array<{ id: string | null; name: string | null; channels: Array<{ id: string; name: string; kind: string }> }>;
   roles: Array<{ id: string; name: string; color: string; members: number }>;
+  /** Tags de serveur portés par les membres. Absent d’un bot pas encore mis à jour. */
+  tags?: Array<{ tag: string; members: number }>;
 }
 
 function analyticsParams(query: AnalyticsQuery): string {
@@ -419,6 +427,9 @@ function analyticsParams(query: AnalyticsQuery): string {
   }
   if (query.channel) params.append('channel', query.channel);
   if (query.role) params.append('role', query.role);
+  if (query.channelType) params.append('channelType', query.channelType);
+  if (query.tag) params.append('tag', query.tag);
+  if (query.tenure) params.append('tenure', query.tenure);
   if (query.userId) params.append('userId', query.userId);
   if (query.excludeStaff) params.append('excludeStaff', '1');
   if (query.includeBots) params.append('includeBots', '1');
@@ -788,6 +799,9 @@ export interface SavedViewPayload {
   compare: boolean;
   channel: string | null;
   role: string | null;
+  channelType?: string | null;
+  tag?: string | null;
+  tenure?: string | null;
   excludeStaff: boolean;
   includeBots: boolean;
 }
