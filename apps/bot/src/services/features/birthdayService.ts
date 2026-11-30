@@ -6,7 +6,7 @@
  * jamais d'autre identifiant que celui de la personne qui agit.
  */
 
-import type { Client } from 'discord.js';
+import { DiscordAPIError, RESTJSONErrorCodes, type Client } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
@@ -166,7 +166,12 @@ async function celebrate(
   const guild = client.guilds.cache.get(row.guildId);
   if (!guild) return;
 
-  const member = await guild.members.fetch(row.userId).catch(() => null);
+  // Seul « membre inconnu » prouve un départ : une panne passagère de Discord
+  // remonte au balayage, qui réessaiera, au lieu d'effacer la date.
+  const member = await guild.members.fetch(row.userId).catch((error: unknown) => {
+    if (error instanceof DiscordAPIError && Number(error.code) === RESTJSONErrorCodes.UnknownMember) return null;
+    throw error;
+  });
   if (!member) {
     // Parti pendant que le bot ne voyait pas le serveur : sa date est oubliée.
     await prisma.memberBirthday.deleteMany({ where: { id: row.id } });
