@@ -9,6 +9,7 @@
   import MultiSelect from '../lib/components/MultiSelect.svelte';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import { m } from '../lib/i18n';
+  import { revealOnMount } from '../lib/actions/revealOnMount';
 
   type Extra =
     | { type: 'ROLE'; roleId: string; durationHours: string }
@@ -280,7 +281,7 @@
   {/snippet}
 
 {#if showTemplates}
-  <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-6 space-y-4 mb-4">
+  <div use:revealOnMount class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-6 space-y-4 mb-4">
     <div>
       <h3 class="text-base font-semibold">{m.que_choose_template()}</h3>
       <p class="text-xs text-on-surface-variant mt-1">{m.que_template_subtitle()}</p>
@@ -317,7 +318,7 @@
 {/if}
 
 {#if showForm}
-  <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-6 space-y-6 mb-4">
+  <div use:revealOnMount class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-6 space-y-6 mb-4">
     <h3 class="text-base font-semibold">{form.id ? m.quz_edit_title() : m.que_create_title()}</h3>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -525,7 +526,9 @@
   </div>
 
   {#if data.definitions.length === 0}
-    <EmptyState icon="compass" title={m.que_empty_title()} description={m.que_empty_desc()} actionLabel={m.que_empty_cta()} actionIcon="sparkles" onAction={openTemplates} />
+    {#if !showTemplates && !showForm}
+      <EmptyState icon="compass" title={m.que_empty_title()} description={m.que_empty_desc()} actionLabel={m.que_empty_cta()} actionIcon="sparkles" onAction={openTemplates} />
+    {/if}
   {:else}
     <div class="space-y-3">
       {#each data.definitions as quest (quest.id)}
