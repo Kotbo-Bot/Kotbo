@@ -28,7 +28,7 @@
   import AlertsView from './AlertsView.svelte';
   import ReportsView from './ReportsView.svelte';
   import { analyticsExport, analyticsFilters as filters } from './analyticsFilters.svelte';
-  import { anonymize, appendSheets, toCsv, type ExportSheet } from './exportSheets';
+  import { anonymize, appendSheets, toCsv, toPrintHtml, type ExportSheet } from './exportSheets';
   import { swipeable } from './swipe';
 
   let {
@@ -70,7 +70,7 @@
   const swipe = $derived({ index: TABS.indexOf(tab), count: TABS.length, label: (i: number) => tabLabels[i] ?? '', onselect: (i: number) => (tab = TABS[i]!) });
   let lot = $state('page');
   let custom = $state<Record<string, boolean>>({});
-  let format = $state<'csv' | 'xlsx' | 'png'>('xlsx');
+  let format = $state<'csv' | 'xlsx' | 'pdf' | 'png'>('xlsx');
   let masked = $state(false);
   let busy = $state(false);
 
@@ -105,6 +105,22 @@
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  }
+
+  /** Ouvre l’impression du navigateur sur un document isolé ; « Enregistrer au format PDF » y est proposé. */
+  function printPdf(html: string) {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    // Même origine pour pouvoir imprimer, aucun script : le document ne contient que des tableaux.
+    frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+    frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
+    frame.onload = () => {
+      frame.contentWindow?.focus();
+      frame.contentWindow?.print();
+      setTimeout(() => frame.remove(), 60_000);
+    };
+    frame.srcdoc = html;
+    document.body.appendChild(frame);
   }
 
   async function exportImages() {
@@ -142,7 +158,9 @@
       if (format === 'png') return await exportImages();
       const { sheets, failed } = await collect();
       if (sheets.length === 0) return toast.error(m.an_export_no_data());
-      if (format === 'xlsx') {
+      if (format === 'pdf') {
+        printPdf(toPrintHtml(sheets, fileName));
+      } else if (format === 'xlsx') {
         if (!(await downloadXlsx(`${fileName}.xlsx`, sheets))) return toast.error(m.an_export_no_data());
         toast.success(m.an_export_xlsx_done());
       } else {
@@ -200,7 +218,7 @@
           <p class="text-sm font-semibold text-on-surface">{m.anx_exp_format()}</p>
           <Segmented
             label={m.anx_exp_format()}
-            options={[{ value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }, { value: 'png', label: m.anx_exp_images() }]}
+            options={[{ value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }, { value: 'pdf', label: 'PDF' }, { value: 'png', label: m.anx_exp_images() }]}
             value={format}
             onchange={(v) => (format = v as typeof format)}
           />
@@ -217,6 +235,7 @@
               </div>
             </div>
             <p class="text-xs text-on-surface-variant">{m.anx_exp_filters_note()}</p>
+            {#if format === 'pdf'}<p class="text-xs text-on-surface-variant">{m.anx_exp_pdf_note()}</p>{/if}
           {/if}
         </div>
       </div>

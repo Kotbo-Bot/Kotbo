@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { anonymize, appendSheets, toCsv, type ExportSheet } from './exportSheets';
+import { anonymize, appendSheets, toCsv, toPrintHtml, type ExportSheet } from './exportSheets';
 
 describe('appendSheets', () => {
   test('une feuille par liste, une pour les valeurs seules, rien pour une liste vide', () => {
@@ -14,6 +14,15 @@ describe('toCsv', () => {
   test('échappe les séparateurs et neutralise les formules', () => {
     const csv = toCsv([{ name: 'a', rows: [{ nom: '=HYPERLINK("x")', note: 'a,b', solde: -4 }] }]);
     expect(csv).toContain(`"'=HYPERLINK(""x"")","a,b",-4`);
+  });
+});
+
+describe('toPrintHtml', () => {
+  test('un pseudo ne peut rien injecter dans le document', () => {
+    const html = toPrintHtml([{ name: 'top', rows: [{ nom: '<img src=x onerror=alert(1)>' }] }], 'Mon <serveur>');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<serveur>');
+    expect(html).toContain('&#60;img');
   });
 });
 
