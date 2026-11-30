@@ -10,7 +10,6 @@ import type { Client } from 'discord.js';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
-import { parseDiscordMarkdown } from '../../../shared/markdown.js';
 
 const SNOWFLAKE_RE = /^\d{17,20}$/;
 
@@ -69,9 +68,9 @@ export function createPublicTicketsRouter(client: Client) {
       guildName: discordGuild?.name ?? 'Serveur Discord',
       iconUrl: discordGuild?.iconURL({ size: 128, extension: 'png' }) ?? null,
       enabled: guild.ticketWebFormEnabled,
-      // Textes du panneau Discord : le titre en texte nu, la description rendue (HTML échappé).
+      // Le titre du panneau Discord s'affiche en texte nu ; la description est rendue par le dashboard.
       title: (guild.ticketEmbedTitle ?? '').replace(/<a?:\w+:\d+>|^#{1,3}\s+|\*|__|~~|`/g, '').trim() || 'Ouvrir un ticket',
-      descriptionHtml: parseDiscordMarkdown(guild.ticketEmbedDesc ?? '', discordGuild),
+      description: guild.ticketEmbedDesc || '',
       ticketTypes: types,
     });
   });

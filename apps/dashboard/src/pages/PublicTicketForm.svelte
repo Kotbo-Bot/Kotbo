@@ -7,6 +7,8 @@
   import { Button, Callout, SectionCard } from '../lib/components/ui';
   import Papicon from '../lib/components/Papicon.svelte';
   import PublicShell from '../lib/components/public/PublicShell.svelte';
+  import { Markdown } from '@arcscord/discord-ui-svelte';
+  import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
 
   const parts = $derived($router.path.split('/').filter(Boolean));
   const isTrackMode = $derived(parts[1] === 'track' && !!parts[2]);
@@ -20,7 +22,7 @@
     iconUrl: string | null;
     enabled: boolean;
     title: string;
-    descriptionHtml: string;
+    description: string;
     ticketTypes: Array<{ id: string; name: string; description: string; emoji: string }>;
   } | null>(null);
 
@@ -211,11 +213,9 @@
       </div>
     </SectionCard>
   {:else if info}
-    {#if info.descriptionHtml}
-      <div class="pub-card whitespace-pre-line break-words p-5 text-sm leading-relaxed text-on-surface-variant">
-        <!-- eslint-disable-next-line svelte/no-at-html-tags -- échappé par parseDiscordMarkdown côté API -->
-        {@html info.descriptionHtml}
-      </div>
+    <!-- La description est celle de l'embed Discord : rendue en Markdown, sinon ses ** et > s'affichaient tels quels. -->
+    {#if info.description}
+      <DiscordScope class="public-ticket-intro"><Markdown content={info.description} /></DiscordScope>
     {/if}
 
     {#if !info.enabled}
@@ -306,3 +306,10 @@
     </div>
   </main>
 {/if}
+
+<style>
+  :global(.arcscord-discord-ui.public-ticket-intro) {
+    border-radius: var(--pub-radius, 14px);
+    padding: 0.875rem 1rem;
+  }
+</style>

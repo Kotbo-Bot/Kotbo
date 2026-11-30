@@ -1845,8 +1845,8 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .dc-h1 { font-size: 1.5em; margin: 0.25em 0; }
 .dc-h2 { font-size: 1.25em; margin: 0.2em 0; }
 .dc-h3 { font-size: 1.05em; margin: 0.15em 0; }
-.dc-subtext { display: block; font-size: 0.8em; opacity: 0.6; color: inherit; }
-.dc-quote { display: block; padding-left: 0.6rem; border-left: 4px solid color-mix(in srgb, currentColor 30%, transparent); }
+.dc-subtext { display: block; font-size: 0.8em; opacity: 0.6; }
+.dc-quote { display: block; padding-left: 0.6rem; border-left: 4px solid rgba(255, 255, 255, 0.2); }
 .dc-link { color: #00a8fc; }
 .dc-link:hover { text-decoration: underline; }
 .dc-mention {

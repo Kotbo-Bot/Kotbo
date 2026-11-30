@@ -55,6 +55,26 @@ describe('domaine du dashboard perso', () => {
       }
     });
 
+    test("laisse passer les retours, le rapport d'erreur et le ticket web de son serveur", () => {
+      for (const ok of [
+        '/api/report-feedback',
+        '/api/report-error',
+        '/api/feedback/mine',
+        '/api/feedback/abc123/messages',
+        `/api/public/tickets/${own}/info`,
+        `/api/public/tickets/${own}`,
+        '/api/public/tickets/track/jeton-de-suivi',
+        '/api/public/tickets/track/jeton-de-suivi/reply',
+      ]) {
+        expect(gate(ok)).toBeNull();
+      }
+    });
+
+    test("refuse le ticket web d'un autre serveur", () => {
+      expect(gate(`/api/public/tickets/${other}/info`)?.status).toBe(403);
+      expect(gate(`/api/public/tickets/${other}`)?.status).toBe(403);
+    });
+
     test('laisse passer les identifiants de membres, salons et rôles', () => {
       for (const ok of [`/api/dashboard/guilds/${own}/analytics/members/${other}`, `/api/dashboard/guilds/${own}/analytics/channels/${other}`, `/api/dashboard/users/${other}/profile`]) {
         expect(gate(ok)).toBeNull();
@@ -81,7 +101,7 @@ describe('domaine du dashboard perso', () => {
     });
 
     test('ferme admin, facturation, MCP, interne et chemins douteux', () => {
-      for (const closed of ['/api/admin/guilds', '/api/billing/checkout', '/api/mcp/x', '/api/internal/custom-domains/traefik', '/api/public/invite', '/api/site-editor/mine', '/api/brandingx/..', '/api/user/servers', '/api/user/me/tickets', '/api/configx', '/']) {
+      for (const closed of ['/api/admin/guilds', '/api/billing/checkout', '/api/mcp/x', '/api/internal/custom-domains/traefik', '/api/public/invite', '/api/site-editor/mine', '/api/brandingx/..', '/api/user/servers', '/api/user/me/tickets', '/api/configx', '/api/report-feedbackx', '/api/feedbackx/mine', '/api/public/ticketsx/1', '/']) {
         expect(gate(closed)?.status).toBeGreaterThanOrEqual(400);
       }
       expect(gate('/api/dashboard/../admin/guilds')?.status).toBe(400);

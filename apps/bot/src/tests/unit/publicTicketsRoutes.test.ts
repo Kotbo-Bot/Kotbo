@@ -10,7 +10,7 @@ type Data = Record<string, unknown>;
 type Body = {
   enabled?: boolean;
   title?: string;
-  descriptionHtml: string;
+  description: string;
   ticketTypes?: Data[];
   trackingToken: string;
   appended?: boolean;
@@ -85,17 +85,14 @@ describe('formulaire web : informations', () => {
     expect(body.ticketTypes).toEqual([{ id: 'aide', name: 'Aide', description: '', emoji: '🆘' }]);
   });
 
-  test('le titre du panneau Discord est débarrassé de son markdown, la description est rendue', async () => {
+  test('le titre du panneau Discord est débarrassé de son markdown, la description reste brute', async () => {
     mockDb.guild.findUnique.mockImplementation(async () => guildRow({
       ticketEmbedTitle: '## **Support** <:kotbo:111111111111111111>',
       ticketEmbedDesc: '**Gras**\n-# petit\n<script>alert(1)</script>',
     }));
     const { body } = await info();
     expect(body.title).toBe('Support');
-    expect(body.descriptionHtml).toContain('<strong>Gras</strong>');
-    expect(body.descriptionHtml).toContain('dc-subtext');
-    expect(body.descriptionHtml).not.toContain('<script>');
-    expect(body.descriptionHtml).toContain('&lt;script&gt;');
+    expect(body.description).toBe('**Gras**\n-# petit\n<script>alert(1)</script>');
   });
 });
 
