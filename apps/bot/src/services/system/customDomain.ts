@@ -18,6 +18,8 @@ import { cloudflareSaasEnabled, ensureCloudflareHostname } from './cloudflareHos
 
 export interface CustomDomainEntry {
   guildId: string;
+  /** Serveurs ouverts sur ce domaine : le sien, puis ses serveurs staff liés. */
+  guildIds: string[];
   host: string;
   clientId: string;
   /** Secret scellé (secretBox), ouvert seulement au moment de l'échange OAuth. */
@@ -103,7 +105,13 @@ export async function refreshCustomDomains(): Promise<CustomDomainEntry[]> {
         botClientSecret: true,
         botName: true,
         botAvatarUrl: true,
-        guild: { select: { plan: true, instance: { select: { apiPort: true, enabled: true } } } },
+        guild: {
+          select: {
+            plan: true,
+            instance: { select: { apiPort: true, enabled: true } },
+            staffServerLinksAsMain: { where: { enabled: true }, select: { staffGuildId: true } },
+          },
+        },
       },
     });
     const next = new Map<string, CustomDomainEntry>();
@@ -111,6 +119,7 @@ export async function refreshCustomDomains(): Promise<CustomDomainEntry[]> {
       if (comparePlans(normalizePlanKey(row.guild.plan), 'PLUS') < 0) continue;
       next.set(row.customDashboardUrl!, {
         guildId: row.guildId,
+        guildIds: [row.guildId, ...row.guild.staffServerLinksAsMain.map((link) => link.staffGuildId)],
         host: row.customDashboardUrl!,
         clientId: row.botClientId!,
         sealedClientSecret: row.botClientSecret!,
@@ -140,12 +149,14 @@ export function startCustomDomainSync(): void {
 }
 
 /**
- * Serveur auquel la requête en cours est cantonnée (requête arrivée par le
+ * Serveurs auxquels la requête en cours est cantonnée (requête arrivée par le
  * domaine perso d'un serveur). Lu par les contrôles d'accès : même si une route
  * oubliait de vérifier le chemin, aucun autre serveur n'est jamais accessible.
  */
-export const customDomainScope = new AsyncLocalStorage<string>();
-export const scopedGuildId = (): string | null => customDomainScope.getStore() ?? null;
+export const customDomainScope = new AsyncLocalStorage<readonly string[]>();
+export const scopedGuildIds = (): readonly string[] | null => customDomainScope.getStore() ?? null;
+/** Faux hors domaine perso : là, seuls les droits habituels s'appliquent. */
+export const isOutOfDomainScope = (guildId: string): boolean => scopedGuildIds()?.includes(guildId) === false;
 
 /** Seules ces routes servent le dashboard d'un serveur ; tout le reste (admin, facturation, MCP, interne…) est fermé. */
 const SCOPED_PATHS = new Set([
@@ -178,7 +189,7 @@ const GUILD_ID_IN_PATH = /\/(?:guilds|servers|sources|owned|site-admin|shop-admi
  * Filtre d'une requête reçue sur un domaine perso. Renvoie la réponse de refus,
  * ou null si elle peut passer (alors exécutée dans `customDomainScope`).
  */
-export function customDomainGate(entry: Pick<CustomDomainEntry, 'guildId'>, rawPathname: string): Response | null {
+export function customDomainGate(entry: Pick<CustomDomainEntry, 'guildIds'>, rawPathname: string): Response | null {
   let pathname: string;
   try {
     pathname = decodeURIComponent(rawPathname);
@@ -192,7 +203,7 @@ export function customDomainGate(entry: Pick<CustomDomainEntry, 'guildId'>, rawP
   const allowed = SCOPED_PATHS.has(pathname) || SCOPED_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   if (!allowed) return Response.json({ error: 'Non disponible sur ce domaine' }, { status: 404 });
   for (const [, id] of pathname.matchAll(GUILD_ID_IN_PATH)) {
-    if (id !== entry.guildId) return Response.json({ error: 'Serveur non accessible depuis ce domaine' }, { status: 403 });
+    if (!entry.guildIds.includes(id!)) return Response.json({ error: 'Serveur non accessible depuis ce domaine' }, { status: 403 });
   }
   return null;
 }

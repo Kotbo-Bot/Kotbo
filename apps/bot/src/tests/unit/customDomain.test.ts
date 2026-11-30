@@ -47,7 +47,8 @@ describe('domaine du dashboard perso', () => {
   describe('cloisonnement sur le domaine perso', () => {
     const own = '123456789012345678';
     const other = '223456789012345678';
-    const gate = (path: string) => customDomainGate({ guildId: own }, path);
+    const staff = '423456789012345678';
+    const gate = (path: string) => customDomainGate({ guildIds: [own, staff] }, path);
 
     test('laisse passer son serveur et les routes de connexion', () => {
       for (const ok of [`/api/dashboard/guilds/${own}/settings`, '/api/dashboard/guilds', '/api/auth/session', '/api/config', '/api/user/me', '/api/user/guilds','/api/branding', '/api/report-feedback', '/api/feedback/mine', `/api/public/tickets/${own}/info`, '/api/public/tickets/track/tkt_abc', `/api/public/guilds/${own}/theme`, `/api/site-admin/${own}`, '/api/dashboard/ws']) {
@@ -73,6 +74,10 @@ describe('domaine du dashboard perso', () => {
     test("refuse le ticket web d'un autre serveur", () => {
       expect(gate(`/api/public/tickets/${other}/info`)?.status).toBe(403);
       expect(gate(`/api/public/tickets/${other}`)?.status).toBe(403);
+    });
+
+    test('laisse passer le serveur staff lié', () => {
+      expect(gate(`/api/dashboard/guilds/${staff}/settings`)).toBeNull();
     });
 
     test('laisse passer les identifiants de membres, salons et rôles', () => {

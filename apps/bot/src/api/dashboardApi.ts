@@ -9,7 +9,7 @@ import {
   customDomainGate,
   customDomainScope,
   isCustomDomainOrigin,
-  scopedGuildId,
+  scopedGuildIds,
   startCustomDomainSync,
 } from '../services/system/customDomain.js';
 import { logger } from '../utils/logger.js';
@@ -88,8 +88,8 @@ export async function notifyDashboardSanctionReportRequired(params: {
 interface WebSocketData {
   isAuthenticated: boolean;
   userId?: string;
-  /** Socket ouvert depuis le domaine perso d'un serveur : il ne voit que lui. */
-  scopedGuildId?: string;
+  /** Socket ouvert depuis le domaine perso d'un serveur : il ne voit que ses serveurs. */
+  scopedGuildIds?: readonly string[];
   /** Socket d'édition à plusieurs d'une page de site (protocole y-websocket). */
   collab?: { pageId: string; guildId: string };
   /** Serveurs dont ce socket suit le temps réel d'Analytics. */
@@ -246,7 +246,7 @@ export const startDashboardApi = async (client: Client) => {
       const session = await getDashboardSession(sessionIdFromCookieHeader(request.headers.get('cookie') ?? undefined));
       if (!session) return new Response('Session WebSocket absente ou expirée', { status: 401 });
       const success = serverInstance.upgrade(request, {
-        data: { isAuthenticated: true, userId: session.userId, scopedGuildId: scopedGuildId() ?? undefined },
+        data: { isAuthenticated: true, userId: session.userId, scopedGuildIds: scopedGuildIds() ?? undefined },
       });
       if (success) return undefined;
     }
@@ -278,7 +278,7 @@ export const startDashboardApi = async (client: Client) => {
       if (!scoped) return handleRequest(request, serverInstance);
       const refused = customDomainGate(scoped, new URL(request.url).pathname);
       if (refused) return refused;
-      return customDomainScope.run(scoped.guildId, () => handleRequest(request, serverInstance));
+      return customDomainScope.run(scoped.guildIds, () => handleRequest(request, serverInstance));
     },
     websocket: {
       open(ws) {
@@ -290,7 +290,7 @@ export const startDashboardApi = async (client: Client) => {
           void openCollabConnection(ws, ws.data.collab.pageId, ws.data.collab.guildId, ws.data.userId ?? '');
           return;
         }
-        ws.subscribe(ws.data.scopedGuildId ? `guild-events:${ws.data.scopedGuildId}` : 'authenticated-dashboard');
+        for (const topic of ws.data.scopedGuildIds?.map((id) => `guild-events:${id}`) ?? ['authenticated-dashboard']) ws.subscribe(topic);
         ws.send(JSON.stringify({ type: 'dashboard_ws_connected', at: new Date().toISOString() }));
       },
       async message(ws, messageData) {
@@ -335,7 +335,7 @@ export const startDashboardApi = async (client: Client) => {
         // la section revérifié ici (le sujet commun ne porte que des signaux).
         const guildId = typeof data.guildId === 'string' && SNOWFLAKE_RE.test(data.guildId) ? data.guildId : null;
         if (!guildId || !ws.data.userId) return;
-        if (ws.data.scopedGuildId && ws.data.scopedGuildId !== guildId) return;
+        if (ws.data.scopedGuildIds?.includes(guildId) === false) return;
         const live = (ws.data.liveGuilds ??= new Set());
         if (data.type === 'analytics_live_unsubscribe') {
           if (live.delete(guildId)) {
@@ -377,7 +377,7 @@ export const startDashboardApi = async (client: Client) => {
           void closeCollabConnection(ws);
           return;
         }
-        ws.unsubscribe(ws.data.scopedGuildId ? `guild-events:${ws.data.scopedGuildId}` : 'authenticated-dashboard');
+        for (const topic of ws.data.scopedGuildIds?.map((id) => `guild-events:${id}`) ?? ['authenticated-dashboard']) ws.unsubscribe(topic);
         for (const guildId of ws.data.liveGuilds ?? []) removeLiveSubscriber(guildId);
         ws.data.liveGuilds?.clear();
       }
