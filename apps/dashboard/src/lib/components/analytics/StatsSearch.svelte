@@ -1,19 +1,20 @@
 <!--
   « Pose ta question » : la recherche des statistiques (Ctrl J), sur le modèle de
-  la palette Ctrl K. Elle répond avec les chiffres quand la phrase nomme une
-  mesure ou un classement, et mène à la vue sinon.
+  la palette Ctrl K. Quand la phrase nomme une mesure, un classement ou une
+  période, elle répond par un rapport chiffré et règle la page derrière ; elle
+  mène à la vue sinon.
 -->
 <script lang="ts">
   import { dialogFocus } from '../../actions/dialogFocus';
   import { portal } from '../../actions/portal';
   import Papicon from '../Papicon.svelte';
-  import { fetchActivityAnalytics, fetchActivityRankings, searchGuildMembers, type AnalyticsQuery } from '../../api';
+  import { fetchActivityAnalytics, fetchActivityRankings, searchGuildMembers, type ActivityAnalytics, type ActivityRankings, type AnalyticsQuery } from '../../api';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
-  import { m } from '../../i18n';
-  import { analyticsFilters as filters, type PeriodPreset } from './analyticsFilters.svelte';
+  import { dateLocale, m } from '../../i18n';
+  import { analyticsFilters as filters, relativeDelta, type PeriodPreset } from './analyticsFilters.svelte';
   import { fmtNumber } from './analyticsFormat';
-  import { parseStatQuery, searchViews, type StatMetric, type StatView } from './statsSearch';
+  import { parseStatQuery, searchViews, titleWords, type StatMetric, type StatView } from './statsSearch';
 
   const { views, onopen }: { views: StatView[]; onopen: (id: string) => void } = $props();
 
@@ -34,7 +35,7 @@
   let people = $state<Row[]>([]);
   let inputEl = $state<HTMLInputElement>();
 
-  const parsed = $derived(parseStatQuery(query));
+  const parsed = $derived(parseStatQuery(query, titleWords(views)));
   /** La période demandée, ramenée à ce que l'offre permet. */
   const period = $derived.by<PeriodPreset>(() => {
     const wanted = parsed.period ?? (filters.period === 'custom' ? '30' : filters.period);
@@ -80,9 +81,87 @@
   }
   const close = () => (open = false);
 
+  const viewOf: Record<StatMetric, string> = {
+    messages: 'messages', voiceMinutes: 'voice', activeMembers: 'members', joined: 'growth', left: 'growth', netJoins: 'growth',
+  };
+  /** Les vues dont on sait faire un rapport, avec la mesure qu'elles montrent. */
+  const reportable: Record<string, StatMetric> = { overview: 'messages', messages: 'messages', voice: 'voiceMinutes', members: 'activeMembers', growth: 'netJoins' };
+
+  /** Le rapport en lignes : le chiffre demandé, son détail, les classements, puis le reste. */
+  function report(metric: StatMetric, activity: ActivityAnalytics | null, rankings: ActivityRankings[], label: string, view: string): Row[] {
+    const head: Row[] = [];
+    const rest: Row[] = [];
+    const goView = () => {
+      close();
+      onopen(view);
+    };
+    const row = (group: string, id: string, title: string, desc: string, value: string, icon = 'trending-up'): Row =>
+      ({ id, group, label: title, desc, value, icon, run: goView });
+    const format = (key: StatMetric, value: number) => (key === 'voiceMinutes' ? minutes(value) : fmtNumber(value));
+
+    if (activity) {
+      const k = activity.kpis;
+      const kpi = (group: string, key: StatMetric): Row => {
+        if (key === 'joined' || key === 'left') return row(group, `kpi-${key}`, metricLabel(key), label, fmtNumber(k[key]));
+        const { value, previous } = k[key];
+        // Un pourcentage sur un solde, parfois négatif, ne voudrait rien dire.
+        const delta = key === 'netJoins' ? null : relativeDelta(value, previous);
+        const trend = delta === null ? '' : ` · ${delta > 0 ? '+' : ''}${fmtNumber(Math.round(delta))} %`;
+        return row(group, `kpi-${key}`, metricLabel(key), `${m.anx_previous_period({ value: format(key, previous) })}${trend}`, format(key, value));
+      };
+      head.push(kpi(`${m.anx_ask_answer()} · ${label}`, metric));
+
+      const days = activity.series.map((d) => ({
+        date: d.dateKey,
+        value: metric === 'netJoins' ? (d.joined ?? 0) - (d.left ?? 0) : (d[metric] ?? 0),
+      }));
+      const day = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
+      if (days.length > 1 && (metric !== 'voiceMinutes' || activity.voiceAvailable)) {
+        const group = m.anx_ask_details();
+        const average = days.reduce((sum, d) => sum + d.value, 0) / days.length;
+        const sorted = [...days].sort((x, y) => y.value - x.value);
+        const best = sorted[0]!;
+        const low = sorted.at(-1)!;
+        head.push(
+          row(group, 'average', m.anx_ask_average(), metricLabel(metric), format(metric, Math.round(average)), 'bar-chart-2'),
+          row(group, 'best', m.anx_ask_best_day(), day(best.date), format(metric, best.value), 'calendar'),
+          row(group, 'low', m.anx_ask_low_day(), day(low.date), format(metric, low.value), 'calendar'),
+        );
+        for (const a of (activity.anomalies ?? []).filter((a) => a.metric === metric).slice(-3)) {
+          head.push(row(group, `anomaly-${a.dateKey}`, a.direction === 'up' ? m.anx_ask_unusual_up() : m.anx_ask_unusual_down(),
+            `${day(a.dateKey)} · ${m.anx_ask_usual({ value: format(metric, Math.round(a.expected)) })}`, format(metric, a.value), 'alert-triangle'));
+        }
+      }
+      for (const key of ['messages', 'voiceMinutes', 'activeMembers', 'joined', 'left', 'netJoins'] as const) {
+        if (key !== metric && (key !== 'voiceMinutes' || activity.voiceAvailable)) rest.push(kpi(m.anx_ask_other(), key));
+      }
+    }
+
+    const ranked: Row[] = rankings.flatMap((ranking) =>
+      ranking.items.map((item, i) => {
+        const channel = ranking.dimension === 'channels';
+        return {
+          id: `top-${ranking.dimension}-${item.id}`,
+          group: `${channel ? m.anx_section_channels() : m.an_tab_members()} · ${label}`,
+          label: `${i + 1}. ${channel ? `#${item.name ?? item.id}` : (item.name ?? item.id)}`,
+          desc: m.anx_ask_share({ share: fmtNumber(Math.round((item.value / Math.max(1, ranking.total)) * 100)) }),
+          value: ranking.metric === 'voice' ? minutes(item.value) : fmtNumber(item.value),
+          icon: channel ? 'hash' : 'user',
+          run: () => {
+            close();
+            if (channel) channelDetailsModal.show(item.id, item.name);
+            else if (memberCaseModal.canOpen) void memberCaseModal.show(item.id, item.name ?? item.id);
+          },
+        };
+      }),
+    );
+    // « Qui parle le plus » : le classement est la réponse, il ouvre le rapport.
+    return parsed.top ? [...ranked, ...head, ...rest] : [...head, ...ranked, ...rest];
+  }
+
   // Les chiffres arrivent après un court répit : on ne requête pas à chaque lettre.
   $effect(() => {
-    const { metric, top, words } = parsed;
+    const { metric, top, words, period: asked } = parsed;
     const days = period;
     const label = periodLabel;
     answers = [];
@@ -90,48 +169,31 @@
     if (!open || !query.trim()) return;
     let stale = false;
     const timer = setTimeout(async () => {
-      const scope: AnalyticsQuery = { period: Number(days) };
+      // La période demandée remplace celle des filtres ; les autres filtres de la page restent.
+      const scope: AnalyticsQuery = asked ? { ...filters.query, startDate: undefined, endDate: undefined, period: Number(days) } : filters.query;
+      const best = found[0]?.id.replace(/^view-/, '');
+      const measure = metric ?? (top ? 'messages' : best ? reportable[best] : asked ? 'messages' : undefined);
+      const view = top ?? (metric ? viewOf[metric] : best);
+      // La page se règle toute seule : fermer la fenêtre suffit pour voir la réponse.
+      if (asked) filters.setPeriod(days);
+      if (view) onopen(view);
       try {
-        if (top) {
-          const ranking = await fetchActivityRankings(scope, metric === 'voiceMinutes' ? 'voice' : 'messages', top, 3);
-          if (stale || !ranking) return;
-          answers = ranking.items.map((item, i) => ({
-            id: `top-${item.id}`,
-            group: `${m.anx_ask_answer()} · ${label}`,
-            label: `${i + 1}. ${top === 'channels' ? `#${item.name ?? item.id}` : (item.name ?? item.id)}`,
-            desc: ranking.metric === 'voice' ? m.anx_alert_m_voice() : m.anx_kpi_messages(),
-            value: ranking.metric === 'voice' ? minutes(item.value) : fmtNumber(item.value),
-            icon: top === 'channels' ? 'hash' : 'user',
-            run: () => {
-              close();
-              if (top === 'channels') channelDetailsModal.show(item.id, item.name);
-              else if (memberCaseModal.canOpen) void memberCaseModal.show(item.id, item.name ?? item.id);
-            },
-          }));
-        } else if (metric) {
-          const activity = await fetchActivityAnalytics(scope);
-          if (stale || !activity) return;
-          const k = activity.kpis;
-          const compared = metric === 'joined' || metric === 'left' ? null : k[metric];
-          const value = compared ? compared.value : k[metric as 'joined' | 'left'];
-          const format = metric === 'voiceMinutes' ? minutes : fmtNumber;
-          answers = [{
-            id: `metric-${metric}`,
-            group: `${m.anx_ask_answer()} · ${label}`,
-            label: metricLabel(metric),
-            desc: compared ? m.anx_previous_period({ value: format(compared.previous) }) : label,
-            value: format(value),
-            icon: 'trending-up',
-            run: () => {
-              filters.setPeriod(days);
-              close();
-              onopen(metric === 'voiceMinutes' ? 'voice' : metric === 'messages' ? 'messages' : metric === 'activeMembers' ? 'members' : 'growth');
-            },
-          }];
+        if (measure) {
+          const rankBy = measure === 'voiceMinutes' ? 'voice' : 'messages';
+          const dimensions = ['joined', 'left', 'netJoins'].includes(measure) ? [] : top ? [top] : (['members', 'channels'] as const);
+          // Un classement refusé (offre, droits) ne prive pas du reste du rapport.
+          const [activity, ...rankings] = await Promise.all([
+            fetchActivityAnalytics(scope).catch(() => null),
+            ...dimensions.map((d) => fetchActivityRankings(scope, rankBy, d, top ? 10 : 3).catch(() => null)),
+          ]);
+          if (stale) return;
+          answers = report(measure, activity, rankings.filter((r) => r !== null), label, view ?? viewOf[measure]);
+          selected = 0;
         }
         // Un mot qui ne désigne aucune vue peut être le pseudo d'un membre.
-        const name = words.at(-1);
-        if (!top && !metric && name && name.length >= 3 && memberCaseModal.canOpen && found.length === 0) {
+        // Le pseudo se cherche tel qu'il a été tapé, sans correction.
+        const name = words.length ? query.trim().split(/\s+/).at(-1) : undefined;
+        if (!measure && name && name.length >= 3 && memberCaseModal.canOpen && found.length === 0) {
           const members = await searchGuildMembers(name, 4);
           if (stale) return;
           people = members.map((member) => ({
@@ -149,7 +211,7 @@
       } catch {
         // Sans chiffres, les vues trouvées restent proposées.
       }
-    }, 300);
+    }, 600);
     return () => {
       stale = true;
       clearTimeout(timer);
@@ -214,7 +276,7 @@
         <button type="button" class="kbd-key hidden sm:inline-flex cursor-pointer" onclick={close} aria-label={m.common_close()}>Esc</button>
       </div>
 
-      <div class="max-h-[55vh] overflow-y-auto pb-1.5">
+      <div class="max-h-[65vh] overflow-y-auto pb-1.5">
         {#if query.trim() && rows.length === 0}
           <p class="px-4 pt-2 pb-1 text-sm text-on-surface-variant">{m.anx_ask_none({ query: query.trim() })}</p>
         {/if}
