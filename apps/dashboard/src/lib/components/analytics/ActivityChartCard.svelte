@@ -15,6 +15,8 @@
   export interface ChartMetric {
     id: string;
     label: string;
+    /** Libellé court du sélecteur sur téléphone. */
+    short?: string;
     color: string;
     format: (value: number) => string;
     /** Valeur affichée dans la tuile (total ou moyenne de la période). */
@@ -439,31 +441,7 @@
   const hourFallback = $derived(granularity === 'hour' && !hourlyReady && hourly !== null && hourlyKey === reloadKey && !hourly.available);
 </script>
 
-<section class="chart-card" aria-busy={busy}>
-  {#if phone.current}
-    <!-- Une mesure à la fois : on la choisit, ou on balaie le grand chiffre. -->
-    <div class="hero-rail" role="radiogroup" aria-label={m.anx_metrics_label()}>
-      {#each metrics as item (item.id)}
-        <button type="button" role="radio" class="hero-rail__btn" aria-checked={item.id === metric.id} onclick={() => onchange(item.id)}>{item.label}</button>
-      {/each}
-    </div>
-    <div class="hero-clip">
-      {#key metric.id}
-        <div class="hero" use:swipeable={swipe}>
-          <span class="hero__value">{metric.value}</span>
-          <span class="hero__label">{metric.label}</span>
-          {#if compare && metric.previous !== undefined}
-            <span class="hero__delta">{m.anx_previous_period({ value: metric.previous })}</span>
-          {:else if compare && metric.delta !== undefined && metric.delta !== null}
-            <span class="hero__delta {(metric.delta > 0) !== Boolean(metric.invert) ? 'text-success' : 'text-error'}">{fmtDelta(metric.delta, 'pct')}</span>
-          {/if}
-        </div>
-      {/key}
-    </div>
-  {:else}
-    <MetricTabs {metrics} {active} {onchange} {compare} label={m.anx_metrics_label()} />
-  {/if}
-
+{#snippet toolbar()}
   <div class="chart-card__toolbar">
     <FilterPills
       label={m.anx_gran_label()}
@@ -473,7 +451,7 @@
     />
     <div class="chart-card__tools">
       <div class="icon-group" role="group" aria-label={m.anx_view_label()}>
-        {#each viewOptions as option (option.id)}
+        {#each viewOptions.filter((o) => !phone.current || o.id !== 'stack-category') as option (option.id)}
           <button
             type="button"
             class="icon-group__btn"
@@ -507,7 +485,7 @@
         {m.anx_opt_forecast()}
       </button>
     {/if}
-    {#if onAnnotate}
+    {#if onAnnotate && !phone.current}
       <span class="ml-auto">
         <Button size="sm" variant="ghost" icon="plus" onclick={() => (noteOpen ? (noteOpen = false) : openNote())}>
           {m.anx_note_add()}
@@ -516,6 +494,40 @@
     {/if}
   </div>
   </div>
+{/snippet}
+
+<section class="chart-card" aria-busy={busy}>
+  {#if phone.current}
+    <!-- Une mesure à la fois : on la choisit, ou on balaie le grand chiffre. -->
+    <div class="hero-rail" role="radiogroup" aria-label={m.anx_metrics_label()}>
+      {#each metrics as item (item.id)}
+        <button type="button" role="radio" class="hero-rail__btn" aria-checked={item.id === metric.id} onclick={() => onchange(item.id)}>{item.short ?? item.label}</button>
+      {/each}
+    </div>
+    <div class="hero-clip">
+      {#key metric.id}
+        <div class="hero" use:swipeable={swipe}>
+          <span class="hero__value">{metric.value}</span>
+          <span class="hero__label">{metric.label} · {days === 1 ? m.an_period_24h() : m.anx_hero_days({ count: days })}</span>
+          {#if metric.delta !== undefined && metric.delta !== null}
+            {@const flat = Math.abs(metric.delta) < 0.05}
+            <span class="hero__delta hero__delta--pill {flat ? '' : (metric.delta > 0) !== Boolean(metric.invert) ? 'text-success' : 'text-error'}">
+              {flat ? '=' : metric.delta > 0 ? '▲' : '▼'}
+              {m.anx_hero_delta({ delta: `${fmtNumber(Math.round(Math.abs(metric.delta) * 10) / 10)} %` })}
+            </span>
+          {:else if compare && metric.previous !== undefined}
+            <span class="hero__delta">{m.anx_previous_period({ value: metric.previous })}</span>
+          {/if}
+        </div>
+      {/key}
+    </div>
+  {:else}
+    <MetricTabs {metrics} {active} {onchange} {compare} label={m.anx_metrics_label()} />
+  {/if}
+
+  {#if !phone.current}
+    {@render toolbar()}
+  {/if}
 
   {#if noteOpen}
     <form class="note-form" onsubmit={saveNote}>
@@ -585,10 +597,15 @@
         projection={chartProjection}
         {markers}
         format={metric.format}
+        height={phone.current ? 200 : undefined}
         onselect={onChartSelect}
       />
     {/if}
   </div>
+
+  {#if phone.current}
+    {@render toolbar()}
+  {/if}
 
   <dl class="facts">
     <div class="facts__item">
@@ -938,7 +955,7 @@
     min-height: 2.25rem;
     padding: 0 0.25rem;
     border-radius: 999px;
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
     line-height: 1.15;
     color: var(--color-on-surface-variant);
     transition: background-color 250ms ease;
@@ -983,6 +1000,14 @@
     color: var(--color-on-surface-variant);
   }
 
+  .hero__delta--pill {
+    margin-top: 0.25rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-weight: 600;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .hero {
       animation: none;
@@ -1003,6 +1028,20 @@
 
     .icon-group__btn {
       flex: 1;
+      height: 2.25rem;
+    }
+
+    .chart-card__layers {
+      display: grid;
+      flex-basis: 100%;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+    }
+
+    .chart-card__layers .filter-pill {
+      justify-content: center;
+      min-height: 2.5rem;
+      text-align: center;
     }
   }
 </style>

@@ -38,6 +38,7 @@ export function buildActivityMetrics(activity: ActivityAnalytics, ids: ActivityM
     active: () => ({
       id: 'active',
       label: m.anx_metric_active(),
+      short: m.anx_short_active(),
       hint: m.anx_metric_active_hint(),
       color: SERIES[6]!,
       format: fmtRatio,
@@ -70,6 +71,7 @@ export function buildActivityMetrics(activity: ActivityAnalytics, ids: ActivityM
     'net-joins': () => ({
       id: 'net-joins',
       label: m.anx_metric_net_joins(),
+      short: m.anx_short_net_joins(),
       hint: m.anx_metric_net_joins_hint(),
       color: SERIES[3]!,
       format: fmtNumber,
@@ -84,6 +86,7 @@ export function buildActivityMetrics(activity: ActivityAnalytics, ids: ActivityM
       ? {
           id: 'voice',
           label: m.anx_metric_voice(),
+          short: m.anx_short_voice(),
           color: SERIES[2]!,
           format: fmtMinutes,
           value: fmtMinutes(k.voiceMinutes.value),
