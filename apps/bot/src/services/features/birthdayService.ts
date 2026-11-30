@@ -93,29 +93,24 @@ async function markCalendarStale(guildId: string): Promise<void> {
 /**
  * Changer de date ne remet pas `lastCelebratedYear` à zéro : un membre déjà
  * fêté cette année ne l'est pas une seconde fois en déplaçant sa date.
- * `showInCalendar` absent garde l'accord déjà donné.
+ * `showInCalendar` absent garde l'accord déjà donné. Renvoie l'accord en vigueur.
  */
 export async function setBirthday(
   guildId: string,
   userId: string,
   date: BirthdayDate,
   showInCalendar?: boolean,
-): Promise<void> {
+): Promise<{ showInCalendar: boolean }> {
   if (!isValidBirthday(date.day, date.month)) throw new InvalidBirthdayError();
   const consent = showInCalendar === undefined ? {} : { showInCalendar };
-  await prisma.memberBirthday.upsert({
+  const saved = await prisma.memberBirthday.upsert({
     where: { guildId_userId: { guildId, userId } },
     create: { guildId, userId, day: date.day, month: date.month, ...consent },
     update: { day: date.day, month: date.month, ...consent },
+    select: { showInCalendar: true },
   });
   await markCalendarStale(guildId);
-}
-
-/** Accord pour le calendrier. Renvoie faux si le membre n'a pas de date. */
-export async function setCalendarConsent(guildId: string, userId: string, visible: boolean): Promise<boolean> {
-  const { count } = await prisma.memberBirthday.updateMany({ where: { guildId, userId }, data: { showInCalendar: visible } });
-  if (count > 0) await markCalendarStale(guildId);
-  return count > 0;
+  return saved;
 }
 
 /** Efface la date du membre. Renvoie faux s'il n'en avait pas. */
