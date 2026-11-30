@@ -10236,7 +10236,16 @@
   "e1_tickets_question_number": "Question #{index}",
   "e1_tickets_add_question": "Add a question",
   "e1_tickets_unknown_role": "Unknown",
-  "e1_tickets_badge_form_with_questions": "With Form ({count} question{count, plural, =1 {} other {s}})",
+  "e1_tickets_badge_form_with_questions": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "With Form ({count} question)",
+        "countPlural=*": "With Form ({count} questions)"
+      }
+    }
+  ],
   "ghost_tab": "Silent members",
   "ghost_title": "Silent presence audit",
   "ghost_subtitle": "Tells abandoned accounts apart from members who read, listen and react without writing.",

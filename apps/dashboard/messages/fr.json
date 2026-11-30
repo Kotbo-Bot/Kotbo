@@ -10236,7 +10236,16 @@
   "e1_tickets_question_number": "Question #{index}",
   "e1_tickets_add_question": "Ajouter une question",
   "e1_tickets_unknown_role": "Inconnu",
-  "e1_tickets_badge_form_with_questions": "Avec formulaire ({count} question{count, plural, =1 {} other {s}})",
+  "e1_tickets_badge_form_with_questions": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Avec formulaire ({count} question)",
+        "countPlural=*": "Avec formulaire ({count} questions)"
+      }
+    }
+  ],
   "ghost_tab": "Membres silencieux",
   "ghost_title": "Analyse de présence silencieuse",
   "ghost_subtitle": "Distingue les comptes abandonnés des membres qui lisent, écoutent et réagissent sans écrire.",
