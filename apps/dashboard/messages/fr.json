@@ -20877,7 +20877,7 @@
   "bdy_reminder_hint": "La veille, à l'heure de l'annonce, le bot liste dans ce salon les membres fêtés le lendemain, sans les notifier.",
   "bdy_reminder_none": "Aucun rappel",
   "bdy_calendar_label": "Calendrier du mois",
-  "bdy_calendar_hint": "Dans les cinq minutes, le bot poste dans ce salon un message (un embed, pas une image) avec les anniversaires du mois. Il le modifie quand un membre change sa date ou son accord, et au début de chaque mois. Seuls les membres qui l'acceptent y figurent.",
+  "bdy_calendar_hint": "Dans les cinq minutes, le bot poste dans ce salon une image du mois avec la photo de chaque membre au jour de son anniversaire. Il la redessine chaque jour, et quand un membre change sa date ou son accord. Seuls les membres qui l'acceptent y figurent.",
   "bdy_calendar_none": "Aucun calendrier",
   "bdy_panel_heading": "Message d'inscription",
   "bdy_panel_desc": "Publie un message avec un bouton : les membres enregistrent leur date dans un formulaire, sans connaître la commande.",

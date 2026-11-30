@@ -1,9 +1,7 @@
 /**
  * Annonce des anniversaires, sans accès à la base ni à Discord : choix du
- * message, liste des membres fêtés, heure d'envoi, calendrier du mois et
- * courbe des inscriptions.
+ * message, liste des membres fêtés, heure d'envoi et courbe des inscriptions.
  */
-import type { BirthdayDate } from './birthdayCalendar.js';
 
 /**
  * Tire un message parmi ceux qui sont écrits. Plusieurs variantes évitent de
@@ -27,15 +25,6 @@ export function joinMentions(userIds: string[], locale: string): string {
  */
 export function isAnnounceDue(localHour: number, announceHour: number): boolean {
   return localHour >= announceHour;
-}
-
-/** Anniversaires d'un mois rangés par jour, pour le calendrier. */
-export function birthdaysByDay(entries: Array<BirthdayDate & { userId: string }>): Array<{ day: number; userIds: string[] }> {
-  const byDay = new Map<number, string[]>();
-  for (const entry of entries) byDay.set(entry.day, [...(byDay.get(entry.day) ?? []), entry.userId]);
-  return [...byDay.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([day, userIds]) => ({ day, userIds }));
 }
 
 /** Inscriptions des `months` derniers mois (UTC), du plus ancien au mois en cours, mois vides compris. */

@@ -20873,7 +20873,7 @@
   "bdy_reminder_hint": "The day before, at announcement time, the bot lists in this channel the members celebrated the next day, without notifying them.",
   "bdy_reminder_none": "No reminder",
   "bdy_calendar_label": "Monthly calendar",
-  "bdy_calendar_hint": "Within five minutes, the bot posts a message (an embed, not an image) in this channel with the month's birthdays. It edits it when a member changes their date or consent, and at the start of each month. Only members who agree appear in it.",
+  "bdy_calendar_hint": "Within five minutes, the bot posts an image of the month in this channel, with each member's profile picture on their birthday. It redraws it every day, and when a member changes their date or consent. Only members who agree appear in it.",
   "bdy_calendar_none": "No calendar",
   "bdy_panel_heading": "Sign-up message",
   "bdy_panel_desc": "Posts a message with a button: members save their date in a form, without needing to know the command.",
