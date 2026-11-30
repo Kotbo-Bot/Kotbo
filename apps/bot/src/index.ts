@@ -112,6 +112,7 @@ import { registerAdminLockModule } from './modules/adminLock.module.js';
 import { registerAutoThreadBusSubscribers } from './modules/autoThread.module.js';
 import { registerStickyMessageBusSubscribers } from './modules/stickyMessage.module.js';
 import { registerWelcomeGoodbyeBusSubscribers } from './modules/welcomeGoodbye.module.js';
+import { registerBirthdayBusSubscribers } from './modules/birthdays.module.js';
 import { registerModerationBusSubscribers } from './modules/moderation.module.js';
 import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
 import { registerWellbeingWatch } from './events/wellbeingWatch.js';
@@ -571,6 +572,7 @@ client.once(Events.ClientReady, async (c) => {
   registerAutoThreadBusSubscribers(client);
   registerStickyMessageBusSubscribers(client);
   registerWelcomeGoodbyeBusSubscribers(client);
+  registerBirthdayBusSubscribers();
   registerModerationBusSubscribers(scopeClientToModule(client, 'sanctions'));
   // Cellule de suivi : seul le propriétaire donne ses rôles, chaque changement est signalé.
   registerWellbeingRoleWatch(scopeClientToModule(client, 'wellbeing'));

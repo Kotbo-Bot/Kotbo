@@ -813,6 +813,10 @@ model Guild {
   dcDetectionSamples DcDetectionSample[]
   dcSignalWeights    DcSignalWeight[]
 
+  // Anniversaires
+  birthdayConfig  BirthdayConfig?
+  memberBirthdays MemberBirthday[]
+
   // Moteur anti-spam comportemental
   spamDetectionConfig  SpamDetectionConfig?
   spamDetectionSamples SpamDetectionSample[]

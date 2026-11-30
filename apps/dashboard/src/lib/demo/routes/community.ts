@@ -567,4 +567,33 @@ export function registerCommunityRoutes(): void {
     }
     return { config: structuredClone(starboardConfig) };
   });
+
+  // Anniversaires : quelques dates dans les jours qui viennent, pour que la liste se voie.
+  const birthdayConfig: { channelId: string | null; roleId: string | null; message: string | null } = {
+    channelId: channelByName('général').id,
+    roleId: null,
+    message: null,
+  };
+
+  route('GET', '/api/dashboard/guilds/:guildId/birthdays', () => {
+    const upcoming = members().slice(0, 4).map((p, i) => {
+      const date = new Date(Date.now() + [0, 3, 9, 21][i] * DAY);
+      return {
+        userId: p.id,
+        day: date.getDate(),
+        month: date.getMonth() + 1,
+        inDays: [0, 3, 9, 21][i],
+        displayName: p.displayName,
+        avatarUrl: null,
+      };
+    });
+    return { config: { ...birthdayConfig }, roleManageable: null, total: 37, upcoming };
+  });
+
+  route('PATCH', '/api/dashboard/guilds/:guildId/birthdays/config', ({ body }) => {
+    for (const key of ['channelId', 'roleId', 'message'] as const) {
+      if (body && key in body) birthdayConfig[key] = body[key] ?? null;
+    }
+    return { config: { ...birthdayConfig }, roleManageable: null };
+  });
 }
