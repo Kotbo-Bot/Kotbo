@@ -273,7 +273,7 @@
 >
   {#snippet actions()}
     <button
-      class="px-4 py-2 bg-primary text-on-primary text-body-sm font-medium rounded-xl shadow-sm active:scale-[0.98] transition-all flex items-center gap-2"
+      class="btn btn-primary"
       onclick={openTemplates}
     >
       <Papicon icon="Plus" size={16} /> {m.que_btn_new()}
@@ -487,7 +487,7 @@
     <div class="flex justify-end gap-2">
       <button class={ghostBtn} onclick={() => (showForm = false)}>{m.que_btn_cancel()}</button>
       <button
-        class="px-4 py-2 bg-primary text-on-primary text-body-sm font-medium rounded-xl shadow-sm active:scale-[0.98] transition-all disabled:opacity-60"
+        class="btn btn-primary"
         disabled={saving}
         onclick={handleSave}
       >{form.id ? m.quz_save() : m.que_btn_create()}</button>

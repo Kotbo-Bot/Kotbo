@@ -1142,7 +1142,7 @@
         type="button"
         onclick={() => gotoTab('/leveling', activeTab === 'accueil' ? 'gains' : 'accueil', DEFAULT_TAB)}
         data-tour="leveling-advanced"
-        class="group flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold bg-primary text-on-primary shadow-md shadow-primary/20 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25 transition-all"
+        class="btn btn-primary btn-sm group"
       >
         <Papicon icon={activeTab === 'accueil' ? 'Settings' : 'ArrowLeft'} size={15} />
         {activeTab === 'accueil' ? m.lv_presets_open_advanced() : m.lv_presets_back()}
@@ -1239,7 +1239,7 @@
               type="button"
               onclick={handleCreateLevelUpChannel}
               disabled={createChannelAction.state.loading}
-              class="shrink-0 px-6 py-3 bg-primary hover:bg-primary/90 text-on-primary text-body-sm font-medium rounded-lg shadow-md shadow-primary/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none flex items-center justify-center gap-2"
+              class="btn btn-primary shrink-0"
             >
               <Papicon icon="sparkles" size={16} />
               {createChannelAction.state.loading ? m.lv_creating_channel() : m.lv_create_channel()}

@@ -1229,7 +1229,7 @@ savedBetSettings = {
                 {/if}
                 <button
                   onclick={openCreateModal}
-                  class="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-bold text-xs rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
+                  class="btn btn-primary btn-sm"
                 >
                   <Papicon icon="Add" size={12} /> {m.clan_new_btn()}
                 </button>
@@ -1459,7 +1459,7 @@ savedBetSettings = {
                 <button
                   type="button"
                   onclick={handleSaveSeasonPlanning}
-                  class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                  class="btn btn-primary btn-sm"
                   use:explainDisabled={(!startDate) ? m.common_reason_fill_field() : (!endDate) ? m.common_reason_fill_field() : ''}
                 >
                   {m.clan_save_planning_btn()}
@@ -1623,7 +1623,7 @@ savedBetSettings = {
                   <button
                     type="button"
                     onclick={() => handleClanPoints(1)}
-                    class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/80 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                    class="btn btn-primary btn-sm w-full"
                     disabled={!selectedClanIdForPoints}
                   >
                     <Papicon icon="Sparkles" size={14} /> {m.clan_adjust_clan_points_btn()}
@@ -1678,7 +1678,7 @@ savedBetSettings = {
                   <button
                     type="button"
                     onclick={() => handleMemberPoints(1)}
-                    class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/80 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                    class="btn btn-primary btn-sm w-full"
                     use:explainDisabled={(!manualPointsMemberUserId) ? m.common_reason_fill_field() : ''}
                   >
                     <Papicon icon="Sparkles" size={14} /> {m.clan_adjust_member_points_btn()}

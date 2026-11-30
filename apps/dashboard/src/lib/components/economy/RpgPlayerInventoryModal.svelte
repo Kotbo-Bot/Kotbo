@@ -121,7 +121,7 @@
             onclick={grant}
             disabled={actionState.state.loading}
             use:explainDisabled={(!grantItemId) ? m.common_reason_fill_field() : ''}
-            class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon="Plus" size={13} /> {m.eco_inventory_grant_btn()}
           </button>

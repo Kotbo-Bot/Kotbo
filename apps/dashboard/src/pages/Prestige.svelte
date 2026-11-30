@@ -1176,7 +1176,7 @@
         type="button"
         onclick={handleSave}
         disabled={saveAction.state.loading}
-        class="px-6 py-3 bg-primary hover:bg-primary/90 text-on-primary text-body-sm font-medium rounded-lg shadow-md shadow-primary/20 transition-all disabled:opacity-50 flex items-center gap-2"
+        class="btn btn-primary"
       >
         <Papicon icon="Check" size={16} />
         {m.prg_presets_save()}
@@ -1196,7 +1196,7 @@
       <button
         type="button"
         onclick={() => gotoTab('/prestige', activeTab === 'accueil' ? 'gains' : 'accueil', DEFAULT_TAB)}
-        class="group flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold bg-primary text-on-primary shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
+        class="btn btn-primary btn-sm group"
       >
         <Papicon icon={activeTab === 'accueil' ? 'Settings' : 'ArrowLeft'} size={15} />
         {activeTab === 'accueil' ? m.prg_presets_open_advanced() : m.prg_presets_back()}
@@ -1762,7 +1762,7 @@
                   type="button"
                   onclick={handleProvisionRoles}
                   disabled={roleAction.state.loading || tiersWithoutRole === 0}
-                  class="shrink-0 px-5 py-2.5 bg-primary text-on-primary text-xs font-bold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  class="btn btn-primary btn-sm shrink-0"
                 >
                   <Papicon icon="sparkles" size={15} />
                   {m.prg_roles_provision_action()}
@@ -2063,7 +2063,7 @@
                 type="button"
                 onclick={handleCreateAnnounceChannel}
                 disabled={announceAction.state.loading}
-                class="shrink-0 px-5 py-3 bg-primary hover:bg-primary/90 text-on-primary text-body-sm font-medium rounded-lg shadow-md shadow-primary/20 transition-all disabled:opacity-50 flex items-center gap-2"
+                class="btn btn-primary shrink-0"
               >
                 <Papicon icon="sparkles" size={16} />
                 {announceAction.state.loading ? m.prg_announce_creating() : m.prg_announce_create()}
@@ -2159,7 +2159,7 @@
       <SectionCard title={m.prg_section_events()} description={m.prg_events_hint()} icon="zap">
         {#snippet actions()}
           <button
-            class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5"
+            class="btn btn-primary btn-sm"
             onclick={() => (showEventForm = !showEventForm)}
           >
             <Papicon icon="plus" size={14} />
@@ -2205,7 +2205,7 @@
                 <button class="px-3 py-1.5 rounded-lg bg-surface-container-high/40 text-on-surface-variant text-xs font-bold" onclick={() => (showEventForm = false)}>
                   {m.prg_btn_cancel()}
                 </button>
-                <button class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold" onclick={handleCreateEvent}>
+                <button class="btn btn-primary btn-sm" onclick={handleCreateEvent}>
                   {m.prg_btn_create()}
                 </button>
               </div>
@@ -2268,7 +2268,7 @@
                 href={publicBoardUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="px-4 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold transition-all flex items-center gap-2"
+                class="btn btn-primary btn-sm"
               >
                 <Papicon icon="ArrowRight" size={14} />
                 {m.prg_public_link_open()}
@@ -2563,7 +2563,7 @@
         <button
           type="button"
           onclick={load}
-          class="px-5 py-2.5 rounded-lg bg-primary text-on-primary text-body-sm font-medium hover:bg-primary/90 transition-all"
+          class="btn btn-primary"
         >
           {m.prg_load_retry()}
         </button>

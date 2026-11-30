@@ -2166,7 +2166,7 @@
         <button
           type="button"
           onclick={() => router.goto("/economy-setup")}
-          class="group flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold bg-primary text-on-primary shadow-md shadow-primary/20 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25 transition-all"
+          class="btn btn-primary btn-sm group"
         >
           <Papicon icon="Sparkles" size={15} />
           {m.eco_quick_setup_title()}
@@ -3140,7 +3140,7 @@
             <button
               type="button"
               onclick={openNewItem}
-              class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              class="btn btn-primary"
             >
               <Papicon icon="plus" size={14} />
               {m.eco_create_item_btn()}
@@ -3426,7 +3426,7 @@
               <button
                 type="button"
                 onclick={() => openNewMonster(true)}
-                class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                class="btn btn-primary"
               >
                 <Papicon icon="plus" size={14} />
                 {m.eco_bestiary_create_boss()}
@@ -3928,7 +3928,7 @@
             type="button"
             onclick={() => (editingRecipe = blankRecipe())}
             disabled={!canManageSettings || guildItems.length === 0}
-            class="px-4 py-2.5 rounded-lg bg-primary text-on-primary text-body-sm font-semibold disabled:opacity-50"
+            class="btn btn-primary"
           >
             {m.eco_recipe_new()}
           </button>
@@ -4023,7 +4023,7 @@
             <button
               type="button"
               onclick={openNewTitle}
-              class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              class="btn btn-primary"
             >
               <Papicon icon="plus" size={14} />
               {m.eco_title_create()}
@@ -4179,7 +4179,7 @@
             <button
               type="button"
               onclick={openNewQuest}
-              class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              class="btn btn-primary"
             >
               <Papicon icon="plus" size={14} />
               {m.eco_quest_create()}
@@ -4456,7 +4456,7 @@
                   !config.raidEnabled ||
                   !!raidState?.open ||
                   configDirty}
-                class="w-full px-4 py-3 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                class="btn btn-primary w-full"
               >
                 <Papicon icon="Sparkles" size={15} />
                 {raidState?.open
@@ -5007,7 +5007,7 @@
                 <button
                   type="button"
                   onclick={openNewRaidBoss}
-                  class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  class="btn btn-primary"
                 >
                   <Papicon icon="plus" size={14} />
                   {m.eco_raid_boss_create()}
@@ -6233,7 +6233,7 @@
         <button
           type="button"
           onclick={handleSaveItem}
-          class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all"
+          class="btn btn-primary"
         >
           {m.eco_btn_save()}
         </button>
@@ -6762,7 +6762,7 @@
         <button
           type="button"
           onclick={handleSaveMonster}
-          class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all"
+          class="btn btn-primary"
         >
           {m.eco_btn_save()}
         </button>
@@ -6940,7 +6940,7 @@
         <button
           type="button"
           onclick={handleSaveTitle}
-          class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all"
+          class="btn btn-primary"
         >
           {m.eco_btn_save()}
         </button>
@@ -7071,7 +7071,7 @@
         <button
           type="button"
           onclick={handleSaveRecipe}
-          class="flex-1 px-4 py-3 bg-primary text-on-primary rounded-lg text-body-sm font-semibold"
+          class="btn btn-primary flex-1"
         >
           {m.eco_btn_save()}
         </button>
@@ -7353,7 +7353,7 @@
         <button
           type="button"
           onclick={handleSaveQuest}
-          class="flex-1 px-4 py-3 bg-primary hover:bg-primary-hover text-on-primary rounded-lg text-body-sm font-medium transition-all"
+          class="btn btn-primary flex-1"
         >
           {m.eco_btn_save()}
         </button>
@@ -7563,7 +7563,7 @@
         <button
           type="button"
           onclick={handleSaveRaidBoss}
-          class="flex-1 px-4 py-3 bg-primary hover:bg-primary-hover text-on-primary rounded-lg text-body-sm font-medium transition-all"
+          class="btn btn-primary flex-1"
         >
           {m.eco_btn_save()}
         </button>
@@ -7761,7 +7761,7 @@
         <button
           type="button"
           onclick={handleSavePlayer}
-          class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all"
+          class="btn btn-primary"
         >
           {m.eco_btn_save()}
         </button>

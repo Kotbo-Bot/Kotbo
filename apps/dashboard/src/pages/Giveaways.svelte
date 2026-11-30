@@ -1307,7 +1307,7 @@
         </div>
         <button
           onclick={() => openTemplateModal(null)}
-          class="flex items-center justify-center gap-2 px-5 py-3 bg-primary text-on-primary text-body-sm font-medium rounded-lg transition-all cursor-pointer"
+          class="btn btn-primary"
         >
           <Papicon icon="Add" size={14} />
           {m.giv_tpl_btn_new()}
@@ -1943,7 +1943,7 @@
         <button
           onclick={openConfigSaveModal}
           disabled={configAction.state.loading}
-          class="px-8 py-3 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          class="btn btn-primary"
         >
           {configAction.state.loading ? m.giv_cfg_saving() : m.giv_cfg_save()}
         </button>
@@ -2534,7 +2534,7 @@
           <button
             type="submit"
             disabled={actionState.state.loading || !durationIsValid || (modalMode === 'launch' && !form.channelId)}
-            class="px-8 py-3 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            class="btn btn-primary"
           >
             {#if modalMode === 'template'}
               {editingTemplateId ? m.giv_tpl_btn_update() : m.giv_tpl_btn_save()}
@@ -2627,7 +2627,7 @@
           <button
             type="submit"
             disabled={configAction.state.loading}
-            class="px-8 py-3 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            class="btn btn-primary"
           >
             {configAction.state.loading ? m.giv_cfg_saving() : m.giv_cfg_save_confirm()}
           </button>
