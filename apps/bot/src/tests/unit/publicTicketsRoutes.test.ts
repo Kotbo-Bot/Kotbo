@@ -10,6 +10,7 @@ type Data = Record<string, unknown>;
 type Body = {
   enabled?: boolean;
   title?: string;
+  guildId?: string;
   description: string;
   ticketTypes?: Data[];
   trackingToken: string;
@@ -33,6 +34,7 @@ for (const ext of ['ts', 'js']) {
 }
 
 const { createPublicTicketsRouter } = await import('../../api/hono/routes/public/publicTickets.js');
+const { customDomainScope } = await import('../../services/system/customDomain.js');
 
 const client = { guilds: { cache: new Map() } } as unknown as Client;
 const router = createPublicTicketsRouter(client);
@@ -71,9 +73,21 @@ describe('formulaire web : informations', () => {
   const info = () => call('GET', `/api/public/tickets/${GUILD}/info`);
 
   test('refuse un identifiant invalide et un serveur inconnu', async () => {
-    expect((await call('GET', '/api/public/tickets/abc/info')).status).toBe(400);
+    expect((await call('GET', '/api/public/tickets/a_b/info')).status).toBe(400);
     mockDb.guild.findUnique.mockImplementation(async () => null);
     expect((await info()).status).toBe(404);
+  });
+
+  test('accepte le lien personnalisé, sans tenir compte de la casse', async () => {
+    const { status, body } = await call('GET', '/api/public/tickets/Mon-Serveur/info');
+    expect(status).toBe(200);
+    expect(body.guildId).toBe(GUILD);
+    expect(mockDb.guild.findUnique.mock.calls[0] as unknown[]).toMatchObject([{ where: { ticketWebSlug: 'mon-serveur' } }]);
+  });
+
+  test("un domaine perso ne sert pas le lien personnalisé d'un autre serveur", async () => {
+    const res = await customDomainScope.run(['999999999999999999'], () => call('GET', '/api/public/tickets/mon-serveur/info'));
+    expect(res.status).toBe(404);
   });
 
   test('annonce le formulaire fermé, avec les catégories du serveur', async () => {

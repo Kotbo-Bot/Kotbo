@@ -7,8 +7,10 @@
 import { Hono } from 'hono';
 import crypto from 'node:crypto';
 import type { Client } from 'discord.js';
+import { validateSiteSlug } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
+import { isOutOfDomainScope } from '../../../../services/system/customDomain.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 
 const SNOWFLAKE_RE = /^\d{17,20}$/;
@@ -32,15 +34,16 @@ function generateTrackingToken(): string {
 export function createPublicTicketsRouter(client: Client) {
   const router = new Hono();
 
-  // Info publique du formulaire support d'un serveur
+  // Info publique du formulaire support d'un serveur, désigné par son identifiant ou son lien personnalisé
   router.get('/api/public/tickets/:guildId/info', async (c) => {
-    const guildId = c.req.param('guildId');
-    if (!SNOWFLAKE_RE.test(guildId)) {
+    const ref = c.req.param('guildId').toLowerCase();
+    const byId = SNOWFLAKE_RE.test(ref);
+    if (!byId && validateSiteSlug(ref) !== null) {
       return c.json({ error: 'Serveur invalide' }, 400);
     }
 
     const guild = await prisma.guild.findUnique({
-      where: { id: guildId },
+      where: byId ? { id: ref } : { ticketWebSlug: ref },
       select: {
         id: true,
         ticketWebFormEnabled: true,
@@ -49,11 +52,12 @@ export function createPublicTicketsRouter(client: Client) {
         ticketEmbedDesc: true,
       },
     });
-    if (!guild) {
+    // Le filtre du domaine perso ne voit que les identifiants : un slug se vérifie ici.
+    if (!guild || isOutOfDomainScope(guild.id)) {
       return c.json({ error: 'Serveur introuvable' }, 404);
     }
 
-    const discordGuild = client.guilds.cache.get(guildId);
+    const discordGuild = client.guilds.cache.get(guild.id);
     const types = Array.isArray(guild.ticketTypes)
       ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string; description?: string; emoji?: string }>).map((t) => ({
           id: t.id ?? '',

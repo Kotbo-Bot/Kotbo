@@ -1,5 +1,6 @@
 /** Routes dashboard du module `tickets`. */
 import { Hono, type Context } from 'hono';
+import { validateSiteSlug } from '@kotbo/shared';
 import { createMiddleware } from 'hono/factory';
 import type { Client } from 'discord.js';
 import { randomBytes } from 'node:crypto';
@@ -103,6 +104,7 @@ const TICKET_CONFIG_SELECT = {
   ticketQuotaReopenEnabled: true,
   ticketQuotaReopenMax: true,
   ticketWebFormEnabled: true,
+  ticketWebSlug: true,
   ticketInboundEmailEnabled: true,
   ticketInboundEmailAddress: true,
   ticketInboundEmailSecret: true,
@@ -279,6 +281,7 @@ export function createTicketsRouter(client: Client) {
 
     interface TicketConfigInput {
       ticketWebFormEnabled?: boolean;
+      ticketWebSlug?: unknown;
       ticketInboundEmailEnabled?: boolean;
       ticketInboundEmailAddress?: string | null;
       ticketInboundEmailSecret?: string | null;
@@ -423,9 +426,19 @@ export function createTicketsRouter(client: Client) {
 
     try {
       const body = (await readBody<TicketConfigInput>(c)) ?? {};
+      const webSlug = typeof body.ticketWebSlug === 'string' ? body.ticketWebSlug.trim().toLowerCase() : '';
+      if (webSlug && validateSiteSlug(webSlug) !== null) {
+        return send(c, { error: 'Lien personnalisé invalide : 3 à 40 caractères (lettres sans accent, chiffres, tirets), pas uniquement des chiffres, hors noms réservés.' }, 400);
+      }
+      // La contrainte unique reste le filet en cas de course entre deux serveurs.
+      if (webSlug && await prisma.guild.findFirst({ where: { ticketWebSlug: webSlug, id: { not: guildId } }, select: { id: true } })) {
+        return send(c, { error: 'Ce lien personnalisé est déjà pris par un autre serveur.' }, 409);
+      }
+
       const updated = await prisma.guild.update({
         where: { id: guildId },
         data: {
+          ...('ticketWebSlug' in body ? { ticketWebSlug: webSlug || null } : {}),
           ticketCategoryId: body.ticketCategoryId || null,
           ticketLogChannelId: body.ticketLogChannelId || null,
           ticketStaffRoleId: body.ticketStaffRoleId || null,
