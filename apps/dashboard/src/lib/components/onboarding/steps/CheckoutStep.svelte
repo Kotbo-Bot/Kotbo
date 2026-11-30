@@ -330,7 +330,7 @@
               onclick={redeemCode}
               disabled={codeBusy}
               use:explainDisabled={(!codeValue.trim()) ? m.common_reason_fill_field() : ''}
-              class="shrink-0 px-3.5 py-2 rounded-lg bg-primary text-on-primary text-body-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40"
+              class="btn btn-primary shrink-0"
             >
               {codeBusy ? m.obx_co_checking() : m.obx_apply()}
             </button>

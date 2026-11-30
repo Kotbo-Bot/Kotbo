@@ -3610,7 +3610,7 @@
                       addModule(mod.id);
                       showAddModuleModal = false;
                     }}
-                    class="px-2.5 py-1 bg-primary text-white text-2xs font-medium rounded hover:bg-primary-container hover:text-on-primary-container transition-colors cursor-pointer"
+                    class="btn btn-primary btn-sm"
                   >
                     {m.common_add()}
                   </button>
@@ -3775,7 +3775,7 @@
             />
             <button
               onclick={saveAsPreset}
-              class="px-4 py-2 bg-primary text-white text-xs font-medium rounded-lg hover:bg-primary/90 transition-colors cursor-pointer shrink-0"
+              class="btn btn-primary btn-sm shrink-0"
             >
               {m.common_save()}
             </button>

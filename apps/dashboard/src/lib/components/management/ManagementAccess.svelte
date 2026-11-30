@@ -302,7 +302,7 @@
                   type="button"
                   disabled={!copySource || copyTargets.length === 0}
                   onclick={copyRoleRights}
-                  class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold disabled:opacity-40"
+                  class="btn btn-primary btn-sm"
                 >
                   {m.ma_copy_action({ count: copyTargets.filter((id) => id !== copySource).length })}
                 </button>

@@ -343,7 +343,7 @@
     <div class="sticky top-0 z-10 bg-surface border-b border-outline-variant/20 px-6 py-3 flex items-center justify-between">
       <span class="font-semibold text-on-surface">{m.fb_preview_title()}</span>
       <button onclick={() => showPreview = false}
-        class="px-4 py-2 rounded-xl bg-primary text-white text-sm font-bold flex items-center gap-2">
+        class="btn btn-primary">
         <Papicon icon="edit" size={16} /> {m.fb_back_to_edit()}
       </button>
     </div>
@@ -519,7 +519,7 @@
           <span class="hidden sm:inline">{m.fb_preview()}</span>
         </button>
         <button onclick={() => save(false)}
-          class="px-4 py-1.5 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-primary/90 transition-colors disabled:opacity-60"
+          class="btn btn-primary btn-sm"
           disabled={saving}>
           {#if saving}
             <div class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"></div>

@@ -631,7 +631,7 @@
       {#if testSource === null && canConfigure && replay && failedNodeId(replay.steps)}
         <button
           onclick={() => fixInEditor(failedNodeId(replay!.steps))}
-          class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all flex items-center gap-2"
+          class="btn btn-primary btn-sm"
         >
           <Papicon icon="Pen" size={14} />
           {m.wf_fix_in_editor()}
@@ -659,7 +659,7 @@
             onclick={save}
             disabled={saving || hasBlockingIssue(issues)}
             use:explainDisabled={(graph.nodes.length === 0) ? m.common_reason_select_one() : ''}
-            class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all disabled:opacity-40 flex items-center gap-2"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon={saving ? 'Loader' : 'Check'} size={14} class={saving ? 'animate-spin' : ''} />
             {saving ? m.wf_saving() : m.wf_save()}
@@ -672,7 +672,7 @@
         {:else}
           <button
             onclick={() => { view = 'templates'; }}
-            class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all flex items-center gap-2 shadow-lg shadow-primary/20"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon="Plus" size={14} />
             {m.wf_new_automation()}

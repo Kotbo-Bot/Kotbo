@@ -574,7 +574,7 @@
         {#if canManageSettings}
           <button
             onclick={openCreateModal}
-            class="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary font-medium text-body-sm rounded-lg transition-all cursor-pointer"
+            class="btn btn-primary"
           >
             <Papicon icon="Add" size={16} />
             {m.reaction_roles_deploy_panel_btn()}
@@ -1099,7 +1099,7 @@
             {#if canManageSettings}
               <button
                 type="submit"
-                class="px-6 py-3 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all cursor-pointer"
+                class="btn btn-primary"
               >
                 {editingMenuId ? m.reaction_roles_save_confirm() : m.reaction_roles_deploy_confirm()}
               </button>

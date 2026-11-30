@@ -100,7 +100,7 @@
         type="button"
         onclick={send}
         disabled={busy || !reply.trim()}
-        class="px-4 py-2 text-xs rounded-xl font-semibold bg-primary text-on-primary disabled:cursor-not-allowed disabled:opacity-60"
+        class="btn btn-primary btn-sm"
       >{m.d1_fb_reply_send()}</button>
     </div>
   {:else if loading}

@@ -232,7 +232,7 @@
       <RefreshButton onClick={fetchForms} loading={loading} label={m.common_refresh()} />
       <button 
         onclick={() => showCreateModal = true}
-        class="px-4 py-2 bg-primary text-white rounded-xl font-medium text-body-sm transition-transform flex items-center gap-2"
+        class="btn btn-primary"
       >
         <Papicon icon="add" size={16} />
         {m.cf_new_form()}
@@ -482,7 +482,7 @@
           onclick={createForm}
           disabled={createAction.state.loading}
           use:explainDisabled={(!newFormName.trim()) ? m.common_reason_fill_field() : ''}
-          class="flex-1 py-3.5 rounded-xl font-semibold bg-primary text-on-primary active:scale-[0.98] transition-all disabled:opacity-50 disabled:scale-100 font-sans"
+          class="btn btn-primary flex-1"
         >
           {createAction.state.loading ? m.cf_btn_creating() : m.cf_btn_create_submit()}
         </button>

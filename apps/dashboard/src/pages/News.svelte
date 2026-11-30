@@ -362,7 +362,7 @@
     {:else if canEdit}
       <button
         onclick={openCreate}
-        class="px-6 py-2.5 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all"
+        class="btn btn-primary"
       >
         {m.news_create_btn()}
       </button>
@@ -510,7 +510,7 @@
             </button>
             <button 
               onclick={handleSave}
-              class="px-8 py-3 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all"
+              class="btn btn-primary"
             >
               {isEditing ? m.news_update_btn() : m.news_submit_create_btn()}
             </button>
@@ -868,7 +868,7 @@
               {#if canEdit}
                 <button 
                   onclick={openCreate}
-                  class="mt-6 px-6 py-2.5 bg-primary text-on-primary font-semibold text-xs rounded-xl transition-all"
+                  class="btn btn-primary btn-sm mt-6"
                 >
                   {m.news_create_btn()}
                 </button>

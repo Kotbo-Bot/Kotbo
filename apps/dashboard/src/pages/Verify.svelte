@@ -266,7 +266,7 @@
                 href={result.inviteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="admin-press mt-7 w-full h-12 flex items-center justify-center gap-2.5 px-5 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-sm hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                class="btn btn-primary admin-press mt-7 w-full h-12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Papicon icon="log-in" size={18} />
                 {m.vfy_join()}
@@ -314,7 +314,7 @@
               onclick={submitCaptcha}
               disabled={verifying || !captchaToken}
               aria-busy={verifying}
-              class="admin-press w-full h-12 flex items-center justify-center gap-2.5 px-5 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              class="btn btn-primary admin-press w-full h-12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               {#if verifying}
                 <span class="spinner" aria-hidden="true"></span>
@@ -331,7 +331,7 @@
             onclick={startOAuth}
             disabled={verifying}
             aria-busy={verifying}
-            class="admin-press w-full h-12 flex items-center justify-center gap-2.5 px-5 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-sm hover:brightness-110 disabled:cursor-wait disabled:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            class="btn btn-primary admin-press w-full h-12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             {#if verifying}
               <span class="spinner" aria-hidden="true"></span>

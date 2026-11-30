@@ -221,7 +221,7 @@
                 {/if}
               </p>
 
-              <a href="/" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:opacity-90 transition-opacity">
+              <a href="/" class="btn btn-primary">
                 {m.banner_back_home()}
               </a>
             </div>

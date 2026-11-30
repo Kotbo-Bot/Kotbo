@@ -341,7 +341,7 @@
                   <button
                     type="button"
                     onclick={() => openWysiwyg(inputPort.id, m.wfn_edit_field({ field: getDataPortLabel(inputPort) }))}
-                    class="nodrag w-full px-2 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-2xs font-semibold text-indigo-700 dark:text-indigo-300 transition-all flex items-center justify-center gap-1"
+                    class="nodrag w-full px-2 py-1 rounded bg-primary/15 hover:bg-primary/25 border border-primary/30 text-2xs font-semibold text-primary transition-all flex items-center justify-center gap-1"
                   >
                     <Papicon icon="TextBubble" size={11} />
                     <span>{m.wfn_editor()}</span>
@@ -378,7 +378,7 @@
       <button
         type="button"
         onclick={() => openWysiwyg('value', m.wfn_edit_const())}
-        class="nodrag w-full px-2 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-2xs font-semibold text-indigo-700 dark:text-indigo-300 transition-all flex items-center justify-center gap-1"
+        class="nodrag w-full px-2 py-1 rounded bg-primary/15 hover:bg-primary/25 border border-primary/30 text-2xs font-semibold text-primary transition-all flex items-center justify-center gap-1"
       >
         <Papicon icon="TextBubble" size={11} />
         <span>{m.wfn_editor()}</span>

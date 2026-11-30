@@ -1104,7 +1104,7 @@
           type="button"
           onclick={handleApply}
           disabled={!canApply}
-          class="w-full px-6 py-3.5 bg-primary hover:bg-primary/90 text-on-primary text-sm font-medium rounded-lg shadow-md shadow-primary/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none flex items-center justify-center gap-2"
+          class="btn btn-primary w-full"
         >
           <Papicon icon="Sparkles" size={16} />
           {applyAction.state.loading ? m.st_applying() : m.st_apply()}

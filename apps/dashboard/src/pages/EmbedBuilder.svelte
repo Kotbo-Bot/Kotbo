@@ -607,7 +607,7 @@
               onclick={handleSend}
               disabled={actionState.state.loading}
               use:explainDisabled={(!targetChannelId) ? m.common_reason_pick_channel() : ''}
-              class="px-8 py-3.5 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all disabled:opacity-50"
+              class="btn btn-primary"
             >
               {targetMessageId.trim() ? m.embed_builder_edit_btn() : m.embed_builder_publish_btn()}
             </button>

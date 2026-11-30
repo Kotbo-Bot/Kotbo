@@ -244,7 +244,7 @@
         <p class="text-sm text-on-surface-variant">{m.staff_server_linked_count({ count: links.length })}</p>
         <button
           onclick={() => { showCreateModal = true; }}
-          class="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+          class="btn btn-primary"
         >
           <Papicon icon="plus" size={16} />
           {m.staff_server_link_btn()}
@@ -529,7 +529,7 @@
           <button
             onclick={handleCreate}
             disabled={saveAction.state.loading}
-            class="w-full px-4 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium disabled:opacity-50"
+            class="btn btn-primary w-full"
           >
             {saveAction.state.loading ? m.staff_server_linking() : m.staff_server_link_submit()}
           </button>
@@ -571,7 +571,7 @@
           <button
             onclick={handleAddMapping}
             disabled={saveAction.state.loading}
-            class="w-full px-4 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium disabled:opacity-50"
+            class="btn btn-primary w-full"
           >
             {saveAction.state.loading ? m.staff_server_adding() : m.staff_server_add_mapping_submit()}
           </button>

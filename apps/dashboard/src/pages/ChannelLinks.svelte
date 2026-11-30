@@ -374,7 +374,7 @@
         <p class="text-sm text-on-surface-variant">{m.channel_links_configured_count({ count: groups.length })}</p>
         <button
           onclick={openCreateModal}
-          class="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+          class="btn btn-primary"
         >
           <Papicon icon="plus" size={16} />
           {m.channel_links_create_btn()}
@@ -663,7 +663,7 @@
             </div>
             <button
               onclick={() => { showCreateModal = false; createdInviteUrl = null; }}
-              class="w-full mt-1 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+              class="btn btn-primary w-full mt-1"
             >
               {m.common_close()}
             </button>
@@ -673,7 +673,7 @@
             onclick={handleCreateDirect}
             disabled={saveAction.state.loading || newTargets.some((t) => !t.channelId)}
             use:explainDisabled={(!newSourceChannelId) ? m.common_reason_pick_channel() : (newTargets.length === 0) ? m.common_reason_select_one() : ''}
-            class="w-full px-4 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium disabled:opacity-50"
+            class="btn btn-primary w-full"
           >
             {saveAction.state.loading ? m.channel_links_creating() : m.channel_links_create_submit()}
           </button>
@@ -804,7 +804,7 @@
                   onclick={handleAddMember}
                   disabled={addingMember}
                   use:explainDisabled={(!addGuildId) ? m.common_reason_fill_field() : (!addChannelId) ? m.common_reason_pick_channel() : ''}
-                  class="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
+                  class="btn btn-primary"
                 >
                   {addingMember ? m.channel_links_adding_member() : m.channel_links_add_member_btn()}
                 </button>
@@ -894,7 +894,7 @@
           <button
             onclick={handleUpdateConfig}
             disabled={saveAction.state.loading}
-            class="w-full px-4 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium disabled:opacity-50"
+            class="btn btn-primary w-full"
           >
             {saveAction.state.loading ? m.channel_links_saving() : m.common_save()}
           </button>

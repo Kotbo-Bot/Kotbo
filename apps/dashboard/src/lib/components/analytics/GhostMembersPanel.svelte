@@ -440,7 +440,7 @@
           <button
             onclick={saveConfig}
             disabled={saving}
-            class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all disabled:opacity-50 flex items-center gap-2"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon={saving ? 'Loader' : 'Check'} size={14} class={saving ? 'animate-spin' : ''} />
             {saving ? m.ghost_saving() : m.ghost_save()}

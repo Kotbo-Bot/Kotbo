@@ -612,7 +612,7 @@
             <button
               onclick={() => subscribe(plan.key)}
               disabled={pending !== null}
-              class="h-9 rounded-lg text-sm font-medium bg-primary text-on-primary hover:opacity-90 transition-opacity disabled:opacity-50"
+              class="btn btn-primary h-9"
             >
               {pending === plan.key
                 ? m.bill_opening()

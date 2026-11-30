@@ -612,7 +612,7 @@
           <button
             onclick={enableWordStats}
             disabled={enablingWords}
-            class="bg-primary text-on-primary px-4 py-2 rounded-lg text-xs font-medium hover:brightness-110 transition-all disabled:opacity-50"
+            class="btn btn-primary btn-sm"
           >
             {enablingWords ? m.an_adv_words_enabling() : m.an_adv_words_enable()}
           </button>
