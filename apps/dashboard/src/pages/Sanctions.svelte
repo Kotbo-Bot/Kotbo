@@ -1528,7 +1528,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                   />
                   <button 
                     onclick={addSanctionTable}
-                    class="px-3 py-1 bg-primary text-on-primary rounded-xl text-xs font-semibold"
+                    class="btn btn-primary btn-sm"
                   >
                     {m.sc_ok()}
                   </button>
@@ -1612,7 +1612,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                       </button>
                       <button 
                         onclick={() => exportTableToJson(currentTable)}
-                        class="p-2 rounded-xl bg-surface-container-high/40 hover:bg-indigo-500/10 hover:text-indigo-500 transition-all text-on-surface-variant flex items-center justify-center cursor-pointer"
+                        class="p-2 rounded-xl bg-surface-container-high/40 hover:bg-primary/10 hover:text-primary transition-all text-on-surface-variant flex items-center justify-center cursor-pointer"
                         title={m.sc_export_json_title()}
                       >
                         <Papicon icon="code" size={16} />
@@ -1896,7 +1896,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
               {#if canEditSelectedReport}
                 <button
                   onclick={startEditing}
-                  class="inline-flex items-center gap-2 rounded-lg bg-primary px-8 py-3 text-xs font-semibold text-on-primary transition-all active:scale-95"
+                  class="btn btn-primary btn-sm"
                 >
                   <Papicon icon="edit-3" size={16} />
                   {m.sc_edit_report()}
@@ -1974,7 +1974,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 <button
                   onclick={handleUpdateReport}
                   disabled={updateReportBusy}
-                  class="flex-2 py-4 rounded-lg bg-primary text-on-primary text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  class="btn btn-primary btn-sm flex-2"
                 >
                   {updateReportBusy ? m.sc_saving() : m.sc_update_report()}
                 </button>
@@ -1982,7 +1982,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 <button
                   onclick={submitReport}
                   disabled={creatingReport || !canCreateSelectedReport}
-                  class="w-full py-4 rounded-lg bg-primary text-on-primary text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  class="btn btn-primary btn-sm w-full"
                 >
                   {creatingReport ? m.sc_creating() : m.sc_finalize_report()}
                 </button>
