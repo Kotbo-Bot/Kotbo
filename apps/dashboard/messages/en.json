@@ -10025,6 +10025,8 @@
   "e1_tickets_sec_inactivity_title": "Inactivity",
   "e1_tickets_sec_inactivity_desc": "Automatic reminder if the author does not reply",
   "e1_tickets_active_badge": "Active",
+  "tickets_web_slug_label": "Custom link",
+  "tickets_web_slug_hint": "Letters, digits and hyphens. Leave empty to keep the server ID link, which always works.",
   "e1_tickets_enable_reminders": "Enable reminders",
   "e1_tickets_reminders_desc": "Automatic message after the author becomes inactive.",
   "e1_tickets_delay_hours": "Delay (hours)",

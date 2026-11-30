@@ -10025,6 +10025,8 @@
   "e1_tickets_sec_inactivity_title": "Inactivité",
   "e1_tickets_sec_inactivity_desc": "Rappel automatique si le créateur ne répond pas",
   "e1_tickets_active_badge": "Actif",
+  "tickets_web_slug_label": "Lien personnalisé",
+  "tickets_web_slug_hint": "Lettres, chiffres et tirets. Laisse vide pour garder le lien avec l’identifiant, qui reste toujours valable.",
   "e1_tickets_enable_reminders": "Activer les rappels",
   "e1_tickets_reminders_desc": "Message automatique après inactivité du créateur.",
   "e1_tickets_delay_hours": "Délai (heures)",

@@ -18,6 +18,7 @@
   let loading = $state(true);
   let error = $state('');
   let info = $state<{
+    guildId: string;
     guildName: string;
     iconUrl: string | null;
     enabled: boolean;
@@ -68,7 +69,7 @@
   let replying = $state(false);
 
   /** Serveur de la coque publique, connu une fois la page chargée. */
-  const shellGuildId = $derived(trackedTicket?.guildId ?? (info ? guildId : ''));
+  const shellGuildId = $derived(trackedTicket?.guildId ?? info?.guildId ?? '');
 
   async function loadPage() {
     loading = true;
@@ -101,11 +102,11 @@
 
   async function submitTicket(event: SubmitEvent) {
     event.preventDefault();
-    if (submitting || !guildId) return;
+    if (submitting || !info) return;
     submitting = true;
     error = '';
     try {
-      const res = await fetch(`${API_BASE_URL}/api/public/tickets/${encodeURIComponent(guildId)}`, {
+      const res = await fetch(`${API_BASE_URL}/api/public/tickets/${encodeURIComponent(info.guildId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

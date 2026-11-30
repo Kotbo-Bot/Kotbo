@@ -97,6 +97,7 @@
   let ticketRecordingNoticeSeconds = $state(10);
   let ticketRecordingNoticeText = $state('');
   let ticketWebFormEnabled = $state(false);
+  let ticketWebSlug = $state('');
   let ticketInboundEmailEnabled = $state(false);
   let ticketInboundEmailAddress = $state('');
   let ticketInboundEmailSecret = $state('');
@@ -219,6 +220,7 @@
     ticketRecordingNoticeSeconds,
     ticketRecordingNoticeText,
     ticketWebFormEnabled,
+    ticketWebSlug,
     ticketInboundEmailEnabled,
     ticketInboundEmailAddress,
     ticketInboundEmailSecret,
@@ -312,6 +314,7 @@
     ticketRecordingNoticeSeconds = savedSettingsConfig.ticketRecordingNoticeSeconds;
     ticketRecordingNoticeText = savedSettingsConfig.ticketRecordingNoticeText;
     ticketWebFormEnabled = savedSettingsConfig.ticketWebFormEnabled ?? false;
+    ticketWebSlug = savedSettingsConfig.ticketWebSlug ?? '';
     ticketInboundEmailEnabled = savedSettingsConfig.ticketInboundEmailEnabled ?? false;
     ticketInboundEmailAddress = savedSettingsConfig.ticketInboundEmailAddress ?? '';
     ticketInboundEmailSecret = savedSettingsConfig.ticketInboundEmailSecret ?? '';
@@ -676,6 +679,7 @@
     // Vide : le bot affiche son texte par défaut.
     ticketRecordingNoticeText = config.ticketRecordingNoticeText || '';
     ticketWebFormEnabled = config.ticketWebFormEnabled === true;
+    ticketWebSlug = config.ticketWebSlug || '';
     ticketInboundEmailEnabled = config.ticketInboundEmailEnabled === true;
     ticketInboundEmailAddress = config.ticketInboundEmailAddress || '';
     ticketInboundEmailSecret = config.ticketInboundEmailSecret || '';
@@ -765,6 +769,7 @@
           ticketRecordingNoticeSeconds,
           ticketRecordingNoticeText: ticketRecordingNoticeText.trim() || null,
           ticketWebFormEnabled,
+          ticketWebSlug,
           ticketInboundEmailEnabled,
           ticketInboundEmailAddress: ticketInboundEmailAddress.trim() || null,
           ticketInboundEmailSecret: ticketInboundEmailSecret.trim() || null,
@@ -797,7 +802,7 @@
           ticketWelcomeFooter
         })
       });
-      if (!res.ok) throw new Error(m.e1_tickets_err_save());
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || m.e1_tickets_err_save());
       await dashboardStore.refresh();
       await loadConfig();
       onsaved?.();
@@ -1466,12 +1471,19 @@
           </div>
         </label>
         {#if ticketWebFormEnabled && authStore.selectedGuildId}
+          <!-- Le lien affiché est celui déjà enregistré : un lien non sauvegardé ne mènerait nulle part. -->
+          {@const webFormUrl = `${window.location.origin}/support/${savedSettingsConfig?.ticketWebSlug || authStore.selectedGuildId}`}
+          <label class="block">
+            <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-1.5 block">{m.tickets_web_slug_label()}</span>
+            <input type="text" bind:value={ticketWebSlug} maxlength={40} class="input w-full font-mono" placeholder="mon-serveur" autocapitalize="off" spellcheck="false" />
+            <span class="text-2xs text-on-surface-variant ml-1 mt-1 block">{m.tickets_web_slug_hint()}</span>
+          </label>
           <div class="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-lowest px-3 py-2 text-xs">
-            <span class="font-mono truncate flex-1">{window.location.origin}/support/{authStore.selectedGuildId}</span>
+            <span class="font-mono truncate flex-1">{webFormUrl}</span>
             <button
               type="button"
               onclick={() => {
-                navigator.clipboard.writeText(`${window.location.origin}/support/${authStore.selectedGuildId}`);
+                navigator.clipboard.writeText(webFormUrl);
                 toast.success(m.toast_link_copied());
               }}
               class="px-2.5 py-1 rounded-md bg-primary/15 text-primary font-semibold hover:bg-primary/25 transition-colors"
