@@ -32,6 +32,7 @@
   let selected = $state(0);
   let answers = $state<Row[]>([]);
   let people = $state<Row[]>([]);
+  let inputEl = $state<HTMLInputElement>();
 
   const parsed = $derived(parseStatQuery(query));
   /** La période demandée, ramenée à ce que l'offre permet. */
@@ -74,6 +75,8 @@
     query = '';
     selected = 0;
     open = true;
+    // Après la prise de focus de la fenêtre, comme la palette Ctrl K.
+    setTimeout(() => inputEl?.focus(), 50);
   }
   const close = () => (open = false);
 
@@ -176,8 +179,8 @@
 
 <button type="button" class="btn btn-tonal" onclick={show} aria-haspopup="dialog" aria-keyshortcuts="Control+J">
   <Papicon icon="Search" size={14} />
-  <span class="truncate">{m.anx_ask()}</span>
-  <kbd class="kbd-key hidden md:inline-flex">Ctrl J</kbd>
+  <span class="truncate max-sm:sr-only">{m.anx_ask()}</span>
+  <span class="hidden md:inline-flex"><kbd class="kbd-key">Ctrl J</kbd></span>
 </button>
 
 {#if open}
@@ -197,9 +200,8 @@
       <div class="flex items-center gap-2 p-3">
         <label class="flex flex-1 min-w-0 items-center gap-2.5 rounded-full bg-surface-container pl-4 focus-within:ring-2 focus-within:ring-primary/60">
           <Papicon icon="Search" size={16} class="text-on-surface-variant shrink-0" />
-          <!-- svelte-ignore a11y_autofocus -->
           <input
-            autofocus
+            bind:this={inputEl}
             aria-label={m.anx_ask()}
             bind:value={query}
             oninput={() => (selected = 0)}
