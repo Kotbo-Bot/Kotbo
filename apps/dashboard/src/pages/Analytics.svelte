@@ -23,6 +23,7 @@
   import { Button, Callout } from "../lib/components/ui";
   import ExportDropdown from "../lib/components/analytics/ExportDropdown.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
+  import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
   import AnalyticsSkeleton from "../lib/components/analytics/AnalyticsSkeleton.svelte";
   import OverviewSection from "../lib/components/analytics/OverviewSection.svelte";
@@ -486,6 +487,10 @@
   const openTabs = $derived(section.tabs.filter((t) => !isLocked(t.id)));
   const lockedTabs = $derived(section.tabs.filter((t) => isLocked(t.id)));
 
+  const searchable = $derived(
+    sections.flatMap((s) => s.tabs.map((t) => ({ id: t.id, title: t.label, section: s.label }))),
+  );
+
   // ── Chargement à l’approche ────────────────────────────────────────────────
   /** Vues déjà montées : elles le restent, on ne les recharge pas en remontant. */
   let seen = $state<Record<string, boolean>>({});
@@ -923,6 +928,7 @@
 
   <AnalyticsBar {categories} active={section.id} onselect={goSection}>
     {#snippet actions()}
+      <StatsSearch views={searchable} onopen={goTab} />
       {#if !onFreePlan}
         <SavedViewsMenu {activeTab} onApply={goTab} />
         <ExportDropdown

@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'bun:test';
+import { parseStatQuery, searchViews, type StatView } from './statsSearch';
+
+const views: StatView[] = [
+  ['messages', 'Messages', 'Activité'],
+  ['voice', 'Vocal', 'Activité'],
+  ['heatmap', "Heures d'activité", 'Activité'],
+  ['members', 'Membres', 'Membres'],
+  ['growth', 'Croissance', 'Arrivées'],
+  ['interactions', 'Réseau', 'Membres'],
+  ['channel-health', 'Santé des salons', 'Salons'],
+  ['tickets', 'Tickets', 'Staff'],
+].map(([id, title, section]) => ({ id: id!, title: title!, section: section! }));
+
+const first = (q: string) => searchViews(q, views)[0]?.id;
+
+describe('parseStatQuery', () => {
+  test('repère la période, la mesure et le classement', () => {
+    expect(parseStatQuery('Combien de messages cette semaine ?')).toMatchObject({ period: '7', metric: 'messages', top: null });
+    expect(parseStatQuery('qui parle le plus sur 3 mois')).toMatchObject({ period: '90', metric: 'messages', top: 'members' });
+    expect(parseStatQuery("les salons les plus actifs aujourd'hui")).toMatchObject({ period: '1', top: 'channels' });
+    expect(parseStatQuery('départs ce mois-ci')).toMatchObject({ period: '30', metric: 'left' });
+    expect(parseStatQuery('emojis')).toMatchObject({ period: null, metric: null, top: null });
+  });
+});
+
+describe('searchViews', () => {
+  test('trouve la vue par un mot, un synonyme ou une faute de frappe', () => {
+    expect(first('tickets')).toBe('tickets');
+    expect(first('à quelle heure les gens sont là')).toBe('heatmap');
+    expect(first('qui parle avec qui')).toBe('interactions');
+    expect(first('salons morts')).toBe('channel-health');
+    expect(first('mesages')).toBe('messages');
+    expect(first('départs')).toBe('growth');
+  });
+
+  test('ne rend rien pour une phrase vide ou sans rapport', () => {
+    expect(searchViews('', views)).toEqual([]);
+    expect(searchViews('xylophone', views)).toEqual([]);
+  });
+});
