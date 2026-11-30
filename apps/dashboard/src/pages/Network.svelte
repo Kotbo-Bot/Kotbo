@@ -11,6 +11,7 @@
   import { dashboardFetch } from '../lib/api/client';
   import { authStore } from '../lib/stores/auth.svelte';
   import { toast } from '../lib/stores/toast.svelte';
+  import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import { m } from '../lib/i18n';
 
@@ -107,6 +108,13 @@
 
   async function unlinkGuildFromNetwork(targetGuildId: string) {
     if (networkBusy) return;
+    const leaving = targetGuildId === authStore.selectedGuildId;
+    if (leaving && !(await confirmDialog.ask({
+      title: 'Quitter le réseau ?',
+      description: 'Ce serveur ne partagera plus les données du réseau. Celles déjà fusionnées restent sur le serveur principal.',
+      confirmLabel: 'Quitter le réseau',
+      variant: 'danger',
+    }))) return;
     networkBusy = true;
     try {
       const res = await dashboardFetch(`/billing/network/guilds/${targetGuildId}`, { method: 'DELETE' });
@@ -164,14 +172,14 @@
                 {member.role === 'PRIMARY' ? 'Principal' : 'Rattaché'}
               </span>
             </div>
-            {#if canEdit && member.role !== 'PRIMARY'}
+            {#if member.role !== 'PRIMARY' && (canEdit || member.guildId === authStore.selectedGuildId)}
               <button
                 type="button"
                 disabled={networkBusy}
                 onclick={() => void unlinkGuildFromNetwork(member.guildId)}
                 class="text-xs text-error hover:underline"
               >
-                Retirer
+                {member.guildId === authStore.selectedGuildId ? 'Quitter le réseau' : 'Retirer'}
               </button>
             {/if}
           </div>
@@ -179,7 +187,7 @@
       </div>
 
       {#if !canEdit}
-        <p class="text-body-sm text-on-surface-variant">Pour modifier le réseau, passe par le serveur principal.</p>
+        <p class="text-body-sm text-on-surface-variant">Pour rattacher ou retirer d'autres serveurs, passe par le serveur principal.</p>
       {:else if network.members.length < network.maxGuilds && linkableGuilds.length > 0}
         <div class="flex flex-wrap gap-2">
           <select bind:value={linkGuildId} aria-label={m.a11y_network_link_server()} class="input flex-1 text-sm">

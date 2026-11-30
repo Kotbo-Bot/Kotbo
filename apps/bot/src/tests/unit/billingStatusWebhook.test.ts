@@ -30,7 +30,7 @@ const fakePrisma = {
       (select ? Object.fromEntries(Object.keys(select).map((key) => [key, guildRow[key] ?? null])) : guildRow)),
     upsert: mock(async () => guildRow),
   },
-  guildNetworkMember: { findFirst: mock(async () => networkMembership) },
+  guildNetworkMember: { findFirst: mock(async () => networkMembership), deleteMany: mock(async () => ({ count: 1 })) },
   billingEvent: {
     create: mock(async ({ data }: { data: { id: string } }) => {
       if (insertError) throw insertError;
@@ -140,6 +140,8 @@ describe('réseau de serveurs', () => {
       const body = method === 'POST' ? JSON.stringify({ targetGuildId: '400000000000000001' }) : undefined;
       expect((await router.request(url, { method, body })).status).toBe(403);
     }
+    // Mais il peut se retirer lui-même.
+    expect((await router.request(`${base}/guilds/${GUILD_ID}`, { method: 'DELETE' })).status).toBe(200);
     networkMembership = null;
   });
 });

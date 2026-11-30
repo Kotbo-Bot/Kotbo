@@ -1111,8 +1111,9 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     const targetGuildId = c.req.param('targetGuildId')!;
     const membership = await prisma.guildNetworkMember.findFirst({ where: { guildId } });
     if (!membership) return c.json({ error: 'Réseau introuvable.' }, 404);
-    if (membership.role !== 'PRIMARY') return c.json({ error: PRIMARY_ONLY }, 403);
-    if (targetGuildId === guildId) {
+    // Seule exception : un serveur rattaché peut se retirer lui-même.
+    if (membership.role !== 'PRIMARY' && targetGuildId !== guildId) return c.json({ error: PRIMARY_ONLY }, 403);
+    if (membership.role === 'PRIMARY' && targetGuildId === guildId) {
       return c.json({ error: 'Impossible de retirer le serveur principal.' }, 400);
     }
 
