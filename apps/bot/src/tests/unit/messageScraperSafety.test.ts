@@ -4,7 +4,6 @@ import path from 'node:path';
 const mockDb = {
   guild: {
     findUnique: mock(async () => ({
-      activated: true,
       statsConfig: {
         historicalScrapeStatus: 'COMPLETED',
         historicalScrapedChannels: ['channel-1'],

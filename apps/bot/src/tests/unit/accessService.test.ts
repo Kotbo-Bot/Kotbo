@@ -216,7 +216,6 @@ describe('expireAccess', () => {
     // Depuis le freemium, la fin d'un essai ferme les modules payants, pas la
     // moderation : le serveur ne doit pas perdre son activation.
     mockDb.guild.findUnique.mockImplementation(() => Promise.resolve({
-      activated: true,
       accessType: 'TRIAL',
       accessExpiresAt: new Date(Date.now() - 60_000),
       accessExpiredAt: null,
@@ -230,6 +229,5 @@ describe('expireAccess', () => {
 
     const writes = mockDb.guild.update.mock.calls.map((call) => (call as unknown as [{ data: Record<string, unknown> }])[0].data);
     expect(writes).toContainEqual({ plan: 'FREE' });
-    expect(writes.some((data) => data.activated === false)).toBe(false);
   });
 });

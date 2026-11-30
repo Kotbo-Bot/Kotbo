@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import crypto from 'node:crypto';
 import { Client, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../../utils/logger.js';
-import { isGuildActivated } from '../../utils/activation.js';
 import {
   checkRateLimit,
   rankCardPreviewRateLimiter,
@@ -435,9 +434,6 @@ export function createUserRouter(client: Client) {
             icon: guild.icon ?? null,
             owner: guild.owner ?? false,
             botPresent,
-            // Le bot peut être sur le serveur sans que celui-ci soit activé :
-            // l'écran doit distinguer « à inviter » de « à activer ».
-            activated: botPresent ? isGuildActivated(guild.id) : false,
           };
         })
         .filter((guild): guild is NonNullable<typeof guild> => guild !== null)
@@ -504,7 +500,6 @@ export function createUserRouter(client: Client) {
       const candidates = [...presentGuildIds].filter((guildId) => {
         if (scoped && guildId !== scoped) return false;
         if (instanceGuildIds && !instanceGuildIds.has(guildId)) return false;
-        if (!isGuildActivated(guildId) && !isGlobalAdmin) return false;
         // Un administrateur global conserve la vue de toutes les guildes. Pour
         // les autres, l'intersection OAuth élimine immédiatement les serveurs
         // dont ils ne sont pas membres, sans un appel REST par guilde.

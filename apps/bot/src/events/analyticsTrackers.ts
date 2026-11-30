@@ -15,7 +15,6 @@ import { Client, Events, ChannelType, type Message } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
 import { getCachedGuild } from '../utils/cache.js';
-import { isGuildActivated } from '../utils/activation.js';
 import { trackMessageWords, startWordStatsFlusher } from '../services/analytics/wordStatsService.js';
 import { isAnalyticsCollectionEnabled } from '../services/analytics/analyticsConsent.js';
 import { registerContentStatsTracker } from './contentStatsTracker.js';
@@ -28,7 +27,6 @@ async function handleMessageForWordStats(message: Message): Promise<void> {
   const guildId = message.guild?.id;
   if (!guildId || message.author.bot || !message.content) return;
   if (message.channel.type === ChannelType.DM) return;
-  if (!isGuildActivated(guildId)) return;
 
   const guildConfig = await getCachedGuild(guildId);
   // `analyticsEnabled` prime : couper le module de collecte doit tout arrêter,
@@ -58,7 +56,6 @@ export function registerAnalyticsTrackers(client: Client): void {
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     try {
       if (!oldMember.pending || newMember.pending) return;
-      if (!isGuildActivated(newMember.guild.id)) return;
       if (!(await isAnalyticsCollectionEnabled(newMember.guild.id))) return;
 
       await prisma.memberProfile.updateMany({

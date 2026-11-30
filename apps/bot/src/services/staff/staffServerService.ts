@@ -16,7 +16,7 @@ import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { resolveLogChannel } from '../../utils/logChannel.js';
 import { COLORS } from '../../utils/embeds.js';
 import { cache } from '../../utils/cache.js';
-import { reconcileStaffGuildActivation } from '../../utils/activation.js';
+import { syncStaffGuildPlan } from '../../utils/activation.js';
 import { canManageGuild } from '../../utils/guildAdmin.js';
 import { INVITE_SOURCE, recordBotInvite } from '../analytics/inviteService.js';
 import type { StaffServerLink, StaffServerRoleMapping } from '@prisma/client';
@@ -87,15 +87,6 @@ export async function createStaffServerLink(opts: {
     if (!hierarchy) return { error: 'Hiérarchie introuvable sur le serveur principal.' };
   }
 
-  const mainGuild = await prisma.guild.findUnique({
-    where: { id: opts.mainGuildId },
-    select: { activated: true },
-  });
-
-  if (!mainGuild?.activated) {
-    return { error: 'Le serveur principal doit être activé avant de pouvoir lier un serveur staff.' };
-  }
-
   const existing = await prisma.staffServerLink.findFirst({
     where: {
       mainGuildId: opts.mainGuildId,
@@ -121,7 +112,7 @@ export async function createStaffServerLink(opts: {
     },
   });
 
-  await reconcileStaffGuildActivation(opts.staffGuildId);
+  await syncStaffGuildPlan(opts.staffGuildId);
 
   return link;
 }
@@ -133,7 +124,7 @@ export async function removeStaffServerLink(linkId: string): Promise<StaffServer
   await invalidateStaffLinkCache(link);
   const removed = await prisma.staffServerLink.delete({ where: { id: linkId } });
 
-  await reconcileStaffGuildActivation(link.staffGuildId);
+  await syncStaffGuildPlan(link.staffGuildId);
 
   return removed;
 }

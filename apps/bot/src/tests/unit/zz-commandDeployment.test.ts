@@ -66,7 +66,7 @@ for (const suffix of ['../../infra/redis.ts', '../../infra/redis.js']) {
   }));
 }
 
-const { buildGuildCommandPayload, buildGlobalCommandPayload, syncGuildCommands, clearGuildCommands } =
+const { buildGuildCommandPayload, buildGlobalCommandPayload, syncGuildCommands } =
   await import('../../services/core/commandDeployment.js');
 const { invalidateModuleStates } = await import('../../services/core/moduleGate.js');
 const { getCommandModuleKey, COMMAND_MODULES } = await import('../../commands.js');
@@ -215,17 +215,6 @@ describe('syncGuildCommands', () => {
     await syncGuildCommands(client, GUILD);
     await syncGuildCommands(client, GUILD, { force: true });
     expect(puts).toHaveLength(2);
-  });
-
-  test('clearGuildCommands envoie une liste vide, une seule fois', async () => {
-    const { client, puts } = fakeClient();
-
-    await clearGuildCommands(client, GUILD);
-    expect(puts).toHaveLength(1);
-    expect(puts[0].body).toEqual([]);
-
-    await clearGuildCommands(client, GUILD);
-    expect(puts).toHaveLength(1);
   });
 });
 

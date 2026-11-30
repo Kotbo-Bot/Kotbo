@@ -43,11 +43,6 @@ const rest = new REST({ timeout: 15_000, rejectOnRateLimit: () => true }).setTok
  * lancer le bot. `--guilds` force malgré tout la republication de tous les
  * serveurs, pour rattraper une liste désynchronisée côté Discord.
  */
-async function loadActivatedGuildIds(): Promise<Set<string>> {
-  const rows = await prisma.guild.findMany({ where: { activated: true }, select: { id: true } });
-  return new Set(rows.map((row) => row.id));
-}
-
 try {
   // ── Commandes globales ────────────────────────────────────────────────
   const globalPayload = buildGlobalCommandPayload();
@@ -76,9 +71,8 @@ try {
   await initRedis().catch(() => null);
 
   const guilds = (await rest.get(Routes.userGuilds())) as { id: string; name: string }[];
-  const activated = await loadActivatedGuildIds();
 
-  logger.info('Déploiement', `${guilds.length} serveur(s) rejoint(s), ${activated.size} activé(s) en base.`);
+  logger.info('Déploiement', `${guilds.length} serveur(s) rejoint(s).`);
 
   // ── Commandes de guilde ───────────────────────────────────────────────
   //
@@ -88,7 +82,7 @@ try {
   const results = await Promise.allSettled(
     guilds.map((guild) =>
       limit(async () => {
-        const body = activated.has(guild.id) ? await buildGuildCommandPayload(guild.id) : [];
+        const body = await buildGuildCommandPayload(guild.id);
         await rest.put(Routes.applicationGuildCommands(clientId, guild.id), { body });
         return body.length;
       }),

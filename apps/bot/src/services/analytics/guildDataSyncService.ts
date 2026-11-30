@@ -59,7 +59,7 @@ export async function startGuildDataSync(
 
   const guild = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { activated: true, analyticsEnabled: true },
+    select: { analyticsEnabled: true },
   }).catch((error) => {
     releaseGuildScrapeLock(lock);
     throw error;
@@ -68,10 +68,6 @@ export async function startGuildDataSync(
   if (!guild) {
     releaseGuildScrapeLock(lock);
     return { status: 'NOT_FOUND' };
-  }
-  if (!guild.activated) {
-    releaseGuildScrapeLock(lock);
-    return { status: 'NOT_ACTIVATED' };
   }
   // C'est ici que se joue l'essentiel : cette synchronisation constitue les
   // profils de membres et rejoue l'historique des salons. Un serveur ayant coupé

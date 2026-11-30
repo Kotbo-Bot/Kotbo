@@ -185,11 +185,10 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
   }
 
   if (entitled && expiresAt) {
-    // L'activation binaire historique est portée par `activateGuild` (codes) ;
-    // un paiement doit produire le même résultat sans consommer de code.
+    // Un abonnement propre au serveur prime sur l'offre héritée d'un serveur principal.
     await prisma.guild.update({
       where: { id: guildId },
-      data: { activated: true, activatedAt: new Date(), activatedViaStaffLink: false },
+      data: { activatedViaStaffLink: false },
     });
 
     // `grantAccess` pose la date de fin et remet les rappels à zéro : le cron
@@ -204,9 +203,6 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
       type: subscription.status === 'trialing' ? 'TRIAL' : 'SUBSCRIPTION',
       durationMinutes: Math.max(1, minutesUntil(expiresAt)),
     });
-
-    const { activatedGuilds } = await import('../../utils/activation.js');
-    activatedGuilds.add(guildId);
 
     // Le parcours de configuration s'arrete ici : sa derniere etape est la mise
     // en service, et elle vient d'avoir lieu. C'est la seule sortie qui ne

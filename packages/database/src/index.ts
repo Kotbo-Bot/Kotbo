@@ -6,4 +6,3 @@ export { VerificationRepository } from './repositories/verification.repository.j
 export { MemberRepository } from './repositories/member.repository.js';
 export type { MemberSearchParams, MemberSearchResult } from './repositories/member.repository.js';
 
-export { ActivationRepository } from './repositories/activation.repository.js';

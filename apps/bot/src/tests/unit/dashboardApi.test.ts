@@ -104,11 +104,12 @@ mock.module(dbJsPath, () => ({
   prismaRead: mockDb,
 }));
 
-// Setup Guild Activation Mock
+// Setup Access Code Mock
 const mockActivation = {
-  isGuildActivated: mock((_guildId: string) => true),
-  activateGuild: mock(() => Promise.resolve({})),
-  deactivateGuild: mock(() => Promise.resolve({})),
+  redeemActivationCode: mock(() => Promise.resolve({})),
+  revokeCodeAccess: mock(() => Promise.resolve(true)),
+  syncStaffGuildPlan: mock(() => Promise.resolve('unchanged')),
+  syncLinkedStaffGuilds: mock(() => Promise.resolve()),
   generateActivationCode: mock(() => 'CODE-SECRET-1234'),
 };
 const activationPath = path.resolve(import.meta.dir, '../../utils/activation.ts');
@@ -523,9 +524,8 @@ describe('Modular Routers Unit Tests', () => {
     mockMcpKeyService.deactivateMcpKey.mockClear();
     mockMcpTools.registerMcpTools.mockClear();
 
-    mockActivation.isGuildActivated.mockClear();
-    mockActivation.activateGuild.mockClear();
-    mockActivation.deactivateGuild.mockClear();
+    mockActivation.redeemActivationCode.mockClear();
+    mockActivation.revokeCodeAccess.mockClear();
 
     // Ce fichier s'appuie sur les valeurs de repli lues dans l'environnement
     // (DISCORD_CLIENT_ID, JWT_SECRET...). `setCurrentInstance` etant un etat

@@ -4,9 +4,8 @@
  * Gestion de l'accès **à durée limitée** d'un serveur : périodes d'essai et,
  * plus tard, abonnements payants.
  *
- * L'activation historique (code → `guild.activated = true`) reste inchangée et
- * correspond à `accessType = 'PERMANENT'`. Ce service ajoute par-dessus une
- * couche générique : un accès porte un type, une date de fin, des rappels déjà
+ * `accessType = 'PERMANENT'` est l'accès sans échéance. Ce service ajoute par-dessus
+ * une couche générique : un accès porte un type, une date de fin, des rappels déjà
  * envoyés. Tout ce qui accorde du temps d'accès (code d'activation « essai »,
  * geste commercial depuis le dashboard, futur webhook de paiement) passe par
  * `grantAccess` / `extendAccess` et hérite gratuitement des rappels, de
@@ -47,7 +46,6 @@ export interface AccessFields {
 
 export interface AccessStatus extends AccessFields {
   guildId: string;
-  activated: boolean;
   /** Minutes restantes arrondies au supérieur ; null si l'accès n'expire pas. */
   minutesLeft: number | null;
   /** true si la date de fin est dépassée (que l'expiration ait été traitée ou non). */
@@ -173,7 +171,7 @@ export function normalizeAccessGrant(
 
 /**
  * Colonnes à écrire pour accorder un accès. Exposé à part pour pouvoir être
- * injecté dans un `upsert` existant (cf. `activateGuild`) sans écriture en plus.
+ * injecté dans un `upsert` existant (cf. `redeemActivationCode`) sans écriture en plus.
  */
 export function buildAccessFields(
   type: AccessType,
@@ -204,7 +202,6 @@ export function buildAccessFields(
 // ─────────────────────────────────────────────────────────────
 
 function toStatus(guildId: string, row: {
-  activated: boolean;
   accessType: string;
   accessExpiresAt: Date | null;
   accessExpiredAt: Date | null;
@@ -213,7 +210,6 @@ function toStatus(guildId: string, row: {
 }, now: Date = new Date()): AccessStatus {
   return {
     guildId,
-    activated: row.activated,
     accessType: row.accessType as AccessType,
     accessExpiresAt: row.accessExpiresAt,
     accessExpiredAt: row.accessExpiredAt,
@@ -229,7 +225,6 @@ export async function getAccessStatus(guildId: string): Promise<AccessStatus | n
   const row = await prisma.guild.findUnique({
     where: { id: guildId },
     select: {
-      activated: true,
       accessType: true,
       accessExpiresAt: true,
       accessExpiredAt: true,
@@ -242,7 +237,7 @@ export async function getAccessStatus(guildId: string): Promise<AccessStatus | n
 }
 
 /**
- * Accorde (ou remplace) l'accès d'un serveur déjà activé.
+ * Accorde (ou remplace) l'accès d'un serveur.
  *
  * Point d'entrée pour les couches externes : un module de paiement appelle
  * `grantAccess(guildId, { type: 'SUBSCRIPTION', durationMinutes: 30 * 1440 })`
@@ -259,7 +254,6 @@ export async function grantAccess(
     where: { id: guildId },
     data: fields,
     select: {
-      activated: true,
       accessType: true,
       accessExpiresAt: true,
       accessExpiredAt: true,
@@ -316,7 +310,6 @@ export async function extendAccess(
       accessRemindersSent: [],
     },
     select: {
-      activated: true,
       accessType: true,
       accessExpiresAt: true,
       accessExpiredAt: true,
@@ -505,10 +498,10 @@ async function revokedContent(guild: Guild): Promise<NoticeContent> {
 
 /**
  * Prévient un serveur que son accès vient d'être retiré depuis l'administration
- * Kotbo (code supprimé, ou désactivation manuelle).
+ * Kotbo (code d'accès supprimé).
  *
  * Distinct de l'expiration : ici la période n'est pas arrivée à son terme, c'est
- * une décision humaine. Sans ce message le serveur perd tout du jour au
+ * une décision humaine. Sans ce message le serveur perd son offre du jour au
  * lendemain sans la moindre explication.
  */
 export async function announceAccessRevoked(client: Client, guildId: string): Promise<void> {
@@ -690,14 +683,12 @@ export async function runAccessLifecycleCheck(client: Client): Promise<void> {
 
   const candidates = await prisma.guild.findMany({
     where: {
-      activated: true,
       activatedViaStaffLink: false,
       accessExpiresAt: { not: null },
       accessExpiredAt: null,
     },
     select: {
       id: true,
-      activated: true,
       accessType: true,
       accessExpiresAt: true,
       accessExpiredAt: true,

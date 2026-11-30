@@ -23,7 +23,6 @@ import {
   type User,
 } from 'discord.js';
 import { logger } from '../utils/logger.js';
-import { isGuildActivated } from '../utils/activation.js';
 import { isAnalyticsCollectionEnabled } from '../services/analytics/analyticsConsent.js';
 import { analyzeMessageContent, type ContentSticker } from '../services/analytics/messageContentAnalyzer.js';
 import {
@@ -50,7 +49,7 @@ function statsChannelId(channel: AnyChannel | null | undefined, fallback: string
 }
 
 async function collecting(guildId: string): Promise<boolean> {
-  return isGuildActivated(guildId) && (await isAnalyticsCollectionEnabled(guildId));
+  return isAnalyticsCollectionEnabled(guildId);
 }
 
 function stickerOrigin(guild: Guild, id: string): ContentSticker['origin'] {

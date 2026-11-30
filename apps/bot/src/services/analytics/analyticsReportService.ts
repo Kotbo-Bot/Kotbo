@@ -14,7 +14,6 @@ import { logger } from '../../utils/logger.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { getCurrentInstance } from '../../utils/instanceContext.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { isGuildActivated } from '../../utils/activation.js';
 import { isAnalyticsCollectionEnabled } from './analyticsConsent.js';
 import { addDays, parseRange, type AnalyticsScope, type DateRange } from './contentAnalyticsService.js';
 import { getActivityInsights, getActivityRankings } from './activityInsightsService.js';
@@ -230,7 +229,7 @@ export async function runAnalyticsReports(client: Client, now = new Date()): Pro
       const timezone = await resolveGuildTimezone(schedule.guildId);
       // La date suivante est posée avant l'envoi : un échec ne renvoie pas le rapport en boucle.
       await prisma.analyticsReportSchedule.update({ where: { id: schedule.id }, data: { nextRunAt: computeNextRun(schedule, timezone, now) } });
-      if (!isGuildActivated(schedule.guildId) || !(await isAnalyticsCollectionEnabled(schedule.guildId))) continue;
+      if (!(await isAnalyticsCollectionEnabled(schedule.guildId))) continue;
       if (await sendReport(client, schedule)) {
         await prisma.analyticsReportSchedule.update({ where: { id: schedule.id }, data: { lastSentAt: now } });
       }

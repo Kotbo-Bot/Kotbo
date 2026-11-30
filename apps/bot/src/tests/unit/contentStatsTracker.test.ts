@@ -7,7 +7,6 @@ import { completeModuleMock } from '../helpers/moduleMock.js';
 const queueContentCounters = mock((..._args: unknown[]) => undefined);
 
 const mocks: Array<[string, Record<string, unknown>]> = [
-  ['utils/activation', { isGuildActivated: () => true }],
   ['services/analytics/analyticsConsent', { isAnalyticsCollectionEnabled: async () => true }],
   ['services/analytics/contentStatsService', {
     dateKeyOf: () => '2026-11-20',

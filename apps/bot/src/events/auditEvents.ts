@@ -13,7 +13,6 @@ import {
 } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
-import { isGuildActivated } from '../utils/activation.js';
 import {
   diffChannels,
   diffMembers,
@@ -129,7 +128,6 @@ async function shouldCapture(
   category: keyof Pick<CaptureGate, 'captureMessages' | 'captureMembers' | 'captureRoles' | 'captureChannels'>,
   options: { channelId?: string | null; userId?: string | null } = {},
 ): Promise<boolean> {
-  if (!isGuildActivated(guildId)) return false;
 
   const config = await getAuditConfig(guildId);
   if (!config.enabled || !config[category]) return false;

@@ -46,7 +46,6 @@ export interface HealthSignal {
 }
 
 export interface GuildHealthInput {
-  activated: boolean;
   onboardingDone: boolean;
   accessExpiresAt: Date | null;
   enabledModules: number;
@@ -71,10 +70,6 @@ export function scoreGuildHealth(input: GuildHealthInput, now = Date.now()): { s
   const prev7 = input.messages.slice(-14, -7).reduce((sum, value) => sum + value, 0);
   const silentDays = input.messages.length - 1 - input.messages.findLastIndex((value) => value > 0);
 
-  if (!input.activated) {
-    score -= 25;
-    signals.push({ tone: 'warning', label: 'Serveur non activé : seules les fonctions de base sont disponibles.' });
-  }
   if (!input.onboardingDone) {
     score -= 10;
     signals.push({ tone: 'info', label: 'Parcours de configuration jamais terminé.' });
@@ -389,7 +384,6 @@ export async function getGuildSheet(client: Client, guildId: string, days: numbe
     prisma.guild.findUnique({
       where: { id: guildId },
       select: {
-        activated: true,
         activatedAt: true,
         activationCode: true,
         plan: true,
@@ -483,7 +477,6 @@ export async function getGuildSheet(client: Client, guildId: string, days: numbe
   const memberCount = detail?.memberCount ?? external?.memberCount ?? series.findLast((day) => day.totalMembers > 0)?.totalMembers ?? 0;
   const enabledModules = modules.filter((module) => module.enabled);
   const health = scoreGuildHealth({
-    activated: db?.activated ?? false,
     onboardingDone: Boolean(db?.onboardingCompletedAt),
     accessExpiresAt: db?.accessExpiresAt ?? null,
     enabledModules: enabledModules.length,

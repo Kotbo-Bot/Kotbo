@@ -16,7 +16,6 @@ import { buildMemberCasePanel } from '../../services/moderation/memberCaseServic
 import { ACTIVE_TICKET_STATUSES } from '../../services/features/ticketQuotaService.js';
 import { generateTranscript } from '../../services/features/transcriptService.js';
 import { successEmbed } from '../../utils/embeds.js';
-import { isGuildActivated } from '../../utils/activation.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -675,7 +674,7 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
       const activatedGuilds = (
         await Promise.all(
           [...mutualGuilds.values()].map(async (g) =>
-            isGuildActivated(g.id) && (await isModuleEnabled(g.id, 'tickets')) ? g : null,
+            (await isModuleEnabled(g.id, 'tickets')) ? g : null,
           ),
         )
       ).filter((g): g is NonNullable<typeof g> => g !== null);

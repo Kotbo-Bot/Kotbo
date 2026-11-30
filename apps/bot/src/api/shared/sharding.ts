@@ -122,8 +122,6 @@ export async function collectShardGuilds(client: Client) {
       icon: guild.iconURL(),
       memberCount: guild.memberCount,
       joinedAt: guild.joinedAt?.toISOString() ?? null,
-      activated: false,
-      activationCode: null,
       shardId: 0,
     }));
   }

@@ -6,9 +6,7 @@ import { COLORS, truncate } from '../../utils/embeds.js';
 import { cache } from '../../utils/cache.js';
 import { randomBytes } from 'node:crypto';
 import type { ChannelLinkGroup, ChannelLinkGroupMember, ChannelLinkInvite } from '@prisma/client';
-import { isGuildActivated } from '../../utils/activation.js';
 import { neutralizeMassMentions } from '../../utils/mentions.js';
-import { refreshLinkGuestGuilds } from './channelLinkGuestService.js';
 import { creerIssueCopie, recordLinkTraffic } from './channelLinkStatsService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../analytics/inviteService.js';
 
@@ -17,19 +15,6 @@ const TAG = 'ChannelLink';
 export type LinkGroup = ChannelLinkGroup & { members: ChannelLinkGroupMember[] };
 export type LinkMemberMode = 'BOTH' | 'SEND_ONLY' | 'RECEIVE_ONLY';
 export type LinkRelayMode = 'WEBHOOK' | 'EMBED';
-
-export const LINK_NEEDS_ACTIVATED_SIDE =
-  "Au moins un des serveurs du pont doit disposer d'une clé d'activation Kotbo. " +
-  "Les autres n'en ont pas besoin : ils passent en mode liaison seule.";
-
-/**
- * Un pont est toujours l'extension d'une licence existante : le serveur qui
- * possède le code invite, les autres rejoignent sans code. Un pont dont aucun
- * membre n'est activé ne peut donc pas exister.
- */
-function hasActivatedMember(guildIds: string[]): boolean {
-  return guildIds.some((id) => isGuildActivated(id));
-}
 
 /**
  * Le mapping message source → messages relayés n'existe que pour propager les
@@ -267,14 +252,7 @@ export async function acceptLinkInvite(opts: {
     if (memberFor(group, opts.targetGuildId, opts.targetChannelId)) {
       return { error: 'Ce salon fait déjà partie de ce pont.' };
     }
-    if (!hasActivatedMember([...group.members.map((m) => m.guildId), opts.targetGuildId])) {
-      return { error: LINK_NEEDS_ACTIVATED_SIDE };
-    }
   } else {
-    if (!hasActivatedMember([invite.guildId, opts.targetGuildId])) {
-      return { error: LINK_NEEDS_ACTIVATED_SIDE };
-    }
-
     // Un code sans pont en ouvre un nouveau : sans cette garde, deux codes
     // successifs entre les deux mêmes salons créeraient deux ponts parallèles,
     // et chaque message partirait en double.
@@ -372,7 +350,6 @@ export async function acceptLinkInvite(opts: {
   // Le serveur qui vient d'accepter sans code devient un serveur invité : le
   // cache doit s'ouvrir avant le premier message, sinon la garde d'activation
   // continuerait de tout jeter.
-  await refreshLinkGuestGuilds();
 
   if (refreshed.updateTopic) void refreshGroupTopics(opts.client, refreshed, includeLink);
 
@@ -410,9 +387,6 @@ export async function createDirectGroup(opts: {
   }
 
   if (targets.length === 0) return { error: 'Il faut au moins un salon distinct à relier.' };
-
-  const guildIds = [opts.ownerGuildId, ...targets.map((t) => t.guildId)];
-  if (!hasActivatedMember(guildIds)) return { error: LINK_NEEDS_ACTIVATED_SIDE };
 
   // Garde de service : aucun appelant (commande, API, futur code) ne relie le salon d'un
   // serveur qu'il n'administre pas. Le serveur propriétaire est déjà contrôlé par l'appelant.
@@ -462,7 +436,6 @@ export async function createDirectGroup(opts: {
   });
 
   await invalidateGroupCache(group);
-  await refreshLinkGuestGuilds();
 
   if (shouldUpdateTopic) void refreshGroupTopics(opts.client, group, opts.includeTopicLink ?? true);
 
@@ -484,9 +457,6 @@ export async function addGroupMember(opts: {
 
   if (memberFor(group, opts.guildId, opts.channelId)) {
     return { error: 'Ce salon fait déjà partie du pont.' };
-  }
-  if (!hasActivatedMember([...group.members.map((m) => m.guildId), opts.guildId])) {
-    return { error: LINK_NEEDS_ACTIVATED_SIDE };
   }
   if (
     !group.members.some((m) => m.guildId === opts.guildId) &&
@@ -510,7 +480,6 @@ export async function addGroupMember(opts: {
 
   const refreshed = (await loadGroup(group.id))!;
   await invalidateGroupCache(refreshed);
-  await refreshLinkGuestGuilds();
 
   if (refreshed.updateTopic) void refreshGroupTopics(opts.client, refreshed, opts.includeTopicLink ?? true);
 
@@ -547,7 +516,6 @@ export async function removeGroupMember(groupId: string, memberId: string, clien
   }
 
   const refreshed = (await loadGroup(groupId))!;
-  await refreshLinkGuestGuilds();
   if (client && refreshed.updateTopic) void refreshGroupTopics(client, refreshed, true);
 
   return refreshed;
@@ -1987,10 +1955,6 @@ export async function removeGroup(groupId: string, client?: Client): Promise<Lin
   // transité - exactement la trace qu'un serveur croit effacer en le retirant.
   await prisma.channelLinkGroup.delete({ where: { id: groupId } });
 
-  // Le pont rompu, un serveur invité perd son unique raison d'être vu par le
-  // bot : il redevient totalement muet pour Kotbo.
-  await refreshLinkGuestGuilds();
-
   if (client && group.updateTopic) {
     await Promise.all(group.members.map((m) => clearChannelLinkTopic(client, m.guildId, m.channelId)));
   }
@@ -2013,12 +1977,6 @@ export async function updateGroupConfig(
 
   await invalidateGroupCache(updated);
 
-  // Désactiver le dernier pont d'un serveur invité doit refermer la garde
-  // aussitôt, comme le ferait une suppression.
-  if (data.enabled !== undefined && data.enabled !== group.enabled) {
-    await refreshLinkGuestGuilds();
-  }
-
   // Couper le relais des éditions/suppressions/réactions rend le journal des
   // correspondances inutile : on le purge au lieu de le laisser vieillir.
   if (!needsMessageMapping(updated)) {
@@ -2040,8 +1998,6 @@ export async function updateGroupMemberConfig(
 
   const refreshed = (await loadGroup(groupId))!;
   await invalidateGroupCache(refreshed);
-
-  if (data.enabled !== undefined) await refreshLinkGuestGuilds();
 
   return refreshed;
 }

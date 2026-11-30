@@ -9,8 +9,8 @@ import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { getQueryStats, isReadReplicaConfigured, resetQueryStats } from '../../observability/queryMetrics.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
-import { activateGuild, deactivateGuild, generateActivationCode, reconcileStaffGuildActivation } from '../../utils/activation.js';
-import { announceAccessRevoked, announceTrialStart, extendAccess, formatDuration, normalizeAccessGrant, MAX_ACCESS_DURATION_MINUTES } from '../../services/system/accessService.js';
+import { generateActivationCode, revokeCodeAccess, syncStaffGuildPlan } from '../../utils/activation.js';
+import { announceAccessRevoked, extendAccess, formatDuration, normalizeAccessGrant, MAX_ACCESS_DURATION_MINUTES } from '../../services/system/accessService.js';
 import { E, UNICODE_FALLBACKS } from '../../utils/emojis.js';
 import { isReservedByNicknameModeration } from '../../services/moderation/nicknameModerationService.js';
 import { INVITE_SOURCE, recordBotInvite, tagInviteSource } from '../../services/analytics/inviteService.js';
@@ -361,7 +361,6 @@ export async function handleAdminRoutes(
       const dbGuilds = await prisma.guild.findMany({
         select: {
           id: true,
-          activated: true,
           activationCode: true,
           plan: true,
           statsConfig: true,
@@ -397,7 +396,6 @@ export async function handleAdminRoutes(
           icon: g.icon,
           memberCount: g.memberCount,
           joinedAt: g.joinedAt,
-          activated: dbGuild?.activated ?? false,
           activationCode: dbGuild?.activationCode ?? null,
           plan: normalizePlanKey(dbGuild?.plan),
           statsConfig: dbGuild?.statsConfig ?? null,
@@ -1407,7 +1405,7 @@ export async function handleAdminRoutes(
 
         const [dbGuilds, sourceChannel] = await Promise.all([
           prisma.guild.findMany({
-            select: { id: true, activated: true, broadcastChannelId: true },
+            select: { id: true, broadcastChannelId: true },
           }),
           getBroadcastSourceConfig(),
         ]);
@@ -1422,7 +1420,6 @@ export async function handleAdminRoutes(
             name: g.name,
             icon: g.icon,
             memberCount: g.memberCount,
-            activated: dbG?.activated ?? false,
             broadcastChannelId: configuredId,
             broadcastChannelName: configured?.name ?? null,
             channelStatus: (!configuredId ? 'UNSET' : configured ? 'OK' : 'MISSING') as 'UNSET' | 'OK' | 'MISSING',
@@ -1826,7 +1823,6 @@ export async function handleAdminRoutes(
           select: {
             id: true,
             plan: true,
-            activated: true,
             accessType: true,
             accessExpiresAt: true,
             stripeCustomerId: true,
@@ -1855,7 +1851,6 @@ export async function handleAdminRoutes(
           name: shardGuildNames.get(row.id) ?? knownNames.get(row.id) ?? null,
           present: liveGuildIds.has(row.id),
           plan: normalizePlanKey(row.plan),
-          activated: row.activated,
           accessType: row.accessType,
           accessExpiresAt: row.accessExpiresAt,
           stripeCustomerId: row.stripeCustomerId,
@@ -2185,7 +2180,7 @@ export async function handleAdminRoutes(
       const accessRows = usedGuildIds.length
         ? await prisma.guild.findMany({
             where: { id: { in: usedGuildIds } },
-            select: { id: true, activated: true, accessType: true, accessExpiresAt: true, accessExpiredAt: true },
+            select: { id: true, accessType: true, accessExpiresAt: true, accessExpiredAt: true },
           })
         : [];
       const accessByGuild = new Map(accessRows.map((g) => [g.id, g] as const));
@@ -2199,7 +2194,6 @@ export async function handleAdminRoutes(
         return {
           ...c,
           guildName,
-          guildActivated: access?.activated ?? null,
           accessExpiresAt: access?.accessExpiresAt ?? null,
           accessExpiredAt: access?.accessExpiredAt ?? null,
         };
@@ -2269,12 +2263,13 @@ export async function handleAdminRoutes(
       }
 
       if (codeRow.usedByGuildId) {
-        await deactivateGuild(codeRow.usedByGuildId);
-        // Le serveur perd tout sur décision humaine : il faut le lui dire.
+        // Le serveur perd son accès sur décision humaine : il faut le lui dire.
         // Jamais bloquant, une notification ratée ne doit pas annuler la révocation.
-        await announceAccessRevoked(client, codeRow.usedByGuildId).catch((err) =>
-          logger.warn('AdminAPI', `Impossible de prévenir ${codeRow.usedByGuildId} de la révocation :`, err),
-        );
+        if (await revokeCodeAccess(codeRow.usedByGuildId)) {
+          await announceAccessRevoked(client, codeRow.usedByGuildId).catch((err) =>
+            logger.warn('AdminAPI', `Impossible de prévenir ${codeRow.usedByGuildId} de la révocation :`, err),
+          );
+        }
       }
 
       await prisma.activationCode.delete({
@@ -2285,7 +2280,7 @@ export async function handleAdminRoutes(
         targetType: 'activation_code',
         targetId: codeId,
         summary: codeRow.usedByGuildId
-          ? `Code d'activation révoqué, serveur ${codeRow.usedByGuildId} désactivé`
+          ? `Code d'activation révoqué pour le serveur ${codeRow.usedByGuildId}`
           : "Code d'activation inutilisé révoqué",
         metadata: { guildId: codeRow.usedByGuildId ?? null },
       });
@@ -2307,12 +2302,12 @@ export async function handleAdminRoutes(
         distinct: ['staffGuildId'],
       });
 
-      const counts = { checked: 0, activated: 0, deactivated: 0, unchanged: 0 };
+      const counts = { checked: 0, inherited: 0, released: 0, unchanged: 0 };
 
       for (const link of links) {
         counts.checked++;
         try {
-          const result = await reconcileStaffGuildActivation(link.staffGuildId);
+          const result = await syncStaffGuildPlan(link.staffGuildId);
           counts[result]++;
         } catch (err) {
           logger.error('AdminAPI', `Erreur de réconciliation du serveur staff ${link.staffGuildId} :`, err);
@@ -2322,95 +2317,13 @@ export async function handleAdminRoutes(
 
       await audit({
         action: 'staff_server.reconcile',
-        summary: `Serveurs staff réconciliés : ${counts.activated} activés, ${counts.deactivated} désactivés sur ${counts.checked}`,
+        summary: `Serveurs staff réconciliés : ${counts.inherited} alignés, ${counts.released} détachés sur ${counts.checked}`,
         metadata: counts,
       });
       return reply(c, 200, { ok: true, ...counts });
     } catch (err) {
       logger.error('AdminAPI', 'Erreur lors de la synchronisation des serveurs staff :', err);
       return fail(c, err, 'Erreur lors de la synchronisation des serveurs staff.', 'AdminAPI');
-    }
-
-  }
-
-  // POST /api/admin/guilds/:guildId/deactivate
-  if (parts.length === 5 && parts[2] === 'guilds' && parts[4] === 'deactivate' && method === 'POST') {
-    const guildId = parts[3];
-    try {
-      await deactivateGuild(guildId);
-      await announceAccessRevoked(client, guildId).catch((err) =>
-        logger.warn('AdminAPI', `Impossible de prévenir ${guildId} de la désactivation :`, err),
-      );
-      await audit({
-        action: 'guild.deactivate',
-        targetType: 'guild',
-        targetId: guildId,
-        summary: `Serveur ${await getGuildName(client, guildId)} désactivé`,
-      });
-      return reply(c, 200, { ok: true, message: 'Le serveur a été désactivé.' });
-    } catch (err) {
-      logger.error('AdminAPI', 'Erreur lors de la désactivation du serveur :', err);
-      return fail(c, err, 'Erreur lors de la désactivation du serveur.', 'AdminAPI');
-    }
-
-  }
-
-  // POST /api/admin/guilds/:guildId/activate-auto
-  if (parts.length === 5 && parts[2] === 'guilds' && parts[4] === 'activate-auto' && method === 'POST') {
-    const guildId = parts[3];
-    try {
-      // Corps optionnel : sans lui, l'activation reste permanente comme avant.
-      const body = isJsonRequest(c)
-        ? await readBody<{ accessType?: string; durationMinutes?: number | null }>(c)
-        : null;
-      const access = normalizeAccessGrant(body?.accessType, body?.durationMinutes);
-      if ('error' in access) {
-        return reply(c, 400, { error: access.error });
-
-      }
-
-      const code = generateActivationCode();
-
-      await prisma.activationCode.create({
-        data: {
-          code,
-          createdById: user.userId,
-          isActive: true,
-          accessType: access.accessType,
-          durationMinutes: access.durationMinutes,
-        }
-      });
-
-      const result = await activateGuild(guildId, code);
-
-      if (result.expiresAt && result.durationMinutes) {
-        await announceTrialStart(client, guildId, result.expiresAt, result.durationMinutes).catch((err) =>
-          logger.warn('AdminAPI', `Impossible d'annoncer le démarrage de l'essai sur ${guildId} :`, err),
-        );
-      }
-
-      await audit({
-        action: 'guild.activate',
-        targetType: 'guild',
-        targetId: guildId,
-        summary: result.expiresAt
-          ? `Serveur ${await getGuildName(client, guildId)} activé pour ${formatDuration(result.durationMinutes!)}`
-          : `Serveur ${await getGuildName(client, guildId)} activé (accès permanent)`,
-        metadata: { accessType: result.accessType, code },
-      });
-
-      return reply(c, 200, {
-        ok: true,
-        code,
-        accessType: result.accessType,
-        accessExpiresAt: result.expiresAt,
-        message: result.expiresAt
-          ? `Le serveur a été activé pour ${formatDuration(result.durationMinutes!)}.`
-          : 'Le serveur a été activé automatiquement.',
-      });
-    } catch (err) {
-      logger.error('AdminAPI', 'Erreur lors de la génération et affectation du code :', err);
-      return fail(c, err, "Erreur lors de l'activation automatique du serveur.", 'AdminAPI');
     }
 
   }

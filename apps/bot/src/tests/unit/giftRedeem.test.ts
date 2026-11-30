@@ -57,7 +57,6 @@ const extendAccess = mock(async () => ({ accessExpiresAt: new Date('2027-02-20T1
 mockModule('../../utils/db', { default: fakePrisma, prisma: fakePrisma, prismaRead: fakePrisma });
 mockModule('../../services/system/planService', { getGuildPlan: async () => 'FREE', setGuildPlan });
 mockModule('../../services/system/accessService', { getAccessStatus: async () => null, extendAccess });
-mockModule('../../utils/activation', { isGuildActivated: () => true });
 mockModule('../../services/analytics/acquisitionService', { trackAcquisitionStep: () => {} });
 mockModule('../../services/billing/stripeService', {});
 mockModule('../../services/billing/trialService', {});

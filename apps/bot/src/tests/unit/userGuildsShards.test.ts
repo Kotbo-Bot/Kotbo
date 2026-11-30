@@ -29,7 +29,6 @@ for (const ext of ['ts', 'js']) {
 const { DASHBOARD_ACCESS_ADMIN } = await import('../../api/shared.js');
 mockDashboardGate(DASHBOARD_ACCESS_ADMIN, { userId: MEMBRE, username: 'Membre' });
 const { createUserRouter, clearOAuthGuildsCache } = await import('../../api/routes/user.js');
-const { activatedGuilds } = await import('../../utils/activation.js');
 
 // Chaque fragment ne connaît que ses propres serveurs ; le client de l'API est le fragment 0.
 const fragments = [
@@ -54,7 +53,6 @@ afterEach(() => {
 
 describe('GET /api/user/guilds sur un bot fragmenté', () => {
   test('un administrateur d’un serveur hébergé par un autre fragment le retrouve dans sa liste', async () => {
-    activatedGuilds.add(SERVEUR_FRAGMENT_1);
     // Liste OAuth de la personne : administratrice du seul serveur du fragment 1.
     globalThis.fetch = (async () => new Response(JSON.stringify([
       { id: SERVEUR_FRAGMENT_1, name: 'Serveur du fragment 1', icon: null, owner: false, permissions: '8' },

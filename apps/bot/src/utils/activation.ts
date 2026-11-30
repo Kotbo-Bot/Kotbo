@@ -1,14 +1,21 @@
 import crypto from 'node:crypto';
 import prisma from './db.js';
 import { logger } from './logger.js';
-import { getClient } from './client.js';
 import { buildAccessFields, type AccessType } from '../services/system/accessService.js';
 import { invalidateLevelConfigCache } from '../services/progression/levelingService.js';
+
+/**
+ * Arrivée des serveurs, codes d'accès offerts et héritage d'offre des serveurs staff.
+ *
+ * Tout serveur où le bot est présent est servi : il n'y a plus de verrou d'activation.
+ * Les colonnes `Guild.activated*` ne gardent que la date d'arrivée (`activatedAt`) et
+ * la marque d'héritage d'offre (`activatedViaStaffLink`).
+ */
 
 const ACTIVATION_CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /**
- * Code d'activation `KB-XXXX-XXXX-XXXX`, tiré par `crypto`.
+ * Code d'accès `KB-XXXX-XXXX-XXXX`, tiré par `crypto`.
  *
  * Il était tiré par `Math.random`, qui n'est pas fait pour des secrets, et chaque bloc
  * prenait quatre chiffres d'un nombre en base 36 : un nombre court en donnait moins, et
@@ -26,58 +33,53 @@ function hashActivationCode(code: string): string {
   return crypto.createHash('sha256').update(code).digest('hex');
 }
 
-export const activatedGuilds = new Set<string>();
-
 /**
- * Loads all activated guilds from the database into the in-memory cache.
+ * Crée les lignes manquantes des serveurs rejoints pendant que le bot était arrêté :
+ * discord.js n'émet pas `GuildCreate` pour eux, et bien des tables référencent `Guild`.
  */
-export async function loadActivatedGuilds(): Promise<void> {
-  try {
-    const guilds = await prisma.guild.findMany({
-      where: { activated: true },
-      select: { id: true }
-    });
-    
-    activatedGuilds.clear();
-    for (const guild of guilds) {
-      activatedGuilds.add(guild.id);
-    }
-    
-    logger.success('Activation', `Chargement réussi : ${activatedGuilds.size} serveur(s) activé(s) mis en cache.`);
-  } catch (error) {
-    logger.error('Activation', 'Erreur lors du chargement des serveurs activés :', error);
-    throw error;
-  }
+export async function ensureGuildRows(guildIds: string[]): Promise<void> {
+  if (guildIds.length === 0) return;
+  const activatedAt = new Date();
+  await prisma.guild.createMany({
+    data: guildIds.map((id) => ({ id, activatedAt })),
+    skipDuplicates: true,
+  });
 }
 
 /**
- * Checks if a guild is activated in-memory.
+ * Enregistre l'arrivée d'un serveur. Renvoie `true` la première fois seulement : un
+ * serveur qui réapparaît après un redémarrage garde sa date d'arrivée.
  */
-export function isGuildActivated(guildId: string): boolean {
-  return activatedGuilds.has(guildId);
+export async function registerGuildArrival(guildId: string): Promise<boolean> {
+  await prisma.guild.createMany({ data: [{ id: guildId }], skipDuplicates: true });
+  const { count } = await prisma.guild.updateMany({
+    where: { id: guildId, activatedAt: null },
+    data: { activatedAt: new Date() },
+  });
+  return count > 0;
 }
 
 /**
- * Résultat d'une activation, décrivant l'accès accordé au serveur.
- * `expiresAt` est null pour un accès permanent (comportement historique).
+ * Résultat d'un code consommé, décrivant l'accès accordé au serveur.
+ * `expiresAt` est null pour un accès permanent.
  */
-export interface ActivationResult {
+export interface RedeemResult {
   accessType: AccessType;
   durationMinutes: number | null;
   expiresAt: Date | null;
 }
 
 /**
- * Activates a guild in the database and updates the cache.
+ * Consomme un code et pose sur le serveur l'accès qu'il porte.
  *
  * Le type d'accès (permanent, essai, abonnement) et sa durée sont portés par le
- * code consommé : un code « essai 15 jours » pose directement la date de fin sur
- * la guilde, que le cron `access-lifecycle` se chargera ensuite de faire vivre.
+ * code : un code « essai 15 jours » pose directement la date de fin sur la guilde,
+ * que le cron `access-lifecycle` se chargera ensuite de faire vivre.
  */
-export async function activateGuild(guildId: string, code: string): Promise<ActivationResult> {
+export async function redeemActivationCode(guildId: string, code: string): Promise<RedeemResult> {
   const normalizedCode = code.trim().toUpperCase();
-  const activatedAt = new Date();
-  let result: ActivationResult = { accessType: 'PERMANENT', durationMinutes: null, expiresAt: null };
+  const redeemedAt = new Date();
+  let result: RedeemResult = { accessType: 'PERMANENT', durationMinutes: null, expiresAt: null };
 
   await prisma.$transaction(async (tx) => {
     const activationCode = await tx.activationCode.findUnique({
@@ -91,7 +93,7 @@ export async function activateGuild(guildId: string, code: string): Promise<Acti
     const accessFields = buildAccessFields(
       (activationCode.accessType as AccessType) ?? 'PERMANENT',
       activationCode.durationMinutes,
-      activatedAt,
+      redeemedAt,
     );
     result = {
       accessType: accessFields.accessType,
@@ -100,11 +102,11 @@ export async function activateGuild(guildId: string, code: string): Promise<Acti
     };
 
     // Réclamation atomique : le filtre sur `usedAt`/`isActive` fait que, de deux
-    // activations simultanées du même code, une seule voit `count === 1`.
+    // consommations simultanées du même code, une seule voit `count === 1`.
     const claimed = await tx.activationCode.updateMany({
       where: { code: normalizedCode, isActive: true, usedAt: null },
       data: {
-        usedAt: activatedAt,
+        usedAt: redeemedAt,
         usedByGuildId: guildId,
         isActive: false,
       },
@@ -113,359 +115,148 @@ export async function activateGuild(guildId: string, code: string): Promise<Acti
       throw new Error('Code invalide, déjà utilisé ou expiré.');
     }
 
+    const data = {
+      activationCode: hashActivationCode(normalizedCode),
+      activatedViaStaffLink: false,
+      ...accessFields,
+    };
     await tx.guild.upsert({
       where: { id: guildId },
-      update: {
-        activated: true,
-        activatedAt,
-        activationCode: hashActivationCode(normalizedCode),
-        activatedViaStaffLink: false,
-        ...accessFields,
-      },
-      create: {
-        id: guildId,
-        activated: true,
-        activatedAt,
-        activationCode: hashActivationCode(normalizedCode),
-        activatedViaStaffLink: false,
-        ...accessFields,
-      },
+      update: data,
+      create: { id: guildId, activatedAt: redeemedAt, ...data },
     });
   });
 
   logger.success(
-    'Activation',
-    `Le serveur ${guildId} a été activé` +
+    'Access',
+    `Code consommé par le serveur ${guildId}` +
       (result.expiresAt ? ` (${result.accessType}, fin le ${result.expiresAt.toISOString()}).` : '.'),
   );
 
-  // Origine de l'activation : un serveur venu d'un code partenaire et un
-  // serveur venu du libre-service ne se comportent ni a la conversion ni a la
-  // retention, et l'axe n'a de sens que si on le pose au moment ou on le sait.
+  // Origine de l'accès : un serveur venu d'un code partenaire et un serveur venu
+  // du libre-service ne se comportent ni a la conversion ni a la retention.
   const { trackAcquisitionStep } = await import('../services/analytics/acquisitionService.js');
   trackAcquisitionStep({
     step: 'code_activated',
     guildId,
     metadata: { origin: 'CODE', accessType: result.accessType, durationMinutes: result.durationMinutes },
-    occurredAt: activatedAt,
+    occurredAt: redeemedAt,
   });
 
-  await broadcastActivationChange(guildId, true);
-  schedulePostActivationSync(guildId);
-  syncGuildCommandsForActivation(guildId, true);
-
-  // Ce serveur peut être le principal d'un ou plusieurs serveurs staff en attente.
-  await cascadeToLinkedStaffGuilds(guildId);
+  // Les serveurs staff liés héritent du code de leur principal.
+  await syncLinkedStaffGuilds(guildId);
 
   return result;
 }
 
 /**
- * Active un serveur sans code, a son arrivee.
+ * Retire l'accès offert par un code révoqué : le serveur repasse sur l'offre
+ * gratuite. Un serveur qui paie un abonnement garde son offre et son échéance.
  *
- * Le code d'activation etait la seule porte d'entree : il fallait le demander a
- * un administrateur Kotbo, ce qui convient a une distribution sur invitation
- * mais interdit tout parcours en libre-service - personne ne va reclamer un
- * code a un inconnu pour essayer un bot. Le serveur entre donc desormais seul,
- * en offre `FREE`.
- *
- * L'activation ouvre le dashboard et les modules gratuits (`FREE_MODULES`) ;
- * `moduleGate` eteint le reste. La barriere commerciale est la grille
- * tarifaire, pas ce verrou-ci, qui ne servait qu'a filtrer qui pouvait entrer.
- *
- * `activateGuild` reste en place pour les cas manuels : partenariats, geste
- * commercial, acces negocie. Un code porte un type d'acces et une duree, ce que
- * cette fonction ne fait pas.
- *
- * Sans effet si le serveur est deja active : on ne reecrit pas `activatedAt`
- * d'un serveur qui revient apres un redemarrage, sans quoi son anciennete
- * repartirait de zero a chaque reconnexion.
+ * Renvoie `true` si l'accès du serveur a réellement été retiré.
  */
-export async function activateGuildSelfServe(guildId: string): Promise<boolean> {
-  const existing = await prisma.guild.findUnique({
+export async function revokeCodeAccess(guildId: string): Promise<boolean> {
+  const guild = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { activated: true },
+    select: { stripeSubscriptionStatus: true },
   });
-  if (existing?.activated) return false;
+  if (!guild) return false;
 
-  const activatedAt = new Date();
+  const { ENTITLING_STATUSES } = await import('../services/billing/entitlingStatuses.js');
+  const paying = ENTITLING_STATUSES.has(guild.stripeSubscriptionStatus ?? '');
 
-  await prisma.guild.upsert({
+  await prisma.guild.update({
     where: { id: guildId },
-    update: {
-      activated: true,
-      activatedAt,
-      // Aucun code consomme : la colonne reste nulle, ce qui distingue en base
-      // une entree libre-service d'une activation par code.
-      activationCode: null,
-      activatedViaStaffLink: false,
-    },
-    create: {
-      id: guildId,
-      activated: true,
-      activatedAt,
-      activationCode: null,
-      activatedViaStaffLink: false,
-    },
+    data: { activationCode: null, ...(paying ? {} : buildAccessFields('PERMANENT', null)) },
   });
+  if (paying) return false;
 
-  logger.success('Activation', `Le serveur ${guildId} s'est active en libre-service (offre FREE).`);
-
-  await broadcastActivationChange(guildId, true);
-  schedulePostActivationSync(guildId);
-  syncGuildCommandsForActivation(guildId, true);
-  await cascadeToLinkedStaffGuilds(guildId);
-
+  const { setGuildPlan } = await import('../services/system/planService.js');
+  await setGuildPlan(guildId, 'FREE', "code d'accès révoqué");
   return true;
 }
 
-async function broadcastActivationChange(guildId: string, activated: boolean): Promise<void> {
-  if (activated) {
-    activatedGuilds.add(guildId);
-  } else {
-    activatedGuilds.delete(guildId);
-  }
-
-  try {
-    const client = getClient();
-    if (client.shard) {
-      const activationPath = import.meta.url;
-      await client.shard.broadcastEval(async (_c: unknown, context: { id: string; activationPath: string; activated: boolean }) => {
-        const m = await import(context.activationPath);
-        if (context.activated) {
-          m.activatedGuilds.add(context.id);
-        } else {
-          m.activatedGuilds.delete(context.id);
-        }
-      }, { context: { id: guildId, activationPath, activated } }).catch((err: unknown) => {
-        logger.error('Activation', `Failed to broadcast activation change for ${guildId}:`, err);
-      });
-    }
-  } catch {
-    // client might not be initialized yet in some contexts (e.g. CLI seed scripts)
-  }
-}
-
-export type StaffGuildReconcileResult = 'activated' | 'deactivated' | 'unchanged';
+export type StaffGuildSyncResult = 'inherited' | 'released' | 'unchanged';
 
 /**
- * Réconcilie l'activation d'un serveur staff avec celle de son/ses serveur(s) principal(aux) lié(s).
- * Un serveur staff n'a pas son propre code : il hérite de l'activation du principal tant qu'un
- * StaffServerLink actif existe. Ne touche jamais une guilde activée directement par son propre code.
+ * Aligne l'offre d'un serveur staff sur celle de son serveur principal lié.
+ * Ne touche jamais un serveur staff qui a sa propre offre ou son propre code.
  */
-export async function reconcileStaffGuildActivation(staffGuildId: string): Promise<StaffGuildReconcileResult> {
+export async function syncStaffGuildPlan(staffGuildId: string): Promise<StaffGuildSyncResult> {
   const links = await prisma.staffServerLink.findMany({
     where: { staffGuildId, enabled: true },
-    include: { mainGuild: { select: { id: true, activated: true, activationCode: true, plan: true } } },
+    include: { mainGuild: { select: { id: true, activationCode: true, plan: true } } },
   });
-
-  const activeMain = links.find((l) => l.mainGuild.activated);
-  const shouldBeActive = !!activeMain;
+  const main = links[0]?.mainGuild;
 
   const current = await prisma.guild.findUnique({
     where: { id: staffGuildId },
-    select: { activated: true, activatedViaStaffLink: true, plan: true },
+    select: { activatedAt: true, activatedViaStaffLink: true, activationCode: true, plan: true },
   });
+  const inherits = !!current?.activatedViaStaffLink;
 
-  // Le serveur staff est sous l'abonnement du principal : il hérite aussi de son offre,
-  // sinon les modules de l'offre resteraient verrouillés sans coût supplémentaire.
-  if (activeMain && current?.activated && current.activatedViaStaffLink && current.plan !== activeMain.mainGuild.plan) {
-    await prisma.guild.update({ where: { id: staffGuildId }, data: { plan: activeMain.mainGuild.plan } });
-    const { invalidatePlan } = await import('../services/system/planService.js');
-    await invalidatePlan(staffGuildId);
-  }
+  if (main) {
+    const ownAccess = !!current && !inherits && (current.plan !== 'FREE' || !!current.activationCode);
+    if (ownAccess || (inherits && current!.plan === main.plan)) return 'unchanged';
 
-  if (shouldBeActive && !current?.activated) {
+    const data = { plan: main.plan, activationCode: main.activationCode, activatedViaStaffLink: true };
     await prisma.guild.upsert({
       where: { id: staffGuildId },
-      update: {
-        activated: true,
-        activatedAt: new Date(),
-        activationCode: activeMain!.mainGuild.activationCode,
-        activatedViaStaffLink: true,
-        plan: activeMain!.mainGuild.plan,
-      },
-      create: {
-        id: staffGuildId,
-        activated: true,
-        activatedAt: new Date(),
-        activationCode: activeMain!.mainGuild.activationCode,
-        activatedViaStaffLink: true,
-        plan: activeMain!.mainGuild.plan,
-      },
+      update: data,
+      create: { id: staffGuildId, ...data },
     });
     const { invalidatePlan } = await import('../services/system/planService.js');
     await invalidatePlan(staffGuildId);
 
-    await broadcastActivationChange(staffGuildId, true);
-    schedulePostActivationSync(staffGuildId);
-    syncGuildCommandsForActivation(staffGuildId, true);
-    logger.success('Activation', `Le serveur staff ${staffGuildId} a été activé automatiquement via le lien avec ${activeMain!.mainGuild.id}.`);
+    // Serveur que le bot n'avait encore jamais vu : défauts d'un serveur staff.
+    if (!current?.activatedAt) await applyStaffServerFeatureDefaults(staffGuildId);
 
-    await applyStaffServerFeatureDefaults(staffGuildId);
-    return 'activated';
+    logger.success('Access', `Le serveur staff ${staffGuildId} suit l'offre de ${main.id}.`);
+    return 'inherited';
   }
 
-  if (!shouldBeActive && current?.activated && current.activatedViaStaffLink) {
-    await prisma.guild.update({
-      where: { id: staffGuildId },
-      data: {
-        activated: false,
-        activatedAt: null,
-        activationCode: null,
-        activatedViaStaffLink: false,
-        plan: 'FREE',
-      },
-    });
-    const { invalidatePlan } = await import('../services/system/planService.js');
-    await invalidatePlan(staffGuildId);
+  if (!inherits) return 'unchanged';
 
-    await broadcastActivationChange(staffGuildId, false);
-    syncGuildCommandsForActivation(staffGuildId, false);
-    logger.success('Activation', `Le serveur staff ${staffGuildId} a été désactivé (plus aucun serveur principal lié activé).`);
-    return 'deactivated';
-  }
-
-  return 'unchanged';
-}
-
-function schedulePostActivationSync(guildId: string): void {
-  try {
-    const client = getClient();
-    void import('../services/analytics/guildDataSyncService.js')
-      .then(({ scheduleGuildDataSync }) => scheduleGuildDataSync(client, guildId))
-      .catch((error) => {
-        logger.error('Activation', `Impossible de planifier la synchronisation de ${guildId}:`, error);
-      });
-  } catch {
-    // Certains contextes sans client Discord (tests, scripts CLI) activent aussi
-    // des guildes. Le prochain ClientReady reprendra alors la synchronisation.
-  }
+  await prisma.guild.update({
+    where: { id: staffGuildId },
+    data: { activationCode: null, activatedViaStaffLink: false, plan: 'FREE' },
+  });
+  const { invalidatePlan } = await import('../services/system/planService.js');
+  await invalidatePlan(staffGuildId);
+  logger.success('Access', `Le serveur staff ${staffGuildId} n'est plus lié : retour sur l'offre gratuite.`);
+  return 'released';
 }
 
 /**
- * Publie ou retire les commandes de guilde selon l'activation.
- *
- * Les commandes sont déployées serveur par serveur : un serveur qui vient
- * d'être activé n'en a encore aucune, et un serveur désactivé doit les perdre -
- * sinon le bot laisse une liste de commandes qui répondront toutes « activation
- * requise ».
- */
-function syncGuildCommandsForActivation(guildId: string, activated: boolean): void {
-  void (async () => {
-    try {
-      const client = getClient();
-      const { syncGuildCommands, clearGuildCommands } = await import(
-        '../services/core/commandDeployment.js'
-      );
-      if (activated) await syncGuildCommands(client, guildId);
-      else await clearGuildCommands(client, guildId);
-    } catch (error) {
-      // Sans client (script CLI, test) il n'y a rien à publier ; une erreur
-      // réseau, elle, sera rattrapée par la réconciliation au démarrage.
-      logger.warn('Activation', `Commandes non synchronisées pour ${guildId}:`, error);
-    }
-  })();
-}
-
-/**
- * Désactive par défaut les modules communautaires (économie, leveling) sur un serveur staff
- * qui vient d'être activé pour la première fois via un lien. Défaut appliqué une seule fois :
- * un admin peut les réactiver manuellement ensuite sans que le bot ne les réimpose.
+ * Désactive par défaut les modules communautaires (économie, leveling) sur un nouveau
+ * serveur staff. Défaut appliqué une seule fois : un admin peut les réactiver
+ * manuellement ensuite sans que le bot ne les réimpose.
  */
 async function applyStaffServerFeatureDefaults(guildId: string): Promise<void> {
   await prisma.economyConfig.upsert({
     where: { guildId },
     update: { enabled: false, rpgEnabled: false, shopEnabled: false, guildsEnabled: false },
     create: { guildId, enabled: false, rpgEnabled: false, shopEnabled: false, guildsEnabled: false },
-  }).catch((err) => logger.warn('Activation', `Impossible d'appliquer les défauts économie sur ${guildId}:`, err));
+  }).catch((err) => logger.warn('Access', `Impossible d'appliquer les défauts économie sur ${guildId}:`, err));
 
   await prisma.levelConfig.upsert({
     where: { guildId },
     update: { enabled: false },
     create: { guildId, enabled: false },
-  }).catch((err) => logger.warn('Activation', `Impossible d'appliquer les défauts leveling sur ${guildId}:`, err));
+  }).catch((err) => logger.warn('Access', `Impossible d'appliquer les défauts leveling sur ${guildId}:`, err));
   await invalidateLevelConfigCache(guildId).catch(() => null);
 }
 
-/**
- * Quand une guilde (potentiellement "principale") change d'état d'activation, propage la
- * réconciliation vers tous les serveurs staff qui lui sont liés.
- */
-async function cascadeToLinkedStaffGuilds(mainGuildId: string): Promise<void> {
+/** Propage l'offre d'un serveur principal à tous les serveurs staff qui lui sont liés. */
+export async function syncLinkedStaffGuilds(mainGuildId: string): Promise<void> {
   const links = await prisma.staffServerLink.findMany({
     where: { mainGuildId, enabled: true },
     select: { staffGuildId: true },
   });
 
   for (const link of links) {
-    await reconcileStaffGuildActivation(link.staffGuildId).catch((err) =>
-      logger.error('Activation', `Erreur de réconciliation pour le serveur staff ${link.staffGuildId}:`, err),
+    await syncStaffGuildPlan(link.staffGuildId).catch((err) =>
+      logger.error('Access', `Offre du serveur staff ${link.staffGuildId} non synchronisée :`, err),
     );
   }
-}
-
-export interface DeactivateOptions {
-  /**
-   * Remet le code consommé en circulation (défaut : true, comportement d'une
-   * désactivation manuelle). Mis à false quand l'accès arrive à échéance : un
-   * essai terminé ne doit jamais pouvoir être rejoué avec le même code.
-   */
-  recycleCode?: boolean;
-}
-
-/**
- * Deactivates a guild.
- */
-export async function deactivateGuild(guildId: string, options: DeactivateOptions = {}): Promise<void> {
-  const { recycleCode = true } = options;
-
-  if (recycleCode) {
-    // On retrouve le code par le serveur qui l'a consommé, jamais par
-    // `guild.activationCode` : cette colonne ne contient qu'une empreinte
-    // SHA-256 du code, précisément pour qu'une lecture de la table `guilds` ne
-    // livre pas un code réutilisable. Chercher par cette empreinte ne pouvait
-    // donc jamais aboutir.
-    //
-    // `updateMany` ne lève pas quand aucune ligne ne correspond : cas normal
-    // d'un serveur staff, qui hérite de l'activation du principal sans posséder
-    // de code à lui.
-    //
-    // Seuls les codes permanents sont remis en circulation : reprendre une
-    // licence pour la réattribuer ailleurs est légitime. Un code à durée limitée
-    // est consommé une fois pour toutes : sans quoi le même code rejouerait
-    // indéfiniment une nouvelle période d'essai. Pour redonner un essai, on
-    // génère un nouveau code.
-    const { count } = await prisma.activationCode.updateMany({
-      where: { usedByGuildId: guildId, accessType: 'PERMANENT' },
-      data: {
-        usedAt: null,
-        usedByGuildId: null,
-        isActive: true
-      }
-    });
-
-    if (count > 0) {
-      logger.info('Activation', `${count} code(s) permanent(s) remis en circulation après la désactivation de ${guildId}.`);
-    }
-  }
-
-  // Deactivate the guild
-  await prisma.guild.update({
-    where: { id: guildId },
-    data: {
-      activated: false,
-      activatedAt: null,
-      activationCode: null,
-      activatedViaStaffLink: false,
-    }
-  });
-
-  logger.success('Activation', `Le serveur ${guildId} a été désactivé.`);
-
-  await broadcastActivationChange(guildId, false);
-  syncGuildCommandsForActivation(guildId, false);
-
-  // Ce serveur peut être le principal d'un ou plusieurs serveurs staff : ils perdent leur activation cascadée.
-  await cascadeToLinkedStaffGuilds(guildId);
 }

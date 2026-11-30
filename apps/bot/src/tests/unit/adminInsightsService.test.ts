@@ -35,7 +35,6 @@ describe('adminInsightsService', () => {
   });
 
   const healthy = {
-    activated: true,
     onboardingDone: true,
     accessExpiresAt: null,
     enabledModules: 6,
@@ -53,12 +52,12 @@ describe('adminInsightsService', () => {
     expect(signals[0].tone).toBe('success');
   });
 
-  test('un serveur muet, non activé et sans module est signalé pour chaque raison', () => {
+  test('un serveur muet et sans module est signalé pour chaque raison', () => {
     const { score, signals } = scoreGuildHealth(
-      { ...healthy, activated: false, enabledModules: 0, messages: Array<number>(14).fill(0), activeMembers: Array<number>(14).fill(0) },
+      { ...healthy, enabledModules: 0, messages: Array<number>(14).fill(0), activeMembers: Array<number>(14).fill(0) },
       NOW,
     );
-    expect(score).toBeLessThanOrEqual(25);
+    expect(score).toBeLessThanOrEqual(40);
     expect(signals.filter((signal) => signal.tone === 'danger')).toHaveLength(1);
     expect(signals.length).toBeGreaterThanOrEqual(3);
   });

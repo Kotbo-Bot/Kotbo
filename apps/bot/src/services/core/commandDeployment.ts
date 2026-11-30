@@ -178,17 +178,6 @@ export async function syncGuildCommands(
   return { guildId, changed: true, commandCount: payload.length };
 }
 
-/** Retire toutes les commandes de guilde : serveur désactivé ou bot exclu. */
-export async function clearGuildCommands(client: Client, guildId: string): Promise<void> {
-  const applicationId = applicationIdOf(client);
-  const empty: CommandPayload[] = [];
-  if ((await readFingerprint(applicationId, guildId)) === fingerprint(empty)) return;
-
-  await putGuildCommands(client, applicationId, guildId, empty);
-  await writeFingerprint(applicationId, guildId, fingerprint(empty));
-  logger.info('Commandes', `Commandes retirées du serveur ${guildId}.`);
-}
-
 /**
  * Regroupement des demandes de synchronisation.
  *
@@ -225,19 +214,14 @@ export function scheduleGuildCommandSync(client: Client, guildId: string): void 
 export async function reconcileGuildCommands(
   client: Client,
   guildIds: Iterable<string>,
-  isActivated: (guildId: string) => boolean,
 ): Promise<void> {
   let changed = 0;
   let failed = 0;
 
   for (const guildId of guildIds) {
     try {
-      if (isActivated(guildId)) {
-        const result = await syncGuildCommands(client, guildId);
-        if (result.changed) changed++;
-      } else {
-        await clearGuildCommands(client, guildId);
-      }
+      const result = await syncGuildCommands(client, guildId);
+      if (result.changed) changed++;
     } catch (err) {
       failed++;
       logger.error('Commandes', `Réconciliation impossible pour ${guildId}:`, err);
