@@ -22,6 +22,7 @@ import { pruneOldMessageLogs } from './messageLogging.js';
 import { pruneOldAuditEvents } from '../services/analytics/auditDiffService.js';
 import { dispatchMemberDaysWorkflows, dispatchScheduledWorkflows, pruneWorkflowExecutions, resumePendingExecutions } from '../services/features/workflow/workflowService.js';
 import { expireTemporaryRoles } from '../services/features/workflow/temporaryRoles.js';
+import { celebrateBirthdays } from '../services/features/birthdayService.js';
 import { pruneOldWordStats } from '../services/analytics/wordStatsService.js';
 import { runBanHygieneScan } from '../services/moderation/banHygieneService.js';
 import { refreshPhishingFeeds } from '../services/moderation/phishingFeedService.js';
@@ -910,6 +911,12 @@ export async function registerCrons(client: Client): Promise<void> {
   // raison que les deux balayages ci-dessus.
   cron.schedule('* * * * *', async () => {
     await runLocalSweep('workflow-temporary-roles', () => expireTemporaryRoles(client));
+  });
+
+  // Anniversaires : fêtés à minuit dans le fuseau de chaque serveur. Hors file,
+  // le rôle ne pouvant être posé que par le processus qui voit le serveur.
+  cron.schedule('*/5 * * * *', async () => {
+    await runLocalSweep('birthdays', () => celebrateBirthdays(client));
   });
 
   // 📣 Campagnes : un balayage a la minute plutot qu'une tache cron par

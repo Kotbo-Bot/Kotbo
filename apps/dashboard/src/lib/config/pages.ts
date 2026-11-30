@@ -180,6 +180,7 @@ export const economyItems: PageConfig[] = [
  */
 export const communityItems: PageConfig[] = [
   { get name() { return m.nav_giveaways(); },           icon: "sparkles",      href: "/giveaways",        featureKey: "giveaways", beta: false, wip: false },
+  { get name() { return m.nav_birthdays(); },           icon: "gift",          href: "/birthdays",        featureKey: "birthdays", beta: true, wip: false },
   { get name() { return m.nav_suggestions(); },         icon: "thumbs-up",     href: "/suggestions",      featureKey: "suggestions", beta: false, wip: false },
   { get name() { return m.nav_reaction_roles(); },      icon: "mouse-pointer", href: "/reaction-roles",   featureKey: "reaction_roles", beta: false, wip: false },
   { get name() { return m.nav_starboard(); },           icon: "star",          href: "/starboard",        featureKey: "starboard", beta: true, wip: false },

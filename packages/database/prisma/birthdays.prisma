@@ -1,0 +1,48 @@
+// ============================================================================
+// ANNIVERSAIRES
+// ============================================================================
+// Chaque membre enregistre lui-même sa date, sur chaque serveur : personne
+// d'autre ne peut la saisir. Seuls le jour et le mois sont conservés, jamais
+// l'année. La date est effacée quand le membre la retire ou quitte le serveur.
+
+model BirthdayConfig {
+  guildId String @id
+
+  /// Salon où le bot souhaite les anniversaires. Sans salon, pas d'annonce.
+  channelId String?
+  /// Rôle porté pendant 24 heures le jour de l'anniversaire. Sans rôle, aucun.
+  roleId    String?
+  /// Message d'annonce, avec les placeholders habituels ({user}, {serveur}...).
+  /// Vide : le message par défaut, dans la langue du serveur.
+  message   String?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("birthday_configs")
+}
+
+model MemberBirthday {
+  id String @id @default(cuid())
+
+  guildId String
+  userId  String
+
+  day   Int
+  month Int
+
+  /// Dernière année où l'anniversaire a été fêté. Garde le balayage d'une
+  /// double fête, et survit à un changement de date : la fête reste annuelle.
+  lastCelebratedYear Int?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, userId])
+  @@index([month, day])
+  @@map("member_birthdays")
+}
