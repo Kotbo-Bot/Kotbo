@@ -2,6 +2,7 @@
  * Annonce des anniversaires, sans accès à la base ni à Discord : choix du
  * message, liste des membres fêtés, heure d'envoi et courbe des inscriptions.
  */
+import type { BotLocale } from '../../utils/i18n.js';
 
 /**
  * Tire un message parmi ceux qui sont écrits. Plusieurs variantes évitent de
@@ -15,7 +16,7 @@ export function pickMessage(templates: Array<string | null>, random: () => numbe
 }
 
 /** Mentions reliées dans la langue du serveur : « <@1>, <@2> et <@3> ». */
-export function joinMentions(userIds: string[], locale: string): string {
+export function joinMentions(userIds: string[], locale: BotLocale): string {
   return new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(userIds.map((id) => `<@${id}>`));
 }
 

@@ -24,7 +24,7 @@ import type { BirthdayConfig } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
-import { resolveGuildLocale } from '../../utils/i18n.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { resolvePlaceholders } from '../../utils/placeholders.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
@@ -229,7 +229,7 @@ export async function listUpcomingBirthdays(
 }
 
 /** Jour et mois écrits en toutes lettres (« 14 juillet », « July 14 »). */
-export function formatBirthday(date: BirthdayDate, locale: string): string {
+export function formatBirthday(date: BirthdayDate, locale: BotLocale): string {
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' })
     .format(new Date(Date.UTC(2000, date.month - 1, date.day)));
 }
@@ -242,7 +242,7 @@ function wishButtonRow(label: string): ActionRowBuilder<ButtonBuilder> {
   );
 }
 
-export function wishButtonLabel(count: number, locale: string): string {
+export function wishButtonLabel(count: number, locale: BotLocale): string {
   return count > 0 ? m.bday_wish_button_count({ count }, { locale }) : m.bday_wish_button({}, { locale });
 }
 
@@ -255,7 +255,7 @@ export function buildAnnouncement(input: {
   guild: Guild;
   members: GuildMember[];
   config: BirthdaySettings;
-  locale: string;
+  locale: BotLocale;
   test?: boolean;
   random?: () => number;
 }): MessageCreateOptions {
@@ -325,7 +325,7 @@ async function rewardMember(client: Client, guildId: string, userId: string, con
 }
 
 /** Poste l'annonce par paquets et retient chaque message pour son bouton de vœux. */
-async function announce(guild: Guild, members: GuildMember[], config: BirthdaySettings, locale: string): Promise<void> {
+async function announce(guild: Guild, members: GuildMember[], config: BirthdaySettings, locale: BotLocale): Promise<void> {
   if (!config.channelId) return;
   const channel = await guild.channels.fetch(config.channelId).catch(() => null);
   if (!channel?.isSendable()) return;
@@ -500,7 +500,7 @@ async function buildCalendarMessage(
   client: Client,
   guildId: string,
   today: CalendarDate,
-  locale: string,
+  locale: BotLocale,
 ): Promise<Pick<MessageCreateOptions, 'embeds' | 'files' | 'allowedMentions'>> {
   const rows = await prisma.memberBirthday.findMany({
     // Le 29 février se fête le 1er mars les années non bissextiles : février est lu avec mars.
