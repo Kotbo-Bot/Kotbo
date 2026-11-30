@@ -8,6 +8,7 @@
 
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   DiscordAPIError,
@@ -41,7 +42,10 @@ import {
   type BirthdayDate,
   type CalendarDate,
 } from './birthdayCalendar.js';
-import { birthdaysByDay, isAnnounceDue, joinMentions, pickMessage, signupsByMonth } from './birthdayAnnouncement.js';
+import { isAnnounceDue, joinMentions, pickMessage, signupsByMonth } from './birthdayAnnouncement.js';
+import { celebratedByDay } from './birthdayCalendarGrid.js';
+import { renderBirthdayCalendar } from './birthdayCalendarImage.js';
+import { getMemberIdentities } from '../moderation/memberIdentityService.js';
 
 export const BIRTHDAY_MODULE = 'birthdays';
 
@@ -67,7 +71,9 @@ export class InvalidBirthdayError extends Error {
 }
 
 const dateKey = (date: CalendarDate) => `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
-const monthKey = (date: CalendarDate) => `${date.year}-${String(date.month).padStart(2, '0')}`;
+
+/** Nom du fichier joint au message du calendrier, cité par l'embed. */
+const CALENDAR_FILE = 'anniversaires.png';
 
 export async function getBirthday(guildId: string, userId: string): Promise<(BirthdayDate & { showInCalendar: boolean }) | null> {
   return prisma.memberBirthday.findUnique({
@@ -485,23 +491,53 @@ async function remindStaff(client: Client, guildIds: string[], now: Date): Promi
   }
 }
 
-/** Calendrier du mois : seuls les membres qui l'ont accepté y figurent. */
-async function buildCalendarMessage(guildId: string, today: CalendarDate, locale: BotLocale): Promise<MessageCreateOptions> {
+/**
+ * Calendrier du mois : une image de la grille avec la photo de chaque membre au
+ * jour de sa fête, et les mêmes noms en texte sous le titre, que les lecteurs
+ * d'écran savent lire. Seuls les membres qui l'ont accepté y figurent.
+ */
+async function buildCalendarMessage(
+  client: Client,
+  guildId: string,
+  today: CalendarDate,
+  locale: BotLocale,
+): Promise<Pick<MessageCreateOptions, 'embeds' | 'files' | 'allowedMentions'>> {
   const rows = await prisma.memberBirthday.findMany({
-    where: { guildId, month: today.month, showInCalendar: true },
+    // Le 29 février se fête le 1er mars les années non bissextiles : février est lu avec mars.
+    where: { guildId, month: { in: today.month === 3 ? [2, 3] : [today.month] }, showInCalendar: true },
     select: { userId: true, day: true, month: true },
   });
+  const byDay = celebratedByDay(rows, today.year, today.month);
+  const identities = await getMemberIdentities(client, guildId, [...byDay.values()].flat());
+
   const monthName = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(Date.UTC(today.year, today.month - 1, 1)));
-  const lines = birthdaysByDay(rows).map(({ day, userIds }) =>
+  const title = m.bday_calendar_title({ month: monthName }, { locale });
+
+  const image = await renderBirthdayCalendar({
+    year: today.year,
+    month: today.month,
+    today,
+    locale,
+    title,
+    byDay,
+    members: new Map([...identities].map(([id, identity]) => [id, { displayName: identity.displayName, avatarUrl: identity.avatarUrl || null }])),
+  });
+
+  const lines = [...byDay].map(([day, userIds]) =>
     `**${formatBirthday({ day, month: today.month }, locale)}** : ${joinMentions(userIds, locale)}`);
 
   const embed = new EmbedBuilder()
-    .setTitle(m.bday_calendar_title({ month: monthName }, { locale }))
+    .setTitle(title)
     .setDescription(lines.length > 0 ? lines.join('\n').slice(0, 4000) : m.bday_calendar_empty({}, { locale }))
+    .setImage(`attachment://${CALENDAR_FILE}`)
     .setFooter({ text: m.bday_calendar_footer({}, { locale }) })
     .setColor(0xF47FFF);
-  return { embeds: [embed], allowedMentions: { parse: [] } };
+  return {
+    embeds: [embed],
+    files: [new AttachmentBuilder(image, { name: CALENDAR_FILE })],
+    allowedMentions: { parse: [] },
+  };
 }
 
 async function refreshCalendars(client: Client, guildIds: string[], now: Date): Promise<void> {
@@ -512,8 +548,9 @@ async function refreshCalendars(client: Client, guildIds: string[], now: Date): 
 
   for (const config of configs) {
     try {
+      // Une fois par jour au plus : le jour mis en avant avance, les photos changées suivent.
       const { today } = await guildClock(config.guildId, now);
-      const key = monthKey(today);
+      const key = dateKey(today);
       if (config.calendarKey === key) continue;
       if (!(await isModuleEnabled(config.guildId, BIRTHDAY_MODULE))) continue;
 
@@ -521,12 +558,13 @@ async function refreshCalendars(client: Client, guildIds: string[], now: Date): 
       if (!channel?.isSendable()) continue;
 
       const locale = await resolveGuildLocale(config.guildId);
-      const payload = await buildCalendarMessage(config.guildId, today, locale);
+      const payload = await buildCalendarMessage(client, config.guildId, today, locale);
       const existing = config.calendarMessageId
         ? await channel.messages.fetch(config.calendarMessageId).catch(() => null)
         : null;
       const message = existing
-        ? await existing.edit({ embeds: payload.embeds, allowedMentions: payload.allowedMentions })
+        // `attachments: []` retire l'ancienne image : sans lui, Discord garderait les deux.
+        ? await existing.edit({ ...payload, attachments: [] })
         : await channel.send(payload);
 
       await prisma.birthdayConfig.update({

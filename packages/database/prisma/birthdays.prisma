@@ -32,9 +32,9 @@ model BirthdayConfig {
   reminderChannelId String?
   lastReminderOn    String?
 
-  /// Calendrier du mois, limité aux membres qui l'ont accepté. `calendarKey`
-  /// (AAAA-MM) dit quel mois le message affiche ; vidé dès qu'une date ou un
-  /// accord change, il fait réécrire le message au balayage suivant.
+  /// Calendrier du mois en image, limité aux membres qui l'ont accepté.
+  /// `calendarKey` (AAAA-MM-JJ) dit quel jour l'image a été dessinée : elle est
+  /// redessinée chaque jour, et dès qu'une date ou un accord change (clé vidée).
   calendarChannelId String?
   calendarMessageId String?
   calendarKey       String?

@@ -1,11 +1,10 @@
 /**
  * Annonce des anniversaires : choix du message, liste des membres fêtés,
- * heure d'envoi, calendrier du mois et courbe des inscriptions. Rien ici ne
+ * heure d'envoi et courbe des inscriptions. Rien ici ne
  * touche à la base ni à Discord.
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  birthdaysByDay,
   isAnnounceDue,
   joinMentions,
   pickMessage,
@@ -59,19 +58,6 @@ describe('addDays', () => {
     expect(addDays({ year: 2026, month: 7, day: 14 }, 1)).toEqual({ year: 2026, month: 7, day: 15 });
     expect(addDays({ year: 2026, month: 2, day: 28 }, 1)).toEqual({ year: 2026, month: 3, day: 1 });
     expect(addDays({ year: 2026, month: 12, day: 31 }, 1)).toEqual({ year: 2027, month: 1, day: 1 });
-  });
-});
-
-describe('birthdaysByDay', () => {
-  test('range les membres du mois par jour, dans l\'ordre', () => {
-    expect(birthdaysByDay([
-      { userId: 'b', day: 20, month: 7 },
-      { userId: 'a', day: 3, month: 7 },
-      { userId: 'c', day: 20, month: 7 },
-    ])).toEqual([
-      { day: 3, userIds: ['a'] },
-      { day: 20, userIds: ['b', 'c'] },
-    ]);
   });
 });
 

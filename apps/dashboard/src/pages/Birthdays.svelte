@@ -190,7 +190,13 @@
 
   const hourFormat = $derived(new Intl.DateTimeFormat(dateLocale(), { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }));
   const hourLabel = (hour: number) => hourFormat.format(new Date(Date.UTC(2000, 0, 1, hour)));
-  const hours = $derived(Array.from({ length: 24 }, (_, hour) => ({ hour, label: hourLabel(hour) })));
+
+  /** Le sélecteur d'heure du navigateur, limité aux heures pleines : le bot annonce à l'heure pile. */
+  const announceTime = $derived(`${String(form.announceHour).padStart(2, '0')}:00`);
+  function setAnnounceTime(value: string) {
+    const hour = Number.parseInt(value.split(':')[0] ?? '', 10);
+    if (Number.isInteger(hour) && hour >= 0 && hour <= 23) form.announceHour = hour;
+  }
 
   // ── Aperçu ───────────────────────────────────────────────────────────────
   const sample = $derived({
@@ -503,11 +509,16 @@
 
               <Field id="bdy-hour" label={m.bdy_hour_label()} hint={m.bdy_hour_hint()}>
                 {#snippet children(id, describedBy)}
-                  <select {id} aria-describedby={describedBy} class="input" bind:value={form.announceHour} disabled={!canManageSettings}>
-                    {#each hours as option (option.hour)}
-                      <option value={option.hour}>{option.label}</option>
-                    {/each}
-                  </select>
+                  <input
+                    {id}
+                    aria-describedby={describedBy}
+                    type="time"
+                    step="3600"
+                    class="input max-w-36"
+                    value={announceTime}
+                    onchange={(event) => setAnnounceTime(event.currentTarget.value)}
+                    disabled={!canManageSettings}
+                  />
                 {/snippet}
               </Field>
             </div>
