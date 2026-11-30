@@ -1,6 +1,6 @@
 <!--
   Menu déroulant de la barre d'Analytics : un bouton à chevron et son panneau.
-  Il se ferme à Échap ou au clic dehors ; sur téléphone, le panneau monte du bas.
+  Il se ferme à Échap ou au clic dehors ; sur téléphone, le panneau prend la largeur sous le bouton.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -21,6 +21,14 @@
   let open = $state(false);
   let root = $state<HTMLDivElement | null>(null);
   const close = () => (open = false);
+  /** Bas du bouton dans la barre : sur téléphone le panneau s'y accroche. */
+  let below = $state(0);
+
+  function toggle(e: MouseEvent) {
+    const button = e.currentTarget as HTMLButtonElement;
+    below = button.offsetTop + button.offsetHeight;
+    open = !open;
+  }
 
   $effect(() => {
     if (!open) return;
@@ -41,14 +49,14 @@
 </script>
 
 <div class="popover" bind:this={root}>
-  <button type="button" class={triggerClass} aria-expanded={open} onclick={() => (open = !open)}>
+  <button type="button" class={triggerClass} aria-expanded={open} onclick={toggle}>
     <span class="truncate">{label}</span>
     <span class="popover__chevron" class:popover__chevron--open={open} aria-hidden="true">
       <Papicon icon="chevron-down" size={14} />
     </span>
   </button>
   {#if open}
-    <div class="popover__panel popover__panel--{align}">
+    <div class="popover__panel popover__panel--{align}" style="--popover-below: {below}px;">
       {@render children(close)}
     </div>
   {/if}
@@ -111,18 +119,20 @@
     }
   }
 
+  /* Téléphone : le repère devient la barre (positionnée), le panneau ne sort donc jamais de l'écran. */
   @media (max-width: 639px) {
+    .popover {
+      position: static;
+    }
+
     .popover__panel {
-      position: fixed;
-      top: auto;
-      right: 0.5rem;
-      bottom: calc(5rem + env(safe-area-inset-bottom));
-      left: 0.5rem;
+      top: calc(var(--popover-below) + 0.375rem);
+      right: 0;
+      left: 0;
       width: auto;
       max-width: none;
-      max-height: 70vh;
+      max-height: 60dvh;
       overflow-y: auto;
-      transform-origin: bottom;
     }
   }
 

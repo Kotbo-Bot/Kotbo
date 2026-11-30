@@ -87,7 +87,7 @@
   </nav>
 
   <div class="anx-bar__controls">
-    <Popover label={periodLabel}>
+    <Popover label={periodLabel} align="left">
       {#snippet children()}
         <AnalyticsFilterBar part="period" />
       {/snippet}
