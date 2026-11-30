@@ -33,6 +33,7 @@ export * from './channelLinks';
 export * from './channelHealth';
 export * from './insights';
 export * from './reputation';
+export * from './birthdays';
 export * from './suggestions';
 export * from './starboard';
 export * from './seasons';

@@ -571,6 +571,16 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     paths: ['/reputation'],
   },
   {
+    key: 'birthdays',
+    name: 'Anniversaires',
+    description: 'Les membres enregistrent eux-mêmes leur anniversaire, fêté le jour J par une annonce et un rôle.',
+    category: 'community',
+    icon: 'Calendar',
+    defaultEnabled: false,
+    apiSegments: ['birthdays'],
+    paths: ['/birthdays'],
+  },
+  {
     key: 'fun',
     name: 'Salons fun',
     description: 'Comptage, histoire à un mot, nombre mystère et mini-jeux de salon.',
