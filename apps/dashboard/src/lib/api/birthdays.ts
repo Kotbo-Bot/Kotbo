@@ -44,3 +44,15 @@ export async function updateBirthdayConfig(
     errorContext: 'API Error (Update Birthday Config):',
   });
 }
+
+/** Crée le rôle d'anniversaire sur le serveur et l'enregistre dans les réglages. */
+export async function createBirthdayRole(
+  guildId = authStore.selectedGuildId,
+): Promise<Pick<BirthdaysData, 'config' | 'roleManageable'> & { created: boolean } | null> {
+  return dashboardRequest('/birthdays/role', {
+    method: 'POST',
+    successMessage: m.bdy_role_created(),
+    guildId,
+    errorContext: 'API Error (Create Birthday Role):',
+  });
+}

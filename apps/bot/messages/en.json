@@ -5645,5 +5645,7 @@
   "bday_removed": "Your birthday has been erased from this server.",
   "bday_none": "You have not saved a birthday on this server.",
   "bday_show_current": "Your birthday is saved as {date}.",
-  "bday_announce_default": "Happy birthday {user}!"
+  "bday_announce_default": "Happy birthday {user}!",
+  "bday_role_name": "Birthday",
+  "bday_role_reason": "Birthday role created by {user}"
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { BIRTHDAY_MESSAGE_MAX, BIRTHDAY_UPCOMING_DAYS, type BirthdaySettings } from '@kotbo/shared';
-  import { fetchBirthdaysData, fetchDiscordChannels, updateBirthdayConfig, type BirthdaysData } from '../lib/api';
+  import { createBirthdayRole, fetchBirthdaysData, fetchDiscordChannels, updateBirthdayConfig, type BirthdaysData } from '../lib/api';
   import { toast } from '../lib/stores/toast.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -14,6 +14,7 @@
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
   import Field from '../lib/components/ui/Field.svelte';
+  import Button from '../lib/components/ui/Button.svelte';
   import { m, dateLocale } from '../lib/i18n';
   import { insertTokenInField, type MacroOption } from '../lib/macros';
 
@@ -25,6 +26,7 @@
   let config = $state<BirthdaySettings>({ ...EMPTY_CONFIG });
   let textChannels = $state<Array<{ id: string; name: string }>>([]);
   let messageField = $state<HTMLTextAreaElement | null>(null);
+  let creatingRole = $state(false);
 
   const messageMacros: MacroOption[] = [
     { token: '{user}', get label() { return m.bdy_var_user(); } },
@@ -82,6 +84,27 @@
       toast.error(m.bdy_load_error());
     }
     loading = false;
+  }
+
+  /**
+   * Crée un rôle que le bot peut donner et l'enregistre aussitôt côté serveur.
+   * Seul le rôle est repris : le salon ou le message en cours de saisie, pas
+   * encore enregistrés, ne doivent pas disparaître sous le clic.
+   */
+  async function createRole() {
+    creatingRole = true;
+    try {
+      const result = await createBirthdayRole();
+      if (!result) return;
+      // La liste des rôles d'abord : le sélecteur pointerait sinon sur un rôle
+      // qu'il ne connaît pas encore et afficherait son identifiant brut.
+      await dashboardStore.refresh();
+      savedConfig.roleId = result.config.roleId;
+      config.roleId = result.config.roleId;
+      if (data) data = { ...data, roleManageable: result.roleManageable };
+    } finally {
+      creatingRole = false;
+    }
   }
 
   /** Appelé par la barre « Modifications non enregistrées » du layout. */
@@ -168,6 +191,15 @@
             />
           {/snippet}
         </Field>
+
+        {#if canManageSettings && !config.roleId}
+          <div class="flex flex-wrap items-center gap-3 -mt-2">
+            <Button variant="secondary" size="sm" icon="sparkles" loading={creatingRole} disabled={creatingRole} onclick={createRole}>
+              {creatingRole ? m.bdy_role_creating() : m.bdy_role_create()}
+            </Button>
+            <p class="text-xs text-on-surface-variant">{m.bdy_role_create_hint()}</p>
+          </div>
+        {/if}
 
         {#if data.roleManageable === false && config.roleId === savedConfig.roleId}
           <Callout variant="warning" title={m.bdy_role_unmanageable_title()}>

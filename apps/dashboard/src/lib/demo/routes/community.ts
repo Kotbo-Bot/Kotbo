@@ -8,7 +8,7 @@
 import { route } from '../backend';
 import { demoDb } from '../db';
 import { STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart } from '@kotbo/shared';
-import { DAY, PEOPLE, ago, channelByName } from '../fixtures';
+import { DAY, PEOPLE, ROLES, ago, channelByName } from '../fixtures';
 
 const members = () => PEOPLE.filter((p) => !p.bot);
 const byXp = () => [...members()].sort((a, b) => b.xp - a.xp);
@@ -595,5 +595,16 @@ export function registerCommunityRoutes(): void {
       if (body && key in body) birthdayConfig[key] = body[key] ?? null;
     }
     return { config: { ...birthdayConfig }, roleManageable: null };
+  });
+
+  // Le rôle créé rejoint la liste de la démo : le sélecteur le retrouve après rafraîchissement.
+  route('POST', '/api/dashboard/guilds/:guildId/birthdays/role', () => {
+    const id = '900000000000000241';
+    if (!ROLES.some((r) => r.id === id)) {
+      ROLES.push({ id, name: 'Anniversaire', color: '#f47fff', position: 1, permissions: [], mention: `<@&${id}>`, managed: false });
+    }
+    const created = birthdayConfig.roleId !== id;
+    birthdayConfig.roleId = id;
+    return { config: { ...birthdayConfig }, roleManageable: true, created };
   });
 }

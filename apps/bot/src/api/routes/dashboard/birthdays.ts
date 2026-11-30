@@ -3,13 +3,14 @@
  *
  * - GET   /birthdays         réglages et anniversaires des 30 prochains jours
  * - PATCH /birthdays/config  salon, rôle et message d'annonce
+ * - POST  /birthdays/role    crée le rôle d'anniversaire et l'enregistre
  *
  * Aucune route n'écrit la date d'un membre : chacun saisit la sienne depuis
  * Discord. L'activation passe par la page Modules, et la garde des segments
  * ferme ces routes quand le module est éteint.
  */
 import { Hono } from 'hono';
-import type { Client } from 'discord.js';
+import { PermissionFlagsBits, type Client } from 'discord.js';
 import { BIRTHDAY_MESSAGE_MAX, parseBirthdaySettingsPatch, type BirthdaySettingsError } from '@kotbo/shared';
 import { logger } from '../../../utils/logger.js';
 import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
@@ -21,6 +22,17 @@ import {
   saveBirthdayConfig,
 } from '../../../services/features/birthdayService.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
+import {
+  acquireProvisionLock,
+  ensureRole,
+  missingProvisionPermissions,
+  provisionCooldown,
+  provisionCooldownMessage,
+  releaseProvisionLock,
+  startProvisionCooldown,
+} from '../../../services/core/channelProvisioningService.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 
 const SETTINGS_ERRORS: Record<BirthdaySettingsError, string> = {
@@ -108,6 +120,76 @@ export function createBirthdaysRouter(client: Client) {
     } catch (err) {
       logger.error('BirthdaysAPI', 'Error saving birthday config:', err);
       return fail(c, err, 'Erreur lors de la mise à jour', 'BirthdaysAPI');
+    }
+  });
+
+  router.post(`${base}/birthdays/role`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    const auditUser = `${user.username ?? 'Utilisateur'} (${user.userId})`;
+    if (!c.var.effectiveAccess.canManageSettings) {
+      return send(c, { error: 'Permissions insuffisantes' }, 403);
+    }
+
+    const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+    if (!discordGuild) {
+      return send(c, { error: 'Serveur Discord introuvable.' }, 404);
+    }
+
+    const lockKey = `birthday-role:${guildId}`;
+    if (!acquireProvisionLock(lockKey)) {
+      return send(c, { error: 'Une création de rôle est déjà en cours sur ce serveur.' }, 409);
+    }
+
+    try {
+      const cooldown = await provisionCooldown(lockKey);
+      if (cooldown) {
+        return send(c, { error: provisionCooldownMessage(cooldown, 'Le rôle a déjà été créé') }, 429);
+      }
+
+      const missing = await missingProvisionPermissions(discordGuild, [PermissionFlagsBits.ManageRoles]);
+      if (missing.length > 0) {
+        return send(c, { error: `Le bot n'a pas les permissions nécessaires : ${missing.join(', ')}.` }, 400);
+      }
+
+      // Nom dans la langue du serveur : le rôle est vu par ses membres, pas
+      // par l'admin qui clique depuis le dashboard.
+      const locale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
+      const current = await getBirthdayConfig(guildId);
+
+      // Un rôle neuf se range sous celui du bot et ne porte aucune permission :
+      // le bot peut donc toujours le donner, contrairement à un rôle choisi.
+      const { role, entry } = await ensureRole(discordGuild, {
+        key: 'birthdayRole',
+        existingId: current.roleId,
+        name: m.bday_role_name({}, { locale }),
+        color: 0xF47FFF,
+        permissions: [],
+        reason: m.bday_role_reason({ user: auditUser }, { locale }),
+      });
+
+      // Enregistré aussitôt : un rôle créé que la page n'enregistrerait pas
+      // resterait sur le serveur sans que rien n'y renvoie.
+      const config = entry.created ? await saveBirthdayConfig(guildId, { roleId: role.id }) : current;
+      if (entry.created) {
+        await startProvisionCooldown(lockKey, user.username ?? 'Utilisateur');
+        await pushAudit(guildId, {
+          user: auditUser,
+          action: 'Création du rôle d\'anniversaire',
+          context: getGuildName(client, guildId),
+          module: 'Anniversaires',
+          eventType: 'Manuel',
+          details: `Rôle créé : @${role.name}`,
+          channelId: null,
+        });
+      }
+
+      return send(c, { config, roleManageable: roleManageable(guildId, config.roleId), created: entry.created });
+    } catch (err) {
+      logger.error('BirthdaysAPI', 'Error creating birthday role:', err);
+      return fail(c, err, 'Erreur lors de la création du rôle d\'anniversaire', 'BirthdaysAPI');
+    } finally {
+      releaseProvisionLock(lockKey);
     }
   });
 

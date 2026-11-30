@@ -5645,5 +5645,7 @@
   "bday_removed": "Ta date d'anniversaire a été effacée de ce serveur.",
   "bday_none": "Tu n'as pas enregistré d'anniversaire sur ce serveur.",
   "bday_show_current": "Ton anniversaire est enregistré au {date}.",
-  "bday_announce_default": "Joyeux anniversaire {user} !"
+  "bday_announce_default": "Joyeux anniversaire {user} !",
+  "bday_role_name": "Anniversaire",
+  "bday_role_reason": "Rôle d'anniversaire créé par {user}"
 }
