@@ -22,6 +22,7 @@
   import ExportModal from "../lib/components/analytics/ExportModal.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
   import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
+  import { swipeable } from "../lib/components/analytics/swipe";
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
   import AnalyticsSkeleton from "../lib/components/analytics/AnalyticsSkeleton.svelte";
   import OverviewSection from "../lib/components/analytics/OverviewSection.svelte";
@@ -489,6 +490,14 @@
     sections.flatMap((s) => s.tabs.map((t) => ({ id: t.id, title: t.label, section: s.label }))),
   );
 
+  /** Sur téléphone, on balaie d’une catégorie à l’autre dans l’ordre de la barre. */
+  const pages = $derived({
+    index: sections.findIndex((s) => s.id === section.id),
+    count: sections.length,
+    label: (i: number) => sections[i]?.label ?? "",
+    onselect: (i: number) => goSection(sections[i]!.id),
+  });
+
   // ── Chargement à l’approche ────────────────────────────────────────────────
   /** Vues déjà montées : elles le restent, on ne les recharge pas en remontant. */
   let seen = $state<Record<string, boolean>>({});
@@ -797,7 +806,7 @@
       <StatsSearch views={searchable} onopen={goTab} />
       {#if !onFreePlan}
         <SavedViewsMenu {activeTab} onApply={goTab} />
-        <Button variant="primary" size="sm" icon="download" onclick={() => (exporting = true)}>{m.anx_exp_button()}</Button>
+        <Button variant="primary" size="sm" icon="download" onclick={() => (exporting = true)}><span class="max-sm:sr-only">{m.anx_exp_button()}</span></Button>
       {/if}
     {/snippet}
   </AnalyticsBar>
@@ -806,6 +815,8 @@
     <ExportModal bind:open={exporting} category={section.id} {categories} />
   {/if}
 
+  <div class="anx-pages">
+  <div class="anx-page" use:swipeable={pages}>
   {#key section.id}
     {#each openTabs as t (t.id)}
       <section id="anx-{t.id}" class="anx-block" aria-labelledby="anx-title-{t.id}" use:reveal={t.id}>
@@ -852,9 +863,75 @@
       </Callout>
     {/if}
   {/key}
+  </div>
+  </div>
 </div>
 
 <style>
+  /* clip et non hidden : la barre reste collante. */
+  .anx-pages {
+    overflow-x: clip;
+  }
+
+  .anx-page {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-height: 60vh;
+  }
+
+  /* La voisine pendant un balayage : son nom et l’ossature de ses blocs. */
+  .anx-page :global(.swipe-ghost) {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0 0.5rem;
+    background:
+      linear-gradient(var(--color-surface-container-low) 0 0) 0.5rem 2.5rem / calc(100% - 1rem) 11rem no-repeat,
+      linear-gradient(var(--color-surface-container-low) 0 0) 0.5rem 14.5rem / calc(100% - 1rem) 18rem no-repeat;
+  }
+
+  .anx-page :global(.swipe-ghost)::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--color-on-surface);
+  }
+
+  /* Les barres poussent et les petites courbes se tracent à leur arrivée. */
+  .analytics-v2 :global(.bar-fill),
+  .analytics-v2 :global(.share-bar) {
+    transform-origin: left;
+    animation: anx-grow 700ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  .analytics-v2 :global(.sparkline) {
+    animation: anx-draw 900ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  @keyframes anx-grow {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  @keyframes anx-draw {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .analytics-v2 :global(.bar-fill),
+    .analytics-v2 :global(.share-bar),
+    .analytics-v2 :global(.sparkline) {
+      animation: none;
+    }
+  }
+
   .anx-block {
     display: flex;
     flex-direction: column;

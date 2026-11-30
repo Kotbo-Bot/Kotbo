@@ -29,6 +29,7 @@
   import ReportsView from './ReportsView.svelte';
   import { analyticsExport, analyticsFilters as filters } from './analyticsFilters.svelte';
   import { anonymize, appendSheets, toCsv, type ExportSheet } from './exportSheets';
+  import { swipeable } from './swipe';
 
   let {
     open = $bindable(false),
@@ -63,7 +64,10 @@
     staff: { staff: (q) => fetchStaffInsights(q) },
   };
 
+  const TABS = ['export', 'alerts', 'reports'];
   let tab = $state('export');
+  const tabLabels = $derived([m.anx_exp_tab_export(), m.anx_tab_alerts(), m.anx_tab_reports()]);
+  const swipe = $derived({ index: TABS.indexOf(tab), count: TABS.length, label: (i: number) => tabLabels[i] ?? '', onselect: (i: number) => (tab = TABS[i]!) });
   let lot = $state('page');
   let custom = $state<Record<string, boolean>>({});
   let format = $state<'csv' | 'xlsx' | 'png'>('xlsx');
@@ -156,12 +160,14 @@
   <div class="flex flex-col gap-4">
     <Tabs
       label={m.anx_exp_title()}
-      tabs={[{ id: 'export', label: m.anx_exp_tab_export() }, { id: 'alerts', label: m.anx_tab_alerts() }, { id: 'reports', label: m.anx_tab_reports() }]}
+      tabs={TABS.map((id, i) => ({ id, label: tabLabels[i]! }))}
       active={tab}
       onchange={(id) => (tab = id)}
       class="self-start"
     />
 
+    <div class="exp-clip">
+    <div class="exp-page" use:swipeable={swipe}>
     {#if tab === 'alerts'}
       <AlertsView />
     {:else if tab === 'reports'}
@@ -222,10 +228,37 @@
         <Button variant="primary" icon="download" loading={busy} disabled={nothing} onclick={run}>{m.anx_exp_download()}</Button>
       </div>
     {/if}
+    </div>
+    </div>
   </div>
 </Modal>
 
 <style>
+  .exp-clip {
+    overflow-x: clip;
+  }
+
+  .exp-page {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-height: 16rem;
+  }
+
+  .exp-page :global(.swipe-ghost) {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(var(--color-surface-container-low) 0 0) 0 2.5rem / 100% 10rem no-repeat;
+  }
+
+  .exp-page :global(.swipe-ghost)::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--color-on-surface);
+  }
+
   .exp-list {
     overflow: hidden;
     border: 1px solid var(--color-outline-variant);

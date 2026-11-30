@@ -182,8 +182,20 @@
       flex: 1 1 auto;
     }
 
+    .anx-bar__controls {
+      flex-wrap: nowrap;
+      gap: 0.375rem;
+    }
+
     .anx-bar__controls :global(.btn) {
-      padding-inline: 0.75rem;
+      min-width: 2.5rem;
+      padding-inline: 0.625rem;
+    }
+
+    /* Vues enregistrées : le signet et son compte, le libellé reste lu par les lecteurs d’écran. */
+    .anx-bar__controls :global(.views .btn) {
+      gap: 0.25rem;
+      font-size: 0;
     }
   }
 </style>
