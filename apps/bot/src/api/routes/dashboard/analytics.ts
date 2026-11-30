@@ -382,7 +382,7 @@ export function createAnalyticsRouter(client: Client) {
       if (view === 'engagement') {
         return send(c, await cache.wrap(key, 600, () => audience.getEngagement(guildId, range, scope)));
       } else if (view === 'cohorts') {
-        return send(c, await cache.wrap(`guild:${guildId}:analytics:audience:cohorts:${scope.roleFilter ?? ''}:${scope.excludeStaff ? 's' : ''}`, 1800, () =>
+        return send(c, await cache.wrap(`guild:${guildId}:analytics:audience:cohorts:${scope.roleFilter ?? ''}:${scope.excludeStaff ? 's' : ''}:${scope.extra ?? ''}`, 1800, () =>
           audience.getActivityCohorts(guildId, scope)));
       } else if (view === 'funnel') {
         return send(c, await cache.wrap(key, 600, () => audience.getOnboardingFunnel(client, guildId, range, scope)));

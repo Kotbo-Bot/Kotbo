@@ -14,6 +14,7 @@ import { ChannelType, type Client, type Guild, type GuildBasedChannel } from 'di
 import { prismaRead } from '../../utils/db.js';
 import { CONTENT_COUNTER_COLUMNS, domainFamily, type ContentCounter } from './messageContentAnalyzer.js';
 import { getContentStatsBackfillStatus } from './contentStatsBackfillService.js';
+import { asChannelType, asTag, asTenure, channelIdsOfType, intersect, memberIdsMatching } from './scopeFilters.js';
 
 // ── Période et périmètre ───────────────────────────────────────────────────
 
@@ -61,6 +62,8 @@ export interface AnalyticsScope {
   channelFilter: string | null;
   roleFilter: string | null;
   excludeStaff: boolean;
+  /** Type de salon, tag et ancienneté demandés, pour les clés de cache. */
+  extra?: string;
 }
 
 const SNOWFLAKE_RE = /^\d{17,20}$/;
@@ -100,18 +103,26 @@ export async function resolveScope(client: Client, guildId: string, params: URLS
     userIds = guild.roles.cache.get(roleParam)?.members.map((m) => m.id) ?? [];
   }
 
+  const channelType = asChannelType(params.get('channelType'));
+  const tag = asTag(params.get('tag'));
+  const tenure = asTenure(params.get('tenure'));
+  if (channelType && guild) channelIds = intersect(channelIds, channelIdsOfType(guild.channels.cache.values(), channelType));
+  if ((tag || tenure) && guild) userIds = intersect(userIds, memberIdsMatching(guild.members.cache.values(), { tag, tenure }));
+
   let excludeUserIds: string[] = [];
   if (excludeStaff) {
     const staff = await prismaRead.staffMember.findMany({ where: { guildId }, select: { userId: true } });
     excludeUserIds = staff.map((s) => s.userId);
   }
 
-  return { channelIds, userIds, excludeUserIds, channelFilter, roleFilter, excludeStaff };
+  const extra = channelType || tag || tenure ? `${channelType ?? ''}|${tag ?? ''}|${tenure ?? ''}` : '';
+  return { channelIds, userIds, excludeUserIds, channelFilter, roleFilter, excludeStaff, extra };
 }
 
 export function scopeCacheKey(scope: AnalyticsScope, range: DateRange): string {
-  const users = scope.userIds && scope.userIds.length === 1 && !scope.roleFilter ? `u${scope.userIds[0]}` : '';
-  return [range.start, range.end, scope.channelFilter ?? '', scope.roleFilter ?? '', scope.excludeStaff ? 's' : '', users].join(':');
+  // Un seul membre retenu sans rôle ni autre filtre : la demande vise ce membre.
+  const users = scope.userIds && scope.userIds.length === 1 && !scope.roleFilter && !scope.extra ? `u${scope.userIds[0]}` : '';
+  return [range.start, range.end, scope.channelFilter ?? '', scope.roleFilter ?? '', scope.excludeStaff ? 's' : '', users, scope.extra ?? ''].join(':');
 }
 
 export const hasUserScope = (scope: AnalyticsScope) => scope.userIds !== null || scope.excludeUserIds.length > 0;
@@ -733,7 +744,7 @@ export async function getCategoryDetail(client: Client, guildId: string, categor
 
 export async function getFilterOptions(client: Client, guildId: string) {
   const guild = client.guilds.cache.get(guildId);
-  if (!guild) return { categories: [], roles: [] };
+  if (!guild) return { categories: [], roles: [], tags: [] };
 
   const categories = [
     { id: null as string | null, name: null as string | null },
@@ -753,5 +764,12 @@ export async function getFilterOptions(client: Client, guildId: string) {
     .sort((a, b) => b.position - a.position)
     .map((r) => ({ id: r.id, name: r.name, color: r.hexColor, members: r.members.size }));
 
-  return { categories, roles };
+  const worn = new Map<string, number>();
+  for (const member of guild.members.cache.values()) {
+    const identity = member.user.primaryGuild;
+    if (identity?.tag && identity.identityEnabled !== false) worn.set(identity.tag, (worn.get(identity.tag) ?? 0) + 1);
+  }
+  const tags = [...worn].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([tag, members]) => ({ tag, members }));
+
+  return { categories, roles, tags };
 }
