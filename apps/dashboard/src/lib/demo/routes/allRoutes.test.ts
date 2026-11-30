@@ -121,6 +121,11 @@ describe('routes GET de la démo', () => {
     expect(failures).toEqual([]);
   });
 
+  test('disposition de la fiche membre : déclarée, sans quoi le repli fait planter la fiche', async () => {
+    const res = await window.fetch(`https://kotbo.fr/api/dashboard/guilds/${DEMO_GUILD_ID}/member-case-layout`);
+    expect(await res.json()).toEqual({ mine: null, rules: [] });
+  });
+
   test('détail d’une invitation : topCodes et survival respectent le contrat de InviteDetailsModal', async () => {
     const res = await window.fetch(`https://kotbo.fr/api/dashboard/guilds/${DEMO_GUILD_ID}/invitations/lina-et-cie?days=30`);
     expect(res.status).toBe(200);
