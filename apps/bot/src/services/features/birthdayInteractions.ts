@@ -127,7 +127,8 @@ export async function handleBirthdayPanelButton(interaction: ButtonInteraction):
       default: current?.month === index + 1,
     })));
 
-  const visible = current?.showInCalendar ?? false;
+  // Oui proposé par défaut à une première inscription ; un membre qui revient retrouve son choix.
+  const visible = current?.showInCalendar ?? true;
   const calendar = new StringSelectMenuBuilder()
     .setCustomId(CALENDAR_FIELD)
     .setRequired(true)
