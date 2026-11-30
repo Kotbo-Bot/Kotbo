@@ -587,6 +587,8 @@ model Guild {
   // Le membre peut-il supprimer définitivement l'un de ses anciens tickets ?
   ticketSelfDeleteEnabled     Boolean  @default(false)
   ticketWebFormEnabled        Boolean  @default(false)
+  // Lien personnalisé du formulaire : /support/<slug>. L'identifiant du serveur marche toujours.
+  ticketWebSlug               String?  @unique
   ticketInboundEmailEnabled   Boolean  @default(false)
   ticketInboundEmailAddress   String?
   ticketInboundEmailSecret    String?
