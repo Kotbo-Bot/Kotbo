@@ -664,7 +664,7 @@
                           <Papicon icon="block" size={14} /> {m.ba_deny_permanent()}
                         </button>
                         <button onclick={requestInfo} disabled={actionInProgress}
-                          class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
+                          class="btn btn-primary btn-sm">
                           <Papicon icon="message-square" size={14} /> {m.ba_request_info()}
                         </button>
                       </div>

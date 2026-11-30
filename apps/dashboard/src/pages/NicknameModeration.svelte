@@ -613,7 +613,7 @@
             onclick={addWord}
             disabled={wordAction.state.loading}
             use:explainDisabled={(!newWord.trim()) ? m.common_reason_fill_field() : ''}
-            class="flex items-center gap-2 px-5 py-3.5 bg-primary text-white rounded-lg text-sm font-bold transition-all hover:bg-primary/90 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+            class="btn btn-primary"
           >
             <Papicon icon="plus" size={16} />
             {m.nm_add()}
@@ -757,7 +757,7 @@
               onclick={addWhitelistItem}
               disabled={exceptionAction.state.loading}
               use:explainDisabled={(!newWhitelistItem.trim()) ? m.common_reason_fill_field() : ''}
-              class="shrink-0 px-5 py-3 bg-primary text-white rounded-lg text-sm font-bold transition-all hover:bg-primary/90 active:scale-95 disabled:opacity-40"
+              class="btn btn-primary shrink-0"
             >
               {m.nm_add()}
             </button>
