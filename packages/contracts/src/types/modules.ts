@@ -121,7 +121,10 @@ export interface ModuleDefinition {
   requires?: string[];
   /** Segments d'URL `/api/dashboard/guilds/:id/<segment>` rattachés au module. */
   apiSegments?: string[];
-  /** Routes du dashboard rattachées au module. */
+  /**
+   * Routes du dashboard rattachées au module. La première est la cible du
+   * bouton « Configurer » du catalogue : un module sans page n'en déclare pas.
+   */
   paths?: string[];
   /** Préfixes de `customId` des boutons, menus et modals du module. */
   interactionPrefixes?: string[];
@@ -178,7 +181,6 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     core: true,
     defaultEnabled: true,
     apiSegments: ['settings'],
-    paths: ['/settings'],
   },
   {
     key: 'commands',
@@ -299,7 +301,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'Siren',
     defaultEnabled: true,
     apiSegments: ['raid-protection'],
-    paths: ['/security/raid-protection'],
+    paths: ['/security/anti-raid'],
     interactionPrefixes: ['rprot:'],
   },
   {
@@ -324,7 +326,6 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     legacyField: 'codePoliceEnabled',
     aliases: ['code_police'],
     apiSegments: ['code-police'],
-    paths: ['/code-police'],
   },
   {
     key: 'security_verification',
@@ -678,7 +679,6 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'MessageCircle',
     defaultEnabled: true,
     apiSegments: ['auto-responses'],
-    paths: ['/auto-responses'],
   },
   {
     key: 'auto_thread',
@@ -761,7 +761,6 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     guildFields: ['translationEnabled'],
     legacyField: 'translationEnabled',
     aliases: ['traduction'],
-    paths: ['/translation'],
   },
   {
     key: 'digest',
@@ -773,7 +772,6 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     guildFields: ['digestEnabled'],
     legacyField: 'digestEnabled',
     apiSegments: ['digest'],
-    paths: ['/digest'],
   },
   {
     key: 'custom_forms',
@@ -900,7 +898,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'Home',
     defaultEnabled: false,
     apiSegments: ['staff-server'],
-    paths: ['/staff-server-links'],
+    paths: ['/staff-server'],
     interactionPrefixes: ['staffserver:'],
   },
 ];
