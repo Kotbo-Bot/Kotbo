@@ -158,9 +158,7 @@
   const when = (iso: string) => new Date(iso).toLocaleString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 </script>
 
-{#if loading}
-  <AnalyticsSkeleton />
-{:else if error}
+{#if error}
   <Callout variant="danger" title={m.an_error_generic()}>{error}</Callout>
 {:else}
   <div class="flex flex-col gap-4">
@@ -168,7 +166,9 @@
       {#snippet actions()}
         {#if canEdit}<Button size="sm" variant="primary" icon="plus" onclick={() => openForm()}>{m.anx_alert_new()}</Button>{/if}
       {/snippet}
-      {#if rules.length === 0}
+      {#if loading}
+        <AnalyticsSkeleton compact rows={2} />
+      {:else if rules.length === 0}
         <p class="py-6 text-center text-body-sm text-on-surface-variant">{m.anx_alert_empty()}</p>
       {:else}
         <ul class="rules">
@@ -198,7 +198,9 @@
     </SectionCard>
 
     <SectionCard title={m.anx_alert_history()} description={m.anx_alert_history_desc()}>
-      {#if events.length === 0}
+      {#if loading}
+        <AnalyticsSkeleton compact rows={2} />
+      {:else if events.length === 0}
         <p class="py-4 text-body-sm text-on-surface-variant">{m.anx_alert_history_empty()}</p>
       {:else}
         <ul class="history">

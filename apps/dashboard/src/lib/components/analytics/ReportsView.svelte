@@ -141,16 +141,16 @@
   }
 </script>
 
-{#if loading}
-  <AnalyticsSkeleton />
-{:else if error}
+{#if error}
   <Callout variant="danger" title={m.an_error_generic()}>{error}</Callout>
 {:else}
   <SectionCard title={m.anx_rep_title()} description={m.anx_rep_desc()}>
     {#snippet actions()}
       {#if canEdit}<Button size="sm" variant="primary" icon="plus" onclick={() => openForm()}>{m.anx_rep_new()}</Button>{/if}
     {/snippet}
-    {#if schedules.length === 0}
+    {#if loading}
+      <AnalyticsSkeleton compact rows={2} />
+    {:else if schedules.length === 0}
       <p class="py-6 text-center text-body-sm text-on-surface-variant">{m.anx_rep_empty()}</p>
     {:else}
       <ul class="reports">
