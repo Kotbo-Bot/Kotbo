@@ -59,7 +59,7 @@ export const generalItems: PageConfig[] = [
   // les liens en favori et pour un second passage apres l'arrivee d'un
   // nouveau bot ; elle n'a simplement plus a occuper une ligne du menu de tous
   // les serveurs, y compris ceux qui n'ont jamais eu d'autre bot.
-  { get name() { return m.nav_pulse(); },        icon: "activity",  href: "/pulse",     featureKey: "dashboard", beta: true, wip: false },
+  { get name() { return m.nav_pulse(); },        icon: "activity",  href: "/pulse",     featureKey: "dashboard", beta: false, wip: false },
   { get name() { return m.nav_inbox(); },             icon: "inbox",     href: "/notifications", beta: false, wip: false },
   { get name() { return m.nav_updates(); },           icon: "megaphone", href: "/updates",       beta: false, wip: false },
   { get name() { return m.nav_analytics(); },         icon: "pie-chart", href: "/analytics", featureKey: "analytics", beta: false, wip: false, plan: "freemium" },
@@ -156,11 +156,11 @@ export function resolveLegacyHref(path: string): string | null {
 
 export const levelingItems: PageConfig[] = [
   { get name() { return m.nav_leveling(); },       icon: "trophy",        href: "/leveling",         featureKey: "leveling", beta: false, wip: false },
-  { get name() { return m.nav_prestige(); },            icon: "crown",         href: "/prestige",         featureKey: "prestige", beta: true, wip: false },
+  { get name() { return m.nav_prestige(); },            icon: "crown",         href: "/prestige",         featureKey: "prestige", beta: false, wip: false },
   { get name() { return m.nav_seasons(); },             icon: "flag",          href: "/seasons",          featureKey: "seasons", beta: false, wip: false },
   { get name() { return m.nav_reputation(); },          icon: "star",          href: "/reputation",       featureKey: "reputation", beta: false, wip: false },
-  { get name() { return m.nav_clans(); },               icon: "shield",        href: "/clans",            featureKey: "clans", beta: true, wip: false },
-  { get name() { return m.nav_drops(); },               icon: "arrow-down-box", href: "/drops",            featureKey: "drops", beta: true, wip: false },
+  { get name() { return m.nav_clans(); },               icon: "shield",        href: "/clans",            featureKey: "clans", beta: false, wip: false },
+  { get name() { return m.nav_drops(); },               icon: "arrow-down-box", href: "/drops",            featureKey: "drops", beta: false, wip: false },
 ];
 
 export const economyItems: PageConfig[] = [
@@ -185,7 +185,7 @@ export const communityItems: PageConfig[] = [
   { get name() { return m.nav_reaction_roles(); },      icon: "mouse-pointer", href: "/reaction-roles",   featureKey: "reaction_roles", beta: false, wip: false },
   { get name() { return m.nav_starboard(); },           icon: "star",          href: "/starboard",        featureKey: "starboard", beta: true, wip: false },
   { get name() { return m.nav_fun_channels(); },          icon: "smile",         href: "/fun",              featureKey: "fun",  beta: false, wip: false },
-  { get name() { return m.nav_triggers(); },        icon: "git-branch",    href: "/triggers",         featureKey: "workflows", beta: true, wip: false },
+  { get name() { return m.nav_triggers(); },        icon: "git-branch",    href: "/triggers",         featureKey: "workflows", beta: false, wip: false },
 ];
 
 export const communicationItems: PageConfig[] = [
@@ -194,7 +194,7 @@ export const communicationItems: PageConfig[] = [
   { get name() { return m.nav_embeds(); },              icon: "file-plus",     href: "/embed-builder",    featureKey: "embed_builder", beta: false, wip: false },
   { get name() { return m.nav_regulation(); },           icon: "book",          href: "/regulation",       featureKey: "regulation", beta: false, wip: false },
   { get name() { return m.nav_news(); },    icon: "rss",           href: "/news",             featureKey: "news", beta: false, wip: false },
-  { get name() { return m.nav_social_networks(); },     icon: "share-2",       href: "/social-networks",  featureKey: "social_networks", beta: true, wip: false },
+  { get name() { return m.nav_social_networks(); },     icon: "share-2",       href: "/social-networks",  featureKey: "social_networks", beta: false, wip: false },
   { get name() { return m.nav_site(); },    icon: "globe",         href: "/site",             featureKey: "site", beta: true, wip: false },
 ];
 
