@@ -1112,6 +1112,10 @@
               path="/reputation"
               load={() => import("./pages/Reputation.svelte")}
             />
+            <LazyRoute
+              path="/birthdays"
+              load={() => import("./pages/Birthdays.svelte")}
+            />
             <Route path="/satisfaction">
               <div use:navigate={"/tickets"}></div>
             </Route>

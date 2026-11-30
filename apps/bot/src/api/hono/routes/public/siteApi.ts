@@ -401,7 +401,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
     if (kind === 'index') return c.json({ html: (await forumIndexPage(ctx.block)).main });
     const target = await forumTarget(site.id, kind === 'topics' ? 'category' : 'topic', c.req.param('id'));
     if (!target) return c.json({ error: 'Introuvable' }, 404);
-    if (kind === 'topics') return c.json({ html: await renderForumTopics(ctx.block, target.category, page) });
+    if (kind === 'topics') return c.json({ html: (await renderForumTopics(ctx.block, target.category, page)).html });
     const posts = await renderForumPosts(ctx.block, target.category, target.topic!, page);
     return c.json({ html: posts.html, pages: posts.pages });
   });

@@ -122,6 +122,9 @@ model Guild {
 
   // Salon choisi pour recevoir les broadcasts globaux Kotbo
   broadcastChannelId       String?
+  // Salon source auquel le serveur a été abonné. S'il n'y est plus abonné, il a
+  // retiré l'abonnement sur Discord : la synchro ne le réabonne pas.
+  broadcastFollowedSourceId String?
 
   activated                Boolean   @default(false)
   activatedAt              DateTime?
@@ -809,6 +812,10 @@ model Guild {
   dcVoiceSessions    DcVoiceSession[]
   dcDetectionSamples DcDetectionSample[]
   dcSignalWeights    DcSignalWeight[]
+
+  // Anniversaires
+  birthdayConfig  BirthdayConfig?
+  memberBirthdays MemberBirthday[]
 
   // Moteur anti-spam comportemental
   spamDetectionConfig  SpamDetectionConfig?

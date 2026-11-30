@@ -3001,6 +3001,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "sanctionAlertChannelId": null,
     "newsChannelId": null,
     "broadcastChannelId": null,
+    "broadcastFollowedSourceId": null,
     "activated": false,
     "activatedAt": null,
     "activationCode": null,

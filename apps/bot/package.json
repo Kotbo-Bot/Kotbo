@@ -1,6 +1,6 @@
 {
   "name": "@kotbo/bot",
-  "version": "10.1.2",
+  "version": "10.1.3",
   "private": true,
   "scripts": {
     "migrate:deploy": "cd ../.. && bun run db:migrate:deploy",

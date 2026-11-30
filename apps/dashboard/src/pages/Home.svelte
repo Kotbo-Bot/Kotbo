@@ -3119,7 +3119,7 @@
                 {m.home_mod_shield_title()}
               </h3>
               <button
-                onclick={() => router.goto("/security/raid-protection")}
+                onclick={() => router.goto("/security/anti-raid")}
                 class="text-2xs font-medium text-primary hover:underline cursor-pointer"
                 >{m.home_details()}</button
               >

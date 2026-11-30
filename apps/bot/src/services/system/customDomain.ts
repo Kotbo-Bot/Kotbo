@@ -154,6 +154,9 @@ const SCOPED_PATHS = new Set([
   '/api/config',
   '/api/user/me',
   '/api/user/guilds',
+  // Bouton « Retour » et rapport d'erreur du dashboard.
+  '/api/report-feedback',
+  '/api/report-error',
 ]);
 const SCOPED_PATH_PREFIXES = [
   '/api/auth/',
@@ -161,8 +164,15 @@ const SCOPED_PATH_PREFIXES = [
   '/api/site-admin/',
   '/api/shop-admin/',
   '/api/site/collab/',
+  '/api/feedback/',
+  // Pages publiques désignant leur serveur dans le chemin (vérifié ci-dessous), plus le suivi de ticket par jeton.
+  '/api/public/tickets/',
+  '/api/public/appeal/',
+  '/api/public/shop/',
+  '/api/public/guilds/',
 ];
-const SNOWFLAKE_SEGMENT = /\d{17,20}/g;
+// Seuls ces emplacements désignent un serveur : ailleurs, un identifiant Discord est un membre, un salon ou un rôle.
+const GUILD_ID_IN_PATH = /\/(?:guilds|servers|sources|owned|site-admin|shop-admin|site\/collab|public\/(?:tickets|appeal|shop))\/(\d{17,20})/g;
 
 /**
  * Filtre d'une requête reçue sur un domaine perso. Renvoie la réponse de refus,
@@ -181,7 +191,7 @@ export function customDomainGate(entry: Pick<CustomDomainEntry, 'guildId'>, rawP
   }
   const allowed = SCOPED_PATHS.has(pathname) || SCOPED_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   if (!allowed) return Response.json({ error: 'Non disponible sur ce domaine' }, { status: 404 });
-  for (const id of pathname.match(SNOWFLAKE_SEGMENT) ?? []) {
+  for (const [, id] of pathname.matchAll(GUILD_ID_IN_PATH)) {
     if (id !== entry.guildId) return Response.json({ error: 'Serveur non accessible depuis ce domaine' }, { status: 403 });
   }
   return null;

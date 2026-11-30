@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { Client, EmbedBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { isCustomDomainOrigin } from '../../services/system/customDomain.js';
 import {
   checkRateLimit,
   errorReportRateLimiter,
@@ -51,7 +52,7 @@ export function createReportErrorRouter(client: Client) {
       const guildIdStr = guildId ? guildId.slice(0, 50) : 'Aucun';
 
       const allowedOriginPattern = /^(https?:\/\/)?([a-zA-Z0-9-]+\.)*(kotbo\.fr|localhost)(:\d+)?(\/.*)?$/;
-      if (errorUrl && !allowedOriginPattern.test(errorUrl)) {
+      if (errorUrl && !allowedOriginPattern.test(errorUrl) && !isCustomDomainOrigin(errorUrl)) {
         return send(c, { error: 'URL non autorisée' }, 400);
       }
 

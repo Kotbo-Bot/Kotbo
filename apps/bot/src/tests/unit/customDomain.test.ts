@@ -50,19 +50,58 @@ describe('domaine du dashboard perso', () => {
     const gate = (path: string) => customDomainGate({ guildId: own }, path);
 
     test('laisse passer son serveur et les routes de connexion', () => {
-      for (const ok of [`/api/dashboard/guilds/${own}/settings`, '/api/dashboard/guilds', '/api/auth/session', '/api/config', '/api/user/me', '/api/user/guilds','/api/branding', `/api/site-admin/${own}`, '/api/dashboard/ws']) {
+      for (const ok of [`/api/dashboard/guilds/${own}/settings`, '/api/dashboard/guilds', '/api/auth/session', '/api/config', '/api/user/me', '/api/user/guilds','/api/branding', '/api/report-feedback', '/api/feedback/mine', `/api/public/tickets/${own}/info`, '/api/public/tickets/track/tkt_abc', `/api/public/guilds/${own}/theme`, `/api/site-admin/${own}`, '/api/dashboard/ws']) {
+        expect(gate(ok)).toBeNull();
+      }
+    });
+
+    test("laisse passer les retours, le rapport d'erreur et le ticket web de son serveur", () => {
+      for (const ok of [
+        '/api/report-feedback',
+        '/api/report-error',
+        '/api/feedback/mine',
+        '/api/feedback/abc123/messages',
+        `/api/public/tickets/${own}/info`,
+        `/api/public/tickets/${own}`,
+        '/api/public/tickets/track/jeton-de-suivi',
+        '/api/public/tickets/track/jeton-de-suivi/reply',
+      ]) {
+        expect(gate(ok)).toBeNull();
+      }
+    });
+
+    test("refuse le ticket web d'un autre serveur", () => {
+      expect(gate(`/api/public/tickets/${other}/info`)?.status).toBe(403);
+      expect(gate(`/api/public/tickets/${other}`)?.status).toBe(403);
+    });
+
+    test('laisse passer les identifiants de membres, salons et rôles', () => {
+      for (const ok of [`/api/dashboard/guilds/${own}/analytics/members/${other}`, `/api/dashboard/guilds/${own}/analytics/channels/${other}`, `/api/dashboard/users/${other}/profile`]) {
         expect(gate(ok)).toBeNull();
       }
     });
 
     test('refuse tout autre serveur, même encodé ou mêlé à son serveur', () => {
-      for (const bad of [`/api/dashboard/guilds/${other}/settings`, `/api/dashboard/guilds/${own}/x/${other}`, `/api/site-admin/${other}`, `/api/dashboard/guilds/%32${other.slice(1)}/x`]) {
+      for (const bad of [
+        `/api/dashboard/guilds/${other}/settings`,
+        `/api/dashboard/guilds/${own}/analytics/servers/${other}`,
+        `/api/dashboard/guilds/${own}/emoji-bans/sources/${other}`,
+        `/api/dashboard/guilds/${own}/billing/network/guilds/${other}`,
+        `/api/dashboard/billing/owned/${other}/portal`,
+        `/api/site-admin/${other}`,
+        `/api/public/tickets/${other}`,
+        `/api/public/shop/${other}`,
+        `/api/public/appeal/${other}/submit`,
+        `/api/shop-admin/${other}/offers`,
+        `/api/site/collab/${other}/page`,
+        `/api/dashboard/guilds/%32${other.slice(1)}/x`,
+      ]) {
         expect(gate(bad)?.status).toBe(403);
       }
     });
 
     test('ferme admin, facturation, MCP, interne et chemins douteux', () => {
-      for (const closed of ['/api/admin/guilds', '/api/billing/checkout', '/api/mcp/x', '/api/internal/custom-domains/traefik', '/api/public/invite', '/api/site-editor/mine', '/api/brandingx/..', '/api/user/servers', '/api/user/me/tickets', '/api/configx', '/']) {
+      for (const closed of ['/api/admin/guilds', '/api/billing/checkout', '/api/mcp/x', '/api/internal/custom-domains/traefik', '/api/public/invite', '/api/site-editor/mine', '/api/brandingx/..', '/api/user/servers', '/api/user/me/tickets', '/api/configx', '/api/report-feedbackx', '/api/feedbackx/mine', '/api/public/ticketsx/1', '/']) {
         expect(gate(closed)?.status).toBeGreaterThanOrEqual(400);
       }
       expect(gate('/api/dashboard/../admin/guilds')?.status).toBe(400);

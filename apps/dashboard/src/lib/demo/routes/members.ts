@@ -488,6 +488,17 @@ export function registerMembersRoutes(): void {
     return { success: true, note };
   });
 
+  // Disposition des onglets de la fiche membre : aucune règle, donc la disposition par défaut.
+  type LayoutRule = { name: string; roleIds: string[]; tabOrder: string[]; hiddenTabs: string[] };
+  route('GET', '/api/dashboard/guilds/:id/member-case-layout', () => ({
+    mine: null,
+    rules: demoDb.get<LayoutRule[]>('member-case-layout', () => []),
+  }));
+  route('PUT', '/api/dashboard/guilds/:id/member-case-layout', ({ body }) => {
+    const rules = demoDb.update<LayoutRule[]>('member-case-layout', () => [], () => body?.rules ?? []);
+    return { ok: true, count: rules?.length ?? 0 };
+  });
+
   // GET /api/dashboard/guilds/:id/linked-accounts
   route('GET', '/api/dashboard/guilds/:id/linked-accounts', () => {
     const vantar = personByName('Vantar');

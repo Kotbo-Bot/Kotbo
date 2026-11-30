@@ -96,6 +96,7 @@ describe('divers', () => {
 
   test('robots.txt annonce le plan des sites', () => {
     expect(robotsTxt('https://dash.kotbo.fr')).toContain('Sitemap: https://dash.kotbo.fr/s/sitemap.xml');
+    expect(robotsTxt('https://dash.kotbo.fr')).toContain('Disallow: /cdn-cgi/');
   });
 });
 

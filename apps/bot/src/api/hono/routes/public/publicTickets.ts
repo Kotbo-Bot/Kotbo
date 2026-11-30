@@ -68,7 +68,8 @@ export function createPublicTicketsRouter(client: Client) {
       guildName: discordGuild?.name ?? 'Serveur Discord',
       iconUrl: discordGuild?.iconURL({ size: 128, extension: 'png' }) ?? null,
       enabled: guild.ticketWebFormEnabled,
-      title: guild.ticketEmbedTitle || 'Ouvrir un ticket',
+      // Le titre du panneau Discord s'affiche en texte nu ; la description est rendue par le dashboard.
+      title: (guild.ticketEmbedTitle ?? '').replace(/<a?:\w+:\d+>|^#{1,3}\s+|\*|__|~~|`/g, '').trim() || 'Ouvrir un ticket',
       description: guild.ticketEmbedDesc || '',
       ticketTypes: types,
     });

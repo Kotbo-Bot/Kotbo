@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { Client, EmbedBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { isCustomDomainOrigin } from '../../services/system/customDomain.js';
 import {
   checkRateLimit,
   feedbackReportRateLimiter,
@@ -57,7 +58,7 @@ export function createReportFeedbackRouter(client: Client) {
       const guildIdStr = payload.guildId ? payload.guildId.slice(0, 50) : 'Aucun';
 
       const allowedOriginPattern = /^(https?:\/\/)?([a-zA-Z0-9-]+\.)*(kotbo\.fr|localhost)(:\d+)?(\/.*)?$/;
-      if (payload.url && !allowedOriginPattern.test(payload.url)) {
+      if (payload.url && !allowedOriginPattern.test(payload.url) && !isCustomDomainOrigin(payload.url)) {
         return send(c, { error: 'URL non autorisée' }, 400);
       }
 
@@ -133,7 +134,8 @@ export function createReportFeedbackRouter(client: Client) {
         }
       }
 
-      if (sentCount === 0) {
+      // Un bot perso ne partage aucun serveur avec les admins : le retour enregistré reste visible dans la console.
+      if (sentCount === 0 && !saved) {
         return send(c, { error: "Impossible d'envoyer le retour aux administrateurs" }, 500);
       }
 

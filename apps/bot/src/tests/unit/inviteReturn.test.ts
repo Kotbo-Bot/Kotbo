@@ -49,6 +49,11 @@ describe('invitation depuis le dashboard (?return=1)', () => {
 });
 
 describe('les trajets existants ne bougent pas', () => {
+  test('robots.txt écarte le lien d’invitation de l’exploration', async () => {
+    const res = await createPublicInviteRouter().request('/robots.txt');
+    expect(await res.text()).toContain('Disallow: /api/public/invite');
+  });
+
   test('sans paramètre : « Mes serveurs » du dashboard', async () => {
     const { url } = await invite('');
     expect(url.pathname).toBe('/servers');
