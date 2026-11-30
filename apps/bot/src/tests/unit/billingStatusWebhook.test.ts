@@ -21,12 +21,16 @@ let guildRow: Row = {};
 let insertError: unknown = null;
 const recordedEvents: string[] = [];
 
+/** Place du serveur dans un réseau, `null` s'il n'en a pas. */
+let networkMembership: Row | null = null;
+
 const fakePrisma = {
   guild: {
     findUnique: mock(async ({ select }: { select?: Record<string, boolean> }) =>
       (select ? Object.fromEntries(Object.keys(select).map((key) => [key, guildRow[key] ?? null])) : guildRow)),
     upsert: mock(async () => guildRow),
   },
+  guildNetworkMember: { findFirst: mock(async () => networkMembership) },
   billingEvent: {
     create: mock(async ({ data }: { data: { id: string } }) => {
       if (insertError) throw insertError;
@@ -118,6 +122,25 @@ describe('état de facturation renvoyé au dashboard', () => {
     for (const status of ['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused']) {
       expect(await billingStatus(status)).toEqual({ status, hasSubscription: true, hasLiveSubscription: true });
     }
+  });
+});
+
+describe('réseau de serveurs', () => {
+  test("un administrateur y accède même quand un autre paie l'abonnement", async () => {
+    guildRow = { id: GUILD_ID, billingOwnerId: '300000000000000001' };
+    expect((await router.request(`/api/dashboard/guilds/${GUILD_ID}/billing`)).status).toBe(403);
+    expect((await router.request(`/api/dashboard/guilds/${GUILD_ID}/billing/network`)).status).toBe(200);
+  });
+
+  test('un serveur rattaché ne peut ni renommer, ni rattacher, ni retirer', async () => {
+    networkMembership = { networkId: 'net_1', role: 'MEMBER', network: { members: [], maxGuilds: 5 } };
+    const base = `/api/dashboard/guilds/${GUILD_ID}/billing/network`;
+    const writes = [['POST', base], ['POST', `${base}/guilds`], ['DELETE', `${base}/guilds/400000000000000001`]] as const;
+    for (const [method, url] of writes) {
+      const body = method === 'POST' ? JSON.stringify({ targetGuildId: '400000000000000001' }) : undefined;
+      expect((await router.request(url, { method, body })).status).toBe(403);
+    }
+    networkMembership = null;
   });
 });
 

@@ -23,6 +23,7 @@
     members: Array<{ guildId: string; name: string; iconUrl: string | null; role: string }>;
   } | null>(null);
   let networkName = $state('');
+  let canEdit = $state(false);
   let linkGuildId = $state('');
   let networkBusy = $state(false);
 
@@ -37,7 +38,7 @@
   async function loadNetwork() {
     try {
       const res = await dashboardFetch('/billing/network');
-      // 403 voulu (facturation réservée) : son texte explique le refus, ce n'est pas une panne.
+      // 403 voulu (réservé aux administrateurs) : son texte explique le refus, ce n'est pas une panne.
       if (res.status === 403) {
         loadError = await res.text();
         return;
@@ -45,6 +46,7 @@
       if (!res.ok) throw new Error('network');
       const data = await res.json();
       network = data.network;
+      canEdit = data.canEdit;
       if (network?.name) networkName = network.name;
       loadError = '';
     } catch {
@@ -162,7 +164,7 @@
                 {member.role === 'PRIMARY' ? 'Principal' : 'Rattaché'}
               </span>
             </div>
-            {#if member.role !== 'PRIMARY'}
+            {#if canEdit && member.role !== 'PRIMARY'}
               <button
                 type="button"
                 disabled={networkBusy}
@@ -176,7 +178,9 @@
         {/each}
       </div>
 
-      {#if network.members.length < network.maxGuilds && linkableGuilds.length > 0}
+      {#if !canEdit}
+        <p class="text-body-sm text-on-surface-variant">Pour modifier le réseau, passe par le serveur principal.</p>
+      {:else if network.members.length < network.maxGuilds && linkableGuilds.length > 0}
         <div class="flex flex-wrap gap-2">
           <select bind:value={linkGuildId} aria-label={m.a11y_network_link_server()} class="input flex-1 text-sm">
             <option value="">Sélectionner un autre serveur à rattacher…</option>
