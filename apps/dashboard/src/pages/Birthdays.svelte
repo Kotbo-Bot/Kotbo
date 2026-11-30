@@ -15,6 +15,7 @@
   import Callout from '../lib/components/ui/Callout.svelte';
   import Field from '../lib/components/ui/Field.svelte';
   import { m, dateLocale } from '../lib/i18n';
+  import { insertTokenInField, type MacroOption } from '../lib/macros';
 
   const EMPTY_CONFIG: BirthdaySettings = { channelId: null, roleId: null, message: null };
 
@@ -23,6 +24,17 @@
   let savedConfig = $state<BirthdaySettings>({ ...EMPTY_CONFIG });
   let config = $state<BirthdaySettings>({ ...EMPTY_CONFIG });
   let textChannels = $state<Array<{ id: string; name: string }>>([]);
+  let messageField = $state<HTMLTextAreaElement | null>(null);
+
+  const messageMacros: MacroOption[] = [
+    { token: '{user}', get label() { return m.bdy_var_user(); } },
+    { token: '{nom}', get label() { return m.bdy_var_name(); } },
+    { token: '{serveur}', get label() { return m.bdy_var_server(); } },
+  ];
+
+  function insertMacro(token: string) {
+    config.message = insertTokenInField(messageField, config.message ?? '', token);
+  }
 
   const canManageSettings = $derived(
     !!dashboardStore.state.featureAccess?.birthdays?.canConfigure
@@ -172,6 +184,7 @@
           {#snippet children(id, describedBy)}
             <textarea
               {id}
+              bind:this={messageField}
               aria-describedby={describedBy}
               class="input min-h-24"
               rows="3"
@@ -182,10 +195,18 @@
           {/snippet}
         </Field>
 
-        <ul class="flex flex-wrap gap-2 text-xs text-on-surface-variant" aria-label={m.bdy_vars_label()}>
-          <li><code class="text-primary">{`{user}`}</code> : {m.bdy_var_user()}</li>
-          <li><code class="text-primary">{`{nom}`}</code> : {m.bdy_var_name()}</li>
-          <li><code class="text-primary">{`{serveur}`}</code> : {m.bdy_var_server()}</li>
+        <ul class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-on-surface-variant" aria-label={m.bdy_vars_label()}>
+          {#each messageMacros as macro (macro.token)}
+            <li class="flex items-center gap-1.5">
+              <button
+                type="button"
+                onclick={() => insertMacro(macro.token)}
+                disabled={!canManageSettings}
+                class="px-2 py-1 rounded-md bg-surface-container-high/50 hover:bg-primary/15 border border-outline-variant/10 font-mono text-primary transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              >{macro.token}</button>
+              {macro.label}
+            </li>
+          {/each}
         </ul>
       </section>
 

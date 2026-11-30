@@ -10,7 +10,7 @@
    */
   import { m } from '../i18n';
   import Papicon from './Papicon.svelte';
-  import type { MacroOption } from '../macros';
+  import { insertTokenInField, type MacroOption } from '../macros';
 
   let {
     id,
@@ -40,23 +40,7 @@
   let field = $state<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   function insert(token: string) {
-    const element = field;
-    if (!element) {
-      value = `${value}${token}`;
-      return;
-    }
-
-    // Insérer au curseur plutôt qu'à la fin : on ajoute presque toujours une
-    // variable au milieu d'une phrase déjà écrite.
-    const start = element.selectionStart ?? value.length;
-    const end = element.selectionEnd ?? start;
-    value = value.slice(0, start) + token + value.slice(end);
-
-    const caret = start + token.length;
-    requestAnimationFrame(() => {
-      element.focus();
-      element.setSelectionRange(caret, caret);
-    });
+    value = insertTokenInField(field, value, token);
   }
 
   const isModified = $derived(defaultValue !== null && value !== defaultValue);
