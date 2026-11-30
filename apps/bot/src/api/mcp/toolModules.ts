@@ -53,6 +53,7 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^get_staff_(list|member)$/, 'staff_directory'],
   [/analytics|pulse|hourly_activity|member_daily_stats|prediction/, 'analytics'],
   [/digest/, 'digest'],
+  [/birthday/, 'birthdays'],
 ];
 
 /** Refus d'un module confidentiel (voir `ModuleDefinition.restricted`). */

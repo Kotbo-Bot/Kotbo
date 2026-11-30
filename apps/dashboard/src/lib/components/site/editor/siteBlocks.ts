@@ -27,6 +27,7 @@ export const MODULE_ICONS: Record<SiteModuleKey, SiteIconName> = {
   seasons: 'calendar-range',
   marketplace: 'cart',
   starboard: 'star',
+  birthdays: 'gift',
   vote: 'vote',
   voteLeaderboard: 'trophy',
   profile: 'user',
@@ -67,6 +68,7 @@ export function moduleLabel(key: SiteModuleKey): string {
     seasons: () => m.ste_block_seasons(),
     marketplace: () => m.ste_block_marketplace(),
     starboard: () => m.ste_block_starboard(),
+    birthdays: () => m.ste_block_birthdays(),
     vote: () => m.ste_block_vote(),
     voteLeaderboard: () => m.ste_block_voteLeaderboard(),
     profile: () => m.ste_block_profile(),
@@ -109,6 +111,7 @@ export function moduleDescription(key: SiteModuleKey): string {
     seasons: () => m.ste_block_seasons_desc(),
     marketplace: () => m.ste_block_marketplace_desc(),
     starboard: () => m.ste_block_starboard_desc(),
+    birthdays: () => m.ste_block_birthdays_desc(),
     vote: () => m.ste_block_vote_desc(),
     voteLeaderboard: () => m.ste_block_voteLeaderboard_desc(),
     profile: () => m.ste_block_profile_desc(),
@@ -154,6 +157,7 @@ export function moduleSummary(key: SiteModuleKey, raw: Record<string, unknown>, 
     case 'voteLeaderboard':
     case 'changelog':
     case 'starboard':
+    case 'birthdays':
     case 'blogList':
     case 'seasons':
       return m.ste_sum_limit({ limit: Number(config.limit) });

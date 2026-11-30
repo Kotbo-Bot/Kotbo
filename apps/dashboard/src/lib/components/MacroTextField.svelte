@@ -24,6 +24,9 @@
     placeholder = '',
     /** Texte d'usine, proposé par un bouton de remise à zéro quand il est fourni. */
     defaultValue = null,
+    /** Affiche ce que produit chaque variable à côté de sa puce, sans survol. */
+    labelled = false,
+    error = '',
   }: {
     id: string;
     label: string;
@@ -35,6 +38,8 @@
     disabled?: boolean;
     placeholder?: string;
     defaultValue?: string | null;
+    labelled?: boolean;
+    error?: string;
   } = $props();
 
   let field = $state<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -77,6 +82,7 @@
       {rows}
       {placeholder}
       {disabled}
+      aria-invalid={error ? 'true' : undefined}
       class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none resize-y"
     ></textarea>
   {:else}
@@ -93,6 +99,9 @@
 
   {#if hint}
     <p class="field-hint">{hint}</p>
+  {/if}
+  {#if error}
+    <p class="field-error" role="alert">{error}</p>
   {/if}
 
   {#if macros.length > 0}
@@ -112,9 +121,11 @@
         >
           {macro.token}
         </button>
+        {#if labelled}<span class="text-2xs text-on-surface-variant mr-2">{macro.label}</span>{/if}
       {/each}
     </div>
 
+    {#if !labelled}
     <p class="field-hint" aria-live="polite">
       {#if described}
         <span class="font-mono text-on-surface">{described.token}</span>
@@ -123,5 +134,6 @@
         {m.macro_field_help()}
       {/if}
     </p>
+    {/if}
   {/if}
 </div>

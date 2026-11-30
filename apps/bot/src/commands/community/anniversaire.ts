@@ -8,6 +8,7 @@ import {
   getBirthday,
   removeBirthday,
   setBirthday,
+  setCalendarConsent,
 } from '../../services/features/birthdayService.js';
 
 /**
@@ -20,7 +21,10 @@ const data = localized(new SlashCommandBuilder(), 'bday')
       .addIntegerOption((option) => localized(option, 'bday_opt_day').setMinValue(1).setMaxValue(31).setRequired(true))
       .addIntegerOption((option) => localized(option, 'bday_opt_month').setMinValue(1).setMaxValue(12).setRequired(true)))
   .addSubcommand((sub) => localized(sub, 'bday_remove'))
-  .addSubcommand((sub) => localized(sub, 'bday_show'));
+  .addSubcommand((sub) => localized(sub, 'bday_show'))
+  .addSubcommand((sub) =>
+    localized(sub, 'bday_calendar')
+      .addBooleanOption((option) => localized(option, 'bday_opt_visible').setRequired(true)));
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const locale = await getEffectiveLocale(interaction);
@@ -57,7 +61,23 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     case 'show': {
       const date = await getBirthday(guildId, userId);
-      await reply(date ? m.bday_show_current({ date: formatBirthday(date, locale) }, { locale }) : m.bday_none({}, { locale }));
+      if (!date) {
+        await reply(m.bday_none({}, { locale }));
+        return;
+      }
+      const consent = date.showInCalendar ? m.bday_calendar_on({}, { locale }) : m.bday_calendar_off({}, { locale });
+      await reply(`${m.bday_show_current({ date: formatBirthday(date, locale) }, { locale })}\n${consent}`);
+      return;
+    }
+
+    case 'calendar': {
+      const visible = interaction.options.getBoolean('visible', true);
+      const saved = await setCalendarConsent(guildId, userId, visible);
+      if (!saved) {
+        await reply(m.bday_none({}, { locale }));
+        return;
+      }
+      await reply(visible ? m.bday_calendar_on({}, { locale }) : m.bday_calendar_off({}, { locale }));
       return;
     }
   }

@@ -814,8 +814,9 @@ model Guild {
   dcSignalWeights    DcSignalWeight[]
 
   // Anniversaires
-  birthdayConfig  BirthdayConfig?
-  memberBirthdays MemberBirthday[]
+  birthdayConfig        BirthdayConfig?
+  memberBirthdays       MemberBirthday[]
+  birthdayAnnouncements BirthdayAnnouncement[]
 
   // Moteur anti-spam comportemental
   spamDetectionConfig  SpamDetectionConfig?

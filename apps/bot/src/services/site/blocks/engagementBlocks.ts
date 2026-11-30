@@ -28,6 +28,7 @@ import {
   type BlockRegistry,
 } from './blockContext.js';
 import { isPubliclyVisible } from './discordBlocks.js';
+import { formatBirthday, listUpcomingBirthdays } from '../../features/birthdayService.js';
 
 const LEADERBOARD_TTL_SECONDS = 120;
 
@@ -473,6 +474,37 @@ async function renderStarboard(ctx: BlockContext, config: Record<string, unknown
   return `<div class="card-grid">${cards}</div>`;
 }
 
+// ─── Anniversaires ──────────────────────────────────────────────────────────
+
+/**
+ * Prochains anniversaires des 30 jours à venir. Le site est public : seuls les
+ * membres qui ont accepté d'apparaître dans le calendrier y figurent.
+ */
+async function renderBirthdays(ctx: BlockContext, config: Record<string, unknown>): Promise<string> {
+  const guildId = ctx.site.guildId;
+  const limit = Number(config.limit) || 8;
+  // Même cache que les autres blocs : la page publique ne relit pas la base à chaque visite.
+  const upcoming = await cache.wrap(`guild:${guildId}:site-birthdays:${limit}`, 600, async () =>
+    (await listUpcomingBirthdays(guildId, new Date(), { onlyVisible: true })).slice(0, limit));
+  const o = { locale: ctx.locale };
+  if (upcoming.length === 0) return emptyState(m.site_birthdays_empty({}, o));
+  const identities = await getMemberIdentities(ctx.client, guildId, upcoming.map((entry) => entry.userId)).catch(() => new Map());
+  const items = upcoming
+    .map((entry) => {
+      const identity = identities.get(entry.userId);
+      const name = identity?.displayName ?? entry.userId;
+      const when = entry.inDays === 0 ? m.site_birthdays_today({}, o) : m.site_birthdays_in_days({ days: entry.inDays }, o);
+      return `<li class="${cls('lb-row', entry.inDays === 0 && 'lb-top lb-top-1')}">
+  ${avatar(identity?.avatarUrl ?? null, name, 'sm')}
+  <span class="lb-name">${esc(name)}</span>
+  <span class="lb-level">${esc(formatBirthday(entry, ctx.locale))}</span>
+  <span class="lb-value">${esc(when)}</span>
+</li>`;
+    })
+    .join('');
+  return `<p class="mod-title">${esc(m.site_birthdays_title({}, o))}</p><ol class="leaderboard">${items}</ol>`;
+}
+
 export const engagementBlocks: BlockRegistry = {
   leaderboard: renderLeaderboard,
   clans: renderClans,
@@ -481,4 +513,5 @@ export const engagementBlocks: BlockRegistry = {
   seasons: renderSeasons,
   marketplace: renderMarketplace,
   starboard: renderStarboard,
+  birthdays: renderBirthdays,
 };

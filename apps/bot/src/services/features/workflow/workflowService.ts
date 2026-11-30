@@ -717,6 +717,11 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnMemberBirthday': {
+      const member = await memberOf(payload.userId);
+      return member ? { member } : null;
+    }
+
     case 'OnLevelUp': {
       const member = await memberOf(payload.userId);
       return member ? { member, level: Number(payload.level ?? 0) } : null;

@@ -1,9 +1,11 @@
 /**
  * Routes dashboard du module Anniversaires.
  *
- * - GET   /birthdays         réglages et anniversaires des 30 prochains jours
- * - PATCH /birthdays/config  salon, rôle et message d'annonce
+ * - GET   /birthdays         réglages, 30 prochains jours, statistiques
+ * - PATCH /birthdays/config  annonce, rôle, cadeau, rappel, calendrier
  * - POST  /birthdays/role    crée le rôle d'anniversaire et l'enregistre
+ * - POST  /birthdays/panel   publie le message permanent d'inscription
+ * - POST  /birthdays/test    envoie une annonce d'essai au nom de l'admin
  *
  * Aucune route n'écrit la date d'un membre : chacun saisit la sienne depuis
  * Discord. L'activation passe par la page Modules, et la garde des segments
@@ -11,16 +13,27 @@
  */
 import { Hono } from 'hono';
 import { PermissionFlagsBits, type Client } from 'discord.js';
-import { BIRTHDAY_MESSAGE_MAX, parseBirthdaySettingsPatch, type BirthdaySettingsError } from '@kotbo/shared';
+import {
+  BIRTHDAY_EXTRA_MESSAGES_MAX,
+  BIRTHDAY_GIFT_MAX,
+  BIRTHDAY_MESSAGE_MAX,
+  parseBirthdaySettingsPatch,
+  type BirthdaySettings,
+  type BirthdaySettingsError,
+} from '@kotbo/shared';
 import { logger } from '../../../utils/logger.js';
 import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
-import { getGuildName, pushAudit } from '../../shared.js';
+import { checkRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import {
+  buildAnnouncement,
   countBirthdays,
   getBirthdayConfig,
+  getBirthdayStats,
   listUpcomingBirthdays,
   saveBirthdayConfig,
+  updateBirthdayConfig,
 } from '../../../services/features/birthdayService.js';
+import { birthdayPanelMessage } from '../../../services/features/birthdayInteractions.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import {
   acquireProvisionLock,
@@ -37,11 +50,39 @@ import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 
 const SETTINGS_ERRORS: Record<BirthdaySettingsError, string> = {
   EMPTY: 'Aucun champ à mettre à jour',
-  BAD_CHANNEL: 'Le salon d\'annonce est invalide',
+  BAD_CHANNEL: 'Un des salons choisis est invalide',
   BAD_ROLE: 'Le rôle d\'anniversaire est invalide',
   BAD_MESSAGE: 'Le message d\'annonce est invalide',
-  MESSAGE_TOO_LONG: `Le message d'annonce ne peut pas dépasser ${BIRTHDAY_MESSAGE_MAX} caractères`,
+  MESSAGE_TOO_LONG: `Un message ne peut pas dépasser ${BIRTHDAY_MESSAGE_MAX} caractères`,
+  TOO_MANY_MESSAGES: `Pas plus de ${BIRTHDAY_EXTRA_MESSAGES_MAX} messages de rechange`,
+  BAD_HOUR: 'L\'heure d\'annonce doit être comprise entre 0 et 23',
+  BAD_COLOR: 'La couleur doit s\'écrire #RRGGBB',
+  BAD_IMAGE: 'L\'image doit être une adresse https',
+  BAD_TOGGLE: 'Réglage invalide',
+  BAD_GIFT: `Le cadeau doit être compris entre 0 et ${BIRTHDAY_GIFT_MAX}`,
 };
+
+const CHANNEL_FIELDS = ['channelId', 'reminderChannelId', 'calendarChannelId'] as const;
+
+const PANEL_TEXT_MAX = 1000;
+
+/** Deux essais par minute et par serveur : le bouton ne doit pas servir à inonder un salon. */
+const testRateLimiter = new Map<string, number[]>();
+const panelRateLimiter = new Map<string, number[]>();
+
+function describeConfig(config: BirthdaySettings): string {
+  return [
+    `Salon : ${config.channelId ?? 'aucun'}`,
+    `heure : ${config.announceHour} h`,
+    `rôle : ${config.roleId ?? 'aucun'}`,
+    `messages : ${config.message ? 1 + config.extraMessages.length : 'par défaut'}`,
+    `embed : ${config.embedEnabled ? 'oui' : 'non'}`,
+    `vœux : ${config.wishButton ? 'oui' : 'non'}`,
+    `rappel : ${config.reminderChannelId ?? 'aucun'}`,
+    `calendrier : ${config.calendarChannelId ?? 'aucun'}`,
+    `cadeau : ${config.giftCoins} pièces, ${config.giftXp} XP`,
+  ].join(', ') + '.';
+}
 
 export function createBirthdaysRouter(client: Client) {
   const router = new Hono();
@@ -63,17 +104,20 @@ export function createBirthdaysRouter(client: Client) {
   router.get(`${base}/birthdays`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
-      const [config, upcoming, total] = await Promise.all([
+      const [config, upcoming, total, stats] = await Promise.all([
         getBirthdayConfig(guildId),
         listUpcomingBirthdays(guildId),
         // Seul le nombre est donné : la liste complète des dates n'a pas à quitter le bot.
         countBirthdays(guildId),
+        getBirthdayStats(guildId),
       ]);
       const identities = await getMemberIdentities(client, guildId, upcoming.map((entry) => entry.userId));
       return send(c, {
         config,
         roleManageable: roleManageable(guildId, config.roleId),
         total,
+        memberCount: client.guilds.cache.get(guildId)?.memberCount ?? null,
+        stats,
         upcoming: upcoming.map((entry) => ({
           ...entry,
           displayName: identities.get(entry.userId)?.displayName ?? null,
@@ -102,24 +146,97 @@ export function createBirthdaysRouter(client: Client) {
       if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) {
         return send(c, { error: 'Ce rôle n\'existe pas sur le serveur' }, 400);
       }
-      if (guild && patch.channelId && !guild.channels.cache.has(patch.channelId)) {
+      if (guild && CHANNEL_FIELDS.some((field) => patch[field] && !guild.channels.cache.has(patch[field]!))) {
         return send(c, { error: 'Ce salon n\'existe pas sur le serveur' }, 400);
       }
 
-      const config = await saveBirthdayConfig(guildId, patch);
+      const config = await updateBirthdayConfig(client, guildId, patch);
       await pushAudit(guildId, {
         user: `${user.username} (${user.userId})`,
         action: 'Mise à jour configuration Anniversaires',
         context: getGuildName(client, guildId),
         module: 'Anniversaires',
         eventType: 'Manuel',
-        details: `Salon : ${config.channelId ?? 'aucun'}, rôle : ${config.roleId ?? 'aucun'}, message : ${config.message ? 'personnalisé' : 'par défaut'}.`,
+        details: describeConfig(config),
         channelId: null,
       });
       return send(c, { config, roleManageable: roleManageable(guildId, config.roleId) });
     } catch (err) {
       logger.error('BirthdaysAPI', 'Error saving birthday config:', err);
       return fail(c, err, 'Erreur lors de la mise à jour', 'BirthdaysAPI');
+    }
+  });
+
+  // Annonce d'essai : les réglages du formulaire, même non enregistrés, fêtent l'admin qui clique.
+  router.post(`${base}/birthdays/test`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    if (!c.var.effectiveAccess.canManageSettings) {
+      return send(c, { error: 'Permissions insuffisantes' }, 403);
+    }
+    if (!checkRateLimit(testRateLimiter, guildId, 2, 60_000)) {
+      return send(c, { error: 'Trop d\'essais. Réessayez dans une minute.' }, 429);
+    }
+
+    try {
+      const body = await readBody<unknown>(c);
+      const parsed = body && typeof body === 'object' && Object.keys(body).length > 0
+        ? parseBirthdaySettingsPatch(body, guildId)
+        : { patch: {} };
+      if ('error' in parsed) return send(c, { error: SETTINGS_ERRORS[parsed.error] }, 400);
+      const config = { ...(await getBirthdayConfig(guildId)), ...parsed.patch };
+
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return send(c, { error: 'Serveur Discord introuvable.' }, 404);
+      if (!config.channelId) return send(c, { error: 'Choisissez d\'abord un salon d\'annonce.' }, 400);
+      const channel = await guild.channels.fetch(config.channelId).catch(() => null);
+      if (!channel?.isSendable()) return send(c, { error: 'Salon introuvable ou fermé au bot.' }, 400);
+      const member = await guild.members.fetch(user.userId).catch(() => null);
+      if (!member) return send(c, { error: 'Vous n\'êtes pas membre de ce serveur.' }, 400);
+
+      const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+      await channel.send(buildAnnouncement({ guild, members: [member], config, locale, test: true }));
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('BirthdaysAPI', 'Error sending birthday test:', err);
+      return fail(c, err, 'Erreur lors de l\'envoi du test', 'BirthdaysAPI');
+    }
+  });
+
+  // Message permanent : les membres s'inscrivent d'un clic, sans connaître la commande.
+  router.post(`${base}/birthdays/panel`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    if (!c.var.effectiveAccess.canManageSettings) {
+      return send(c, { error: 'Permissions insuffisantes' }, 403);
+    }
+    if (!checkRateLimit(panelRateLimiter, guildId, 3, 60_000)) {
+      return send(c, { error: 'Trop de publications. Réessayez dans une minute.' }, 429);
+    }
+
+    try {
+      const body = await readBody<{ channelId?: unknown; text?: unknown }>(c);
+      const channelId = typeof body?.channelId === 'string' ? body.channelId : '';
+      const text = typeof body?.text === 'string' ? body.text.trim().slice(0, PANEL_TEXT_MAX) : '';
+      const guild = client.guilds.cache.get(guildId);
+      const channel = /^\d{17,20}$/.test(channelId) ? guild?.channels.cache.get(channelId) : undefined;
+      if (!guild || !channel?.isSendable()) return send(c, { error: 'Salon introuvable ou fermé au bot.' }, 400);
+
+      const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+      await channel.send(birthdayPanelMessage(locale, text || null));
+      await pushAudit(guildId, {
+        user: `${user.username} (${user.userId})`,
+        action: 'Message d\'inscription Anniversaires',
+        context: getGuildName(client, guildId),
+        module: 'Anniversaires',
+        eventType: 'Manuel',
+        details: `Message permanent publié dans #${channel.name}${text ? ' (texte personnalisé)' : ''}.`,
+        channelId: channel.id,
+      });
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('BirthdaysAPI', 'Error posting birthday panel:', err);
+      return fail(c, err, 'Erreur lors de la publication du message', 'BirthdaysAPI');
     }
   });
 

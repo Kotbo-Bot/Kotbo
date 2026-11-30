@@ -178,6 +178,10 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     await dispatchEvent(client, payload.guildId, 'level:up', payload as never);
   }, MODULE_NAME);
 
+  subscribeForModule('workflows', 'member:birthday', async (payload) => {
+    await dispatchEvent(client, payload.guildId, 'member:birthday', payload as never);
+  }, MODULE_NAME);
+
   subscribeForModule('workflows', 'bet:resolved', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'bet:resolved', payload as never);
   }, MODULE_NAME);

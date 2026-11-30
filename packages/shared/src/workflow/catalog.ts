@@ -596,6 +596,17 @@ const TRIGGERS: NodeDef[] = [
     config: [CHANNEL_FILTER_FIELD],
   },
   {
+    type: 'OnMemberBirthday',
+    label: 'Anniversaire d\'un membre',
+    category: 'trigger',
+    description:
+      "Se déclenche le jour de l'anniversaire d'un membre, à l'heure d'annonce du module Anniversaires, une fois par an. Seuls les membres qui ont enregistré leur date sont concernés.",
+    event: 'member:birthday',
+    module: 'birthdays',
+    inputs: [],
+    outputs: [EXEC_OUT, { id: 'member', label: 'Membre', type: 'Member' }],
+  },
+  {
     type: 'OnStarboardFeatured',
     label: 'Message mis à la une',
     category: 'trigger',

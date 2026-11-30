@@ -36,6 +36,14 @@ describe('catalogue des événements sortants', () => {
     expect(roles.map({ guildId: 'g', userId: 'u', addedRoles: [], removedRoles: [], oldNickname: 'a', newNickname: 'b', isBoosting: false, timestamp: 0 } as never)).toBeNull();
   });
 
+  test("l'anniversaire ne transmet que la fête, jamais la date", () => {
+    const birthday = getOutgoingEvent('member.birthday')!;
+    expect(birthday.map({ guildId: 'g', userId: 'u', timestamp: 0 } as never)).toEqual({
+      userId: 'u',
+      celebratedAt: '1970-01-01T00:00:00.000Z',
+    });
+  });
+
   test("ne transmet pas le texte capté par l'automod", () => {
     const automod = getOutgoingEvent('automod.triggered')!;
     const data = automod.map({ guildId: 'g', userId: 'u', channelId: 'c', rule: 'r', matchedContent: 'secret', action: 'DELETE', timestamp: 0 } as never);
