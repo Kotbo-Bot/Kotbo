@@ -64,12 +64,10 @@ for (const suffixe of ['.ts', '.js']) {
     completeModuleMock(dbSource, { default: prismaMock, prisma: prismaMock, prismaRead: prismaMock }));
 }
 
-const { activatedGuilds } = await import('../../utils/activation.js');
 const { acceptLinkInvite } = await import('../../services/features/channelLinkService.js');
 
 describe('acceptation d\'une invitation de pont', () => {
   test('deux acceptations simultanées d\'un même code n\'ouvrent qu\'un pont', async () => {
-    activatedGuilds.add(INVITANT.guildId);
     const client = { guilds: { cache: new Map() } } as unknown as Client;
     const accepter = (guildId: string) =>
       acceptLinkInvite({ code: 'CODE', targetGuildId: guildId, targetChannelId: guildId, updateTopic: false, client });

@@ -2,7 +2,6 @@ import { Guild } from 'discord.js';
 import cron from 'node-cron';
 import prisma from '../../utils/db.js';
 import { createBackup, BackupOptions } from './backupService.js';
-import { isGuildActivated } from '../../utils/activation.js';
 
 // Configuration du backup automatique
 const AUTO_BACKUP_ENABLED = true; // Activé pour les serveurs Discord
@@ -18,7 +17,6 @@ const backupTasks = new Map<string, cron.ScheduledTask>();
  */
 export async function initializeAutoBackup(guild: Guild): Promise<void> {
   if (!AUTO_BACKUP_ENABLED) return;
-  if (!isGuildActivated(guild.id)) return;
 
   const guildId = guild.id;
 

@@ -12,7 +12,7 @@ import {
 import pLimit from 'p-limit';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
-import { isGuildActivated, activateGuild } from '../../../utils/activation.js';
+import { redeemActivationCode } from '../../../utils/activation.js';
 import { isOnboardingBacktrack, normalizeHomeTodoPrefs } from '@kotbo/contracts';
 import {
   trackAcquisitionStep,
@@ -231,11 +231,6 @@ export function createGeneralRouter(client: Client) {
         select: { id: true, updatedAt: true }
       });
 
-      const isGlobalAdmin = await resolveAdminAccess(client, user.userId);
-      const visibleGuilds = guilds
-        .map((guild) => ({ guild, activated: isGuildActivated(guild.id) }))
-        .filter(({ activated }) => activated || isGlobalAdmin);
-
       // Cette route est le chemin critique de l'ecran de connexion : elle
       // s'executait en serie alors que `resolveDashboardAccess` fait un
       // `members.fetch()` Discord par serveur. Sur un compte present dans
@@ -245,7 +240,7 @@ export function createGeneralRouter(client: Client) {
       // requetes que de serveurs a l'API Discord.
       const limit = pLimit(10);
       const resolved = await Promise.all(
-        visibleGuilds.map(({ guild, activated }) =>
+        guilds.map((guild) =>
           limit(async () => {
             // Un serveur indisponible côté Discord ne doit pas faire tomber toute la liste.
             const access = await resolveDashboardAccess(client, guild.id, user.userId).catch((err) => {
@@ -259,7 +254,6 @@ export function createGeneralRouter(client: Client) {
               name: getGuildName(client, guild.id),
               updatedAt: guild.updatedAt.toISOString(),
               accessLevel: (access.level === 'admin' ? 'admin' : 'moderator') as 'admin' | 'moderator',
-              activated,
             };
           })
         )
@@ -682,7 +676,13 @@ export function createGuildGeneralRouter(client: Client) {
         return send(c, { error: "Ce code d'activation a déjà été utilisé ou est désactivé." }, 400);
       }
 
-      await activateGuild(guildId, rawCode);
+      const redeemed = await redeemActivationCode(guildId, rawCode);
+      if (redeemed.expiresAt && redeemed.durationMinutes) {
+        const { announceTrialStart } = await import('../../../services/system/accessService.js');
+        await announceTrialStart(client, guildId, redeemed.expiresAt, redeemed.durationMinutes).catch((err) =>
+          logger.warn('GeneralAPI', `Essai non annoncé sur ${guildId} :`, err),
+        );
+      }
       return send(c, { ok: true, message: 'Le serveur a été activé avec succès.' });
     } catch (err) {
       logger.error('GeneralAPI', `Error activating guild ${guildId}:`, err);

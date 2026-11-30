@@ -14,7 +14,6 @@ import type {
 import { fetchGuildState, fetchApprenticeProgress } from '../api';
 import { authStore } from './auth.svelte';
 
-import { isDashboardApiError } from '../api';
 /**
  * Valeurs de repli des blocs structures, partagees entre l'etat initial et la
  * relecture. Les avoir en double laissait l'un des deux deriver, et un bloc
@@ -44,16 +43,6 @@ function createDefaultAnalytics() {
     totalAutomations: 0,
     healthStatus: 100,
   };
-}
-
-/**
- * Le serveur repond 403 parce qu'il n'est pas active, et non parce que le
- * compte n'y a pas droit. La distinction vient du corps de la reponse, que
- * DashboardApiError conserve dans `data`.
- */
-function needsActivation(err: unknown): boolean {
-  if (!isDashboardApiError(err)) return false;
-  return (err.data as { needsActivation?: unknown } | null)?.needsActivation === true;
 }
 
 class DashboardStore {
@@ -450,11 +439,7 @@ class DashboardStore {
       if (err?.status === 404) {
         this.state.error = m.dsx_bot_missing();
       } else if (err?.status === 403) {
-        if (needsActivation(err)) {
-          this.state.error = "activation_requise";
-        } else {
-          this.state.error = m.dsx_forbidden();
-        }
+        this.state.error = m.dsx_forbidden();
       } else if (err?.status === 500) {
         this.state.error = m.dsx_internal();
       } else {

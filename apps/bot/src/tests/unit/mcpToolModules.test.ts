@@ -50,6 +50,8 @@ describe('module d\'un outil MCP', () => {
     ['get_member_reputation', 'reputation'],
     ['adjust_reputation', 'reputation'],
     ['get_starboard', 'starboard'],
+    ['get_birthdays', 'birthdays'],
+    ['update_birthday_config', 'birthdays'],
     ['remove_starboard_message', 'starboard'],
     ['restore_starboard_message', 'starboard'],
     ['create_giveway', 'giveaways'],

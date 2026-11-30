@@ -10,7 +10,6 @@ import type { Client, Guild, GuildMember } from 'discord.js';
 import { boostMonths, boostTierFor } from '@kotbo/contracts';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { isGuildActivated } from '../../utils/activation.js';
 import { memberProfileIdentity } from '../moderation/memberIdentityService.js';
 import { notify } from '../notifications/notifyService.js';
 
@@ -132,7 +131,6 @@ export async function notifyTierDrop(guild: Guild, fromTier: number, toTier: num
 export async function runBoostSnapshots(client: Client): Promise<void> {
   const dateKey = new Date().toISOString().slice(0, 10);
   for (const guild of client.guilds.cache.values()) {
-    if (!isGuildActivated(guild.id)) continue;
     try {
       await reconcileGuildBoosts(guild);
       const boosterCount = await prisma.memberProfile.count({

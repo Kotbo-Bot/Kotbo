@@ -27,6 +27,7 @@ export type {
   SuggestionThresholdReachedEvent,
   TicketCreatedEvent,
   LevelUpEvent,
+  MemberBirthdayEvent,
   ThreadCreateEvent,
   ChannelCreateEvent,
   ChannelDeleteEvent,
@@ -49,8 +50,6 @@ export type {
   CompleteVerificationResult,
 } from './services/verification.service.js';
 
-export { ActivationService } from './services/activation.service.js';
-export type { ActivateGuildResult } from './services/activation.service.js';
 
 export { DataRetentionService } from './services/dataRetention.service.js';
 export type { RetentionConfig } from './services/dataRetention.service.js';

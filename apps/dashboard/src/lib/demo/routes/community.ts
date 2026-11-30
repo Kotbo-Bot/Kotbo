@@ -7,8 +7,8 @@
  */
 import { route } from '../backend';
 import { demoDb } from '../db';
-import { STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart } from '@kotbo/shared';
-import { DAY, PEOPLE, ago, channelByName } from '../fixtures';
+import { DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type BirthdaySettings } from '@kotbo/shared';
+import { DAY, PEOPLE, ROLES, ago, channelByName } from '../fixtures';
 
 const members = () => PEOPLE.filter((p) => !p.bot);
 const byXp = () => [...members()].sort((a, b) => b.xp - a.xp);
@@ -569,10 +569,11 @@ export function registerCommunityRoutes(): void {
   });
 
   // Anniversaires : quelques dates dans les jours qui viennent, pour que la liste se voie.
-  const birthdayConfig: { channelId: string | null; roleId: string | null; message: string | null } = {
+  const birthdayConfig: BirthdaySettings = {
+    ...DEFAULT_BIRTHDAY_SETTINGS,
     channelId: channelByName('général').id,
-    roleId: null,
-    message: null,
+    announceHour: 9,
+    extraMessages: [],
   };
 
   route('GET', '/api/dashboard/guilds/:guildId/birthdays', () => {
@@ -587,13 +588,41 @@ export function registerCommunityRoutes(): void {
         avatarUrl: null,
       };
     });
-    return { config: { ...birthdayConfig }, roleManageable: null, total: 37, upcoming };
+    const months = [5, 4, 3, 2, 1, 0].map((back) => {
+      const date = new Date();
+      date.setUTCDate(1);
+      date.setUTCMonth(date.getUTCMonth() - back);
+      return date.toISOString().slice(0, 7);
+    });
+    return {
+      config: { ...birthdayConfig },
+      roleManageable: null,
+      total: 37,
+      memberCount: 412,
+      stats: { signups: months.map((month, i) => ({ month, count: [3, 5, 4, 9, 7, 9][i] })), visible: 21 },
+      upcoming,
+    };
   });
 
   route('PATCH', '/api/dashboard/guilds/:guildId/birthdays/config', ({ body }) => {
-    for (const key of ['channelId', 'roleId', 'message'] as const) {
-      if (body && key in body) birthdayConfig[key] = body[key] ?? null;
+    for (const key of Object.keys(DEFAULT_BIRTHDAY_SETTINGS) as Array<keyof BirthdaySettings>) {
+      if (body && key in body) Object.assign(birthdayConfig, { [key]: structuredClone(body[key]) });
     }
     return { config: { ...birthdayConfig }, roleManageable: null };
+  });
+
+  // Rien ne part sur Discord en démo : l'essai et le message d'inscription répondent comme le bot.
+  route('POST', '/api/dashboard/guilds/:guildId/birthdays/test', () => ({ ok: true }));
+  route('POST', '/api/dashboard/guilds/:guildId/birthdays/panel', () => ({ ok: true }));
+
+  // Le rôle créé rejoint la liste de la démo : le sélecteur le retrouve après rafraîchissement.
+  route('POST', '/api/dashboard/guilds/:guildId/birthdays/role', () => {
+    const id = '900000000000000241';
+    if (!ROLES.some((r) => r.id === id)) {
+      ROLES.push({ id, name: 'Anniversaire', color: '#f47fff', position: 1, permissions: [], mention: `<@&${id}>`, managed: false });
+    }
+    const created = birthdayConfig.roleId !== id;
+    birthdayConfig.roleId = id;
+    return { config: { ...birthdayConfig }, roleManageable: true, created };
   });
 }

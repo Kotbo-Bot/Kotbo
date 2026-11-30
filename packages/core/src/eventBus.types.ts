@@ -404,6 +404,13 @@ export interface LevelUpEvent {
   timestamp: number;
 }
 
+/** Anniversaire fêté : publié une fois par membre et par an, à l'heure de l'annonce. */
+export interface MemberBirthdayEvent {
+  guildId: string;
+  userId: string;
+  timestamp: number;
+}
+
 // ── Role Events ─────────────────────────────────────────────────
 export interface RoleCreateEvent {
   guildId: string;
@@ -616,6 +623,7 @@ export interface KotboEventMap {
   'ticket:closed': TicketClosedEvent;
   'ticket:rated': TicketRatedEvent;
   'level:up': LevelUpEvent;
+  'member:birthday': MemberBirthdayEvent;
   'thread:create': ThreadCreateEvent;
   'channel:create': ChannelCreateEvent;
   'channel:delete': ChannelDeleteEvent;

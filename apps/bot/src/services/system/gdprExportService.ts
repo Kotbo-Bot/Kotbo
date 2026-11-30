@@ -230,6 +230,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'engagement', key: 'eventParticipant', label: 'Participations aux événements', model: 'eventParticipant', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'questProgress', label: 'Progression des quêtes', model: 'questProgress', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'memberBirthday', label: 'Anniversaires', model: 'memberBirthday', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'engagement', key: 'birthdayWish', label: 'Vœux d\'anniversaire', model: 'birthdayWish', where: ({ discordId }) => ({ wisherId: discordId }) },
   { category: 'engagement', key: 'memberInvite', label: 'Invitations (membre)', model: 'memberInvite', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { inviterId: discordId }] }) },
   { category: 'engagement', key: 'guildInvite', label: 'Invitations créées', model: 'guildInvite', where: ({ discordId }) => ({ inviterId: discordId }) },
   { category: 'engagement', key: 'feedSubscriber', label: 'Abonnements aux flux', model: 'feedSubscriber', where: ({ discordId }) => ({ userId: discordId }) },

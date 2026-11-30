@@ -15,6 +15,33 @@ model BirthdayConfig {
   /// Message d'annonce, avec les placeholders habituels ({user}, {serveur}...).
   /// Vide : le message par défaut, dans la langue du serveur.
   message   String?
+  /// Variantes tirées au sort avec `message`.
+  extraMessages String[] @default([])
+  /// Message quand plusieurs membres sont fêtés le même jour, avec {users}.
+  groupMessage  String?
+  /// Heure locale du serveur (0 à 23) à laquelle part l'annonce.
+  announceHour  Int      @default(0)
+  embedEnabled  Boolean  @default(false)
+  embedColor    String?
+  imageUrl      String?
+  /// Bouton « Souhaiter un bon anniversaire » sous l'annonce.
+  wishButton    Boolean  @default(true)
+
+  /// Salon du staff prévenu la veille, et dernier jour prévenu (AAAA-MM-JJ,
+  /// heure locale) pour ne prévenir qu'une fois.
+  reminderChannelId String?
+  lastReminderOn    String?
+
+  /// Calendrier du mois, limité aux membres qui l'ont accepté. `calendarKey`
+  /// (AAAA-MM) dit quel mois le message affiche ; vidé dès qu'une date ou un
+  /// accord change, il fait réécrire le message au balayage suivant.
+  calendarChannelId String?
+  calendarMessageId String?
+  calendarKey       String?
+
+  /// Cadeau versé le jour de l'anniversaire, si l'économie ou le leveling tournent.
+  giftCoins Int @default(0)
+  giftXp    Int @default(0)
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
@@ -37,6 +64,10 @@ model MemberBirthday {
   /// double fête, et survit à un changement de date : la fête reste annuelle.
   lastCelebratedYear Int?
 
+  /// Le membre accepte d'apparaître dans le calendrier du serveur et sur son
+  /// site. Sans cet accord, sa date n'est montrée qu'à lui et au staff.
+  showInCalendar Boolean @default(false)
+
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
@@ -45,4 +76,33 @@ model MemberBirthday {
   @@unique([guildId, userId])
   @@index([month, day])
   @@map("member_birthdays")
+}
+
+/// Annonce postée, gardée une semaine pour compter les vœux de son bouton.
+model BirthdayAnnouncement {
+  messageId String   @id
+  guildId   String
+  /// Membres fêtés par ce message : ils ne peuvent pas se souhaiter eux-mêmes.
+  userIds   String[]
+
+  guild  Guild          @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  wishes BirthdayWish[]
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("birthday_announcements")
+}
+
+model BirthdayWish {
+  id        String @id @default(cuid())
+  messageId String
+  wisherId  String
+
+  announcement BirthdayAnnouncement @relation(fields: [messageId], references: [messageId], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, wisherId])
+  @@map("birthday_wishes")
 }

@@ -19,8 +19,6 @@
     fetchAdminGuilds,
     fetchAdminGuildInvite,
     leaveAdminGuild,
-    deactivateAdminGuild,
-    activateAdminGuildAuto,
     rescanAdminGuildStats,
     resyncAdminGuildData,
     reconcileStaffServers,
@@ -45,7 +43,6 @@
     icon: string | null;
     memberCount: number;
     joinedAt: string;
-    activated: boolean;
     activationCode: string | null;
     plan: AdminPlanKey;
     serverTemplateAppliedAt: string | null;
@@ -182,7 +179,6 @@
   }
 
   // ── Dérivés ───────────────────────────────────────────────────────────────
-  const activatedCount = $derived(guilds.filter((g) => g.activated).length);
   const syncingCount = $derived(guilds.filter((g) => isSyncing(g)).length);
   const failedCount = $derived(guilds.filter((g) => hasFailure(g)).length);
 
@@ -209,9 +205,7 @@
       (guild.plan && guild.plan.toLowerCase().includes(needle)),
     );
 
-    if (statusFilter === 'ACTIVATED') rows = rows.filter((g) => g.activated);
-    else if (statusFilter === 'INACTIVE') rows = rows.filter((g) => !g.activated);
-    else if (statusFilter === 'SYNCING') rows = rows.filter(isSyncing);
+    if (statusFilter === 'SYNCING') rows = rows.filter(isSyncing);
     else if (statusFilter === 'FAILED') rows = rows.filter(hasFailure);
 
     const direction = sortDir === 'asc' ? 1 : -1;
@@ -221,7 +215,6 @@
         case 'plan': return (a.plan ?? 'FREE').localeCompare(b.plan ?? 'FREE') * direction;
         case 'joinedAt': return (new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime()) * direction;
         case 'shardId': return (a.shardId - b.shardId) * direction;
-        case 'activated': return (Number(a.activated) - Number(b.activated)) * direction;
         case 'storage': return (storageOf(a) - storageOf(b)) * direction;
         default: return (a.memberCount - b.memberCount) * direction;
       }
@@ -276,24 +269,6 @@
     }
   }
 
-  async function handleActivate(guild: AdminGuild) {
-    if (!(await confirmDialog.ask({ title: `Activer « ${guild.name} » ?`, confirmLabel: 'Activer' }))) return;
-    await run(guild.id, async () => {
-      const res = await activateAdminGuildAuto(guild.id);
-      return { message: `Serveur activé - code ${res.code}` };
-    });
-  }
-
-  async function handleDeactivate(guild: AdminGuild) {
-    if (!(await confirmDialog.ask({
-      title: `Désactiver « ${guild.name} » ?`,
-      description: 'Le serveur repasse aux fonctions de base jusqu’à une nouvelle activation.',
-      confirmLabel: 'Désactiver',
-      variant: 'warning',
-    }))) return;
-    await run(guild.id, () => deactivateAdminGuild(guild.id), 'Serveur désactivé');
-  }
-
   async function handleResync(guild: AdminGuild) {
     if (!(await confirmDialog.ask({
       title: `Synchroniser toutes les données de « ${guild.name} » ?`,
@@ -328,7 +303,7 @@
     reconciling = true;
     try {
       const res = await reconcileStaffServers();
-      toast.success(m.asrv_staff_synced({ checked: res.checked, activated: res.activated, deactivated: res.deactivated }));
+      toast.success(m.asrv_staff_synced({ checked: res.checked, inherited: res.inherited, released: res.released }));
       await refreshGuilds();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : m.an_error_generic());
@@ -409,7 +384,7 @@
   const columns: AdminTableColumn[] = [
     { key: 'name', label: 'Serveur', sortKey: 'name' },
     { key: 'plan', label: 'Offre', sortKey: 'plan', width: 'w-28' },
-    { key: 'status', label: 'État', sortKey: 'activated', width: 'w-44' },
+    { key: 'status', label: 'État', width: 'w-44' },
     { key: 'members', label: 'Membres', sortKey: 'memberCount', align: 'right', width: 'w-28' },
     { key: 'storage', label: 'Stockage', sortKey: 'storage', align: 'right', width: 'w-28', hideBelow: 'md' },
     { key: 'shard', label: 'Shard', sortKey: 'shardId', align: 'right', width: 'w-20', hideBelow: 'md' },
@@ -420,7 +395,7 @@
 
 <AdminShell
   title="Serveurs"
-  description="Inventaire des serveurs où Kotbo est présent, avec leur état d’activation et l’avancement des synchronisations."
+  description="Inventaire des serveurs où Kotbo est présent, avec l’avancement des synchronisations."
 >
   {#snippet actions()}
     <button
@@ -445,16 +420,8 @@
     </div>
   {/if}
 
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
     <AdminStat label="Serveurs" value={formatNumber(guilds.length)} icon="Server" tone="primary" {loading} />
-    <AdminStat
-      label="Activés"
-      value={formatNumber(activatedCount)}
-      hint={guilds.length > 0 ? `${Math.round((activatedCount / guilds.length) * 100)}% du parc` : ''}
-      icon="CheckCircle"
-      tone="success"
-      {loading}
-    />
     <AdminStat
       label="Synchronisations"
       value={formatNumber(syncingCount)}
@@ -478,8 +445,6 @@
     placeholder="Rechercher par nom ou ID…"
     filters={[
       { value: 'ALL', label: 'Tous', count: guilds.length },
-      { value: 'ACTIVATED', label: 'Activés', count: activatedCount },
-      { value: 'INACTIVE', label: 'Non activés', count: guilds.length - activatedCount },
       { value: 'SYNCING', label: 'En synchro', count: syncingCount },
       { value: 'FAILED', label: 'En échec', count: failedCount },
     ]}
@@ -524,11 +489,6 @@
 
         <td class="px-4 py-3">
           <div class="flex flex-col gap-1 items-start">
-            <AdminBadge
-              label={guild.activated ? 'Activé' : 'Non activé'}
-              tone={guild.activated ? 'success' : 'neutral'}
-              dot
-            />
             {#if progress}
               <div class="w-full max-w-36">
                 <div class="h-1 rounded-full bg-on-surface/10 overflow-hidden">
@@ -601,7 +561,6 @@
         </div>
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <AdminBadge label={guild.activated ? 'Activé' : 'Non activé'} tone={guild.activated ? 'success' : 'neutral'} dot />
             <AdminBadge label="Offre {guild.plan ?? 'FREE'}" tone={planTone(guild.plan)} />
             <AdminBadge label="Shard #{guild.shardId}" tone="neutral" size="sm" />
           </div>
@@ -673,9 +632,9 @@
         </div>
       </div>
 
-      <!-- Activation -->
+      <!-- Offre -->
       <div class="rounded-xl border border-outline-variant/25 bg-surface-container-low/40 p-3.5 space-y-2">
-        <p class="text-xs font-semibold text-on-surface-variant">Offre et activation</p>
+        <p class="text-xs font-semibold text-on-surface-variant">Offre et mise en place</p>
         <div class="flex items-center justify-between gap-3">
           <span class="text-body-sm text-on-surface-variant">Offre</span>
           <AdminBadge size="sm" tone={planTone(guild.plan)} label={guild.plan ?? 'FREE'} />
@@ -750,28 +709,6 @@
           >
             <Papicon icon="SkipForward" size={14} />
             Passer le parcours de configuration
-          </button>
-        {/if}
-
-        {#if guild.activated}
-          <button
-            type="button"
-            onclick={() => handleDeactivate(guild)}
-            disabled={busy}
-            class="w-full h-10 rounded-xl bg-warning/12 text-on-warning-container border border-warning/25 hover:bg-warning/18 text-body-sm font-semibold transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
-          >
-            <Papicon icon="Ban" size={14} />
-            Désactiver le serveur
-          </button>
-        {:else}
-          <button
-            type="button"
-            onclick={() => handleActivate(guild)}
-            disabled={busy}
-            class="w-full h-10 rounded-xl bg-success/12 text-on-success-container border border-success/25 hover:bg-success/18 text-body-sm font-semibold transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
-          >
-            <Papicon icon="Key" size={14} />
-            Activer automatiquement
           </button>
         {/if}
 

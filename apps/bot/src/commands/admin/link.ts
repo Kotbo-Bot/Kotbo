@@ -17,15 +17,12 @@ import {
   getGroup,
   inspectRelayPermissions,
   listGroupsForGuild,
-  needsMessageMapping,
   removeGroup,
   removeGroupMember,
   updateGroupConfig,
   type LinkGroup,
   type LinkMemberMode,
 } from '../../services/features/channelLinkService.js';
-import { isGuildActivated } from '../../utils/activation.js';
-import { isLinkGuestGuild } from '../../services/features/channelLinkGuestService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../../services/analytics/inviteService.js';
 
 const MODE_KEYS: Record<LinkMemberMode, PlainMessageKey> = {
@@ -133,17 +130,6 @@ const data = localized(new SlashCommandBuilder(), 'lnk')
       .addBooleanOption((opt) => localized(opt, 'lnk_opt_auto_topic')),
   );
 
-/**
- * Sous-commandes accessibles à un serveur sans code d'activation.
- *
- * `/link` franchit la garde d'activation (voir `GATE_EXEMPT_COMMANDS` dans
- * index.ts) pour qu'un serveur invité puisse rejoindre un pont sans code, puis
- * le consulter et le quitter. Il ne gagne pas pour autant le droit d'ouvrir des
- * ponts pour son propre compte : `invite`, `channels`, `direct` et `add`
- * restent réservés aux serveurs disposant d'une licence.
- */
-const SUBCOMMANDS_WITHOUT_ACTIVATION = new Set(['accept', 'list', 'remove', 'leave', 'status']);
-
 function readMode(value: string | null, fallback: LinkMemberMode = 'BOTH'): LinkMemberMode {
   return value === 'SEND_ONLY' || value === 'RECEIVE_ONLY' || value === 'BOTH' ? value : fallback;
 }
@@ -225,17 +211,6 @@ async function execute(interaction: ChatInputCommandInteraction) {
   const sub = interaction.options.getSubcommand();
   await interaction.deferReply({ ephemeral: true });
   const locale = await getEffectiveLocale(interaction);
-
-  if (
-    interaction.guildId &&
-    !isGuildActivated(interaction.guildId) &&
-    !SUBCOMMANDS_WITHOUT_ACTIVATION.has(sub)
-  ) {
-    await interaction.editReply({
-      embeds: [errorEmbed(m.lnk_not_activated_title({}, { locale }), m.lnk_not_activated_desc({}, { locale }))],
-    });
-    return;
-  }
 
   switch (sub) {
     case 'invite':
@@ -364,12 +339,6 @@ async function handleAccept(interaction: ChatInputCommandInteraction, locale: Bo
     '',
     m.lnk_bridge_id({ id: result.group.id }, { locale }),
   ];
-
-  // Ce serveur n'a pas de code : le préciser franchement évite qu'on croie
-  // avoir activé Kotbo en entier en rejoignant un pont.
-  if (!isGuildActivated(interaction.guildId!)) {
-    lines.push('', m.lnk_accept_guest({}, { locale }), m.lnk_accept_guest_detail({}, { locale }));
-  }
 
   await interaction.editReply({
     embeds: [successEmbed(
@@ -573,61 +542,15 @@ async function handleList(interaction: ChatInputCommandInteraction, locale: BotL
   await interaction.editReply({ embeds: [embed] });
 }
 
-/**
- * Rend lisible, pour un administrateur du serveur relié, ce que le bot fait
- * réellement chez lui. La question posée par les communautés attachées à leur
- * vie privée n'est pas « quelles options ai-je cochées » mais « qu'est-ce qui
- * est écrit quelque part » : c'est donc à cela que cet écran répond.
- */
 async function handleStatus(interaction: ChatInputCommandInteraction, locale: BotLocale) {
-  const guildId = interaction.guildId!;
-  const activated = isGuildActivated(guildId);
-  const groups = await listGroupsForGuild(guildId);
+  const groups = await listGroupsForGuild(interaction.guildId!);
   const activeGroups = groups.filter((g) => g.enabled);
 
-  if (activated) {
-    const embed = new EmbedBuilder()
-      .setColor(COLORS.info)
-      .setTitle(m.lnk_status_activated_title({}, { locale }))
-      .setDescription(m.lnk_status_activated_desc({ active: activeGroups.length, total: groups.length }, { locale }))
-      .setTimestamp();
-    await interaction.editReply({ embeds: [embed] });
-    return;
-  }
-
-  if (!isLinkGuestGuild(guildId)) {
-    const embed = new EmbedBuilder()
-      .setColor(COLORS.warning)
-      .setTitle(m.lnk_status_idle_title({}, { locale }))
-      .setDescription(m.lnk_status_idle_desc({}, { locale }))
-      .setTimestamp();
-    await interaction.editReply({ embeds: [embed] });
-    return;
-  }
-
-  const storesMapping = activeGroups.some((g) => needsMessageMapping(g));
-  const bridged = activeGroups.map((group) => describeMembers(group, interaction, locale)).join('\n');
-
   const embed = new EmbedBuilder()
-    .setColor(COLORS.success)
-    .setTitle(m.lnk_status_guest_title({}, { locale }))
-    .setDescription(
-      clampDescription(
-        m.lnk_status_guest_desc({ bridged: bridged || m.lnk_status_no_active({}, { locale }) }, { locale }),
-        locale,
-      ),
-    )
-    .addFields(
-      { name: m.lnk_status_does_title({}, { locale }), value: m.lnk_status_does({}, { locale }) },
-      { name: m.lnk_status_doesnt_title({}, { locale }), value: m.lnk_status_doesnt({}, { locale }) },
-      {
-        name: m.lnk_status_stored_title({}, { locale }),
-        value: storesMapping ? m.lnk_status_stored_mapping({}, { locale }) : m.lnk_status_stored_nothing({}, { locale }),
-      },
-      { name: m.lnk_status_stop_title({}, { locale }), value: m.lnk_status_stop({}, { locale }) },
-    )
+    .setColor(COLORS.info)
+    .setTitle(m.lnk_status_activated_title({}, { locale }))
+    .setDescription(m.lnk_status_activated_desc({ active: activeGroups.length, total: groups.length }, { locale }))
     .setTimestamp();
-
   await interaction.editReply({ embeds: [embed] });
 }
 

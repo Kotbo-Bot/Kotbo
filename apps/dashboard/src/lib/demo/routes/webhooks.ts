@@ -13,6 +13,7 @@ const EVENTS: Array<[string, 'members' | 'moderation' | 'tickets' | 'community' 
   ['member.left', 'members', 'Un membre quitte le serveur (départ, exclusion ou bannissement).'],
   ['member.roles_updated', 'members', 'Des rôles sont ajoutés ou retirés à un membre.'],
   ['member.level_up', 'members', 'Un membre passe un niveau.'],
+  ['member.birthday', 'members', "C'est l'anniversaire d'un membre (module Anniversaires). Seule la fête est transmise, jamais la date."],
   ['sanction.applied', 'moderation', 'Une sanction est appliquée (avertissement, exclusion, bannissement…).'],
   ['sanction.revoked', 'moderation', 'Une sanction est levée (débannissement, fin de mise en sourdine…).'],
   ['automod.triggered', 'moderation', "Une règle d'automodération s'est déclenchée. Le texte capté n'est pas transmis."],

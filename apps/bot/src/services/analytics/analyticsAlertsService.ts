@@ -21,7 +21,6 @@ import prisma, { prismaRead } from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { isGuildActivated } from '../../utils/activation.js';
 import { isAnalyticsCollectionEnabled } from './analyticsConsent.js';
 import { peekChannelCount, isLiveWindowWarm } from './analyticsLiveService.js';
 
@@ -296,7 +295,7 @@ export async function runAnalyticsAlerts(client: Client, now = Date.now()): Prom
     const periodKey = periodKeyOf(window, metric, now);
     if (rule.lastPeriodKey === periodKey) continue;
     try {
-      if (!isGuildActivated(rule.guildId) || !(await isAnalyticsCollectionEnabled(rule.guildId))) continue;
+      if (!(await isAnalyticsCollectionEnabled(rule.guildId))) continue;
       const reading = await readMetric(client, rule, now);
       if (reading === undefined) continue;
       await prisma.analyticsAlertRule.update({ where: { id: rule.id }, data: { lastPeriodKey: periodKey } });

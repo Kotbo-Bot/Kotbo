@@ -15,7 +15,7 @@
  * par un « Attendre ») et celle de la reprise qui suit l'attente.
  *
  * Préfixe `zz-` : ce fichier remplace `utils/db`, `utils/cache`,
- * `utils/activation` et `services/core/moduleGate` pour tout le process
+ * `services/core/moduleGate` pour tout le process
  * (`mock.module` est global et n'est jamais annulé, même sous `--isolate`).
  * Chargé en dernier, il ne peut plus fausser les suites suivantes.
  */
@@ -117,11 +117,6 @@ for (const extension of ['ts', 'js']) {
     prismaRead: prismaMock,
   }));
   mock.module(path.resolve(import.meta.dir, `../../utils/cache.${extension}`), () => cacheMock);
-  mock.module(path.resolve(import.meta.dir, `../../utils/activation.${extension}`), () => ({
-    isGuildActivated: () => true,
-    activatedGuilds: new Set(['g1']),
-    loadActivatedGuilds: async () => undefined,
-  }));
   mock.module(path.resolve(import.meta.dir, `../../services/core/moduleGate.${extension}`), () => ({
     isModuleEnabled: async () => true,
   }));

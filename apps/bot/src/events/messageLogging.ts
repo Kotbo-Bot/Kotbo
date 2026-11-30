@@ -10,7 +10,6 @@ import type { Prisma } from '@prisma/client';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
 import { getCachedGuild } from '../utils/cache.js';
-import { isGuildActivated } from '../utils/activation.js';
 
 const LOGGABLE_CHANNEL_TYPES = new Set<number>([
   ChannelType.GuildText,
@@ -78,7 +77,6 @@ export async function flushPendingMessageLogs(): Promise<void> {
  * the resolved guild config, or null when logging should be skipped.
  */
 async function resolveLoggingConfig(guildId: string, channel: Message['channel']) {
-  if (!isGuildActivated(guildId)) return null;
   const guildConfig = await getCachedGuild(guildId);
   if (!guildConfig || !guildConfig.messageLoggingEnabled) return null;
   const ignored = (guildConfig.messageLoggingIgnoredChannels ?? []) as string[];

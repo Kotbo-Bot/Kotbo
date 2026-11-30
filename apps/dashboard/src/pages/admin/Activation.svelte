@@ -23,7 +23,6 @@
     accessType: 'PERMANENT' | 'TRIAL' | 'SUBSCRIPTION';
     durationMinutes: number | null;
     label: string | null;
-    guildActivated: boolean | null;
     accessExpiresAt: string | null;
     accessExpiredAt: string | null;
   }
@@ -152,7 +151,7 @@
   let statusFilter = $state('ALL');
 
   function codeStatus(item: ActivationCode): 'FREE' | 'USED' | 'OFF' {
-    if (item.usedByGuildId) return item.guildActivated === false || item.accessExpiredAt ? 'OFF' : 'USED';
+    if (item.usedByGuildId) return item.accessExpiredAt ? 'OFF' : 'USED';
     return item.isActive ? 'FREE' : 'OFF';
   }
 
@@ -309,12 +308,6 @@
           {#if item.usedByGuildId}
             <div class="flex items-center gap-2">
               <p class="text-body-sm font-semibold text-on-surface">{item.guildName || 'Serveur inconnu'}</p>
-              {#if item.guildActivated === false}
-                <!-- Un essai révoqué à la main garde son code sans poser d'échéance :
-                     sans ce marqueur, la colonne Accès afficherait un décompte pour
-                     un serveur déjà coupé. -->
-                <AdminBadge size="sm" label="Coupé" tone="danger" />
-              {/if}
             </div>
             <p class="text-2xs text-on-surface-variant font-mono mt-0.5">{item.usedByGuildId}</p>
           {:else if item.isActive}

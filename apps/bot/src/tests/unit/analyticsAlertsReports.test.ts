@@ -21,7 +21,6 @@ mock.module(dbJsPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mock
 
 const { periodKeyOf, evaluateCondition, inCooldown, validateAlertRule, supportsWindow, runAnalyticsAlerts } = await import('../../services/analytics/analyticsAlertsService');
 const { liveMessage } = await import('../../services/analytics/analyticsLiveService');
-const { activatedGuilds } = await import('../../utils/activation');
 // La fenêtre temps réel compte son âge depuis le chargement de son module.
 const DEMARRAGE = Date.now();
 const { computeNextRun, reportRange, validateReportSchedule } = await import('../../services/analytics/analyticsReportService');
@@ -89,7 +88,6 @@ describe('alertes sur le rythme d’un salon', () => {
     send.mockClear();
     ruleUpdate.mockClear();
     eventCreate.mockClear();
-    activatedGuilds.add(GUILD);
   });
 
   test('un salon hors du top 6 est lu à son vrai débit', async () => {

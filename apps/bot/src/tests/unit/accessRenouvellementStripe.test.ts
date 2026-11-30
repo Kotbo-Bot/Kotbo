@@ -13,7 +13,6 @@ const JOUR_MIN = 24 * 60;
 
 type LigneGuild = {
   id: string;
-  activated: boolean;
   activatedViaStaffLink: boolean;
   accessType: string;
   accessExpiresAt: Date | null;
@@ -31,9 +30,9 @@ const ecritures: Array<Record<string, unknown>> = [];
 
 const fauxPrisma = {
   guild: {
-    // Même filtre que le cron : serveurs activés, échéance posée, pas encore expirés.
+    // Même filtre que le cron : échéance posée, pas encore expirés.
     findMany: mock(async () =>
-      ligne.activated && !ligne.activatedViaStaffLink && ligne.accessExpiresAt && !ligne.accessExpiredAt
+      !ligne.activatedViaStaffLink && ligne.accessExpiresAt && !ligne.accessExpiredAt
         ? [{ ...ligne }]
         : []),
     findUnique: mock(async () => ({ ...ligne })),
@@ -103,7 +102,6 @@ function serveur() {
 function abonnement(echeance: Date, stripe: Partial<Pick<LigneGuild, 'stripeSubscriptionStatus' | 'stripeCancelAtPeriodEnd' | 'accessRemindersSent'>> = {}): LigneGuild {
   return {
     id: GUILD_ID,
-    activated: true,
     activatedViaStaffLink: false,
     accessType: 'SUBSCRIPTION',
     accessExpiresAt: echeance,

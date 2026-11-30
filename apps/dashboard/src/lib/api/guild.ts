@@ -88,9 +88,7 @@ export async function fetchGuildState(
     const suffix = options.overview ? '?scope=overview' : '';
     const response = await authorizedFetch(`${BASE_URL}/guilds/${selectedGuildId}${suffix}`);
     if (!response.ok) {
-      // Le corps de la reponse d'echec est conserve dans `data` : c'est lui
-      // qui porte `needsActivation`, et l'appelant l'y lit. L'accrocher a la
-      // main sur l'objet Error obligeait a le relire en `any`.
+      // Le corps de la reponse d'echec est conserve dans `data`, pour l'appelant.
       let body: unknown = null;
       try {
         body = await response.clone().json();

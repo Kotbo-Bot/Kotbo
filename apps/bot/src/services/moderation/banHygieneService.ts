@@ -20,7 +20,6 @@ import {
 } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { isGuildActivated } from '../../utils/activation.js';
 import { queueAuditLog } from '../../utils/auditLogger.js';
 import { notifyMany } from '../notifications/notifyService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
@@ -165,7 +164,6 @@ export async function runBanHygieneScan(client: Client): Promise<void> {
   });
 
   for (const g of guilds) {
-    if (!isGuildActivated(g.id)) continue;
     try {
       const fresh = await scanGuildBans(client, g.id);
       if (fresh.length > 0) {

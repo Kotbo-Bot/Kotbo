@@ -10,7 +10,6 @@ let storedStatsConfig: Record<string, unknown> = {};
 const mockDb = {
   guild: {
     findUnique: mock(async () => ({
-      activated: true,
       statsConfig: storedStatsConfig,
     })),
     update: mock(async () => ({})),

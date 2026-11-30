@@ -7,7 +7,6 @@ import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { cache } from '../../../utils/cache.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
-import { isGuildActivated } from '../../../utils/activation.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import { checkActionAhead, createWorkflowEffects, toChannelValue, toMemberValue, toMessageValue, toRoleValue } from './effects.js';
 import { fixedEntityInputs } from './staticChecks.js';
@@ -717,6 +716,11 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnMemberBirthday': {
+      const member = await memberOf(payload.userId);
+      return member ? { member } : null;
+    }
+
     case 'OnLevelUp': {
       const member = await memberOf(payload.userId);
       return member ? { member, level: Number(payload.level ?? 0) } : null;
@@ -1077,7 +1081,6 @@ export async function dispatchEvent(
   busEvent: string,
   payload: Record<string, unknown>,
 ): Promise<void> {
-  if (!isGuildActivated(guildId)) return;
 
   // Sortie immédiate et sans requête pour l'immense majorité des événements,
   // qui n'intéressent aucun workflow du serveur.
@@ -1188,7 +1191,6 @@ export async function dispatchScheduledWorkflows(client: Client, now = new Date(
 
   for (const workflow of workflows) {
     try {
-      if (!isGuildActivated(workflow.guildId)) continue;
       if (!(await isModuleEnabled(workflow.guildId, 'workflows'))) continue;
       // Déjà parti cette minute d'après la copie qu'on vient de lire : inutile
       // d'aller jusqu'à la réservation, qui coûte une écriture.
@@ -1265,7 +1267,6 @@ export async function dispatchMemberDaysWorkflows(client: Client, now = new Date
 
   for (const workflow of workflows) {
     try {
-      if (!isGuildActivated(workflow.guildId)) continue;
       if (!(await isModuleEnabled(workflow.guildId, 'workflows'))) continue;
       const guild = client.guilds.cache.get(workflow.guildId);
       if (!guild || !isMemberDaysTrigger(workflow.triggerType)) continue;

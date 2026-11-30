@@ -9,7 +9,6 @@
 import type { Client, Guild } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { isGuildActivated } from '../../utils/activation.js';
 
 // Plafond de la passerelle Discord pour une recherche de membres par identifiant.
 const MEMBER_LOOKUP_CHUNK = 100;
@@ -108,7 +107,7 @@ export async function reconcileGuildMemberPresence(guild: Guild): Promise<Member
  * vus par le leur.
  */
 export async function reconcileAllMemberPresence(client: Client): Promise<void> {
-  const guilds = [...client.guilds.cache.values()].filter((guild) => isGuildActivated(guild.id));
+  const guilds = [...client.guilds.cache.values()];
 
   for (const guild of guilds) {
     try {

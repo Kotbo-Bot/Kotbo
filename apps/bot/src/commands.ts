@@ -1,6 +1,5 @@
 import type { AutocompleteInteraction, ChatInputCommandInteraction, MessageContextMenuCommandInteraction, UserContextMenuCommandInteraction } from 'discord.js';
 import { absentCommand } from './commands/admin/absent.js';
-import { activateCommand } from './commands/admin/activate.js';
 import { adminCommand } from './commands/admin/admin.js';
 import { casierCommand, casierContextCommand } from './commands/moderation/casier.js';
 import { configCommand } from './commands/admin/config.js';
@@ -146,7 +145,6 @@ export const commands: SlashCommandDefinition[] = [
   convoquerCommand,
   eventCommand,
   ctfCommand,
-  activateCommand,
   transcriptCommand,
   ticketCommand,
   sayCommand,
@@ -400,7 +398,6 @@ const COMMAND_DEPLOYMENT = new Map<ApplicationCommandDefinition, CommandDeployme
   // Amorçage : un serveur non activé ne reçoit aucune commande de guilde, il
   // lui faut donc une commande globale pour s'activer, et pour accepter le pont
   // d'un serveur déjà activé.
-  [activateCommand, 'global'],
   [linkCommand, 'global'],
 
   // Utilitaires sans serveur : répondent en message privé, où les commandes de

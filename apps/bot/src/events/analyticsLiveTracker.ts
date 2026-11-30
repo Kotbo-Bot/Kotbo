@@ -8,12 +8,11 @@
 
 import { Events, type Client, type GuildMember, type Message, type PartialGuildMember } from 'discord.js';
 import { logger } from '../utils/logger.js';
-import { isGuildActivated } from '../utils/activation.js';
 import { isAnalyticsCollectionEnabled } from '../services/analytics/analyticsConsent.js';
 import { liveJoin, liveLeave, liveMessage } from '../services/analytics/analyticsLiveService.js';
 
 async function collecting(guildId: string): Promise<boolean> {
-  return isGuildActivated(guildId) && (await isAnalyticsCollectionEnabled(guildId));
+  return isAnalyticsCollectionEnabled(guildId);
 }
 
 export function registerAnalyticsLiveTracker(client: Client): void {

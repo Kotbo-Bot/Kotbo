@@ -325,7 +325,7 @@
           {#each equipped as server (server.id)}
             <ListRow
               label={server.name}
-              description={server.activated ? (server.owner ? m.srv_owner() : m.srv_admin()) : m.srv_awaiting_activation()}
+              description={server.owner ? m.srv_owner() : m.srv_admin()}
               onclick={() => enterServer(server.id)}
             >
               {#snippet media()}{@render serverIcon(server)}{/snippet}

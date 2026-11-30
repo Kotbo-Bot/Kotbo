@@ -12,7 +12,6 @@
 
 import { Events, MessageReferenceType, type Client, type Message } from 'discord.js';
 import { logger } from '../utils/logger.js';
-import { isGuildActivated } from '../utils/activation.js';
 import { isAnalyticsCollectionEnabled } from '../services/analytics/analyticsConsent.js';
 import {
   queueInteraction,
@@ -24,7 +23,7 @@ import {
 async function handleMessage(message: Message): Promise<void> {
   const guild = message.guild;
   if (!guild || message.author.bot || message.system || message.webhookId) return;
-  if (!isGuildActivated(guild.id) || !(await isAnalyticsCollectionEnabled(guild.id))) return;
+  if (!(await isAnalyticsCollectionEnabled(guild.id))) return;
 
   const channel = message.channel;
   const statsChannelId = channel.isThread() && channel.parentId ? channel.parentId : message.channelId;

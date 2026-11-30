@@ -50,7 +50,6 @@ export class DataRetentionService {
 
   async runRetentionAllGuilds(): Promise<number> {
     const guilds = await this.db.guild.findMany({
-      where: { activated: true },
       select: { id: true },
     });
 

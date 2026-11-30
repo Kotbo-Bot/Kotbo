@@ -117,12 +117,7 @@ import { registerModerationBusSubscribers } from './modules/moderation.module.js
 import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
 import { registerWellbeingWatch } from './events/wellbeingWatch.js';
 import { registerTicketsBusSubscribers } from './modules/tickets.module.js';
-import { loadActivatedGuilds, isGuildActivated, activateGuildSelfServe } from './utils/activation.js';
-import {
-  dispatchLinkGuestEvent,
-  isLinkGuestGuild,
-  loadLinkGuestGuilds,
-} from './services/features/channelLinkGuestService.js';
+import { ensureGuildRows, registerGuildArrival } from './utils/activation.js';
 import { resolveEventGuildId } from './utils/eventGuild.js';
 import { initializeAutoBackupForAllGuilds, initializeAutoBackup, stopAutoBackup } from './services/system/autoBackupService.js';
 import {
@@ -207,7 +202,7 @@ const client = new Client({
 setClient(client);
 
 // ==========================================================
-// Guild Activation Central Event Interceptor Gate
+// Intercepteur central des événements
 // ==========================================================
 const PASSTHROUGH_EVENTS = new Set<string | symbol>([
   Events.ClientReady,
@@ -219,15 +214,6 @@ const PASSTHROUGH_EVENTS = new Set<string | symbol>([
   // membres au lieu de bloquer un traitement métier.
   Events.GuildMembersChunk,
 ]);
-const OWNER_ID = process.env.DISCORD_CLIENT_OWNER_ID;
-
-// `/activate` doit franchir la garde, sinon un serveur non activé n'aurait aucun
-// moyen de s'activer. `/link` pour la même raison : un serveur invité en mode
-// liaison seule n'a pas de code et doit pouvoir accepter (puis gérer, puis
-// rompre) le pont qui le relie au serveur activé. La commande applique
-// elle-même ses propres restrictions dans ce cas.
-const GATE_EXEMPT_COMMANDS = new Set(['activate', 'link']);
-
 // Avant la connexion : aucun événement ne doit passer avant de savoir qui sert quoi.
 await startGuildOwnershipSync();
 
@@ -241,63 +227,14 @@ client.emit = function (eventName: string | symbol, ...args: unknown[]) {
   // accueil...). Les interactions passent pour recevoir le message de blocage.
   if (!shouldDeliverEvent(eventName, isInstanceBlocked())) return false;
 
-  // Les evenements Discord transportent des objets heterogenes : la resolution
-  // balaye tous les arguments, la guilde n'etant pas toujours portee par le
-  // premier (`GuildAuditLogEntryCreate` emet `(entry, guild)`).
-  type InteractionBearing = {
-    // Presents sur les interactions uniquement.
-    commandName?: unknown;
-    user?: { id?: unknown } | null;
-    author?: { id?: unknown } | null;
-  };
-
-  const arg = args[0] as InteractionBearing | null | undefined;
+  const arg = args[0];
   if (!arg || typeof arg !== 'object') {
     return originalEmit.call(client, eventName, ...args);
   }
 
-  let isExemptCommand = false;
-  let isOwnerInteraction = false;
-
-  const guildId = resolveEventGuildId(args);
-
-  if (guildId) {
-    // On se contente de `commandName`, porté par les seules interactions de
-    // commande : dépendre d'une méthode de discord.js avait fait échouer cette
-    // exception en silence, `isChatInput` (nom v13) n'existant plus en v14 sous
-    // ce nom. La garde renvoyant `false` sans rien journaliser, la commande
-    // restait muette sans le moindre indice.
-    if (
-      eventName === Events.InteractionCreate &&
-      typeof arg.commandName === 'string' &&
-      GATE_EXEMPT_COMMANDS.has(arg.commandName)
-    ) {
-      isExemptCommand = true;
-    }
-
-    if (OWNER_ID) {
-      const userId = arg.user?.id ?? arg.author?.id;
-      if (userId === OWNER_ID) isOwnerInteraction = true;
-    }
-  }
-
   // Un serveur rattaché à une autre instance (bot perso, marque blanche) est servi par elle seule.
+  const guildId = resolveEventGuildId(args);
   if (guildId && !servesGuild(guildId, getCurrentInstance())) return false;
-
-  // Intercept and block unactivated guilds silently
-  if (guildId && !isExemptCommand && !isOwnerInteraction) {
-    if (!isGuildActivated(guildId)) {
-      // Mode « liaison seule » : un serveur relié à un serveur activé n'a pas de
-      // code à lui, et n'obtient pas pour autant l'accès au bot. Ses événements
-      // ne rejoignent jamais le flux général ; seuls ceux dont le pont a besoin
-      // sont repoussés sur un bus privé auquel seul le relais est abonné.
-      // Aucun module de collecte ne peut donc les voir.
-      if (isLinkGuestGuild(guildId)) {
-        dispatchLinkGuestEvent(eventName, args);
-      }
-      return false;
-    }
-  }
 
   return originalEmit.call(client, eventName, ...args);
 };
@@ -483,18 +420,10 @@ client.once(Events.ClientReady, async (c) => {
   // Load application emojis before anything else
   await loadApplicationEmojis(client);
 
-  // Load activated guilds into cache at startup
-  const activationLoaded = await loadActivatedGuilds().then(
-    () => true,
-    (error) => {
-      logger.error('Activation', 'Impossible de charger les serveurs activés :', error);
-      return false;
-    },
+  // Serveurs rejoints pendant que le bot était arrêté.
+  await ensureGuildRows(c.guilds.cache.map((guild) => guild.id)).catch((error) =>
+    logger.error('System', 'Enregistrement des serveurs présents impossible :', error),
   );
-
-  // Dépend du cache d'activation ci-dessus : un serveur n'est « invité » que si
-  // l'autre extrémité de son lien est activée.
-  await loadLinkGuestGuilds();
 
   await initRedis();
   await assertRedisConnection().catch((err) => {
@@ -633,26 +562,12 @@ client.once(Events.ClientReady, async (c) => {
 
   // Les commandes sont publiées par serveur, en fonction des modules allumés.
   // Cette réconciliation rattrape ce qui a changé pendant que le bot était
-  // arrêté : un module basculé depuis un autre shard, un serveur désactivé, une
+  // arrêté : un module basculé depuis un autre shard ou une
   // republication tombée en échec. Chaque shard ne voit que ses propres
   // serveurs, le travail se répartit donc tout seul ; une empreinte évite de
   // republier les serveurs inchangés.
-  //
-  // Sans cache d'activation, tous les serveurs passeraient pour désactivés et
-  // la réconciliation retirerait leurs commandes partout : mieux vaut laisser
-  // en place la dernière liste publiée jusqu'au prochain démarrage.
-  if (activationLoaded) {
-    void reconcileGuildCommands(
-      client,
-      c.guilds.cache.map((guild) => guild.id),
-      isGuildActivated,
-    ).catch((error) => logger.error('Commandes', 'Réconciliation impossible :', error));
-  } else {
-    logger.warn(
-      'Commandes',
-      'Réconciliation des commandes ignorée : serveurs activés non chargés. Les listes publiées restent en place.',
-    );
-  }
+  void reconcileGuildCommands(client, c.guilds.cache.map((guild) => guild.id))
+    .catch((error) => logger.error('Commandes', 'Réconciliation impossible :', error));
 
   // Enregistrer les cron jobs AVANT les opérations potentiellement bloquantes
   logger.info('System', 'Enregistrement des cron jobs...');
@@ -673,8 +588,8 @@ client.once(Events.ClientReady, async (c) => {
   // et historique partagent statsConfig et ne doivent donc jamais tourner ensemble.
   try {
     const { scheduleGuildDataSync } = await import('./services/analytics/guildDataSyncService.js');
-    const activatedGuildsForSync = await prisma.guild.findMany({
-      where: { activated: true },
+    const guildsForSync = await prisma.guild.findMany({
+      where: { id: { in: c.guilds.cache.map((guild) => guild.id) } },
       select: { id: true, statsConfig: true }
     });
 
@@ -687,7 +602,7 @@ client.once(Events.ClientReady, async (c) => {
       fullSyncError?: string;
     }
 
-    for (const g of activatedGuildsForSync) {
+    for (const g of guildsForSync) {
       const config = { ...((g.statsConfig as StartupSyncConfig | null) || {}) } as StartupSyncConfig;
       let configChanged = false;
 
@@ -753,24 +668,26 @@ client.on(Events.GuildCreate, async (guild) => {
   // annonce comme depourvu du bot. L'annoncer coute un message.
   void announceBotGuildChange(guild.id, 'joined');
 
-  // Initialize auto backup if the guild is activated
   await initializeAutoBackup(guild).catch((err) =>
     logger.error('AutoBackup', `Impossible d'initialiser les backups pour le serveur ${guild.name}:`, err)
   );
 
-  // Le serveur entre seul : reclamer un code a quelqu'un qui vient d'inviter
-  // le bot arretait net tout parcours en libre-service. L'entree ne donne
-  // acces a rien - l'offre `FREE` ne comprend aucun module - elle ouvre
-  // seulement le dashboard et la mise en place. Ce qui se vend reste ferme.
-  const justActivated = await activateGuildSelfServe(guild.id).catch((err) => {
-    logger.error('Activation', `Activation libre-service impossible pour ${guild.id}:`, err);
+  const firstArrival = await registerGuildArrival(guild.id).catch((err) => {
+    logger.error('System', `Arrivée non enregistrée pour ${guild.id}:`, err);
     return false;
   });
 
-  if (isGuildActivated(guild.id)) {
-    const { scheduleGuildDataSync } = await import('./services/analytics/guildDataSyncService.js');
-    scheduleGuildDataSync(client, guild.id);
-  }
+  const { syncGuildCommands } = await import('./services/core/commandDeployment.js');
+  void syncGuildCommands(client, guild.id, { force: true }).catch((err) =>
+    logger.warn('Commandes', `Commandes non publiées pour ${guild.id}:`, err)
+  );
+  const { syncLinkedStaffGuilds, syncStaffGuildPlan } = await import('./utils/activation.js');
+  void syncStaffGuildPlan(guild.id)
+    .then(() => syncLinkedStaffGuilds(guild.id))
+    .catch((err) => logger.warn('Access', `Serveurs staff non synchronisés pour ${guild.id}:`, err));
+
+  const { scheduleGuildDataSync } = await import('./services/analytics/guildDataSyncService.js');
+  scheduleGuildDataSync(client, guild.id);
 
   void import('./services/system/broadcastService.js')
     .then(({ subscribeGuildIfBroadcastSourceConfigured }) => subscribeGuildIfBroadcastSourceConfigured(client, guild.id))
@@ -778,16 +695,16 @@ client.on(Events.GuildCreate, async (guild) => {
 
   // Le site communautaire existe des l'arrivee, hors ligne : le proprietaire le
   // decouvre en apercu prive depuis le dashboard et le met en ligne d'un clic.
-  if (justActivated) {
+  if (firstArrival) {
     const { ensureInstantSite } = await import('./services/site/siteInstantService.js');
     void ensureInstantSite(client, guild.id).catch((err) =>
       logger.warn('Site', `Site instantane non cree pour ${guild.id}:`, err)
     );
   }
 
-  // Seulement a la premiere arrivee : un serveur deja active qui reapparait
+  // Seulement a la premiere arrivee : un serveur deja connu qui reapparait
   // apres un redemarrage n'a pas a etre accueilli une seconde fois.
-  if (justActivated) {
+  if (firstArrival) {
     const channel = guild.systemChannel || guild.channels.cache.find(
       (c) => c.isTextBased() && c.permissionsFor(guild.members.me!)?.has('SendMessages')
     );
@@ -805,12 +722,7 @@ client.on(Events.GuildCreate, async (guild) => {
 `
         + `*Configurer ne coûte rien.* Les modules se mettent en place tout de suite et s'allument le jour où vous choisissez une offre - il n'y a rien à refaire.
 
-`        + `🌐 **Votre site est déjà prêt.** Kotbo l'a composé d'après votre serveur : il vous attend en aperçu privé dans la section Site du tableau de bord.
-
-`
-        + `🔗 **Vous ne vouliez qu'un pont entre deux communautés ?**
-`
-        + `Demandez une invitation de liaison à l'autre serveur, puis lancez ici \`/link accept code:<code>\`. Le bot passera en **mode liaison seule** : il ne fera que faire circuler les messages du salon relié, sans activer le moindre autre module et sans enregistrer aucune donnée d'activité. \`/link status\` détaille à tout moment ce qui est actif.`
+`        + `🌐 **Votre site est déjà prêt.** Kotbo l'a composé d'après votre serveur : il vous attend en aperçu privé dans la section Site du tableau de bord.`
       );
       await channel.send({ embeds: [embed] }).catch(() => null);
     }

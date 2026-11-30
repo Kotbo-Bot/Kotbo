@@ -19,7 +19,6 @@ const prismaMock = {
 const moduleMocks: Array<[string, () => Record<string, unknown>]> = [
   ['../../utils/db', () => ({ default: prismaMock, prisma: prismaMock, prismaRead: prismaMock })],
   ['../../utils/auditLogger', () => ({ queueAuditLog: mock(() => undefined) })],
-  ['../../utils/activation', () => ({ isGuildActivated: () => true })],
 ];
 
 for (const [relativePath, factory] of moduleMocks) {

@@ -14,12 +14,22 @@ export interface UpcomingBirthday {
   avatarUrl: string | null;
 }
 
+export interface BirthdayStats {
+  /** Inscriptions des six derniers mois, du plus ancien au mois en cours (`AAAA-MM`). */
+  signups: Array<{ month: string; count: number }>;
+  /** Membres qui acceptent d'apparaître dans le calendrier. */
+  visible: number;
+}
+
 export interface BirthdaysData {
   config: BirthdaySettings;
   /** Le bot peut-il donner le rôle choisi ? `null` sans rôle ou s'il ne peut pas le vérifier. */
   roleManageable: boolean | null;
   /** Membres ayant enregistré leur date sur le serveur. */
   total: number;
+  /** Membres du serveur, `null` si le bot ne le voit pas. */
+  memberCount: number | null;
+  stats: BirthdayStats;
   upcoming: UpcomingBirthday[];
 }
 
@@ -42,5 +52,39 @@ export async function updateBirthdayConfig(
     payload,
     guildId,
     errorContext: 'API Error (Update Birthday Config):',
+  });
+}
+
+/** Crée le rôle d'anniversaire sur le serveur et l'enregistre dans les réglages. */
+export async function createBirthdayRole(
+  guildId = authStore.selectedGuildId,
+): Promise<Pick<BirthdaysData, 'config' | 'roleManageable'> & { created: boolean } | null> {
+  return dashboardRequest('/birthdays/role', {
+    method: 'POST',
+    successMessage: m.bdy_role_created(),
+    guildId,
+    errorContext: 'API Error (Create Birthday Role):',
+  });
+}
+
+/** Annonce d'essai avec les réglages du formulaire, même non enregistrés. */
+export async function sendBirthdayTest(payload: Partial<BirthdaySettings>, guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ ok: true }>('/birthdays/test', {
+    method: 'POST',
+    successMessage: m.bdy_test_sent(),
+    payload,
+    guildId,
+    errorContext: 'API Error (Birthday Test):',
+  });
+}
+
+/** Message permanent d'inscription, posté dans le salon choisi. */
+export async function postBirthdayPanel(payload: { channelId: string; text?: string }, guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ ok: true }>('/birthdays/panel', {
+    method: 'POST',
+    successMessage: m.bdy_panel_posted(),
+    payload,
+    guildId,
+    errorContext: 'API Error (Birthday Panel):',
   });
 }

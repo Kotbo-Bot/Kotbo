@@ -115,7 +115,6 @@ const TRANSLATED = [
   'lib/stores/staff.svelte.ts',
   'lib/stores/theme.svelte.ts',
   'lib/workflowPreview.ts',
-  'pages/Activation.svelte',
   'pages/Analytics.svelte',
   'pages/Announcement.svelte',
   'pages/AutoMod.svelte',

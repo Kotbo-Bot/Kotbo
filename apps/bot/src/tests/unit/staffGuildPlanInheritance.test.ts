@@ -1,7 +1,6 @@
 /**
  * Un serveur staff lié vit sous l'abonnement du serveur principal : il hérite de
- * son offre (sans coût en plus) et retombe en FREE quand le lien ou l'activation
- * du principal disparaît.
+ * son offre (sans coût en plus) et retombe en FREE quand le lien disparaît.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
@@ -40,12 +39,12 @@ mockModule('../../utils/db', { default: fakePrisma, prisma: fakePrisma, prismaRe
 mockModule('../../services/system/planService', { invalidatePlan });
 mockModule('../../services/progression/levelingService', { invalidateLevelConfigCache: async () => {} });
 
-const { reconcileStaffGuildActivation } = await import('../../utils/activation.js');
+const { syncStaffGuildPlan } = await import('../../utils/activation.js');
 
 const mainLink = (over: Row = {}): Row => ({
   staffGuildId: STAFF,
   enabled: true,
-  mainGuild: { id: MAIN, activated: true, activationCode: 'KB-AAAA-BBBB-CCCC', plan: 'PLUS', ...over },
+  mainGuild: { id: MAIN, activationCode: 'KB-AAAA-BBBB-CCCC', plan: 'PLUS', ...over },
 });
 
 beforeEach(() => {
@@ -57,46 +56,37 @@ beforeEach(() => {
 });
 
 describe("héritage de l'offre par le serveur staff", () => {
-  test("à l'activation par le lien, le serveur staff reçoit l'offre du principal", async () => {
-    expect(await reconcileStaffGuildActivation(STAFF)).toBe('activated');
+  test("un serveur staff encore inconnu reçoit l'offre du principal", async () => {
+    expect(await syncStaffGuildPlan(STAFF)).toBe('inherited');
     const arg = guildUpsert.mock.calls[0]![0];
     expect(arg.update.plan).toBe('PLUS');
     expect(arg.create.plan).toBe('PLUS');
     expect(invalidatePlan).toHaveBeenCalledWith(STAFF);
   });
 
-  test("déjà activé par le lien mais en FREE : il passe à l'offre du principal", async () => {
-    staffRow = { activated: true, activatedViaStaffLink: true, plan: 'FREE' };
-    expect(await reconcileStaffGuildActivation(STAFF)).toBe('unchanged');
-    expect(guildUpdate.mock.calls[0]![0]).toEqual({ where: { id: STAFF }, data: { plan: 'PLUS' } });
-    expect(invalidatePlan).toHaveBeenCalledWith(STAFF);
+  test("déjà arrivé, en FREE et sans code : il passe à l'offre du principal", async () => {
+    staffRow = { activatedAt: new Date(), activatedViaStaffLink: false, activationCode: null, plan: 'FREE' };
+    expect(await syncStaffGuildPlan(STAFF)).toBe('inherited');
+    expect(guildUpsert.mock.calls[0]![0].update.plan).toBe('PLUS');
   });
 
-  test("offre déjà alignée : aucune écriture", async () => {
-    staffRow = { activated: true, activatedViaStaffLink: true, plan: 'PLUS' };
-    await reconcileStaffGuildActivation(STAFF);
-    expect(guildUpdate).not.toHaveBeenCalled();
+  test('offre déjà alignée : aucune écriture', async () => {
+    staffRow = { activatedViaStaffLink: true, plan: 'PLUS' };
+    expect(await syncStaffGuildPlan(STAFF)).toBe('unchanged');
+    expect(guildUpsert).not.toHaveBeenCalled();
     expect(invalidatePlan).not.toHaveBeenCalled();
   });
 
-  test("un serveur staff activé par son propre code garde son offre", async () => {
-    staffRow = { activated: true, activatedViaStaffLink: false, plan: 'FREE' };
-    await reconcileStaffGuildActivation(STAFF);
-    expect(guildUpdate).not.toHaveBeenCalled();
+  test('un serveur staff avec son propre code garde son offre', async () => {
+    staffRow = { activatedViaStaffLink: false, activationCode: 'empreinte', plan: 'FREE' };
+    expect(await syncStaffGuildPlan(STAFF)).toBe('unchanged');
+    expect(guildUpsert).not.toHaveBeenCalled();
   });
 
-  test("principal désactivé : le serveur staff repasse en FREE", async () => {
-    links = [mainLink({ activated: false })];
-    staffRow = { activated: true, activatedViaStaffLink: true, plan: 'PLUS' };
-    expect(await reconcileStaffGuildActivation(STAFF)).toBe('deactivated');
-    expect(guildUpdate.mock.calls[0]![0].data.plan).toBe('FREE');
-    expect(invalidatePlan).toHaveBeenCalledWith(STAFF);
-  });
-
-  test("plus aucun lien : le serveur staff repasse en FREE", async () => {
+  test('plus aucun lien : le serveur staff repasse en FREE', async () => {
     links = [];
-    staffRow = { activated: true, activatedViaStaffLink: true, plan: 'PLUS' };
-    expect(await reconcileStaffGuildActivation(STAFF)).toBe('deactivated');
+    staffRow = { activatedViaStaffLink: true, plan: 'PLUS' };
+    expect(await syncStaffGuildPlan(STAFF)).toBe('released');
     expect(guildUpdate.mock.calls[0]![0].data.plan).toBe('FREE');
   });
 });

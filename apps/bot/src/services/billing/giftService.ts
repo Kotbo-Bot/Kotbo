@@ -41,7 +41,6 @@ import { checkoutConsent, getStripe } from './stripeService.js';
 import { LIVE_STATUSES } from './entitlingStatuses.js';
 import { getGuildPlan, setGuildPlan } from '../system/planService.js';
 import { extendAccess, getAccessStatus } from '../system/accessService.js';
-import { activateGuild, isGuildActivated } from '../../utils/activation.js';
 import type { Stripe } from './stripeService.js';
 
 /** Provenance d'un cadeau. Voir le modèle `BillingGift` pour le détail. */
@@ -196,33 +195,6 @@ async function applyGiftToGuild(
     guildId,
     metadata: { plan, months, reason: context.reason },
   });
-
-  // `activateGuild` consomme un code : on lui en fabrique un, jamais diffusé,
-  // plutôt que de réécrire à la main l'upsert, la diffusion inter-shards et la
-  // cascade vers les serveurs staff qu'il porte déjà.
-  if (!isGuildActivated(guildId)) {
-    const minutes = monthsToMinutes(months);
-    const internalCode = `GIFT-INTERNAL-${randomBlock(6)}`;
-    await prisma.activationCode.create({
-      data: {
-        code: internalCode,
-        createdById: 'billing.gift',
-        isActive: true,
-        accessType: 'SUBSCRIPTION',
-        durationMinutes: minutes,
-        label: context.reason,
-      },
-    });
-    const activation = await activateGuild(guildId, internalCode);
-    await setGuildPlan(guildId, plan, context.reason);
-    return {
-      guildId,
-      plan,
-      months,
-      expiresAt: activation.expiresAt,
-      keptPermanentAccess: false,
-    };
-  }
 
   // Lu avant l'écriture de l'offre. Depuis le freemium, un serveur gratuit porte `PERMANENT`
   // par défaut : ce n'est pas un accès payé à vie, le cadeau doit donc poser une vraie date de fin.

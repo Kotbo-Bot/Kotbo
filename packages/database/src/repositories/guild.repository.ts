@@ -42,19 +42,4 @@ export class GuildRepository {
     });
   }
 
-  async isActivated(guildId: string): Promise<boolean> {
-    const guild = await this.db.guild.findUnique({
-      where: { id: guildId },
-      select: { activated: true },
-    });
-    return guild?.activated ?? false;
-  }
-
-  async listActivatedIds(): Promise<string[]> {
-    const guilds = await this.db.guild.findMany({
-      where: { activated: true },
-      select: { id: true },
-    });
-    return guilds.map((g) => g.id);
-  }
 }

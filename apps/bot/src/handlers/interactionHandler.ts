@@ -650,6 +650,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // Anniversaires : vœux sous l'annonce, message permanent d'inscription.
+  if (customId === 'bday:wish' || customId === 'bday:panel') {
+    const { handleBirthdayWishButton, handleBirthdayPanelButton } = await import('../services/features/birthdayInteractions.js');
+    await (customId === 'bday:wish' ? handleBirthdayWishButton(interaction) : handleBirthdayPanelButton(interaction));
+    return;
+  }
+
   // Cellule de suivi : message permanent (écrire, ressources).
   if (customId.startsWith('wellbeing:open:') || customId === 'wellbeing:resources') {
     const { handleWellbeingPanelButton } = await import('../commands/utility/wellbeing.js');
@@ -1696,6 +1703,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         content: gvwMessages.b5_suggest_error({ error: publicErrorMessage(err, gvwMessages.b5_unknown_error({}, { locale })) }, { locale }),
       });
     }
+    return;
+  }
+
+  if (customId === 'bday:modal') {
+    const { handleBirthdayModalSubmit } = await import('../services/features/birthdayInteractions.js');
+    await handleBirthdayModalSubmit(interaction);
     return;
   }
 

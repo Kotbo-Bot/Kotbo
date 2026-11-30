@@ -65,7 +65,7 @@ export async function getGuildPlan(guildId: string): Promise<PlanKey> {
 /**
  * Pose l'offre d'un serveur et purge les caches qui en dépendent.
  *
- * Ne touche ni à `activated` ni aux dates d'accès : la durée est le domaine
+ * Ne touche pas aux dates d'accès : la durée est le domaine
  * d'`accessService`. Un appelant qui vend un abonnement enchaîne les deux.
  */
 export async function setGuildPlan(guildId: string, plan: PlanKey, reason: string): Promise<void> {
@@ -74,13 +74,8 @@ export async function setGuildPlan(guildId: string, plan: PlanKey, reason: strin
   logger.info('Plan', `Offre de ${guildId} passée à ${plan} (${reason}).`);
 
   // Les serveurs staff liés vivent sous cet abonnement : ils suivent l'offre.
-  const links = await prisma.staffServerLink.findMany({ where: { mainGuildId: guildId, enabled: true }, select: { staffGuildId: true } });
-  if (links.length) {
-    const { reconcileStaffGuildActivation } = await import('../../utils/activation.js');
-    for (const link of links) {
-      await reconcileStaffGuildActivation(link.staffGuildId).catch((err) => logger.error('Plan', `Offre du serveur staff ${link.staffGuildId} non synchronisée :`, err));
-    }
-  }
+  const { syncLinkedStaffGuilds } = await import('../../utils/activation.js');
+  await syncLinkedStaffGuilds(guildId);
 
   // Le bot perso est une fonctionnalité de l'offre Plus : il s'arrête avec elle.
   const { retireCustomBotIfIneligible } = await import('./customBotRetire.js');

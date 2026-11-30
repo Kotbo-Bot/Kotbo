@@ -9,7 +9,7 @@ import {
   removeStaffServerLink,
   invalidateStaffLinkCache,
 } from '../../../services/staff/staffServerService.js';
-import { reconcileStaffGuildActivation } from '../../../utils/activation.js';
+import { syncStaffGuildPlan } from '../../../utils/activation.js';
 import { isModuleEnabled } from '../../../services/core/moduleGate.js';
 
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
@@ -229,7 +229,7 @@ export function createStaffServerRouter(client: Client) {
       await invalidateStaffLinkCache(updated);
 
       if ('enabled' in updateData) {
-        await reconcileStaffGuildActivation(updated.staffGuildId);
+        await syncStaffGuildPlan(updated.staffGuildId);
       }
 
       return send(c, updated);

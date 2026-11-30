@@ -21,7 +21,6 @@ import {
   type LinkMemberMode,
   type LinkRelayMode,
 } from '../../../services/features/channelLinkService.js';
-import { isLinkGuestGuild } from '../../../services/features/channelLinkGuestService.js';
 import { getLinkGroupStats } from '../../../services/features/channelLinkStatsService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../../../services/analytics/inviteService.js';
 import { fetchOAuthGuilds } from '../user.js';
@@ -56,10 +55,6 @@ function serializeGroup(group: LinkGroup, guildId: string, client: Client) {
       relayMode: member.relayMode,
       enabled: member.enabled,
       isLocal: member.guildId === guildId,
-      // Ce serveur n'a pas de clé : il ne voit que ce pont, et Kotbo n'y
-      // collecte rien. À afficher pour lever le doute des communautés qui
-      // acceptent un lien sans vouloir « du bot ».
-      isLinkOnly: isLinkGuestGuild(member.guildId),
       // Ce qui manque à ce salon pour relayer complètement. Un webhook emprunte
       // les permissions d'@everyone : sans emojis externes, Discord réduit les
       // emojis venus d'ailleurs à leur raccourci, sans que rien ne l'explique.
@@ -377,8 +372,7 @@ export function createChannelLinksRouter(client: Client) {
       }
 
       // Passe par le service : lui seul sait invalider le cache des ponts,
-      // rouvrir ou refermer la garde des serveurs en liaison seule et purger les
-      // correspondances de messages devenues inutiles.
+      // purger les correspondances de messages devenues inutiles.
       const updated = await updateGroupConfig(groupId, updateData as Parameters<typeof updateGroupConfig>[1]);
       if (!updated) {
         return send(c, { error: 'Pont introuvable' }, 404);

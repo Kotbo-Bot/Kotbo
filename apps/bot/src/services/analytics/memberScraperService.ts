@@ -50,7 +50,7 @@ export async function startMemberScraping(
 
   const guildDb = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { statsConfig: true, activated: true },
+    select: { statsConfig: true },
   }).catch((error) => {
     if (ownsLock) releaseGuildScrapeLock(lock);
     throw error;
@@ -62,11 +62,6 @@ export async function startMemberScraping(
     return { status: 'NOT_FOUND' };
   }
 
-  if (!guildDb.activated) {
-    logger.warn('MemberScraper', `Guild ${guildId} is not activated. Scraping aborted.`);
-    if (ownsLock) releaseGuildScrapeLock(lock);
-    return { status: 'NOT_ACTIVATED' };
-  }
 
   let statsConfig = (guildDb.statsConfig as Prisma.JsonObject) || {};
   const status = statsConfig.memberScrapeStatus || 'NOT_STARTED';

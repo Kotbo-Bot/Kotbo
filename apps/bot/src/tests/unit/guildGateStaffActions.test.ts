@@ -44,7 +44,6 @@ for (const ext of ['ts', 'js']) {
   }));
 }
 mockModule('utils/cache', { cache: { get: async () => null, set: async () => {} } });
-mockModule('utils/activation', { isGuildActivated: () => true });
 mockModule('services/core/moduleGate', { isModuleEnabled: async () => true });
 mockModule('services/core/onboardingGate', { WIZARD_CONFIG_SEGMENTS: new Set(), isGuildInOnboarding: async () => false });
 mockModule('services/analytics/ghostActivityTracker', { trackDashboardVisit: () => {} });

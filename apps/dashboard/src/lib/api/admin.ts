@@ -44,7 +44,6 @@ export interface AdminBillingGuild {
   name: string | null;
   present: boolean;
   plan: AdminPlanKey;
-  activated: boolean;
   accessType: string | null;
   accessExpiresAt: string | null;
   stripeCustomerId: string | null;
@@ -363,7 +362,6 @@ export interface BroadcastGuildConfig {
   name: string;
   icon: string | null;
   memberCount: number;
-  activated: boolean;
   broadcastChannelId: string | null;
   broadcastChannelName: string | null;
   channelStatus: 'OK' | 'MISSING' | 'UNSET';
@@ -593,25 +591,6 @@ export async function createActivationCode(grant: AccessGrant = {}) {
 export async function deleteActivationCode(id: string) {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/activation-codes/${id}`, { method: 'DELETE' });
   if (!response.ok) throw new Error("Erreur lors de la suppression du code d'activation");
-  return response.json();
-}
-
-export async function deactivateAdminGuild(guildId: string) {
-  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/guilds/${guildId}/deactivate`, { method: 'POST' });
-  if (!response.ok) throw new Error('Impossible de désactiver le serveur. Réessaie.');
-  return response.json();
-}
-
-export async function activateAdminGuildAuto(guildId: string, grant: AccessGrant = {}) {
-  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/guilds/${guildId}/activate-auto`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify(grant),
-  });
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    throw new Error(error?.error || "Erreur lors de l'activation automatique du serveur");
-  }
   return response.json();
 }
 

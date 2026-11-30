@@ -158,7 +158,6 @@ export interface GuildSheet {
     botIsAdmin?: boolean;
   };
   access: {
-    activated: boolean;
     activatedAt: string | null;
     activationCode: string | null;
     plan: string;

@@ -313,6 +313,12 @@ describe('déclencheurs d\'invitation, d\'édition, de vocal, de fil, de surnom 
     expect(paths('OnMemberBoost')).toEqual(expect.arrayContaining(['member.displayName', 'boostCount']));
   });
 
+  test('l\'anniversaire d\'un membre expose le membre et dépend du module Anniversaires', () => {
+    expect(getNodeDef('OnMemberBirthday')?.event).toBe('member:birthday');
+    expect(getNodeDef('OnMemberBirthday')?.module).toBe('birthdays');
+    expect(contextTokens('OnMemberBirthday').map((token) => token.path)).toEqual(expect.arrayContaining(['member.displayName']));
+  });
+
   test('le code d\'invitation n\'est proposé qu\'au déclencheur qui le fournit', () => {
     expect(availableConditions('OnMemberInvited').map((condition) => condition.key)).toContain('invite.code');
     expect(availableConditions('OnMemberJoin').map((condition) => condition.key)).not.toContain('invite.code');

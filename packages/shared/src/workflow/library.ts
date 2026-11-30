@@ -187,6 +187,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Féliciter publiquement et débloquer un rôle de palier.',
   },
   {
+    type: 'OnMemberBirthday',
+    sentence: 'Quand c\'est l\'anniversaire d\'un membre',
+    short: 'Anniversaire',
+    group: 'members',
+    icon: 'Gift',
+    example: 'Lui écrire un message privé ou lui ouvrir un salon de fête pour la journée.',
+  },
+  {
     type: 'OnStarboardFeatured',
     sentence: 'Quand un message passe à la une',
     short: 'Message à la une',

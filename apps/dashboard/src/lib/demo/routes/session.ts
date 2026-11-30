@@ -36,8 +36,8 @@ export const AUDIT = 'audit';
 export const moduleStates = () => demoDb.get(MODULE_STATES, moduleStatesSeed);
 
 const EXTRA_DEMO_SERVERS = [
-  { id: '930000000000000031', name: 'Les Veilleurs', icon: null, owner: true, botPresent: false, activated: false },
-  { id: '930000000000000032', name: 'Labo de Zenox', icon: null, owner: false, botPresent: true, activated: false },
+  { id: '930000000000000031', name: 'Les Veilleurs', icon: null, owner: true, botPresent: false },
+  { id: '930000000000000032', name: 'Labo de Zenox', icon: null, owner: false, botPresent: true },
 ];
 
 export function registerSessionRoutes(): void {
@@ -71,10 +71,10 @@ export function registerSessionRoutes(): void {
     const installed = installedIds();
     return {
       guilds: [
-        ...sessionGuilds().map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner: true, botPresent: true, activated: true })),
+        ...sessionGuilds().map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner: true, botPresent: true })),
         ...EXTRA_DEMO_SERVERS.map((g) =>
           installed.has(g.id)
-            ? { ...g, botPresent: true, activated: true }
+            ? { ...g, botPresent: true }
             : g,
         ),
       ],

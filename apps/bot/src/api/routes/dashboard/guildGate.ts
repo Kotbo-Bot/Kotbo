@@ -16,47 +16,12 @@ import {
 } from '../../shared.js';
 import { getModuleDefinition, getModuleForApiSegment } from '@kotbo/contracts';
 import { WIZARD_CONFIG_SEGMENTS, isGuildInOnboarding } from '../../../services/core/onboardingGate.js';
-import { isGuildActivated } from '../../../utils/activation.js';
 import { isModuleEnabled } from '../../../services/core/moduleGate.js';
 import { trackDashboardVisit } from '../../../services/analytics/ghostActivityTracker.js';
 import { recordAdminAudit } from '../../../services/system/adminAuditService.js';
 import { featureKeysForSegment, getCachedFeatureAccess, isModuleUngatedSubroute, sharedModulesForSegment, writeFeatureKeysForSegment } from './featureGate.js';
 
 export const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-/**
- * Ce qu'un serveur non activé peut atteindre : sa mise en place, et rien
- * d'autre.
- *
- * La promesse faite à l'installation est « montez votre serveur, payez
- * ensuite » : la garde d'activation ne peut donc pas fermer les pages qui
- * servent précisément à le monter. Elle reste fermée sur tout le reste - un
- * serveur non activé configure, il n'exploite pas. L'essai gratuit ne change
- * rien à cette frontière : il commence à l'activation, pas avant.
- *
- * Ces segments écrivent réellement sur le serveur Discord (salons, rôles,
- * reprise d'un ancien bot). Ce n'est pas un trou : `resolveDashboardAccess`
- * a déjà vérifié plus haut que la personne administre ce serveur. Ce qu'on
- * ouvre ici, c'est le droit de préparer - pas celui d'entrer.
- *
- * Toute addition à cette liste ouvre une porte à qui n'a pas payé : n'y
- * mettre qu'un segment dont la page sert à *arriver* sur Kotbo.
- */
-const ONBOARDING_SEGMENTS = new Set([
-  // Reprise depuis un autre bot : détection, plan, application.
-  'migration',
-  // Pose de la structure : salons, rôles, catégories.
-  'server-template',
-  // Parcours de prise en main : ce qui est fait, ce qu'il reste.
-  'setup',
-  // Le paiement lui-même. Sans lui, la garde se refermerait sur sa propre
-  // sortie : un serveur non activé n'aurait aucun moyen d'ouvrir la page de
-  // règlement qui l'activerait.
-  'billing',
-  // La clôture du parcours quand il n'y a rien à payer. Même raison : c'est
-  // l'autre sortie, et elle ne donne accès à rien d'autre.
-  'onboarding',
-]);
 
 async function isAnyModuleEnabled(guildId: string, moduleKeys: string[]): Promise<boolean> {
   for (const key of moduleKeys) {
@@ -120,15 +85,7 @@ export async function evaluateGuildGate(
   // même pour un membre qui n'écrit jamais. Débounce à une visite par heure.
   trackDashboardVisit(guildId, user.userId);
 
-  // Check guild activation (bypassed for owner and global admins, and during activation requests)
-  const isGlobalAdmin = await resolveAdminAccess(client, user.userId);
-  const isActivationRequest = parts.length === 5 && parts[4] === 'activate' && method === 'POST';
   const isGuildOnboarding = await isGuildInOnboarding(guildId);
-  const isOnboardingRequest = ONBOARDING_SEGMENTS.has(parts[4] ?? '')
-    || (isGuildOnboarding && WIZARD_CONFIG_SEGMENTS.has(parts[4] ?? ''));
-  if (!isGuildActivated(guildId) && !isActivationRequest && !isOnboardingRequest && !isGlobalAdmin) {
-    return deny(403, { error: 'Activation requise', needsActivation: true });
-  }
 
   // Garde des modules : les routes d'un module éteint sont fermées, lecture
   // comprise. Sans elle, la page d'un module désactivé continuerait de se
