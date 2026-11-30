@@ -13,15 +13,13 @@
   import { tick, untrack, type ComponentProps } from "svelte";
   import { router } from "tinro";
   import { authStore } from "../lib/stores/auth.svelte";
-  import { toast } from "../lib/stores/toast.svelte";
-  import { downloadXlsx } from "../lib/xlsxExport";
   import { gotoTab, resolveTabFromUrl } from "../lib/tabRouting";
   import { m, dateLocale } from "../lib/i18n";
   import { errorMessage } from "@kotbo/shared";
   import { fetchAnalytics, fetchGlobalInteractions } from "../lib/api";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
   import { Button, Callout } from "../lib/components/ui";
-  import ExportDropdown from "../lib/components/analytics/ExportDropdown.svelte";
+  import ExportModal from "../lib/components/analytics/ExportModal.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
   import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
@@ -624,140 +622,8 @@
     memberCaseModal.canOpen ? openMemberDetails : undefined,
   );
 
-  // ── Export ─────────────────────────────────────────────────────────────────
-  type ExportRow = Record<string, string | number | boolean | null>;
-  type ExportSheet = { name: string; rows: ExportRow[] };
-
-  function cell(value: unknown): string | number | boolean | null {
-    if (value === null || value === undefined) return null;
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    )
-      return value;
-    return JSON.stringify(value);
-  }
-
-  function appendSheets(sheets: ExportSheet[], name: string, value: unknown) {
-    if (value === null || value === undefined) return;
-    if (Array.isArray(value)) {
-      if (value.length === 0) return;
-      sheets.push({
-        name,
-        rows: value.map((entry, index) =>
-          typeof entry === "object" && entry !== null
-            ? Object.fromEntries(
-                Object.entries(entry).map(([k, v]) => [k, cell(v)]),
-              )
-            : { index: index + 1, value: cell(entry) },
-        ),
-      });
-      return;
-    }
-    if (typeof value === "object") {
-      const entries = Object.entries(value as Record<string, unknown>);
-      for (const [key, nested] of entries) {
-        if (Array.isArray(nested))
-          appendSheets(sheets, `${name}_${key}`, nested);
-      }
-      const scalars = entries.filter(([, v]) => !Array.isArray(v));
-      if (scalars.length > 0)
-        sheets.push({
-          name: `${name}_resume`,
-          rows: scalars.map(([key, v]) => ({ key, value: cell(v) })),
-        });
-    }
-  }
-
-  function collectSheets(): ExportSheet[] {
-    const sheets: ExportSheet[] = [];
-    for (const [name, value] of Object.entries(analyticsExport))
-      appendSheets(sheets, name, value);
-    return sheets;
-  }
-
-  function triggerDownload(
-    content: BlobPart,
-    fileName: string,
-    mimeType: string,
-  ) {
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
-  const csvCell = (v: string | number | boolean | null) => {
-    if (v === null) return "";
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-
-  function exportCSV() {
-    const sheets = collectSheets();
-    if (sheets.length === 0) return toast.error(m.an_export_no_data());
-    const lines: string[] = [];
-    for (const sheet of sheets) {
-      const headers = [...new Set(sheet.rows.flatMap((r) => Object.keys(r)))];
-      lines.push(
-        `# ${sheet.name}`,
-        headers.join(","),
-        ...sheet.rows.map((r) =>
-          headers.map((h) => csvCell(r[h] ?? null)).join(","),
-        ),
-        "",
-      );
-    }
-    triggerDownload(
-      lines.join("\n"),
-      `analytics_kotbo_${new Date().toISOString().slice(0, 10)}.csv`,
-      "text/csv;charset=utf-8",
-    );
-    toast.success(m.an_export_csv_done());
-  }
-
-  async function exportXLSX() {
-    const sheets = collectSheets();
-    if (sheets.length === 0) return toast.error(m.an_export_no_data());
-    const ok = await downloadXlsx(
-      `analytics_kotbo_${new Date().toISOString().slice(0, 10)}.xlsx`,
-      sheets,
-    );
-    if (ok) toast.success(m.an_export_xlsx_done());
-    else toast.error(m.an_export_no_data());
-  }
-
-  async function exportImages() {
-    const root = document.getElementById("analytics-export-root");
-    const canvases = root
-      ? [...root.querySelectorAll("canvas")].filter(
-          (c) => c.width >= 280 && c.height >= 160,
-        )
-      : [];
-    if (canvases.length === 0)
-      return toast.error(m.an_export_no_visible_chart());
-    let count = 0;
-    for (const [index, canvas] of canvases.entries()) {
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png"),
-      );
-      if (!blob) continue;
-      triggerDownload(
-        blob,
-        `analytics_${activeTab}_${String(index + 1).padStart(2, "0")}.png`,
-        "image/png",
-      );
-      count += 1;
-    }
-    if (count === 0) toast.error(m.an_export_images_failed());
-    else toast.success(m.an_export_images_done({ count }));
-  }
+  // ── Export, alertes et rapports ────────────────────────────────────────────
+  let exporting = $state(false);
 </script>
 
 {#snippet view(id: string)}
@@ -931,14 +797,14 @@
       <StatsSearch views={searchable} onopen={goTab} />
       {#if !onFreePlan}
         <SavedViewsMenu {activeTab} onApply={goTab} />
-        <ExportDropdown
-          onExportCSV={exportCSV}
-          onExportXLSX={exportXLSX}
-          onExportImage={exportImages}
-        />
+        <Button variant="primary" size="sm" icon="download" onclick={() => (exporting = true)}>{m.anx_exp_button()}</Button>
       {/if}
     {/snippet}
   </AnalyticsBar>
+
+  {#if exporting}
+    <ExportModal bind:open={exporting} category={section.id} {categories} />
+  {/if}
 
   {#key section.id}
     {#each openTabs as t (t.id)}
