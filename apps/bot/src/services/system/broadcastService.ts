@@ -1159,6 +1159,7 @@ export async function subscribeGuildToBroadcastSource(
     where: { id: guildId },
     select: {
       broadcastChannelId: true,
+      broadcastFollowedSourceId: true,
       newsChannelId: true,
       publicChannelId: true,
       staffAnnouncementChannelId: true,
@@ -1208,11 +1209,15 @@ export async function subscribeGuildToBroadcastSource(
   }
 
   if (resolved.alreadySubscribed) {
-    if (!dbGuild?.broadcastChannelId) {
+    if (!dbGuild?.broadcastChannelId || dbGuild.broadcastFollowedSourceId !== sourceChannelId) {
+      const update = {
+        ...(dbGuild?.broadcastChannelId ? {} : { broadcastChannelId: resolved.channelId }),
+        broadcastFollowedSourceId: sourceChannelId,
+      };
       await prisma.guild.upsert({
         where: { id: guildId },
-        update: { broadcastChannelId: resolved.channelId },
-        create: { id: guildId, broadcastChannelId: resolved.channelId },
+        update,
+        create: { id: guildId, broadcastChannelId: resolved.channelId, broadcastFollowedSourceId: sourceChannelId },
       }).catch(() => {});
     }
     confirmedSubscriptions.set(guildId, {
@@ -1232,18 +1237,36 @@ export async function subscribeGuildToBroadcastSource(
     };
   }
 
+  // Déjà abonné à cette source et plus d'abonnement : le serveur l'a retiré sur Discord.
+  // Seul un salon choisi au dashboard (ou une nouvelle source) le réabonne.
+  if (!explicitChannelId && dbGuild?.broadcastFollowedSourceId === sourceChannelId) {
+    confirmedSubscriptions.delete(guildId);
+    failedSubscriptionRetryAt.set(guildId, Date.now() + RETRY_COOLDOWN_MS);
+    return {
+      guildId: resolved.guildId,
+      guildName: resolved.guildName,
+      channelId: resolved.channelId,
+      channelName: resolved.channelName,
+      status: 'SKIPPED',
+      reason: 'Abonnement retiré par le serveur.',
+    };
+  }
+
   try {
     await client.rest.post(Routes.channelFollowers(sourceChannelId), {
       body: { webhook_channel_id: resolved.channelId },
       reason: 'Abonnement aux annonces globales Kotbo',
     });
 
+    await prisma.guild.upsert({
+      where: { id: guildId },
+      update: {
+        ...(dbGuild?.broadcastChannelId ? {} : { broadcastChannelId: resolved.channelId }),
+        broadcastFollowedSourceId: sourceChannelId,
+      },
+      create: { id: guildId, broadcastChannelId: resolved.channelId, broadcastFollowedSourceId: sourceChannelId },
+    }).catch(() => {});
     if (!dbGuild?.broadcastChannelId) {
-      await prisma.guild.upsert({
-        where: { id: guildId },
-        update: { broadcastChannelId: resolved.channelId },
-        create: { id: guildId, broadcastChannelId: resolved.channelId },
-      }).catch(() => {});
       // Salon choisi par defaut : on le signale une fois, avec le lien pour en changer.
       if (!explicitChannelId) {
         await announceDefaultChannel(client, resolved.channelId, pickBroadcastLocale(dbGuild?.language, resolved.preferredLocale));

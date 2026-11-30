@@ -6,6 +6,8 @@
   import { API_BASE_URL } from '../lib/api/client';
   import { Button, Callout, SectionCard } from '../lib/components/ui';
   import Papicon from '../lib/components/Papicon.svelte';
+  import { Markdown } from '@arcscord/discord-ui-svelte';
+  import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
 
   const parts = $derived($router.path.split('/').filter(Boolean));
   const isTrackMode = $derived(parts[1] === 'track' && !!parts[2]);
@@ -231,7 +233,13 @@
         {#if error}
           <Callout variant="danger">{error}</Callout>
         {/if}
-        <SectionCard title="Nouveau ticket" description={info.description || 'Décrivez votre demande sans passer par Discord.'} icon="life-buoy">
+        <!-- La description est celle de l'embed Discord : rendue en Markdown, sinon ses ** et > s'affichaient tels quels. -->
+        <SectionCard title="Nouveau ticket" description={info.description ? '' : 'Décrivez votre demande sans passer par Discord.'} icon="life-buoy">
+          {#if info.description}
+            <div class="px-5 pt-5">
+              <DiscordScope class="public-ticket-intro"><Markdown content={info.description} /></DiscordScope>
+            </div>
+          {/if}
           <form onsubmit={submitTicket} class="p-5 space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -290,3 +298,10 @@
     {/if}
   </div>
 </main>
+
+<style>
+  :global(.arcscord-discord-ui.public-ticket-intro) {
+    border-radius: 0.75rem;
+    padding: 0.875rem 1rem;
+  }
+</style>
