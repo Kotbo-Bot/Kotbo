@@ -12,6 +12,7 @@
   import { toast } from '../../stores/toast.svelte';
   import { fetchVerificationConfig, updateVerificationConfig, updateModuleStatus } from '../../api';
   import Papicon from '../Papicon.svelte';
+  import Button from '../ui/Button.svelte';
   import ToggleSwitch from '../ToggleSwitch.svelte';
   import SearchableSelect from '../SearchableSelect.svelte';
 
@@ -152,7 +153,7 @@
     <!-- Enable toggle -->
     <div class="flex items-center justify-between gap-4 p-4 rounded-xl border border-outline-variant/10 bg-surface-container-low/30">
       <div class="flex items-center gap-3">
-        <div class="h-9 w-9 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-400 shrink-0">
+        <div class="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
           <Papicon icon="ShieldCheck" size={18} />
         </div>
         <div>
@@ -163,7 +164,6 @@
       <ToggleSwitch
         checked={verifConfig.verificationEnabled}
         onToggle={(v) => { verifConfig!.verificationEnabled = v; }}
-        activeClass="bg-indigo-500"
       />
     </div>
 
@@ -259,7 +259,6 @@
         <ToggleSwitch
           checked={verifConfig.verificationOnJoin}
           onToggle={(v) => { verifConfig!.verificationOnJoin = v; }}
-          activeClass="bg-indigo-500"
         />
       </div>
 
@@ -272,7 +271,6 @@
         <ToggleSwitch
           checked={verifConfig.verificationSaveIp}
           onToggle={(v) => { verifConfig!.verificationSaveIp = v; }}
-          activeClass="bg-indigo-500"
         />
       </div>
 
@@ -285,7 +283,6 @@
         <ToggleSwitch
           checked={verifConfig.verificationSaveDevice}
           onToggle={(v) => { verifConfig!.verificationSaveDevice = v; }}
-          activeClass="bg-indigo-500"
         />
       </div>
 
@@ -377,7 +374,7 @@
             </label>
 
             <label class="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" bind:checked={verifConfig.countArchivedInWarnScore} class="mt-0.5 accent-indigo-500" />
+              <input type="checkbox" bind:checked={verifConfig.countArchivedInWarnScore} class="mt-0.5 accent-(--primary-color)" />
               <span>
                 <span class="text-sm font-medium text-on-surface block">{m.da_count_archived()}</span>
                 <span class="text-2xs text-on-surface-variant block mt-0.5">{m.da_count_archived_desc()}</span>
@@ -388,11 +385,11 @@
           <!-- Warns pondérés -->
           <div class="pt-4 mt-2 border-t border-outline-variant/10 space-y-4">
             <label class="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" bind:checked={verifConfig.warnWeightingEnabled} class="mt-0.5 accent-indigo-500" />
+              <input type="checkbox" bind:checked={verifConfig.warnWeightingEnabled} class="mt-0.5 accent-(--primary-color)" />
               <span>
                 <span class="text-sm font-medium text-on-surface block">{m.da_weighted_warns()}</span>
                 <span class="text-2xs text-on-surface-variant block mt-0.5">
-                  {m.da_weighted_warns_desc_1()} <code class="text-indigo-400">/sanction warn</code>. {m.da_weighted_warns_desc_2()}
+                  {m.da_weighted_warns_desc_1()} <code class="text-primary">/sanction warn</code>. {m.da_weighted_warns_desc_2()}
                   <strong>{m.da_weighted_warns_score()}</strong> {m.da_weighted_warns_desc_3()}
                 </span>
               </span>
@@ -429,7 +426,7 @@
                 </p>
               </label>
 
-              <div class="flex items-start gap-2 p-3 rounded-lg bg-indigo-500/5 border border-indigo-500/15 text-xs text-indigo-300">
+              <div class="flex items-start gap-2 p-3 rounded-lg bg-primary/5 border border-primary/15 text-xs text-on-surface-variant">
                 <Papicon icon="Info" size={13} class_="shrink-0 mt-0.5" />
                 <span>
                   {m.da_threshold_hint()} <strong>{verifConfig.verificationWarnThreshold ?? '-'}</strong>,
@@ -443,7 +440,7 @@
           <!-- Statistiques de mots -->
           <div class="pt-4 mt-2 border-t border-outline-variant/10">
             <label class="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" bind:checked={verifConfig.wordStatsEnabled} class="mt-0.5 accent-indigo-500" />
+              <input type="checkbox" bind:checked={verifConfig.wordStatsEnabled} class="mt-0.5 accent-(--primary-color)" />
               <span>
                 <span class="text-sm font-medium text-on-surface block">{m.da_word_stats()}</span>
                 <span class="text-2xs text-on-surface-variant block mt-0.5">
@@ -457,7 +454,7 @@
           <!-- Hygiène des bans -->
           <div class="pt-4 mt-2 border-t border-outline-variant/10">
             <label class="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" bind:checked={verifConfig.banHygieneEnabled} class="mt-0.5 accent-indigo-500" />
+              <input type="checkbox" bind:checked={verifConfig.banHygieneEnabled} class="mt-0.5 accent-(--primary-color)" />
               <span>
                 <span class="text-sm font-medium text-on-surface block">{m.da_ban_hygiene()}</span>
                 <span class="text-2xs text-on-surface-variant block mt-0.5">
@@ -474,20 +471,11 @@
     <!-- La sauvegarde reste hors du bloc : cachee avec les champs, elle
          empechait d'enregistrer l'extinction de la verification. -->
     <div class="flex flex-wrap gap-2">
-      <button onclick={saveVerifConfig} disabled={saving}
-        class="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-body-sm font-medium hover:bg-indigo-500 transition-all disabled:opacity-50 flex items-center gap-1.5">
-        <Papicon icon="Save" size={13} /> {m.da_save()}
-      </button>
+      <Button variant="primary" icon="Save" onclick={saveVerifConfig} loading={saving}>{m.da_save()}</Button>
       {#if verifConfig.verificationEnabled && verifConfig.verificationMode === 'EMBED' && verifConfig.verificationChannelId}
-        <button onclick={deployVerifEmbed} disabled={deployingEmbed}
-          class="px-5 py-2.5 border border-indigo-500/20 text-indigo-400 rounded-lg text-body-sm font-medium hover:bg-indigo-500 hover:text-white transition-all disabled:opacity-50 flex items-center gap-1.5">
-          {#if deployingEmbed}
-            <div class="h-3 w-3 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent"></div>
-            {m.da_sending()}
-          {:else}
-            <Papicon icon="Send" size={13} /> {m.da_deploy_embed()}
-          {/if}
-        </button>
+        <Button variant="secondary" icon="Send" onclick={deployVerifEmbed} loading={deployingEmbed}>
+          {deployingEmbed ? m.da_sending() : m.da_deploy_embed()}
+        </Button>
       {/if}
     </div>
   </div>
