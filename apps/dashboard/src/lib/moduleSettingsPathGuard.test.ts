@@ -2,7 +2,6 @@ import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MODULE_REGISTRY } from '@kotbo/contracts';
-import { MERGED_PAGE_REDIRECTS, SECURITY_LEGACY_REDIRECTS } from './config/pages';
 
 /**
  * Garde-fou du bouton « Configurer » du catalogue des modules (issue #819).
@@ -14,7 +13,13 @@ import { MERGED_PAGE_REDIRECTS, SECURITY_LEGACY_REDIRECTS } from './config/pages
  */
 const app = readFileSync(join(import.meta.dir, '../App.svelte'), 'utf8');
 const routes = new Set([...app.matchAll(/path="([^"]+)"/g)].map((match) => match[1]));
-const redirects = new Set([...Object.keys(SECURITY_LEGACY_REDIRECTS), ...Object.keys(MERGED_PAGE_REDIRECTS)]);
+// Lu dans la source : importer config/pages chargerait les traductions compilées.
+const pages = readFileSync(join(import.meta.dir, 'config/pages.ts'), 'utf8');
+const redirectTables = ['SECURITY_LEGACY_REDIRECTS', 'MERGED_PAGE_REDIRECTS'].map((name) => {
+  const start = pages.indexOf(`export const ${name}`);
+  return pages.slice(start, pages.indexOf('};', start));
+});
+const redirects = new Set(redirectTables.flatMap((table) => [...table.matchAll(/'(\/[^']+)':\s*'/g)].map((match) => match[1])));
 
 /** Route exacte, page à onglets (`/x/*`), redirection connue, ou onglet d'une page parente. */
 function isServed(path: string): boolean {
