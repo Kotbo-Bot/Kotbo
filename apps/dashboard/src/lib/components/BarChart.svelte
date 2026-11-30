@@ -44,7 +44,8 @@
   const options = $derived({
     scales: {
       x: { display: data.length <= 15 },
-      y: { display: true, beginAtZero: true }
+      // Des volumes se comptent : pas de graduation 0,2 ou 0,4 quand le maximum est petit.
+      y: { display: true, beginAtZero: true, ticks: { precision: 0 } }
     }
   });
 </script>
