@@ -1,9 +1,10 @@
 /**
  * Recherche en phrase libre dans les statistiques, sans modèle de langage :
  * on repère la période, la mesure et la question « qui / quel salon », puis on
- * classe les vues sur leur nom et leurs synonymes, une faute de frappe admise.
+ * classe les vues sur leur nom et leurs synonymes. Les mots mal orthographiés
+ * sont d'abord ramenés au vocabulaire connu.
  */
-import { fuzzyScore, normalize } from '../../utils/paletteSearch';
+import { editDistance, fuzzyScore, normalize } from '../../utils/paletteSearch';
 import type { PeriodPreset } from './analyticsFilters.svelte';
 
 export type StatMetric = 'messages' | 'voiceMinutes' | 'activeMembers' | 'joined' | 'left' | 'netJoins';
@@ -91,8 +92,45 @@ const KEYWORDS: Record<string, string> = {
   reports: 'rapports resume programme envoi hebdomadaire',
 };
 
-export function parseStatQuery(text: string): StatQuery {
-  let q = normalize(text).replace(/[?!.,;:]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+/** Les mots des motifs ci-dessus, du plus demandé au moins demandé : à égalité, le premier gagne. */
+const INTENT_WORDS =
+  'messages message salons salon membres membre vocal vocaux voix voice semaine mois jours jour heures heure aujourdhui aujourd hui hier trimestre annee derniers dernier derniere ' +
+  'departs depart parti partis quitte quittent arrivees arrivee arrive rejoint rejoignent inscrits nouveaux nouveau solde croissance actifs actif active ecrit ecrivent parle parlent bavards discute discussion ' +
+  'meilleurs meilleur classement combien moins resume today yesterday week month year days last this quarter channels channel members member joined joins left leave growth';
+
+const VOCABULARY = [...new Set([INTENT_WORDS, ...Object.values(KEYWORDS), ...STOP, 'pourquoi serveur depuis entre'].join(' ').split(/\s+/))];
+const KNOWN = new Set(VOCABULARY);
+
+/** « messsages » et « mesages » se valent : les lettres doublées ne comptent pas. */
+const undouble = (word: string) => word.replace(/(.)\1+/g, '$1');
+
+/** Ramène un mot mal écrit au mot connu le plus proche ; un mot court ou trop éloigné reste tel quel. */
+function correct(word: string, titles: Set<string>): string {
+  if (word.length < 4 || KNOWN.has(word) || titles.has(word)) return word;
+  let best = word;
+  let bestDistance = (word.length >= 7 ? 2 : 1) + 1;
+  for (const candidate of VOCABULARY) {
+    if (candidate.length < 3 || Math.abs(candidate.length - word.length) > 2) continue;
+    const distance = Math.min(editDistance(word, candidate), editDistance(undouble(word), undouble(candidate)));
+    // À distance égale, la même initiale l'emporte : les fautes y sont rares.
+    if (distance < bestDistance || (distance === bestDistance && best[0] !== word[0] && candidate[0] === word[0])) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** `titles` : les mots des vues affichées, à ne pas « corriger ». */
+export function parseStatQuery(text: string, titles: Set<string> = new Set()): StatQuery {
+  let q = normalize(text)
+    .replace(/[?!.,;:]/g, ' ')
+    .replace(/-/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[a-z]+/g, (word) => correct(word, titles))
+    // « moi » est un vrai mot : seul ce qui le précède trahit « mois ».
+    .replace(/\b(\d+|ce|le) moi\b/g, '$1 mois')
+    .trim();
   let period: PeriodPreset | null = null;
   for (const [preset, pattern] of PERIODS) {
     if (!pattern.test(q)) continue;
@@ -101,15 +139,20 @@ export function parseStatQuery(text: string): StatQuery {
     break;
   }
   const metric = METRICS.find(([, pattern]) => pattern.test(q))?.[0] ?? null;
-  const asksRank = /\b(qui|who|top|meilleurs?|le plus|les plus|most|classement)\b/.test(q);
+  const asksRank = /\b(qui|who|top|meilleurs?|le plus|les plus|most|classement|quel(le)?s? (salons?|membres?))\b/.test(q);
   const asksChannel = /\b(salons?|channels?)\b/.test(q);
   const top = asksRank ? (asksChannel ? 'channels' : 'members') : null;
   const words = q.split(/[\s']+/).filter((w) => w.length > 1 && !STOP.has(w));
   return { period, metric, top, words };
 }
 
+/** Les mots des noms de vues et de catégories. */
+export function titleWords(views: StatView[]): Set<string> {
+  return new Set(views.flatMap((v) => normalize(`${v.title} ${v.section}`).split(/[\s']+/)));
+}
+
 export function searchViews(text: string, views: StatView[], limit = 6): StatView[] {
-  const { words } = parseStatQuery(text);
+  const { words } = parseStatQuery(text, titleWords(views));
   if (words.length === 0) return [];
   return views
     .map((view) => {

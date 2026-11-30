@@ -24,6 +24,21 @@ describe('parseStatQuery', () => {
   });
 });
 
+describe('fautes d’orthographe', () => {
+  test('comprend une question mal écrite', () => {
+    expect(parseStatQuery('conbien de mesages cete semiane')).toMatchObject({ period: '7', metric: 'messages' });
+    expect(parseStatQuery('qui parel le pluss sur 3 moi')).toMatchObject({ period: '90', metric: 'messages', top: 'members' });
+    expect(parseStatQuery('les salon les plus actif aujordhui')).toMatchObject({ period: '1', top: 'channels' });
+    expect(parseStatQuery('depar ce moi ci')).toMatchObject({ period: '30', metric: 'left' });
+    expect(parseStatQuery('quel salon')).toMatchObject({ top: 'channels' });
+    expect(first('tikets')).toBe('tickets');
+  });
+
+  test('ne déforme pas un mot sans rapport', () => {
+    expect(parseStatQuery('xylophone').words).toEqual(['xylophone']);
+  });
+});
+
 describe('searchViews', () => {
   test('trouve la vue par un mot, un synonyme ou une faute de frappe', () => {
     expect(first('tickets')).toBe('tickets');
