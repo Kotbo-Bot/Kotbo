@@ -27,6 +27,7 @@ export type {
   SuggestionThresholdReachedEvent,
   TicketCreatedEvent,
   LevelUpEvent,
+  MemberBirthdayEvent,
   ThreadCreateEvent,
   ChannelCreateEvent,
   ChannelDeleteEvent,

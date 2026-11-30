@@ -69,6 +69,9 @@ export const OUTGOING_EVENTS: OutgoingEventDefinition[] = [
   define('level:up', 'member.level_up', 'members', 'Un membre passe un niveau.',
     (p) => ({ userId: p.userId, previousLevel: p.previousLevel, level: p.level }),
     { userId: SAMPLE_USER, previousLevel: 9, level: 10 }),
+  define('member:birthday', 'member.birthday', 'members', "C'est l'anniversaire d'un membre (module Anniversaires). Seule la fête est transmise, jamais la date.",
+    (p) => ({ userId: p.userId, celebratedAt: iso(p.timestamp) }),
+    { userId: SAMPLE_USER, celebratedAt: '2026-10-04T09:00:00.000Z' }),
 
   // ── Modération ──────────────────────────────────────────
   define('sanction:applied', 'sanction.applied', 'moderation', 'Une sanction est appliquée (avertissement, exclusion, bannissement…).',

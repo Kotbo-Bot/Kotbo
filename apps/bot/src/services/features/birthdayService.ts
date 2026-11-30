@@ -1,12 +1,25 @@
 /**
  * Anniversaires des membres : enregistrement par le membre lui-même, oubli à
- * son départ, et fête du jour.
+ * son départ, fête du jour, rappel du staff et calendrier du mois.
  *
  * Personne d'autre que le membre ne peut saisir sa date : ce service ne prend
  * jamais d'autre identifiant que celui de la personne qui agit.
  */
 
-import { DiscordAPIError, RESTJSONErrorCodes, type Client } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  DiscordAPIError,
+  EmbedBuilder,
+  RESTJSONErrorCodes,
+  type Client,
+  type Guild,
+  type GuildMember,
+  type MessageCreateOptions,
+} from 'discord.js';
+import { kotboEventBus } from '@kotbo/core';
+import type { BirthdayConfig } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
@@ -15,20 +28,37 @@ import { resolvePlaceholders } from '../../utils/placeholders.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { grantAutomaticRole } from './workflow/temporaryRoles.js';
-import { BIRTHDAY_UPCOMING_DAYS, type BirthdaySettings } from '@kotbo/shared';
+import { getOrCreateEconomyConfig } from './economyService.js';
+import { addXp } from '../progression/levelingService.js';
+import { BIRTHDAY_UPCOMING_DAYS, DEFAULT_BIRTHDAY_SETTINGS, type BirthdaySettings } from '@kotbo/shared';
 import {
+  addDays,
   daysUntilBirthday,
   isValidBirthday,
   localDateIn,
+  localHourIn,
   storedDatesCelebratedOn,
   type BirthdayDate,
   type CalendarDate,
 } from './birthdayCalendar.js';
+import { birthdaysByDay, isAnnounceDue, joinMentions, pickMessage, signupsByMonth } from './birthdayAnnouncement.js';
 
 export const BIRTHDAY_MODULE = 'birthdays';
 
 /** Durée pendant laquelle le rôle d'anniversaire est porté. */
 const BIRTHDAY_ROLE_HOURS = 24;
+
+/** Bouton de vœux sous l'annonce : le message porte l'identifiant, pas le bouton. */
+export const BIRTHDAY_WISH_BUTTON_ID = 'bday:wish';
+
+/** Une annonce accepte des vœux pendant une semaine, puis on l'oublie. */
+const WISH_WINDOW_MS = 7 * 86_400_000;
+
+/** Mentions par message : au-delà, le texte dépasserait la limite de Discord. */
+const MEMBERS_PER_ANNOUNCEMENT = 40;
+
+/** Mois de la courbe des inscriptions. */
+const SIGNUP_MONTHS = 6;
 
 export class InvalidBirthdayError extends Error {
   constructor() {
@@ -36,48 +66,131 @@ export class InvalidBirthdayError extends Error {
   }
 }
 
-export async function getBirthday(guildId: string, userId: string): Promise<BirthdayDate | null> {
+const dateKey = (date: CalendarDate) => `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
+const monthKey = (date: CalendarDate) => `${date.year}-${String(date.month).padStart(2, '0')}`;
+
+export async function getBirthday(guildId: string, userId: string): Promise<(BirthdayDate & { showInCalendar: boolean }) | null> {
   return prisma.memberBirthday.findUnique({
     where: { guildId_userId: { guildId, userId } },
-    select: { day: true, month: true },
+    select: { day: true, month: true, showInCalendar: true },
+  });
+}
+
+/** Le calendrier sera réécrit au prochain balayage. */
+async function markCalendarStale(guildId: string): Promise<void> {
+  await prisma.birthdayConfig.updateMany({
+    where: { guildId, calendarChannelId: { not: null } },
+    data: { calendarKey: null },
   });
 }
 
 /**
  * Changer de date ne remet pas `lastCelebratedYear` à zéro : un membre déjà
  * fêté cette année ne l'est pas une seconde fois en déplaçant sa date.
+ * `showInCalendar` absent garde l'accord déjà donné.
  */
-export async function setBirthday(guildId: string, userId: string, date: BirthdayDate): Promise<void> {
+export async function setBirthday(
+  guildId: string,
+  userId: string,
+  date: BirthdayDate,
+  showInCalendar?: boolean,
+): Promise<void> {
   if (!isValidBirthday(date.day, date.month)) throw new InvalidBirthdayError();
+  const consent = showInCalendar === undefined ? {} : { showInCalendar };
   await prisma.memberBirthday.upsert({
     where: { guildId_userId: { guildId, userId } },
-    create: { guildId, userId, day: date.day, month: date.month },
-    update: { day: date.day, month: date.month },
+    create: { guildId, userId, day: date.day, month: date.month, ...consent },
+    update: { day: date.day, month: date.month, ...consent },
   });
+  await markCalendarStale(guildId);
+}
+
+/** Accord pour le calendrier. Renvoie faux si le membre n'a pas de date. */
+export async function setCalendarConsent(guildId: string, userId: string, visible: boolean): Promise<boolean> {
+  const { count } = await prisma.memberBirthday.updateMany({ where: { guildId, userId }, data: { showInCalendar: visible } });
+  if (count > 0) await markCalendarStale(guildId);
+  return count > 0;
 }
 
 /** Efface la date du membre. Renvoie faux s'il n'en avait pas. */
 export async function removeBirthday(guildId: string, userId: string): Promise<boolean> {
   const { count } = await prisma.memberBirthday.deleteMany({ where: { guildId, userId } });
+  if (count > 0) await markCalendarStale(guildId);
   return count > 0;
 }
 
-export async function getBirthdayConfig(guildId: string): Promise<BirthdaySettings> {
-  const row = await prisma.birthdayConfig.findUnique({ where: { guildId } });
-  return { channelId: row?.channelId ?? null, roleId: row?.roleId ?? null, message: row?.message ?? null };
+function toSettings(row: BirthdayConfig | null): BirthdaySettings {
+  if (!row) return { ...DEFAULT_BIRTHDAY_SETTINGS, extraMessages: [] };
+  return {
+    channelId: row.channelId,
+    roleId: row.roleId,
+    message: row.message,
+    extraMessages: row.extraMessages,
+    groupMessage: row.groupMessage,
+    announceHour: row.announceHour,
+    embedEnabled: row.embedEnabled,
+    embedColor: row.embedColor,
+    imageUrl: row.imageUrl,
+    wishButton: row.wishButton,
+    reminderChannelId: row.reminderChannelId,
+    calendarChannelId: row.calendarChannelId,
+    giftCoins: row.giftCoins,
+    giftXp: row.giftXp,
+  };
 }
 
+export async function getBirthdayConfig(guildId: string): Promise<BirthdaySettings> {
+  return toSettings(await prisma.birthdayConfig.findUnique({ where: { guildId } }));
+}
+
+/** Changer de salon de calendrier fait réécrire le message dans le nouveau. */
 export async function saveBirthdayConfig(guildId: string, patch: Partial<BirthdaySettings>): Promise<BirthdaySettings> {
+  const data = 'calendarChannelId' in patch ? { ...patch, calendarKey: null } : patch;
   const row = await prisma.birthdayConfig.upsert({
     where: { guildId },
-    create: { guildId, ...patch },
-    update: patch,
+    create: { guildId, ...data },
+    update: data,
   });
-  return { channelId: row.channelId, roleId: row.roleId, message: row.message };
+  return toSettings(row);
+}
+
+/** Message du calendrier en place, pour l'effacer quand le salon change. */
+async function forgetCalendarMessage(client: Client, guildId: string): Promise<void> {
+  const row = await prisma.birthdayConfig.findUnique({ where: { guildId }, select: { calendarChannelId: true, calendarMessageId: true } });
+  if (!row?.calendarChannelId || !row.calendarMessageId) return;
+  const channel = await client.channels.fetch(row.calendarChannelId).catch(() => null);
+  if (channel?.isTextBased()) await channel.messages.delete(row.calendarMessageId).catch(() => null);
+  await prisma.birthdayConfig.update({ where: { guildId }, data: { calendarMessageId: null } });
+}
+
+/**
+ * Enregistre des réglages venus du dashboard ou du MCP. Le calendrier qui
+ * change de salon efface l'ancien message, qui ne serait plus jamais tenu à jour.
+ */
+export async function updateBirthdayConfig(client: Client, guildId: string, patch: Partial<BirthdaySettings>): Promise<BirthdaySettings> {
+  if ('calendarChannelId' in patch && patch.calendarChannelId !== (await getBirthdayConfig(guildId)).calendarChannelId) {
+    await forgetCalendarMessage(client, guildId);
+  }
+  return saveBirthdayConfig(guildId, patch);
 }
 
 export async function countBirthdays(guildId: string): Promise<number> {
   return prisma.memberBirthday.count({ where: { guildId } });
+}
+
+export interface BirthdayStats {
+  signups: Array<{ month: string; count: number }>;
+  /** Membres qui acceptent d'apparaître dans le calendrier. */
+  visible: number;
+}
+
+export async function getBirthdayStats(guildId: string, now = new Date()): Promise<BirthdayStats> {
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (SIGNUP_MONTHS - 1), 1));
+  const [rows, visible] = await Promise.all([
+    prisma.memberBirthday.findMany({ where: { guildId, createdAt: { gte: since } }, select: { createdAt: true } }),
+    prisma.memberBirthday.count({ where: { guildId, showInCalendar: true } }),
+  ]);
+  return { signups: signupsByMonth(rows.map((row) => row.createdAt), now, SIGNUP_MONTHS), visible };
 }
 
 export interface UpcomingBirthday extends BirthdayDate {
@@ -86,20 +199,26 @@ export interface UpcomingBirthday extends BirthdayDate {
 }
 
 /**
- * Anniversaires des `BIRTHDAY_UPCOMING_DAYS` prochains jours, dans le fuseau du
- * serveur, du plus proche au plus lointain. La fenêtre couvre au plus trois
- * mois : seuls ceux-là sont lus.
+ * Anniversaires des `days` prochains jours, dans le fuseau du serveur, du plus
+ * proche au plus lointain. `onlyVisible` ne garde que les membres qui ont
+ * accepté d'être montrés : tout ce qui sort du staff passe par là.
  */
-export async function listUpcomingBirthdays(guildId: string, now = new Date()): Promise<UpcomingBirthday[]> {
+export async function listUpcomingBirthdays(
+  guildId: string,
+  now = new Date(),
+  options: { onlyVisible?: boolean; days?: number } = {},
+): Promise<UpcomingBirthday[]> {
+  const days = options.days ?? BIRTHDAY_UPCOMING_DAYS;
   const today = localDateIn(now, await resolveGuildTimezone(guildId));
-  const months = [0, 1, 2].map((offset) => ((today.month - 1 + offset) % 12) + 1);
+  const span = Math.ceil(days / 28) + 1;
+  const months = Array.from({ length: Math.min(12, span) }, (_, offset) => ((today.month - 1 + offset) % 12) + 1);
   const rows = await prisma.memberBirthday.findMany({
-    where: { guildId, month: { in: months } },
+    where: { guildId, month: { in: months }, ...(options.onlyVisible ? { showInCalendar: true } : {}) },
     select: { userId: true, day: true, month: true },
   });
   return rows
     .map((row) => ({ ...row, inDays: daysUntilBirthday(row, today) }))
-    .filter((row) => row.inDays < BIRTHDAY_UPCOMING_DAYS)
+    .filter((row) => row.inDays < days)
     .sort((a, b) => a.inDays - b.inDays);
 }
 
@@ -107,6 +226,113 @@ export async function listUpcomingBirthdays(guildId: string, now = new Date()): 
 export function formatBirthday(date: BirthdayDate, locale: string): string {
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' })
     .format(new Date(Date.UTC(2000, date.month - 1, date.day)));
+}
+
+// ─── Annonce ────────────────────────────────────────────────────────────────
+
+function wishButtonRow(label: string): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(BIRTHDAY_WISH_BUTTON_ID).setStyle(ButtonStyle.Primary).setLabel(label),
+  );
+}
+
+export function wishButtonLabel(count: number, locale: string): string {
+  return count > 0 ? m.bday_wish_button_count({ count }, { locale }) : m.bday_wish_button({}, { locale });
+}
+
+/**
+ * Message d'annonce pour un ou plusieurs membres fêtés le même jour. Sert aussi
+ * au message de test du dashboard : `test` retire le bouton de vœux et signale
+ * l'essai.
+ */
+export function buildAnnouncement(input: {
+  guild: Guild;
+  members: GuildMember[];
+  config: BirthdaySettings;
+  locale: string;
+  test?: boolean;
+  random?: () => number;
+}): MessageCreateOptions {
+  const { guild, members, config, locale } = input;
+  const ids = members.map((member) => member.id);
+  const mentions = joinMentions(ids, locale);
+
+  let text: string;
+  if (members.length === 1) {
+    const template = pickMessage([config.message, ...config.extraMessages], input.random);
+    text = template
+      ? resolvePlaceholders(template, { guild, member: members[0] })
+      : m.bday_announce_default({ user: mentions }, { locale });
+  } else {
+    text = config.groupMessage?.trim()
+      ? resolvePlaceholders(config.groupMessage.replaceAll('{users}', mentions), { guild })
+      : m.bday_announce_group({ users: mentions }, { locale });
+  }
+
+  if (input.test) text = `${text}\n-# ${m.bday_test_notice({}, { locale })}`;
+
+  const options: MessageCreateOptions = {
+    // Seuls les membres fêtés sont notifiés, quoi que contienne le message.
+    allowedMentions: { users: ids },
+  };
+
+  if (config.embedEnabled) {
+    const embed = new EmbedBuilder().setDescription(text);
+    if (config.embedColor) embed.setColor(Number.parseInt(config.embedColor.slice(1), 16));
+    if (config.imageUrl) embed.setImage(config.imageUrl);
+    // La mention dans un embed ne notifie pas : elle reste dans le texte du message.
+    options.content = mentions;
+    options.embeds = [embed];
+  } else {
+    options.content = text;
+    if (config.imageUrl) options.embeds = [new EmbedBuilder().setImage(config.imageUrl)];
+  }
+
+  if (config.wishButton && !input.test) options.components = [wishButtonRow(wishButtonLabel(0, locale))];
+  return options;
+}
+
+/** Ce que le membre reçoit en plus de l'annonce : rôle, cadeau, événement. */
+async function rewardMember(client: Client, guildId: string, userId: string, config: BirthdaySettings): Promise<void> {
+  if (config.roleId) {
+    await grantAutomaticRole(client, guildId, userId, config.roleId, {
+      durationHours: BIRTHDAY_ROLE_HOURS,
+      reason: 'Anniversaire',
+    }).catch((error) => logger.warn('Birthdays', `Rôle d'anniversaire non donné à ${userId} sur ${guildId} :`, error));
+  }
+
+  if (config.giftCoins > 0 && (await isModuleEnabled(guildId, 'economy')) && (await getOrCreateEconomyConfig(guildId)).enabled) {
+    await prisma.rpgProfile.upsert({
+      where: { guildId_userId: { guildId, userId } },
+      update: { balance: { increment: config.giftCoins } },
+      create: { guildId, userId, balance: config.giftCoins },
+    }).catch((error) => logger.warn('Birthdays', `Cadeau en pièces non versé à ${userId} sur ${guildId} :`, error));
+  }
+
+  // `addXp` vérifie lui-même que le leveling tourne.
+  if (config.giftXp > 0) {
+    await addXp(guildId, userId, config.giftXp, client)
+      .catch((error) => logger.warn('Birthdays', `Cadeau en XP non versé à ${userId} sur ${guildId} :`, error));
+  }
+
+  kotboEventBus.publish('member:birthday', { guildId, userId, timestamp: Date.now() });
+}
+
+/** Poste l'annonce par paquets et retient chaque message pour son bouton de vœux. */
+async function announce(guild: Guild, members: GuildMember[], config: BirthdaySettings, locale: string): Promise<void> {
+  if (!config.channelId) return;
+  const channel = await guild.channels.fetch(config.channelId).catch(() => null);
+  if (!channel?.isSendable()) return;
+
+  for (let start = 0; start < members.length; start += MEMBERS_PER_ANNOUNCEMENT) {
+    const batch = members.slice(start, start + MEMBERS_PER_ANNOUNCEMENT);
+    const message = await channel.send(buildAnnouncement({ guild, members: batch, config, locale }));
+    if (config.wishButton) {
+      await prisma.birthdayAnnouncement.create({
+        data: { messageId: message.id, guildId: guild.id, userIds: batch.map((member) => member.id) },
+      });
+    }
+  }
 }
 
 /**
@@ -127,10 +353,28 @@ function isCelebratedOn(date: BirthdayDate, today: CalendarDate): boolean {
   return storedDatesCelebratedOn(today).some((d) => d.day === date.day && d.month === date.month);
 }
 
+/** Date et heure du serveur à cet instant. */
+async function guildClock(guildId: string, now: Date): Promise<{ today: CalendarDate; hour: number }> {
+  const timezone = await resolveGuildTimezone(guildId);
+  return { today: localDateIn(now, timezone), hour: localHourIn(now, timezone) };
+}
+
 /**
- * Balayage périodique : fête les anniversaires du jour, dans le fuseau de
- * chaque serveur. Seuls les serveurs de ce processus sont traités, le rôle ne
- * pouvant être posé que par le client qui voit le serveur.
+ * Seul « membre inconnu » prouve un départ : une panne passagère de Discord
+ * remonte au balayage, qui réessaiera, au lieu d'effacer la date.
+ */
+async function fetchMemberOrNull(guild: Guild, userId: string): Promise<GuildMember | null> {
+  return guild.members.fetch(userId).catch((error: unknown) => {
+    if (error instanceof DiscordAPIError && Number(error.code) === RESTJSONErrorCodes.UnknownMember) return null;
+    throw error;
+  });
+}
+
+/**
+ * Balayage périodique : fête les anniversaires du jour à l'heure choisie, dans
+ * le fuseau de chaque serveur, prévient le staff la veille et tient le
+ * calendrier à jour. Seuls les serveurs de ce processus sont traités, le rôle
+ * ne pouvant être posé que par le client qui voit le serveur.
  */
 export async function celebrateBirthdays(client: Client, now = new Date()): Promise<void> {
   const guildIds = [...client.guilds.cache.keys()];
@@ -141,67 +385,156 @@ export async function celebrateBirthdays(client: Client, now = new Date()): Prom
     select: { id: true, guildId: true, userId: true, day: true, month: true, lastCelebratedYear: true },
   });
 
-  const todayByGuild = new Map<string, CalendarDate>();
-  for (const row of rows) {
+  const rowsByGuild = new Map<string, typeof rows>();
+  for (const row of rows) rowsByGuild.set(row.guildId, [...(rowsByGuild.get(row.guildId) ?? []), row]);
+
+  for (const [guildId, guildRows] of rowsByGuild) {
     try {
-      let today = todayByGuild.get(row.guildId);
-      if (!today) {
-        today = localDateIn(now, await resolveGuildTimezone(row.guildId));
-        todayByGuild.set(row.guildId, today);
-      }
-      if (row.lastCelebratedYear === today.year || !isCelebratedOn(row, today)) continue;
-      if (!(await isModuleEnabled(row.guildId, BIRTHDAY_MODULE))) continue;
-      await celebrate(client, row, today.year);
+      await celebrateGuild(client, guildId, guildRows, now);
     } catch (error) {
-      logger.error('Birthdays', `Fête de l'anniversaire ${row.id} impossible :`, error);
+      logger.error('Birthdays', `Fête des anniversaires impossible sur ${guildId} :`, error);
+    }
+  }
+
+  await remindStaff(client, guildIds, now).catch((error) => logger.error('Birthdays', 'Rappel du staff impossible :', error));
+  await refreshCalendars(client, guildIds, now).catch((error) => logger.error('Birthdays', 'Calendrier impossible :', error));
+  await prisma.birthdayAnnouncement.deleteMany({
+    where: { guildId: { in: guildIds }, createdAt: { lt: new Date(now.getTime() - WISH_WINDOW_MS) } },
+  }).catch((error) => logger.warn('Birthdays', 'Purge des annonces impossible :', error));
+}
+
+async function celebrateGuild(
+  client: Client,
+  guildId: string,
+  rows: Array<{ id: string; userId: string; day: number; month: number; lastCelebratedYear: number | null }>,
+  now: Date,
+): Promise<void> {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return;
+
+  const { today, hour } = await guildClock(guildId, now);
+  const due = rows.filter((row) => row.lastCelebratedYear !== today.year && isCelebratedOn(row, today));
+  if (due.length === 0) return;
+
+  const config = await getBirthdayConfig(guildId);
+  if (!isAnnounceDue(hour, config.announceHour)) return;
+  if (!(await isModuleEnabled(guildId, BIRTHDAY_MODULE))) return;
+
+  const celebrated: GuildMember[] = [];
+  for (const row of due) {
+    const member = await fetchMemberOrNull(guild, row.userId);
+    if (!member) {
+      // Parti pendant que le bot ne voyait pas le serveur : sa date est oubliée.
+      await prisma.memberBirthday.deleteMany({ where: { id: row.id } });
+      continue;
+    }
+
+    // Réservation avant tout effet : un autre processus qui voit le même serveur,
+    // ou le balayage suivant, ne fête pas une seconde fois.
+    const { count } = await prisma.memberBirthday.updateMany({
+      where: { id: row.id, OR: [{ lastCelebratedYear: null }, { lastCelebratedYear: { not: today.year } }] },
+      data: { lastCelebratedYear: today.year },
+    });
+    if (count > 0) celebrated.push(member);
+  }
+  if (celebrated.length === 0) return;
+
+  for (const member of celebrated) await rewardMember(client, guildId, member.id, config);
+  await announce(guild, celebrated, config, await resolveGuildLocale(guildId));
+}
+
+/** La veille, à l'heure de l'annonce : la liste de ceux qui seront fêtés demain. */
+async function remindStaff(client: Client, guildIds: string[], now: Date): Promise<void> {
+  const configs = await prisma.birthdayConfig.findMany({
+    where: { guildId: { in: guildIds }, reminderChannelId: { not: null } },
+    select: { guildId: true, reminderChannelId: true, announceHour: true, lastReminderOn: true },
+  });
+
+  for (const config of configs) {
+    try {
+      const { today, hour } = await guildClock(config.guildId, now);
+      const key = dateKey(today);
+      if (config.lastReminderOn === key || !isAnnounceDue(hour, config.announceHour)) continue;
+      if (!(await isModuleEnabled(config.guildId, BIRTHDAY_MODULE))) continue;
+
+      // Réservation, comme pour la fête : un seul rappel par jour.
+      const { count } = await prisma.birthdayConfig.updateMany({
+        where: { guildId: config.guildId, OR: [{ lastReminderOn: null }, { lastReminderOn: { not: key } }] },
+        data: { lastReminderOn: key },
+      });
+      if (count === 0) continue;
+
+      const tomorrow = storedDatesCelebratedOn(addDays(today, 1));
+      const rows = await prisma.memberBirthday.findMany({
+        where: { guildId: config.guildId, OR: tomorrow },
+        select: { userId: true },
+      });
+      if (rows.length === 0) continue;
+
+      const channel = await client.channels.fetch(config.reminderChannelId!).catch(() => null);
+      if (!channel?.isSendable()) continue;
+      const locale = await resolveGuildLocale(config.guildId);
+      await channel.send({
+        content: m.bday_reminder({ users: joinMentions(rows.map((row) => row.userId), locale) }, { locale }),
+        // Le staff lit la liste ; les membres ne sont pas notifiés la veille.
+        allowedMentions: { parse: [] },
+      });
+    } catch (error) {
+      logger.warn('Birthdays', `Rappel du staff impossible sur ${config.guildId} :`, error);
     }
   }
 }
 
-async function celebrate(
-  client: Client,
-  row: { id: string; guildId: string; userId: string },
-  year: number,
-): Promise<void> {
-  const guild = client.guilds.cache.get(row.guildId);
-  if (!guild) return;
-
-  // Seul « membre inconnu » prouve un départ : une panne passagère de Discord
-  // remonte au balayage, qui réessaiera, au lieu d'effacer la date.
-  const member = await guild.members.fetch(row.userId).catch((error: unknown) => {
-    if (error instanceof DiscordAPIError && Number(error.code) === RESTJSONErrorCodes.UnknownMember) return null;
-    throw error;
+/** Calendrier du mois : seuls les membres qui l'ont accepté y figurent. */
+async function buildCalendarMessage(guildId: string, today: CalendarDate, locale: string): Promise<MessageCreateOptions> {
+  const rows = await prisma.memberBirthday.findMany({
+    where: { guildId, month: today.month, showInCalendar: true },
+    select: { userId: true, day: true, month: true },
   });
-  if (!member) {
-    // Parti pendant que le bot ne voyait pas le serveur : sa date est oubliée.
-    await prisma.memberBirthday.deleteMany({ where: { id: row.id } });
-    return;
-  }
+  const monthName = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(today.year, today.month - 1, 1)));
+  const lines = birthdaysByDay(rows).map(({ day, userIds }) =>
+    `**${formatBirthday({ day, month: today.month }, locale)}** : ${joinMentions(userIds, locale)}`);
 
-  // Réservation avant tout effet : un autre processus qui voit le même serveur,
-  // ou le balayage suivant, ne fête pas une seconde fois.
-  const { count } = await prisma.memberBirthday.updateMany({
-    where: { id: row.id, OR: [{ lastCelebratedYear: null }, { lastCelebratedYear: { not: year } }] },
-    data: { lastCelebratedYear: year },
+  const embed = new EmbedBuilder()
+    .setTitle(m.bday_calendar_title({ month: monthName }, { locale }))
+    .setDescription(lines.length > 0 ? lines.join('\n').slice(0, 4000) : m.bday_calendar_empty({}, { locale }))
+    .setFooter({ text: m.bday_calendar_footer({}, { locale }) })
+    .setColor(0xF47FFF);
+  return { embeds: [embed], allowedMentions: { parse: [] } };
+}
+
+async function refreshCalendars(client: Client, guildIds: string[], now: Date): Promise<void> {
+  const configs = await prisma.birthdayConfig.findMany({
+    where: { guildId: { in: guildIds }, calendarChannelId: { not: null } },
+    select: { guildId: true, calendarChannelId: true, calendarMessageId: true, calendarKey: true },
   });
-  if (count === 0) return;
 
-  const config = await getBirthdayConfig(row.guildId);
+  for (const config of configs) {
+    try {
+      const { today } = await guildClock(config.guildId, now);
+      const key = monthKey(today);
+      if (config.calendarKey === key) continue;
+      if (!(await isModuleEnabled(config.guildId, BIRTHDAY_MODULE))) continue;
 
-  if (config.roleId) {
-    await grantAutomaticRole(client, row.guildId, row.userId, config.roleId, {
-      durationHours: BIRTHDAY_ROLE_HOURS,
-      reason: 'Anniversaire',
-    }).catch((error) => logger.warn('Birthdays', `Rôle d'anniversaire non donné à ${row.userId} sur ${row.guildId} :`, error));
-  }
+      const channel = await client.channels.fetch(config.calendarChannelId!).catch(() => null);
+      if (!channel?.isSendable()) continue;
 
-  if (config.channelId) {
-    const channel = await guild.channels.fetch(config.channelId).catch(() => null);
-    if (!channel?.isTextBased()) return;
-    const content = config.message?.trim()
-      ? resolvePlaceholders(config.message, { guild, member })
-      : m.bday_announce_default({ user: `<@${member.id}>` }, { locale: await resolveGuildLocale(row.guildId) });
-    // Seul le membre fêté est notifié, quoi que contienne le message.
-    await channel.send({ content, allowedMentions: { users: [member.id] } });
+      const locale = await resolveGuildLocale(config.guildId);
+      const payload = await buildCalendarMessage(config.guildId, today, locale);
+      const existing = config.calendarMessageId
+        ? await channel.messages.fetch(config.calendarMessageId).catch(() => null)
+        : null;
+      const message = existing
+        ? await existing.edit({ embeds: payload.embeds, allowedMentions: payload.allowedMentions })
+        : await channel.send(payload);
+
+      await prisma.birthdayConfig.update({
+        where: { guildId: config.guildId },
+        data: { calendarMessageId: message.id, calendarKey: key },
+      });
+    } catch (error) {
+      logger.warn('Birthdays', `Calendrier impossible sur ${config.guildId} :`, error);
+    }
   }
 }

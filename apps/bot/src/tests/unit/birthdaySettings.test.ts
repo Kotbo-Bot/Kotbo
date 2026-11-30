@@ -3,7 +3,12 @@
  * message d'annonce. Le module ne prend aucune date de membre par cette voie.
  */
 import { describe, expect, test } from 'bun:test';
-import { BIRTHDAY_MESSAGE_MAX, parseBirthdaySettingsPatch } from '@kotbo/shared';
+import {
+  BIRTHDAY_EXTRA_MESSAGES_MAX,
+  BIRTHDAY_GIFT_MAX,
+  BIRTHDAY_MESSAGE_MAX,
+  parseBirthdaySettingsPatch,
+} from '@kotbo/shared';
 
 const GUILD = '111111111111111111';
 const CHANNEL = '222222222222222222';
@@ -50,5 +55,60 @@ describe('parseBirthdaySettingsPatch', () => {
 
   test('ignore toute date de membre glissée dans le corps', () => {
     expect(parseBirthdaySettingsPatch({ userId: '444444444444444444', day: 1, month: 1 }, GUILD)).toEqual({ error: 'EMPTY' });
+  });
+
+  test('accepte l\'heure d\'annonce, de 0 à 23 heures', () => {
+    expect(parseBirthdaySettingsPatch({ announceHour: 9 }, GUILD)).toEqual({ patch: { announceHour: 9 } });
+    expect(parseBirthdaySettingsPatch({ announceHour: 24 }, GUILD)).toEqual({ error: 'BAD_HOUR' });
+    expect(parseBirthdaySettingsPatch({ announceHour: 8.5 }, GUILD)).toEqual({ error: 'BAD_HOUR' });
+  });
+
+  test('garde les messages de rechange non vides, sans doublon', () => {
+    expect(parseBirthdaySettingsPatch({ extraMessages: [' Bravo {user} ', '', 'Bravo {user}', 'Fête {nom}'] }, GUILD)).toEqual({
+      patch: { extraMessages: ['Bravo {user}', 'Fête {nom}'] },
+    });
+  });
+
+  test('refuse trop de messages de rechange, ou un message trop long', () => {
+    const many = Array.from({ length: BIRTHDAY_EXTRA_MESSAGES_MAX + 1 }, (_, i) => `Message ${i}`);
+    expect(parseBirthdaySettingsPatch({ extraMessages: many }, GUILD)).toEqual({ error: 'TOO_MANY_MESSAGES' });
+    expect(parseBirthdaySettingsPatch({ extraMessages: ['a'.repeat(BIRTHDAY_MESSAGE_MAX + 1)] }, GUILD)).toEqual({ error: 'MESSAGE_TOO_LONG' });
+    expect(parseBirthdaySettingsPatch({ extraMessages: 'Bravo' }, GUILD)).toEqual({ error: 'BAD_MESSAGE' });
+  });
+
+  test('le message groupé suit les règles du message principal', () => {
+    expect(parseBirthdaySettingsPatch({ groupMessage: ' Bravo {users} ' }, GUILD)).toEqual({ patch: { groupMessage: 'Bravo {users}' } });
+    expect(parseBirthdaySettingsPatch({ groupMessage: '' }, GUILD)).toEqual({ patch: { groupMessage: null } });
+  });
+
+  test('accepte une couleur hexadécimale et une image en https', () => {
+    expect(parseBirthdaySettingsPatch({ embedEnabled: true, embedColor: '#f47fff', imageUrl: 'https://exemple.fr/gateau.gif' }, GUILD)).toEqual({
+      patch: { embedEnabled: true, embedColor: '#F47FFF', imageUrl: 'https://exemple.fr/gateau.gif' },
+    });
+    expect(parseBirthdaySettingsPatch({ embedColor: null, imageUrl: '' }, GUILD)).toEqual({ patch: { embedColor: null, imageUrl: null } });
+  });
+
+  test('refuse une couleur ou une image invalide', () => {
+    expect(parseBirthdaySettingsPatch({ embedColor: 'rose' }, GUILD)).toEqual({ error: 'BAD_COLOR' });
+    expect(parseBirthdaySettingsPatch({ imageUrl: 'http://exemple.fr/a.png' }, GUILD)).toEqual({ error: 'BAD_IMAGE' });
+    expect(parseBirthdaySettingsPatch({ imageUrl: 'javascript:alert(1)' }, GUILD)).toEqual({ error: 'BAD_IMAGE' });
+  });
+
+  test('les interrupteurs ne prennent que des booléens', () => {
+    expect(parseBirthdaySettingsPatch({ wishButton: false }, GUILD)).toEqual({ patch: { wishButton: false } });
+    expect(parseBirthdaySettingsPatch({ wishButton: 'non' }, GUILD)).toEqual({ error: 'BAD_TOGGLE' });
+  });
+
+  test('accepte les salons du rappel et du calendrier', () => {
+    expect(parseBirthdaySettingsPatch({ reminderChannelId: CHANNEL, calendarChannelId: null }, GUILD)).toEqual({
+      patch: { reminderChannelId: CHANNEL, calendarChannelId: null },
+    });
+    expect(parseBirthdaySettingsPatch({ calendarChannelId: 'x' }, GUILD)).toEqual({ error: 'BAD_CHANNEL' });
+  });
+
+  test('borne le cadeau en pièces et en XP', () => {
+    expect(parseBirthdaySettingsPatch({ giftCoins: 500, giftXp: 0 }, GUILD)).toEqual({ patch: { giftCoins: 500, giftXp: 0 } });
+    expect(parseBirthdaySettingsPatch({ giftCoins: -1 }, GUILD)).toEqual({ error: 'BAD_GIFT' });
+    expect(parseBirthdaySettingsPatch({ giftXp: BIRTHDAY_GIFT_MAX + 1 }, GUILD)).toEqual({ error: 'BAD_GIFT' });
   });
 });
