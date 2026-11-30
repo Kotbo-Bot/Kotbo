@@ -285,7 +285,7 @@
             <AdminBadge size="sm" tone={planTone(guild.plan)} label={guild.plan} />
           </td>
           <td class="px-4 py-3 text-body-sm text-on-surface-variant hidden sm:table-cell">
-            <span class="font-medium text-on-surface">{guild.activated ? 'Actif' : 'Inactif'}</span>
+            <span class="font-medium text-on-surface">{guild.accessType === 'TRIAL' ? 'Essai' : guild.accessType === 'SUBSCRIPTION' ? 'Abonnement' : 'Permanent'}</span>
             {#if guild.accessExpiresAt}
               <span class="block text-xs">jusqu’au {formatDateShort(guild.accessExpiresAt)}</span>
             {/if}
@@ -338,7 +338,6 @@
     <div class="space-y-6">
       <div class="flex flex-wrap gap-2">
         <AdminBadge label={selectedGuild.plan} tone={planTone(selectedGuild.plan)} />
-        <AdminBadge label={selectedGuild.activated ? 'Accès actif' : 'Accès inactif'} tone={selectedGuild.activated ? 'success' : 'neutral'} dot />
         {#if !selectedGuild.present}
           <AdminBadge label="Hors bot" tone="warning" />
         {/if}

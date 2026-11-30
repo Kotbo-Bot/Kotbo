@@ -36,7 +36,6 @@
     relayMode: string;
     enabled: boolean;
     isLocal: boolean;
-    isLinkOnly: boolean;
     missingBotPermissions: string[];
     missingEveryonePermissions: string[];
     channelMissing: boolean;
@@ -370,20 +369,6 @@
     <InlineFeedback state={saveAction} />
 
     <div class="flex flex-col gap-6">
-      <!-- Mode liaison seule : ce que les autres serveurs acceptent réellement -->
-      <div class="flex gap-4 p-5 rounded-xl bg-success/5 border border-success/20">
-        <Papicon icon="shield" size={20} class="text-success shrink-0 mt-0.5" />
-        <div class="space-y-2 min-w-0">
-          <h3 class="text-sm font-semibold text-success">{m.channel_links_guest_banner_title()}</h3>
-          <p class="text-xs text-on-surface-variant leading-relaxed">{m.channel_links_guest_banner_desc()}</p>
-          <ol class="text-xs text-on-surface-variant leading-relaxed list-decimal list-inside space-y-0.5">
-            <li>{m.channel_links_guest_step_1()}</li>
-            <li>{m.channel_links_guest_step_2()}</li>
-            <li>{m.channel_links_guest_step_3()}</li>
-          </ol>
-        </div>
-      </div>
-
       <!-- Actions bar -->
       <div class="flex items-center justify-between">
         <p class="text-sm text-on-surface-variant">{m.channel_links_configured_count({ count: groups.length })}</p>
@@ -451,14 +436,6 @@
                         {#if !member.enabled}
                           <span class="text-2xs px-1.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant">
                             {m.channel_links_member_paused()}
-                          </span>
-                        {/if}
-                        {#if member.isLinkOnly}
-                          <span
-                            class="text-2xs px-2 py-0.5 rounded-full bg-success/10 text-on-success-container border border-success/20"
-                            title={m.channel_links_badge_link_only_tooltip()}
-                          >
-                            {m.channel_links_badge_link_only()}
                           </span>
                         {/if}
                         {#if warnings.length > 0}

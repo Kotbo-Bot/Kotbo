@@ -13,7 +13,6 @@ export type ManageableServer = {
   icon: string | null;
   owner: boolean;
   botPresent: boolean;
-  activated: boolean;
 };
 
 export type ManageableServersResponse = {

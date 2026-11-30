@@ -246,7 +246,6 @@ describe("garde-fou d'accessibilite", () => {
       'lib/components/MainLayout.svelte',
       'lib/components/admin/AdminShell.svelte',
       'lib/components/onboarding/WizardShell.svelte',
-      'pages/Activation.svelte',
       'pages/Login.svelte',
       'pages/MemberSpace.svelte',
       'pages/PublicShop.svelte',

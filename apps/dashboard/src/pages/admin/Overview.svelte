@@ -40,7 +40,6 @@
     name: string;
     icon: string | null;
     memberCount: number;
-    activated: boolean;
     joinedAt: string | null;
   }
 
@@ -103,7 +102,6 @@
   const samples = $derived(series?.samples ?? []);
   const heapPercent = $derived(health ? Math.round((health.heapUsed / health.heapTotal) * 100) : 0);
   const shardsHealthy = $derived(health ? health.onlineShardCount === health.shardCount && health.shardCount > 0 : true);
-  const activatedCount = $derived(guilds?.filter((guild) => guild.activated).length ?? 0);
   const newThisWeek = $derived(
     guilds?.filter((guild) => guild.joinedAt && Date.now() - new Date(guild.joinedAt).getTime() < 7 * DAY_MS).length ?? 0,
   );
@@ -284,7 +282,7 @@
     <AdminStat
       label="Serveurs"
       value={health ? nf.format(health.guildCount) : '–'}
-      hint={newThisWeek > 0 ? `+${newThisWeek} cette semaine` : `${activatedCount} activés`}
+      hint={newThisWeek > 0 ? `+${newThisWeek} cette semaine` : ''}
       icon="Server"
       tone="info"
       series={samples.map((sample) => sample.guilds)}
@@ -356,9 +354,6 @@
                   {/if}
                 </span>
                 <span class="min-w-0 flex-1 text-sm font-medium text-on-surface truncate">{guild.name}</span>
-                {#if !guild.activated}
-                  <AdminBadge size="sm" label="Non activé" tone="neutral" />
-                {/if}
                 <span class="text-body-sm text-on-surface-variant tabular-nums">{nf.format(guild.memberCount)}</span>
               </a>
             </li>

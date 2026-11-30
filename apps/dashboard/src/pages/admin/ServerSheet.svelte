@@ -445,7 +445,6 @@
           <p class="text-body-sm text-on-surface-variant">Ce serveur n’a jamais été enregistré en base.</p>
         {:else}
           <div class="flex flex-wrap gap-2 mb-4">
-            <AdminBadge label={sheet.access.activated ? 'Activé' : 'Non activé'} tone={sheet.access.activated ? 'success' : 'neutral'} dot />
             <AdminBadge label="Offre {sheet.access.plan}" tone={sheet.access.plan === 'FREE' ? 'neutral' : 'primary'} />
             {#if sheet.access.stripeCancelAtPeriodEnd}<AdminBadge label="Résiliation programmée" tone="warning" />{/if}
           </div>
@@ -453,7 +452,7 @@
             {#each [
               { label: 'Type d’accès', value: ACCESS_LABEL[sheet.access.accessType] ?? sheet.access.accessType },
               { label: 'Expire le', value: sheet.access.accessExpiresAt ? formatDate(sheet.access.accessExpiresAt) : 'jamais' },
-              { label: 'Activé le', value: formatDate(sheet.access.activatedAt) },
+              { label: 'Arrivé le', value: formatDate(sheet.access.activatedAt) },
               { label: 'Code utilisé', value: sheet.access.activationCode ?? 'aucun' },
               { label: 'Abonnement Stripe', value: sheet.access.stripeSubscriptionStatus ?? 'aucun' },
               { label: 'Prochaine échéance', value: formatDate(sheet.access.stripeCurrentPeriodEnd) },

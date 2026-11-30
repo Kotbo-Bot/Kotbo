@@ -83,7 +83,6 @@
   // autres passent par <LazyRoute> et sont chargees a la demande - voir
   // src/lib/lazyRoutes.ts.
   import Login from "./pages/Login.svelte";
-  import Activation from "./pages/Activation.svelte";
   // Le parcours de configuration est le premier - et longtemps le seul - ecran
   // d'un serveur qui vient d'installer le bot : le charger a la demande
   // afficherait un vide la ou il faut precisement rassurer.
@@ -136,17 +135,11 @@
    */
   const isMemberSpace = $derived($router.path === "/me" || noGuildAccess);
 
-  const needsActivation = $derived(
-    dashboardStore.state.error === "activation_requise",
-  );
-
   /**
    * Ce serveur n'a pas de tableau de bord : il a un parcours de configuration.
    *
-   * Ce n'est pas `needsActivation` qui repond - un serveur s'active tout seul
-   * en arrivant, en offre FREE, et le drapeau est deja retombe quand la
-   * personne ouvre le dashboard pour la premiere fois. Elle recevait alors la
-   * coquille complete, barre laterale et en-tete compris, autour de cinquante
+   * Sans lui, la personne qui ouvre le dashboard pour la premiere fois
+   * recevrait la coquille complete, barre laterale et en-tete compris, autour de cinquante
    * pages verrouillees : exactement l'ecran que le parcours doit epargner.
    *
    * C'est le bot qui tranche (`onboardingRequired`), et lui seul : le parcours
@@ -773,16 +766,6 @@
               load={() => import("./pages/MemberSpace.svelte")}
             />
           {/if}
-        {:else if $router.path === "/activation"}
-          <!-- Le chemin des codes : activation offerte, partenariat, reprise
-               par le support. Il faut le demander - il n'accueille plus
-               personne d'office - et sur un serveur deja servi il se retire,
-               n'ayant plus rien a activer. -->
-          {#if needsActivation}
-            <Activation />
-          {:else}
-            <div use:navigate={"/"}></div>
-          {/if}
         {:else if inWizard}
           <!-- Tant que le serveur n'a rien pris, il n'y a pas de tableau de
                bord a atteindre : toutes les adresses menent au parcours de
@@ -791,10 +774,6 @@
                monte. Ce qu'on ouvre en payant, c'est le pilotage. -->
           <Route path="/*">
             <Onboarding />
-          </Route>
-        {:else if needsActivation}
-          <Route path="/*">
-            <Activation />
           </Route>
         {:else if noGuildAccess || routeFeatureDenied || routeNeedsAdmin}
           <MainLayout>
