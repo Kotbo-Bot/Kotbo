@@ -87,38 +87,37 @@ export async function getOrCreateFeatureConfigs(guildId: string) {
   // la lecture, et les figer ici gelerait l'offre du jour dans la base.
   const declaredStates = await getDeclaredModuleStates(guildId).catch(() => ({} as Record<string, boolean>));
 
-  // 3. Initialize missing features in parallel
+  // 3. Initialize missing features
   //
   // Plusieurs requetes du dashboard tombent ici en meme temps sur une guilde a
-  // qui il manque des lignes : le chargement de l etat et l appel de la page
-  // ouverte partent ensemble, voient les memes fonctionnalites absentes et les
-  // creent toutes les deux. La violation d unicite qui en resulte ne signale
-  // pas une erreur, seulement que l autre requete a gagne la course.
-  await Promise.all(missingFeatures.map(async (feature) => {
-    try {
-      await prisma.dashboardFeatureConfig.create({
-        data: {
-          guildId,
-          featureKey: feature.featureKey,
-          featureName: feature.featureName,
-          enabled: declaredStates[feature.featureKey] ?? true,
-          loggingEnabled: true,
-          userActivityTracking: true,
-          notifyViaDiscordChannel: true,
-          notifyViaDM: false,
-          roleAccess: {
-            create: [
-              { guildId, staffRoleLevel: 0, canView: true },
-              { guildId, staffRoleLevel: 1, canView: true, canModerate: true },
-              { guildId, staffRoleLevel: 2, canView: true, canModerate: true, canConfigure: true, canDelete: true },
-            ],
-          },
-        },
-      });
-    } catch (err) {
-      if ((err as { code?: string })?.code !== 'P2002') throw err;
-    }
-  }));
+  // qui il manque des lignes. `skipDuplicates` laisse la base ignorer celles que
+  // l'autre requete a deja creees : rattraper la violation d'unicite apres coup
+  // ne suffisait pas, Prisma la journalise avant de la lever. Seules les lignes
+  // reellement inserees ici recoivent leurs droits, dans la meme transaction.
+  await prisma.$transaction(async (tx) => {
+    const created = await tx.dashboardFeatureConfig.createManyAndReturn({
+      data: missingFeatures.map((feature) => ({
+        guildId,
+        featureKey: feature.featureKey,
+        featureName: feature.featureName,
+        enabled: declaredStates[feature.featureKey] ?? true,
+        loggingEnabled: true,
+        userActivityTracking: true,
+        notifyViaDiscordChannel: true,
+        notifyViaDM: false,
+      })),
+      skipDuplicates: true,
+      select: { id: true },
+    });
+
+    await tx.dashboardRoleAccess.createMany({
+      data: created.flatMap(({ id: featureConfigId }) => [
+        { guildId, featureConfigId, staffRoleLevel: 0, canView: true },
+        { guildId, featureConfigId, staffRoleLevel: 1, canView: true, canModerate: true },
+        { guildId, featureConfigId, staffRoleLevel: 2, canView: true, canModerate: true, canConfigure: true, canDelete: true },
+      ]),
+    });
+  });
 
   // 4. Fetch again to return everything (only happens once when missing)
   return prisma.dashboardFeatureConfig.findMany({

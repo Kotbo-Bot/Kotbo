@@ -79,10 +79,14 @@ const mockDb = {
   },
   dashboardFeatureConfig: {
     findMany: mock(() => Promise.resolve([])),
-    create: mock(() => Promise.resolve({})),
+    createManyAndReturn: mock(() => Promise.resolve([])),
     findUnique: mock(() => Promise.resolve(null)),
     update: mock(() => Promise.resolve({})),
   },
+  dashboardRoleAccess: {
+    createMany: mock(() => Promise.resolve({ count: 0 })),
+  },
+  $transaction: mock(async (run: (tx: unknown) => unknown): Promise<unknown> => run(mockDb)),
 };
 
 const dbPath = path.resolve(import.meta.dir, '../../utils/db.ts');
@@ -507,7 +511,7 @@ describe('Modular Routers Unit Tests', () => {
     mockDb.activationCode.update.mockClear();
     mockDb.dashboardAuditLog.create.mockClear();
     mockDb.dashboardFeatureConfig.findMany.mockClear();
-    mockDb.dashboardFeatureConfig.create.mockClear();
+    mockDb.dashboardFeatureConfig.createManyAndReturn.mockClear();
     mockDb.dashboardFeatureConfig.findUnique.mockClear();
     mockDb.dashboardFeatureConfig.update.mockClear();
     mockMcpKeyService.verifyMcpKey.mockClear();
