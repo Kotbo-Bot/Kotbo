@@ -3,7 +3,8 @@ import path from 'node:path';
 import { ChannelType, Collection, type Client } from 'discord.js';
 
 let storedSource: { guildId: string; channelId: string } | null = null;
-const guildRows = new Map<string, { broadcastChannelId: string | null }>();
+type GuildRow = { broadcastChannelId: string | null; broadcastFollowedSourceId?: string | null };
+const guildRows = new Map<string, GuildRow>();
 
 const mockDb = {
   botGlobalConfig: {
@@ -23,14 +24,16 @@ const mockDb = {
       return row
         ? {
             broadcastChannelId: row.broadcastChannelId,
+            broadcastFollowedSourceId: row.broadcastFollowedSourceId ?? null,
             newsChannelId: null,
             publicChannelId: null,
             staffAnnouncementChannelId: null,
           }
         : null;
     }),
-    upsert: mock(async ({ where, update }: { where: { id: string }; update: { broadcastChannelId: string | null } }) => {
-      guildRows.set(where.id, { broadcastChannelId: update.broadcastChannelId });
+    upsert: mock(async ({ where, update }: { where: { id: string }; update: Partial<GuildRow> }) => {
+      const current = guildRows.get(where.id) ?? { broadcastChannelId: null };
+      guildRows.set(where.id, { ...current, ...update });
       return {};
     }),
   },
@@ -248,5 +251,39 @@ describe('broadcast source subscriptions & delivery', () => {
 
     const refused = await subscribeGuildToBroadcastSource(client, 'g-2', 'ch-source', 'salon-inconnu');
     expect(refused.status).toBe('SKIPPED');
+  });
+  test("un serveur qui a retiré l'abonnement n'est plus réabonné tout seul", async () => {
+    const followedChannels: string[] = [];
+    const client = makeFakeClient([{ id: 'g-1', name: 'Serveur 1', channelId: 'ch-1' }], (chId) => followedChannels.push(chId));
+
+    const first = await subscribeGuildToBroadcastSource(client, 'g-1', 'ch-source');
+    expect(first.status).toBe('SUBSCRIBED');
+    expect(guildRows.get('g-1')?.broadcastFollowedSourceId).toBe('ch-source');
+
+    // Le faux client ne garde pas l'abonnement : c'est un serveur qui l'a retiré sur Discord.
+    resetBroadcastSubscriptionCache();
+    const again = await subscribeGuildToBroadcastSource(client, 'g-1', 'ch-source');
+    expect(again.status).toBe('SKIPPED');
+    expect(await syncPendingBroadcastSubscriptions(client)).toEqual({ checked: 0, subscribed: 0 });
+    expect(followedChannels).toEqual(['ch-1']);
+  });
+
+  test('un salon choisi au dashboard, ou un nouveau salon source, réabonne le serveur', async () => {
+    const followedChannels: string[] = [];
+    const client = makeFakeClient([{ id: 'g-1', name: 'Serveur 1', channelId: 'ch-1' }], (chId) => followedChannels.push(chId));
+    guildRows.set('g-1', { broadcastChannelId: 'ch-1', broadcastFollowedSourceId: 'ch-source' });
+
+    expect((await subscribeGuildToBroadcastSource(client, 'g-1', 'ch-source', 'ch-1')).status).toBe('SUBSCRIBED');
+    expect((await subscribeGuildToBroadcastSource(client, 'g-1', 'ch-autre-source')).status).toBe('SUBSCRIBED');
+    expect(guildRows.get('g-1')?.broadcastFollowedSourceId).toBe('ch-autre-source');
+    expect(followedChannels).toEqual(['ch-1', 'ch-1']);
+  });
+
+  test("un abonnement déjà en place est retenu comme suivi de la source", async () => {
+    const client = makeFakeClient([{ id: 'g-1', name: 'Serveur 1', channelId: 'ch-1', alreadyFollowing: true }]);
+    guildRows.set('g-1', { broadcastChannelId: 'ch-1' });
+
+    expect((await subscribeGuildToBroadcastSource(client, 'g-1', 'ch-source')).status).toBe('ALREADY_SUBSCRIBED');
+    expect(guildRows.get('g-1')?.broadcastFollowedSourceId).toBe('ch-source');
   });
 });
