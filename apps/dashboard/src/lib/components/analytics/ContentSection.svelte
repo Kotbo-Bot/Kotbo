@@ -330,7 +330,8 @@
                     {#if item.emoji.imageUrl}
                       <img src={item.emoji.imageUrl} alt="" loading="lazy" width="24" height="24" />
                     {:else}
-                      <span aria-hidden="true">{item.emoji.key}</span>
+                      <!-- Sans image, la clé d'un emoji de serveur est son identifiant : il débordait sur les lignes. -->
+                      <span aria-hidden="true">{item.emoji.origin === 'unicode' ? item.emoji.key : ':'}</span>
                     {/if}
                   </span>
                 {/snippet}
