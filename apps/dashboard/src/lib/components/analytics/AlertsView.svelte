@@ -104,6 +104,24 @@
     open = true;
   }
 
+  /** Modèles prêts : il ne reste qu’à choisir qui prévenir. */
+  const PRESETS = $derived<Array<Pick<AlertRuleInput, 'name' | 'metric' | 'condition' | 'threshold' | 'window'>>>([
+    { name: m.anx_alert_p_drop(), metric: 'messages', condition: 'drop_pct', threshold: 30, window: 'week' },
+    { name: m.anx_alert_p_joins(), metric: 'joins', condition: 'above', threshold: 20, window: 'hour' },
+    { name: m.anx_alert_p_leaves(), metric: 'leaves', condition: 'above', threshold: 10, window: 'day' },
+    { name: m.anx_alert_p_sanctions(), metric: 'sanctions', condition: 'above', threshold: 10, window: 'day' },
+    { name: m.anx_alert_p_unanswered(), metric: 'unansweredRate', condition: 'above', threshold: 30, window: 'week' },
+    { name: m.anx_alert_p_voice(), metric: 'voiceMinutes', condition: 'drop_pct', threshold: 40, window: 'week' },
+  ]);
+  // Un modèle déjà couvert par une règle (même mesure, même condition) n’est plus proposé.
+  const presets = $derived(PRESETS.filter((p) => !rules.some((r) => r.metric === p.metric && r.condition === p.condition)));
+
+  function openPreset(preset: (typeof PRESETS)[number]) {
+    editing = null;
+    form = { ...blank(), ...preset };
+    open = true;
+  }
+
   // Une mesure qui ne se suit pas à ce pas bascule sur le premier pas permis.
   $effect(() => {
     const allowed = windowsFor(form.metric as AlertMetric);
@@ -196,6 +214,22 @@
         </ul>
       {/if}
     </SectionCard>
+
+    {#if canEdit && presets.length > 0}
+      <SectionCard title={m.anx_presets_title()} description={m.anx_alert_presets_desc()}>
+        <ul class="rules">
+          {#each presets as preset (preset.name)}
+            <li class="rule">
+              <div class="min-w-0 flex-1">
+                <p class="rule__name">{preset.name}</p>
+                <p class="rule__sentence">{sentence({ ...asInput(blank()), ...preset })}</p>
+              </div>
+              <Button size="sm" variant="secondary" onclick={() => openPreset(preset)}>{m.anx_preset_use()}</Button>
+            </li>
+          {/each}
+        </ul>
+      </SectionCard>
+    {/if}
 
     <SectionCard title={m.anx_alert_history()} description={m.anx_alert_history_desc()}>
       {#if loading}
