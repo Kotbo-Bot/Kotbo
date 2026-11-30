@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import {
     BIRTHDAY_EXTRA_MESSAGES_MAX,
     BIRTHDAY_GIFT_MAX,
@@ -32,10 +33,12 @@
   import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import BarChart from '../lib/components/BarChart.svelte';
   import BirthdayPreview from '../lib/components/BirthdayPreview.svelte';
+  import Modal from '../lib/components/Modal.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
   import Field from '../lib/components/ui/Field.svelte';
   import Button from '../lib/components/ui/Button.svelte';
-  import StatTile from '../lib/components/ui/StatTile.svelte';
+  import { StatTile } from '../lib/components/ui';
+  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import { m, dateLocale } from '../lib/i18n';
   import type { MacroOption } from '../lib/macros';
   import { fillBirthdayTemplate } from '../lib/birthdayPreview';
@@ -122,10 +125,42 @@
 
   const configDirty = $derived(JSON.stringify(toSettings(form)) !== JSON.stringify(toSettings(savedForm)));
 
+  type Tab = 'overview' | 'announcement' | 'rewards' | 'members';
+  let activeTab = $state<Tab>('overview');
+
+  /** Champs réglés par chaque onglet, pour signaler celui qui a changé. */
+  const TAB_FIELDS: Record<Exclude<Tab, 'overview'>, Array<keyof BirthdaySettings>> = {
+    announcement: ['channelId', 'announceHour', 'message', 'extraMessages', 'groupMessage', 'embedEnabled', 'embedColor', 'imageUrl', 'wishButton'],
+    rewards: ['roleId', 'giftCoins', 'giftXp'],
+    members: ['calendarChannelId', 'reminderChannelId'],
+  };
+
+  function tabDirty(tab: Exclude<Tab, 'overview'>): boolean {
+    const current = toSettings(form);
+    const saved = toSettings(savedForm);
+    return TAB_FIELDS[tab].some((field) => JSON.stringify(current[field]) !== JSON.stringify(saved[field]));
+  }
+
+  /** Sur grand écran, l'état du module reste à côté du contenu ; sinon il s'ouvre en fenêtre. */
+  const wide = new MediaQuery('min-width: 64rem');
+  let statusOpen = $state(false);
+
   const tooLong = (text: string) => text.trim().length > BIRTHDAY_MESSAGE_MAX;
   const messagesValid = $derived(![form.message, form.groupMessage, ...form.extraMessages].some(tooLong));
   const imageValid = $derived(!form.imageUrl.trim() || form.imageUrl.trim().startsWith('https://'));
   const formValid = $derived(messagesValid && imageValid);
+
+  const tabItems = $derived<TabItem[]>([
+    { id: 'overview', label: m.bdy_tab_overview(), icon: 'Gift' },
+    {
+      id: 'announcement',
+      label: m.bdy_tab_announcement(),
+      icon: 'Megaphone',
+      badge: !formValid ? m.bdy_tab_to_fix() : tabDirty('announcement') ? m.bdy_tab_modified() : undefined,
+    },
+    { id: 'rewards', label: m.bdy_tab_rewards(), icon: 'Award', badge: tabDirty('rewards') ? m.bdy_tab_modified() : undefined },
+    { id: 'members', label: m.bdy_tab_members(), icon: 'Calendar', badge: tabDirty('members') ? m.bdy_tab_modified() : undefined },
+  ]);
 
   /** @everyone porte l'id du serveur : il n'a rien à faire comme rôle d'anniversaire. */
   const assignableRoles = $derived(
@@ -135,8 +170,27 @@
   const channelOptions = $derived(textChannels.map((channel) => ({ id: channel.id, name: `#${channel.name}` })));
   const optionalChannels = (none: string) => [{ id: '', name: none }, ...channelOptions];
 
+  // L'état du module montre ce qui tourne sur Discord, donc la configuration
+  // enregistrée : un salon choisi mais pas encore enregistré n'y figure pas.
+  function channelName(channelId: string | null, none: string): string {
+    if (!channelId) return none;
+    return channelOptions.find((channel) => channel.id === channelId)?.name ?? m.bdy_channel_gone();
+  }
+
+  function roleName(roleId: string | null): string {
+    if (!roleId) return m.bdy_role_none();
+    const role = assignableRoles.find((entry: { id: string }) => entry.id === roleId) as { name: string } | undefined;
+    return role ? `@${role.name}` : m.bdy_role_gone();
+  }
+
+  function giftSummary(config: BirthdaySettings): string {
+    if (config.giftCoins === 0 && config.giftXp === 0) return m.bdy_gift_none();
+    return m.bdy_gift_summary({ coins: config.giftCoins, xp: config.giftXp });
+  }
+
   const hourFormat = $derived(new Intl.DateTimeFormat(dateLocale(), { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }));
-  const hours = $derived(Array.from({ length: 24 }, (_, hour) => ({ hour, label: hourFormat.format(new Date(Date.UTC(2000, 0, 1, hour))) })));
+  const hourLabel = (hour: number) => hourFormat.format(new Date(Date.UTC(2000, 0, 1, hour)));
+  const hours = $derived(Array.from({ length: 24 }, (_, hour) => ({ hour, label: hourLabel(hour) })));
 
   // ── Aperçu ───────────────────────────────────────────────────────────────
   const sample = $derived({
@@ -275,324 +329,448 @@
   onDestroy(() => unsavedChanges.release('birthdays'));
 </script>
 
+{#snippet sectionHeader(icon: string, title: string, description: string)}
+  <div class="border-b border-outline-variant/15 pb-3">
+    <h3 class="text-lg font-semibold flex items-center gap-2"><Papicon {icon} size={18} /> {title}</h3>
+    <p class="text-xs text-on-surface-variant mt-1">{description}</p>
+  </div>
+{/snippet}
+
+{#snippet statusPanel()}
+  {#if loading || !data}
+    <Skeleton height="160px" />
+  {:else}
+    <dl class="space-y-2 text-sm">
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_channel_label()}</dt>
+        <dd class="font-semibold text-right truncate {data.config.channelId ? '' : 'text-on-surface-variant'}">{channelName(data.config.channelId, m.bdy_channel_none())}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_hour_label()}</dt>
+        <dd class="font-semibold">{hourLabel(data.config.announceHour)}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_role_label()}</dt>
+        <dd class="font-semibold text-right truncate {data.config.roleId ? '' : 'text-on-surface-variant'}">{roleName(data.config.roleId)}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_status_gift()}</dt>
+        <dd class="font-semibold text-right">{giftSummary(data.config)}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_wish_label()}</dt>
+        <dd class="font-semibold">{data.config.wishButton ? m.bdy_status_on() : m.bdy_status_off()}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3 border-t border-outline-variant/15 pt-2">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_calendar_label()}</dt>
+        <dd class="font-semibold text-right truncate {data.config.calendarChannelId ? '' : 'text-on-surface-variant'}">{channelName(data.config.calendarChannelId, m.bdy_calendar_none())}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_reminder_label()}</dt>
+        <dd class="font-semibold text-right truncate {data.config.reminderChannelId ? '' : 'text-on-surface-variant'}">{channelName(data.config.reminderChannelId, m.bdy_reminder_none())}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3 border-t border-outline-variant/15 pt-2">
+        <dt class="text-on-surface-variant shrink-0">{m.bdy_stat_registered()}</dt>
+        <dd class="font-semibold">{data.total}</dd>
+      </div>
+    </dl>
+  {/if}
+{/snippet}
+
 <ModulePage
   title={m.bdy_page_title()}
   description={m.bdy_page_desc()}
   icon="gift"
   featureKey="birthdays"
 >
-  {#if loading}
-    <div class="space-y-4">
-      <Skeleton height="80px" />
-      <Skeleton height="300px" />
+  {#if !wide.current}
+    <div class="mb-4">
+      <Button size="sm" icon="List" onclick={() => (statusOpen = true)}>{m.bdy_status_title()}</Button>
     </div>
-  {:else if data}
-    <div class="space-y-6">
-      <Callout variant="info" title={m.bdy_how_title()}>
-        {m.bdy_how_body()}
-      </Callout>
+    <Modal bind:open={statusOpen} onClose={() => (statusOpen = false)} title={m.bdy_status_title()}>
+      {@render statusPanel()}
+    </Modal>
+  {/if}
 
-      <!-- Statistiques -->
-      <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
-        <h2 class="text-base font-semibold">{m.bdy_stats_heading()}</h2>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <StatTile icon="Users" tone="bg-primary/10 text-primary" value={data.total} label={m.bdy_stat_registered()} />
-          <StatTile icon="Percent" tone="bg-secondary/10 text-secondary" value={shareOfMembers} label={m.bdy_stat_share()} />
-          <StatTile icon="Eye" tone="bg-tertiary/10 text-tertiary" value={data.stats.visible} label={m.bdy_stat_visible()} />
+  <!-- Sur grand écran, l'état du module reste à côté du contenu, quel que soit l'onglet. -->
+  <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
+    <div class="min-w-0">
+      <Tabs label={m.bdy_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => (activeTab = id as Tab)} class="mb-6" />
+
+      {#if loading}
+        <div class="space-y-6">
+          <Skeleton height="80px" />
+          <Skeleton height="300px" />
         </div>
-        <div>
-          <p class="text-sm text-on-surface-variant mb-2">{m.bdy_stat_signups()}</p>
-          <BarChart data={signupChart} height={160} />
-        </div>
-      </section>
-
-      <!-- Annonce -->
-      <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
-        <h2 class="text-base font-semibold">{m.bdy_settings_heading()}</h2>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Field id="bdy-channel" label={m.bdy_channel_label()} hint={m.bdy_channel_hint()}>
-            {#snippet children(id, describedBy)}
-              <SearchableSelect {describedBy}
-                {id}
-                bind:value={form.channelId}
-                options={optionalChannels(m.bdy_channel_none())}
-                placeholder={m.bdy_channel_placeholder()}
-                disabled={!canManageSettings}
-              />
-            {/snippet}
-          </Field>
-
-          <Field id="bdy-hour" label={m.bdy_hour_label()} hint={m.bdy_hour_hint()}>
-            {#snippet children(id, describedBy)}
-              <select {id} aria-describedby={describedBy} class="input" bind:value={form.announceHour} disabled={!canManageSettings}>
-                {#each hours as option (option.hour)}
-                  <option value={option.hour}>{option.label}</option>
-                {/each}
-              </select>
-            {/snippet}
-          </Field>
-        </div>
-
-        <MacroTextField
-          id="bdy-message"
-          label={m.bdy_message_label()}
-          hint={m.bdy_message_hint({ max: BIRTHDAY_MESSAGE_MAX })}
-          bind:value={form.message}
-          macros={memberMacros}
-          labelled
-          multiline
-          placeholder={m.bdy_message_placeholder()}
-          disabled={!canManageSettings}
-          error={tooLong(form.message) ? m.bdy_message_too_long({ max: BIRTHDAY_MESSAGE_MAX }) : ''}
-        />
-
-        <div class="space-y-3">
-          <div>
-            <p class="field-label">{m.bdy_extra_label()}</p>
-            <p class="field-hint">{m.bdy_extra_hint({ max: BIRTHDAY_EXTRA_MESSAGES_MAX })}</p>
-          </div>
-          {#each form.extraMessages as _, index (index)}
-            <div class="flex items-start gap-2">
-              <div class="flex-1">
-                <MacroTextField
-                  id={`bdy-extra-${index}`}
-                  label={m.bdy_extra_item({ index: index + 2 })}
-                  bind:value={form.extraMessages[index]}
-                  macros={memberMacros}
-                  multiline
-                  rows={2}
-                  disabled={!canManageSettings}
-                  error={tooLong(form.extraMessages[index]) ? m.bdy_message_too_long({ max: BIRTHDAY_MESSAGE_MAX }) : ''}
-                />
-              </div>
-              <Button variant="ghost" size="sm" icon="trash" aria-label={m.bdy_extra_remove()} disabled={!canManageSettings} onclick={() => removeExtraMessage(index)} />
-            </div>
-          {/each}
-          {#if canManageSettings && form.extraMessages.length < BIRTHDAY_EXTRA_MESSAGES_MAX}
-            <Button variant="secondary" size="sm" icon="plus" onclick={addExtraMessage}>{m.bdy_extra_add()}</Button>
-          {/if}
-        </div>
-
-        <MacroTextField
-          id="bdy-group"
-          label={m.bdy_group_label()}
-          hint={m.bdy_group_hint()}
-          bind:value={form.groupMessage}
-          macros={groupMacros}
-          labelled
-          multiline
-          rows={2}
-          placeholder={m.bdy_default_group()}
-          disabled={!canManageSettings}
-          error={tooLong(form.groupMessage) ? m.bdy_message_too_long({ max: BIRTHDAY_MESSAGE_MAX }) : ''}
-        />
-
-        <div class="space-y-4 border-t border-outline-variant/20 pt-4">
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <p class="text-sm font-medium">{m.bdy_embed_label()}</p>
-              <p class="field-hint">{m.bdy_embed_hint()}</p>
-            </div>
-            <ToggleSwitch checked={form.embedEnabled} disabled={!canManageSettings} ariaLabel={m.bdy_embed_label()} onToggle={(value) => { form.embedEnabled = value; }} />
+      {:else if !data}
+        <EmptyState icon="gift" title={m.bdy_load_error()} actionLabel={m.bdy_retry()} onAction={() => { loading = true; void load(); }} />
+      {:else if activeTab === 'overview'}
+        <div class="space-y-6">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <StatTile icon="Users" tone="bg-primary/10 text-primary" value={data.total} label={m.bdy_stat_registered()} />
+            <StatTile icon="Percent" tone="bg-warning/10 text-on-warning-container" value={shareOfMembers} label={m.bdy_stat_share()} />
+            <StatTile icon="Eye" tone="bg-success/10 text-on-success-container" value={data.stats.visible} label={m.bdy_stat_visible()} />
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {#if form.embedEnabled}
-              <div>
-                <p class="field-label">{m.bdy_embed_color_label()}</p>
-                <FormColorPicker bind:value={form.embedColor} />
-              </div>
-            {/if}
-            <Field id="bdy-image" label={m.bdy_image_label()} hint={m.bdy_image_hint()} error={imageValid ? '' : m.bdy_image_invalid()}>
-              {#snippet children(id, describedBy)}
-                <input {id} aria-describedby={describedBy} class="input" type="url" placeholder="https://" bind:value={form.imageUrl} disabled={!canManageSettings} />
+          {#if !data.config.channelId}
+            <Callout variant="info" title={m.bdy_advice_no_channel_title()}>
+              <p>{m.bdy_advice_no_channel_desc()}</p>
+              {#snippet actions()}
+                <Button size="sm" icon="Megaphone" onclick={() => (activeTab = 'announcement')}>{m.bdy_advice_no_channel_action()}</Button>
               {/snippet}
-            </Field>
-          </div>
+            </Callout>
+          {/if}
 
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <p class="text-sm font-medium">{m.bdy_wish_label()}</p>
-              <p class="field-hint">{m.bdy_wish_hint()}</p>
+          {#if data.total === 0}
+            <Callout variant="info" title={m.bdy_advice_no_members_title()}>
+              <p>{m.bdy_advice_no_members_desc()}</p>
+              {#snippet actions()}
+                <Button size="sm" icon="UserPlus" onclick={() => (activeTab = 'members')}>{m.bdy_advice_no_members_action()}</Button>
+              {/snippet}
+            </Callout>
+          {/if}
+
+          {#if data.roleManageable === false}
+            <Callout variant="warning" title={m.bdy_role_unmanageable_title()}>
+              <p>{m.bdy_role_unmanageable_body()}</p>
+              {#snippet actions()}
+                <Button size="sm" icon="Award" onclick={() => (activeTab = 'rewards')}>{m.bdy_advice_role_action()}</Button>
+              {/snippet}
+            </Callout>
+          {/if}
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 class="text-base font-semibold flex items-center gap-2.5">
+                <Papicon icon="Gift" size={16} />
+                {m.bdy_upcoming_heading({ days: BIRTHDAY_UPCOMING_DAYS })}
+              </h3>
+              <p class="text-sm text-on-surface-variant">{m.bdy_total({ count: data.total })}</p>
             </div>
-            <ToggleSwitch checked={form.wishButton} disabled={!canManageSettings} ariaLabel={m.bdy_wish_label()} onToggle={(value) => { form.wishButton = value; }} />
-          </div>
-        </div>
 
-        <div class="space-y-3 border-t border-outline-variant/20 pt-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h3 class="text-sm font-semibold">{m.bdy_preview_heading()}</h3>
+            {#if data.upcoming.length === 0}
+              <EmptyState
+                icon="gift"
+                title={m.bdy_upcoming_empty_title()}
+                description={m.bdy_upcoming_empty_desc()}
+                reason="accumulating"
+              />
+            {:else}
+              <ul class="divide-y divide-outline-variant/20">
+                {#each data.upcoming as entry (entry.userId)}
+                  <li class="flex items-center justify-between gap-3 py-2.5">
+                    <UserDisplay
+                      userId={entry.userId}
+                      name={entry.displayName}
+                      avatarUrl={entry.avatarUrl}
+                      subtitle={formatDate(entry.day, entry.month)}
+                      size="sm"
+                    />
+                    <span class="flex items-center gap-1.5 text-sm {entry.inDays === 0 ? 'text-primary font-semibold' : 'text-on-surface-variant'}">
+                      {#if entry.inDays === 0}<Papicon icon="gift" size={14} />{/if}
+                      {whenLabel(entry.inDays)}
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
+            <h3 class="text-base font-semibold flex items-center gap-2.5">
+              <Papicon icon="BarChart3" size={16} />
+              {m.bdy_stat_signups()}
+            </h3>
+            <BarChart data={signupChart} height={160} />
+          </section>
+        </div>
+      {:else if activeTab === 'announcement'}
+        <div class="space-y-6">
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('Clock', m.bdy_section_when_title(), m.bdy_section_when_desc())}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field id="bdy-channel" label={m.bdy_channel_label()} hint={m.bdy_channel_hint()}>
+                {#snippet children(id, describedBy)}
+                  <SearchableSelect {describedBy}
+                    {id}
+                    bind:value={form.channelId}
+                    options={optionalChannels(m.bdy_channel_none())}
+                    placeholder={m.bdy_channel_placeholder()}
+                    disabled={!canManageSettings}
+                  />
+                {/snippet}
+              </Field>
+
+              <Field id="bdy-hour" label={m.bdy_hour_label()} hint={m.bdy_hour_hint()}>
+                {#snippet children(id, describedBy)}
+                  <select {id} aria-describedby={describedBy} class="input" bind:value={form.announceHour} disabled={!canManageSettings}>
+                    {#each hours as option (option.hour)}
+                      <option value={option.hour}>{option.label}</option>
+                    {/each}
+                  </select>
+                {/snippet}
+              </Field>
+            </div>
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('MessageSquare', m.bdy_section_messages_title(), m.bdy_section_messages_desc())}
+            <MacroTextField
+              id="bdy-message"
+              label={m.bdy_message_label()}
+              hint={m.bdy_message_hint({ max: BIRTHDAY_MESSAGE_MAX })}
+              bind:value={form.message}
+              macros={memberMacros}
+              labelled
+              multiline
+              placeholder={m.bdy_message_placeholder()}
+              disabled={!canManageSettings}
+              error={tooLong(form.message) ? m.bdy_message_too_long({ max: BIRTHDAY_MESSAGE_MAX }) : ''}
+            />
+
+            <div class="space-y-3">
+              <div>
+                <p class="field-label">{m.bdy_extra_label()}</p>
+                <p class="field-hint">{m.bdy_extra_hint({ max: BIRTHDAY_EXTRA_MESSAGES_MAX })}</p>
+              </div>
+              {#each form.extraMessages as _, index (index)}
+                <div class="flex items-start gap-2">
+                  <div class="flex-1">
+                    <MacroTextField
+                      id={`bdy-extra-${index}`}
+                      label={m.bdy_extra_item({ index: index + 2 })}
+                      bind:value={form.extraMessages[index]}
+                      macros={memberMacros}
+                      multiline
+                      rows={2}
+                      disabled={!canManageSettings}
+                      error={tooLong(form.extraMessages[index]) ? m.bdy_message_too_long({ max: BIRTHDAY_MESSAGE_MAX }) : ''}
+                    />
+                  </div>
+                  {#if canManageSettings}
+                    <Button variant="ghost" icon="Trash" aria-label={m.bdy_extra_remove()} onclick={() => removeExtraMessage(index)} />
+                  {/if}
+                </div>
+              {/each}
+              {#if canManageSettings}
+                <Button
+                  size="sm"
+                  icon="Plus"
+                  disabled={form.extraMessages.length >= BIRTHDAY_EXTRA_MESSAGES_MAX}
+                  disabledReason={m.bdy_extra_full({ max: BIRTHDAY_EXTRA_MESSAGES_MAX })}
+                  onclick={addExtraMessage}
+                >{m.bdy_extra_add()}</Button>
+              {/if}
+            </div>
+
+            <MacroTextField
+              id="bdy-group"
+              label={m.bdy_group_label()}
+              hint={m.bdy_group_hint()}
+              bind:value={form.groupMessage}
+              macros={groupMacros}
+              labelled
+              multiline
+              rows={2}
+              placeholder={m.bdy_default_group()}
+              disabled={!canManageSettings}
+              error={tooLong(form.groupMessage) ? m.bdy_message_too_long({ max: BIRTHDAY_MESSAGE_MAX }) : ''}
+            />
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('Palette', m.bdy_section_style_title(), m.bdy_section_style_desc())}
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="text-sm font-semibold">{m.bdy_embed_label()}</p>
+                <p class="text-xs text-on-surface-variant">{m.bdy_embed_hint()}</p>
+              </div>
+              <ToggleSwitch checked={form.embedEnabled} disabled={!canManageSettings} ariaLabel={m.bdy_embed_label()} onToggle={(value) => (form.embedEnabled = value)} />
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {#if form.embedEnabled}
+                <div>
+                  <p class="field-label">{m.bdy_embed_color_label()}</p>
+                  <FormColorPicker bind:value={form.embedColor} />
+                </div>
+              {/if}
+              <Field id="bdy-image" label={m.bdy_image_label()} hint={m.bdy_image_hint()} error={imageValid ? '' : m.bdy_image_invalid()}>
+                {#snippet children(id, describedBy)}
+                  <input {id} aria-describedby={describedBy} class="input" type="url" placeholder="https://" bind:value={form.imageUrl} disabled={!canManageSettings} />
+                {/snippet}
+              </Field>
+            </div>
+
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="text-sm font-semibold">{m.bdy_wish_label()}</p>
+                <p class="text-xs text-on-surface-variant">{m.bdy_wish_hint()}</p>
+              </div>
+              <ToggleSwitch checked={form.wishButton} disabled={!canManageSettings} ariaLabel={m.bdy_wish_label()} onToggle={(value) => (form.wishButton = value)} />
+            </div>
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
+            {@render sectionHeader('Eye', m.bdy_preview_heading(), m.bdy_section_preview_desc())}
             <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer">
               <input type="checkbox" bind:checked={previewGroup} class="accent-primary" />
               {m.bdy_preview_group_toggle()}
             </label>
-          </div>
-          <BirthdayPreview
-            text={previewText}
-            mentions={previewGroup ? sample.users : sample.user}
-            embedEnabled={form.embedEnabled}
-            embedColor={form.embedColor}
-            imageUrl={form.imageUrl.trim()}
-            wishLabel={form.wishButton ? m.bdy_wish_button_preview() : ''}
-          />
-          {#if form.extraMessages.some((text) => text.trim()) && !previewGroup}
-            <p class="field-hint">{m.bdy_preview_variants()}</p>
-          {/if}
-          {#if canManageSettings}
-            <div class="flex flex-wrap items-center gap-3">
-              <Button variant="secondary" size="sm" icon="send" loading={sendingTest} disabled={sendingTest || !form.channelId || !formValid} onclick={sendTest}>
-                {m.bdy_test_send()}
-              </Button>
-              <p class="text-xs text-on-surface-variant">{form.channelId ? m.bdy_test_hint() : m.bdy_test_needs_channel()}</p>
-            </div>
-          {/if}
-        </div>
-      </section>
-
-      <!-- Rôle et cadeau -->
-      <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
-        <h2 class="text-base font-semibold">{m.bdy_reward_heading()}</h2>
-
-        <Field id="bdy-role" label={m.bdy_role_label()} hint={m.bdy_role_hint()}>
-          {#snippet children(id, describedBy)}
-            <SearchableSelect {describedBy}
-              {id}
-              bind:value={form.roleId}
-              options={[{ id: '', name: m.bdy_role_none() }, ...assignableRoles.map((role: { id: string; name: string }) => ({ id: role.id, name: `@${role.name}` }))]}
-              placeholder={m.bdy_role_placeholder()}
-              disabled={!canManageSettings}
+            <BirthdayPreview
+              text={previewText}
+              mentions={previewGroup ? sample.users : sample.user}
+              embedEnabled={form.embedEnabled}
+              embedColor={form.embedColor}
+              imageUrl={form.imageUrl.trim()}
+              wishLabel={form.wishButton ? m.bdy_wish_button_preview() : ''}
             />
-          {/snippet}
-        </Field>
-
-        {#if canManageSettings && !form.roleId}
-          <div class="flex flex-wrap items-center gap-3 -mt-2">
-            <Button variant="secondary" size="sm" icon="sparkles" loading={creatingRole} disabled={creatingRole} onclick={createRole}>
-              {creatingRole ? m.bdy_role_creating() : m.bdy_role_create()}
-            </Button>
-            <p class="text-xs text-on-surface-variant">{m.bdy_role_create_hint()}</p>
-          </div>
-        {/if}
-
-        {#if data.roleManageable === false && form.roleId === savedForm.roleId}
-          <Callout variant="warning" title={m.bdy_role_unmanageable_title()}>
-            {m.bdy_role_unmanageable_body()}
-          </Callout>
-        {/if}
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Field id="bdy-gift-coins" label={m.bdy_gift_coins_label()} hint={m.bdy_gift_coins_hint()}>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input" type="number" min="0" max={BIRTHDAY_GIFT_MAX} step="1" bind:value={form.giftCoins} disabled={!canManageSettings} />
-            {/snippet}
-          </Field>
-          <Field id="bdy-gift-xp" label={m.bdy_gift_xp_label()} hint={m.bdy_gift_xp_hint()}>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input" type="number" min="0" max={BIRTHDAY_GIFT_MAX} step="1" bind:value={form.giftXp} disabled={!canManageSettings} />
-            {/snippet}
-          </Field>
+            {#if form.extraMessages.some((text) => text.trim()) && !previewGroup}
+              <p class="text-xs text-on-surface-variant">{m.bdy_preview_variants()}</p>
+            {/if}
+            {#if canManageSettings}
+              <div class="flex flex-wrap items-center gap-3">
+                <Button
+                  size="sm"
+                  icon="Send"
+                  loading={sendingTest}
+                  disabled={sendingTest || !form.channelId || !formValid}
+                  disabledReason={form.channelId ? m.bdy_test_fix_first() : m.bdy_test_needs_channel()}
+                  onclick={sendTest}
+                >{m.bdy_test_send()}</Button>
+                <p class="text-xs text-on-surface-variant">{m.bdy_test_hint()}</p>
+              </div>
+            {/if}
+          </section>
         </div>
-      </section>
-
-      <!-- Staff et calendrier -->
-      <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
-        <h2 class="text-base font-semibold">{m.bdy_extras_heading()}</h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Field id="bdy-reminder" label={m.bdy_reminder_label()} hint={m.bdy_reminder_hint()}>
-            {#snippet children(id, describedBy)}
-              <SearchableSelect {describedBy}
-                {id}
-                bind:value={form.reminderChannelId}
-                options={optionalChannels(m.bdy_reminder_none())}
-                placeholder={m.bdy_channel_placeholder()}
-                disabled={!canManageSettings}
-              />
-            {/snippet}
-          </Field>
-          <Field id="bdy-calendar" label={m.bdy_calendar_label()} hint={m.bdy_calendar_hint()}>
-            {#snippet children(id, describedBy)}
-              <SearchableSelect {describedBy}
-                {id}
-                bind:value={form.calendarChannelId}
-                options={optionalChannels(m.bdy_calendar_none())}
-                placeholder={m.bdy_channel_placeholder()}
-                disabled={!canManageSettings}
-              />
-            {/snippet}
-          </Field>
-        </div>
-      </section>
-
-      <!-- Message d'inscription -->
-      {#if canManageSettings}
-        <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
-          <div>
-            <h2 class="text-base font-semibold">{m.bdy_panel_heading()}</h2>
-            <p class="text-sm text-on-surface-variant">{m.bdy_panel_desc()}</p>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field id="bdy-panel-channel" label={m.bdy_panel_channel_label()}>
+      {:else if activeTab === 'rewards'}
+        <div class="space-y-6">
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('Award', m.bdy_role_label(), m.bdy_role_hint())}
+            <Field id="bdy-role" label={m.bdy_role_label()}>
               {#snippet children(id, describedBy)}
                 <SearchableSelect {describedBy}
                   {id}
-                  bind:value={panelChannelId}
-                  options={channelOptions}
-                  placeholder={m.bdy_channel_placeholder()}
+                  bind:value={form.roleId}
+                  options={[{ id: '', name: m.bdy_role_none() }, ...assignableRoles.map((role: { id: string; name: string }) => ({ id: role.id, name: `@${role.name}` }))]}
+                  placeholder={m.bdy_role_placeholder()}
+                  disabled={!canManageSettings}
                 />
               {/snippet}
             </Field>
-            <Field id="bdy-panel-text" label={m.bdy_panel_text_label()} hint={m.bdy_panel_text_hint()}>
-              {#snippet children(id, describedBy)}
-                <textarea {id} aria-describedby={describedBy} class="input min-h-20" rows="2" maxlength="1000" bind:value={panelText}></textarea>
-              {/snippet}
-            </Field>
-          </div>
-          <Button variant="primary" size="sm" icon="send" loading={postingPanel} disabled={postingPanel || !panelChannelId} onclick={postPanel}>
-            {m.bdy_panel_post()}
-          </Button>
-        </section>
-      {/if}
 
-      <!-- Prochains anniversaires -->
-      <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
-        <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 class="text-base font-semibold">{m.bdy_upcoming_heading({ days: BIRTHDAY_UPCOMING_DAYS })}</h2>
-          <p class="text-sm text-on-surface-variant">{m.bdy_total({ count: data.total })}</p>
+            {#if canManageSettings && !form.roleId}
+              <div class="flex flex-wrap items-center gap-3">
+                <Button size="sm" icon="Sparkles" loading={creatingRole} disabled={creatingRole} onclick={createRole}>
+                  {creatingRole ? m.bdy_role_creating() : m.bdy_role_create()}
+                </Button>
+                <p class="text-xs text-on-surface-variant">{m.bdy_role_create_hint()}</p>
+              </div>
+            {/if}
+
+            {#if data.roleManageable === false && form.roleId === savedForm.roleId}
+              <Callout variant="warning" title={m.bdy_role_unmanageable_title()}>
+                {m.bdy_role_unmanageable_body()}
+              </Callout>
+            {/if}
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('Coins', m.bdy_section_gift_title(), m.bdy_section_gift_desc())}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field id="bdy-gift-coins" label={m.bdy_gift_coins_label()} hint={m.bdy_gift_coins_hint()}>
+                {#snippet children(id, describedBy)}
+                  <input {id} aria-describedby={describedBy} class="input max-w-40" type="number" min="0" max={BIRTHDAY_GIFT_MAX} step="1" bind:value={form.giftCoins} disabled={!canManageSettings} />
+                {/snippet}
+              </Field>
+              <Field id="bdy-gift-xp" label={m.bdy_gift_xp_label()} hint={m.bdy_gift_xp_hint()}>
+                {#snippet children(id, describedBy)}
+                  <input {id} aria-describedby={describedBy} class="input max-w-40" type="number" min="0" max={BIRTHDAY_GIFT_MAX} step="1" bind:value={form.giftXp} disabled={!canManageSettings} />
+                {/snippet}
+              </Field>
+            </div>
+          </section>
         </div>
+      {:else}
+        <div class="space-y-6">
+          <Callout variant="info" title={m.bdy_how_title()}>
+            {m.bdy_how_body()}
+          </Callout>
 
-        {#if data.upcoming.length === 0}
-          <EmptyState
-            title={m.bdy_upcoming_empty_title()}
-            description={m.bdy_upcoming_empty_desc()}
-            reason="accumulating"
-          />
-        {:else}
-          <ul class="divide-y divide-outline-variant/20">
-            {#each data.upcoming as entry (entry.userId)}
-              <li class="flex items-center justify-between gap-3 py-2.5">
-                <UserDisplay
-                  userId={entry.userId}
-                  name={entry.displayName}
-                  avatarUrl={entry.avatarUrl}
-                  subtitle={formatDate(entry.day, entry.month)}
-                  size="sm"
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('UserPlus', m.bdy_panel_heading(), m.bdy_panel_desc())}
+            {#if canManageSettings}
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Field id="bdy-panel-channel" label={m.bdy_panel_channel_label()}>
+                  {#snippet children(id, describedBy)}
+                    <SearchableSelect {describedBy}
+                      {id}
+                      bind:value={panelChannelId}
+                      options={channelOptions}
+                      placeholder={m.bdy_channel_placeholder()}
+                    />
+                  {/snippet}
+                </Field>
+                <Field id="bdy-panel-text" label={m.bdy_panel_text_label()} hint={m.bdy_panel_text_hint()}>
+                  {#snippet children(id, describedBy)}
+                    <textarea {id} aria-describedby={describedBy} class="input min-h-20" rows="2" maxlength="1000" bind:value={panelText}></textarea>
+                  {/snippet}
+                </Field>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="Send"
+                loading={postingPanel}
+                disabled={postingPanel || !panelChannelId}
+                disabledReason={m.bdy_panel_needs_channel()}
+                onclick={postPanel}
+              >{m.bdy_panel_post()}</Button>
+            {:else}
+              <p class="text-sm text-on-surface-variant">{m.common_reason_no_permission()}</p>
+            {/if}
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('Calendar', m.bdy_calendar_label(), m.bdy_calendar_hint())}
+            <Field id="bdy-calendar" label={m.bdy_calendar_channel_label()}>
+              {#snippet children(id, describedBy)}
+                <SearchableSelect {describedBy}
+                  {id}
+                  bind:value={form.calendarChannelId}
+                  options={optionalChannels(m.bdy_calendar_none())}
+                  placeholder={m.bdy_channel_placeholder()}
+                  disabled={!canManageSettings}
                 />
-                <span class="flex items-center gap-1.5 text-sm {entry.inDays === 0 ? 'text-primary font-semibold' : 'text-on-surface-variant'}">
-                  {#if entry.inDays === 0}<Papicon icon="gift" size={14} />{/if}
-                  {whenLabel(entry.inDays)}
-                </span>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
+              {/snippet}
+            </Field>
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('Bell', m.bdy_reminder_label(), m.bdy_reminder_hint())}
+            <Field id="bdy-reminder" label={m.bdy_reminder_channel_label()}>
+              {#snippet children(id, describedBy)}
+                <SearchableSelect {describedBy}
+                  {id}
+                  bind:value={form.reminderChannelId}
+                  options={optionalChannels(m.bdy_reminder_none())}
+                  placeholder={m.bdy_channel_placeholder()}
+                  disabled={!canManageSettings}
+                />
+              {/snippet}
+            </Field>
+          </section>
+        </div>
+      {/if}
     </div>
-  {:else}
-    <EmptyState
-      title={m.bdy_load_error()}
-      actionLabel={m.bdy_retry()}
-      onAction={() => { loading = true; void load(); }}
-    />
-  {/if}
+
+    {#if wide.current}
+      <aside class="sticky top-4 space-y-4" aria-label={m.bdy_status_title()}>
+        <section class="bg-surface-container-low/40 border border-outline-variant/30 p-4 rounded-xl space-y-3">
+          <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="List" size={15} /> {m.bdy_status_title()}</h3>
+          {@render statusPanel()}
+        </section>
+      </aside>
+    {/if}
+  </div>
 </ModulePage>
