@@ -606,7 +606,7 @@ export function registerCommunityRoutes(): void {
 
   route('PATCH', '/api/dashboard/guilds/:guildId/birthdays/config', ({ body }) => {
     for (const key of Object.keys(DEFAULT_BIRTHDAY_SETTINGS) as Array<keyof BirthdaySettings>) {
-      if (body && key in body) (birthdayConfig as Record<string, unknown>)[key] = structuredClone(body[key]);
+      if (body && key in body) Object.assign(birthdayConfig, { [key]: structuredClone(body[key]) });
     }
     return { config: { ...birthdayConfig }, roleManageable: null };
   });

@@ -21,7 +21,7 @@ import {
 } from 'discord.js';
 import { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
-import { getEffectiveLocale, resolveGuildLocale } from '../../utils/i18n.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import {
@@ -42,7 +42,7 @@ const MONTH_FIELD = 'month';
 const CALENDAR_FIELD = 'calendar';
 
 /** Message permanent : s'inscrire d'un clic, sans connaître la commande. */
-export function birthdayPanelMessage(locale: string, text: string | null = null): MessageCreateOptions {
+export function birthdayPanelMessage(locale: BotLocale, text: string | null = null): MessageCreateOptions {
   return {
     content: text?.trim() || m.bday_panel_text({}, { locale }),
     components: [
@@ -54,7 +54,7 @@ export function birthdayPanelMessage(locale: string, text: string | null = null)
   };
 }
 
-async function refuseIfDisabled(interaction: ButtonInteraction | ModalSubmitInteraction, locale: string): Promise<boolean> {
+async function refuseIfDisabled(interaction: ButtonInteraction | ModalSubmitInteraction, locale: BotLocale): Promise<boolean> {
   if (interaction.guildId && (await isModuleEnabled(interaction.guildId, BIRTHDAY_MODULE))) return false;
   await interaction.reply({ content: m.bday_module_off({}, { locale }), flags: [MessageFlags.Ephemeral] });
   return true;
