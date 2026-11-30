@@ -917,7 +917,7 @@
         onclick={sendEmbedPanel}
         disabled={sendEmbedAction.state.loading}
         use:explainDisabled={(!ticketChannelId) ? m.common_reason_pick_channel() : ''}
-        class="px-4 py-2.5 bg-primary text-white rounded-xl text-xs font-semibold active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center gap-2 shrink-0"
+        class="btn btn-primary btn-sm shrink-0"
       >
         <Papicon icon="send" size={13} />
         {sendEmbedAction.state.loading ? m.e1_tickets_sending() : m.e1_tickets_send_embed()}
@@ -1795,7 +1795,7 @@
       <div class="px-4 lg:px-5 pb-5 border-t border-outline-variant/10 pt-4 space-y-4">
         <div class="flex justify-end">
           <button onclick={addTicketType}
-            class="px-3 py-2 bg-primary text-white rounded-lg text-xs font-semibold active:scale-[0.98] transition-transform flex items-center gap-1.5"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon="plus" size={13} /> {m.e1_tickets_add_type()}
           </button>
@@ -1839,7 +1839,7 @@
 
                       <!-- Form Enabled Badge -->
                       {#if ticketType.formEnabled}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-indigo-500/10 text-indigo-400 border border-indigo-500/15">{m.e1_tickets_badge_form_with_questions({ count: (ticketType.formCustomFields || []).length })}</span>
+                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-primary/10 text-primary border border-primary/15">{m.e1_tickets_badge_form_with_questions({ count: (ticketType.formCustomFields || []).length })}</span>
                       {:else}
                         <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-surface-container-high text-on-surface-variant/40 border border-outline-variant/10">{m.e1_tickets_badge_direct_creation()}</span>
                       {/if}

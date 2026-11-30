@@ -102,7 +102,7 @@
       </p>
       <a
         href={loginUrl}
-        class="flex items-center justify-center gap-2.5 py-2.5 px-4 bg-primary text-on-primary rounded-lg font-medium text-sm hover:opacity-90 transition-opacity"
+        class="btn btn-primary"
       >
         <Papicon icon="discord" size={18} />
         {m.d7_ts_login_discord()}

@@ -141,7 +141,7 @@
         onclick={addToBlacklist}
         disabled={blacklistAddAction.state.loading}
         use:explainDisabled={(!blacklistUserId.trim()) ? m.common_reason_fill_field() : ''}
-        class="px-4 py-2.5 bg-primary text-white rounded-xl text-xs font-semibold active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center gap-2"
+        class="btn btn-primary btn-sm"
       >
         <Papicon icon="user-minus" size={13} />
         {blacklistAddAction.state.loading ? m.e1_tickets_bl_adding() : m.e1_tickets_bl_add()}

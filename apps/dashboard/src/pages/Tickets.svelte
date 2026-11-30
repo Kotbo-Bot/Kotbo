@@ -829,7 +829,7 @@
               {#if memberCase.canOpen && selectedTicketDetail}
                 <button
                   onclick={() => openMemberCase(selectedTicketDetail.userId, selectedTicketDetail.username)}
-                  class="px-3 py-1.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-lg text-xs font-semibold hover:bg-indigo-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
+                  class="btn btn-tonal btn-sm shrink-0"
                 >
                   <Papicon icon="shield" size={12} /> {m.e1_tickets_btn_case()}
                 </button>
@@ -933,7 +933,7 @@
 
               {#if selectedTicketDetail?.transcriptId}
                 <a href="/transcripts/{selectedTicketDetail.transcriptId}" target="_blank"
-                  class="px-3 py-1.5 bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded-lg text-xs font-semibold hover:bg-blue-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
+                  class="btn btn-tonal btn-sm shrink-0"
                 >
                   <Papicon icon="external-link" size={12} /> {m.e1_tickets_original_transcript()}
                 </a>
@@ -1011,7 +1011,7 @@
               <button
                 onclick={sendMessage}
                 use:explainDisabled={(!chatInput.trim()) ? m.common_reason_fill_field() : ''}
-                class="w-11 h-11 rounded-lg bg-primary text-white flex items-center justify-center active:scale-[0.98] transition-transform disabled:opacity-50 shrink-0"
+                class="btn btn-primary btn-icon w-11 h-11 shrink-0"
               >
                 <Papicon icon="send" size={18} />
               </button>
