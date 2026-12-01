@@ -702,31 +702,26 @@ export function createGuildGeneralRouter(client: Client) {
           }
         }
       });
-      
-      if (!settings) {
-        return send(c, {
-          bentoLayout: null,
-          themeId: 'dark',
-          customTheme: null,
-          accentColor: 'violet',
-          sidebarBehavior: 'auto',
-          compactMode: false,
-          // Nul = suivre le fuseau du navigateur, ce que le dashboard resout
-          // lui-meme : le serveur n'a pas a deviner d'ou on le consulte.
-          timezone: null,
-          homeTodoPrefs: normalizeHomeTodoPrefs(null)
-        });
-      }
-      
+
+      // L'apparence suit le compte, pas le serveur : la dernière ligne écrite fait foi.
+      const appearance = await prisma.dashboardUserSettings.findFirst({
+        where: { userId: user.userId },
+        orderBy: { updatedAt: 'desc' }
+      });
+
+      // Sans aucune ligne, pas de valeurs par défaut : elles écraseraient les
+      // préférences déjà choisies sur cet appareil.
       return send(c, {
-        bentoLayout: settings.bentoLayout,
-        themeId: settings.themeId,
-        customTheme: settings.customTheme,
-        accentColor: settings.accentColor,
-        sidebarBehavior: settings.sidebarBehavior,
-        compactMode: settings.compactMode,
-        timezone: settings.timezone,
-        homeTodoPrefs: normalizeHomeTodoPrefs(settings.homeTodoPrefs)
+        bentoLayout: settings?.bentoLayout ?? null,
+        ...(appearance && {
+          themeId: appearance.themeId,
+          customTheme: appearance.customTheme,
+          accentColor: appearance.accentColor,
+          sidebarBehavior: appearance.sidebarBehavior,
+          compactMode: appearance.compactMode,
+          timezone: appearance.timezone
+        }),
+        homeTodoPrefs: normalizeHomeTodoPrefs(settings?.homeTodoPrefs ?? null)
       });
     } catch (err) {
       logger.error('GeneralAPI', `Error fetching user-settings for ${guildId} / ${user.userId}:`, err);
@@ -753,6 +748,15 @@ export function createGuildGeneralRouter(client: Client) {
       const homeTodoPrefs = body?.homeTodoPrefs !== undefined
         ? normalizeHomeTodoPrefs(body.homeTodoPrefs) as unknown as Prisma.InputJsonValue
         : undefined;
+      const appearance = {
+        themeId: body?.themeId,
+        // Prisma refuse `null` sur un champ Json, et il n'y a rien à effacer ici.
+        customTheme: body?.customTheme ?? undefined,
+        accentColor: body?.accentColor,
+        sidebarBehavior: body?.sidebarBehavior,
+        compactMode: body?.compactMode,
+        timezone: body?.timezone !== undefined ? normalizeStoredTimezone(body.timezone) : undefined
+      };
       const settings = await prisma.dashboardUserSettings.upsert({
         where: {
           guildId_userId: {
@@ -773,17 +777,15 @@ export function createGuildGeneralRouter(client: Client) {
           homeTodoPrefs
         },
         update: {
-          bentoLayout: body?.bentoLayout !== undefined ? body.bentoLayout : undefined,
-          themeId: body?.themeId !== undefined ? body.themeId : undefined,
-          customTheme: body?.customTheme !== undefined ? body.customTheme : undefined,
-          accentColor: body?.accentColor !== undefined ? body.accentColor : undefined,
-          sidebarBehavior: body?.sidebarBehavior !== undefined ? body.sidebarBehavior : undefined,
-          compactMode: body?.compactMode !== undefined ? body.compactMode : undefined,
-          timezone: body?.timezone !== undefined ? normalizeStoredTimezone(body.timezone) : undefined,
+          bentoLayout: body?.bentoLayout ?? undefined,
+          ...appearance,
           homeTodoPrefs
         }
       });
-      
+      if (Object.values(appearance).some((value) => value !== undefined)) {
+        await prisma.dashboardUserSettings.updateMany({ where: { userId: user.userId }, data: appearance });
+      }
+
       return send(c, {
         ok: true,
         settings: {

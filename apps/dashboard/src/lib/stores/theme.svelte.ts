@@ -519,6 +519,11 @@ function createThemeStore() {
       localStorage.setItem(THEME_KEY, id);
     } catch { /* ignore */ }
     applyAll();
+  }
+
+  /** Bascule clair/sombre : la seule application qui s'enregistre d'elle-même. */
+  function chooseThemeId(id: ThemeId) {
+    applyThemeId(id);
     syncThemeToDb(id, customColors);
   }
 
@@ -586,20 +591,7 @@ function createThemeStore() {
       const { updateUserSettings } = await import('../api');
       await updateUserSettings({
         themeId: id,
-        customTheme: id === 'custom' ? colors : null
-      });
-    } catch (e) {
-      // ignore
-    }
-  }
-
-  async function syncAccentToDb(accent: AccentColorId) {
-    try {
-      const { authStore } = await import('./auth.svelte');
-      if (!authStore.selectedGuildId || !authStore.token) return;
-      const { updateUserSettings } = await import('../api');
-      await updateUserSettings({
-        accentColor: accent
+        ...(id === 'custom' && { customTheme: colors })
       });
     } catch (e) {
       // ignore
@@ -615,7 +607,7 @@ function createThemeStore() {
     },
 
     set dark(value: boolean) {
-      applyThemeId(themeForMode(value ? 'dark' : 'light'));
+      chooseThemeId(themeForMode(value ? 'dark' : 'light'));
     },
 
     get themeId() {
@@ -640,17 +632,15 @@ function createThemeStore() {
       // Le mode du thème custom vient de changer : il doit être retenu pour le
       // bon mode, sinon la bascule le proposerait encore pour l'ancien.
       if (themeId === 'custom') { rememberPreferred('custom'); applyAll(); }
-      syncThemeToDb(themeId, customColors);
     },
 
     setAccent(accent: AccentColorId) {
       currentAccent = accent;
       applyAccentVars();
-      syncAccentToDb(accent);
     },
 
     toggle() {
-      applyThemeId(themeForMode(getMode() === 'dark' ? 'light' : 'dark'));
+      chooseThemeId(themeForMode(getMode() === 'dark' ? 'light' : 'dark'));
     },
   };
 }

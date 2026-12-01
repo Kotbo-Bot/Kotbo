@@ -207,7 +207,7 @@ class UserPreferencesStore {
         // change le thème sans passer par ici, et une valeur périmée renvoyée à
         // la base ressuscitait l'ancien thème au chargement suivant.
         themeId: themeStore.themeId,
-        customTheme: themeStore.themeId === 'custom' ? themeStore.customColors : null,
+        ...(themeStore.themeId === 'custom' && { customTheme: themeStore.customColors }),
         accentColor: this.prefs.accentColor,
         sidebarBehavior: this.prefs.sidebarBehavior,
         compactMode: this.prefs.compactMode,
