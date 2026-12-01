@@ -11,7 +11,7 @@ export function registerReadMembersTools(ctx: McpToolContext) {
     server.registerTool(
       'get_recent_messages',
       {
-        description: "Récupère les messages récents d'un salon Discord (lecture en direct via l'API Discord).",
+        description: "Récupère les messages récents d'un salon Discord (lecture en direct via l'API Discord), embeds, composants v2 et pièces jointes inclus.",
         inputSchema: {
           channel: z.string().describe('Nom du salon (ex: « general », avec ou sans #), mention <#id> ou ID'),
           limit: z.number().int().min(1).max(100).default(20).describe('Nombre de messages (1-100)'),
@@ -25,15 +25,7 @@ export function registerReadMembersTools(ctx: McpToolContext) {
         const messages = await resolved.channel.messages.fetch({ limit }).catch(() => null);
         if (!messages) return err('Impossible de lire les messages (permissions insuffisantes)');
 
-        return ok(
-          messages.map((m) => ({
-            id: m.id,
-            authorId: m.author.id,
-            authorName: m.author.username,
-            content: m.content,
-            createdAt: m.createdAt.toISOString(),
-          }))
-        );
+        return ok(messages.map((m) => serializeDiscordMessage(m, resolved.channel.guild)));
       })
     );
 
