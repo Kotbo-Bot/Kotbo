@@ -7,6 +7,7 @@ import type { StaffServerLink } from '@prisma/client';
 const mockDb = {
   staffServerLink: {
     findMany: mock(() => Promise.resolve([] as unknown[])),
+    findUnique: mock(() => Promise.resolve(null as unknown)),
   },
 };
 
@@ -29,6 +30,7 @@ import {
   resolveStaffNotifyChannelId,
   computeStaffRoleTransition,
   getStaffServerNotifyChannel,
+  fullSyncStaffRoles,
 } from '../../services/staff/staffServerService.js';
 
 describe('StaffServerService unit tests', () => {
@@ -178,3 +180,30 @@ describe('StaffServerService unit tests', () => {
     });
   });
 });
+
+describe('fullSyncStaffRoles', () => {
+  test('charge chaque serveur en une fois et ne lance qu’une synchro par lien', async () => {
+    mockDb.staffServerLink.findUnique.mockImplementation(() => Promise.resolve({
+      id: 'link-1', mainGuildId: 'main', staffGuildId: 'staff', syncMode: 'MAIN_TO_STAFF',
+      roleMappings: [{ mainDiscordRoleId: 'r-main', staffDiscordRoleId: 'r-staff' }],
+    }));
+    const add = mock(() => Promise.resolve());
+    const member = (roles: string[]) => ({ user: { bot: false }, roles: { cache: new Map(roles.map((r) => [r, true])), add } });
+    const guild = (members: [string, unknown][]) => {
+      const fetch = mock(() => Promise.resolve(new Map(members)));
+      return { memberCount: members.length, members: { fetch }, roles: { cache: new Map([['r-staff', { id: 'r-staff', managed: false, permissions: { has: () => false, bitfield: 0n } }]]) } };
+    };
+    const main = guild([['a', member(['r-main'])], ['absent', member(['r-main'])]]);
+    const staff = guild([['a', member([])]]);
+    const client = { guilds: { cache: new Map([['main', main], ['staff', staff]]) } } as unknown as Client;
+
+    const [first, second] = await Promise.all([fullSyncStaffRoles('link-1', client), fullSyncStaffRoles('link-1', client)]);
+
+    expect(second).toBe(first);
+    expect(main.members.fetch).toHaveBeenCalledTimes(1);
+    expect(staff.members.fetch).toHaveBeenCalledTimes(1);
+    expect(first).toEqual({ synced: 1, errors: 0 });
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+});
+

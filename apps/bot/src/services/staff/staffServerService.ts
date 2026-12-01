@@ -18,6 +18,7 @@ import { COLORS } from '../../utils/embeds.js';
 import { cache } from '../../utils/cache.js';
 import { syncStaffGuildPlan } from '../../utils/activation.js';
 import { canManageGuild } from '../../utils/guildAdmin.js';
+import { fetchAllMembers } from '../../utils/discord.js';
 import { INVITE_SOURCE, recordBotInvite } from '../analytics/inviteService.js';
 import type { StaffServerLink, StaffServerRoleMapping } from '@prisma/client';
 
@@ -863,7 +864,19 @@ export async function syncMemberOnJoin(
 
 // ── Full sync (manual trigger) ──────────────────────────────
 
-export async function fullSyncStaffRoles(linkId: string, client: Client): Promise<{ synced: number; errors: number }> {
+const runningFullSyncs = new Map<string, Promise<{ synced: number; errors: number }>>();
+
+/** Un second clic (après un timeout côté dashboard) rejoint la synchro en cours au lieu d'en lancer une autre. */
+export function fullSyncStaffRoles(linkId: string, client: Client): Promise<{ synced: number; errors: number }> {
+  let running = runningFullSyncs.get(linkId);
+  if (!running) {
+    running = runFullSync(linkId, client).finally(() => runningFullSyncs.delete(linkId));
+    runningFullSyncs.set(linkId, running);
+  }
+  return running;
+}
+
+async function runFullSync(linkId: string, client: Client): Promise<{ synced: number; errors: number }> {
   const link = await prisma.staffServerLink.findUnique({
     where: { id: linkId },
     include: { roleMappings: true },
@@ -885,33 +898,16 @@ export async function fullSyncStaffRoles(linkId: string, client: Client): Promis
   let synced = 0;
   let errors = 0;
 
-  let sourceMembers;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      sourceMembers = await sourceGuild.members.fetch();
-      break;
-    } catch (err) {
-      const rateLimit = err as { name?: string; data?: { retry_after?: number } } | null | undefined;
-      const retryAfter = rateLimit?.data?.retry_after;
-      if (rateLimit?.name === 'GatewayRateLimitError' && retryAfter && attempt < 2) {
-        await new Promise((r) => setTimeout(r, retryAfter * 1000 + 500));
-        continue;
-      }
-      throw err;
-    }
-  }
-  if (!sourceMembers) return { synced: 0, errors: 0 };
+  // Une seule requête par serveur : un fetch par membre dépassait le délai du dashboard.
+  const sourceMembers = await fetchAllMembers(sourceGuild);
+  const targetMembers = await fetchAllMembers(targetGuild);
 
   for (const [userId, sourceMember] of sourceMembers) {
     if (sourceMember.user.bot) continue;
 
     try {
-      let targetMember: GuildMember;
-      try {
-        targetMember = await targetGuild.members.fetch(userId);
-      } catch {
-        continue;
-      }
+      const targetMember = targetMembers.get(userId);
+      if (!targetMember) continue;
 
       for (const mapping of link.roleMappings) {
         const sourceRoleId = mapping[sourceField];
