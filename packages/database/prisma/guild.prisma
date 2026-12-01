@@ -28,6 +28,8 @@ model Guild {
   regulationVerificationEnabled Boolean @default(false)
   regulationRoleId             String?
   regulationLockEnabled        Boolean @default(false)
+  // Valeurs « Voir le salon » d'avant le masquage, seules à être restaurées.
+  regulationLockSnapshot       Json?
   publicChannelId String?
   digestChannelId String?
   meetingAnnouncementChannelId String?
