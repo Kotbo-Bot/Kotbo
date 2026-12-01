@@ -62,7 +62,7 @@
       class="anx-bar__tabs"
     />
     <div class="anx-bar__more">
-      <Popover label={hidden?.label ?? m.anx_nav_more()} triggerClass={hidden ? 'btn btn-primary' : 'btn btn-tonal'}>
+      <Popover label={hidden?.label ?? m.anx_nav_more()} triggerClass={hidden ? 'anx-more anx-more--on' : 'anx-more'}>
         {#snippet children(close)}
           {#each more as category (category.id)}
             <button
@@ -116,11 +116,46 @@
     border-bottom: 1px solid var(--color-outline-variant);
   }
 
+  /* Les onglets et « Plus » forment un seul groupe : c’est lui qui porte le fond. */
   .anx-bar__nav {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.125rem;
     min-width: 0;
+    padding: 0.25rem;
+    border-radius: 1.25rem;
+    border: 1px solid var(--color-outline-variant);
+    background: var(--surface-container);
+  }
+
+  .anx-bar__nav :global(.anx-bar__tabs) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .anx-bar__nav :global(.anx-more) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.875rem;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--on-surface-variant);
+  }
+
+  .anx-bar__nav :global(.anx-more:hover) {
+    background: var(--surface-hover);
+    color: var(--on-surface);
+  }
+
+  .anx-bar__nav :global(.anx-more--on) {
+    background: var(--surface-container-lowest);
+    font-weight: 600;
+    color: var(--on-surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   }
 
   .anx-bar__controls {
@@ -173,8 +208,8 @@
       padding-inline: 0.25rem;
     }
 
-    .anx-bar__nav :global(.btn) {
-      padding-inline: 0.625rem;
+    .anx-bar__nav :global(.anx-more) {
+      padding-inline: 0.5rem;
     }
 
     /* Période et filtres prennent la place ; les actions gardent leur taille. */

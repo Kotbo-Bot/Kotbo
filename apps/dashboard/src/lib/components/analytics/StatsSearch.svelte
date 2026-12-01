@@ -242,7 +242,7 @@
 <button type="button" class="btn btn-tonal" onclick={show} aria-haspopup="dialog" aria-keyshortcuts="Control+J">
   <Papicon icon="Search" size={14} />
   <span class="truncate max-sm:sr-only">{m.anx_ask()}</span>
-  <span class="hidden md:inline-flex"><kbd class="kbd-key">Ctrl J</kbd></span>
+  <span class="hidden 2xl:inline-flex"><kbd class="kbd-key">Ctrl J</kbd></span>
 </button>
 
 {#if open}

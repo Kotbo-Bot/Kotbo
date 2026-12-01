@@ -61,6 +61,21 @@ const csvCell = (v: string | number | boolean | null) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+const escapeHtml = (v: string | number | boolean | null) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Document à imprimer : le navigateur l’enregistre en PDF. Un tableau par feuille. */
+export function toPrintHtml(sheets: ExportSheet[], title: string): string {
+  const tables = sheets.map((sheet) => {
+    const headers = [...new Set(sheet.rows.flatMap((r) => Object.keys(r)))];
+    const cells = (tag: 'th' | 'td', values: Array<string | number | boolean | null>) => `<tr>${values.map((v) => `<${tag}>${escapeHtml(v)}</${tag}>`).join('')}</tr>`;
+    return `<h2>${escapeHtml(sheet.name)}</h2><table><thead>${cells('th', headers)}</thead><tbody>${sheet.rows.map((r) => cells('td', headers.map((h) => r[h] ?? null))).join('')}</tbody></table>`;
+  });
+  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
+@page{size:A4 landscape;margin:12mm}body{font:9px system-ui,sans-serif;color:#111}h1{font-size:16px}h2{font-size:12px;margin:14px 0 4px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:2px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}
+</style><h1>${escapeHtml(title)}</h1>${tables.join('')}`;
+}
+
 export function toCsv(sheets: ExportSheet[]): string {
   const lines: string[] = [];
   for (const sheet of sheets) {

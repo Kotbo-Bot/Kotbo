@@ -746,7 +746,10 @@
         {:else if !legacy}
           <AnalyticsSkeleton />
         {:else if id === "members"}
-          <MembersView {legacy} onOpenMember={openMember} />
+          <div class="flex flex-col gap-4">
+            <ActivitySection view="members" {legacy} {legacyLoading} onOpenMember={openMember} />
+            <MembersView {legacy} onOpenMember={openMember} />
+          </div>
         {:else if id === "moderation"}
           <div class="flex flex-col gap-4">
             <div class="kpi-grid kpi-grid--4">
