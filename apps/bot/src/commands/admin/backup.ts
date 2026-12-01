@@ -64,7 +64,7 @@ export const data = new SlashCommandBuilder()
         option.setName('id').setDescription('ID de la sauvegarde à restaurer').setRequired(true).setAutocomplete(true),
       )
       .addBooleanOption((option) =>
-        option.setName('mode_complet').setDescription('Restauration complète (défaut: false = sélective)').setRequired(false),
+        option.setName('mode_complet').setDescription('Remplace tout sans demander (défaut: false = choix à chaque conflit)').setRequired(false),
       ),
   )
   .addSubcommand((sub) =>
@@ -279,7 +279,6 @@ async function handleRestore(interaction: ChatInputCommandInteraction, guildId: 
 
   // Préparer les options de restauration
   const restoreOptions: RestoreOptions = {
-    fullRestore,
     includeRoles: backup.includeRoles,
     includeChannels: backup.includeChannels,
     includeMembers: backup.includeMembers,
@@ -288,7 +287,7 @@ async function handleRestore(interaction: ChatInputCommandInteraction, guildId: 
     includeMessages: backup.includeMessages,
     // Sûr : la sauvegarde appartient à ce serveur (vérifié plus haut) et un import n'en porte jamais.
     includeKotbo: true,
-    conflictResolution: 'ask',
+    conflictResolution: fullRestore ? 'replace_all' : 'ask',
   };
 
   try {

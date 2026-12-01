@@ -6,7 +6,6 @@ import { restoreKotboConfig } from './kotboConfigBackup.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
 export interface RestoreOptions {
-  fullRestore: boolean;
   includeRoles: boolean;
   includeChannels: boolean;
   includeMembers: boolean;
@@ -64,10 +63,13 @@ async function runRestore(
 
   const roleIdMap = new Map<string, string>();
   const channelIdMap = new Map<string, string>();
+  // Un choix « tout » vaut pour tout le reste des éléments du même type.
+  const roleConflicts = { resolution: options.conflictResolution };
+  const channelConflicts = { resolution: options.conflictResolution };
 
   // Restaurer les rôles
   if (options.includeRoles && backupData.roles && backupData.roles.length > 0) {
-    await restoreRoles(guild, backupData.roles, options.conflictResolution, roleIdMap, interaction);
+    await restoreRoles(guild, backupData.roles, roleConflicts, roleIdMap, interaction);
   }
 
   // Restaurer les emojis
@@ -82,7 +84,7 @@ async function runRestore(
 
   // Restaurer les salons
   if (options.includeChannels && backupData.channels && backupData.channels.length > 0) {
-    await restoreChannels(guild, backupData.channels, options.conflictResolution, roleIdMap, channelIdMap, interaction);
+    await restoreChannels(guild, backupData.channels, channelConflicts, roleIdMap, channelIdMap, interaction);
   }
 
   // Restaurer les membres
@@ -110,13 +112,11 @@ async function runRestore(
 async function restoreRoles(
   guild: Guild,
   roles: RoleData[],
-  conflictResolution: RestoreOptions['conflictResolution'],
+  conflicts: Conflicts,
   roleIdMap: Map<string, string>,
   interaction?: ChatInputCommandInteraction,
 ): Promise<void> {
   console.log(`🔄 Restauration de ${roles.length} rôles...`);
-
-  let currentResolution = conflictResolution;
 
   for (const roleData of roles) {
     try {
@@ -124,29 +124,10 @@ async function restoreRoles(
       const existingRole = guild.roles.cache.find((r) => r.name === roleData.name);
 
       if (existingRole) {
-        if (currentResolution === 'ignore') {
+        if (await keepExisting(conflicts, 'role', roleData.name, interaction)) {
           console.log(`⏭️ Rôle ignoré: ${roleData.name}`);
           roleIdMap.set(roleData.id, existingRole.id);
           continue;
-        }
-
-        if (currentResolution === 'ask' && interaction) {
-          const resolution = await askConflictResolution(
-            interaction,
-            'role',
-            roleData.name,
-            'Un rôle avec ce nom existe déjà',
-          );
-
-          if (resolution.decision === 'ignore') {
-            console.log(`⏭️ Rôle ignoré: ${roleData.name}`);
-            roleIdMap.set(roleData.id, existingRole.id);
-            continue;
-          }
-
-          if (resolution.applyToAll) {
-            currentResolution = 'replace_all';
-          }
         }
 
         // Mettre à jour le rôle existant
@@ -256,7 +237,7 @@ async function restoreStickers(guild: Guild, stickers: StickerData[]): Promise<v
 async function restoreChannels(
   guild: Guild,
   channels: ChannelData[],
-  conflictResolution: RestoreOptions['conflictResolution'],
+  conflicts: Conflicts,
   roleIdMap: Map<string, string>,
   channelIdMap: Map<string, string>,
   interaction?: ChatInputCommandInteraction,
@@ -266,16 +247,20 @@ async function restoreChannels(
   // Trier les salons par position
   const sortedChannels = [...channels].sort((a, b) => (a.position || 0) - (b.position || 0));
 
+  // Salons qu'une correspondance par nom ne doit pas prendre : ceux que la sauvegarde
+  // désigne par leur ID, puis ceux déjà attribués.
+  const taken = new Set(channels.map((c) => c.id));
+
   // D'abord restaurer les catégories (type = 4)
   const categories = sortedChannels.filter((c) => c.type === 4);
   for (const categoryData of categories) {
-    await restoreChannel(guild, categoryData, conflictResolution, roleIdMap, channelIdMap, interaction);
+    await restoreChannel(guild, categoryData, conflicts, roleIdMap, channelIdMap, taken, interaction);
   }
 
   // Ensuite restaurer les autres salons
   const otherChannels = sortedChannels.filter((c) => c.type !== 4);
   for (const channelData of otherChannels) {
-    await restoreChannel(guild, channelData, conflictResolution, roleIdMap, channelIdMap, interaction);
+    await restoreChannel(guild, channelData, conflicts, roleIdMap, channelIdMap, taken, interaction);
   }
 }
 
@@ -285,45 +270,30 @@ async function restoreChannels(
 async function restoreChannel(
   guild: Guild,
   channelData: ChannelData,
-  conflictResolution: RestoreOptions['conflictResolution'],
+  conflicts: Conflicts,
   roleIdMap: Map<string, string>,
   channelIdMap: Map<string, string>,
+  taken: Set<string>,
   interaction?: ChatInputCommandInteraction,
 ): Promise<void> {
-  let currentResolution = conflictResolution;
   try {
-    // Vérifier si un salon avec le même nom existe déjà
-    const existingChannel = guild.channels.cache.find((c) => c.name === channelData.name);
+    // Le même salon (ID), sinon un homonyme de même type dans la même catégorie.
+    const parentId = channelData.parentId ? channelIdMap.get(channelData.parentId) ?? null : null;
+    const existingChannel = guild.channels.cache.get(channelData.id)
+      ?? guild.channels.cache.find((c) => !taken.has(c.id) && c.name === channelData.name
+        && c.type === channelData.type && (c.parentId ?? null) === parentId);
+    if (existingChannel) taken.add(existingChannel.id);
 
     if (existingChannel) {
-      if (currentResolution === 'ignore') {
+      if (await keepExisting(conflicts, 'channel', channelData.name, interaction)) {
         console.log(`⏭️ Salon ignoré: ${channelData.name}`);
         channelIdMap.set(channelData.id, existingChannel.id);
         return;
       }
 
-      if (currentResolution === 'ask' && interaction) {
-        const resolution = await askConflictResolution(
-          interaction,
-          'channel',
-          channelData.name,
-          'Un salon avec ce nom existe déjà',
-        );
-
-        if (resolution.decision === 'ignore') {
-          console.log(`⏭️ Salon ignoré: ${channelData.name}`);
-          channelIdMap.set(channelData.id, existingChannel.id);
-          return;
-        }
-
-        if (resolution.applyToAll) {
-          currentResolution = 'replace_all';
-        }
-      }
-
       // Mettre à jour le salon existant
       if ('edit' in existingChannel) {
-        const updateData: Record<string, unknown> = {};
+        const updateData: Record<string, unknown> = { name: channelData.name };
         if (channelData.topic) updateData.topic = channelData.topic;
         if (channelData.nsfw !== undefined) updateData.nsfw = channelData.nsfw;
         if (channelData.rateLimitPerUser) updateData.rateLimitPerUser = channelData.rateLimitPerUser;
@@ -360,6 +330,7 @@ async function restoreChannel(
 
       const newChannel = await guild.channels.create(createData as unknown as Parameters<typeof guild.channels.create>[0]);
       channelIdMap.set(channelData.id, newChannel.id);
+      taken.add(newChannel.id);
       console.log(`✅ Salon créé: ${channelData.name}`);
 
       // Restaurer les permissions
@@ -467,6 +438,22 @@ async function restoreMessages(guild: Guild, messages: MessageData[], channelIdM
       console.error(`❌ Erreur lors de la restauration d'un message:`, error);
     }
   }
+}
+
+type Conflicts = { resolution: RestoreOptions['conflictResolution'] };
+
+/** Vrai s'il faut garder l'élément existant. Mémorise un choix « tout » dans `conflicts`. */
+async function keepExisting(
+  conflicts: Conflicts,
+  type: 'role' | 'channel',
+  name: string,
+  interaction?: ChatInputCommandInteraction,
+): Promise<boolean> {
+  if (conflicts.resolution !== 'ask' || !interaction) return conflicts.resolution === 'ignore';
+  const reason = type === 'role' ? 'Un rôle avec ce nom existe déjà' : 'Ce salon existe déjà';
+  const { decision, applyToAll } = await askConflictResolution(interaction, type, name, reason);
+  if (applyToAll) conflicts.resolution = decision === 'ignore' ? 'ignore' : 'replace_all';
+  return decision === 'ignore';
 }
 
 /**

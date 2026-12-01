@@ -71,7 +71,6 @@ describe('restauration d’une sauvegarde depuis le dashboard', () => {
     expect(status).toBe(202);
     expect(body).toEqual({ started: true });
     expect(restoreBackup.mock.calls).toEqual([[guild, { roles: [], channels: [] }, {
-      fullRestore: true,
       includeRoles: true,
       includeChannels: true,
       includeMembers: false,

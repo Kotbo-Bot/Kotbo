@@ -167,7 +167,6 @@ export function createBackupsRouter(client: Client) {
       // ce serveur et un import n'en porte jamais. La restauration dure plusieurs
       // minutes : elle tourne en arrière-plan, la requête n'attend que son lancement.
       void restoreBackup(guild, backup.data as unknown as BackupData, {
-        fullRestore: true,
         includeRoles: backup.includeRoles,
         includeChannels: backup.includeChannels,
         includeMembers: backup.includeMembers,
