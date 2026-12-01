@@ -34,6 +34,42 @@ export async function leaveGuild(token: string, guildId: string): Promise<void> 
 }
 
 /**
+ * Kotbo retiré à la main, sans « Retirer Kotbo » : le bot déjà lancé du serveur
+ * prend le relais. Sans ce rattachement, personne ne sert le serveur et son
+ * domaine reste branché sur l'API de Kotbo, qui ne le voit plus.
+ */
+export async function adoptOrphanedCustomBotGuild(guildId: string): Promise<boolean> {
+  const config = await prisma.customBotConfig.findUnique({
+    where: { guildId },
+    select: { enabled: true, isRunning: true, botToken: true },
+  });
+  if (!config?.enabled || !config.isRunning || !config.botToken) return false;
+  const instance = await findCustomInstance(guildId);
+  if (!instance || !(await botIsMember(openSecret(config.botToken), guildId))) return false;
+  const { count } = await prisma.guild.updateMany({
+    where: { id: guildId, instanceId: null },
+    data: { instanceId: instance.id },
+  });
+  return count > 0;
+}
+
+/** Rattrapage au démarrage : les serveurs que Kotbo a quittés avant d'être rattachés. */
+export async function adoptOrphanedCustomBotGuilds(kotboToken: string): Promise<string[]> {
+  const rows = await prisma.customBotConfig.findMany({
+    where: { enabled: true, isRunning: true, guild: { instanceId: null } },
+    select: { guildId: true },
+  });
+  const adopted: string[] = [];
+  for (const { guildId } of rows) {
+    const response = await botRequest(kotboToken, 'GET', `/guilds/${guildId}`).catch(() => null);
+    // Seul un refus net prouve l'absence : une panne réseau ne doit rien rattacher.
+    if (response?.status !== 403 && response?.status !== 404) continue;
+    if (await adoptOrphanedCustomBotGuild(guildId)) adopted.push(guildId);
+  }
+  return adopted;
+}
+
+/**
  * Crée ou met à jour l'instance depuis la configuration du serveur. Les secrets
  * restent scellés : l'instance reprend les valeurs déjà chiffrées.
  */

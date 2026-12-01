@@ -577,9 +577,11 @@
         // `/` porte la clef `dashboard` : y renvoyer quelqu'un a qui cette
         // clef est refusee ne faisait rien du tout, et l'accueil se rendait
         // malgre le refus. On vise donc la premiere page reellement ouverte.
+        // Sans aucune page du serveur ouverte, on reste sur place et l'écran
+        // « accès refusé » l'explique : partir sur les préférences ne disait rien.
         const target = canViewFeature("dashboard")
           ? "/"
-          : navigationStore.allItems[0]?.href;
+          : navigationStore.allItems.find((item) => item.featureKey)?.href;
         if (target && $router.path !== target) {
           router.goto(target);
         }
