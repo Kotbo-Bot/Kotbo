@@ -1043,7 +1043,7 @@ export async function registerCrons(client: Client): Promise<void> {
     }, 1000);
   });
 
-  // 🛡️ Protection anti-raid: renouvellement des join/DM locks (plafond Discord 24h) - toutes les heures
+  // 🛡️ Protection anti-raid: renouvellement des join/DM locks (plafond Discord 24h) - passage horaire, appel Discord une fois par jour
   cron.schedule('30 * * * *', async () => {
     await runCronJob('raid-protection-locks-renew', async () => {
       const { renewActiveLocks } = await import('../services/moderation/raidProtectionService.js');

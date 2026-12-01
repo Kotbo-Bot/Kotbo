@@ -208,9 +208,23 @@ export async function disableDmLock(guild: Guild): Promise<void> {
   await syncIncidentActions(guild);
 }
 
+// Au-dessus du pas du cron (1h) : la pause ne peut pas tomber entre deux passages.
+const RENEW_MARGIN_MS = 90 * 60 * 1000;
+
+/** Vrai si une pause voulue est absente ou expire avant le prochain passage. */
+function needsRenewal(guild: Guild, config: RaidProtectionConfig): boolean {
+  const limit = Date.now() + RENEW_MARGIN_MS;
+  const expiring = (until?: Date | null) => !until || until.getTime() <= limit;
+  const invites = config.joinLockEnabled || (config.raidModeActive && config.antiRaidAction === 'LOCK');
+  return (
+    (invites && expiring(guild.incidentsData?.invitesDisabledUntil)) ||
+    (config.dmLockEnabled && expiring(guild.incidentsData?.dmsDisabledUntil))
+  );
+}
+
 /**
- * Cron horaire : renouvelle les incident actions (plafonnées à 24h par Discord)
- * tant qu'un lock est actif, et lève les locks arrivés à échéance.
+ * Cron horaire : lève les locks arrivés à échéance, et ne renouvelle les incident
+ * actions (plafonnées à 24h par Discord) qu'en fin de fenêtre, soit une fois par jour.
  */
 export async function renewActiveLocks(client: Client): Promise<void> {
   const configs = await prisma.raidProtectionConfig.findMany({
@@ -234,7 +248,7 @@ export async function renewActiveLocks(client: Client): Promise<void> {
         await disableDmLock(guild);
         continue;
       }
-      await syncIncidentActions(guild);
+      if (needsRenewal(guild, config)) await syncIncidentActions(guild);
     } catch (err) {
       logger.error('RaidProtection', `Renouvellement des locks échoué pour ${config.guildId}`, err);
     }
