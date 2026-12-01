@@ -2110,6 +2110,7 @@
   "cm_sticky_repost": "Renvoyer maintenant",
   "cm_sticky_reposted": "Message épinglé renvoyé.",
   "cm_sticky_repost_failed": "Impossible de renvoyer le message épinglé.",
+  "cm_sticky_saved_not_posted": "Message épinglé enregistré, mais pas publié : vérifie les permissions de Kotbo dans le salon.",
   "cm_sticky_saved": "Message épinglé enregistré.",
   "cm_sticky_save_failed": "Impossible d'enregistrer le message épinglé.",
   "cm_sticky_deleted": "Message épinglé supprimé.",

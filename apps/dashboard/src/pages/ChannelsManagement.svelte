@@ -916,7 +916,11 @@
       });
       if (!res || !res.ok) throw new Error(res?.error || m.cm_sticky_save_failed());
       stickies[index] = toStickyDraft(res.sticky);
-      toast.success(m.cm_sticky_saved());
+      if (res.posted === false) {
+        toast.error(res.rejection ? m.api_err_tv_sticky_json_invalid({ detail: res.rejection }) : m.cm_sticky_saved_not_posted());
+      } else {
+        toast.success(m.cm_sticky_saved());
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : m.cm_sticky_save_failed());
     } finally {

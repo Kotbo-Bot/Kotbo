@@ -1284,6 +1284,8 @@ export function createChannelsManagementRouter(client: Client) {
       await invalidateStickyCache(guildId);
       resetStickyCounter(channelId);
 
+      let posted = true;
+      let rejection = '';
       if (!current.enabled) {
         // Désactivation : on retire le message encore affiché.
         await clearStickyMessage(client, current);
@@ -1306,7 +1308,9 @@ export function createChannelsManagementRouter(client: Client) {
           || previous.webhookName !== current.webhookName
           || previous.webhookAvatarUrl !== current.webhookAvatarUrl
           || !previous.enabled;
-        if (contentChanged) await repostSticky(client, current, { force: true });
+        if (contentChanged) {
+          posted = !!(await repostSticky(client, current, { force: true, onRejected: (detail) => { rejection = detail; } }));
+        }
       }
 
       await pushAudit(guildId, {
@@ -1320,7 +1324,7 @@ export function createChannelsManagementRouter(client: Client) {
       });
 
       const { webhookToken: _token, ...publicSticky } = current;
-      return send(c, { ok: true, sticky: publicSticky });
+      return send(c, { ok: true, sticky: publicSticky, posted, rejection });
     } catch (err) {
       logger.error('ChannelsManagementAPI', 'POST sticky error:', err);
       return fail(c, err, 'Erreur lors de l\'enregistrement du message sticky', 'ChannelsManagementAPI');
@@ -1375,7 +1379,11 @@ export function createChannelsManagementRouter(client: Client) {
       }
 
       const { repostSticky } = await import('../../../../services/features/stickyMessageService.js');
-      const messageId = await repostSticky(client, sticky, { force: true });
+      let rejection = '';
+      const messageId = await repostSticky(client, sticky, { force: true, onRejected: (detail) => { rejection = detail; } });
+      if (rejection) {
+        return tvError(c, 400, { error: rejection, code: 'tv_sticky_json_invalid', params: { detail: rejection } });
+      }
       if (!messageId) {
         return tvError(c, 502, 'Renvoi impossible (salon ou permissions).', 'tv_sticky_repost_failed');
       }

@@ -2110,6 +2110,7 @@
   "cm_sticky_repost": "Repost now",
   "cm_sticky_reposted": "Sticky message reposted.",
   "cm_sticky_repost_failed": "Could not repost the sticky message.",
+  "cm_sticky_saved_not_posted": "Sticky message saved but not posted: check Kotbo's permissions in the channel.",
   "cm_sticky_saved": "Sticky message saved.",
   "cm_sticky_save_failed": "Could not save the sticky message.",
   "cm_sticky_deleted": "Sticky message deleted.",

@@ -12,6 +12,7 @@
 
 import {
   ChannelType,
+  DiscordAPIError,
   EmbedBuilder,
   PermissionFlagsBits,
   WebhookClient,
@@ -270,7 +271,7 @@ async function deletePreviousSticky(
 export async function repostSticky(
   client: Client,
   sticky: StickyMessage,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; onRejected?: (detail: string) => void } = {},
 ): Promise<string | null> {
   const channel = resolveChannel(client, sticky.channelId);
   if (!channel) return null;
@@ -301,21 +302,26 @@ export async function repostSticky(
       ? await ensureStickyWebhook(channel as TextChannel | NewsChannel, sticky)
       : null;
 
-    await deletePreviousSticky(channel, sticky, webhook);
+    const failed = (err: unknown) => {
+      logger.error('Sticky', `Envoi du sticky impossible dans ${sticky.channelId}`, err);
+      // Message vide ou champ invalide : l'erreur porte sur le JSON saisi, on la rend à son auteur.
+      if (err instanceof DiscordAPIError && (err.code === 50006 || err.code === 50035)) {
+        options.onRejected?.(err.message.slice(0, 500));
+      }
+      return null;
+    };
 
     const sent = webhook
       ? await webhook.send({
         ...payload,
+        // Sans ce paramètre, Discord ignore les composants d'un envoi par webhook.
+        withComponents: !!payload.components?.length,
         username: sticky.webhookName || channel.guild.members.me?.displayName || undefined,
         avatarURL: sticky.webhookAvatarUrl || undefined,
-      } as Parameters<WebhookClient['send']>[0]).catch((err: unknown) => {
-        logger.error('Sticky', `Envoi du sticky par webhook impossible dans ${sticky.channelId}`, err);
-        return null;
-      })
-      : await channel.send(payload).catch((err: unknown) => {
-        logger.error('Sticky', `Envoi du sticky impossible dans ${sticky.channelId}`, err);
-        return null;
-      });
+      } as Parameters<WebhookClient['send']>[0]).catch(failed)
+      : await channel.send(payload).catch(failed);
+    // L'ancien envoi ne part qu'une fois le nouveau accepté : un refus ne vide pas le salon.
+    if (sent) await deletePreviousSticky(channel, sticky, webhook);
     webhook?.destroy();
     if (!sent) return null;
     trackStickyMessage(sticky.channelId, sent.id);
