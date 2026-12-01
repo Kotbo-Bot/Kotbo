@@ -276,3 +276,24 @@ describe('bibliothèque humaine', () => {
     expect(paths).toContain('guild.memberCount');
   });
 });
+
+describe('conditions membre et salon', () => {
+  test.each([
+    'member.hasServerTag', 'member.serverTag', 'member.isBooster', 'member.isAdmin', 'member.roleCount',
+    'member.level', 'member.nameContains', 'member.usernameContains', 'channel.nameContains', 'channel.category',
+  ])('%s se compile puis se relit en phrase', (condition) => {
+    const def = availableConditions('OnMessageSend').find((c) => c.key === condition)!;
+    const value = def.valueKind === 'number'
+      ? { from: 'number' as const, value: 3 }
+      : def.valueKind ? { from: 'text' as const, template: 'abc' } : undefined;
+    const graph = compileRecipe({
+      trigger: { type: 'OnMessageSend', config: {} },
+      steps: [{
+        id: 'c', kind: 'condition', match: 'all', otherwise: [], then: [],
+        tests: [{ id: 't', condition, negate: true, value, operator: def.defaultOperator }],
+      }],
+    });
+    const step = decompileGraph(graph)?.steps[0];
+    expect(step?.kind === 'condition' ? step.tests[0] : null).toMatchObject({ condition, negate: true });
+  });
+});

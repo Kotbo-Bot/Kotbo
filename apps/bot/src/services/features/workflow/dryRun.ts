@@ -69,6 +69,7 @@ export function createDryRunEffects(real: WorkflowEffects, sample: DryRunSample)
     getChannel: (channelId) => real.getChannel(channelId),
     getMember: (userId) => real.getMember(userId),
     getMemberRisk: (userId) => real.getMemberRisk?.(userId) ?? Promise.resolve(0),
+    getMemberLevel: (userId) => real.getMemberLevel?.(userId) ?? Promise.resolve(0),
     getGuildInfo: () => real.getGuildInfo(),
     getRankings: () => real.getRankings?.() ?? Promise.resolve({}),
     // Un essai ne réserve aucun délai : il passe toujours, sans gêner le

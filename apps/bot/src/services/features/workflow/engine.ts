@@ -60,6 +60,8 @@ export interface WorkflowEffects {
   getMember(userId: string): Promise<MemberValue | null>;
   /** Score de risque 0-100 du membre ; absent (essai à blanc, tests) = 0. */
   getMemberRisk?(userId: string): Promise<number>;
+  /** Niveau d'XP du membre ; absent (tests) = 0. */
+  getMemberLevel?(userId: string): Promise<number>;
   getGuildInfo(): Promise<{ name: string; memberCount: number }>;
   /** Classements en texte ; absent (essai à blanc, tests) = vides. */
   getRankings?(): Promise<Partial<Record<'topMessagesMonth' | 'topVoiceMonth' | 'topThanksMonth' | 'topXp', string>>>;
@@ -584,7 +586,7 @@ export async function evaluatePureNode(
     case 'MemberInfo': {
       const member = inputs.member;
       if (!isMember(member)) {
-        return { displayName: '', tag: '', id: '', accountAgeDays: 0, joinedDaysAgo: 0, isBot: false, hasAvatar: true, riskScore: 0, roles: [] };
+        return { displayName: '', tag: '', id: '', accountAgeDays: 0, joinedDaysAgo: 0, isBot: false, hasAvatar: true, riskScore: 0, roles: [], serverTag: '', hasServerTag: false, isBooster: false, isAdmin: false, roleCount: 0, level: 0 };
       }
       // Les rôles sont résolus en entités pour rester utilisables en aval
       const roles = await Promise.all(member.roleIds.map((id) => effects.getRole(id)));
@@ -598,6 +600,12 @@ export async function evaluatePureNode(
         hasAvatar: member.hasAvatar ?? true,
         riskScore: (await effects.getMemberRisk?.(member.id)) ?? 0,
         roles: roles.filter((role): role is RoleValue => role !== null),
+        serverTag: member.serverTag ?? '',
+        hasServerTag: member.hasServerTag ?? false,
+        isBooster: member.isBooster ?? false,
+        isAdmin: member.isAdmin ?? false,
+        roleCount: member.roleCount ?? 0,
+        level: (await effects.getMemberLevel?.(member.id)) ?? 0,
       };
     }
 

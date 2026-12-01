@@ -1526,6 +1526,12 @@ const DATA: NodeDef[] = [
       { id: 'hasAvatar', label: 'A une photo de profil', type: 'Boolean' },
       { id: 'riskScore', label: 'Score de risque (0-100)', type: 'Number' },
       { id: 'roles', label: 'Rôles', type: 'List', itemType: 'Role' },
+      { id: 'serverTag', label: 'Tag de serveur affiché', type: 'String' },
+      { id: 'hasServerTag', label: 'Porte le tag du serveur', type: 'Boolean' },
+      { id: 'isBooster', label: 'Booste le serveur', type: 'Boolean' },
+      { id: 'isAdmin', label: 'Est administrateur', type: 'Boolean' },
+      { id: 'roleCount', label: 'Nombre de rôles', type: 'Number' },
+      { id: 'level', label: "Niveau d'XP", type: 'Number' },
     ],
   },
   {

@@ -1003,6 +1003,31 @@ function userValue(test: ConditionTest): ValueRef {
 
 const ctx = (path: string): ValueRef => ({ from: 'context', path });
 
+/** Condition portée par un booléen du contexte. */
+function flag(key: string, path: string, sentence: string, negativeSentence: string): ConditionPresentation {
+  return { key, group: 'member', sentence, negativeSentence, requires: [path], build: () => ({ direct: ctx(path) }) };
+}
+
+/** Condition comparant un nombre du contexte à la valeur saisie. */
+function numeric(key: string, path: string, sentence: string, negativeSentence: string): ConditionPresentation {
+  return {
+    key, group: 'member', sentence, negativeSentence, requires: [path],
+    valueKind: 'number', operators: NUMBER_OPERATORS, defaultOperator: 'gte',
+    build: (test) => ({ node: 'Compare', inputs: { a: ctx(path), b: userValue(test) }, config: { operator: test.operator ?? 'gte' } }),
+  };
+}
+
+/** Condition sur un texte du contexte : égalité ou inclusion, sans tenir compte de la casse. */
+function textual(key: string, group: ConditionGroup, path: string, node: 'TextEquals' | 'TextContains', sentence: string, negativeSentence: string): ConditionPresentation {
+  return {
+    key, group, sentence, negativeSentence, requires: [path], valueKind: 'richtext',
+    build: (test) => {
+      const [left, right] = node === 'TextEquals' ? ['a', 'b'] : ['text', 'search'];
+      return { node, inputs: { [left]: ctx(path), [right]: userValue(test) } };
+    },
+  };
+}
+
 export const CONDITION_LIBRARY: ConditionPresentation[] = [
   {
     key: 'member.hasRole',
@@ -1013,6 +1038,22 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     valueKind: 'role',
     build: (test) => ({ node: 'HasRole', inputs: { member: ctx('member'), role: userValue(test) } }),
   },
+  flag('member.hasServerTag', 'member.hasServerTag',
+    'le membre porte le tag du serveur', 'le membre ne porte pas le tag du serveur'),
+  textual('member.serverTag', 'member', 'member.serverTag', 'TextEquals',
+    'le tag affiché par le membre est {value}', 'le tag affiché par le membre n\'est pas {value}'),
+  flag('member.isBooster', 'member.isBooster',
+    'le membre booste le serveur', 'le membre ne booste pas le serveur'),
+  flag('member.isAdmin', 'member.isAdmin',
+    'le membre est administrateur', 'le membre n\'est pas administrateur'),
+  numeric('member.roleCount', 'member.roleCount',
+    'le membre a {operator} {value} rôles', 'le membre n\'a pas {operator} {value} rôles'),
+  numeric('member.level', 'member.level',
+    'le niveau du membre est {operator} {value}', 'le niveau du membre n\'est pas {operator} {value}'),
+  textual('member.nameContains', 'member', 'member.displayName', 'TextContains',
+    'le pseudo du membre contient {value}', 'le pseudo du membre ne contient pas {value}'),
+  textual('member.usernameContains', 'member', 'member.tag', 'TextContains',
+    'le nom d\'utilisateur contient {value}', 'le nom d\'utilisateur ne contient pas {value}'),
   {
     key: 'member.accountAge',
     sentence: 'le compte du membre a {operator} {value} jours',
@@ -1140,6 +1181,10 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     valueKind: 'channel',
     build: (test) => ({ node: 'ChannelEquals', inputs: { a: ctx('channel'), b: userValue(test) } }),
   },
+  textual('channel.nameContains', 'channel', 'channel.name', 'TextContains',
+    'le nom du salon contient {value}', 'le nom du salon ne contient pas {value}'),
+  textual('channel.category', 'channel', 'channel.categoryName', 'TextEquals',
+    'la catégorie du salon s\'appelle {value}', 'la catégorie du salon ne s\'appelle pas {value}'),
   {
     key: 'emoji.is',
     sentence: 'l\'émoji est {value}',

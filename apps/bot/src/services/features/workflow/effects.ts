@@ -64,6 +64,8 @@ import {
 // ============================================================================
 
 export function toMemberValue(member: GuildMember): MemberValue {
+  const identity = member.user.primaryGuild;
+  const wornTag = identity?.identityEnabled ? identity : null;
   return {
     kind: 'Member',
     id: member.id,
@@ -74,6 +76,11 @@ export function toMemberValue(member: GuildMember): MemberValue {
     accountCreatedAt: member.user.createdTimestamp ?? null,
     joinedAt: member.joinedTimestamp ?? null,
     hasAvatar: member.user.avatar !== null,
+    serverTag: wornTag?.tag ?? '',
+    hasServerTag: Boolean(wornTag) && wornTag?.identityGuildId === member.guild?.id,
+    isBooster: Boolean(member.premiumSinceTimestamp),
+    isAdmin: member.permissions?.has(PermissionFlagsBits.Administrator) ?? false,
+    roleCount: [...member.roles.cache.keys()].filter((id) => id !== member.guild?.id).length,
   };
 }
 
@@ -392,6 +399,13 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
     async getMemberRisk(userId) {
       const { getMemberRiskLevel } = await import('../../analytics/memberInsightsService.js');
       return getMemberRiskLevel(guild.id, userId).catch(() => 0);
+    },
+
+    async getMemberLevel(userId) {
+      const row = await prisma.memberLevel
+        .findUnique({ where: { guildId_userId: { guildId: guild.id, userId } }, select: { level: true } })
+        .catch(() => null);
+      return row?.level ?? 0;
     },
 
     async getRole(roleId) {
