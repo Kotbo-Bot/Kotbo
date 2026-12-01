@@ -1,3 +1,4 @@
+import { resolveTeamContext } from '../../services/staff/teamGuild.js';
 import {
   LabelBuilder,
   MessageFlags,
@@ -185,9 +186,10 @@ const askIndefiniteConfirmation = async (
 
 async function execute(interaction: ChatInputCommandInteraction) {
   if (!interaction.guildId) return;
+  const team = await resolveTeamContext(interaction.client, interaction.guildId, interaction.user.id);
   const locale = await getEffectiveLocale(interaction);
 
-  const staff = await getStaffMember(interaction.guildId, interaction.user.id);
+  const staff = await getStaffMember(team.guildId, interaction.user.id);
   if (!staff) {
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
@@ -216,8 +218,8 @@ async function execute(interaction: ChatInputCommandInteraction) {
     }
 
     // Le fondateur peut recevoir une absence sans etre inscrit au staff.
-    const superiorStaff = await getStaffMember(interaction.guildId, superior.id);
-    if (!superiorStaff && superior.id !== interaction.guild?.ownerId) {
+    const superiorStaff = await getStaffMember(team.guildId, superior.id);
+    if (!superiorStaff && superior.id !== team.ownerId) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
         errorContainer(m.c1_absent_superior_notstaff_title({}, { locale }), m.c1_absent_superior_notstaff_desc({}, { locale }))
@@ -258,7 +260,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
     try {
       const absence = await createAbsence({
-        guildId: interaction.guildId,
+        guildId: team.guildId,
         staffMemberId: staff.id,
         startDate,
         endDate: endDate ?? undefined,
@@ -307,7 +309,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     const targetUser = interaction.options.getUser('staff', false) ?? interaction.user;
     const closeNote = interaction.options.getString('note', false) ?? undefined;
 
-    const targetStaff = await getStaffMember(interaction.guildId, targetUser.id);
+    const targetStaff = await getStaffMember(team.guildId, targetUser.id);
     if (!targetStaff) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
@@ -317,8 +319,8 @@ async function execute(interaction: ChatInputCommandInteraction) {
     }
 
     const absence = absenceId
-      ? await getAbsenceById(interaction.guildId, absenceId)
-      : await getLatestOpenAbsenceForMember(interaction.guildId, targetStaff.id);
+      ? await getAbsenceById(team.guildId, absenceId)
+      : await getLatestOpenAbsenceForMember(team.guildId, targetStaff.id);
 
     if (!absence) {
       await interaction.reply(v2Message(

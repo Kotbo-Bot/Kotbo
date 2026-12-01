@@ -1,3 +1,4 @@
+import { resolveTeamContext } from '../../services/staff/teamGuild.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import {
   MessageFlags,
@@ -26,10 +27,11 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction) {
   if (!interaction.guildId) return;
+  const team = await resolveTeamContext(interaction.client, interaction.guildId, interaction.user.id);
 
   const locale = await getEffectiveLocale(interaction);
 
-  const staff = await getStaffMember(interaction.guildId, interaction.user.id);
+  const staff = await getStaffMember(team.guildId, interaction.user.id);
   if (!staff) {
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
@@ -41,7 +43,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
   // Vérifier si une demande de démission est déjà en cours
   const pending = await prisma.staffResignation.findFirst({
     where: {
-      guildId: interaction.guildId,
+      guildId: team.guildId,
       staffUserId: staff.id,
       status: 'PENDING'
     }

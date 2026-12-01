@@ -1,3 +1,4 @@
+import { resolveTeamGuildId } from '../services/staff/teamGuild.js';
 import { Client, Events, EmbedBuilder, type Message } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
@@ -85,7 +86,7 @@ export function registerAbsenceMentionListener(client: Client): void {
     if (toCheck.length === 0) return;
 
     try {
-      const absences = await getActiveAbsencesWithMentionNotify(message.guildId, toCheck);
+      const absences = await getActiveAbsencesWithMentionNotify(await resolveTeamGuildId(client, message.guildId), toCheck);
 
       for (const absence of absences) {
         const key = `${message.guildId}:${absence.staffMember.userId}:${message.author.id}`;

@@ -39,6 +39,7 @@
     SECURITY_LEGACY_REDIRECTS,
     resolvePageFeatureKey,
     resolveSecurityRedirect,
+    staffItems,
   } from "./lib/config/pages";
   import { m, getLocale } from "./lib/i18n";
   import { isDashboardApiError, isExpectedRefusal } from "./lib/api";
@@ -63,6 +64,17 @@
     if (authStore.selectedGuildId) {
       wizard.initialize(authStore.selectedGuildId);
     }
+  });
+
+  $effect(() => {
+    if (!authStore.initialized) return;
+    const path = $router.path;
+    const onTeamPage = staffItems.some(({ href }) => {
+      const root = `/${href.split("/")[1]}`;
+      // Les tickets restent ceux du serveur affiché : chaque serveur a les siens.
+      return root !== "/tickets" && (path === root || path.startsWith(`${root}/`));
+    });
+    untrack(() => authStore.syncTeamGuild(onTeamPage));
   });
 
   // Télémétrie produit : pages, onglets et modules consultés, temps passé

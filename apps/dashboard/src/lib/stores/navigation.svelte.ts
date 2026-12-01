@@ -107,7 +107,8 @@ class NavigationStore {
   readonly canViewBilling = $derived(Boolean(this.#guild?.billingAccess));
   readonly isModerator = $derived(this.#guild?.accessLevel === 'moderator');
   readonly isStaff = $derived(!!authStore.member);
-  readonly isStaffServer = $derived(!!dashboardStore.state.isStaffServer);
+  // Pendant l'emprunt du principal, le menu reste celui du serveur staff.
+  readonly isStaffServer = $derived(!!dashboardStore.state.isStaffServer || !!authStore.teamReturnGuildId);
 
   readonly #moduleStates = $derived(
     (dashboardStore.state.moduleStates ?? {}) as Record<string, boolean>,

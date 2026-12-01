@@ -1,3 +1,4 @@
+import { resolveTeamGuildId } from '../services/staff/teamGuild.js';
 import { Client, Events, VoiceState } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
@@ -15,8 +16,9 @@ export function registerMeetingEvents(client: Client) {
     if (!channelId || channelId === oldState.channelId) return;
 
     // Récupération de la configuration pour voir si c'est le salon de réunion
+    const teamGuildId = await resolveTeamGuildId(client, guild.id);
     const guildConfig = await prisma.guild.findUnique({
-      where: { id: guild.id },
+      where: { id: teamGuildId },
       select: { meetingVoiceChannelId: true }
     });
 
@@ -32,7 +34,7 @@ export function registerMeetingEvents(client: Client) {
 
     const meeting = await prisma.staffMeeting.findFirst({
       where: {
-        guildId: guild.id,
+        guildId: teamGuildId,
         status: 'SCHEDULED',
         scheduledAt: {
           lte: startTimeThreshold,
@@ -45,7 +47,7 @@ export function registerMeetingEvents(client: Client) {
 
     // Vérifier si c'est un membre du staff
     const staffMember = await prisma.staffMember.findFirst({
-      where: { guildId: guild.id, userId: member.id }
+      where: { guildId: teamGuildId, userId: member.id }
     });
 
     if (!staffMember) return;

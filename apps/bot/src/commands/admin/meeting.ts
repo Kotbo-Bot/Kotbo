@@ -1,3 +1,4 @@
+import { resolveTeamContext } from '../../services/staff/teamGuild.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import {
   SlashCommandBuilder,
@@ -63,8 +64,9 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction) {
   if (!interaction.guildId) return;
+  const team = await resolveTeamContext(interaction.client, interaction.guildId, interaction.user.id);
 
-  const staff = await getStaffMember(interaction.guildId, interaction.user.id);
+  const staff = await getStaffMember(team.guildId, interaction.user.id);
   if (!staff) {
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
@@ -76,7 +78,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
   const subcommand = interaction.options.getSubcommand();
 
   if (subcommand === 'checkin') {
-    const meetings = await getMeetings(interaction.guildId);
+    const meetings = await getMeetings(team.guildId);
     const now = new Date();
     const activeMeeting = meetings.find(m => m.status === 'SCHEDULED' && Math.abs(m.scheduledAt.getTime() - now.getTime()) < 6 * 60 * 60 * 1000);
 
@@ -96,7 +98,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
   }
 
   else if (subcommand === 'list') {
-    const meetings = await getMeetings(interaction.guildId);
+    const meetings = await getMeetings(team.guildId);
     const upcoming = meetings.filter(m => m.scheduledAt.getTime() > Date.now() - 2 * 60 * 60 * 1000).slice(0, 5);
 
     if (upcoming.length === 0) {
@@ -126,7 +128,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
   }
 
   else if (subcommand === 'sync') {
-    const meetings = await getMeetings(interaction.guildId);
+    const meetings = await getMeetings(team.guildId);
     const now = new Date();
     const nearest = meetings.find(m => m.status === 'SCHEDULED' && Math.abs(m.scheduledAt.getTime() - now.getTime()) < 24 * 60 * 60 * 1000);
 
@@ -152,7 +154,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
     // Sans fuseau explicite, `new Date` lit la saisie dans celui du process,
     // qui est UTC : « 21:00 » devenait 23h a Paris.
-    const timezone = await resolveGuildTimezone(interaction.guildId);
+    const timezone = await resolveGuildTimezone(team.guildId);
     const scheduledAt = parseDateTimeInTimezone(dateStr, timezone);
     if (!scheduledAt) {
       await interaction.reply(v2Message(
@@ -163,7 +165,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     }
 
     try {
-      const _meeting = await createMeeting(interaction.client, interaction.guildId, interaction.user.id, title, description, scheduledAt);
+      const _meeting = await createMeeting(interaction.client, team.guildId, interaction.user.id, title, description, scheduledAt);
 
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },

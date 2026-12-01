@@ -1,3 +1,4 @@
+import { resolveTeamGuildId } from '../services/staff/teamGuild.js';
 import { type Interaction, type Client, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../utils/db.js';
 import { getCachedGuild } from '../utils/cache.js';
@@ -1145,7 +1146,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
 
     const staffMember = await prisma.staffMember.findFirst({
-      where: { guildId, userId: user.id },
+      where: { guildId: await resolveTeamGuildId(client, guildId), userId: user.id },
     });
 
     if (!staffMember) {
@@ -1721,8 +1722,9 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
   if (customId === 'modal:resignation:open') {
     const reason = interaction.fields.getTextInputValue('reason');
     try {
+      const teamGuildId = await resolveTeamGuildId(client, guildId!);
       const staff = await prisma.staffMember.findFirst({
-        where: { guildId, userId: interaction.user.id },
+        where: { guildId: teamGuildId, userId: interaction.user.id },
       });
 
       if (!staff) {
@@ -1732,7 +1734,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
       const resignation = await prisma.staffResignation.create({
         data: {
-          guildId,
+          guildId: teamGuildId,
           staffUserId: staff.id,
           reason,
           status: 'PENDING'
@@ -1769,14 +1771,14 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
       // Notifier les managers/admins via dashboard + MP Discord
       const managers = await prisma.staffMember.findMany({
         where: {
-          guildId,
+          guildId: teamGuildId,
           grade: { in: ['Manager', 'Admin', 'Administrateur', 'Fondateur', 'Direction'] }
         }
       });
 
       if (managers.length > 0) {
         await notifyMany(managers.map((m: { userId: string }) => m.userId), {
-          guildId,
+          guildId: teamGuildId,
           kind: 'staff.resignation_requested',
           title: 'Demande de démission',
           message: `**${interaction.user.username}** (${interaction.user.id}) a soumis une demande de démission.\n\n**Motif :**\n> ${reason}`,
@@ -1826,7 +1828,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     if (!meetingId) return;
 
     const staffMember = await prisma.staffMember.findFirst({
-      where: { guildId, userId: interaction.user.id },
+      where: { guildId: await resolveTeamGuildId(client, guildId!), userId: interaction.user.id },
     });
 
     if (!staffMember) {
