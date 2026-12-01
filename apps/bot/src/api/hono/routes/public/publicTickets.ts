@@ -4,6 +4,7 @@
  * - Suivi public par jeton (GET track, POST reply)
  * - E-mail entrant (POST inbound-email avec secret)
  */
+import { canOpenTicketType } from '../../../../services/features/ticketRoles.js';
 import { Hono } from 'hono';
 import crypto from 'node:crypto';
 import type { Client } from 'discord.js';
@@ -59,7 +60,9 @@ export function createPublicTicketsRouter(client: Client) {
 
     const discordGuild = client.guilds.cache.get(guild.id);
     const types = Array.isArray(guild.ticketTypes)
-      ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string; description?: string; emoji?: string }>).map((t) => ({
+      ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string; description?: string; emoji?: string }>)
+        .filter((t) => canOpenTicketType(guild, t.id ?? null, []))
+        .map((t) => ({
           id: t.id ?? '',
           name: t.label ?? t.name ?? 'Support',
           description: t.description ?? '',
@@ -119,7 +122,10 @@ export function createPublicTicketsRouter(client: Client) {
     const types = Array.isArray(guild.ticketTypes)
       ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string }>)
       : [];
-    const matchedType = body?.ticketTypeId ? types.find((t) => t.id === body.ticketTypeId) : null;
+    // Anonyme : un type réservé à des rôles n'est pas retenu.
+    const matchedType = body?.ticketTypeId
+      ? types.find((t) => t.id === body.ticketTypeId && canOpenTicketType(guild, t.id ?? null, []))
+      : null;
 
     const trackingToken = generateTrackingToken();
     const now = new Date();

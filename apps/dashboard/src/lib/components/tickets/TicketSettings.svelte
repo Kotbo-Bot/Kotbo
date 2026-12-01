@@ -45,6 +45,9 @@
   let ticketCategoryId = $state('');
   let ticketLogChannelId = $state('');
   let ticketStaffRoleId = $state('');
+  let ticketStaffRoleIds = $state<string[]>([]);
+  let ticketSupervisorRoleIds = $state<string[]>([]);
+  let ticketPingRoleIds = $state<string[]>([]);
   let ticketChannelId = $state('');
   let ticketEmbedTitle = $state('');
   let ticketEmbedDesc = $state('');
@@ -119,6 +122,15 @@
     emoji: string;
     categoryId: string;
     staffRoleId: string;
+    staffRoleIds: string[];
+    supervisorRoleIds: string[];
+    pingRoleIds: string[];
+    openerRoleIds: string[];
+    welcomeTitle: string;
+    welcomeDesc: string;
+    panelChannelId: string;
+    panelTitle: string;
+    panelDesc: string;
     buttonStyle: 'PRIMARY' | 'SECONDARY' | 'SUCCESS' | 'DANGER';
     mode: '' | 'CHANNEL' | 'DM' | 'THREAD';
     anonymous: boolean;
@@ -171,6 +183,9 @@
     ticketCategoryId,
     ticketLogChannelId,
     ticketStaffRoleId,
+    ticketStaffRoleIds,
+    ticketSupervisorRoleIds,
+    ticketPingRoleIds,
     ticketChannelId,
     ticketEmbedTitle,
     ticketEmbedDesc,
@@ -253,6 +268,9 @@
     ticketCategoryId = savedSettingsConfig.ticketCategoryId;
     ticketLogChannelId = savedSettingsConfig.ticketLogChannelId;
     ticketStaffRoleId = savedSettingsConfig.ticketStaffRoleId;
+    ticketStaffRoleIds = [...savedSettingsConfig.ticketStaffRoleIds];
+    ticketSupervisorRoleIds = [...savedSettingsConfig.ticketSupervisorRoleIds];
+    ticketPingRoleIds = [...savedSettingsConfig.ticketPingRoleIds];
     ticketChannelId = savedSettingsConfig.ticketChannelId;
     ticketEmbedTitle = savedSettingsConfig.ticketEmbedTitle;
     ticketEmbedDesc = savedSettingsConfig.ticketEmbedDesc;
@@ -394,6 +412,8 @@
   function serializeTicketTypes() {
     return ticketTypes.map((type) => ({
       ...type,
+      // Premier rôle recopié : les écrans qui n'en lisent qu'un restent justes.
+      staffRoleId: type.staffRoleIds[0] ?? '',
       lockUntilClaim: selectToInherited(type.lockUntilClaim),
       requireApproval: selectToInherited(type.requireApproval),
       formCustomFields: (type.formCustomFields || []).map((field) => ({
@@ -443,7 +463,17 @@
       description: legacy?.ticketEmbedDesc || '',
       emoji: '📩',
       categoryId: legacy?.ticketCategoryId || ticketCategoryId || '',
-      staffRoleId: legacy?.ticketStaffRoleId || ticketStaffRoleId || '',
+      // Sans rôle propre, le type suit les rôles de base du serveur.
+      staffRoleId: '',
+      staffRoleIds: [] as string[],
+      supervisorRoleIds: [] as string[],
+      pingRoleIds: [] as string[],
+      openerRoleIds: [] as string[],
+      welcomeTitle: '',
+      welcomeDesc: '',
+      panelChannelId: '',
+      panelTitle: '',
+      panelDesc: '',
       buttonStyle: 'PRIMARY' as const,
       mode: '' as '' | 'CHANNEL' | 'DM' | 'THREAD',
       anonymous: false,
@@ -476,6 +506,15 @@
     emoji: string;
     categoryId: string;
     staffRoleId: string;
+    staffRoleIds: string[];
+    supervisorRoleIds: string[];
+    pingRoleIds: string[];
+    openerRoleIds: string[];
+    welcomeTitle: string;
+    welcomeDesc: string;
+    panelChannelId: string;
+    panelTitle: string;
+    panelDesc: string;
     buttonStyle: 'PRIMARY' | 'SECONDARY' | 'SUCCESS' | 'DANGER';
     mode: '' | 'CHANNEL' | 'DM' | 'THREAD';
     anonymous: boolean;
@@ -511,6 +550,15 @@
           emoji: typeof item.emoji === 'string' && item.emoji.trim() ? item.emoji.trim().slice(0, 16) : '📩',
           categoryId: typeof item.categoryId === 'string' ? item.categoryId : '',
           staffRoleId: typeof item.staffRoleId === 'string' ? item.staffRoleId : '',
+          staffRoleIds: item.staffRoleIds?.length ? item.staffRoleIds : item.staffRoleId ? [item.staffRoleId] : [],
+          supervisorRoleIds: item.supervisorRoleIds ?? [],
+          pingRoleIds: item.pingRoleIds ?? [],
+          openerRoleIds: item.openerRoleIds ?? [],
+          welcomeTitle: item.welcomeTitle ?? '',
+          welcomeDesc: item.welcomeDesc ?? '',
+          panelChannelId: item.panelChannelId ?? '',
+          panelTitle: item.panelTitle ?? '',
+          panelDesc: item.panelDesc ?? '',
           buttonStyle: item.buttonStyle === 'SECONDARY' || item.buttonStyle === 'SUCCESS' || item.buttonStyle === 'DANGER'
             ? item.buttonStyle
             : 'PRIMARY',
@@ -621,6 +669,9 @@
     ticketCategoryId = config.ticketCategoryId || '';
     ticketLogChannelId = config.ticketLogChannelId || '';
     ticketStaffRoleId = config.ticketStaffRoleId || '';
+    ticketStaffRoleIds = config.ticketStaffRoleIds || [];
+    ticketSupervisorRoleIds = config.ticketSupervisorRoleIds || [];
+    ticketPingRoleIds = config.ticketPingRoleIds || [];
     ticketChannelId = config.ticketChannelId || '';
     // Laisses vides quand ils le sont : le bot compose alors le texte par
     // defaut dans la langue du serveur. Les remplir ici reviendrait a figer
@@ -735,6 +786,9 @@
           ticketCategoryId,
           ticketLogChannelId,
           ticketStaffRoleId,
+          ticketStaffRoleIds,
+          ticketSupervisorRoleIds,
+          ticketPingRoleIds,
           ticketChannelId,
           ticketEmbedTitle,
           ticketEmbedDesc,
@@ -851,6 +905,19 @@
         method: 'POST'
         });
       if (!res.ok) throw new Error(m.e1_tickets_err_send_panel());
+      return true;
+    }, { successMessage: m.e1_tickets_panel_sent() });
+  }
+
+  /** Panneau réservé à un type : le bot lit la configuration enregistrée. */
+  async function sendTypePanel(typeId: string) {
+    await sendEmbedAction.run(async () => {
+      const res = await dashboardFetch(`/tickets/config/send-embed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ typeId })
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || m.e1_tickets_err_send_panel());
       return true;
     }, { successMessage: m.e1_tickets_panel_sent() });
   }
@@ -1009,6 +1076,21 @@
               <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
             {/if}
           </label>
+          <div>
+            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-1 block">{m.tkr_extra_staff()}</span>
+            <p class="text-2xs text-on-surface-variant ml-1 mb-2">{m.tkr_extra_staff_hint()}</p>
+            <MultiSelect bind:values={ticketStaffRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
+          </div>
+          <div>
+            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-1 block">{m.tkr_supervisors()}</span>
+            <p class="text-2xs text-on-surface-variant ml-1 mb-2">{m.tkr_supervisors_hint()}</p>
+            <MultiSelect bind:values={ticketSupervisorRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
+          </div>
+          <div>
+            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-1 block">{m.tkr_ping()}</span>
+            <p class="text-2xs text-on-surface-variant ml-1 mb-2">{m.tkr_ping_hint()}</p>
+            <MultiSelect bind:values={ticketPingRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
+          </div>
           <label class="block col-span-1 md:col-span-2">
             <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_dm_relay()}</span>
             <SearchableSelect bind:value={ticketDmRelayChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_select_channel_ph()} className="w-full" />
@@ -1830,9 +1912,9 @@
                       {/if}
 
                       <!-- Staff Role Badge -->
-                      {#if ticketType.staffRoleId}
-                        {@const role = discordRoles.find(r => r.id === ticketType.staffRoleId)}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-success/10 text-on-success-container border border-success/15">Staff: @{role?.name || m.e1_tickets_unknown_role()}</span>
+                      {#if ticketType.staffRoleIds.length}
+                        {@const names = ticketType.staffRoleIds.map((id) => `@${discordRoles.find((r) => r.id === id)?.name || m.e1_tickets_unknown_role()}`)}
+                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-success/10 text-on-success-container border border-success/15">Staff: {names.join(', ')}</span>
                       {:else}
                         <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-surface-container-high text-on-surface-variant/40 border border-outline-variant/10">{m.e1_tickets_badge_inherited_staff()}</span>
                       {/if}
@@ -1941,13 +2023,58 @@
                         <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
                       {/if}
                     </label>
-                    <label class="block">
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
                       <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_staff_role()}</span>
-                      <SearchableSelect bind:value={ticketType.staffRoleId} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.e1_tickets_inherited_ph()} className="w-full" />
-                      {#if isMissingReference(ticketType.staffRoleId, discordRoles)}
-                        <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-                      {/if}
+                      <MultiSelect bind:values={ticketType.staffRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.e1_tickets_inherited_ph()} />
+                    </div>
+                    <div>
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_supervisors()}</span>
+                      <MultiSelect bind:values={ticketType.supervisorRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
+                    </div>
+                    <div>
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_ping()}</span>
+                      <MultiSelect bind:values={ticketType.pingRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.e1_tickets_inherited_ph()} />
+                    </div>
+                    <div>
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_openers()}</span>
+                      <MultiSelect bind:values={ticketType.openerRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tkr_everyone()} />
+                    </div>
+                  </div>
+
+                  <div class="space-y-3">
+                    <p class="text-2xs text-on-surface-variant">{m.tkr_welcome_hint()}</p>
+                    <label class="block">
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_welcome_title()}</span>
+                      <FormInput bind:value={ticketType.welcomeTitle} placeholder={ticketWelcomeTitle} />
                     </label>
+                    <label class="block">
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_welcome_desc()}</span>
+                      <FormTextarea bind:value={ticketType.welcomeDesc} placeholder={ticketWelcomeDesc} rows={4} />
+                    </label>
+                  </div>
+
+                  <div class="space-y-3">
+                    <p class="text-2xs text-on-surface-variant">{m.tkr_panel_hint()}</p>
+                    <label class="block">
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_panel_channel()}</span>
+                      <SearchableSelect bind:value={ticketType.panelChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_select_channel_ph()} className="w-full" />
+                    </label>
+                    {#if ticketType.panelChannelId}
+                      <label class="block">
+                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_panel_title()}</span>
+                        <FormInput bind:value={ticketType.panelTitle} placeholder={ticketType.label} />
+                      </label>
+                      <label class="block">
+                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_panel_desc()}</span>
+                        <FormTextarea bind:value={ticketType.panelDesc} placeholder={ticketType.description} rows={3} />
+                      </label>
+                      <button type="button" class="btn btn-primary" disabled={sendEmbedAction.state.loading} onclick={() => sendTypePanel(ticketType.id)}>
+                        {m.tkr_panel_send()}
+                      </button>
+                    {/if}
                   </div>
 
                   <!-- Surcharges validation / verrouillage propres au type -->

@@ -475,6 +475,11 @@ model Guild {
   ticketCategoryId       String?
   ticketLogChannelId     String?
   ticketStaffRoleId      String?
+  // Rôles staff de base en plus du précédent, supervision de tous les tickets et
+  // rôles mentionnés à l'ouverture. Un type de ticket a les siens dans `ticketTypes`.
+  ticketStaffRoleIds      String[] @default([])
+  ticketSupervisorRoleIds String[] @default([])
+  ticketPingRoleIds       String[] @default([])
   ticketChannelId        String?
   ticketEmbedTitle       String   @default("Support Technique")
   ticketEmbedDesc        String   @default("Cliquez sur le bouton ci-dessous pour ouvrir un ticket d'assistance.")

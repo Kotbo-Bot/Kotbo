@@ -1,3 +1,4 @@
+import { resolveTicketRoles, roleMentions } from '../ticketRoles.js';
 import {
   ChannelType,
   EmbedBuilder,
@@ -938,6 +939,9 @@ async function createTicketChannel(
     select: {
       ticketCategoryId: true,
       ticketStaffRoleId: true,
+      ticketStaffRoleIds: true,
+      ticketSupervisorRoleIds: true,
+      ticketPingRoleIds: true,
       ticketTypes: true,
       ticketEmbedButtonText: true,
       ticketEmbedDesc: true,
@@ -948,16 +952,17 @@ async function createTicketChannel(
   // Avec un type : ceux du type, qui retombent sur ceux du serveur s'il n'en a pas.
   let ticketType: { id: string; label: string } | null = null;
   let categoryId = guildConfig?.ticketCategoryId ?? null;
-  let staffRoleId = guildConfig?.ticketStaffRoleId ?? null;
   if (options.typeRef.trim()) {
     const { listTicketPanelTypes } = await import('../ticketService.js');
     const found = findTicketType(listTicketPanelTypes(guildConfig ?? {}), options.typeRef);
     if (!found) throw new WorkflowActionError('Ouvrir un ticket', `type de ticket « ${options.typeRef.trim()} » introuvable`);
     ticketType = { id: found.id, label: found.label };
     categoryId = found.categoryId ?? categoryId;
-    staffRoleId = found.staffRoleId ?? staffRoleId;
   }
-  const config = { ticketCategoryId: categoryId, ticketStaffRoleId: staffRoleId };
+  const roles = resolveTicketRoles(guildConfig, { ticketTypeId: ticketType?.id });
+  const onGuild = (id: string) => guild.roles.cache.has(id);
+  const accessRoleIds = [...new Set([...roles.staff, ...roles.supervisors])].filter(onGuild);
+  const config = { ticketCategoryId: categoryId, ticketStaffRoleId: roles.staff.find(onGuild) ?? null };
 
   const channel = await guild.channels.create({
     name: (options.channelName.trim() || `ticket-${member.user.username}`).slice(0, 100),
@@ -969,12 +974,10 @@ async function createTicketChannel(
         id: member.id,
         allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
       },
-      ...(config.ticketStaffRoleId
-        ? [{
-          id: config.ticketStaffRoleId,
-          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-        }]
-        : []),
+      ...accessRoleIds.map((id) => ({
+        id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      })),
     ],
   });
 
@@ -995,7 +998,7 @@ async function createTicketChannel(
   });
 
   await channel.send({
-    content: `${member}${config.ticketStaffRoleId ? ` <@&${config.ticketStaffRoleId}>` : ''}`,
+    content: `${member} ${roleMentions(roles.ping.filter(onGuild)) ?? ''}`.trim(),
     embeds: [
       new EmbedBuilder()
         .setColor(0x5865f2)

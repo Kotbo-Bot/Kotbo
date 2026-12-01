@@ -193,8 +193,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
-  const canRename = canManageTicket(interaction.member, guildConfig, ticket.staffRoleId) || ticket.userId === interaction.user.id;
-  const isStaff = canManageTicket(interaction.member, guildConfig, ticket.staffRoleId);
+  const canRename = canManageTicket(interaction.member, guildConfig, ticket) || ticket.userId === interaction.user.id;
+  const isStaff = canManageTicket(interaction.member, guildConfig, ticket);
   const isOpener = ticket.userId === interaction.user.id;
 
   async function getStaffLevel(guildId: string, userId: string): Promise<number> {

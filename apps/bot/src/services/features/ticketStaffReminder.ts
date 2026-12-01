@@ -7,6 +7,7 @@
  * compteur `staffReminderCount` alimente les statistiques (tickets restés sans
  * réponse, global et par membre du staff).
  */
+import { resolveTicketRoles, roleMentions } from './ticketRoles.js';
 import type { Client } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -20,7 +21,8 @@ export async function checkTicketStaffReminders(client: Client): Promise<void> {
   const guilds = await prisma.guild.findMany({
     where: { ticketStaffReminderEnabled: true, id: { in: [...client.guilds.cache.keys()] } },
     select: {
-      id: true, ticketStaffReminderMinutes: true, ticketStaffRoleId: true,
+      id: true, ticketStaffReminderMinutes: true, ticketStaffRoleId: true, ticketStaffRoleIds: true,
+      ticketPingRoleIds: true, ticketSupervisorRoleIds: true, ticketTypes: true,
       ticketStaffReminderTarget: true, ticketStaffReminderChannelId: true,
     },
   });
@@ -32,7 +34,7 @@ export async function checkTicketStaffReminders(client: Client): Promise<void> {
     const tickets = await prisma.ticket.findMany({
       where: { guildId: config.id, status: { in: ['OPEN', 'CLAIMED'] } },
       select: {
-        id: true, status: true, userId: true, channelId: true, threadId: true, staffRoleId: true, claimedById: true,
+        id: true, status: true, userId: true, channelId: true, threadId: true, staffRoleId: true, ticketTypeId: true, claimedById: true,
         createdAt: true, lastMemberMessageAt: true, lastStaffMessageAt: true, staffReminderSentAt: true,
       },
     });
@@ -45,8 +47,8 @@ export async function checkTicketStaffReminders(client: Client): Promise<void> {
     for (const ticket of due) {
       const ticketChannelId = ticket.channelId ?? ticket.threadId;
       if (!ticketChannelId) continue;
-      const roleId = ticket.staffRoleId ?? config.ticketStaffRoleId;
-      const target = ticket.claimedById ? `<@${ticket.claimedById}>` : roleId ? `<@&${roleId}>` : '';
+      const roles = resolveTicketRoles(config, ticket);
+      const target = ticket.claimedById ? `<@${ticket.claimedById}>` : roleMentions(roles.ping) ?? '';
       const since = ticket.lastStaffMessageAt ? ticket.lastMemberMessageAt! : ticket.createdAt;
       const text = m.tkt_staff_reminder(
         { target, member: `<@${ticket.userId}>`, since: `<t:${Math.floor(since.getTime() / 1000)}:f>` },
@@ -57,9 +59,7 @@ export async function checkTicketStaffReminders(client: Client): Promise<void> {
         // Qui prévenir : celui qui a pris le ticket, sinon les membres du rôle staff (cache, plafonné).
         const recipients = ticket.claimedById
           ? [ticket.claimedById]
-          : roleId
-            ? [...(discordGuild?.roles.cache.get(roleId)?.members.keys() ?? [])].slice(0, 25)
-            : [];
+          : [...new Set(roles.staff.flatMap((id) => [...(discordGuild?.roles.cache.get(id)?.members.keys() ?? [])]))].slice(0, 25);
         if (recipients.length === 0) continue;
         // notify() applique la grille de chacun : boîte du dashboard, MP, résumé du jour.
         await notifyMany(recipients, {
@@ -88,7 +88,7 @@ export async function checkTicketStaffReminders(client: Client): Promise<void> {
         .send({
           content: inTicket ? text : `${text} <#${ticketChannelId}>`,
           // Seul le staff visé est notifié : le membre n'a pas à être repingé.
-          allowedMentions: { users: ticket.claimedById ? [ticket.claimedById] : [], roles: roleId && !ticket.claimedById ? [roleId] : [] },
+          allowedMentions: { users: ticket.claimedById ? [ticket.claimedById] : [], roles: ticket.claimedById ? [] : roles.ping },
         })
         .then(() => true)
         .catch((error: unknown) => {

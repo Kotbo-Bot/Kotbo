@@ -1,4 +1,5 @@
 /** Outils MCP - write tickets new (permission WRITE_TICKETS). */
+import { resolveTicketRoles, roleMentions } from '../../../services/features/ticketRoles.js';
 import prisma from '../../../utils/db.js';
 import type { Prisma } from '@prisma/client';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionFlagsBits, type ColorResolvable, type OverwriteResolvable } from 'discord.js';
@@ -43,6 +44,9 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
             ticketCategoryId: true,
             ticketLogChannelId: true,
             ticketStaffRoleId: true,
+            ticketStaffRoleIds: true,
+            ticketSupervisorRoleIds: true,
+            ticketPingRoleIds: true,
             ticketEmbedColor: true,
           }
         });
@@ -85,10 +89,10 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
         }
 
         // Ajouter le rôle staff si configuré
-        const staffRoleId = guildConfig?.ticketStaffRoleId;
-        if (staffRoleId) {
+        const roles = resolveTicketRoles(guildConfig);
+        for (const id of [...new Set([...roles.staff, ...roles.supervisors])].filter((roleId) => guild.roles.cache.has(roleId))) {
           permissionOverwrites.push({
-            id: staffRoleId,
+            id,
             allow: [
               PermissionFlagsBits.ViewChannel,
               PermissionFlagsBits.SendMessages,
@@ -140,7 +144,7 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
           );
 
           await ticketChannel.send({
-            content: `${staffRoleId ? `<@&${staffRoleId}> ` : ''}<@${resolvedOpener.userId}> 🔔 Bienvenue dans votre ticket d'assistance.`,
+            content: `${roleMentions(roles.ping) ?? ''} <@${resolvedOpener.userId}> 🔔 Bienvenue dans votre ticket d'assistance.`,
             embeds: [welcomeEmbed],
             components: [row]
           });

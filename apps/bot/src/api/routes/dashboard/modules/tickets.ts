@@ -37,6 +37,12 @@ async function inboundSecretFallback(guildId: string): Promise<string> {
   return g?.ticketInboundEmailSecret || `ies_${randomBytes(24).toString('hex')}`;
 }
 
+const roleIdList = (value: unknown): string[] => (Array.isArray(value)
+  ? [...new Set(value.filter((id): id is string => typeof id === 'string' && /^\d{17,20}$/.test(id)))].slice(0, 25)
+  : []);
+const limitedText = (value: unknown, max: number): string | null =>
+  (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
+
 const TICKET_CONFIG_SELECT = {
   ticketRecordingNoticeEnabled: true,
   ticketRecordingNoticeSeconds: true,
@@ -46,6 +52,9 @@ const TICKET_CONFIG_SELECT = {
   ticketCategoryId: true,
   ticketLogChannelId: true,
   ticketStaffRoleId: true,
+  ticketStaffRoleIds: true,
+  ticketSupervisorRoleIds: true,
+  ticketPingRoleIds: true,
   ticketChannelId: true,
   ticketEmbedTitle: true,
   ticketEmbedDesc: true,
@@ -288,6 +297,9 @@ export function createTicketsRouter(client: Client) {
       ticketCategoryId?: string | null;
       ticketLogChannelId?: string | null;
       ticketStaffRoleId?: string | null;
+      ticketStaffRoleIds?: unknown;
+      ticketSupervisorRoleIds?: unknown;
+      ticketPingRoleIds?: unknown;
       ticketChannelId?: string | null;
       ticketEmbedTitle?: string | null;
       ticketEmbedDesc?: string | null;
@@ -442,6 +454,10 @@ export function createTicketsRouter(client: Client) {
           ticketCategoryId: body.ticketCategoryId || null,
           ticketLogChannelId: body.ticketLogChannelId || null,
           ticketStaffRoleId: body.ticketStaffRoleId || null,
+          // Absents d'un enregistrement partiel (mise en route) : conservés.
+          ...(body.ticketStaffRoleIds !== undefined ? { ticketStaffRoleIds: roleIdList(body.ticketStaffRoleIds) } : {}),
+          ...(body.ticketSupervisorRoleIds !== undefined ? { ticketSupervisorRoleIds: roleIdList(body.ticketSupervisorRoleIds) } : {}),
+          ...(body.ticketPingRoleIds !== undefined ? { ticketPingRoleIds: roleIdList(body.ticketPingRoleIds) } : {}),
           ticketChannelId: body.ticketChannelId || null,
           // Un champ vide est conserve tel quel : c'est ainsi que le bot sait
           // qu'il doit composer le texte par defaut dans la langue du serveur.
@@ -478,6 +494,15 @@ export function createTicketsRouter(client: Client) {
                         emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 16) : null,
                         categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim() : null,
                         staffRoleId: typeof item.staffRoleId === 'string' && item.staffRoleId.trim() ? item.staffRoleId.trim() : null,
+                        staffRoleIds: roleIdList(item.staffRoleIds),
+                        supervisorRoleIds: roleIdList(item.supervisorRoleIds),
+                        pingRoleIds: roleIdList(item.pingRoleIds),
+                        openerRoleIds: roleIdList(item.openerRoleIds),
+                        welcomeTitle: limitedText(item.welcomeTitle, 256),
+                        welcomeDesc: limitedText(item.welcomeDesc, 4000),
+                        panelChannelId: limitedText(item.panelChannelId, 20),
+                        panelTitle: limitedText(item.panelTitle, 256),
+                        panelDesc: limitedText(item.panelDesc, 4000),
                         buttonStyle: item.buttonStyle === 'SECONDARY' || item.buttonStyle === 'SUCCESS' || item.buttonStyle === 'DANGER'
                           ? item.buttonStyle
                           : 'PRIMARY',
@@ -588,7 +613,8 @@ export function createTicketsRouter(client: Client) {
 
     try {
       const { sendTicketSetupEmbed } = await import('../../../../services/features/ticketService.js');
-      await sendTicketSetupEmbed(client, guildId);
+      const body = (await c.req.json().catch(() => null)) as { typeId?: unknown } | null;
+      await sendTicketSetupEmbed(client, guildId, typeof body?.typeId === 'string' ? body.typeId : undefined);
       return send(c, { success: true });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error sending ticket setup embed: ${errorMessage(err)}`);

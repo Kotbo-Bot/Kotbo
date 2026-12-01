@@ -11,6 +11,7 @@
  * Appelées par `handleTicketsRoutes` une fois le droit d'accès aux tickets
  * vérifié.
  */
+import { resolveTicketRoles } from '../../../../services/features/ticketRoles.js';
 import { Hono } from 'hono';
 import { TextChannel, type Client } from 'discord.js';
 import prisma from '../../../../utils/db.js';
@@ -58,14 +59,17 @@ export function createTicketHelpdeskRouter(client: Client) {
     try {
       const guild = client.guilds.cache.get(guildId);
       const [config, staffRows, loads] = await Promise.all([
-        prisma.guild.findUnique({ where: { id: guildId }, select: { ticketStaffRoleId: true } }),
+        prisma.guild.findUnique({ where: { id: guildId }, select: { ticketStaffRoleId: true, ticketStaffRoleIds: true, ticketSupervisorRoleIds: true, ticketTypes: true } }),
         prisma.staffMember.findMany({ where: { guildId }, select: { userId: true } }),
         prisma.ticket.groupBy({ by: ['claimedById'], where: { guildId, status: { in: ['OPEN', 'CLAIMED'] }, claimedById: { not: null } }, _count: { _all: true } }),
       ]);
       const ids = new Set<string>(staffRows.map((row) => row.userId));
-      if (guild && config?.ticketStaffRoleId) {
-        guild.roles.cache.get(config.ticketStaffRoleId)?.members.forEach((member) => ids.add(member.id));
-      }
+      const typeIds = Array.isArray(config?.ticketTypes) ? config.ticketTypes.map((type) => (type as { id?: string }).id) : [];
+      const roleIds = new Set([undefined, ...typeIds].flatMap((ticketTypeId) => {
+        const roles = resolveTicketRoles(config, { ticketTypeId });
+        return [...roles.staff, ...roles.supervisors];
+      }));
+      for (const roleId of roleIds) guild?.roles.cache.get(roleId)?.members.forEach((member) => ids.add(member.id));
       const load = new Map(loads.map((row) => [row.claimedById, row._count._all]));
       const agents = [...ids]
         .map((id) => {
