@@ -29,7 +29,7 @@ export type RegulationArticle = {
 /**
  * Discord refuse un message dont le texte affichable cumulé dépasse 4000
  * caractères (`COMPONENT_DISPLAYABLE_TEXT_SIZE_EXCEEDED`). On garde une marge
- * pour le titre, le pied de page et l'éventuel bloc « … et plus ».
+ * pour le titre et le pied de page.
  */
 const EMBED_TEXT_BUDGET = 3900;
 const PAGE_OVERHEAD = 200;
@@ -38,8 +38,6 @@ const FIELD_VALUE_LIMIT = 1024;
 const FIELDS_PER_EMBED = 25;
 /** Au-delà, on arrête de découper : un règlement de 10 messages est déjà énorme. */
 const MAX_MESSAGES = 10;
-/** Place gardée sur la dernière page pour le bloc « … et plus ». */
-const OVERFLOW_NOTICE_RESERVE = 150;
 
 function getArticleEmoji(article: RegulationArticle): string {
   const emoji = article.emoji?.trim();
@@ -119,7 +117,6 @@ export function buildRegulationEmbeds(params: {
     name: m.panel_regulation_summary({}, { locale }),
     value: [
       m.panel_regulation_articles_active({ count: activeArticles.length }, { locale }),
-      m.panel_regulation_articles_total({ count: params.articles.length }, { locale }),
       m.panel_regulation_updated({ when: publishedRelative }, { locale }),
     ].join(' · '),
     inline: false,
@@ -130,21 +127,16 @@ export function buildRegulationEmbeds(params: {
     length: PAGE_OVERHEAD + headerDescription.length + summaryField.name.length + summaryField.value.length,
   }];
   let current = pages[0]!;
-  let skippedArticles = 0;
 
   for (const [index, article] of activeArticles.entries()) {
     let overflow = false;
 
     for (const field of buildArticleFields(article, index + 1, locale)) {
-      // Sur la dernière page autorisée, on garde de la place pour « … et plus ».
-      const isFinalPage = pages.length >= MAX_MESSAGES;
-      const fieldLimit = isFinalPage ? FIELDS_PER_EMBED - 1 : FIELDS_PER_EMBED;
-      const textLimit = isFinalPage ? EMBED_TEXT_BUDGET - OVERFLOW_NOTICE_RESERVE : EMBED_TEXT_BUDGET;
       const cost = field.name.length + field.value.length;
-      const needsNewPage = current.fields.length >= fieldLimit || current.length + cost > textLimit;
+      const needsNewPage = current.fields.length >= FIELDS_PER_EMBED || current.length + cost > EMBED_TEXT_BUDGET;
 
       if (needsNewPage) {
-        if (isFinalPage) {
+        if (pages.length >= MAX_MESSAGES) {
           overflow = true;
           break;
         }
@@ -157,7 +149,7 @@ export function buildRegulationEmbeds(params: {
     }
 
     if (overflow) {
-      skippedArticles = activeArticles.length - index;
+      logger.warn('Règlement', `${activeArticles.length - index} article(s) hors des ${MAX_MESSAGES} messages pour ${params.guildId}.`);
       break;
     }
   }
@@ -178,13 +170,6 @@ export function buildRegulationEmbeds(params: {
     }
 
     if (isLast) {
-      if (skippedArticles > 0) {
-        embed.addFields({
-          name: m.panel_regulation_more_title({}, { locale }),
-          value: m.panel_regulation_more_value({ count: skippedArticles }, { locale }),
-          inline: false,
-        });
-      }
       embed.setFooter({ text: m.panel_regulation_footer({}, { locale }) });
       embed.setTimestamp(params.publishedAt ?? new Date());
     }

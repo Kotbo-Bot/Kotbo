@@ -126,7 +126,7 @@ describe('buildRegulationEmbeds', () => {
     expect(articleFields.at(-1)!.name).toContain('(suite)');
   });
 
-  test('ignore les articles désactivés mais les compte dans le total', () => {
+  test('ignore les articles désactivés sans les signaler', () => {
     const embeds = build([
       makeArticle({ id: 'a', title: 'Actif' }),
       makeArticle({ id: 'b', title: 'Inactif', enabled: false }),
@@ -135,10 +135,10 @@ describe('buildRegulationEmbeds', () => {
     const fields = embeds[0]!.toJSON().fields ?? [];
     expect(fields.some((field) => field.name.includes('Inactif'))).toBeFalse();
     expect(fields[0]!.value).toContain('Articles actifs: **1**');
-    expect(fields[0]!.value).toContain('Articles totaux: **2**');
+    expect(fields[0]!.value).not.toContain('totaux');
   });
 
-  test('limite le nombre de messages et signale les articles restants', () => {
+  test('limite le nombre de messages sans mention des articles restants', () => {
     const articles = Array.from({ length: 400 }, (_, index) =>
       makeArticle({
         id: `article-${index}`,
@@ -155,21 +155,7 @@ describe('buildRegulationEmbeds', () => {
       expect(displayableTextLength(embed)).toBeLessThanOrEqual(DISCORD_TEXT_LIMIT);
       expect(embed.toJSON().fields?.length ?? 0).toBeLessThanOrEqual(25);
     }
-    expect(embeds.at(-1)!.toJSON().fields?.at(-1)?.name).toContain('et plus');
-  });
-
-  test('garde de la place pour le bloc « et plus » quand les champs saturent', () => {
-    // Descriptions courtes : c'est la limite de 25 champs qui borne chaque page.
-    const articles = Array.from({ length: 400 }, (_, index) =>
-      makeArticle({ id: `article-${index}`, title: `Article ${index}`, description: 'Court.', sortOrder: index }),
-    );
-
-    const embeds = build(articles);
-    const lastFields = embeds.at(-1)!.toJSON().fields ?? [];
-
-    expect(embeds).toHaveLength(10);
-    expect(lastFields.length).toBeLessThanOrEqual(25);
-    expect(lastFields.at(-1)?.name).toContain('et plus');
+    expect(embeds.at(-1)!.toJSON().fields?.at(-1)?.name).not.toContain('et plus');
   });
 });
 
