@@ -267,6 +267,46 @@ export const fetchAdminVisionImages = (opts: { thumbsOnly?: boolean; source?: st
   return read<{ images: AdminVisionImage[] }>(`/api/admin/insights/ai/vision-images${query ? `?${query}` : ''}`);
 };
 
+// ── Renvoi de l'historique pour l'entraînement d'AegisAI ─────────────────────
+
+export type AegisTrainingStatus = 'NEVER' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'INTERRUPTED';
+
+export interface AegisTrainingGuild {
+  guildId: string;
+  name: string | null;
+  consentAt: string | null;
+  status: AegisTrainingStatus;
+  startedAt: string | null;
+  completedAt: string | null;
+  error: string | null;
+  channelsDone: number;
+  channelsTotal: number;
+  channelsSkipped: number;
+  currentChannel: string | null;
+  scanned: number;
+  queued: number;
+}
+
+export interface AegisTraining {
+  configured: boolean;
+  queue: AiSupervision['aegis']['queue'];
+  guilds: AegisTrainingGuild[];
+}
+
+export const fetchAegisTraining = () => read<AegisTraining>('/api/admin/aegis/training');
+
+/** Sans `guildId`, tous les serveurs qui ont accepté l'entraînement. */
+export async function startAegisTrainingSync(guildId?: string): Promise<{ started: string[]; alreadyRunning: string[] }> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/aegis/training/sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(guildId ? { guildId } : {}),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || 'Impossible de lancer le renvoi. Réessaie.');
+  return body;
+}
+
 // ── Profil des requetes ──────────────────────────────────────────────────────
 
 export interface QueryStats {

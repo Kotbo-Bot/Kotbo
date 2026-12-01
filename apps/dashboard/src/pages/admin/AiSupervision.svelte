@@ -12,6 +12,7 @@
   import AdminCard from '../../lib/components/admin/AdminCard.svelte';
   import AdminBadge from '../../lib/components/admin/AdminBadge.svelte';
   import AdminBarList from '../../lib/components/admin/AdminBarList.svelte';
+  import AegisTrainingSync from '../../lib/components/admin/AegisTrainingSync.svelte';
   import MetricTabs, { type MetricTab } from '../../lib/components/analytics/MetricTabs.svelte';
   import TimeSeriesChart from '../../lib/components/analytics/TimeSeriesChart.svelte';
   import { SERIES, shortDate } from '../../lib/components/analytics/analyticsFormat';
@@ -336,6 +337,8 @@
       />
     </AdminCard>
   </div>
+
+  <AegisTrainingSync />
 
   <!-- ── Kotbo Vision ────────────────────────────────────────────────────── -->
   <h2 class="font-headline text-2xl font-bold tracking-tight pt-4">Kotbo Vision</h2>
