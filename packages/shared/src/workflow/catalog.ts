@@ -684,6 +684,22 @@ const TRIGGERS: NodeDef[] = [
     ],
   },
   {
+    type: 'OnQuestCompleted',
+    label: 'Quête terminée',
+    category: 'trigger',
+    description: 'Se déclenche quand un membre termine une quête personnelle et reçoit sa récompense. Les quêtes d\'équipe ne le déclenchent pas.',
+    event: 'quest:completed',
+    module: 'quests',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'quest', label: 'Nom de la quête', type: 'String' },
+      { id: 'coins', label: 'Pièces gagnées', type: 'Number' },
+      { id: 'xp', label: 'XP de jeu gagnée', type: 'Number' },
+    ],
+  },
+  {
     type: 'OnLevelUp',
     label: 'Passage de niveau',
     category: 'trigger',
@@ -1268,6 +1284,34 @@ const ACTIONS: NodeDef[] = [
     outputs: [EXEC_OUT],
   },
   {
+    type: 'LockChannel',
+    label: 'Verrouiller un salon',
+    category: 'action',
+    description: 'Retire à tout le monde le droit d\'écrire dans un salon. Les rôles autorisés explicitement continuent d\'écrire.',
+    inputs: [EXEC_IN, { id: 'channel', label: 'Salon', type: 'Channel' }],
+    outputs: [EXEC_OUT],
+  },
+  {
+    type: 'UnlockChannel',
+    label: 'Déverrouiller un salon',
+    category: 'action',
+    description: 'Lève l\'interdiction d\'écrire posée sur tout le monde, y compris si elle ne venait pas d\'une automatisation.',
+    inputs: [EXEC_IN, { id: 'channel', label: 'Salon', type: 'Channel' }],
+    outputs: [EXEC_OUT],
+  },
+  {
+    type: 'SetSlowmode',
+    label: 'Régler le mode lent',
+    category: 'action',
+    description: 'Impose un délai entre deux messages d\'un même membre. 0 le désactive.',
+    inputs: [
+      EXEC_IN,
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'seconds', label: 'Délai (secondes)', type: 'Number' },
+    ],
+    outputs: [EXEC_OUT],
+  },
+  {
     type: 'CreateThread',
     label: 'Ouvrir un fil',
     category: 'action',
@@ -1545,6 +1589,9 @@ const DATA: NodeDef[] = [
       { id: 'author', label: 'Auteur', type: 'Member' },
       { id: 'channel', label: 'Salon', type: 'Channel' },
       { id: 'length', label: 'Longueur', type: 'Number' },
+      { id: 'hasLink', label: 'Contient un lien', type: 'Boolean' },
+      { id: 'hasAttachment', label: 'A une pièce jointe', type: 'Boolean' },
+      { id: 'hasMention', label: 'Contient une mention', type: 'Boolean' },
     ],
   },
   {
@@ -1606,6 +1653,9 @@ const DATA: NodeDef[] = [
     outputs: [
       { id: 'name', label: 'Nom', type: 'String' },
       { id: 'memberCount', label: 'Nombre de membres', type: 'Number' },
+      { id: 'hour', label: 'Heure (0-23)', type: 'Number' },
+      { id: 'weekday', label: 'Jour de la semaine', type: 'String' },
+      { id: 'isWeekend', label: 'Est le week-end', type: 'Boolean' },
     ],
   },
 ];
@@ -1623,6 +1673,28 @@ const LOGIC: NodeDef[] = [
     inputs: [
       { id: 'member', label: 'Membre', type: 'Member' },
       { id: 'role', label: 'Rôle', type: 'Role' },
+    ],
+    outputs: [{ id: 'result', label: 'Résultat', type: 'Boolean' }],
+  },
+  {
+    type: 'HasAnyRole',
+    label: 'Possède un des rôles',
+    category: 'logic',
+    description: 'Vrai si le membre possède au moins un des rôles, donnés par leurs identifiants séparés par des virgules.',
+    inputs: [
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'roles', label: 'Identifiants des rôles', type: 'String' },
+    ],
+    outputs: [{ id: 'result', label: 'Résultat', type: 'Boolean' }],
+  },
+  {
+    type: 'TextStartsWith',
+    label: 'Texte commence par',
+    category: 'logic',
+    description: 'Vrai si le texte commence par le fragment, sans tenir compte de la casse.',
+    inputs: [
+      { id: 'text', label: 'Texte', type: 'String' },
+      { id: 'search', label: 'Début', type: 'String' },
     ],
     outputs: [{ id: 'result', label: 'Résultat', type: 'Boolean' }],
   },

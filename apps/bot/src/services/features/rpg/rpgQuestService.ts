@@ -15,6 +15,7 @@
 
 import type { Client } from 'discord.js';
 import { Prisma } from '@prisma/client';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../../utils/db.js';
 import { cache } from '../../../utils/cache.js';
 import { logger } from '../../../utils/logger.js';
@@ -374,6 +375,15 @@ async function rewardMemberQuest(
     await checkLevelUp(quest.guildId, userId);
   }
   await grantQuestRewards(client, quest, readQuestRewards(quest.rewards), userId, channelId);
+  kotboEventBus.publish('quest:completed', {
+    guildId: quest.guildId,
+    userId,
+    questId: quest.id,
+    name: quest.name,
+    coins,
+    xp: quest.rewardXp,
+    timestamp: Date.now(),
+  });
   await trackQuestCompleted(client, quest, userId);
   // Une quête personnelle crédite l'équipe de celui qui la termine, exactement comme un
   // monstre vaincu : son clan, ou sa guilde du jeu selon ce dont sont faites les équipes.

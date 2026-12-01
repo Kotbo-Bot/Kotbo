@@ -18,7 +18,8 @@ export type BotPermission =
   | 'ManageMessages'
   | 'CreatePublicThreads'
   | 'ManageChannels'
-  | 'ManageNicknames';
+  | 'ManageNicknames'
+  | 'ManageRoles';
 
 export const PERMISSION_LABELS: Record<BotPermission, string> = {
   ViewChannel: 'Voir le salon',
@@ -31,6 +32,7 @@ export const PERMISSION_LABELS: Record<BotPermission, string> = {
   CreatePublicThreads: 'Créer des fils publics',
   ManageChannels: 'Gérer les salons',
   ManageNicknames: 'Gérer les pseudos',
+  ManageRoles: 'Gérer les rôles',
 };
 
 /**
@@ -54,6 +56,9 @@ export const CHANNEL_REQUIREMENTS: Partial<Record<string, ChannelRequirement>> =
   ReplyToMessage: { target: 'message', permissions: [...WRITE, 'ReadMessageHistory'] },
   AddReaction: { target: 'message', permissions: ['ViewChannel', 'ReadMessageHistory', 'AddReactions'] },
   DeleteMessage: { target: 'message', permissions: ['ViewChannel', 'ManageMessages'] },
+  LockChannel: { target: 'channel', permissions: ['ViewChannel', 'ManageChannels', 'ManageRoles'] },
+  UnlockChannel: { target: 'channel', permissions: ['ViewChannel', 'ManageChannels', 'ManageRoles'] },
+  SetSlowmode: { target: 'channel', permissions: ['ViewChannel', 'ManageChannels'] },
   PinMessage: { target: 'message', permissions: ['ViewChannel', 'ReadMessageHistory', 'ManageMessages'] },
   SendLogMessage: { target: 'logs', permissions: [...WRITE, 'EmbedLinks'] },
   KeepMessage: { target: 'channel', permissions: [...WRITE, 'ReadMessageHistory'] },

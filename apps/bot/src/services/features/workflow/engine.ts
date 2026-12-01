@@ -62,7 +62,8 @@ export interface WorkflowEffects {
   getMemberRisk?(userId: string): Promise<number>;
   /** Niveau d'XP du membre ; absent (tests) = 0. */
   getMemberLevel?(userId: string): Promise<number>;
-  getGuildInfo(): Promise<{ name: string; memberCount: number }>;
+  /** `timezone` : fuseau du serveur, pour l'heure et le jour ; absent = Europe/Paris. */
+  getGuildInfo(): Promise<{ name: string; memberCount: number; timezone?: string }>;
   /** Classements en texte ; absent (essai à blanc, tests) = vides. */
   getRankings?(): Promise<Partial<Record<'topMessagesMonth' | 'topVoiceMonth' | 'topThanksMonth' | 'topXp', string>>>;
   /** Exécute une action à effet de bord et retourne ses éventuelles sorties. */
@@ -526,6 +527,15 @@ function applyCoercion(graph: WorkflowGraph, edge: WorkflowEdge, value: unknown)
   return value;
 }
 
+/** Heure et jour affichés par une horloge du fuseau, jour nommé en français. */
+function wallClock(now: number, timeZone: string): { hour: number; weekday: string; isWeekend: boolean } {
+  const parts = new Intl.DateTimeFormat('fr-FR', { timeZone, weekday: 'long', hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(now);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? '';
+  const weekday = part('weekday');
+  return { hour: Number(part('hour')), weekday, isWeekend: weekday === 'samedi' || weekday === 'dimanche' };
+}
+
 /**
  * Évaluation d'un nœud de données ou de logique.
  *
@@ -579,7 +589,7 @@ export async function evaluatePureNode(
     }
     case 'GuildInfo': {
       const guild = await effects.getGuildInfo();
-      return { name: guild.name, memberCount: guild.memberCount };
+      return { name: guild.name, memberCount: guild.memberCount, ...wallClock(now, guild.timezone ?? 'Europe/Paris') };
     }
 
     // ── Accesseurs ─────────────────────────────────────────────────────────
@@ -612,14 +622,17 @@ export async function evaluatePureNode(
     case 'MessageInfo': {
       const message = inputs.message;
       if (!message || typeof message !== 'object') {
-        return { content: '', author: null, channel: null, length: 0 };
+        return { content: '', author: null, channel: null, length: 0, hasLink: false, hasAttachment: false, hasMention: false };
       }
-      const value = message as { content?: string; authorId?: string; channelId?: string };
+      const value = message as { content?: string; authorId?: string; channelId?: string; attachmentCount?: number };
       return {
         content: value.content ?? '',
         author: value.authorId ? await effects.getMember(value.authorId) : null,
         channel: value.channelId ? await effects.getChannel(value.channelId) : null,
         length: (value.content ?? '').length,
+        hasLink: /https?:\/\/\S|discord\.gg\/\S/i.test(value.content ?? ''),
+        hasAttachment: (value.attachmentCount ?? 0) > 0,
+        hasMention: /<@[!&]?\d+>|@everyone|@here/.test(value.content ?? ''),
       };
     }
 
@@ -635,6 +648,18 @@ export async function evaluatePureNode(
       const role = inputs.role;
       if (!isMember(member) || !isRole(role)) return { result: false };
       return { result: member.roleIds.includes(role.id) };
+    }
+
+    case 'HasAnyRole': {
+      const member = inputs.member;
+      if (!isMember(member)) return { result: false };
+      const wanted = coerceToString(inputs.roles).split(',').map((id) => id.trim());
+      return { result: wanted.some((id) => member.roleIds.includes(id)) };
+    }
+
+    case 'TextStartsWith': {
+      const needle = coerceToString(inputs.search).toLowerCase();
+      return { result: needle !== '' && coerceToString(inputs.text).toLowerCase().startsWith(needle) };
     }
 
     case 'ChannelEquals': {

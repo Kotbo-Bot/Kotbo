@@ -28,5 +28,5 @@ export async function workflowActorRefusal(
 
   const missing = needs.permissions.filter((name: ActorPermission) => !member.permissions.has(PermissionFlagsBits[name]));
   if (missing.length === 0) return null;
-  return `Ce workflow sanctionne des membres : il vous faut vous-même le droit « ${missing.map((name) => ACTOR_PERMISSION_LABELS[name]).join(' », « ')} ».`;
+  return `Ce workflow agit sur des membres ou des salons : il vous faut vous-même le droit « ${missing.map((name) => ACTOR_PERMISSION_LABELS[name]).join(' », « ')} ».`;
 }

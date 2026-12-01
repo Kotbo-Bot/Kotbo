@@ -28,6 +28,7 @@ import { expectBotRoleChange } from './roleEcho.js';
 import { keepMessage, serialized } from './keptMessage.js';
 import { buildEmbedMessage } from './embedMessage.js';
 import { buildRankings } from './rankings.js';
+import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import { findTicketType } from './ticketTypeRef.js';
 import { infoMenuRow, parseInfoMenu } from './infoMenu.js';
 import {
@@ -106,6 +107,7 @@ export function toMessageValue(message: {
   content: string;
   channelId: string;
   authorId: string;
+  attachmentCount?: number;
 }): MessageValue {
   return {
     kind: 'Message',
@@ -113,6 +115,7 @@ export function toMessageValue(message: {
     content: message.content,
     channelId: message.channelId,
     authorId: message.authorId,
+    attachmentCount: message.attachmentCount ?? 0,
   };
 }
 
@@ -429,7 +432,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
     },
 
     async getGuildInfo() {
-      return { name: guild.name, memberCount: guild.memberCount };
+      return { name: guild.name, memberCount: guild.memberCount, timezone: await resolveGuildTimezone(guild.id) };
     },
 
     getRankings: () => buildRankings(guild.id),
@@ -672,6 +675,28 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
               'refusé par Discord : salon plein (50 épingles) ou permission « Gérer les messages » manquante',
             );
           }
+          return {};
+        }
+
+        case 'LockChannel':
+        case 'UnlockChannel': {
+          const channel = await resolveTextChannel(guild, inputs.channel);
+          if (!('permissionOverwrites' in channel)) {
+            throw new WorkflowActionError(actionLabel(type), 'un fil ne se verrouille pas, choisissez un salon');
+          }
+          const value = type === 'LockChannel' ? false : null;
+          await channel.permissionOverwrites.edit(
+            guild.roles.everyone,
+            { SendMessages: value, SendMessagesInThreads: value },
+            { reason: 'Automatisation' },
+          );
+          return {};
+        }
+
+        case 'SetSlowmode': {
+          const channel = await resolveTextChannel(guild, inputs.channel);
+          const seconds = Math.max(0, Math.min(21_600, Math.floor(coerceToNumber(inputs.seconds))));
+          await channel.setRateLimitPerUser(seconds, 'Automatisation');
           return {};
         }
 

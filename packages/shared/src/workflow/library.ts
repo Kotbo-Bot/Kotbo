@@ -467,6 +467,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Annoncer le nombre de participants dans le salon général.',
   },
   {
+    type: 'OnQuestCompleted',
+    sentence: 'Quand un membre termine une quête',
+    short: 'Quête terminée',
+    group: 'community',
+    icon: 'Trophy',
+    example: 'Annoncer la réussite dans un salon et donner un rôle pour une quête précise.',
+  },
+  {
     type: 'OnSeasonStarted',
     sentence: 'Quand une saison s\'ouvre',
     short: 'Saison ouverte',
@@ -579,7 +587,7 @@ export function getTrigger(type: string): TriggerPresentation | undefined {
  * contexte. Tous les autres sont des choix fermés, ce qui rend une étape
  * invalide impossible à écrire.
  */
-export type FieldKind = 'richtext' | 'number' | 'role' | 'channel' | 'member' | 'message' | 'color';
+export type FieldKind = 'richtext' | 'number' | 'role' | 'roles' | 'channel' | 'member' | 'message' | 'color';
 
 export interface ActionField {
   key: string;
@@ -760,6 +768,33 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
     icon: 'Pin',
     fields: [
       { key: 'message', label: 'Message', kind: 'message' },
+    ],
+  },
+  {
+    type: 'LockChannel',
+    label: 'Verrouiller un salon',
+    sentence: 'Verrouiller {channel}',
+    group: 'moderation',
+    icon: 'Lock',
+    fields: [{ key: 'channel', label: 'Salon', kind: 'channel' }],
+  },
+  {
+    type: 'UnlockChannel',
+    label: 'Déverrouiller un salon',
+    sentence: 'Déverrouiller {channel}',
+    group: 'moderation',
+    icon: 'Lock',
+    fields: [{ key: 'channel', label: 'Salon', kind: 'channel' }],
+  },
+  {
+    type: 'SetSlowmode',
+    label: 'Régler le mode lent',
+    sentence: 'Mettre {channel} en mode lent de {seconds} secondes (0 = désactivé)',
+    group: 'moderation',
+    icon: 'Clock',
+    fields: [
+      { key: 'channel', label: 'Salon', kind: 'channel' },
+      { key: 'seconds', label: 'Délai (secondes)', kind: 'number', defaultValue: 30, min: 0, max: 21_600 },
     ],
   },
   {
@@ -1004,14 +1039,14 @@ function userValue(test: ConditionTest): ValueRef {
 const ctx = (path: string): ValueRef => ({ from: 'context', path });
 
 /** Condition portée par un booléen du contexte. */
-function flag(key: string, path: string, sentence: string, negativeSentence: string): ConditionPresentation {
-  return { key, group: 'member', sentence, negativeSentence, requires: [path], build: () => ({ direct: ctx(path) }) };
+function flag(key: string, path: string, sentence: string, negativeSentence: string, group: ConditionGroup = 'member'): ConditionPresentation {
+  return { key, group, sentence, negativeSentence, requires: [path], build: () => ({ direct: ctx(path) }) };
 }
 
 /** Condition comparant un nombre du contexte à la valeur saisie. */
-function numeric(key: string, path: string, sentence: string, negativeSentence: string): ConditionPresentation {
+function numeric(key: string, path: string, sentence: string, negativeSentence: string, group: ConditionGroup = 'member'): ConditionPresentation {
   return {
-    key, group: 'member', sentence, negativeSentence, requires: [path],
+    key, group, sentence, negativeSentence, requires: [path],
     valueKind: 'number', operators: NUMBER_OPERATORS, defaultOperator: 'gte',
     build: (test) => ({ node: 'Compare', inputs: { a: ctx(path), b: userValue(test) }, config: { operator: test.operator ?? 'gte' } }),
   };
@@ -1054,6 +1089,16 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     'le pseudo du membre contient {value}', 'le pseudo du membre ne contient pas {value}'),
   textual('member.usernameContains', 'member', 'member.tag', 'TextContains',
     'le nom d\'utilisateur contient {value}', 'le nom d\'utilisateur ne contient pas {value}'),
+  {
+    key: 'member.hasAnyRole',
+    sentence: 'le membre a au moins un des rôles {value}',
+    negativeSentence: 'le membre n\'a aucun des rôles {value}',
+    group: 'member',
+    requires: ['member'],
+    // Valeur : identifiants de rôles séparés par des virgules, dans un texte.
+    valueKind: 'roles',
+    build: (test) => ({ node: 'HasAnyRole', inputs: { member: ctx('member'), roles: userValue(test) } }),
+  },
   {
     key: 'member.accountAge',
     sentence: 'le compte du membre a {operator} {value} jours',
@@ -1172,6 +1217,21 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
       config: { operator: test.operator ?? 'gt' },
     }),
   },
+  {
+    key: 'message.startsWith',
+    sentence: 'le message commence par {value}',
+    negativeSentence: 'le message ne commence pas par {value}',
+    group: 'message',
+    requires: ['message.content'],
+    valueKind: 'richtext',
+    build: (test) => ({ node: 'TextStartsWith', inputs: { text: ctx('message.content'), search: userValue(test) } }),
+  },
+  flag('message.hasLink', 'message.hasLink',
+    'le message contient un lien', 'le message ne contient pas de lien', 'message'),
+  flag('message.hasAttachment', 'message.hasAttachment',
+    'le message a une pièce jointe', 'le message n\'a pas de pièce jointe', 'message'),
+  flag('message.hasMention', 'message.hasMention',
+    'le message contient une mention', 'le message ne contient pas de mention', 'message'),
   {
     key: 'channel.is',
     sentence: 'le salon est {value}',
@@ -1323,6 +1383,8 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     requires: ['isUntimeout'],
     build: () => ({ direct: ctx('isUntimeout') }),
   },
+  textual('quest.is', 'context', 'quest', 'TextEquals',
+    'la quête est {value}', 'la quête n\'est pas {value}'),
   {
     key: 'form.is',
     sentence: 'le formulaire est {value}',
@@ -1452,6 +1514,12 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
       config: { operator: test.operator ?? 'gte' },
     }),
   },
+  numeric('guild.hour', 'guild.hour',
+    'l\'heure est {operator} {value} h', 'l\'heure n\'est pas {operator} {value} h', 'guild'),
+  textual('guild.weekday', 'guild', 'guild.weekday', 'TextEquals',
+    'le jour est {value}', 'le jour n\'est pas {value}'),
+  flag('guild.isWeekend', 'guild.isWeekend',
+    'c\'est le week-end', 'ce n\'est pas le week-end', 'guild'),
   {
     key: 'variable.member',
     sentence: 'la variable {name} du membre vaut {operator} {value}',

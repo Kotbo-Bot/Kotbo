@@ -50,6 +50,8 @@ export interface MessageValue {
   content: string;
   channelId: string;
   authorId: string;
+  /** Absent quand le déclencheur ne le connaît pas : compté comme zéro */
+  attachmentCount?: number;
 }
 
 export type WorkflowValue =

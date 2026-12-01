@@ -49,6 +49,9 @@ const PROPERTY_EXAMPLES: Record<string, string> = {
   get name() { return exampleChannel(); },
   categoryName: 'Discussion',
   memberCount: '250',
+  hour: '14',
+  weekday: 'lundi',
+  coins: '100',
   memberToday: '1',
   memberThisHour: '1',
 };

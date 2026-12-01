@@ -15,20 +15,25 @@ import type { WorkflowGraph } from '@kotbo/shared';
 import { fixedEntityInputs } from './staticChecks.js';
 
 /** Noms de `PermissionFlagsBits`, sans dépendance à discord.js. */
-export type ActorPermission = 'KickMembers' | 'BanMembers' | 'ModerateMembers';
+export type ActorPermission = 'KickMembers' | 'BanMembers' | 'ModerateMembers' | 'ManageChannels' | 'ManageRoles';
 
 const ROLE_ACTIONS = new Set(['AddRole', 'RemoveRole', 'AddTemporaryRole']);
 
-const SANCTION_PERMISSIONS: Record<string, ActorPermission> = {
-  KickMember: 'KickMembers',
-  BanMember: 'BanMembers',
-  TimeoutMember: 'ModerateMembers',
+const ACTION_PERMISSIONS: Record<string, ActorPermission[]> = {
+  KickMember: ['KickMembers'],
+  BanMember: ['BanMembers'],
+  TimeoutMember: ['ModerateMembers'],
+  LockChannel: ['ManageChannels', 'ManageRoles'],
+  UnlockChannel: ['ManageChannels', 'ManageRoles'],
+  SetSlowmode: ['ManageChannels'],
 };
 
 export const ACTOR_PERMISSION_LABELS: Record<ActorPermission, string> = {
   KickMembers: 'Expulser des membres',
   BanMembers: 'Bannir des membres',
   ModerateMembers: 'Exclure temporairement des membres',
+  ManageChannels: 'Gérer les salons',
+  ManageRoles: 'Gérer les rôles',
 };
 
 export interface ActorRightChecks {
@@ -48,8 +53,7 @@ export function collectActorRightChecks(graph: WorkflowGraph): ActorRightChecks 
         if (entity.kind === 'role') roleIds.add(entity.id);
       }
     }
-    const permission = SANCTION_PERMISSIONS[node.type];
-    if (permission) permissions.add(permission);
+    for (const permission of ACTION_PERMISSIONS[node.type] ?? []) permissions.add(permission);
   }
 
   return { roleIds: [...roleIds], permissions: [...permissions] };

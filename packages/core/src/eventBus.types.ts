@@ -584,6 +584,17 @@ export interface SeasonEndedEvent {
   timestamp: number;
 }
 
+/** Un membre vient d'être payé pour une quête personnelle. */
+export interface QuestCompletedEvent {
+  guildId: string;
+  userId: string;
+  questId: string;
+  name: string;
+  coins: number;
+  xp: number;
+  timestamp: number;
+}
+
 /** Un concours vient d'être clôturé, avec ou sans gagnant. */
 export interface GiveawayEndedEvent {
   guildId: string;
@@ -642,6 +653,7 @@ export interface KotboEventMap {
   'starboard:removed': StarboardRemovedEvent;
   'season:started': SeasonStartedEvent;
   'season:ended': SeasonEndedEvent;
+  'quest:completed': QuestCompletedEvent;
 }
 
 export type KotboEventName = keyof KotboEventMap;

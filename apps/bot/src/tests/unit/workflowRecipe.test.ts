@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { evaluatePureNode } from '../../services/features/workflow/engine';
 import {
   availableActions,
   availableConditions,
@@ -281,6 +282,8 @@ describe('conditions membre et salon', () => {
   test.each([
     'member.hasServerTag', 'member.serverTag', 'member.isBooster', 'member.isAdmin', 'member.roleCount',
     'member.level', 'member.nameContains', 'member.usernameContains', 'channel.nameContains', 'channel.category',
+    'member.hasAnyRole', 'message.startsWith', 'message.hasLink', 'message.hasAttachment', 'message.hasMention',
+    'guild.hour', 'guild.weekday', 'guild.isWeekend',
   ])('%s se compile puis se relit en phrase', (condition) => {
     const def = availableConditions('OnMessageSend').find((c) => c.key === condition)!;
     const value = def.valueKind === 'number'
@@ -295,5 +298,24 @@ describe('conditions membre et salon', () => {
     });
     const step = decompileGraph(graph)?.steps[0];
     expect(step?.kind === 'condition' ? step.tests[0] : null).toMatchObject({ condition, negate: true });
+  });
+});
+
+describe('nouveaux nœuds de condition', () => {
+  const run = (type: string, inputs: Record<string, unknown>) => evaluatePureNode(type, inputs, {}, {} as never, 0);
+  const member = { kind: 'Member', roleIds: ['2'] };
+
+  test('au moins un des rôles', async () => {
+    expect((await run('HasAnyRole', { member, roles: '1,2' })).result).toBe(true);
+    expect((await run('HasAnyRole', { member, roles: '3' })).result).toBe(false);
+    expect((await run('HasAnyRole', { member, roles: '' })).result).toBe(false);
+  });
+
+  test('lien, mention, pièce jointe et début de message', async () => {
+    const message = { content: 'voir https://kotbo.fr <@123>', attachmentCount: 1 };
+    expect(await run('MessageInfo', { message })).toMatchObject({ hasLink: true, hasMention: true, hasAttachment: true });
+    expect(await run('MessageInfo', { message: { content: 'rien' } })).toMatchObject({ hasLink: false, hasMention: false, hasAttachment: false });
+    expect((await run('TextStartsWith', { text: 'Salut toi', search: 'salut' })).result).toBe(true);
+    expect((await run('TextStartsWith', { text: 'Salut', search: '' })).result).toBe(false);
   });
 });

@@ -127,6 +127,10 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     await dispatchEvent(client, payload.guildId, 'season:started', payload as never);
   }, MODULE_NAME);
 
+  subscribeForModule('workflows', 'quest:completed', async (payload) => {
+    await dispatchEvent(client, payload.guildId, 'quest:completed', payload as never);
+  }, MODULE_NAME);
+
   subscribeForModule('workflows', 'season:ended', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'season:ended', payload as never);
   }, MODULE_NAME);
