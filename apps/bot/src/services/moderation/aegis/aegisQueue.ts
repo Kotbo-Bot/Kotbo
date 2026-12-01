@@ -47,6 +47,11 @@ export type AegisJob = {
   exempt: boolean;
   /** Le message compte dans les statistiques (collecte Analytics autorisée). */
   countStats: boolean;
+  /**
+   * Renvoi de l'historique pour l'entraînement : le texte part chez AegisAI et
+   * rien d'autre (ni statistique, ni détection, ni sanction).
+   */
+  trainingOnly?: boolean;
   enqueuedAt: number;
 };
 

@@ -90,6 +90,7 @@ import { MIN_TEXT_LENGTH, parseMessageQuery, searchMessagesEverywhere } from '..
 import { handleAdminAnalyticsRoutes } from './admin/analytics.js';
 import { handleAdminInsightRoutes } from './admin/insights.js';
 import { handleAdminAchievementRoutes } from './admin/achievements.js';
+import { handleAdminAegisTrainingRoutes } from './admin/aegisTraining.js';
 import { handleAdminFeaturePageRoutes } from './admin/featurePages.js';
 
 import { fail, readBody, requestIp, send } from '../hono/dashboard/kit.js';
@@ -164,6 +165,10 @@ export async function handleAdminRoutes(
 
   if (parts[2] === 'achievements') {
     return handleAdminAchievementRoutes(c, parts, client, user);
+  }
+
+  if (parts[2] === 'aegis') {
+    return handleAdminAegisTrainingRoutes(c, parts, client, user);
   }
 
   if (parts[2] === 'feature-pages') {
