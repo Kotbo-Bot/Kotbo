@@ -80,6 +80,20 @@ export async function createStaffServerLink(opts: {
     return { error: 'Vous devez être admin du serveur staff pour le lier.' };
   }
 
+  // Un lien posé à l'envers (depuis le serveur staff) faisait passer le serveur
+  // principal pour un serveur staff : un serveur ne tient qu'un seul des deux rôles.
+  const reversed = await prisma.staffServerLink.findFirst({
+    where: { OR: [{ staffGuildId: opts.mainGuildId }, { mainGuildId: opts.staffGuildId }] },
+    select: { staffGuildId: true },
+  });
+  if (reversed) {
+    return {
+      error: reversed.staffGuildId === opts.mainGuildId
+        ? 'Ce serveur est déjà un serveur staff : crée le lien depuis le serveur principal.'
+        : 'Le serveur choisi est déjà le serveur principal d\'un lien : vérifie le sens avant de le lier.',
+    };
+  }
+
   if (opts.hierarchyId) {
     const hierarchy = await prisma.staffHierarchy.findFirst({
       where: { id: opts.hierarchyId, guildId: opts.mainGuildId },
