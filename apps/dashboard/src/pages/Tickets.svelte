@@ -32,6 +32,9 @@
   import TicketSettings from '../lib/components/tickets/TicketSettings.svelte';
   import TicketMemberPanel from '../lib/components/tickets/TicketMemberPanel.svelte';
   import TicketWellbeingTransfer from '../lib/components/tickets/TicketWellbeingTransfer.svelte';
+  import TicketImportModal from '../lib/components/tickets/TicketImportModal.svelte';
+  import { dashboardStore } from '../lib/stores/dashboard.svelte';
+  let showImportModal = $state(false);
   import type { InboxTicket, InboxView } from '../lib/api';
   import { resolveUserAvatarSrc } from '../lib/discordMedia';
   import { MessageList } from '@arcscord/discord-ui-svelte';
@@ -682,8 +685,13 @@
   {#snippet actions()}
     <!-- La roue crantee qui menait a « Configuration » faisait doublon avec
          l'onglet du meme nom, juste en dessous : elle est retiree. -->
+    {#if dashboardStore.state.access?.canManageSettings}
+      <Button variant="secondary" onclick={() => (showImportModal = true)}>{m.ti_button()}</Button>
+    {/if}
     <RefreshButton onClick={handleRefresh} loading={loading} label={m.e1_tickets_refresh()} />
   {/snippet}
+
+  <TicketImportModal bind:open={showImportModal} onimported={() => loadTicketsAndConfig()} />
 
   <Tabs
     label={m.e1_tickets_page_title()}
