@@ -57,6 +57,7 @@
     activityUrl?: string | null;
     customDashboardUrl?: string | null;
     customDomainVerifiedAt?: string | null;
+    customDomainOnly?: boolean;
     domain?: DomainInfo;
   };
   type Draft = {
@@ -226,6 +227,15 @@
 
   function reportProfile(errors: string[] | undefined) {
     if (errors?.length) toast.error(m.cbd_profile_partial({ details: errors.join(' · ') }));
+  }
+
+  async function toggleDomainOnly(customDomainOnly: boolean) {
+    try {
+      applyConfig((await updateCustomBotConfig({ customDomainOnly })).config);
+      toast.success(m.cb_config_saved());
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
   }
 
   async function save(): Promise<boolean> {
@@ -688,6 +698,15 @@
             {/snippet}
             {@render stepCard(5, 'switch', steps[4].title, steps[4].done, switchBody)}
           </ol>
+        {/if}
+        {#if domainState === 'active'}
+          <div class="flex items-center justify-between gap-4 border-t border-outline-variant pt-4">
+            <div>
+              <p class="text-xs font-semibold text-on-surface">{m.cbd_domain_only()}</p>
+              <p class="text-2xs text-on-surface-variant">{m.cbd_domain_only_desc()}</p>
+            </div>
+            <ToggleSwitch checked={Boolean(config?.customDomainOnly)} ariaLabel={m.cbd_domain_only()} onToggle={toggleDomainOnly} />
+          </div>
         {/if}
       </section>
 

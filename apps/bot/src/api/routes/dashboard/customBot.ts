@@ -16,6 +16,7 @@ import {
   checkCustomDomainDns,
   customDomainForHost,
   customDomainTarget,
+  scopedGuildIds,
   normalizeCustomDomain,
   refreshCustomDomains,
   verificationRecord,
@@ -209,7 +210,7 @@ export function createCustomBotRouter(client: Client) {
         'enabled', 'botToken', 'botClientId', 'botClientSecret',
         'botName', 'botAvatarUrl', 'botBannerUrl', 'botBio',
         'botStatus', 'activityType', 'activityText', 'activityUrl',
-        'customDashboardUrl',
+        'customDashboardUrl', 'customDomainOnly',
       ] as const;
 
       const secretFields = new Set<string>(['botToken', 'botClientSecret']);
@@ -220,6 +221,15 @@ export function createCustomBotRouter(client: Client) {
 
         if (field === 'enabled') {
           updateData[field] = Boolean(value);
+          continue;
+        }
+
+        if (field === 'customDomainOnly') {
+          // Ne se coche que depuis le domaine : la preuve qu'il fonctionne avant de fermer le reste.
+          if (value === true && !scopedGuildIds()?.includes(guildId)) {
+            return send(c, { error: "Active cette option depuis ton domaine : cela vérifie qu'il fonctionne avant de fermer l'accès par kotbo.fr." }, 400);
+          }
+          updateData[field] = value === true;
           continue;
         }
 
@@ -311,6 +321,7 @@ export function createCustomBotRouter(client: Client) {
       // Un domaine changé doit être revérifié : le TXT prouve la propriété d'un hôte précis.
       if ('customDashboardUrl' in updateData && before?.customDashboardUrl !== updateData.customDashboardUrl) {
         updateData.customDomainVerifiedAt = null;
+        updateData.customDomainOnly = false;
       }
 
       let config: CustomBotConfig;

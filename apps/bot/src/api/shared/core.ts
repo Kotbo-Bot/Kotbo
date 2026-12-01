@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../../utils/db.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { cache } from '../../utils/cache.js';
-import { isOutOfDomainScope } from '../../services/system/customDomain.js';
+import { isDomainOnlyElsewhere, isOutOfDomainScope } from '../../services/system/customDomain.js';
 import { logger } from '../../utils/logger.js';
 import { fetchExternal } from '../../utils/http.js';
 import { guildNameCache } from '../../services/core/serverTagService.js';
@@ -1002,6 +1002,11 @@ export const resolveDashboardAccess = async (
 ): Promise<DashboardAccess> => {
   // Requete arrivee par le domaine perso d'un serveur : aucun autre serveur, meme pour un admin global.
   if (isOutOfDomainScope(guildId)) {
+    return { level: 'none', canViewDashboard: false, canModerateContent: false, canManageSettings: false, canManageTutoring: false };
+  }
+
+  // Dashboard réservé au domaine perso : fermé partout ailleurs, sauf aux admins Kotbo.
+  if (isDomainOnlyElsewhere(guildId) && !(await resolveAdminAccess(client, userId))) {
     return { level: 'none', canViewDashboard: false, canModerateContent: false, canManageSettings: false, canManageTutoring: false };
   }
 

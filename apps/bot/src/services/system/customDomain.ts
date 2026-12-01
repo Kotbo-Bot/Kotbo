@@ -28,6 +28,8 @@ export interface CustomDomainEntry {
   botAvatarUrl: string | null;
   /** Port de l'API de l'instance qui sert ce serveur, ou null : l'API de Kotbo. */
   apiPort: number | null;
+  /** Le dashboard de `guildId` ne s'ouvre que sur ce domaine. */
+  exclusive: boolean;
 }
 
 const HOST_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -105,6 +107,7 @@ export async function refreshCustomDomains(): Promise<CustomDomainEntry[]> {
         botClientSecret: true,
         botName: true,
         botAvatarUrl: true,
+        customDomainOnly: true,
         guild: {
           select: {
             plan: true,
@@ -126,6 +129,7 @@ export async function refreshCustomDomains(): Promise<CustomDomainEntry[]> {
         botName: row.botName,
         botAvatarUrl: row.botAvatarUrl,
         apiPort: row.guild.instance?.enabled ? row.guild.instance.apiPort : null,
+        exclusive: row.customDomainOnly,
       });
     }
     byHost = next;
@@ -157,6 +161,16 @@ export const customDomainScope = new AsyncLocalStorage<readonly string[]>();
 export const scopedGuildIds = (): readonly string[] | null => customDomainScope.getStore() ?? null;
 /** Faux hors domaine perso : là, seuls les droits habituels s'appliquent. */
 export const isOutOfDomainScope = (guildId: string): boolean => scopedGuildIds()?.includes(guildId) === false;
+
+/**
+ * Serveur réservé à son domaine, demandé depuis ailleurs. Seul un domaine servi
+ * compte : s'il tombe de la liste (offre perdue, domaine changé), l'accès revient.
+ */
+export function isDomainOnlyElsewhere(guildId: string): boolean {
+  if (scopedGuildIds()) return false;
+  for (const entry of byHost.values()) if (entry.exclusive && entry.guildId === guildId) return true;
+  return false;
+}
 
 /** Seules ces routes servent le dashboard d'un serveur ; tout le reste (admin, facturation, MCP, interne…) est fermé. */
 const SCOPED_PATHS = new Set([

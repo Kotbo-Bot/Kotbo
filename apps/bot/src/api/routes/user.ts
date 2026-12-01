@@ -20,7 +20,7 @@ import { evaluateAchievements } from '../../services/progression/achievementServ
 import { getGuildLevelCurve, getLevelFromXp, renderRankCard } from '../../services/progression/levelingService.js';
 import { ensureMemberProfiles } from '../../services/progression/memberProfileSync.js';
 import { dashboardAuth, fail, readBody, send } from '../hono/dashboard/kit.js';
-import { isOutOfDomainScope } from '../../services/system/customDomain.js';
+import { isDomainOnlyElsewhere, isOutOfDomainScope } from '../../services/system/customDomain.js';
 // Repli de l'aperçu quand aucune progression réelle n'est disponible : la
 // personnalisation est globale, la progression dépend du serveur.
 const PREVIEW_LEVEL = 12;
@@ -498,6 +498,7 @@ export function createUserRouter(client: Client) {
       // Domaine perso : seuls son serveur et ses serveurs staff sont listés, même pour un administrateur.
       const candidates = [...presentGuildIds].filter((guildId) => {
         if (isOutOfDomainScope(guildId)) return false;
+        if (!isGlobalAdmin && isDomainOnlyElsewhere(guildId)) return false;
         if (instanceGuildIds && !instanceGuildIds.has(guildId)) return false;
         // Un administrateur global conserve la vue de toutes les guildes. Pour
         // les autres, l'intersection OAuth élimine immédiatement les serveurs
