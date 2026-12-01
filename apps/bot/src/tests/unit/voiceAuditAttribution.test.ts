@@ -88,16 +88,17 @@ describe('creerRegroupeurLots', () => {
 
   test('un flux continu est coupé au plafond', async () => {
     const appels: number[][] = [];
+    // Calme bien plus long que le plafond, et larges marges : un runner chargé retarde les minuteurs.
     const demander = creerRegroupeurLots<number, number>(async (_c, d) => {
       appels.push(d);
       return d;
-    }, { calmeMs: 40, plafondMs: 60 });
+    }, { calmeMs: 10_000, plafondMs: 1_000 });
+    const debut = Date.now();
     const premier = demander('k', 1);
-    await attendre(30);
-    const second = demander('k', 2);
-    await attendre(50);
+    await attendre(20);
+    await Promise.all([premier, demander('k', 2)]);
     expect(appels).toEqual([[1, 2]]);
-    await Promise.all([premier, second]);
+    expect(Date.now() - debut).toBeLessThan(5_000);
   });
 
   test('les lots d’une même clé passent l’un après l’autre', async () => {
