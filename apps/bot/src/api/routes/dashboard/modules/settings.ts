@@ -216,7 +216,7 @@ export function createSettingsRouter(client: Client) {
             const roleChanged = oldGuild?.regulationRoleId !== finalGuild.regulationRoleId;
             const channelChanged = oldGuild?.regulationChannelId !== finalGuild.regulationChannelId;
 
-            if (verifiedRoleId && finalGuild.regulationChannelId && (lockStateChanged || roleChanged || channelChanged)) {
+            if (lockStateChanged || roleChanged || channelChanged) {
               // Run in background to prevent API timeout / rate limit blocks
               applyRegulationLock(
                 discordGuild,

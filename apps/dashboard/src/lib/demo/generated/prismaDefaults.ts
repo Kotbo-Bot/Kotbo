@@ -2936,6 +2936,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "regulationVerificationEnabled": false,
     "regulationRoleId": null,
     "regulationLockEnabled": false,
+    "regulationLockSnapshot": null,
     "publicChannelId": null,
     "digestChannelId": null,
     "meetingAnnouncementChannelId": null,
