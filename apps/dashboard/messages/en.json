@@ -18594,6 +18594,7 @@
   "tkr_panel_title": "Panel title",
   "tkr_panel_desc": "Panel text",
   "tkr_panel_send": "Send this panel",
+  "sx_other_poles": "Other departments (optional)",
   "cbx_custom_dashboard": "Dashboard on your domain",
   "cbx_custom_dashboard_desc": "Open your dashboard on your own domain, branded with your bot, with login through your Discord application.",
   "cbx_custom_dashboard_ph": "https://panel.myserver.com",

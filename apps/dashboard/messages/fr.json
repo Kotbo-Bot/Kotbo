@@ -18598,6 +18598,7 @@
   "tkr_panel_title": "Titre du panneau",
   "tkr_panel_desc": "Texte du panneau",
   "tkr_panel_send": "Envoyer ce panneau",
+  "sx_other_poles": "Autres pôles (facultatif)",
   "cbx_custom_dashboard": "Dashboard sur ton domaine",
   "cbx_custom_dashboard_desc": "Ouvre ton dashboard sur ton propre domaine, aux couleurs de ton bot, avec connexion par ton application Discord.",
   "cbx_custom_dashboard_ph": "https://panel.monserveur.fr",

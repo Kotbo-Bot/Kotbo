@@ -24,6 +24,8 @@
   let addGrade = $state('');
   let addTutoring = $state(true);
   let adding = $state(false);
+  // Grade choisi dans chacun des autres pôles ; vide = le membre n'en est pas.
+  let addPoleGrades = $state<Record<string, string>>({});
 
   $effect(() => {
     if (staff.dialogs.addMember) {
@@ -33,6 +35,7 @@
       addAvatar = '';
       addRoleIds = [];
       addTutoring = true;
+      addPoleGrades = {};
       addGrade = staff.orderedRoles.at(-1)?.name ?? '';
     }
   });
@@ -43,9 +46,21 @@
     if (detectedGrade) addGrade = detectedGrade;
   });
 
+  const otherPoles = $derived.by(() => {
+    const main = staff.orderedRoles.find((role) => role.name === addGrade)?.hierarchyId;
+    return staff.hierarchies.filter((h) => h.id !== main && staff.rolesInHierarchy(h.id).length > 0);
+  });
+
   async function submitAdd() {
     adding = true;
     const ok = await staff.addMember({ userId: addUserId, grade: addGrade, username: addUsername, avatarUrl: addAvatar, createTestingPeriod: addTutoring });
+    if (ok) {
+      // Un par un : chaque ajout synchronise les rôles Discord du membre.
+      for (const pole of otherPoles) {
+        const grade = addPoleGrades[pole.id];
+        if (grade) await staff.addHierarchyGrade(addUserId.trim(), pole.id, grade);
+      }
+    }
     adding = false;
     if (ok) staff.dialogs.addMember = false;
   }
@@ -181,6 +196,22 @@
         </select>
       {/snippet}
     </Field>
+    {#if otherPoles.length > 0}
+      <fieldset class="space-y-2">
+        <legend class="text-sm font-medium text-on-surface">{m.sx_other_poles()}</legend>
+        {#each otherPoles as pole (pole.id)}
+          <label class="flex items-center justify-between gap-3">
+            <span class="text-sm text-on-surface-variant">{pole.name}</span>
+            <select class="input max-w-[16rem]" bind:value={() => addPoleGrades[pole.id] ?? '', (grade) => (addPoleGrades[pole.id] = grade)}>
+              <option value="">{m.common_none()}</option>
+              {#each staff.rolesInHierarchy(pole.id) as role (role.id)}
+                <option value={role.name}>{role.name}</option>
+              {/each}
+            </select>
+          </label>
+        {/each}
+      </fieldset>
+    {/if}
     <label class="flex items-start justify-between gap-4 rounded-lg border border-outline-variant px-4 py-3">
       <span>
         <span class="block text-sm font-medium text-on-surface">{m.sm_toggle_create_tutoring()}</span>
