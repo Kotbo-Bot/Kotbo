@@ -893,6 +893,47 @@ export function createTicketsRouter(client: Client) {
     }
   });
 
+  // POST /tickets/import/scan|apply : reprise des tickets d'un autre bot.
+  router.post(`${base}/tickets/import/:step{scan|apply}`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    // Le scan lit tous les salons, y compris ceux que le staff ne voit pas.
+    if (c.var.effectiveAccess.level !== 'admin') {
+      return send(c, { error: 'Accès refusé. L’import est réservé aux administrateurs.' }, 403);
+    }
+    try {
+      const body = (await readBody<{ categoryIds?: unknown; channelIds?: unknown; offset?: unknown; postPanel?: unknown; transcripts?: unknown }>(c)) ?? {};
+      const ids = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(0, 100) : []);
+      const { scanForeignTickets, importForeignTickets } = await import('../../../../services/features/ticketImportService.js');
+      if (c.req.param('step') === 'scan') {
+        const offset = Math.max(0, Math.trunc(Number(body.offset)) || 0);
+        return send(c, await scanForeignTickets(client, guildId, ids(body.categoryIds), offset));
+      }
+
+      const result = await importForeignTickets(client, guildId, {
+        channelIds: ids(body.channelIds),
+        categoryIds: ids(body.categoryIds),
+        postPanel: body.postPanel === true,
+        transcripts: body.transcripts === true,
+      });
+      if (result.imported > 0) {
+        await pushAudit(guildId, {
+          user: auditUserOf(c),
+          action: 'Import de tickets',
+          context: getGuildName(client, guildId),
+          module: 'Tickets',
+          eventType: 'Manuel',
+          details: `${result.imported} ticket(s) repris d’un autre bot.`,
+          channelId: null,
+        });
+        broadcastDashboardStateChange(guildId, 'tickets_updated');
+      }
+      return send(c, result);
+    } catch (err: unknown) {
+      logger.error('TicketsAPI', `Error importing tickets: ${errorStack(err)}`);
+      return send(c, { error: `Erreur lors de l’import : ${publicErrorMessage(err)}` }, 500);
+    }
+  });
+
   router.get(`${base}/tickets`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
