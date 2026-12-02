@@ -195,6 +195,9 @@ const SCOPED_PATH_PREFIXES = [
   '/api/public/appeal/',
   '/api/public/shop/',
   '/api/public/guilds/',
+  // Formulaires : l'identifiant ne désigne pas le serveur, publicForms.ts le vérifie sur le formulaire.
+  '/api/public/forms/',
+  '/api/public/custom-forms/',
 ];
 // Seuls ces emplacements désignent un serveur : ailleurs, un identifiant Discord est un membre, un salon ou un rôle.
 const GUILD_ID_IN_PATH = /\/(?:guilds|servers|sources|owned|site-admin|shop-admin|site\/collab|public\/(?:tickets|appeal|shop))\/(\d{17,20})/g;

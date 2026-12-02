@@ -71,6 +71,13 @@ describe('domaine du dashboard perso', () => {
       }
     });
 
+    test('laisse passer les formulaires publics (le serveur est vérifié par la route)', () => {
+      expect(gate('/api/public/forms/cmabc123')).toBeNull();
+      expect(gate('/api/public/forms/cmabc123/submit')).toBeNull();
+      expect(gate('/api/public/custom-forms/cmabc123')).toBeNull();
+      expect(gate('/api/public/custom-forms/cmabc123/submit')).toBeNull();
+    });
+
     test("refuse le ticket web d'un autre serveur", () => {
       expect(gate(`/api/public/tickets/${other}/info`)?.status).toBe(403);
       expect(gate(`/api/public/tickets/${other}`)?.status).toBe(403);

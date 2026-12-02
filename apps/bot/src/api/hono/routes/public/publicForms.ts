@@ -10,6 +10,7 @@ import { logger } from '../../../../utils/logger.js';
 import { handleFormTrigger } from '../../../../services/features/autoResponseService.js';
 import { submitCustomForm } from '../../../../services/features/customFormService.js';
 import { sanitizeCustomCss, sanitizeFormTheme } from '../../../../utils/formCustomization.js';
+import { isOutOfDomainScope } from '../../../../services/system/customDomain.js';
 import { authOf, fail, ipOf, readBody, send } from './kit.js';
 
 const reply = (c: Context, status: number, data: unknown) => send(c, data, status);
@@ -66,7 +67,7 @@ export function createPublicFormsRouter(client: Client): Hono {
         },
       });
 
-      if (form) {
+      if (form && !isOutOfDomainScope(form.guildId)) {
         c.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=300');
         return reply(c, 200, {
           id: form.id,
@@ -98,7 +99,8 @@ export function createPublicFormsRouter(client: Client): Hono {
         },
       });
 
-      if (!customForm) {
+      // Domaine perso : le chemin ne désigne pas le serveur, on le vérifie sur le formulaire.
+      if (!customForm || isOutOfDomainScope(customForm.guildId)) {
         return reply(c, 404, { error: 'Formulaire introuvable ou inactif' });
 
       }
@@ -132,7 +134,7 @@ export function createPublicFormsRouter(client: Client): Hono {
         where: { id: formId, isActive: true },
       });
 
-      if (!form) {
+      if (!form || isOutOfDomainScope(form.guildId)) {
         return reply(c, 404, { error: 'Formulaire introuvable ou inactif' });
 
       }
@@ -242,7 +244,7 @@ export function createPublicFormsRouter(client: Client): Hono {
         },
       });
 
-      if (!form) {
+      if (!form || isOutOfDomainScope(form.guildId)) {
         return reply(c, 404, { error: 'Formulaire introuvable ou inactif' });
 
       }
@@ -278,7 +280,7 @@ export function createPublicFormsRouter(client: Client): Hono {
         where: { id: formId, isActive: true },
       });
 
-      if (!form) {
+      if (!form || isOutOfDomainScope(form.guildId)) {
         return reply(c, 404, { error: 'Formulaire introuvable ou inactif' });
 
       }
