@@ -12,7 +12,7 @@ import type { ReputationConfig, ReputationData } from './api/reputationTypes';
 export const DEFAULT_REPUTATION_CONFIG: ReputationConfig = {
   dailyLimit: REPUTATION_DAILY_LIMIT.default,
   reactionEnabled: false,
-  reactionEmoji: null,
+  reactionEmojis: [],
   xpPerRep: 0,
   coinsPerRep: 0,
   announceChannelId: null,
@@ -28,11 +28,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object';
 }
 
+/** Un bot d'avant la liste d'emojis envoie `reactionEmoji`, un seul ou `null`. */
+function reactionEmojisOf(raw: Record<string, unknown>): string[] {
+  if (Array.isArray(raw.reactionEmojis)) return raw.reactionEmojis as string[];
+  return typeof raw.reactionEmoji === 'string' && raw.reactionEmoji ? [raw.reactionEmoji] : [];
+}
+
 export function toReputationConfig(raw: unknown): ReputationConfig | null {
   if (!isObject(raw)) return null;
+  const { reactionEmoji: _legacy, ...rest } = raw;
   return {
     ...DEFAULT_REPUTATION_CONFIG,
-    ...(raw as Partial<ReputationConfig>),
+    ...(rest as Partial<ReputationConfig>),
+    reactionEmojis: reactionEmojisOf(raw),
     tiers: Array.isArray(raw.tiers) ? (raw.tiers as ReputationConfig['tiers']) : [],
     excludedRoleIds: Array.isArray(raw.excludedRoleIds) ? (raw.excludedRoleIds as string[]) : [],
     excludedChannelIds: Array.isArray(raw.excludedChannelIds) ? (raw.excludedChannelIds as string[]) : [],

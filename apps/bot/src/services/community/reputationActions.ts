@@ -36,6 +36,8 @@ export interface RecordRepInput {
   receiverIsBot?: boolean;
   channelId?: string;
   messageId?: string;
+  /** Emoji de la réaction qui remercie, quand le vote en vient. */
+  reactionEmoji?: string;
 }
 
 async function fetchMember(client: Client, guildId: string, userId: string): Promise<GuildMember | null> {
@@ -69,14 +71,14 @@ async function guardRefusal(client: Client, input: RecordRepInput, settings: Rep
 }
 
 export async function recordRep(client: Client, input: RecordRepInput): Promise<GiveRepResult> {
-  const { guildId, giverId, receiverId, reason, receiverIsBot, channelId, messageId } = input;
+  const { guildId, giverId, receiverId, reason, receiverIsBot, channelId, messageId, reactionEmoji } = input;
   // Soi-même ou un bot : le motif propre de `giveRep` est plus clair qu'un garde-fou.
   if (giverId !== receiverId && !receiverIsBot) {
     const refusal = await guardRefusal(client, input, await getReputationConfig(guildId));
     if (refusal) return { success: false, code: refusal };
   }
 
-  const result = await giveRep(guildId, giverId, receiverId, reason, { receiverIsBot, channelId, messageId });
+  const result = await giveRep(guildId, giverId, receiverId, reason, { receiverIsBot, channelId, messageId, reactionEmoji });
   if (!result.success) return result;
 
   // Déclencheurs « remercier » et « être remercié » : le bus n'attend pas ses abonnés.

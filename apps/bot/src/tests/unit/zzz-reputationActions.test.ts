@@ -17,7 +17,7 @@ for (const dbPath of ['../../utils/db.ts', '../../utils/db.js']) {
 }
 
 const NO_GUARDS = { minAccountAgeDays: 0, minMemberDays: 0, sameMemberCooldownDays: 1, excludedRoleIds: [] as string[], excludedChannelIds: [] as string[] };
-const SETTINGS = { dailyLimit: 3, xpPerRep: 20, coinsPerRep: 0, reactionEnabled: false, reactionEmoji: null, announceChannelId: null, tiers: [], ...NO_GUARDS };
+const SETTINGS = { dailyLimit: 3, xpPerRep: 20, coinsPerRep: 0, reactionEnabled: false, reactionEmojis: [], announceChannelId: null, tiers: [], ...NO_GUARDS };
 let settings: typeof SETTINGS = SETTINGS;
 
 let giveResult: { success: true; newTotal: number; voteId: string } | { success: false; code: string } = { success: true, newTotal: 10, voteId: 'v1' };
@@ -96,7 +96,7 @@ describe('recordRep', () => {
     const result = await recordRep(client, { guildId: 'g', giverId: 'a', receiverId: 'b', reason: 'merci' });
     await flush();
     expect(result).toEqual({ success: true, newTotal: 10, voteId: 'v1' });
-    expect(service.giveRep.mock.calls[0]).toEqual(['g', 'a', 'b', 'merci', { receiverIsBot: undefined, channelId: undefined, messageId: undefined }]);
+    expect(service.giveRep.mock.calls[0]).toEqual(['g', 'a', 'b', 'merci', { receiverIsBot: undefined, channelId: undefined, messageId: undefined, reactionEmoji: undefined }]);
     expect(tiers.applyReputationGain.mock.calls[0]).toEqual([client, 'g', 'b', 9, 10]);
   });
 

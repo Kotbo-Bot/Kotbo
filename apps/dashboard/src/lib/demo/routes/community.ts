@@ -146,7 +146,7 @@ export function registerCommunityRoutes(): void {
   const repConfig: {
     dailyLimit: number;
     reactionEnabled: boolean;
-    reactionEmoji: string | null;
+    reactionEmojis: string[];
     xpPerRep: number;
     coinsPerRep: number;
     announceChannelId: string | null;
@@ -159,7 +159,7 @@ export function registerCommunityRoutes(): void {
   } = {
     dailyLimit: 3,
     reactionEnabled: false,
-    reactionEmoji: null,
+    reactionEmojis: [],
     xpPerRep: 0,
     coinsPerRep: 0,
     announceChannelId: null,
@@ -221,11 +221,10 @@ export function registerCommunityRoutes(): void {
     for (const key of ['dailyLimit', 'xpPerRep', 'coinsPerRep', 'minAccountAgeDays', 'minMemberDays', 'sameMemberCooldownDays'] as const) {
       if (typeof body?.[key] === 'number') repConfig[key] = body[key];
     }
-    for (const key of ['excludedRoleIds', 'excludedChannelIds'] as const) {
+    for (const key of ['excludedRoleIds', 'excludedChannelIds', 'reactionEmojis'] as const) {
       if (Array.isArray(body?.[key])) repConfig[key] = [...body[key]];
     }
     if (typeof body?.reactionEnabled === 'boolean') repConfig.reactionEnabled = body.reactionEnabled;
-    if (body && 'reactionEmoji' in body) repConfig.reactionEmoji = body.reactionEmoji;
     if (body && 'announceChannelId' in body) repConfig.announceChannelId = body.announceChannelId;
     if (Array.isArray(body?.tiers)) repConfig.tiers = [...body.tiers].sort((a, b) => a.threshold - b.threshold);
     return { config: { ...repConfig } };
