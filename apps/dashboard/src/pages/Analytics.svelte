@@ -410,19 +410,15 @@
     },
   ]);
 
-  /** Ordre des catégories et leur place dans la barre. La vue d’ensemble ouvre « Activité ». */
+  /** Ordre des catégories et leur place dans la barre. */
   const PLACES = [
-    ["activity", "main"], ["members", "main"], ["growth", "main"], ["channels", "main"],
-    ["content", "wide"], ["moderation", "more"], ["staff", "more"], ["climate", "more"],
-    ["website", "more"], ["automation", "more"],
+    ["overview", "main"], ["activity", "main"], ["members", "main"], ["growth", "main"],
+    ["channels", "wide"], ["content", "wide"], ["moderation", "more"], ["staff", "more"],
+    ["climate", "more"], ["website", "more"], ["automation", "more"],
   ] as const;
 
   const sections = $derived(
-    PLACES.map(([id, place]) => {
-      const group = groups.find((g) => g.id === id)!;
-      const lead = id === "activity" ? groups.find((g) => g.id === "overview")!.tabs : [];
-      return { ...group, place, tabs: [...lead, ...group.tabs] };
-    }),
+    PLACES.map(([id, place]) => ({ ...groups.find((g) => g.id === id)!, place })),
   );
 
   const allTabIds = $derived(sections.flatMap((s) => s.tabs.map((t) => t.id)));
