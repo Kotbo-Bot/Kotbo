@@ -9,6 +9,7 @@ import { describe, expect, test, mock, beforeEach } from 'bun:test';
 import path from 'node:path';
 import type { Client } from 'discord.js';
 import { DASHBOARD_ACCESS_ADMIN, DASHBOARD_ACCESS_MODERATOR, type AuthClaims, type DashboardAccess } from '../../api/shared.js';
+import { REPUTATION_REACTION_EMOJIS_MAX } from '@kotbo/shared';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 import { dashboardCall, mockDashboardGate, setDashboardAccess } from '../helpers/honoDashboard.js';
 
@@ -24,7 +25,7 @@ let deletedVote: Record<string, unknown> | null = null;
 const SETTINGS = {
   dailyLimit: 3,
   reactionEnabled: false,
-  reactionEmoji: null as string | null,
+  reactionEmojis: [] as string[],
   xpPerRep: 0,
   coinsPerRep: 0,
   announceChannelId: null,
@@ -241,9 +242,21 @@ describe('PATCH /reputation/config', () => {
   });
 
   test('réduit un emoji custom à son id', async () => {
-    const { status } = await call('PATCH', '/config', { reactionEnabled: true, reactionEmoji: '<:merci:123456789012345678>' });
+    const { status } = await call('PATCH', '/config', { reactionEnabled: true, reactionEmojis: ['<:merci:123456789012345678>'] });
     expect(status).toBe(200);
-    expect(service.saveReputationConfig.mock.calls[0][1]).toEqual({ reactionEnabled: true, reactionEmoji: '123456789012345678' });
+    expect(service.saveReputationConfig.mock.calls[0][1]).toEqual({ reactionEnabled: true, reactionEmojis: ['123456789012345678'] });
+  });
+
+  test('enregistre plusieurs emojis de remerciement, sans doublon', async () => {
+    const { status } = await call('PATCH', '/config', { reactionEmojis: ['🙏', '🔥', '🙏', '<:merci:123456789012345678>'] });
+    expect(status).toBe(200);
+    expect(service.saveReputationConfig.mock.calls[0][1]).toEqual({ reactionEmojis: ['🙏', '🔥', '123456789012345678'] });
+  });
+
+  test('refuse plus d\'emojis que la limite', async () => {
+    const emojis = Array.from({ length: REPUTATION_REACTION_EMOJIS_MAX + 1 }, (_, i) => `${'1'.repeat(17)}${String(i).padStart(2, '0')}`);
+    expect((await call('PATCH', '/config', { reactionEmojis: emojis })).status).toBe(400);
+    expect(service.saveReputationConfig).not.toHaveBeenCalled();
   });
 
   test('refuse d\'allumer la réaction sans emoji', async () => {
@@ -252,13 +265,25 @@ describe('PATCH /reputation/config', () => {
     expect(service.saveReputationConfig).not.toHaveBeenCalled();
   });
 
+  test('refuse de vider la liste quand la réaction est allumée', async () => {
+    currentSettings = { ...SETTINGS, reactionEnabled: true, reactionEmojis: ['🙏'] };
+    expect((await call('PATCH', '/config', { reactionEmojis: [] })).status).toBe(400);
+  });
+
   test('accepte d\'allumer la réaction quand un emoji est déjà réglé', async () => {
-    currentSettings = { ...SETTINGS, reactionEmoji: '🙏' };
+    currentSettings = { ...SETTINGS, reactionEmojis: ['🙏'] };
     expect((await call('PATCH', '/config', { reactionEnabled: true })).status).toBe(200);
   });
 
   test('refuse un texte à la place d\'un emoji', async () => {
-    expect((await call('PATCH', '/config', { reactionEmoji: 'merci beaucoup' })).status).toBe(400);
+    expect((await call('PATCH', '/config', { reactionEmojis: ['merci beaucoup'] })).status).toBe(400);
+    expect((await call('PATCH', '/config', { reactionEmojis: '🙏' })).status).toBe(400);
+  });
+
+  test('accepte une attente de 0 jour avant de remercier le même membre', async () => {
+    expect((await call('PATCH', '/config', { sameMemberCooldownDays: 0 })).status).toBe(200);
+    expect(service.saveReputationConfig.mock.calls[0][1]).toEqual({ sameMemberCooldownDays: 0 });
+    expect((await call('PATCH', '/config', { sameMemberCooldownDays: -1 })).status).toBe(400);
   });
 
   test('enregistre les garde-fous', async () => {
@@ -279,7 +304,7 @@ describe('PATCH /reputation/config', () => {
       { minAccountAgeDays: -1 },
       { minAccountAgeDays: 366 },
       { minMemberDays: 1.5 },
-      { sameMemberCooldownDays: 0 },
+      { sameMemberCooldownDays: -1 },
       { sameMemberCooldownDays: 31 },
       { excludedRoleIds: ['abc'] },
       { excludedChannelIds: 'c' },

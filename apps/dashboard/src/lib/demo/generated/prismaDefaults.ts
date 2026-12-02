@@ -4333,6 +4333,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "coinsGranted": 0,
     "channelId": null,
     "messageId": null,
+    "reactionEmoji": null,
     "day": null,
     "createdAt": "__NOW__"
   },
@@ -4340,7 +4341,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "guildId": "",
     "dailyLimit": 3,
     "reactionEnabled": false,
-    "reactionEmoji": null,
+    "reactionEmojis": [],
     "xpPerRep": 0,
     "coinsPerRep": 0,
     "minAccountAgeDays": 0,

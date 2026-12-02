@@ -8,6 +8,7 @@
     REPUTATION_EXCLUDED_MAX,
     REPUTATION_MIN_ACCOUNT_AGE_DAYS,
     REPUTATION_MIN_MEMBER_DAYS,
+    REPUTATION_REACTION_EMOJIS_MAX,
     REPUTATION_SAME_MEMBER_COOLDOWN_DAYS,
     REPUTATION_XP_PER_REP,
     REPUTATION_TIERS_MAX,
@@ -66,6 +67,7 @@
   function cloneConfig(source: ReputationConfig): ReputationConfig {
     return {
       ...source,
+      reactionEmojis: [...source.reactionEmojis],
       excludedRoleIds: [...source.excludedRoleIds],
       excludedChannelIds: [...source.excludedChannelIds],
       tiers: source.tiers.map((tier) => ({ ...tier })),
@@ -77,7 +79,7 @@
     return JSON.stringify({
       dailyLimit: source.dailyLimit,
       reactionEnabled: source.reactionEnabled,
-      reactionEmoji: source.reactionEmoji || null,
+      reactionEmojis: source.reactionEmojis,
       xpPerRep: source.xpPerRep,
       coinsPerRep: source.coinsPerRep,
       announceChannelId: source.announceChannelId || null,
@@ -119,7 +121,7 @@
   const xpValid = $derived(inRange(config.xpPerRep, REPUTATION_XP_PER_REP));
   const coinsValid = $derived(inRange(config.coinsPerRep, REPUTATION_COINS_PER_REP));
   /** Même règle que l'API : l'option allumée sans emoji ne ferait rien. */
-  const reactionValid = $derived(!config.reactionEnabled || !!config.reactionEmoji);
+  const reactionValid = $derived(!config.reactionEnabled || config.reactionEmojis.length > 0);
   const accountAgeValid = $derived(inRange(config.minAccountAgeDays, REPUTATION_MIN_ACCOUNT_AGE_DAYS));
   const memberDaysValid = $derived(inRange(config.minMemberDays, REPUTATION_MIN_MEMBER_DAYS));
   const cooldownValid = $derived(inRange(config.sameMemberCooldownDays, REPUTATION_SAME_MEMBER_COOLDOWN_DAYS));
@@ -370,7 +372,7 @@
     const result = await updateReputationConfig({
       dailyLimit: config.dailyLimit,
       reactionEnabled: config.reactionEnabled,
-      reactionEmoji: config.reactionEmoji || null,
+      reactionEmojis: config.reactionEmojis,
       xpPerRep: config.xpPerRep,
       coinsPerRep: config.coinsPerRep,
       announceChannelId: config.announceChannelId || null,
@@ -906,14 +908,14 @@
           <Field
             id="rep-reaction-emoji"
             label={m.rep_reaction_emoji_label()}
-            hint={m.rep_reaction_emoji_hint()}
+            hint={m.rep_reaction_emoji_hint({ max: REPUTATION_REACTION_EMOJIS_MAX })}
             error={reactionValid ? undefined : m.rep_reaction_emoji_required()}
           >
             {#snippet children(id, describedBy)}
               <EmojiListInput {describedBy}
                 {id}
-                max={1}
-                bind:values={() => (config.reactionEmoji ? [config.reactionEmoji] : []), (values) => config.reactionEmoji = values[0] ?? null}
+                max={REPUTATION_REACTION_EMOJIS_MAX}
+                bind:values={config.reactionEmojis}
                 placeholder={m.rep_reaction_emoji_placeholder()}
                 disabled={!canManageSettings}
               />
