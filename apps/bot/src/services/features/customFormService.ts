@@ -7,6 +7,7 @@ import { handleFormTrigger } from './autoResponseService.js';
 import { labelFormAnswers } from './customFormAnswers.js';
 import { syncRecruitmentFormAvailability } from '../staff/recruitmentPanelService.js';
 import { assertFreeQuota } from '../system/freeQuota.js';
+import { UserFacingError } from '../../utils/userFacingError.js';
 
 
 // ============================================================================
@@ -168,6 +169,16 @@ export async function submitCustomForm(
   /** Vrai quand Discord garantit que `userId` est bien l'auteur (fenêtre Discord, page connectée). */
   identityVerified = false,
 ) {
+  // shortcut: compte puis écrit sans verrou, deux envois simultanés peuvent dépasser d'une réponse ; à passer en transaction sérialisable si ça gêne.
+  const form = await prisma.customForm.findUnique({ where: { id: formId }, select: { maxSubmissionsPerUser: true } });
+  if (form?.maxSubmissionsPerUser) {
+    if (!userId || !identityVerified) throw new UserFacingError('Connectez-vous avec Discord pour répondre à ce formulaire.');
+    const count = await prisma.customFormSubmission.count({ where: { formId, userId } });
+    if (count >= form.maxSubmissionsPerUser) {
+      throw new UserFacingError(`Vous avez déjà répondu ${count} fois à ce formulaire : c'est le maximum autorisé.`);
+    }
+  }
+
   const submission = await prisma.customFormSubmission.create({
     data: {
       formId,
@@ -375,16 +386,22 @@ export async function handleFormModalSubmit(
 
   // Enregistrer la soumission du formulaire
   if (formId !== 'none') {
-    await submitCustomForm(
-      formId,
-      guildId,
-      userId,
-      interaction.user.username,
-      interaction.user.tag,
-      formData,
-      interaction.client,
-      true,
-    );
+    try {
+      await submitCustomForm(
+        formId,
+        guildId,
+        userId,
+        interaction.user.username,
+        interaction.user.tag,
+        formData,
+        interaction.client,
+        true,
+      );
+    } catch (err) {
+      // Limite de réponses atteinte : on le dit au membre, sans l'inscrire.
+      if (err instanceof UserFacingError) return interaction.reply({ content: `⚠️ ${err.message}`, ephemeral: true });
+      throw err;
+    }
   }
 
   // Enregistrer l'inscription à l'événement

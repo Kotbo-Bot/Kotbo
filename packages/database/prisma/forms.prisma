@@ -12,6 +12,9 @@ model CustomForm {
   // Force la connexion Discord avant de pouvoir remplir le formulaire.
   // Toujours vrai pour les formulaires de recrutement (voir isRecruitment).
   requiresDiscordAuth Boolean @default(false)
+  // Nombre de réponses autorisées par membre Discord ; null = illimité.
+  // Fixé, il impose la connexion Discord : sans elle, on ne sait pas qui répond.
+  maxSubmissionsPerUser Int?
 
   // Structure du formulaire (même format que RecruitmentForm)
   structure   Json

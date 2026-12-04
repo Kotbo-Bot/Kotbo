@@ -5608,6 +5608,8 @@
   "rpan_err_save": "Couldn't publish the panel",
   "rpan_delete_title": "Delete this panel?",
   "rpan_delete_desc": "The Discord message will be removed. Forms are not affected.",
+  "cf_max_per_user": "Max answers per member:",
+  "cf_max_per_user_hint": "Empty = unlimited. A limit requires Discord login.",
   "cf_active_label": "Active:",
   "cf_btn_edit": "Edit",
   "cf_btn_responses": "Responses",

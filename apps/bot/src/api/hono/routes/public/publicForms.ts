@@ -11,6 +11,7 @@ import { handleFormTrigger } from '../../../../services/features/autoResponseSer
 import { submitCustomForm } from '../../../../services/features/customFormService.js';
 import { sanitizeCustomCss, sanitizeFormTheme } from '../../../../utils/formCustomization.js';
 import { isOutOfDomainScope } from '../../../../services/system/customDomain.js';
+import { isUserFacing } from '../../../../utils/publicError.js';
 import { authOf, fail, ipOf, readBody, send } from './kit.js';
 
 const reply = (c: Context, status: number, data: unknown) => send(c, data, status);
@@ -94,6 +95,7 @@ export function createPublicFormsRouter(client: Client): Hono {
           guildId: true,
           isRecruitment: true,
           requiresDiscordAuth: true,
+          maxSubmissionsPerUser: true,
           theme: true,
           customCss: true,
         },
@@ -115,7 +117,7 @@ export function createPublicFormsRouter(client: Client): Hono {
         formType: 'custom',
         theme: sanitizeFormTheme(customForm.theme),
         customCss: sanitizeCustomCss(customForm.customCss),
-        requiresDiscordAuth: Boolean(customForm.isRecruitment || customForm.requiresDiscordAuth),
+        requiresDiscordAuth: Boolean(customForm.isRecruitment || customForm.requiresDiscordAuth || customForm.maxSubmissionsPerUser),
       });
     } catch (err) {
       logger.error('PublicAPI', `Error fetching public form ${c.req.param('formId')}:`, err);
@@ -239,6 +241,7 @@ export function createPublicFormsRouter(client: Client): Hono {
           guildId: true,
           isRecruitment: true,
           requiresDiscordAuth: true,
+          maxSubmissionsPerUser: true,
           theme: true,
           customCss: true,
         },
@@ -261,7 +264,7 @@ export function createPublicFormsRouter(client: Client): Hono {
         theme: sanitizeFormTheme(form.theme),
         customCss: sanitizeCustomCss(form.customCss),
         // Un formulaire de recrutement exige systématiquement la connexion Discord.
-        requiresDiscordAuth: Boolean(form.isRecruitment || form.requiresDiscordAuth),
+        requiresDiscordAuth: Boolean(form.isRecruitment || form.requiresDiscordAuth || form.maxSubmissionsPerUser),
       });
     } catch (err) {
       logger.error('PublicAPI', `Error fetching public custom form ${c.req.param('formId')}:`, err);
@@ -285,7 +288,7 @@ export function createPublicFormsRouter(client: Client): Hono {
 
       }
 
-      const authRequired = Boolean(form.isRecruitment || form.requiresDiscordAuth);
+      const authRequired = Boolean(form.isRecruitment || form.requiresDiscordAuth || form.maxSubmissionsPerUser);
       const auth = await authOf(c);
       if (authRequired && !auth) {
         return reply(c, 401, { error: 'Vous devez vous connecter avec Discord pour soumettre ce formulaire.' });
@@ -318,6 +321,8 @@ export function createPublicFormsRouter(client: Client): Hono {
 
       return reply(c, 201, { ok: true, id: submission.id });
     } catch (err) {
+      // Limite de réponses atteinte : un refus, pas une panne.
+      if (isUserFacing(err)) return reply(c, 403, { error: err.message });
       logger.error('PublicAPI', `Error submitting custom form ${c.req.param('formId')}:`, err);
       return fail(c, err, 'Erreur lors de la soumission du formulaire', 'PublicAPI');
     }

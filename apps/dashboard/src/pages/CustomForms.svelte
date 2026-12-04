@@ -26,6 +26,7 @@
     requiresDiscordAuth: boolean;
     hierarchyId?: string | null;
     maxPendingCandidatures?: number | null;
+    maxSubmissionsPerUser?: number | null;
     maxAcceptedCandidatures?: number | null;
     acceptedCapMode?: string;
     autoClosedReason?: string | null;
@@ -326,11 +327,23 @@
                     {m.cf_discord_auth_label()}
                   </span>
                   <ToggleSwitch
-                    checked={form.isRecruitment || form.requiresDiscordAuth}
-                    disabled={form.isRecruitment}
+                    checked={form.isRecruitment || form.requiresDiscordAuth || !!form.maxSubmissionsPerUser}
+                    disabled={form.isRecruitment || !!form.maxSubmissionsPerUser}
                     onToggle={(v: boolean) => toggleRequiresAuth(form.id, v)}
                   />
                 </div>
+
+                <label class="flex items-center justify-between gap-3 text-xs text-on-surface-variant font-sans">
+                  <span class="flex items-center gap-2">
+                    <Papicon icon="repeat" size={14} />
+                    {m.cf_max_per_user()}
+                  </span>
+                  <input type="number" min="0" max="10000" value={form.maxSubmissionsPerUser ?? ''} placeholder="∞"
+                    aria-describedby="cf-max-per-user-{form.id}"
+                    onchange={(e) => patchForm(form.id, { maxSubmissionsPerUser: Number((e.currentTarget as HTMLInputElement).value) || null })}
+                    class="w-20 bg-surface-container rounded-lg px-2 py-1 text-2xs font-semibold outline-none border border-field-border focus:border-primary" />
+                </label>
+                <p id="cf-max-per-user-{form.id}" class="text-2xs text-on-surface-variant/60 font-sans -mt-2">{m.cf_max_per_user_hint()}</p>
                 {#if form.isRecruitment}
                   <p class="text-2xs text-on-surface-variant/40 font-sans -mt-2">
                     {m.cf_discord_auth_always()}

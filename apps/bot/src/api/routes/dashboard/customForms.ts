@@ -40,6 +40,7 @@ interface CustomFormUpdateBody {
   customCss?: string | null;
   hierarchyId?: string | null;
   maxPendingCandidatures?: number | null;
+  maxSubmissionsPerUser?: number | null;
   maxAcceptedCandidatures?: number | null;
   acceptedCapMode?: string;
 }
@@ -141,8 +142,9 @@ export function createCustomFormsRouter(client: Client) {
 
       const maxPending = parseCap(body.maxPendingCandidatures);
       const maxAccepted = parseCap(body.maxAcceptedCandidatures);
-      if (maxPending === 'invalid' || maxAccepted === 'invalid') {
-        return send(c, { error: 'Un plafond de candidatures doit être un entier entre 1 et 10 000.' }, 400);
+      const maxPerUser = parseCap(body.maxSubmissionsPerUser);
+      if (maxPending === 'invalid' || maxAccepted === 'invalid' || maxPerUser === 'invalid') {
+        return send(c, { error: 'Un plafond doit être un entier entre 1 et 10 000.' }, 400);
       }
       if (body.acceptedCapMode !== undefined && body.acceptedCapMode !== 'RESET' && body.acceptedCapMode !== 'TOTAL') {
         return send(c, { error: 'Mode de plafond inconnu.' }, 400);
@@ -172,6 +174,7 @@ export function createCustomFormsRouter(client: Client) {
           ...(manualToggle ? { autoClosedReason: null, ...(body.isActive && capMode === 'RESET' ? { acceptedCount: 0 } : {}) } : {}),
           maxPendingCandidatures: maxPending,
           maxAcceptedCandidatures: maxAccepted,
+          maxSubmissionsPerUser: maxPerUser,
           acceptedCapMode: body.acceptedCapMode,
           name: body.name,
           description: body.description,

@@ -5608,6 +5608,8 @@
   "rpan_err_save": "Publication du panneau impossible",
   "rpan_delete_title": "Supprimer ce panneau ?",
   "rpan_delete_desc": "Le message Discord sera retiré. Les formulaires ne sont pas touchés.",
+  "cf_max_per_user": "Réponses max par membre :",
+  "cf_max_per_user_hint": "Vide = illimité. Une limite impose la connexion Discord.",
   "cf_active_label": "Actif :",
   "cf_btn_edit": "Modifier",
   "cf_btn_responses": "Réponses",
