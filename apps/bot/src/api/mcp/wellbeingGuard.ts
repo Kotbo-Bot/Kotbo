@@ -18,10 +18,12 @@ export interface ChannelRef {
 const CHANNEL_ARG = /(channel|thread)s?(_id)?$/;
 
 export function channelArgValues(args: Record<string, unknown>): string[] {
-  return Object.entries(args ?? {})
-    .filter(([key]) => CHANNEL_ARG.test(key))
-    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
-    .filter((value): value is string => typeof value === 'string' && value.trim() !== '');
+  return Object.entries(args ?? {}).flatMap(([key, value]) =>
+    (Array.isArray(value) ? value : [value]).flatMap((item) => {
+      if (item && typeof item === 'object') return channelArgValues(item as Record<string, unknown>);
+      return CHANNEL_ARG.test(key) && typeof item === 'string' && item.trim() !== '' ? [item] : [];
+    }),
+  );
 }
 
 /** Même lecture que les outils : id, mention `<#id>`, ou nom avec ou sans `#`. */
