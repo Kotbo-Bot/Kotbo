@@ -54,6 +54,7 @@ import { registerSiteTools } from './tools/site.js';
 import { registerShopTools } from './tools/shop.js';
 import { registerRegulationTools } from './tools/regulation.js';
 import { registerBirthdayTools } from './tools/birthdays.js';
+import { registerStickyMessageTools } from './tools/sticky-messages.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
 import { withWellbeingChannelGuard, type ChannelRef } from './wellbeingGuard.js';
 import { cache } from '../../utils/cache.js';
@@ -213,4 +214,5 @@ export function registerMcpTools(
   registerShopTools(ctx);
   registerRegulationTools(ctx);
   registerBirthdayTools(ctx);
+  registerStickyMessageTools(ctx);
 }

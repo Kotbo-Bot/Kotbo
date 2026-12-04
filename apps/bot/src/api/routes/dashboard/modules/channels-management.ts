@@ -1,6 +1,7 @@
 /** Routes dashboard du module `channels-management`. */
 import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
+import type { StickyInput } from '../../../../services/features/stickyMessageService.js';
 import { updateGuildStats } from '../../../../events/stats.js';
 import { readStatsConfig } from '../../../../services/analytics/statsConfig.js';
 import { cache } from '../../../../utils/cache.js';
@@ -1179,143 +1180,19 @@ export function createChannelsManagementRouter(client: Client) {
     const guildId = c.req.param('guildId');
     const auditUser = auditUserOf(c);
     try {
-      const body = await readBody<{
-        channelId?: string;
-        enabled?: boolean;
-        content?: string;
-        embedEnabled?: boolean;
-        embedTitle?: string | null;
-        embedColor?: string;
-        messageThreshold?: number;
-        cooldownSeconds?: number;
-        idleRepostMinutes?: number;
-        jsonEnabled?: boolean;
-        jsonPayload?: string | null;
-        webhookEnabled?: boolean;
-        webhookName?: string | null;
-        webhookAvatarUrl?: string | null;
-      }>(c);
+      const body = await readBody<StickyInput>(c);
 
-      const channelId = (body?.channelId || '').trim();
-      if (!channelId) {
-        return tvError(c, 400, 'Salon manquant', 'tv_sticky_channel_missing');
+      const { saveSticky } = await import('../../../../services/features/stickyMessageService.js');
+      const result = await saveSticky(client, guildId, body ?? {});
+      if (!result.ok) {
+        return tvError(c, 400, { error: result.error, code: result.code, params: result.params });
       }
-
-      const discordGuild = client.guilds.cache.get(guildId);
-      const channel = discordGuild?.channels.cache.get(channelId);
-      if (!channel || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) {
-        return tvError(c, 400, 'Salon textuel introuvable sur ce serveur', 'tv_sticky_channel_invalid');
-      }
-
-      const { parseStickyJsonPayload, STICKY_JSON_MAX_LENGTH } =
-        await import('../../../../services/features/stickyMessageService.js');
-
-      const content = (body?.content ?? '').slice(0, 2000);
-      const jsonEnabled = !!body?.jsonEnabled;
-      const jsonPayload = typeof body?.jsonPayload === 'string' ? body.jsonPayload.slice(0, STICKY_JSON_MAX_LENGTH) : '';
-      if (jsonEnabled) {
-        const parsed = parseStickyJsonPayload(jsonPayload);
-        if (!parsed.ok) {
-          return tvError(c, 400, { error: parsed.error, code: 'tv_sticky_json_invalid', params: { detail: parsed.error } });
-        }
-      } else if (!content.trim()) {
-        return tvError(c, 400, 'Le message sticky ne peut pas être vide', 'tv_sticky_empty');
-      }
-
-      // Discord refuse un nom de webhook qui contient « discord » ou « clyde ».
-      const webhookEnabled = !!body?.webhookEnabled;
-      const webhookName = (body?.webhookName ?? '').trim().slice(0, 80) || null;
-      if (webhookName && /discord|clyde/i.test(webhookName)) {
-        return tvError(c, 400, 'Le nom du webhook ne peut pas contenir « discord » ni « clyde ».', 'tv_sticky_webhook_name');
-      }
-      const avatarRaw = (body?.webhookAvatarUrl ?? '').trim();
-      if (avatarRaw && (!/^https:\/\/\S+$/i.test(avatarRaw) || avatarRaw.length > 512)) {
-        return tvError(c, 400, 'L’avatar doit être une adresse https (512 caractères au maximum).', 'tv_sticky_avatar_invalid');
-      }
-      const webhookAvatarUrl = avatarRaw || null;
-
-      const threshold = Math.min(200, Math.max(1, Math.floor(Number(body?.messageThreshold ?? 5) || 5)));
-      const cooldown = Math.min(3600, Math.max(0, Math.floor(Number(body?.cooldownSeconds ?? 10) || 0)));
-      // Une semaine au plus : setTimeout plafonne vers 24 jours.
-      const idleRepostMinutes = Math.min(10080, Math.max(0, Math.floor(Number(body?.idleRepostMinutes ?? 0) || 0)));
-      const embedColor = /^#[0-9a-fA-F]{6}$/.test(body?.embedColor ?? '') ? body!.embedColor! : '#5865F2';
-
-      const payload = {
-        enabled: body?.enabled ?? true,
-        content,
-        embedEnabled: !!body?.embedEnabled,
-        embedTitle: (body?.embedTitle || '').slice(0, 256) || null,
-        embedColor,
-        messageThreshold: threshold,
-        cooldownSeconds: cooldown,
-        idleRepostMinutes,
-        jsonEnabled,
-        jsonPayload: jsonPayload || null,
-        webhookEnabled,
-        webhookName,
-        webhookAvatarUrl,
-      };
-
-      const previous = await prisma.stickyMessage.findUnique({
-        where: { guildId_channelId: { guildId, channelId } },
-      });
-
-      const sticky = await prisma.stickyMessage.upsert({
-        where: { guildId_channelId: { guildId, channelId } },
-        create: { guildId, channelId, ...payload },
-        update: payload,
-      });
-
-      const { clearStickyMessage, deleteStickyWebhook, invalidateStickyCache, repostSticky, resetStickyCounter } =
-        await import('../../../../services/features/stickyMessageService.js');
-
-      // Retour à l'identité du bot : le message affiché appartient au webhook,
-      // que seul le webhook peut retirer. On le retire, puis le webhook.
-      let current = sticky;
-      if (previous?.webhookEnabled && !sticky.webhookEnabled) {
-        await clearStickyMessage(client, previous);
-        await deleteStickyWebhook(previous);
-        current = await prisma.stickyMessage.update({
-          where: { id: sticky.id },
-          data: { lastMessageId: null, webhookId: null, webhookToken: null },
-        });
-      }
-
-      await invalidateStickyCache(guildId);
-      resetStickyCounter(channelId);
-
-      let posted = true;
-      let rejection = '';
-      if (!current.enabled) {
-        // Désactivation : on retire le message encore affiché.
-        await clearStickyMessage(client, current);
-        await prisma.stickyMessage.update({
-          where: { id: current.id },
-          data: { lastMessageId: null },
-        }).catch(() => null);
-        await invalidateStickyCache(guildId);
-      } else {
-        // Publication immédiate : sans ça, rien n'apparaît avant le prochain
-        // franchissement de seuil, ce qui donne l'impression d'un module cassé.
-        const contentChanged = !previous
-          || previous.content !== current.content
-          || previous.embedEnabled !== current.embedEnabled
-          || previous.embedTitle !== current.embedTitle
-          || previous.embedColor !== current.embedColor
-          || previous.jsonEnabled !== current.jsonEnabled
-          || previous.jsonPayload !== current.jsonPayload
-          || previous.webhookEnabled !== current.webhookEnabled
-          || previous.webhookName !== current.webhookName
-          || previous.webhookAvatarUrl !== current.webhookAvatarUrl
-          || !previous.enabled;
-        if (contentChanged) {
-          posted = !!(await repostSticky(client, current, { force: true, onRejected: (detail) => { rejection = detail; } }));
-        }
-      }
+      const { sticky, channelName, posted, rejection } = result;
+      const { channelId, idleRepostMinutes, messageThreshold: threshold } = sticky;
 
       await pushAudit(guildId, {
         user: auditUser,
-        action: `Configuration du sticky de #${channel.name}`,
+        action: `Configuration du sticky de #${channelName}`,
         context: getGuildName(client, guildId),
         module: 'Gestion des salons',
         eventType: 'Manuel',
@@ -1323,8 +1200,7 @@ export function createChannelsManagementRouter(client: Client) {
         channelId,
       });
 
-      const { webhookToken: _token, ...publicSticky } = current;
-      return send(c, { ok: true, sticky: publicSticky, posted, rejection });
+      return send(c, { ok: true, sticky, posted, rejection });
     } catch (err) {
       logger.error('ChannelsManagementAPI', 'POST sticky error:', err);
       return fail(c, err, 'Erreur lors de l\'enregistrement du message sticky', 'ChannelsManagementAPI');
@@ -1343,12 +1219,8 @@ export function createChannelsManagementRouter(client: Client) {
         return tvError(c, 404, 'Sticky introuvable', 'tv_sticky_not_found');
       }
 
-      const { clearStickyMessage, deleteStickyWebhook, invalidateStickyCache } =
-        await import('../../../../services/features/stickyMessageService.js');
-      await clearStickyMessage(client, sticky);
-      await deleteStickyWebhook(sticky);
-      await prisma.stickyMessage.delete({ where: { id: sticky.id } });
-      await invalidateStickyCache(guildId);
+      const { removeSticky } = await import('../../../../services/features/stickyMessageService.js');
+      await removeSticky(client, sticky);
 
       await pushAudit(guildId, {
         user: auditUser,
