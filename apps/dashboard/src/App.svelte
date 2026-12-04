@@ -46,6 +46,7 @@
   import { startTelemetry, trackRoute } from "./lib/telemetry/telemetry";
   import { resolveDashboardTelemetryPage } from "./lib/telemetry/registry";
   import { themeStore } from "./lib/stores/theme.svelte";
+  import SeasonalSkin from "./lib/components/SeasonalSkin.svelte";
 
   const LEGACY_SECURITY_PATHS = Object.keys(SECURITY_LEGACY_REDIRECTS);
 
@@ -1382,6 +1383,7 @@
 <GlobalConfirmDialog />
 <GlobalNoticeModal />
 <CommandPalette />
+{#if !isPublicPage}<SeasonalSkin />{/if}
 
 {#if inviteDetailsModal.open}
   {#await import("./lib/components/invitations/InviteDetailsModal.svelte") then module}

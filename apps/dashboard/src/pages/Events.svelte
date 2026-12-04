@@ -6,7 +6,7 @@
   import RefreshButton from '../lib/components/RefreshButton.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import { Button, EmptyState, FilterPills, Menu, Modal, SectionCard } from '../lib/components/ui';
-  import { EVENT_TYPES, eventTypeMeta, statusLabel, statusTone, type EventType } from '../lib/components/events/eventTypes';
+  import { EVENT_TYPES, eventTypeMeta, isSeasonal, statusLabel, statusTone, type EventType } from '../lib/components/events/eventTypes';
   import { tournamentPublicPath } from '../lib/api/tournaments';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -79,6 +79,8 @@
       case 'QUIZ': return m.ev_new_quiz();
       case 'CTF': return m.ev_new_ctf();
       case 'TOURNAMENT': return m.ev_new_tournament();
+      case 'ADVENT': return m.ev_type_advent();
+      case 'EGG_HUNT': return m.ev_type_egg_hunt();
       default: return m.ev_new_event();
     }
   }
@@ -141,6 +143,7 @@
     const c = event._count;
     if (event.type === 'QUIZ') return m.ev_count_questions({ count: c?.questions || 0 });
     if (event.type === 'CTF') return m.ev_count_challenges({ count: c?.ctfChallenges || 0 });
+    if (isSeasonal(event.type)) return m.ev_count_participants({ count: c?.participants || 0 });
     return m.ev_count_registrations({ count: c?.registrations || 0 });
   }
 

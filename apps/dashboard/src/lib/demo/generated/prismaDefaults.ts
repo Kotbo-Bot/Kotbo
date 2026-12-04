@@ -2896,6 +2896,29 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "participantId": "",
     "solvedAt": "__NOW__"
   },
+  "EventAdventOpening": {
+    "id": "",
+    "eventId": "",
+    "guildId": "",
+    "userId": "",
+    "day": 0,
+    "amount": 0,
+    "createdAt": "__NOW__"
+  },
+  "EventEgg": {
+    "id": "",
+    "eventId": "",
+    "guildId": "",
+    "channelId": "",
+    "messageId": null,
+    "golden": false,
+    "amount": 0,
+    "foundById": null,
+    "foundAt": null,
+    "expiresAt": "__NOW__",
+    "closedAt": null,
+    "createdAt": "__NOW__"
+  },
   "FeaturePage": {
     "id": "",
     "key": "",

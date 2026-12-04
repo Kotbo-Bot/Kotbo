@@ -420,6 +420,13 @@
             ariaLabel={m.us_plan_crowns()}
           />
         </ListRow>
+        <ListRow icon="Sparkles" label={m.us_seasonal_skin()} description={m.us_seasonal_skin_desc()}>
+          <ToggleSwitch
+            checked={userPrefs.prefs.seasonalSkin}
+            onToggle={(v: boolean) => handleToggle('seasonalSkin', v)}
+            ariaLabel={m.us_seasonal_skin()}
+          />
+        </ListRow>
       </ListGroup>
 
       <ListGroup id="us-region" title={m.us_language_region()}>

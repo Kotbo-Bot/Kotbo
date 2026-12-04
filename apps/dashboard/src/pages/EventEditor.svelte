@@ -3,7 +3,8 @@
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { Button, Callout, Field, FilterPills, SectionCard, SettingsRow, ToggleSwitch } from '../lib/components/ui';
-  import { eventTypeMeta, hasRegistrations } from '../lib/components/events/eventTypes';
+  import { eventTypeMeta, hasRegistrations, isSeasonal } from '../lib/components/events/eventTypes';
+  import SeasonalSettings from '../lib/components/events/SeasonalSettings.svelte';
   import { toLocalDateInput, toUtcIso } from '../lib/components/events/eventDates';
   import { DEFAULT_TOURNAMENT_SETTINGS, type TournamentFormat, type TournamentSettings } from '../lib/api/tournaments';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -27,7 +28,8 @@
     triggerType: string | null;
     triggerValue: string;
     triggerStatus: string | null;
-    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings };
+    // Saisonniers : réglages @kotbo/shared (AdventConfig, EggHuntConfig) dans le même champ.
+    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings } & Record<string, unknown>;
     questions?: Question[];
     ctfChallenges?: CtfChallenge[];
   };
@@ -41,6 +43,7 @@
   const meta = $derived(event ? eventTypeMeta(event.type) : null);
   const registrationType = $derived(event ? hasRegistrations(event.type) : false);
   const isTournament = $derived(event?.type === 'TOURNAMENT');
+  const seasonal = $derived(isSeasonal(event?.type));
   const tournament = $derived(event?.config?.tournament);
   const BEST_OF = [1, 3, 5, 7];
 
@@ -56,6 +59,15 @@
       const loaded = data.event;
       if (!loaded) return;
       const config = loaded.config && typeof loaded.config === 'object' ? loaded.config : {};
+      if (isSeasonal(loaded.type)) {
+        // Réglages saisonniers tels que l'API les a normalisés ; dates de la chasse en heure locale.
+        if (loaded.type === 'EGG_HUNT') {
+          config.startAt = toLocalDateInput(config.startAt);
+          config.endAt = toLocalDateInput(config.endAt);
+        }
+        event = loaded;
+        return;
+      }
       loaded.config = { createDiscordEvent: true, sendEmbed: true, location: 'Discord', endTime: '', ...config };
       if (loaded.type === 'TOURNAMENT') loaded.config.tournament = { ...DEFAULT_TOURNAMENT_SETTINGS, ...(config.tournament ?? {}) };
       // triggerValue n'est une date que pour un déclencheur SCHEDULED (un nombre pour MEMBER_COUNT).
@@ -91,7 +103,9 @@
         body: JSON.stringify({
           ...event,
           triggerValue: event.triggerType === 'SCHEDULED' ? toUtcIso(event.triggerValue) : event.triggerValue,
-          config: { ...event.config, endTime: toUtcIso(event.config?.endTime) },
+          config: event.type === 'EGG_HUNT'
+            ? { ...event.config, startAt: toUtcIso(event.config.startAt), endAt: toUtcIso(event.config.endAt) }
+            : isSeasonal(event.type) ? event.config : { ...event.config, endTime: toUtcIso(event.config?.endTime) },
         }),
       });
       if (!res.ok) throw new Error();
@@ -116,7 +130,7 @@
         throw new Error(data.error);
       }
       toast.success(m.eve_published_toast());
-      router.goto(registrationType ? `/events/control/${eventId}` : '/events');
+      router.goto(registrationType || seasonal ? `/events/control/${eventId}` : '/events');
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : m.eve_publish_error());
     } finally {
@@ -275,7 +289,9 @@
         </SectionCard>
       {/if}
 
-      {#if registrationType}
+      {#if seasonal}
+        <SeasonalSettings bind:event />
+      {:else if registrationType}
         <SectionCard title={m.eve_section_announcement()} description={m.eve_section_announcement_desc()} icon="Megaphone" flush>
           <div class="divide-y divide-outline-variant">
             <SettingsRow label={m.eve_field_announcement_channel()} description={m.eve_announcement_channel_desc()} labelFor="ev-channel">
