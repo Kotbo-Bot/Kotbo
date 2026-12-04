@@ -564,7 +564,7 @@ describe('Modular Routers Unit Tests', () => {
         token_endpoint: string;
         grant_types_supported: string[];
         token_endpoint_auth_methods_supported: string[];
-        client_id_metadata_document_supported: boolean;
+        client_id_metadata_document_supported: boolean | undefined;
       };
       expect(data.issuer).toBe('https://api-kotbo.example/api/mcp/112233445566778899');
       expect(data.authorization_endpoint).toBe('https://api-kotbo.example/api/mcp/112233445566778899/oauth/authorize');
@@ -572,7 +572,7 @@ describe('Modular Routers Unit Tests', () => {
       expect(data.authorization_endpoint).not.toContain('{guildId}');
       expect(data.grant_types_supported).toEqual(['authorization_code', 'refresh_token']);
       expect(data.token_endpoint_auth_methods_supported[0]).toBe('none');
-      expect(data.client_id_metadata_document_supported).toBe(true);
+      expect(data.client_id_metadata_document_supported).toBeUndefined();
     });
 
     test('GET well-known with an invalid guild id answers 400', async () => {
@@ -697,6 +697,25 @@ describe('Modular Routers Unit Tests', () => {
       const csp = response.headers.get('content-security-policy') ?? '';
       expect(csp).toContain("style-src 'unsafe-inline'");
       expect(csp).not.toContain("default-src 'self'");
+    });
+
+    test('OAuth client_id is self-contained: refuses forged or tampered ids', async () => {
+      const registeredId = await registerOAuthClient('https://claude.ai/api/mcp/auth_callback');
+      const authorize = async (clientId: string) => {
+        const req = createMockRequest({
+          method: 'GET',
+          url: `/api/mcp/112233445566778899/oauth/authorize?client_id=${clientId}&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=abc`,
+        });
+        const res = createMockResponse();
+        const url = new URL(req.url!, 'http://localhost');
+        await handleMCPRoutes(req as IncomingMessage & { bodyText?: string }, res, splitPath(url.pathname), url, mockClient);
+        return res.statusCode;
+      };
+      expect(registeredId.startsWith('kotbo_cl_')).toBeTrue();
+      expect(await authorize(registeredId)).toBe(200);
+      const flipped = registeredId.slice(0, -1) + (registeredId.endsWith('A') ? 'B' : 'A');
+      expect(await authorize(flipped)).toBe(400);
+      expect(await authorize('4f6c1c52-0000-4000-8000-000000000000')).toBe(400);
     });
 
     test('OAuth authorize refuses a redirect_uri the client never registered', async () => {

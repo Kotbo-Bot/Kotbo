@@ -91,7 +91,6 @@ type McpAccessTokenClaims = {
   iss?: string;
 };
 
-const oauthClients = new Map<string, OAuthClient>();
 const authCodes    = new Map<string, AuthCode>();
 
 export type McpConnectionLog = {
@@ -264,8 +263,6 @@ function redirectFormActionSource(redirectUri: string): string | null {
   return dest.protocol;
 }
 
-/** Plafond du registre en mémoire : l'enregistrement est ouvert à tous. */
-const MAX_OAUTH_CLIENTS = 1_000;
 const MAX_REDIRECT_URIS_PER_CLIENT = 10;
 
 /**
@@ -274,7 +271,7 @@ const MAX_REDIRECT_URIS_PER_CLIENT = 10;
  * pourrait envoyer le code d'un administrateur vers son propre serveur.
  */
 function redirectUriRegisteredFor(clientId: string, redirectUri: string): boolean {
-  const registered = oauthClients.get(clientId);
+  const registered = lookupClient(clientId);
   return Boolean(registered && registered.redirectUris.includes(redirectUri));
 }
 
@@ -340,7 +337,6 @@ export function mcpAuthorizationServerMetadata(base: string) {
     code_challenge_methods_supported: ['S256'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
-    client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
     scopes_supported: ['mcp', 'offline_access'],
   };
@@ -699,20 +695,20 @@ async function verifyOAuthAccessToken(token: string, guildId: string, audience: 
   }
 }
 
-function sealAuthCode(payload: AuthCode): string {
+function seal(prefix: string, payload: unknown): string {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', oauthCodeKey(), iv);
   const plaintext = Buffer.from(JSON.stringify(payload), 'utf8');
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return `kotbo_ac_${Buffer.concat([iv, tag, encrypted]).toString('base64url')}`;
+  return `${prefix}${Buffer.concat([iv, tag, encrypted]).toString('base64url')}`;
 }
 
-function openAuthCode(code: string): AuthCode | null {
-  if (!code.startsWith('kotbo_ac_')) return null;
+function open<T>(prefix: string, sealed: string): T | null {
+  if (!sealed.startsWith(prefix)) return null;
 
   try {
-    const packed = Buffer.from(code.slice('kotbo_ac_'.length), 'base64url');
+    const packed = Buffer.from(sealed.slice(prefix.length), 'base64url');
     if (packed.length <= 28) return null;
 
     const iv = packed.subarray(0, 12);
@@ -721,10 +717,22 @@ function openAuthCode(code: string): AuthCode | null {
     const decipher = crypto.createDecipheriv('aes-256-gcm', oauthCodeKey(), iv);
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
-    return JSON.parse(plaintext) as AuthCode;
+    return JSON.parse(plaintext) as T;
   } catch {
     return null;
   }
+}
+
+const sealAuthCode = (payload: AuthCode) => seal('kotbo_ac_', payload);
+const openAuthCode = (code: string) => open<AuthCode>('kotbo_ac_', code);
+
+/**
+ * Le client_id embarque l'enregistrement : le registre en mémoire était vidé à
+ * chaque redémarrage du bot et les clients (Claude…) gardaient un client_id
+ * devenu « inconnu ».
+ */
+function lookupClient(clientId: string): OAuthClient | undefined {
+  return open<OAuthClient>('kotbo_cl_', clientId) ?? undefined;
 }
 
 // ── Authorization HTML page ───────────────────────────────────────────────
@@ -870,7 +878,6 @@ export async function handleMCPRoutes(
     let body: Record<string, unknown> = {};
     try { body = JSON.parse(req.bodyText ?? '{}') as Record<string, unknown>; } catch { /* ok */ }
 
-    const clientId    = crypto.randomUUID();
     const rawUris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
     const redirectUris = rawUris.filter(
       (uri): uri is string => typeof uri === 'string' && uri.length <= 2_048 && redirectFormActionSource(uri) !== null,
@@ -882,12 +889,7 @@ export async function handleMCPRoutes(
       oauthError(req, res, 400, 'invalid_redirect_uri', 'redirect_uris requis (HTTPS, boucle locale ou schéma applicatif)');
       return true;
     }
-    if (oauthClients.size >= MAX_OAUTH_CLIENTS) {
-      // Le plus ancien d'abord : la Map garde l'ordre d'insertion.
-      const oldest = oauthClients.keys().next().value;
-      if (oldest !== undefined) oauthClients.delete(oldest);
-    }
-    oauthClients.set(clientId, { clientId, redirectUris, clientName, guildId });
+    const clientId = seal('kotbo_cl_', { clientId: crypto.randomUUID(), redirectUris, clientName, guildId } satisfies OAuthClient);
     mcpLog(req, 'dcr_registered', { guildId, clientId, redirectUris, clientName });
 
     res.setHeader('Content-Type', 'application/json');
@@ -967,7 +969,7 @@ export async function handleMCPRoutes(
     }
 
     mcpLog(req, 'authorize_get_page', { guildId, clientId, redirectUri, resource: resource ?? null });
-    const clientName = oauthClients.get(clientId)?.clientName ?? 'Agent IA';
+    const clientName = lookupClient(clientId)?.clientName ?? 'Agent IA';
     res.setHeader('Content-Security-Policy', authPageCsp(redirectSource));
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.statusCode = 200;
@@ -1003,7 +1005,7 @@ export async function handleMCPRoutes(
     const mcpKey = await verifyMcpKey(cleanApiKey, guildId, client);
     if (!mcpKey) {
       mcpLog(req, 'authorize_post_bad_key', { guildId, clientId: client_id, redirectUri: redirect_uri });
-      const clientName = oauthClients.get(client_id)?.clientName ?? 'Agent IA';
+      const clientName = lookupClient(client_id)?.clientName ?? 'Agent IA';
       res.setHeader('Content-Security-Policy', authPageCsp(redirectSource));
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.statusCode = 200;
