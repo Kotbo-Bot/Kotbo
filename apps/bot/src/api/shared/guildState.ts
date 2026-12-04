@@ -41,7 +41,7 @@ import {
 import { getModuleStates } from '../../services/core/moduleGate.js';
 import { canFinishOnboardingWithoutPayment, isOnboardingFeatureEnabled } from '../../services/core/onboardingGate.js';
 import { getGuildName, getOrCreateRuntime, isRecruitmentAutoRejectEnabled, resolveAdminAccess } from './core.js';
-import { withoutManagedRoles } from '../../services/core/dashboardAccessRoles.js';
+import { withoutUnusableRoles } from '../../services/core/dashboardAccessRoles.js';
 import type { AuditEntry, CommandCatalogEntry, DashboardAccess, DashboardChannel, DashboardState, FeatureAccess, FeatureAccessMap, ModuleItem, ModuleStatus, RegulationRuleItem } from './core.js';
 
 export async function resolveFeatureAccessMap(
@@ -99,7 +99,7 @@ export async function resolveFeatureAccessMap(
       continue;
     }
 
-    const roleRules = withoutManagedRoles(discordGuild, feature.roleAccessByRole ?? []);
+    const roleRules = withoutUnusableRoles(discordGuild, feature.roleAccessByRole ?? []);
     const hasFeatureRoleOverrides = roleRules.length > 0;
     
     if (!hasFeatureRoleOverrides) {
