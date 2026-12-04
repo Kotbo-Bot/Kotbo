@@ -41,7 +41,7 @@
   // Comme les autres sections des Réglages : la barre de sauvegarde commune.
   useUnsavedChanges({
     id: 'management-member-case-layout',
-    label: m.mcl_title(),
+    get label() { return m.mcl_title(); },
     getConfig: () => rules,
     getSaved: () => savedRules,
     onSave: save,
