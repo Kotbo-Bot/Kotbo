@@ -136,7 +136,7 @@ export function createAbsencesRouter(client: Client) {
       );
       const extras = await getPlanningExtras(guildId, start, end, {
         events, giveaways, tutoring, sanctions, schedules: access.canManageSettings,
-      });
+      }, user.userId);
       return send(c, extras);
     } catch (err) {
       logger.error('StaffAPI', 'Error getting planning extras:', err);

@@ -9,7 +9,7 @@ import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { getClient } from '../../utils/client.js';
 
-export type PlanningExtraKind = 'server_event' | 'giveaway' | 'schedule' | 'testing_end' | 'sanction_end';
+export type PlanningExtraKind = 'server_event' | 'giveaway' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
 
 /** Absence de l'equipe entiere, pour l'alerte de couverture : le calendrier n'a que les personnes cochees. */
 export interface TeamAbsence {
@@ -78,9 +78,32 @@ export async function getPlanningExtras(
   start: Date,
   end: Date,
   scope: { events: boolean; giveaways: boolean; schedules: boolean; tutoring: boolean; sanctions: boolean },
+  /** Rappels personnels de cette personne seule, jamais ceux des autres. */
+  viewerId?: string,
 ): Promise<{ items: PlanningExtra[]; teamAbsences: TeamAbsence[] }> {
   const inRange = (from: Date, to: Date | null) => from.getTime() <= end.getTime() && (to ?? from).getTime() >= start.getTime();
   const items: PlanningExtra[] = [];
+
+  if (viewerId) {
+    // Rappels libres : ceux rattachés à une réunion, un appel ou une tâche s'affichent déjà sur leur fiche.
+    const reminders = await prisma.staffReminder.findMany({
+      where: { guildId, userId: viewerId, taskId: null, callId: null, meetingId: null, targetTime: { gte: start, lte: end } },
+      select: { id: true, message: true, targetTime: true, fired: true },
+    });
+    for (const r of reminders) {
+      items.push({
+        kind: 'reminder',
+        id: r.id,
+        title: r.message.split('\n')[0]!.slice(0, 100),
+        start: r.targetTime.toISOString(),
+        end: null,
+        description: r.message,
+        href: '/planning',
+        externalUrl: null,
+        meta: { fired: r.fired },
+      });
+    }
+  }
 
   if (scope.events) {
     const [discordEvents, kotboEvents, meetings] = await Promise.all([

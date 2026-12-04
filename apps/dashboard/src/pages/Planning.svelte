@@ -142,6 +142,7 @@
     "schedule",
     "testing_end",
     "sanction_end",
+    "reminder",
   ];
   const TYPE_META: Record<
     PlanningType,
@@ -177,6 +178,11 @@
       calendar: m.planning_cal_voice,
       icon: "mic",
     },
+    reminder: {
+      label: m.planning_type_reminder,
+      calendar: m.planning_cal_reminders,
+      icon: "bell",
+    },
     server_event: {
       label: m.planning_type_server_event,
       calendar: m.planning_cal_server_events,
@@ -209,6 +215,7 @@
     schedule: m.planning_extra_open_schedules,
     testing_end: m.planning_extra_open_tutoring,
     sanction_end: m.planning_extra_open_sanctions,
+    reminder: m.planning_type_reminder,
   };
   /** Couleurs du mode « par personne » : une par membre, dans l'ordre de la liste. */
   const PERSON_PALETTE = [
@@ -676,17 +683,20 @@
   });
 
   // Calques que le role peut voir : les memes droits que la page de chaque section.
-  const SERVER_FEATURE: Record<ServerKind, string> = {
+  const SERVER_FEATURE: Record<Exclude<ServerKind, "reminder">, string> = {
     server_event: "events",
     giveaway: "giveaways",
     schedule: "settings",
     testing_end: "tutoring",
     sanction_end: "sanctions",
   };
+  // Un rappel perso n'est renvoyé par le bot qu'à la personne qui l'a posé.
   const canSeeServerKind = (kind: ServerKind) =>
-    kind === "schedule"
-      ? canManageSettings
-      : canViewFeature(SERVER_FEATURE[kind]);
+    kind === "reminder"
+      ? true
+      : kind === "schedule"
+        ? canManageSettings
+        : canViewFeature(SERVER_FEATURE[kind]);
   const canCreateServerEvent = $derived(
     canManageSettings && canViewFeature("events"),
   );
@@ -1284,6 +1294,9 @@
         return m.planning_err_end_before_start();
     } else if (createType === "call") {
       if (!callPermCanCreate) return m.planning_err_no_call_permission();
+    } else if (createType === "reminder") {
+      if (selectedStartDate.getTime() <= Date.now())
+        return m.planning_err_reminder_in_past();
     } else if (createType === "server_event") {
       // Discord refuse un evenement planifie dans le passe.
       if (selectedStartDate.getTime() <= Date.now())
@@ -1388,6 +1401,14 @@
             m.planning_repeat_created({ count: occurrences.length }),
           );
       };
+    } else if (type === "reminder") {
+      // Rappel perso : visible de soi seul, envoyé en MP par le bot à l'heure dite.
+      const message = description.trim() ? `${title}\n${description.trim()}` : title;
+      run = async () => {
+        await createReminder({ message, targetTime: start.toISOString() });
+        toast.success(m.planning_reminder_created());
+        await refreshAll();
+      };
     } else if (type === "server_event") {
       // Un evenement Kotbo personnalise, avec son evenement Discord natif : il se retrouve dans la page Evenements.
       const body = JSON.stringify({
@@ -1451,6 +1472,7 @@
   const creatableTypes = $derived<PlanningType[]>([
     ...TYPES.filter((t) => t !== "call" || callPermCanCreate),
     ...(canCreateServerEvent ? (["server_event"] as const) : []),
+    "reminder",
   ]);
 
   const typeOptions = $derived<FilterOption<PlanningType>[]>(
@@ -2110,7 +2132,7 @@
         value={formatLocal(selectedStartDate)}
         onchange={(e) => onStartChange((e.target as HTMLInputElement).value)}
       />
-      {#if createType !== "task"}
+      {#if createType !== "task" && createType !== "reminder"}
         <span class="text-on-surface-variant">–</span>
         <input
           type="datetime-local"
@@ -3267,6 +3289,11 @@
 
         {#if type === "voice" || type === "coverage"}
           <!-- Calques deduits : rien a ouvrir ni a modifier. -->
+        {:else if type === "reminder"}
+          <p class="text-2xs text-on-surface-variant">{m.planning_reminder_private()}</p>
+          <Button variant="ghost" size="sm" icon="trash"
+            onclick={async () => { peek = null; await handleDeleteReminder(raw.id); }}
+            >{m.planning_reminder_delete()}</Button>
         {:else if isServerKind(type)}
           <p class="text-2xs text-on-surface-variant">
             {m.planning_extra_readonly()}
