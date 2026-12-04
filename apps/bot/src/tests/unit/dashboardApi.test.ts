@@ -564,7 +564,7 @@ describe('Modular Routers Unit Tests', () => {
         token_endpoint: string;
         grant_types_supported: string[];
         token_endpoint_auth_methods_supported: string[];
-        client_id_metadata_document_supported: boolean;
+        client_id_metadata_document_supported: boolean | undefined;
       };
       expect(data.issuer).toBe('https://api-kotbo.example/api/mcp/112233445566778899');
       expect(data.authorization_endpoint).toBe('https://api-kotbo.example/api/mcp/112233445566778899/oauth/authorize');
@@ -572,7 +572,7 @@ describe('Modular Routers Unit Tests', () => {
       expect(data.authorization_endpoint).not.toContain('{guildId}');
       expect(data.grant_types_supported).toEqual(['authorization_code', 'refresh_token']);
       expect(data.token_endpoint_auth_methods_supported[0]).toBe('none');
-      expect(data.client_id_metadata_document_supported).toBe(true);
+      expect(data.client_id_metadata_document_supported).toBeUndefined();
     });
 
     test('GET well-known with an invalid guild id answers 400', async () => {
