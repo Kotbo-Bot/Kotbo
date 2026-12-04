@@ -17,6 +17,10 @@
     color = '#5865f2',
     content,
     footer,
+    image,
+    thumbnail,
+    author,
+    authorIcon,
     entities = {},
     children,
   }: {
@@ -25,10 +29,17 @@
     color?: string;
     content?: string;
     footer?: string;
+    image?: string;
+    thumbnail?: string;
+    author?: string;
+    authorIcon?: string;
     /** Noms des mentions et émojis cités (`<@&id>` d'un rôle mentionné, par exemple). */
     entities?: MessageEntities;
     children?: Snippet;
   } = $props();
+
+  /** Seule une adresse https est chargée : le champ est en cours de saisie. */
+  const media = (url: string | undefined) => (url?.trim().startsWith('https://') ? { id: url, url: url.trim(), alt: '' } : undefined);
 
   const embed = $derived<EmbedView>({
     id: 'preview',
@@ -36,6 +47,9 @@
     description: body,
     color,
     footer: footer ? { text: footer } : undefined,
+    image: media(image),
+    thumbnail: media(thumbnail),
+    author: author ? { name: author, iconUrl: media(authorIcon)?.url } : undefined,
   });
 </script>
 

@@ -30,6 +30,7 @@
   import ToggleSwitch from '../ToggleSwitch.svelte';
   import Callout from '../ui/Callout.svelte';
   import TicketRecordingNoticePreview from './TicketRecordingNoticePreview.svelte';
+  import DiscordEmbedPreview from '../DiscordEmbedPreview.svelte';
 
   const {
     refreshToken = 0,
@@ -130,6 +131,10 @@
     openerRoleIds: string[];
     welcomeTitle: string;
     welcomeDesc: string;
+    embedColor: string;
+    embedThumbnail: string;
+    embedImage: string;
+    embedFooter: string;
     panelChannelId: string;
     panelTitle: string;
     panelDesc: string;
@@ -475,6 +480,10 @@
       openerRoleIds: [] as string[],
       welcomeTitle: '',
       welcomeDesc: '',
+      embedColor: '',
+      embedThumbnail: '',
+      embedImage: '',
+      embedFooter: '',
       panelChannelId: '',
       panelTitle: '',
       panelDesc: '',
@@ -516,6 +525,10 @@
     openerRoleIds: string[];
     welcomeTitle: string;
     welcomeDesc: string;
+    embedColor: string;
+    embedThumbnail: string;
+    embedImage: string;
+    embedFooter: string;
     panelChannelId: string;
     panelTitle: string;
     panelDesc: string;
@@ -560,6 +573,10 @@
           openerRoleIds: item.openerRoleIds ?? [],
           welcomeTitle: item.welcomeTitle ?? '',
           welcomeDesc: item.welcomeDesc ?? '',
+          embedColor: item.embedColor ?? '',
+          embedThumbnail: item.embedThumbnail ?? '',
+          embedImage: item.embedImage ?? '',
+          embedFooter: item.embedFooter ?? '',
           panelChannelId: item.panelChannelId ?? '',
           panelTitle: item.panelTitle ?? '',
           panelDesc: item.panelDesc ?? '',
@@ -1140,8 +1157,8 @@
                 {:else}
                   <div class="w-8 h-8 rounded-full bg-surface-container-high shrink-0"></div>
                 {/if}
-                <FormInput type="text" bind:value={profile.name} placeholder={m.tickets_reply_profile_name_ph()} className="flex-1" />
-                <FormInput type="url" bind:value={profile.avatarUrl} placeholder="https://..." className="flex-1" />
+                <FormInput type="text" bind:value={profile.name} ariaLabel={m.tk_profile_name_label()} placeholder={m.tickets_reply_profile_name_ph()} className="flex-1" />
+                <FormInput type="url" bind:value={profile.avatarUrl} ariaLabel={m.tk_profile_avatar_label()} placeholder="https://..." className="flex-1" />
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon shrink-0"
@@ -1251,6 +1268,20 @@
             {/each}
           </div>
         </div>
+
+        <div class="space-y-2">
+          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 block">{m.tk_preview()}</span>
+          <DiscordEmbedPreview
+            title={ticketEmbedTitle || m.e1_tickets_default_embed_title()}
+            body={ticketEmbedDesc || m.e1_tickets_default_embed_desc()}
+            color={ticketEmbedColor || '#5865F2'}
+            footer={ticketEmbedFooter || undefined}
+            image={ticketEmbedImage}
+            thumbnail={ticketEmbedThumbnail}
+            author={ticketEmbedAuthorName}
+            authorIcon={ticketEmbedAuthorIcon}
+          />
+        </div>
       </div>
     {/if}
   </div>
@@ -1301,6 +1332,10 @@
             <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_footer()}</span>
             <FormInput type="text" bind:value={ticketWelcomeFooter} placeholder={m.e1_tickets_welcome_footer_ph({ ticket_id: '{ticket_id}' })} className="w-full" />
           </label>
+        </div>
+        <div class="space-y-2">
+          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 block">{m.tk_preview()}</span>
+          {@render welcomePreview(null)}
         </div>
       </div>
     {/if}
@@ -2095,6 +2130,36 @@
                   </div>
 
                   <div class="space-y-3">
+                    <p class="text-2xs text-on-surface-variant">{m.tk_look_hint()}</p>
+                    <div>
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_color()}</span>
+                      {#if ticketType.embedColor}
+                        <div class="flex flex-wrap items-center gap-3">
+                          <FormColorPicker bind:value={ticketType.embedColor} />
+                          <button type="button" class="btn btn-ghost btn-sm" onclick={() => (ticketType.embedColor = '')}>{m.tk_look_color_reset()}</button>
+                        </div>
+                      {:else}
+                        <button type="button" class="btn btn-secondary btn-sm" onclick={() => (ticketType.embedColor = ticketWelcomeColor || '#5865F2')}>{m.tk_look_color_own()}</button>
+                      {/if}
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label class="block">
+                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_thumbnail()}</span>
+                        <FormInput type="url" bind:value={ticketType.embedThumbnail} placeholder="https://..." className="w-full" />
+                      </label>
+                      <label class="block">
+                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_image()}</span>
+                        <FormInput type="url" bind:value={ticketType.embedImage} placeholder="https://..." className="w-full" />
+                      </label>
+                    </div>
+                    <label class="block">
+                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_footer()}</span>
+                      <FormInput bind:value={ticketType.embedFooter} placeholder={ticketWelcomeFooter} />
+                    </label>
+                    {@render welcomePreview(ticketType)}
+                  </div>
+
+                  <div class="space-y-3">
                     <p class="text-2xs text-on-surface-variant">{m.tkr_panel_hint()}</p>
                     <label class="block">
                       <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_panel_channel()}</span>
@@ -2317,3 +2382,25 @@
 
 </div>
 {/await}
+
+<!-- Message d'accueil tel qu'il s'ouvrira, avec des valeurs d'exemple à la place des variables. -->
+{#snippet welcomePreview(type: (typeof ticketTypes)[number] | null)}
+  {@const fill = (value: string) =>
+    value
+      .replaceAll(String.fromCharCode(92) + 'n', String.fromCharCode(10))
+      .replaceAll('{user}', '@membre')
+      .replaceAll('{username}', 'membre')
+      .replaceAll('{staff_mention}', '@Staff')
+      .replaceAll('{type_label}', type?.label || ticketTypes[0]?.label || 'Ticket')
+      .replaceAll('{ticket_id}', 'a1b2c3')
+      .replaceAll('{reason}', m.tk_preview_reason())
+      .replaceAll('{description}', m.tk_preview_reason())}
+  <DiscordEmbedPreview
+    title={fill(type?.welcomeTitle || ticketWelcomeTitle || m.e1_tickets_default_welcome_title({ type_label: '{type_label}' }))}
+    body={fill(type?.welcomeDesc || ticketWelcomeDesc || m.e1_tickets_default_welcome_desc({ user: '{user}', staff_mention: '{staff_mention}', description: '{description}' }))}
+    color={type?.embedColor || ticketWelcomeColor || '#5865F2'}
+    footer={fill(type?.embedFooter || ticketWelcomeFooter || m.e1_tickets_default_welcome_footer({ ticket_id: '{ticket_id}' }))}
+    image={type?.embedImage || ticketWelcomeImage}
+    thumbnail={type?.embedThumbnail || ticketWelcomeThumbnail}
+  />
+{/snippet}

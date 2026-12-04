@@ -21178,5 +21178,12 @@
   "bdy_gift_item_hint": "One copy of a shop item. Requires the Economy module.",
   "bdy_gift_item_none": "No item",
   "bdy_member_gifts_label": "Member gifts",
-  "bdy_member_gifts_hint": "A button under the announcement lets members give their own coins. Requires the Economy module."
+  "bdy_member_gifts_hint": "A button under the announcement lets members give their own coins. Requires the Economy module.",
+  "tk_preview": "Preview",
+  "tk_preview_reason": "I can't access a channel.",
+  "tk_look_hint": "Look of this type, on its panel and opening message. Empty: the server's.",
+  "tk_look_color_own": "Pick a color",
+  "tk_look_color_reset": "Use the server's",
+  "tk_profile_name_label": "Profile name",
+  "tk_profile_avatar_label": "Avatar URL"
 }
