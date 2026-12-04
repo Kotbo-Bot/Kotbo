@@ -84,8 +84,11 @@
     ticketAllowOverclaim?: boolean | null;
     ticketOverclaimPermission?: string | null;
     ticketTypes?: unknown;
+    ticketReplyProfiles?: { id: string; name: string; avatarUrl: string | null }[] | null;
   };
   let config = $state<TicketsPageConfig>({});
+  /** Profil d'équipe choisi pour répondre ; vide = à mon nom. */
+  let replyProfileId = $state('');
   /** Détail d'un ticket (`GET /tickets/:id`) : la ligne de la boîte, sans l'échéance. */
   type TicketDetail = Omit<InboxTicket, 'sla'> & {
     mode?: string;
@@ -348,7 +351,7 @@
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ content: textToSend })
+        body: JSON.stringify({ content: textToSend, profileId: replyProfileId || undefined })
       });
       if (!res.ok) throw new Error(m.e1_tickets_err_send_message());
       // Reload actual messages
@@ -1009,6 +1012,18 @@
           <!-- Chat Input Bar -->
           {#if selectedTicketDetail?.status === 'OPEN' || selectedTicketDetail?.status === 'CLAIMED'}
             <div class="p-3 lg:p-4 border-t border-outline-variant/10 bg-surface-container/20 flex gap-2 lg:gap-3">
+              {#if config.ticketReplyProfiles?.length}
+                <select
+                  bind:value={replyProfileId}
+                  aria-label={m.tickets_reply_as()}
+                  class="max-w-44 shrink-0 bg-surface-container text-sm px-3 rounded-lg border-2 border-transparent focus:border-primary/50 outline-none"
+                >
+                  <option value="">{m.tickets_reply_as_me()}</option>
+                  {#each config.ticketReplyProfiles as profile (profile.id)}
+                    <option value={profile.id}>{profile.name}</option>
+                  {/each}
+                </select>
+              {/if}
               <input
                 type="text"
                 bind:value={chatInput}

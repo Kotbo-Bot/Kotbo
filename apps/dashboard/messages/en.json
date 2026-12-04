@@ -21089,5 +21089,12 @@
   "mcl_tab_show": "Show the {name} tab",
   "mcl_tab_up": "Move the {name} tab up",
   "mcl_tab_down": "Move the {name} tab down",
-  "mcl_rule_delete": "Delete rule"
+  "mcl_rule_delete": "Delete rule",
+  "tickets_reply_as": "Reply as",
+  "tickets_reply_as_me": "Myself",
+  "tickets_reply_profiles": "Team profiles",
+  "tickets_reply_profiles_hint": "A shared name and avatar (e.g. \"Communication team\") staff can pick when replying from the dashboard. Otherwise replies go out under their own name and avatar.",
+  "tickets_reply_profile_name_ph": "Communication team",
+  "tickets_reply_profile_remove": "Remove this profile",
+  "tickets_reply_profile_add": "Add a profile"
 }

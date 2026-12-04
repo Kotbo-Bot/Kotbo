@@ -57,6 +57,8 @@
   let ticketMode = $state<'CHANNEL' | 'DM' | 'THREAD'>('CHANNEL');
   let ticketDmRelayChannelId = $state('');
   let ticketAllowOverclaim = $state(true);
+  /** Profils d'équipe proposés en répondant (« Pôle Communication » + avatar). */
+  let ticketReplyProfiles = $state<{ id: string; name: string; avatarUrl: string | null }[]>([]);
   let ticketOverclaimPermission = $state('ANY');
   let ticketAutoClaimOnReply = $state(false);
   let ticketInactivityEnabled = $state(false);
@@ -195,6 +197,7 @@
     ticketMode,
     ticketDmRelayChannelId,
     ticketAllowOverclaim,
+    ticketReplyProfiles,
     ticketOverclaimPermission,
     ticketAutoClaimOnReply,
     ticketInactivityEnabled,
@@ -280,6 +283,7 @@
     ticketMode = savedSettingsConfig.ticketMode;
     ticketDmRelayChannelId = savedSettingsConfig.ticketDmRelayChannelId;
     ticketAllowOverclaim = savedSettingsConfig.ticketAllowOverclaim;
+    ticketReplyProfiles = savedSettingsConfig.ticketReplyProfiles.map((p) => ({ ...p }));
     ticketOverclaimPermission = savedSettingsConfig.ticketOverclaimPermission;
     ticketAutoClaimOnReply = savedSettingsConfig.ticketAutoClaimOnReply;
     ticketInactivityEnabled = savedSettingsConfig.ticketInactivityEnabled;
@@ -685,6 +689,7 @@
     ticketMode = config.ticketMode || 'CHANNEL';
     ticketDmRelayChannelId = config.ticketDmRelayChannelId || '';
     ticketAllowOverclaim = config.ticketAllowOverclaim !== undefined ? config.ticketAllowOverclaim : true;
+    ticketReplyProfiles = Array.isArray(config.ticketReplyProfiles) ? config.ticketReplyProfiles.map((p) => ({ ...p })) : [];
     ticketOverclaimPermission = config.ticketOverclaimPermission || 'ANY';
     ticketAutoClaimOnReply = config.ticketAutoClaimOnReply === true;
     ticketInactivityEnabled = config.ticketInactivityEnabled !== undefined ? config.ticketInactivityEnabled : false;
@@ -829,6 +834,7 @@
           ticketInboundEmailSecret: ticketInboundEmailSecret.trim() || null,
           ticketTypes: serializeTicketTypes(),
           ticketAllowOverclaim,
+          ticketReplyProfiles: ticketReplyProfiles.filter((p) => p.name.trim()),
           ticketOverclaimPermission,
           ticketAutoClaimOnReply,
           ticketInactivityEnabled,
@@ -1124,6 +1130,38 @@
               <p class="text-2xs text-on-surface-variant">{m.e1_tickets_autoclaim_desc()}</p>
             </div>
           </label>
+          <div class="p-2.5 space-y-2">
+            <span class="text-xs font-bold text-on-surface block">{m.tickets_reply_profiles()}</span>
+            <p class="text-2xs text-on-surface-variant">{m.tickets_reply_profiles_hint()}</p>
+            {#each ticketReplyProfiles as profile, i (profile.id)}
+              <div class="flex items-center gap-2">
+                {#if profile.avatarUrl}
+                  <img src={profile.avatarUrl} alt="" class="w-8 h-8 rounded-full object-cover shrink-0" />
+                {:else}
+                  <div class="w-8 h-8 rounded-full bg-surface-container-high shrink-0"></div>
+                {/if}
+                <FormInput type="text" bind:value={profile.name} placeholder={m.tickets_reply_profile_name_ph()} className="flex-1" />
+                <FormInput type="url" bind:value={profile.avatarUrl} placeholder="https://..." className="flex-1" />
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon shrink-0"
+                  aria-label={m.tickets_reply_profile_remove()}
+                  onclick={() => (ticketReplyProfiles = ticketReplyProfiles.filter((_, j) => j !== i))}
+                >
+                  <Papicon icon="delete" size={16} />
+                </button>
+              </div>
+            {/each}
+            {#if ticketReplyProfiles.length < 10}
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                onclick={() => (ticketReplyProfiles = [...ticketReplyProfiles, { id: crypto.randomUUID().slice(0, 12), name: '', avatarUrl: null }])}
+              >
+                <Papicon icon="add" size={14} /> {m.tickets_reply_profile_add()}
+              </button>
+            {/if}
+          </div>
         </div>
       </div>
     {/if}

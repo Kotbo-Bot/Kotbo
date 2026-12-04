@@ -504,6 +504,8 @@ model Guild {
   ticketWelcomeImage          String?
   ticketWelcomeFooter         String   @default("Kotbo · Ticket ID: {ticket_id}")
   ticketAllowOverclaim        Boolean  @default(true)
+  // Profils d'equipe pour repondre aux tickets : [{ id, name, avatarUrl }].
+  ticketReplyProfiles         Json?
   ticketOverclaimPermission   String   @default("ANY") // "ANY", "SUPERIOR_OR_EQUAL", "NONE"
   // Le premier message d'un staff dans un ticket OPEN vaut prise en charge :
   // evite l'oubli du bouton « Prendre en charge » avant d'intervenir.

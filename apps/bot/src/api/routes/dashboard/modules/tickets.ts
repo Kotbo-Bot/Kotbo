@@ -43,7 +43,22 @@ const roleIdList = (value: unknown): string[] => (Array.isArray(value)
 const limitedText = (value: unknown, max: number): string | null =>
   (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
 
+/** Profils d'equipe pour repondre aux tickets (« Pole Communication » + avatar). */
+const MAX_REPLY_PROFILES = 10;
+type ReplyProfile = { id: string; name: string; avatarUrl: string | null };
+const replyProfileList = (value: unknown): ReplyProfile[] => (Array.isArray(value) ? value : [])
+  .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+  .map((item) => ({
+    id: typeof item.id === 'string' && /^[\w-]{1,40}$/.test(item.id) ? item.id : randomBytes(6).toString('hex'),
+    // Discord refuse « discord » et « clyde » dans un pseudo de webhook : l'envoi retomberait sur le bot.
+    name: limitedText(item.name, 80) ?? '',
+    avatarUrl: typeof item.avatarUrl === 'string' && /^https:\/\/\S+$/.test(item.avatarUrl.trim()) ? item.avatarUrl.trim().slice(0, 500) : null,
+  }))
+  .filter((profile) => profile.name)
+  .slice(0, MAX_REPLY_PROFILES);
+
 const TICKET_CONFIG_SELECT = {
+  ticketReplyProfiles: true,
   ticketRecordingNoticeEnabled: true,
   ticketRecordingNoticeSeconds: true,
   ticketRecordingNoticeText: true,
@@ -323,6 +338,7 @@ export function createTicketsRouter(client: Client) {
       ticketWelcomeFooter?: string | null;
       /** Types de tickets proposes a l'ouverture, valides plus bas champ par champ. */
       ticketTypes?: unknown;
+      ticketReplyProfiles?: unknown;
       ticketAllowOverclaim?: unknown;
       ticketInactivityEnabled?: unknown;
       ticketInactivityHours?: unknown;
@@ -524,6 +540,9 @@ export function createTicketsRouter(client: Client) {
                       })) as unknown as Prisma.InputJsonValue
                   : Prisma.JsonNull,
               }
+            : {}),
+          ...('ticketReplyProfiles' in body
+            ? { ticketReplyProfiles: replyProfileList(body.ticketReplyProfiles) as unknown as Prisma.InputJsonValue }
             : {}),
           ticketAllowOverclaim: typeof body.ticketAllowOverclaim === 'boolean' ? body.ticketAllowOverclaim : true,
           ticketOverclaimPermission: typeof body.ticketOverclaimPermission === 'string' ? body.ticketOverclaimPermission : 'ANY',
@@ -1180,7 +1199,7 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Ticket introuvable' }, 404);
       }
 
-      const body = await readBody<{ content: string }>(c);
+      const body = await readBody<{ content: string; profileId?: unknown }>(c);
       if (typeof body?.content !== 'string' || !body.content.trim()) {
         return send(c, { error: 'Contenu du message requis' }, 400);
       }
@@ -1230,19 +1249,49 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Salon Discord introuvable' }, 400);
       }
 
-      // Aucune mention : un message parti sous le nom du bot ne doit pas pouvoir
-      // pinguer @everyone, @here ou un rôle.
+      let profile: ReplyProfile | null = null;
+      if (typeof body.profileId === 'string' && body.profileId) {
+        const guildRow = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketReplyProfiles: true } });
+        profile = replyProfileList(guildRow?.ticketReplyProfiles).find((p) => p.id === body.profileId) ?? null;
+        if (!profile) return send(c, { error: 'Profil de réponse introuvable' }, 400);
+      }
+
+      // Comme depuis Discord : signature, envoi au nom du staff (ou du profil
+      // d'equipe) par webhook, tour de parole enregistre.
+      const staff = await discordChannel.guild.members.fetch(user.userId).catch(() => null);
+      const content = body.content.trim();
+      if (staff) {
+        const { postStaffMessage } = await import('../../../../services/features/ticketService.js');
+        const vars = { ticket, staffTag: `<@${staff.id}>`, guildName: discordChannel.guild.name };
+        // Aucune mention : le texte vient du dashboard, il ne doit pinguer ni @everyone ni un rôle.
+        const messageId = await postStaffMessage({ channel: discordChannel, ticket, staff, content, vars, allowedMentions: { parse: [] }, profile: profile ?? undefined });
+        return send(c, {
+          success: true,
+          message: {
+            id: messageId,
+            author: {
+              id: staff.id,
+              username: profile?.name ?? staff.user.username,
+              displayName: profile?.name ?? staff.displayName,
+              avatar: profile?.avatarUrl ?? staff.displayAvatarURL(),
+              bot: false,
+            },
+            content,
+            createdAt: new Date().toISOString(),
+          },
+        });
+      }
+
+      // Hors du serveur (admin global) : pas de membre pour le webhook, le bot poste.
       const sent = await discordChannel.send({
-        content: `💬 **[Kotbo Dashboard - ${user.username}]** ${body.content}`.slice(0, 2000),
+        content: (profile ? content : `**${user.username}** · ${content}`).slice(0, 2000),
         allowedMentions: { parse: [] },
       });
-      // Envoyé sous le nom du bot : le suivi du tour de parole, qui ignore les
-      // bots, ne le compterait pas comme une réponse du staff.
       await prisma.ticket.update({
         where: { id: ticket.id },
         data: { lastStaffMessageAt: sent.createdAt, ...(ticket.firstResponseAt ? {} : { firstResponseAt: sent.createdAt, firstResponderId: user.userId }) },
       }).catch(() => null);
-      
+
       return send(c, {
         success: true,
         message: {

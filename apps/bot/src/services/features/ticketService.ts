@@ -1065,7 +1065,7 @@ async function buildStaffPanel(ticket: Ticket, member: GuildMember) {
  * son nom par webhook s'il l'a choisi, et tour de parole enregistre. Le suivi
  * des messages ignore bots et webhooks, comme pour la reponse du dashboard.
  */
-async function postStaffMessage(params: {
+export async function postStaffMessage(params: {
   channel: { send: (options: { content: string; allowedMentions?: MessageMentionOptions }) => Promise<{ id: string }> };
   ticket: Ticket;
   staff: GuildMember;
@@ -1073,14 +1073,21 @@ async function postStaffMessage(params: {
   content: string;
   vars: Parameters<typeof renderMacroContent>[1];
   allowedMentions?: MessageMentionOptions;
+  /** Profil d'equipe choisi : il remplace le nom et l'avatar du staff, et sa signature personnelle. */
+  profile?: { name: string; avatarUrl: string | null };
 }): Promise<string> {
   const settings = await getStaffSignature(params.ticket.guildId, params.staff.id);
-  const signature = settings.content ? renderMacroContent(settings.content, params.vars) : null;
+  const signature = settings.content && !params.profile ? renderMacroContent(settings.content, params.vars) : null;
+  const identity = params.profile
+    ? { username: params.profile.name, avatarURL: params.profile.avatarUrl ?? undefined }
+    : settings.sendAsMe
+      ? { username: params.staff.displayName, avatarURL: params.staff.displayAvatarURL() }
+      : null;
 
   let messageId = '';
   for (const part of withSignature(params.content, signature)) {
     const options = { content: part, allowedMentions: params.allowedMentions };
-    const viaWebhook = settings.sendAsMe ? await sendAsStaff(params.channel, params.staff, options) : null;
+    const viaWebhook = identity ? await sendAsStaff(params.channel, identity, options) : null;
     const sent = viaWebhook ?? await params.channel.send(options);
     messageId ||= sent.id;
   }
@@ -1101,7 +1108,7 @@ async function postStaffMessage(params: {
  */
 async function sendAsStaff(
   channel: unknown,
-  staff: GuildMember,
+  identity: { username: string; avatarURL?: string },
   options: { content: string; allowedMentions?: MessageMentionOptions },
 ): Promise<{ id: string } | null> {
   const target = channel as GuildTextBasedChannel;
@@ -1120,8 +1127,8 @@ async function sendAsStaff(
 
   return hook.send({
     ...options,
-    username: staff.displayName.slice(0, 80),
-    avatarURL: staff.displayAvatarURL(),
+    username: identity.username.slice(0, 80),
+    avatarURL: identity.avatarURL,
     ...(thread ? { threadId: thread.id } : {}),
   }).catch(() => null);
 }

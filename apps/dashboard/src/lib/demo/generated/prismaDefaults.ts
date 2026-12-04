@@ -3161,6 +3161,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "ticketWelcomeImage": null,
     "ticketWelcomeFooter": "Kotbo · Ticket ID: {ticket_id}",
     "ticketAllowOverclaim": true,
+    "ticketReplyProfiles": null,
     "ticketOverclaimPermission": "ANY",
     "ticketAutoClaimOnReply": false,
     "ticketInactivityEnabled": false,
@@ -5614,7 +5615,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "guildId": "",
     "userId": "",
     "content": "",
-    "sendAsMe": false,
+    "sendAsMe": true,
     "updatedAt": "__NOW__"
   },
   "TicketWebMessage": {

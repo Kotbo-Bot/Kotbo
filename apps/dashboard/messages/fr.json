@@ -21093,5 +21093,12 @@
   "mcl_tab_show": "Afficher l'onglet {name}",
   "mcl_tab_up": "Monter l'onglet {name}",
   "mcl_tab_down": "Descendre l'onglet {name}",
-  "mcl_rule_delete": "Supprimer la règle"
+  "mcl_rule_delete": "Supprimer la règle",
+  "tickets_reply_as": "Répondre en tant que",
+  "tickets_reply_as_me": "À mon nom",
+  "tickets_reply_profiles": "Profils d'équipe",
+  "tickets_reply_profiles_hint": "Un nom et un avatar communs (ex. « Pôle Communication ») que le staff peut choisir en répondant depuis le dashboard. Sinon, les réponses partent à son nom et avec son avatar.",
+  "tickets_reply_profile_name_ph": "Pôle Communication",
+  "tickets_reply_profile_remove": "Retirer ce profil",
+  "tickets_reply_profile_add": "Ajouter un profil"
 }
