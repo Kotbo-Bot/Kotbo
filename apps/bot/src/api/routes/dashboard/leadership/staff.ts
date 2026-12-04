@@ -76,6 +76,7 @@ import {
 } from '../../../../services/staff/staffManagementService.js';
 import * as altAccountService from '../../../../services/moderation/altAccountService.js';
 import { canViewFeatureSection } from '../featureGate.js';
+import { poleScopeDenial } from '../../../../services/staff/poleScope.js';
 import { type OverwriteResolvable, Client, ChannelType, PermissionFlagsBits, EmbedBuilder, TextChannel } from 'discord.js';
 
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../../hono/dashboard/kit.js';
@@ -141,6 +142,17 @@ export function createStaffRouter(client: Client) {
             ? 'Accès administrateur ou permission de suppression requise'
             : 'Accès administrateur ou permission de configuration requise',
         }, 403);
+      }
+
+      if (access.level !== 'admin' && section !== 'resignations') {
+        // Le corps reste lisible par la route : Hono le garde en cache.
+        const parsed: unknown = await c.req.text().then((raw) => JSON.parse(raw)).catch(() => null);
+        const denial = await poleScopeDenial(c.req.param('guildId')!, c.var.dashboardUser.userId, {
+          method,
+          path: c.req.path.split('/staff/')[1]?.split('/') ?? [],
+          body: parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {},
+        });
+        if (denial) return send(c, { error: denial, code: 'pole_scope' }, 403);
       }
     }
     await next();

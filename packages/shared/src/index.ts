@@ -27,6 +27,7 @@ export * from './seasonalEvents/policy.js';
 export * from './economy/rewards.js';
 export * from './pagination/timeCursor.js';
 export * from './birthdays/config.js';
+export * from './staffPoleScope.js';
 export * from './reputation/config.js';
 export * from './reputation/tiers.js';
 export * from './seasons/config.js';
