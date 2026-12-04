@@ -21185,5 +21185,8 @@
   "tk_look_color_own": "Pick a color",
   "tk_look_color_reset": "Use the server's",
   "tk_profile_name_label": "Profile name",
-  "tk_profile_avatar_label": "Avatar URL"
+  "tk_profile_avatar_label": "Avatar URL",
+  "sx_no_pole": "No team",
+  "sx_view_by_pole": "Group by team",
+  "sx_view_flat": "Single list"
 }

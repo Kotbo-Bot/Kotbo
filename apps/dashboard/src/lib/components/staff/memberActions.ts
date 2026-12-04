@@ -10,6 +10,7 @@ import { m } from '../../i18n';
  */
 export function memberMenuItems(member: StaffMember): MenuItem[] {
   const items: MenuItem[] = [];
+  if (!staff.canActOn(member)) return items;
 
   if (staff.canModerate) {
     items.push({

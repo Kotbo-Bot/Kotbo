@@ -35,7 +35,7 @@ import {
 import { canAttach, siblingOrder, type HierarchySchema, type OrgMember, type OrgSection, type SchemaHierarchy } from './orgChartModel';
 import type { StaffMember, StaffRole, StaffHierarchy } from '../../types';
 import { m } from '../../i18n';
-import { errorMessage } from '@kotbo/shared';
+import { errorMessage, isInPoleScope, managedPoleIds } from '@kotbo/shared';
 
 export type StaffTab = 'members' | 'roles' | 'organigramme' | 'warnings' | 'blacklist' | 'polls' | 'leadership' | 'permissions';
 export const STAFF_TABS: StaffTab[] = ['members', 'roles', 'organigramme', 'warnings', 'blacklist', 'polls', 'leadership', 'permissions'];
@@ -200,6 +200,19 @@ class StaffStore {
     return this.isAdmin || !!this.rolesAccess.canConfigure;
   }
 
+  /** Pôles dont la personne connectée est responsable, sous-pôles compris ; `null` : pas de cloisonnement. */
+  get poleScope(): Set<string> | null {
+    return this.isAdmin ? null : managedPoleIds(this.hierarchies, authStore.user?.id);
+  }
+  polesOf(member: StaffMember): string[] {
+    const gradePole = this.roleByName(member.grade)?.hierarchyId;
+    return [...(member.hierarchyGrades ?? []).map((entry) => entry.hierarchyId), ...(gradePole ? [gradePole] : [])];
+  }
+  /** L'API refuse la même chose : ici on évite seulement de proposer ce qui échouerait. */
+  canActOn(member: StaffMember): boolean {
+    return isInPoleScope(this.poleScope, this.polesOf(member));
+  }
+
   // ── Vues derivees ───────────────────────────────────────
 
   /** Grades du plus haut au plus bas : l'ordre qui sert a promouvoir et retrograder. */
@@ -271,14 +284,20 @@ class StaffStore {
     return hierarchyId ? this.rolesInHierarchy(hierarchyId) : this.orderedRoles;
   }
 
+  private canMoveTo(member: StaffMember, role: StaffRole | undefined): boolean {
+    return !!role && this.canActOn(member) && isInPoleScope(this.poleScope, [role.hierarchyId]);
+  }
+
   canPromote(member: StaffMember): boolean {
-    return this.gradeLadder(member).findIndex((role) => role.name === member.grade) > 0;
+    const ladder = this.gradeLadder(member);
+    const index = ladder.findIndex((role) => role.name === member.grade);
+    return index > 0 && this.canMoveTo(member, ladder[index - 1]);
   }
 
   canDemote(member: StaffMember): boolean {
     const ladder = this.gradeLadder(member);
     const index = ladder.findIndex((role) => role.name === member.grade);
-    return index !== -1 && index < ladder.length - 1;
+    return index !== -1 && this.canMoveTo(member, ladder[index + 1]);
   }
 
   metricFor(userId: string): LeadershipMetric | undefined {

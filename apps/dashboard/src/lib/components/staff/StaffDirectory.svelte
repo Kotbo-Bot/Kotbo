@@ -13,8 +13,9 @@
   import HierarchyIcon from './HierarchyIcon.svelte';
   import { staff, staffName } from './staffStore.svelte';
   import { memberMenuItems } from './memberActions';
+  import { NO_POLE, poleRows, type DirectoryRow } from './poleGroups';
   import { formatNumber, formatTenure, formatVoice, formatDate } from './format';
-  import type { StaffMember } from '../../types';
+  import type { StaffHierarchy, StaffMember } from '../../types';
   import { m } from '../../i18n';
 
   const { openCase }: { openCase?: (userId: string, name: string) => void } = $props();
@@ -71,6 +72,37 @@
     });
   });
 
+  const GROUPED_KEY = 'kotbo_staff_dir_grouped';
+  const COLLAPSED_KEY = 'kotbo_staff_dir_collapsed';
+  function readCollapsed(): string[] {
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+      return Array.isArray(value) ? value.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  let grouped = $state(localStorage.getItem(GROUPED_KEY) !== '0');
+  let collapsed = $state(readCollapsed());
+  const hasPoles = $derived(staff.orderedHierarchies.length > 0);
+
+  const rows = $derived.by((): DirectoryRow<StaffHierarchy, StaffMember>[] => {
+    if (!grouped || !hasPoles) return visible.map((member) => ({ kind: 'member', key: member.id, member, depth: 0 }));
+    // Une recherche ouvre tout : un résultat replié passerait pour absent.
+    const closed = new Set(query.trim() ? [] : collapsed);
+    return poleRows(staff.orderedHierarchies, visible, (member) => staff.polesOf(member), closed);
+  });
+
+  function toggleGrouped() {
+    grouped = !grouped;
+    localStorage.setItem(GROUPED_KEY, grouped ? '1' : '0');
+  }
+
+  function togglePole(id: string) {
+    collapsed = collapsed.includes(id) ? collapsed.filter((entry) => entry !== id) : [...collapsed, id];
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
+  }
+
   /** Un clic ouvre le dossier membre, la meme fenetre que sur les autres pages. */
   function open(member: StaffMember) {
     openCase?.(member.userId, staffName(member));
@@ -115,7 +147,7 @@
 
 {#snippet quickActions(member: StaffMember, compact = false)}
   <div class="flex items-center justify-end gap-0.5">
-    {#if staff.canManageSettings}
+    {#if staff.canManageSettings && staff.canActOn(member)}
       <!-- Toujours visibles : monter ou descendre quelqu'un est l'action la plus
            courante de l'annuaire. Le clic ne doit pas ouvrir la fiche. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -143,12 +175,29 @@
         />
       </span>
     {/if}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <span onclick={(e) => e.stopPropagation()}>
-      <Menu label={m.sx_member_menu({ name: staffName(member) })} items={menuFor(member)} />
-    </span>
+    {#if menuFor(member).length}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <span onclick={(e) => e.stopPropagation()}>
+        <Menu label={m.sx_member_menu({ name: staffName(member) })} items={menuFor(member)} />
+      </span>
+    {/if}
   </div>
+{/snippet}
+
+{#snippet poleToggle(row: Extract<DirectoryRow<StaffHierarchy, StaffMember>, { kind: 'pole' }>)}
+  <button
+    type="button"
+    class="flex w-full items-center gap-2 px-4 py-2 text-left"
+    style="padding-left: {1 + row.depth * 1.25}rem;"
+    aria-expanded={!row.collapsed}
+    onclick={() => togglePole(row.poleId)}
+  >
+    <Papicon icon={row.collapsed ? 'chevron-right' : 'chevron-down'} size={14} />
+    {#if row.pole}<HierarchyIcon icon={row.pole.icon} color={row.pole.color} size={22} />{/if}
+    <span class="truncate text-sm font-semibold text-on-surface">{row.poleId === NO_POLE ? m.sx_no_pole() : row.pole?.name}</span>
+    <span class="text-xs tabular-nums text-on-surface-variant">{row.count}</span>
+  </button>
 {/snippet}
 
 <div class="space-y-4">
@@ -168,6 +217,11 @@
     </div>
     <FilterPills label={m.sx_filter_label()} options={filterOptions} value={filter} onchange={(v) => (filter = v)} />
     <div class="flex flex-wrap items-center gap-2 lg:ml-auto">
+      {#if hasPoles}
+        <Button variant="secondary" icon="git-branch" onclick={toggleGrouped}>
+          {grouped ? m.sx_view_flat() : m.sx_view_by_pole()}
+        </Button>
+      {/if}
       <select class="input h-9 py-0 pr-8 text-sm" style="width: auto;" aria-label={m.sx_sort_label()} bind:value={sort}>
         <option value="grade">{m.sx_sort_by({ what: m.sx_sort_grade() })}</option>
         <option value="name">{m.sx_sort_by({ what: m.sx_sort_name() })}</option>
@@ -224,7 +278,11 @@
           </tr>
         </thead>
         <tbody>
-          {#each visible as member (member.id)}
+          {#each rows as row (row.key)}
+            {#if row.kind === 'pole'}
+              <tr class="staff-pole"><td colspan="7">{@render poleToggle(row)}</td></tr>
+            {:else}
+            {@const member = row.member}
             <tr
               class="staff-row"
               class:staff-row--suspended={!!member.suspendedAt}
@@ -268,6 +326,7 @@
               </td>
               <td class="whitespace-nowrap text-right">{@render quickActions(member)}</td>
             </tr>
+            {/if}
           {/each}
         </tbody>
       </table>
@@ -278,7 +337,11 @@
 
     <!-- Liste (mobile) -->
     <ul class="section-card divide-y divide-outline-variant overflow-hidden md:hidden">
-      {#each visible as member (member.id)}
+      {#each rows as row (row.key)}
+        {#if row.kind === 'pole'}
+          <li class="bg-surface-container">{@render poleToggle(row)}</li>
+        {:else}
+        {@const member = row.member}
         <li class="flex items-center gap-3 px-4 py-3">
           <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" onclick={() => open(member)} disabled={!openCase}>
             <StaffAvatar url={member.avatarUrl} name={staffName(member)} userId={member.userId} size={40} dimmed={!!member.suspendedAt} />
@@ -295,6 +358,7 @@
           </button>
           {@render quickActions(member, true)}
         </li>
+        {/if}
       {/each}
     </ul>
   {/if}
@@ -321,6 +385,10 @@
   }
   .staff-table tbody tr:last-child td {
     border-bottom: none;
+  }
+  .staff-table .staff-pole td {
+    padding: 0;
+    background: var(--surface-container);
   }
   .staff-row {
     cursor: pointer;

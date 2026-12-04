@@ -21189,5 +21189,8 @@
   "tk_look_color_own": "Choisir une couleur",
   "tk_look_color_reset": "Reprendre celle du serveur",
   "tk_profile_name_label": "Nom du profil",
-  "tk_profile_avatar_label": "Adresse de l’avatar"
+  "tk_profile_avatar_label": "Adresse de l’avatar",
+  "sx_no_pole": "Sans pôle",
+  "sx_view_by_pole": "Grouper par pôle",
+  "sx_view_flat": "Liste unique"
 }

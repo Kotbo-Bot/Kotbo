@@ -141,11 +141,13 @@
         </dl>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        {#if staff.canManageSettings}
+        {#if staff.canManageSettings && staff.canActOn(member)}
           <Button size="sm" icon="chevrons-down" disabled={!staff.canDemote(member)} disabledReason={m.sm_toast_grade_min()} onclick={() => staff.shiftGrade(member, 'down')}>{m.sm_title_demote()}</Button>
           <Button size="sm" variant="primary" icon="chevrons-up" disabled={!staff.canPromote(member)} disabledReason={m.sm_toast_grade_max()} onclick={() => staff.shiftGrade(member, 'up')}>{m.sm_title_promote()}</Button>
         {/if}
-        <Menu label={m.sx_member_menu({ name: staffName(member) })} items={memberMenuItems(member)} />
+        {#if memberMenuItems(member).length}
+          <Menu label={m.sx_member_menu({ name: staffName(member) })} items={memberMenuItems(member)} />
+        {/if}
       </div>
     </section>
 
