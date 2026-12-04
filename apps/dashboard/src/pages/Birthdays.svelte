@@ -50,7 +50,9 @@
    * État du formulaire : les textes s'y écrivent `''` plutôt que `null`, pour
    * se lier aux champs. `toSettings` les rend au format de l'API.
    */
-  type BirthdayForm = Omit<BirthdaySettings, 'message' | 'groupMessage' | 'imageUrl' | 'embedColor' | 'channelId' | 'roleId' | 'reminderChannelId' | 'calendarChannelId'> & {
+  type BirthdayForm = Omit<BirthdaySettings, 'message' | 'groupMessage' | 'imageUrl' | 'embedColor' | 'channelId' | 'roleId' | 'reminderChannelId' | 'calendarChannelId' | 'giftRoleId' | 'giftItemId'> & {
+    giftRoleId: string;
+    giftItemId: string;
     channelId: string;
     roleId: string;
     reminderChannelId: string;
@@ -66,6 +68,8 @@
       ...source,
       channelId: source.channelId ?? '',
       roleId: source.roleId ?? '',
+      giftRoleId: source.giftRoleId ?? '',
+      giftItemId: source.giftItemId ?? '',
       reminderChannelId: source.reminderChannelId ?? '',
       calendarChannelId: source.calendarChannelId ?? '',
       message: source.message ?? '',
@@ -94,6 +98,9 @@
       calendarChannelId: form.calendarChannelId || null,
       giftCoins: gift(form.giftCoins),
       giftXp: gift(form.giftXp),
+      giftRoleId: form.giftRoleId || null,
+      giftItemId: form.giftItemId || null,
+      memberGifts: form.memberGifts,
     };
   }
 
@@ -131,7 +138,7 @@
   /** Champs réglés par chaque onglet, pour signaler celui qui a changé. */
   const TAB_FIELDS: Record<Exclude<Tab, 'overview'>, Array<keyof BirthdaySettings>> = {
     announcement: ['channelId', 'announceHour', 'message', 'extraMessages', 'groupMessage', 'embedEnabled', 'embedColor', 'imageUrl', 'wishButton'],
-    rewards: ['roleId', 'giftCoins', 'giftXp'],
+    rewards: ['roleId', 'giftCoins', 'giftXp', 'giftRoleId', 'giftItemId', 'memberGifts'],
     members: ['calendarChannelId', 'reminderChannelId'],
   };
 
@@ -699,6 +706,35 @@
                   <input {id} aria-describedby={describedBy} class="input max-w-40" type="number" min="0" max={BIRTHDAY_GIFT_MAX} step="1" bind:value={form.giftXp} disabled={!canManageSettings} />
                 {/snippet}
               </Field>
+              <Field id="bdy-gift-role" label={m.bdy_gift_role_label()} hint={m.bdy_gift_role_hint()}>
+                {#snippet children(id, describedBy)}
+                  <SearchableSelect {describedBy}
+                    {id}
+                    bind:value={form.giftRoleId}
+                    options={[{ id: '', name: m.bdy_role_none() }, ...assignableRoles.map((role: { id: string; name: string }) => ({ id: role.id, name: `@${role.name}` }))]}
+                    placeholder={m.bdy_role_placeholder()}
+                    disabled={!canManageSettings}
+                  />
+                {/snippet}
+              </Field>
+              <Field id="bdy-gift-item" label={m.bdy_gift_item_label()} hint={m.bdy_gift_item_hint()}>
+                {#snippet children(id, describedBy)}
+                  <SearchableSelect {describedBy}
+                    {id}
+                    bind:value={form.giftItemId}
+                    options={[{ id: '', name: m.bdy_gift_item_none() }, ...(data?.giftItems ?? []).map((item) => ({ id: item.id, name: `${item.emoji} ${item.name}` }))]}
+                    placeholder={m.bdy_gift_item_none()}
+                    disabled={!canManageSettings}
+                  />
+                {/snippet}
+              </Field>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <p class="text-sm font-medium text-on-surface">{m.bdy_member_gifts_label()}</p>
+                <p class="text-xs text-on-surface-variant">{m.bdy_member_gifts_hint()}</p>
+              </div>
+              <ToggleSwitch checked={form.memberGifts} disabled={!canManageSettings} ariaLabel={m.bdy_member_gifts_label()} onToggle={(value) => (form.memberGifts = value)} />
             </div>
           </section>
         </div>

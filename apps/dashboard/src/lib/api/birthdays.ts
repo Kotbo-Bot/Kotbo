@@ -31,6 +31,8 @@ export interface BirthdaysData {
   memberCount: number | null;
   stats: BirthdayStats;
   upcoming: UpcomingBirthday[];
+  /** Objets de boutique offrables le jour J. */
+  giftItems: Array<{ id: string; name: string; emoji: string }>;
 }
 
 export async function fetchBirthdaysData(guildId = authStore.selectedGuildId): Promise<BirthdaysData | null> {

@@ -21175,5 +21175,12 @@
   "me_bday_month_ph": "Mois",
   "me_bday_calendar": "Apparaître dans le calendrier du serveur",
   "me_bday_remove": "Effacer",
-  "me_bday_removed": "Date effacée"
+  "me_bday_removed": "Date effacée",
+  "bdy_gift_role_label": "Rôle offert",
+  "bdy_gift_role_hint": "Donné le jour J et gardé ensuite.",
+  "bdy_gift_item_label": "Objet offert",
+  "bdy_gift_item_hint": "Un exemplaire d'un objet de la boutique. Demande le module Économie.",
+  "bdy_gift_item_none": "Aucun objet",
+  "bdy_member_gifts_label": "Cadeaux entre membres",
+  "bdy_member_gifts_hint": "Un bouton sous l'annonce permet d'offrir ses propres pièces. Demande le module Économie."
 }

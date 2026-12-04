@@ -596,6 +596,7 @@ export function registerCommunityRoutes(): void {
     return {
       config: { ...birthdayConfig },
       roleManageable: null,
+      giftItems: [{ id: 'demo-cake', name: 'Gâteau', emoji: '🎂' }],
       total: 37,
       memberCount: 412,
       stats: { signups: months.map((month, i) => ({ month, count: [3, 5, 4, 9, 7, 9][i] })), visible: 21 },

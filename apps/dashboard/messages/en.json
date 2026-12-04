@@ -21171,5 +21171,12 @@
   "me_bday_month_ph": "Month",
   "me_bday_calendar": "Show me in the server calendar",
   "me_bday_remove": "Erase",
-  "me_bday_removed": "Date erased"
+  "me_bday_removed": "Date erased",
+  "bdy_gift_role_label": "Gift role",
+  "bdy_gift_role_hint": "Given on the day and kept afterwards.",
+  "bdy_gift_item_label": "Gift item",
+  "bdy_gift_item_hint": "One copy of a shop item. Requires the Economy module.",
+  "bdy_gift_item_none": "No item",
+  "bdy_member_gifts_label": "Member gifts",
+  "bdy_member_gifts_hint": "A button under the announcement lets members give their own coins. Requires the Economy module."
 }
