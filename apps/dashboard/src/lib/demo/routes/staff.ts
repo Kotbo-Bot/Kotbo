@@ -6,6 +6,7 @@
  * types `StaffRole`, `StaffHierarchy` du dashboard.
  */
 import { route } from '../backend';
+import { collection } from '../crud';
 import { demoDb, demoId } from '../db';
 import { memberDay } from '../activity';
 import { ME, ROLES, ago, DAY, personById, personByName, role } from '../fixtures';
@@ -17,6 +18,14 @@ const CONFIG_KEY = 'staff/config';
 const HIERARCHIES_KEY = 'staff/hierarchies';
 const WARNINGS_KEY = 'staff/warnings';
 const POLLS_KEY = 'staff/polls';
+const CLEARANCE_LEVELS_KEY = 'staff/clearance-levels';
+
+type ClearanceLevelRow = { id: string; guildId: string; name: string; color: string | null; rank: number; createdAt: string; updatedAt: string };
+
+function clearanceLevelsSeed(): ClearanceLevelRow[] {
+  const now = new Date().toISOString();
+  return [1, 2, 3, 4, 5].map((n) => ({ id: `clr-${n}`, guildId: DEMO_GUILD_ID, name: `N${n}`, color: null, rank: n, createdAt: now, updatedAt: now }));
+}
 
 type StaffRoleRow = {
   id: string;
@@ -31,6 +40,7 @@ type StaffRoleRow = {
   updatedAt: string;
   hierarchyId: string | null;
   isResponsable: boolean;
+  clearanceLevelId?: string | null;
 };
 
 const staffRole = (n: number, name: string, level: number, hierarchyId: string, isResponsable = false): StaffRoleRow => ({
@@ -230,6 +240,7 @@ export function registerStaffRoutes(): void {
       updatedAt: new Date().toISOString(),
       hierarchyId: body?.hierarchyId ?? null,
       isResponsable: !!body?.isResponsable,
+      clearanceLevelId: body?.clearanceLevelId ?? null,
     };
     demoDb.update(ROLES_KEY, rolesSeed, (list) => [...list, created]);
     return { success: true, role: created };
@@ -350,4 +361,28 @@ export function registerStaffRoutes(): void {
   });
 
   route('GET', '/api/dashboard/guilds/:id/leadership', () => ({ metrics: leadership() }));
+
+  // Habilitations : les cinq niveaux que reçoit un serveur à la mise en place.
+  const clearanceLevels = collection<ClearanceLevelRow>({
+    path: '/staff/clearance-levels',
+    key: CLEARANCE_LEVELS_KEY,
+    seed: clearanceLevelsSeed,
+    listKey: 'levels',
+    itemKey: 'level',
+    update: ['PATCH'],
+    noGetOne: true,
+    create: (body) => ({
+      guildId: DEMO_GUILD_ID,
+      name: String(body.name ?? ''),
+      color: typeof body.color === 'string' && body.color ? body.color : null,
+      rank: typeof body.rank === 'number' ? body.rank : Math.max(0, ...clearanceLevels.all().map((l) => l.rank)) + 1,
+    }),
+  });
+  route('PATCH', `${base}/:staffUserId/clearances`, ({ params, body }) => ({
+    member: {
+      userId: params.staffUserId,
+      generalClearanceId: body?.generalClearanceId ?? null,
+      poleClearances: body?.poleClearances ?? {},
+    },
+  }));
 }

@@ -1941,6 +1941,7 @@ export const updateStaffRole = async (
     hierarchyId?: string | null;
     isResponsable?: boolean;
     sortOrder?: number;
+    clearanceLevelId?: string | null;
   }
 ) => {
   const role = await prisma.staffRole.findFirst({

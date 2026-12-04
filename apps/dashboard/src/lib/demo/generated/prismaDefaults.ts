@@ -5111,12 +5111,21 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "displayName": null,
     "avatarUrl": null,
     "isTutor": false,
-    "generalClearance": 0,
+    "generalClearanceId": null,
     "poleClearances": {},
     "icalTokenVersion": 0,
     "suspendedAt": null,
     "suspendedReason": null,
     "suspendedById": null,
+    "createdAt": "__NOW__",
+    "updatedAt": "__NOW__"
+  },
+  "StaffClearanceLevel": {
+    "id": "",
+    "guildId": "",
+    "name": "",
+    "color": null,
+    "rank": 0,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -5131,6 +5140,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "enabled": true,
     "hierarchyId": null,
     "isResponsable": false,
+    "clearanceLevelId": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },

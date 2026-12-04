@@ -13,6 +13,8 @@
   import { Button, Field, Menu } from '../ui';
   import StaffAvatar from './StaffAvatar.svelte';
   import HierarchyIcon from './HierarchyIcon.svelte';
+  import StaffClearanceLevels from './StaffClearanceLevels.svelte';
+  import { clearanceLevels } from './clearanceLevels.svelte';
   import { staff, staffName } from './staffStore.svelte';
   import { applyStaffSeparators } from '../../api';
   import { STAFF_SEPARATOR_STYLE_KEYS, staffSeparatorName } from '@kotbo/shared';
@@ -58,7 +60,13 @@
   let rLevel = $state(100);
   let rColor = $state('');
   let rChief = $state(false);
+  let rClearance = $state('');
   let savingRole = $state(false);
+
+  // La liste des niveaux sert au choix de l'habilitation d'un grade.
+  $effect(() => {
+    if (roleModal && staff.guildId) void clearanceLevels.load(staff.guildId);
+  });
 
   function openCreateRole(hierarchyId = '') {
     editing = null;
@@ -69,6 +77,7 @@
     rLevel = siblings.length ? Math.max(1, (siblings.at(-1)?.level ?? 20) - 10) : 100;
     rColor = '';
     rChief = false;
+    rClearance = '';
     roleModal = 'create';
   }
 
@@ -80,6 +89,7 @@
     rLevel = role.level;
     rColor = role.color || '';
     rChief = !!role.isResponsable;
+    rClearance = role.clearanceLevelId ?? '';
     roleModal = 'edit';
   }
 
@@ -103,8 +113,9 @@
           discordRoleId: rDiscord || null,
           hierarchyId: rHierarchy || null,
           isResponsable: rChief,
+          clearanceLevelId: rClearance || null,
         })
-      : await staff.createRole({ query: rName, discordRoleId: rDiscord ?? '', hierarchyId: rHierarchy, isResponsable: rChief, level: rLevel });
+      : await staff.createRole({ query: rName, discordRoleId: rDiscord ?? '', hierarchyId: rHierarchy, isResponsable: rChief, level: rLevel, clearanceLevelId: rClearance || null });
     savingRole = false;
     if (ok) roleModal = null;
   }
@@ -312,6 +323,7 @@
     {#if canEdit}
       <div class="flex items-center gap-2">
         <Button icon="refresh-cw" loading={realigning} onclick={realignSeparators}>{m.sx_sep_apply()}</Button>
+        <StaffClearanceLevels />
         <Button icon="layers" onclick={() => openHierarchy(null)}>{m.sm_btn_new_hierarchy()}</Button>
         <Button variant="primary" icon="plus" onclick={() => openCreateRole('')}>{m.sm_btn_new_role()}</Button>
       </div>
@@ -501,6 +513,16 @@
         {/snippet}
       </Field>
     </div>
+    {#if clearanceLevels.levels.length > 0}
+      <Field label={m.sx_clr_role_label()} hint={m.sx_clr_role_hint()}>
+        {#snippet children(id, describedBy)}
+          <select {id} aria-describedby={describedBy} class="input" bind:value={rClearance}>
+            <option value="">{m.sx_clr_none()}</option>
+            {#each clearanceLevels.levels as level (level.id)}<option value={level.id}>{level.name}</option>{/each}
+          </select>
+        {/snippet}
+      </Field>
+    {/if}
     {#if roleModal === 'edit'}
       <Field label={m.sm_field_color_hex_optional()}>
         {#snippet children(id)}

@@ -39,9 +39,11 @@ model StaffMember {
 
   isTutor Boolean @default(false)
 
-  // Habilitations à deux niveaux (général 0..5 + par pôle)
-  generalClearance Int  @default(0)
-  poleClearances   Json @default("{}")
+  // Habilitations, purement informatives : un niveau général et un par pôle,
+  // pris dans le catalogue du serveur. `poleClearances` : { hierarchyId: levelId }.
+  generalClearanceId String?
+  generalClearance   StaffClearanceLevel? @relation("StaffGeneralClearance", fields: [generalClearanceId], references: [id], onDelete: SetNull)
+  poleClearances     Json @default("{}")
 
   // Version du lien d'abonnement iCal : l'incrémenter révoque les liens déjà distribués.
   icalTokenVersion Int @default(0)
@@ -62,6 +64,27 @@ model StaffMember {
 }
 
 
+/// Niveau d'habilitation défini par le serveur (« N3 », « Confidentiel »...).
+/// Informatif : aucun accès n'en dépend. Plus `rank` est grand, plus le niveau est élevé.
+model StaffClearanceLevel {
+  id      String  @id @default(cuid())
+  guildId String
+  name    String
+  color   String?
+  rank    Int     @default(0)
+
+  guild          Guild         @relation("GuildStaffClearanceLevels", fields: [guildId], references: [id], onDelete: Cascade)
+  generalHolders StaffMember[] @relation("StaffGeneralClearance")
+  roles          StaffRole[]   @relation("StaffRoleClearance")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, name])
+  @@index([guildId, rank])
+  @@map("staff_clearance_levels")
+}
+
 model StaffRole {
   id String @id @default(cuid())
 
@@ -74,6 +97,9 @@ model StaffRole {
   enabled Boolean @default(true)
   hierarchyId String? // null = hiérarchie par défaut (rétrocompat)
   isResponsable Boolean @default(false) // Ce rôle est au sommet de sa hiérarchie
+  /// Habilitation que ce grade donne à qui le porte, dans sa hiérarchie (informatif).
+  clearanceLevelId String?
+  clearanceLevel   StaffClearanceLevel? @relation("StaffRoleClearance", fields: [clearanceLevelId], references: [id], onDelete: SetNull)
 
   guild Guild @relation("GuildStaffRoles", fields: [guildId], references: [id], onDelete: Cascade)
   hierarchy StaffHierarchy? @relation("HierarchyRoles", fields: [hierarchyId], references: [id], onDelete: SetNull)

@@ -13,6 +13,8 @@
   import { memberMenuItems } from './memberActions';
   import { formatDate, formatNumber, formatRelative, formatTenure, formatVoice, weekTrend } from './format';
   import { dashboardFetch } from '../../api';
+  import { clearanceLevels } from './clearanceLevels.svelte';
+  import { clearanceRows, inheritedClearances } from './clearanceInheritance';
   import { toast } from '../../stores/toast.svelte';
   import { m } from '../../i18n';
 
@@ -61,34 +63,54 @@
     if (staff.guildId) void staff.loadWarnings();
   });
 
-  type Clearances = { generalClearance?: number | null; poleClearances?: Record<string, number> | null };
-
+  // Habilitations, informatives : un niveau général et un par pôle, pris dans le catalogue.
   let savingClearances = $state(false);
-  let generalClearance = $state(0);
-  let poleClearances = $state<Record<string, number>>({});
+  let generalClearanceId = $state('');
+  let poleClearances = $state<Record<string, string>>({});
+  // Ce que les grades du membre lui donnent ; un niveau choisi sur la fiche le remplace.
+  const inherited = $derived(member ? inheritedClearances(member, staff.roles, clearanceLevels.levels) : { general: null, poles: {} });
+  // Un niveau supprimé depuis le chargement de la fiche ne compte plus.
+  const knownPoleClearances = $derived(
+    Object.fromEntries(Object.entries(poleClearances).filter(([, levelId]) => clearanceLevels.byId(levelId))),
+  );
+  // Seuls les pôles où le membre a un niveau sont listés ; les autres s'ajoutent à la demande.
+  const poleRows = $derived(clearanceRows(staff.orderedHierarchies, inherited.poles, knownPoleClearances));
+  let addPole = $state('');
+  let addLevel = $state('');
+
+  function addAccess() {
+    if (!addPole || !addLevel) return;
+    poleClearances = { ...poleClearances, [addPole]: addLevel };
+    addPole = '';
+    addLevel = '';
+  }
+
+  $effect(() => {
+    if (staff.guildId) void clearanceLevels.load(staff.guildId);
+  });
 
   $effect(() => {
     if (member) {
-      const clearances: typeof member & Clearances = member;
-      generalClearance = Number(clearances.generalClearance ?? 0);
-      poleClearances = { ...(clearances.poleClearances ?? {}) };
+      generalClearanceId = member.generalClearanceId ?? '';
+      poleClearances = { ...(member.poleClearances ?? {}) };
     }
   });
 
   async function saveClearances() {
     if (!staff.canManageSettings || savingClearances) return;
     savingClearances = true;
+    // Un pôle remis à « Aucun » n'est pas envoyé : l'API ne garde que les niveaux posés.
+    const poles = { ...knownPoleClearances };
     try {
       const res = await dashboardFetch(`/staff/${userId}/clearances`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ generalClearance, poleClearances }),
+        body: JSON.stringify({ generalClearanceId: generalClearanceId || null, poleClearances: poles }),
       });
       if (!res.ok) throw new Error('clearances');
       if (member) {
-        const clearances: typeof member & Clearances = member;
-        clearances.generalClearance = generalClearance;
-        clearances.poleClearances = { ...poleClearances };
+        member.generalClearanceId = generalClearanceId || null;
+        member.poleClearances = poles;
       }
       toast.success(m.toast_clearances_saved());
     } catch {
@@ -177,38 +199,66 @@
 
         <section class="sc-card">
           <div class="flex items-center justify-between pr-3">
-            <h4 class="sc-title">Habilitations (Général & Pôle)</h4>
-            {#if staff.canManageSettings}
-              <Button size="sm" variant="ghost" loading={savingClearances} onclick={() => void saveClearances()}>Enregistrer</Button>
+            <h4 class="sc-title">{m.sx_clr_card_title()}</h4>
+            {#if staff.canManageSettings && clearanceLevels.levels.length > 0}
+              <Button size="sm" variant="ghost" loading={savingClearances} onclick={() => void saveClearances()}>{m.common_save()}</Button>
             {/if}
           </div>
-          <div class="px-4 pb-4 pt-1 space-y-3 text-sm">
-            <label class="flex items-center justify-between gap-3">
-              <span class="text-on-surface-variant">Niveau général</span>
-              <select class="input w-24 py-1 text-xs" bind:value={generalClearance} disabled={!staff.canManageSettings}>
-                {#each [0, 1, 2, 3, 4, 5] as lvl (lvl)}
-                  <option value={lvl}>N{lvl}</option>
-                {/each}
-              </select>
-            </label>
-            {#each staff.hierarchies as h (h.id)}
+          {#if clearanceLevels.levels.length === 0}
+            <p class="px-4 pb-4 pt-1 text-sm text-on-surface-variant">{m.sx_clr_no_levels()}</p>
+          {:else}
+            <div class="px-4 pb-4 pt-1 space-y-3 text-sm">
               <label class="flex items-center justify-between gap-3">
-                <span class="text-on-surface-variant truncate">{h.name}</span>
-                <select
-                  class="input w-24 py-1 text-xs"
-                  disabled={!staff.canManageSettings}
-                  value={poleClearances[h.id] ?? 0}
-                  onchange={(e) => {
-                    poleClearances = { ...poleClearances, [h.id]: Number(e.currentTarget.value) };
-                  }}
-                >
-                  {#each [0, 1, 2, 3, 4, 5] as lvl (lvl)}
-                    <option value={lvl}>N{lvl}</option>
+                <span class="text-on-surface-variant">{m.sx_clr_general()}</span>
+                <select class="input w-32 py-1 text-xs" bind:value={generalClearanceId} disabled={!staff.canManageSettings}>
+                  <option value="">{inherited.general ? m.sx_clr_inherited({ level: inherited.general.level.name, role: inherited.general.roleName }) : m.sx_clr_none()}</option>
+                  {#each clearanceLevels.levels as level (level.id)}
+                    <option value={level.id}>{level.name}</option>
                   {/each}
                 </select>
               </label>
-            {/each}
-          </div>
+              {#each poleRows.rows as row (row.hierarchy.id)}
+                {@const h = row.hierarchy}
+                <label class="flex items-center justify-between gap-3">
+                  <span class="min-w-0">
+                    <span class="block truncate text-on-surface-variant">{h.name}</span>
+                    <span class="block truncate text-2xs text-on-surface-variant/70">
+                      {row.source === 'manual' ? m.sx_clr_source_manual() : m.sx_clr_source_role({ role: row.inherited?.roleName ?? '' })}
+                    </span>
+                  </span>
+                  <select
+                    class="input w-32 py-1 text-xs"
+                    disabled={!staff.canManageSettings}
+                    value={knownPoleClearances[h.id] ?? ''}
+                    onchange={(e) => {
+                      poleClearances = { ...poleClearances, [h.id]: e.currentTarget.value };
+                    }}
+                  >
+                    <option value="">{row.inherited ? m.sx_clr_inherited({ level: row.inherited.level.name, role: row.inherited.roleName }) : m.sx_clr_none()}</option>
+                    {#each clearanceLevels.levels as level (level.id)}
+                      <option value={level.id}>{level.name}</option>
+                    {/each}
+                  </select>
+                </label>
+              {:else}
+                <p class="text-xs text-on-surface-variant">{m.sx_clr_no_poles()}</p>
+              {/each}
+              {#if staff.canManageSettings && poleRows.addable.length > 0}
+                <div class="flex flex-wrap items-center gap-2 border-t border-outline-variant/40 pt-3">
+                  <select class="input min-w-0 flex-1 py-1 text-xs" aria-label={m.sx_clr_pick_pole()} bind:value={addPole}>
+                    <option value="">{m.sx_clr_pick_pole()}</option>
+                    {#each poleRows.addable as h (h.id)}<option value={h.id}>{h.name}</option>{/each}
+                  </select>
+                  <select class="input w-28 py-1 text-xs" aria-label={m.sx_clr_pick_level()} bind:value={addLevel}>
+                    <option value="">{m.sx_clr_pick_level()}</option>
+                    {#each clearanceLevels.levels as level (level.id)}<option value={level.id}>{level.name}</option>{/each}
+                  </select>
+                  <Button size="sm" icon="plus" disabled={!addPole || !addLevel} onclick={addAccess}>{m.sx_clr_add_access()}</Button>
+                </div>
+              {/if}
+              <p class="text-xs text-on-surface-variant">{m.sx_clr_override_hint()}</p>
+            </div>
+          {/if}
         </section>
       </div>
 
