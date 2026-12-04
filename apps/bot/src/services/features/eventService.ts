@@ -22,6 +22,9 @@ import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { resolveTextMentions } from '../../utils/mentions.js';
 
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
+import { isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
+import type { Prisma } from '@prisma/client';
+import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
 export type EventQuizConfig = {
   themeColor?: string;
 };
@@ -70,7 +73,11 @@ export async function getEvent(eventId: string) {
   });
 }
 
-export async function createEvent(guildId: string, data: { title: string; description?: string; type: 'QUIZ' | 'CTF'; channelId?: string }) {
+export async function createEvent(guildId: string, data: { title: string; description?: string; type: 'QUIZ' | 'CTF' | 'ADVENT' | 'EGG_HUNT'; channelId?: string; config?: unknown }) {
+  // Un saisonnier naît avec ses réglages par défaut (décembre, ou Pâques qui vient).
+  const config = data.type === 'ADVENT' ? normalizeAdventConfig(data.config)
+    : data.type === 'EGG_HUNT' ? normalizeEggHuntConfig(data.config)
+      : undefined;
   return prisma.event.create({
     data: {
       guildId,
@@ -78,6 +85,7 @@ export async function createEvent(guildId: string, data: { title: string; descri
       description: data.description,
       type: data.type,
       channelId: data.channelId,
+      config: config as Prisma.InputJsonValue | undefined,
     },
   });
 }
@@ -93,6 +101,7 @@ export async function publishEvent(client: Client, eventId: string) {
   if (event.type === 'CUSTOM' || event.type === 'TOURNAMENT') {
     return publishCustomEventAnnouncement(client, eventId);
   }
+  if (isSeasonalEventType(event.type)) return publishSeasonalEvent(client, eventId);
 
   if (!event.channelId) throw new Error('Salon introuvable');
 
@@ -559,6 +568,7 @@ export async function finishEvent(client: Client, eventId: string) {
     },
   });
 
+  if (isSeasonalEventType(event?.type)) return finishSeasonalEvent(client, eventId);
   if (event?.type === 'TOURNAMENT') {
     const { finishTournament } = await import('./tournament/tournamentService.js');
     return finishTournament(client, eventId);
@@ -796,8 +806,9 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
 export async function deleteEvent(client: Client, eventId: string) {
   const event = await prisma.event.findUnique({
     where: { id: eventId },
-    select: { channelId: true, messageId: true }
+    select: { channelId: true, messageId: true, type: true }
   });
+  if (event?.type === 'EGG_HUNT') await closeOpenEggs(client, eventId).catch((err: unknown) => logger.error('EventsService', 'Œufs non retirés:', err));
 
   if (event && event.channelId && event.messageId) {
     try {

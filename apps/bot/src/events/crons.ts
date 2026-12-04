@@ -268,6 +268,11 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runDropCycle } = await import('../services/features/dropService.js');
       await runDropCycle(client);
     },
+    'seasonal-events-cycle': async () => {
+      logger.debug('Cron', 'Cycle des événements saisonniers (œufs, clôtures)...');
+      const { runSeasonalCycle } = await import('../services/features/seasonalEventService.js');
+      await runSeasonalCycle(client);
+    },
     'campaign-cycle': async () => {
       logger.debug('Cron', 'Cycle des campagnes (étapes dues, mesures)...');
       const { runCampaignCycle } = await import('../services/features/campaignService.js');
@@ -650,6 +655,14 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runDropCycle } = await import('../services/features/dropService.js');
       await runDropCycle(client);
     }, 1000);
+  });
+
+  // 🥚 Événements saisonniers : toutes les minutes (œuf suivant, œufs envolés, fin automatique)
+  cron.schedule('* * * * *', async () => {
+    await runCronJob('seasonal-events-cycle', async () => {
+      const { runSeasonalCycle } = await import('../services/features/seasonalEventService.js');
+      await runSeasonalCycle(client);
+    });
   });
 
   // ⚔️ Raid hebdomadaire: Toutes les minutes (ouverture, barre de progression, clôture)

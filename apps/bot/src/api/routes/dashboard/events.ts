@@ -32,6 +32,7 @@ import {
 } from '../../../services/features/tournament/tournamentService.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
 import { isGuildChannel } from '../../../utils/panelMessage.js';
+import { normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
 
 /** Un salon fourni doit appartenir au serveur de la requête (la garde d'événement ne vérifie que l'événement). */
 async function hasForeignChannel(guildId: string, ...ids: unknown[]): Promise<boolean> {
@@ -138,8 +139,8 @@ export function createEventsRouter(client: Client) {
       if (body.type === 'CUSTOM' || body.type === 'TOURNAMENT') {
         event = await createCustomEvent(client, guildId, body as Parameters<typeof createCustomEvent>[2]);
       } else {
-        if (body.type !== 'QUIZ' && body.type !== 'CTF') {
-          return send(c, { error: "Type d'événement invalide : attendu CUSTOM, TOURNAMENT, QUIZ ou CTF." }, 400);
+        if (body.type !== 'QUIZ' && body.type !== 'CTF' && body.type !== 'ADVENT' && body.type !== 'EGG_HUNT') {
+          return send(c, { error: "Type d'événement invalide : attendu CUSTOM, TOURNAMENT, QUIZ, CTF, ADVENT ou EGG_HUNT." }, 400);
         }
         event = await createEvent(guildId, body as Parameters<typeof createEvent>[1]);
       }
@@ -258,6 +259,14 @@ export function createEventsRouter(client: Client) {
       }
       const currentEvent = await prisma.event.findUnique({ where: { id: eventId } });
       const isLive = currentEvent?.status === 'ONGOING';
+      // Réglages saisonniers : normalisés comme le bot les relira, salons vérifiés sur ce serveur.
+      if (body.config !== undefined && (currentEvent?.type === 'ADVENT' || currentEvent?.type === 'EGG_HUNT')) {
+        const config = currentEvent.type === 'ADVENT' ? normalizeAdventConfig(body.config) : normalizeEggHuntConfig(body.config);
+        if ('channelIds' in config && await hasForeignChannel(guildId, ...config.channelIds)) {
+          return send(c, { error: 'Salon introuvable sur ce serveur.' }, 400);
+        }
+        body.config = config;
+      }
       // Le champ « nombre de membres » du dashboard envoie un nombre ; la colonne est un String.
       if (typeof body.triggerValue === 'number') body.triggerValue = String(body.triggerValue);
 

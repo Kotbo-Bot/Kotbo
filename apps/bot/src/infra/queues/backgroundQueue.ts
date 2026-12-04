@@ -86,6 +86,7 @@ export type BackgroundJobName =
   | 'ranked-logs-prune'
   | 'black-market-cycle'
   | 'drop-cycle'
+  | 'seasonal-events-cycle'
   // Ces trois-la etaient enregistres par `crons.ts` sans figurer ici :
   // le typecheck echouait sur leur handler.
   | 'raid-cycle'

@@ -15,6 +15,9 @@ enum EventType {
   CTF
   CUSTOM
   TOURNAMENT
+  // Saisonniers : réglages dans `config`, voir @kotbo/shared seasonalEvents.
+  ADVENT
+  EGG_HUNT
 }
 
 model Event {
@@ -45,6 +48,8 @@ model Event {
   participants EventParticipant[]
   registrations CustomEventRegistration[]
   tournamentMatches EventTournamentMatch[]
+  adventOpenings EventAdventOpening[]
+  eggs EventEgg[]
   customForm CustomForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
@@ -206,4 +211,50 @@ model EventCtfSolve {
 
   @@unique([challengeId, participantId])
   @@map("event_ctf_solves")
+}
+
+/// Case du calendrier de l'avent ouverte par un membre. L'unicité fait qu'un
+/// double clic ne paie pas deux fois la même case.
+model EventAdventOpening {
+  id      String @id @default(cuid())
+  eventId String
+  guildId String
+  userId  String
+  day     Int
+  amount  Int
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([eventId, userId, day])
+  @@map("event_advent_openings")
+}
+
+/// Œuf posé par la chasse aux œufs. Le premier clic le prend par une écriture
+/// conditionnelle sur `foundById` : deux clics simultanés n'ont qu'un gagnant.
+model EventEgg {
+  id        String    @id @default(cuid())
+  eventId   String
+  guildId   String
+  channelId String
+  messageId String?
+  golden    Boolean   @default(false)
+  /// Montant tiré à la pose, recopié pour qu'un réglage changé ensuite ne modifie pas l'annonce.
+  amount    Int
+  foundById String?
+  foundAt   DateTime?
+  expiresAt DateTime
+  /// Posée quand le message a été retiré ou clos : le balayage ne le reprend plus.
+  closedAt  DateTime?
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  /// Dernier œuf d'une chasse, pour planifier le suivant.
+  @@index([eventId, createdAt])
+  /// Balayage des œufs envolés.
+  @@index([closedAt, expiresAt])
+  @@map("event_eggs")
 }
