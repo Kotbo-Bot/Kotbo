@@ -9,6 +9,8 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  MessageFlags,
+  type ButtonInteraction,
 } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -73,6 +75,17 @@ export const getAbsences = async (guildId: string) => {
 };
 
 const ABSENCE_FEATURE_KEY = 'absences';
+
+/** Réglage par serveur, rangé dans les métadonnées du module Absences. */
+export const absenceNeedsApproval = (metadata: unknown): boolean =>
+  (metadata as { requireApproval?: unknown } | null)?.requireApproval === true;
+
+export const ABSENCE_DECISION_PREFIX = 'absence:decide:';
+
+const absenceDecisionButtons = (absenceId: string) => [
+  new ButtonBuilder().setCustomId(`${ABSENCE_DECISION_PREFIX}${absenceId}:APPROVED`).setLabel('Valider').setStyle(ButtonStyle.Success),
+  new ButtonBuilder().setCustomId(`${ABSENCE_DECISION_PREFIX}${absenceId}:REJECTED`).setLabel('Refuser').setStyle(ButtonStyle.Danger),
+];
 
 const getAbsenceFeatureConfig = async (guildId: string) => {
   return prisma.dashboardFeatureConfig.findUnique({
@@ -281,6 +294,7 @@ export const createAbsence = async (
 
   const isIndefinite = !params.endDate;
   const featureConfig = await getAbsenceFeatureConfig(params.guildId);
+  const needsApproval = absenceNeedsApproval(featureConfig?.metadata);
 
   const absence = await prisma.staffAbsence.create({
     data: {
@@ -295,7 +309,8 @@ export const createAbsence = async (
       notifyOnMention: params.notifyOnMention ?? false,
       superiorUserId: params.superiorUserId,
       superiorNotifiedAt: new Date(),
-      status: 'ACKNOWLEDGED'
+      // Réglage « les absences doivent être validées » : en attente jusqu'à la décision.
+      status: needsApproval ? 'PENDING' : 'ACKNOWLEDGED'
     }
   });
 
@@ -315,13 +330,14 @@ export const createAbsence = async (
       guildId: params.guildId,
       userId: params.superiorUserId,
       kind: 'planning.absence_pending',
-      title: "Validation d'absence en attente",
-      message: `Une absence a été soumise par un de vos subordonnés. Type: ${params.type}. Durée: ${formatAbsenceDuration(params.startDate, params.endDate)}. Motif: ${params.reason}.`,
+      title: needsApproval ? 'Absence à valider' : "Validation d'absence en attente",
+      message: `Une absence a été soumise par ${getAbsenceDisplayName(requester, params.staffMemberId)}. Type: ${params.type}. Durée: ${formatAbsenceDuration(params.startDate, params.endDate)}. Motif: ${params.reason}.`,
       severity: 'WARNING',
       link: '/planning',
       actorId: params.staffMemberId,
       data: { absenceId: absence.id },
-      dm: featureConfig?.notifyViaDM ?? true,
+      // Le supérieur choisi valide ou refuse depuis son MP.
+      ...(needsApproval ? { dm: true, buttons: absenceDecisionButtons(absence.id) } : { dm: featureConfig?.notifyViaDM ?? true }),
     }).catch(() => null);
   }
 
@@ -456,6 +472,31 @@ export const updateAbsenceStatus = async (
   }
 
   return result;
+};
+
+/**
+ * Bouton Valider/Refuser du MP envoyé au supérieur choisi. Seul lui décide ici ;
+ * les rôles « Modérer » sur Absences décident depuis le dashboard.
+ */
+export const handleAbsenceDecisionButton = async (interaction: ButtonInteraction) => {
+  const [absenceId, status] = interaction.customId.slice(ABSENCE_DECISION_PREFIX.length).split(':');
+  if (!absenceId || (status !== 'APPROVED' && status !== 'REJECTED')) return;
+  const absence = await prisma.staffAbsence.findUnique({ where: { id: absenceId }, select: { guildId: true, status: true, superiorUserId: true } });
+  if (!absence || absence.superiorUserId !== interaction.user.id) {
+    await interaction.reply({ content: "Cette absence n'est pas à toi de la valider.", flags: [MessageFlags.Ephemeral] });
+    return;
+  }
+  if (absence.status !== 'PENDING') {
+    await interaction.update({ components: [] });
+    await interaction.followUp({ content: 'Cette absence a déjà été traitée.', flags: [MessageFlags.Ephemeral] });
+    return;
+  }
+  await updateAbsenceStatus(absence.guildId, absenceId, status, interaction.user.id);
+  broadcastDashboardStateChange(absence.guildId, 'absence_decided');
+  await interaction.update({
+    content: status === 'APPROVED' ? '✅ Absence validée.' : '❌ Absence refusée.',
+    components: [],
+  });
 };
 
 export const deleteAbsence = async (guildId: string, id: string) => {

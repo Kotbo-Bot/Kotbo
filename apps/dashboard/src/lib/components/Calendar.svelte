@@ -40,6 +40,8 @@
     timezone?: string | null;
     isIndefinite?: boolean;
     staffUserId?: string;
+    /** Absence : supérieur choisi, qui peut la valider quand elle attend. */
+    superiorUserId?: string | null;
     assigneeId?: string;
     creatorId?: string;
     staffMember?: PlanningPerson | null;

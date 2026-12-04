@@ -130,6 +130,11 @@ export async function fetchAbsenceConfig(guildId = authStore.selectedGuildId) {
   return dashboardRequest('/absences/config', { method: 'GET', guildId });
 }
 
+/** Les absences partent en attente et attendent la décision du supérieur ou d'un modérateur. */
+export async function setAbsenceApproval(requireApproval: boolean, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/absences/approval', { method: 'PUT', payload: { requireApproval }, guildId });
+}
+
 export async function updateAbsenceConfig(
   config: {
     managerRoleLevels: number[];

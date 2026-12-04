@@ -16,6 +16,8 @@
     fetchStaffCalendarData,
     fetchAbsenceSuperiors,
     fetchPlanningExtras,
+    fetchAbsenceConfig,
+    setAbsenceApproval,
     fetchPlanningIcalLink,
     fetchStaffRoles,
     fetchStaffNotesAbsencesExport,
@@ -408,6 +410,8 @@
   let callPermConfig = $state<CallPermConfig | null>(null);
   let callPermCanCreate = $state(true);
   let permissionModalOpen = $state(false);
+  /** Réglage « les absences doivent être validées » (admins). */
+  let absenceApprovalRequired = $state(false);
   let permMode = $state<"EVERYONE" | "RESTRICTED">("EVERYONE");
   let permRoleIds = $state<string[]>([]);
   let permUserIds = $state<string[]>([]);
@@ -444,6 +448,10 @@
       !!absencesFeatureAccess.canModerate ||
       !!absencesFeatureAccess.canConfigure,
   );
+  /** Les modérateurs des absences, ou le supérieur choisi tant que l'absence attend sa validation. */
+  const canDecideAbsence = (raw: PlanningItem) =>
+    (canModerateAbsences && (raw.status === "PENDING" || raw.status === "ACKNOWLEDGED")) ||
+    (raw.status === "PENDING" && !!myId && raw.superiorUserId === myId);
   // ── Reunions : suppression et edition ───────────────────
   let meetingDeleteModalOpen = $state(false);
   let meetingToDeleteId = $state<string | null>(null);
@@ -863,6 +871,10 @@
           fetchAbsenceSuperiors().catch(() => null),
           fetchStaffRoles().catch(() => null),
         ]);
+      if (isAdmin)
+        fetchAbsenceConfig()
+          .then((d) => (absenceApprovalRequired = d?.config?.metadata?.requireApproval === true))
+          .catch(() => null);
       allStaff = membersData?.members || [];
       superiors = superiorsData?.superiors || [];
       allRoles = rolesData?.roles || [];
@@ -1591,6 +1603,20 @@
             description: m.planning_call_perms_tooltip(),
             icon: "shield",
             onselect: openPermissionModal,
+          },
+          {
+            label: absenceApprovalRequired
+              ? m.planning_absence_approval_off()
+              : m.planning_absence_approval_on(),
+            description: m.planning_absence_approval_desc(),
+            icon: "check-circle",
+            onselect: async () => {
+              const next = !absenceApprovalRequired;
+              const res = await setAbsenceApproval(next).catch(() => null);
+              if (!res) return toast.error(m.planning_err_create_generic());
+              absenceApprovalRequired = next;
+              toast.success(next ? m.planning_absence_approval_enabled() : m.planning_absence_approval_disabled());
+            },
           },
         ]
       : []),
@@ -3163,7 +3189,7 @@
               >{status?.label() ?? raw.status}</span
             >
           </div>
-          {#if canModerateAbsences && (raw.status === "PENDING" || raw.status === "ACKNOWLEDGED")}
+          {#if canDecideAbsence(raw)}
             <div class="flex gap-2">
               <Button
                 size="sm"
@@ -3802,7 +3828,7 @@
             >{status?.label() ?? raw.status}</span
           >
         </div>
-        {#if canModerateAbsences && (raw.status === "PENDING" || raw.status === "ACKNOWLEDGED")}
+        {#if canDecideAbsence(raw)}
           <div class="flex gap-2">
             <Button
               size="sm"

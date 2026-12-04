@@ -672,6 +672,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   }
 
   // Convocations : créneaux, disponibilité, décision du staff, clôture
+  if (customId.startsWith('absence:decide:') && interaction.isButton()) {
+    const { handleAbsenceDecisionButton } = await import('../services/staff/staffLeadershipService.js');
+    await handleAbsenceDecisionButton(interaction);
+    return;
+  }
+
   if (customId.startsWith('convoc:')) {
     const { handleConvocationButton } = await import('../services/moderation/convocationService.js');
     await handleConvocationButton(interaction);

@@ -266,6 +266,40 @@ export function createAbsencesRouter(client: Client) {
     }
   });
 
+  // Réglage « les absences doivent être validées ». Route à part : POST /absences/config
+  // réécrit aussi les droits par niveau, qu'un simple interrupteur ne doit pas toucher.
+  router.put(`${base}/absences/approval`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    try {
+      const body = await readBody<{ requireApproval?: unknown }>(c);
+      if (typeof body?.requireApproval !== 'boolean') return send(c, { error: 'requireApproval doit être un booléen' }, 400);
+      const current = await prisma.dashboardFeatureConfig.findUnique({
+        where: { guildId_featureKey: { guildId, featureKey: 'absences' } },
+        select: { metadata: true },
+      });
+      const metadata = { ...((current?.metadata as Record<string, unknown>) || {}), requireApproval: body.requireApproval };
+      await prisma.dashboardFeatureConfig.upsert({
+        where: { guildId_featureKey: { guildId, featureKey: 'absences' } },
+        update: { metadata: metadata as Prisma.InputJsonValue },
+        create: { guildId, featureKey: 'absences', featureName: 'Absences Staff', metadata: metadata as Prisma.InputJsonValue },
+      });
+      await pushAudit(guildId, {
+        user: auditUserOf(c),
+        action: body.requireApproval ? 'Validation des absences activée' : 'Validation des absences désactivée',
+        context: getGuildName(client, guildId),
+        module: 'Staff Management',
+        eventType: 'Manuel',
+        details: `Réglage « absences à valider » : ${body.requireApproval ? "activé" : "désactivé"}`,
+        channelId: null,
+      });
+      return send(c, { requireApproval: body.requireApproval });
+    } catch (err) {
+      logger.error('StaffAPI', 'Error updating absence approval setting:', err);
+      return fail(c, err, 'Erreur lors de la mise à jour du réglage', 'StaffAPI');
+    }
+  });
+
   router.post(`${base}/absences`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
@@ -359,19 +393,26 @@ export function createAbsencesRouter(client: Client) {
     const auditUser = auditUserOf(c);
     const absenceId = c.req.param('absenceId');
     try {
-      // La garde globale laisse passer ce PATCH sans élever les droits : décider
-      // demande « Modérer » ou « Configurer » sur Absences, comme au centre de gestion.
-      if (!access.canManageSettings) {
-        const { absences } = await getCachedFeatureAccess(client, guildId, access, user.userId);
-        if (!absences?.canModerate && !absences?.canConfigure) {
-          return send(c, { error: "Accès refusé. Décision d'absence non autorisée." }, 403);
-        }
-      }
-
       const body = await readBody<{
         status: 'ACKNOWLEDGED' | 'APPROVED' | 'REJECTED' | 'CANCELED' | 'ENDED';
         note?: string;
       }>(c);
+
+      // La garde globale laisse passer ce PATCH sans élever les droits : décider
+      // demande « Modérer » ou « Configurer » sur Absences, comme au centre de gestion,
+      // ou d'être le supérieur choisi pour une absence qui attend sa validation.
+      if (!access.canManageSettings) {
+        const { absences } = await getCachedFeatureAccess(client, guildId, access, user.userId);
+        if (!absences?.canModerate && !absences?.canConfigure) {
+          const pending = await prisma.staffAbsence.findFirst({
+            where: { id: absenceId, guildId, status: 'PENDING', superiorUserId: user.userId },
+            select: { id: true },
+          });
+          if (!pending || (body?.status !== 'APPROVED' && body?.status !== 'REJECTED')) {
+            return send(c, { error: "Accès refusé. Décision d'absence non autorisée." }, 403);
+          }
+        }
+      }
 
       if (!body?.status) {
         return send(c, { error: 'status est obligatoire' }, 400);
