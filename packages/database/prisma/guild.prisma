@@ -829,6 +829,7 @@ model Guild {
   birthdayConfig        BirthdayConfig?
   memberBirthdays       MemberBirthday[]
   birthdayAnnouncements BirthdayAnnouncement[]
+  birthdayRewards       BirthdayReward[]
 
   // Moteur anti-spam comportemental
   spamDetectionConfig  SpamDetectionConfig?

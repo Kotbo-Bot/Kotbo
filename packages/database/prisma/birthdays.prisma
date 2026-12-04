@@ -42,6 +42,11 @@ model BirthdayConfig {
   /// Cadeau versé le jour de l'anniversaire, si l'économie ou le leveling tournent.
   giftCoins Int @default(0)
   giftXp    Int @default(0)
+  /// Rôle gardé et objet de boutique offerts par le serveur le jour J.
+  giftRoleId String?
+  giftItemId String?
+  /// Bouton « Offrir un cadeau » sous l'annonce : un membre donne de ses pièces.
+  memberGifts Boolean @default(false)
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
@@ -105,4 +110,19 @@ model BirthdayWish {
 
   @@unique([messageId, wisherId])
   @@map("birthday_wishes")
+}
+
+/// Année où les cadeaux ont été versés. Séparée de la date, que le membre peut
+/// effacer puis ressaisir : sans cette trace, il les toucherait à nouveau.
+model BirthdayReward {
+  guildId String
+  userId  String
+  year    Int
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([guildId, userId, year])
+  @@map("birthday_rewards")
 }

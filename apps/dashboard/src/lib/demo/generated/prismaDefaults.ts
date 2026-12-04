@@ -1046,6 +1046,9 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "calendarKey": null,
     "giftCoins": 0,
     "giftXp": 0,
+    "giftRoleId": null,
+    "giftItemId": null,
+    "memberGifts": false,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -1070,6 +1073,12 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "id": "",
     "messageId": "",
     "wisherId": "",
+    "createdAt": "__NOW__"
+  },
+  "BirthdayReward": {
+    "guildId": "",
+    "userId": "",
+    "year": 0,
     "createdAt": "__NOW__"
   },
   "BoostEvent": {
