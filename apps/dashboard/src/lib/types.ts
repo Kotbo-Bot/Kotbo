@@ -97,6 +97,8 @@ export interface StaffRole {
   updatedAt: Date | string;
   hierarchyId?: string | null;
   isResponsable?: boolean;
+  /** Habilitation que ce grade donne à qui le porte, dans sa hiérarchie. */
+  clearanceLevelId?: string | null;
 }
 
 export interface TestingPeriod {

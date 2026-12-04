@@ -51,6 +51,7 @@ for (const file of ['../../utils/db.ts', '../../utils/db.js']) {
 const {
   normalizeClearanceLevelInput,
   sanitizeMemberClearances,
+  resolveClearanceLevelId,
   listClearanceLevels,
   createClearanceLevel,
   updateClearanceLevel,
@@ -146,5 +147,23 @@ describe('catalogue des niveaux', () => {
 
     expect((await deleteClearanceLevel(GUILD, level.id))?.name).toBe('N3');
     expect(memberUpdates).toEqual([{ id: 'm1', poleClearances: { h2: 'autre' } }]);
+  });
+});
+
+describe('resolveClearanceLevelId', () => {
+  test('vide ou null retire le niveau', async () => {
+    expect(await resolveClearanceLevelId(GUILD, null)).toBeNull();
+    expect(await resolveClearanceLevelId(GUILD, '')).toBeNull();
+  });
+
+  test('un niveau du serveur est accepté', async () => {
+    const level = await createClearanceLevel(GUILD, { name: 'N2' });
+    expect(await resolveClearanceLevelId(GUILD, level.id)).toBe(level.id);
+  });
+
+  test('le niveau d\'un autre serveur ou inconnu est refusé', async () => {
+    const foreign = await createClearanceLevel(OTHER, { name: 'Ailleurs' });
+    await expect(resolveClearanceLevelId(GUILD, foreign.id)).rejects.toThrow();
+    await expect(resolveClearanceLevelId(GUILD, 'inconnu')).rejects.toThrow();
   });
 });

@@ -86,6 +86,7 @@ import {
   createClearanceLevel,
   deleteClearanceLevel,
   listClearanceLevels,
+  resolveClearanceLevelId,
   sanitizeMemberClearances,
   updateClearanceLevel,
 } from '../../../../services/staff/staffClearanceService.js';
@@ -816,13 +817,15 @@ export function createStaffRouter(client: Client) {
         color?: string;
         hierarchyId?: string;
         isResponsable?: boolean;
+        clearanceLevelId?: string | null;
       }>(c);
 
       if (!body?.name || typeof body?.level !== 'number') {
         return send(c, { error: 'name et level sont obligatoires' }, 400);
       }
+      const clearanceLevelId = body.clearanceLevelId !== undefined ? await resolveClearanceLevelId(guildId, body.clearanceLevelId) : null;
 
-      const role = await createStaffRole(
+      let role = await createStaffRole(
         guildId,
         body.name,
         body.level,
@@ -831,6 +834,9 @@ export function createStaffRouter(client: Client) {
         body.hierarchyId,
         body.isResponsable
       );
+      if (clearanceLevelId) {
+        role = await prisma.staffRole.update({ where: { id: role.id }, data: { clearanceLevelId } });
+      }
 
       await pushAudit(guildId, {
         user: user.username ?? `User${user.userId}`,
@@ -844,6 +850,7 @@ export function createStaffRouter(client: Client) {
 
       return send(c, { role }, 201);
     } catch (err) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('StaffAPI', 'Error creating staff role:', err);
       return fail(c, err, 'Erreur lors de la création du rôle staff', 'StaffAPI');
     }
@@ -893,9 +900,14 @@ export function createStaffRouter(client: Client) {
         hierarchyId?: string | null;
         isResponsable?: boolean;
         sortOrder?: number;
+        clearanceLevelId?: string | null;
       }>(c);
 
-      const updated = await updateStaffRole(guildId, roleId, body ?? {});
+      const changes = { ...(body ?? {}) };
+      if (changes.clearanceLevelId !== undefined) {
+        changes.clearanceLevelId = await resolveClearanceLevelId(guildId, changes.clearanceLevelId);
+      }
+      const updated = await updateStaffRole(guildId, roleId, changes);
       if (!updated) {
         return send(c, { error: 'Rôle staff introuvable' }, 404);
       }
@@ -912,6 +924,7 @@ export function createStaffRouter(client: Client) {
 
       return send(c, { role: updated });
     } catch (err) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('StaffAPI', 'Error updating staff role:', err);
       return fail(c, err, 'Erreur lors de la modification du rôle staff', 'StaffAPI');
     }

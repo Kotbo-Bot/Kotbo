@@ -62,6 +62,17 @@ export function sanitizeMemberClearances(
   return { general, poles };
 }
 
+/**
+ * Niveau à poser sur un grade : null pour le retirer, sinon un niveau de ce
+ * serveur. Un identifiant inconnu est refusé plutôt que perdu en silence.
+ */
+export async function resolveClearanceLevelId(guildId: string, value: unknown): Promise<string | null> {
+  if (value === null || value === '') return null;
+  const level = typeof value === 'string' ? await prisma.staffClearanceLevel.findFirst({ where: { id: value, guildId } }) : null;
+  if (!level) throw new UserFacingError('Niveau d\'habilitation introuvable.');
+  return level.id;
+}
+
 /** Niveaux du serveur, du plus bas au plus élevé. */
 export function listClearanceLevels(guildId: string): Promise<StaffClearanceLevel[]> {
   return prisma.staffClearanceLevel.findMany({ where: { guildId }, orderBy: [{ rank: 'asc' }, { name: 'asc' }] });

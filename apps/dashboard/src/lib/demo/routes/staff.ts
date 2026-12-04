@@ -40,6 +40,7 @@ type StaffRoleRow = {
   updatedAt: string;
   hierarchyId: string | null;
   isResponsable: boolean;
+  clearanceLevelId?: string | null;
 };
 
 const staffRole = (n: number, name: string, level: number, hierarchyId: string, isResponsable = false): StaffRoleRow => ({
@@ -239,6 +240,7 @@ export function registerStaffRoutes(): void {
       updatedAt: new Date().toISOString(),
       hierarchyId: body?.hierarchyId ?? null,
       isResponsable: !!body?.isResponsable,
+      clearanceLevelId: body?.clearanceLevelId ?? null,
     };
     demoDb.update(ROLES_KEY, rolesSeed, (list) => [...list, created]);
     return { success: true, role: created };

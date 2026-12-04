@@ -868,7 +868,7 @@ class StaffStore {
 
   // ── Grades et poles ─────────────────────────────────────
 
-  async createRole(input: { query: string; discordRoleId: string; hierarchyId: string; isResponsable: boolean; level: number }): Promise<boolean> {
+  async createRole(input: { query: string; discordRoleId: string; hierarchyId: string; isResponsable: boolean; level: number; clearanceLevelId?: string | null }): Promise<boolean> {
     if (!this.guildId) return false;
     const name = input.query.trim();
     if (!name) return false;
@@ -889,6 +889,7 @@ class StaffStore {
           discordRoleId: discord?.id,
           hierarchyId: input.hierarchyId || undefined,
           isResponsable: input.isResponsable,
+          ...(input.clearanceLevelId ? { clearanceLevelId: input.clearanceLevelId } : {}),
         }),
       });
       if (!res.ok) throw new Error(m.common_error());

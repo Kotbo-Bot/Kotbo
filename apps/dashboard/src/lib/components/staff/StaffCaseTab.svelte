@@ -14,6 +14,7 @@
   import { formatDate, formatNumber, formatRelative, formatTenure, formatVoice, weekTrend } from './format';
   import { dashboardFetch } from '../../api';
   import { clearanceLevels } from './clearanceLevels.svelte';
+  import { inheritedClearances } from './clearanceInheritance';
   import { toast } from '../../stores/toast.svelte';
   import { m } from '../../i18n';
 
@@ -66,6 +67,8 @@
   let savingClearances = $state(false);
   let generalClearanceId = $state('');
   let poleClearances = $state<Record<string, string>>({});
+  // Ce que les grades du membre lui donnent ; un niveau choisi sur la fiche le remplace.
+  const inherited = $derived(member ? inheritedClearances(member, staff.roles, clearanceLevels.levels) : { general: null, poles: {} });
 
   $effect(() => {
     if (staff.guildId) void clearanceLevels.load(staff.guildId);
@@ -193,7 +196,7 @@
               <label class="flex items-center justify-between gap-3">
                 <span class="text-on-surface-variant">{m.sx_clr_general()}</span>
                 <select class="input w-32 py-1 text-xs" bind:value={generalClearanceId} disabled={!staff.canManageSettings}>
-                  <option value="">{m.sx_clr_none()}</option>
+                  <option value="">{inherited.general ? m.sx_clr_inherited({ level: inherited.general.level.name, role: inherited.general.roleName }) : m.sx_clr_none()}</option>
                   {#each clearanceLevels.levels as level (level.id)}
                     <option value={level.id}>{level.name}</option>
                   {/each}
@@ -210,13 +213,14 @@
                       poleClearances = { ...poleClearances, [h.id]: e.currentTarget.value };
                     }}
                   >
-                    <option value="">{m.sx_clr_none()}</option>
+                    <option value="">{inherited.poles[h.id] ? m.sx_clr_inherited({ level: inherited.poles[h.id].level.name, role: inherited.poles[h.id].roleName }) : m.sx_clr_none()}</option>
                     {#each clearanceLevels.levels as level (level.id)}
                       <option value={level.id}>{level.name}</option>
                     {/each}
                   </select>
                 </label>
               {/each}
+              <p class="text-xs text-on-surface-variant">{m.sx_clr_override_hint()}</p>
             </div>
           {/if}
         </section>

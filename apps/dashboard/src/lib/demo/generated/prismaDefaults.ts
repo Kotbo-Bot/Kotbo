@@ -5140,6 +5140,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "enabled": true,
     "hierarchyId": null,
     "isResponsable": false,
+    "clearanceLevelId": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
