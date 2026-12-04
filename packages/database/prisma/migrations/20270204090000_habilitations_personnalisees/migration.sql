@@ -59,7 +59,7 @@ DO $$ BEGIN
         FROM jsonb_each_text(m."poleClearances"::jsonb) e
         WHERE e.value IN ('1', '2', '3', '4', '5')
       ), '{}'::jsonb)
-      WHERE m."poleClearances"::text <> '{}'
+      WHERE jsonb_typeof(m."poleClearances"::jsonb) = 'object' AND m."poleClearances"::text <> '{}'
     $sql$;
   END IF;
 END $$;

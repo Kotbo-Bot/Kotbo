@@ -69,8 +69,12 @@
   let poleClearances = $state<Record<string, string>>({});
   // Ce que les grades du membre lui donnent ; un niveau choisi sur la fiche le remplace.
   const inherited = $derived(member ? inheritedClearances(member, staff.roles, clearanceLevels.levels) : { general: null, poles: {} });
+  // Un niveau supprimé depuis le chargement de la fiche ne compte plus.
+  const knownPoleClearances = $derived(
+    Object.fromEntries(Object.entries(poleClearances).filter(([, levelId]) => clearanceLevels.byId(levelId))),
+  );
   // Seuls les pôles où le membre a un niveau sont listés ; les autres s'ajoutent à la demande.
-  const poleRows = $derived(clearanceRows(staff.orderedHierarchies, inherited.poles, poleClearances));
+  const poleRows = $derived(clearanceRows(staff.orderedHierarchies, inherited.poles, knownPoleClearances));
   let addPole = $state('');
   let addLevel = $state('');
 
@@ -96,7 +100,7 @@
     if (!staff.canManageSettings || savingClearances) return;
     savingClearances = true;
     // Un pôle remis à « Aucun » n'est pas envoyé : l'API ne garde que les niveaux posés.
-    const poles = Object.fromEntries(Object.entries(poleClearances).filter(([, levelId]) => levelId));
+    const poles = { ...knownPoleClearances };
     try {
       const res = await dashboardFetch(`/staff/${userId}/clearances`, {
         method: 'PATCH',
@@ -225,7 +229,7 @@
                   <select
                     class="input w-32 py-1 text-xs"
                     disabled={!staff.canManageSettings}
-                    value={poleClearances[h.id] ?? ''}
+                    value={knownPoleClearances[h.id] ?? ''}
                     onchange={(e) => {
                       poleClearances = { ...poleClearances, [h.id]: e.currentTarget.value };
                     }}
