@@ -26,6 +26,8 @@
   import ManagementOverview from '../lib/components/management/ManagementOverview.svelte';
   import ManagementChannelsRoles from '../lib/components/management/ManagementChannelsRoles.svelte';
   import ManagementAccess from '../lib/components/management/ManagementAccess.svelte';
+  import ManagementMemberCaseLayout from '../lib/components/management/ManagementMemberCaseLayout.svelte';
+  import { MEMBER_CASE_LAYOUT_SECTION } from '../lib/memberCaseLayout';
   import ServerLocaleSettings from '../lib/components/ServerLocaleSettings.svelte';
 
   const OWNER_ID = 'management-center';
@@ -118,6 +120,7 @@
     { group: 'server', id: 'apercu', icon: 'Grid', label: () => m.mgmt_nav_overview() },
     { group: 'server', id: 'salons', icon: 'Hash', label: () => m.mgmt_tab_channels_roles() },
     { group: 'permissions', id: 'acces', icon: 'Shield', label: () => m.mgmt_nav_access() },
+    { group: 'permissions', id: MEMBER_CASE_LAYOUT_SECTION, icon: 'layout', label: () => m.mcl_nav() },
   ];
 
   const SECTION_IDS = SECTIONS.map((section) => section.id);
@@ -406,6 +409,8 @@
                 modules={modulesById}
                 onApplyPreset={handleApplyPreset}
               />
+            {:else if activeSection === MEMBER_CASE_LAYOUT_SECTION}
+              <ManagementMemberCaseLayout />
             {:else}
               <div class="space-y-10">
                 <ManagementOverview

@@ -26,7 +26,7 @@
   import { channelDetailsModal } from '../stores/channelDetailsModal.svelte';
   import { serverDetailsModal } from '../stores/serverDetailsModal.svelte';
   import MemberWellbeingPanel from './MemberWellbeingPanel.svelte';
-  import MemberCaseLayoutEditor from './MemberCaseLayoutEditor.svelte';
+  import { MEMBER_CASE_LAYOUT_SETTINGS_PATH, MEMBER_CASE_LAYOUT_TABS, arrangeTabs } from '../memberCaseLayout';
   import StaffCaseTab from './staff/StaffCaseTab.svelte';
   import { staff } from './staff/staffStore.svelte';
   import { dashboardFetch, fetchMemberCase, fetchMemberDetailedAnalytics, updateSanctionReport, linkMemberAccount, unlinkMemberAccount, updateMemberNote, runMemberCaseAction, searchMessages, formatMessageSearchTotal, fetchMessageLogChannels } from '../api';
@@ -113,7 +113,6 @@
   let activeTab = $state<MemberCaseTab>('resume');
   // Disposition des onglets propre au rôle du lecteur (réglée par les admins).
   let layout = $state<{ tabOrder: string[]; hiddenTabs: string[] } | null>(null);
-  let layoutEditorOpen = $state(false);
   async function loadLayout() {
     layout = null;
     if (!open || caseGuildId) return;
@@ -814,26 +813,24 @@
       .filter((r): r is NonNullable<typeof r> => !!r)
   );
 
+  // Compteurs affichés en pastille sur les onglets qui en ont un.
+  const tabCounts: Partial<Record<MemberCaseTab, () => number>> = {
+    messages: () => caseData?.recentMessageCount ?? 0,
+    logs: () => caseData?.recentLogCount ?? 0,
+    sanctions: () => sanctions.length,
+    candidatures: () => caseData?.candidatures?.length ?? 0,
+    invites: () => caseData?.createdInvites?.length ?? 0,
+    linked_accounts: () => (caseData?.linkedAccounts?.length ?? 0) + pendingCrossServerLinks.length,
+  };
   const tabs: { id: MemberCaseTab; label: string; icon: string; count?: () => number }[] = $derived([
     ...(extraTab
       ? [{ id: 'extra' as const, label: extraTab.label, icon: extraTab.icon }]
       : isStaffMember
         ? [{ id: 'extra' as const, label: m.sx_case_tab(), icon: 'shield' }]
         : []),
-    { id: 'resume', label: m.mcm_tab_summary(), icon: 'layout' },
-    { id: 'identite', label: m.mcm_tab_identity(), icon: 'user' },
-    { id: 'activite', label: m.mcm_tab_activity(), icon: 'trending-up' },
-    { id: 'analytics', label: m.mcm_tab_analytics(), icon: 'bar-chart-2' },
-    { id: 'contenu', label: m.anx_member_content_tab(), icon: 'message-square' },
-    { id: 'messages', label: m.mcm_tab_messages(), icon: 'message-square', count: () => caseData?.recentMessageCount ?? 0 },
-    { id: 'logs', label: m.mcm_tab_logs(), icon: 'history', count: () => caseData?.recentLogCount ?? 0 },
-    { id: 'sanctions', label: m.mcm_tab_sanctions(), icon: 'hammer', count: () => sanctions.length },
-    { id: 'candidatures', label: m.mcm_tab_candidates(), icon: 'user-check', count: () => caseData?.candidatures?.length ?? 0 },
-    { id: 'invites', label: m.mcm_tab_invites(), icon: 'mail', count: () => caseData?.createdInvites?.length ?? 0 },
-    { id: 'connexions', label: m.mcm_tab_connections(), icon: 'link' },
-    { id: 'linked_accounts', label: m.mcm_tab_linked(), icon: 'link-2', count: () => (caseData?.linkedAccounts?.length ?? 0) + pendingCrossServerLinks.length },
-    { id: 'notes', label: m.mcm_tab_notes(), icon: 'edit-3' },
-    ...(wellbeingAccess ? [{ id: 'wellbeing' as const, label: m.wb_tab_label(), icon: 'heart' }] : []),
+    ...MEMBER_CASE_LAYOUT_TABS
+      .filter((tab) => tab.id !== 'wellbeing' || wellbeingAccess)
+      .map((tab) => ({ id: tab.id, label: tab.label(), icon: tab.icon, count: tabCounts[tab.id] })),
   ]);
 
   const displayName = $derived(caseData?.profile?.displayName || caseData?.profile?.globalName || userName);
@@ -847,17 +844,12 @@
   };
   const activeSanctionCount = $derived(sanctions.filter((s) => s.status === 'ACTIVE').length);
   const riskTone = $derived(moderationRiskScore < 30 ? 'success' : moderationRiskScore < 70 ? 'warning' : 'error');
-  const visibleTabs = $derived.by(() => {
-    const rank = (id: string) => { const i = layout?.tabOrder.indexOf(id) ?? -1; return i === -1 ? 999 : i; };
-    return tabs
-      .filter((tab) => tab.id === 'resume' || !layout?.hiddenTabs.includes(tab.id))
-      .map((tab, index) => ({ tab, index }))
-      .sort((a, b) => rank(a.tab.id) - rank(b.tab.id) || a.index - b.index)
-      .map(({ tab }) => {
-        const count = tab.count && caseData ? tab.count() : 0;
-        return { id: tab.id, label: tab.label, icon: tab.icon, badge: count > 0 ? count : undefined };
-      });
-  });
+  const visibleTabs = $derived.by(() =>
+    arrangeTabs(tabs, layout).map((tab) => {
+      const count = tab.count && caseData ? tab.count() : 0;
+      return { id: tab.id, label: tab.label, icon: tab.icon, badge: count > 0 ? count : undefined };
+    }),
+  );
   // Un onglet masqué par la règle ne doit pas rester affiché.
   $effect(() => {
     if (visibleTabs.length && !visibleTabs.some((tab) => tab.id === activeTab)) activeTab = visibleTabs[0].id as MemberCaseTab;
@@ -1236,8 +1228,8 @@
     <div class="mc-tabs">
       <Tabs label={m.nav_members()} class="max-w-full" tabs={visibleTabs} active={activeTab} onchange={(id) => (activeTab = id as typeof activeTab)} />
       {#if authStore.isAdmin && !caseGuildId}
-        <button type="button" class="text-xs text-on-surface-variant underline" onclick={() => (layoutEditorOpen = true)}>Disposition des onglets</button>
-        <MemberCaseLayoutEditor bind:open={layoutEditorOpen} onSaved={loadLayout} />
+        <!-- Le réglage vit dans Réglages du serveur ; la fiche garde un raccourci. -->
+        <a class="text-xs text-on-surface-variant underline" href={MEMBER_CASE_LAYOUT_SETTINGS_PATH} onclick={onClose}>{m.mcl_settings_link()}</a>
       {/if}
     </div>
 
