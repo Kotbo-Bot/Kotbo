@@ -16,6 +16,7 @@ import { type ProvisionedEntry, acquireProvisionLock, missingProvisionPermission
 import { Prisma } from '@prisma/client';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ColorResolvable, EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
+import { ticketTypeLook } from '../../../../services/features/ticketTypeLook.js';
 import { addExternalMessage, buildConversation, type DiscordConversation } from '../../../../services/features/transcriptData.js';
 import { clampCommentTimeout } from '../../../../services/features/ticketSatisfactionService.js';
 import { INBOX_VIEWS, computeSla, normalizeView, viewWhere, waitingOn, type SlaConfig } from '../../../../services/features/ticketHelpdesk.js';
@@ -516,6 +517,7 @@ export function createTicketsRouter(client: Client) {
                         openerRoleIds: roleIdList(item.openerRoleIds),
                         welcomeTitle: limitedText(item.welcomeTitle, 256),
                         welcomeDesc: limitedText(item.welcomeDesc, 4000),
+                        ...ticketTypeLook(item),
                         panelChannelId: limitedText(item.panelChannelId, 20),
                         panelTitle: limitedText(item.panelTitle, 256),
                         panelDesc: limitedText(item.panelDesc, 4000),

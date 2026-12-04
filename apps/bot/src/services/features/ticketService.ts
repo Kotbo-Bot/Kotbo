@@ -1,4 +1,5 @@
 import { canOpenTicketType, resolveTicketRoles, roleMentions, ticketAccessRoleIds, type TicketRoleRef } from './ticketRoles.js';
+import { ticketTypeLook } from './ticketTypeLook.js';
 import type { Guild as GuildConfig, Ticket, TicketMacro } from '@prisma/client';
 import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteraction, MessageMentionOptions, OverwriteResolvable, User } from 'discord.js';
 import { AuditLogEvent } from 'discord.js';
@@ -112,6 +113,11 @@ export type TicketPanelTypeConfig = {
   // Message d'accueil propre au type ; vide = celui du serveur.
   welcomeTitle?: string | null;
   welcomeDesc?: string | null;
+  // Apparence propre au type : voir `ticketTypeLook.ts`.
+  embedColor?: string | null;
+  embedThumbnail?: string | null;
+  embedImage?: string | null;
+  embedFooter?: string | null;
   // Panneau d'ouverture réservé à ce type, en plus du panneau général.
   panelChannelId?: string | null;
   panelTitle?: string | null;
@@ -186,6 +192,7 @@ function normalizeTicketPanelTypes(rawTypes: unknown, fallback: {
           buttonStyle,
           welcomeTitle: text(item.welcomeTitle),
           welcomeDesc: text(item.welcomeDesc),
+          ...ticketTypeLook(item),
           panelChannelId: text(item.panelChannelId),
           panelTitle: text(item.panelTitle),
           panelDesc: text(item.panelDesc),
@@ -598,7 +605,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   // sur un serveur ferme a @everyone, le bot peut ne pas y avoir acces.
   if (channel.guild) await ensureBotCanPost(channel.guild, channel, "Panneau d'ouverture de tickets");
 
-  const colorHex = guildConfig.ticketEmbedColor || '#5865F2';
+  const colorHex = ownType?.embedColor || guildConfig.ticketEmbedColor || '#5865F2';
   const color = typeof colorHex === 'string' ? parseInt(colorHex.replace('#', ''), 16) : COLORS_RAW.primary;
 
   // Un texte ecrit par l'admin est republie tel quel, sans traduction : il lui
@@ -638,14 +645,17 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     .setDescription(desc.substring(0, 4000))
     .setColor(color);
 
-  if (guildConfig.ticketEmbedThumbnail) {
-    embed.setThumbnail(guildConfig.ticketEmbedThumbnail);
+  const panelThumbnail = ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail;
+  const panelImage = ownType?.embedImage || guildConfig.ticketEmbedImage;
+  const panelFooter = ownType?.embedFooter || guildConfig.ticketEmbedFooter;
+  if (panelThumbnail) {
+    embed.setThumbnail(panelThumbnail);
   }
-  if (guildConfig.ticketEmbedImage) {
-    embed.setImage(guildConfig.ticketEmbedImage);
+  if (panelImage) {
+    embed.setImage(panelImage);
   }
-  if (guildConfig.ticketEmbedFooter) {
-    embed.setFooter({ text: resolveEmojiShortcodes(guildConfig.ticketEmbedFooter).substring(0, 2048) });
+  if (panelFooter) {
+    embed.setFooter({ text: resolveEmojiShortcodes(panelFooter).substring(0, 2048) });
   } else {
     embed.setFooter({ text: m.panel_tickets_default_footer({}, { locale }) });
   }
@@ -742,9 +752,9 @@ function buildTicketWelcomeContainer(
   const defaults = ticketDefaultTexts(locale);
   const title = replaceTemplates(ticketType.welcomeTitle || guildConfig.ticketWelcomeTitle?.trim() || defaults.ticketWelcomeTitle);
   const desc = replaceTemplates(ticketType.welcomeDesc || guildConfig.ticketWelcomeDesc?.trim() || defaults.ticketWelcomeDesc);
-  const footerText = replaceTemplates(guildConfig.ticketWelcomeFooter?.trim() || defaults.ticketWelcomeFooter);
+  const footerText = replaceTemplates(ticketType.embedFooter || guildConfig.ticketWelcomeFooter?.trim() || defaults.ticketWelcomeFooter);
   
-  const welcomeColorHex = guildConfig.ticketWelcomeColor || '#5865F2';
+  const welcomeColorHex = ticketType.embedColor || guildConfig.ticketWelcomeColor || '#5865F2';
   const color = typeof welcomeColorHex === 'string' ? parseInt(welcomeColorHex.replace('#', ''), 16) : COLORS_RAW.primary;
 
   const embed = new EmbedBuilder()
@@ -756,12 +766,14 @@ function buildTicketWelcomeContainer(
     embed.setFooter({ text: footerText.substring(0, 2048) });
   }
 
-  if (guildConfig.ticketWelcomeThumbnail) {
-    embed.setThumbnail(guildConfig.ticketWelcomeThumbnail);
+  const thumbnail = ticketType.embedThumbnail || guildConfig.ticketWelcomeThumbnail;
+  if (thumbnail) {
+    embed.setThumbnail(thumbnail);
   }
 
-  if (guildConfig.ticketWelcomeImage) {
-    embed.setImage(guildConfig.ticketWelcomeImage);
+  const image = ticketType.embedImage || guildConfig.ticketWelcomeImage;
+  if (image) {
+    embed.setImage(image);
   }
 
   return embedToV2(embed);
