@@ -713,7 +713,8 @@ describe('Modular Routers Unit Tests', () => {
       };
       expect(registeredId.startsWith('kotbo_cl_')).toBeTrue();
       expect(await authorize(registeredId)).toBe(200);
-      const flipped = registeredId.slice(0, -1) + (registeredId.endsWith('A') ? 'B' : 'A');
+      // Au milieu : le dernier caractère base64url peut ne porter aucun bit utile.
+      const flipped = registeredId.slice(0, 20) + (registeredId[20] === 'A' ? 'B' : 'A') + registeredId.slice(21);
       expect(await authorize(flipped)).toBe(400);
       expect(await authorize('4f6c1c52-0000-4000-8000-000000000000')).toBe(400);
     });
