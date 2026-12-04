@@ -13,6 +13,7 @@
   import { memberMenuItems } from './memberActions';
   import { formatDate, formatNumber, formatRelative, formatTenure, formatVoice, weekTrend } from './format';
   import { dashboardFetch } from '../../api';
+  import { clearanceLevels } from './clearanceLevels.svelte';
   import { toast } from '../../stores/toast.svelte';
   import { m } from '../../i18n';
 
@@ -61,34 +62,37 @@
     if (staff.guildId) void staff.loadWarnings();
   });
 
-  type Clearances = { generalClearance?: number | null; poleClearances?: Record<string, number> | null };
-
+  // Habilitations, informatives : un niveau général et un par pôle, pris dans le catalogue.
   let savingClearances = $state(false);
-  let generalClearance = $state(0);
-  let poleClearances = $state<Record<string, number>>({});
+  let generalClearanceId = $state('');
+  let poleClearances = $state<Record<string, string>>({});
+
+  $effect(() => {
+    if (staff.guildId) void clearanceLevels.load(staff.guildId);
+  });
 
   $effect(() => {
     if (member) {
-      const clearances: typeof member & Clearances = member;
-      generalClearance = Number(clearances.generalClearance ?? 0);
-      poleClearances = { ...(clearances.poleClearances ?? {}) };
+      generalClearanceId = member.generalClearanceId ?? '';
+      poleClearances = { ...(member.poleClearances ?? {}) };
     }
   });
 
   async function saveClearances() {
     if (!staff.canManageSettings || savingClearances) return;
     savingClearances = true;
+    // Un pôle remis à « Aucun » n'est pas envoyé : l'API ne garde que les niveaux posés.
+    const poles = Object.fromEntries(Object.entries(poleClearances).filter(([, levelId]) => levelId));
     try {
       const res = await dashboardFetch(`/staff/${userId}/clearances`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ generalClearance, poleClearances }),
+        body: JSON.stringify({ generalClearanceId: generalClearanceId || null, poleClearances: poles }),
       });
       if (!res.ok) throw new Error('clearances');
       if (member) {
-        const clearances: typeof member & Clearances = member;
-        clearances.generalClearance = generalClearance;
-        clearances.poleClearances = { ...poleClearances };
+        member.generalClearanceId = generalClearanceId || null;
+        member.poleClearances = poles;
       }
       toast.success(m.toast_clearances_saved());
     } catch {
@@ -177,38 +181,44 @@
 
         <section class="sc-card">
           <div class="flex items-center justify-between pr-3">
-            <h4 class="sc-title">Habilitations (Général & Pôle)</h4>
-            {#if staff.canManageSettings}
-              <Button size="sm" variant="ghost" loading={savingClearances} onclick={() => void saveClearances()}>Enregistrer</Button>
+            <h4 class="sc-title">{m.sx_clr_card_title()}</h4>
+            {#if staff.canManageSettings && clearanceLevels.levels.length > 0}
+              <Button size="sm" variant="ghost" loading={savingClearances} onclick={() => void saveClearances()}>{m.common_save()}</Button>
             {/if}
           </div>
-          <div class="px-4 pb-4 pt-1 space-y-3 text-sm">
-            <label class="flex items-center justify-between gap-3">
-              <span class="text-on-surface-variant">Niveau général</span>
-              <select class="input w-24 py-1 text-xs" bind:value={generalClearance} disabled={!staff.canManageSettings}>
-                {#each [0, 1, 2, 3, 4, 5] as lvl (lvl)}
-                  <option value={lvl}>N{lvl}</option>
-                {/each}
-              </select>
-            </label>
-            {#each staff.hierarchies as h (h.id)}
+          {#if clearanceLevels.levels.length === 0}
+            <p class="px-4 pb-4 pt-1 text-sm text-on-surface-variant">{m.sx_clr_no_levels()}</p>
+          {:else}
+            <div class="px-4 pb-4 pt-1 space-y-3 text-sm">
               <label class="flex items-center justify-between gap-3">
-                <span class="text-on-surface-variant truncate">{h.name}</span>
-                <select
-                  class="input w-24 py-1 text-xs"
-                  disabled={!staff.canManageSettings}
-                  value={poleClearances[h.id] ?? 0}
-                  onchange={(e) => {
-                    poleClearances = { ...poleClearances, [h.id]: Number(e.currentTarget.value) };
-                  }}
-                >
-                  {#each [0, 1, 2, 3, 4, 5] as lvl (lvl)}
-                    <option value={lvl}>N{lvl}</option>
+                <span class="text-on-surface-variant">{m.sx_clr_general()}</span>
+                <select class="input w-32 py-1 text-xs" bind:value={generalClearanceId} disabled={!staff.canManageSettings}>
+                  <option value="">{m.sx_clr_none()}</option>
+                  {#each clearanceLevels.levels as level (level.id)}
+                    <option value={level.id}>{level.name}</option>
                   {/each}
                 </select>
               </label>
-            {/each}
-          </div>
+              {#each staff.hierarchies as h (h.id)}
+                <label class="flex items-center justify-between gap-3">
+                  <span class="text-on-surface-variant truncate">{h.name}</span>
+                  <select
+                    class="input w-32 py-1 text-xs"
+                    disabled={!staff.canManageSettings}
+                    value={poleClearances[h.id] ?? ''}
+                    onchange={(e) => {
+                      poleClearances = { ...poleClearances, [h.id]: e.currentTarget.value };
+                    }}
+                  >
+                    <option value="">{m.sx_clr_none()}</option>
+                    {#each clearanceLevels.levels as level (level.id)}
+                      <option value={level.id}>{level.name}</option>
+                    {/each}
+                  </select>
+                </label>
+              {/each}
+            </div>
+          {/if}
         </section>
       </div>
 

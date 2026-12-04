@@ -13,6 +13,7 @@
   import { Button, Field, Menu } from '../ui';
   import StaffAvatar from './StaffAvatar.svelte';
   import HierarchyIcon from './HierarchyIcon.svelte';
+  import StaffClearanceLevels from './StaffClearanceLevels.svelte';
   import { staff, staffName } from './staffStore.svelte';
   import { applyStaffSeparators } from '../../api';
   import { STAFF_SEPARATOR_STYLE_KEYS, staffSeparatorName } from '@kotbo/shared';
@@ -312,6 +313,7 @@
     {#if canEdit}
       <div class="flex items-center gap-2">
         <Button icon="refresh-cw" loading={realigning} onclick={realignSeparators}>{m.sx_sep_apply()}</Button>
+        <StaffClearanceLevels />
         <Button icon="layers" onclick={() => openHierarchy(null)}>{m.sm_btn_new_hierarchy()}</Button>
         <Button variant="primary" icon="plus" onclick={() => openCreateRole('')}>{m.sm_btn_new_role()}</Button>
       </div>

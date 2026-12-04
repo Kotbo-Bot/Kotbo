@@ -21,6 +21,7 @@ export * from './moderation';
 export * from './tagAutomod';
 export * from './content';
 export * from './hierarchies';
+export * from './clearanceLevels';
 export * from './modules';
 export * from './backups';
 export * from './fun';

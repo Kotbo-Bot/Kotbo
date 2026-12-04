@@ -19,6 +19,7 @@ const SRC = join(import.meta.dir, '..');
  * stores/botLocale.svelte.ts.
  */
 const TRANSLATED = [
+  'lib/api/clearanceLevels.ts',
   'lib/api/client.ts',
   'lib/api/content.ts',
   'lib/api/guild.ts',
@@ -79,6 +80,8 @@ const TRANSLATED = [
   'lib/components/security/VisionPanel.svelte',
   'lib/components/ServerTemplatePanel.svelte',
   'lib/components/Sidebar.svelte',
+  'lib/components/staff/clearanceLevels.svelte.ts',
+  'lib/components/staff/StaffClearanceLevels.svelte',
   'lib/components/starboard/StarboardMessagePreview.svelte',
   'lib/components/suggestions/SuggestionDecisionModal.svelte',
   'lib/components/suggestions/SuggestionMessagePreview.svelte',

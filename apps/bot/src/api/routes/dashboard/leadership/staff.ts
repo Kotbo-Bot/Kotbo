@@ -81,6 +81,14 @@ import { type OverwriteResolvable, Client, ChannelType, PermissionFlagsBits, Emb
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../../hono/dashboard/kit.js';
 import { deleteStaffListPanel, saveStaffListPanel } from '../../../../services/staff/staffListPanelService.js';
 import { publicErrorMessage } from '../../../../utils/publicError.js';
+import { UserFacingError } from '../../../../utils/userFacingError.js';
+import {
+  createClearanceLevel,
+  deleteClearanceLevel,
+  listClearanceLevels,
+  sanitizeMemberClearances,
+  updateClearanceLevel,
+} from '../../../../services/staff/staffClearanceService.js';
 export function createStaffRouter(client: Client) {
   const router = new Hono();
   const base = '/api/dashboard/guilds/:guildId';
@@ -121,7 +129,7 @@ export function createStaffRouter(client: Client) {
           hasConfigurePermission = right(featureAccess.discipline);
         } else if (section === 'config') {
           hasConfigurePermission = right(featureAccess.staff_roles) || right(featureAccess.staff_directory);
-        } else if (section === 'hierarchies') {
+        } else if (section === 'hierarchies' || section === 'clearance-levels') {
           hasConfigurePermission = right(featureAccess.staff_roles);
         }
       }
@@ -1727,7 +1735,77 @@ export function createStaffRouter(client: Client) {
     }
   });
 
-  // Habilitations à deux niveaux (général 0..5 + par pôle)
+  // ── Habilitations (informatives) ──
+  router.get(`${base}/staff/clearance-levels`, ...gate, async (c) => {
+    try {
+      return send(c, { levels: await listClearanceLevels(c.req.param('guildId')) });
+    } catch (err) {
+      return fail(c, err, 'Erreur lors de la récupération des niveaux d\'habilitation.', 'StaffAPI');
+    }
+  });
+
+  router.post(`${base}/staff/clearance-levels`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const level = await createClearanceLevel(guildId, (await readBody<Record<string, unknown>>(c)) ?? {});
+      void safePushAudit(guildId, {
+        user: auditUserOf(c),
+        action: 'Création niveau d\'habilitation',
+        context: getGuildName(client, guildId),
+        module: 'Staff Management',
+        eventType: 'Manuel',
+        details: `Niveau créé : ${level.name}`,
+        channelId: null,
+      }, 'staff clearance level creation');
+      return send(c, { level }, 201);
+    } catch (err) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
+      return fail(c, err, 'Erreur lors de la création du niveau d\'habilitation.', 'StaffAPI');
+    }
+  });
+
+  router.patch(`${base}/staff/clearance-levels/:levelId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const level = await updateClearanceLevel(guildId, c.req.param('levelId'), (await readBody<Record<string, unknown>>(c)) ?? {});
+      if (!level) return send(c, { error: 'Niveau introuvable.' }, 404);
+      void safePushAudit(guildId, {
+        user: auditUserOf(c),
+        action: 'Modification niveau d\'habilitation',
+        context: getGuildName(client, guildId),
+        module: 'Staff Management',
+        eventType: 'Manuel',
+        details: `Niveau modifié : ${level.name}`,
+        channelId: null,
+      }, 'staff clearance level update');
+      return send(c, { level });
+    } catch (err) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
+      return fail(c, err, 'Erreur lors de la modification du niveau d\'habilitation.', 'StaffAPI');
+    }
+  });
+
+  router.delete(`${base}/staff/clearance-levels/:levelId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const level = await deleteClearanceLevel(guildId, c.req.param('levelId'));
+      if (!level) return send(c, { error: 'Niveau introuvable.' }, 404);
+      void safePushAudit(guildId, {
+        user: auditUserOf(c),
+        action: 'Suppression niveau d\'habilitation',
+        context: getGuildName(client, guildId),
+        module: 'Staff Management',
+        eventType: 'Manuel',
+        details: `Niveau supprimé : ${level.name}`,
+        channelId: null,
+      }, 'staff clearance level deletion');
+      return send(c, { ok: true });
+    } catch (err) {
+      return fail(c, err, 'Erreur lors de la suppression du niveau d\'habilitation.', 'StaffAPI');
+    }
+  });
+
+  // Habilitations d'un membre : un niveau général et un par pôle, pris dans le catalogue.
   router.patch(`${base}/staff/:staffUserId{[0-9]+}/clearances`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const staffUserId = c.req.param('staffUserId');
@@ -1735,43 +1813,39 @@ export function createStaffRouter(client: Client) {
       return send(c, { error: 'Réservé aux administrateurs.' }, 403);
     }
     try {
-      const body = await readBody<{ generalClearance?: number; poleClearances?: Record<string, number> }>(c);
+      const body = await readBody<{ generalClearanceId?: string | null; poleClearances?: Record<string, string> }>(c);
       const member = await prisma.staffMember.findUnique({
         where: { guildId_userId: { guildId, userId: staffUserId } },
       });
       if (!member) return send(c, { error: 'Membre staff introuvable.' }, 404);
 
-      const clamp = (v: unknown) => {
-        const n = Math.trunc(Number(v));
-        return Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 0;
-      };
-
-      const generalClearance = body?.generalClearance !== undefined ? clamp(body.generalClearance) : member.generalClearance;
-      const poleClearances: Record<string, number> = {};
-      if (body?.poleClearances && typeof body.poleClearances === 'object') {
-        for (const [k, v] of Object.entries(body.poleClearances)) {
-          if (typeof k === 'string' && k.trim()) {
-            poleClearances[k.trim()] = clamp(v);
-          }
-        }
-      }
+      const [levels, hierarchies] = await Promise.all([
+        prisma.staffClearanceLevel.findMany({ where: { guildId }, select: { id: true, name: true } }),
+        prisma.staffHierarchy.findMany({ where: { guildId }, select: { id: true } }),
+      ]);
+      const { general, poles } = sanitizeMemberClearances(
+        {
+          general: body?.generalClearanceId !== undefined ? body.generalClearanceId : member.generalClearanceId,
+          poles: body?.poleClearances !== undefined ? body.poleClearances : member.poleClearances,
+        },
+        new Set(levels.map((level) => level.id)),
+        new Set(hierarchies.map((hierarchy) => hierarchy.id)),
+      );
 
       const updated = await prisma.staffMember.update({
         where: { id: member.id },
-        data: {
-          generalClearance,
-          ...(body?.poleClearances !== undefined ? { poleClearances } : {}),
-        },
-        select: { id: true, userId: true, generalClearance: true, poleClearances: true },
+        data: { generalClearanceId: general, poleClearances: poles },
+        select: { id: true, userId: true, generalClearanceId: true, poleClearances: true },
       });
 
+      const generalName = levels.find((level) => level.id === general)?.name ?? 'aucun';
       await pushAudit(guildId, {
         user: auditUserOf(c),
         action: 'Mise à jour habilitations staff',
         context: getGuildName(client, guildId),
         module: 'Staff Management',
         eventType: 'Manuel',
-        details: `Membre ${staffUserId} · Général N${updated.generalClearance}`,
+        details: `Membre ${staffUserId} · Général ${generalName}`,
         channelId: null,
       });
 
