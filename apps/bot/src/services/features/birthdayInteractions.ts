@@ -9,6 +9,7 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ComponentType,
   LabelBuilder,
   MessageFlags,
   ModalBuilder,
@@ -24,18 +25,26 @@ import prisma from '../../utils/db.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import { getOrCreateEconomyConfig, transferCoins } from './economyService.js';
 import {
+  BIRTHDAY_GIFT_BUTTON_ID,
   BIRTHDAY_MODULE,
-  BIRTHDAY_WISH_BUTTON_ID,
   InvalidBirthdayError,
+  announcementButtons,
   formatBirthday,
   getBirthday,
+  isEconomyOn,
   setBirthday,
-  wishButtonLabel,
 } from './birthdayService.js';
 
 export const BIRTHDAY_PANEL_BUTTON_ID = 'bday:panel';
 export const BIRTHDAY_MODAL_ID = 'bday:modal';
+/** Suivi de l'identifiant de l'annonce, que la fenêtre ne porte pas toujours. */
+export const BIRTHDAY_GIFT_MODAL_PREFIX = 'bday:giftform:';
+
+const RECIPIENT_FIELD = 'recipient';
+const AMOUNT_FIELD = 'amount';
 
 const DAY_FIELD = 'day';
 const MONTH_FIELD = 'month';
@@ -89,12 +98,95 @@ export async function handleBirthdayWishButton(interaction: ButtonInteraction): 
   const count = await prisma.birthdayWish.count({ where: { messageId: announcement.messageId } });
   // Le bouton parle la langue de l'annonce, pas celle de qui clique.
   const guildLocale = await resolveGuildLocale(announcement.guildId);
-  await interaction.update({
-    components: [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(BIRTHDAY_WISH_BUTTON_ID).setStyle(ButtonStyle.Primary).setLabel(wishButtonLabel(count, guildLocale)),
-      ),
-    ],
+  const gift = interaction.message.components.some((row) =>
+    row.type === ComponentType.ActionRow && row.components.some((component) => component.customId === BIRTHDAY_GIFT_BUTTON_ID));
+  await interaction.update({ components: announcementButtons({ wishes: count, gift, locale: guildLocale }) });
+}
+
+/** Les membres fêtés par cette annonce à qui `giverId` peut offrir, ou la raison du refus. */
+async function giftRecipients(guildId: string, messageId: string, giverId: string, locale: BotLocale): Promise<{ recipients: string[] } | { refusal: string }> {
+  const announcement = await prisma.birthdayAnnouncement.findUnique({ where: { messageId } });
+  if (!announcement || announcement.guildId !== guildId) return { refusal: m.bday_gift_closed({}, { locale }) };
+  const config = await prisma.birthdayConfig.findUnique({ where: { guildId }, select: { memberGifts: true } });
+  if (!config?.memberGifts || !(await isEconomyOn(guildId))) return { refusal: m.bday_gift_off({}, { locale }) };
+  const recipients = announcement.userIds.filter((userId) => userId !== giverId);
+  return recipients.length > 0 ? { recipients } : { refusal: m.bday_gift_self({}, { locale }) };
+}
+
+/** Bouton « Offrir un cadeau » : demande le montant, et à qui quand plusieurs sont fêtés. */
+export async function handleBirthdayGiftButton(interaction: ButtonInteraction): Promise<void> {
+  const locale = await getEffectiveLocale(interaction);
+  if (!interaction.guildId || (await refuseIfDisabled(interaction, locale))) return;
+
+  const found = await giftRecipients(interaction.guildId, interaction.message.id, interaction.user.id, locale);
+  if ('refusal' in found) {
+    await interaction.reply({ content: found.refusal, flags: [MessageFlags.Ephemeral] });
+    return;
+  }
+
+  const o = { locale };
+  const modal = new ModalBuilder()
+    .setCustomId(`${BIRTHDAY_GIFT_MODAL_PREFIX}${interaction.message.id}`)
+    .setTitle(m.bday_gift_button({}, o));
+
+  if (found.recipients.length > 1) {
+    // shortcut: 25 choix au plus dans un menu Discord, au-delà passer à un sélecteur de membre.
+    const options = found.recipients.slice(0, 25).map((userId) => ({
+      label: (interaction.guild?.members.cache.get(userId)?.displayName ?? userId).slice(0, 100),
+      value: userId,
+    }));
+    modal.addLabelComponents(new LabelBuilder().setLabel(m.bday_gift_recipient({}, o)).setStringSelectMenuComponent(
+      new StringSelectMenuBuilder().setCustomId(RECIPIENT_FIELD).setRequired(true).setMinValues(1).setMaxValues(1).addOptions(options),
+    ));
+  }
+
+  modal.addLabelComponents(new LabelBuilder().setLabel(m.bday_gift_amount({}, o)).setTextInputComponent(
+    new TextInputBuilder().setCustomId(AMOUNT_FIELD).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(9),
+  ));
+  await interaction.showModal(modal);
+}
+
+/** Envoi du cadeau : les pièces passent du solde de la personne qui offre à celui de la personne fêtée. */
+export async function handleBirthdayGiftSubmit(interaction: ModalSubmitInteraction): Promise<void> {
+  const locale = await getEffectiveLocale(interaction);
+  if (!interaction.guildId || (await refuseIfDisabled(interaction, locale))) return;
+  const ephemeral = (content: string) => interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
+
+  const messageId = interaction.customId.slice(BIRTHDAY_GIFT_MODAL_PREFIX.length);
+  const found = await giftRecipients(interaction.guildId, messageId, interaction.user.id, locale);
+  if ('refusal' in found) {
+    await ephemeral(found.refusal);
+    return;
+  }
+
+  // Le menu n'existe que s'il y avait un choix ; sa valeur est revérifiée contre l'annonce.
+  const chosen = interaction.fields.fields.has(RECIPIENT_FIELD)
+    ? interaction.fields.getStringSelectValues(RECIPIENT_FIELD)[0]
+    : found.recipients[0];
+  const raw = interaction.fields.getTextInputValue(AMOUNT_FIELD).trim();
+  const amount = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
+  if (!chosen || !found.recipients.includes(chosen) || amount <= 0) {
+    await ephemeral(m.bday_gift_invalid({}, { locale }));
+    return;
+  }
+
+  try {
+    await transferCoins(interaction.guildId, interaction.user.id, chosen, amount);
+  } catch (error) {
+    if (error instanceof LocalizedError) {
+      await ephemeral(error.translate(locale));
+      return;
+    }
+    throw error;
+  }
+
+  const [economy, guildLocale] = await Promise.all([
+    getOrCreateEconomyConfig(interaction.guildId),
+    resolveGuildLocale(interaction.guildId),
+  ]);
+  await interaction.reply({
+    content: m.bday_gift_sent({ giver: `<@${interaction.user.id}>`, user: `<@${chosen}>`, amount, currency: economy.currencyEmoji }, { locale: guildLocale }),
+    allowedMentions: { users: [chosen] },
   });
 }
 

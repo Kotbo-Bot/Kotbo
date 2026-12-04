@@ -27,6 +27,8 @@ import { checkRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import {
   buildAnnouncement,
   countBirthdays,
+  findGiftItem,
+  listGiftItems,
   getBirthdayConfig,
   getBirthdayStats,
   listUpcomingBirthdays,
@@ -60,6 +62,7 @@ const SETTINGS_ERRORS: Record<BirthdaySettingsError, string> = {
   BAD_IMAGE: 'L\'image doit être une adresse https',
   BAD_TOGGLE: 'Réglage invalide',
   BAD_GIFT: `Le cadeau doit être compris entre 0 et ${BIRTHDAY_GIFT_MAX}`,
+  BAD_ITEM: 'L\'objet offert est invalide',
 };
 
 const CHANNEL_FIELDS = ['channelId', 'reminderChannelId', 'calendarChannelId'] as const;
@@ -81,6 +84,9 @@ function describeConfig(config: BirthdaySettings): string {
     `rappel : ${config.reminderChannelId ?? 'aucun'}`,
     `calendrier : ${config.calendarChannelId ?? 'aucun'}`,
     `cadeau : ${config.giftCoins} pièces, ${config.giftXp} XP`,
+    `rôle offert : ${config.giftRoleId ?? 'aucun'}`,
+    `objet offert : ${config.giftItemId ?? 'aucun'}`,
+    `dons entre membres : ${config.memberGifts ? 'oui' : 'non'}`,
   ].join(', ') + '.';
 }
 
@@ -104,18 +110,20 @@ export function createBirthdaysRouter(client: Client) {
   router.get(`${base}/birthdays`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
-      const [config, upcoming, total, stats] = await Promise.all([
+      const [config, upcoming, total, stats, giftItems] = await Promise.all([
         getBirthdayConfig(guildId),
         listUpcomingBirthdays(guildId),
         // Seul le nombre est donné : la liste complète des dates n'a pas à quitter le bot.
         countBirthdays(guildId),
         getBirthdayStats(guildId),
+        listGiftItems(guildId),
       ]);
       const identities = await getMemberIdentities(client, guildId, upcoming.map((entry) => entry.userId));
       return send(c, {
         config,
         roleManageable: roleManageable(guildId, config.roleId),
         total,
+        giftItems,
         memberCount: client.guilds.cache.get(guildId)?.memberCount ?? null,
         stats,
         upcoming: upcoming.map((entry) => ({
@@ -145,6 +153,14 @@ export function createBirthdaysRouter(client: Client) {
       const guild = client.guilds.cache.get(guildId);
       if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) {
         return send(c, { error: 'Ce rôle n\'existe pas sur le serveur' }, 400);
+      }
+      const giftRole = patch.giftRoleId ? guild?.roles.cache.get(patch.giftRoleId) : undefined;
+      // Un rôle offert reste acquis : jamais un rôle que le bot ne donnerait pas de lui-même.
+      if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) {
+        return send(c, { error: 'Le bot ne peut pas offrir ce rôle' }, 400);
+      }
+      if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) {
+        return send(c, { error: 'Cet objet n\'existe pas sur le serveur' }, 400);
       }
       if (guild && CHANNEL_FIELDS.some((field) => patch[field] && !guild.channels.cache.has(patch[field]!))) {
         return send(c, { error: 'Ce salon n\'existe pas sur le serveur' }, 400);

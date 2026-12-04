@@ -19,7 +19,9 @@ import {
   getBirthdayStats,
   listUpcomingBirthdays,
   updateBirthdayConfig,
+  findGiftItem,
 } from '../../../services/features/birthdayService.js';
+import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 
@@ -87,6 +89,9 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         calendar_channel_id: CHANNEL.describe('Salon du calendrier du mois (ID)'),
         gift_coins: z.number().int().min(0).max(BIRTHDAY_GIFT_MAX).optional(),
         gift_xp: z.number().int().min(0).max(BIRTHDAY_GIFT_MAX).optional(),
+        gift_role_id: z.string().nullable().optional().describe("Rôle gardé, offert le jour de l'anniversaire (ID)"),
+        gift_item_id: z.string().nullable().optional().describe('Objet de boutique offert le jour de l\'anniversaire (ID)'),
+        member_gifts: z.boolean().optional().describe('Les membres offrent de leurs pièces depuis l\'annonce'),
         key_name: z.string().optional().describe("Nom de la clé MCP (pour l'audit)"),
       },
       _meta: toolMeta,
@@ -107,6 +112,9 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         calendar_channel_id: 'calendarChannelId',
         gift_coins: 'giftCoins',
         gift_xp: 'giftXp',
+        gift_role_id: 'giftRoleId',
+        gift_item_id: 'giftItemId',
+        member_gifts: 'memberGifts',
       };
       const body = Object.fromEntries(
         Object.entries(input as Record<string, unknown>)
@@ -120,6 +128,9 @@ export function registerBirthdayTools(ctx: McpToolContext) {
       const guild = client.guilds.cache.get(guildId);
       const { patch } = parsed;
       if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) return err('Ce rôle n\'existe pas sur le serveur.');
+      const giftRole = patch.giftRoleId ? guild?.roles.cache.get(patch.giftRoleId) : undefined;
+      if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) return err('Le bot ne peut pas offrir ce rôle.');
+      if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) return err('Cet objet n\'existe pas sur le serveur.');
       for (const id of [patch.channelId, patch.reminderChannelId, patch.calendarChannelId]) {
         if (guild && id && !guild.channels.cache.has(id)) return err('Ce salon n\'existe pas sur le serveur.');
       }

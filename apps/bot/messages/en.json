@@ -5664,5 +5664,13 @@
   "season_results_title": "🏆 {title}: finished",
   "season_results_none": "No participants.",
   "season_results_line_advent": "{rank}. {user}: {count} boxes",
-  "season_results_line_eggs": "{rank}. {user}: {count} eggs"
+  "season_results_line_eggs": "{rank}. {user}: {count} eggs",
+  "bday_gift_button": "Send a gift",
+  "bday_gift_recipient": "To whom?",
+  "bday_gift_amount": "How many coins?",
+  "bday_gift_sent": "🎁 {giver} gives {amount} {currency} to {user}. Happy birthday!",
+  "bday_gift_closed": "This announcement no longer takes gifts.",
+  "bday_gift_off": "Member gifts are turned off here.",
+  "bday_gift_self": "It's your birthday: this button is for everyone else!",
+  "bday_gift_invalid": "Enter a number of coins above zero."
 }

@@ -5664,5 +5664,13 @@
   "season_results_title": "🏆 {title} : terminé",
   "season_results_none": "Aucun participant.",
   "season_results_line_advent": "{rank}. {user} : {count} cases",
-  "season_results_line_eggs": "{rank}. {user} : {count} œufs"
+  "season_results_line_eggs": "{rank}. {user} : {count} œufs",
+  "bday_gift_button": "Offrir un cadeau",
+  "bday_gift_recipient": "À qui ?",
+  "bday_gift_amount": "Combien de pièces ?",
+  "bday_gift_sent": "🎁 {giver} offre {amount} {currency} à {user}. Joyeux anniversaire !",
+  "bday_gift_closed": "Cette annonce n'accepte plus de cadeaux.",
+  "bday_gift_off": "Les cadeaux entre membres sont désactivés ici.",
+  "bday_gift_self": "C'est ton anniversaire : ce bouton est pour les autres !",
+  "bday_gift_invalid": "Indique un nombre de pièces supérieur à zéro."
 }

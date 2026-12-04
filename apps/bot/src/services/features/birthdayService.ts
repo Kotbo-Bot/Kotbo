@@ -29,7 +29,7 @@ import { resolvePlaceholders } from '../../utils/placeholders.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { grantAutomaticRole } from './workflow/temporaryRoles.js';
-import { getOrCreateEconomyConfig } from './economyService.js';
+import { adminSpawnItem, getOrCreateEconomyConfig } from './economyService.js';
 import { addXp } from '../progression/levelingService.js';
 import { BIRTHDAY_UPCOMING_DAYS, DEFAULT_BIRTHDAY_SETTINGS, type BirthdaySettings } from '@kotbo/shared';
 import {
@@ -54,6 +54,9 @@ const BIRTHDAY_ROLE_HOURS = 24;
 
 /** Bouton de vœux sous l'annonce : le message porte l'identifiant, pas le bouton. */
 export const BIRTHDAY_WISH_BUTTON_ID = 'bday:wish';
+
+/** Bouton « Offrir un cadeau », à côté des vœux. */
+export const BIRTHDAY_GIFT_BUTTON_ID = 'bday:gift';
 
 /** Une annonce accepte des vœux pendant une semaine, puis on l'oublie. */
 const WISH_WINDOW_MS = 7 * 86_400_000;
@@ -137,6 +140,9 @@ function toSettings(row: BirthdayConfig | null): BirthdaySettings {
     calendarChannelId: row.calendarChannelId,
     giftCoins: row.giftCoins,
     giftXp: row.giftXp,
+    giftRoleId: row.giftRoleId,
+    giftItemId: row.giftItemId,
+    memberGifts: row.memberGifts,
   };
 }
 
@@ -173,6 +179,17 @@ export async function updateBirthdayConfig(client: Client, guildId: string, patc
     await forgetCalendarMessage(client, guildId);
   }
   return saveBirthdayConfig(guildId, patch);
+}
+
+/** Objets offrables : ceux du serveur et ceux livrés avec le bot. */
+const giftItemScope = (guildId: string) => ({ OR: [{ guildId }, { guildId: null }] });
+
+export async function listGiftItems(guildId: string): Promise<Array<{ id: string; name: string; emoji: string }>> {
+  return prisma.rpgItem.findMany({ where: giftItemScope(guildId), select: { id: true, name: true, emoji: true }, orderBy: { name: 'asc' }, take: 500 });
+}
+
+export async function findGiftItem(guildId: string, itemId: string): Promise<{ id: string } | null> {
+  return prisma.rpgItem.findFirst({ where: { id: itemId, ...giftItemScope(guildId) }, select: { id: true } });
 }
 
 export async function countBirthdays(guildId: string): Promise<number> {
@@ -231,10 +248,21 @@ export function formatBirthday(date: BirthdayDate, locale: BotLocale): string {
 
 // ─── Annonce ────────────────────────────────────────────────────────────────
 
-function wishButtonRow(label: string): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(BIRTHDAY_WISH_BUTTON_ID).setStyle(ButtonStyle.Primary).setLabel(label),
-  );
+/** Boutons sous l'annonce : les vœux (`wishes`, leur nombre) et le cadeau. Aucun : pas de rangée. */
+export function announcementButtons(input: { wishes: number | null; gift: boolean; locale: BotLocale }): ActionRowBuilder<ButtonBuilder>[] {
+  const buttons: ButtonBuilder[] = [];
+  if (input.wishes !== null) {
+    buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_WISH_BUTTON_ID).setStyle(ButtonStyle.Primary).setLabel(wishButtonLabel(input.wishes, input.locale)));
+  }
+  if (input.gift) {
+    buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_GIFT_BUTTON_ID).setStyle(ButtonStyle.Secondary).setEmoji('🎁').setLabel(m.bday_gift_button({}, { locale: input.locale })));
+  }
+  return buttons.length > 0 ? [new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)] : [];
+}
+
+/** Les pièces ne circulent que si l'économie tourne : module et réglage. */
+export async function isEconomyOn(guildId: string): Promise<boolean> {
+  return (await isModuleEnabled(guildId, 'economy')) && (await getOrCreateEconomyConfig(guildId)).enabled;
 }
 
 export function wishButtonLabel(count: number, locale: BotLocale): string {
@@ -252,6 +280,8 @@ export function buildAnnouncement(input: {
   config: BirthdaySettings;
   locale: BotLocale;
   test?: boolean;
+  /** L'économie tourne et le serveur laisse les membres offrir des pièces. */
+  giftButton?: boolean;
   random?: () => number;
 }): MessageCreateOptions {
   const { guild, members, config, locale } = input;
@@ -289,12 +319,15 @@ export function buildAnnouncement(input: {
     if (config.imageUrl) options.embeds = [new EmbedBuilder().setImage(config.imageUrl)];
   }
 
-  if (config.wishButton && !input.test) options.components = [wishButtonRow(wishButtonLabel(0, locale))];
+  if (!input.test) {
+    const rows = announcementButtons({ wishes: config.wishButton ? 0 : null, gift: !!input.giftButton, locale });
+    if (rows.length > 0) options.components = rows;
+  }
   return options;
 }
 
-/** Ce que le membre reçoit en plus de l'annonce : rôle, cadeau, événement. */
-async function rewardMember(client: Client, guildId: string, userId: string, config: BirthdaySettings): Promise<void> {
+/** Ce que le membre reçoit en plus de l'annonce : rôle, cadeaux, événement. */
+async function rewardMember(client: Client, guildId: string, userId: string, year: number, config: BirthdaySettings): Promise<void> {
   if (config.roleId) {
     await grantAutomaticRole(client, guildId, userId, config.roleId, {
       durationHours: BIRTHDAY_ROLE_HOURS,
@@ -302,7 +335,35 @@ async function rewardMember(client: Client, guildId: string, userId: string, con
     }).catch((error) => logger.warn('Birthdays', `Rôle d'anniversaire non donné à ${userId} sur ${guildId} :`, error));
   }
 
-  if (config.giftCoins > 0 && (await isModuleEnabled(guildId, 'economy')) && (await getOrCreateEconomyConfig(guildId)).enabled) {
+  await giveServerGifts(client, guildId, userId, year, config)
+    .catch((error) => logger.warn('Birthdays', `Cadeaux non versés à ${userId} sur ${guildId} :`, error));
+
+  kotboEventBus.publish('member:birthday', { guildId, userId, timestamp: Date.now() });
+}
+
+/** Cadeaux du serveur, une seule fois par an même si la date est effacée puis ressaisie. */
+async function giveServerGifts(client: Client, guildId: string, userId: string, year: number, config: BirthdaySettings): Promise<void> {
+  if (!config.giftCoins && !config.giftXp && !config.giftRoleId && !config.giftItemId) return;
+  const { count } = await prisma.birthdayReward.createMany({ data: [{ guildId, userId, year }], skipDuplicates: true });
+  if (count === 0) return;
+
+  if (config.giftRoleId) {
+    await grantAutomaticRole(client, guildId, userId, config.giftRoleId, { reason: "Cadeau d'anniversaire" })
+      .catch((error) => logger.warn('Birthdays', `Rôle offert non donné à ${userId} sur ${guildId} :`, error));
+  }
+
+  const economy = (config.giftCoins > 0 || config.giftItemId) && (await isEconomyOn(guildId));
+
+  if (economy && config.giftItemId) {
+    // Relu au moment de verser : un objet d'un autre serveur n'est jamais donné.
+    const item = await findGiftItem(guildId, config.giftItemId);
+    if (item) {
+      await adminSpawnItem(guildId, userId, item.id, 1)
+        .catch((error) => logger.warn('Birthdays', `Objet offert non donné à ${userId} sur ${guildId} :`, error));
+    }
+  }
+
+  if (economy && config.giftCoins > 0) {
     await prisma.rpgProfile.upsert({
       where: { guildId_userId: { guildId, userId } },
       update: { balance: { increment: config.giftCoins } },
@@ -315,8 +376,6 @@ async function rewardMember(client: Client, guildId: string, userId: string, con
     await addXp(guildId, userId, config.giftXp, client)
       .catch((error) => logger.warn('Birthdays', `Cadeau en XP non versé à ${userId} sur ${guildId} :`, error));
   }
-
-  kotboEventBus.publish('member:birthday', { guildId, userId, timestamp: Date.now() });
 }
 
 /** Poste l'annonce par paquets et retient chaque message pour son bouton de vœux. */
@@ -325,10 +384,12 @@ async function announce(guild: Guild, members: GuildMember[], config: BirthdaySe
   const channel = await guild.channels.fetch(config.channelId).catch(() => null);
   if (!channel?.isSendable()) return;
 
+  const giftButton = config.memberGifts && (await isEconomyOn(guild.id));
+
   for (let start = 0; start < members.length; start += MEMBERS_PER_ANNOUNCEMENT) {
     const batch = members.slice(start, start + MEMBERS_PER_ANNOUNCEMENT);
-    const message = await channel.send(buildAnnouncement({ guild, members: batch, config, locale }));
-    if (config.wishButton) {
+    const message = await channel.send(buildAnnouncement({ guild, members: batch, config, locale, giftButton }));
+    if (config.wishButton || giftButton) {
       await prisma.birthdayAnnouncement.create({
         data: { messageId: message.id, guildId: guild.id, userIds: batch.map((member) => member.id) },
       });
@@ -440,7 +501,7 @@ async function celebrateGuild(
   }
   if (celebrated.length === 0) return;
 
-  for (const member of celebrated) await rewardMember(client, guildId, member.id, config);
+  for (const member of celebrated) await rewardMember(client, guildId, member.id, today.year, config);
   await announce(guild, celebrated, config, await resolveGuildLocale(guildId));
 }
 

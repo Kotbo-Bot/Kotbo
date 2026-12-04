@@ -42,6 +42,12 @@ export interface BirthdaySettings {
   calendarChannelId: string | null;
   giftCoins: number;
   giftXp: number;
+  /** Rôle gardé, offert le jour de l'anniversaire. */
+  giftRoleId: string | null;
+  /** Objet de boutique (`RpgItem`) offert le jour de l'anniversaire. */
+  giftItemId: string | null;
+  /** Les membres peuvent offrir de leurs pièces depuis l'annonce. */
+  memberGifts: boolean;
 }
 
 export const DEFAULT_BIRTHDAY_SETTINGS: BirthdaySettings = {
@@ -59,6 +65,9 @@ export const DEFAULT_BIRTHDAY_SETTINGS: BirthdaySettings = {
   calendarChannelId: null,
   giftCoins: 0,
   giftXp: 0,
+  giftRoleId: null,
+  giftItemId: null,
+  memberGifts: false,
 };
 
 export type BirthdaySettingsError =
@@ -72,7 +81,8 @@ export type BirthdaySettingsError =
   | 'BAD_COLOR'
   | 'BAD_IMAGE'
   | 'BAD_TOGGLE'
-  | 'BAD_GIFT';
+  | 'BAD_GIFT'
+  | 'BAD_ITEM';
 
 const SNOWFLAKE_RE = /^\d{17,20}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -136,20 +146,24 @@ function readImageUrl(value: unknown): string | null {
   return url;
 }
 
+/** @everyone porte l'identifiant du serveur : le donner ne changerait rien. */
+function readRoleId(value: unknown, guildId: string): string | null {
+  if (value === null) return null;
+  if (typeof value === 'string' && SNOWFLAKE_RE.test(value.trim()) && value.trim() !== guildId) return value.trim();
+  throw new SettingsError('BAD_ROLE');
+}
+
+function readItemId(value: unknown): string | null {
+  if (value === null || value === '') return null;
+  if (typeof value === 'string' && /^[\w-]{1,64}$/.test(value)) return value;
+  throw new SettingsError('BAD_ITEM');
+}
+
 type Readers = { [K in keyof BirthdaySettings]: (value: unknown, guildId: string) => BirthdaySettings[K] };
 
 const READERS: Readers = {
   channelId: readId,
-  roleId: (value, guildId) => {
-    try {
-      const id = readId(value);
-      // @everyone porte l'identifiant du serveur : le donner ne changerait rien.
-      if (id === guildId) throw new SettingsError('BAD_ROLE');
-      return id;
-    } catch {
-      throw new SettingsError('BAD_ROLE');
-    }
-  },
+  roleId: readRoleId,
   message: readMessage,
   extraMessages: readMessages,
   groupMessage: readMessage,
@@ -162,6 +176,9 @@ const READERS: Readers = {
   calendarChannelId: readId,
   giftCoins: (value) => readInt(value, 0, BIRTHDAY_GIFT_MAX, 'BAD_GIFT'),
   giftXp: (value) => readInt(value, 0, BIRTHDAY_GIFT_MAX, 'BAD_GIFT'),
+  giftRoleId: readRoleId,
+  giftItemId: readItemId,
+  memberGifts: readToggle,
 };
 
 /**
