@@ -21,6 +21,8 @@ import { getGuildLevelCurve, getLevelFromXp, renderRankCard } from '../../servic
 import { ensureMemberProfiles } from '../../services/progression/memberProfileSync.js';
 import { dashboardAuth, fail, readBody, send } from '../hono/dashboard/kit.js';
 import { isDomainOnlyElsewhere, isOutOfDomainScope } from '../../services/system/customDomain.js';
+import { listMemberBirthdays, resolveBirthdayGuild } from '../../services/features/birthdayMemberSpace.js';
+import { InvalidBirthdayError, removeBirthday, setBirthday } from '../../services/features/birthdayService.js';
 // Repli de l'aperçu quand aucune progression réelle n'est disponible : la
 // personnalisation est globale, la progression dépend du serveur.
 const PREVIEW_LEVEL = 12;
@@ -608,6 +610,46 @@ export function createUserRouter(client: Client) {
     } catch (err) {
       logger.error('API', 'Unexpected error in /api/user/guilds:', err);
       return fail(c, err, 'Une erreur interne est survenue', 'API');
+    }
+  });
+
+  // Anniversaire saisi par le membre lui-même, serveur par serveur.
+  router.get('/api/user/me/birthdays', async (c) => {
+    const user = c.var.dashboardUser;
+    try {
+      return send(c, { guilds: await listMemberBirthdays(client, user.userId) });
+    } catch (err) {
+      logger.error('API', 'Error fetching member birthdays:', err);
+      return fail(c, err, 'Impossible de charger vos anniversaires', 'API');
+    }
+  });
+
+  router.put('/api/user/me/birthdays/:guildId', async (c) => {
+    const user = c.var.dashboardUser;
+    const guildId = c.req.param('guildId');
+    try {
+      if (!(await resolveBirthdayGuild(client, user.userId, guildId))) return send(c, { error: 'Serveur introuvable' }, 404);
+      const body = await readBody<{ day?: unknown; month?: unknown; showInCalendar?: unknown }>(c);
+      const date = { day: Number(body?.day), month: Number(body?.month) };
+      const consent = typeof body?.showInCalendar === 'boolean' ? body.showInCalendar : undefined;
+      const { showInCalendar } = await setBirthday(guildId, user.userId, date, consent);
+      return send(c, { birthday: { ...date, showInCalendar } });
+    } catch (err) {
+      if (err instanceof InvalidBirthdayError) return send(c, { error: "Date d'anniversaire invalide" }, 400);
+      logger.error('API', 'Error saving member birthday:', err);
+      return fail(c, err, "Impossible d'enregistrer votre anniversaire", 'API');
+    }
+  });
+
+  // Effacer sa date reste possible même module éteint ou serveur quitté : la ligne visée est la sienne.
+  router.delete('/api/user/me/birthdays/:guildId', async (c) => {
+    const user = c.var.dashboardUser;
+    try {
+      await removeBirthday(c.req.param('guildId'), user.userId);
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('API', 'Error deleting member birthday:', err);
+      return fail(c, err, "Impossible d'effacer votre anniversaire", 'API');
     }
   });
 
