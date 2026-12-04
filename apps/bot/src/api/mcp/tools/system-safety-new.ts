@@ -16,7 +16,7 @@ export function registerSystemSafetyNewTools(ctx: McpToolContext) {
       {
         description: 'Soumet une action critique (comme réinitialiser l\'économie ou bannir) à l\'approbation manuelle du Staff via un bouton Discord.',
         inputSchema: {
-          action_name: z.string().describe("Nom exact de l'action : admin_reset_economy:<component> ou dissolve_rpg_guild:<id>. La demande ne sert qu'à cette action."),
+          action_name: z.string().describe("Nom exact de l'action : admin_reset_economy:<component>, dissolve_rpg_guild:<id> ou update_guild_settings:<réglages triés>. La demande ne sert qu'à cette action."),
           details: z.string().describe('Détails textuels décrivant l\'action demandée par l\'IA'),
           channel: z.string().optional().describe('Salon où envoyer la demande (défaut: salon de logs)'),
           key_name: z.string().optional(),
