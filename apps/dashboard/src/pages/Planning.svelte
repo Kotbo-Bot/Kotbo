@@ -53,6 +53,7 @@
     parseDateTimeInTimezone,
   } from "@kotbo/contracts";
   import TimezoneHint from "../lib/components/TimezoneHint.svelte";
+  import EventPosterModal from "../lib/components/planning/EventPosterModal.svelte";
   import Papicon from "../lib/components/Papicon.svelte";
   import Calendar, {
     EVENT_TYPE_COLOR,
@@ -330,6 +331,7 @@
     readPref("kotbo.planning.weekend", "auto"),
   );
   let icalOpen = $state(false);
+  let posterOpen = $state(false);
   let icalUrl = $state("");
 
   function readPref<T extends string>(key: string, fallback: T): T {
@@ -1561,6 +1563,16 @@
             description: m.planning_ical_menu_desc(),
             icon: "link",
             onselect: () => void openIcal(),
+          },
+        ]
+      : []),
+    ...(canViewFeature("events")
+      ? [
+          {
+            label: m.event_poster_menu(),
+            description: m.event_poster_menu_desc(),
+            icon: "image",
+            onselect: () => (posterOpen = true),
           },
         ]
       : []),
@@ -4236,6 +4248,10 @@
     </Button>
   {/snippet}
 </Modal>
+
+{#if posterOpen}
+  <EventPosterModal bind:open={posterOpen} initialMonth={calendarCurrentDate} />
+{/if}
 
 <style>
   /* Coque facon Outlook : un seul cadre squircle, des volets separes par des filets. */

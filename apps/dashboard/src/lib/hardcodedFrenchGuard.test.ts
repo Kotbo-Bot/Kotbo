@@ -38,6 +38,7 @@ const TRANSLATED = [
   'lib/components/DropClaimRulesPanel.svelte',
   'lib/components/DurationPresets.svelte',
   'lib/components/economy/RpgTowerPanel.svelte',
+  'lib/components/planning/EventPosterModal.svelte',
   'lib/components/EmptyState.svelte',
   'lib/components/FormColorPicker.svelte',
   'lib/components/MainLayout.svelte',
