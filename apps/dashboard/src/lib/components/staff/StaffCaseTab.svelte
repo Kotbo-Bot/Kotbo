@@ -14,7 +14,7 @@
   import { formatDate, formatNumber, formatRelative, formatTenure, formatVoice, weekTrend } from './format';
   import { dashboardFetch } from '../../api';
   import { clearanceLevels } from './clearanceLevels.svelte';
-  import { inheritedClearances } from './clearanceInheritance';
+  import { clearanceRows, inheritedClearances } from './clearanceInheritance';
   import { toast } from '../../stores/toast.svelte';
   import { m } from '../../i18n';
 
@@ -69,6 +69,17 @@
   let poleClearances = $state<Record<string, string>>({});
   // Ce que les grades du membre lui donnent ; un niveau choisi sur la fiche le remplace.
   const inherited = $derived(member ? inheritedClearances(member, staff.roles, clearanceLevels.levels) : { general: null, poles: {} });
+  // Seuls les pôles où le membre a un niveau sont listés ; les autres s'ajoutent à la demande.
+  const poleRows = $derived(clearanceRows(staff.orderedHierarchies, inherited.poles, poleClearances));
+  let addPole = $state('');
+  let addLevel = $state('');
+
+  function addAccess() {
+    if (!addPole || !addLevel) return;
+    poleClearances = { ...poleClearances, [addPole]: addLevel };
+    addPole = '';
+    addLevel = '';
+  }
 
   $effect(() => {
     if (staff.guildId) void clearanceLevels.load(staff.guildId);
@@ -202,9 +213,15 @@
                   {/each}
                 </select>
               </label>
-              {#each staff.hierarchies as h (h.id)}
+              {#each poleRows.rows as row (row.hierarchy.id)}
+                {@const h = row.hierarchy}
                 <label class="flex items-center justify-between gap-3">
-                  <span class="text-on-surface-variant truncate">{h.name}</span>
+                  <span class="min-w-0">
+                    <span class="block truncate text-on-surface-variant">{h.name}</span>
+                    <span class="block truncate text-2xs text-on-surface-variant/70">
+                      {row.source === 'manual' ? m.sx_clr_source_manual() : m.sx_clr_source_role({ role: row.inherited?.roleName ?? '' })}
+                    </span>
+                  </span>
                   <select
                     class="input w-32 py-1 text-xs"
                     disabled={!staff.canManageSettings}
@@ -213,13 +230,28 @@
                       poleClearances = { ...poleClearances, [h.id]: e.currentTarget.value };
                     }}
                   >
-                    <option value="">{inherited.poles[h.id] ? m.sx_clr_inherited({ level: inherited.poles[h.id].level.name, role: inherited.poles[h.id].roleName }) : m.sx_clr_none()}</option>
+                    <option value="">{row.inherited ? m.sx_clr_inherited({ level: row.inherited.level.name, role: row.inherited.roleName }) : m.sx_clr_none()}</option>
                     {#each clearanceLevels.levels as level (level.id)}
                       <option value={level.id}>{level.name}</option>
                     {/each}
                   </select>
                 </label>
+              {:else}
+                <p class="text-xs text-on-surface-variant">{m.sx_clr_no_poles()}</p>
               {/each}
+              {#if staff.canManageSettings && poleRows.addable.length > 0}
+                <div class="flex flex-wrap items-center gap-2 border-t border-outline-variant/40 pt-3">
+                  <select class="input min-w-0 flex-1 py-1 text-xs" aria-label={m.sx_clr_pick_pole()} bind:value={addPole}>
+                    <option value="">{m.sx_clr_pick_pole()}</option>
+                    {#each poleRows.addable as h (h.id)}<option value={h.id}>{h.name}</option>{/each}
+                  </select>
+                  <select class="input w-28 py-1 text-xs" aria-label={m.sx_clr_pick_level()} bind:value={addLevel}>
+                    <option value="">{m.sx_clr_pick_level()}</option>
+                    {#each clearanceLevels.levels as level (level.id)}<option value={level.id}>{level.name}</option>{/each}
+                  </select>
+                  <Button size="sm" icon="plus" disabled={!addPole || !addLevel} onclick={addAccess}>{m.sx_clr_add_access()}</Button>
+                </div>
+              {/if}
               <p class="text-xs text-on-surface-variant">{m.sx_clr_override_hint()}</p>
             </div>
           {/if}

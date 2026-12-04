@@ -36,3 +36,31 @@ export function inheritedClearances<L extends Level>(
   }
   return { general: general ?? null, poles };
 }
+
+export type ClearanceRow<H, L extends Level = Level> = {
+  hierarchy: H;
+  /** `manual` : niveau posé sur la fiche ; `inherited` : venu d'un grade. */
+  source: 'manual' | 'inherited';
+  inherited?: InheritedClearance<L>;
+};
+
+/**
+ * Lignes de la carte d'un membre : seulement les pôles où il a un niveau,
+ * hérité ou posé à la main, dans l'ordre des hiérarchies. Les autres pôles
+ * restent disponibles pour « Ajouter un accès ».
+ */
+export function clearanceRows<H extends { id: string }, L extends Level>(
+  hierarchies: H[],
+  inheritedPoles: Record<string, InheritedClearance<L>>,
+  manual: Record<string, string>,
+): { rows: ClearanceRow<H, L>[]; addable: H[] } {
+  const rows: ClearanceRow<H, L>[] = [];
+  const addable: H[] = [];
+  for (const hierarchy of hierarchies) {
+    const inherited = inheritedPoles[hierarchy.id];
+    if (manual[hierarchy.id]) rows.push({ hierarchy, source: 'manual', inherited });
+    else if (inherited) rows.push({ hierarchy, source: 'inherited', inherited });
+    else addable.push(hierarchy);
+  }
+  return { rows, addable };
+}

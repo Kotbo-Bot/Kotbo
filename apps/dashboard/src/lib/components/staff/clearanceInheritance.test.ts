@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { inheritedClearances } from './clearanceInheritance';
+import { clearanceRows, inheritedClearances } from './clearanceInheritance';
 
 const levels = [
   { id: 'n1', name: 'N1', rank: 1 },
@@ -61,5 +61,43 @@ describe('inheritedClearances', () => {
     );
 
     expect(result).toEqual({ general: null, poles: {} });
+  });
+});
+
+describe('clearanceRows', () => {
+  const hierarchies = [
+    { id: 'direction', name: 'Direction' },
+    { id: 'mos', name: 'Pôle MOS' },
+    { id: 'com', name: 'Pôle COM' },
+    { id: 'rh', name: 'Pôle RH' },
+  ];
+  const inheritedPoles = { mos: { level: levels[1], roleName: 'Modérateur' } };
+
+  test('ne montre que les pôles hérités ou posés à la main, dans l\'ordre des hiérarchies', () => {
+    const { rows } = clearanceRows(hierarchies, inheritedPoles, { com: 'n1', direction: 'n5' });
+
+    expect(rows.map((row) => [row.hierarchy.id, row.source])).toEqual([
+      ['direction', 'manual'],
+      ['mos', 'inherited'],
+      ['com', 'manual'],
+    ]);
+  });
+
+  test('un niveau posé à la main sur un pôle hérité reste une seule ligne, à la main', () => {
+    const { rows } = clearanceRows(hierarchies, inheritedPoles, { mos: 'n5' });
+
+    expect(rows).toEqual([{ hierarchy: hierarchies[1], source: 'manual', inherited: inheritedPoles.mos }]);
+  });
+
+  test('une valeur vide ne compte pas comme posée à la main', () => {
+    const { rows } = clearanceRows(hierarchies, {}, { rh: '' });
+
+    expect(rows).toEqual([]);
+  });
+
+  test('on peut ajouter un accès aux pôles qui ne sont pas encore listés', () => {
+    const { addable } = clearanceRows(hierarchies, inheritedPoles, { com: 'n1' });
+
+    expect(addable.map((h) => h.id)).toEqual(['direction', 'rh']);
   });
 });
