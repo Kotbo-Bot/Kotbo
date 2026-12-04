@@ -201,6 +201,11 @@ export function registerMembersRoutes(): void {
     demoDb.set(PROFILE, next);
     return { profile: next };
   });
+  route('GET', '/api/user/me/birthdays', () => ({
+    guilds: [{ guildId: 'demo', guildName: DEMO_GUILD_NAME, guildIconUrl: null, birthday: { day: 14, month: 7, showInCalendar: true } }],
+  }));
+  route('PUT', '/api/user/me/birthdays/:guildId', ({ body }) => ({ birthday: body }));
+  route('DELETE', '/api/user/me/birthdays/:guildId', () => ({ ok: true }));
   route('GET', '/api/user/me/tickets', () => ({
     tickets: [{ id: 'demo-ticket', reason: 'Rôle événement manquant', guildName: DEMO_GUILD_NAME, status: 'OPEN', createdAt: ago(DAY) }],
   }));

@@ -21166,5 +21166,14 @@
   "evc_total_opened": "Cases ouvertes",
   "evc_total_found": "Œufs trouvés",
   "us_seasonal_skin": "Habillage de saison",
-  "us_seasonal_skin_desc": "Quelques décorations discrètes selon la période : neige en décembre, œufs à Pâques, citrouilles à Halloween."
+  "us_seasonal_skin_desc": "Quelques décorations discrètes selon la période : neige en décembre, œufs à Pâques, citrouilles à Halloween.",
+  "me_bday_title": "Mon anniversaire",
+  "me_bday_footer": "Seuls le jour et le mois sont gardés. La date s'efface si vous quittez le serveur.",
+  "me_bday_day": "Jour, sur {server}",
+  "me_bday_month": "Mois, sur {server}",
+  "me_bday_day_ph": "Jour",
+  "me_bday_month_ph": "Mois",
+  "me_bday_calendar": "Apparaître dans le calendrier du serveur",
+  "me_bday_remove": "Effacer",
+  "me_bday_removed": "Date effacée"
 }

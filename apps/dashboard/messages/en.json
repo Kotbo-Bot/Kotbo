@@ -21162,5 +21162,14 @@
   "evc_total_opened": "Boxes opened",
   "evc_total_found": "Eggs found",
   "us_seasonal_skin": "Seasonal look",
-  "us_seasonal_skin_desc": "A few subtle decorations depending on the time of year: snow in December, eggs at Easter, pumpkins at Halloween."
+  "us_seasonal_skin_desc": "A few subtle decorations depending on the time of year: snow in December, eggs at Easter, pumpkins at Halloween.",
+  "me_bday_title": "My birthday",
+  "me_bday_footer": "Only the day and month are stored. The date is erased if you leave the server.",
+  "me_bday_day": "Day, on {server}",
+  "me_bday_month": "Month, on {server}",
+  "me_bday_day_ph": "Day",
+  "me_bday_month_ph": "Month",
+  "me_bday_calendar": "Show me in the server calendar",
+  "me_bday_remove": "Erase",
+  "me_bday_removed": "Date erased"
 }
