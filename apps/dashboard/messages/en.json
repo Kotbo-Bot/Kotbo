@@ -21259,5 +21259,12 @@
   "pln_c_share_export": "Absences and notes",
   "pln_c_share_export_sub": "CSV or JSON file",
   "pln_c_share_format": "File format",
-  "pln_c_share_download": "Download absences and notes"
+  "pln_c_share_download": "Download absences and notes",
+  "pln_b_clash": "At the same time as {titles}",
+  "pln_b_absent_q": "{name} away?",
+  "pln_b_absence_pending": "Absence awaiting approval",
+  "pln_b_add_for": "Add a slot for {name}",
+  "pln_b_nobody": "Nobody to show.",
+  "pln_b_lane_expand": "Show all",
+  "pln_b_lane_collapse": "Collapse"
 }

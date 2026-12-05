@@ -21263,5 +21263,12 @@
   "pln_c_share_export": "Absences et notes",
   "pln_c_share_export_sub": "Fichier CSV ou JSON",
   "pln_c_share_format": "Format du fichier",
-  "pln_c_share_download": "Télécharger les absences et les notes"
+  "pln_c_share_download": "Télécharger les absences et les notes",
+  "pln_b_clash": "En même temps que {titles}",
+  "pln_b_absent_q": "{name} absent ?",
+  "pln_b_absence_pending": "Absence à valider",
+  "pln_b_add_for": "Poser un créneau pour {name}",
+  "pln_b_nobody": "Personne à afficher.",
+  "pln_b_lane_expand": "Tout afficher",
+  "pln_b_lane_collapse": "Réduire"
 }
