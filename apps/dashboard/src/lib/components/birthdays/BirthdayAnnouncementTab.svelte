@@ -213,6 +213,32 @@
     </div>
   </section>
 
+  <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+    <BirthdaySectionHeader icon="Mail" title={m.bdy_section_dm_title()} description={m.bdy_section_dm_desc()} />
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <p class="text-sm font-semibold">{m.bdy_dm_label()}</p>
+        <p class="text-xs text-on-surface-variant">{m.bdy_dm_hint()}</p>
+      </div>
+      <ToggleSwitch checked={form.dmEnabled} disabled={!canManageSettings} ariaLabel={m.bdy_dm_label()} onToggle={(value) => (form.dmEnabled = value)} />
+    </div>
+    {#if form.dmEnabled}
+      <MacroTextField
+        id="bdy-dm"
+        label={m.bdy_dm_message_label()}
+        hint={m.bdy_dm_message_hint({ max: BIRTHDAY_MESSAGE_MAX })}
+        bind:value={form.dmMessage}
+        macros={memberMacros}
+        labelled
+        multiline
+        rows={2}
+        placeholder={m.bdy_dm_message_placeholder()}
+        disabled={!canManageSettings}
+        error={tooLongError(form.dmMessage)}
+      />
+    {/if}
+  </section>
+
   <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
     <BirthdaySectionHeader icon="Eye" title={m.bdy_preview_heading()} description={m.bdy_section_preview_desc()} />
     <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer">

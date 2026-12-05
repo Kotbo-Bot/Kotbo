@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { postBirthdayPanel } from '../../api';
+  import { onDestroy } from 'svelte';
+  import { fetchBirthdayCalendarPreview, postBirthdayPanel } from '../../api';
   import { withNone, type BirthdayForm } from '../../birthdayForm';
   import SearchableSelect from '../SearchableSelect.svelte';
   import Callout from '../ui/Callout.svelte';
@@ -24,6 +25,28 @@
   } = $props();
 
   let postingPanel = $state(false);
+
+  let previewUrl = $state<string | null>(null);
+  let loadingPreview = $state(false);
+  let previewFailed = $state(false);
+
+  /** L'image vient du bot, dessinée avec les seuls membres qui l'acceptent. */
+  async function loadPreview() {
+    loadingPreview = true;
+    previewFailed = false;
+    try {
+      const url = await fetchBirthdayCalendarPreview();
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = url;
+      previewFailed = !url;
+    } finally {
+      loadingPreview = false;
+    }
+  }
+
+  onDestroy(() => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  });
 
   async function postPanel() {
     if (!panelChannelId) return;
@@ -89,6 +112,20 @@
         />
       {/snippet}
     </Field>
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center gap-3">
+        <Button size="sm" icon="Image" loading={loadingPreview} disabled={loadingPreview} onclick={loadPreview}>
+          {previewUrl ? m.bdy_calendar_preview_refresh() : m.bdy_calendar_preview_button()}
+        </Button>
+        <p class="text-xs text-on-surface-variant">{m.bdy_calendar_preview_hint()}</p>
+      </div>
+      {#if previewFailed}
+        <p class="text-sm text-error" role="alert">{m.bdy_calendar_preview_error()}</p>
+      {/if}
+      {#if previewUrl}
+        <img src={previewUrl} alt={m.bdy_calendar_preview_alt()} class="w-full max-w-2xl rounded-lg border border-outline-variant/30" />
+      {/if}
+    </div>
   </section>
 
   <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">

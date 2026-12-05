@@ -7,7 +7,7 @@ import { BIRTHDAY_MESSAGE_MAX, type BirthdaySettings } from '@kotbo/shared';
 /** Couleur proposée tant que le serveur n'en a pas choisi, celle du calendrier côté bot. */
 export const DEFAULT_EMBED_COLOR = '#F47FFF';
 
-type TextFields = 'message' | 'groupMessage' | 'imageUrl' | 'embedColor' | 'channelId' | 'roleId'
+type TextFields = 'message' | 'groupMessage' | 'dmMessage' | 'imageUrl' | 'embedColor' | 'channelId' | 'roleId'
   | 'reminderChannelId' | 'calendarChannelId' | 'giftRoleId' | 'giftItemId';
 
 /**
@@ -27,6 +27,7 @@ export function toForm(source: BirthdaySettings): BirthdayForm {
     calendarChannelId: source.calendarChannelId ?? '',
     message: source.message ?? '',
     groupMessage: source.groupMessage ?? '',
+    dmMessage: source.dmMessage ?? '',
     imageUrl: source.imageUrl ?? '',
     embedColor: source.embedColor ?? DEFAULT_EMBED_COLOR,
     extraMessages: [...source.extraMessages],
@@ -47,6 +48,8 @@ export function toSettings(form: BirthdayForm): BirthdaySettings {
     embedColor: form.embedColor || null,
     imageUrl: form.imageUrl.trim() || null,
     wishButton: form.wishButton,
+    dmEnabled: form.dmEnabled,
+    dmMessage: form.dmMessage.trim() || null,
     reminderChannelId: form.reminderChannelId || null,
     calendarChannelId: form.calendarChannelId || null,
     giftCoins: gift(form.giftCoins),
@@ -59,7 +62,7 @@ export function toSettings(form: BirthdayForm): BirthdaySettings {
 
 export const isTooLong = (text: string) => text.trim().length > BIRTHDAY_MESSAGE_MAX;
 
-export const messagesValid = (form: BirthdayForm) => ![form.message, form.groupMessage, ...form.extraMessages].some(isTooLong);
+export const messagesValid = (form: BirthdayForm) => ![form.message, form.groupMessage, form.dmMessage, ...form.extraMessages].some(isTooLong);
 
 export const imageValid = (form: BirthdayForm) => !form.imageUrl.trim() || form.imageUrl.trim().startsWith('https://');
 
@@ -67,7 +70,7 @@ export type BirthdayTab = 'overview' | 'announcement' | 'rewards' | 'members';
 
 /** Champs réglés par chaque onglet, pour signaler celui qui a changé. */
 const TAB_FIELDS: Record<Exclude<BirthdayTab, 'overview'>, Array<keyof BirthdaySettings>> = {
-  announcement: ['channelId', 'announceHour', 'message', 'extraMessages', 'groupMessage', 'embedEnabled', 'embedColor', 'imageUrl', 'wishButton'],
+  announcement: ['channelId', 'announceHour', 'message', 'extraMessages', 'groupMessage', 'embedEnabled', 'embedColor', 'imageUrl', 'wishButton', 'dmEnabled', 'dmMessage'],
   rewards: ['roleId', 'giftCoins', 'giftXp', 'giftRoleId', 'giftItemId', 'memberGifts'],
   members: ['calendarChannelId', 'reminderChannelId'],
 };

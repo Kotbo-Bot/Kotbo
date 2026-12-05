@@ -1039,6 +1039,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "embedColor": null,
     "imageUrl": null,
     "wishButton": true,
+    "dmEnabled": false,
+    "dmMessage": null,
     "reminderChannelId": null,
     "lastReminderOn": null,
     "calendarChannelId": null,
@@ -1079,6 +1081,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "guildId": "",
     "userId": "",
     "year": 0,
+    "announcedAt": null,
+    "announceAttempts": 0,
     "createdAt": "__NOW__"
   },
   "BoostEvent": {

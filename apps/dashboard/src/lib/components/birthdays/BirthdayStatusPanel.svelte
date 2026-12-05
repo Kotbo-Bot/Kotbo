@@ -64,6 +64,10 @@
       <dt class="text-on-surface-variant shrink-0">{m.bdy_wish_label()}</dt>
       <dd class="font-semibold">{data.config.wishButton ? m.bdy_status_on() : m.bdy_status_off()}</dd>
     </div>
+    <div class="flex items-center justify-between gap-3">
+      <dt class="text-on-surface-variant shrink-0">{m.bdy_section_dm_title()}</dt>
+      <dd class="font-semibold">{data.config.dmEnabled ? m.bdy_status_on() : m.bdy_status_off()}</dd>
+    </div>
     <div class="flex items-center justify-between gap-3 border-t border-outline-variant/15 pt-2">
       <dt class="text-on-surface-variant shrink-0">{m.bdy_calendar_label()}</dt>
       <dd class="font-semibold text-right truncate {data.config.calendarChannelId ? '' : 'text-on-surface-variant'}">{channelName(data.config.calendarChannelId, m.bdy_calendar_none())}</dd>
