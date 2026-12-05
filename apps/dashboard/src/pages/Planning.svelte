@@ -2,7 +2,21 @@
   import { m, dateLocale } from "../lib/i18n";
   import { exportRows } from "../lib/exportData";
   import { channelDisplayName } from "../lib/channelUtils";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { fly } from "svelte/transition";
+  import WeekGrid from "../lib/components/planning/WeekGrid.svelte";
+  import TeamDay from "../lib/components/planning/TeamDay.svelte";
+  import PlanningList from "../lib/components/planning/PlanningList.svelte";
+  import SidePanel from "../lib/components/planning/SidePanel.svelte";
+  import MeetingBanner from "../lib/components/planning/MeetingBanner.svelte";
+  import ShareDialog from "../lib/components/planning/ShareDialog.svelte";
+  import DatePicker from "../lib/components/planning/DatePicker.svelte";
+  import SlidingTabs from "../lib/components/planning/SlidingTabs.svelte";
+  import UndoToast from "../lib/components/planning/UndoToast.svelte";
+  import { deferred } from "../lib/planning/deferred.svelte";
+  import { planningDrag } from "../lib/planning/drag.svelte";
+  import { addDays, isSameDay as sameCalendarDay, mondayOf } from "../lib/planning/picker";
+  import type { PendingAbsence, PlanningBlock } from "../lib/planning/types";
   import { router } from "tinro";
   import { toast } from "../lib/stores/toast.svelte";
   import { confirmDialog } from "../lib/stores/confirmDialog.svelte";
@@ -64,7 +78,7 @@
     type PlanningItem,
     type PlanningPerson,
   } from "../lib/components/Calendar.svelte";
-  import { isPhone } from "../lib/stores/media.svelte";
+  import { isPhone, prefersReducedMotion } from "../lib/stores/media.svelte";
   import { MAX_REPEAT, repeatDates } from "../lib/planningRepeat";
   import { API_BASE_URL } from "../lib/api/client";
   import AnchoredPopover from "../lib/components/planning/AnchoredPopover.svelte";
@@ -350,7 +364,7 @@
     }
   }
   let leftPaneOpen = $state(false);
-  let myDayOpen = $state(true);
+  let myDayOpen = $state(false);
   let myDayTab = $state<"agenda" | "tasks">("agenda");
   let showDoneTasks = $state(false);
   let quickTaskTitle = $state("");
@@ -914,7 +928,7 @@
     if (!rangeKnown) return;
     try {
       const [data, extra] = await Promise.all([
-        fetchStaffCalendarData(rangeStart, rangeEnd, selectedStaffIds),
+        fetchStaffCalendarData(rangeStart, rangeEnd, layout === "team" ? activeStaff.map((s) => s.id) : selectedStaffIds),
         fetchPlanningExtras(rangeStart, rangeEnd).catch(() => null),
       ]);
       calendarData = normalize(data);
@@ -955,7 +969,7 @@
   }
 
   async function refreshAll() {
-    await Promise.all([refreshCalendar(), refreshTasks(), refreshToday()]);
+    await Promise.all([refreshCalendar(), refreshTasks(), refreshToday(), refreshPending()]);
     syncDetail();
   }
 
@@ -2049,6 +2063,396 @@
     }
   }
 
+  // ── Planning refondu (ordinateur) ───────────────────────
+  type Layout = "week" | "team" | "list" | "month";
+  let layout = $state<Layout>(readPref<Layout>("kotbo.planning.layout", "week"));
+  /** Le téléphone et la vue Mois gardent le calendrier d'origine. */
+  const classic = $derived($isPhone || layout === "month");
+  const weekStart = $derived(mondayOf(calendarCurrentDate).getTime());
+  const weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(new Date(weekStart), i)));
+  const awayFromToday = $derived(weekStart !== mondayOf(new Date()).getTime());
+  let slide = $state(0);
+  let pickerOpen = $state(false);
+  let shareOpen = $state(false);
+
+  function goDate(date: Date) {
+    const next = mondayOf(date).getTime();
+    if (next !== weekStart) slide = next > weekStart ? 1 : -1;
+    peek = null;
+    quickAnchor = null;
+    pinnedPending = null;
+    calendarCurrentDate = date;
+  }
+  const step = (direction: 1 | -1) => goDate(addDays(calendarCurrentDate, 7 * direction));
+
+  function setLayout(next: Layout) {
+    layout = next;
+    writePref("kotbo.planning.layout", next);
+    if (next === "month") calendarView = "month";
+  }
+
+  // La grille d'origine annonce elle-meme sa periode ; les nouvelles vues non.
+  $effect(() => {
+    const start = weekStart;
+    const mode = layout;
+    if (classic) return;
+    void mode;
+    untrack(() => {
+      const first = new Date(start);
+      const last = addDays(first, 6);
+      last.setHours(23, 59, 59, 999);
+      handleRangeChange(first, last);
+    });
+  });
+
+  /** Elements dont la suppression attend la fin du decompte. */
+  let hiddenKeys = $state<string[]>([]);
+  const hide = (key: string) => (hiddenKeys = [...hiddenKeys, key]);
+  const unhide = (key: string) => (hiddenKeys = hiddenKeys.filter((k) => k !== key));
+  /** Reponses affichees avant d'etre envoyees. */
+  let localAnswers = $state<Record<string, "PRESENT" | "ABSENT" | undefined>>({});
+
+  const eventsByKey = $derived(new Map(calendarEvents.map((e) => [eventKey(e)!, e])));
+
+  function ownersFor(e: CalendarEvent): string[] {
+    const raw = e.raw;
+    if (!raw) return [];
+    if (e.type === "absence" || e.type === "voice") return raw.staffUserId ? [raw.staffUserId] : [];
+    if (e.type === "task") return raw.assigneeId ? [raw.assigneeId] : [];
+    if (e.type === "call") {
+      const invited = (raw.invitees ?? []).map((i) => (i.staffMember as { id?: string } | null | undefined)?.id);
+      return [raw.creatorId, ...invited].filter((x): x is string => !!x);
+    }
+    if (e.type === "meeting") {
+      // Une reunion concerne toute l'equipe, sauf qui a repondu ne pas venir.
+      const declined = new Set((raw.presences ?? []).filter((p) => p.status !== "PRESENT").map((p) => p.staffUserId));
+      return activeStaff.map((s) => s.id).filter((id) => !declined.has(id));
+    }
+    return [];
+  }
+
+  const canAnswer = (raw: PlanningItem) => !!myStaffRecord && (raw.status === "SCHEDULED" || raw.status === "IN_PROGRESS");
+  function answerOf(raw: PlanningItem): "PRESENT" | "ABSENT" | null {
+    const status = localAnswers[raw.id] ?? myPresence(raw);
+    return status === "PRESENT" ? "PRESENT" : status ? "ABSENT" : null;
+  }
+
+  function toBlock(e: CalendarEvent): PlanningBlock {
+    const answer = e.type === "meeting" && e.raw && canAnswer(e.raw) ? answerOf(e.raw) : null;
+    return {
+      key: eventKey(e)!,
+      type: e.type,
+      title: e.title,
+      start: e.start,
+      end: e.end ?? new Date(e.start.getTime() + 3600000),
+      allDay: !!e.isAllDay,
+      color: e.color ?? EVENT_TYPE_COLOR[e.type] ?? "var(--color-outline)",
+      owners: ownersFor(e),
+      movable: canMoveEvent(e),
+      resizable: canResizeEvent(e),
+      mark: answer === "PRESENT" ? m.planning_rsvp_present() : answer === "ABSENT" ? m.planning_rsvp_absent() : undefined,
+    };
+  }
+
+  // ── Absences a valider ──
+  let pendingRaw = $state<PlanningItem[]>([]);
+  let hoverPending = $state<string | null>(null);
+  let pinnedPending = $state<string | null>(null);
+  let showPending = $state(readPref<"on" | "off">("kotbo.planning.pending", "on") === "on");
+
+  async function refreshPending() {
+    try {
+      const from = addDays(new Date(), -30);
+      const data = await fetchStaffCalendarData(from, addDays(from, 210));
+      pendingRaw = data?.absences ?? [];
+    } catch (e) {
+      console.error("Failed to load pending absences:", e);
+    }
+  }
+  const shortDay = (d: Date) => d.toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
+  const requests = $derived<PendingAbsence[]>(
+    pendingRaw
+      .filter((a) => canDecideAbsence(a))
+      .map((a) => {
+        const start = new Date(a.startDate);
+        const end = a.endDate ? new Date(a.endDate) : null;
+        return {
+          id: a.id,
+          staffId: a.staffUserId ?? "",
+          name: memberName(a.staffMember),
+          avatarUrl: a.staffMember?.avatarUrl,
+          start,
+          end,
+          when: !end ? `${shortDay(start)} →` : sameCalendarDay(start, end) ? shortDay(start) : `${shortDay(start)} – ${shortDay(end)}`,
+        };
+      }),
+  );
+  const litPending = $derived(hoverPending ?? pinnedPending);
+  const phantoms = $derived(showPending ? requests : requests.filter((r) => r.id === litPending));
+  const blocks = $derived(
+    calendarEvents
+      .filter((e) => !(e.type === "absence" && e.raw && canDecideAbsence(e.raw)) && !hiddenKeys.includes(eventKey(e)!))
+      .map(toBlock),
+  );
+
+  function pinPending(id: string) {
+    if (pinnedPending === id) {
+      pinnedPending = null;
+      return;
+    }
+    const request = requests.find((r) => r.id === id);
+    if (!request) return;
+    if (layout === "list" || layout === "month") setLayout("week");
+    if (!weekDays.some((d) => sameCalendarDay(d, request.start))) goDate(request.start);
+    else if (layout === "team") calendarCurrentDate = request.start;
+    pinnedPending = id;
+  }
+
+  async function decidePending(id: string, status: "APPROVED" | "REJECTED") {
+    pendingRaw = pendingRaw.filter((a) => a.id !== id);
+    pinnedPending = hoverPending = null;
+    // Relit la liste apres coup : un refus du serveur fait revenir la demande.
+    await decideAbsence(id, status);
+  }
+
+  // ── Taches a poser ──
+  let arrivedId = $state<string | null>(null);
+  const todos = $derived(
+    pendingTasks
+      .filter((t) => !t.dueDate)
+      .map((t) => ({ id: t.id, title: t.title, sub: PRIORITY_LABEL[t.priority]?.() ?? "" })),
+  );
+
+  function scheduleTask(id: string, start: Date, ownerId?: string) {
+    const task = userTasks.find((t) => t.id === id);
+    if (!task) return;
+    const change = { dueDate: start.toISOString(), ...(ownerId ? { assigneeId: ownerId } : {}) };
+    void optimistic(
+      () => {
+        patchLocal("task", id, (raw) => ({ ...raw, ...change }));
+        if (!calendarData.tasks.some((t) => t.id === id))
+          calendarData = { ...calendarData, tasks: [...calendarData.tasks, { ...task, ...change }] };
+      },
+      () => updateTask(id, change),
+    );
+  }
+
+  /** Ce que ferait le lacher d'un bloc sur le volet. */
+  function removalOf(e: CalendarEvent | undefined): "back" | "delete" | "no" {
+    if (!e || !canMoveEvent(e)) return "no";
+    return e.type === "task" ? "back" : e.type === "meeting" || e.type === "call" ? "delete" : "no";
+  }
+  const dropZone = $derived.by(() => {
+    const payload = planningDrag.payload;
+    if (!payload || payload.kind !== "block") return null;
+    const tone = removalOf(eventsByKey.get(payload.key));
+    return {
+      tone,
+      title: tone === "back" ? m.planning_zone_back() : tone === "delete" ? m.planning_zone_delete() : m.planning_zone_no(),
+      help: tone === "no" ? m.planning_zone_no_help() : m.planning_zone_drop(),
+    };
+  });
+
+  function removeBlock(key: string) {
+    const e = eventsByKey.get(key);
+    if (!e || removalOf(e) === "no") return;
+    // Une reunion emporte son evenement Discord : la fenetre existante demande quoi retirer.
+    if (e.type === "meeting") return void deleteItem(e);
+    peek = null;
+    const id = e.id;
+    if (e.type === "task") {
+      const dueDate = e.raw?.dueDate;
+      deferred.run({
+        text: m.planning_undo_task_back({ title: e.title }),
+        seconds: 5,
+        apply: () => {
+          patchLocal("task", id, (raw) => ({ ...raw, dueDate: null }));
+          arrivedId = id;
+          setTimeout(() => (arrivedId = null), 900);
+        },
+        commit: async () => {
+          const ok = await updateTask(id, { dueDate: null });
+          await refreshAll();
+          return !!ok;
+        },
+        revert: () => {
+          patchLocal("task", id, (raw) => ({ ...raw, dueDate }));
+          void refreshAll();
+        },
+      });
+      return;
+    }
+    deferred.run({
+      text: m.planning_undo_removed({ title: e.title }),
+      seconds: 5,
+      apply: () => hide(key),
+      commit: async () => {
+        const ok = (await deleteCall(id)) !== false;
+        await refreshAll();
+        unhide(key);
+        return ok;
+      },
+      revert: () => unhide(key),
+    });
+  }
+
+  function moveBlock(key: string, start: Date, end: Date) {
+    const e = eventsByKey.get(key);
+    if (e) void handleEventMove(e, start, end);
+  }
+
+  function moveToDay(key: string, date: Date) {
+    const e = eventsByKey.get(key);
+    if (!e) return;
+    const start = new Date(date);
+    start.setHours(e.start.getHours(), e.start.getMinutes(), 0, 0);
+    moveBlock(key, start, new Date(start.getTime() + ((e.end ?? e.start).getTime() - e.start.getTime())));
+  }
+
+  function moveInTeam(key: string, start: Date, end: Date, from: string, to: string) {
+    const e = eventsByKey.get(key);
+    if (!e) return;
+    // Seule une tache change de personne ; les autres elements ne changent que d'heure.
+    if (e.type === "task" && from !== to) {
+      const change = { dueDate: start.toISOString(), assigneeId: to };
+      void optimistic(() => patchLocal("task", e.id, (raw) => ({ ...raw, ...change })), () => updateTask(e.id, change));
+    } else if (start.getTime() !== e.start.getTime()) void handleEventMove(e, start, end);
+  }
+
+  function selectForPerson(personId: string, start: Date, end: Date, anchor: DOMRect) {
+    handleSlotSelect(start, end, anchor);
+    formAssigneeId = personId;
+    if (personId !== myStaffRecord?.id) formInviteeUserIds = [personId];
+  }
+
+  function openBlock(block: PlanningBlock, anchor: DOMRect) {
+    const e = eventsByKey.get(block.key);
+    if (e) handleEventClick(e, anchor);
+  }
+  function openFromList(block: PlanningBlock, anchor: DOMRect) {
+    const e = eventsByKey.get(block.key);
+    if (!e) return;
+    if ((TYPES as string[]).includes(e.type)) openDetail(e);
+    else handleEventClick(e, anchor);
+  }
+
+  let listFilter = $state<"all" | "meeting" | "absence" | "call" | "task">("all");
+  function addOnDay(date: Date) {
+    const start = new Date(date);
+    start.setHours(18, 0, 0, 0);
+    openFullCreate(listFilter === "all" ? "meeting" : listFilter, start.getTime() > Date.now() ? start : defaultStart());
+  }
+
+  const teamPeople = $derived.by(() => {
+    const chosen = selectedStaffIds.length > 1 ? activeStaff.filter((s) => selectedStaffIds.includes(s.id)) : activeStaff;
+    return chosen.map((s) => ({ id: s.id, name: memberName(s), avatarUrl: s.avatarUrl, grade: s.grade }));
+  });
+
+  const answers = $derived(
+    Object.fromEntries(calendarData.meetings.filter(canAnswer).map((x) => [`meeting:${x.id}`, answerOf(x)])) as Record<
+      string,
+      "PRESENT" | "ABSENT" | null
+    >,
+  );
+
+  // ── Reponse et rappel de la prochaine reunion ──
+  function answerLater(raw: PlanningItem, status: "PRESENT" | "ABSENT") {
+    if (answerOf(raw) === status) {
+      // Reponse pas encore partie : la rechoisir la retire.
+      if (localAnswers[raw.id]) deferred.undo();
+      return;
+    }
+    const id = raw.id;
+    const forget = () => (localAnswers = { ...localAnswers, [id]: undefined });
+    deferred.run({
+      text: status === "PRESENT" ? m.planning_undo_present({ title: raw.title }) : m.planning_undo_absent({ title: raw.title }),
+      seconds: 3,
+      apply: () => (localAnswers = { ...localAnswers, [id]: status }),
+      commit: async () => {
+        const ok = !!(await rsvpMeeting(id, status));
+        await refreshAll();
+        forget();
+        return ok;
+      },
+      revert: forget,
+    });
+  }
+  function answerFromList(key: string, status: "PRESENT" | "ABSENT") {
+    const raw = eventsByKey.get(key)?.raw;
+    if (raw) answerLater(raw, status);
+  }
+
+  let clock = $state(Date.now());
+  let snoozed = $state<Record<string, number>>(readSnoozed());
+  function readSnoozed(): Record<string, number> {
+    try {
+      return JSON.parse(localStorage.getItem("kotbo.planning.snoozed") ?? "{}");
+    } catch {
+      return {};
+    }
+  }
+  function snooze(id: string, until: number) {
+    const kept = Object.fromEntries(Object.entries(snoozed).filter(([k, v]) => k !== id && v > Date.now()));
+    snoozed = until ? { ...kept, [id]: until } : kept;
+    writePref("kotbo.planning.snoozed", JSON.stringify(snoozed));
+  }
+
+  const invite = $derived(
+    todayData.meetings
+      .filter((x) => canAnswer(x) && !answerOf(x) && new Date(x.scheduledAt).getTime() > clock && (snoozed[x.id] ?? 0) <= clock)
+      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0] ?? null,
+  );
+
+  function remindLater(raw: PlanningItem, delay: "15m" | "1h" | "3h" | "before") {
+    const startsAt = new Date(raw.scheduledAt).getTime();
+    const wanted = delay === "before" ? startsAt - 15 * 60000 : Date.now() + { "15m": 15, "1h": 60, "3h": 180 }[delay] * 60000;
+    // Jamais apres le debut de la reunion.
+    const at = Math.max(Date.now() + 60000, Math.min(wanted, startsAt - 60000));
+    const id = raw.id;
+    deferred.run({
+      text: m.planning_undo_remind({ time: formatTime(new Date(at)) }),
+      seconds: 3,
+      apply: () => snooze(id, at),
+      commit: async () => {
+        await createReminder({ message: raw.title, targetTime: new Date(at).toISOString(), channelId: null, meetingId: id });
+        await refreshAll();
+      },
+      revert: () => snooze(id, 0),
+    });
+  }
+
+  // ── Partage ──
+  async function subscribe(target: "google" | "apple" | "outlook" | "copy") {
+    const link = await fetchPlanningIcalLink().catch(() => null);
+    if (!link) return void toast.error(m.planning_share_link_error());
+    const url = new URL(`${API_BASE_URL}${link.path}`, window.location.origin).href;
+    if (target === "copy") {
+      await navigator.clipboard.writeText(url);
+      return void toast.success(m.planning_ical_copied());
+    }
+    const webcal = url.replace(/^https?:/, "webcal:");
+    if (target === "apple") window.location.href = webcal;
+    else if (target === "google") window.open(`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`, "_blank", "noopener");
+    else window.open(`https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(url)}&name=Kotbo`, "_blank", "noopener");
+  }
+
+  const SHARE_ICONS = ["link", "image", "download", "code"];
+  const settingsMenu = $derived(moreMenu.filter((item) => !SHARE_ICONS.includes(item.icon ?? "")));
+  const periodLabel = $derived(
+    layout === "team"
+      ? capitalize(calendarCurrentDate.toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long" }))
+      : `${shortDay(weekDays[0])} – ${weekDays[6].toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" })}`,
+  );
+  const layoutOptions = $derived([
+    { value: "week" as Layout, label: m.cal_view_week(), icon: "calendar-days" },
+    { value: "team" as Layout, label: m.planning_layout_team(), icon: "users" },
+    { value: "list" as Layout, label: m.cal_view_list(), icon: "list" },
+    { value: "month" as Layout, label: m.cal_view_month(), icon: "layout-grid" },
+  ]);
+  const draftBlock = $derived(
+    quickAnchor ? { start: selectedStartDate, end: selectedEndDate, title: formTitle.trim() || m.planning_new_event() } : null,
+  );
+
   onMount(() => {
     const handleDashboardRefresh = () => loadData();
     window.addEventListener(
@@ -2071,13 +2475,21 @@
       )
         return;
       if (document.querySelector('[role="dialog"]')) return;
+      if (!classic && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        step(e.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
       if (e.key.toLowerCase() === "n") {
         e.preventDefault();
         openFullCreate();
       }
     };
     window.addEventListener("keydown", onKeydown);
+    const ticking = setInterval(() => (clock = Date.now()), 30000);
     return () => {
+      clearInterval(ticking);
+      void deferred.flush();
       window.removeEventListener(
         "kotbo-dashboard-refresh-request",
         handleDashboardRefresh,
@@ -2313,6 +2725,7 @@
     <div class="pl-shell"><Skeleton height="h-full" radius="0" /></div>
   {:else}
     <div class="pl-shell">
+      {#if $isPhone}
       <!-- ===== Ruban ===== -->
       <div
         class="pl-ribbon"
@@ -2420,11 +2833,75 @@
           {/if}
         </div>
       </div>
+      {:else}
+        <div class="pl-ribbon" role="toolbar" aria-label={m.planning_ribbon_aria()}>
+          {#if layout !== "month"}
+            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_prev()} onclick={() => step(-1)}><Papicon icon="chevron-left" size={16} /></button>
+            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_next()} onclick={() => step(1)}><Papicon icon="chevron-right" size={16} /></button>
+            <div class="relative">
+              <button type="button" class="pl-period" aria-haspopup="dialog" aria-expanded={pickerOpen} onclick={() => (pickerOpen = !pickerOpen)}>
+                {periodLabel}<Papicon icon="chevron-down" size={14} />
+              </button>
+              {#if pickerOpen}
+                <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (pickerOpen = false)}></button>
+                <div class="pl-pop"><DatePicker date={calendarCurrentDate} onpick={goDate} onclose={() => (pickerOpen = false)} /></div>
+              {/if}
+            </div>
+            {#if awayFromToday}
+              <Button size="sm" variant="secondary" onclick={() => goDate(new Date())}>{m.cal_today()}</Button>
+            {/if}
+          {/if}
+          <div class="ml-auto flex flex-wrap items-center gap-2">
+            <SlidingTabs label={m.planning_view_aria()} options={layoutOptions} value={layout} onchange={setLayout} />
+            <Button size="sm" variant="secondary" icon="eye" aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}>{m.planning_display()}</Button>
+            <Button size="sm" variant="secondary" icon="share" onclick={() => (shareOpen = true)}>{m.planning_share()}</Button>
+            <div class="pl-search">
+              <Papicon icon="search" size={14} class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
+              <input type="search" class="input pl-8 py-1.5 text-body-sm rounded-full" bind:value={searchQuery} placeholder={m.planning_search_ph()} aria-label={m.planning_search_ph()} onkeydown={(e) => e.key === "Escape" && (searchQuery = "")} />
+            </div>
+            <Button variant="ghost" size="sm" icon="refresh" aria-label={m.planning_refresh()} title={m.planning_refresh()} onclick={refreshAll} />
+            <Button variant="ghost" size="sm" icon="clipboard-list" aria-label={m.planning_my_day()} title={m.planning_my_day()} aria-pressed={myDayOpen} onclick={() => (myDayOpen = !myDayOpen)} />
+            {#if settingsMenu.length > 0}
+              <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
+            {/if}
+            <div class="pl-split">
+              <Button size="sm" variant="primary" icon="plus" onclick={() => openFullCreate()}>{m.planning_new_event()}</Button>
+              <Menu items={newEventMenu} label={m.planning_new_type_menu()} icon="chevron-down" />
+            </div>
+          </div>
+        </div>
+      {/if}
+
+      {#if !$isPhone && invite}
+        {@const next = invite}
+        <div class="px-3 pt-3">
+          <MeetingBanner
+            title={next.title}
+            countdown={formatCountdown(new Date(next.scheduledAt))}
+            detail={`${formatTime(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
+            answer={null}
+            onAnswer={(a) => answerLater(next, a)}
+            onRemind={(delay) => remindLater(next, delay)}
+            onOpen={() => openDetail(toEvent("meeting", next))}
+          />
+        </div>
+      {/if}
 
       <div class="pl-body">
         <!-- ===== Volet gauche ===== -->
         {#if leftPaneOpen}
-          <aside class="pl-left">
+          {#if !$isPhone}
+            <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (leftPaneOpen = false)}></button>
+          {/if}
+          <aside class="pl-left {$isPhone ? '' : 'pl-left--float'}">
+            {#if !$isPhone}
+              <label class="pl-filter px-4 pt-3">
+                <input type="checkbox" class="pl-check" style="--evt: {EVENT_TYPE_COLOR.absence}" checked={showPending} onchange={() => { showPending = !showPending; writePref("kotbo.planning.pending", showPending ? "on" : "off"); }} />
+                <span class="flex-1 text-body-sm text-on-surface">{m.planning_layer_pending()}</span>
+                <span class="text-2xs text-on-surface-variant">{requests.length}</span>
+              </label>
+            {/if}
+            {#if $isPhone}
             <section class="px-3 pt-3 pb-2">
               <div class="flex items-center justify-between mb-1">
                 <span class="text-body-sm font-semibold text-on-surface pl-1">
@@ -2491,6 +2968,7 @@
                 {/each}
               </div>
             </section>
+            {/if}
 
             <details class="pl-left-section" open>
               <summary class="pl-left-title"
@@ -2679,6 +3157,7 @@
               })}
             </p>
           {/if}
+          {#if classic}
           <Calendar
             bind:view={calendarView}
             bind:currentDate={calendarCurrentDate}
@@ -2692,7 +3171,98 @@
             canMove={canMoveEvent}
             canResize={canResizeEvent}
           />
+          {:else}
+            {#key `${layout}:${weekStart}`}
+              <div class="pl-view-body" in:fly={{ x: $prefersReducedMotion ? 0 : slide * 48, duration: $prefersReducedMotion ? 0 : 260 }}>
+                {#if layout === "week"}
+                  <WeekGrid
+                    days={weekDays}
+                    {blocks}
+                    pending={phantoms}
+                    highlight={litPending}
+                    selectedKey={eventKey(peek?.event)}
+                    draft={draftBlock}
+                    {showWeekend}
+                    onSelect={handleSlotSelect}
+                    onOpen={openBlock}
+                    onMove={moveBlock}
+                    onDropTodo={(id, start) => scheduleTask(id, start)}
+                    onRemove={removeBlock}
+                    onOpenDay={(date) => { calendarCurrentDate = date; setLayout("team"); }}
+                    onPending={pinPending}
+                  />
+                {:else if layout === "team"}
+                  <div class="px-3 pt-3">
+                    <SlidingTabs
+                      stretch
+                      stacked
+                      label={m.planning_layout_team()}
+                      options={weekDays.map((d) => ({ value: String(d.getDay()), label: d.toLocaleDateString(dateLocale(), { weekday: "short" }), sub: String(d.getDate()) }))}
+                      value={String(calendarCurrentDate.getDay())}
+                      onchange={(v) => (calendarCurrentDate = weekDays.find((d) => String(d.getDay()) === v) ?? calendarCurrentDate)}
+                    />
+                  </div>
+                  <div class="flex-1 min-h-0 overflow-auto p-3">
+                    <TeamDay
+                      day={calendarCurrentDate}
+                      people={teamPeople}
+                      {blocks}
+                      pending={phantoms}
+                      highlight={litPending}
+                      selectedKey={eventKey(peek?.event)}
+                      onSelect={selectForPerson}
+                      onOpen={openBlock}
+                      onMove={moveInTeam}
+                      onDropTodo={(id, start, _end, person) => scheduleTask(id, start, person)}
+                      onRemove={removeBlock}
+                      onPending={pinPending}
+                    />
+                  </div>
+                {:else}
+                  <div class="flex-1 min-h-0 overflow-auto p-3">
+                    <PlanningList
+                      days={weekDays}
+                      {blocks}
+                      pending={showPending ? requests : []}
+                      people={teamPeople}
+                      filter={listFilter}
+                      onFilter={(v) => (listFilter = v)}
+                      onAdd={addOnDay}
+                      onOpen={openFromList}
+                      onMoveDay={moveToDay}
+                      onAnswer={answerFromList}
+                      {answers}
+                      onApprove={(id) => decidePending(id, "APPROVED")}
+                      onRefuse={(id) => decidePending(id, "REJECTED")}
+                      onDropTodo={(id, date) => { const start = new Date(date); start.setHours(9, 0, 0, 0); scheduleTask(id, start); }}
+                      onRemove={removeBlock}
+                    />
+                  </div>
+                {/if}
+              </div>
+            {/key}
+          {/if}
         </div>
+
+        {#if !$isPhone && !myDayOpen}
+          <div class="pl-side">
+            <SidePanel
+              {todos}
+              canAdd={!!myStaffRecord}
+              onAdd={(title) => { quickTaskTitle = title; void addQuickTask(new SubmitEvent("submit")); }}
+              onOpenTodo={(id) => { const task = userTasks.find((x) => x.id === id); if (task) openDetail(toEvent("task", task)); }}
+              {requests}
+              highlight={litPending}
+              pinned={pinnedPending}
+              onHover={(id) => (hoverPending = id)}
+              onPin={pinPending}
+              onApprove={(id) => decidePending(id, "APPROVED")}
+              onRefuse={(id) => decidePending(id, "REJECTED")}
+              zone={dropZone}
+              {arrivedId}
+            />
+          </div>
+        {/if}
 
         <!-- ===== Ma journee ===== -->
         {#if myDayOpen}
@@ -2925,6 +3495,20 @@
     </div>
   {/if}
 </ModulePage>
+
+{#if !$isPhone}
+  <ShareDialog
+    bind:open={shareOpen}
+    weekLabel={periodLabel}
+    {blocks}
+    days={weekDays}
+    onSubscribe={subscribe}
+    onPoster={() => { shareOpen = false; posterOpen = true; }}
+    onCopyRecap={copyDailyRecap}
+    onExport={exportAbsencesAndNotes}
+  />
+{/if}
+<UndoToast />
 
 <!-- ===== Bulle de creation rapide ===== -->
 <AnchoredPopover
@@ -4269,6 +4853,66 @@
       height: calc(
         100dvh - var(--mobile-topbar-height) - var(--mobile-tabbar-clearance)
       );
+    }
+  }
+  .pl-period {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.375rem;
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    color: var(--color-on-surface);
+    cursor: pointer;
+  }
+  .pl-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    cursor: default;
+  }
+  .pl-pop {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    left: 0;
+    z-index: 30;
+    width: 19rem;
+    padding: 0.875rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 1.5rem;
+    background: var(--color-surface-container-lowest);
+    box-shadow: 0 18px 44px -12px rgb(0 0 0 / 0.28);
+  }
+  .pl-left--float {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.75rem;
+    z-index: 30;
+    max-height: calc(100% - 1rem);
+    width: 17rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 1.25rem;
+    background: var(--color-surface-container-lowest);
+    box-shadow: 0 18px 44px -12px rgb(0 0 0 / 0.25);
+  }
+  .pl-view-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .pl-side {
+    width: 18rem;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: 0.75rem;
+  }
+  @media (max-width: 1100px) {
+    .pl-side {
+      display: none;
     }
   }
   .pl-ribbon {
