@@ -105,6 +105,8 @@
   .anx-bar {
     position: sticky;
     top: var(--app-navbar-height);
+    /* Même durée que le header mobile qui se replie. */
+    transition: top 220ms ease;
     z-index: 20;
     display: flex;
     flex-wrap: wrap;
@@ -189,6 +191,12 @@
     border-top: 1px solid var(--color-outline-variant);
     font-size: 0.75rem;
     color: var(--color-on-surface-variant);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .anx-bar {
+      transition: none;
+    }
   }
 
   @media (max-width: 639px) {
