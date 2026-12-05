@@ -21067,7 +21067,7 @@
   "bdy_dm_hint": "Les membres qui ferment leurs messages privés ne reçoivent rien, sans gêner le reste de la fête.",
   "bdy_dm_message_label": "Texte du message privé",
   "bdy_dm_message_hint": "Vide : un message par défaut dans la langue du serveur. {max} caractères au plus.",
-  "bdy_dm_message_placeholder": "Joyeux anniversaire de la part de tout le serveur !",
+  "bdy_dm_message_placeholder": "Joyeux anniversaire de la part de {server} ! Passe une belle journée.",
   "bdy_calendar_preview_button": "Voir l’aperçu",
   "bdy_calendar_preview_refresh": "Actualiser l’aperçu",
   "bdy_calendar_preview_hint": "L’image du mois telle que le salon l’affiche, avec les seuls membres qui l’acceptent.",

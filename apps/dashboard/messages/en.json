@@ -21063,7 +21063,7 @@
   "bdy_dm_hint": "Members who close their direct messages receive nothing, without affecting the rest of the celebration.",
   "bdy_dm_message_label": "Direct message text",
   "bdy_dm_message_hint": "Empty: a default message in the server language. {max} characters at most.",
-  "bdy_dm_message_placeholder": "Happy birthday from the whole server!",
+  "bdy_dm_message_placeholder": "Happy birthday from {server}! Have a lovely day.",
   "bdy_calendar_preview_button": "Show preview",
   "bdy_calendar_preview_refresh": "Refresh preview",
   "bdy_calendar_preview_hint": "The month image as the channel shows it, with only the members who agree.",

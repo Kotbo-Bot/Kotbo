@@ -232,7 +232,7 @@
         labelled
         multiline
         rows={2}
-        placeholder={m.bdy_dm_message_placeholder()}
+        placeholder={m.bdy_dm_message_placeholder({ server: sample.server })}
         disabled={!canManageSettings}
         error={tooLongError(form.dmMessage)}
       />
