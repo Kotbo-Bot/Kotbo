@@ -371,6 +371,7 @@
   }
   .fiche-sheet__bar {
     display: flex;
+    flex-wrap: wrap;
     flex: none;
     gap: 0.5rem;
     padding: 0.625rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
@@ -378,7 +379,9 @@
     background: var(--surface-container-lowest);
   }
   .fiche-sheet__bar > :global(*) {
-    flex: 1 1 auto;
+    flex: 1 1 40%;
+    min-width: 0;
+    white-space: normal;
     min-height: 2.75rem;
   }
   @keyframes fiche-in {

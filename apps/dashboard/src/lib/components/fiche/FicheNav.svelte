@@ -31,8 +31,8 @@
     </div>
   {/if}
   {#if current && current.tabs.length > 1}
-    <div class="fiche-nav__subs" style="--columns: {current.tabs.length > 4 ? 3 : current.tabs.length}">
-      <Tabs {label} tabs={current.tabs} {active} {onchange} />
+    <div class="fiche-nav__subs" style="--columns: {current.tabs.length > 4 ? 3 : current.tabs.length === 4 ? 2 : current.tabs.length}">
+      <Tabs {label} tabs={current.tabs.map(({ id, label, badge }) => ({ id, label, badge }))} {active} {onchange} />
     </div>
   {/if}
 </nav>
@@ -62,6 +62,7 @@
     }
     .fiche-nav__subs :global([role='tablist']) {
       display: grid;
+      width: 100%;
       grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
       overflow: visible;
     }
