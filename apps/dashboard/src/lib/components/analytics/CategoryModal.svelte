@@ -181,11 +181,7 @@
 {#snippet members(items: MemberItem[])}
   <BarList {items} empty={m.anx_category_no_members()} onselect={onOpenMember ? (item) => openMember(item.id, item.label) : undefined}>
     {#snippet leading(item)}
-      {#if item.avatarUrl}
-        <img src={item.avatarUrl} alt="" width="28" height="28" class="h-7 w-7 shrink-0 rounded-full" loading="lazy" />
-      {:else}
-        <span class="h-7 w-7 shrink-0 rounded-full bg-surface-container"></span>
-      {/if}
+      <img src={memberAvatarSrc(item.avatarUrl, item.label, item.id)} alt="" width="28" height="28" class="h-7 w-7 shrink-0 rounded-full object-cover" loading="lazy" />
     {/snippet}
   </BarList>
 {/snippet}

@@ -395,4 +395,97 @@
       transition: none;
     }
   }
+
+  /* Chiffres, faits et lignes partagés par le contenu des fiches. */
+  :global(:is(.fiche, .fiche-sheet) .sheet-kpis) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem 1.5rem;
+  }
+  @media (min-width: 900px) {
+    :global(:is(.fiche, .fiche-sheet) .sheet-kpis) {
+      grid-template-columns: repeat(var(--kpis, 4), minmax(0, 1fr));
+    }
+    :global(:is(.fiche, .fiche-sheet) .sheet-kpis > div + div) {
+      border-left: 1px solid var(--outline-variant);
+      padding-left: 1.25rem;
+    }
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-kpis dt) {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    color: var(--on-surface-variant);
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-kpis dd) {
+    margin: 0.125rem 0 0;
+    font-size: 1.375rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--on-surface);
+    font-variant-numeric: tabular-nums;
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-kpis span) {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--on-surface-variant);
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-facts) {
+    display: flex;
+    flex-direction: column;
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-facts > div) {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-facts > div:first-child) {
+    border-top: none;
+    padding-top: 0;
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-facts dt) {
+    font-size: 0.8125rem;
+    color: var(--on-surface-variant);
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-facts dd) {
+    margin: 0;
+    min-width: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--on-surface);
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-row) {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 1.25rem;
+    text-align: left;
+  }
+  :global(:is(.fiche, .fiche-sheet) button.sheet-row:hover:not(:disabled)) {
+    background: var(--surface-container-low);
+  }
+  :global(:is(.fiche, .fiche-sheet) button.sheet-row:disabled) {
+    cursor: default;
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-bar) {
+    display: block;
+    height: 0.375rem;
+    margin-top: 0.375rem;
+    border-radius: 9999px;
+    background: var(--surface-container-high);
+    overflow: hidden;
+  }
+  :global(:is(.fiche, .fiche-sheet) .sheet-bar > span) {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--primary-color);
+  }
 </style>
