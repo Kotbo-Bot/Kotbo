@@ -194,20 +194,30 @@ export async function findGiftItem(guildId: string, itemId: string): Promise<{ i
   return prisma.rpgItem.findFirst({ where: { id: itemId, ...giftItemScope(guildId) }, select: { id: true } });
 }
 
+export type BirthdayPatchRefusal = 'ROLE_MISSING' | 'GIFT_ROLE_REFUSED' | 'ITEM_MISSING' | 'CHANNEL_MISSING';
+
+/** Texte des refus pour le MCP, et repli d'un dashboard qui ne connaîtrait pas le code. */
+export const BIRTHDAY_PATCH_REFUSALS: Record<BirthdayPatchRefusal, string> = {
+  ROLE_MISSING: 'Ce rôle n\'existe pas sur le serveur',
+  GIFT_ROLE_REFUSED: 'Le bot ne peut pas offrir ce rôle',
+  ITEM_MISSING: 'Cet objet n\'existe pas sur le serveur',
+  CHANNEL_MISSING: 'Ce salon n\'existe pas sur le serveur',
+};
+
 /**
  * Ce que désignent les réglages existe sur le serveur, et un rôle offert reste
- * acquis : jamais un rôle que le bot ne donnerait pas de lui-même. Renvoie la
- * raison du refus, `null` si rien ne s'y oppose. Hors du cache de ce shard,
+ * acquis : jamais un rôle que le bot ne donnerait pas de lui-même. Renvoie le
+ * motif du refus, `null` si rien ne s'y oppose. Hors du cache de ce shard,
  * seul l'objet offert peut être vérifié.
  */
-export async function checkBirthdayPatch(client: Client, guildId: string, patch: Partial<BirthdaySettings>): Promise<string | null> {
+export async function checkBirthdayPatch(client: Client, guildId: string, patch: Partial<BirthdaySettings>): Promise<BirthdayPatchRefusal | null> {
   const guild = client.guilds.cache.get(guildId);
-  if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) return 'Ce rôle n\'existe pas sur le serveur';
+  if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) return 'ROLE_MISSING';
   const giftRole = patch.giftRoleId ? guild?.roles.cache.get(patch.giftRoleId) : undefined;
-  if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) return 'Le bot ne peut pas offrir ce rôle';
-  if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) return 'Cet objet n\'existe pas sur le serveur';
+  if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) return 'GIFT_ROLE_REFUSED';
+  if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) return 'ITEM_MISSING';
   const channels = [patch.channelId, patch.reminderChannelId, patch.calendarChannelId];
-  if (guild && channels.some((id) => id && !guild.channels.cache.has(id))) return 'Ce salon n\'existe pas sur le serveur';
+  if (guild && channels.some((id) => id && !guild.channels.cache.has(id))) return 'CHANNEL_MISSING';
   return null;
 }
 
@@ -389,23 +399,49 @@ async function giveServerGifts(client: Client, guildId: string, userId: string, 
   }
 }
 
-/** Poste l'annonce par paquets et retient chaque message pour son bouton de vœux. */
-async function announce(guild: Guild, members: GuildMember[], config: BirthdaySettings, locale: BotLocale): Promise<void> {
-  if (!config.channelId) return;
+/**
+ * Poste l'annonce par paquets et retient chaque message pour son bouton de vœux.
+ * Renvoie les membres qu'aucun message n'a pu fêter : salon supprimé, droits retirés.
+ */
+async function announce(guild: Guild, members: GuildMember[], config: BirthdaySettings, locale: BotLocale): Promise<GuildMember[]> {
+  if (!config.channelId) return [];
   const channel = await guild.channels.fetch(config.channelId).catch(() => null);
-  if (!channel?.isSendable()) return;
+  if (!channel?.isSendable()) return members;
 
   const giftButton = config.memberGifts && (await isEconomyOn(guild.id));
+  const missed: GuildMember[] = [];
 
   for (let start = 0; start < members.length; start += MEMBERS_PER_ANNOUNCEMENT) {
     const batch = members.slice(start, start + MEMBERS_PER_ANNOUNCEMENT);
-    const message = await channel.send(buildAnnouncement({ guild, members: batch, config, locale, giftButton }));
+    const message = await channel.send(buildAnnouncement({ guild, members: batch, config, locale, giftButton })).catch((error: unknown) => {
+      logger.warn('Birthdays', `Annonce impossible sur ${guild.id} :`, error);
+      return null;
+    });
+    if (!message) {
+      missed.push(...batch);
+      continue;
+    }
     if (config.wishButton || giftButton) {
       await prisma.birthdayAnnouncement.create({
         data: { messageId: message.id, guildId: guild.id, userIds: batch.map((member) => member.id) },
-      });
+      }).catch((error) => logger.warn('Birthdays', `Annonce ${message.id} non retenue pour ses boutons :`, error));
     }
   }
+  return missed;
+}
+
+/**
+ * La fête est réservée avant l'annonce : une annonce qui ne part pas n'est pas
+ * retentée. Le salon de rappel du staff l'apprend, sans notifier les membres.
+ */
+async function warnMissedAnnouncement(guild: Guild, config: BirthdaySettings, missed: GuildMember[], locale: BotLocale): Promise<void> {
+  if (missed.length === 0 || !config.reminderChannelId || !config.channelId) return;
+  const channel = await guild.channels.fetch(config.reminderChannelId).catch(() => null);
+  if (!channel?.isSendable()) return;
+  await channel.send({
+    content: m.bday_announce_failed({ users: joinMentions(missed.map((member) => member.id), locale), channel: `<#${config.channelId}>` }, { locale }),
+    allowedMentions: { parse: [] },
+  });
 }
 
 /**
@@ -525,8 +561,37 @@ async function celebrateGuild(
   }
   if (celebrated.length === 0) return;
 
+  const locale = await resolveGuildLocale(guildId);
+  const missed = await announce(guild, celebrated, config, locale);
   for (const member of celebrated) await rewardMember(client, guildId, member.id, config);
-  await announce(guild, celebrated, config, await resolveGuildLocale(guildId));
+  await warnMissedAnnouncement(guild, config, missed, locale)
+    .catch((error) => logger.warn('Birthdays', `Staff non prévenu de l'annonce manquée sur ${guildId} :`, error));
+}
+
+/**
+ * Membres qui seront fêtés le jour donné : encore sur le serveur et pas déjà
+ * fêtés cette année, par exemple avant de déplacer leur date. Si Discord ne
+ * répond pas, la liste reste entière plutôt que de taire un anniversaire.
+ */
+async function celebratedTomorrow(client: Client, guildId: string, tomorrow: CalendarDate): Promise<string[]> {
+  const rows = await prisma.memberBirthday.findMany({
+    where: { guildId, OR: storedDatesCelebratedOn(tomorrow) },
+    select: { userId: true },
+  });
+  if (rows.length === 0) return [];
+
+  const candidates = rows.map((row) => row.userId);
+  const done = await prisma.birthdayCelebration.findMany({
+    where: { guildId, year: tomorrow.year, userId: { in: candidates } },
+    select: { userId: true },
+  });
+  const celebrated = new Set(done.map((row) => row.userId));
+  const pending = candidates.filter((userId) => !celebrated.has(userId));
+
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild || pending.length === 0) return pending;
+  const members = await guild.members.fetch({ user: pending }).catch(() => null);
+  return members ? pending.filter((userId) => members.has(userId)) : pending;
 }
 
 /** La veille, à l'heure de l'annonce : la liste de ceux qui seront fêtés demain. */
@@ -550,18 +615,14 @@ async function remindStaff(client: Client, guildIds: string[], now: Date): Promi
       });
       if (count === 0) continue;
 
-      const tomorrow = storedDatesCelebratedOn(addDays(today, 1));
-      const rows = await prisma.memberBirthday.findMany({
-        where: { guildId: config.guildId, OR: tomorrow },
-        select: { userId: true },
-      });
-      if (rows.length === 0) continue;
+      const userIds = await celebratedTomorrow(client, config.guildId, addDays(today, 1));
+      if (userIds.length === 0) continue;
 
       const channel = await client.channels.fetch(config.reminderChannelId!).catch(() => null);
       if (!channel?.isSendable()) continue;
       const locale = await resolveGuildLocale(config.guildId);
       await channel.send({
-        content: m.bday_reminder({ users: joinMentions(rows.map((row) => row.userId), locale) }, { locale }),
+        content: m.bday_reminder({ users: joinMentions(userIds, locale) }, { locale }),
         // Le staff lit la liste ; les membres ne sont pas notifiés la veille.
         allowedMentions: { parse: [] },
       });

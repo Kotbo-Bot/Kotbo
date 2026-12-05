@@ -5638,6 +5638,7 @@
   "bday_wish_already": "You already wished a happy birthday on this message.",
   "bday_test_notice": "Test message sent from the dashboard.",
   "bday_reminder": "Tomorrow's birthdays: {users}.",
+  "bday_announce_failed": "The birthday announcement for {users} could not be posted in {channel}: check that the channel exists and that the bot can write there. It will not be sent again.",
   "bday_calendar_title": "Birthdays in {month}",
   "bday_calendar_empty": "No birthdays shown this month.",
   "bday_calendar_footer": "To appear here: /birthday set with visible:true",

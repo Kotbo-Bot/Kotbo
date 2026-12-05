@@ -10,6 +10,7 @@ import { completeModuleMock } from '../helpers/moduleMock.js';
 const GUILD_ID = '987654321098765432';
 const USER_ID = '123456789012345678';
 const CHANNEL_ID = '222222222222222222';
+const STAFF_CHANNEL_ID = '333333333333333333';
 
 /** 14 juillet 2027, midi à Paris. */
 const NOW = new Date('2027-07-14T10:00:00Z');
@@ -21,10 +22,21 @@ let celebratedYears: Set<string>;
 let config: Record<string, unknown>;
 let moduleOn = true;
 let fetchMember: (userId: string) => Promise<{ id: string }>;
+/** Membres encore sur le serveur, pour le rappel de la veille. */
+let present: Set<string>;
+let announceFails = false;
 
-const send = mock(async () => ({ id: '555555555555555555' }));
+const send = mock(async () => {
+  if (announceFails) throw new Error('Missing Access');
+  return { id: '555555555555555555' };
+});
+const staffSend = mock(async (_options: { content: string; allowedMentions: unknown }) => ({ id: '666666666666666666' }));
 const creditBalance = mock(async () => 0);
-const findMany = mock(async (_args?: unknown) => rows.map((row) => ({ ...row })));
+type DateFilter = { OR?: Array<{ day: number; month: number }> };
+// Seul le filtre de dates est appliqué : le reste du tri se lit dans le service.
+const findMany = mock(async (args?: { where?: DateFilter }) => rows
+  .filter((row) => !args?.where?.OR || args.where.OR.some((date) => date.day === row.day && date.month === row.month))
+  .map((row) => ({ ...row })));
 
 const prismaMock = {
   memberBirthday: {
@@ -42,7 +54,11 @@ const prismaMock = {
   },
   birthdayConfig: {
     findUnique: mock(async () => config),
-    findMany: mock(async () => []),
+    // Le rappel cherche les serveurs qui ont un salon de rappel ; le calendrier, aucun ici.
+    findMany: mock(async ({ where }: { where: { reminderChannelId?: unknown } }) => (where.reminderChannelId && config.reminderChannelId
+      ? [{ guildId: GUILD_ID, reminderChannelId: config.reminderChannelId, announceHour: config.announceHour, lastReminderOn: null }]
+      : [])),
+    updateMany: mock(async () => ({ count: 1 })),
   },
   birthdayAnnouncement: {
     create: mock(async () => ({})),
@@ -56,6 +72,9 @@ const prismaMock = {
       celebratedYears.add(key);
       return { count: 1 };
     }),
+    findMany: mock(async ({ where }: { where: { year: number; userId: { in: string[] } } }) => where.userId.in
+      .filter((userId) => celebratedYears.has(`${userId}:${where.year}`))
+      .map((userId) => ({ userId }))),
   },
 };
 
@@ -84,12 +103,17 @@ mockerModule('../../services/features/birthdayCalendarImage', { renderBirthdayCa
 const { celebrateBirthdays } = await import('../../services/features/birthdayService.js');
 
 function client(): Client {
+  const channel = async (id: string) => (id === STAFF_CHANNEL_ID ? { isSendable: () => true, send: staffSend } : { isSendable: () => true, send });
   const guild = {
     id: GUILD_ID,
-    members: { fetch: (userId: string) => fetchMember(userId) },
-    channels: { fetch: async () => ({ isSendable: () => true, send }) },
+    members: {
+      fetch: (arg: string | { user: string[] }) => (typeof arg === 'string'
+        ? fetchMember(arg)
+        : Promise.resolve(new Map(arg.user.filter((id) => present.has(id)).map((id) => [id, { id }])))),
+    },
+    channels: { fetch: channel },
   };
-  return { guilds: { cache: new Map([[GUILD_ID, guild]]) } } as unknown as Client;
+  return { guilds: { cache: new Map([[GUILD_ID, guild]]) }, channels: { fetch: channel } } as unknown as Client;
 }
 
 function unknownMember(): DiscordAPIError {
@@ -121,7 +145,10 @@ beforeEach(() => {
     memberGifts: false,
   };
   fetchMember = async (userId) => ({ id: userId });
+  present = new Set([USER_ID]);
+  announceFails = false;
   send.mockClear();
+  staffSend.mockClear();
   creditBalance.mockClear();
   findMany.mockClear();
 });
@@ -201,5 +228,51 @@ describe('celebrateBirthdays', () => {
     await celebrateBirthdays(client(), new Date('2027-12-31T20:00:00Z'));
 
     expect(JSON.stringify(findMany.mock.calls[0]?.[0])).not.toContain('lastCelebratedYear');
+  });
+
+  test('une annonce qui ne part pas : les cadeaux sont versés et le staff est prévenu', async () => {
+    config.reminderChannelId = STAFF_CHANNEL_ID;
+    announceFails = true;
+    await celebrateBirthdays(client(), NOW);
+
+    expect(creditBalance).toHaveBeenCalledTimes(1);
+    expect(staffSend).toHaveBeenCalledTimes(1);
+    const warning = staffSend.mock.calls[0]?.[0];
+    expect(warning?.content).toContain(`<@${USER_ID}>`);
+    expect(warning?.content).toContain(`<#${CHANNEL_ID}>`);
+    expect(warning?.allowedMentions).toEqual({ parse: [] });
+  });
+});
+
+describe('rappel de la veille', () => {
+  const LEFT = '444444444444444444';
+  const MOVED = '555555555555555555';
+
+  test('ne cite que les membres encore là et pas encore fêtés cette année', async () => {
+    config.reminderChannelId = STAFF_CHANNEL_ID;
+    rows = [
+      { id: 'b1', guildId: GUILD_ID, userId: USER_ID, day: 15, month: 7, lastCelebratedYear: null },
+      { id: 'b2', guildId: GUILD_ID, userId: LEFT, day: 15, month: 7, lastCelebratedYear: null },
+      // Déjà fêté le 3 juillet, puis date déplacée au lendemain.
+      { id: 'b3', guildId: GUILD_ID, userId: MOVED, day: 15, month: 7, lastCelebratedYear: 2027 },
+    ];
+    present = new Set([USER_ID, MOVED]);
+    celebratedYears.add(`${MOVED}:2027`);
+    await celebrateBirthdays(client(), NOW);
+
+    expect(staffSend).toHaveBeenCalledTimes(1);
+    const content = staffSend.mock.calls[0]?.[0].content ?? '';
+    expect(content).toContain(`<@${USER_ID}>`);
+    expect(content).not.toContain(LEFT);
+    expect(content).not.toContain(MOVED);
+  });
+
+  test('personne à fêter demain : aucun rappel', async () => {
+    config.reminderChannelId = STAFF_CHANNEL_ID;
+    rows = [{ id: 'b3', guildId: GUILD_ID, userId: USER_ID, day: 15, month: 7, lastCelebratedYear: 2027 }];
+    celebratedYears.add(`${USER_ID}:2027`);
+    await celebrateBirthdays(client(), NOW);
+
+    expect(staffSend).not.toHaveBeenCalled();
   });
 });

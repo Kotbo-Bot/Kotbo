@@ -3,8 +3,8 @@
  *
  * Aucun outil ne lit ni n'écrit la date d'un membre en particulier : chacun
  * saisit la sienne depuis Discord. L'agent voit les réglages, le nombre
- * d'inscrits et les anniversaires des prochains jours, comme le staff sur le
- * dashboard.
+ * d'inscrits et les anniversaires des prochains jours des seuls membres qui
+ * acceptent d'être montrés : une clé MCP peut servir un outil hors du staff.
  */
 import {
   BIRTHDAY_EXTRA_MESSAGES_MAX,
@@ -20,6 +20,7 @@ import {
   listUpcomingBirthdays,
   updateBirthdayConfig,
   checkBirthdayPatch,
+  BIRTHDAY_PATCH_REFUSALS,
 } from '../../../services/features/birthdayService.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
@@ -34,7 +35,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
       'get_birthdays',
       {
         description:
-          "Lit le module Anniversaires : réglages (salon, heure, messages, rôle, cadeau, rappel, calendrier), nombre d'inscrits, courbe des inscriptions et anniversaires des 30 prochains jours. Requiert READ_COMMUNITY.",
+          "Lit le module Anniversaires : réglages (salon, heure, messages, rôle, cadeau, rappel, calendrier), nombre d'inscrits, courbe des inscriptions et anniversaires des 30 prochains jours des membres qui acceptent d'apparaître dans le calendrier. Requiert READ_COMMUNITY.",
         inputSchema: {},
         _meta: toolMeta,
       },
@@ -42,7 +43,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         try {
           const [config, upcoming, total, stats] = await Promise.all([
             getBirthdayConfig(guildId),
-            listUpcomingBirthdays(guildId),
+            listUpcomingBirthdays(guildId, undefined, { onlyVisible: true }),
             countBirthdays(guildId),
             getBirthdayStats(guildId),
           ]);
@@ -126,7 +127,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
 
       const { patch } = parsed;
       const refusal = await checkBirthdayPatch(client, guildId, patch);
-      if (refusal) return err(`${refusal}.`);
+      if (refusal) return err(`${BIRTHDAY_PATCH_REFUSALS[refusal]}.`);
 
       try {
         const config = await updateBirthdayConfig(client, guildId, patch);
