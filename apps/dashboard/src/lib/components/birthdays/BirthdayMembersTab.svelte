@@ -10,16 +10,19 @@
 
   let {
     form = $bindable(),
+    panelChannelId = $bindable(''),
+    panelText = $bindable(''),
     canManageSettings,
     channelOptions,
   }: {
     form: BirthdayForm;
+    /** Brouillon du message d'inscription, gardé par la page d'un onglet à l'autre. */
+    panelChannelId?: string;
+    panelText?: string;
     canManageSettings: boolean;
     channelOptions: Array<{ id: string; name: string }>;
   } = $props();
 
-  let panelChannelId = $state('');
-  let panelText = $state('');
   let postingPanel = $state(false);
 
   async function postPanel() {

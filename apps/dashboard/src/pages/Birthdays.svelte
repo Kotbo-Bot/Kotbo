@@ -42,6 +42,8 @@
   let form = $state<BirthdayForm>(toForm(DEFAULT_BIRTHDAY_SETTINGS));
   let textChannels = $state<Array<{ id: string; name: string }>>([]);
   let creatingRole = $state(false);
+  let panelChannelId = $state('');
+  let panelText = $state('');
 
   const canManageSettings = $derived(
     !!dashboardStore.state.featureAccess?.birthdays?.canConfigure
@@ -199,7 +201,7 @@
           onCreateRole={createRole}
         />
       {:else}
-        <BirthdayMembersTab bind:form {canManageSettings} {channelOptions} />
+        <BirthdayMembersTab bind:form bind:panelChannelId bind:panelText {canManageSettings} {channelOptions} />
       {/if}
     </div>
 
