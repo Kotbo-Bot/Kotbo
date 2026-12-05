@@ -5,13 +5,15 @@
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
-import type { Client } from 'discord.js';
+import { DiscordAPIError, RESTJSONErrorCodes, type Client } from 'discord.js';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
 const GUILD_ID = '987654321098765432';
 const USER_ID = '123456789012345678';
 const CHANNEL_ID = '222222222222222222';
 const STAFF_CHANNEL_ID = '333333333333333333';
+const CALENDAR_CHANNEL_ID = '777777777777777777';
+const CALENDAR_MESSAGE_ID = '888888888888888888';
 
 /** 14 juillet 2027, midi à Paris. */
 const NOW = new Date('2027-07-14T10:00:00Z');
@@ -33,6 +35,8 @@ let dmClosed = false;
 let memberBatches: number[];
 /** Horloge de la base, pour `createdAt`. */
 let clock = NOW;
+/** Relecture du message du calendrier : trouvé, supprimé ou panne. */
+let calendarFetch: 'found' | 'deleted' | 'outage';
 
 const send = mock(async () => {
   if (announceFails) throw new Error('Missing Access');
@@ -44,6 +48,13 @@ const dmSend = mock(async (_options: { content: string }) => {
   return {};
 });
 const creditBalance = mock(async () => 0);
+const calendarSend = mock(async (_options: unknown) => ({ id: CALENDAR_MESSAGE_ID }));
+const calendarEdit = mock(async (_options: unknown) => ({ id: CALENDAR_MESSAGE_ID }));
+const calendarSave = mock(async (_args: unknown) => ({}));
+
+function unknownMessage(): DiscordAPIError {
+  return Object.assign(Object.create(DiscordAPIError.prototype) as DiscordAPIError, { code: RESTJSONErrorCodes.UnknownMessage });
+}
 
 type DateFilter = { OR?: Array<{ day: number; month: number }> };
 // Seul le filtre de dates est appliqué : le reste du tri se lit dans le service.
@@ -80,11 +91,18 @@ const prismaMock = {
   },
   birthdayConfig: {
     findUnique: mock(async () => config),
-    // Le rappel cherche les serveurs qui ont un salon de rappel ; le calendrier, aucun ici.
-    findMany: mock(async ({ where }: { where: { reminderChannelId?: unknown } }) => (where.reminderChannelId && config.reminderChannelId
-      ? [{ guildId: GUILD_ID, reminderChannelId: config.reminderChannelId, announceHour: config.announceHour, lastReminderOn: null }]
-      : [])),
+    // Le rappel cherche les serveurs qui ont un salon de rappel, le calendrier ceux qui ont un salon de calendrier.
+    findMany: mock(async ({ where }: { where: { reminderChannelId?: unknown; calendarChannelId?: unknown } }) => {
+      if (where.reminderChannelId && config.reminderChannelId) {
+        return [{ guildId: GUILD_ID, reminderChannelId: config.reminderChannelId, announceHour: config.announceHour, lastReminderOn: null }];
+      }
+      if (where.calendarChannelId && config.calendarChannelId) {
+        return [{ guildId: GUILD_ID, calendarChannelId: config.calendarChannelId, calendarMessageId: CALENDAR_MESSAGE_ID, calendarKey: null }];
+      }
+      return [];
+    }),
     updateMany: mock(async () => ({ count: 1 })),
+    update: calendarSave,
   },
   birthdayAnnouncement: {
     create: mock(async () => ({})),
@@ -135,7 +153,22 @@ mockerModule('../../services/features/birthdayCalendarImage', { renderBirthdayCa
 const { celebrateBirthdays } = await import('../../services/features/birthdayService.js');
 
 function client(): Client {
-  const channel = async (id: string) => (id === STAFF_CHANNEL_ID ? { isSendable: () => true, send: staffSend } : { isSendable: () => true, send });
+  const calendarChannel = {
+    isSendable: () => true,
+    send: calendarSend,
+    messages: {
+      fetch: async () => {
+        if (calendarFetch === 'deleted') throw unknownMessage();
+        if (calendarFetch === 'outage') throw new Error('503');
+        return { edit: calendarEdit };
+      },
+    },
+  };
+  const channel = async (id: string) => {
+    if (id === STAFF_CHANNEL_ID) return { isSendable: () => true, send: staffSend };
+    if (id === CALENDAR_CHANNEL_ID) return calendarChannel;
+    return { isSendable: () => true, send };
+  };
   const guild = {
     id: GUILD_ID,
     name: 'Atelier',
@@ -187,6 +220,8 @@ beforeEach(() => {
   announceFails = false;
   dmClosed = false;
   memberBatches = [];
+  calendarFetch = 'found';
+  for (const spy of [calendarSend, calendarEdit, calendarSave]) spy.mockClear();
   send.mockClear();
   staffSend.mockClear();
   dmSend.mockClear();
@@ -380,5 +415,33 @@ describe('rappel de la veille', () => {
     await sweep(NOW);
 
     expect(staffSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('calendrier du mois', () => {
+  test('le message en place est réécrit, sans en publier un second', async () => {
+    config.calendarChannelId = CALENDAR_CHANNEL_ID;
+    await sweep(NOW);
+
+    expect(calendarEdit).toHaveBeenCalledTimes(1);
+    expect(calendarSend).not.toHaveBeenCalled();
+  });
+
+  test('message supprimé : un nouveau calendrier est publié', async () => {
+    config.calendarChannelId = CALENDAR_CHANNEL_ID;
+    calendarFetch = 'deleted';
+    await sweep(NOW);
+
+    expect(calendarSend).toHaveBeenCalledTimes(1);
+    expect(calendarSave).toHaveBeenCalledTimes(1);
+  });
+
+  test('Discord injoignable : ni doublon, ni jour marqué comme fait', async () => {
+    config.calendarChannelId = CALENDAR_CHANNEL_ID;
+    calendarFetch = 'outage';
+    await sweep(NOW);
+
+    expect(calendarSend).not.toHaveBeenCalled();
+    expect(calendarSave).not.toHaveBeenCalled();
   });
 });

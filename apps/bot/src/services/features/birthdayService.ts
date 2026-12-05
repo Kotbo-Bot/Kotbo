@@ -11,7 +11,9 @@ import {
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
+  DiscordAPIError,
   EmbedBuilder,
+  RESTJSONErrorCodes,
   type Client,
   type Guild,
   type GuildMember,
@@ -818,8 +820,13 @@ async function refreshCalendars(client: Client, guildIds: string[], now: Date): 
 
       const locale = await resolveGuildLocale(config.guildId);
       const payload = await buildCalendarMessage(client, config.guildId, today, locale);
+      // Seul « message inconnu » prouve que le calendrier a été supprimé : une
+      // panne passagère remonte et le balayage suivant réessaie, sans doublon.
       const existing = config.calendarMessageId
-        ? await channel.messages.fetch(config.calendarMessageId).catch(() => null)
+        ? await channel.messages.fetch(config.calendarMessageId).catch((error: unknown) => {
+          if (error instanceof DiscordAPIError && Number(error.code) === RESTJSONErrorCodes.UnknownMessage) return null;
+          throw error;
+        })
         : null;
       const message = existing
         // `attachments: []` retire l'ancienne image : sans lui, Discord garderait les deux.

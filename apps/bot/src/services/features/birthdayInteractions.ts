@@ -96,6 +96,7 @@ async function countedButtons(message: Message, guildId: string) {
 /** Bouton « Souhaiter un bon anniversaire » : un vœu par personne et par annonce. */
 export async function handleBirthdayWishButton(interaction: ButtonInteraction): Promise<void> {
   const locale = await getEffectiveLocale(interaction);
+  if (await refuseIfDisabled(interaction, locale)) return;
   const ephemeral = (content: string) => interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
 
   const announcement = await prisma.birthdayAnnouncement.findUnique({ where: { messageId: interaction.message.id } });
@@ -224,9 +225,12 @@ export async function handleBirthdayGiftSubmit(interaction: ModalSubmitInteracti
   }
 
   // La personne fêtée l'apprend en privé ; des messages privés fermés n'empêchent rien.
+  // Le nom porté sur ce serveur, celui que la personne fêtée y connaît.
+  const { member } = interaction;
+  const giverName = member && 'displayName' in member ? member.displayName : member?.nick ?? interaction.user.displayName;
   const recipient = await interaction.guild?.members.fetch(chosen).catch(() => null);
   await recipient?.send({
-    content: m.bday_gift_received({ giver: interaction.user.displayName, amount, currency: economy.currencyEmoji, server: recipient.guild.name }, { locale: guildLocale }),
+    content: m.bday_gift_received({ giver: giverName, amount, currency: economy.currencyEmoji, server: recipient.guild.name }, { locale: guildLocale }),
     allowedMentions: { parse: [] },
   }).catch(() => undefined);
 }
@@ -287,7 +291,9 @@ export async function handleBirthdayModalSubmit(interaction: ModalSubmitInteract
   if (!interaction.guildId || (await refuseIfDisabled(interaction, locale))) return;
 
   const { fields } = interaction;
-  const day = Number.parseInt(fields.getTextInputValue(DAY_FIELD).trim(), 10);
+  // Le jour s'écrit en chiffres seuls : `parseInt` lirait « 3a » comme le 3.
+  const rawDay = fields.getTextInputValue(DAY_FIELD).trim();
+  const day = /^\d{1,2}$/.test(rawDay) ? Number(rawDay) : Number.NaN;
   const month = Number.parseInt(fields.getStringSelectValues(MONTH_FIELD)[0] ?? '', 10);
   const showInCalendar = fields.getStringSelectValues(CALENDAR_FIELD)[0] === 'yes';
 
