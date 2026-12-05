@@ -26,6 +26,9 @@ model BirthdayConfig {
   imageUrl      String?
   /// Bouton « Souhaiter un bon anniversaire » sous l'annonce.
   wishButton    Boolean  @default(true)
+  /// Message privé au membre le jour J. Vide : le message par défaut.
+  dmEnabled     Boolean  @default(false)
+  dmMessage     String?
 
   /// Salon du staff prévenu la veille, et dernier jour prévenu (AAAA-MM-JJ,
   /// heure locale) pour ne prévenir qu'une fois.
@@ -119,6 +122,12 @@ model BirthdayCelebration {
   guildId String
   userId  String
   year    Int
+
+  /// Annonce publiée, ou réservée par le processus qui la publie. Vide : à
+  /// publier, ou à reprendre après un échec tant que dure la journée.
+  announcedAt      DateTime?
+  /// Échecs de l'annonce : le staff n'est prévenu qu'au premier.
+  announceAttempts Int       @default(0)
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 

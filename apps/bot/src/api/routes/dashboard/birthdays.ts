@@ -6,6 +6,7 @@
  * - POST  /birthdays/role    crée le rôle d'anniversaire et l'enregistre
  * - POST  /birthdays/panel   publie le message permanent d'inscription
  * - POST  /birthdays/test    envoie une annonce d'essai au nom de l'admin
+ * - GET   /birthdays/calendar.png  aperçu de l'image du calendrier du mois
  *
  * Aucune route n'écrit la date d'un membre : chacun saisit la sienne depuis
  * Discord. L'activation passe par la page Modules, et la garde des segments
@@ -34,6 +35,7 @@ import {
   getBirthdayConfig,
   getBirthdayStats,
   listUpcomingBirthdays,
+  renderCalendarPreview,
   saveBirthdayConfig,
   updateBirthdayConfig,
 } from '../../../services/features/birthdayService.js';
@@ -105,6 +107,8 @@ const PANEL_TEXT_MAX = 1000;
  */
 const testRateLimiter = new Map<string, number[]>();
 const panelRateLimiter = new Map<string, number[]>();
+/** L'image se dessine à chaque demande : quelques aperçus par minute suffisent. */
+const calendarRateLimiter = new Map<string, number[]>();
 
 function describeConfig(config: BirthdaySettings): string {
   return [
@@ -114,6 +118,7 @@ function describeConfig(config: BirthdaySettings): string {
     `messages : ${config.message ? 1 + config.extraMessages.length : 'par défaut'}`,
     `embed : ${config.embedEnabled ? 'oui' : 'non'}`,
     `vœux : ${config.wishButton ? 'oui' : 'non'}`,
+    `message privé : ${config.dmEnabled ? 'oui' : 'non'}`,
     `rappel : ${config.reminderChannelId ?? 'aucun'}`,
     `calendrier : ${config.calendarChannelId ?? 'aucun'}`,
     `cadeau : ${config.giftCoins} pièces, ${config.giftXp} XP`,
@@ -236,6 +241,21 @@ export function createBirthdaysRouter(client: Client) {
     } catch (err) {
       logger.error('BirthdaysAPI', 'Error sending birthday test:', err);
       return fail(c, err, 'Erreur lors de l\'envoi du test', 'BirthdaysAPI');
+    }
+  });
+
+  // Aperçu du calendrier : la même image que le salon, membres qui l'acceptent seulement.
+  router.get(`${base}/birthdays/calendar.png`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    if (!(await checkSharedRateLimit(`bday-calendar:${guildId}`, 6, 60_000, calendarRateLimiter))) {
+      return refuse(c, 429, REFUSALS.rateLimited);
+    }
+    try {
+      const image = await renderCalendarPreview(client, guildId);
+      return c.body(new Uint8Array(image), 200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+    } catch (err) {
+      logger.error('BirthdaysAPI', 'Error rendering birthday calendar preview:', err);
+      return fail(c, err, 'Erreur lors du rendu du calendrier', 'BirthdaysAPI');
     }
   });
 

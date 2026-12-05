@@ -11,9 +11,7 @@ import {
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-  DiscordAPIError,
   EmbedBuilder,
-  RESTJSONErrorCodes,
   type Client,
   type Guild,
   type GuildMember,
@@ -141,6 +139,8 @@ function toSettings(row: BirthdayConfig | null): BirthdaySettings {
     embedColor: row.embedColor,
     imageUrl: row.imageUrl,
     wishButton: row.wishButton,
+    dmEnabled: row.dmEnabled,
+    dmMessage: row.dmMessage,
     reminderChannelId: row.reminderChannelId,
     calendarChannelId: row.calendarChannelId,
     giftCoins: row.giftCoins,
@@ -356,8 +356,9 @@ export function buildAnnouncement(input: {
   return options;
 }
 
-/** Ce que le membre reçoit en plus de l'annonce : rôle, cadeaux, événement. */
-async function rewardMember(client: Client, guildId: string, userId: string, config: BirthdaySettings): Promise<void> {
+/** Ce que le membre reçoit en plus de l'annonce : rôle, cadeaux, message privé, événement. */
+async function rewardMember(client: Client, member: GuildMember, config: BirthdaySettings, locale: BotLocale): Promise<void> {
+  const { guild: { id: guildId }, id: userId } = member;
   if (config.roleId) {
     await grantAutomaticRole(client, guildId, userId, config.roleId, {
       durationHours: BIRTHDAY_ROLE_HOURS,
@@ -368,7 +369,21 @@ async function rewardMember(client: Client, guildId: string, userId: string, con
   await giveServerGifts(client, guildId, userId, config)
     .catch((error) => logger.warn('Birthdays', `Cadeaux non versés à ${userId} sur ${guildId} :`, error));
 
+  // Messages privés fermés : rien à faire, c'est le choix du membre.
+  if (config.dmEnabled) await member.send(birthdayDm(member, config, locale)).catch(() => undefined);
+
   kotboEventBus.publish('member:birthday', { guildId, userId, timestamp: Date.now() });
+}
+
+/** Message privé du jour J : le texte du serveur, ou celui par défaut dans sa langue. */
+function birthdayDm(member: GuildMember, config: Pick<BirthdaySettings, 'dmMessage'>, locale: BotLocale): MessageCreateOptions {
+  const template = config.dmMessage?.trim();
+  return {
+    content: template
+      ? resolvePlaceholders(template, { guild: member.guild, member })
+      : m.bday_dm_default({ server: member.guild.name }, { locale }),
+    allowedMentions: { parse: [] },
+  };
 }
 
 /** Cadeaux du serveur : versés avec la fête, donc une fois par an au plus. */
@@ -437,8 +452,8 @@ async function announce(guild: Guild, members: GuildMember[], config: BirthdaySe
 }
 
 /**
- * La fête est réservée avant l'annonce : une annonce qui ne part pas n'est pas
- * retentée. Le salon de rappel du staff l'apprend, sans notifier les membres.
+ * Au premier échec d'une annonce, le salon de rappel du staff l'apprend, sans
+ * notifier les membres : le bot la reprend jusqu'à la fin de la journée.
  */
 async function warnMissedAnnouncement(guild: Guild, config: BirthdaySettings, missed: GuildMember[], locale: BotLocale): Promise<void> {
   if (missed.length === 0 || !config.reminderChannelId || !config.channelId) return;
@@ -487,14 +502,17 @@ async function guildClock(guildId: string, now: Date): Promise<{ today: Calendar
 }
 
 /**
- * Seul « membre inconnu » prouve un départ : une panne passagère de Discord
- * remonte au balayage, qui réessaiera, au lieu d'effacer la date.
+ * Membres encore sur le serveur, demandés par paquets : Discord n'accepte que
+ * cent identifiants par demande et répond sans ceux qui sont partis. Une panne
+ * passagère lève une erreur au lieu de faire passer tout le monde pour parti.
  */
-async function fetchMemberOrNull(guild: Guild, userId: string): Promise<GuildMember | null> {
-  return guild.members.fetch(userId).catch((error: unknown) => {
-    if (error instanceof DiscordAPIError && Number(error.code) === RESTJSONErrorCodes.UnknownMember) return null;
-    throw error;
-  });
+async function fetchPresentMembers(guild: Guild, userIds: string[]): Promise<Map<string, GuildMember>> {
+  const present = new Map<string, GuildMember>();
+  for (let start = 0; start < userIds.length; start += MEMBER_FETCH_BATCH) {
+    const members = await guild.members.fetch({ user: userIds.slice(start, start + MEMBER_FETCH_BATCH) });
+    for (const [userId, member] of members) present.set(userId, member);
+  }
+  return present;
 }
 
 /**
@@ -523,6 +541,7 @@ export async function celebrateBirthdays(client: Client, now = new Date()): Prom
     }
   }
 
+  await announcePending(client, guildIds, now).catch((error) => logger.error('Birthdays', 'Annonces impossibles :', error));
   await remindStaff(client, guildIds, now).catch((error) => logger.error('Birthdays', 'Rappel du staff impossible :', error));
   await refreshCalendars(client, guildIds, now).catch((error) => logger.error('Birthdays', 'Calendrier impossible :', error));
   await prisma.birthdayAnnouncement.deleteMany({
@@ -547,9 +566,10 @@ async function celebrateGuild(
   if (!isAnnounceDue(hour, config.announceHour)) return;
   if (!(await isModuleEnabled(guildId, BIRTHDAY_MODULE))) return;
 
+  const members = await fetchPresentMembers(guild, due.map((row) => row.userId));
   const celebrated: GuildMember[] = [];
   for (const row of due) {
-    const member = await fetchMemberOrNull(guild, row.userId);
+    const member = members.get(row.userId);
     if (!member) {
       // Parti pendant que le bot ne voyait pas le serveur : sa date est oubliée.
       await prisma.memberBirthday.deleteMany({ where: { id: row.id } });
@@ -558,6 +578,7 @@ async function celebrateGuild(
 
     // Réservation avant tout effet : un autre processus qui voit le même serveur,
     // le balayage suivant ou une date ressaisie ne fêtent pas une seconde fois.
+    // La trace part sans `announcedAt` : l'annonce est publiée juste après.
     const { count } = await prisma.birthdayCelebration.createMany({
       data: [{ guildId, userId: row.userId, year: today.year }],
       skipDuplicates: true,
@@ -568,9 +589,77 @@ async function celebrateGuild(
   if (celebrated.length === 0) return;
 
   const locale = await resolveGuildLocale(guildId);
-  const missed = await announce(guild, celebrated, config, locale);
-  for (const member of celebrated) await rewardMember(client, guildId, member.id, config);
-  await warnMissedAnnouncement(guild, config, missed, locale)
+  for (const member of celebrated) await rewardMember(client, member, config, locale);
+}
+
+/**
+ * Publie les annonces en attente : celles des fêtes qui viennent d'avoir lieu,
+ * et celles qui ont échoué plus tôt dans la journée, salon supprimé ou droits
+ * retirés. Le lendemain, une annonce manquée n'aurait plus de sens.
+ */
+async function announcePending(client: Client, guildIds: string[], now: Date): Promise<void> {
+  const rows = await prisma.birthdayCelebration.findMany({
+    // Deux jours couvrent tous les fuseaux ; la journée exacte se lit serveur par serveur.
+    where: { guildId: { in: guildIds }, announcedAt: null, createdAt: { gte: new Date(now.getTime() - 2 * 86_400_000) } },
+    select: { guildId: true, userId: true, year: true, announceAttempts: true, createdAt: true },
+  });
+
+  const rowsByGuild = new Map<string, typeof rows>();
+  for (const row of rows) rowsByGuild.set(row.guildId, [...(rowsByGuild.get(row.guildId) ?? []), row]);
+
+  for (const [guildId, guildRows] of rowsByGuild) {
+    try {
+      await announceGuild(client, guildId, guildRows, now);
+    } catch (error) {
+      logger.error('Birthdays', `Annonce des anniversaires impossible sur ${guildId} :`, error);
+    }
+  }
+}
+
+async function announceGuild(
+  client: Client,
+  guildId: string,
+  rows: Array<{ userId: string; year: number; announceAttempts: number; createdAt: Date }>,
+  now: Date,
+): Promise<void> {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return;
+
+  const timezone = await resolveGuildTimezone(guildId);
+  const today = localDateIn(now, timezone);
+  const todays = rows.filter((row) => dateKey(localDateIn(row.createdAt, timezone)) === dateKey(today));
+  if (todays.length === 0) return;
+  if (!(await isModuleEnabled(guildId, BIRTHDAY_MODULE))) return;
+
+  // Réservation : un autre processus qui voit le serveur ne publie pas la même annonce.
+  const claimed: typeof todays = [];
+  for (const row of todays) {
+    const { count } = await prisma.birthdayCelebration.updateMany({
+      where: { guildId, userId: row.userId, year: row.year, announcedAt: null },
+      data: { announcedAt: now },
+    });
+    if (count > 0) claimed.push(row);
+  }
+  if (claimed.length === 0) return;
+  const claimedIds = claimed.map((row) => row.userId);
+  const release = (userIds: string[], data: Prisma.BirthdayCelebrationUpdateManyMutationInput) =>
+    prisma.birthdayCelebration.updateMany({ where: { guildId, year: today.year, userId: { in: userIds } }, data });
+
+  // Discord injoignable : les annonces repassent en attente, sans compter d'échec.
+  const members = await fetchPresentMembers(guild, claimedIds).catch(async (error: unknown) => {
+    await release(claimedIds, { announcedAt: null });
+    throw error;
+  });
+
+  const config = await getBirthdayConfig(guildId);
+  const locale = await resolveGuildLocale(guildId);
+  // Un membre parti depuis sa fête n'est plus annoncé : sa trace reste close.
+  const missed = await announce(guild, claimedIds.flatMap((userId) => members.get(userId) ?? []), config, locale);
+  if (missed.length === 0) return;
+
+  await release(missed.map((member) => member.id), { announcedAt: null, announceAttempts: { increment: 1 } });
+  const firstMisses = missed.filter((member) => claimed.find((row) => row.userId === member.id)?.announceAttempts === 0);
+  await warnMissedAnnouncement(guild, config, firstMisses, locale)
     .catch((error) => logger.warn('Birthdays', `Staff non prévenu de l'annonce manquée sur ${guildId} :`, error));
 }
 
@@ -596,13 +685,8 @@ async function celebratedTomorrow(client: Client, guildId: string, tomorrow: Cal
 
   const guild = client.guilds.cache.get(guildId);
   if (!guild || pending.length === 0) return pending;
-  const present = new Set<string>();
-  for (let start = 0; start < pending.length; start += MEMBER_FETCH_BATCH) {
-    const members = await guild.members.fetch({ user: pending.slice(start, start + MEMBER_FETCH_BATCH) }).catch(() => null);
-    if (!members) return pending;
-    for (const userId of members.keys()) present.add(userId);
-  }
-  return pending.filter((userId) => present.has(userId));
+  const present = await fetchPresentMembers(guild, pending).catch(() => null);
+  return present ? pending.filter((userId) => present.has(userId)) : pending;
 }
 
 /** La veille, à l'heure de l'annonce : la liste de ceux qui seront fêtés demain. */
@@ -648,12 +732,12 @@ async function remindStaff(client: Client, guildIds: string[], now: Date): Promi
  * jour de sa fête, et les mêmes noms en texte sous le titre, que les lecteurs
  * d'écran savent lire. Seuls les membres qui l'ont accepté y figurent.
  */
-async function buildCalendarMessage(
+async function renderCalendar(
   client: Client,
   guildId: string,
   today: CalendarDate,
   locale: BotLocale,
-): Promise<Pick<MessageCreateOptions, 'embeds' | 'files' | 'allowedMentions'>> {
+): Promise<{ image: Buffer; title: string; byDay: Map<number, string[]> }> {
   const rows = await prisma.memberBirthday.findMany({
     // Le 29 février se fête le 1er mars les années non bissextiles : février est lu avec mars.
     where: { guildId, month: { in: today.month === 3 ? [2, 3] : [today.month] }, showInCalendar: true },
@@ -675,7 +759,23 @@ async function buildCalendarMessage(
     byDay,
     members: new Map([...identities].map(([id, identity]) => [id, { displayName: identity.displayName, avatarUrl: identity.avatarUrl || null }])),
   });
+  return { image, title, byDay };
+}
 
+/** Image du calendrier du mois en cours, telle que le salon la montrerait : pour l'aperçu du dashboard. */
+export async function renderCalendarPreview(client: Client, guildId: string, now = new Date()): Promise<Buffer> {
+  const today = localDateIn(now, await resolveGuildTimezone(guildId));
+  const { image } = await renderCalendar(client, guildId, today, await resolveGuildLocale(guildId));
+  return image;
+}
+
+async function buildCalendarMessage(
+  client: Client,
+  guildId: string,
+  today: CalendarDate,
+  locale: BotLocale,
+): Promise<Pick<MessageCreateOptions, 'embeds' | 'files' | 'allowedMentions'>> {
+  const { image, title, byDay } = await renderCalendar(client, guildId, today, locale);
   const lines = [...byDay].map(([day, userIds]) =>
     `**${formatBirthday({ day, month: today.month }, locale)}** : ${joinMentions(userIds, locale)}`);
 
