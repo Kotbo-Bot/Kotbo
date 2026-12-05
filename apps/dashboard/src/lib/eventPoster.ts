@@ -32,7 +32,7 @@ export interface PosterInput {
 /** Texte sûr en XML : les caractères de contrôle et les demi-paires cassent tout le document. */
 function xml(text: string): string {
   return text
-    .replace(/[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]/gu, '')
+    .replace(/[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

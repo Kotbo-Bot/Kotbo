@@ -9,7 +9,8 @@ import { m } from '../i18n';
  * traduit le code AVANT de montrer le texte français du serveur.
  */
 const ROUTE = join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'api', 'routes', 'dashboard', 'modules', 'channels-management.ts');
-const routeSource = readFileSync(ROUTE, 'utf-8');
+const STICKY_SERVICE = join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'services', 'features', 'stickyMessageService.ts');
+const routeSource = [ROUTE, STICKY_SERVICE].map((file) => readFileSync(file, 'utf-8')).join('\n');
 const messages = (lang: 'fr' | 'en') =>
   JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', 'messages', `${lang}.json`), 'utf-8')) as Record<string, string>;
 

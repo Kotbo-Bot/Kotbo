@@ -11,7 +11,7 @@ import {
 } from './memberCaseLayout';
 
 const rule = (extra: Partial<LayoutRule> = {}): LayoutRule => ({ name: 'Règle', roleIds: [], tabOrder: [], hiddenTabs: [], ...extra });
-const ids = (tabs: Array<{ id: string }>) => tabs.map((tab) => tab.id);
+const ids = (tabs: ReadonlyArray<{ id: string }>) => tabs.map((tab) => tab.id);
 const DEFAULT_IDS = ids(MEMBER_CASE_LAYOUT_TABS);
 
 describe('catalogue des onglets', () => {
