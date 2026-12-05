@@ -21281,5 +21281,7 @@
   "planning_layout_team": "Team",
   "planning_display": "Display",
   "planning_share": "Share",
-  "planning_share_link_error": "Subscription link is unavailable right now"
+  "planning_share_link_error": "Subscription link is unavailable right now",
+  "planning_tab_short_event": "Event",
+  "planning_tab_short_reminder": "Reminder"
 }

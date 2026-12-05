@@ -21285,5 +21285,7 @@
   "planning_layout_team": "Équipe",
   "planning_display": "Afficher",
   "planning_share": "Partager",
-  "planning_share_link_error": "Lien d'abonnement indisponible pour le moment"
+  "planning_share_link_error": "Lien d'abonnement indisponible pour le moment",
+  "planning_tab_short_event": "Événement",
+  "planning_tab_short_reminder": "Rappel"
 }
