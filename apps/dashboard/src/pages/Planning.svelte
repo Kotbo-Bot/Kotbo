@@ -13,6 +13,8 @@
   import DatePicker from "../lib/components/planning/DatePicker.svelte";
   import SlidingTabs from "../lib/components/planning/SlidingTabs.svelte";
   import UndoToast from "../lib/components/planning/UndoToast.svelte";
+  import PlanningMobile from "../lib/components/planning/PlanningMobile.svelte";
+  import BottomSheet from "../lib/components/mobile/BottomSheet.svelte";
   import { deferred } from "../lib/planning/deferred.svelte";
   import { planningDrag } from "../lib/planning/drag.svelte";
   import { addDays, isSameDay as sameCalendarDay, mondayOf } from "../lib/planning/picker";
@@ -71,8 +73,6 @@
   import Papicon from "../lib/components/Papicon.svelte";
   import Calendar, {
     EVENT_TYPE_COLOR,
-    CALENDAR_VIEWS,
-    PHONE_VIEWS,
     type CalendarEvent,
     type CalendarView,
     type PlanningItem,
@@ -269,14 +269,6 @@
   };
   const isServerKind = (type: string): type is ServerKind =>
     (SERVER_TYPES as string[]).includes(type);
-  const VIEW_META: Record<CalendarView, { label: () => string; icon: string }> =
-    {
-      day: { label: m.cal_view_day, icon: "calendar" },
-      twodays: { label: m.cal_view_twodays, icon: "grid" },
-      week: { label: m.cal_view_week, icon: "calendar-days" },
-      month: { label: m.cal_view_month, icon: "layout-grid" },
-      agenda: { label: m.cal_view_list, icon: "list" },
-    };
   const PRIORITY_LABEL: Record<string, () => string> = {
     LOW: m.planning_priority_low,
     MEDIUM: m.planning_priority_medium,
@@ -326,12 +318,12 @@
   let loadError = $state(false);
 
   // ── Affichage ───────────────────────────────────────────
-  let calendarView = $state<CalendarView>("week");
+  // Le calendrier d'origine ne sert plus qu'à la vue Mois.
+  let calendarView = $state<CalendarView>("month");
   let calendarCurrentDate = $state(new Date());
   let rangeStart = $state(new Date());
   let rangeEnd = $state(new Date());
   let rangeKnown = false;
-  let miniCalDate = $state(new Date());
   let selectedStaffIds = $state<string[]>([]);
   // La presence vocale est nombreuse : elle se coche quand on la cherche.
   let visibleTypes = $state<string[]>([...TYPES, "coverage", ...SERVER_TYPES]);
@@ -750,8 +742,6 @@
     a.getMonth() === b.getMonth() &&
     a.getFullYear() === b.getFullYear();
   const isToday = (d: Date) => isSameDay(d, new Date());
-  const inRange = (d: Date) =>
-    d.getTime() >= rangeStart.getTime() && d.getTime() <= rangeEnd.getTime();
   const isOverdue = (task: PlanningItem) =>
     task.dueDate &&
     task.status !== "COMPLETED" &&
@@ -821,22 +811,6 @@
       delay: minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`,
     });
   }
-
-  const miniCalDays = $derived.by(() => {
-    const year = miniCalDate.getFullYear();
-    const month = miniCalDate.getMonth();
-    const offset = (new Date(year, month, 1).getDay() + 6) % 7;
-    return Array.from({ length: 42 }, (_, i) => {
-      const date = new Date(year, month, 1 - offset + i);
-      return { date, isCurrentMonth: date.getMonth() === month };
-    });
-  });
-
-  // Le mini calendrier suit la periode affichee.
-  $effect(() => {
-    const d = calendarCurrentDate;
-    miniCalDate = new Date(d.getFullYear(), d.getMonth(), 1);
-  });
 
   // ── Fuseaux ─────────────────────────────────────────────
   // Seule une reunion porte son propre fuseau. Le retenir au-dela ferait lire
@@ -1076,11 +1050,15 @@
     quickAnchor = null;
     rsvpExcuseOpen = false;
     rsvpNote = "";
+    if ($isPhone) myDayOpen = false;
     peek = { event, anchor };
   }
 
   function openDetail(event: CalendarEvent) {
     peek = null;
+    rsvpExcuseOpen = false;
+    rsvpNote = "";
+    if ($isPhone) myDayOpen = false;
     currentItemDetail = event;
     newReminderMessage = "";
     newReminderTime = "";
@@ -2012,17 +1990,6 @@
     );
   }
 
-  const onlyMeActive = $derived(
-    !!myStaffRecord &&
-      selectedStaffIds.length === 1 &&
-      selectedStaffIds[0] === myStaffRecord.id,
-  );
-
-  function toggleOnlyMe() {
-    if (!myStaffRecord) return;
-    setStaff(onlyMeActive ? activeStaff.map((s) => s.id) : [myStaffRecord.id]);
-  }
-
   async function copyDailyRecap() {
     const dayLabel = capitalize(
       new Date().toLocaleDateString(dateLocale(), {
@@ -2063,11 +2030,11 @@
     }
   }
 
-  // ── Planning refondu (ordinateur) ───────────────────────
+  // ── Planning refondu ───────────────────────
   type Layout = "week" | "team" | "list" | "month";
   let layout = $state<Layout>(readPref<Layout>("kotbo.planning.layout", "week"));
-  /** Le téléphone et la vue Mois gardent le calendrier d'origine. */
-  const classic = $derived($isPhone || layout === "month");
+  /** La vue Mois (ordinateur) garde le calendrier d'origine. */
+  const classic = $derived(!$isPhone && layout === "month");
   const weekStart = $derived(mondayOf(calendarCurrentDate).getTime());
   const weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(new Date(weekStart), i)));
   const awayFromToday = $derived(weekStart !== mondayOf(new Date()).getTime());
@@ -2095,11 +2062,13 @@
   $effect(() => {
     const start = weekStart;
     const mode = layout;
+    // Sur téléphone le jour se balaie : la veille et le lendemain de la semaine sont chargés aussi.
+    const margin = $isPhone ? 1 : 0;
     if (classic) return;
     void mode;
     untrack(() => {
-      const first = new Date(start);
-      const last = addDays(first, 6);
+      const first = addDays(new Date(start), -margin);
+      const last = addDays(new Date(start), 6 + margin);
       last.setHours(23, 59, 59, 999);
       handleRangeChange(first, last);
     });
@@ -2343,6 +2312,35 @@
     openFullCreate(listFilter === "all" ? "meeting" : listFilter, start.getTime() > Date.now() ? start : defaultStart());
   }
 
+  function addForPerson(personId: string, day: Date) {
+    const start = new Date(day);
+    start.setHours(18, 0, 0, 0);
+    openFullCreate(createType, start.getTime() > Date.now() ? start : defaultStart());
+    formAssigneeId = personId;
+    if (personId !== myStaffRecord?.id) formInviteeUserIds = [personId];
+  }
+
+  function seeRequest(id: string) {
+    const request = requests.find((r) => r.id === id);
+    if (!request) return;
+    goDate(request.start);
+    pinnedPending = id;
+  }
+
+  function addTodo(title: string) {
+    quickTaskTitle = title;
+    void addQuickTask(new SubmitEvent("submit"));
+  }
+
+  function openTodo(id: string) {
+    const task = userTasks.find((x) => x.id === id);
+    if (task) openDetail(toEvent("task", task));
+  }
+
+  const myDaySubtitle = $derived(
+    `${capitalize(new Date().toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long" }))} · ${todayAgenda.length} rdvs · ${absentToday.length} absents`,
+  );
+
   const teamPeople = $derived.by(() => {
     const chosen = selectedStaffIds.length > 1 ? activeStaff.filter((s) => selectedStaffIds.includes(s.id)) : activeStaff;
     return chosen.map((s) => ({ id: s.id, name: memberName(s), avatarUrl: s.avatarUrl, grade: s.grade }));
@@ -2439,7 +2437,7 @@
   const SHARE_ICONS = ["link", "image", "download", "code"];
   const settingsMenu = $derived(moreMenu.filter((item) => !SHARE_ICONS.includes(item.icon ?? "")));
   const periodLabel = $derived(
-    layout === "team"
+    layout === "team" && !$isPhone
       ? capitalize(calendarCurrentDate.toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long" }))
       : `${shortDay(weekDays[0])} – ${weekDays[6].toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" })}`,
   );
@@ -2715,261 +2713,36 @@
   {/if}
 {/snippet}
 
-<ModulePage
-  title={m.planning_page_title()}
-  icon="calendar"
-  featureKey="absences"
-  bare
->
-  {#if loading && allStaff.length === 0}
-    <div class="pl-shell"><Skeleton height="h-full" radius="0" /></div>
-  {:else}
-    <div class="pl-shell">
-      {#if $isPhone}
-      <!-- ===== Ruban ===== -->
-      <div
-        class="pl-ribbon"
-        role="toolbar"
-        aria-label={m.planning_ribbon_aria()}
-      >
-        <div class="pl-split">
-          <Button variant="primary" icon="plus" onclick={() => openFullCreate()}
-            >{m.planning_new_event()}</Button
-          >
-          <Menu
-            items={newEventMenu}
-            label={m.planning_new_type_menu()}
-            icon="chevron-down"
-          />
-        </div>
+{#snippet loadFailure()}
+  <Callout variant="danger" title={m.planning_load_error()}>
+    {#snippet actions()}
+      <Button size="sm" icon="refresh" onclick={refreshAll}>{m.planning_retry()}</Button>
+    {/snippet}
+  </Callout>
+{/snippet}
 
-        <button
-          type="button"
-          class="pl-view {leftPaneOpen ? 'pl-view--active' : ''}"
-          aria-label={m.planning_toggle_left()}
-          aria-pressed={leftPaneOpen}
-          onclick={() => (leftPaneOpen = !leftPaneOpen)}
-        >
-          <Papicon icon="sliders-horizontal" size={14} />
-          <span class="hidden sm:inline">Filtres</span>
-        </button>
+{#snippet meetingBanner(compact: boolean)}
+  {#if invite}
+    {@const next = invite}
+    <MeetingBanner
+      {compact}
+      title={next.title}
+      countdown={formatCountdown(new Date(next.scheduledAt))}
+      detail={`${formatTime(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
+      answer={null}
+      onAnswer={(a) => answerLater(next, a)}
+      onRemind={(delay) => remindLater(next, delay)}
+      onOpen={() => openDetail(toEvent("meeting", next))}
+    />
+  {/if}
+{/snippet}
 
-        <span class="pl-sep hidden md:inline-block" aria-hidden="true"></span>
-
-        <!-- Peu de vues, comme Tafac : quatre sur ordinateur, trois sur telephone. -->
-        <div
-          class="pl-view-group"
-          role="group"
-          aria-label={m.planning_view_aria()}
-          title={m.planning_shortcuts_hint()}
-        >
-          {#each $isPhone ? PHONE_VIEWS : CALENDAR_VIEWS as v (v)}
-            <button
-              type="button"
-              class="pl-view {calendarView === v ? 'pl-view--active' : ''}"
-              aria-pressed={calendarView === v}
-              onclick={() => (calendarView = v)}
-            >
-              <Papicon icon={VIEW_META[v].icon} size={15} />
-              <span class="hidden sm:inline">{VIEW_META[v].label()}</span>
-              <span class="sr-only sm:hidden">{VIEW_META[v].label()}</span>
-            </button>
-          {/each}
-        </div>
-
-        <div class="ml-auto flex items-center gap-1.5">
-          {#if myStaffRecord}
-            <button
-              type="button"
-              class="pl-view {onlyMeActive ? 'pl-view--active' : ''}"
-              aria-pressed={onlyMeActive}
-              title={onlyMeActive
-                ? m.planning_select_all()
-                : m.planning_only_me()}
-              onclick={toggleOnlyMe}
-            >
-              <Papicon icon="user" size={14} />
-              <span class="hidden lg:inline"
-                >{onlyMeActive ? m.planning_only_me() : "Tous"}</span
-              >
-            </button>
-          {/if}
-          <div class="pl-search">
-            <Papicon
-              icon="search"
-              size={14}
-              class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none"
-            />
-            <input
-              type="search"
-              class="input pl-8 py-1.5 text-body-sm rounded-full"
-              bind:value={searchQuery}
-              placeholder={m.planning_search_ph()}
-              aria-label={m.planning_search_ph()}
-              onkeydown={(e) => e.key === "Escape" && (searchQuery = "")}
-            />
-          </div>
-          <Button
-            variant="ghost"
-            icon="refresh"
-            aria-label={m.planning_refresh()}
-            title={m.planning_refresh()}
-            onclick={refreshAll}
-          />
-          <button
-            type="button"
-            class="pl-view {myDayOpen ? 'pl-view--active' : ''}"
-            aria-pressed={myDayOpen}
-            onclick={() => (myDayOpen = !myDayOpen)}
-          >
-            <Papicon icon="clipboard-list" size={15} />
-            <span class="hidden sm:inline">{m.planning_my_day()}</span>
-            {#if pendingTasks.length > 0}
-              <span class="pl-count">{pendingTasks.length}</span>
-            {/if}
-          </button>
-          {#if moreMenu.length > 0}
-            <Menu items={moreMenu} label={m.planning_more_actions()} />
-          {/if}
-        </div>
-      </div>
-      {:else}
-        <div class="pl-ribbon" role="toolbar" aria-label={m.planning_ribbon_aria()}>
-          {#if layout !== "month"}
-            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_prev()} onclick={() => step(-1)}><Papicon icon="chevron-left" size={16} /></button>
-            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_next()} onclick={() => step(1)}><Papicon icon="chevron-right" size={16} /></button>
-            <div class="relative">
-              <button type="button" class="pl-period" aria-haspopup="dialog" aria-expanded={pickerOpen} onclick={() => (pickerOpen = !pickerOpen)}>
-                {periodLabel}<Papicon icon="chevron-down" size={14} />
-              </button>
-              {#if pickerOpen}
-                <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (pickerOpen = false)}></button>
-                <div class="pl-pop"><DatePicker date={calendarCurrentDate} onpick={goDate} onclose={() => (pickerOpen = false)} /></div>
-              {/if}
-            </div>
-            {#if awayFromToday}
-              <Button size="sm" variant="secondary" onclick={() => goDate(new Date())}>{m.cal_today()}</Button>
-            {/if}
-          {/if}
-          <div class="ml-auto flex flex-wrap items-center gap-2">
-            <SlidingTabs label={m.planning_view_aria()} options={layoutOptions} value={layout} onchange={setLayout} />
-            <Button size="sm" variant="secondary" icon="eye" aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}>{m.planning_display()}</Button>
-            <Button size="sm" variant="secondary" icon="share" onclick={() => (shareOpen = true)}>{m.planning_share()}</Button>
-            <div class="pl-search">
-              <Papicon icon="search" size={14} class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
-              <input type="search" class="input pl-8 py-1.5 text-body-sm rounded-full" bind:value={searchQuery} placeholder={m.planning_search_ph()} aria-label={m.planning_search_ph()} onkeydown={(e) => e.key === "Escape" && (searchQuery = "")} />
-            </div>
-            <Button variant="ghost" size="sm" icon="refresh" aria-label={m.planning_refresh()} title={m.planning_refresh()} onclick={refreshAll} />
-            <Button variant="ghost" size="sm" icon="clipboard-list" aria-label={m.planning_my_day()} title={m.planning_my_day()} aria-pressed={myDayOpen} onclick={() => (myDayOpen = !myDayOpen)} />
-            {#if settingsMenu.length > 0}
-              <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
-            {/if}
-            <div class="pl-split">
-              <Button size="sm" variant="primary" icon="plus" onclick={() => openFullCreate()}>{m.planning_new_event()}</Button>
-              <Menu items={newEventMenu} label={m.planning_new_type_menu()} icon="chevron-down" />
-            </div>
-          </div>
-        </div>
-      {/if}
-
-      {#if !$isPhone && invite}
-        {@const next = invite}
-        <div class="px-3 pt-3">
-          <MeetingBanner
-            title={next.title}
-            countdown={formatCountdown(new Date(next.scheduledAt))}
-            detail={`${formatTime(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
-            answer={null}
-            onAnswer={(a) => answerLater(next, a)}
-            onRemind={(delay) => remindLater(next, delay)}
-            onOpen={() => openDetail(toEvent("meeting", next))}
-          />
-        </div>
-      {/if}
-
-      <div class="pl-body">
-        <!-- ===== Volet gauche ===== -->
-        {#if leftPaneOpen}
-          {#if !$isPhone}
-            <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (leftPaneOpen = false)}></button>
-          {/if}
-          <aside class="pl-left {$isPhone ? '' : 'pl-left--float'}">
-            {#if !$isPhone}
+{#snippet filterPane()}
               <label class="pl-filter px-4 pt-3">
                 <input type="checkbox" class="pl-check" style="--evt: {EVENT_TYPE_COLOR.absence}" checked={showPending} onchange={() => { showPending = !showPending; writePref("kotbo.planning.pending", showPending ? "on" : "off"); }} />
                 <span class="flex-1 text-body-sm text-on-surface">{m.planning_layer_pending()}</span>
                 <span class="text-2xs text-on-surface-variant">{requests.length}</span>
               </label>
-            {/if}
-            {#if $isPhone}
-            <section class="px-3 pt-3 pb-2">
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-body-sm font-semibold text-on-surface pl-1">
-                  {capitalize(
-                    miniCalDate.toLocaleDateString(dateLocale(), {
-                      month: "long",
-                      year: "numeric",
-                    }),
-                  )}
-                </span>
-                <span class="flex">
-                  <button
-                    type="button"
-                    class="pl-icon-btn"
-                    aria-label={m.cal_prev()}
-                    onclick={() =>
-                      (miniCalDate = new Date(
-                        miniCalDate.getFullYear(),
-                        miniCalDate.getMonth() - 1,
-                        1,
-                      ))}
-                  >
-                    <Papicon icon="chevron-up" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    class="pl-icon-btn"
-                    aria-label={m.cal_next()}
-                    onclick={() =>
-                      (miniCalDate = new Date(
-                        miniCalDate.getFullYear(),
-                        miniCalDate.getMonth() + 1,
-                        1,
-                      ))}
-                  >
-                    <Papicon icon="chevron-down" size={14} />
-                  </button>
-                </span>
-              </div>
-              <div class="grid grid-cols-7 text-center">
-                {#each [m.planning_weekday_mon(), m.planning_weekday_tue(), m.planning_weekday_wed(), m.planning_weekday_thu(), m.planning_weekday_fri(), m.planning_weekday_sat(), m.planning_weekday_sun()] as day, i (i)}
-                  <span class="text-2xs text-on-surface-variant py-1"
-                    >{day}</span
-                  >
-                {/each}
-                {#each miniCalDays as { date, isCurrentMonth } (date.getTime())}
-                  <button
-                    type="button"
-                    onclick={() => (calendarCurrentDate = new Date(date))}
-                    aria-label={date.toLocaleDateString(dateLocale(), {
-                      day: "numeric",
-                      month: "long",
-                    })}
-                    class="pl-mini-day {isCurrentMonth
-                      ? ''
-                      : 'pl-mini-day--out'} {inRange(date) &&
-                    calendarView !== 'month' &&
-                    calendarView !== 'agenda'
-                      ? 'pl-mini-day--range'
-                      : ''} {isToday(date) ? 'pl-mini-day--today' : ''}"
-                  >
-                    {date.getDate()}
-                  </button>
-                {/each}
-              </div>
-            </section>
-            {/if}
-
             <details class="pl-left-section" open>
               <summary class="pl-left-title"
                 >{m.planning_my_calendars()}</summary
@@ -3131,176 +2904,9 @@
                 {/each}
               </div>
             </details>
-          </aside>
-        {/if}
+{/snippet}
 
-        <!-- ===== Calendrier ===== -->
-        <div class="pl-main">
-          {#if loadError}
-            <div class="m-3">
-              <Callout variant="danger" title={m.planning_load_error()}>
-                {#snippet actions()}
-                  <Button size="sm" icon="refresh" onclick={refreshAll}
-                    >{m.planning_retry()}</Button
-                  >
-                {/snippet}
-              </Callout>
-            </div>
-          {/if}
-          {#if searchQuery.trim()}
-            <p
-              class="px-4 py-1.5 text-2xs text-on-surface-variant border-b border-outline-variant"
-            >
-              {m.planning_search_results({
-                count: calendarEvents.length,
-                q: searchQuery.trim(),
-              })}
-            </p>
-          {/if}
-          {#if classic}
-          <Calendar
-            bind:view={calendarView}
-            bind:currentDate={calendarCurrentDate}
-            events={calendarEvents}
-            selectedKey={eventKey(peek?.event)}
-            {showWeekend}
-            onRangeChange={handleRangeChange}
-            onEventClick={handleEventClick}
-            onSlotSelect={handleSlotSelect}
-            onEventMove={handleEventMove}
-            canMove={canMoveEvent}
-            canResize={canResizeEvent}
-          />
-          {:else}
-            {#key `${layout}:${weekStart}`}
-              <div class="pl-view-body" in:fly={{ x: $prefersReducedMotion ? 0 : slide * 48, duration: $prefersReducedMotion ? 0 : 260 }}>
-                {#if layout === "week"}
-                  <WeekGrid
-                    days={weekDays}
-                    {blocks}
-                    pending={phantoms}
-                    highlight={litPending}
-                    selectedKey={eventKey(peek?.event)}
-                    draft={draftBlock}
-                    {showWeekend}
-                    onSelect={handleSlotSelect}
-                    onOpen={openBlock}
-                    onMove={moveBlock}
-                    onDropTodo={(id, start) => scheduleTask(id, start)}
-                    onRemove={removeBlock}
-                    onOpenDay={(date) => { calendarCurrentDate = date; setLayout("team"); }}
-                    onPending={pinPending}
-                  />
-                {:else if layout === "team"}
-                  <div class="px-3 pt-3">
-                    <SlidingTabs
-                      stretch
-                      stacked
-                      label={m.planning_layout_team()}
-                      options={weekDays.map((d) => ({ value: String(d.getDay()), label: d.toLocaleDateString(dateLocale(), { weekday: "short" }), sub: String(d.getDate()) }))}
-                      value={String(calendarCurrentDate.getDay())}
-                      onchange={(v) => (calendarCurrentDate = weekDays.find((d) => String(d.getDay()) === v) ?? calendarCurrentDate)}
-                    />
-                  </div>
-                  <div class="flex-1 min-h-0 overflow-auto p-3">
-                    <TeamDay
-                      day={calendarCurrentDate}
-                      people={teamPeople}
-                      {blocks}
-                      pending={phantoms}
-                      highlight={litPending}
-                      selectedKey={eventKey(peek?.event)}
-                      onSelect={selectForPerson}
-                      onOpen={openBlock}
-                      onMove={moveInTeam}
-                      onDropTodo={(id, start, _end, person) => scheduleTask(id, start, person)}
-                      onRemove={removeBlock}
-                      onPending={pinPending}
-                    />
-                  </div>
-                {:else}
-                  <div class="flex-1 min-h-0 overflow-auto p-3">
-                    <PlanningList
-                      days={weekDays}
-                      {blocks}
-                      pending={showPending ? requests : []}
-                      people={teamPeople}
-                      filter={listFilter}
-                      onFilter={(v) => (listFilter = v)}
-                      onAdd={addOnDay}
-                      onOpen={openFromList}
-                      onMoveDay={moveToDay}
-                      onAnswer={answerFromList}
-                      {answers}
-                      onApprove={(id) => decidePending(id, "APPROVED")}
-                      onRefuse={(id) => decidePending(id, "REJECTED")}
-                      onDropTodo={(id, date) => { const start = new Date(date); start.setHours(9, 0, 0, 0); scheduleTask(id, start); }}
-                      onRemove={removeBlock}
-                    />
-                  </div>
-                {/if}
-              </div>
-            {/key}
-          {/if}
-        </div>
-
-        {#if !$isPhone && !myDayOpen}
-          <div class="pl-side">
-            <SidePanel
-              {todos}
-              canAdd={!!myStaffRecord}
-              onAdd={(title) => { quickTaskTitle = title; void addQuickTask(new SubmitEvent("submit")); }}
-              onOpenTodo={(id) => { const task = userTasks.find((x) => x.id === id); if (task) openDetail(toEvent("task", task)); }}
-              {requests}
-              highlight={litPending}
-              pinned={pinnedPending}
-              onHover={(id) => (hoverPending = id)}
-              onPin={pinPending}
-              onApprove={(id) => decidePending(id, "APPROVED")}
-              onRefuse={(id) => decidePending(id, "REJECTED")}
-              zone={dropZone}
-              {arrivedId}
-            />
-          </div>
-        {/if}
-
-        <!-- ===== Ma journee ===== -->
-        {#if myDayOpen}
-          <aside class="pl-right">
-            <header class="flex items-center justify-between px-4 pt-3">
-              <div>
-                <h2 class="text-base font-semibold text-on-surface">
-                  {m.planning_my_day()}
-                </h2>
-                <p class="text-2xs text-on-surface-variant">
-                  {capitalize(
-                    new Date().toLocaleDateString(dateLocale(), {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                    }),
-                  )}
-                  · {todayAgenda.length} rdvs · {absentToday.length} absents
-                </p>
-              </div>
-              <div class="flex items-center gap-0.5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="copy"
-                  aria-label={m.planning_recap_copy()}
-                  title={m.planning_recap_copy()}
-                  onclick={copyDailyRecap}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="x"
-                  aria-label={m.planning_close_aria()}
-                  onclick={() => (myDayOpen = false)}
-                />
-              </div>
-            </header>
+{#snippet myDayContent()}
             <div class="px-4 pt-2 pb-2 border-b border-outline-variant">
               <FilterPills
                 label={m.planning_my_day()}
@@ -3489,26 +3095,351 @@
                 {/if}
               {/if}
             </div>
+{/snippet}
+
+{#snippet rsvp(raw: PlanningItem)}
+  {@const mine = myPresence(raw)}
+          {#if myStaffRecord && (raw.status === "SCHEDULED" || raw.status === "IN_PROGRESS")}
+            <!-- Sa reponse, comme les boutons du message Discord de la reunion. -->
+            <div class="space-y-2">
+              <p class="text-2xs text-on-surface-variant">
+                {mine
+                  ? m.planning_rsvp_current({ status: formatStatus(mine) })
+                  : m.planning_rsvp_question()}
+              </p>
+              <div
+                class="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label={m.planning_rsvp_question()}
+              >
+                {#each [["PRESENT", m.planning_rsvp_present()], ["EXCUSED", m.planning_rsvp_excused()], ["ABSENT", m.planning_rsvp_absent()]] as [value, label] (value)}
+                  <button
+                    type="button"
+                    class="pl-chip {mine === value ? 'pl-chip--active' : ''}"
+                    aria-pressed={mine === value}
+                    disabled={rsvpSaving}
+                    onclick={() =>
+                      answerMeeting(
+                        raw.id,
+                        value as "PRESENT" | "EXCUSED" | "ABSENT",
+                      )}
+                  >
+                    {label}
+                  </button>
+                {/each}
+              </div>
+              {#if rsvpExcuseOpen}
+                <form
+                  class="flex gap-2"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    void answerMeeting(raw.id, "EXCUSED");
+                  }}
+                >
+                  <input
+                    class="input flex-1 text-body-sm"
+                    bind:value={rsvpNote}
+                    maxlength="500"
+                    placeholder={m.planning_rsvp_reason_ph()}
+                    aria-label={m.planning_rsvp_reason_ph()}
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    loading={rsvpSaving}
+                    disabled={!rsvpNote.trim()}
+                    disabledReason={m.common_reason_fill_field()}
+                    >{m.planning_rsvp_send()}</Button
+                  >
+                </form>
+              {/if}
+            </div>
+          {/if}
+{/snippet}
+
+<ModulePage
+  title={m.planning_page_title()}
+  icon="calendar"
+  featureKey="absences"
+  bare
+>
+  {#if loading && allStaff.length === 0}
+    <div class="pl-shell"><Skeleton height="h-full" radius="0" /></div>
+  {:else}
+    <div class="pl-shell">
+      {#if $isPhone}
+        <PlanningMobile
+          date={calendarCurrentDate}
+          {slide}
+          onDate={goDate}
+          {blocks}
+          {phantoms}
+          {requests}
+          listPending={showPending ? requests : []}
+          highlight={litPending}
+          onSee={seeRequest}
+          onDecide={decidePending}
+          people={teamPeople}
+          {todos}
+          canAddTodo={!!myStaffRecord}
+          onAddTodo={addTodo}
+          onOpenTodo={openTodo}
+          onSchedule={scheduleTask}
+          onCreate={() => openFullCreate()}
+          onCreateAt={(start) => openFullCreate(createType, start)}
+          onCreateFor={addForPerson}
+          onCreateOnDay={addOnDay}
+          onOpen={openFromList}
+          {listFilter}
+          onListFilter={(v) => (listFilter = v)}
+          {answers}
+          onAnswer={answerFromList}
+          bind:search={searchQuery}
+          resultCount={calendarEvents.length}
+          onShare={() => (shareOpen = true)}
+          onRefresh={refreshAll}
+          onMyDay={() => (myDayOpen = true)}
+          taskCount={pendingTasks.length}
+          settings={settingsMenu.filter((item) => item.icon !== "calendar-days")}
+          filters={filterPane}
+        >
+          {#snippet banner()}
+            {@render meetingBanner(true)}
+          {/snippet}
+          {#snippet notice()}
+            {#if loadError}<div class="px-2.5 pb-2">{@render loadFailure()}</div>{/if}
+          {/snippet}
+        </PlanningMobile>
+      {:else}
+        <div class="pl-ribbon" role="toolbar" aria-label={m.planning_ribbon_aria()}>
+          {#if layout !== "month"}
+            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_prev()} onclick={() => step(-1)}><Papicon icon="chevron-left" size={16} /></button>
+            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_next()} onclick={() => step(1)}><Papicon icon="chevron-right" size={16} /></button>
+            <div class="relative">
+              <button type="button" class="pl-period" aria-haspopup="dialog" aria-expanded={pickerOpen} onclick={() => (pickerOpen = !pickerOpen)}>
+                {periodLabel}<Papicon icon="chevron-down" size={14} />
+              </button>
+              {#if pickerOpen}
+                <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (pickerOpen = false)}></button>
+                <div class="pl-pop"><DatePicker date={calendarCurrentDate} onpick={goDate} onclose={() => (pickerOpen = false)} /></div>
+              {/if}
+            </div>
+            {#if awayFromToday}
+              <Button size="sm" variant="secondary" onclick={() => goDate(new Date())}>{m.cal_today()}</Button>
+            {/if}
+          {/if}
+          <div class="ml-auto flex flex-wrap items-center gap-2">
+            <SlidingTabs label={m.planning_view_aria()} options={layoutOptions} value={layout} onchange={setLayout} />
+            <Button size="sm" variant="secondary" icon="eye" aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}>{m.planning_display()}</Button>
+            <Button size="sm" variant="secondary" icon="share" onclick={() => (shareOpen = true)}>{m.planning_share()}</Button>
+            <div class="pl-search">
+              <Papicon icon="search" size={14} class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
+              <input type="search" class="input pl-8 py-1.5 text-body-sm rounded-full" bind:value={searchQuery} placeholder={m.planning_search_ph()} aria-label={m.planning_search_ph()} onkeydown={(e) => e.key === "Escape" && (searchQuery = "")} />
+            </div>
+            <Button variant="ghost" size="sm" icon="refresh" aria-label={m.planning_refresh()} title={m.planning_refresh()} onclick={refreshAll} />
+            <Button variant="ghost" size="sm" icon="clipboard-list" aria-label={m.planning_my_day()} title={m.planning_my_day()} aria-pressed={myDayOpen} onclick={() => (myDayOpen = !myDayOpen)} />
+            {#if settingsMenu.length > 0}
+              <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
+            {/if}
+            <div class="pl-split">
+              <Button size="sm" variant="primary" icon="plus" onclick={() => openFullCreate()}>{m.planning_new_event()}</Button>
+              <Menu items={newEventMenu} label={m.planning_new_type_menu()} icon="chevron-down" />
+            </div>
+          </div>
+        </div>
+
+      {#if invite}
+        <div class="px-3 pt-3">{@render meetingBanner(false)}</div>
+      {/if}
+
+      <div class="pl-body">
+        <!-- ===== Volet gauche ===== -->
+        {#if leftPaneOpen}
+          <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (leftPaneOpen = false)}></button>
+          <aside class="pl-left pl-left--float">
+            {@render filterPane()}
+          </aside>
+        {/if}
+
+        <!-- ===== Calendrier ===== -->
+        <div class="pl-main">
+          {#if loadError}
+            <div class="m-3">{@render loadFailure()}</div>
+          {/if}
+          {#if searchQuery.trim()}
+            <p
+              class="px-4 py-1.5 text-2xs text-on-surface-variant border-b border-outline-variant"
+            >
+              {m.planning_search_results({
+                count: calendarEvents.length,
+                q: searchQuery.trim(),
+              })}
+            </p>
+          {/if}
+          {#if classic}
+          <Calendar
+            bind:view={calendarView}
+            bind:currentDate={calendarCurrentDate}
+            events={calendarEvents}
+            selectedKey={eventKey(peek?.event)}
+            {showWeekend}
+            onRangeChange={handleRangeChange}
+            onEventClick={handleEventClick}
+            onSlotSelect={handleSlotSelect}
+            onEventMove={handleEventMove}
+            canMove={canMoveEvent}
+            canResize={canResizeEvent}
+          />
+          {:else}
+            {#key `${layout}:${weekStart}`}
+              <div class="pl-view-body" in:fly={{ x: $prefersReducedMotion ? 0 : slide * 48, duration: $prefersReducedMotion ? 0 : 260 }}>
+                {#if layout === "week"}
+                  <WeekGrid
+                    days={weekDays}
+                    {blocks}
+                    pending={phantoms}
+                    highlight={litPending}
+                    selectedKey={eventKey(peek?.event)}
+                    draft={draftBlock}
+                    {showWeekend}
+                    onSelect={handleSlotSelect}
+                    onOpen={openBlock}
+                    onMove={moveBlock}
+                    onDropTodo={(id, start) => scheduleTask(id, start)}
+                    onRemove={removeBlock}
+                    onOpenDay={(date) => { calendarCurrentDate = date; setLayout("team"); }}
+                    onPending={pinPending}
+                  />
+                {:else if layout === "team"}
+                  <div class="px-3 pt-3">
+                    <SlidingTabs
+                      stretch
+                      stacked
+                      label={m.planning_layout_team()}
+                      options={weekDays.map((d) => ({ value: String(d.getDay()), label: d.toLocaleDateString(dateLocale(), { weekday: "short" }), sub: String(d.getDate()) }))}
+                      value={String(calendarCurrentDate.getDay())}
+                      onchange={(v) => (calendarCurrentDate = weekDays.find((d) => String(d.getDay()) === v) ?? calendarCurrentDate)}
+                    />
+                  </div>
+                  <div class="flex-1 min-h-0 overflow-auto p-3">
+                    <TeamDay
+                      day={calendarCurrentDate}
+                      people={teamPeople}
+                      {blocks}
+                      pending={phantoms}
+                      highlight={litPending}
+                      selectedKey={eventKey(peek?.event)}
+                      onSelect={selectForPerson}
+                      onOpen={openBlock}
+                      onMove={moveInTeam}
+                      onDropTodo={(id, start, _end, person) => scheduleTask(id, start, person)}
+                      onRemove={removeBlock}
+                      onPending={pinPending}
+                    />
+                  </div>
+                {:else}
+                  <div class="flex-1 min-h-0 overflow-auto p-3">
+                    <PlanningList
+                      days={weekDays}
+                      {blocks}
+                      pending={showPending ? requests : []}
+                      people={teamPeople}
+                      filter={listFilter}
+                      onFilter={(v) => (listFilter = v)}
+                      onAdd={addOnDay}
+                      onOpen={openFromList}
+                      onMoveDay={moveToDay}
+                      onAnswer={answerFromList}
+                      {answers}
+                      onApprove={(id) => decidePending(id, "APPROVED")}
+                      onRefuse={(id) => decidePending(id, "REJECTED")}
+                      onDropTodo={(id, date) => { const start = new Date(date); start.setHours(9, 0, 0, 0); scheduleTask(id, start); }}
+                      onRemove={removeBlock}
+                    />
+                  </div>
+                {/if}
+              </div>
+            {/key}
+          {/if}
+        </div>
+
+        {#if !myDayOpen}
+          <div class="pl-side">
+            <SidePanel
+              {todos}
+              canAdd={!!myStaffRecord}
+              onAdd={addTodo}
+              onOpenTodo={openTodo}
+              {requests}
+              highlight={litPending}
+              pinned={pinnedPending}
+              onHover={(id) => (hoverPending = id)}
+              onPin={pinPending}
+              onApprove={(id) => decidePending(id, "APPROVED")}
+              onRefuse={(id) => decidePending(id, "REJECTED")}
+              zone={dropZone}
+              {arrivedId}
+            />
+          </div>
+        {/if}
+
+        <!-- ===== Ma journee ===== -->
+        {#if myDayOpen}
+          <aside class="pl-right">
+            <header class="flex items-center justify-between px-4 pt-3">
+              <div>
+                <h2 class="text-base font-semibold text-on-surface">
+                  {m.planning_my_day()}
+                </h2>
+                <p class="text-2xs text-on-surface-variant">{myDaySubtitle}</p>
+              </div>
+              <div class="flex items-center gap-0.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="copy"
+                  aria-label={m.planning_recap_copy()}
+                  title={m.planning_recap_copy()}
+                  onclick={copyDailyRecap}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="x"
+                  aria-label={m.planning_close_aria()}
+                  onclick={() => (myDayOpen = false)}
+                />
+              </div>
+            </header>
+            {@render myDayContent()}
           </aside>
         {/if}
       </div>
+      {/if}
     </div>
   {/if}
 </ModulePage>
 
-{#if !$isPhone}
-  <ShareDialog
-    bind:open={shareOpen}
-    weekLabel={periodLabel}
-    {blocks}
-    days={weekDays}
-    onSubscribe={subscribe}
-    onPoster={() => { shareOpen = false; posterOpen = true; }}
-    onCopyRecap={copyDailyRecap}
-    onExport={exportAbsencesAndNotes}
-  />
-{/if}
+<ShareDialog
+  bind:open={shareOpen}
+  weekLabel={periodLabel}
+  {blocks}
+  days={weekDays}
+  onSubscribe={subscribe}
+  onPoster={() => { shareOpen = false; posterOpen = true; }}
+  onCopyRecap={copyDailyRecap}
+  onExport={exportAbsencesAndNotes}
+/>
 <UndoToast />
+
+{#if $isPhone}
+  <BottomSheet open={myDayOpen} title={m.planning_my_day()} subtitle={myDaySubtitle} onclose={() => (myDayOpen = false)}>
+    {#snippet header()}
+      <Button variant="ghost" icon="copy" class="!min-h-11 !min-w-11" aria-label={m.planning_recap_copy()} onclick={copyDailyRecap} />
+    {/snippet}
+    <div class="pl-sheet-day">{@render myDayContent()}</div>
+  </BottomSheet>
+{/if}
 
 <!-- ===== Bulle de creation rapide ===== -->
 <AnchoredPopover
@@ -3635,7 +3566,6 @@
 
         {#if type === "meeting"}
           {@const stats = getAttendanceStats(raw)}
-          {@const mine = myPresence(raw)}
           <div class="flex flex-wrap items-center gap-2">
             <span class="badge {MEETING_BADGE[raw.status] ?? 'badge-neutral'}"
               >{formatStatus(raw.status)}</span
@@ -3646,62 +3576,7 @@
               >
             {/if}
           </div>
-          {#if myStaffRecord && (raw.status === "SCHEDULED" || raw.status === "IN_PROGRESS")}
-            <!-- Sa reponse, comme les boutons du message Discord de la reunion. -->
-            <div class="space-y-2">
-              <p class="text-2xs text-on-surface-variant">
-                {mine
-                  ? m.planning_rsvp_current({ status: formatStatus(mine) })
-                  : m.planning_rsvp_question()}
-              </p>
-              <div
-                class="flex flex-wrap gap-1.5"
-                role="group"
-                aria-label={m.planning_rsvp_question()}
-              >
-                {#each [["PRESENT", m.planning_rsvp_present()], ["EXCUSED", m.planning_rsvp_excused()], ["ABSENT", m.planning_rsvp_absent()]] as [value, label] (value)}
-                  <button
-                    type="button"
-                    class="pl-chip {mine === value ? 'pl-chip--active' : ''}"
-                    aria-pressed={mine === value}
-                    disabled={rsvpSaving}
-                    onclick={() =>
-                      answerMeeting(
-                        raw.id,
-                        value as "PRESENT" | "EXCUSED" | "ABSENT",
-                      )}
-                  >
-                    {label}
-                  </button>
-                {/each}
-              </div>
-              {#if rsvpExcuseOpen}
-                <form
-                  class="flex gap-2"
-                  onsubmit={(e) => {
-                    e.preventDefault();
-                    void answerMeeting(raw.id, "EXCUSED");
-                  }}
-                >
-                  <input
-                    class="input flex-1 text-body-sm"
-                    bind:value={rsvpNote}
-                    maxlength="500"
-                    placeholder={m.planning_rsvp_reason_ph()}
-                    aria-label={m.planning_rsvp_reason_ph()}
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    loading={rsvpSaving}
-                    disabled={!rsvpNote.trim()}
-                    disabledReason={m.common_reason_fill_field()}
-                    >{m.planning_rsvp_send()}</Button
-                  >
-                </form>
-              {/if}
-            </div>
-          {/if}
+          {@render rsvp(raw)}
           {#if canModerateMeetings && raw.status === "SCHEDULED"}
             <Button
               size="sm"
@@ -4251,6 +4126,7 @@
 
       {#if type === "meeting"}
         {@const stats = getAttendanceStats(raw)}
+        {#if $isPhone}{@render rsvp(raw)}{/if}
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="badge {MEETING_BADGE[raw.status] ?? 'badge-neutral'}"
             >{formatStatus(raw.status)}</span
@@ -4571,6 +4447,16 @@
       onclick={() => currentItemDetail && deleteItem(currentItemDetail)}
       >{m.planning_detail_delete()}</Button
     >
+    {#if $isPhone && currentItemDetail?.type === "task" && currentItemDetail.raw?.dueDate && removalOf(currentItemDetail) === "back"}
+      <Button
+        icon="undo"
+        onclick={() => {
+          const key = eventKey(currentItemDetail)!;
+          detailModalOpen = false;
+          removeBlock(key);
+        }}>{m.pln_m_back_to_todo()}</Button
+      >
+    {/if}
     {#if currentItemDetail?.type === "meeting" && canManageMeetings}
       <Button
         icon="edit-2"
@@ -4852,6 +4738,7 @@
   }
   @media (max-width: 767px) {
     .pl-shell {
+      min-height: 0;
       height: calc(
         100dvh - var(--mobile-topbar-height) - var(--mobile-tabbar-clearance)
       );
@@ -4926,11 +4813,6 @@
     border-bottom: 1px solid var(--color-outline-variant);
     background: var(--surface-card);
   }
-  .pl-sep {
-    width: 1px;
-    height: 1.5rem;
-    background: var(--color-outline-variant);
-  }
   /* Bouton scinde en pilule : l'action par defaut, puis la fleche des autres types. */
   .pl-split {
     display: flex;
@@ -4949,49 +4831,6 @@
       color-mix(in srgb, var(--color-on-primary) 30%, transparent);
     background-color: var(--color-primary);
     color: var(--color-on-primary);
-  }
-  .pl-view-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.125rem;
-    padding: 0.1875rem;
-    border-radius: 999px;
-    background: var(--color-surface-container-low);
-    border: 1px solid var(--color-outline-variant);
-  }
-  .pl-view {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    padding: 0.3125rem 0.75rem;
-    border-radius: 999px;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--color-on-surface-variant);
-    white-space: nowrap;
-    transition:
-      background-color 150ms ease,
-      color 150ms ease;
-  }
-  .pl-view:hover {
-    background: var(--color-surface-container-high);
-    color: var(--color-on-surface);
-  }
-  .pl-view--active {
-    background: color-mix(in srgb, var(--color-primary) 16%, transparent);
-    color: var(--color-primary);
-    font-weight: 600;
-  }
-  .pl-count {
-    min-width: 1.125rem;
-    padding: 0 0.3125rem;
-    border-radius: 999px;
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    line-height: 1.125rem;
-    text-align: center;
   }
   .pl-body {
     flex: 1;
@@ -5087,46 +4926,6 @@
   .pl-link:hover {
     background: var(--color-surface-container);
   }
-  .pl-icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 0.375rem;
-    color: var(--color-on-surface-variant);
-  }
-  .pl-icon-btn:hover {
-    background: var(--color-surface-container);
-  }
-  .pl-mini-day {
-    aspect-ratio: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.75rem;
-    color: var(--color-on-surface);
-    border-radius: 0.25rem;
-  }
-  .pl-mini-day:hover {
-    background: var(--color-surface-container-high);
-  }
-  .pl-mini-day--out {
-    color: var(--color-on-surface-variant);
-  }
-  .pl-mini-day--range {
-    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
-    border-radius: 0;
-  }
-  .pl-mini-day--today {
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-    font-weight: 600;
-    border-radius: 999px;
-  }
-  .pl-mini-day--today:hover {
-    background: var(--color-primary);
-  }
   .pl-filter {
     display: flex;
     align-items: center;
@@ -5216,11 +5015,6 @@
     position: relative;
     width: 13rem;
   }
-  @media (max-width: 767px) {
-    .pl-search {
-      width: 8.5rem;
-    }
-  }
   .pl-filter--group {
     padding-top: 0.125rem;
     padding-bottom: 0.125rem;
@@ -5255,6 +5049,26 @@
     display: flex;
     align-items: flex-start;
     gap: 0.375rem;
+  }
+  .pl-sheet-day {
+    padding-bottom: 1rem;
+  }
+  @media (max-width: 767px) {
+    .pl-filter,
+    .pl-link,
+    .pl-row,
+    .pl-task,
+    summary.pl-left-title {
+      min-height: 2.75rem;
+    }
+    .pl-link {
+      display: inline-flex;
+      align-items: center;
+    }
+    .pl-check {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
   }
   :global(.arcscord-discord-ui.planning-discord-preview) {
     border-radius: 0.5rem;
