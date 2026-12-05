@@ -17,7 +17,7 @@
   import { memberIdentities } from '../stores/memberIdentities.svelte';
   import { memberAvatarSrc } from '../discordMedia';
   import MemberContentPanel from './analytics/MemberContentPanel.svelte';
-  import { fmtMinutes, fmtNumber, shortDate, SERIES } from './analytics/analyticsFormat';
+  import { fmtMinutes, fmtNumber, SERIES } from './analytics/analyticsFormat';
   import { relativeDelta } from './analytics/analyticsFilters.svelte';
   import type { MemberCaseResponse } from '@kotbo/contracts';
   import { dashboardStore } from '../stores/dashboard.svelte';
@@ -335,7 +335,6 @@
     ];
   });
   const selectedMetric = $derived(memberMetrics.find((metric) => metric.id === trendMetric) ?? memberMetrics[0]);
-  const trendLabels = $derived(analyticsData?.dailyTrend.map((d) => shortDate(d.dateKey)) ?? []);
   const hasTrend = $derived(!!analyticsData && analyticsData.dailyTrend.some((d) => d.messages > 0 || d.voiceMinutes > 0));
 
   const topChannels = $derived.by(() => {

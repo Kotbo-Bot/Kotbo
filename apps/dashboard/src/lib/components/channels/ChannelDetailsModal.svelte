@@ -15,7 +15,7 @@
   import FicheChart from '../fiche/FicheChart.svelte';
   import { flatTabs, groupTabs } from '../../fiche/groups';
   import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
-  import { fmtMinutes, fmtNumber, shortDate, SERIES } from '../analytics/analyticsFormat';
+  import { fmtMinutes, fmtNumber, SERIES } from '../analytics/analyticsFormat';
   import { relativeDelta } from '../analytics/analyticsFilters.svelte';
   import { memberAvatarSrc } from '../../discordMedia';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
@@ -226,7 +226,6 @@
   // ── Courbes : la période et celle d'avant, jour pour jour ──
   const daily = $derived<DayRow[]>(details?.activity?.daily ?? []);
   const previousDaily = $derived<DayRow[]>(details?.activity?.previousDaily ?? []);
-  const labels = $derived(daily.map((d) => shortDate(d.dateKey)));
 
   const METRICS: Array<{ id: MetricKey; label: () => string; color: string; format: (v: number) => string; average?: boolean }> = [
     { id: 'messages', label: () => m.chd_metric_messages(), color: SERIES[0]!, format: fmtNumber },
