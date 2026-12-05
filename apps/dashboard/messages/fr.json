@@ -21241,5 +21241,6 @@
   "fiche_voice_share": "Part du vocal",
   "fiche_top_channel": "Salon le plus actif",
   "fiche_group_analysis": "Analyse",
-  "fiche_latest_joins": "Derniers arrivés : {names}"
+  "fiche_latest_joins": "Derniers arrivés : {names}",
+  "fiche_tab_assets": "Emojis"
 }

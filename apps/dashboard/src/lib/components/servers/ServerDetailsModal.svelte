@@ -4,7 +4,10 @@
    * `serverDetailsModal.show(guildId, name)` depuis les analytics (tags, emojis,
    * stickers) ou la fiche d'un membre.
    */
-  import DetailSheet from "../DetailSheet.svelte";
+  import FicheShell from "../fiche/FicheShell.svelte";
+  import FicheNav from "../fiche/FicheNav.svelte";
+  import FicheCard, { type FicheFact, type FichePicture } from "../fiche/FicheCard.svelte";
+  import { flatTabs, groupTabs } from "../../fiche/groups";
   import { Button, Callout, EmptyState, SectionCard } from "../ui";
   import KpiTile from "../analytics/KpiTile.svelte";
   import BarList from "../analytics/BarList.svelte";
@@ -139,32 +142,22 @@
     void memberCaseModal.show(userId, userName);
   }
 
-  const tabs = $derived([
-    { id: "overview", label: m.svd_tab_overview(), icon: "Grid" },
-    {
-      id: "members",
-      label: m.svd_tab_members(),
-      icon: "Users",
-      badge: details?.tagHolders.count || undefined,
-    },
-    ...(details?.server.isOwnGuild
-      ? []
-      : [{
-          id: "moderation",
-          label: m.svdx_tab_moderation(),
-          icon: "ShieldAlert",
-          badge: insights?.moderation.fleet.blocks || undefined,
-        }]),
-    {
-      id: "assets",
-      label: m.svd_tab_assets(),
-      icon: "Smile",
-      badge: details
-        ? details.assets.emojis.length + details.assets.stickers.length ||
-          undefined
-        : undefined,
-    },
-  ]);
+  const groups = $derived.by(() => {
+    const tabs = [
+      { id: "overview", label: m.svd_tab_overview() },
+      { id: "members", label: m.svd_tab_members() },
+      ...(details?.server.isOwnGuild ? [] : [{ id: "moderation", label: m.svdx_tab_moderation() }]),
+      { id: "assets", label: m.fiche_tab_assets() },
+    ];
+    return groupTabs(tabs, tabs.map((tab) => ({ ...tab, tabs: [tab.id] })));
+  });
+  const sections = $derived(flatTabs(groups));
+  const swipe = $derived({
+    index: sections.findIndex((t) => t.id === activeTab),
+    count: details && !error ? sections.length : 1,
+    onselect: (i: number) => (activeTab = sections[i]!.id as ServerTab),
+    label: (i: number) => sections[i]?.label ?? "",
+  });
 
   const topAssets = $derived(
     details
@@ -209,11 +202,31 @@
     inviteDetailsModal.show(code);
   }
 
-  function initials(label: string): string {
-    const words = label.trim().split(/\s+/).filter(Boolean);
-    if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
-    return label.slice(0, 2).toUpperCase() || "SV";
-  }
+  const serverIcon = $derived(details?.server.iconUrl || memberAvatarSrc(null, displayName, guildId));
+
+  // L'icône du serveur, puis les porteurs du tag : on voit qui est là avant de lire.
+  const pictures: FichePicture[] = $derived([
+    { src: serverIcon, alt: displayName },
+    ...(details?.tagHolders.members.slice(0, 3) ?? []).map((holder) => ({
+      src: memberAvatarSrc(holder.avatarUrl, holder.name, holder.userId),
+      alt: holder.name,
+      onclick: canOpenMembers ? () => openMember(holder.userId, holder.name) : undefined,
+    })),
+  ]);
+
+  const subtitleText = $derived(
+    [
+      details?.server.memberCount ? m.svd_members_count({ count: fmtNumber(details.server.memberCount) }) : "",
+      details?.server.onlineCount ? m.svd_online_count({ count: fmtNumber(details.server.onlineCount) }) : "",
+    ].filter(Boolean).join(" · "),
+  );
+
+  const identityFacts: FicheFact[] = $derived.by(() => {
+    const facts: FicheFact[] = [];
+    if (details) facts.push({ label: m.svd_kpi_holders(), value: fmtNumber(details.tagHolders.count), onclick: () => (activeTab = "members") });
+    if (guildId) facts.push({ label: "ID", value: guildId });
+    return facts;
+  });
 </script>
 
   {#snippet holderBody(holder: Holder, showDate: boolean)}
@@ -264,80 +277,55 @@
     </ul>
   {/snippet}
 
-<DetailSheet
-  open={isOpen}
-  onClose={closeModal}
-  title={displayName}
-  tabs={tabs}
-  active={activeTab}
-  onchange={(id) => (activeTab = id as ServerTab)}
-  bannerUrl={details?.server.bannerUrl}
->
-  {#snippet leading()}
-    <div class="svd-icon">
-      {#if details?.server.iconUrl}
+{#snippet badges()}
+  {#if details?.server.tag}
+    <span class="svd-tag-pill">
+      {#if details.server.badgeUrl}
         <img
-          src={details.server.iconUrl}
+          src={details.server.badgeUrl}
           alt=""
-          class="h-full w-full rounded-xl object-cover"
+          class="h-4 w-4 object-contain"
         />
-      {:else}
-        <span class="text-sm font-semibold text-on-surface-variant"
-          >{initials(displayName)}</span
-        >
       {/if}
-    </div>
-  {/snippet}
+      <span>{details.server.tag}</span>
+    </span>
+  {/if}
+  {#if details?.server.isOwnGuild}
+    <span class="badge badge-info">{m.svd_badge_own()}</span>
+  {:else if details?.server.botPresent}
+    <span class="badge badge-success">{m.svd_badge_bot_present()}</span>
+  {:else if details}
+    <span class="badge badge-neutral">{m.svd_badge_external()}</span>
+  {/if}
+{/snippet}
 
-  {#snippet badges()}
-    {#if details?.server.tag}
-      <span class="svd-tag-pill">
-        {#if details.server.badgeUrl}
-          <img
-            src={details.server.badgeUrl}
-            alt=""
-            class="h-4 w-4 object-contain"
-          />
-        {/if}
-        <span>{details.server.tag}</span>
-      </span>
-    {/if}
-    {#if details?.server.isOwnGuild}
-      <span class="badge badge-info">{m.svd_badge_own()}</span>
-    {:else if details?.server.botPresent}
-      <span class="badge badge-success">{m.svd_badge_bot_present()}</span>
-    {:else if details}
-      <span class="badge badge-neutral">{m.svd_badge_external()}</span>
-    {/if}
+<FicheShell open={isOpen} onClose={closeModal} title={displayName} subtitle={subtitleText} sectionKey={activeTab} {swipe}>
+  {#snippet avatar()}
+    <img src={serverIcon} alt="" class="h-11 w-11 shrink-0 rounded-2xl object-cover" />
   {/snippet}
-
-  {#snippet subtitle()}
-    {#if guildId}
-      <span class="font-mono text-xs text-on-surface-variant">ID {guildId}</span>
+  {#snippet rail()}
+    <FicheCard banner={details?.server.bannerUrl} square title={displayName} subtitle={subtitleText} {pictures} {badges} facts={identityFacts} />
+    {#if details && !details.server.isOwnGuild && canModerateTags}
+      <div class="grid grid-cols-2 gap-2">
+        <Button size="sm" variant="secondary" icon="ShieldCheck" onclick={() => openTagWizard(false)}>{m.svdx_allow()}</Button>
+        <Button size="sm" variant="danger" icon="ShieldAlert" onclick={() => openTagWizard(true)}>{m.svdx_block()}</Button>
+      </div>
+      <Button size="sm" variant="ghost" icon="Settings" onclick={goToTagAutomod}>{m.svdx_rule_manage()}</Button>
     {/if}
-    {#if details?.server.memberCount}
-      <span aria-hidden="true">·</span>
-      <span class="text-xs text-on-surface-variant">
-        {m.svd_members_count({ count: fmtNumber(details.server.memberCount) })}
-      </span>
-    {/if}
-    {#if details?.server.onlineCount}
-      <span aria-hidden="true">·</span>
-      <span class="inline-flex items-center gap-1 text-xs text-on-surface-variant">
-        <span class="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true"></span>
-        {m.svd_online_count({ count: fmtNumber(details.server.onlineCount) })}
-      </span>
+    {#if profile?.defaultInvite}
+      <Button size="sm" icon="copy" onclick={() => copyLink(profile.defaultInvite!.url)}>{m.svd_copy_link()}</Button>
     {/if}
   {/snippet}
-
-  {#snippet actions()}
-    <Button
-      size="sm"
-      variant="ghost"
-      icon="x"
-      aria-label={m.svd_close()}
-      onclick={closeModal}
-    />
+  {#snippet nav()}
+    {#if details && !error}<FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id as ServerTab)} label={displayName} />{/if}
+  {/snippet}
+  {#snippet footer()}
+    {#if details && !details.server.isOwnGuild && canModerateTags}
+      <Button variant="secondary" icon="ShieldCheck" onclick={() => openTagWizard(false)}>{m.svdx_allow()}</Button>
+      <Button variant="danger" icon="ShieldAlert" onclick={() => openTagWizard(true)}>{m.svdx_block()}</Button>
+    {:else if profile?.defaultInvite}
+      <Button icon="copy" onclick={() => copyLink(profile.defaultInvite!.url)}>{m.svd_copy_link()}</Button>
+    {/if}
   {/snippet}
 
   {#if error}
@@ -763,7 +751,7 @@
       {/if}
     {/if}
   {/if}
-</DetailSheet>
+</FicheShell>
 
 {#if guildId}
   <TagRuleWizard

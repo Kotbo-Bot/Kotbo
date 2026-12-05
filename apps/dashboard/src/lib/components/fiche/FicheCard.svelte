@@ -37,10 +37,10 @@
         {#each pictures as picture, index (index)}
           {#if picture.onclick}
             <button type="button" class="identity__picture" class:identity__picture--next={index > 0} onclick={picture.onclick} title={picture.alt} aria-label={picture.alt}>
-              <img src={picture.src} alt="" class:square />
+              <img src={picture.src} alt="" class:square={square && index === 0} />
             </button>
           {:else}
-            <span class="identity__picture" class:identity__picture--next={index > 0}><img src={picture.src} alt={picture.alt} class:square /></span>
+            <span class="identity__picture" class:identity__picture--next={index > 0}><img src={picture.src} alt={picture.alt} class:square={square && index === 0} /></span>
           {/if}
         {/each}
       </div>

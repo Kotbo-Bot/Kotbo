@@ -21237,5 +21237,6 @@
   "fiche_voice_share": "Voice share",
   "fiche_top_channel": "Busiest channel",
   "fiche_group_analysis": "Analysis",
-  "fiche_latest_joins": "Latest joins: {names}"
+  "fiche_latest_joins": "Latest joins: {names}",
+  "fiche_tab_assets": "Emojis"
 }
