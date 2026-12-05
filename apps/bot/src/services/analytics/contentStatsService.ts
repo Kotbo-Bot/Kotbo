@@ -175,7 +175,7 @@ let flushTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startContentStatsFlusher(): void {
   if (flushTimer) return;
-  flushTimer = setInterval(() => void flushContentStats(), FLUSH_INTERVAL_MS);
+  flushTimer = setInterval(() => setTimeout(() => void flushContentStats(), 5_000), FLUSH_INTERVAL_MS);
   if (typeof flushTimer.unref === 'function') flushTimer.unref();
   process.on('beforeExit', () => void flushContentStats());
 }

@@ -1,7 +1,7 @@
 /** Anniversaires : réglages du serveur et prochains anniversaires. */
 import type { BirthdaySettings } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
-import { dashboardRequest } from './client';
+import { BASE_URL, authorizedFetch, dashboardRequest } from './client';
 import { m } from '../i18n';
 
 export interface UpcomingBirthday {
@@ -89,4 +89,15 @@ export async function postBirthdayPanel(payload: { channelId: string; text?: str
     guildId,
     errorContext: 'API Error (Birthday Panel):',
   });
+}
+
+/**
+ * Image du calendrier du mois, rendue par le bot avec le code du salon. Renvoie
+ * une URL locale à libérer avec `URL.revokeObjectURL`, ou `null` en cas d'échec.
+ */
+export async function fetchBirthdayCalendarPreview(guildId = authStore.selectedGuildId): Promise<string | null> {
+  if (!guildId) return null;
+  const response = await authorizedFetch(`${BASE_URL}/guilds/${guildId}/birthdays/calendar.png`).catch(() => null);
+  if (!response?.ok) return null;
+  return URL.createObjectURL(await response.blob());
 }

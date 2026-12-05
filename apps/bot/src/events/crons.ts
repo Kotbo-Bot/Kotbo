@@ -56,7 +56,7 @@ function delay(ms: number): Promise<void> {
 }
 
 // shortcut: hash simple, deux noms peuvent tomber sur la même seconde ; suffisant pour étaler.
-function defaultJitterMs(name: string): number {
+function startOffsetMs(name: string): number {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return (h % 30) * 1000;
@@ -72,14 +72,14 @@ function defaultJitterMs(name: string): number {
  * declenchement sur un « Aucun handler enregistre ». C'est ce qui est arrive aux
  * quatre cycles de partenariats, restes muets depuis leur arrivee.
  */
-async function runCronJob(name: BackgroundJobName, task: () => Promise<void>, jitterMs?: number): Promise<void> {
+async function runCronJob(name: BackgroundJobName, task: () => Promise<void>): Promise<void> {
   // Instance bloquée : seuls le ping et les purges tournent (voir instanceBlock.ts).
   if (isInstanceBlocked() && !isJobAllowedWhileBlocked(name)) return;
-  // Sans décalage explicite : un décalage fixe par nom, pour que la vingtaine de
-  // tâches « chaque minute » ne démarrent plus toutes à la seconde 0 (pics de CPU).
-  jitterMs ??= defaultJitterMs(name);
+  // Un décalage fixe par nom, pour que les tâches d'une même minute ne démarrent
+  // pas toutes à la seconde 0 (pics de CPU).
+  const offsetMs = startOffsetMs(name);
   const minuteTimestamp = Math.floor(Date.now() / 60000);
-  const enqueued = await enqueueBackgroundJob(name, { jitterMs }, { jobId: `cron-${name}-${minuteTimestamp}` });
+  const enqueued = await enqueueBackgroundJob(name, {}, { jobId: `cron-${name}-${minuteTimestamp}`, delay: offsetMs });
   if (enqueued) {
     logger.debug('Cron', `Job mis en file: ${name}`);
     return;
@@ -94,11 +94,7 @@ async function runCronJob(name: BackgroundJobName, task: () => Promise<void>, ji
   const startedAt = Date.now();
 
   try {
-    if (jitterMs > 0) {
-      const jitter = Math.floor(Math.random() * jitterMs);
-      await delay(jitter);
-    }
-
+    await delay(offsetMs);
     await task();
     logger.debug('Cron', `Job terminé: ${name} (${Date.now() - startedAt}ms)`);
   } catch (error) {
@@ -123,7 +119,7 @@ async function runLocalSweep(name: string, task: () => Promise<void>): Promise<v
   if (runningSweeps.has(name)) return;
   runningSweeps.add(name);
   try {
-    await delay(defaultJitterMs(name));
+    await delay(startOffsetMs(name));
     await task();
   } catch (error) {
     logger.error('Cron', `Erreur balayage ${name}:`, error);
@@ -571,7 +567,7 @@ export async function registerCrons(client: Client): Promise<void> {
     void runCronJob('member-access-reconcile', async () => {
       const { reconcileAllMemberAccess } = await import('../services/core/memberAccessService.js');
       await reconcileAllMemberAccess(client);
-    }, 5000);
+    });
   }, 60_000).unref?.();
 
   // Même raison pour la présence : les retours et départs survenus pendant la
@@ -587,7 +583,7 @@ export async function registerCrons(client: Client): Promise<void> {
   cron.schedule('* * * * *', async () => {
     await runCronJob('sanctions', async () => {
       await processScheduledSanctions(client);
-    }, 1000);
+    });
   });
 
   // 🔔 Notifications : MP regroupés et résumés quotidiens arrivés à échéance (toutes les minutes).
@@ -595,7 +591,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('notification-dm-flush', async () => {
       const { flushNotificationDms } = await import('../services/notifications/notifyService.js');
       await flushNotificationDms();
-    }, 1000);
+    });
   });
 
   // 🌐 Sites communautaires : publications programmées (toutes les minutes).
@@ -603,7 +599,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('site-scheduled-publish', async () => {
       const { publishDuePages } = await import('../services/site/siteAdminService.js');
       await publishDuePages(client);
-    }, 1500);
+    });
   });
 
   // 🌐 Sites communautaires : rappels de vote en MP (toutes les 15 minutes).
@@ -611,7 +607,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('site-vote-reminders', async () => {
       const { sendVoteReminders } = await import('../services/site/siteVoteService.js');
       await sendVoteReminders(client);
-    }, 2500);
+    });
   });
 
   // Sites communautaires : résumé de la semaine, au jour et à l'heure choisis (passage horaire).
@@ -619,7 +615,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('site-weekly-summary', async () => {
       const { runWeeklySummaries } = await import('../services/site/siteAutoService.js');
       await runWeeklySummaries(client);
-    }, 2500);
+    });
   });
 
   // Boutique : prélèvements d'abonnements et rôles temporaires échus (toutes les 15 minutes).
@@ -627,7 +623,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('shop-renewals', async () => {
       const { processShopRenewals } = await import('../services/shop/shopService.js');
       await processShopRenewals(client);
-    }, 2500);
+    });
   });
 
   // 🎯 Événements planifiés: Toutes les minutes (CTF & Quiz planifiés)
@@ -635,14 +631,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('scheduled-events', async () => {
       const { checkScheduledEvents } = await import('../services/features/eventService.js');
       await checkScheduledEvents(client);
-    }, 1000);
+    });
   });
 
   // 🎉 Giveaways: Toutes les minutes (clôture des concours arrivés à échéance)
   cron.schedule('* * * * *', async () => {
     await runCronJob('giveaways-expiration', async () => {
       await checkExpiredGiveaways(client);
-    }, 1000);
+    });
   });
 
   // 🕯️ Marché noir: Toutes les minutes (planification de la prochaine ouverture + annonce)
@@ -650,7 +646,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('black-market-cycle', async () => {
       const { runBlackMarketCycle } = await import('../services/features/rpg/rpgBlackMarketService.js');
       await runBlackMarketCycle(client);
-    }, 1000);
+    });
   });
 
   // 🎁 Drops: Toutes les minutes (apparition à l'heure tirée au sort + clôture des expirés)
@@ -658,7 +654,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('drop-cycle', async () => {
       const { runDropCycle } = await import('../services/features/dropService.js');
       await runDropCycle(client);
-    }, 1000);
+    });
   });
 
   // 🥚 Événements saisonniers : toutes les minutes (œuf suivant, œufs envolés, fin automatique)
@@ -674,7 +670,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('raid-cycle', async () => {
       const { runRaidCycle } = await import('../services/features/rpg/rpgRaidService.js');
       await runRaidCycle(client);
-    }, 1000);
+    });
   });
 
   // La Tour de clan : ouverture de la semaine, annonce et clôture (toutes les minutes)
@@ -682,7 +678,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('clan-tower-cycle', async () => {
       const { runClanTowerCycle } = await import('../services/features/rpg/rpgClanTowerService.js');
       await runClanTowerCycle(client);
-    }, 1000);
+    });
   });
 
   // La Tour : clôture des ascensions restées inactives (toutes les 5 minutes)
@@ -690,7 +686,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('tower-idle-expiration', async () => {
       const { expireIdleTowerRuns } = await import('../services/features/rpg/rpgTowerService.js');
       await expireIdleTowerRuns(client);
-    }, 2000);
+    });
   });
 
   // La Tour : podium du défi de la veille, dès que ses dernières ascensions sont closes (tous les quarts d'heure)
@@ -698,7 +694,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('tower-daily-podium', async () => {
       const { payTowerDailyPodiums } = await import('../services/features/rpg/rpgTowerService.js');
       await payTowerDailyPodiums();
-    }, 2000);
+    });
   });
 
   // 📊 Activity & Heatmap: Toutes les 10 minutes (Snapshot présences lissé)
@@ -706,26 +702,26 @@ export async function registerCrons(client: Client): Promise<void> {
   cron.schedule('*/10 * * * *', async () => {
     await runCronJob('activity-10min-snapshot', async () => {
       await runActivitySnapshot(client);
-    }, 2000);
+    });
   });
 
   // 🛡️ Staff Management: Expirations à minuit
   cron.schedule('0 0 * * *', async () => {
-    await runCronJob('staff-warnings-expiration', expireStaffWarnings, 1000);
+    await runCronJob('staff-warnings-expiration', expireStaffWarnings);
   });
 
   cron.schedule('0 1 * * *', async () => {
-    await runCronJob('staff-blacklist-expiration', expireStaffBlacklist, 1000);
+    await runCronJob('staff-blacklist-expiration', expireStaffBlacklist);
   });
 
   // 🗂️ Journalisation des messages: purge selon la rétention (tous les jours à 03:30)
   cron.schedule('30 3 * * *', async () => {
-    await runCronJob('message-logs-prune', pruneOldMessageLogs, 2000);
+    await runCronJob('message-logs-prune', pruneOldMessageLogs);
   });
 
   // 📜 Audit structurel: purge des états avant/après expirés (tous les jours à 03:35)
   cron.schedule('35 3 * * *', async () => {
-    await runCronJob('audit-events-prune', pruneOldAuditEvents, 2000);
+    await runCronJob('audit-events-prune', pruneOldAuditEvents);
   });
 
   // 💳 Facturation: purge des webhooks Stripe archivés (tous les jours à 03:40).
@@ -736,7 +732,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('billing-events-prune', async () => {
       const { pruneOldBillingEvents } = await import('../services/billing/subscriptionSync.js');
       await pruneOldBillingEvents();
-    }, 2000);
+    });
   });
 
   // 📅 Facturation: avis de reconduction des abonnements annuels (tous les jours à 09:15).
@@ -748,7 +744,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('billing-renewal-notice', async () => {
       const { runRenewalNoticeCheck } = await import('../services/billing/renewalNoticeService.js');
       await runRenewalNoticeCheck(client);
-    }, 2000);
+    });
   });
 
   // 💳 Facturation: cartes qui expirent dans le mois (tous les jours à 09:30).
@@ -756,7 +752,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('billing-card-expiry', async () => {
       const { runCardExpiryCheck } = await import('../services/billing/paymentAlertService.js');
       await runCardExpiryCheck();
-    }, 2000);
+    });
   });
 
   // 💌 Relances aux administrateurs (tous les jours a 10:45) : configuration
@@ -766,7 +762,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('admin-lifecycle-reminders', async () => {
       const { runAdminLifecycleReminders } = await import('../services/core/adminLifecycleService.js');
       await runAdminLifecycleReminders(client);
-    }, 2000);
+    });
   });
 
   // 📊 Acquisition: instantane quotidien de l'etat commercial (03:20).
@@ -777,7 +773,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('analytics-daily-snapshot', async () => {
       const { runDailySnapshot } = await import('../services/analytics/acquisitionSnapshotService.js');
       await runDailySnapshot();
-    }, 2000);
+    });
   });
 
   // 🧹 Acquisition: purge du journal et anonymisation des serveurs partis (03:50).
@@ -789,19 +785,19 @@ export async function registerCrons(client: Client): Promise<void> {
       );
       await pruneAcquisitionEvents();
       await anonymiseDepartedGuilds();
-    }, 2000);
+    });
   });
 
   // 🏷️ Rôles du tag de serveur : rattrapage toutes les 6 h (à :25). Discord
   // n'envoie pas toujours la pose ou le retrait d'un tag (membre hors ligne
   // jamais chargé, bot redémarré entre-temps) : le rôle restait figé (#615).
   cron.schedule('25 */6 * * *', async () => {
-    await runCronJob('server-tag-roles-resync', () => resyncServerTagRoles(client), 2000);
+    await runCronJob('server-tag-roles-resync', () => resyncServerTagRoles(client));
   });
 
   // 🏷️ Porteurs du tag : releve du soir (23:50) pour la courbe d'Analytics.
   cron.schedule('50 23 * * *', async () => {
-    await runCronJob('server-tag-holders-snapshot', () => runTagHoldersSnapshot(client), 2000);
+    await runCronJob('server-tag-holders-snapshot', () => runTagHoldersSnapshot(client));
   });
 
   // 🧭 Telemetrie du dashboard : purge au-dela de 180 jours (03:55).
@@ -809,7 +805,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('dashboard-telemetry-prune', async () => {
       const { pruneDashboardTelemetry } = await import('../services/analytics/dashboardTelemetryService.js');
       await pruneDashboardTelemetry();
-    }, 2000);
+    });
   });
 
   // Cellule de suivi : relance des échéances de suivi et des dossiers critiques inactifs (toutes les heures, à 20).
@@ -817,7 +813,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('wellbeing-reminders', async () => {
       const { runWellbeingReminders } = await import('../services/staff/wellbeingReminders.js');
       await runWellbeingReminders(client);
-    }, 2000);
+    });
   });
 
   // Cellule de suivi : suppression des dossiers fermés au-delà de la durée de conservation (03:58).
@@ -825,7 +821,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('wellbeing-cases-prune', async () => {
       const { pruneClosedWellbeingCases } = await import('../services/staff/wellbeingRetention.js');
       await pruneClosedWellbeingCases();
-    }, 2000);
+    });
   });
 
   // 🌐 Frequentation des sites communautaires : purge au-dela de 180 jours (03:57).
@@ -833,7 +829,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('site-analytics-prune', async () => {
       const { pruneSiteAnalytics } = await import('../services/site/siteAnalyticsService.js');
       await pruneSiteAnalytics();
-    }, 2000);
+    });
   });
 
   // 🕳️ Acquisition: parcours de configuration abandonnes (toutes les heures).
@@ -843,7 +839,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('acquisition-abandon-scan', async () => {
       const { scanAbandonedOnboardings } = await import('../services/analytics/acquisitionMaintenance.js');
       await scanAbandonedOnboardings();
-    }, 2000);
+    });
   });
 
   // 🔔 Acquisition: vérification des alertes et anomalies commerciales (tous les jours à 09:30).
@@ -851,7 +847,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('acquisition-alerts-check', async () => {
       const { runAcquisitionAlertsCheck } = await import('../services/analytics/acquisitionAlertsService.js');
       await runAcquisitionAlertsCheck(client);
-    }, 2000);
+    });
   });
 
   // 📬 Acquisition: récapitulatif commercial hebdomadaire (chaque lundi à 09:00).
@@ -859,7 +855,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('acquisition-weekly-recap', async () => {
       const { runWeeklyAcquisitionRecap } = await import('../services/analytics/acquisitionAlertsService.js');
       await runWeeklyAcquisitionRecap(client);
-    }, 2000);
+    });
   });
 
   // 🧩 Workflows: reprise des exécutions suspendues par un nœud « Attendre »,
@@ -929,7 +925,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('workflow-executions-prune', async () => {
       const deleted = await pruneWorkflowExecutions();
       if (deleted > 0) logger.info('Cron', `${deleted} exécution(s) de workflow purgée(s)`);
-    }, 2000);
+    });
   });
 
   // Workflows : retrait des rôles donnés pour une durée, hors file pour la même
@@ -938,7 +934,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runLocalSweep('workflow-temporary-roles', () => expireTemporaryRoles(client));
   });
 
-  // Anniversaires : fêtés à minuit dans le fuseau de chaque serveur. Hors file,
+  // Anniversaires : fêtés à l'heure choisie dans le fuseau de chaque serveur. Hors file,
   // le rôle ne pouvant être posé que par le processus qui voit le serveur.
   cron.schedule('*/5 * * * *', async () => {
     await runLocalSweep('birthdays', () => celebrateBirthdays(client));
@@ -959,14 +955,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('member-role-snapshots-prune', async () => {
       const { pruneMemberRoleSnapshots } = await import('../services/moderation/rolePersistenceService.js');
       await pruneMemberRoleSnapshots();
-    }, 2000);
+    });
   });
 
   // 📊 Stats de mots: purge des agrégats de plus de 90 jours (tous les jours à 03:45)
   cron.schedule('45 3 * * *', async () => {
     await runCronJob('word-stats-prune', async () => {
       await pruneOldWordStats();
-    }, 2000);
+    });
   });
 
   // 📊 Agrégats analytics fins: purge au-delà de la plage affichable, par lots (tous les jours à 04:05)
@@ -975,7 +971,7 @@ export async function registerCrons(client: Client): Promise<void> {
       const { pruneOldStats } = await import('../services/analytics/statsRetentionService.js');
       const deleted = await pruneOldStats();
       if (deleted > 0) logger.info('Cron', `${deleted} ligne(s) d'agrégats analytics purgée(s)`);
-    }, 2000);
+    });
   });
 
   // 🛡️ Kotbo × AegisAI: extraits à l'échéance de la rétention des logs, détections et agrégats anciens (tous les jours à 03:50)
@@ -983,14 +979,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('aegis-prune', async () => {
       const { pruneAegisData } = await import('../services/moderation/aegis/aegisRetention.js');
       await pruneAegisData();
-    }, 2000);
+    });
   });
 
   // 🧹 Hygiène des bans: détection des comptes supprimés (tous les jours à 05:15)
   cron.schedule('15 5 * * *', async () => {
     await runCronJob('ban-hygiene-scan', async () => {
       await runBanHygieneScan(client);
-    }, 3000);
+    });
   });
 
   // 💎 Boosts : rattrapage des boosters et point du jour, refait chaque heure pour survivre à un arrêt du bot
@@ -998,7 +994,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('boost-snapshots', async () => {
       const { runBoostSnapshots } = await import('../services/analytics/boostService.js');
       await runBoostSnapshots(client);
-    }, 3000);
+    });
   });
 
   // 📦 Sanctions: expiration automatique des warns (tous les jours à 05:30)
@@ -1008,14 +1004,14 @@ export async function registerCrons(client: Client): Promise<void> {
       await purgeOldSanctionDeletions();
       const archived = await runWarnAutoArchive();
       if (archived > 0) logger.info('Cron', `${archived} warn(s) archivé(s) automatiquement`);
-    }, 3000);
+    });
   });
 
   // 🛡️ Sanctions: Rapports manquants (tous les jours à 12:00, heure de Paris)
   cron.schedule('0 12 * * *', async () => {
     await runCronJob('missing-reports-check', async () => {
       await checkMissingReports();
-    }, 2000);
+    });
   }, { timezone: 'Europe/Paris' });
 
   // 🌙 Rapport de la nuit dans le salon de logs du serveur staff (8h, heure de Paris)
@@ -1023,14 +1019,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('staff-night-report', async () => {
       const { sendNightReports } = await import('../services/staff/staffNightReport.js');
       await sendNightReports(client);
-    }, 2000);
+    });
   }, { timezone: 'Europe/Paris' });
 
   // 📅 Réunions: Notifications (toutes les 2 minutes - suffisant pour les rappels)
   cron.schedule('*/2 * * * *', async () => {
     await runCronJob('meeting-notifications', async () => {
       await processMeetingNotifications();
-    }, 3000);
+    });
   });
 
   // 🎓 Tutorat : relance des tuteurs dont un point d'étape approche ou traîne (une fois par jour)
@@ -1038,7 +1034,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('tutoring-report-reminders', async () => {
       const { sendTutoringReportReminders } = await import('../services/staff/tutoringOverview.js');
       await sendTutoringReportReminders();
-    }, 5000);
+    });
   });
 
   // ⏰ Rappels Staff: Toutes les minutes
@@ -1046,7 +1042,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('staff-reminders', async () => {
       const { processDueReminders } = await import('../services/staff/reminderService.js');
       await processDueReminders(client);
-    }, 1000);
+    });
   });
 
   // 📈 Rappel de bump: envoi dès que la fenêtre est ouverte (toutes les minutes)
@@ -1054,7 +1050,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('bump-reminder-tick', async () => {
       const { processDueBumpReminders } = await import('../services/integrations/bumpDetectionService.js');
       await processDueBumpReminders(client);
-    }, 1000);
+    });
   });
 
   // 🛡️ Protection anti-raid: expiration des captchas + auto-disable du raid mode (toutes les minutes)
@@ -1065,7 +1061,7 @@ export async function registerCrons(client: Client): Promise<void> {
       await recoverStrandedVoiceSessions(client);
       await expireOverdueCaptchaSessions(client);
       await autoDisableExpiredRaidModes(client);
-    }, 1000);
+    });
   });
 
   // 🛡️ Protection anti-raid: renouvellement des join/DM locks (plafond Discord 24h) - passage horaire, appel Discord une fois par jour
@@ -1073,7 +1069,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('raid-protection-locks-renew', async () => {
       const { renewActiveLocks } = await import('../services/moderation/raidProtectionService.js');
       await renewActiveLocks(client);
-    }, 2000);
+    });
   });
 
   // Accès au serveur : rend le rôle Membre à qui ne l'a pas reçu - arrivée
@@ -1083,7 +1079,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('member-access-reconcile', async () => {
       const { reconcileAllMemberAccess } = await import('../services/core/memberAccessService.js');
       await reconcileAllMemberAccess(client);
-    }, 5000);
+    });
   });
 
   // 👥 Présence des membres : corrige les fiches « parti » de membres revenus,
@@ -1103,17 +1099,17 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('welcome-thread-cleanup', async () => {
       const { cleanupInactiveWelcomeThreads } = await import('../services/features/welcomeThreadService.js');
       await cleanupInactiveWelcomeThreads(client);
-    }, 5000);
+    });
   });
 
-  // 🏆 Ranked: cycle des événements RP (démarrage/clôture), toutes les minutes.
+  // 🏆 Ranked: cycle des événements RP (démarrage/clôture), toutes les 5 minutes.
   // Le multiplicateur ne dépend que des dates : un cron en retard ne fausse
   // aucun gain, il ne retarde que l'annonce.
-  cron.schedule('* * * * *', async () => {
+  cron.schedule('4-59/5 * * * *', async () => {
     await runCronJob('ranked-events', async () => {
       const { progressRankedEvents } = await import('../services/progression/ranked/rankedEventService.js');
       await progressRankedEvents(client);
-    }, 1000);
+    });
   });
 
   // 📉 Ranked: decay quotidien à 04:10 UTC. Après le pic d'activité des
@@ -1123,7 +1119,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('ranked-decay', async () => {
       const { runDecaySweep } = await import('../services/progression/ranked/rankedDecayService.js');
       await runDecaySweep(client);
-    }, 5000);
+    });
   }, { timezone: 'UTC' });
 
   // 🧊 Ranked: recharge des gels de série, le lundi à 00:10 UTC.
@@ -1131,7 +1127,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('ranked-streak-freezes', async () => {
       const { refillAllStreakFreezes } = await import('../services/progression/ranked/rankedMaintenance.js');
       await refillAllStreakFreezes();
-    }, 5000);
+    });
   }, { timezone: 'UTC' });
 
   // 🧹 Ranked: purge du journal de RP (tous les jours à 03:40).
@@ -1139,7 +1135,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('ranked-logs-prune', async () => {
       const { purgeRankedLogs } = await import('../services/progression/ranked/rankedService.js');
       await purgeRankedLogs();
-    }, 2000);
+    });
   });
 
   // 🔍 DC Scan: Toutes les heures (vérifie les guildes qui ont activé l'auto-détection)
@@ -1167,7 +1163,7 @@ export async function registerCrons(client: Client): Promise<void> {
           logger.error('Cron', 'Erreur dc-scan cron:', e);
         }
       })));
-    }, 5000);
+    });
   });
 
   // 📺 YouTube & Twitch checks: toutes les 5 minutes (en parallèle)
@@ -1175,16 +1171,16 @@ export async function registerCrons(client: Client): Promise<void> {
     await Promise.allSettled([
       runCronJob('youtube', async () => {
         await checkYoutubeFollows(client);
-      }, 5000),
+      }),
       runCronJob('twitch', async () => {
         await checkTwitchFollows(client);
-      }, 5000),
+      }),
       runCronJob('github', async () => {
         await checkGithubFollows(client);
-      }, 5000),
+      }),
       runCronJob('huggingface', async () => {
         await checkHuggingFaceFollows(client);
-      }, 5000),
+      }),
     ]);
   });
 
@@ -1193,24 +1189,24 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('ticket-inactivity', async () => {
       await checkTicketInactivity(client);
       await checkTicketStaffReminders(client);
-    }, 2000);
+    });
   });
 
-  // 📋 Sondages de satisfaction expirés: toutes les minutes.
+  // 📋 Sondages de satisfaction expirés: toutes les 5 minutes.
   // Le minuteur en mémoire ferme le sondage à la seconde près ; ce balayage
   // rattrape ceux dont le délai est passé pendant un redémarrage du bot.
-  cron.schedule('* * * * *', async () => {
+  cron.schedule('2-59/5 * * * *', async () => {
     await runCronJob('satisfaction-prompt-expiry', async () => {
       const { expirePendingCommentPrompts } = await import('../services/features/ticketSatisfactionService.js');
       await expirePendingCommentPrompts(client);
-    }, 1000);
+    });
   });
 
   // 🏆 Leaderboard Auto-Refresh: toutes les heures
   cron.schedule('5 * * * *', async () => {
     await runCronJob('leaderboard-refresh', async () => {
       await refreshAllAutoLeaderboards(client);
-    }, 5000);
+    });
   });
 
   // 📈 Analytics : alertes sur seuil et rapports planifiés, toutes les 5 minutes.
@@ -1219,11 +1215,11 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('analytics-alerts', async () => {
       const { runAnalyticsAlerts } = await import('../services/analytics/analyticsAlertsService.js');
       await runAnalyticsAlerts(client);
-    }, 2000);
+    });
     await runCronJob('analytics-reports', async () => {
       const { runAnalyticsReports } = await import('../services/analytics/analyticsReportService.js');
       await runAnalyticsReports(client);
-    }, 4000);
+    });
   });
 
   // 📊 Channel Health Analysis: tous les jours à 4h du matin
@@ -1231,7 +1227,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('channel-health-analysis', async () => {
       const { runChannelHealthAnalysis } = await import('../services/analytics/channelHealthService.js');
       await runChannelHealthAnalysis(client);
-    }, 5000);
+    });
   }, { timezone: 'Europe/Paris' });
 
   // 💓 Pulse: Snapshot quotidien à 3h du matin
@@ -1239,7 +1235,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('pulse-snapshot', async () => {
       const { runPulseForAllGuilds } = await import('../services/analytics/pulseService.js');
       await runPulseForAllGuilds(client);
-    }, 5000);
+    });
   }, { timezone: 'Europe/Paris' });
 
   // Leveling Seasons : vérification toutes les heures, pour qu'une saison
@@ -1248,7 +1244,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('season-check', async () => {
       const { checkAndProgressSeasons } = await import('../services/progression/seasonService.js');
       await checkAndProgressSeasons(client);
-    }, 3000);
+    });
   }, { timezone: 'Europe/Paris' });
 
   // 🛡️ Clan Seasons: Vérification toutes les 15 minutes
@@ -1256,7 +1252,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('clan-season-check', async () => {
       const { checkAndProgressClanSeasons } = await import('../services/community/clanService.js');
       await checkAndProgressClanSeasons(client);
-    }, 3000);
+    });
   });
 
   // 🛡️ Clans: Bilan hebdomadaire dans les QG, toutes les heures.
@@ -1266,7 +1262,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('clan-weekly-digest', async () => {
       const { runClanWeeklyDigests } = await import('../services/community/clanDigestService.js');
       await runClanWeeklyDigests(client);
-    }, 5000);
+    });
   });
 
   // 🎲 Paris: Expiration des propositions sans réponse toutes les 15 minutes
@@ -1274,7 +1270,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('clan-bet-expiration', async () => {
       const { expireStaleBets } = await import('../services/community/clanBetService.js');
       await expireStaleBets(client);
-    }, 3000);
+    });
   });
 
   // 🏪 Marketplace: Expiration des annonces toutes les 10 minutes
@@ -1282,7 +1278,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('marketplace-expiration', async () => {
       const { processExpiredListings } = await import('../services/economy/marketplaceService.js');
       await processExpiredListings();
-    }, 2000);
+    });
   });
 
   // 🎨 Widget: Refresh des widgets staff toutes les 30 minutes
@@ -1301,7 +1297,7 @@ export async function registerCrons(client: Client): Promise<void> {
           logger.error('Cron', `Refresh widgets échoué pour ${guildId}:`, error);
         }
       }
-    }, 5000);
+    });
   });
 
   // 🔑 Accès à durée limitée: rappels et expiration des essais/abonnements.
@@ -1312,7 +1308,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('access-lifecycle', async () => {
       const { runAccessLifecycleCheck } = await import('../services/system/accessService.js');
       await runAccessLifecycleCheck(client);
-    }, 1000);
+    });
   });
 
   // 📊 Stats: Ping all instances every 15 minutes.
@@ -1323,7 +1319,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('stats-ping', async () => {
       const { pingMasterServer } = await import('../services/system/statsService.js');
       await pingMasterServer(client);
-    }, 5000);
+    });
   });
 
   // Trigger a stats ping shortly after startup (10 seconds) to refresh stats

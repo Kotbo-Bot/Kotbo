@@ -128,7 +128,7 @@
   }
 </script>
 
-<BottomSheet {open} title={m.nav_browse()} maxHeight="90dvh" onclose={() => mobileNav.close()}>
+<BottomSheet {open} title={m.nav_browse()} onclose={() => mobileNav.close()}>
   <!-- Choisir les onglets de la barre du bas se fait ici, a cote de la liste
        dont ils sont tires. -->
   {#snippet header()}
@@ -143,7 +143,7 @@
     </button>
   {/snippet}
 
-  <div class="navsheet" class:navsheet--searching={searching}>
+  <div class="navsheet">
     <div class="navsheet__search">
       <div class="navsheet__field">
         <Papicon icon="search" size={16} class="navsheet__field-icon" />
@@ -302,12 +302,6 @@
 
   .navsheet {
     padding-bottom: 1rem;
-  }
-
-  /* En recherche, la feuille garde sa hauteur : sans cela elle se tassait a
-     chaque lettre et le champ descendait sous le pouce. */
-  .navsheet--searching {
-    min-height: calc(90dvh - 6rem);
   }
 
   /* ── Recherche ── */

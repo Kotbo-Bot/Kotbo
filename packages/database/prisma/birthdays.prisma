@@ -26,6 +26,9 @@ model BirthdayConfig {
   imageUrl      String?
   /// Bouton « Souhaiter un bon anniversaire » sous l'annonce.
   wishButton    Boolean  @default(true)
+  /// Message privé au membre le jour J. Vide : le message par défaut.
+  dmEnabled     Boolean  @default(false)
+  dmMessage     String?
 
   /// Salon du staff prévenu la veille, et dernier jour prévenu (AAAA-MM-JJ,
   /// heure locale) pour ne prévenir qu'une fois.
@@ -65,8 +68,8 @@ model MemberBirthday {
   day   Int
   month Int
 
-  /// Dernière année où l'anniversaire a été fêté. Garde le balayage d'une
-  /// double fête, et survit à un changement de date : la fête reste annuelle.
+  /// Dernière année fêtée, recopiée de `BirthdayCelebration` pour que le
+  /// balayage écarte en base les dates déjà fêtées. La trace fait foi.
   lastCelebratedYear Int?
 
   /// Le membre accepte d'apparaître dans le calendrier du serveur et sur son
@@ -92,6 +95,7 @@ model BirthdayAnnouncement {
 
   guild  Guild          @relation(fields: [guildId], references: [id], onDelete: Cascade)
   wishes BirthdayWish[]
+  gifts  BirthdayGift[]
 
   createdAt DateTime @default(now())
 
@@ -112,17 +116,41 @@ model BirthdayWish {
   @@map("birthday_wishes")
 }
 
-/// Année où les cadeaux ont été versés. Séparée de la date, que le membre peut
-/// effacer puis ressaisir : sans cette trace, il les toucherait à nouveau.
-model BirthdayReward {
+/// Pièces offertes par un membre à un membre fêté, depuis l'annonce. Gardé avec
+/// l'annonce une semaine, pour compter les cadeaux sur son bouton.
+model BirthdayGift {
+  id          String @id @default(cuid())
+  messageId   String
+  giverId     String
+  recipientId String
+  amount      Int
+
+  announcement BirthdayAnnouncement @relation(fields: [messageId], references: [messageId], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([messageId])
+  @@map("birthday_gifts")
+}
+
+/// Année où le membre a été fêté, cadeaux compris. Séparée de la date, que le
+/// membre peut déplacer, effacer puis ressaisir : la fête reste annuelle.
+/// Ne garde ni le jour ni le mois.
+model BirthdayCelebration {
   guildId String
   userId  String
   year    Int
+
+  /// Annonce publiée, ou réservée par le processus qui la publie. Vide : à
+  /// publier, ou à reprendre après un échec tant que dure la journée.
+  announcedAt      DateTime?
+  /// Échecs de l'annonce : le staff n'est prévenu qu'au premier.
+  announceAttempts Int       @default(0)
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 
   @@id([guildId, userId, year])
-  @@map("birthday_rewards")
+  @@map("birthday_celebrations")
 }

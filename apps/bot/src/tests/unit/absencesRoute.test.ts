@@ -26,13 +26,18 @@ const MODERATE: FeatureAccess = { canView: true, canModerate: true, canConfigure
 const CONFIGURE: FeatureAccess = { canView: true, canModerate: false, canConfigure: true, canDelete: false };
 
 let featureRights: FeatureAccessMap = {};
+let superiorId = '';
 const updateAbsenceStatus = mock(
   async (_guildId: string, absenceId: string, status: string, _decidedById: string, _note?: string) => ({ id: absenceId, status }),
 );
 const auditWrites = mock(async (_args: unknown) => ({}));
 
 const mockDb = {
-  staffAbsence: { findFirst: mock(async () => ({ id: ABSENCE })) },
+  staffAbsence: {
+    // La route cherche une demande en attente dont l'appelant est le supérieur choisi.
+    findFirst: mock(async ({ where }: { where: { superiorUserId?: string } }) =>
+      !where.superiorUserId || where.superiorUserId === superiorId ? { id: ABSENCE } : null),
+  },
   dashboardAuditLog: { create: auditWrites },
 };
 for (const dbPath of ['../../utils/db.ts', '../../utils/db.js']) {
@@ -65,6 +70,7 @@ async function decide(access: DashboardAccess, rights: FeatureAccessMap) {
 }
 
 beforeEach(() => {
+  superiorId = '';
   updateAbsenceStatus.mockClear();
   auditWrites.mockClear();
 });
@@ -83,6 +89,12 @@ describe("décision d'une absence", () => {
     }
     expect(updateAbsenceStatus).not.toHaveBeenCalled();
     expect(auditWrites).not.toHaveBeenCalled();
+  });
+
+  test('le supérieur choisi décide de la demande qui l\'attend, sans droit sur Absences', async () => {
+    superiorId = user.userId;
+    const { status } = await decide(DASHBOARD_ACCESS_STAFF_VIEWER, {});
+    expect(status).toBe(200);
   });
 
   test('« Modérer » ou « Configurer » sur Absences suffit pour décider', async () => {

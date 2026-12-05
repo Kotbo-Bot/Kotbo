@@ -127,7 +127,7 @@ export async function flushAegisStats(): Promise<void> {
 
 function ensureFlusher(): void {
   if (timer) return;
-  timer = setInterval(() => void flushAegisStats(), FLUSH_INTERVAL_MS);
+  timer = setInterval(() => setTimeout(() => void flushAegisStats(), 45_000), FLUSH_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
   process.on('beforeExit', () => void flushAegisStats());
 }

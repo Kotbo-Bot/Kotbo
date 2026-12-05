@@ -157,7 +157,7 @@ let flushTimer: ReturnType<typeof setInterval> | null = null;
 /** Démarré à la première réception : un bot sans dashboard n'arme aucun minuteur. */
 export function ensureDashboardTelemetryFlusher(): void {
   if (flushTimer) return;
-  flushTimer = setInterval(() => void flushDashboardTelemetry(), FLUSH_INTERVAL_MS);
+  flushTimer = setInterval(() => setTimeout(() => void flushDashboardTelemetry(), 35_000), FLUSH_INTERVAL_MS);
   if (typeof flushTimer.unref === 'function') flushTimer.unref();
   process.on('beforeExit', () => void flushDashboardTelemetry());
 }

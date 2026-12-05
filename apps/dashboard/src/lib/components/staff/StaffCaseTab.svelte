@@ -224,7 +224,7 @@
                 <label class="flex items-center justify-between gap-3">
                   <span class="min-w-0">
                     <span class="block truncate text-on-surface-variant">{h.name}</span>
-                    <span class="block truncate text-2xs text-on-surface-variant/70">
+                    <span class="block truncate text-2xs text-on-surface-variant">
                       {row.source === 'manual' ? m.sx_clr_source_manual() : m.sx_clr_source_role({ role: row.inherited?.roleName ?? '' })}
                     </span>
                   </span>

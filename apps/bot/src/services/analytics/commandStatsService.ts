@@ -90,7 +90,7 @@ export async function flushCommandStats(): Promise<void> {
 
 function ensureFlusher(): void {
   if (timer) return;
-  timer = setInterval(() => void flushCommandStats(), FLUSH_INTERVAL_MS);
+  timer = setInterval(() => setTimeout(() => void flushCommandStats(), 15_000), FLUSH_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
   process.on('beforeExit', () => void flushCommandStats());
 }

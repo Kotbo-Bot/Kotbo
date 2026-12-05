@@ -87,7 +87,6 @@
   {open}
   title={m.nav_tabbar_title()}
   subtitle={m.nav_tabbar_subtitle({ count: TAB_SLOTS })}
-  maxHeight="90dvh"
   onclose={() => mobileNav.close()}
 >
   {#snippet footer()}

@@ -71,7 +71,7 @@
   }
 </script>
 
-<BottomSheet {open} title={m.nav_account()} maxHeight="88dvh" onclose={() => mobileNav.close()}>
+<BottomSheet {open} title={m.nav_account()} onclose={() => mobileNav.close()}>
   {#snippet footer()}
     <button
       type="button"

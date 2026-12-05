@@ -24,6 +24,8 @@ export interface SwipeOptions {
   onselect: (index: number) => void;
   /** Nom affiché sur la voisine pendant le geste. */
   label?: (index: number) => string;
+  /** Fourni : la voisine est rendue par l'appelant (`null` quand le geste retombe), sans fantôme. */
+  peek?: (side: 1 | -1 | null) => void;
 }
 
 const DURATION = 300;
@@ -54,10 +56,15 @@ export function swipeable(node: HTMLElement, options: SwipeOptions) {
     style.position = '';
     ghost?.remove();
     ghost = null;
+    current.peek?.(null);
   }
 
   function neighbour(side: 1 | -1) {
     const index = current.index + side;
+    if (current.peek) {
+      current.peek(index < 0 || index >= current.count ? null : side);
+      return;
+    }
     if (index < 0 || index >= current.count || !current.label) {
       ghost?.remove();
       ghost = null;

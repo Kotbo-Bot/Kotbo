@@ -227,10 +227,13 @@ const STATIC_SOURCES: GdprSource[] = [
 
   // ── Engagement ─────────────────────────────────────────────────
   { category: 'engagement', key: 'customEventRegistration', label: "Inscriptions à des événements", model: 'customEventRegistration', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { teamMemberIds: { has: discordId } }] }), project: projectListMembership({ teamMemberIds: 'inTeam' }) },
+  { category: 'engagement', key: 'eventAdventOpening', label: "Cases du calendrier de l'avent ouvertes", model: 'eventAdventOpening', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'eventParticipant', label: 'Participations aux événements', model: 'eventParticipant', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'questProgress', label: 'Progression des quêtes', model: 'questProgress', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'memberBirthday', label: 'Anniversaires', model: 'memberBirthday', where: ({ discordId }) => ({ userId: discordId }) },
-  { category: 'engagement', key: 'birthdayReward', label: "Cadeaux d'anniversaire reçus", model: 'birthdayReward', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'engagement', key: 'birthdayCelebration', label: 'Anniversaires fêtés', model: 'birthdayCelebration', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'engagement', key: 'birthdayAnnouncement', label: "Annonces d'anniversaire", model: 'birthdayAnnouncement', where: ({ discordId }) => ({ userIds: { has: discordId } }), project: projectListMembership({ userIds: 'celebrated' }) },
+  { category: 'engagement', key: 'birthdayGift', label: "Cadeaux d'anniversaire offerts ou reçus", model: 'birthdayGift', where: ({ discordId }) => ({ OR: [{ giverId: discordId }, { recipientId: discordId }] }) },
   { category: 'engagement', key: 'birthdayWish', label: 'Vœux d\'anniversaire', model: 'birthdayWish', where: ({ discordId }) => ({ wisherId: discordId }) },
   { category: 'engagement', key: 'memberInvite', label: 'Invitations (membre)', model: 'memberInvite', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { inviterId: discordId }] }) },
   { category: 'engagement', key: 'guildInvite', label: 'Invitations créées', model: 'guildInvite', where: ({ discordId }) => ({ inviterId: discordId }) },

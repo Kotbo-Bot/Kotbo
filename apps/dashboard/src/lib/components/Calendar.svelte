@@ -1,8 +1,8 @@
 <script lang="ts" module>
-  import { EVENT_TYPE_COLOR } from '@kotbo/ui';
+  import { EVENT_TYPE_COLOR as UI_EVENT_TYPE_COLOR } from '@kotbo/ui';
   // shortcut: couleur des rappels perso posée ici tant que @kotbo/ui publié ne l'a pas ; à retirer après le bump.
-  EVENT_TYPE_COLOR.reminder ??= '#7c3aed';
-  export { EVENT_TYPE_COLOR };
+  UI_EVENT_TYPE_COLOR.reminder ??= '#7c3aed';
+  export const EVENT_TYPE_COLOR = UI_EVENT_TYPE_COLOR;
   export { CALENDAR_VIEWS, PHONE_VIEWS } from '@kotbo/ui';
   export type CalendarView = import('@kotbo/ui').CalendarView;
   export type PlanningPerson = {

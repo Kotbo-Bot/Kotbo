@@ -187,7 +187,7 @@ export async function flushModuleUsage(): Promise<void> {
 
 export function ensureModuleUsageFlusher(): void {
   if (timer) return;
-  timer = setInterval(() => void flushModuleUsage(), FLUSH_INTERVAL_MS);
+  timer = setInterval(() => setTimeout(() => void flushModuleUsage(), 30_000), FLUSH_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
   process.on('beforeExit', () => void flushModuleUsage());
 }

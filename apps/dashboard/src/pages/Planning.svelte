@@ -3447,6 +3447,7 @@
   onClose={() => (quickAnchor = null)}
   label={m.planning_new_event()}
   width={400}
+  swallowOutside
 >
   <form class="p-4 space-y-3" onsubmit={handleCreateItem}>
     <FilterPills

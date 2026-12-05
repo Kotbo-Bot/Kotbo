@@ -9,11 +9,13 @@
    * courbe, période précédente en pointillé, sections en cartes.
    */
   import Papicon from '../Papicon.svelte';
-  import DetailSheet from '../DetailSheet.svelte';
+  import FicheShell from '../fiche/FicheShell.svelte';
+  import FicheNav from '../fiche/FicheNav.svelte';
+  import FicheCard, { type FicheFact, type FichePicture } from '../fiche/FicheCard.svelte';
+  import FicheChart from '../fiche/FicheChart.svelte';
+  import { flatTabs, groupTabs } from '../../fiche/groups';
   import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
-  import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
-  import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
-  import { fmtMinutes, fmtNumber, shortDate, SERIES } from '../analytics/analyticsFormat';
+  import { fmtMinutes, fmtNumber, SERIES } from '../analytics/analyticsFormat';
   import { relativeDelta } from '../analytics/analyticsFilters.svelte';
   import { memberAvatarSrc } from '../../discordMedia';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
@@ -108,7 +110,7 @@
   let error = $state('');
   let days = $state<'7' | '30' | '90'>('30');
   let activeTab = $state<ChannelTab>('resume');
-  let activeMetric = $state<MetricKey>('messages');
+  let activeMetric = $state('messages');
 
   const isOpen = $derived(channelDetailsModal.open);
   const channelId = $derived(channelDetailsModal.channelId);
@@ -189,14 +191,31 @@
   };
   const healthStyle = $derived(HEALTH_STYLES[details?.health?.status ?? 'UNKNOWN'] ?? HEALTH_STYLES.UNKNOWN);
 
-  const tabs = $derived([
-    { id: 'resume', label: m.chd_tab_summary(), icon: 'Grid' },
-    { id: 'activite', label: m.chd_tab_activity(), icon: 'ChartLineUp' },
-    { id: 'membres', label: m.chd_tab_people(), icon: 'Users' },
-    { id: 'contenu', label: m.chd_tab_content(), icon: 'FileText' },
-    { id: 'moderation', label: m.chd_tab_moderation(), icon: 'Gavel' },
-    { id: 'config', label: m.chd_tab_config(), icon: 'Settings' },
-  ]);
+  const groups = $derived(
+    groupTabs(
+      [
+        { id: 'resume', label: m.chd_tab_summary() },
+        { id: 'activite', label: m.chd_tab_activity() },
+        { id: 'membres', label: m.chd_tab_people() },
+        { id: 'contenu', label: m.chd_tab_content() },
+        { id: 'moderation', label: m.chd_tab_moderation() },
+        { id: 'config', label: m.chd_tab_config() },
+      ],
+      [
+        { id: 'resume', label: m.chd_tab_summary(), tabs: ['resume'] },
+        { id: 'activite', label: m.chd_tab_activity(), tabs: ['activite', 'membres', 'contenu'] },
+        { id: 'moderation', label: m.chd_tab_moderation(), tabs: ['moderation'] },
+        { id: 'config', label: m.chd_tab_config(), tabs: ['config'] },
+      ],
+    ),
+  );
+  const sections = $derived(flatTabs(groups));
+  const swipe = $derived({
+    index: sections.findIndex((t) => t.id === activeTab),
+    count: details && !error ? sections.length : 1,
+    onselect: (i: number) => (activeTab = sections[i]!.id as ChannelTab),
+    label: (i: number) => sections[i]?.label ?? '',
+  });
 
   const periodOptions: FilterOption<'7' | '30' | '90'>[] = $derived([
     { value: '7', label: m.chd_days_7() },
@@ -207,7 +226,6 @@
   // ── Courbes : la période et celle d'avant, jour pour jour ──
   const daily = $derived<DayRow[]>(details?.activity?.daily ?? []);
   const previousDaily = $derived<DayRow[]>(details?.activity?.previousDaily ?? []);
-  const labels = $derived(daily.map((d) => shortDate(d.dateKey)));
 
   const METRICS: Array<{ id: MetricKey; label: () => string; color: string; format: (v: number) => string; average?: boolean }> = [
     { id: 'messages', label: () => m.chd_metric_messages(), color: SERIES[0]!, format: fmtNumber },
@@ -232,8 +250,9 @@
       prevDaily: prev,
     };
   }));
-  const metricTabs: MetricTab[] = $derived(metrics.map(({ id, label, value, delta, spark, color }) => ({ id, label, value, delta, spark, color })));
-  const selected = $derived(metrics.find((metric) => metric.id === activeMetric) ?? metrics[0]);
+  const chartMetrics = $derived(metrics.map(({ id, label, value, delta, spark, color, format, daily, prevDaily, average }) => ({
+    id, label, value, delta, spark, color, format, values: daily, previousValues: prevDaily, aggregate: average ? ('avg' as const) : ('sum' as const),
+  })));
   const hasActivity = $derived(daily.some((d) => d.messages > 0 || d.voiceMinutes > 0));
 
   const heatmapMax = $derived.by(() => {
@@ -247,6 +266,32 @@
     m.chd_day_mon(), m.chd_day_tue(), m.chd_day_wed(),
     m.chd_day_thu(), m.chd_day_fri(), m.chd_day_sat(), m.chd_day_sun(),
   ]);
+
+  const title = $derived(`#${displayName}`);
+  const subtitle = $derived(details?.channel?.categoryName ? m.chd_subtitle_with_category({ category: details.channel.categoryName }) : m.chd_subtitle());
+
+  const pictures: FichePicture[] = $derived(
+    (details?.contributors.items ?? []).slice(0, 4).map((person) => ({
+      src: memberAvatarSrc(person.avatarUrl, person.userTag, person.userId),
+      alt: person.userTag,
+      onclick: memberCaseModal.canOpen ? () => openMember(person.userId, person.userTag) : undefined,
+    })),
+  );
+
+  const identityFacts: FicheFact[] = $derived.by(() => {
+    if (!details) return [];
+    const channel = details.channel;
+    const share = details.activity.share;
+    return [
+      { label: m.chd_meta_category(), value: channel?.categoryName ?? '–' },
+      { label: m.chd_meta_created(), value: formatDate(channel?.createdAt) },
+      { label: m.chd_meta_slowmode(), value: channel?.rateLimitPerUser ? m.chd_seconds({ value: channel.rateLimitPerUser }) : m.chd_none() },
+      { label: m.chd_meta_visibility(), value: channel?.isPrivate ? m.chd_private() : m.chd_public(), tone: channel?.isPrivate ? 'text-warning' : '' },
+      { label: m.chd_kpi_share(), value: share.rank ? `${share.messagesPct} % · ${m.chd_kpi_rank({ rank: share.rank, total: share.channelCount })}` : `${share.messagesPct} %` },
+      { label: m.chd_meta_threads(), value: String(details.content.threads.length), onclick: () => (activeTab = 'contenu') },
+      { label: m.chd_meta_pinned(), value: String(details.content.pinned.length), onclick: () => (activeTab = 'contenu') },
+    ];
+  });
 
   function heatCellStyle(value: number) {
     // `--primary-color` et non `--color-primary` : color-mix a besoin d'une
@@ -294,27 +339,28 @@
   </ul>
 {/snippet}
 
-<DetailSheet
-  open={isOpen}
-  onClose={closeModal}
-  icon={typeIcon}
-  title={`#${displayName}`}
-  subtitle={details?.channel?.categoryName ? m.chd_subtitle_with_category({ category: details.channel.categoryName }) : m.chd_subtitle()}
-  tabs={details && !error ? tabs : []}
-  active={activeTab}
-  onchange={(id) => (activeTab = id as ChannelTab)}
->
-  {#snippet badges()}
-    {#if details}
-      <span class="badge {healthStyle.badge}">{healthStyle.label()}</span>
-      {#if details.channel?.isPrivate}<span class="badge badge-warning"><Papicon icon="lock" size={11} />{m.chd_private()}</span>{/if}
-    {/if}
+{#snippet badges()}
+  {#if details}
+    <span class="badge {healthStyle.badge}">{healthStyle.label()}</span>
+    {#if details.channel?.isPrivate}<span class="badge badge-warning"><Papicon icon="lock" size={11} />{m.chd_private()}</span>{/if}
+  {/if}
+{/snippet}
+
+<FicheShell open={isOpen} onClose={closeModal} {title} {subtitle} sectionKey={activeTab} pages={sections.map((t) => t.id)} {swipe}>
+  {#snippet avatar()}
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-surface-container"><Papicon icon={typeIcon} size={20} /></span>
   {/snippet}
-  {#snippet actions()}
+  {#snippet rail()}
+    <FicheCard {title} {subtitle} {pictures} {badges} facts={identityFacts} />
+  {/snippet}
+  {#snippet nav()}
+    {#if details && !error}<FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id as ChannelTab)} label={m.chd_subtitle()} />{/if}
+  {/snippet}
+  {#snippet tools()}
     <FilterPills label={m.chd_trend_title()} options={periodOptions} value={days} onchange={(value) => (days = value)} />
-    <Button size="sm" variant="ghost" icon="x" aria-label={m.chd_close()} onclick={closeModal} />
   {/snippet}
 
+  {#snippet children(tab: string)}
   {#if loading && !details}
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]" aria-busy="true">
       <div class="space-y-4">
@@ -332,7 +378,7 @@
       {/if}
 
       <!-- ══════════════ RÉSUMÉ ══════════════ -->
-      {#if activeTab === 'resume'}
+      {#if tab === 'resume'}
         <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div class="min-w-0 space-y-4">
             <SectionCard title={m.chd_trend_title()} description={m.chd_trend_subtitle({ days: details.period })}>
@@ -341,18 +387,8 @@
                   <span class="badge badge-warning">{m.chd_peak({ date: formatDate(details.activity.totals.peakDateKey), count: details.activity.totals.peakMessages })}</span>
                 {/if}
               {/snippet}
-              {#if hasActivity && selected}
-                <div class="space-y-3">
-                  <MetricTabs metrics={metricTabs} active={selected.id} onchange={(id) => (activeMetric = id as MetricKey)} compare label={m.chd_trend_title()} />
-                  <TimeSeriesChart
-                    {labels}
-                    mode="line"
-                    main={{ label: selected.label, color: selected.color, values: selected.daily }}
-                    previous={selected.prevDaily.length ? { label: m.anx_trend_previous(), values: selected.prevDaily } : null}
-                    format={selected.format}
-                    height={220}
-                  />
-                </div>
+              {#if hasActivity}
+                <FicheChart metrics={chartMetrics} dates={daily.map((d) => d.dateKey)} bind:active={activeMetric} />
               {:else}
                 {@render empty(m.chd_no_data())}
               {/if}
@@ -407,43 +443,15 @@
               {/if}
             </SectionCard>
 
-            <SectionCard title={m.chd_quick_meta()}>
-              {@render facts([
-                { label: m.chd_meta_category(), value: details.channel?.categoryName ?? '–' },
-                { label: m.chd_meta_created(), value: formatDate(details.channel?.createdAt) },
-                { label: m.chd_meta_slowmode(), value: details.channel?.rateLimitPerUser ? m.chd_seconds({ value: details.channel.rateLimitPerUser }) : m.chd_none() },
-                { label: m.chd_meta_visibility(), value: details.channel?.isPrivate ? m.chd_private() : m.chd_public(), tone: details.channel?.isPrivate ? 'text-warning' : '' },
-                { label: m.chd_meta_threads(), value: String(details.content.threads.length) },
-                { label: m.chd_meta_pinned(), value: String(details.content.pinned.length) },
-              ])}
-            </SectionCard>
+            
           </div>
         </div>
 
       <!-- ══════════════ ACTIVITÉ ══════════════ -->
-      {:else if activeTab === 'activite'}
+      {:else if tab === 'activite'}
         {#if hasActivity}
           <div class="grid gap-4 lg:grid-cols-3">
-            {#each metrics as metric (metric.id)}
-              <SectionCard title={metric.label} description={m.chd_trend_subtitle({ days: details.period })}>
-                {#snippet actions()}
-                  <span class="text-right">
-                    <span class="block text-lg font-semibold tabular-nums text-on-surface">{metric.value}</span>
-                    {#if metric.delta !== null && metric.delta !== undefined}
-                      <span class="block text-xs {metric.delta >= 0 ? 'text-success' : 'text-error'}">{metric.delta >= 0 ? '+' : ''}{Math.round(metric.delta)} %</span>
-                    {/if}
-                  </span>
-                {/snippet}
-                <TimeSeriesChart
-                  {labels}
-                  mode="line"
-                  main={{ label: metric.label, color: metric.color, values: metric.daily }}
-                  previous={metric.prevDaily.length ? { label: m.anx_trend_previous(), values: metric.prevDaily } : null}
-                  format={metric.format}
-                  height={180}
-                />
-              </SectionCard>
-            {/each}
+            <FicheChart metrics={chartMetrics} dates={daily.map((d) => d.dateKey)} bind:active={activeMetric} />
           </div>
         {/if}
 
@@ -506,7 +514,7 @@
         </SectionCard>
 
       <!-- ══════════════ MEMBRES ══════════════ -->
-      {:else if activeTab === 'membres'}
+      {:else if tab === 'membres'}
         <SectionCard title={m.chd_top_contributors()} description={memberCaseModal.canOpen ? m.chd_click_to_open_member() : undefined} flush>
           {#snippet actions()}
             <span class="badge badge-neutral">{m.chd_logged_messages({ count: details.contributors.total })}</span>
@@ -519,7 +527,7 @@
         </SectionCard>
 
       <!-- ══════════════ CONTENU ══════════════ -->
-      {:else if activeTab === 'contenu'}
+      {:else if tab === 'contenu'}
         <section class="section-card p-5">
           <dl class="sheet-kpis" style="--kpis: 3">
             <div><dt><Papicon icon="paperclip" size={13} />{m.chd_counter_attachments()}</dt><dd>{fmtNumber(details.content.counters.attachments)}</dd></div>
@@ -634,7 +642,7 @@
         {/if}
 
       <!-- ══════════════ MODÉRATION ══════════════ -->
-      {:else if activeTab === 'moderation'}
+      {:else if tab === 'moderation'}
         {#if !details.moderation.available}
           <SectionCard>{@render empty(m.chd_logging_required())}</SectionCard>
         {:else}
@@ -730,7 +738,7 @@
         {/if}
 
       <!-- ══════════════ CONFIG ══════════════ -->
-      {:else if activeTab === 'config'}
+      {:else if tab === 'config'}
         <div class="grid gap-4 md:grid-cols-2">
           <SectionCard title={m.chd_config_title()}>
             {@render facts([
@@ -797,7 +805,8 @@
       {/if}
     </div>
   {/if}
-</DetailSheet>
+  {/snippet}
+</FicheShell>
 
 <style>
   :global(.arcscord-discord-ui.chd-discord-message) {

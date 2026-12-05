@@ -7,6 +7,7 @@
   import { m } from '../../i18n';
   import { trackPointer } from '../../planning/drag.svelte';
   import { dismisses } from '../../planning/mobile';
+  import { magnet, sheetStyle, type Detent } from '../../fiche/sheet';
   import Papicon from '../Papicon.svelte';
 
   type Props = {
@@ -14,8 +15,8 @@
     title: string;
     /** Rendered under the title in smaller, quieter type. */
     subtitle?: string;
-    /** Fraction of the viewport the sheet may occupy. */
-    maxHeight?: string;
+    /** Cran à l'ouverture : « half » pour les listes courtes. */
+    start?: 'full' | 'half';
     onclose: () => void;
     header?: Snippet;
     children: Snippet;
@@ -26,7 +27,7 @@
     open,
     title,
     subtitle,
-    maxHeight = '88dvh',
+    start = 'full',
     onclose,
     header,
     children,
@@ -36,9 +37,15 @@
   let body = $state<HTMLElement | null>(null);
   let dragOffset = $state(0);
   let dragging = $state(false);
+  let detent = $state<Detent>('full');
+  let dragHeight = $state<number | null>(null);
 
   $effect(() => {
-    if (open) dragOffset = 0;
+    if (open) {
+      detent = start;
+      dragHeight = null;
+      dragOffset = 0;
+    }
   });
 
   /** Tirer vers le bas depuis n'importe où ferme la feuille, tant que rien sous le doigt n'est déjà défilé. */
@@ -46,7 +53,7 @@
     let start: { x: number; y: number; time: number } | null = null;
     const free = (target: EventTarget | null) => {
       let node = target as HTMLElement | null;
-      if (node?.closest('input, textarea, select, [contenteditable="true"]')) return false;
+      if (node?.closest('input, textarea, select, [contenteditable="true"], [data-grab]')) return false;
       for (; node && node !== panel; node = node.parentElement) if (node.scrollTop > 0) return false;
       return true;
     };
@@ -113,6 +120,12 @@
       },
     };
   }
+
+  const gesture = {
+    detent: () => detent,
+    drag: (height: number | null) => (dragHeight = height),
+    release: (next: Detent) => (next === 'closed' ? onclose() : (detent = next)),
+  };
 </script>
 
 {#if open}
@@ -126,41 +139,46 @@
     <button
       type="button"
       class="sheet__scrim"
-      style:opacity={dragging ? Math.max(0.15, 1 - dragOffset / 320) : undefined}
+      class:sheet__scrim--light={detent === 'half'}
       aria-label={m.common_close()}
       onclick={onclose}
     ></button>
 
+    <!-- Un champ saisi à mi-hauteur finirait sous le clavier : la feuille remonte. -->
     <div
+      use:magnet={gesture}
       use:dialogFocus={{ onEscape: onclose }}
       class="sheet__panel"
       class:sheet__panel--dragging={dragging}
+      style={sheetStyle(detent, dragHeight)}
       style:transform={dragOffset > 0 ? `translate3d(0, ${dragOffset}px, 0)` : undefined}
-      style:--sheet-max-height={maxHeight}
       role="dialog"
       aria-modal="true"
       aria-label={title}
       tabindex="-1"
       use:dragToDismiss
+      onfocusin={(event) => { if ((event.target as HTMLElement).matches('input, textarea')) detent = 'full'; }}
     >
-      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head" data-grab>
+        <button type="button" class="sheet__grabber" aria-label={m.fiche_resize()} onclick={() => (detent = detent === 'full' ? 'half' : 'full')}></button>
 
-      <header class="sheet__header">
-        <div class="sheet__heading">
-          <h2 class="sheet__title">{title}</h2>
-          {#if subtitle}
-            <p class="sheet__subtitle">{subtitle}</p>
+        <header class="sheet__header">
+          <div class="sheet__heading">
+            <h2 class="sheet__title">{title}</h2>
+            {#if subtitle}
+              <p class="sheet__subtitle">{subtitle}</p>
+            {/if}
+          </div>
+
+          {#if header}
+            {@render header()}
           {/if}
-        </div>
 
-        {#if header}
-          {@render header()}
-        {/if}
-
-        <button type="button" class="sheet__close" onclick={onclose} aria-label={m.common_close()}>
-          <Papicon icon="x" size={18} />
-        </button>
-      </header>
+          <button type="button" class="sheet__close" onclick={onclose} aria-label={m.common_close()}>
+            <Papicon icon="x" size={18} />
+          </button>
+        </header>
+      </div>
 
       <div bind:this={body} class="sheet__body">
         {@render children()}
@@ -188,9 +206,14 @@
   .sheet__scrim {
     position: absolute;
     border: 0;
-    background: rgb(0 0 0 / 0.45);
+    background: rgb(0 0 0 / 0.55);
     inset: 0;
     animation: sheet-scrim-in 180ms ease-out;
+    transition: background-color 250ms ease;
+  }
+
+  .sheet__scrim--light {
+    background: rgb(0 0 0 / 0.35);
   }
 
   .sheet__panel {
@@ -198,33 +221,54 @@
     display: flex;
     width: 100%;
     max-width: 34rem;
-    max-height: var(--sheet-max-height, 88dvh);
     flex-direction: column;
     border: 1px solid var(--outline-variant);
     border-bottom: 0;
-    border-radius: 1.5rem 1.5rem 0 0;
+    overflow: hidden;
+    border-radius: 1.625rem 1.625rem 0 0;
     background: var(--surface-container-lowest);
     box-shadow: 0 -18px 60px rgb(0 0 0 / 0.32);
-    animation: sheet-panel-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: sheet-panel-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
     padding-bottom: env(safe-area-inset-bottom);
+    transition:
+      height 340ms cubic-bezier(0.32, 1.15, 0.5, 1),
+      transform 340ms cubic-bezier(0.32, 1.15, 0.5, 1);
   }
 
   .sheet__panel:focus-visible {
     outline: none;
   }
 
-  /* No transition while the finger is down, so the panel tracks it exactly. */
-  .sheet__panel:not(.sheet__panel--dragging) {
-    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  .sheet__panel.sheet__panel--dragging {
+    transition: none;
+  }
+
+  /* La tête se saisit : le navigateur ne doit ni la faire défiler ni la surligner. */
+  .sheet__head {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   .sheet__grabber {
-    width: 2.25rem;
-    height: 0.25rem;
-    margin: 0.5rem auto 0;
-    flex: none;
+    width: 6rem;
+    height: 1.25rem;
+    align-self: center;
+  }
+
+  .sheet__grabber::after {
+    display: block;
+    width: 2.5rem;
+    height: 0.3125rem;
+    margin: 0 auto;
+    content: '';
     border-radius: 999px;
-    background: var(--outline-variant);
+    background: var(--outline);
   }
 
   .sheet__header {
@@ -232,7 +276,7 @@
     align-items: center;
     gap: 0.5rem;
     /* Le titre s'aligne sur le contenu des lignes (16px de marge + 12px). */
-    padding: 0.5rem 0.5rem 0.75rem 1.75rem;
+    padding: 0 0.5rem 0.75rem 1.75rem;
   }
 
   .sheet__heading {
@@ -280,7 +324,7 @@
   .sheet__body {
     min-height: 0;
     flex: 1 1 auto;
-    padding: 0 1rem;
+    padding: 0 1rem env(safe-area-inset-bottom);
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;

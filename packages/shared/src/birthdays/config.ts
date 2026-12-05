@@ -36,6 +36,10 @@ export interface BirthdaySettings {
   imageUrl: string | null;
   /** Bouton « Souhaiter un bon anniversaire » sous l'annonce. */
   wishButton: boolean;
+  /** Message privé au membre le jour J. */
+  dmEnabled: boolean;
+  /** Texte du message privé, avec les placeholders habituels. Vide : le texte par défaut. */
+  dmMessage: string | null;
   /** Salon du staff prévenu la veille. */
   reminderChannelId: string | null;
   /** Salon du calendrier du mois, limité aux membres qui l'ont accepté. */
@@ -61,6 +65,8 @@ export const DEFAULT_BIRTHDAY_SETTINGS: BirthdaySettings = {
   embedColor: null,
   imageUrl: null,
   wishButton: true,
+  dmEnabled: false,
+  dmMessage: null,
   reminderChannelId: null,
   calendarChannelId: null,
   giftCoins: 0,
@@ -172,6 +178,8 @@ const READERS: Readers = {
   embedColor: readColor,
   imageUrl: readImageUrl,
   wishButton: readToggle,
+  dmEnabled: readToggle,
+  dmMessage: readMessage,
   reminderChannelId: readId,
   calendarChannelId: readId,
   giftCoins: (value) => readInt(value, 0, BIRTHDAY_GIFT_MAX, 'BAD_GIFT'),
