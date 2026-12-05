@@ -5,6 +5,8 @@
   import { dialogFocus } from '../../actions/dialogFocus';
   import { prefersReducedMotion } from '../../stores/media.svelte';
   import { m } from '../../i18n';
+  import { trackPointer } from '../../planning/drag.svelte';
+  import { dismisses } from '../../planning/mobile';
   import Papicon from '../Papicon.svelte';
 
   type Props = {
@@ -31,64 +33,85 @@
     footer,
   }: Props = $props();
 
-  /** Past this many pixels of downward drag, releasing dismisses the sheet. */
-  const DISMISS_DISTANCE = 110;
-  /** A fast flick dismisses even when the drag was short. */
-  const DISMISS_VELOCITY = 0.6;
-
   let body = $state<HTMLElement | null>(null);
   let dragOffset = $state(0);
   let dragging = $state(false);
-
-  let pointerId: number | null = null;
-  let startY = 0;
-  let startTime = 0;
 
   $effect(() => {
     if (open) dragOffset = 0;
   });
 
-  function onPointerDown(event: PointerEvent) {
-    if (event.pointerType === 'mouse') return;
-    // Dragging from inside the scrollable area is only a dismissal when the
-    // content is already at the top; otherwise the gesture belongs to the list.
-    const fromBody = body?.contains(event.target as Node) ?? false;
-    if (fromBody && (body?.scrollTop ?? 0) > 0) return;
+  /** Tirer vers le bas depuis n'importe où ferme la feuille, tant que rien sous le doigt n'est déjà défilé. */
+  function dragToDismiss(panel: HTMLElement) {
+    let start: { x: number; y: number; time: number } | null = null;
+    const free = (target: EventTarget | null) => {
+      let node = target as HTMLElement | null;
+      if (node?.closest('input, textarea, select, [contenteditable="true"]')) return false;
+      for (; node && node !== panel; node = node.parentElement) if (node.scrollTop > 0) return false;
+      return true;
+    };
+    const release = (elapsed: number) => {
+      dragging = false;
+      if (dismisses(dragOffset, elapsed)) onclose();
+      else dragOffset = 0;
+    };
 
-    pointerId = event.pointerId;
-    startY = event.clientY;
-    startTime = event.timeStamp;
-    dragging = true;
-  }
-
-  function onPointerMove(event: PointerEvent) {
-    if (!dragging || event.pointerId !== pointerId) return;
-
-    const delta = event.clientY - startY;
-    if (delta <= 0) {
-      dragOffset = 0;
-      return;
+    function touchstart(e: TouchEvent) {
+      const t = e.touches[0];
+      start = e.touches.length === 1 && free(e.target) ? { x: t.clientX, y: t.clientY, time: e.timeStamp } : null;
+    }
+    // Non passif : sans preventDefault au premier mouvement, le navigateur garde le geste pour son défilement.
+    function touchmove(e: TouchEvent) {
+      if (!start) return;
+      const dx = e.touches[0].clientX - start.x;
+      const dy = e.touches[0].clientY - start.y;
+      if (!dragging && (dy <= 0 || Math.abs(dx) > dy)) {
+        if (Math.hypot(dx, dy) > 6) start = null;
+        return;
+      }
+      dragging = true;
+      if (e.cancelable) e.preventDefault();
+      dragOffset = Math.max(0, dy);
+    }
+    function touchend(e: TouchEvent) {
+      if (start && dragging) release(e.timeStamp - start.time);
+      start = null;
+    }
+    // À la souris, tirer fait aussi défiler le contenu.
+    function mousedown(e: PointerEvent) {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !free(e.target)) return;
+      const y = e.clientY;
+      trackPointer(
+        e,
+        {
+          move: (move) => {
+            const dy = move.clientY - y;
+            dragging = dy > 0;
+            dragOffset = Math.max(0, dy);
+            if (body) body.scrollTop = -dy;
+          },
+          end: (up, moved) => {
+            if (moved) release(up ? up.timeStamp - e.timeStamp : Infinity);
+          },
+        },
+        7,
+      );
     }
 
-    // Claim the gesture only once it is clearly a downward drag.
-    if (delta > 6 && event.cancelable) event.preventDefault();
-    dragOffset = delta;
-  }
-
-  function onPointerUp(event: PointerEvent) {
-    if (!dragging || event.pointerId !== pointerId) return;
-
-    const elapsed = Math.max(event.timeStamp - startTime, 1);
-    const velocity = dragOffset / elapsed;
-
-    dragging = false;
-    pointerId = null;
-
-    if (dragOffset > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY) {
-      onclose();
-    } else {
-      dragOffset = 0;
-    }
+    panel.addEventListener('touchstart', touchstart, { passive: true });
+    panel.addEventListener('touchmove', touchmove, { passive: false });
+    panel.addEventListener('touchend', touchend);
+    panel.addEventListener('touchcancel', touchend);
+    panel.addEventListener('pointerdown', mousedown);
+    return {
+      destroy() {
+        panel.removeEventListener('touchstart', touchstart);
+        panel.removeEventListener('touchmove', touchmove);
+        panel.removeEventListener('touchend', touchend);
+        panel.removeEventListener('touchcancel', touchend);
+        panel.removeEventListener('pointerdown', mousedown);
+      },
+    };
   }
 </script>
 
@@ -118,10 +141,7 @@
       aria-modal="true"
       aria-label={title}
       tabindex="-1"
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerUp}
+      use:dragToDismiss
     >
       <div class="sheet__grabber" aria-hidden="true"></div>
 
@@ -185,7 +205,6 @@
     border-radius: 1.5rem 1.5rem 0 0;
     background: var(--surface-container-lowest);
     box-shadow: 0 -18px 60px rgb(0 0 0 / 0.32);
-    touch-action: none;
     animation: sheet-panel-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
     padding-bottom: env(safe-area-inset-bottom);
   }
@@ -264,7 +283,6 @@
     padding: 0 1rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    /* Vertical panning belongs to this list, not to the dismissal gesture. */
     touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
   }
