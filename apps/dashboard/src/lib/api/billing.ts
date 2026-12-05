@@ -150,3 +150,19 @@ export async function openBillingPortal(guildId = authStore.selectedGuildId ?? u
   });
   return result?.url ?? null;
 }
+
+export type PaymentAlert =
+  | {
+      kind: 'payment_failed';
+      reason: 'insufficient_funds' | 'expired_card' | 'authentication' | 'declined';
+      graceEndsAt: string | null;
+      suspended: boolean;
+      payUrl: string | null;
+    }
+  | { kind: 'card_expiring' | 'card_expired'; brand: string; last4: string; expMonth: number; expYear: number };
+
+export async function fetchPaymentAlert(
+  guildId = authStore.selectedGuildId ?? undefined,
+): Promise<{ alert: PaymentAlert | null; canManage: boolean } | null> {
+  return dashboardRequest('/billing/alert', { method: 'GET', guildId, silent: true, errorContext: 'API Error (Payment alert):' });
+}

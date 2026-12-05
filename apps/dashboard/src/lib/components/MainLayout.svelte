@@ -13,6 +13,7 @@
   import MobileTabEditor from './mobile/MobileTabEditor.svelte';
   import DemoBanner from './DemoBanner.svelte';
   import DemoTour from './DemoTour.svelte';
+  import PaymentAlertBanner from './PaymentAlertBanner.svelte';
   import { DEMO_MODE } from '../demo/mode';
 
   import { onMount, untrack } from 'svelte';
@@ -192,6 +193,7 @@
       class="app-main w-full focus:outline-none {fullBleed ? 'app-main--bleed' : 'px-8 py-6 pb-20 max-w-[clamp(1400px,90%,2200px)] mx-auto'}"
     >
       <DemoBanner />
+      <PaymentAlertBanner />
       {#if !$isPhone && !fullBleed}
         <Breadcrumbs />
       {/if}
