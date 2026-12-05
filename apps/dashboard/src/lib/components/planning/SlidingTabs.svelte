@@ -10,7 +10,8 @@
     stretch = false,
     stacked = false,
   }: {
-    options: ReadonlyArray<{ value: T; label: string; icon?: string; sub?: string; title?: string }>;
+    /** `now` colore le choix (aujourd'hui), `dot` signale qu'il contient quelque chose. */
+    options: ReadonlyArray<{ value: T; label: string; icon?: string; sub?: string; title?: string; now?: boolean; dot?: boolean }>;
     value: T;
     onchange: (value: T) => void;
     label: string;
@@ -55,12 +56,14 @@
       tabindex={index === Math.max(0, selected) ? 0 : -1}
       title={option.title}
       class="segmented__option"
+      class:now={option.now}
       style="grid-column: {index + 1}"
       onclick={() => onchange(option.value)}
     >
       {#if option.icon}<Papicon icon={option.icon} size={13} />{/if}
       <span class="text">{option.label}</span>
       {#if option.sub}<span class="sub">{option.sub}</span>{/if}
+      {#if option.dot !== undefined}<span class="dot" class:dot--on={option.dot} aria-hidden="true"></span>{/if}
     </button>
   {/each}
 </div>
@@ -117,6 +120,26 @@
     font-size: 0.6875rem;
     font-weight: 500;
     color: var(--on-surface-variant);
+  }
+  .now .sub,
+  .now .dot--on {
+    color: var(--primary-color);
+  }
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+  }
+  .dot--on {
+    background: currentColor;
+  }
+  /* Six ou sept colonnes sur téléphone : les marges internes mangeraient les libellés. */
+  @media (max-width: 767px) {
+    .sliding--stacked button.segmented__option[aria-checked] {
+      padding-inline: 0.0625rem;
+      font-size: 0.6rem;
+      letter-spacing: -0.015em;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .thumb {

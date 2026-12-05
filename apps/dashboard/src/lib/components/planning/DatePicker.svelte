@@ -265,6 +265,21 @@
   @keyframes pop {
     from { opacity: 0; transform: scale(0.96) translateY(-4px); }
   }
+  /* Dans une feuille sur téléphone : toute la largeur, cibles de 44 px. */
+  @media (max-width: 767px) {
+    .picker {
+      width: 100%;
+      padding: 0;
+    }
+    .title,
+    .cell {
+      min-height: 2.75rem;
+    }
+    .picker .nav {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .zoom,
     .cell::before {
