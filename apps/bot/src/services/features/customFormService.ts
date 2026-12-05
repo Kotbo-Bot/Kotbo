@@ -96,6 +96,7 @@ export async function getCustomForms(guildId: string, includeStructure = false) 
         isRecruitment: true,
         requiresDiscordAuth: true,
         hierarchyId: true,
+        recruitmentFlow: true,
         createdAt: true,
         updatedAt: true,
         _count: { select: { submissions: true, events: true } },

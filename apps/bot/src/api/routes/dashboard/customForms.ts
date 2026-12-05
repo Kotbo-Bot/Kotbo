@@ -1,3 +1,4 @@
+import { parseRecruitmentFlow } from '@kotbo/shared';
 import { Hono } from 'hono';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
@@ -43,6 +44,7 @@ interface CustomFormUpdateBody {
   maxSubmissionsPerUser?: number | null;
   maxAcceptedCandidatures?: number | null;
   acceptedCapMode?: string;
+  recruitmentFlow?: unknown;
 }
 
 /** Plafond de fermeture automatique : vide ou 0 = aucun, sinon un entier de 1 à 10 000. */
@@ -188,6 +190,9 @@ export function createCustomFormsRouter(client: Client) {
             : undefined,
           customCss: body.customCss !== undefined ? sanitizeCustomCss(body.customCss) : undefined,
           hierarchyId: body.hierarchyId !== undefined ? body.hierarchyId : undefined,
+          recruitmentFlow: body.recruitmentFlow !== undefined
+            ? ((parseRecruitmentFlow(body.recruitmentFlow) ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue)
+            : undefined,
         },
       });
 
