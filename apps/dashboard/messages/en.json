@@ -21233,5 +21233,7 @@
   "rf_grade_auto": "Lowest in the team",
   "rf_testing": "Trial period (days)",
   "rf_testing_auto": "Auto",
-  "fiche_resize": "Expand or shrink the panel"
+  "fiche_resize": "Expand or shrink the panel",
+  "fiche_voice_share": "Voice share",
+  "fiche_top_channel": "Busiest channel"
 }
