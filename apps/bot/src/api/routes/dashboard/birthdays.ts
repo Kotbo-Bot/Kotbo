@@ -26,8 +26,8 @@ import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { checkRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import {
   buildAnnouncement,
+  checkBirthdayPatch,
   countBirthdays,
-  findGiftItem,
   listGiftItems,
   getBirthdayConfig,
   getBirthdayStats,
@@ -64,8 +64,6 @@ const SETTINGS_ERRORS: Record<BirthdaySettingsError, string> = {
   BAD_GIFT: `Le cadeau doit être compris entre 0 et ${BIRTHDAY_GIFT_MAX}`,
   BAD_ITEM: 'L\'objet offert est invalide',
 };
-
-const CHANNEL_FIELDS = ['channelId', 'reminderChannelId', 'calendarChannelId'] as const;
 
 const PANEL_TEXT_MAX = 1000;
 
@@ -150,21 +148,8 @@ export function createBirthdaysRouter(client: Client) {
       if ('error' in parsed) return send(c, { error: SETTINGS_ERRORS[parsed.error] }, 400);
 
       const { patch } = parsed;
-      const guild = client.guilds.cache.get(guildId);
-      if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) {
-        return send(c, { error: 'Ce rôle n\'existe pas sur le serveur' }, 400);
-      }
-      const giftRole = patch.giftRoleId ? guild?.roles.cache.get(patch.giftRoleId) : undefined;
-      // Un rôle offert reste acquis : jamais un rôle que le bot ne donnerait pas de lui-même.
-      if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) {
-        return send(c, { error: 'Le bot ne peut pas offrir ce rôle' }, 400);
-      }
-      if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) {
-        return send(c, { error: 'Cet objet n\'existe pas sur le serveur' }, 400);
-      }
-      if (guild && CHANNEL_FIELDS.some((field) => patch[field] && !guild.channels.cache.has(patch[field]!))) {
-        return send(c, { error: 'Ce salon n\'existe pas sur le serveur' }, 400);
-      }
+      const refusal = await checkBirthdayPatch(client, guildId, patch);
+      if (refusal) return send(c, { error: refusal }, 400);
 
       const config = await updateBirthdayConfig(client, guildId, patch);
       await pushAudit(guildId, {

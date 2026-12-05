@@ -16,6 +16,7 @@ import {
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
+  UserSelectMenuBuilder,
   type ButtonInteraction,
   type MessageCreateOptions,
   type ModalSubmitInteraction,
@@ -44,7 +45,11 @@ export const BIRTHDAY_MODAL_ID = 'bday:modal';
 export const BIRTHDAY_GIFT_MODAL_PREFIX = 'bday:giftform:';
 
 const RECIPIENT_FIELD = 'recipient';
+const RECIPIENT_USER_FIELD = 'recipient_user';
 const AMOUNT_FIELD = 'amount';
+
+/** Choix au plus dans un menu Discord. */
+const MENU_OPTIONS_MAX = 25;
 
 const DAY_FIELD = 'day';
 const MONTH_FIELD = 'month';
@@ -129,13 +134,18 @@ export async function handleBirthdayGiftButton(interaction: ButtonInteraction): 
     .setCustomId(`${BIRTHDAY_GIFT_MODAL_PREFIX}${interaction.message.id}`)
     .setTitle(m.bday_gift_button({}, o));
 
-  if (found.recipients.length > 1) {
-    // shortcut: 25 choix au plus dans un menu Discord, au-delà passer à un sélecteur de membre.
-    const options = found.recipients.slice(0, 25).map((userId) => ({
+  const label = new LabelBuilder().setLabel(m.bday_gift_recipient({}, o));
+  if (found.recipients.length > MENU_OPTIONS_MAX) {
+    // Trop de membres fêtés pour un menu : sélecteur de membre, choix revérifié à l'envoi.
+    modal.addLabelComponents(label.setUserSelectMenuComponent(
+      new UserSelectMenuBuilder().setCustomId(RECIPIENT_USER_FIELD).setRequired(true).setMinValues(1).setMaxValues(1),
+    ));
+  } else if (found.recipients.length > 1) {
+    const options = found.recipients.map((userId) => ({
       label: (interaction.guild?.members.cache.get(userId)?.displayName ?? userId).slice(0, 100),
       value: userId,
     }));
-    modal.addLabelComponents(new LabelBuilder().setLabel(m.bday_gift_recipient({}, o)).setStringSelectMenuComponent(
+    modal.addLabelComponents(label.setStringSelectMenuComponent(
       new StringSelectMenuBuilder().setCustomId(RECIPIENT_FIELD).setRequired(true).setMinValues(1).setMaxValues(1).addOptions(options),
     ));
   }
@@ -160,9 +170,12 @@ export async function handleBirthdayGiftSubmit(interaction: ModalSubmitInteracti
   }
 
   // Le menu n'existe que s'il y avait un choix ; sa valeur est revérifiée contre l'annonce.
-  const chosen = interaction.fields.fields.has(RECIPIENT_FIELD)
-    ? interaction.fields.getStringSelectValues(RECIPIENT_FIELD)[0]
-    : found.recipients[0];
+  const { fields } = interaction;
+  const chosen = fields.fields.has(RECIPIENT_FIELD)
+    ? fields.getStringSelectValues(RECIPIENT_FIELD)[0]
+    : fields.fields.has(RECIPIENT_USER_FIELD)
+      ? fields.getSelectedUsers(RECIPIENT_USER_FIELD)?.first()?.id
+      : found.recipients[0];
   const raw = interaction.fields.getTextInputValue(AMOUNT_FIELD).trim();
   const amount = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
   if (!chosen || !found.recipients.includes(chosen) || amount <= 0) {
@@ -219,8 +232,8 @@ export async function handleBirthdayPanelButton(interaction: ButtonInteraction):
       default: current?.month === index + 1,
     })));
 
-  // Oui proposé par défaut à une première inscription ; un membre qui revient retrouve son choix.
-  const visible = current?.showInCalendar ?? true;
+  // Non par défaut, comme la commande : l'accord se donne, il ne se présume pas.
+  const visible = current?.showInCalendar ?? false;
   const calendar = new StringSelectMenuBuilder()
     .setCustomId(CALENDAR_FIELD)
     .setRequired(true)

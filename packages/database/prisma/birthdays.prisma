@@ -65,8 +65,8 @@ model MemberBirthday {
   day   Int
   month Int
 
-  /// Dernière année où l'anniversaire a été fêté. Garde le balayage d'une
-  /// double fête, et survit à un changement de date : la fête reste annuelle.
+  /// Dernière année fêtée, recopiée de `BirthdayCelebration` pour que le
+  /// balayage écarte en base les dates déjà fêtées. La trace fait foi.
   lastCelebratedYear Int?
 
   /// Le membre accepte d'apparaître dans le calendrier du serveur et sur son
@@ -112,9 +112,10 @@ model BirthdayWish {
   @@map("birthday_wishes")
 }
 
-/// Année où les cadeaux ont été versés. Séparée de la date, que le membre peut
-/// effacer puis ressaisir : sans cette trace, il les toucherait à nouveau.
-model BirthdayReward {
+/// Année où le membre a été fêté, cadeaux compris. Séparée de la date, que le
+/// membre peut déplacer, effacer puis ressaisir : la fête reste annuelle.
+/// Ne garde ni le jour ni le mois.
+model BirthdayCelebration {
   guildId String
   userId  String
   year    Int
@@ -124,5 +125,5 @@ model BirthdayReward {
   createdAt DateTime @default(now())
 
   @@id([guildId, userId, year])
-  @@map("birthday_rewards")
+  @@map("birthday_celebrations")
 }
