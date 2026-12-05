@@ -864,7 +864,7 @@
   </div>
   </div>
 
-  <BottomSheet open={viewPickerOpen && phone.current} title={section.label} onclose={() => (viewPickerOpen = false)}>
+  <BottomSheet start="half" open={viewPickerOpen && phone.current} title={section.label} onclose={() => (viewPickerOpen = false)}>
     <div class="pb-4">
       <ListGroup>
         {#each openTabs as tab (tab.id)}

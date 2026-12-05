@@ -10,7 +10,7 @@
   import { scrollLock } from '../../scrollLock';
   import { dialogFocus } from '../../actions/dialogFocus';
   import { swipeable, type SwipeOptions } from '../analytics/swipe';
-  import { nextDetent, sheetClaims, type Detent } from '../../fiche/sheet';
+  import { magnet, sheetStyle, type Detent } from '../../fiche/sheet';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
 
@@ -71,107 +71,21 @@
     body?.scrollTo({ top: 0 });
   });
 
-  const sizes = () => ({ full: window.innerHeight - 40, half: Math.round(window.innerHeight * 0.58) });
-
-  function release(height: number, velocity: number) {
-    const { full, half } = sizes();
-    const next = nextDetent(height, velocity, full, half);
-    dragHeight = null;
+  function release(next: Detent) {
     if (next === 'closed') onClose();
     else detent = next;
   }
 
-  /** La feuille suit le doigt (ou la souris) puis s'aimante au cran le plus proche. */
-  function magnet(node: HTMLElement) {
-    let start: { x: number; y: number; base: number; handle: boolean; scrolled: boolean; claimed: boolean; last: number; at: number; v: number } | null = null;
+  const gesture = { detent: () => detent, drag: (height: number | null) => (dragHeight = height), release };
 
-    function begin(x: number, y: number, target: EventTarget | null, time: number) {
-      const el = target as HTMLElement;
-      if (el.closest('input, textarea, select, [contenteditable="true"], [data-no-swipe]')) return;
-      let scrolled = false;
-      for (let up: HTMLElement | null = el; up && up !== node; up = up.parentElement) if (up.scrollTop > 0) scrolled = true;
-      start = { x, y, base: node.getBoundingClientRect().height, handle: !!el.closest('[data-grab]'), scrolled, claimed: false, last: y, at: time, v: 0 };
-    }
-
-    function follow(x: number, y: number, time: number, event: Event) {
-      if (!start) return;
-      const dx = x - start.x;
-      const dy = y - start.y;
-      if (!start.claimed) {
-        if (Math.hypot(dx, dy) < 6) return;
-        if (!sheetClaims(detent, dx, dy, start.handle, start.scrolled)) {
-          start = null;
-          return;
-        }
-        start.claimed = true;
-      }
-      if (event.cancelable) event.preventDefault();
-      start.v = (y - start.last) / Math.max(1, time - start.at);
-      start.last = y;
-      start.at = time;
-      const { full } = sizes();
-      const height = start.base - dy;
-      dragHeight = height > full ? full + (height - full) / 5 : Math.max(0, height);
-    }
-
-    function end(time: number) {
-      if (start?.claimed && dragHeight !== null) release(dragHeight, time - start.at > 90 ? 0 : start.v);
-      start = null;
-    }
-
-    const touchstart = (e: TouchEvent) => (e.touches.length === 1 ? begin(e.touches[0]!.clientX, e.touches[0]!.clientY, e.target, e.timeStamp) : (start = null));
-    // Non passif : sans preventDefault au premier mouvement, le navigateur garde le geste pour son défilement.
-    const touchmove = (e: TouchEvent) => follow(e.touches[0]!.clientX, e.touches[0]!.clientY, e.timeStamp, e);
-    const touchend = (e: TouchEvent) => end(e.timeStamp);
-
-    function mousedown(e: PointerEvent) {
-      if (e.pointerType !== 'mouse' || e.button !== 0 || !(e.target as HTMLElement).closest('[data-grab]')) return;
-      begin(e.clientX, e.clientY, e.target, e.timeStamp);
-      const move = (ev: PointerEvent) => follow(ev.clientX, ev.clientY, ev.timeStamp, ev);
-      const up = (ev: PointerEvent) => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-        // Le clic qui suit un tiré ne doit rien activer.
-        if (start?.claimed) node.addEventListener('click', swallow, { capture: true, once: true });
-        end(ev.timeStamp);
-        setTimeout(() => node.removeEventListener('click', swallow, { capture: true }));
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
-    }
-    const swallow = (e: Event) => {
-      e.preventDefault();
-      e.stopPropagation();
-    };
-
-    node.addEventListener('touchstart', touchstart, { passive: true });
-    node.addEventListener('touchmove', touchmove, { passive: false });
-    node.addEventListener('touchend', touchend);
-    node.addEventListener('touchcancel', touchend);
-    node.addEventListener('pointerdown', mousedown);
-    return {
-      destroy() {
-        node.removeEventListener('touchstart', touchstart);
-        node.removeEventListener('touchmove', touchmove);
-        node.removeEventListener('touchend', touchend);
-        node.removeEventListener('touchcancel', touchend);
-        node.removeEventListener('pointerdown', mousedown);
-      },
-    };
-  }
-
-  const style = $derived.by(() => {
-    if (dragHeight === null) return detent === 'half' ? 'height: 58dvh' : 'height: calc(100dvh - 2.5rem)';
-    const half = Math.round(window.innerHeight * 0.58);
-    return `height: ${Math.max(dragHeight, half)}px; transform: translateY(${Math.max(0, half - dragHeight)}px); transition: none`;
-  });
+  const style = $derived(sheetStyle(detent, dragHeight));
 </script>
 
 {#if phone.current}
   {#if open}
     <div use:portal use:scrollLock class="fiche-sheet" class:fiche-sheet--above={aboveCase} role="presentation">
       <button type="button" class="fiche-sheet__scrim" class:fiche-sheet__scrim--light={detent === 'half'} aria-label={m.common_close()} onclick={() => onClose()}></button>
-      <div bind:this={panel} use:magnet use:dialogFocus={{ onEscape: () => onClose() }} class="fiche-sheet__panel" {style} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
+      <div bind:this={panel} use:magnet={gesture} use:dialogFocus={{ onEscape: () => onClose() }} class="fiche-sheet__panel" {style} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
         <div class="fiche-sheet__head" data-grab>
           <button type="button" class="fiche-sheet__grabber" aria-label={m.fiche_resize()} onclick={() => (detent = detent === 'full' ? 'half' : 'full')}></button>
           <div class="fiche-sheet__title">

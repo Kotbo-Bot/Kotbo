@@ -1302,7 +1302,10 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
     border-radius: 1rem;
   }
 
-  .section-card__header {
+  /* L'en-tete de @kotbo/ui a des styles scopes : le selecteur avec l'element
+     les depasse en specificite. */
+  .section-card__header,
+  section.section-card > .kotbo-section-card__header {
     /* stretch, not the inherited center/start: once the header stacks, the
        title block and the action row should both span the full width. */
     align-items: stretch;
@@ -1311,7 +1314,8 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
     padding: 1rem 1rem 0.25rem;
   }
 
-  .section-card__actions {
+  .section-card__actions,
+  section.section-card > header > .kotbo-section-card__actions {
     width: 100%;
     flex-wrap: wrap;
     justify-content: flex-start;
@@ -1321,6 +1325,7 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
      icone (le menu "...") garde sa taille, sinon son ratio carre le faisait
      grandir jusqu'a la largeur de l'ecran. */
   .section-card__actions > :where(button, a):not(.btn-icon),
+  .kotbo-section-card__actions > :where(button, a):not(.btn-icon),
   .module-page__actions > :where(button, a):not(.btn-icon) {
     min-height: 2.75rem;
     flex: 1 1 auto;
@@ -1639,17 +1644,6 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
   .command-palette__panel [class*="max-h-"],
   .server-switcher-modal__panel [class*="max-h-"] {
     max-height: 58dvh;
-  }
-
-  .notification-panel {
-    position: fixed;
-    top: calc(var(--mobile-topbar-height) + env(safe-area-inset-top) + 0.5rem);
-    right: max(0.75rem, env(safe-area-inset-right));
-    left: max(0.75rem, env(safe-area-inset-left));
-    width: auto;
-    max-height: min(68dvh, 34rem);
-    border-radius: 1rem;
-    box-shadow: 0 24px 70px rgb(0 0 0 / 0.28);
   }
 
   /* ── Floating furniture sits above the tab bar ── */

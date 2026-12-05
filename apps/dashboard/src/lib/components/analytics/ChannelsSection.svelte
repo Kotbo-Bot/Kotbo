@@ -110,7 +110,7 @@
         </Button>
       {/snippet}
       <div class="overflow-x-auto">
-        <table class="tree-table">
+        <table class="tree-table" data-mobile-table="own">
           <thead>
             <tr>
               <th scope="col">{m.anx_col_channel()}</th>
@@ -146,11 +146,11 @@
                     {/if}
                   </span>
                 </th>
-                <td>{fmtNumber(cat.messages)}</td>
-                <td>{cat.voiceMinutes > 0 ? fmtMinutes(cat.voiceMinutes) : '–'}</td>
-                <td>{fmtNumber(cat.authors)}</td>
-                <td>{share(cat)}</td>
-                {#if filters.compare}<td class={catTrend.cls}>{catTrend.text}</td>{/if}
+                <td data-label={m.anx_col_messages()}>{fmtNumber(cat.messages)}</td>
+                <td data-label={m.anx_col_voice()}>{cat.voiceMinutes > 0 ? fmtMinutes(cat.voiceMinutes) : '–'}</td>
+                <td data-label={m.anx_col_authors()}>{fmtNumber(cat.authors)}</td>
+                <td data-label={m.anx_col_share()}>{share(cat)}</td>
+                {#if filters.compare}<td data-label={m.anx_col_trend()} class={catTrend.cls}>{catTrend.text}</td>{/if}
               </tr>
               {#if open}
                 {#each cat.channels as channel (channel.id)}
@@ -171,11 +171,11 @@
                         {#if quiet}<span class="quiet-tag">{quiet}</span>{/if}
                       </span>
                     </th>
-                    <td>{voice ? '–' : fmtNumber(channel.messages)}</td>
-                    <td>{channel.voiceMinutes > 0 ? fmtMinutes(channel.voiceMinutes) : '–'}</td>
-                    <td>{voice ? '–' : fmtNumber(channel.authors)}</td>
-                    <td>{share(channel, voice)}</td>
-                    {#if filters.compare}<td class={chTrend.cls}>{chTrend.text}</td>{/if}
+                    <td data-label={m.anx_col_messages()}>{voice ? '–' : fmtNumber(channel.messages)}</td>
+                    <td data-label={m.anx_col_voice()}>{channel.voiceMinutes > 0 ? fmtMinutes(channel.voiceMinutes) : '–'}</td>
+                    <td data-label={m.anx_col_authors()}>{voice ? '–' : fmtNumber(channel.authors)}</td>
+                    <td data-label={m.anx_col_share()}>{share(channel, voice)}</td>
+                    {#if filters.compare}<td data-label={m.anx_col_trend()} class={chTrend.cls}>{chTrend.text}</td>{/if}
                   </tr>
                 {/each}
               {/if}
@@ -280,5 +280,72 @@
     font-size: 0.6875rem;
     font-weight: 500;
     color: var(--color-warning);
+  }
+
+  /* Téléphone : le nom sur sa ligne, les chiffres en colonnes dessous. */
+  @media (max-width: 767px) {
+    .tree-table,
+    .tree-table tbody {
+      display: block;
+      min-width: 0;
+    }
+
+    .tree-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .tree-table tr {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 0.5rem;
+      padding: 0.625rem 0.75rem;
+      border-bottom: 1px solid var(--color-outline-variant);
+    }
+
+    .tree-table tbody th,
+    .tree-table tbody td {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      text-align: left;
+      white-space: normal;
+    }
+
+    .tree-table tbody th {
+      flex: 0 0 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .tree-table tbody td {
+      flex: 1 1 0;
+      margin-top: 0.25rem;
+      font-size: 0.8125rem;
+    }
+
+    .tree-table tbody td::before {
+      content: attr(data-label);
+      display: block;
+      font-size: 0.6875rem;
+      font-weight: 500;
+      color: var(--color-on-surface-variant);
+    }
+
+    .tree-table__category {
+      background: var(--color-surface-container-low);
+    }
+
+    .tree-toggle {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+
+    .tree-link {
+      min-height: 2.75rem;
+    }
   }
 </style>

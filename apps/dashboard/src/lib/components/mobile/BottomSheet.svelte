@@ -5,6 +5,7 @@
   import { dialogFocus } from '../../actions/dialogFocus';
   import { prefersReducedMotion } from '../../stores/media.svelte';
   import { m } from '../../i18n';
+  import { magnet, sheetStyle, type Detent } from '../../fiche/sheet';
   import Papicon from '../Papicon.svelte';
 
   type Props = {
@@ -12,8 +13,8 @@
     title: string;
     /** Rendered under the title in smaller, quieter type. */
     subtitle?: string;
-    /** Fraction of the viewport the sheet may occupy. */
-    maxHeight?: string;
+    /** Cran à l'ouverture : « half » pour les listes courtes. */
+    start?: 'full' | 'half';
     onclose: () => void;
     header?: Snippet;
     children: Snippet;
@@ -24,72 +25,28 @@
     open,
     title,
     subtitle,
-    maxHeight = '88dvh',
+    start = 'full',
     onclose,
     header,
     children,
     footer,
   }: Props = $props();
 
-  /** Past this many pixels of downward drag, releasing dismisses the sheet. */
-  const DISMISS_DISTANCE = 110;
-  /** A fast flick dismisses even when the drag was short. */
-  const DISMISS_VELOCITY = 0.6;
-
-  let body = $state<HTMLElement | null>(null);
-  let dragOffset = $state(0);
-  let dragging = $state(false);
-
-  let pointerId: number | null = null;
-  let startY = 0;
-  let startTime = 0;
+  let detent = $state<Detent>('full');
+  let dragHeight = $state<number | null>(null);
 
   $effect(() => {
-    if (open) dragOffset = 0;
+    if (open) {
+      detent = start;
+      dragHeight = null;
+    }
   });
 
-  function onPointerDown(event: PointerEvent) {
-    if (event.pointerType === 'mouse') return;
-    // Dragging from inside the scrollable area is only a dismissal when the
-    // content is already at the top; otherwise the gesture belongs to the list.
-    const fromBody = body?.contains(event.target as Node) ?? false;
-    if (fromBody && (body?.scrollTop ?? 0) > 0) return;
-
-    pointerId = event.pointerId;
-    startY = event.clientY;
-    startTime = event.timeStamp;
-    dragging = true;
-  }
-
-  function onPointerMove(event: PointerEvent) {
-    if (!dragging || event.pointerId !== pointerId) return;
-
-    const delta = event.clientY - startY;
-    if (delta <= 0) {
-      dragOffset = 0;
-      return;
-    }
-
-    // Claim the gesture only once it is clearly a downward drag.
-    if (delta > 6 && event.cancelable) event.preventDefault();
-    dragOffset = delta;
-  }
-
-  function onPointerUp(event: PointerEvent) {
-    if (!dragging || event.pointerId !== pointerId) return;
-
-    const elapsed = Math.max(event.timeStamp - startTime, 1);
-    const velocity = dragOffset / elapsed;
-
-    dragging = false;
-    pointerId = null;
-
-    if (dragOffset > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY) {
-      onclose();
-    } else {
-      dragOffset = 0;
-    }
-  }
+  const gesture = {
+    detent: () => detent,
+    drag: (height: number | null) => (dragHeight = height),
+    release: (next: Detent) => (next === 'closed' ? onclose() : (detent = next)),
+  };
 </script>
 
 {#if open}
@@ -103,46 +60,45 @@
     <button
       type="button"
       class="sheet__scrim"
-      style:opacity={dragging ? Math.max(0.15, 1 - dragOffset / 320) : undefined}
+      class:sheet__scrim--light={detent === 'half'}
       aria-label={m.common_close()}
       onclick={onclose}
     ></button>
 
+    <!-- Un champ saisi à mi-hauteur finirait sous le clavier : la feuille remonte. -->
     <div
+      use:magnet={gesture}
       use:dialogFocus={{ onEscape: onclose }}
       class="sheet__panel"
-      class:sheet__panel--dragging={dragging}
-      style:transform={dragOffset > 0 ? `translate3d(0, ${dragOffset}px, 0)` : undefined}
-      style:--sheet-max-height={maxHeight}
+      style={sheetStyle(detent, dragHeight)}
       role="dialog"
       aria-modal="true"
       aria-label={title}
       tabindex="-1"
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerUp}
+      onfocusin={(event) => { if ((event.target as HTMLElement).matches('input, textarea')) detent = 'full'; }}
     >
-      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head" data-grab>
+        <button type="button" class="sheet__grabber" aria-label={m.fiche_resize()} onclick={() => (detent = detent === 'full' ? 'half' : 'full')}></button>
 
-      <header class="sheet__header">
-        <div class="sheet__heading">
-          <h2 class="sheet__title">{title}</h2>
-          {#if subtitle}
-            <p class="sheet__subtitle">{subtitle}</p>
+        <header class="sheet__header">
+          <div class="sheet__heading">
+            <h2 class="sheet__title">{title}</h2>
+            {#if subtitle}
+              <p class="sheet__subtitle">{subtitle}</p>
+            {/if}
+          </div>
+
+          {#if header}
+            {@render header()}
           {/if}
-        </div>
 
-        {#if header}
-          {@render header()}
-        {/if}
+          <button type="button" class="sheet__close" onclick={onclose} aria-label={m.common_close()}>
+            <Papicon icon="x" size={18} />
+          </button>
+        </header>
+      </div>
 
-        <button type="button" class="sheet__close" onclick={onclose} aria-label={m.common_close()}>
-          <Papicon icon="x" size={18} />
-        </button>
-      </header>
-
-      <div bind:this={body} class="sheet__body">
+      <div class="sheet__body">
         {@render children()}
       </div>
 
@@ -168,9 +124,14 @@
   .sheet__scrim {
     position: absolute;
     border: 0;
-    background: rgb(0 0 0 / 0.45);
+    background: rgb(0 0 0 / 0.55);
     inset: 0;
     animation: sheet-scrim-in 180ms ease-out;
+    transition: background-color 250ms ease;
+  }
+
+  .sheet__scrim--light {
+    background: rgb(0 0 0 / 0.35);
   }
 
   .sheet__panel {
@@ -178,34 +139,49 @@
     display: flex;
     width: 100%;
     max-width: 34rem;
-    max-height: var(--sheet-max-height, 88dvh);
     flex-direction: column;
     border: 1px solid var(--outline-variant);
     border-bottom: 0;
-    border-radius: 1.5rem 1.5rem 0 0;
+    overflow: hidden;
+    border-radius: 1.625rem 1.625rem 0 0;
     background: var(--surface-container-lowest);
     box-shadow: 0 -18px 60px rgb(0 0 0 / 0.32);
-    touch-action: none;
-    animation: sheet-panel-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
-    padding-bottom: env(safe-area-inset-bottom);
+    animation: sheet-panel-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+      height 340ms cubic-bezier(0.32, 1.15, 0.5, 1),
+      transform 340ms cubic-bezier(0.32, 1.15, 0.5, 1);
   }
 
   .sheet__panel:focus-visible {
     outline: none;
   }
 
-  /* No transition while the finger is down, so the panel tracks it exactly. */
-  .sheet__panel:not(.sheet__panel--dragging) {
-    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* La tête se saisit : le navigateur ne doit ni la faire défiler ni la surligner. */
+  .sheet__head {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   .sheet__grabber {
-    width: 2.25rem;
-    height: 0.25rem;
-    margin: 0.5rem auto 0;
-    flex: none;
+    width: 6rem;
+    height: 1.25rem;
+    align-self: center;
+  }
+
+  .sheet__grabber::after {
+    display: block;
+    width: 2.5rem;
+    height: 0.3125rem;
+    margin: 0 auto;
+    content: '';
     border-radius: 999px;
-    background: var(--outline-variant);
+    background: var(--outline);
   }
 
   .sheet__header {
@@ -213,7 +189,7 @@
     align-items: center;
     gap: 0.5rem;
     /* Le titre s'aligne sur le contenu des lignes (16px de marge + 12px). */
-    padding: 0.5rem 0.5rem 0.75rem 1.75rem;
+    padding: 0 0.5rem 0.75rem 1.75rem;
   }
 
   .sheet__heading {
@@ -261,11 +237,9 @@
   .sheet__body {
     min-height: 0;
     flex: 1 1 auto;
-    padding: 0 1rem;
+    padding: 0 1rem env(safe-area-inset-bottom);
     overflow-y: auto;
     overscroll-behavior: contain;
-    /* Vertical panning belongs to this list, not to the dismissal gesture. */
-    touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
   }
 
