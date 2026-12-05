@@ -181,17 +181,7 @@ export {
   rankCardPreviewRateLimiter,
 } from '../limiters.js';
 
-export const checkRateLimit = (limiterMap: Map<string, number[]>, ip: string, limit: number, windowMs: number): boolean => {
-  const now = Date.now();
-  const timestamps = limiterMap.get(ip) || [];
-  const validTimestamps = timestamps.filter(t => now - t < windowMs);
-  if (validTimestamps.length >= limit) {
-    return false;
-  }
-  validTimestamps.push(now);
-  limiterMap.set(ip, validTimestamps);
-  return true;
-};
+export { checkRateLimit, checkSharedRateLimit } from './rateLimit.js';
 
 export type ModuleStatus = 'active' | 'inactive' | 'error';
 export type { SeverityLevel } from '@kotbo/contracts';

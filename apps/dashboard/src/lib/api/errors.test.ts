@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DashboardApiError, messageForApiCode, messageForNotice, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES } from './errors';
+import { DashboardApiError, messageForApiCode, messageForNotice, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES, usableServerMessage } from './errors';
 import { m } from '../i18n';
 
 /**
@@ -92,6 +92,56 @@ describe('codes d\'erreur de la route des saisons', () => {
   test('un code de saison remplace le texte français du serveur', () => {
     const error = new DashboardApiError({ kind: 'conflict', status: 409, code: 'sea_another_active', serverMessage: 'Une saison est déjà en cours' });
     expect(error.message).toBe(m.api_err_sea_another_active());
+  });
+});
+
+/** Codes de la route des anniversaires (`bday_*`) : même table, mêmes garanties. */
+describe('codes d\'erreur de la route des anniversaires', () => {
+  const birthdaysRoute = readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'api', 'routes', 'dashboard', 'birthdays.ts'), 'utf-8');
+  const emittedBirthday = [...new Set([...birthdaysRoute.matchAll(/'(bday_[a-z_]+)'/g)].map((x) => x[1]))];
+
+  test('la route émet bien des codes', () => {
+    expect(emittedBirthday.length).toBeGreaterThanOrEqual(20);
+  });
+
+  test('chaque code émis est traduit, chaque entrée `bday_` est encore émise', () => {
+    expect(emittedBirthday.filter((code) => !TRANSLATED_API_CODES.includes(code))).toEqual([]);
+    expect(TRANSLATED_API_CODES.filter((code) => code.startsWith('bday_') && !emittedBirthday.includes(code))).toEqual([]);
+  });
+
+  test('un code d\'anniversaire remplace le texte français du serveur, paramètres compris', () => {
+    const error = new DashboardApiError({
+      kind: 'rate_limited',
+      status: 429,
+      code: 'bday_role_cooldown',
+      serverMessage: 'Le rôle a déjà été créé par Ana. Réessayez dans 3 min.',
+      data: { code: 'bday_role_cooldown', params: { by: 'Ana', minutes: 3 } },
+    });
+    expect(error.message).toBe(m.api_err_bday_role_cooldown({ by: 'Ana', minutes: '3' }));
+  });
+});
+
+/** Pannes classées par le bot : chaque code a son texte traduit, sauf `internal_error`. */
+describe('codes de panne communs à toutes les routes', () => {
+  const failureKind = readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'utils', 'failureKind.ts'), 'utf-8');
+  const declared = failureKind.match(/export type FailureCode =([\s\S]*?);/)?.[1] ?? '';
+  const codes = [...declared.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+
+  test('le type des codes est bien lu', () => {
+    expect(codes).toContain('internal_error');
+    expect(codes.length).toBeGreaterThanOrEqual(10);
+  });
+
+  test('chaque code de panne est traduit, sauf `internal_error` qui décrit l\'opération ratée', () => {
+    expect(codes.filter((code) => code !== 'internal_error' && !TRANSLATED_API_CODES.includes(code))).toEqual([]);
+    expect(TRANSLATED_API_CODES).not.toContain('internal_error');
+  });
+
+  test('`internal_error` garde le texte du serveur en français, pas dans une autre langue', () => {
+    expect(usableServerMessage('internal_error', 'fr', 'Erreur lors de la mise à jour')).toBe('Erreur lors de la mise à jour');
+    expect(usableServerMessage('internal_error', 'en', 'Erreur lors de la mise à jour')).toBeUndefined();
+    expect(usableServerMessage('bday_empty', 'en', 'Aucun champ')).toBe('Aucun champ');
+    expect(usableServerMessage(undefined, 'en', '')).toBeUndefined();
   });
 });
 

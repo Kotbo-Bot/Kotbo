@@ -4,8 +4,11 @@
   serveur, ses salons comparés et les membres qui la font vivre.
 -->
 <script lang="ts">
-  import DetailSheet from '../DetailSheet.svelte';
-  import Papicon from '../Papicon.svelte';
+  import FicheShell from '../fiche/FicheShell.svelte';
+  import FicheNav from '../fiche/FicheNav.svelte';
+  import FicheCard, { type FicheFact, type FichePicture } from '../fiche/FicheCard.svelte';
+  import { flatTabs, groupTabs } from '../../fiche/groups';
+  import { memberAvatarSrc } from '../../discordMedia';
   import { Button, Callout, SectionCard } from '../ui';
   import BarList, { type BarListItem } from './BarList.svelte';
   import MetricTabs, { type MetricTab } from './MetricTabs.svelte';
@@ -66,11 +69,27 @@
     onOpenMember?.(id, name);
   }
 
-  const tabs = $derived([
-    { id: 'resume', label: m.chd_tab_summary(), icon: 'Grid' },
-    { id: 'salons', label: m.anx_category_channels_title(), icon: 'Hash' },
-    { id: 'membres', label: m.anx_category_members_title(), icon: 'Users' },
-  ]);
+  const groups = $derived(
+    groupTabs(
+      [
+        { id: 'resume', label: m.chd_tab_summary() },
+        { id: 'salons', label: m.anx_category_channels_title() },
+        { id: 'membres', label: m.anx_category_members_title() },
+      ],
+      [
+        { id: 'resume', label: m.chd_tab_summary(), tabs: ['resume'] },
+        { id: 'salons', label: m.anx_category_channels_title(), tabs: ['salons'] },
+        { id: 'membres', label: m.anx_category_members_title(), tabs: ['membres'] },
+      ],
+    ),
+  );
+  const sections = $derived(flatTabs(groups));
+  const swipe = $derived({
+    index: sections.findIndex((t) => t.id === activeTab),
+    count: sections.length,
+    onselect: (i: number) => (activeTab = sections[i]!.id as Tab),
+    label: (i: number) => sections[i]?.label ?? '',
+  });
 
   const labels = $derived((detail?.series.current ?? []).map((d) => shortDate(d.dateKey)));
 
@@ -138,35 +157,51 @@
       avatarUrl: mb.avatarUrl,
     })),
   );
+
+  const pictures: FichePicture[] = $derived(
+    (detail?.topMembers ?? []).slice(0, 4).map((mb) => ({
+      src: memberAvatarSrc(mb.avatarUrl, mb.name, mb.userId),
+      alt: mb.name ?? mb.userId,
+      onclick: onOpenMember ? () => openMember(mb.userId, mb.name ?? mb.userId) : undefined,
+    })),
+  );
+
+  const facts: FicheFact[] = $derived.by(() => {
+    if (!detail) return [];
+    const top = textChannels[0];
+    return [
+      { label: m.anx_category_share(), value: fmtPct(detail.kpis.messageShare.value) },
+      { label: m.fiche_voice_share(), value: fmtPct(detail.kpis.voiceShare) },
+      { label: m.anx_category_channels_title(), value: fmtNumber(detail.channels.length), onclick: () => (activeTab = 'salons') },
+      ...(top ? [{ label: m.fiche_top_channel(), value: top.label, onclick: () => openChannel(top.id, top.label.replace(/^#/, '')) }] : []),
+    ];
+  });
 </script>
 
 {#snippet members(items: MemberItem[])}
   <BarList {items} empty={m.anx_category_no_members()} onselect={onOpenMember ? (item) => openMember(item.id, item.label) : undefined}>
     {#snippet leading(item)}
-      {#if item.avatarUrl}
-        <img src={item.avatarUrl} alt="" width="28" height="28" class="h-7 w-7 shrink-0 rounded-full" loading="lazy" />
-      {:else}
-        <span class="h-7 w-7 shrink-0 rounded-full bg-surface-container"></span>
-      {/if}
+      <img src={memberAvatarSrc(item.avatarUrl, item.label, item.id)} alt="" width="28" height="28" class="h-7 w-7 shrink-0 rounded-full object-cover" loading="lazy" />
     {/snippet}
   </BarList>
 {/snippet}
 
-<DetailSheet
+<FicheShell
   {open}
   onClose={close}
-  icon="Folder"
   title={detail?.name ?? categoryName}
   subtitle={m.anx_category_subtitle()}
-  tabs={detail ? tabs : []}
-  active={activeTab}
-  onchange={(id) => (activeTab = id as Tab)}
+  sectionKey={activeTab}
+  {swipe}
 >
-  {#snippet badges()}
-    {#if detail}<span class="badge badge-neutral">{m.anx_category_channels_title()} · {detail.channels.length}</span>{/if}
+  {#snippet avatar()}
+    {#if pictures[0]}<img src={pictures[0].src} alt="" class="h-11 w-11 shrink-0 rounded-full" />{/if}
   {/snippet}
-  {#snippet actions()}
-    <Button size="sm" variant="ghost" icon="x" aria-label={m.chd_close()} onclick={close} />
+  {#snippet rail()}
+    <FicheCard title={detail?.name ?? categoryName} subtitle={m.anx_category_subtitle()} {pictures} {facts} />
+  {/snippet}
+  {#snippet nav()}
+    {#if detail}<FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id as Tab)} label={m.anx_category_subtitle()} />{/if}
   {/snippet}
 
   {#if loading && !detail}
@@ -177,7 +212,6 @@
   {:else if error}
     <Callout variant="danger" title={m.an_error_generic()}>{error}</Callout>
   {:else if detail}
-    {@const k = detail.kpis}
     <div class="space-y-4" class:opacity-60={loading}>
       {#if detail.range.days > detail.voiceHistoryDays}
         <Callout variant="info">{m.anx_category_voice_history({ days: String(detail.voiceHistoryDays) })}</Callout>
@@ -204,15 +238,6 @@
           </div>
 
           <div class="space-y-4">
-            <section class="section-card p-5">
-              <dl class="sheet-kpis" style="--kpis: 1">
-                <div>
-                  <dt><Papicon icon="pie-chart" size={13} />{m.anx_category_share()}</dt>
-                  <dd>{fmtPct(k.messageShare.value)}</dd>
-                  <span>{m.anx_category_share_hint({ voice: fmtPct(k.voiceShare) })}</span>
-                </div>
-              </dl>
-            </section>
             <SectionCard title={m.anx_category_channels_title()}>
               {#snippet actions()}
                 <Button size="sm" variant="ghost" iconRight="arrow-right" onclick={() => (activeTab = 'salons')}>{fmtNumber(detail.channels.length)}</Button>
@@ -241,4 +266,4 @@
       {/if}
     </div>
   {/if}
-</DetailSheet>
+</FicheShell>

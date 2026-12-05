@@ -3,7 +3,12 @@
   import MemberTag from './MemberTag.svelte';
   import BoosterBadge from './BoosterBadge.svelte';
   import HintTip from './economy/HintTip.svelte';
-  import { Tabs, Button, Callout, SectionCard, EmptyState, Field } from './ui';
+  import { Button, Callout, SectionCard, EmptyState, Field, FilterPills } from './ui';
+  import FicheShell from './fiche/FicheShell.svelte';
+  import FicheNav from './fiche/FicheNav.svelte';
+  import FicheCard, { type FicheFact, type FichePicture } from './fiche/FicheCard.svelte';
+  import FicheChart from './fiche/FicheChart.svelte';
+  import { flatTabs, groupTabs } from '../fiche/groups';
   import { Markdown, Message } from '@arcscord/discord-ui-svelte';
   import DiscordScope from './discord/DiscordScope.svelte';
   import { mergeEntities, toPreviewMarkdown } from './discord/previewEntities.svelte';
@@ -11,7 +16,6 @@
   import { memberIdentities } from '../stores/memberIdentities.svelte';
   import { memberAvatarSrc } from '../discordMedia';
   import MemberContentPanel from './analytics/MemberContentPanel.svelte';
-  import MetricTabs from './analytics/MetricTabs.svelte';
   import TimeSeriesChart from './analytics/TimeSeriesChart.svelte';
   import { fmtMinutes, fmtNumber, shortDate, SERIES } from './analytics/analyticsFormat';
   import { relativeDelta } from './analytics/analyticsFilters.svelte';
@@ -33,6 +37,8 @@
   import type { MessageLogEntry } from '../api/messageLogs';
   import { toDateTimeLocal, typeLabel as formatTypeLabel } from '../sanctions/formatters';
   import { buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules, buildBrokenRulesPayload } from '../sanctions/reportRules';
+  import SanctionDossier from './sanctions/SanctionDossier.svelte';
+  import SanctionReportView from './sanctions/SanctionReportView.svelte';
   import SelectedRuleChips from './sanctions/SelectedRuleChips.svelte';
   import EvidenceInputList from './sanctions/EvidenceInputList.svelte';
   import ReportRuleSelector from './sanctions/ReportRuleSelector.svelte';
@@ -155,7 +161,7 @@
   /** Les 30 jours d'avant, jour par jour : la courbe les montre en pointilles, comme Analytics. */
   let previousTrend = $state<Array<{ dateKey: string; messages: number; voiceMinutes: number }>>([]);
   let analyticsLoading = $state(false);
-  let trendMetric = $state<'messages' | 'voice'>('messages');
+  let trendMetric = $state('messages');
 
   // --- NOUVEAUX ÉTATS POUR L'ONGLET MESSAGES ---
   let messageQuery = $state('');
@@ -439,40 +445,6 @@
     const memberId = userId;
     
     const reasonText = actionReason.trim() || m.mcm_default_reason();
-    let confirmTitle = '';
-    let confirmDesc = '';
-    let confirmLabel = '';
-    let variant: 'danger' | 'warning' = 'warning';
-    
-    if (action === 'WARN') {
-      confirmTitle = m.mcm_confirm_warn_title({ name: displayName });
-      confirmDesc = m.mcm_confirm_warn_desc({ reason: reasonText });
-      confirmLabel = m.mcm_action_warn();
-    } else if (action === 'TIMEOUT') {
-      confirmTitle = m.mcm_confirm_timeout_title({ name: displayName });
-      confirmDesc = m.mcm_confirm_timeout_desc({ duration: actionDuration, reason: reasonText });
-      confirmLabel = m.mcm_action_exclude();
-    } else if (action === 'KICK') {
-      confirmTitle = m.mcm_confirm_kick_title({ name: displayName });
-      confirmDesc = m.mcm_confirm_kick_desc({ reason: reasonText });
-      confirmLabel = m.mcm_action_kick();
-      variant = 'danger';
-    } else if (action === 'BAN') {
-      confirmTitle = m.mcm_confirm_ban_title({ name: displayName });
-      confirmDesc = m.mcm_confirm_ban_desc({ reason: reasonText });
-      confirmLabel = m.mcm_action_ban();
-      variant = 'danger';
-    }
-    
-    const confirmed = await confirmDialog.ask({
-      title: confirmTitle,
-      description: confirmDesc,
-      confirmLabel,
-      variant
-    });
-    
-    if (!confirmed) return;
-    
     actionBusy = true;
     actionFeedback = '';
     actionIsError = false;
@@ -493,6 +465,7 @@
         if (res.recordFailed) toast.warning(m.mcm_action_record_failed({ action }), 10000);
         else toast.success(m.mcm_action_done({ action }));
         actionReason = '';
+        pendingAction = null;
         await reloadCase(memberId);
       } else {
         throw new Error(res?.error || m.mcm_action_error());
@@ -855,6 +828,103 @@
     if (visibleTabs.length && !visibleTabs.some((tab) => tab.id === activeTab)) activeTab = visibleTabs[0].id as MemberCaseTab;
   });
 
+  const groups = $derived(
+    groupTabs(visibleTabs, [
+      { id: 'summary', label: m.mcm_tab_summary(), tabs: ['resume'] },
+      { id: 'activity', label: m.mcm_tab_activity(), tabs: ['activite', 'analytics', 'messages', 'contenu'] },
+      { id: 'record', label: m.fiche_group_record(), tabs: ['sanctions', 'notes', 'logs', 'wellbeing'] },
+      { id: 'profile', label: m.fiche_group_profile(), tabs: ['identite', 'connexions', 'linked_accounts', 'invites', 'candidatures', 'extra'] },
+    ]),
+  );
+  const sections = $derived(flatTabs(groups));
+  const swipe = $derived({
+    index: sections.findIndex((t) => t.id === activeTab),
+    count: caseData && !loading && !error ? sections.length : 1,
+    onselect: (i: number) => (activeTab = sections[i]!.id as MemberCaseTab),
+    label: (i: number) => sections[i]?.label ?? '',
+  });
+  const hasNotes = $derived(visibleTabs.some((tab) => tab.id === 'notes'));
+
+  const avatarSrc = $derived(memberAvatarSrc(caseData?.profile?.avatarUrl, displayName, userId));
+  const pictures: FichePicture[] = $derived([{ src: avatarSrc, alt: m.mcm_avatar_alt() }]);
+  const handle = $derived(
+    [`@${caseData?.profile?.username || userName}`, getPresenceLabel(caseData?.profile?.presenceStatus), caseData?.profile?.pronouns]
+      .filter(Boolean)
+      .join(' · '),
+  );
+
+  const identityFacts: FicheFact[] = $derived.by(() => {
+    if (!caseData) return [];
+    const invite = caseData.invite;
+    const inviterId = invite?.inviterId;
+    const code = invite?.code;
+    const top = topChannels[0];
+    return [
+      { label: m.mcm_server_presence(), value: getDurationSince(caseData.profile?.guildJoinedAt) },
+      { label: m.mcm_account_age(), value: getDurationSince(caseData.profile?.accountCreatedAt) },
+      { label: m.mcm_last_pass(), value: formatRelative(caseData.profile?.lastSeenAt) },
+      ...(invite?.inviterTag
+        ? [{
+            label: m.mcm_invited_by(),
+            value: invite.inviterTag,
+            image: inviterId ? memberAvatarSrc(memberIdentities.get(inviterId)?.avatarUrl, invite.inviterTag, inviterId) : null,
+            onclick: inviterId ? () => onSelectUser(inviterId) : undefined,
+          }]
+        : []),
+      ...(code ? [{ label: m.mcm_invite_code(), value: code, onclick: () => inviteDetailsModal.show(code) }] : []),
+      ...(top ? [{ label: m.fiche_top_channel(), value: `#${top.channelName}`, onclick: () => channelDetailsModal.show(top.channelId, top.channelName) }] : []),
+    ];
+  });
+
+  const chartMetrics = $derived(memberMetrics.map((metric) => ({ ...metric, values: metric.daily, previousValues: metric.prevDaily })));
+
+  type ModerationAction = 'WARN' | 'TIMEOUT' | 'KICK' | 'BAN';
+  let pendingAction = $state<ModerationAction | null>(null);
+  const actionLabels: Record<ModerationAction, () => string> = {
+    WARN: () => m.mcm_action_warn(),
+    TIMEOUT: () => m.mcm_action_exclude(),
+    KICK: () => m.mcm_action_kick(),
+    BAN: () => m.mcm_action_ban(),
+  };
+  const pendingText = $derived.by(() => {
+    const reason = actionReason.trim() || m.mcm_default_reason();
+    switch (pendingAction) {
+      case 'TIMEOUT': return { title: m.mcm_confirm_timeout_title({ name: displayName }), description: m.mcm_confirm_timeout_desc({ duration: actionDuration, reason }) };
+      case 'KICK': return { title: m.mcm_confirm_kick_title({ name: displayName }), description: m.mcm_confirm_kick_desc({ reason }) };
+      case 'BAN': return { title: m.mcm_confirm_ban_title({ name: displayName }), description: m.mcm_confirm_ban_desc({ reason }) };
+      default: return { title: m.mcm_confirm_warn_title({ name: displayName }), description: m.mcm_confirm_warn_desc({ reason }) };
+    }
+  });
+
+  let noteOpen = $state(false);
+  let noteDraft = $state('');
+
+  function editNote() {
+    noteDraft = moderatorNote;
+    noteFeedback = '';
+    noteOpen = true;
+  }
+
+  async function submitNote() {
+    const previous = moderatorNote;
+    moderatorNote = noteDraft;
+    await handleSaveNote();
+    if (noteFeedback === m.mcm_note_saved()) {
+      noteOpen = false;
+      toast.success(m.mcm_note_saved());
+    } else {
+      moderatorNote = previous;
+    }
+  }
+
+  // Une fenêtre ouverte sur un membre ne doit pas viser le suivant.
+  $effect(() => {
+    void userId;
+    void open;
+    pendingAction = null;
+    noteOpen = false;
+  });
+
   function formatDateTime(value: string | null | undefined) {
     if (!value) return 'Inconnu';
     return new Date(value).toLocaleString(dateLocale());
@@ -923,13 +993,6 @@
   }
 
 
-  function getPresenceColor(status: string | null | undefined) {
-    const s = status?.toLowerCase();
-    if (s === 'online') return 'bg-success';
-    if (s === 'idle') return 'bg-warning';
-    if (s === 'dnd' || s === 'left') return 'bg-error';
-    return 'bg-on-surface-variant/50';
-  }
 
   function getPresenceLabel(status: string | null | undefined) {
     if (!status) return m.mcm_presence_offline();
@@ -1125,35 +1188,7 @@
   </select>
 {/snippet}
 
-<Modal
-  flush
-  open={open && canViewMembers}
-  onClose={onClose}
-  size="screen"
-  showCloseButton={false}
-  ariaLabel={displayName}
->
-  <div class="mc">
-    <!-- ── Identite ───────────────────────────────────────── -->
-    <header class="mc-header">
-      {#if caseData?.profile?.bannerUrl}
-        <div class="mc-banner" style="background-image: url('{caseData.profile.bannerUrl}')" aria-hidden="true"></div>
-      {/if}
-      <div class="mc-identity">
-        <div class="relative shrink-0">
-          <img
-            src={memberAvatarSrc(caseData?.profile?.avatarUrl, displayName, userId)}
-            alt={m.mcm_avatar_alt()}
-            class="h-14 w-14 rounded-xl object-cover bg-surface-container"
-          />
-          <span
-            class="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-surface-container-lowest {getPresenceColor(caseData?.profile?.presenceStatus)}"
-            title={getPresenceLabel(caseData?.profile?.presenceStatus)}
-          ></span>
-        </div>
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="truncate text-xl font-semibold tracking-tight text-on-surface">{displayName}</h2>
+{#snippet identityBadges()}
             {#if caseData?.profile?.staffGrade}
               <span class="badge badge-info"><Papicon icon="star" size={11} />{caseData.profile.staffGrade}</span>
             {/if}
@@ -1189,21 +1224,44 @@
             {#if caseData?.boost?.boostingSince}
               <BoosterBadge since={caseData.boost.boostingSince} size={15} />
             {/if}
-          </div>
-          <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-on-surface-variant">
-            <span>@{caseData?.profile?.username || userName}</span>
-            <span aria-hidden="true">·</span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="h-2 w-2 rounded-full {getPresenceColor(caseData?.profile?.presenceStatus)}"></span>
-              {getPresenceLabel(caseData?.profile?.presenceStatus)}
-            </span>
-            {#if caseData?.profile?.pronouns}
-              <span aria-hidden="true">·</span>
-              <span>{caseData.profile.pronouns}</span>
-            {/if}
-          </p>
+{/snippet}
+
+<FicheShell
+  open={open && canViewMembers}
+  onClose={(event) => onClose(event as MouseEvent)}
+  title={displayName}
+  subtitle={handle}
+  sectionKey={activeTab}
+  {swipe}
+>
+  {#snippet avatar()}
+    <img src={avatarSrc} alt="" class="h-11 w-11 shrink-0 rounded-full object-cover" />
+  {/snippet}
+  {#snippet rail()}
+    <FicheCard banner={caseData?.profile?.bannerUrl} {pictures} title={displayName} subtitle={handle} badges={caseData ? identityBadges : undefined} facts={identityFacts} />
+
+    {#if canModerateMembers && caseData}
+      <section class="section-card space-y-2 p-4" aria-labelledby="mc-actions">
+        <h3 id="mc-actions" class="text-sm font-semibold text-on-surface">{m.mcm_mod_actions()}</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <Button size="sm" icon="alert-triangle" disabled={actionBusy} onclick={() => (pendingAction = 'WARN')}>{m.mcm_action_warn()}</Button>
+          <Button size="sm" icon="clock" disabled={actionBusy} onclick={() => (pendingAction = 'TIMEOUT')}>{m.mcm_action_exclude()}</Button>
+          <Button size="sm" variant="danger" icon="log-out" disabled={actionBusy} onclick={() => (pendingAction = 'KICK')}>{m.mcm_action_kick()}</Button>
+          <Button size="sm" variant="danger" icon="gavel" disabled={actionBusy} onclick={() => (pendingAction = 'BAN')}>{m.mcm_action_ban()}</Button>
         </div>
-        <div class="mc-header-actions">
+        {#if hasNotes}
+          <Button size="sm" variant="primary" fullWidth icon="edit-3" onclick={editNote}>{moderatorNote ? m.fiche_note_edit() : m.fiche_note_add()}</Button>
+        {/if}
+        {#if actionFeedback && !pendingAction}
+          <p class="flex items-center gap-2 text-sm {actionIsError ? 'text-error' : 'text-success'}" aria-live="polite">
+            <Papicon icon={actionIsError ? 'alert-circle' : 'check-circle'} size={14} />{actionFeedback}
+          </p>
+        {/if}
+      </section>
+    {/if}
+
+    {#if userId}
+      <div class="flex flex-wrap items-center gap-2">
           {#if userId && canModerateMembers}
             <Button
               size="sm"
@@ -1216,25 +1274,66 @@
             >{requestVerificationBusy ? m.mcm_sending() : m.mcm_request_verification()}</Button>
             <HintTip text={m.mcm_verif_info()} />
           {/if}
-          {#if showProfileLink && userId}
-            <Button size="sm" variant="ghost" icon="maximize-2" href={`/members/${userId}`}>{m.mcm_open_profile()}</Button>
-          {/if}
-          <Button size="sm" variant="ghost" icon="x" aria-label={m.mcm_close_case()} onclick={onClose} />
-        </div>
+        {#if showProfileLink}
+          <Button size="sm" variant="ghost" icon="maximize-2" href={`/members/${userId}`}>{m.mcm_open_profile()}</Button>
+        {/if}
       </div>
-    </header>
+    {/if}
 
-    <!-- ── Onglets ────────────────────────────────────────── -->
-    <div class="mc-tabs">
-      <Tabs label={m.nav_members()} class="max-w-full" tabs={visibleTabs} active={activeTab} onchange={(id) => (activeTab = id as typeof activeTab)} />
-      {#if authStore.isAdmin && !caseGuildId}
-        <!-- Le réglage vit dans Réglages du serveur ; la fiche garde un raccourci. -->
-        <a class="text-xs text-on-surface-variant underline" href={MEMBER_CASE_LAYOUT_SETTINGS_PATH} onclick={onClose}>{m.mcl_settings_link()}</a>
+    {#if caseData}
+      <section class="section-card p-5" aria-labelledby="mc-risk">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 id="mc-risk" class="text-sm font-semibold text-on-surface">{m.mcm_risk_score()}</h3>
+                <span class="text-xs text-on-surface-variant">{memberSeniority}</span>
+              </div>
+              <div class="mt-3 flex items-baseline gap-2">
+                <span class="text-2xl font-semibold tabular-nums tracking-tight {riskTone === 'success' ? 'text-success' : riskTone === 'warning' ? 'text-warning' : 'text-error'}">{moderationRiskScore}</span>
+                <span class="text-sm text-on-surface-variant">/100</span>
+                <span class="ml-auto badge {riskTone === 'success' ? 'badge-success' : riskTone === 'warning' ? 'badge-warning' : 'badge-danger'}">
+                  {moderationRiskScore < 30 ? m.mcm_risk_low() : moderationRiskScore < 70 ? m.mcm_risk_high() : m.mcm_risk_critical()}
+                </span>
+              </div>
+              <div class="mc-meter mt-2" aria-hidden="true"><span class={riskTone === 'success' ? 'bg-success' : riskTone === 'warning' ? 'bg-warning' : 'bg-error'} style="width: {moderationRiskScore}%"></span></div>
+              <p class="mt-2 text-xs leading-relaxed text-on-surface-variant">{m.mcm_risk_desc()}</p>
+            </section>
+      {#if topChannels.length > 0}
+              <section class="section-card p-5" aria-labelledby="mc-channels">
+                <h3 id="mc-channels" class="text-sm font-semibold text-on-surface">{m.mcm_top_channels()}</h3>
+                <ul class="mt-3 space-y-3">
+                  {#each topChannels as chan, ci (ci)}
+                    {@const pct = Math.round((chan.count / (caseData?.profile?.messageCount || 1)) * 100)}
+                    <li>
+                      <button type="button" class="mc-bar-row" onclick={() => channelDetailsModal.show(chan.channelId, chan.channelName)} title={m.mcm_open_channel_details()}>
+                        <span class="flex items-center justify-between gap-2 text-sm">
+                          <span class="truncate text-on-surface">#{chan.channelName}</span>
+                          <span class="shrink-0 tabular-nums text-xs text-on-surface-variant">{chan.count} · {pct} %</span>
+                        </span>
+                        <span class="mc-bar"><span style="width: {pct}%"></span></span>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
+            {/if}
+    {/if}
+
+    {#if authStore.isAdmin && !caseGuildId}
+      <!-- Le réglage vit dans Réglages du serveur ; la fiche garde un raccourci. -->
+      <a class="text-xs text-on-surface-variant underline" href={MEMBER_CASE_LAYOUT_SETTINGS_PATH} onclick={onClose}>{m.mcl_settings_link()}</a>
+    {/if}
+  {/snippet}
+  {#snippet nav()}
+    <FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id as MemberCaseTab)} label={m.nav_members()} />
+  {/snippet}
+  {#snippet footer()}
+    {#if canModerateMembers && caseData}
+      <Button variant="danger" icon="gavel" onclick={() => (pendingAction = 'WARN')}>{m.fiche_sanction()}</Button>
+      {#if hasNotes}
+        <Button variant="primary" icon="edit-3" onclick={editNote}>{moderatorNote ? m.fiche_note_edit() : m.fiche_note_add()}</Button>
       {/if}
-    </div>
+    {/if}
+  {/snippet}
 
-    <!-- ── Contenu ────────────────────────────────────────── -->
-    <div class="mc-body">
       {#if !userId}
         {@render quietEmpty('user-x', m.mcm_user_not_found(), m.mcm_user_not_found_desc())}
       {:else if loading}
@@ -1253,7 +1352,6 @@
       {:else if !caseData}
         {@render quietEmpty('user-x', m.mcm_no_data(), m.mcm_no_data_desc())}
       {:else}
-        <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div class="min-w-0 space-y-4">
             {#if caseData?.isSuspectedDC}
               <Callout variant="danger" icon="alert-octagon" title={m.mcm_dc_title()}>{m.mcm_dc_desc()}</Callout>
@@ -1304,17 +1402,7 @@
                     <div class="h-[180px] animate-pulse rounded-lg bg-surface-container"></div>
                   </div>
                 {:else if hasTrend && selectedMetric}
-                  <div class="space-y-3">
-                    <MetricTabs metrics={memberMetrics} active={selectedMetric.id} onchange={(id) => (trendMetric = id as 'messages' | 'voice')} compare label={m.mcm_activity_trend()} />
-                    <TimeSeriesChart
-                      labels={trendLabels}
-                      mode="line"
-                      main={{ label: selectedMetric.label, color: selectedMetric.color, values: selectedMetric.daily }}
-                      previous={{ label: m.anx_trend_previous(), values: selectedMetric.prevDaily }}
-                      format={selectedMetric.format}
-                      height={190}
-                    />
-                  </div>
+                  <FicheChart metrics={chartMetrics} labels={trendLabels} bind:active={trendMetric} height={190} />
                 {:else}
                   <p class="py-6 text-center text-sm text-on-surface-variant">{m.mcm_stats_unavailable()} {m.mcm_low_activity()}</p>
                 {/if}
@@ -2151,119 +2239,109 @@
 
             {:else if activeTab === 'notes'}
               <SectionCard title={m.mcm_mod_notes()} description={m.mcm_mod_notes_desc()}>
-                <label for="moderator-note-textarea" class="sr-only">{m.mcm_mod_notes_sr()}</label>
-                <textarea
-                  id="moderator-note-textarea"
-                  class="input min-h-[260px] resize-y"
-                  bind:value={moderatorNote}
-                  readonly={!canModerateMembers}
-                  placeholder={m.mcm_add_note_placeholder()}
-                ></textarea>
-                <div class="mt-4 flex items-center justify-between gap-3">
-                  <span class="text-sm {noteFeedback === m.mcm_note_saved() ? 'text-success' : 'text-error'}" aria-live="polite">{noteFeedback}</span>
+                {#snippet actions()}
                   {#if canModerateMembers}
-                    <Button variant="primary" icon="save" loading={noteBusy} onclick={handleSaveNote}>{noteBusy ? m.mcm_saving() : m.mcm_save()}</Button>
+                    <Button size="sm" variant="primary" icon="edit-3" onclick={editNote}>{moderatorNote ? m.fiche_note_edit() : m.fiche_note_add()}</Button>
                   {/if}
-                </div>
+                {/snippet}
+                {#if moderatorNote}
+                  <p class="whitespace-pre-wrap text-sm leading-relaxed text-on-surface">{moderatorNote}</p>
+                {:else}
+                  <p class="text-sm text-on-surface-variant">{m.fiche_note_empty()}</p>
+                {/if}
               </SectionCard>
             {:else if activeTab === 'wellbeing' && userId}
               <MemberWellbeingPanel {userId} userName={displayName} canWrite={wellbeingCanWrite} />
             {/if}
           </div>
 
-          <!-- ── Colonne de moderation ───────────────────────── -->
-          <aside class="space-y-4 lg:sticky lg:top-20">
-            <section class="section-card p-5" aria-labelledby="mc-risk">
-              <div class="flex items-baseline justify-between gap-2">
-                <h3 id="mc-risk" class="text-sm font-semibold text-on-surface">{m.mcm_risk_score()}</h3>
-                <span class="text-xs text-on-surface-variant">{memberSeniority}</span>
-              </div>
-              <div class="mt-3 flex items-baseline gap-2">
-                <span class="text-2xl font-semibold tabular-nums tracking-tight {riskTone === 'success' ? 'text-success' : riskTone === 'warning' ? 'text-warning' : 'text-error'}">{moderationRiskScore}</span>
-                <span class="text-sm text-on-surface-variant">/100</span>
-                <span class="ml-auto badge {riskTone === 'success' ? 'badge-success' : riskTone === 'warning' ? 'badge-warning' : 'badge-danger'}">
-                  {moderationRiskScore < 30 ? m.mcm_risk_low() : moderationRiskScore < 70 ? m.mcm_risk_high() : m.mcm_risk_critical()}
-                </span>
-              </div>
-              <div class="mc-meter mt-2" aria-hidden="true"><span class={riskTone === 'success' ? 'bg-success' : riskTone === 'warning' ? 'bg-warning' : 'bg-error'} style="width: {moderationRiskScore}%"></span></div>
-              <p class="mt-2 text-xs leading-relaxed text-on-surface-variant">{m.mcm_risk_desc()}</p>
-            </section>
-
-            {#if topChannels.length > 0}
-              <section class="section-card p-5" aria-labelledby="mc-channels">
-                <h3 id="mc-channels" class="text-sm font-semibold text-on-surface">{m.mcm_top_channels()}</h3>
-                <ul class="mt-3 space-y-3">
-                  {#each topChannels as chan, ci (ci)}
-                    {@const pct = Math.round((chan.count / (caseData?.profile?.messageCount || 1)) * 100)}
-                    <li>
-                      <button type="button" class="mc-bar-row" onclick={() => channelDetailsModal.show(chan.channelId, chan.channelName)} title={m.mcm_open_channel_details()}>
-                        <span class="flex items-center justify-between gap-2 text-sm">
-                          <span class="truncate text-on-surface">#{chan.channelName}</span>
-                          <span class="shrink-0 tabular-nums text-xs text-on-surface-variant">{chan.count} · {pct} %</span>
-                        </span>
-                        <span class="mc-bar"><span style="width: {pct}%"></span></span>
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
-              </section>
-            {/if}
-
-            {#if canModerateMembers}
-              <section class="section-card p-5" aria-labelledby="mc-actions">
-                <h3 id="mc-actions" class="text-sm font-semibold text-on-surface">{m.mcm_mod_actions()}</h3>
-                <div class="mt-3 space-y-3">
-                  <Field label={m.mcm_sanction_reason()} id="mod-reason">
-                    {#snippet children(id)}
-                      <textarea {id} class="input resize-none" rows="3" placeholder={m.mcm_reason_placeholder()} bind:value={actionReason}></textarea>
-                    {/snippet}
-                  </Field>
-                  <Field label={m.mcm_duration_timeout()}>
-                    {#snippet children(id)}
-                      <select {id} class="input" bind:value={actionDuration}>
-                        <option value="30m">{m.mcm_duration_30m()}</option>
-                        <option value="1h">{m.mcm_duration_1h()}</option>
-                        <option value="1d">{m.mcm_duration_1d()}</option>
-                        <option value="7d">{m.mcm_duration_7d()}</option>
-                        <option value="28d">{m.mcm_duration_28d()}</option>
-                      </select>
-                    {/snippet}
-                  </Field>
-                  <div class="space-y-2 pt-1">
-                    <Button fullWidth icon="alert-triangle" disabled={actionBusy} onclick={() => executeModerationAction('WARN')}>{m.mcm_action_warn()}</Button>
-                    <Button fullWidth icon="clock" disabled={actionBusy} onclick={() => executeModerationAction('TIMEOUT')}>{m.mcm_action_timeout()}</Button>
-                    <div class="grid grid-cols-2 gap-2">
-                      <Button variant="danger" icon="log-out" disabled={actionBusy} onclick={() => executeModerationAction('KICK')}>{m.mcm_action_kick()}</Button>
-                      <Button variant="danger" icon="gavel" disabled={actionBusy} onclick={() => executeModerationAction('BAN')}>{m.mcm_action_ban()}</Button>
-                    </div>
-                  </div>
-                  {#if actionFeedback}
-                    <p class="flex items-center gap-2 text-sm {actionIsError ? 'text-error' : 'text-success'}">
-                      <Papicon icon={actionIsError ? 'alert-circle' : 'check-circle'} size={14} />{actionFeedback}
-                    </p>
-                  {/if}
-                </div>
-              </section>
-            {/if}
-          </aside>
-        </div>
       {/if}
-    </div>
-  </div>
-</Modal>
+</FicheShell>
 
-<!-- Rapport de sanction : une fenetre du dashboard, au-dessus du dossier. -->
 <Modal
   aboveCase
-  open={!!(viewingReportSanctionId && selectedSanctionForReport)}
-  onClose={() => { viewingReportSanctionId = null; isEditingReport = false; }}
-  size="lg"
-  title={selectedSanctionForReport ? formatTypeLabel(selectedSanctionForReport.type, selectedSanctionForReport.weight) : m.mcm_sanction_report()}
-  subtitle={selectedSanctionForReport ? m.mcm_applied_on({ date: formatDateTime(selectedSanctionForReport.createdAt), moderator: selectedSanctionForReport.moderatorTag }) : ''}
+  open={open && pendingAction !== null}
+  onClose={() => (pendingAction = null)}
+  title={pendingText.title}
 >
-  <div class="space-y-5">
-    {#if selectedReport}
-      {#if isEditingReport}
+  <div class="space-y-4">
+    <FilterPills
+      label={m.mcm_mod_actions()}
+      options={(['WARN', 'TIMEOUT', 'KICK', 'BAN'] as const).map((value) => ({ value, label: actionLabels[value]() }))}
+      value={pendingAction ?? 'WARN'}
+      onchange={(value) => (pendingAction = value)}
+    />
+    <Field label={m.mcm_sanction_reason()} id="mod-reason">
+      {#snippet children(id)}
+        <textarea {id} class="input resize-none" rows="3" placeholder={m.mcm_reason_placeholder()} bind:value={actionReason}></textarea>
+      {/snippet}
+    </Field>
+    {#if pendingAction === 'TIMEOUT'}
+      <Field label={m.mcm_duration_timeout()}>
+        {#snippet children(id)}
+          <select {id} class="input" bind:value={actionDuration}>
+            <option value="30m">{m.mcm_duration_30m()}</option>
+            <option value="1h">{m.mcm_duration_1h()}</option>
+            <option value="1d">{m.mcm_duration_1d()}</option>
+            <option value="7d">{m.mcm_duration_7d()}</option>
+            <option value="28d">{m.mcm_duration_28d()}</option>
+          </select>
+        {/snippet}
+      </Field>
+    {/if}
+    <p class="whitespace-pre-line text-sm text-on-surface-variant">{pendingText.description}</p>
+    {#if actionFeedback && actionIsError}
+      <p class="flex items-center gap-2 text-sm text-error" aria-live="polite"><Papicon icon="alert-circle" size={14} />{actionFeedback}</p>
+    {/if}
+  </div>
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <Button variant="ghost" onclick={() => (pendingAction = null)}>{m.common_cancel()}</Button>
+      {#if pendingAction}
+        <Button variant={pendingAction === 'KICK' || pendingAction === 'BAN' ? 'danger' : 'primary'} loading={actionBusy} onclick={() => executeModerationAction(pendingAction!)}>
+          {actionLabels[pendingAction]()}
+        </Button>
+      {/if}
+    </div>
+  {/snippet}
+</Modal>
+
+<Modal aboveCase open={open && noteOpen} onClose={() => (noteOpen = false)} title={m.mcm_mod_notes()} subtitle={displayName}>
+  <label for="moderator-note-textarea" class="sr-only">{m.mcm_mod_notes_sr()}</label>
+  <textarea id="moderator-note-textarea" class="input min-h-[200px] w-full resize-y" bind:value={noteDraft} placeholder={m.mcm_add_note_placeholder()}></textarea>
+  <p class="mt-2 text-xs text-on-surface-variant">{m.mcm_mod_notes_desc()}</p>
+  {#if noteFeedback && noteFeedback !== m.mcm_note_saved()}
+    <p class="mt-2 text-sm text-error" aria-live="polite">{noteFeedback}</p>
+  {/if}
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <Button variant="ghost" onclick={() => (noteOpen = false)}>{m.common_cancel()}</Button>
+      <Button variant="primary" icon="save" loading={noteBusy} onclick={submitNote}>{noteBusy ? m.mcm_saving() : m.mcm_save()}</Button>
+    </div>
+  {/snippet}
+</Modal>
+
+<!-- Dossier de sanction, au-dessus de la fiche. -->
+{#snippet dossierActions()}
+  {#if selectedReport && isEditingReport}
+    <Button variant="primary" loading={updateReportBusy} onclick={handleUpdateReport}>{m.common_save()}</Button>
+    <Button variant="ghost" onclick={() => (isEditingReport = false)}>{m.common_cancel()}</Button>
+  {:else if selectedReport && canModerateSanctions}
+    <Button variant="primary" icon="edit-3" onclick={() => startEditingReport(selectedReport)}>{m.mcm_edit_report()}</Button>
+  {/if}
+{/snippet}
+
+{#if open && viewingReportSanctionId && selectedSanctionForReport}
+  <SanctionDossier
+    open
+    aboveCase
+    onClose={() => { viewingReportSanctionId = null; isEditingReport = false; }}
+    sanction={{ ...selectedSanctionForReport, targetUserId: userId, targetTag: displayName }}
+    actions={dossierActions}
+    footer={selectedReport && (isEditingReport || canModerateSanctions) ? dossierActions : undefined}
+  >
+    {#if selectedReport && isEditingReport}
+      <div class="section-card space-y-5 p-4">
         <div class="grid gap-4 sm:grid-cols-2">
           <Field label={m.mcm_incident_date()}>
             {#snippet children(id)}<input {id} type="datetime-local" class="input" bind:value={editReportData.incidentAt} />{/snippet}
@@ -2296,113 +2374,17 @@
         <Field label={m.mcm_extra_notes()}>
           {#snippet children(id)}<textarea {id} class="input resize-none" rows="2" placeholder={m.mcm_extra_notes_placeholder()} bind:value={editReportData.additionalNotes}></textarea>{/snippet}
         </Field>
-      {:else}
-        {@render facts([
-          { label: m.mcm_incident(), value: formatDateTime(selectedReport.incidentAt) },
-          { label: m.mcm_duration(), value: selectedReport.sanctionDurationLabel || '-' },
-        ])}
-        <div>
-          <p class="field-label">{m.mcm_broken_rules()}</p>
-          <SelectedRuleChips selectedRules={selectedReportRules} />
-        </div>
-        <div>
-          <p class="field-label">{m.mcm_detailed_reason()}</p>
-          <p class="rounded-lg bg-surface-container px-4 py-3 text-sm leading-relaxed text-on-surface">{selectedReport.detailedReason}</p>
-        </div>
-        {#if selectedReport.evidenceLinks?.length}
-          <div>
-            <p class="field-label">{m.mcm_evidence()}</p>
-            <div class="flex flex-wrap gap-2">
-              {#each selectedReport.evidenceLinks as link, li (li)}
-                <Button size="sm" icon="external-link" href={link} target="_blank">{m.mcm_evidence_link()} {li + 1}</Button>
-              {/each}
-            </div>
-          </div>
-        {/if}
-        {#if selectedReport.additionalNotes}
-          <div>
-            <p class="field-label">{m.mcm_extra_notes()}</p>
-            <p class="text-sm leading-relaxed text-on-surface-variant">{selectedReport.additionalNotes}</p>
-          </div>
-        {/if}
-        <p class="text-xs text-on-surface-variant">{m.mcm_report_by({ author: selectedReport.createdByTag || selectedReport.createdByUserId })}</p>
-      {/if}
+      </div>
+    {:else if selectedReport}
+      <SanctionReportView report={selectedReport} rules={selectedReportRules} />
     {:else}
-      <EmptyState icon="alert-triangle" title={m.mcm_report_missing()} description={m.mcm_report_missing_desc()} actionLabel={m.mcx_open_sanctions()} actionIcon="arrow-right" actionHref="/security/sanctions" />
+      <div class="section-card"><EmptyState icon="alert-triangle" title={m.mcm_report_missing()} description={m.mcm_report_missing_desc()} actionLabel={m.mcx_open_sanctions()} actionIcon="arrow-right" actionHref="/security/sanctions" /></div>
     {/if}
-  </div>
-  {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      {#if selectedReport && isEditingReport}
-        <Button variant="ghost" onclick={() => (isEditingReport = false)}>{m.common_cancel()}</Button>
-        <Button variant="primary" loading={updateReportBusy} onclick={handleUpdateReport}>{m.common_save()}</Button>
-      {:else}
-        {#if selectedReport && canModerateSanctions && (selectedReport.createdByUserId === authStore.user?.id || authStore.isAdmin)}
-          <Button icon="edit-3" onclick={() => startEditingReport(selectedReport)}>{m.mcm_edit_report()}</Button>
-        {/if}
-        <Button variant="secondary" onclick={() => (viewingReportSanctionId = null)}>{m.mcm_close_details()}</Button>
-      {/if}
-    </div>
-  {/snippet}
-</Modal>
+  </SanctionDossier>
+{/if}
 
 <style>
-  .mc {
-    display: flex;
-    flex-direction: column;
-    min-height: 100%;
-    background: var(--surface);
-  }
 
-  .mc-header {
-    position: relative;
-    background: var(--surface-container-lowest);
-    border-bottom: 1px solid var(--outline-variant);
-  }
-  .mc-banner {
-    height: 5.5rem;
-    background-size: cover;
-    background-position: center;
-  }
-  .mc-identity {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 1rem;
-    padding: 1.25rem 1.5rem;
-  }
-  .mc-header-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    margin-left: auto;
-  }
-
-  .mc-tabs {
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    padding: 0.75rem 1.5rem;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: blur(8px);
-    border-bottom: 1px solid var(--outline-variant);
-  }
-
-  .mc-body {
-    padding: 1.25rem 1.5rem 1.5rem;
-  }
-
-  @media (max-width: 640px) {
-    .mc-identity, .mc-tabs, .mc-body {
-      padding-left: 1rem;
-      padding-right: 1rem;
-    }
-    .mc-header-actions {
-      margin-left: 0;
-      width: 100%;
-    }
-  }
 
   /* Chiffres alignes, separes par un filet : le meme bandeau que l'accueil. */
   .mc-kpis {

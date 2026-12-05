@@ -1,15 +1,19 @@
 <script lang="ts">
   import MemberTag from '../MemberTag.svelte';
-  import UserDisplay from '../UserDisplay.svelte';
   /**
    * Vue détaillée d'un code d'invitation, présentée comme la fiche membre :
    * tuiles qui pilotent la courbe (période précédente en pointillé), sections
    * en cartes, actions de modération dans la colonne de droite.
    */
   import Papicon from '../Papicon.svelte';
-  import DetailSheet from '../DetailSheet.svelte';
+  import { memberIdentities } from '../../stores/memberIdentities.svelte';
+  import FicheShell from '../fiche/FicheShell.svelte';
+  import FicheNav from '../fiche/FicheNav.svelte';
+  import FicheCard, { type FicheFact, type FichePicture } from '../fiche/FicheCard.svelte';
+  import FicheChart from '../fiche/FicheChart.svelte';
+  import { flatTabs, groupTabs } from '../../fiche/groups';
+  import { resolveGuildIconSrc } from '../../discordMedia';
   import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
-  import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
   import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
   import { fmtNumber, shortDate, SERIES } from '../analytics/analyticsFormat';
   import { relativeDelta } from '../analytics/analyticsFilters.svelte';
@@ -91,7 +95,7 @@
   let error = $state('');
   let days = $state<'7' | '30' | '90'>('30');
   let activeTab = $state<InviteTab>('resume');
-  let activeMetric = $state<Metric>('arrivals');
+  let activeMetric = $state('arrivals');
 
   // Onglet « Invités » : filtres locaux, aucun aller-retour serveur.
   let joinSearch = $state('');
@@ -251,13 +255,65 @@
     void memberCaseModal.show(userId, userName);
   }
 
-  const tabs = $derived([
-    { id: 'resume', label: m.d7_inv_tab_summary(), icon: 'Grid' },
-    { id: 'retention', label: m.d7_inv_tab_retention(), icon: 'TrendingUp' },
-    { id: 'qualite', label: m.d7_inv_tab_quality(), icon: 'Award' },
-    { id: 'temporalite', label: m.d7_inv_tab_timing(), icon: 'Clock' },
-    { id: 'invites', label: m.d7_inv_tab_people(), icon: 'Users' },
-  ]);
+  const groups = $derived(
+    groupTabs(
+      [
+        { id: 'resume', label: m.d7_inv_tab_summary() },
+        { id: 'retention', label: m.d7_inv_tab_retention() },
+        { id: 'qualite', label: m.d7_inv_tab_quality() },
+        { id: 'temporalite', label: m.d7_inv_tab_timing() },
+        { id: 'invites', label: m.d7_inv_tab_people() },
+      ],
+      [
+        { id: 'resume', label: m.d7_inv_tab_summary(), tabs: ['resume'] },
+        { id: 'analyse', label: m.fiche_group_analysis(), tabs: ['retention', 'qualite', 'temporalite'] },
+        { id: 'invites', label: m.d7_inv_tab_people(), tabs: ['invites'] },
+      ],
+    ),
+  );
+  const sections = $derived(flatTabs(groups));
+  const swipe = $derived({
+    index: sections.findIndex((t) => t.id === activeTab),
+    count: details && !error ? sections.length : 1,
+    onselect: (i: number) => (activeTab = sections[i]!.id as InviteTab),
+    label: (i: number) => sections[i]?.label ?? '',
+  });
+
+  const guild = $derived(authStore.guilds.find((g) => g.id === authStore.selectedGuildId));
+  const guildIcon = $derived(guild ? resolveGuildIconSrc(guild.id, guild.icon) : null);
+  const latestJoins = $derived([...(details?.joins ?? [])].sort((a, b) => b.joinedAt.localeCompare(a.joinedAt)).slice(0, 5));
+
+  const face = (userId: string, userTag: string, avatarUrl: string | null): FichePicture => ({
+    src: memberAvatarSrc(avatarUrl, userTag, userId),
+    alt: userTag,
+    onclick: memberCaseModal.canOpen ? () => openMember(userId, userTag) : undefined,
+  });
+
+  const pictures: FichePicture[] = $derived.by(() => {
+    const invite = details?.invite;
+    const creator = invite?.inviterId ? [face(invite.inviterId, invite.inviterTag ?? invite.inviterId, memberIdentities.get(invite.inviterId)?.avatarUrl ?? null)] : [];
+    return [...creator, ...latestJoins.slice(0, 3).map((j) => face(j.userId, j.userTag, j.avatarUrl))];
+  });
+
+  const identityFacts: FicheFact[] = $derived.by(() => {
+    const invite = details?.invite;
+    if (!invite) return [];
+    const inviter = invite.inviterId;
+    const rank = details?.ranking?.rank;
+    return [
+      {
+        label: m.d7_inv_creator(),
+        value: invite.inviterTag || m.d7_unknown(),
+        onclick: inviter && memberCaseModal.canOpen ? () => openMember(inviter, invite.inviterTag || inviter) : undefined,
+      },
+      ...(inviter ? [{ label: m.d7_inv_id(), value: inviter }] : []),
+      { label: m.d7_inv_source_label(), value: invite.sourceLabel || m.d7_inv_source_none(), onclick: () => (activeTab = 'temporalite') },
+      { label: m.d7_inv_created_on(), value: formatDate(invite.createdAt) },
+      { label: m.d7_inv_uses(), value: `${fmtNumber(invite.uses ?? 0)} / ${invite.maxUses ?? '∞'}` },
+      { label: m.d7_inv_expires(), value: invite.expiresAt ? formatDate(invite.expiresAt) : m.d7_never() },
+      ...(rank ? [{ label: m.d7_inv_ranking_title(), value: `#${rank} / ${details!.ranking.totalCodes}` }] : []),
+    ];
+  });
 
   const periodOptions: FilterOption<'7' | '30' | '90'>[] = $derived([
     { value: '7', label: m.d7_inv_days_7() },
@@ -288,7 +344,7 @@
     { id: 'net', label: () => m.d7_inv_remaining(), color: SERIES[2]! },
   ];
 
-  const metrics: MetricTab[] = $derived(METRICS.map((metric) => {
+  const metrics = $derived(METRICS.map((metric) => {
     const { cur, prev } = series[metric.id];
     return {
       id: metric.id,
@@ -298,9 +354,11 @@
       invert: metric.invert,
       spark: cur,
       color: metric.color,
+      values: cur,
+      previousValues: prev,
+      format: fmtNumber,
     };
   }));
-  const selected = $derived(METRICS.find((metric) => metric.id === activeMetric) ?? METRICS[0]);
 
   const weekdayNames = $derived([
     m.d7_inv_day_mon(), m.d7_inv_day_tue(), m.d7_inv_day_wed(),
@@ -390,14 +448,6 @@
   }
 </script>
 
-{#snippet facts(rows: Array<{ label: string; value: string; tone?: string }>)}
-  <dl class="sheet-facts">
-    {#each rows as row (row.label)}
-      <div><dt>{row.label}</dt><dd class={row.tone ?? ''}>{row.value}</dd></div>
-    {/each}
-  </dl>
-{/snippet}
-
 {#snippet empty(text: string)}
   <p class="py-6 text-center text-sm text-on-surface-variant">{text}</p>
 {/snippet}
@@ -412,30 +462,59 @@
   </div>
 {/snippet}
 
-<DetailSheet
+{#snippet badges()}
+  {#if details?.invite}
+    {#if details.defaultInvite?.isThis}<span class="badge badge-success"><Papicon icon="star" size={11} />{m.d7_inv_default_badge()}</span>{/if}
+    {#if details.invite.sourceLabel}<span class="badge badge-info"><Papicon icon="tag" size={11} />{details.invite.sourceLabel}</span>{/if}
+    {#if details.invite.isSuspended}<span class="badge badge-warning">{m.d7_inv_suspended_label()}</span>{/if}
+    {#if details.invite.isDeleted}<span class="badge badge-danger">{m.d7_inv_deleted_label()}</span>{/if}
+    {#if details.invite.isTemporary}<span class="badge badge-neutral">{m.d7_inv_temporary()}</span>{/if}
+  {/if}
+{/snippet}
+
+<FicheShell
   open={isOpen}
   onClose={closeModal}
-  icon="Link"
   title={m.d7_inv_title({ code: inviteCode ?? '' })}
   subtitle={m.d7_inv_moderation_view()}
-  tabs={details && !error ? tabs : []}
-  active={activeTab}
-  onchange={(id) => (activeTab = id as InviteTab)}
+  sectionKey={activeTab}
+  {swipe}
 >
-  {#snippet badges()}
-    {#if details?.invite}
-      {#if details.defaultInvite?.isThis}<span class="badge badge-success"><Papicon icon="star" size={11} />{m.d7_inv_default_badge()}</span>{/if}
-      {#if details.invite.sourceLabel}<span class="badge badge-info"><Papicon icon="tag" size={11} />{details.invite.sourceLabel}</span>{/if}
-      {#if details.invite.isSuspended}<span class="badge badge-warning">{m.d7_inv_suspended_label()}</span>{/if}
-      {#if details.invite.isDeleted}<span class="badge badge-danger">{m.d7_inv_deleted_label()}</span>{/if}
-      {#if details.invite.isTemporary}<span class="badge badge-neutral">{m.d7_inv_temporary()}</span>{/if}
+  {#snippet avatar()}
+    {#if pictures[0]}<img src={pictures[0].src} alt="" class="h-11 w-11 shrink-0 rounded-full" />{/if}
+  {/snippet}
+  {#snippet rail()}
+    <FicheCard title={inviteCode ?? ''} subtitle={`discord.gg/${inviteCode ?? ''}`} {pictures} {badges} facts={identityFacts} />
+    <div class="grid grid-cols-2 gap-2">
+      <Button size="sm" variant="primary" icon="copy" onclick={copyInvite}>{m.d7_inv_copy_link()}</Button>
+      <Button size="sm" icon="globe" onclick={openServer}>{m.d7_inv_view_server()}</Button>
+    </div>
+    {#if details?.invite && canModerate}
+      <div class="grid gap-2">
+        <Button size="sm" icon={details.invite.isSuspended ? 'play' : 'pause'} onclick={toggleSuspend}>
+          {details.invite.isSuspended ? m.d7_inv_restore_btn() : m.d7_inv_suspend_btn()}
+        </Button>
+        <Button size="sm" variant="danger" icon="trash" onclick={purgeInvite}>{m.d7_inv_purge_btn()}</Button>
+        {#if details.invite.inviterId}
+          <Button size="sm" variant="danger" icon="trash" onclick={purgeInviter}>{m.d7_inv_purge_cascade_btn()}</Button>
+        {/if}
+        <Button size="sm" variant="danger" icon="x" onclick={deleteInvite}>{m.d7_inv_delete_btn()}</Button>
+      </div>
     {/if}
   {/snippet}
-  {#snippet actions()}
+  {#snippet nav()}
+    {#if details && !error}<FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id as InviteTab)} label={m.d7_inv_moderation_view()} />{/if}
+  {/snippet}
+  {#snippet tools()}
     <FilterPills label={m.d7_inv_joins_trend()} options={periodOptions} value={days} onchange={(value) => (days = value)} />
-    <Button size="sm" icon="copy" onclick={copyInvite}>{m.d7_inv_copy_link()}</Button>
-    <Button size="sm" variant="ghost" icon="globe" onclick={openServer}>{m.d7_inv_view_server()}</Button>
-    <Button size="sm" variant="ghost" icon="x" aria-label={m.d7_inv_close_view()} onclick={closeModal} />
+  {/snippet}
+  {#snippet footer()}
+    <Button variant="primary" icon="copy" onclick={copyInvite}>{m.d7_inv_copy_link()}</Button>
+    {#if details?.invite && canModerate}
+      <Button icon={details.invite.isSuspended ? 'play' : 'pause'} onclick={toggleSuspend}>
+        {details.invite.isSuspended ? m.d7_inv_restore_btn() : m.d7_inv_suspend_btn()}
+      </Button>
+    {/if}
   {/snippet}
 
   {#if loading && !details}
@@ -453,24 +532,37 @@
 
       <!-- ══════════════ RÉSUMÉ ══════════════ -->
       {#if activeTab === 'resume'}
-        <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <section class="section-card-flush">
+          <div class="flex flex-wrap items-center gap-3 p-4">
+            {#if guildIcon}<img src={guildIcon} alt="" class="h-14 w-14 shrink-0 rounded-2xl" />{/if}
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-semibold text-on-surface">{guild?.name ?? ''}</p>
+              <p class="truncate text-xs text-on-surface-variant">discord.gg/{inviteCode}</p>
+            </div>
+            <Button size="sm" variant="primary" icon="copy" onclick={copyInvite}>{m.d7_inv_copy_link()}</Button>
+          </div>
+          {#if latestJoins.length}
+            <div class="flex flex-wrap items-center gap-3 border-t border-outline-variant px-4 py-3">
+              <span class="flex pl-2">
+                {#each latestJoins as join (join.userId + join.joinedAt)}
+                  <button type="button" class="-ml-2 rounded-full" disabled={!memberCaseModal.canOpen} title={join.userTag} aria-label={join.userTag} onclick={() => openMember(join.userId, join.userTag)}>
+                    <img src={memberAvatarSrc(join.avatarUrl, join.userTag, join.userId)} alt="" class="h-9 w-9 rounded-full border-2 border-surface-container-lowest object-cover" />
+                  </button>
+                {/each}
+              </span>
+              <span class="min-w-0 flex-1 truncate text-sm text-on-surface-variant">{m.fiche_latest_joins({ names: latestJoins.map((j) => j.userTag).join(', ') })}</span>
+            </div>
+          {/if}
+        </section>
+
+        <div class="space-y-4">
           <div class="min-w-0 space-y-4">
             <SectionCard title={m.d7_inv_joins_trend()} description={m.d7_inv_period_evolution()}>
-              <div class="space-y-3">
-                <MetricTabs {metrics} active={activeMetric} onchange={(id) => (activeMetric = id as Metric)} compare label={m.d7_inv_joins_trend()} />
-                {#if trendLabels.length > 0}
-                  <TimeSeriesChart
-                    labels={trendLabels}
-                    mode={activeMetric === 'net' ? 'bar' : 'line'}
-                    main={{ label: selected.label(), color: selected.color, values: series[activeMetric].cur }}
-                    previous={series[activeMetric].prev.length ? { label: m.anx_trend_previous(), values: series[activeMetric].prev } : null}
-                    format={fmtNumber}
-                    height={220}
-                  />
-                {:else}
-                  {@render empty(m.d7_inv_no_data_available())}
-                {/if}
-              </div>
+              {#if trendLabels.length > 0}
+                <FicheChart {metrics} labels={trendLabels} bind:active={activeMetric} />
+              {:else}
+                {@render empty(m.d7_inv_no_data_available())}
+              {/if}
             </SectionCard>
 
             {#if details.ranking}
@@ -497,49 +589,6 @@
             {/if}
           </div>
 
-          <div class="space-y-4">
-            <SectionCard title={m.d7_inv_meta()}>
-              {@render facts([
-                { label: m.d7_inv_source_label(), value: details.invite?.sourceLabel || m.d7_inv_source_none() },
-                { label: m.d7_inv_created_on(), value: formatDate(details.invite?.createdAt) },
-                { label: m.d7_inv_uses(), value: fmtNumber(details.invite?.uses ?? 0) },
-                { label: m.d7_inv_max(), value: details.invite?.maxUses ? String(details.invite.maxUses) : '∞' },
-                { label: m.d7_inv_expires(), value: details.invite?.expiresAt ? formatDate(details.invite.expiresAt) : m.d7_never() },
-              ])}
-            </SectionCard>
-
-            <SectionCard title={m.d7_inv_creator()}>
-              {#if details.invite?.inviterId}
-                <UserDisplay userId={details.invite.inviterId} name={details.invite.inviterTag} size="sm" />
-              {/if}
-              {@render facts([
-                { label: m.d7_inv_tag(), value: details.invite?.inviterTag || m.d7_unknown() },
-                { label: m.d7_inv_id(), value: details.invite?.inviterId || '–' },
-              ])}
-              {#if details.invite?.inviterId}
-                <div class="mt-4 flex flex-col gap-2">
-                  {#if memberCaseModal.canOpen}
-                    <Button size="sm" icon="user" onclick={() => openMember(details.invite.inviterId, details.invite.inviterTag || details.invite.inviterId)}>{m.d7_inv_open_creator()}</Button>
-                  {/if}
-                  {#if canModerate}
-                    <Button size="sm" variant="danger" icon="trash" onclick={purgeInviter}>{m.d7_inv_purge_cascade_btn()}</Button>
-                  {/if}
-                </div>
-              {/if}
-            </SectionCard>
-
-            {#if canModerate}
-              <SectionCard title={m.d7_inv_actions()}>
-                <div class="flex flex-col gap-2">
-                  <Button size="sm" icon={details.invite?.isSuspended ? 'play' : 'pause'} onclick={toggleSuspend}>
-                    {details.invite?.isSuspended ? m.d7_inv_restore_btn() : m.d7_inv_suspend_btn()}
-                  </Button>
-                  <Button size="sm" variant="danger" icon="trash" onclick={purgeInvite}>{m.d7_inv_purge_btn()}</Button>
-                  <Button size="sm" variant="danger" icon="x" onclick={deleteInvite}>{m.d7_inv_delete_btn()}</Button>
-                </div>
-              </SectionCard>
-            {/if}
-          </div>
         </div>
 
       <!-- ══════════════ RÉTENTION ══════════════ -->
@@ -783,4 +832,4 @@
       {/if}
     </div>
   {/if}
-</DetailSheet>
+</FicheShell>
