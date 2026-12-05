@@ -21270,5 +21270,20 @@
   "pln_b_add_for": "Poser un créneau pour {name}",
   "pln_b_nobody": "Personne à afficher.",
   "pln_b_lane_expand": "Tout afficher",
-  "pln_b_lane_collapse": "Réduire"
+  "pln_b_lane_collapse": "Réduire",
+  "planning_zone_back": "Remettre à poser",
+  "planning_zone_delete": "Retirer du planning",
+  "planning_zone_no": "Ne se retire pas ici",
+  "planning_zone_no_help": "Ouvre sa fiche pour le gérer",
+  "planning_zone_drop": "Dépose ici",
+  "planning_undo_task_back": "« {title} » remise à poser",
+  "planning_undo_removed": "« {title} » retiré du planning",
+  "planning_undo_present": "Présence confirmée : {title}",
+  "planning_undo_absent": "Absence notée : {title}",
+  "planning_undo_remind": "Rappel programmé à {time}",
+  "planning_layer_pending": "Absences à valider",
+  "planning_layout_team": "Équipe",
+  "planning_display": "Afficher",
+  "planning_share": "Partager",
+  "planning_share_link_error": "Lien d'abonnement indisponible pour le moment"
 }

@@ -21266,5 +21266,20 @@
   "pln_b_add_for": "Add a slot for {name}",
   "pln_b_nobody": "Nobody to show.",
   "pln_b_lane_expand": "Show all",
-  "pln_b_lane_collapse": "Collapse"
+  "pln_b_lane_collapse": "Collapse",
+  "planning_zone_back": "Move back to unscheduled",
+  "planning_zone_delete": "Remove from schedule",
+  "planning_zone_no": "Cannot be removed here",
+  "planning_zone_no_help": "Open it to manage it",
+  "planning_zone_drop": "Drop here",
+  "planning_undo_task_back": "“{title}” moved back to unscheduled",
+  "planning_undo_removed": "“{title}” removed from the schedule",
+  "planning_undo_present": "Attendance confirmed: {title}",
+  "planning_undo_absent": "Marked absent: {title}",
+  "planning_undo_remind": "Reminder set for {time}",
+  "planning_layer_pending": "Absences awaiting approval",
+  "planning_layout_team": "Team",
+  "planning_display": "Display",
+  "planning_share": "Share",
+  "planning_share_link_error": "Subscription link is unavailable right now"
 }
