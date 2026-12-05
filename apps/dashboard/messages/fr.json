@@ -21236,5 +21236,6 @@
   "rf_grade": "Grade à l'acceptation",
   "rf_grade_auto": "Le plus bas du pôle",
   "rf_testing": "Période d'essai (jours)",
-  "rf_testing_auto": "Auto"
+  "rf_testing_auto": "Auto",
+  "fiche_resize": "Agrandir ou réduire la fiche"
 }

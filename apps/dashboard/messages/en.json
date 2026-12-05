@@ -21232,5 +21232,6 @@
   "rf_grade": "Grade on acceptance",
   "rf_grade_auto": "Lowest in the team",
   "rf_testing": "Trial period (days)",
-  "rf_testing_auto": "Auto"
+  "rf_testing_auto": "Auto",
+  "fiche_resize": "Expand or shrink the panel"
 }
