@@ -522,12 +522,14 @@
       try {
         // Use queueMicrotask to avoid calling toast synchronously during Vite init
         queueMicrotask(() => {
-          globalError = {
-            message:
-              message ||
-              m.d3_err_unexpected_promise(),
-            stack: reason?.stack || undefined,
-          };
+          if (!globalError) {
+            globalError = {
+              message:
+                message ||
+                m.d3_err_unexpected_promise(),
+              stack: reason?.stack || undefined,
+            };
+          }
           toast.error(message || m.d3_err_unexpected());
           isHandlingRejection = false;
         });
@@ -542,10 +544,12 @@
         event.message &&
         !IGNORED_MESSAGES.some((m) => event.message.includes(m))
       ) {
-        globalError = {
-          message: event.message || m.d3_err_generic(),
-          stack: event.error?.stack || undefined,
-        };
+        if (!globalError) {
+          globalError = {
+            message: event.message || m.d3_err_generic(),
+            stack: event.error?.stack || undefined,
+          };
+        }
         toast.error(event.message || m.d3_err_generic());
       }
     };
