@@ -11,7 +11,8 @@
   import { memberAvatarSrc } from '../../discordMedia';
   import { Button, Callout, SectionCard } from '../ui';
   import BarList, { type BarListItem } from './BarList.svelte';
-  import MetricTabs, { type MetricTab } from './MetricTabs.svelte';
+  import type { MetricTab } from './MetricTabs.svelte';
+  import FicheChart from '../fiche/FicheChart.svelte';
   import TimeSeriesChart from './TimeSeriesChart.svelte';
   import { fetchCategoryDetail, type CategoryDetail } from '../../api';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
@@ -33,14 +34,13 @@
   } = $props();
 
   type Tab = 'resume' | 'salons' | 'membres';
-  type Metric = 'messages' | 'voice' | 'members';
 
   let open = $state(true);
   let detail = $state<CategoryDetail | null>(null);
   let loading = $state(true);
   let error = $state('');
   let activeTab = $state<Tab>('resume');
-  let activeMetric = $state<Metric>('messages');
+  let activeMetric = $state('messages');
 
   $effect(() => {
     const query = filters.query;
@@ -102,6 +102,25 @@
       { id: 'voice', label: m.anx_kpi_voice(), value: fmtMinutes(k.voiceMinutes.value), delta: relativeDelta(k.voiceMinutes.value, k.voiceMinutes.previous), spark: cur.map((d) => d.voiceMinutes), color: SERIES[1] },
       { id: 'members', label: m.anx_kpi_active_members(), value: fmtNumber(k.activeMembers), hint: m.anx_category_active_hint(), spark: detail.daily.map((d) => d.textOnly + d.voiceOnly + d.both), color: SERIES[2] },
     ];
+  });
+
+  const chartMetrics = $derived.by(() => {
+    if (!detail) return [];
+    const { current, previous } = detail.series;
+    const values: Record<string, number[]> = {
+      messages: current.map((d) => d.messages),
+      voice: current.map((d) => d.voiceMinutes),
+      members: detail.daily.map((d) => d.textOnly + d.voiceOnly + d.both),
+    };
+    const before: Record<string, number[]> = { messages: previous.map((d) => d.messages), voice: previous.map((d) => d.voiceMinutes), members: [] };
+    return metrics.map((metric) => ({
+      ...metric,
+      color: metric.color!,
+      format: metric.id === 'voice' ? fmtMinutes : fmtNumber,
+      aggregate: metric.id === 'members' ? ('avg' as const) : ('sum' as const),
+      values: values[metric.id]!,
+      previousValues: before[metric.id]!,
+    }));
   });
 
   const chart = $derived.by(() => {
@@ -192,6 +211,7 @@
   title={detail?.name ?? categoryName}
   subtitle={m.anx_category_subtitle()}
   sectionKey={activeTab}
+  pages={sections.map((t) => t.id)}
   {swipe}
 >
   {#snippet avatar()}
@@ -204,6 +224,7 @@
     {#if detail}<FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id as Tab)} label={m.anx_category_subtitle()} />{/if}
   {/snippet}
 
+  {#snippet children(tab: string)}
   {#if loading && !detail}
     <div class="space-y-4" aria-busy="true">
       <div class="section-card h-28 animate-pulse"></div>
@@ -217,14 +238,15 @@
         <Callout variant="info">{m.anx_category_voice_history({ days: String(detail.voiceHistoryDays) })}</Callout>
       {/if}
 
-      {#if activeTab === 'resume'}
+      {#if tab === 'resume'}
         <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div class="min-w-0 space-y-4">
             <SectionCard title={m.anx_category_daily_title()} description={m.anx_category_daily_desc()}>
               <div class="space-y-3">
-                <MetricTabs {metrics} active={activeMetric} onchange={(id) => (activeMetric = id as Metric)} compare={filters.compare} label={m.anx_category_daily_title()} />
-                {#if chart}
-                  <TimeSeriesChart {labels} mode={chart.mode} main={chart.main ?? null} previous={filters.compare ? chart.previous ?? null : null} stacks={chart.stacks ?? []} format={chart.format} height={220} />
+                <FicheChart metrics={chartMetrics} dates={detail.series.current.map((d) => d.dateKey)} bind:active={activeMetric} />
+                {#if activeMetric === 'members' && chart}
+                  <!-- Qui parle, qui est en vocal, qui fait les deux. -->
+                  <TimeSeriesChart {labels} mode="stacked" stacks={chart.stacks ?? []} format={chart.format} height={220} />
                 {/if}
               </div>
             </SectionCard>
@@ -247,7 +269,7 @@
           </div>
         </div>
 
-      {:else if activeTab === 'salons'}
+      {:else if tab === 'salons'}
         <div class="grid gap-4 md:grid-cols-2">
           <SectionCard title={m.anx_category_channels_title()}>
             <BarList items={textChannels} empty={m.anx_category_no_text()} onselect={(item) => openChannel(item.id, item.label)} />
@@ -259,11 +281,12 @@
           {/if}
         </div>
 
-      {:else if activeTab === 'membres'}
+      {:else if tab === 'membres'}
         <SectionCard title={m.anx_category_members_title()}>
           {@render members(memberItems)}
         </SectionCard>
       {/if}
     </div>
   {/if}
+  {/snippet}
 </FicheShell>

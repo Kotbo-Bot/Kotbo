@@ -9,8 +9,9 @@
   import { portal } from '../../actions/portal';
   import { scrollLock } from '../../scrollLock';
   import { dialogFocus } from '../../actions/dialogFocus';
-  import { swipeable, type SwipeOptions } from '../analytics/swipe';
-  import { magnet, sheetStyle, type Detent } from '../../fiche/sheet';
+  import type { SwipeOptions } from '../analytics/swipe';
+  import FichePager from './FichePager.svelte';
+  import { nextDetent, sheetClaims, type Detent } from '../../fiche/sheet';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
 
@@ -27,6 +28,7 @@
     children,
     swipe = { index: 0, count: 1, onselect: () => {} },
     sectionKey = '',
+    pages = [],
     aboveCase = false,
   }: {
     open: boolean;
@@ -42,8 +44,10 @@
     tools?: Snippet;
     /** Actions principales en bas d'écran, sur téléphone. */
     footer?: Snippet;
-    children: Snippet;
+    children: Snippet<[section: string, preview: boolean]>;
     swipe?: SwipeOptions;
+    /** Sections dans l'ordre du balayage, sur téléphone. */
+    pages?: string[];
     /** Change avec la section : le contenu repart du haut. */
     sectionKey?: string;
     aboveCase?: boolean;
@@ -104,9 +108,9 @@
           {#if info}
             <div class="space-y-4">{@render rail()}</div>
           {:else}
-            <div class="space-y-3" use:swipeable={swipe}>
+            <div class="fiche-sheet__content">
               {@render tools?.()}
-              {@render children()}
+              <FichePager {swipe} ids={pages} active={sectionKey} {children} />
             </div>
           {/if}
         </div>
@@ -126,7 +130,7 @@
           {@render tools?.()}
           <Button size="sm" variant="ghost" icon="x" aria-label={m.common_close()} onclick={() => onClose()} />
         </header>
-        <div bind:this={body} class="fiche__body">{@render children()}</div>
+        <div bind:this={body} class="fiche__body">{@render children(sectionKey, false)}</div>
       </section>
     </div>
   </Modal>
@@ -276,12 +280,25 @@
     text-overflow: ellipsis;
   }
   .fiche-sheet__body {
+    display: flex;
     min-height: 0;
     flex: 1;
+    flex-direction: column;
     padding: 0.75rem 0.75rem 1.25rem;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .fiche-sheet__body > :global(*) {
+    flex: none;
+  }
+  .fiche-sheet__content {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .fiche-sheet__body > .fiche-sheet__content {
+    flex: 1 0 auto;
   }
   .fiche-sheet__bar {
     display: flex;

@@ -15,7 +15,6 @@
   import FicheChart from '../fiche/FicheChart.svelte';
   import { flatTabs, groupTabs } from '../../fiche/groups';
   import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
-  import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
   import { fmtMinutes, fmtNumber, shortDate, SERIES } from '../analytics/analyticsFormat';
   import { relativeDelta } from '../analytics/analyticsFilters.svelte';
   import { memberAvatarSrc } from '../../discordMedia';
@@ -348,7 +347,7 @@
   {/if}
 {/snippet}
 
-<FicheShell open={isOpen} onClose={closeModal} {title} {subtitle} sectionKey={activeTab} {swipe}>
+<FicheShell open={isOpen} onClose={closeModal} {title} {subtitle} sectionKey={activeTab} pages={sections.map((t) => t.id)} {swipe}>
   {#snippet avatar()}
     <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-surface-container"><Papicon icon={typeIcon} size={20} /></span>
   {/snippet}
@@ -362,6 +361,7 @@
     <FilterPills label={m.chd_trend_title()} options={periodOptions} value={days} onchange={(value) => (days = value)} />
   {/snippet}
 
+  {#snippet children(tab: string)}
   {#if loading && !details}
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]" aria-busy="true">
       <div class="space-y-4">
@@ -379,7 +379,7 @@
       {/if}
 
       <!-- ══════════════ RÉSUMÉ ══════════════ -->
-      {#if activeTab === 'resume'}
+      {#if tab === 'resume'}
         <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div class="min-w-0 space-y-4">
             <SectionCard title={m.chd_trend_title()} description={m.chd_trend_subtitle({ days: details.period })}>
@@ -389,7 +389,7 @@
                 {/if}
               {/snippet}
               {#if hasActivity}
-                <FicheChart metrics={chartMetrics} {labels} bind:active={activeMetric} />
+                <FicheChart metrics={chartMetrics} dates={daily.map((d) => d.dateKey)} bind:active={activeMetric} />
               {:else}
                 {@render empty(m.chd_no_data())}
               {/if}
@@ -449,29 +449,10 @@
         </div>
 
       <!-- ══════════════ ACTIVITÉ ══════════════ -->
-      {:else if activeTab === 'activite'}
+      {:else if tab === 'activite'}
         {#if hasActivity}
           <div class="grid gap-4 lg:grid-cols-3">
-            {#each metrics as metric (metric.id)}
-              <SectionCard title={metric.label} description={m.chd_trend_subtitle({ days: details.period })}>
-                {#snippet actions()}
-                  <span class="text-right">
-                    <span class="block text-lg font-semibold tabular-nums text-on-surface">{metric.value}</span>
-                    {#if metric.delta !== null && metric.delta !== undefined}
-                      <span class="block text-xs {metric.delta >= 0 ? 'text-success' : 'text-error'}">{metric.delta >= 0 ? '+' : ''}{Math.round(metric.delta)} %</span>
-                    {/if}
-                  </span>
-                {/snippet}
-                <TimeSeriesChart
-                  {labels}
-                  mode="line"
-                  main={{ label: metric.label, color: metric.color, values: metric.daily }}
-                  previous={metric.prevDaily.length ? { label: m.anx_trend_previous(), values: metric.prevDaily } : null}
-                  format={metric.format}
-                  height={180}
-                />
-              </SectionCard>
-            {/each}
+            <FicheChart metrics={chartMetrics} dates={daily.map((d) => d.dateKey)} bind:active={activeMetric} />
           </div>
         {/if}
 
@@ -534,7 +515,7 @@
         </SectionCard>
 
       <!-- ══════════════ MEMBRES ══════════════ -->
-      {:else if activeTab === 'membres'}
+      {:else if tab === 'membres'}
         <SectionCard title={m.chd_top_contributors()} description={memberCaseModal.canOpen ? m.chd_click_to_open_member() : undefined} flush>
           {#snippet actions()}
             <span class="badge badge-neutral">{m.chd_logged_messages({ count: details.contributors.total })}</span>
@@ -547,7 +528,7 @@
         </SectionCard>
 
       <!-- ══════════════ CONTENU ══════════════ -->
-      {:else if activeTab === 'contenu'}
+      {:else if tab === 'contenu'}
         <section class="section-card p-5">
           <dl class="sheet-kpis" style="--kpis: 3">
             <div><dt><Papicon icon="paperclip" size={13} />{m.chd_counter_attachments()}</dt><dd>{fmtNumber(details.content.counters.attachments)}</dd></div>
@@ -662,7 +643,7 @@
         {/if}
 
       <!-- ══════════════ MODÉRATION ══════════════ -->
-      {:else if activeTab === 'moderation'}
+      {:else if tab === 'moderation'}
         {#if !details.moderation.available}
           <SectionCard>{@render empty(m.chd_logging_required())}</SectionCard>
         {:else}
@@ -758,7 +739,7 @@
         {/if}
 
       <!-- ══════════════ CONFIG ══════════════ -->
-      {:else if activeTab === 'config'}
+      {:else if tab === 'config'}
         <div class="grid gap-4 md:grid-cols-2">
           <SectionCard title={m.chd_config_title()}>
             {@render facts([
@@ -825,6 +806,7 @@
       {/if}
     </div>
   {/if}
+  {/snippet}
 </FicheShell>
 
 <style>

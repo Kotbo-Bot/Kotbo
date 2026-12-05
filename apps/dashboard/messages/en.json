@@ -21298,5 +21298,6 @@
   "fiche_evidence_link": "Link",
   "fiche_evidence_none": "No evidence attached.",
   "fiche_applied_by": "Applied by",
-  "fiche_sanction_delete": "Delete sanction"
+  "fiche_sanction_delete": "Delete sanction",
+  "fiche_tab_relations": "Relationships"
 }

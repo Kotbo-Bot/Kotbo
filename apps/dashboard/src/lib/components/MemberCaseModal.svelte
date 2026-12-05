@@ -8,6 +8,7 @@
   import FicheNav from './fiche/FicheNav.svelte';
   import FicheCard, { type FicheFact, type FichePicture } from './fiche/FicheCard.svelte';
   import FicheChart from './fiche/FicheChart.svelte';
+  import SearchFocus from './fiche/SearchFocus.svelte';
   import { flatTabs, groupTabs } from '../fiche/groups';
   import { Markdown, Message } from '@arcscord/discord-ui-svelte';
   import DiscordScope from './discord/DiscordScope.svelte';
@@ -16,7 +17,6 @@
   import { memberIdentities } from '../stores/memberIdentities.svelte';
   import { memberAvatarSrc } from '../discordMedia';
   import MemberContentPanel from './analytics/MemberContentPanel.svelte';
-  import TimeSeriesChart from './analytics/TimeSeriesChart.svelte';
   import { fmtMinutes, fmtNumber, shortDate, SERIES } from './analytics/analyticsFormat';
   import { relativeDelta } from './analytics/analyticsFilters.svelte';
   import type { MemberCaseResponse } from '@kotbo/contracts';
@@ -843,6 +843,7 @@
     onselect: (i: number) => (activeTab = sections[i]!.id as MemberCaseTab),
     label: (i: number) => sections[i]?.label ?? '',
   });
+  const LAZY_SECTIONS = ['extra', 'activite', 'analytics', 'contenu', 'messages', 'connexions', 'wellbeing'];
   const hasNotes = $derived(visibleTabs.some((tab) => tab.id === 'notes'));
 
   const avatarSrc = $derived(memberAvatarSrc(caseData?.profile?.avatarUrl, displayName, userId));
@@ -876,6 +877,7 @@
     ];
   });
 
+  const trendDates = $derived(analyticsData?.dailyTrend.map((d) => d.dateKey) ?? []);
   const chartMetrics = $derived(memberMetrics.map((metric) => ({ ...metric, values: metric.daily, previousValues: metric.prevDaily })));
 
   type ModerationAction = 'WARN' | 'TIMEOUT' | 'KICK' | 'BAN';
@@ -1188,6 +1190,139 @@
   </select>
 {/snippet}
 
+{#snippet messageFilters()}
+                {@render toolbarSelect(messageChannelId, (v) => { messageChannelId = v; messageOffset = 0; }, [
+                  { value: '', label: m.mcm_all_channels() },
+                  ...messagesChannels.map((c) => ({ value: c.channelId, label: `#${c.channelName} (${c.count})` })),
+                ], m.mcm_all_channels())}
+                <label class="mc-date">
+                  <span>{m.mcm_date_from()}</span>
+                  <input type="date" class="input" bind:value={messageFrom} onchange={() => { messageOffset = 0; }} />
+                </label>
+                <label class="mc-date">
+                  <span>{m.mcm_date_to()}</span>
+                  <input type="date" class="input" bind:value={messageTo} onchange={() => { messageOffset = 0; }} />
+                </label>
+                <label class="inline-flex cursor-pointer select-none items-center gap-2 text-sm text-on-surface-variant">
+                  <input type="checkbox" class="h-4 w-4 accent-[var(--primary-color)]" bind:checked={messageIncludeDeleted} onchange={() => { messageOffset = 0; }} />
+                  {m.mcm_show_deleted()}
+                </label>
+{/snippet}
+
+{#snippet messageResults()}
+              {#if messagesLoading && messagesList.length === 0}
+                <div class="section-card divide-y divide-outline-variant overflow-hidden" aria-busy="true">
+                  {#each Array(4) as _}
+                    <div class="space-y-2 px-5 py-4">
+                      <div class="h-3 w-1/4 animate-pulse rounded bg-surface-container-high"></div>
+                      <div class="h-3 w-5/6 animate-pulse rounded bg-surface-container-high"></div>
+                    </div>
+                  {/each}
+                </div>
+              {:else if messagesList.length === 0}
+                <div class="section-card">
+                  <EmptyState icon="message-square" title={m.mcm_no_message_found()} description={m.mcm_no_message_found_desc()} actionLabel={m.mcx_clear_filters()} actionIcon="rotate-ccw" onAction={() => { messageQuery = ''; messageChannelId = ''; messageFrom = ''; messageTo = ''; messageIncludeDeleted = true; messageOffset = 0; }} />
+                </div>
+              {:else}
+                <ul class="section-card divide-y divide-outline-variant overflow-hidden">
+                  {#each messagesList as msg (msg.id)}
+                    {@const prepared = toLoggedMessageView(
+                      {
+                        id: msg.id,
+                        authorId: userId,
+                        authorName: displayName,
+                        authorAvatar: caseData?.profile?.avatarUrl ?? null,
+                        isBot: Boolean(caseData?.profile?.bot),
+                        content: msg.content || '',
+                        createdAt: msg.createdAt,
+                        editedAt: msg.editedAt,
+                        attachments: Array.isArray(msg.attachments) ? msg.attachments : null,
+                      },
+                      {
+                        roles: dashboardStore.state.discordRoles,
+                        channels: dashboardStore.state.discordChannels,
+                        userName: mentionName,
+                      },
+                    )}
+                    <li class="px-5 py-4 space-y-2 {msg.deletedAt ? 'bg-error/5' : ''}">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+                          <span class="font-medium text-primary">#{msg.channelName}</span>
+                          {#if msg.deletedAt}
+                            <span class="badge badge-danger" title={m.mcm_deleted_on({ date: formatDateTime(msg.deletedAt) })}>{m.mcm_deleted()}</span>
+                          {/if}
+                        </div>
+                        {#if !msg.deletedAt}
+                          <Button size="sm" variant="ghost" icon="arrow-up-right" aria-label={m.mcx_open_in_discord()} title={m.mcx_open_in_discord()} href="https://discord.com/channels/{authStore.selectedGuildId}/{msg.channelId}/{msg.messageId}" target="_blank" />
+                        {/if}
+                      </div>
+                      <DiscordScope class="mcm-discord-message" entities={prepared.entities}>
+                        <Message message={prepared.view} onMentionClick={openMention} />
+                      </DiscordScope>
+                      {#if !msg.content && !(Array.isArray(msg.attachments) && msg.attachments.length > 0)}
+                        <p class="text-xs italic text-on-surface-variant">
+                          {msg.hasAttachment ? m.mcm_empty_with_attachments() : m.mcm_empty_content()}
+                        </p>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+                {#if messageOffset > 0 || messagesHasMore}
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="text-xs text-on-surface-variant">
+                      {m.mcm_pagination_range({ from: messageOffset + 1, to: messageOffset + messagesList.length, total: formatMessageSearchTotal({ total: messagesTotalCount, totalCapped: messagesTotalCapped }) })}
+                    </span>
+                    <div class="flex items-center gap-1">
+                      <Button size="sm" icon="chevron-left" aria-label={m.mcx_previous()} disabled={messageOffset === 0} onclick={() => { messageOffset = Math.max(0, messageOffset - messageLimit); }} />
+                      <Button size="sm" icon="chevron-right" aria-label={m.mcx_next()} disabled={!messagesHasMore} onclick={() => { messageOffset = messageOffset + messageLimit; }} />
+                    </div>
+                  </div>
+                {/if}
+              {/if}
+{/snippet}
+
+{#snippet logFilters()}
+                {@render toolbarSelect(logModule, (v) => (logModule = v), [{ value: '', label: m.mcm_all_modules() }, ...logModules.map((x) => ({ value: String(x), label: String(x) }))], m.mcm_all_modules())}
+                {@render toolbarSelect(logSource, (v) => (logSource = v), [{ value: '', label: m.mcm_all_sources() }, ...logSources.map((x) => ({ value: String(x), label: String(x) }))], m.mcm_all_sources())}
+                <label class="mc-date"><span>{m.mcm_date_from()}</span><input type="date" class="input" bind:value={logFrom} /></label>
+                <label class="mc-date"><span>{m.mcm_date_to()}</span><input type="date" class="input" bind:value={logTo} /></label>
+                {@render toolbarSelect(logOrder, (v) => (logOrder = v as 'asc' | 'desc'), [{ value: 'desc', label: m.mcm_sort_newest() }, { value: 'asc', label: m.mcm_sort_oldest() }], m.mcm_sort_newest())}
+{/snippet}
+
+{#snippet logResults()}
+              <p class="text-xs text-on-surface-variant">{m.mcm_logs_shown({ shown: filteredLogs.length, total: caseData?.logs?.length ?? 0 })}</p>
+
+              {#if filteredLogs.length === 0}
+                <div>
+                  {#if (caseData?.logs?.length ?? 0) === 0}
+                    {@render quietEmpty('history', m.mcm_no_log())}
+                  {:else}
+                    <div class="section-card"><EmptyState icon="search" title={m.mcm_no_log_match()} actionLabel={m.mcx_clear_filters()} actionIcon="rotate-ccw" onAction={() => { logQuery = ''; logModule = ''; logSource = ''; logFrom = ''; logTo = ''; }} /></div>
+                  {/if}
+                </div>
+              {:else}
+                <ol class="section-card mc-timeline">
+                  {#each filteredLogs as log, i (i)}
+                    <li class="mc-event">
+                      <span class="mc-event__dot" aria-hidden="true"></span>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                          <p class="text-sm font-medium text-on-surface">{log.action}</p>
+                          <time class="text-xs tabular-nums text-on-surface-variant" datetime={log.dateIso}>{formatDateTime(log.dateIso)}</time>
+                        </div>
+                        <p class="text-xs text-on-surface-variant">{log.module} · {log.source}</p>
+                        {#if log.details}
+                          <div class="mt-2 rounded-lg bg-surface-container px-3 py-2.5">
+                            <LogDetails details={log.details} channelId={log.channelId} userNames={logUserNames} showChannel />
+                          </div>
+                        {/if}
+                      </div>
+                    </li>
+                  {/each}
+                </ol>
+              {/if}
+{/snippet}
+
 {#snippet identityBadges()}
             {#if caseData?.profile?.staffGrade}
               <span class="badge badge-info"><Papicon icon="star" size={11} />{caseData.profile.staffGrade}</span>
@@ -1232,6 +1367,7 @@
   title={displayName}
   subtitle={handle}
   sectionKey={activeTab}
+  pages={sections.map((t) => t.id)}
   {swipe}
 >
   {#snippet avatar()}
@@ -1334,6 +1470,7 @@
     {/if}
   {/snippet}
 
+  {#snippet children(tab: string, preview: boolean)}
       {#if !userId}
         {@render quietEmpty('user-x', m.mcm_user_not_found(), m.mcm_user_not_found_desc())}
       {:else if loading}
@@ -1357,14 +1494,18 @@
               <Callout variant="danger" icon="alert-octagon" title={m.mcm_dc_title()}>{m.mcm_dc_desc()}</Callout>
             {/if}
 
-            {#if activeTab === 'extra'}
+            {#if preview && LAZY_SECTIONS.includes(tab)}
+              <!-- Voisine entrevue pendant le balayage : elle ne charge (ni ne trace) rien. -->
+              <div class="section-card h-40 animate-pulse"></div>
+              <div class="section-card h-64 animate-pulse"></div>
+            {:else if tab === 'extra'}
               {#if extraTab}
                 {@render extraTab.content()}
               {:else if userId && isStaffMember}
                 <StaffCaseTab {userId} />
               {/if}
 
-            {:else if activeTab === 'resume'}
+            {:else if tab === 'resume'}
               <!-- Chiffres -->
               <section class="section-card p-5" aria-label={m.mcm_tab_summary()}>
                 <dl class="mc-kpis">
@@ -1402,7 +1543,7 @@
                     <div class="h-[180px] animate-pulse rounded-lg bg-surface-container"></div>
                   </div>
                 {:else if hasTrend && selectedMetric}
-                  <FicheChart metrics={chartMetrics} labels={trendLabels} bind:active={trendMetric} height={190} />
+                  <FicheChart metrics={chartMetrics} dates={trendDates} bind:active={trendMetric} />
                 {:else}
                   <p class="py-6 text-center text-sm text-on-surface-variant">{m.mcm_stats_unavailable()} {m.mcm_low_activity()}</p>
                 {/if}
@@ -1514,7 +1655,7 @@
                 </div>
               </SectionCard>
 
-            {:else if activeTab === 'identite'}
+            {:else if tab === 'identite'}
               <div class="grid gap-4 md:grid-cols-2">
                 <SectionCard title={m.mcm_full_profile()}>
                   {@render facts([
@@ -1737,7 +1878,7 @@
                 </div>
               </div>
 
-            {:else if activeTab === 'activite'}
+            {:else if tab === 'activite'}
               <section class="section-card p-5">
                 <dl class="mc-kpis mc-kpis--3">
                   <div>
@@ -1779,7 +1920,7 @@
                 {/if}
               </SectionCard>
 
-            {:else if activeTab === 'analytics'}
+            {:else if tab === 'analytics'}
               {#if analyticsLoading}
                 <div class="grid gap-4 lg:grid-cols-2">
                   <div class="section-card h-64 animate-pulse"></div>
@@ -1787,175 +1928,26 @@
                 </div>
               {:else if hasTrend}
                 <div class="grid gap-4 lg:grid-cols-2">
-                  {#each memberMetrics as metric (metric.id)}
-                    <SectionCard title={metric.id === 'messages' ? m.mcm_message_volume() : m.mcm_voice_activity()} description={metric.id === 'messages' ? m.mcm_last_30_days() : m.mcm_minutes_per_day()}>
-                      {#snippet actions()}
-                        <span class="text-right">
-                          <span class="block text-lg font-semibold tabular-nums text-on-surface">{metric.value}</span>
-                          {#if metric.delta !== null && metric.delta !== undefined}
-                            <span class="block text-xs {metric.delta >= 0 ? 'text-success' : 'text-error'}">{metric.delta >= 0 ? '+' : ''}{Math.round(metric.delta)} %</span>
-                          {/if}
-                        </span>
-                      {/snippet}
-                      <TimeSeriesChart
-                        labels={trendLabels}
-                        mode="line"
-                        main={{ label: metric.label, color: metric.color, values: metric.daily }}
-                        previous={{ label: m.anx_trend_previous(), values: metric.prevDaily }}
-                        format={metric.format}
-                        height={200}
-                      />
-                    </SectionCard>
-                  {/each}
+                  <FicheChart metrics={chartMetrics} dates={trendDates} bind:active={trendMetric} />
                 </div>
               {:else}
                 {@render quietEmpty('bar-chart-2', m.mcm_no_analytics(), m.mcm_no_analytics_desc())}
               {/if}
 
-            {:else if activeTab === 'contenu' && userId}
+            {:else if tab === 'contenu' && userId}
               <MemberContentPanel {userId} />
 
-            {:else if activeTab === 'messages'}
-              <div class="mc-toolbar">
-                <div class="mc-search relative">
-                  <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-surface-variant"><Papicon icon="search" size={15} /></span>
-                  <input type="search" class="input" style="padding-left: 2.25rem;" placeholder={m.mcm_search_messages()} aria-label={m.mcm_search_messages()} bind:value={messageQuery} oninput={() => { messageOffset = 0; }} />
-                </div>
-                {@render toolbarSelect(messageChannelId, (v) => { messageChannelId = v; messageOffset = 0; }, [
-                  { value: '', label: m.mcm_all_channels() },
-                  ...messagesChannels.map((c) => ({ value: c.channelId, label: `#${c.channelName} (${c.count})` })),
-                ], m.mcm_all_channels())}
-                <label class="mc-date">
-                  <span>{m.mcm_date_from()}</span>
-                  <input type="date" class="input" bind:value={messageFrom} onchange={() => { messageOffset = 0; }} />
-                </label>
-                <label class="mc-date">
-                  <span>{m.mcm_date_to()}</span>
-                  <input type="date" class="input" bind:value={messageTo} onchange={() => { messageOffset = 0; }} />
-                </label>
-                <label class="inline-flex cursor-pointer select-none items-center gap-2 text-sm text-on-surface-variant">
-                  <input type="checkbox" class="h-4 w-4 accent-[var(--primary-color)]" bind:checked={messageIncludeDeleted} onchange={() => { messageOffset = 0; }} />
-                  {m.mcm_show_deleted()}
-                </label>
-              </div>
+            {:else if tab === 'messages'}
+              <SearchFocus bind:value={messageQuery} placeholder={m.mcm_search_messages()} oninput={() => { messageOffset = 0; }} filters={messageFilters} results={messageResults} />
+              <div class="mc-toolbar">{@render messageFilters()}</div>
+              {@render messageResults()}
 
-              {#if messagesLoading}
-                <div class="section-card divide-y divide-outline-variant overflow-hidden" aria-busy="true">
-                  {#each Array(4) as _}
-                    <div class="space-y-2 px-5 py-4">
-                      <div class="h-3 w-1/4 animate-pulse rounded bg-surface-container-high"></div>
-                      <div class="h-3 w-5/6 animate-pulse rounded bg-surface-container-high"></div>
-                    </div>
-                  {/each}
-                </div>
-              {:else if messagesList.length === 0}
-                <div class="section-card">
-                  <EmptyState icon="message-square" title={m.mcm_no_message_found()} description={m.mcm_no_message_found_desc()} actionLabel={m.mcx_clear_filters()} actionIcon="rotate-ccw" onAction={() => { messageQuery = ''; messageChannelId = ''; messageFrom = ''; messageTo = ''; messageIncludeDeleted = true; messageOffset = 0; }} />
-                </div>
-              {:else}
-                <ul class="section-card divide-y divide-outline-variant overflow-hidden">
-                  {#each messagesList as msg (msg.id)}
-                    {@const prepared = toLoggedMessageView(
-                      {
-                        id: msg.id,
-                        authorId: userId,
-                        authorName: displayName,
-                        authorAvatar: caseData?.profile?.avatarUrl ?? null,
-                        isBot: Boolean(caseData?.profile?.bot),
-                        content: msg.content || '',
-                        createdAt: msg.createdAt,
-                        editedAt: msg.editedAt,
-                        attachments: Array.isArray(msg.attachments) ? msg.attachments : null,
-                      },
-                      {
-                        roles: dashboardStore.state.discordRoles,
-                        channels: dashboardStore.state.discordChannels,
-                        userName: mentionName,
-                      },
-                    )}
-                    <li class="px-5 py-4 space-y-2 {msg.deletedAt ? 'bg-error/5' : ''}">
-                      <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
-                          <span class="font-medium text-primary">#{msg.channelName}</span>
-                          {#if msg.deletedAt}
-                            <span class="badge badge-danger" title={m.mcm_deleted_on({ date: formatDateTime(msg.deletedAt) })}>{m.mcm_deleted()}</span>
-                          {/if}
-                        </div>
-                        {#if !msg.deletedAt}
-                          <Button size="sm" variant="ghost" icon="arrow-up-right" aria-label={m.mcx_open_in_discord()} title={m.mcx_open_in_discord()} href="https://discord.com/channels/{authStore.selectedGuildId}/{msg.channelId}/{msg.messageId}" target="_blank" />
-                        {/if}
-                      </div>
-                      <DiscordScope class="mcm-discord-message" entities={prepared.entities}>
-                        <Message message={prepared.view} onMentionClick={openMention} />
-                      </DiscordScope>
-                      {#if !msg.content && !(Array.isArray(msg.attachments) && msg.attachments.length > 0)}
-                        <p class="text-xs italic text-on-surface-variant">
-                          {msg.hasAttachment ? m.mcm_empty_with_attachments() : m.mcm_empty_content()}
-                        </p>
-                      {/if}
-                    </li>
-                  {/each}
-                </ul>
-                {#if messageOffset > 0 || messagesHasMore}
-                  <div class="flex items-center justify-between gap-3">
-                    <span class="text-xs text-on-surface-variant">
-                      {m.mcm_pagination_range({ from: messageOffset + 1, to: messageOffset + messagesList.length, total: formatMessageSearchTotal({ total: messagesTotalCount, totalCapped: messagesTotalCapped }) })}
-                    </span>
-                    <div class="flex items-center gap-1">
-                      <Button size="sm" icon="chevron-left" aria-label={m.mcx_previous()} disabled={messageOffset === 0} onclick={() => { messageOffset = Math.max(0, messageOffset - messageLimit); }} />
-                      <Button size="sm" icon="chevron-right" aria-label={m.mcx_next()} disabled={!messagesHasMore} onclick={() => { messageOffset = messageOffset + messageLimit; }} />
-                    </div>
-                  </div>
-                {/if}
-              {/if}
+            {:else if tab === 'logs'}
+              <SearchFocus bind:value={logQuery} placeholder={m.mcm_search_logs()} filters={logFilters} results={logResults} />
+              <div class="mc-toolbar">{@render logFilters()}</div>
+              {@render logResults()}
 
-            {:else if activeTab === 'logs'}
-              <!-- Meme barre que l'onglet Messages, appliquee ici cote client :
-                   les logs sont deja tous charges. -->
-              <div class="mc-toolbar">
-                <div class="mc-search relative">
-                  <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-surface-variant"><Papicon icon="search" size={15} /></span>
-                  <input type="search" class="input" style="padding-left: 2.25rem;" placeholder={m.mcm_search_logs()} aria-label={m.mcm_search_logs()} bind:value={logQuery} />
-                </div>
-                {@render toolbarSelect(logModule, (v) => (logModule = v), [{ value: '', label: m.mcm_all_modules() }, ...logModules.map((x) => ({ value: String(x), label: String(x) }))], m.mcm_all_modules())}
-                {@render toolbarSelect(logSource, (v) => (logSource = v), [{ value: '', label: m.mcm_all_sources() }, ...logSources.map((x) => ({ value: String(x), label: String(x) }))], m.mcm_all_sources())}
-                <label class="mc-date"><span>{m.mcm_date_from()}</span><input type="date" class="input" bind:value={logFrom} /></label>
-                <label class="mc-date"><span>{m.mcm_date_to()}</span><input type="date" class="input" bind:value={logTo} /></label>
-                {@render toolbarSelect(logOrder, (v) => (logOrder = v as 'asc' | 'desc'), [{ value: 'desc', label: m.mcm_sort_newest() }, { value: 'asc', label: m.mcm_sort_oldest() }], m.mcm_sort_newest())}
-              </div>
-              <p class="text-xs text-on-surface-variant">{m.mcm_logs_shown({ shown: filteredLogs.length, total: caseData?.logs?.length ?? 0 })}</p>
-
-              {#if filteredLogs.length === 0}
-                <div>
-                  {#if (caseData?.logs?.length ?? 0) === 0}
-                    {@render quietEmpty('history', m.mcm_no_log())}
-                  {:else}
-                    <div class="section-card"><EmptyState icon="search" title={m.mcm_no_log_match()} actionLabel={m.mcx_clear_filters()} actionIcon="rotate-ccw" onAction={() => { logQuery = ''; logModule = ''; logSource = ''; logFrom = ''; logTo = ''; }} /></div>
-                  {/if}
-                </div>
-              {:else}
-                <ol class="section-card mc-timeline">
-                  {#each filteredLogs as log, i (i)}
-                    <li class="mc-event">
-                      <span class="mc-event__dot" aria-hidden="true"></span>
-                      <div class="min-w-0 flex-1">
-                        <div class="flex flex-wrap items-baseline justify-between gap-x-3">
-                          <p class="text-sm font-medium text-on-surface">{log.action}</p>
-                          <time class="text-xs tabular-nums text-on-surface-variant" datetime={log.dateIso}>{formatDateTime(log.dateIso)}</time>
-                        </div>
-                        <p class="text-xs text-on-surface-variant">{log.module} · {log.source}</p>
-                        {#if log.details}
-                          <div class="mt-2 rounded-lg bg-surface-container px-3 py-2.5">
-                            <LogDetails details={log.details} channelId={log.channelId} userNames={logUserNames} showChannel />
-                          </div>
-                        {/if}
-                      </div>
-                    </li>
-                  {/each}
-                </ol>
-              {/if}
-
-            {:else if activeTab === 'sanctions'}
+            {:else if tab === 'sanctions'}
               {#if crossServer?.enabled && crossServer.total > 0}
                 <SectionCard
                   icon="globe"
@@ -2044,7 +2036,7 @@
                 </div>
               {/if}
 
-            {:else if activeTab === 'invites'}
+            {:else if tab === 'invites'}
               {@const created = caseData?.createdInvites ?? []}
               <div class="grid gap-4 md:grid-cols-2">
                 <SectionCard title={m.mcm_invite_source()}>
@@ -2106,7 +2098,7 @@
                 {/if}
               </SectionCard>
 
-            {:else if activeTab === 'connexions'}
+            {:else if tab === 'connexions'}
               <SectionCard title={m.mcm_interaction_graph()} description={m.mcm_top_contacts({ count: (caseData?.interactionGraph?.nodes?.length ?? 1) - 1 })} flush>
                 <div class="h-[480px] w-full">
                   <InteractionTree nodes={caseData?.interactionGraph?.nodes || []} edges={caseData?.interactionGraph?.edges || []} onSelectNode={onSelectUser} />
@@ -2128,7 +2120,7 @@
                 {@render quietEmpty('link-2', m.mcm_no_external_link())}
               {/if}
 
-            {:else if activeTab === 'candidatures'}
+            {:else if tab === 'candidatures'}
               {#each (caseData?.candidatures || []) as cand, i (i)}
                 <SectionCard title={formatDateShort(cand.createdAt)}>
                   {#snippet actions()}
@@ -2145,7 +2137,7 @@
                 <div class="section-card"><EmptyState icon="user-check" title={m.mcm_no_candidature()} actionLabel={m.mcx_see_recruitment()} actionIcon="arrow-right" actionHref="/recruitment" /></div>
               {/each}
 
-            {:else if activeTab === 'linked_accounts'}
+            {:else if tab === 'linked_accounts'}
               {#if crossServerLinks?.enabled && crossServerLinkSuggestions.length > 0}
                 <SectionCard
                   icon="globe"
@@ -2237,25 +2229,28 @@
                 {@render quietEmpty('user-plus', m.mcm_no_linked_account())}
               {/if}
 
-            {:else if activeTab === 'notes'}
-              <SectionCard title={m.mcm_mod_notes()} description={m.mcm_mod_notes_desc()}>
-                {#snippet actions()}
-                  {#if canModerateMembers}
-                    <Button size="sm" variant="primary" icon="edit-3" onclick={editNote}>{moderatorNote ? m.fiche_note_edit() : m.fiche_note_add()}</Button>
-                  {/if}
-                {/snippet}
+            {:else if tab === 'notes'}
+              <SectionCard title={m.mcm_mod_notes()}>
                 {#if moderatorNote}
                   <p class="whitespace-pre-wrap text-sm leading-relaxed text-on-surface">{moderatorNote}</p>
                 {:else}
                   <p class="text-sm text-on-surface-variant">{m.fiche_note_empty()}</p>
                 {/if}
+                <p class="mt-3 text-xs text-on-surface-variant">{m.mcm_mod_notes_desc()}</p>
+                {#if canModerateMembers}
+                  <!-- Sur téléphone, la barre du bas porte déjà ce bouton. -->
+                  <div class="mt-4 hidden justify-end md:flex">
+                    <Button size="sm" variant="primary" icon="edit-3" onclick={editNote}>{moderatorNote ? m.fiche_note_edit() : m.fiche_note_add()}</Button>
+                  </div>
+                {/if}
               </SectionCard>
-            {:else if activeTab === 'wellbeing' && userId}
+            {:else if tab === 'wellbeing' && userId}
               <MemberWellbeingPanel {userId} userName={displayName} canWrite={wellbeingCanWrite} />
             {/if}
           </div>
 
       {/if}
+  {/snippet}
 </FicheShell>
 
 <Modal
@@ -2387,6 +2382,10 @@
 
 
   /* Chiffres alignes, separes par un filet : le meme bandeau que l'accueil. */
+  .mc-toolbar:empty {
+    display: none;
+  }
+
   .mc-kpis {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

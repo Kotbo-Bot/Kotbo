@@ -478,6 +478,7 @@
   title={m.d7_inv_title({ code: inviteCode ?? '' })}
   subtitle={m.d7_inv_moderation_view()}
   sectionKey={activeTab}
+  pages={sections.map((t) => t.id)}
   {swipe}
 >
   {#snippet avatar()}
@@ -517,6 +518,7 @@
     {/if}
   {/snippet}
 
+  {#snippet children(tab: string)}
   {#if loading && !details}
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]" aria-busy="true">
       <div class="space-y-4">
@@ -531,7 +533,7 @@
     <div class="space-y-4" class:opacity-60={loading}>
 
       <!-- ══════════════ RÉSUMÉ ══════════════ -->
-      {#if activeTab === 'resume'}
+      {#if tab === 'resume'}
         <section class="section-card-flush">
           <div class="flex flex-wrap items-center gap-3 p-4">
             {#if guildIcon}<img src={guildIcon} alt="" class="h-14 w-14 shrink-0 rounded-2xl" />{/if}
@@ -559,7 +561,7 @@
           <div class="min-w-0 space-y-4">
             <SectionCard title={m.d7_inv_joins_trend()} description={m.d7_inv_period_evolution()}>
               {#if trendLabels.length > 0}
-                <FicheChart {metrics} labels={trendLabels} bind:active={activeMetric} />
+                <FicheChart {metrics} dates={details.trend.labels} bind:active={activeMetric} />
               {:else}
                 {@render empty(m.d7_inv_no_data_available())}
               {/if}
@@ -592,7 +594,7 @@
         </div>
 
       <!-- ══════════════ RÉTENTION ══════════════ -->
-      {:else if activeTab === 'retention'}
+      {:else if tab === 'retention'}
         {#if details.retention}
           {@const r = details.retention}
           <section class="section-card p-5">
@@ -617,7 +619,7 @@
         {/if}
 
       <!-- ══════════════ QUALITÉ ══════════════ -->
-      {:else if activeTab === 'qualite'}
+      {:else if tab === 'qualite'}
         {#if details.quality}
           {@const q = details.quality}
           {@const msgDelta = deltaVsGuild(q.avgMessages, q.guildAvgMessages)}
@@ -691,7 +693,7 @@
         {/if}
 
       <!-- ══════════════ TEMPORALITÉ ══════════════ -->
-      {:else if activeTab === 'temporalite'}
+      {:else if tab === 'temporalite'}
         <SectionCard title={m.d7_inv_cumulative_title()} description={m.d7_inv_cumulative_subtitle()}>
           {#if details.timing?.cumulative?.length}
             <TimeSeriesChart
@@ -770,7 +772,7 @@
         </SectionCard>
 
       <!-- ══════════════ INVITÉS ══════════════ -->
-      {:else if activeTab === 'invites'}
+      {:else if tab === 'invites'}
         <SectionCard title={m.d7_inv_invited_people()} description={m.d7_inv_click_to_open()} flush>
           {#snippet actions()}
             <span class="badge badge-neutral">{m.d7_inv_entries({ count: filteredJoins.length })}</span>
@@ -832,4 +834,5 @@
       {/if}
     </div>
   {/if}
+  {/snippet}
 </FicheShell>

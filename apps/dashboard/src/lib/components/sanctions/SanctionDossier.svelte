@@ -18,7 +18,7 @@
     onOpenMember,
     actions,
     footer,
-    children,
+    children: report,
     aboveCase = false,
   }: {
     open: boolean;
@@ -86,5 +86,5 @@
   {#snippet nav()}
     <p class="hidden text-sm font-semibold text-on-surface md:block">{m.sc_sanction_file()}</p>
   {/snippet}
-  <div class="space-y-4">{@render children()}</div>
+  <div class="space-y-4">{@render report()}</div>
 </FicheShell>

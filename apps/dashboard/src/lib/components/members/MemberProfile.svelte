@@ -1,16 +1,21 @@
 <!--
-  Fiche membre complète.
-
-  Construite comme la fiche contact d'un CRM : une identité en tête avec les
-  signaux qui demandent l'attention, une colonne « en bref » pour ce que le
-  membre pèse sur le serveur, au centre son activité et la chronologie de tout
-  ce qui le concerne, et à droite ses relations (salons, interlocuteurs).
-  Le dossier détaillé (messages, permissions, graphe, notes) reste à un clic,
-  dans la fenêtre que le reste du dashboard ouvre déjà.
+  Page d'un membre, au même gabarit que les fiches : identité illustrée et
+  actions dans la colonne, sections à droite. Le dossier détaillé (messages,
+  permissions, graphe, notes) reste à un clic, dans la fiche du dashboard.
 -->
 <script lang="ts">
   import UserDisplay from '../UserDisplay.svelte';
   import MemberTag from '../MemberTag.svelte';
+  import FicheCard, { type FicheFact } from '../fiche/FicheCard.svelte';
+  import FicheChart from '../fiche/FicheChart.svelte';
+  import FicheNav from '../fiche/FicheNav.svelte';
+  import KpiTile from '../analytics/KpiTile.svelte';
+  import FichePager from '../fiche/FichePager.svelte';
+  import { groupTabs, flatTabs } from '../../fiche/groups';
+  import { fmtMinutes, SERIES } from '../analytics/analyticsFormat';
+  import { inviteDetailsModal } from '../../stores/inviteDetailsModal.svelte';
+  import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
+  import { memberIdentities } from '../../stores/memberIdentities.svelte';
   import { router } from 'tinro';
   import Papicon from '../Papicon.svelte';
   import Skeleton from '../Skeleton.svelte';
@@ -205,6 +210,52 @@
     }
   }
 
+  // ── Sections ───────────────────────────────────────────
+  type Section = 'summary' | 'timeline' | 'relations' | 'profile';
+  let section = $state<Section>('summary');
+  const sectionGroups = $derived.by(() => {
+    const tabs = [
+      { id: 'summary', label: m.mcm_tab_summary() },
+      { id: 'timeline', label: m.mp_timeline_title() },
+      { id: 'relations', label: m.fiche_tab_relations() },
+      { id: 'profile', label: m.fiche_group_profile() },
+    ];
+    return groupTabs(tabs, tabs.map((tab) => ({ ...tab, tabs: [tab.id] })));
+  });
+  const sections = $derived(flatTabs(sectionGroups));
+  const swipe = $derived({
+    index: sections.findIndex((t) => t.id === section),
+    count: sections.length,
+    onselect: (i: number) => (section = sections[i]!.id as Section),
+    label: (i: number) => sections[i]?.label ?? '',
+  });
+  $effect(() => {
+    void userId;
+    section = 'summary';
+  });
+
+  const avatarSrc = $derived(memberAvatarSrc(profile?.avatarUrl, displayName, userId));
+  const handle = $derived([`@${profile?.username ?? userId}`, profile?.pronouns].filter(Boolean).join(' · '));
+
+  const identityFacts: FicheFact[] = $derived.by(() => {
+    const invite = caseData?.invite;
+    const inviterId = invite?.inviterId;
+    return [
+      { label: m.mp_joined(), value: formatDate(profile?.guildJoinedAt) },
+      { label: m.mp_account_created(), value: formatDate(profile?.accountCreatedAt) },
+      { label: m.mp_last_seen(), value: relativeDays(profile?.lastSeenAt ?? profile?.lastMessageAt) },
+      ...(invite?.inviterTag
+        ? [{
+            label: m.mp_invited_by(),
+            value: invite.inviterTag,
+            image: inviterId ? memberAvatarSrc(memberIdentities.get(inviterId)?.avatarUrl, invite.inviterTag, inviterId) : null,
+            onclick: inviterId ? () => router.goto(`/members/${inviterId}`) : undefined,
+          }]
+        : []),
+      ...(invite?.code ? [{ label: m.mcm_invite_code(), value: invite.code, onclick: () => inviteDetailsModal.show(invite.code!) }] : []),
+    ];
+  });
+
   // ── Formats ────────────────────────────────────────────
   const formatDate = (iso: string | null | undefined) =>
     iso ? new Date(iso).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -224,7 +275,17 @@
   }
 
   const trend = $derived(stats?.activity.dailyTrend ?? []);
-  const maxMessages = $derived(Math.max(1, ...trend.map((day) => day.messages)));
+  const hasTrend = $derived(trend.some((day) => day.messages > 0 || day.voiceMinutes > 0));
+  const chartMetrics = $derived.by(() => {
+    const messages = trend.map((day) => day.messages);
+    const voice = trend.map((day) => day.voiceMinutes);
+    const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+    return [
+      { id: 'messages', label: m.mp_legend_messages(), value: fmtNumber(sum(messages)), color: SERIES[0]!, format: fmtNumber, values: messages },
+      { id: 'voice', label: m.mp_legend_voice(), value: fmtMinutes(sum(voice)), color: SERIES[2]!, format: fmtMinutes, values: voice },
+    ];
+  });
+  let chartMetric = $state('messages');
   const voiceHours = $derived(Math.round((stats?.activity.totalVoiceMinutes ?? 0) / 6) / 10);
 
   function historyIcon(field: string): string {
@@ -254,52 +315,56 @@
     <EmptyState icon="user-x" title={m.mp_not_found()} description={caseError || m.mp_not_found_desc()} actionLabel={m.mp_back()} actionIcon="ArrowLeft" actionHref="/members" />
   </SectionCard>
 {:else}
-  <!-- Identité -->
-  <section class="mp-header">
-    <div class="flex items-start gap-4 min-w-0">
-      <img src={memberAvatarSrc(profile?.avatarUrl, displayName, userId)} alt="" class="w-16 h-16 rounded-2xl shrink-0 object-cover" />
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-xl font-semibold text-on-surface truncate">{displayName}</h2>
-          <MemberTag {userId} />
-          {#if profile?.isOnServer}
-            <span class="mp-chip bg-success/10 text-on-success-container">{m.mp_on_server()}</span>
-          {:else}
-            <span class="mp-chip bg-surface-container text-on-surface-variant">{m.mp_left()}</span>
-          {/if}
-          {#if profile?.isBot}<span class="mp-chip bg-surface-container text-on-surface-variant">Bot</span>{/if}
-          {#if profile?.staffGrade}<span class="mp-chip bg-primary/10 text-primary">{profile.staffGrade}</span>{/if}
-        </div>
-        <p class="text-body-sm text-on-surface-variant mt-0.5">
-          @{profile?.username ?? userId}
-          {#if profile?.pronouns}· {profile.pronouns}{/if}
-          <button type="button" class="ml-1 text-2xs text-primary hover:underline" onclick={copyId}>{m.mp_copy_id()}</button>
-        </p>
-        <dl class="mp-facts">
-          <div><dt>{m.mp_joined()}</dt><dd>{formatDate(profile?.guildJoinedAt)}</dd></div>
-          <div><dt>{m.mp_account_created()}</dt><dd>{formatDate(profile?.accountCreatedAt)}</dd></div>
-          <div><dt>{m.mp_last_seen()}</dt><dd>{relativeDays(profile?.lastSeenAt ?? profile?.lastMessageAt)}</dd></div>
-          {#if caseData.invite?.inviterTag}
-            <div><dt>{m.mp_invited_by()}</dt><dd>
-              {#if caseData.invite.inviterId}<a class="text-primary hover:underline" href={`/members/${caseData.invite.inviterId}`}>{caseData.invite.inviterTag}</a>{:else}{caseData.invite.inviterTag}{/if}
-            </dd></div>
-          {/if}
-        </dl>
-      </div>
-    </div>
-    <div class="flex flex-wrap gap-2 shrink-0">
+  <div class="mp">
+    <aside class="mp__rail">
       <Button variant="ghost" size="sm" icon="arrow-left" href="/members">{m.mp_back()}</Button>
-      <Button size="sm" icon="history" onclick={() => openCase('identite')}>{m.mcm_identity_history()}</Button>
-      <Button size="sm" icon="message-square" onclick={() => openCase('messages')}>{m.mp_messages()}</Button>
-      <Button size="sm" icon="folder" onclick={() => openCase('resume')}>{m.mp_open_case()}</Button>
-      {#if canModerateMembers}
-        <Button size="sm" variant="primary" icon="shield" onclick={() => openCase('notes')}>{m.mp_moderate()}</Button>
+
+      {#snippet identityBadges()}
+        <MemberTag {userId} />
+        {#if profile?.isOnServer}
+          <span class="mp-chip bg-success/10 text-on-success-container">{m.mp_on_server()}</span>
+        {:else}
+          <span class="mp-chip bg-surface-container text-on-surface-variant">{m.mp_left()}</span>
+        {/if}
+        {#if profile?.isBot}<span class="mp-chip bg-surface-container text-on-surface-variant">Bot</span>{/if}
+        {#if profile?.staffGrade}<span class="mp-chip bg-primary/10 text-primary">{profile.staffGrade}</span>{/if}
+      {/snippet}
+      <FicheCard banner={profile?.bannerUrl} pictures={[{ src: avatarSrc, alt: displayName }]} title={displayName} subtitle={handle} badges={identityBadges} facts={identityFacts} />
+
+      <div class="grid grid-cols-2 gap-2">
+        {#if canModerateMembers}
+          <Button size="sm" variant="primary" icon="shield" class="col-span-2 justify-center" onclick={() => openCase('resume')}>{m.mp_moderate()}</Button>
+        {/if}
+        <Button size="sm" icon="folder" onclick={() => openCase('resume')}>{m.mp_open_case()}</Button>
+        <Button size="sm" icon="message-square" onclick={() => openCase('messages')}>{m.mp_messages()}</Button>
+        <Button size="sm" icon="history" onclick={() => openCase('identite')}>{m.mcm_identity_history()}</Button>
+        <Button size="sm" icon="copy" onclick={copyId}>{m.mp_copy_id()}</Button>
+      </div>
+
+      {#if stats}
+        <SectionCard title={m.mp_risk_title()}>
+          <div class="px-5 pb-5 pt-3 space-y-2">
+            <div class="flex items-baseline justify-between">
+              <span class="text-xl font-semibold text-on-surface tabular-nums">{stats.risk.riskLevel}/100</span>
+              <span class="mp-chip {stats.risk.riskLevel >= 60 ? 'bg-error/10 text-error' : stats.risk.riskLevel >= 30 ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}">{stats.risk.riskLabel}</span>
+            </div>
+            <div class="mp-meter" aria-hidden="true"><span style="width: {stats.risk.riskLevel}%"></span></div>
+            <p class="text-2xs text-on-surface-variant">
+              {m.mp_risk_detail({ warns: stats.risk.warnCount, score: stats.risk.warnScore })}
+              {#if stats.risk.daysSinceLastSanction !== null}· {m.mp_risk_last({ days: stats.risk.daysSinceLastSanction })}{/if}
+            </p>
+          </div>
+        </SectionCard>
       {/if}
-    </div>
-  </section>
+    </aside>
+
+    <div class="mp__main">
+      <div class="mp__nav">
+        <FicheNav groups={sectionGroups} active={section} onchange={(id) => (section = id as Section)} label={displayName} />
+      </div>
 
   {#if summary && summary.signals.length > 0}
-    <div class="flex flex-wrap gap-2 mt-3" aria-label={m.mp_signals()}>
+    <div class="flex flex-wrap gap-2" aria-label={m.mp_signals()}>
       {#each summary.signals as signal (signal.key + signal.label)}
         <span class="mp-chip {SIGNAL_CLASS[signal.tone]}">
           <Papicon icon={signal.tone === 'info' ? 'info' : 'alert-triangle'} size={12} />
@@ -309,116 +374,52 @@
     </div>
   {/if}
 
+      <div class="mp__pager">
+        <FichePager {swipe} ids={sections.map((t) => t.id)} active={section}>
+          {#snippet children(tab: string)}
+        {#if tab === 'summary'}
   {#if profile?.moderatorNote}
     {#snippet editNoteAction()}<Button size="sm" variant="ghost" onclick={() => openCase('notes')}>{m.mp_edit_note()}</Button>{/snippet}
     <!-- Passé seulement avec le droit de modération : un snippet vide laisserait un bloc d'actions vide. -->
-    <Callout variant="info" title={m.mp_note()} icon="edit" class="mt-4" actions={canModerateMembers ? editNoteAction : undefined}>
+    <Callout variant="info" title={m.mp_note()} icon="edit" actions={canModerateMembers ? editNoteAction : undefined}>
       <span class="whitespace-pre-line">{profile.moderatorNote}</span>
     </Callout>
   {/if}
 
-  <div class="grid gap-4 mt-4 xl:grid-cols-[18rem_minmax(0,1fr)_18rem] lg:grid-cols-[18rem_minmax(0,1fr)]">
-    <!-- En bref -->
-    <div class="space-y-4">
-      <SectionCard title={m.mp_brief()}>
         {#if summaryLoading && !summary}
-          <div class="p-5 space-y-2">{#each Array(5) as _}<Skeleton height="h-8" />{/each}</div>
+          <div class="mp-kpis">{#each Array(6) as _}<Skeleton height="h-24" />{/each}</div>
         {:else}
-          <dl class="mp-brief">
-            <div>
-              <dt>{m.mp_messages_90()}</dt>
-              <dd>{fmtNumber(stats?.activity.totalMessages ?? profile?.messageCount ?? 0)}<span>{rankLabel(stats?.ranking.messages.rank, stats?.ranking.totalRankedMembers)}</span></dd>
-            </div>
-            <div>
-              <dt>{m.mp_voice_90()}</dt>
-              <dd>{voiceHours.toLocaleString(dateLocale())} h<span>{rankLabel(stats?.ranking.voice.rank)}</span></dd>
-            </div>
-            <div>
-              <dt>{m.mp_active_days()}</dt>
-              <dd>{stats?.activity.activeDays ?? 0}<span>{m.mp_streak({ current: stats?.activity.currentStreak ?? 0, best: stats?.activity.longestStreak ?? 0 })}</span></dd>
-            </div>
+          <section class="mp-kpis" aria-label={m.mp_brief()}>
+            <KpiTile label={m.mp_messages_90()} value={fmtNumber(stats?.activity.totalMessages ?? profile?.messageCount ?? 0)} hint={rankLabel(stats?.ranking.messages.rank, stats?.ranking.totalRankedMembers)} />
+            <KpiTile label={m.mp_voice_90()} value={`${voiceHours.toLocaleString(dateLocale())} h`} hint={rankLabel(stats?.ranking.voice.rank)} />
+            <KpiTile label={m.mp_active_days()} value={String(stats?.activity.activeDays ?? 0)} hint={m.mp_streak({ current: stats?.activity.currentStreak ?? 0, best: stats?.activity.longestStreak ?? 0 })} />
             {#if summary?.level}
-              <div><dt>{m.mp_level()}</dt><dd>{summary.level.level}<span>{fmtNumber(summary.level.xp)} XP · {rankLabel(summary.level.rank)}</span></dd></div>
+              <KpiTile label={m.mp_level()} value={String(summary.level.level)} hint={`${fmtNumber(summary.level.xp)} XP · ${rankLabel(summary.level.rank)}`} />
             {/if}
-            <div><dt>{m.mp_reputation()}</dt><dd>{summary?.reputation.received ?? 0}<span>{m.mp_rep_given({ count: summary?.reputation.given ?? 0 })}</span></dd></div>
+            <KpiTile label={m.mp_reputation()} value={String(summary?.reputation.received ?? 0)} hint={m.mp_rep_given({ count: summary?.reputation.given ?? 0 })} />
             {#if summary?.economy}
-              <div><dt>{m.mp_balance()}</dt><dd>{fmtNumber(summary.economy.balance)}<span>{rankLabel(summary.economy.rank)}</span></dd></div>
+              <KpiTile label={m.mp_balance()} value={fmtNumber(summary.economy.balance)} hint={rankLabel(summary.economy.rank)} />
             {/if}
-            <div><dt>{m.mp_invites()}</dt><dd>{summary?.invites.total ?? 0}<span>{m.mp_invites_stayed({ count: summary?.invites.stillHere ?? 0 })}</span></dd></div>
-            <div>
-              <dt>{m.mp_tickets()}</dt>
-              <dd>{summary?.support.tickets ?? 0}<span>{summary?.support.averageRating !== null && summary?.support.averageRating !== undefined ? m.mp_tickets_rating({ rating: summary.support.averageRating }) : summary?.support.openTickets ? m.mp_tickets_open({ count: summary.support.openTickets }) : ''}</span></dd>
-            </div>
-            <div><dt>{m.mp_contributions()}</dt><dd>{(summary?.community.suggestions ?? 0) + (summary?.community.forms ?? 0)}<span>{m.mp_giveaways_won({ count: summary?.community.giveawayWins ?? 0 })}</span></dd></div>
-          </dl>
+            <KpiTile label={m.mp_invites()} value={String(summary?.invites.total ?? 0)} hint={m.mp_invites_stayed({ count: summary?.invites.stillHere ?? 0 })} />
+            <KpiTile label={m.mp_tickets()} value={String(summary?.support.tickets ?? 0)} hint={summary?.support.averageRating !== null && summary?.support.averageRating !== undefined ? m.mp_tickets_rating({ rating: summary.support.averageRating }) : summary?.support.openTickets ? m.mp_tickets_open({ count: summary.support.openTickets }) : ''} />
+            <KpiTile label={m.mp_contributions()} value={String((summary?.community.suggestions ?? 0) + (summary?.community.forms ?? 0))} hint={m.mp_giveaways_won({ count: summary?.community.giveawayWins ?? 0 })} />
+          </section>
         {/if}
-      </SectionCard>
 
-      {#if caseData.roles.length > 0}
-        <SectionCard title={m.mp_roles({ count: caseData.roles.length })}>
-          <div class="px-5 pb-5 pt-3 flex flex-wrap gap-1.5">
-            {#each caseData.roles.slice(0, 30) as role (role.id)}
-              <span class="mp-role"><span class="w-2 h-2 rounded-full" style="background: {role.color && role.color !== '#000000' ? role.color : 'var(--outline-variant)'}"></span>{role.name}</span>
-            {/each}
-          </div>
-        </SectionCard>
-      {/if}
+          <SectionCard title={m.mp_activity_title()} description={stats ? m.mp_activity_desc({ days: stats.period }) : ''}>
+            {#if summaryLoading && !stats}
+              <Skeleton height="h-24" />
+            {:else if !hasTrend}
+              <p class="text-body-sm text-on-surface-variant">{m.mp_activity_empty()}</p>
+            {:else}
+              <FicheChart metrics={chartMetrics} dates={trend.map((day) => day.dateKey)} bind:active={chartMetric} />
+            {/if}
+          </SectionCard>
 
-      {#if caseData.history && caseData.history.length > 0}
-        <SectionCard title={m.mcm_identity_history()} description={m.mcm_identity_history_desc()}>
-          <div class="px-5 pb-4 pt-3 space-y-2.5">
-            {#each caseData.history.slice(0, 4) as item (item.id)}
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="flex items-center gap-1.5 min-w-0 text-on-surface truncate">
-                  <Papicon icon={historyIcon(item.field)} size={12} class="text-on-surface-variant shrink-0" />
-                  {#if item.field === 'avatar'}
-                    <span class="truncate">{m.mcm_history_avatar()}</span>
-                  {:else if item.field === 'username'}
-                    <span class="truncate">@{item.newValue ?? item.oldValue ?? '—'}</span>
-                  {:else}
-                    <span class="truncate">{item.newValue ?? item.oldValue ?? '—'}</span>
-                  {/if}
-                </span>
-                <span class="text-2xs text-on-surface-variant shrink-0">{relativeDays(item.recordedAt)}</span>
-              </div>
-            {/each}
-            <div class="pt-2 border-t border-outline-variant">
-              <Button size="sm" variant="ghost" class="w-full justify-center" onclick={() => openCase('identite')}>{m.mcm_see_more()}</Button>
-            </div>
-          </div>
-        </SectionCard>
-      {/if}
-    </div>
-
-    <!-- Activité et chronologie -->
-    <div class="space-y-4 min-w-0">
-      <SectionCard title={m.mp_activity_title()} description={stats ? m.mp_activity_desc({ days: stats.period }) : ''}>
-        <div class="px-5 pb-5 pt-4">
-          {#if summaryLoading && !stats}
-            <Skeleton height="h-24" />
-          {:else if trend.length === 0 || trend.every((day) => day.messages === 0 && day.voiceMinutes === 0)}
-            <p class="text-body-sm text-on-surface-variant">{m.mp_activity_empty()}</p>
-          {:else}
-            <div class="mp-bars" role="img" aria-label={m.mp_activity_title()}>
-              {#each trend as day (day.dateKey)}
-                <div class="mp-bar" title={`${day.dateKey} : ${day.messages} message(s), ${day.voiceMinutes} min de vocal`}>
-                  <span class="mp-bar__fill" style="height: {day.messages === 0 ? 0 : Math.max(5, (day.messages / maxMessages) * 100)}%"></span>
-                  {#if day.voiceMinutes > 0}<span class="mp-bar__voice" aria-hidden="true"></span>{/if}
-                </div>
-              {/each}
-            </div>
-            <div class="flex justify-between mt-1.5 text-2xs text-on-surface-variant">
-              <span>{trend[0].dateKey}</span>
-              <span class="flex items-center gap-3">
-                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm" style="background: var(--series-1)"></span>{m.mp_legend_messages()}</span>
-                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background: var(--series-2)"></span>{m.mp_legend_voice()}</span>
-              </span>
-              <span>{trend[trend.length - 1].dateKey}</span>
-            </div>
+          {#if climate}
+            <MemberClimateCard {climate} />
           {/if}
-        </div>
-      </SectionCard>
-
+        {:else if tab === 'timeline'}
       <SectionCard title={m.mp_timeline_title()} description={m.mp_timeline_desc()} flush>
         <div class="px-5 py-3 border-b border-outline-variant">
           <FilterPills label={m.mp_timeline_title()} options={categoryOptions} value={category} onchange={(value) => (category = value)} />
@@ -464,35 +465,14 @@
           {/if}
         {/if}
       </SectionCard>
-    </div>
-
-    <!-- Relations -->
-    <div class="space-y-4 lg:col-span-2 xl:col-span-1">
-      {#if stats}
-        <SectionCard title={m.mp_risk_title()}>
-          <div class="px-5 pb-5 pt-3 space-y-2">
-            <div class="flex items-baseline justify-between">
-              <span class="text-xl font-semibold text-on-surface tabular-nums">{stats.risk.riskLevel}/100</span>
-              <span class="mp-chip {stats.risk.riskLevel >= 60 ? 'bg-error/10 text-error' : stats.risk.riskLevel >= 30 ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}">{stats.risk.riskLabel}</span>
-            </div>
-            <div class="mp-meter" aria-hidden="true"><span style="width: {stats.risk.riskLevel}%"></span></div>
-            <p class="text-2xs text-on-surface-variant">
-              {m.mp_risk_detail({ warns: stats.risk.warnCount, score: stats.risk.warnScore })}
-              {#if stats.risk.daysSinceLastSanction !== null}· {m.mp_risk_last({ days: stats.risk.daysSinceLastSanction })}{/if}
-            </p>
-          </div>
-        </SectionCard>
-
-        {#if climate}
-          <MemberClimateCard {climate} />
-        {/if}
-
+        {:else if tab === 'relations'}
+          {#if stats}
+            <div class="grid items-start gap-4 md:grid-cols-2">
         <SectionCard title={m.mp_where()}>
           <div class="px-5 pb-5 pt-3">
-            <BarList items={stats.social.topChannels.slice(0, 6).map((c) => ({ id: c.channelId, label: `#${c.channelName}`, value: c.count }))} empty={m.mp_where_empty()} />
+            <BarList items={stats.social.topChannels.slice(0, 6).map((c) => ({ id: c.channelId, label: `#${c.channelName}`, value: c.count }))} empty={m.mp_where_empty()} onselect={(item) => channelDetailsModal.show(item.id, item.label.replace(/^#/, ''))} />
           </div>
         </SectionCard>
-
         <SectionCard title={m.mp_with_whom()}>
           <ul class="px-5 pb-5 pt-3 space-y-2">
             {#each stats.social.topInterlocutors.slice(0, 6) as peer (peer.userId)}
@@ -507,8 +487,10 @@
             {/each}
           </ul>
         </SectionCard>
-      {/if}
-
+            </div>
+          {:else}
+            <Skeleton height="h-48" />
+          {/if}
       {#if caseData.linkedAccounts.length > 0}
         <SectionCard title={m.mp_linked()}>
           <ul class="px-5 pb-5 pt-3 space-y-2">
@@ -523,6 +505,46 @@
           </ul>
         </SectionCard>
       {/if}
+        {:else}
+          <div class="grid items-start gap-4 md:grid-cols-2">
+      {#if caseData.roles.length > 0}
+        <SectionCard title={m.mp_roles({ count: caseData.roles.length })}>
+          <div class="px-5 pb-5 pt-3 flex flex-wrap gap-1.5">
+            {#each caseData.roles.slice(0, 30) as role (role.id)}
+              <span class="mp-role"><span class="w-2 h-2 rounded-full" style="background: {role.color && role.color !== '#000000' ? role.color : 'var(--outline-variant)'}"></span>{role.name}</span>
+            {/each}
+          </div>
+        </SectionCard>
+      {/if}
+      {#if caseData.history && caseData.history.length > 0}
+        <SectionCard title={m.mcm_identity_history()} description={m.mcm_identity_history_desc()}>
+          <div class="px-5 pb-4 pt-3 space-y-2.5">
+            {#each caseData.history.slice(0, 4) as item (item.id)}
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="flex items-center gap-1.5 min-w-0 text-on-surface truncate">
+                  <Papicon icon={historyIcon(item.field)} size={12} class="text-on-surface-variant shrink-0" />
+                  {#if item.field === 'avatar'}
+                    <span class="truncate">{m.mcm_history_avatar()}</span>
+                  {:else if item.field === 'username'}
+                    <span class="truncate">@{item.newValue ?? item.oldValue ?? '—'}</span>
+                  {:else}
+                    <span class="truncate">{item.newValue ?? item.oldValue ?? '—'}</span>
+                  {/if}
+                </span>
+                <span class="text-2xs text-on-surface-variant shrink-0">{relativeDays(item.recordedAt)}</span>
+              </div>
+            {/each}
+            <div class="pt-2 border-t border-outline-variant">
+              <Button size="sm" variant="ghost" class="w-full justify-center" onclick={() => openCase('identite')}>{m.mcm_see_more()}</Button>
+            </div>
+          </div>
+        </SectionCard>
+      {/if}
+          </div>
+        {/if}
+          {/snippet}
+        </FichePager>
+      </div>
     </div>
   </div>
 {/if}
@@ -550,16 +572,43 @@
 />
 
 <style>
-  .mp-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
+  .mp {
+    display: grid;
     gap: 1rem;
-    padding: 1.25rem;
-    border: 1px solid var(--outline-variant);
-    border-radius: 1rem;
-    background: var(--surface-container-lowest);
+    align-items: start;
+  }
+  .mp__rail,
+  .mp__main {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  @media (min-width: 1024px) {
+    .mp {
+      grid-template-columns: 19rem minmax(0, 1fr);
+    }
+    .mp__rail {
+      position: sticky;
+      top: calc(var(--app-navbar-height) + 1rem);
+      max-height: calc(100dvh - var(--app-navbar-height) - 2rem);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    .mp__rail > :global(*) {
+      flex: none;
+    }
+  }
+  .mp__pager {
+    overflow-x: clip;
+  }
+  .mp__nav {
+    max-width: 36rem;
+  }
+  .mp-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+    gap: 0.75rem;
   }
 
   .mp-chip {
@@ -572,54 +621,6 @@
     font-weight: 500;
   }
 
-  .mp-facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem 1.25rem;
-    margin-top: 0.6rem;
-    font-size: 0.75rem;
-  }
-  .mp-facts dt {
-    color: var(--on-surface-variant);
-  }
-  .mp-facts dd {
-    color: var(--on-surface);
-  }
-
-  .mp-brief {
-    display: flex;
-    flex-direction: column;
-  }
-  .mp-brief > div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.6rem 1.25rem;
-    border-top: 1px solid color-mix(in srgb, var(--outline-variant) 50%, transparent);
-  }
-  .mp-brief > div:first-child {
-    border-top: none;
-  }
-  .mp-brief dt {
-    font-size: 0.8125rem;
-    color: var(--on-surface-variant);
-  }
-  .mp-brief dd {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    font-size: 0.9375rem;
-    font-weight: 600;
-    color: var(--on-surface);
-    font-variant-numeric: tabular-nums;
-  }
-  .mp-brief dd span {
-    font-size: 0.6875rem;
-    font-weight: 400;
-    color: var(--on-surface-variant);
-  }
-
   .mp-role {
     display: inline-flex;
     align-items: center;
@@ -629,37 +630,6 @@
     border-radius: 999px;
     font-size: 0.75rem;
     color: var(--on-surface);
-  }
-
-  .mp-bars {
-    display: flex;
-    align-items: flex-end;
-    gap: 2px;
-    height: 6rem;
-  }
-  .mp-bar {
-    position: relative;
-    flex: 1;
-    height: 100%;
-    display: flex;
-    align-items: flex-end;
-    border-radius: 2px;
-    background: var(--surface-container-low);
-  }
-  .mp-bar__fill {
-    width: 100%;
-    border-radius: 2px;
-    background: var(--series-1);
-  }
-  .mp-bar__voice {
-    position: absolute;
-    left: 50%;
-    bottom: -0.45rem;
-    width: 4px;
-    height: 4px;
-    margin-left: -2px;
-    border-radius: 999px;
-    background: var(--series-2);
   }
 
   .mp-timeline {
