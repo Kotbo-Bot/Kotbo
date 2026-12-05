@@ -13,6 +13,7 @@
     onClose,
     label,
     width = 360,
+    swallowOutside = false,
     children,
   }: {
     /** Rectangle de l'element vise ; null ferme la bulle. */
@@ -21,6 +22,8 @@
     /** Nom accessible de la bulle. */
     label: string;
     width?: number;
+    /** Le clic exterieur ne fait que fermer : rien dessous ne le recoit. */
+    swallowOutside?: boolean;
     children: Snippet;
   } = $props();
 
@@ -43,6 +46,24 @@
     position = { top: Math.max(GUTTER, top), left };
   }
 
+  function swallow(event: PointerEvent) {
+    event.stopPropagation();
+    event.preventDefault();
+    const stop = (e: Event) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    // Le clic suit le relachement dans la meme tache : on retire l'ecoute juste apres.
+    const release = () => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      setTimeout(() => window.removeEventListener('click', stop, true));
+    };
+    window.addEventListener('click', stop, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+  }
+
   $effect(() => {
     if (!anchor) return;
     void tick().then(() => {
@@ -52,7 +73,9 @@
     });
 
     const onPointerDown = (event: PointerEvent) => {
-      if (panel && !panel.contains(event.target as Node)) onClose();
+      if (!panel || panel.contains(event.target as Node)) return;
+      if (swallowOutside) swallow(event);
+      onClose();
     };
     const onKeydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {

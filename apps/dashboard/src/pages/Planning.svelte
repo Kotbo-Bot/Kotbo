@@ -1248,6 +1248,20 @@
     toast.success(m.planning_ical_copied());
   }
 
+  /** Le creneau en cours de saisie reste dessine dans la grille tant que la bulle est ouverte. */
+  const draftEvent = $derived<CalendarEvent | null>(
+    quickAnchor
+      ? {
+          id: "draft",
+          type: "draft",
+          color: "var(--color-primary)",
+          title: formTitle.trim() || m.planning_new_event(),
+          start: selectedStartDate,
+          end: selectedEndDate,
+        }
+      : null,
+  );
+
   /** Creneau choisi dans la grille : bulle de creation rapide, comme Outlook. */
   function handleSlotSelect(start: Date, end: Date, anchor: DOMRect) {
     peek = null;
@@ -2682,8 +2696,8 @@
           <Calendar
             bind:view={calendarView}
             bind:currentDate={calendarCurrentDate}
-            events={calendarEvents}
-            selectedKey={eventKey(peek?.event)}
+            events={draftEvent ? [...calendarEvents, draftEvent] : calendarEvents}
+            selectedKey={draftEvent ? `${draftEvent.type}:${draftEvent.id}` : eventKey(peek?.event)}
             {showWeekend}
             onRangeChange={handleRangeChange}
             onEventClick={handleEventClick}
@@ -2932,6 +2946,7 @@
   onClose={() => (quickAnchor = null)}
   label={m.planning_new_event()}
   width={400}
+  swallowOutside
 >
   <form class="p-4 space-y-3" onsubmit={handleCreateItem}>
     <FilterPills

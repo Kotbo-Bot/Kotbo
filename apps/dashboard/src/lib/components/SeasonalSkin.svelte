@@ -3,11 +3,13 @@
   discrètes, en décembre, autour de Pâques et à Halloween. Purement décoratif
   (aria-hidden, aucun clic intercepté) ; rien quand le lecteur a coupé
   l'habillage, les animations, ou demande moins de mouvement.
+  À la première apparition d'une saison, un liseré propose de les désactiver.
 -->
 <script lang="ts">
   import { dashboardSeasonFor } from '@kotbo/shared';
   import { userPrefs } from '../stores/userPreferences.svelte';
   import { prefersReducedMotion } from '../stores/media.svelte';
+  import { m } from '../i18n';
 
   const GLYPHS = { winter: ['❄', '❅', '❆'], easter: ['🥚', '🌷', '🐣'], halloween: ['🎃', '🦇', '🍂'] } as const;
   const COUNT = 14;
@@ -23,6 +25,15 @@
   }));
 
   const visible = $derived(!!season && userPrefs.prefs.seasonalSkin && userPrefs.prefs.animationsEnabled && !$prefersReducedMotion);
+
+  const NOTICE_KEY = 'kotbo_season_notice';
+  let noticeSeen = $state(localStorage.getItem(NOTICE_KEY) === season);
+
+  function closeNotice(disable: boolean) {
+    if (season) localStorage.setItem(NOTICE_KEY, season);
+    noticeSeen = true;
+    if (disable) userPrefs.set('seasonalSkin', false);
+  }
 </script>
 
 {#if visible && season}
@@ -34,6 +45,20 @@
       >{GLYPHS[season][i % GLYPHS[season].length]}</span>
     {/each}
   </div>
+  {#if !noticeSeen}
+    <div
+      role="status"
+      class="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-outline-variant bg-surface-container px-4 py-1.5 text-xs text-on-surface-variant"
+    >
+      <span>{m.seasonal_notice_text()}</span>
+      <button type="button" class="font-semibold text-primary hover:underline" onclick={() => closeNotice(true)}>
+        {m.seasonal_notice_disable()}
+      </button>
+      <button type="button" class="hover:text-on-surface hover:underline" onclick={() => closeNotice(false)}>
+        {m.seasonal_notice_keep()}
+      </button>
+    </div>
+  {/if}
 {/if}
 
 <style>
