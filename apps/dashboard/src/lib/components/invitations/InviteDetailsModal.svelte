@@ -559,7 +559,7 @@
           <div class="min-w-0 space-y-4">
             <SectionCard title={m.d7_inv_joins_trend()} description={m.d7_inv_period_evolution()}>
               {#if trendLabels.length > 0}
-                <FicheChart {metrics} labels={trendLabels} bind:active={activeMetric} />
+                <FicheChart {metrics} dates={details.trend.labels} bind:active={activeMetric} />
               {:else}
                 {@render empty(m.d7_inv_no_data_available())}
               {/if}

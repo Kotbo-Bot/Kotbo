@@ -144,7 +144,8 @@
     count: metrics.length,
     onselect: (i: number) => onchange(metrics[i]!.id),
   });
-  const stacked = $derived(view === 'stack-channel' || view === 'stack-category');
+  // Le choix « empilé » est retenu d'un écran à l'autre : sans ventilation, on retombe sur la courbe.
+  const stacked = $derived((view === 'stack-channel' || view === 'stack-category') && Boolean(metric.breakdown));
 
   // ── Données chargées à la demande ──────────────────────────────────────────
   let hourly = $state<ActivityHourly | null>(null);

@@ -12,7 +12,7 @@
   import KpiTile from '../analytics/KpiTile.svelte';
   import { swipeable } from '../analytics/swipe';
   import { groupTabs, flatTabs } from '../../fiche/groups';
-  import { fmtMinutes, shortDate, SERIES } from '../analytics/analyticsFormat';
+  import { fmtMinutes, SERIES } from '../analytics/analyticsFormat';
   import { inviteDetailsModal } from '../../stores/inviteDetailsModal.svelte';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
   import { memberIdentities } from '../../stores/memberIdentities.svelte';
@@ -276,14 +276,13 @@
 
   const trend = $derived(stats?.activity.dailyTrend ?? []);
   const hasTrend = $derived(trend.some((day) => day.messages > 0 || day.voiceMinutes > 0));
-  const chartLabels = $derived(trend.map((day) => shortDate(day.dateKey)));
   const chartMetrics = $derived.by(() => {
     const messages = trend.map((day) => day.messages);
     const voice = trend.map((day) => day.voiceMinutes);
     const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
     return [
-      { id: 'messages', label: m.mp_legend_messages(), value: fmtNumber(sum(messages)), color: SERIES[0]!, format: fmtNumber, values: messages, spark: messages },
-      { id: 'voice', label: m.mp_legend_voice(), value: fmtMinutes(sum(voice)), color: SERIES[2]!, format: fmtMinutes, values: voice, spark: voice },
+      { id: 'messages', label: m.mp_legend_messages(), value: fmtNumber(sum(messages)), color: SERIES[0]!, format: fmtNumber, values: messages },
+      { id: 'voice', label: m.mp_legend_voice(), value: fmtMinutes(sum(voice)), color: SERIES[2]!, format: fmtMinutes, values: voice },
     ];
   });
   let chartMetric = $state('messages');
@@ -411,7 +410,7 @@
             {:else if !hasTrend}
               <p class="text-body-sm text-on-surface-variant">{m.mp_activity_empty()}</p>
             {:else}
-              <FicheChart metrics={chartMetrics} labels={chartLabels} bind:active={chartMetric} height={220} />
+              <FicheChart metrics={chartMetrics} dates={trend.map((day) => day.dateKey)} bind:active={chartMetric} />
             {/if}
           </SectionCard>
 

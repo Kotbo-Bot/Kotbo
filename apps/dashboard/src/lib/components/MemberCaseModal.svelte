@@ -16,7 +16,6 @@
   import { memberIdentities } from '../stores/memberIdentities.svelte';
   import { memberAvatarSrc } from '../discordMedia';
   import MemberContentPanel from './analytics/MemberContentPanel.svelte';
-  import TimeSeriesChart from './analytics/TimeSeriesChart.svelte';
   import { fmtMinutes, fmtNumber, shortDate, SERIES } from './analytics/analyticsFormat';
   import { relativeDelta } from './analytics/analyticsFilters.svelte';
   import type { MemberCaseResponse } from '@kotbo/contracts';
@@ -876,6 +875,7 @@
     ];
   });
 
+  const trendDates = $derived(analyticsData?.dailyTrend.map((d) => d.dateKey) ?? []);
   const chartMetrics = $derived(memberMetrics.map((metric) => ({ ...metric, values: metric.daily, previousValues: metric.prevDaily })));
 
   type ModerationAction = 'WARN' | 'TIMEOUT' | 'KICK' | 'BAN';
@@ -1402,7 +1402,7 @@
                     <div class="h-[180px] animate-pulse rounded-lg bg-surface-container"></div>
                   </div>
                 {:else if hasTrend && selectedMetric}
-                  <FicheChart metrics={chartMetrics} labels={trendLabels} bind:active={trendMetric} height={190} />
+                  <FicheChart metrics={chartMetrics} dates={trendDates} bind:active={trendMetric} />
                 {:else}
                   <p class="py-6 text-center text-sm text-on-surface-variant">{m.mcm_stats_unavailable()} {m.mcm_low_activity()}</p>
                 {/if}
@@ -1787,26 +1787,7 @@
                 </div>
               {:else if hasTrend}
                 <div class="grid gap-4 lg:grid-cols-2">
-                  {#each memberMetrics as metric (metric.id)}
-                    <SectionCard title={metric.id === 'messages' ? m.mcm_message_volume() : m.mcm_voice_activity()} description={metric.id === 'messages' ? m.mcm_last_30_days() : m.mcm_minutes_per_day()}>
-                      {#snippet actions()}
-                        <span class="text-right">
-                          <span class="block text-lg font-semibold tabular-nums text-on-surface">{metric.value}</span>
-                          {#if metric.delta !== null && metric.delta !== undefined}
-                            <span class="block text-xs {metric.delta >= 0 ? 'text-success' : 'text-error'}">{metric.delta >= 0 ? '+' : ''}{Math.round(metric.delta)} %</span>
-                          {/if}
-                        </span>
-                      {/snippet}
-                      <TimeSeriesChart
-                        labels={trendLabels}
-                        mode="line"
-                        main={{ label: metric.label, color: metric.color, values: metric.daily }}
-                        previous={{ label: m.anx_trend_previous(), values: metric.prevDaily }}
-                        format={metric.format}
-                        height={200}
-                      />
-                    </SectionCard>
-                  {/each}
+                  <FicheChart metrics={chartMetrics} dates={trendDates} bind:active={trendMetric} />
                 </div>
               {:else}
                 {@render quietEmpty('bar-chart-2', m.mcm_no_analytics(), m.mcm_no_analytics_desc())}

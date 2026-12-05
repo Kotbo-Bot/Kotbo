@@ -15,7 +15,6 @@
   import FicheChart from '../fiche/FicheChart.svelte';
   import { flatTabs, groupTabs } from '../../fiche/groups';
   import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
-  import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
   import { fmtMinutes, fmtNumber, shortDate, SERIES } from '../analytics/analyticsFormat';
   import { relativeDelta } from '../analytics/analyticsFilters.svelte';
   import { memberAvatarSrc } from '../../discordMedia';
@@ -389,7 +388,7 @@
                 {/if}
               {/snippet}
               {#if hasActivity}
-                <FicheChart metrics={chartMetrics} {labels} bind:active={activeMetric} />
+                <FicheChart metrics={chartMetrics} dates={daily.map((d) => d.dateKey)} bind:active={activeMetric} />
               {:else}
                 {@render empty(m.chd_no_data())}
               {/if}
@@ -452,26 +451,7 @@
       {:else if activeTab === 'activite'}
         {#if hasActivity}
           <div class="grid gap-4 lg:grid-cols-3">
-            {#each metrics as metric (metric.id)}
-              <SectionCard title={metric.label} description={m.chd_trend_subtitle({ days: details.period })}>
-                {#snippet actions()}
-                  <span class="text-right">
-                    <span class="block text-lg font-semibold tabular-nums text-on-surface">{metric.value}</span>
-                    {#if metric.delta !== null && metric.delta !== undefined}
-                      <span class="block text-xs {metric.delta >= 0 ? 'text-success' : 'text-error'}">{metric.delta >= 0 ? '+' : ''}{Math.round(metric.delta)} %</span>
-                    {/if}
-                  </span>
-                {/snippet}
-                <TimeSeriesChart
-                  {labels}
-                  mode="line"
-                  main={{ label: metric.label, color: metric.color, values: metric.daily }}
-                  previous={metric.prevDaily.length ? { label: m.anx_trend_previous(), values: metric.prevDaily } : null}
-                  format={metric.format}
-                  height={180}
-                />
-              </SectionCard>
-            {/each}
+            <FicheChart metrics={chartMetrics} dates={daily.map((d) => d.dateKey)} bind:active={activeMetric} />
           </div>
         {/if}
 
