@@ -37,6 +37,8 @@
   import type { MessageLogEntry } from '../api/messageLogs';
   import { toDateTimeLocal, typeLabel as formatTypeLabel } from '../sanctions/formatters';
   import { buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules, buildBrokenRulesPayload } from '../sanctions/reportRules';
+  import SanctionDossier from './sanctions/SanctionDossier.svelte';
+  import SanctionReportView from './sanctions/SanctionReportView.svelte';
   import SelectedRuleChips from './sanctions/SelectedRuleChips.svelte';
   import EvidenceInputList from './sanctions/EvidenceInputList.svelte';
   import ReportRuleSelector from './sanctions/ReportRuleSelector.svelte';
@@ -991,13 +993,6 @@
   }
 
 
-  function getPresenceColor(status: string | null | undefined) {
-    const s = status?.toLowerCase();
-    if (s === 'online') return 'bg-success';
-    if (s === 'idle') return 'bg-warning';
-    if (s === 'dnd' || s === 'left') return 'bg-error';
-    return 'bg-on-surface-variant/50';
-  }
 
   function getPresenceLabel(status: string | null | undefined) {
     if (!status) return m.mcm_presence_offline();
@@ -2326,18 +2321,27 @@
   {/snippet}
 </Modal>
 
-<!-- Rapport de sanction : une fenetre du dashboard, au-dessus du dossier. -->
-<Modal
-  aboveCase
-  open={!!(viewingReportSanctionId && selectedSanctionForReport)}
-  onClose={() => { viewingReportSanctionId = null; isEditingReport = false; }}
-  size="lg"
-  title={selectedSanctionForReport ? formatTypeLabel(selectedSanctionForReport.type, selectedSanctionForReport.weight) : m.mcm_sanction_report()}
-  subtitle={selectedSanctionForReport ? m.mcm_applied_on({ date: formatDateTime(selectedSanctionForReport.createdAt), moderator: selectedSanctionForReport.moderatorTag }) : ''}
->
-  <div class="space-y-5">
-    {#if selectedReport}
-      {#if isEditingReport}
+<!-- Dossier de sanction, au-dessus de la fiche. -->
+{#snippet dossierActions()}
+  {#if selectedReport && isEditingReport}
+    <Button variant="primary" loading={updateReportBusy} onclick={handleUpdateReport}>{m.common_save()}</Button>
+    <Button variant="ghost" onclick={() => (isEditingReport = false)}>{m.common_cancel()}</Button>
+  {:else if selectedReport && canModerateSanctions}
+    <Button variant="primary" icon="edit-3" onclick={() => startEditingReport(selectedReport)}>{m.mcm_edit_report()}</Button>
+  {/if}
+{/snippet}
+
+{#if open && viewingReportSanctionId && selectedSanctionForReport}
+  <SanctionDossier
+    open
+    aboveCase
+    onClose={() => { viewingReportSanctionId = null; isEditingReport = false; }}
+    sanction={{ ...selectedSanctionForReport, targetUserId: userId, targetTag: displayName }}
+    actions={dossierActions}
+    footer={selectedReport && (isEditingReport || canModerateSanctions) ? dossierActions : undefined}
+  >
+    {#if selectedReport && isEditingReport}
+      <div class="section-card space-y-5 p-4">
         <div class="grid gap-4 sm:grid-cols-2">
           <Field label={m.mcm_incident_date()}>
             {#snippet children(id)}<input {id} type="datetime-local" class="input" bind:value={editReportData.incidentAt} />{/snippet}
@@ -2370,55 +2374,14 @@
         <Field label={m.mcm_extra_notes()}>
           {#snippet children(id)}<textarea {id} class="input resize-none" rows="2" placeholder={m.mcm_extra_notes_placeholder()} bind:value={editReportData.additionalNotes}></textarea>{/snippet}
         </Field>
-      {:else}
-        {@render facts([
-          { label: m.mcm_incident(), value: formatDateTime(selectedReport.incidentAt) },
-          { label: m.mcm_duration(), value: selectedReport.sanctionDurationLabel || '-' },
-        ])}
-        <div>
-          <p class="field-label">{m.mcm_broken_rules()}</p>
-          <SelectedRuleChips selectedRules={selectedReportRules} />
-        </div>
-        <div>
-          <p class="field-label">{m.mcm_detailed_reason()}</p>
-          <p class="rounded-lg bg-surface-container px-4 py-3 text-sm leading-relaxed text-on-surface">{selectedReport.detailedReason}</p>
-        </div>
-        {#if selectedReport.evidenceLinks?.length}
-          <div>
-            <p class="field-label">{m.mcm_evidence()}</p>
-            <div class="flex flex-wrap gap-2">
-              {#each selectedReport.evidenceLinks as link, li (li)}
-                <Button size="sm" icon="external-link" href={link} target="_blank">{m.mcm_evidence_link()} {li + 1}</Button>
-              {/each}
-            </div>
-          </div>
-        {/if}
-        {#if selectedReport.additionalNotes}
-          <div>
-            <p class="field-label">{m.mcm_extra_notes()}</p>
-            <p class="text-sm leading-relaxed text-on-surface-variant">{selectedReport.additionalNotes}</p>
-          </div>
-        {/if}
-        <p class="text-xs text-on-surface-variant">{m.mcm_report_by({ author: selectedReport.createdByTag || selectedReport.createdByUserId })}</p>
-      {/if}
+      </div>
+    {:else if selectedReport}
+      <SanctionReportView report={selectedReport} rules={selectedReportRules} />
     {:else}
-      <EmptyState icon="alert-triangle" title={m.mcm_report_missing()} description={m.mcm_report_missing_desc()} actionLabel={m.mcx_open_sanctions()} actionIcon="arrow-right" actionHref="/security/sanctions" />
+      <div class="section-card"><EmptyState icon="alert-triangle" title={m.mcm_report_missing()} description={m.mcm_report_missing_desc()} actionLabel={m.mcx_open_sanctions()} actionIcon="arrow-right" actionHref="/security/sanctions" /></div>
     {/if}
-  </div>
-  {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      {#if selectedReport && isEditingReport}
-        <Button variant="ghost" onclick={() => (isEditingReport = false)}>{m.common_cancel()}</Button>
-        <Button variant="primary" loading={updateReportBusy} onclick={handleUpdateReport}>{m.common_save()}</Button>
-      {:else}
-        {#if selectedReport && canModerateSanctions && (selectedReport.createdByUserId === authStore.user?.id || authStore.isAdmin)}
-          <Button icon="edit-3" onclick={() => startEditingReport(selectedReport)}>{m.mcm_edit_report()}</Button>
-        {/if}
-        <Button variant="secondary" onclick={() => (viewingReportSanctionId = null)}>{m.mcm_close_details()}</Button>
-      {/if}
-    </div>
-  {/snippet}
-</Modal>
+  </SanctionDossier>
+{/if}
 
 <style>
 

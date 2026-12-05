@@ -216,7 +216,6 @@
   {:else if error}
     <Callout variant="danger" title={m.an_error_generic()}>{error}</Callout>
   {:else if detail}
-    {@const k = detail.kpis}
     <div class="space-y-4" class:opacity-60={loading}>
       {#if detail.range.days > detail.voiceHistoryDays}
         <Callout variant="info">{m.anx_category_voice_history({ days: String(detail.voiceHistoryDays) })}</Callout>

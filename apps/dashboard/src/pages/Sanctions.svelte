@@ -7,7 +7,7 @@
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { pageTabItems } from '../lib/config/pageTabs';
-  import { Tabs } from '../lib/components/ui';
+  import { Tabs, Button, Callout } from '../lib/components/ui';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { canModerateFeature } from '../lib/permissions.svelte';
@@ -21,6 +21,8 @@
   import FormInput from '../lib/components/FormInput.svelte';
   import ReportRuleSelector from '../lib/components/sanctions/ReportRuleSelector.svelte';
   import SelectedRuleChips from '../lib/components/sanctions/SelectedRuleChips.svelte';
+  import SanctionDossier from '../lib/components/sanctions/SanctionDossier.svelte';
+  import SanctionReportView from '../lib/components/sanctions/SanctionReportView.svelte';
   import ColumnSortFilter, { type ColumnFilterOption } from '../lib/components/sanctions/ColumnSortFilter.svelte';
   import MemberCaseModal from '../lib/components/MemberCaseModal.svelte';
   import { MemberCaseState } from '../lib/memberCase.svelte';
@@ -1126,6 +1128,22 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   }
 </script>
 
+{#snippet dossierActions()}
+  {#if modalMode === 'view' && selectedReport && !isEditing}
+    {#if canEditSelectedReport}
+      <Button variant="primary" icon="edit-3" onclick={startEditing}>{m.sc_edit_report()}</Button>
+    {/if}
+  {:else if isEditing}
+    <Button variant="primary" loading={updateReportBusy} onclick={handleUpdateReport}>{updateReportBusy ? m.sc_saving() : m.sc_update_report()}</Button>
+    <Button variant="ghost" onclick={() => (isEditing = false)}>{m.common_cancel()}</Button>
+  {:else}
+    <Button variant="primary" loading={creatingReport} disabled={!canCreateSelectedReport} disabledReason={m.sc_report_reserved_hint()} onclick={submitReport}>{creatingReport ? m.sc_creating() : m.sc_finalize_report()}</Button>
+  {/if}
+  {#if canDeleteSanctions && selectedSanction}
+    <Button variant="danger" icon="trash-2" onclick={() => { const target = selectedSanction!; closeModal(); openDeleteModal(target); }}>{m.fiche_sanction_delete()}</Button>
+  {/if}
+{/snippet}
+
 <ModulePage 
   title={m.sc_page_title()} 
   description={m.sc_page_desc()} 
@@ -1787,133 +1805,25 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   </div>
 
 {#if modalOpen && selectedSanction}
-  <div 
-    use:portal
-    class="modal-backdrop" 
-    onclick={closeModal}
-    onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) closeModal(); }}
-    aria-label={m.sc_close_modal()}
-    role="button"
-    tabindex="-1"
+  <SanctionDossier
+    open
+    onClose={closeModal}
+    sanction={selectedSanction}
+    onOpenMember={memberCase.canOpen ? openCaseModal : undefined}
+    actions={dossierActions}
+    footer={dossierActions}
   >
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div 
-      class="modal-panel modal-panel-lg space-y-0 p-0 font-inter overflow-hidden rounded-xl" 
-      onclick={(e) => e.stopPropagation()}
-    >
-      <!-- Hero Header Style -->
-      <div class="relative bg-linear-to-br from-primary/10 via-surface to-surface p-8 border-b border-outline-variant/5">
-        <div class="flex items-start justify-between gap-4">
-          <div>
-            <p class="text-xs font-semibold text-primary">{m.sc_sanction_file()}</p>
-            <h3 id="modal-title" class="text-2xl font-semibold text-on-surface mt-1">{typeLabel(selectedSanction.type, selectedSanction.weight)}</h3>
-            <p class="text-xs font-bold text-on-surface-variant mt-1">
-              {m.sc_applied_to()}
-              <button use:explainDisabled={(!memberCase.canOpen) ? m.common_reason_no_permission() : ''} onclick={() => openCaseModal(selectedSanction.targetUserId, selectedSanction.targetTag)} class="text-on-surface transition-colors font-semibold enabled:hover:text-primary disabled:cursor-default">
-                @{selectedSanction.targetTag}
-              </button>
-              {m.sc_by()}
-              <button use:explainDisabled={(!memberCase.canOpen) ? m.common_reason_no_permission() : ''} onclick={() => openCaseModal(selectedSanction.moderatorUserId, selectedSanction.moderatorTag)} class="text-on-surface transition-colors font-semibold enabled:hover:text-primary disabled:cursor-default">
-                @{selectedSanction.moderatorTag}
-              </button>
-            </p>
-          </div>
-          <button
-            onclick={closeModal}
-            aria-label={m.common_close()}
-            class="flex h-10 w-10 items-center justify-center rounded-xl bg-on-surface/5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface transition-all"
-          >
-            <Papicon icon="x" size={20} />
-          </button>
-        </div>
-      </div>
-
-      <div class="p-8 space-y-8 max-h-[70vh] overflow-y-auto">
-        {#if modalMode === 'view' && selectedReport && !isEditing}
-          <!-- View Mode -->
+    {#if modalMode === 'view' && selectedReport && !isEditing}
+      <SanctionReportView report={selectedReport} rules={selectedReportRules} onOpenMember={memberCase.canOpen ? openCaseModal : undefined} />
+      {#if reportMessage}
+        <Callout variant={reportMessageIsError ? 'danger' : 'success'}>{reportMessage}</Callout>
+      {/if}
+    {:else}
+      <div class="section-card p-4">
+        {#if !canCreateSelectedReport && !isEditing}
+          <div class="mb-4"><Callout variant="warning" icon="lock">{m.sc_report_reserved_hint()}</Callout></div>
+        {/if}
           <div class="space-y-8 animate-in fade-in duration-300">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div class="space-y-1.5">
-                <p class="text-xs font-medium text-on-surface-variant/40 px-1">{m.sc_incident_date()}</p>
-                <div class="rounded-lg bg-surface-container-high/40 px-5 py-3 text-sm font-bold text-on-surface">
-                  {new Date(selectedReport.incidentAt).toLocaleString('fr-FR')}
-                </div>
-              </div>
-              <div class="space-y-1.5">
-                <p class="text-xs font-medium text-on-surface-variant/40 px-1">{m.sc_announced_duration()}</p>
-                <div class="rounded-lg bg-surface-container-high/40 px-5 py-3 text-sm font-bold text-on-surface">
-                  {selectedReport.sanctionDurationLabel || m.sc_not_applicable()}
-                </div>
-              </div>
-            </div>
-
-            <div class="space-y-3">
-              <p class="text-xs font-medium text-on-surface-variant/40 px-1">{m.sc_broken_rules()}</p>
-              <SelectedRuleChips selectedRules={selectedReportRules} />
-            </div>
-
-            <div class="space-y-3">
-              <p class="text-xs font-medium text-on-surface-variant/40 px-1">{m.sc_detailed_reason()}</p>
-              <div class="rounded-xl bg-surface-container-high/30 p-6 text-sm text-on-surface-variant leading-relaxed italic border border-outline-variant/5">
-                "{selectedReport.detailedReason}"
-              </div>
-            </div>
-
-            {#if selectedReport.evidenceLinks && selectedReport.evidenceLinks.length > 0}
-              <div class="space-y-3">
-                <p class="text-xs font-medium text-on-surface-variant/40 px-1">{m.sc_evidence()}</p>
-                <div class="flex flex-wrap gap-2">
-                  {#each selectedReport.evidenceLinks as link}
-                    <a href={link} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-xl bg-primary/5 px-4 py-2.5 text-xs font-semibold text-primary transition-all hover:bg-primary/10">
-                      <Papicon icon="external-link" size={14} />
-                      {m.sc_evidence_link()}
-                    </a>
-                  {/each}
-                </div>
-              </div>
-            {/if}
-
-            {#if selectedReport.additionalNotes}
-              <div class="space-y-3">
-                <p class="text-xs font-medium text-on-surface-variant/40 px-1">{m.sc_additional_notes()}</p>
-                <p class="text-sm text-on-surface-variant leading-relaxed bg-surface-container-low p-4 rounded-lg border border-outline-variant/10">{selectedReport.additionalNotes}</p>
-              </div>
-            {/if}
-
-            <div class="pt-6 flex flex-col items-center gap-4 border-t border-outline-variant/10">
-              <p class="text-2xs font-bold text-on-surface-variant/30 text-center">
-                {m.sc_report_by()}
-                <button 
-                  use:explainDisabled={(!memberCase.canOpen) ? m.common_reason_no_permission() : ''}
-                  onclick={() => openCaseModal(selectedReport.createdByUserId, selectedReport.createdByTag || selectedReport.createdByUserId)}
-                  class="hover:text-primary transition-colors font-bold"
-                >
-                  @{selectedReport.createdByTag || selectedReport.createdByUserId}
-                </button>
-              </p>
-              
-              {#if canEditSelectedReport}
-                <button
-                  onclick={startEditing}
-                  class="btn btn-primary btn-sm"
-                >
-                  <Papicon icon="edit-3" size={16} />
-                  {m.sc_edit_report()}
-                </button>
-              {/if}
-            </div>
-          </div>
-        {:else}
-          <!-- Create / Edit Form -->
-          <div class="space-y-8 animate-in fade-in duration-300">
-            {#if !canCreateSelectedReport && !isEditing}
-              <div class="rounded-lg bg-warning/10 border border-warning/20 p-4 flex items-center gap-4">
-                <Papicon icon="lock" class="text-warning" />
-                <p class="text-xs font-bold text-warning">{m.sc_report_reserved_hint()}</p>
-              </div>
-            {/if}
-
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div class="space-y-1.5">
                 <label for="report-incident-at" class="field-label">{m.sc_incident_datetime()}</label>
@@ -1962,37 +1872,10 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 {reportMessage}
               </div>
             {/if}
-
-            <div class="flex gap-4 pt-4">
-              {#if isEditing}
-                <button
-                  onclick={() => isEditing = false}
-                  class="flex-1 py-4 rounded-lg bg-on-surface/5 text-xs font-semibold text-on-surface-variant transition-all hover:bg-on-surface/10"
-                >
-                  {m.common_cancel()}
-                </button>
-                <button
-                  onclick={handleUpdateReport}
-                  disabled={updateReportBusy}
-                  class="btn btn-primary btn-sm flex-2"
-                >
-                  {updateReportBusy ? m.sc_saving() : m.sc_update_report()}
-                </button>
-              {:else}
-                <button
-                  onclick={submitReport}
-                  disabled={creatingReport || !canCreateSelectedReport}
-                  class="btn btn-primary btn-sm w-full"
-                >
-                  {creatingReport ? m.sc_creating() : m.sc_finalize_report()}
-                </button>
-              {/if}
-            </div>
           </div>
-        {/if}
       </div>
-    </div>
-  </div>
+    {/if}
+  </SanctionDossier>
 {/if}
 
 {#if deleteModalOpen && pendingDeletion}

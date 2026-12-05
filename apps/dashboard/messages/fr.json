@@ -21248,5 +21248,12 @@
   "fiche_note_add": "Ajouter une note",
   "fiche_note_edit": "Modifier la note",
   "fiche_note_empty": "Aucune note pour l’instant.",
-  "fiche_sanction": "Sanctionner"
+  "fiche_sanction": "Sanctionner",
+  "fiche_evidence_image": "Image",
+  "fiche_evidence_file": "Fichier envoyé",
+  "fiche_evidence_transcript": "Transcription",
+  "fiche_evidence_link": "Lien",
+  "fiche_evidence_none": "Aucune preuve jointe.",
+  "fiche_applied_by": "Appliquée par",
+  "fiche_sanction_delete": "Supprimer la sanction"
 }

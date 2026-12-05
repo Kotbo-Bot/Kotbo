@@ -1,6 +1,5 @@
 <script lang="ts">
   import MemberTag from '../MemberTag.svelte';
-  import UserDisplay from '../UserDisplay.svelte';
   /**
    * Vue détaillée d'un code d'invitation, présentée comme la fiche membre :
    * tuiles qui pilotent la courbe (période précédente en pointillé), sections
@@ -448,14 +447,6 @@
     await downloadSingleSheetXlsx(`invites_${inviteCode}`, 'invites', rows);
   }
 </script>
-
-{#snippet facts(rows: Array<{ label: string; value: string; tone?: string }>)}
-  <dl class="sheet-facts">
-    {#each rows as row (row.label)}
-      <div><dt>{row.label}</dt><dd class={row.tone ?? ''}>{row.value}</dd></div>
-    {/each}
-  </dl>
-{/snippet}
 
 {#snippet empty(text: string)}
   <p class="py-6 text-center text-sm text-on-surface-variant">{text}</p>

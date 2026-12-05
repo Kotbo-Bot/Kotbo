@@ -21244,5 +21244,12 @@
   "fiche_note_add": "Add a note",
   "fiche_note_edit": "Edit note",
   "fiche_note_empty": "No note yet.",
-  "fiche_sanction": "Sanction"
+  "fiche_sanction": "Sanction",
+  "fiche_evidence_image": "Image",
+  "fiche_evidence_file": "Uploaded file",
+  "fiche_evidence_transcript": "Transcript",
+  "fiche_evidence_link": "Link",
+  "fiche_evidence_none": "No evidence attached.",
+  "fiche_applied_by": "Applied by",
+  "fiche_sanction_delete": "Delete sanction"
 }
