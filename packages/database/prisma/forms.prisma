@@ -29,6 +29,8 @@ model CustomForm {
   // rôle/grade attribué automatiquement lors de l'embauche depuis ce formulaire.
   // null = comportement historique (rôle le plus bas toutes hiérarchies confondues).
   hierarchyId String?
+  // Parcours de recrutement (voir RecruitmentFlow dans @kotbo/shared). null = un entretien oral.
+  recruitmentFlow Json?
 
   // ── Fermeture automatique (formulaires de recrutement) ───────────────────
   // Ferme le poste a X candidatures en attente ; il rouvre quand l'une d'elles

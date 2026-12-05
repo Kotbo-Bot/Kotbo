@@ -170,6 +170,9 @@ model StaffHierarchy {
   /// Avec separatorStyle : rôle créé et nommé par Kotbo. Sans : rôle existant choisi par l'admin (jamais renommé).
   separatorRoleId String?
   separatorStyle  String?
+  /// Faux : pôle hors staff (bénévoles, adhérents). Ses membres figurent dans
+  /// l'annuaire sans rôle staff, ni accès dashboard, ni immunité.
+  isStaff     Boolean @default(true)
   enabled     Boolean @default(true)
 
   guild  Guild       @relation("GuildStaffHierarchies", fields: [guildId], references: [id], onDelete: Cascade)
