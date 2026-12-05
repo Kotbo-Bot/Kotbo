@@ -476,11 +476,16 @@
         <SectionCard title={m.mp_with_whom()}>
           <ul class="px-5 pb-5 pt-3 space-y-2">
             {#each stats.social.topInterlocutors.slice(0, 6) as peer (peer.userId)}
-              <li>
-                <a class="flex items-center gap-2.5 rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-surface-container-low" href={`/members/${peer.userId}`}>
-                  <UserDisplay userId={peer.userId} name={peer.userTag} avatarUrl={peer.avatarUrl} size="xs" class="min-w-0 flex-1" />
-                  <span class="text-2xs text-on-surface-variant tabular-nums">{peer.total}</span>
-                </a>
+              <li class="flex items-center gap-2.5 rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-surface-container-low">
+                <UserDisplay
+                  userId={peer.userId}
+                  name={peer.userTag}
+                  avatarUrl={peer.avatarUrl}
+                  size="xs"
+                  class="min-w-0 flex-1"
+                  onClick={(id) => router.goto(`/members/${id}`)}
+                />
+                <span class="text-2xs text-on-surface-variant tabular-nums">{peer.total}</span>
               </li>
             {:else}
               <li class="text-body-sm text-on-surface-variant">{m.mp_with_whom_empty()}</li>
