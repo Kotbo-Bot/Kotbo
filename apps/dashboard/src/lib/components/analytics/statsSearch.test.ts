@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseStatQuery, searchViews, type StatView } from './statsSearch';
+import { parseStatQuery, searchViews, summarizeDays, targetView, type StatView } from './statsSearch';
 
 const views: StatView[] = [
   ['messages', 'Messages', 'Activité'],
@@ -52,5 +52,35 @@ describe('searchViews', () => {
   test('ne rend rien pour une phrase vide ou sans rapport', () => {
     expect(searchViews('', views)).toEqual([]);
     expect(searchViews('xylophone', views)).toEqual([]);
+  });
+});
+
+describe('targetView', () => {
+  const target = (q: string) => targetView(q, views);
+
+  test('désigne la vue dont on tirera le rapport', () => {
+    expect(target('Combien de messages cette semaine ?')).toBe('messages');
+    expect(target('combien de messages par jour')).toBe('messages');
+    expect(target('qui parle le plus')).toBe('members');
+    expect(target('les salons les plus actifs')).toBe('channels');
+    expect(target('combien de départs ce mois-ci')).toBe('growth');
+    expect(target('combien de tickets')).toBe('tickets');
+    expect(target('santé des salons')).toBe('channel-health');
+    expect(targetView('santé des salons', [{ id: 'pulse', title: 'Santé du serveur', section: 'Activité' }, ...views])).toBe('channel-health');
+    expect(target('cette semaine')).toBe('overview');
+    expect(target('xylophone')).toBeNull();
+  });
+
+  test('repère « par jour » sans le confondre avec une période', () => {
+    expect(parseStatQuery('messages par jour')).toMatchObject({ perDay: true, period: null, metric: 'messages' });
+    expect(parseStatQuery('messages per day this week')).toMatchObject({ perDay: true, period: '7' });
+  });
+});
+
+describe('summarizeDays', () => {
+  test('donne la moyenne et les extrêmes', () => {
+    const days = [{ date: 'a', value: 2 }, { date: 'b', value: 8 }, { date: 'c', value: 5 }];
+    expect(summarizeDays(days)).toMatchObject({ average: 5, best: { date: 'b' }, low: { date: 'a' } });
+    expect(summarizeDays(days.slice(0, 1))).toBeNull();
   });
 });

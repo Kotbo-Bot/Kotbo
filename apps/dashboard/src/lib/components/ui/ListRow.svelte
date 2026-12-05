@@ -15,6 +15,7 @@
     external = false,
     danger = false,
     stacked = false,
+    current = false,
     media,
     children,
   }: {
@@ -27,6 +28,8 @@
     danger?: boolean;
     /** Le réglage passe sous le libellé (sélecteur large, champ). */
     stacked?: boolean;
+    /** La ligne du choix en cours, dans une liste de sélection : cochée au lieu du chevron. */
+    current?: boolean;
     /** Remplace la pastille d'icône (avatar, image). */
     media?: Snippet;
     children?: Snippet;
@@ -43,6 +46,7 @@
   target={external ? '_blank' : undefined}
   rel={external ? 'noopener noreferrer' : undefined}
   role={href ? 'link' : onclick ? 'button' : undefined}
+  aria-current={current ? 'page' : undefined}
   class="list-row"
   class:list-row--pressable={pressable}
   class:list-row--stacked={stacked}
@@ -61,6 +65,8 @@
   </span>
   {#if children}
     <span class="list-row__control">{@render children()}</span>
+  {:else if current}
+    <Papicon icon="Check" size={16} class="shrink-0 text-on-surface" />
   {:else if pressable}
     <Papicon icon={external ? 'external-link' : 'chevron-right'} size={15} class="shrink-0 text-on-surface-variant" />
   {/if}
