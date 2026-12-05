@@ -21302,5 +21302,6 @@
   "fiche_evidence_link": "Lien",
   "fiche_evidence_none": "Aucune preuve jointe.",
   "fiche_applied_by": "Appliquée par",
-  "fiche_sanction_delete": "Supprimer la sanction"
+  "fiche_sanction_delete": "Supprimer la sanction",
+  "fiche_tab_relations": "Relations"
 }
