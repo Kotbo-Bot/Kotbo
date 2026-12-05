@@ -21221,5 +21221,8 @@
   "rf_grade": "Grade à l'acceptation",
   "rf_grade_auto": "Le plus bas du pôle",
   "rf_testing": "Période d'essai (jours)",
-  "rf_testing_auto": "Auto"
+  "rf_testing_auto": "Auto",
+  "pln_a_choose_month": "Choisir un mois",
+  "pln_a_choose_year": "Choisir une année",
+  "pln_a_week_shown": "{date}, semaine affichée"
 }
