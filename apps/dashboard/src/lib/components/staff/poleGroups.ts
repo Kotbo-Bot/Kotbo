@@ -11,6 +11,12 @@ export type DirectoryRow<P, M> =
 /** Identifiant de la section des membres rattachés à aucun pôle. */
 export const NO_POLE = 'none';
 
+/** Le seul pôle où montrer quelqu'un : celui de son grade principal, sinon le premier dans l'ordre. */
+export function onePole(poles: readonly DirectoryPole[], ids: readonly string[], primary: string | null | undefined): string[] {
+  const pick = poles.find((pole) => pole.id === primary && ids.includes(pole.id)) ?? poles.find((pole) => ids.includes(pole.id));
+  return pick ? [pick.id] : [];
+}
+
 export function poleRows<P extends DirectoryPole, M extends { id: string }>(
   poles: readonly P[],
   members: readonly M[],

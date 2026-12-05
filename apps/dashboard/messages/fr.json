@@ -21208,5 +21208,7 @@
   "sx_ladder_unattached": "Sans pôle",
   "sx_pole_is_staff": "Ce pôle fait partie du staff",
   "sx_pole_is_staff_hint": "Désactivé (bénévoles, adhérents) : ses membres sont gérés dans l'annuaire sans rôle staff, accès au dashboard ni immunité.",
-  "sx_off_staff": "Hors staff"
+  "sx_off_staff": "Hors staff",
+  "sx_view_once": "Une fois par personne",
+  "sx_view_every_role": "Dans chaque pôle"
 }

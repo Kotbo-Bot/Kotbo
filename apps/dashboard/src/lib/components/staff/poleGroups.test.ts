@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { poleRows } from './poleGroups';
+import { poleRows, onePole } from './poleGroups';
 
 const poles = [{ id: 'mod' }, { id: 'nuit', parentHierarchyId: 'mod' }, { id: 'vide' }];
 const members = [{ id: 'a', poles: ['mod'] }, { id: 'b', poles: ['nuit'] }, { id: 'c', poles: [] as string[] }];
@@ -18,4 +18,11 @@ describe('poleRows', () => {
     const loop = [{ id: 'x', parentHierarchyId: 'y' }, { id: 'y', parentHierarchyId: 'x' }];
     expect(poleRows(loop, [{ id: 'a' }], () => ['y'], new Set()).map((row) => row.key)).toContain('y:a');
   });
+});
+
+test('une fois par personne : le pôle du grade principal, sinon le premier', () => {
+  const poles = [{ id: 'a' }, { id: 'b' }];
+  expect(onePole(poles, ['b', 'a'], 'b')).toEqual(['b']);
+  expect(onePole(poles, ['b', 'a'], null)).toEqual(['a']);
+  expect(onePole(poles, [], 'a')).toEqual([]);
 });

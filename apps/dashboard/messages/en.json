@@ -21204,5 +21204,7 @@
   "sx_ladder_unattached": "No team",
   "sx_pole_is_staff": "This team is part of the staff",
   "sx_pole_is_staff_hint": "Off (volunteers, members): they are managed in the directory without staff role, dashboard access or immunity.",
-  "sx_off_staff": "Not staff"
+  "sx_off_staff": "Not staff",
+  "sx_view_once": "Once per person",
+  "sx_view_every_role": "In every team"
 }

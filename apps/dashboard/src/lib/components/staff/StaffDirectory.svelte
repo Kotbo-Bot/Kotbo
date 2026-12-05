@@ -13,7 +13,7 @@
   import HierarchyIcon from './HierarchyIcon.svelte';
   import { staff, staffName } from './staffStore.svelte';
   import { memberMenuItems } from './memberActions';
-  import { NO_POLE, poleRows, type DirectoryRow } from './poleGroups';
+  import { NO_POLE, onePole, poleRows, type DirectoryRow } from './poleGroups';
   import { formatNumber, formatTenure, formatVoice, formatDate } from './format';
   import type { StaffHierarchy, StaffMember } from '../../types';
   import { m } from '../../i18n';
@@ -82,7 +82,9 @@
       return [];
     }
   }
+  const ONCE_KEY = 'kotbo_staff_dir_once';
   let grouped = $state(localStorage.getItem(GROUPED_KEY) !== '0');
+  let once = $state(localStorage.getItem(ONCE_KEY) === '1');
   let collapsed = $state(readCollapsed());
   const hasPoles = $derived(staff.orderedHierarchies.length > 0);
 
@@ -90,12 +92,21 @@
     if (!grouped || !hasPoles) return visible.map((member) => ({ kind: 'member', key: member.id, member, depth: 0 }));
     // Une recherche ouvre tout : un résultat replié passerait pour absent.
     const closed = new Set(query.trim() ? [] : collapsed);
-    return poleRows(staff.orderedHierarchies, visible, (member) => staff.polesOf(member), closed);
+    const polesOf = (member: StaffMember) => {
+      if (!once) return staff.polesOf(member);
+      return onePole(staff.orderedHierarchies, staff.polesOf(member), staff.roleByName(member.grade)?.hierarchyId);
+    };
+    return poleRows(staff.orderedHierarchies, visible, polesOf, closed);
   });
 
   function toggleGrouped() {
     grouped = !grouped;
     localStorage.setItem(GROUPED_KEY, grouped ? '1' : '0');
+  }
+
+  function toggleOnce() {
+    once = !once;
+    localStorage.setItem(ONCE_KEY, once ? '1' : '0');
   }
 
   function togglePole(id: string) {
@@ -222,6 +233,11 @@
         <Button variant="secondary" icon="git-branch" onclick={toggleGrouped}>
           {grouped ? m.sx_view_flat() : m.sx_view_by_pole()}
         </Button>
+        {#if grouped}
+          <Button variant="secondary" icon="user-check" aria-pressed={once} onclick={toggleOnce}>
+            {once ? m.sx_view_every_role() : m.sx_view_once()}
+          </Button>
+        {/if}
       {/if}
       <select class="input h-9 py-0 pr-8 text-sm" style="width: auto;" aria-label={m.sx_sort_label()} bind:value={sort}>
         <option value="grade">{m.sx_sort_by({ what: m.sx_sort_grade() })}</option>
