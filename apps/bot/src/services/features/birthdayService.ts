@@ -66,6 +66,9 @@ const WISH_WINDOW_MS = 7 * 86_400_000;
 /** Mentions par message : au-delà, le texte dépasserait la limite de Discord. */
 const MEMBERS_PER_ANNOUNCEMENT = 40;
 
+/** Identifiants acceptés par Discord dans une demande de membres. */
+const MEMBER_FETCH_BATCH = 100;
+
 /** Mois de la courbe des inscriptions. */
 const SIGNUP_MONTHS = 6;
 
@@ -406,7 +409,10 @@ async function giveServerGifts(client: Client, guildId: string, userId: string, 
 async function announce(guild: Guild, members: GuildMember[], config: BirthdaySettings, locale: BotLocale): Promise<GuildMember[]> {
   if (!config.channelId) return [];
   const channel = await guild.channels.fetch(config.channelId).catch(() => null);
-  if (!channel?.isSendable()) return members;
+  if (!channel?.isSendable()) {
+    logger.warn('Birthdays', `Salon d'annonce ${config.channelId} introuvable ou fermé au bot sur ${guild.id}.`);
+    return members;
+  }
 
   const giftButton = config.memberGifts && (await isEconomyOn(guild.id));
   const missed: GuildMember[] = [];
@@ -590,8 +596,13 @@ async function celebratedTomorrow(client: Client, guildId: string, tomorrow: Cal
 
   const guild = client.guilds.cache.get(guildId);
   if (!guild || pending.length === 0) return pending;
-  const members = await guild.members.fetch({ user: pending }).catch(() => null);
-  return members ? pending.filter((userId) => members.has(userId)) : pending;
+  const present = new Set<string>();
+  for (let start = 0; start < pending.length; start += MEMBER_FETCH_BATCH) {
+    const members = await guild.members.fetch({ user: pending.slice(start, start + MEMBER_FETCH_BATCH) }).catch(() => null);
+    if (!members) return pending;
+    for (const userId of members.keys()) present.add(userId);
+  }
+  return pending.filter((userId) => present.has(userId));
 }
 
 /** La veille, à l'heure de l'annonce : la liste de ceux qui seront fêtés demain. */

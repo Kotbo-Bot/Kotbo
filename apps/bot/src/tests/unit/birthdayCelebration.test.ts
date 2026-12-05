@@ -25,6 +25,8 @@ let fetchMember: (userId: string) => Promise<{ id: string }>;
 /** Membres encore sur le serveur, pour le rappel de la veille. */
 let present: Set<string>;
 let announceFails = false;
+/** Taille de chaque demande de membres envoyée à Discord. */
+let memberBatches: number[];
 
 const send = mock(async () => {
   if (announceFails) throw new Error('Missing Access');
@@ -107,9 +109,11 @@ function client(): Client {
   const guild = {
     id: GUILD_ID,
     members: {
-      fetch: (arg: string | { user: string[] }) => (typeof arg === 'string'
-        ? fetchMember(arg)
-        : Promise.resolve(new Map(arg.user.filter((id) => present.has(id)).map((id) => [id, { id }])))),
+      fetch: (arg: string | { user: string[] }) => {
+        if (typeof arg === 'string') return fetchMember(arg);
+        memberBatches.push(arg.user.length);
+        return Promise.resolve(new Map(arg.user.filter((id) => present.has(id)).map((id) => [id, { id }])));
+      },
     },
     channels: { fetch: channel },
   };
@@ -147,6 +151,7 @@ beforeEach(() => {
   fetchMember = async (userId) => ({ id: userId });
   present = new Set([USER_ID]);
   announceFails = false;
+  memberBatches = [];
   send.mockClear();
   staffSend.mockClear();
   creditBalance.mockClear();
@@ -265,6 +270,19 @@ describe('rappel de la veille', () => {
     expect(content).toContain(`<@${USER_ID}>`);
     expect(content).not.toContain(LEFT);
     expect(content).not.toContain(MOVED);
+  });
+
+  test('plus de cent membres demain : Discord est interrogé par paquets de cent', async () => {
+    config.reminderChannelId = STAFF_CHANNEL_ID;
+    const ids = Array.from({ length: 150 }, (_, index) => String(100000000000000000n + BigInt(index)));
+    rows = ids.map((userId, index) => ({ id: `r${index}`, guildId: GUILD_ID, userId, day: 15, month: 7, lastCelebratedYear: null }));
+    present = new Set(ids.slice(1));
+    await celebrateBirthdays(client(), NOW);
+
+    expect(memberBatches).toEqual([100, 50]);
+    const content = staffSend.mock.calls[0]?.[0].content ?? '';
+    expect(content).not.toContain(`<@${ids[0]}>`);
+    expect(content).toContain(`<@${ids[149]}>`);
   });
 
   test('personne à fêter demain : aucun rappel', async () => {
