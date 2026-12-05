@@ -11,7 +11,7 @@
   import { dialogFocus } from '../../actions/dialogFocus';
   import type { SwipeOptions } from '../analytics/swipe';
   import FichePager from './FichePager.svelte';
-  import { nextDetent, sheetClaims, type Detent } from '../../fiche/sheet';
+  import { magnet, sheetStyle, type Detent } from '../../fiche/sheet';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
 
