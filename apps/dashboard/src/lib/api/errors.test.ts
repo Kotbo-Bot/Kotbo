@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DashboardApiError, messageForApiCode, messageForNotice, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES } from './errors';
+import { DashboardApiError, messageForApiCode, messageForNotice, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES, usableServerMessage } from './errors';
 import { m } from '../i18n';
 
 /**
@@ -118,6 +118,30 @@ describe('codes d\'erreur de la route des anniversaires', () => {
       data: { code: 'bday_role_cooldown', params: { by: 'Ana', minutes: 3 } },
     });
     expect(error.message).toBe(m.api_err_bday_role_cooldown({ by: 'Ana', minutes: '3' }));
+  });
+});
+
+/** Pannes classées par le bot : chaque code a son texte traduit, sauf `internal_error`. */
+describe('codes de panne communs à toutes les routes', () => {
+  const failureKind = readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'utils', 'failureKind.ts'), 'utf-8');
+  const declared = failureKind.match(/export type FailureCode =([\s\S]*?);/)?.[1] ?? '';
+  const codes = [...declared.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+
+  test('le type des codes est bien lu', () => {
+    expect(codes).toContain('internal_error');
+    expect(codes.length).toBeGreaterThanOrEqual(10);
+  });
+
+  test('chaque code de panne est traduit, sauf `internal_error` qui décrit l\'opération ratée', () => {
+    expect(codes.filter((code) => code !== 'internal_error' && !TRANSLATED_API_CODES.includes(code))).toEqual([]);
+    expect(TRANSLATED_API_CODES).not.toContain('internal_error');
+  });
+
+  test('`internal_error` garde le texte du serveur en français, pas dans une autre langue', () => {
+    expect(usableServerMessage('internal_error', 'fr', 'Erreur lors de la mise à jour')).toBe('Erreur lors de la mise à jour');
+    expect(usableServerMessage('internal_error', 'en', 'Erreur lors de la mise à jour')).toBeUndefined();
+    expect(usableServerMessage('bday_empty', 'en', 'Aucun champ')).toBe('Aucun champ');
+    expect(usableServerMessage(undefined, 'en', '')).toBeUndefined();
   });
 });
 

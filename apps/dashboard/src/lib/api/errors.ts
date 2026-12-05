@@ -24,7 +24,7 @@ import {
   SEASON_TIERS_MAX,
   SEASON_TIER_XP,
 } from '@kotbo/shared';
-import { m, dateLocale } from '../i18n';
+import { m, dateLocale, getLocale } from '../i18n';
 
 export type ApiErrorKind =
   /** Aucune connexion : hors ligne, DNS, ou serveur qui n'accepte pas la connexion. */
@@ -200,6 +200,20 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['bday_role_busy', () => m.api_err_bday_role_busy()],
   ['bday_role_cooldown', (p) => m.api_err_bday_role_cooldown({ by: String(p.by ?? ''), minutes: String(p.minutes ?? '') })],
   ['bday_bot_missing_permissions', (p) => m.api_err_bday_bot_missing_permissions({ permissions: String(p.permissions ?? '') })],
+  // Pannes classées par le bot (`failureKind.ts`), communes à toutes les routes.
+  // `internal_error` n'y figure pas : son texte décrit l'opération ratée.
+  ['database_unavailable', () => m.api_err_fail_database_unavailable()],
+  ['database_timeout', () => m.api_err_fail_database_timeout()],
+  ['cache_unavailable', () => m.api_err_fail_cache_unavailable()],
+  ['upstream_unavailable', () => m.api_err_fail_upstream_unavailable()],
+  ['upstream_timeout', () => m.api_err_fail_upstream_timeout()],
+  ['duplicate', () => m.api_err_fail_duplicate()],
+  ['constraint_violation', () => m.api_err_fail_constraint_violation()],
+  ['not_found', () => m.api_err_fail_not_found()],
+  ['missing_permissions', () => m.api_err_fail_missing_permissions()],
+  ['discord_unknown_resource', () => m.api_err_fail_discord_unknown_resource()],
+  ['discord_rate_limited', () => m.api_err_fail_discord_rate_limited()],
+  ['discord_invalid_payload', () => m.api_err_fail_discord_invalid_payload()],
 ]);
 
 /** Codes que ce dashboard sait traduire (pour les tests et la détection d'oubli). */
@@ -243,6 +257,16 @@ export function messageForNotice(notice: unknown): string {
   return typeof message === 'string' ? message : String(notice);
 }
 
+/**
+ * Texte libre du serveur, montré tel quel. Il est écrit en français : pour une
+ * panne sans cause précise (`internal_error`), un dashboard dans une autre
+ * langue montre le texte traduit de la catégorie plutôt qu'une phrase illisible.
+ */
+export function usableServerMessage(code: string | undefined, locale: string, serverMessage: string | undefined): string | undefined {
+  if (!serverMessage) return undefined;
+  return code === 'internal_error' && locale !== 'fr' ? undefined : serverMessage;
+}
+
 export type DashboardApiErrorInit = {
   kind: ApiErrorKind;
   /** Statut HTTP, absent quand la requete n'a jamais abouti. */
@@ -278,7 +302,7 @@ export class DashboardApiError extends Error {
 
   constructor(init: DashboardApiErrorInit) {
     const serverMessage = init.serverMessage?.trim();
-    super(messageForApiCode(init.code, init.data) ?? (serverMessage || defaultMessage(init.kind)));
+    super(messageForApiCode(init.code, init.data) ?? usableServerMessage(init.code, getLocale(), serverMessage) ?? defaultMessage(init.kind));
     this.name = 'DashboardApiError';
     this.kind = init.kind;
     this.status = init.status;
