@@ -20,7 +20,7 @@ const db = {
       return { _max: { rank: ranks.length ? Math.max(...ranks) : null } };
     },
     create: async ({ data }: { data: Omit<Level, 'id'> }) => {
-      const level = { id: `lvl${levels.length + 1}`, color: null, ...data };
+      const level = { ...data, id: `lvl${levels.length + 1}`, color: data.color ?? null };
       levels.push(level);
       return level;
     },
