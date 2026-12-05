@@ -23,7 +23,7 @@
     rail,
     nav,
     tools,
-    bar,
+    footer,
     children,
     swipe = { index: 0, count: 1, onselect: () => {} },
     sectionKey = '',
@@ -41,7 +41,7 @@
     /** Réglages de la section (période…). */
     tools?: Snippet;
     /** Actions principales en bas d'écran, sur téléphone. */
-    bar?: Snippet;
+    footer?: Snippet;
     children: Snippet;
     swipe?: SwipeOptions;
     /** Change avec la section : le contenu repart du haut. */
@@ -196,8 +196,8 @@
             </div>
           {/if}
         </div>
-        {#if bar}
-          <div class="fiche-sheet__bar">{@render bar()}</div>
+        {#if footer}
+          <div class="fiche-sheet__bar">{@render footer()}</div>
         {/if}
       </div>
     </div>

@@ -21239,5 +21239,7 @@
   "rf_testing_auto": "Auto",
   "fiche_resize": "Agrandir ou réduire la fiche",
   "fiche_voice_share": "Part du vocal",
-  "fiche_top_channel": "Salon le plus actif"
+  "fiche_top_channel": "Salon le plus actif",
+  "fiche_group_analysis": "Analyse",
+  "fiche_latest_joins": "Derniers arrivés : {names}"
 }
