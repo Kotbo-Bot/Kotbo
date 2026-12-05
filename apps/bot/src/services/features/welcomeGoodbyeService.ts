@@ -169,6 +169,12 @@ export async function applyJoinAutoRole(member: GuildMember) {
       return;
     }
 
+    // Discord refuserait à chaque arrivée : c'est un réglage du serveur, pas une panne du bot.
+    if (!role.editable) {
+      logger.warn('WelcomeGoodbyeService', `Auto-rôle @${role.name} hors de portée de Kotbo sur ${member.guild.id} : « Gérer les rôles » manquant, rôle placé au-dessus du sien ou géré par une intégration`);
+      return;
+    }
+
     if (!member.roles.cache.has(role.id)) {
       await member.roles.add(role, "Auto-rôle à l'arrivée").catch((err) => {
         logger.error(
