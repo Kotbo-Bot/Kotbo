@@ -21303,5 +21303,7 @@
   "fiche_evidence_none": "Aucune preuve jointe.",
   "fiche_applied_by": "Appliquée par",
   "fiche_sanction_delete": "Supprimer la sanction",
-  "fiche_tab_relations": "Relations"
+  "fiche_tab_relations": "Relations",
+  "admin_aegis_sync_started": "Renvoi lancé sur {n} serveur(s).",
+  "admin_aegis_sync_running": "Un renvoi est déjà en cours."
 }

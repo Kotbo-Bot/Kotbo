@@ -13,6 +13,7 @@
   import AdminBadge from './AdminBadge.svelte';
   import type { AdminTone } from './types';
   import { formatCompact, formatNumber, relativeTime } from './format';
+  import { m } from '../../i18n';
   import { Button, Callout } from '../ui';
 
   const POLL_MS = 8000;
@@ -81,8 +82,8 @@
     try {
       const outcome = await startAegisTrainingSync(guild?.guildId);
       toast.success(outcome.started.length > 0
-        ? `Renvoi lancé pour ${formatNumber(outcome.started.length)} serveur${outcome.started.length > 1 ? 's' : ''}.`
-        : 'Un renvoi est déjà en cours.');
+        ? m.admin_aegis_sync_started({ n: formatNumber(outcome.started.length) })
+        : m.admin_aegis_sync_running());
       await load();
     } catch (err) {
       toast.error(errorMessage(err));

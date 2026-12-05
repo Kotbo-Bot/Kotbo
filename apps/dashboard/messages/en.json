@@ -21299,5 +21299,7 @@
   "fiche_evidence_none": "No evidence attached.",
   "fiche_applied_by": "Applied by",
   "fiche_sanction_delete": "Delete sanction",
-  "fiche_tab_relations": "Relationships"
+  "fiche_tab_relations": "Relationships",
+  "admin_aegis_sync_started": "Resync started on {n} server(s).",
+  "admin_aegis_sync_running": "A resync is already running."
 }
