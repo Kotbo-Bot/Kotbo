@@ -1075,7 +1075,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "wisherId": "",
     "createdAt": "__NOW__"
   },
-  "BirthdayReward": {
+  "BirthdayCelebration": {
     "guildId": "",
     "userId": "",
     "year": 0,
@@ -2954,6 +2954,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "theme": null,
     "customCss": null,
     "hierarchyId": null,
+    "recruitmentFlow": null,
     "maxPendingCandidatures": null,
     "maxAcceptedCandidatures": null,
     "acceptedCapMode": "RESET",
@@ -4318,6 +4319,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "username": null,
     "email": null,
     "status": "PENDING",
+    "stepIndex": 0,
     "data": {},
     "notes": null,
     "rejectionReason": null,
@@ -4469,7 +4471,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "price": 0,
     "listPrice": 0,
     "promoCodeId": null,
-    "status": "// Payée, en attente de la décision du staff (offre soumise à validation).",
+    "status": "PENDING",
     "source": "",
     "note": null,
     "decidedBy": null,
@@ -5210,6 +5212,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "poleRoleId": null,
     "separatorRoleId": null,
     "separatorStyle": null,
+    "isStaff": true,
     "enabled": true,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
