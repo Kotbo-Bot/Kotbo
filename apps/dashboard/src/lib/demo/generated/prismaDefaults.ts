@@ -3104,6 +3104,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "billingOwnerId": null,
     "billingStaffAccess": false,
     "renewalNoticeSentFor": null,
+    "paymentFailedAt": null,
+    "cardExpiryNoticeSentFor": null,
     "lifecycleRemindersEnabled": true,
     "lifecycleRemindersSent": [],
     "lastLifecycleReminderAt": null,

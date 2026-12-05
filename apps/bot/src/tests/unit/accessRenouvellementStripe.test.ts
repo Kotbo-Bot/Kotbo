@@ -21,6 +21,7 @@ type LigneGuild = {
   accessRemindersSent: number[];
   stripeSubscriptionStatus: string | null;
   stripeCancelAtPeriodEnd: boolean;
+  paymentFailedAt?: Date | null;
   broadcastChannelId: string | null;
   logChannelId: string | null;
 };
@@ -99,7 +100,7 @@ function serveur() {
 }
 
 /** Abonnement mensuel dont la période s'est terminée (ou se termine) à `echeance`. */
-function abonnement(echeance: Date, stripe: Partial<Pick<LigneGuild, 'stripeSubscriptionStatus' | 'stripeCancelAtPeriodEnd' | 'accessRemindersSent'>> = {}): LigneGuild {
+function abonnement(echeance: Date, stripe: Partial<Pick<LigneGuild, 'stripeSubscriptionStatus' | 'stripeCancelAtPeriodEnd' | 'accessRemindersSent' | 'paymentFailedAt'>> = {}): LigneGuild {
   return {
     id: GUILD_ID,
     activatedViaStaffLink: false,
@@ -147,6 +148,26 @@ describe('abonnement Stripe qui se renouvelle', () => {
 
     expect(setGuildPlan).not.toHaveBeenCalled();
     expect(ligne.accessExpiredAt).toBeNull();
+  });
+
+  test('impayé : coupé dès la fin du délai de grâce, sans la marge de 48 h', async () => {
+    ligne = abonnement(ilYa(HEURE), { stripeSubscriptionStatus: 'past_due', paymentFailedAt: ilYa(73 * HEURE) });
+    const { client } = serveur();
+
+    await runAccessLifecycleCheck(client);
+
+    expect(setGuildPlan).toHaveBeenCalledTimes(1);
+    expect(ligne.accessExpiredAt).toBeInstanceOf(Date);
+  });
+
+  test('impayé dans le délai de grâce : accès ouvert, sans rappel d\'expiration', async () => {
+    ligne = abonnement(dans(12 * HEURE), { stripeSubscriptionStatus: 'past_due', paymentFailedAt: ilYa(60 * HEURE) });
+    const { client, envoisSalon } = serveur();
+
+    await runAccessLifecycleCheck(client);
+
+    expect(setGuildPlan).not.toHaveBeenCalled();
+    expect(envoisSalon).not.toHaveBeenCalled();
   });
 
   test('aucun rappel d\'expiration pour un abonnement qui se reconduit seul', async () => {

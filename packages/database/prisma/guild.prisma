@@ -214,6 +214,11 @@ model Guild {
   // booleen - rend l'envoi idempotent d'une annee sur l'autre : a la
   // reconduction suivante, `stripeCurrentPeriodEnd` change, et l'avis repart.
   renewalNoticeSentFor     DateTime?
+  // Premier prélèvement refusé de l'impayé en cours : l'offre reste ouverte
+  // trois jours à partir de là. Null dès que l'abonnement n'est plus `past_due`.
+  paymentFailedAt          DateTime?
+  // Échéance de carte déjà signalée au payeur, pour ne prévenir qu'une fois par carte.
+  cardExpiryNoticeSentFor  DateTime?
 
   // Relances en message privé aux administrateurs (adminLifecycleService) :
   // reprendre une configuration laissée en plan, une étape utile restante,

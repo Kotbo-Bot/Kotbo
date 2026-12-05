@@ -16,13 +16,15 @@
  */
 
 import {
+  ButtonBuilder,
+  ButtonStyle,
   ChannelType,
   PermissionFlagsBits,
   type Client,
   type Guild,
   type GuildBasedChannel,
 } from 'discord.js';
-import { v2Message } from '@arcscord/components';
+import { actionRow, v2Message } from '@arcscord/components';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { ENTITLING_STATUSES } from '../billing/entitlingStatuses.js';
@@ -544,6 +546,49 @@ export async function announceTrialStart(
   await publishNotice(guild, content);
 }
 
+type NoticeLink = { label: string; url: string };
+
+/**
+ * Avis de facturation (prélèvement refusé, carte qui expire) : en MP au payeur,
+ * à défaut au propriétaire. MP fermé : le salon du serveur, sans le lien de
+ * paiement, qui donne accès à la facture.
+ */
+export async function sendBillingNotice(
+  client: Client,
+  guildId: string,
+  payerId: string | null,
+  build: (locale: 'fr' | 'en', guildName: string) => { title: string; body: string; payUrl: NoticeLink | null; manage: NoticeLink },
+): Promise<boolean> {
+  const guild = await client.guilds.fetch(guildId).catch(() => null);
+  if (!guild) return false;
+
+  const locale = await noticeLocale(guild);
+  const { title, body, payUrl, manage } = build(locale, guild.name);
+  const content = {
+    color: COLORS_RAW.warning,
+    title: `${E.warning} ${title}`,
+    footer: m.access_notice_footer({}, { locale }),
+  };
+  const link = ({ label, url }: NoticeLink) => new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(label).setURL(url);
+
+  try {
+    const user = await client.users.fetch(payerId ?? guild.ownerId);
+    await user.send(
+      v2Message(
+        kotboContainer({
+          color: content.color,
+          title: content.title,
+          fields: [body, actionRow(...(payUrl ? [link(payUrl), link(manage)] : [link(manage)]))],
+          footerTitle: content.footer,
+        }),
+      ),
+    );
+    return true;
+  } catch {
+    return publishNotice(guild, { ...content, body: `${body}\n\n[${manage.label}](${manage.url})` });
+  }
+}
+
 // ─────────────────────────────────────────────────────────────
 // Cycle de vie (cron quotidien)
 // ─────────────────────────────────────────────────────────────
@@ -696,6 +741,7 @@ export async function runAccessLifecycleCheck(client: Client): Promise<void> {
       accessRemindersSent: true,
       stripeSubscriptionStatus: true,
       stripeCancelAtPeriodEnd: true,
+      paymentFailedAt: true,
     },
   });
 
@@ -710,6 +756,13 @@ export async function runAccessLifecycleCheck(client: Client): Promise<void> {
     const autoRenewing = ENTITLING_STATUSES.has(row.stripeSubscriptionStatus ?? '') && !row.stripeCancelAtPeriodEnd;
 
     try {
+      // Impayé : l'échéance est la fin du délai de grâce, sans marge de
+      // renouvellement. Le payeur a son propre avis, pas les rappels d'expiration.
+      if (row.stripeSubscriptionStatus === 'past_due' && row.paymentFailedAt) {
+        if (status.expired) await expireAccess(client, row.id);
+        continue;
+      }
+
       if (status.expired) {
         if (autoRenewing && now.getTime() - row.accessExpiresAt!.getTime() < SUBSCRIPTION_RENEWAL_GRACE_MS) continue;
         await expireAccess(client, row.id);

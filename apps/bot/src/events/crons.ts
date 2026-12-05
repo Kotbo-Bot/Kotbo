@@ -424,6 +424,10 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runRenewalNoticeCheck } = await import('../services/billing/renewalNoticeService.js');
       await runRenewalNoticeCheck(client);
     },
+    'billing-card-expiry': async () => {
+      const { runCardExpiryCheck } = await import('../services/billing/paymentAlertService.js');
+      await runCardExpiryCheck();
+    },
     'admin-lifecycle-reminders': async () => {
       const { runAdminLifecycleReminders } = await import('../services/core/adminLifecycleService.js');
       await runAdminLifecycleReminders(client);
@@ -744,6 +748,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('billing-renewal-notice', async () => {
       const { runRenewalNoticeCheck } = await import('../services/billing/renewalNoticeService.js');
       await runRenewalNoticeCheck(client);
+    }, 2000);
+  });
+
+  // 💳 Facturation: cartes qui expirent dans le mois (tous les jours à 09:30).
+  cron.schedule('30 9 * * *', async () => {
+    await runCronJob('billing-card-expiry', async () => {
+      const { runCardExpiryCheck } = await import('../services/billing/paymentAlertService.js');
+      await runCardExpiryCheck();
     }, 2000);
   });
 

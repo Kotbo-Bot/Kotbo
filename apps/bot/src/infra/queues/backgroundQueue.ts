@@ -50,6 +50,7 @@ export type BackgroundJobName =
   | 'member-role-snapshots-prune'
   | 'billing-events-prune'
   | 'billing-renewal-notice'
+  | 'billing-card-expiry'
   | 'admin-lifecycle-reminders'
   | 'analytics-daily-snapshot'
   | 'acquisition-events-prune'

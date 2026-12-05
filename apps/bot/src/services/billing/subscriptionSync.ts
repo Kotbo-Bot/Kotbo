@@ -20,7 +20,7 @@ import { logger } from '../../utils/logger.js';
 import { getClient } from '../../utils/client.js';
 import { invalidatePlan } from '../system/planService.js';
 import { announceAccessEnded, grantAccess, markAccessExpired, minutesUntil, type AccessType } from '../system/accessService.js';
-import { ENTITLING_STATUSES, LIVE_STATUSES } from './entitlingStatuses.js';
+import { ENTITLING_STATUSES, LIVE_STATUSES, paymentGraceEnd } from './entitlingStatuses.js';
 import { planForPriceId, type Stripe } from './stripeService.js';
 import { confirmTrialStarted } from './trialService.js';
 
@@ -111,8 +111,6 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
     return;
   }
 
-  const entitled = ENTITLING_STATUSES.has(subscription.status);
-  const plan = entitled ? (planForSubscription(subscription) ?? 'FREE') : 'FREE';
   const expiresAt = periodEnd(subscription);
 
   const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer?.id;
@@ -126,12 +124,22 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
   // passage « couvert -> non couvert » de l'abonnement courant.
   const previous = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { stripeSubscriptionId: true, stripeSubscriptionStatus: true },
+    select: { stripeSubscriptionId: true, stripeSubscriptionStatus: true, paymentFailedAt: true, accessExpiredAt: true },
   });
+  const sameSubscription = previous?.stripeSubscriptionId === subscription.id;
+  // Un impayé dont le délai est passé a déjà fermé l'accès : il ne couvre plus rien.
   const wasEntitled = !!previous
-    && previous.stripeSubscriptionId === subscription.id
-    && !!previous.stripeSubscriptionStatus
-    && ENTITLING_STATUSES.has(previous.stripeSubscriptionStatus as Stripe.Subscription.Status);
+    && sameSubscription
+    && ENTITLING_STATUSES.has(previous.stripeSubscriptionStatus ?? '')
+    && !(previous.stripeSubscriptionStatus === 'past_due' && previous.accessExpiredAt);
+
+  // Les relances de Stripe peuvent durer des semaines : l'offre ne reste ouverte
+  // que trois jours après le premier refus.
+  const pastDue = subscription.status === 'past_due';
+  const failedAt = pastDue ? (sameSubscription && previous?.paymentFailedAt) || new Date() : null;
+  const graceEnd = failedAt ? paymentGraceEnd(failedAt) : null;
+  const entitled = ENTITLING_STATUSES.has(subscription.status) && !(graceEnd && graceEnd.getTime() <= Date.now());
+  const plan = entitled ? (planForSubscription(subscription) ?? 'FREE') : 'FREE';
 
   // Un abonnement qui n'ouvre pas le service (doublon fermé par Stripe) n'écrase
   // pas un AUTRE abonnement qui couvre encore le serveur : son deleted fermera l'accès.
@@ -160,6 +168,8 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
       stripePriceId: priceId,
       stripeCancelAtPeriodEnd: subscription.cancel_at_period_end ?? false,
       stripeCurrentPeriodEnd: expiresAt,
+      // Gardé tant que le même impayé court ; posé plus bas pour un nouveau.
+      paymentFailedAt: pastDue && sameSubscription ? undefined : null,
     },
     // Un paiement peut précéder toute configuration du serveur : la ligne
     // `Guild` est créée à la volée plutôt que de perdre l'abonnement.
@@ -174,6 +184,11 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
       stripeCurrentPeriodEnd: expiresAt,
     },
   });
+
+  // L'écriture conditionnelle désigne un seul des webhooks simultanés pour prévenir.
+  const newFailure = failedAt
+    ? (await prisma.guild.updateMany({ where: { id: guildId, paymentFailedAt: null }, data: { paymentFailedAt: failedAt } })).count > 0
+    : false;
 
   // L'essai a réellement démarré : la réservation posée avant la redirection
   // devient un essai consommé, que l'expiration de la session de paiement ne
@@ -201,7 +216,7 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
       // disent pas la même chose selon qu'on interrompt un essai ou un
       // abonnement payé.
       type: subscription.status === 'trialing' ? 'TRIAL' : 'SUBSCRIPTION',
-      durationMinutes: Math.max(1, minutesUntil(expiresAt)),
+      durationMinutes: Math.max(1, minutesUntil(graceEnd ?? expiresAt)),
     });
 
     // Le parcours de configuration s'arrete ici : sa derniere etape est la mise
@@ -233,6 +248,12 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
       (expiresAt ? `, période jusqu'au ${expiresAt.toISOString()}.` : '.'),
   );
 
+  if (newFailure && entitled && graceEnd) {
+    const { notifyPaymentFailed } = await import('./paymentAlertService.js');
+    await notifyPaymentFailed(guildId, subscription.id, graceEnd)
+      .catch((err) => logger.warn('Billing', `Impayé de ${guildId} non signalé :`, err));
+  }
+
   // Une seule annonce : l'accès marqué expiré sort aussi le serveur du cron
   // `access-lifecycle`, qui enverrait sinon un second avis et des rappels.
   if (!entitled && wasEntitled && (await markAccessExpired(guildId))) {
@@ -255,6 +276,7 @@ const STRIPE_FIELDS = {
   stripePriceId: null,
   stripeCancelAtPeriodEnd: false,
   stripeCurrentPeriodEnd: null,
+  paymentFailedAt: null,
 } as const;
 
 /**
@@ -291,6 +313,8 @@ export async function transferSubscription(sourceId: string, targetId: string, u
     stripePriceId: source.stripePriceId,
     stripeCancelAtPeriodEnd: source.stripeCancelAtPeriodEnd,
     stripeCurrentPeriodEnd: source.stripeCurrentPeriodEnd,
+    // Suit l'abonnement : un transfert ne rouvre pas trois jours de grâce.
+    paymentFailedAt: source.paymentFailedAt,
   };
 
   await prisma.$transaction([

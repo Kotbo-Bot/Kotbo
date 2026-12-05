@@ -53,6 +53,7 @@ import {
 } from '../../../services/billing/stripeService.js';
 import { syncSubscription, guildIdForSubscription, transferSubscription, TransferError } from '../../../services/billing/subscriptionSync.js';
 import { LIVE_STATUSES } from '../../../services/billing/entitlingStatuses.js';
+import { forgetCard, getPaymentAlert } from '../../../services/billing/paymentAlertService.js';
 import { recordBillingConsent } from '../../../services/billing/consentService.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
 import { invalidateNetworkScope } from '../../../services/network/networkScope.js';
@@ -531,6 +532,15 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     }, 200);
   });
 
+  // Alerte du bandeau, présent sur toutes les pages. Le lien de paiement donne
+  // accès à la facture : il ne va qu'à qui peut engager la dépense.
+  router.get(`${GUARDED}/alert`, async (c) => {
+    const alert = await getPaymentAlert(c.req.param('guildId')!);
+    const { canManage } = c.var.billingAccess;
+    if (alert?.kind === 'payment_failed' && !canManage) alert.payUrl = null;
+    return c.json({ alert, canManage });
+  });
+
   // ─── Ouverture d'une session de paiement ───────────────────────────────────
 
   const checkoutRoute = createRoute({
@@ -708,13 +718,14 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     const { guildId } = c.req.valid('param');
     const guild = await prisma.guild.findUnique({
       where: { id: guildId },
-      select: { stripeCustomerId: true },
+      select: { stripeCustomerId: true, stripeSubscriptionId: true },
     });
 
     if (!guild?.stripeCustomerId) {
       return c.json({ error: "Ce serveur n'a jamais souscrit d'abonnement." }, 404);
     }
 
+    await forgetCard(guild.stripeSubscriptionId);
     try {
       const url = await createPortalSession(guildId, guild.stripeCustomerId);
       return c.json({ url }, 200);
@@ -1213,11 +1224,12 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     const guildId = c.req.param('guildId');
     const guild = await prisma.guild.findUnique({
       where: { id: guildId },
-      select: { billingOwnerId: true, stripeCustomerId: true },
+      select: { billingOwnerId: true, stripeCustomerId: true, stripeSubscriptionId: true },
     });
     if (!guild?.stripeCustomerId || guild.billingOwnerId !== c.var.auth.userId) {
       return c.json({ error: "Aucun abonnement à ton nom sur ce serveur." }, 404);
     }
+    await forgetCard(guild.stripeSubscriptionId);
 
     try {
       const url = await createPortalSession(guildId, guild.stripeCustomerId);
