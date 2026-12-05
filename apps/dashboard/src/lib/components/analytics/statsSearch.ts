@@ -20,6 +20,8 @@ export interface StatQuery {
   metric: StatMetric | null;
   /** « Qui parle le plus », « quel salon » : un classement est attendu. */
   top: 'members' | 'channels' | null;
+  /** « Par jour » : la moyenne et le détail quotidien sont attendus. */
+  perDay: boolean;
   /** Ce qui reste à chercher, mots vides et période retirés. */
   words: string[];
 }
@@ -131,6 +133,9 @@ export function parseStatQuery(text: string, titles: Set<string> = new Set()): S
     // « moi » est un vrai mot : seul ce qui le précède trahit « mois ».
     .replace(/\b(\d+|ce|le) moi\b/g, '$1 mois')
     .trim();
+  const daily = /\b(par jour|chaque jour|quotidien\w*|journalier\w*|per day|a day|daily|each day)\b/;
+  const perDay = daily.test(q);
+  q = q.replace(daily, ' ');
   let period: PeriodPreset | null = null;
   for (const [preset, pattern] of PERIODS) {
     if (!pattern.test(q)) continue;
@@ -143,12 +148,44 @@ export function parseStatQuery(text: string, titles: Set<string> = new Set()): S
   const asksChannel = /\b(salons?|channels?)\b/.test(q);
   const top = asksRank ? (asksChannel ? 'channels' : 'members') : null;
   const words = q.split(/[\s']+/).filter((w) => w.length > 1 && !STOP.has(w));
-  return { period, metric, top, words };
+  return { period, metric, top, perDay, words };
 }
 
 /** Les mots des noms de vues et de catégories. */
 export function titleWords(views: StatView[]): Set<string> {
   return new Set(views.flatMap((v) => normalize(`${v.title} ${v.section}`).split(/[\s']+/)));
+}
+
+/** La vue où mène chaque mesure. */
+const METRIC_VIEW: Record<StatMetric, string> = {
+  messages: 'messages', voiceMinutes: 'voice', activeMembers: 'members', joined: 'growth', left: 'growth', netJoins: 'growth',
+};
+
+/** Mots qui disent une mesure ou un « qui » : ils ne suffisent pas à désigner une vue précise. */
+const GENERIC = /^(salons?|channels?|membres?|members?|messages?|vocal\w*|voice|actifs?|active|activite|temps|time)$/;
+
+/**
+ * La vue dont parle la question, ou null si rien n'est reconnu. Une vue nommée
+ * par son titre (« commandes », « tickets ») passe avant la mesure ; la mesure
+ * et le classement passent avant les simples synonymes.
+ */
+export function targetView(text: string, views: StatView[]): string | null {
+  const { metric, top, period, perDay, words } = parseStatQuery(text, titleWords(views));
+  const stems = words.filter((w) => w.length > 3 && !GENERIC.test(w)).map((w) => w.replace(/[sx]$/, ''));
+  // Plusieurs titres peuvent porter le mot (« santé » des salons ou du serveur) : le classement départage.
+  const named = searchViews(text, views, views.length).find((v) => normalize(v.title).split(/[\s']+/).some((w) => !GENERIC.test(w) && stems.some((s) => w.startsWith(s))));
+  if (named) return named.id;
+  // Arrivées et départs ne se classent pas : « qui est parti » reste une question de croissance.
+  if (top && metric !== 'joined' && metric !== 'left' && metric !== 'netJoins') return top;
+  if (metric) return METRIC_VIEW[metric];
+  return searchViews(text, views, 1)[0]?.id ?? (period || perDay ? 'overview' : null);
+}
+
+/** Moyenne, jour le plus haut et jour le plus bas ; null sous deux jours. */
+export function summarizeDays(days: Array<{ date: string; value: number }>) {
+  if (days.length < 2) return null;
+  const sorted = [...days].sort((a, b) => b.value - a.value);
+  return { average: days.reduce((sum, d) => sum + d.value, 0) / days.length, best: sorted[0]!, low: sorted.at(-1)! };
 }
 
 export function searchViews(text: string, views: StatView[], limit = 6): StatView[] {
