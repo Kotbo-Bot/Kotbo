@@ -18,6 +18,7 @@ import {
   TextInputStyle,
   UserSelectMenuBuilder,
   type ButtonInteraction,
+  type Message,
   type MessageCreateOptions,
   type ModalSubmitInteraction,
 } from 'discord.js';
@@ -27,10 +28,12 @@ import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../ut
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
+import { logger } from '../../utils/logger.js';
 import { getOrCreateEconomyConfig, transferCoins } from './economyService.js';
 import {
   BIRTHDAY_GIFT_BUTTON_ID,
   BIRTHDAY_MODULE,
+  BIRTHDAY_WISH_BUTTON_ID,
   InvalidBirthdayError,
   announcementButtons,
   formatBirthday,
@@ -74,9 +77,26 @@ async function refuseIfDisabled(interaction: ButtonInteraction | ModalSubmitInte
   return true;
 }
 
+/**
+ * Boutons de l'annonce avec leurs compteurs à jour, dans la langue du serveur.
+ * Seuls les boutons déjà présents sont gardés : un réglage changé depuis
+ * l'annonce ne les ajoute ni ne les retire.
+ */
+async function countedButtons(message: Message, guildId: string) {
+  const has = (customId: string) => message.components.some((row) =>
+    row.type === ComponentType.ActionRow && row.components.some((component) => component.customId === customId));
+  const [wishes, gifts, locale] = await Promise.all([
+    has(BIRTHDAY_WISH_BUTTON_ID) ? prisma.birthdayWish.count({ where: { messageId: message.id } }) : null,
+    has(BIRTHDAY_GIFT_BUTTON_ID) ? prisma.birthdayGift.count({ where: { messageId: message.id } }) : null,
+    resolveGuildLocale(guildId),
+  ]);
+  return announcementButtons({ wishes, gifts, locale });
+}
+
 /** Bouton « Souhaiter un bon anniversaire » : un vœu par personne et par annonce. */
 export async function handleBirthdayWishButton(interaction: ButtonInteraction): Promise<void> {
   const locale = await getEffectiveLocale(interaction);
+  if (await refuseIfDisabled(interaction, locale)) return;
   const ephemeral = (content: string) => interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
 
   const announcement = await prisma.birthdayAnnouncement.findUnique({ where: { messageId: interaction.message.id } });
@@ -100,12 +120,7 @@ export async function handleBirthdayWishButton(interaction: ButtonInteraction): 
   }
 
   // Le compteur se lit sur le bouton : le membre fêté voit combien l'ont souhaité.
-  const count = await prisma.birthdayWish.count({ where: { messageId: announcement.messageId } });
-  // Le bouton parle la langue de l'annonce, pas celle de qui clique.
-  const guildLocale = await resolveGuildLocale(announcement.guildId);
-  const gift = interaction.message.components.some((row) =>
-    row.type === ComponentType.ActionRow && row.components.some((component) => component.customId === BIRTHDAY_GIFT_BUTTON_ID));
-  await interaction.update({ components: announcementButtons({ wishes: count, gift, locale: guildLocale }) });
+  await interaction.update({ components: await countedButtons(interaction.message, announcement.guildId) });
 }
 
 /** Les membres fêtés par cette annonce à qui `giverId` peut offrir, ou la raison du refus. */
@@ -193,14 +208,31 @@ export async function handleBirthdayGiftSubmit(interaction: ModalSubmitInteracti
     throw error;
   }
 
-  const [economy, guildLocale] = await Promise.all([
-    getOrCreateEconomyConfig(interaction.guildId),
-    resolveGuildLocale(interaction.guildId),
-  ]);
-  await interaction.reply({
-    content: m.bday_gift_sent({ giver: `<@${interaction.user.id}>`, user: `<@${chosen}>`, amount, currency: economy.currencyEmoji }, { locale: guildLocale }),
-    allowedMentions: { users: [chosen] },
-  });
+  const guildId = interaction.guildId;
+  await prisma.birthdayGift.create({ data: { messageId, giverId: interaction.user.id, recipientId: chosen, amount } })
+    .catch((error) => logger.warn('Birthdays', `Cadeau non compté sur l'annonce ${messageId} :`, error));
+
+  // Confirmation pour la seule personne qui offre : un message public par don
+  // remplirait le salon le jour d'un anniversaire populaire.
+  const [economy, guildLocale] = await Promise.all([getOrCreateEconomyConfig(guildId), resolveGuildLocale(guildId)]);
+  await ephemeral(m.bday_gift_sent({ user: `<@${chosen}>`, amount, currency: economy.currencyEmoji }, { locale }));
+
+  // Le nombre de cadeaux se lit sur le bouton, comme celui des vœux.
+  const { message } = interaction;
+  if (message) {
+    await message.edit({ components: await countedButtons(message, guildId) })
+      .catch((error) => logger.warn('Birthdays', `Compteur de cadeaux non mis à jour sur ${messageId} :`, error));
+  }
+
+  // La personne fêtée l'apprend en privé ; des messages privés fermés n'empêchent rien.
+  // Le nom porté sur ce serveur, celui que la personne fêtée y connaît.
+  const { member } = interaction;
+  const giverName = member && 'displayName' in member ? member.displayName : member?.nick ?? interaction.user.displayName;
+  const recipient = await interaction.guild?.members.fetch(chosen).catch(() => null);
+  await recipient?.send({
+    content: m.bday_gift_received({ giver: giverName, amount, currency: economy.currencyEmoji, server: recipient.guild.name }, { locale: guildLocale }),
+    allowedMentions: { parse: [] },
+  }).catch(() => undefined);
 }
 
 /** Bouton du message permanent : ouvre le formulaire, prérempli si une date existe. */
@@ -259,7 +291,9 @@ export async function handleBirthdayModalSubmit(interaction: ModalSubmitInteract
   if (!interaction.guildId || (await refuseIfDisabled(interaction, locale))) return;
 
   const { fields } = interaction;
-  const day = Number.parseInt(fields.getTextInputValue(DAY_FIELD).trim(), 10);
+  // Le jour s'écrit en chiffres seuls : `parseInt` lirait « 3a » comme le 3.
+  const rawDay = fields.getTextInputValue(DAY_FIELD).trim();
+  const day = /^\d{1,2}$/.test(rawDay) ? Number(rawDay) : Number.NaN;
   const month = Number.parseInt(fields.getStringSelectValues(MONTH_FIELD)[0] ?? '', 10);
   const showInCalendar = fields.getStringSelectValues(CALENDAR_FIELD)[0] === 'yes';
 

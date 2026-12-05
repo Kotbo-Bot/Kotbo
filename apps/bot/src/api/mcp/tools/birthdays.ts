@@ -3,8 +3,8 @@
  *
  * Aucun outil ne lit ni n'écrit la date d'un membre en particulier : chacun
  * saisit la sienne depuis Discord. L'agent voit les réglages, le nombre
- * d'inscrits et les anniversaires des prochains jours, comme le staff sur le
- * dashboard.
+ * d'inscrits et les anniversaires des prochains jours des seuls membres qui
+ * acceptent d'être montrés : une clé MCP peut servir un outil hors du staff.
  */
 import {
   BIRTHDAY_EXTRA_MESSAGES_MAX,
@@ -20,6 +20,7 @@ import {
   listUpcomingBirthdays,
   updateBirthdayConfig,
   checkBirthdayPatch,
+  BIRTHDAY_PATCH_REFUSALS,
 } from '../../../services/features/birthdayService.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
@@ -34,7 +35,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
       'get_birthdays',
       {
         description:
-          "Lit le module Anniversaires : réglages (salon, heure, messages, rôle, cadeau, rappel, calendrier), nombre d'inscrits, courbe des inscriptions et anniversaires des 30 prochains jours. Requiert READ_COMMUNITY.",
+          "Lit le module Anniversaires : réglages (salon, heure, messages, rôle, cadeau, rappel, calendrier), nombre d'inscrits, courbe des inscriptions et anniversaires des 30 prochains jours des membres qui acceptent d'apparaître dans le calendrier. Requiert READ_COMMUNITY.",
         inputSchema: {},
         _meta: toolMeta,
       },
@@ -42,7 +43,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         try {
           const [config, upcoming, total, stats] = await Promise.all([
             getBirthdayConfig(guildId),
-            listUpcomingBirthdays(guildId),
+            listUpcomingBirthdays(guildId, undefined, { onlyVisible: true }),
             countBirthdays(guildId),
             getBirthdayStats(guildId),
           ]);
@@ -84,6 +85,8 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         embed_color: z.string().nullable().optional().describe('Couleur #RRGGBB'),
         image_url: z.string().nullable().optional().describe('Image ou GIF en https'),
         wish_button: z.boolean().optional().describe('Bouton « Souhaiter un bon anniversaire »'),
+        dm_enabled: z.boolean().optional().describe('Message privé au membre le jour J'),
+        dm_message: z.string().max(BIRTHDAY_MESSAGE_MAX).nullable().optional().describe('Texte du message privé, avec {user}, {nom}, {serveur} ; vide : texte par défaut'),
         reminder_channel_id: CHANNEL.describe('Salon du staff prévenu la veille (ID)'),
         calendar_channel_id: CHANNEL.describe('Salon du calendrier du mois (ID)'),
         gift_coins: z.number().int().min(0).max(BIRTHDAY_GIFT_MAX).optional(),
@@ -107,6 +110,8 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         embed_color: 'embedColor',
         image_url: 'imageUrl',
         wish_button: 'wishButton',
+        dm_enabled: 'dmEnabled',
+        dm_message: 'dmMessage',
         reminder_channel_id: 'reminderChannelId',
         calendar_channel_id: 'calendarChannelId',
         gift_coins: 'giftCoins',
@@ -126,7 +131,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
 
       const { patch } = parsed;
       const refusal = await checkBirthdayPatch(client, guildId, patch);
-      if (refusal) return err(`${refusal}.`);
+      if (refusal) return err(`${BIRTHDAY_PATCH_REFUSALS[refusal]}.`);
 
       try {
         const config = await updateBirthdayConfig(client, guildId, patch);
