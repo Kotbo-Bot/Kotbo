@@ -1,5 +1,5 @@
 /** Rangement des onglets d'une fiche en quelques groupes, sans menu « Plus ». */
-export type FicheTab = { id: string; label: string };
+export type FicheTab = { id: string; label: string; badge?: number };
 export type GroupSpec = { id: string; label: string; tabs: readonly string[] };
 export type FicheGroup = { id: string; label: string; tabs: FicheTab[] };
 

@@ -21238,5 +21238,11 @@
   "fiche_top_channel": "Busiest channel",
   "fiche_group_analysis": "Analysis",
   "fiche_latest_joins": "Latest joins: {names}",
-  "fiche_tab_assets": "Emojis"
+  "fiche_tab_assets": "Emojis",
+  "fiche_group_record": "Record",
+  "fiche_group_profile": "Profile",
+  "fiche_note_add": "Add a note",
+  "fiche_note_edit": "Edit note",
+  "fiche_note_empty": "No note yet.",
+  "fiche_sanction": "Sanction"
 }

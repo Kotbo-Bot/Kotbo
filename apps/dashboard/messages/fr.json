@@ -21242,5 +21242,11 @@
   "fiche_top_channel": "Salon le plus actif",
   "fiche_group_analysis": "Analyse",
   "fiche_latest_joins": "Derniers arrivés : {names}",
-  "fiche_tab_assets": "Emojis"
+  "fiche_tab_assets": "Emojis",
+  "fiche_group_record": "Dossier",
+  "fiche_group_profile": "Profil",
+  "fiche_note_add": "Ajouter une note",
+  "fiche_note_edit": "Modifier la note",
+  "fiche_note_empty": "Aucune note pour l’instant.",
+  "fiche_sanction": "Sanctionner"
 }

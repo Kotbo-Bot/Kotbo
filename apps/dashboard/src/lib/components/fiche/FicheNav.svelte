@@ -1,6 +1,7 @@
 <!-- Navigation d'une fiche : un sélecteur de groupes, puis les sections du groupe, toutes visibles. -->
 <script lang="ts">
   import SlidingTabs from '../planning/SlidingTabs.svelte';
+  import { Tabs } from '../ui';
   import type { FicheGroup } from '../../fiche/groups';
 
   const {
@@ -31,11 +32,7 @@
   {/if}
   {#if current && current.tabs.length > 1}
     <div class="fiche-nav__subs" style="--columns: {current.tabs.length > 4 ? 3 : current.tabs.length}">
-      {#each current.tabs as tab (tab.id)}
-        <button type="button" class="tab-button" class:active={tab.id === active} aria-current={tab.id === active ? 'page' : undefined} onclick={() => onchange(tab.id)}>
-          {tab.label}
-        </button>
-      {/each}
+      <Tabs {label} tabs={current.tabs} {active} {onchange} />
     </div>
   {/if}
 </nav>
@@ -51,29 +48,29 @@
     max-width: 30rem;
   }
   .fiche-nav__subs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
+    min-width: 0;
   }
-  .fiche-nav__subs .tab-button.active {
-    background: var(--surface-container);
+  .fiche-nav__subs :global([role='tablist']) {
+    flex-wrap: wrap;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
   @media (max-width: 767px) {
     .fiche-nav__groups {
       max-width: none;
     }
-    .fiche-nav__subs {
+    .fiche-nav__subs :global([role='tablist']) {
       display: grid;
       grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-      gap: 0.125rem;
+      overflow: visible;
     }
-    .fiche-nav__subs .tab-button {
+    .fiche-nav__subs :global([role='tab']) {
       justify-content: center;
       min-height: 2.5rem;
       padding-inline: 0.25rem;
       overflow: hidden;
       font-size: 0.75rem;
-      text-overflow: ellipsis;
     }
   }
 </style>
