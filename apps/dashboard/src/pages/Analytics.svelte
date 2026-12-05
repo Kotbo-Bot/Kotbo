@@ -1,16 +1,15 @@
 <script lang="ts">
   /**
-   * Page Analytics : une barre de catégories, et chaque catégorie empile toutes
-   * ses vues sur une seule page, chargées à l’approche. L’adresse porte la vue
-   * (/analytics/emojis) : la catégorie s’en déduit et la page descend dessus, les
-   * anciens liens restent valables.
+   * Page Analytics : une barre de catégories, puis les sous-menus de la catégorie,
+   * une seule vue affichée à la fois. L’adresse porte la vue (/analytics/emojis) :
+   * la catégorie s’en déduit, les anciens liens restent valables.
    *
    * Chaque vue dit ce qu’elle suit : tous les filtres, la période seule, ou sa
    * propre fenêtre de temps. Les anciens composants qui dépendent de la grosse
    * réponse /analytics la reçoivent d’ici, chargée seulement quand l’un d’eux
-   * approche de l’écran.
+   * est affiché.
    */
-  import { tick, untrack, type ComponentProps } from "svelte";
+  import { untrack, type ComponentProps } from "svelte";
   import { router } from "tinro";
   import { authStore } from "../lib/stores/auth.svelte";
   import { gotoTab, resolveTabFromUrl } from "../lib/tabRouting";
@@ -18,7 +17,7 @@
   import { errorMessage } from "@kotbo/shared";
   import { fetchAnalytics, fetchGlobalInteractions } from "../lib/api";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { Button, Callout } from "../lib/components/ui";
+  import { Button, Callout, Tabs } from "../lib/components/ui";
   import ExportModal from "../lib/components/analytics/ExportModal.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
   import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
@@ -482,6 +481,9 @@
   const openTabs = $derived(section.tabs.filter((t) => !isLocked(t.id)));
   const lockedTabs = $derived(section.tabs.filter((t) => isLocked(t.id)));
 
+  /** La vue affichée : celle de l’adresse, ou la première ouverte si elle est verrouillée. */
+  const current = $derived(openTabs.find((t) => t.id === activeTab) ?? openTabs[0]);
+
   const searchable = $derived(
     sections.flatMap((s) => s.tabs.map((t) => ({ id: t.id, title: t.label, section: s.label }))),
   );
@@ -492,36 +494,6 @@
     count: sections.length,
     label: (i: number) => sections[i]?.label ?? "",
     onselect: (i: number) => goSection(sections[i]!.id),
-  });
-
-  // ── Chargement à l’approche ────────────────────────────────────────────────
-  /** Vues déjà montées : elles le restent, on ne les recharge pas en remontant. */
-  let seen = $state<Record<string, boolean>>({});
-
-  function reveal(node: HTMLElement, id: string) {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return;
-        seen[id] = true;
-        observer.disconnect();
-      },
-      { rootMargin: "600px" },
-    );
-    observer.observe(node);
-    return { destroy: () => observer.disconnect() };
-  }
-
-  // L’adresse désigne une vue : on y descend. La première d’une catégorie ne fait que remonter en haut.
-  $effect(() => {
-    const id = activeTab;
-    untrack(async () => {
-      seen[id] = true;
-      await tick();
-      const first = section.tabs[0]?.id === id;
-      const target = document.getElementById(first ? "analytics-export-root" : `anx-${id}`);
-      if (target && (!first || target.getBoundingClientRect().top < 0))
-        target.scrollIntoView({ block: "start" });
-    });
   });
 
   // ── Réponse /analytics historique, pour les anciens composants ─────────────
@@ -539,7 +511,7 @@
   let legacyError = $state("");
 
   $effect(() => {
-    if (!openTabs.some((t) => t.legacy && seen[t.id])) return;
+    if (!current?.legacy) return;
     const period = filters.periodQuery;
     untrack(() => loadLegacy(period));
   });
@@ -589,7 +561,7 @@
   let interactionsError = $state("");
 
   $effect(() => {
-    if (!openTabs.some((t) => t.id === "interactions" && seen[t.id])) return;
+    if (current?.id !== "interactions") return;
     const period = filters.periodQuery;
     untrack(() => loadInteractions(period));
   });
@@ -817,23 +789,31 @@
   <div class="anx-pages">
   <div class="anx-page" use:swipeable={pages}>
   {#key section.id}
-    {#each openTabs as t (t.id)}
-      <section id="anx-{t.id}" class="anx-block" aria-labelledby="anx-title-{t.id}" use:reveal={t.id}>
+    {#if current}
+      <section class="anx-block" aria-label={current.label}>
         <header class="anx-block__head">
-          <h2 id="anx-title-{t.id}" class="text-base font-semibold text-on-surface">{t.label}</h2>
-          {#if t.scope === "own"}
+          {#if openTabs.length > 1}
+            <Tabs
+              label={section.label}
+              tabs={openTabs.map((t) => ({ id: t.id, label: t.label }))}
+              active={current.id}
+              onchange={goTab}
+              class="max-w-full overflow-x-auto"
+            />
+          {:else}
+            <h2 class="text-base font-semibold text-on-surface">{current.label}</h2>
+          {/if}
+          {#if current.scope === "own"}
             <p class="text-2xs text-on-surface-variant">{m.anx_scope_own()}</p>
-          {:else if t.scope === "period" && filters.activeScopeFilters > 0}
+          {:else if current.scope === "period" && filters.activeScopeFilters > 0}
             <p class="text-2xs text-on-surface-variant">{m.anx_period_only_note()}</p>
           {/if}
         </header>
-        {#if seen[t.id]}
-          {@render view(t.id)}
-        {:else}
-          <AnalyticsSkeleton />
-        {/if}
+        {#key current.id}
+          {@render view(current.id)}
+        {/key}
       </section>
-    {/each}
+    {/if}
 
     {#if lockedTabs.length > 0}
       <!-- Rien n'est chargé : le bot refuserait. On dit ce que la catégorie apporte et on montre la démo. -->
@@ -936,13 +916,12 @@
     flex-direction: column;
     gap: 0.75rem;
     min-width: 0;
-    scroll-margin-top: calc(var(--app-navbar-height) + 4.5rem);
   }
 
   .anx-block__head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: 0.25rem 0.75rem;
   }
 
@@ -1018,10 +997,6 @@
   }
 
   @media (max-width: 1023px) {
-    .anx-block {
-      scroll-margin-top: calc(var(--app-navbar-height) + 8rem);
-    }
-
     .analytics-v2 :global(.span-6) {
       grid-column: span 12;
     }
