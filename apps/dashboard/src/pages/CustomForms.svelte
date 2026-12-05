@@ -11,6 +11,7 @@
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
+  import RecruitmentFlowEditor from '../lib/components/recruitment/RecruitmentFlowEditor.svelte';
   import RecruitmentPanels from '../lib/components/recruitment/RecruitmentPanels.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
@@ -25,6 +26,7 @@
     isRecruitment: boolean;
     requiresDiscordAuth: boolean;
     hierarchyId?: string | null;
+    recruitmentFlow?: unknown;
     maxPendingCandidatures?: number | null;
     maxSubmissionsPerUser?: number | null;
     maxAcceptedCandidatures?: number | null;
@@ -33,7 +35,7 @@
     _count?: { submissions?: number };
   };
   let forms = $state<CustomForm[]>([]);
-  let hierarchies = $state<Array<{ id: string; name: string }>>([]);
+  let hierarchies = $state<Array<{ id: string; name: string; roles?: Array<{ name: string; hierarchyId?: string | null }> }>>([]);
   let loading = $state(true);
   let error = $state('');
 
@@ -370,6 +372,15 @@
                       {m.cf_hierarchy_hint()}
                     </p>
                   {/if}
+
+                  {#key form.hierarchyId}
+                    <RecruitmentFlowEditor
+                      flow={form.recruitmentFlow}
+                      hierarchyId={form.hierarchyId}
+                      grades={hierarchies.flatMap((h) => h.roles ?? [])}
+                      onsave={(recruitmentFlow) => patchForm(form.id, { recruitmentFlow })}
+                    />
+                  {/key}
 
                   <div class="space-y-2 rounded-lg bg-surface-container/40 p-3 text-xs text-on-surface-variant font-sans">
                     <p class="flex items-center gap-2 font-semibold text-on-surface"><Papicon icon="lock_clock" size={14} />{m.cf_autoclose_title()}</p>
