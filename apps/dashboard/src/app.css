@@ -145,7 +145,7 @@
      consumer needing to be found and edited. Tab bar: 52px tabs, 4px above and
      below, 1px top border. */
   --mobile-topbar-height: 3.25rem;
-  --mobile-tabbar-height: 3.8125rem;
+  --mobile-tabbar-height: 3.1875rem;
   --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
   --mobile-tabbar-clearance: calc(var(--mobile-tabbar-height) + var(--mobile-safe-bottom));
   --mobile-gutter: 1rem;
