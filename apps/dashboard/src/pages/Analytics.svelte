@@ -10,14 +10,17 @@
    * est affiché.
    */
   import { untrack, type ComponentProps } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { router } from "tinro";
+  import BottomSheet from "../lib/components/mobile/BottomSheet.svelte";
+  import Papicon from "../lib/components/Papicon.svelte";
   import { authStore } from "../lib/stores/auth.svelte";
   import { gotoTab, resolveTabFromUrl } from "../lib/tabRouting";
   import { m, dateLocale } from "../lib/i18n";
   import { errorMessage } from "@kotbo/shared";
   import { fetchAnalytics, fetchGlobalInteractions } from "../lib/api";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { Button, Callout, Tabs } from "../lib/components/ui";
+  import { Button, Callout, ListGroup, ListRow, Tabs } from "../lib/components/ui";
   import ExportModal from "../lib/components/analytics/ExportModal.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
   import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
@@ -488,6 +491,10 @@
     sections.flatMap((s) => s.tabs.map((t) => ({ id: t.id, title: t.label, section: s.label }))),
   );
 
+  /** Sur téléphone, les sous-menus tiennent dans un bouton qui ouvre un panneau. */
+  const phone = new MediaQuery("max-width: 639px");
+  let viewPickerOpen = $state(false);
+
   /** Sur téléphone, on balaie d’une catégorie à l’autre dans l’ordre de la barre. */
   const pages = $derived({
     index: sections.findIndex((s) => s.id === section.id),
@@ -792,7 +799,19 @@
     {#if current}
       <section class="anx-block" aria-label={current.label}>
         <header class="anx-block__head">
-          {#if openTabs.length > 1}
+          {#if openTabs.length > 1 && phone.current}
+            <button
+              type="button"
+              class="anx-picker"
+              aria-haspopup="dialog"
+              aria-expanded={viewPickerOpen}
+              onclick={() => (viewPickerOpen = true)}
+            >
+              <Papicon icon={current.icon} size={16} />
+              <span class="truncate">{current.label}</span>
+              <Papicon icon="chevron-down" size={16} class="ml-auto shrink-0 text-on-surface-variant" />
+            </button>
+          {:else if openTabs.length > 1}
             <Tabs
               label={section.label}
               tabs={openTabs.map((t) => ({ id: t.id, label: t.label }))}
@@ -844,6 +863,24 @@
   {/key}
   </div>
   </div>
+
+  <BottomSheet open={viewPickerOpen && phone.current} title={section.label} onclose={() => (viewPickerOpen = false)}>
+    <div class="pb-4">
+      <ListGroup>
+        {#each openTabs as tab (tab.id)}
+          <ListRow
+            icon={tab.icon}
+            label={tab.label}
+            current={tab.id === current?.id}
+            onclick={() => {
+              viewPickerOpen = false;
+              goTab(tab.id);
+            }}
+          />
+        {/each}
+      </ListGroup>
+    </div>
+  </BottomSheet>
 </div>
 
 <style>
@@ -923,6 +960,21 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.25rem 0.75rem;
+  }
+
+  .anx-picker {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0 0.875rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 999px;
+    background: var(--surface-container);
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-on-surface);
   }
 
   /* Tuiles de mesures compactes : le libellé, puis la valeur et son écart sur une ligne. */
