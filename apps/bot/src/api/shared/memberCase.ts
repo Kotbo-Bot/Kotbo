@@ -163,7 +163,7 @@ export async function buildMemberCaseData(client: Client, guildId: string, userI
 
     const [user, member, profile, sanctions, auditLogs, inviteConnections, staffMember, candidatureHistory, sanctionReports, dbInvite] = await Promise.all([
       Promise.race([
-        client.users.fetch(actualUserId).catch(() => null),
+        client.users.fetch(actualUserId, { force: true }).catch(() => client.users.cache.get(actualUserId) ?? null),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000))
       ]),
       Promise.race([
@@ -583,7 +583,7 @@ export async function buildMemberCaseData(client: Client, guildId: string, userI
         globalName: user?.globalName ?? profile?.globalName ?? null,
         displayName: member?.displayName ?? profile?.displayName ?? user?.globalName ?? user?.username ?? null,
         avatarUrl: resolveMemberAvatarUrl(member, 256) ?? profile?.avatarUrl ?? resolveUserAvatarUrl(user, 256),
-        bannerUrl: profile?.bannerUrl ?? null,
+        bannerUrl: member?.displayBannerURL({ size: 1024 }) ?? user?.bannerURL({ size: 1024 }) ?? profile?.bannerUrl ?? null,
         accentColor: profile?.accentColor ?? user?.accentColor ?? null,
         locale: profile?.locale ?? null,
         isBot: profile?.isBot ?? user?.bot ?? false,
