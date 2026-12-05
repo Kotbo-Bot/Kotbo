@@ -211,6 +211,7 @@
   title={detail?.name ?? categoryName}
   subtitle={m.anx_category_subtitle()}
   sectionKey={activeTab}
+  pages={sections.map((t) => t.id)}
   {swipe}
 >
   {#snippet avatar()}
@@ -223,6 +224,7 @@
     {#if detail}<FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id as Tab)} label={m.anx_category_subtitle()} />{/if}
   {/snippet}
 
+  {#snippet children(tab: string)}
   {#if loading && !detail}
     <div class="space-y-4" aria-busy="true">
       <div class="section-card h-28 animate-pulse"></div>
@@ -236,7 +238,7 @@
         <Callout variant="info">{m.anx_category_voice_history({ days: String(detail.voiceHistoryDays) })}</Callout>
       {/if}
 
-      {#if activeTab === 'resume'}
+      {#if tab === 'resume'}
         <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div class="min-w-0 space-y-4">
             <SectionCard title={m.anx_category_daily_title()} description={m.anx_category_daily_desc()}>
@@ -267,7 +269,7 @@
           </div>
         </div>
 
-      {:else if activeTab === 'salons'}
+      {:else if tab === 'salons'}
         <div class="grid gap-4 md:grid-cols-2">
           <SectionCard title={m.anx_category_channels_title()}>
             <BarList items={textChannels} empty={m.anx_category_no_text()} onselect={(item) => openChannel(item.id, item.label)} />
@@ -279,11 +281,12 @@
           {/if}
         </div>
 
-      {:else if activeTab === 'membres'}
+      {:else if tab === 'membres'}
         <SectionCard title={m.anx_category_members_title()}>
           {@render members(memberItems)}
         </SectionCard>
       {/if}
     </div>
   {/if}
+  {/snippet}
 </FicheShell>

@@ -40,7 +40,7 @@
   );
 </script>
 
-<div data-no-swipe>
+<div>
   <ActivityChartCard
     metrics={chartMetrics}
     active={active || (metrics[0]?.id ?? '')}

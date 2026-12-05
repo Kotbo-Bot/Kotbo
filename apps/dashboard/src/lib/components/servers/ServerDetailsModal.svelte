@@ -299,7 +299,7 @@
   {/if}
 {/snippet}
 
-<FicheShell open={isOpen} onClose={closeModal} title={displayName} subtitle={subtitleText} sectionKey={activeTab} {swipe}>
+<FicheShell open={isOpen} onClose={closeModal} title={displayName} subtitle={subtitleText} sectionKey={activeTab} pages={sections.map((t) => t.id)} {swipe}>
   {#snippet avatar()}
     <img src={serverIcon} alt="" class="h-11 w-11 shrink-0 rounded-2xl object-cover" />
   {/snippet}
@@ -328,6 +328,7 @@
     {/if}
   {/snippet}
 
+  {#snippet children(tab: string)}
   {#if error}
     <Callout variant="danger" title={m.an_error_generic()}>{error}</Callout>
   {:else if loading && !details}
@@ -337,7 +338,7 @@
       {/each}
     </div>
   {:else if details}
-    {#if activeTab === "overview"}
+    {#if tab === "overview"}
       {@const activity = details.activity}
       {@const usage = details.assets.usageByDay ?? []}
       <div class="space-y-4">
@@ -526,7 +527,7 @@
           </div>
         {/if}
       </div>
-    {:else if activeTab === "members"}
+    {:else if tab === "members"}
       <div class="space-y-4">
         {#if insights}
           <div class="svd-kpis">
@@ -592,7 +593,7 @@
           </SectionCard>
         {/if}
       </div>
-    {:else if activeTab === "moderation"}
+    {:else if tab === "moderation"}
       {#if !insights}
         <SectionCard><p class="py-6 text-center text-sm text-on-surface-variant">{m.svdx_loading()}</p></SectionCard>
       {:else}
@@ -677,7 +678,7 @@
           </SectionCard>
         </div>
       {/if}
-    {:else if activeTab === "assets"}
+    {:else if tab === "assets"}
       {#if details.assets.emojis.length === 0 && details.assets.stickers.length === 0}
         <SectionCard>
           <EmptyState icon="smile" title={m.svd_assets_empty()} reason="all-clear" />
@@ -751,6 +752,7 @@
       {/if}
     {/if}
   {/if}
+  {/snippet}
 </FicheShell>
 
 {#if guildId}

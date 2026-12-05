@@ -10,7 +10,7 @@
   import FicheChart from '../fiche/FicheChart.svelte';
   import FicheNav from '../fiche/FicheNav.svelte';
   import KpiTile from '../analytics/KpiTile.svelte';
-  import { swipeable } from '../analytics/swipe';
+  import FichePager from '../fiche/FichePager.svelte';
   import { groupTabs, flatTabs } from '../../fiche/groups';
   import { fmtMinutes, SERIES } from '../analytics/analyticsFormat';
   import { inviteDetailsModal } from '../../stores/inviteDetailsModal.svelte';
@@ -374,8 +374,10 @@
     </div>
   {/if}
 
-      <div class="space-y-4" use:swipeable={swipe}>
-        {#if section === 'summary'}
+      <div class="mp__pager">
+        <FichePager {swipe} ids={sections.map((t) => t.id)} active={section}>
+          {#snippet children(tab: string)}
+        {#if tab === 'summary'}
   {#if profile?.moderatorNote}
     {#snippet editNoteAction()}<Button size="sm" variant="ghost" onclick={() => openCase('notes')}>{m.mp_edit_note()}</Button>{/snippet}
     <!-- Passé seulement avec le droit de modération : un snippet vide laisserait un bloc d'actions vide. -->
@@ -417,7 +419,7 @@
           {#if climate}
             <MemberClimateCard {climate} />
           {/if}
-        {:else if section === 'timeline'}
+        {:else if tab === 'timeline'}
       <SectionCard title={m.mp_timeline_title()} description={m.mp_timeline_desc()} flush>
         <div class="px-5 py-3 border-b border-outline-variant">
           <FilterPills label={m.mp_timeline_title()} options={categoryOptions} value={category} onchange={(value) => (category = value)} />
@@ -463,7 +465,7 @@
           {/if}
         {/if}
       </SectionCard>
-        {:else if section === 'relations'}
+        {:else if tab === 'relations'}
           {#if stats}
             <div class="grid items-start gap-4 md:grid-cols-2">
         <SectionCard title={m.mp_where()}>
@@ -540,6 +542,8 @@
       {/if}
           </div>
         {/if}
+          {/snippet}
+        </FichePager>
       </div>
     </div>
   </div>
@@ -594,6 +598,9 @@
     .mp__rail > :global(*) {
       flex: none;
     }
+  }
+  .mp__pager {
+    overflow-x: clip;
   }
   .mp__nav {
     max-width: 36rem;
