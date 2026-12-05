@@ -197,6 +197,7 @@
     {#if row.pole}<HierarchyIcon icon={row.pole.icon} color={row.pole.color} size={22} />{/if}
     <span class="truncate text-sm font-semibold text-on-surface">{row.poleId === NO_POLE ? m.sx_no_pole() : row.pole?.name}</span>
     <span class="text-xs tabular-nums text-on-surface-variant">{row.count}</span>
+    {#if row.pole?.isStaff === false}<span class="badge badge-neutral">{m.sx_off_staff()}</span>{/if}
   </button>
 {/snippet}
 

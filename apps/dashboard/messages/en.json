@@ -21201,5 +21201,8 @@
   "sx_no_pole": "No team",
   "sx_view_by_pole": "Group by team",
   "sx_view_flat": "Single list",
-  "sx_ladder_unattached": "No team"
+  "sx_ladder_unattached": "No team",
+  "sx_pole_is_staff": "This team is part of the staff",
+  "sx_pole_is_staff_hint": "Off (volunteers, members): they are managed in the directory without staff role, dashboard access or immunity.",
+  "sx_off_staff": "Not staff"
 }

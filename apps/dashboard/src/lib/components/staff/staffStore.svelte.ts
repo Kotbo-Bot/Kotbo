@@ -102,6 +102,7 @@ export type HierarchyPayload = {
   parentHierarchyId: string | null;
   separatorRoleId?: string | null;
   separatorStyle?: string | null;
+  isStaff?: boolean;
 };
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };

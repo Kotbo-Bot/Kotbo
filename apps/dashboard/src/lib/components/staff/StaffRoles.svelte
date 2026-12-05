@@ -137,6 +137,7 @@
   let hPoleRole = $state('');
   let hResp = $state('');
   let hParent = $state('');
+  let hIsStaff = $state(true);
   // '' = aucun, 'role' = rôle existant, sinon la clé d'un style créé par Kotbo.
   let hSepKind = $state('');
   let hSepRole = $state('');
@@ -169,6 +170,7 @@
     hPoleRole = h?.poleRoleId || '';
     hResp = h?.responsableUserId || '';
     hParent = h?.parentHierarchyId || '';
+    hIsStaff = h?.isStaff !== false;
     hSepKind = h?.separatorStyle || (h?.separatorRoleId ? 'role' : '');
     hSepRole = h?.separatorRoleId || '';
     hModal = true;
@@ -187,6 +189,7 @@
         createPoleRole: hPoleRole === '__create__',
         responsableUserId: hResp.trim() || null,
         parentHierarchyId: hParent || null,
+        isStaff: hIsStaff,
         separatorStyle: hSepKind && hSepKind !== 'role' ? hSepKind : null,
         // Un style auto garde le rôle déjà créé (sinon le serveur le recrée) ; « role » prend le rôle choisi.
         separatorRoleId: hSepKind === 'role' ? hSepRole || null : hSepKind ? hEditing?.separatorRoleId ?? null : null,
@@ -393,6 +396,7 @@
             <HierarchyIcon icon={h.icon} color={h.color} size={36} />
             <div class="min-w-0 flex-1">
               <h3 id="h-{h.id}" class="truncate text-sm font-semibold text-on-surface">{h.name}</h3>
+              {#if h.isStaff === false}<span class="badge badge-neutral">{m.sx_off_staff()}</span>{/if}
               {#if h.description}
                 <p class="line-clamp-2 text-xs text-on-surface-variant">{h.description}</p>
               {/if}
@@ -572,6 +576,13 @@
         <p class="truncate text-xs text-on-surface-variant">{hDesc || m.sx_preview()}</p>
       </div>
     </div>
+    <label class="flex items-start justify-between gap-4 rounded-lg border border-outline-variant px-4 py-3">
+      <span>
+        <span class="block text-sm font-medium text-on-surface">{m.sx_pole_is_staff()}</span>
+        <span class="block text-xs text-on-surface-variant">{m.sx_pole_is_staff_hint()}</span>
+      </span>
+      <ToggleSwitch checked={hIsStaff} ariaLabel={m.sx_pole_is_staff()} onToggle={(v: boolean) => (hIsStaff = v)} />
+    </label>
     <Field label={m.sm_field_hierarchy_name()} required>
       {#snippet children(id)}
         <input {id} class="input" type="text" placeholder={m.sm_placeholder_hierarchy_name()} bind:value={hName} />

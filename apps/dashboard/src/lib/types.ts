@@ -53,6 +53,7 @@ export interface StaffHierarchy {
   poleRoleId?: string | null;
   separatorRoleId?: string | null;
   separatorStyle?: string | null;
+  isStaff?: boolean;
   enabled: boolean;
   roles?: StaffRole[];
   memberGrades?: StaffMemberHierarchyGrade[];
