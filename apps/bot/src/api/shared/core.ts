@@ -1,3 +1,4 @@
+import { staffOnly } from '../../services/staff/staffScope.js';
 import { type IncomingMessage, ServerResponse } from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -1081,7 +1082,7 @@ const computeMemberDashboardAccess = async (
   }
 
   const staffProfile = await prisma.staffMember.findUnique({
-    where: { guildId_userId: { guildId, userId } },
+    where: { guildId_userId: { guildId, userId }, ...(await staffOnly(guildId)) },
     select: { id: true, isTutor: true },
   });
 

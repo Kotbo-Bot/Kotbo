@@ -16,6 +16,7 @@
  *   Les autres attendent une minute en file (`NotificationDm`) pour partir
  *   ensemble, ou jusqu'au résumé quotidien si la personne l'a choisi.
  */
+import { staffOnly } from '../staff/staffScope.js';
 import { ButtonBuilder, ButtonStyle } from 'discord.js';
 import { actionRow, v2Message, type ButtonList } from '@arcscord/components';
 import type { Prisma } from '@prisma/client';
@@ -347,7 +348,7 @@ export async function notify(input: NotifyInput, now = new Date()): Promise<Noti
   const prefs = meta.mandatory ? DEFAULT_NOTIFICATION_CHANNEL_PREFS : await getChannelPrefs(input.userId, meta.category);
 
   const isStaff = await prisma.staffMember.findUnique({
-    where: { guildId_userId: { guildId: input.guildId, userId: input.userId } },
+    where: { guildId_userId: { guildId: input.guildId, userId: input.userId }, ...(await staffOnly(input.guildId)) },
     select: { userId: true },
   });
 

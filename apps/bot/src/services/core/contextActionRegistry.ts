@@ -1,3 +1,4 @@
+import { staffOnly } from '../staff/staffScope.js';
 import {
   ModalBuilder,
   LabelBuilder,
@@ -260,7 +261,7 @@ const messageActions: MessageAction[] = [
       }
       // Même public que le dashboard : le staff du serveur, ou qui le gère.
       const staff = await prisma.staffMember.findUnique({
-        where: { guildId_userId: { guildId: ctx.guild.id, userId: ctx.invoker.id } },
+        where: { guildId_userId: { guildId: ctx.guild.id, userId: ctx.invoker.id }, ...(await staffOnly(ctx.guild.id)) },
         select: { id: true },
       });
       if (!staff && !ctx.invoker.permissions.has(PermissionFlagsBits.ManageGuild)) {

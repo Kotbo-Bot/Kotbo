@@ -1,3 +1,4 @@
+import { staffOnly } from '../staff/staffScope.js';
 import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type TextChannel } from 'discord.js';
 import type { AutoModConfig } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
@@ -1176,7 +1177,7 @@ export async function handleGhostPingDelete(message: Message | PartialMessage, c
       (guildDb?.testStaffRoleId && r.id === guildDb.testStaffRoleId)
     );
     const isStaffDb = await prisma.staffMember.findUnique({
-      where: { guildId_userId: { guildId, userId: message.author.id } }
+      where: { guildId_userId: { guildId, userId: message.author.id }, ...(await staffOnly(guildId)) }
     });
     if (isStaffRole || !!isStaffDb) return;
 

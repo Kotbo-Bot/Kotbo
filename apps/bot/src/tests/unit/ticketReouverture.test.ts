@@ -8,6 +8,8 @@ const TICKET = { id: 'ticket-1', channelId: 'salon-ticket', threadId: null, mode
 
 const prismaMock = {
   guild: { findUnique: async () => ({ id: 'g1' }) },
+  staffRole: { findMany: async () => [] },
+  staffMember: { findUnique: async () => null },
   ticket: { findFirst: async () => TICKET, update: async () => TICKET },
 };
 for (const ext of ['ts', 'js']) {

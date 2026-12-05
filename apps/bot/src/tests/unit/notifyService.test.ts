@@ -17,6 +17,7 @@ const prismaMock = {
     findUnique: mock(async () => state.pref),
     upsert: mock(async () => ({})),
   },
+  staffRole: { findMany: async () => [] },
   notification: {
     findFirst: mock(async () => state.existingGroup),
     create: mock(async (args: { data: Record<string, unknown> }) => ({ id: 'n-new', ...args.data })),

@@ -1,3 +1,4 @@
+import { staffOnly } from '../services/staff/staffScope.js';
 import { resolveTeamGuildId } from '../services/staff/teamGuild.js';
 import { type Interaction, type Client, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../utils/db.js';
@@ -1748,7 +1749,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     try {
       const teamGuildId = await resolveTeamGuildId(client, guildId!);
       const staff = await prisma.staffMember.findFirst({
-        where: { guildId: teamGuildId, userId: interaction.user.id },
+        where: { guildId: teamGuildId, userId: interaction.user.id, ...(await staffOnly(teamGuildId)) },
       });
 
       if (!staff) {

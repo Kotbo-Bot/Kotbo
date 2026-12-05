@@ -1,4 +1,5 @@
 /** Routes dashboard du module `tickets`. */
+import { staffOnly } from '../../../../services/staff/staffScope.js';
 import { Hono, type Context } from 'hono';
 import { validateSiteSlug } from '@kotbo/shared';
 import { createMiddleware } from 'hono/factory';
@@ -1348,7 +1349,7 @@ export function createTicketsRouter(client: Client) {
           if (!isDashboardAdmin) {
             const getStaffLevelLocal = async (uid: string) => {
               const staff = await prisma.staffMember.findUnique({
-                where: { guildId_userId: { guildId, userId: uid } }
+                where: { guildId_userId: { guildId, userId: uid }, ...(await staffOnly(guildId)) }
               });
               if (!staff) return 0;
               const role = await prisma.staffRole.findFirst({

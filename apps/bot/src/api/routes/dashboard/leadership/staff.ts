@@ -1128,6 +1128,7 @@ export function createStaffRouter(client: Client) {
         parentHierarchyId?: string | null;
         separatorRoleId?: string | null;
         separatorStyle?: string | null;
+        isStaff?: boolean;
       }>(c);
 
       if (!body?.name) {
@@ -1144,7 +1145,8 @@ export function createStaffRouter(client: Client) {
         body.responsableUserId,
         body.parentHierarchyId,
         body.poleRoleId,
-        body.createPoleRole
+        body.createPoleRole,
+        body.isStaff
       );
 
       let separators: Awaited<ReturnType<typeof applyStaffSeparators>> | undefined;
@@ -1231,9 +1233,14 @@ export function createStaffRouter(client: Client) {
         separatorStyle?: string | null;
         responsableUserId?: string | null;
         parentHierarchyId?: string | null;
+        isStaff?: boolean;
         enabled?: boolean;
         sortOrder?: number;
       }>(c);
+
+      if (body && body.isStaff !== undefined && typeof body.isStaff !== 'boolean') {
+        return send(c, { error: 'isStaff doit être un booléen' }, 400);
+      }
 
       const updated = await updateStaffHierarchy(guildId, hierarchyId, body ?? {});
       if (!updated) {

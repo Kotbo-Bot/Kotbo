@@ -1,3 +1,4 @@
+import { staffOnly } from '../staff/staffScope.js';
 import { canOpenTicketType, resolveTicketRoles, roleMentions, ticketAccessRoleIds, type TicketRoleRef } from './ticketRoles.js';
 import { ticketTypeLook } from './ticketTypeLook.js';
 import type { Guild as GuildConfig, Ticket, TicketMacro } from '@prisma/client';
@@ -1648,7 +1649,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
   // Helper to fetch staff level
   async function getStaffLevel(guildId: string, userId: string): Promise<number> {
     const staff = await prisma.staffMember.findUnique({
-      where: { guildId_userId: { guildId, userId } }
+      where: { guildId_userId: { guildId, userId }, ...(await staffOnly(guildId)) }
     });
     if (!staff) return 0;
     const role = await prisma.staffRole.findFirst({

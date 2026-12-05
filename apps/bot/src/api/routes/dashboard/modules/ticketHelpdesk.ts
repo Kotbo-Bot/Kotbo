@@ -11,6 +11,7 @@
  * Appelées par `handleTicketsRoutes` une fois le droit d'accès aux tickets
  * vérifié.
  */
+import { staffOnly } from '../../../../services/staff/staffScope.js';
 import { resolveTicketRoles } from '../../../../services/features/ticketRoles.js';
 import { Hono } from 'hono';
 import { TextChannel, type Client } from 'discord.js';
@@ -60,7 +61,7 @@ export function createTicketHelpdeskRouter(client: Client) {
       const guild = client.guilds.cache.get(guildId);
       const [config, staffRows, loads] = await Promise.all([
         prisma.guild.findUnique({ where: { id: guildId }, select: { ticketStaffRoleId: true, ticketStaffRoleIds: true, ticketSupervisorRoleIds: true, ticketTypes: true } }),
-        prisma.staffMember.findMany({ where: { guildId }, select: { userId: true } }),
+        staffOnly(guildId).then((scope) => prisma.staffMember.findMany({ where: { guildId, ...scope }, select: { userId: true } })),
         prisma.ticket.groupBy({ by: ['claimedById'], where: { guildId, status: { in: ['OPEN', 'CLAIMED'] }, claimedById: { not: null } }, _count: { _all: true } }),
       ]);
       const ids = new Set<string>(staffRows.map((row) => row.userId));

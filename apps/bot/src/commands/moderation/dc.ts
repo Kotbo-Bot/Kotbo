@@ -1,3 +1,4 @@
+import { staffOnly } from '../../services/staff/staffScope.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import {
   SlashCommandBuilder,
@@ -50,7 +51,7 @@ async function canUseModerationTools(interaction: ChatInputCommandInteraction): 
   const guild = interaction.guild;
   if (!guild || !interaction.guildId) return false;
 
-  const isStaffDb = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId: guild.id, userId: interaction.user.id } } });
+  const isStaffDb = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId: guild.id, userId: interaction.user.id }, ...(await staffOnly(guild.id)) } });
   const isAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || false;
 
   return isAdmin || !!isStaffDb || interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) || false;
@@ -129,7 +130,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     if (!guild) return;
 
     const dbGuild = await prisma.guild.findUnique({ where: { id: guild.id } });
-    const isStaffDb = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId: guild.id, userId: interaction.user.id } } });
+    const isStaffDb = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId: guild.id, userId: interaction.user.id }, ...(await staffOnly(guild.id)) } });
 
     const isAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || false;
     // We consider staff if they are in the staff_members table, or have the mod permission
