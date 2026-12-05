@@ -2,6 +2,8 @@
 <script lang="ts">
   import { m } from '../../i18n';
   import type { PlanningBlock } from '../../planning/types';
+  import { isPhone } from '../../stores/media.svelte';
+  import BottomSheet from '../mobile/BottomSheet.svelte';
   import Papicon from '../Papicon.svelte';
   import { Button, Modal } from '../ui';
   import SlidingTabs from './SlidingTabs.svelte';
@@ -80,7 +82,7 @@
   });
 </script>
 
-<Modal bind:open title={m.pln_c_share_title()} subtitle={weekLabel}>
+{#snippet body()}
   <div class="flex flex-col gap-4">
     <div
       role="img"
@@ -100,7 +102,7 @@
     <section>
       <h4 class="text-sm font-bold text-on-surface">{m.pln_c_share_follow()}</h4>
       <p class="text-xs text-on-surface-variant">{m.pln_c_share_follow_sub()}</p>
-      <div class="mt-2.5 flex flex-wrap gap-4">
+      <div class="mt-2.5 flex flex-wrap gap-4 max-md:justify-between max-md:gap-2">
         {#each tiles as tile (tile.target)}
           <button type="button" class="flex w-20 flex-col items-center gap-1.5 text-on-surface" onclick={() => onSubscribe(tile.target)}>
             <span class="tile grid h-14 w-14 place-items-center rounded-2xl border border-outline-variant bg-surface-container-lowest">
@@ -126,9 +128,9 @@
         </button>
       {/each}
       {#if onExport}
-        <div class="flex flex-wrap items-center gap-3 px-4 py-3 text-on-surface">
+        <div class="flex items-center gap-3 max-md:gap-2 px-4 py-3 text-on-surface">
           <Papicon icon="download" size={17} />
-          <div class="min-w-[9rem] flex-1">
+          <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold text-on-surface">{m.pln_c_share_export()}</p>
             <p class="text-xs text-on-surface-variant">{m.pln_c_share_export_sub()}</p>
           </div>
@@ -141,12 +143,20 @@
             onchange={(value: string) => (format = value === 'json' ? 'json' : 'csv')}
             label={m.pln_c_share_format()}
           />
-          <Button size="sm" class="!rounded-full" icon="download" aria-label={m.pln_c_share_download()} onclick={() => onExport?.(format)} />
+          <Button size="sm" class="!rounded-full max-md:!min-h-11 max-md:!min-w-11" icon="download" aria-label={m.pln_c_share_download()} onclick={() => onExport?.(format)} />
         </div>
       {/if}
     </div>
   </div>
-</Modal>
+{/snippet}
+
+{#if $isPhone}
+  <BottomSheet {open} title={m.pln_c_share_title()} subtitle={weekLabel} onclose={() => (open = false)}>
+    <div class="pb-4">{@render body()}</div>
+  </BottomSheet>
+{:else}
+  <Modal bind:open title={m.pln_c_share_title()} subtitle={weekLabel}>{@render body()}</Modal>
+{/if}
 
 <style>
   .tile {
