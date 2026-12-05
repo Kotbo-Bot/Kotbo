@@ -7,6 +7,7 @@ import prisma from '../../utils/db.js';
 import { getDateKey } from './analyticsService.js';
 import { ensureServerTagSchemaPatches } from '../../utils/schemaPatches.js';
 import {
+  cacheExternalGuildBanner,
   extractPrimaryGuildTag,
   guildIconUrl,
   guildTagBadgeUrl,
@@ -429,11 +430,22 @@ export async function getServerDetails(
 
   const profile = await getServerProfile(client, targetGuildId, resolved.name).catch(() => null);
   const liveGuild = client.guilds.cache.get(targetGuildId);
-  const bannerUrl = liveGuild?.bannerURL({ size: 1024 })
+  let bannerUrl = liveGuild?.bannerURL({ size: 1024 })
     ?? liveGuild?.discoverySplashURL({ size: 1024 })
     ?? liveGuild?.splashURL({ size: 1024 })
     ?? resolved.bannerUrl
     ?? null;
+
+  if (!bannerUrl && profile?.defaultInvite?.code) {
+    const invite = await client.fetchInvite(profile.defaultInvite.code).catch(() => null);
+    const inviteBanner = invite?.guild?.bannerURL({ size: 1024 })
+      ?? invite?.guild?.splashURL({ size: 1024 })
+      ?? null;
+    if (inviteBanner) {
+      bannerUrl = inviteBanner;
+      cacheExternalGuildBanner(targetGuildId, inviteBanner);
+    }
+  }
 
   // Comptage d'usage des emojis/stickers sur les 30 derniers jours sur le serveur actif
   const assetIds = assetRows.map((a) => a.id);
