@@ -76,6 +76,7 @@
     flex: none;
   }
   .identity__banner {
+    display: block;
     width: 100%;
     height: 5.25rem;
     object-fit: cover;

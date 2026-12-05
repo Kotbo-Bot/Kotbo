@@ -58,6 +58,7 @@
       inviterTag: string | null;
     };
     defaultInvite: { isThis: boolean } | null;
+    serverBannerUrl?: string | null;
     trend: { labels: string[]; counts: number[]; departures: number[]; previousArrivals: number[]; previousDepartures: number[] };
     joins: JoinRow[];
     retention: {
@@ -485,7 +486,7 @@
     {#if pictures[0]}<img src={pictures[0].src} alt="" class="h-11 w-11 shrink-0 rounded-full" />{/if}
   {/snippet}
   {#snippet rail()}
-    <FicheCard title={inviteCode ?? ''} subtitle={`discord.gg/${inviteCode ?? ''}`} {pictures} {badges} facts={identityFacts} />
+    <FicheCard banner={details?.serverBannerUrl ?? null} title={inviteCode ?? ''} subtitle={`discord.gg/${inviteCode ?? ''}`} {pictures} {badges} facts={identityFacts} />
     <div class="grid grid-cols-2 gap-2">
       <Button size="sm" variant="primary" icon="copy" onclick={copyInvite}>{m.d7_inv_copy_link()}</Button>
       <Button size="sm" icon="globe" onclick={openServer}>{m.d7_inv_view_server()}</Button>
