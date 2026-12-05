@@ -27,7 +27,7 @@
     "eslint-plugin-svelte": "^2.46.1",
     "jsdom": "^29.1.1",
     "postcss": "8.5.33",
-    "svelte": "5.56.6",
+    "svelte": "5.60.2",
     "svelte-check": "4.7.3",
     "svelte-eslint-parser": "^1.10.1",
     "tailwindcss": "^4.3.5",
