@@ -21234,7 +21234,7 @@
   "bdy_gift_item_hint": "One copy of a shop item. Requires the Economy module.",
   "bdy_gift_item_none": "No item",
   "bdy_member_gifts_label": "Member gifts",
-  "bdy_member_gifts_hint": "A button under the announcement lets members give their own coins. Requires the Economy module.",
+  "bdy_member_gifts_hint": "A button under the announcement lets members give their own coins. The birthday member is told privately and the button shows how many gifts there are, with no message in the channel. Requires the Economy module.",
   "tk_preview": "Preview",
   "tk_preview_reason": "I can't access a channel.",
   "tk_look_hint": "Look of this type, on its panel and opening message. Empty: the server's.",

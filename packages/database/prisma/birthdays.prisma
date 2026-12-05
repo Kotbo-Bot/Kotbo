@@ -95,6 +95,7 @@ model BirthdayAnnouncement {
 
   guild  Guild          @relation(fields: [guildId], references: [id], onDelete: Cascade)
   wishes BirthdayWish[]
+  gifts  BirthdayGift[]
 
   createdAt DateTime @default(now())
 
@@ -113,6 +114,23 @@ model BirthdayWish {
 
   @@unique([messageId, wisherId])
   @@map("birthday_wishes")
+}
+
+/// Pièces offertes par un membre à un membre fêté, depuis l'annonce. Gardé avec
+/// l'annonce une semaine, pour compter les cadeaux sur son bouton.
+model BirthdayGift {
+  id          String @id @default(cuid())
+  messageId   String
+  giverId     String
+  recipientId String
+  amount      Int
+
+  announcement BirthdayAnnouncement @relation(fields: [messageId], references: [messageId], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([messageId])
+  @@map("birthday_gifts")
 }
 
 /// Année où le membre a été fêté, cadeaux compris. Séparée de la date, que le

@@ -278,14 +278,17 @@ export function formatBirthday(date: BirthdayDate, locale: BotLocale): string {
 
 // ─── Annonce ────────────────────────────────────────────────────────────────
 
-/** Boutons sous l'annonce : les vœux (`wishes`, leur nombre) et le cadeau. Aucun : pas de rangée. */
-export function announcementButtons(input: { wishes: number | null; gift: boolean; locale: BotLocale }): ActionRowBuilder<ButtonBuilder>[] {
+/**
+ * Boutons sous l'annonce, chacun avec son compteur : les vœux et les cadeaux
+ * reçus. `null` : le bouton n'existe pas. Aucun : pas de rangée.
+ */
+export function announcementButtons(input: { wishes: number | null; gifts: number | null; locale: BotLocale }): ActionRowBuilder<ButtonBuilder>[] {
   const buttons: ButtonBuilder[] = [];
   if (input.wishes !== null) {
     buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_WISH_BUTTON_ID).setStyle(ButtonStyle.Primary).setLabel(wishButtonLabel(input.wishes, input.locale)));
   }
-  if (input.gift) {
-    buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_GIFT_BUTTON_ID).setStyle(ButtonStyle.Secondary).setLabel(m.bday_gift_button({}, { locale: input.locale })));
+  if (input.gifts !== null) {
+    buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_GIFT_BUTTON_ID).setStyle(ButtonStyle.Secondary).setLabel(giftButtonLabel(input.gifts, input.locale)));
   }
   return buttons.length > 0 ? [new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)] : [];
 }
@@ -297,6 +300,10 @@ export async function isEconomyOn(guildId: string): Promise<boolean> {
 
 export function wishButtonLabel(count: number, locale: BotLocale): string {
   return count > 0 ? m.bday_wish_button_count({ count }, { locale }) : m.bday_wish_button({}, { locale });
+}
+
+export function giftButtonLabel(count: number, locale: BotLocale): string {
+  return count > 0 ? m.bday_gift_button_count({ count }, { locale }) : m.bday_gift_button({}, { locale });
 }
 
 /**
@@ -350,7 +357,7 @@ export function buildAnnouncement(input: {
   }
 
   if (!input.test) {
-    const rows = announcementButtons({ wishes: config.wishButton ? 0 : null, gift: !!input.giftButton, locale });
+    const rows = announcementButtons({ wishes: config.wishButton ? 0 : null, gifts: input.giftButton ? 0 : null, locale });
     if (rows.length > 0) options.components = rows;
   }
   return options;

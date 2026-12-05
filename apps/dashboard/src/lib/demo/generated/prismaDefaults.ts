@@ -1077,6 +1077,14 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "wisherId": "",
     "createdAt": "__NOW__"
   },
+  "BirthdayGift": {
+    "id": "",
+    "messageId": "",
+    "giverId": "",
+    "recipientId": "",
+    "amount": 0,
+    "createdAt": "__NOW__"
+  },
   "BirthdayCelebration": {
     "guildId": "",
     "userId": "",

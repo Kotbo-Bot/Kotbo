@@ -21238,7 +21238,7 @@
   "bdy_gift_item_hint": "Un exemplaire d'un objet de la boutique. Demande le module Économie.",
   "bdy_gift_item_none": "Aucun objet",
   "bdy_member_gifts_label": "Cadeaux entre membres",
-  "bdy_member_gifts_hint": "Un bouton sous l'annonce permet d'offrir ses propres pièces. Demande le module Économie.",
+  "bdy_member_gifts_hint": "Un bouton sous l'annonce permet d'offrir ses propres pièces. La personne fêtée est prévenue en privé et le bouton affiche le nombre de cadeaux, sans message dans le salon. Demande le module Économie.",
   "tk_preview": "Aperçu",
   "tk_preview_reason": "Je n'arrive pas à accéder à un salon.",
   "tk_look_hint": "Apparence de ce type, sur son panneau et son message d'ouverture. Vide : celle du serveur.",
