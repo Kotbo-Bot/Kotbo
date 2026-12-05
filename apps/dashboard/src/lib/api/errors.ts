@@ -13,6 +13,9 @@
  * de la categorie sinon.
  */
 import {
+  BIRTHDAY_EXTRA_MESSAGES_MAX,
+  BIRTHDAY_GIFT_MAX,
+  BIRTHDAY_MESSAGE_MAX,
   SEASON_DURATION_DAYS,
   SEASON_NAME_MAX,
   SEASON_REWARDS_MAX,
@@ -171,6 +174,32 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['sea_end_failed', () => m.api_err_sea_end_failed()],
   ['sea_rewards_not_found', () => m.api_err_sea_rewards_not_found()],
   ['sea_rewards_busy', () => m.api_err_sea_rewards_busy()],
+  // Anniversaires : les refus déjà vérifiés par le formulaire reprennent ses textes.
+  ['bday_forbidden', () => m.api_err_forbidden()],
+  ['bday_empty', () => m.api_err_bday_empty()],
+  ['bday_bad_channel', () => m.api_err_bday_bad_channel()],
+  ['bday_bad_role', () => m.api_err_bday_bad_role()],
+  ['bday_bad_message', () => m.api_err_bday_bad_message()],
+  ['bday_message_too_long', () => m.bdy_message_too_long({ max: BIRTHDAY_MESSAGE_MAX })],
+  ['bday_too_many_messages', () => m.bdy_extra_full({ max: BIRTHDAY_EXTRA_MESSAGES_MAX })],
+  ['bday_bad_hour', () => m.api_err_bday_bad_hour()],
+  ['bday_bad_color', () => m.api_err_bday_bad_color()],
+  ['bday_bad_image', () => m.bdy_image_invalid()],
+  ['bday_bad_toggle', () => m.api_err_bday_bad_toggle()],
+  ['bday_bad_gift', () => m.api_err_bday_bad_gift({ max: BIRTHDAY_GIFT_MAX.toLocaleString(dateLocale()) })],
+  ['bday_bad_item', () => m.api_err_bday_bad_item()],
+  ['bday_role_missing', () => m.api_err_bday_role_missing()],
+  ['bday_gift_role_refused', () => m.bdy_role_unmanageable_title()],
+  ['bday_item_missing', () => m.api_err_bday_item_missing()],
+  ['bday_channel_missing', () => m.api_err_bday_channel_missing()],
+  ['bday_rate_limited', () => m.api_err_bday_rate_limited()],
+  ['bday_guild_not_found', () => m.api_err_bday_guild_not_found()],
+  ['bday_channel_required', () => m.api_err_bday_channel_required()],
+  ['bday_channel_unavailable', () => m.api_err_bday_channel_unavailable()],
+  ['bday_not_member', () => m.api_err_bday_not_member()],
+  ['bday_role_busy', () => m.api_err_bday_role_busy()],
+  ['bday_role_cooldown', (p) => m.api_err_bday_role_cooldown({ by: String(p.by ?? ''), minutes: String(p.minutes ?? '') })],
+  ['bday_bot_missing_permissions', (p) => m.api_err_bday_bot_missing_permissions({ permissions: String(p.permissions ?? '') })],
 ]);
 
 /** Codes que ce dashboard sait traduire (pour les tests et la détection d'oubli). */

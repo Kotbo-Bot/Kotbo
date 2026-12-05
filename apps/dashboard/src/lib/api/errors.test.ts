@@ -95,6 +95,32 @@ describe('codes d\'erreur de la route des saisons', () => {
   });
 });
 
+/** Codes de la route des anniversaires (`bday_*`) : même table, mêmes garanties. */
+describe('codes d\'erreur de la route des anniversaires', () => {
+  const birthdaysRoute = readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'api', 'routes', 'dashboard', 'birthdays.ts'), 'utf-8');
+  const emittedBirthday = [...new Set([...birthdaysRoute.matchAll(/'(bday_[a-z_]+)'/g)].map((x) => x[1]))];
+
+  test('la route émet bien des codes', () => {
+    expect(emittedBirthday.length).toBeGreaterThanOrEqual(20);
+  });
+
+  test('chaque code émis est traduit, chaque entrée `bday_` est encore émise', () => {
+    expect(emittedBirthday.filter((code) => !TRANSLATED_API_CODES.includes(code))).toEqual([]);
+    expect(TRANSLATED_API_CODES.filter((code) => code.startsWith('bday_') && !emittedBirthday.includes(code))).toEqual([]);
+  });
+
+  test('un code d\'anniversaire remplace le texte français du serveur, paramètres compris', () => {
+    const error = new DashboardApiError({
+      kind: 'rate_limited',
+      status: 429,
+      code: 'bday_role_cooldown',
+      serverMessage: 'Le rôle a déjà été créé par Ana. Réessayez dans 3 min.',
+      data: { code: 'bday_role_cooldown', params: { by: 'Ana', minutes: 3 } },
+    });
+    expect(error.message).toBe(m.api_err_bday_role_cooldown({ by: 'Ana', minutes: '3' }));
+  });
+});
+
 describe('avis de la route vocale (`notices`)', () => {
   const emisAvis = [...new Set([...routeSource.matchAll(/'(notice_tv_[a-z_]+)'/g)].map((x) => x[1]))];
 
