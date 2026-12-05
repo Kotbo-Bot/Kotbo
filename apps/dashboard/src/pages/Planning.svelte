@@ -3950,9 +3950,11 @@
 <!-- ===== Creation complete ===== -->
 <Modal bind:open={creationModalOpen} title={m.planning_new_event()} size="lg">
   <form id="pl-create" class="space-y-4" onsubmit={handleCreateItem}>
-    <FilterPills
+    <SlidingTabs
+      stretch
+      stacked
       label={m.planning_type_aria()}
-      options={typeOptions}
+      options={creatableTypes.map((type) => ({ value: type, label: type === "server_event" ? m.planning_tab_short_event() : type === "reminder" ? m.planning_tab_short_reminder() : TYPE_META[type].label(), title: TYPE_META[type].label(), icon: TYPE_META[type].icon }))}
       value={createType}
       onchange={(v) => {
         createType = v;
