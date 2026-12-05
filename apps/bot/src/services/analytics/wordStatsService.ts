@@ -124,9 +124,7 @@ const WORD_TARGET: BulkTarget = {
 
 export function startWordStatsFlusher(): void {
   if (flushTimer) return;
-  flushTimer = setInterval(() => {
-    void flushWordStats();
-  }, FLUSH_INTERVAL_MS);
+  flushTimer = setInterval(() => setTimeout(() => void flushWordStats(), 10_000), FLUSH_INTERVAL_MS);
   // Ne pas retenir le process en vie pour ce timer
   if (typeof flushTimer.unref === 'function') flushTimer.unref();
 }

@@ -81,7 +81,7 @@ export async function flushReactionRoleStats(): Promise<void> {
 
 function ensureFlusher(): void {
   if (timer) return;
-  timer = setInterval(() => void flushReactionRoleStats(), FLUSH_INTERVAL_MS);
+  timer = setInterval(() => setTimeout(() => void flushReactionRoleStats(), 25_000), FLUSH_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
   process.on('beforeExit', () => void flushReactionRoleStats());
 }

@@ -858,7 +858,7 @@ async function flushProfileMessageCounts(): Promise<void> {
   }
 }
 
-setInterval(() => { void flushProfileMessageCounts(); }, 60_000);
+setInterval(() => setTimeout(() => void flushProfileMessageCounts(), 55_000), 60_000);
 
 process.on('beforeExit', () => {
   void flushProfileMessageCounts();

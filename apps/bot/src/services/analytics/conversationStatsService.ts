@@ -186,7 +186,7 @@ let timers: Array<ReturnType<typeof setInterval>> = [];
 export function startConversationStatsFlusher(): void {
   if (timers.length > 0) return;
   timers = [
-    setInterval(() => void flushConversationStats(), FLUSH_INTERVAL_MS),
+    setInterval(() => setTimeout(() => void flushConversationStats(), 20_000), FLUSH_INTERVAL_MS),
     setInterval(() => queueTurnEvents(responseTracker.sweep(Date.now())), SWEEP_INTERVAL_MS),
   ];
   for (const timer of timers) if (typeof timer.unref === 'function') timer.unref();
