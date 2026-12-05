@@ -3,8 +3,8 @@
  *
  * Aucun outil ne lit ni n'écrit la date d'un membre en particulier : chacun
  * saisit la sienne depuis Discord. L'agent voit les réglages, le nombre
- * d'inscrits et les anniversaires des prochains jours, comme le staff sur le
- * dashboard.
+ * d'inscrits et les anniversaires des prochains jours des seuls membres qui
+ * acceptent d'être montrés : une clé MCP peut servir un outil hors du staff.
  */
 import {
   BIRTHDAY_EXTRA_MESSAGES_MAX,
@@ -19,9 +19,9 @@ import {
   getBirthdayStats,
   listUpcomingBirthdays,
   updateBirthdayConfig,
-  findGiftItem,
+  checkBirthdayPatch,
+  BIRTHDAY_PATCH_REFUSALS,
 } from '../../../services/features/birthdayService.js';
-import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 
@@ -35,7 +35,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
       'get_birthdays',
       {
         description:
-          "Lit le module Anniversaires : réglages (salon, heure, messages, rôle, cadeau, rappel, calendrier), nombre d'inscrits, courbe des inscriptions et anniversaires des 30 prochains jours. Requiert READ_COMMUNITY.",
+          "Lit le module Anniversaires : réglages (salon, heure, messages, rôle, cadeau, rappel, calendrier), nombre d'inscrits, courbe des inscriptions et anniversaires des 30 prochains jours des membres qui acceptent d'apparaître dans le calendrier. Requiert READ_COMMUNITY.",
         inputSchema: {},
         _meta: toolMeta,
       },
@@ -43,7 +43,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         try {
           const [config, upcoming, total, stats] = await Promise.all([
             getBirthdayConfig(guildId),
-            listUpcomingBirthdays(guildId),
+            listUpcomingBirthdays(guildId, undefined, { onlyVisible: true }),
             countBirthdays(guildId),
             getBirthdayStats(guildId),
           ]);
@@ -85,6 +85,8 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         embed_color: z.string().nullable().optional().describe('Couleur #RRGGBB'),
         image_url: z.string().nullable().optional().describe('Image ou GIF en https'),
         wish_button: z.boolean().optional().describe('Bouton « Souhaiter un bon anniversaire »'),
+        dm_enabled: z.boolean().optional().describe('Message privé au membre le jour J'),
+        dm_message: z.string().max(BIRTHDAY_MESSAGE_MAX).nullable().optional().describe('Texte du message privé, avec {user}, {nom}, {serveur} ; vide : texte par défaut'),
         reminder_channel_id: CHANNEL.describe('Salon du staff prévenu la veille (ID)'),
         calendar_channel_id: CHANNEL.describe('Salon du calendrier du mois (ID)'),
         gift_coins: z.number().int().min(0).max(BIRTHDAY_GIFT_MAX).optional(),
@@ -108,6 +110,8 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         embed_color: 'embedColor',
         image_url: 'imageUrl',
         wish_button: 'wishButton',
+        dm_enabled: 'dmEnabled',
+        dm_message: 'dmMessage',
         reminder_channel_id: 'reminderChannelId',
         calendar_channel_id: 'calendarChannelId',
         gift_coins: 'giftCoins',
@@ -125,15 +129,9 @@ export function registerBirthdayTools(ctx: McpToolContext) {
       const parsed = parseBirthdaySettingsPatch(body, guildId);
       if ('error' in parsed) return err(`Réglage refusé : ${parsed.error}.`);
 
-      const guild = client.guilds.cache.get(guildId);
       const { patch } = parsed;
-      if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) return err('Ce rôle n\'existe pas sur le serveur.');
-      const giftRole = patch.giftRoleId ? guild?.roles.cache.get(patch.giftRoleId) : undefined;
-      if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) return err('Le bot ne peut pas offrir ce rôle.');
-      if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) return err('Cet objet n\'existe pas sur le serveur.');
-      for (const id of [patch.channelId, patch.reminderChannelId, patch.calendarChannelId]) {
-        if (guild && id && !guild.channels.cache.has(id)) return err('Ce salon n\'existe pas sur le serveur.');
-      }
+      const refusal = await checkBirthdayPatch(client, guildId, patch);
+      if (refusal) return err(`${BIRTHDAY_PATCH_REFUSALS[refusal]}.`);
 
       try {
         const config = await updateBirthdayConfig(client, guildId, patch);

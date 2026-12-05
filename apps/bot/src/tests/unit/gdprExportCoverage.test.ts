@@ -28,7 +28,7 @@ const SUBJECT_FIELDS = [
 /** Listes de membres exportées : la source les interroge avec `has`. */
 const MEMBER_LIST_FIELDS = [
   'participants', 'winners', 'pendingWinners', 'upvoters', 'downvoters', 'teamMemberIds',
-  'kickedUserIds', 'reporterIds', 'progressionBlacklistUserIds',
+  'kickedUserIds', 'reporterIds', 'progressionBlacklistUserIds', 'userIds',
 ];
 
 /** Listes de membres volontairement hors de l'export, avec leur raison. */
@@ -47,7 +47,6 @@ const EXCLUDED_MEMBER_LISTS: Record<string, string> = {
   'WellbeingConfig.teamUserIds': 'réglage du serveur (équipe cellule de suivi)',
   'WellbeingConfig.directorUserIds': 'réglage du serveur (direction cellule de suivi)',
   'WellbeingConfig.alertUserIds': 'réglage du serveur (destinataires des alertes de la cellule de suivi)',
-  'BirthdayAnnouncement.userIds': "annonce gardée une semaine pour compter les vœux ; la date du membre est exportée par MemberBirthday",
 };
 
 /** Champs au nom d'auteur d'action qui n'en sont pas : état de jeu, réglage. */

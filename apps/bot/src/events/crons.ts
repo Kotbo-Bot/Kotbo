@@ -938,7 +938,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runLocalSweep('workflow-temporary-roles', () => expireTemporaryRoles(client));
   });
 
-  // Anniversaires : fêtés à minuit dans le fuseau de chaque serveur. Hors file,
+  // Anniversaires : fêtés à l'heure choisie dans le fuseau de chaque serveur. Hors file,
   // le rôle ne pouvant être posé que par le processus qui voit le serveur.
   cron.schedule('*/5 * * * *', async () => {
     await runLocalSweep('birthdays', () => celebrateBirthdays(client));
