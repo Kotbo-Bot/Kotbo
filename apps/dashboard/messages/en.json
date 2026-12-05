@@ -21200,5 +21200,6 @@
   "tk_profile_avatar_label": "Avatar URL",
   "sx_no_pole": "No team",
   "sx_view_by_pole": "Group by team",
-  "sx_view_flat": "Single list"
+  "sx_view_flat": "Single list",
+  "sx_ladder_unattached": "No team"
 }

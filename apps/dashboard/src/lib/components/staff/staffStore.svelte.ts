@@ -277,11 +277,11 @@ class StaffStore {
     return this.orderedRoles.findIndex((role) => role.name === grade);
   }
 
-  /** Echelle de grades dans laquelle le membre monte et descend : sa branche, a defaut tous les grades. */
+  /** Echelle de grades dans laquelle le membre monte et descend : son pole, a defaut les grades sans pole. */
   gradeLadder(member: StaffMember): StaffRole[] {
     const hierarchyId =
       this.roleByName(member.grade)?.hierarchyId ?? this.resolveMemberHierarchyDraft(member)?.hierarchyId ?? null;
-    return hierarchyId ? this.rolesInHierarchy(hierarchyId) : this.orderedRoles;
+    return this.rolesInHierarchy(hierarchyId);
   }
 
   private canMoveTo(member: StaffMember, role: StaffRole | undefined): boolean {

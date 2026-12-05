@@ -21204,5 +21204,6 @@
   "tk_profile_avatar_label": "Adresse de l’avatar",
   "sx_no_pole": "Sans pôle",
   "sx_view_by_pole": "Grouper par pôle",
-  "sx_view_flat": "Liste unique"
+  "sx_view_flat": "Liste unique",
+  "sx_ladder_unattached": "Sans pôle"
 }

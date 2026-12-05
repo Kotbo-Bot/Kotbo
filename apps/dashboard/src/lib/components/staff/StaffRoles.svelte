@@ -22,7 +22,13 @@
   import { m } from '../../i18n';
 
   const canEdit = $derived(staff.canConfigureRoles);
-  const ladder = $derived([...staff.orderedRoles].reverse());
+  // Une échelle par pôle : on ne monte jamais d'un pôle à l'autre.
+  const ladders = $derived(
+    [
+      ...staff.orderedHierarchies.map((h) => ({ id: h.id, name: h.name, roles: [...staff.rolesInHierarchy(h.id)].reverse() })),
+      { id: '', name: m.sx_ladder_unattached(), roles: [...staff.rolesInHierarchy(null)].reverse() },
+    ].filter((ladder) => ladder.roles.length > 0),
+  );
 
   // ── Glisser-deposer ──
   let dragged = $state<string | null>(null);
@@ -331,27 +337,32 @@
   </div>
 
   <!-- Echelle de promotion -->
-  {#if ladder.length > 1}
+  {#if ladders.some((ladder) => ladder.roles.length > 1)}
     <section class="section-card p-4" aria-labelledby="ladder-title">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="ladder-title" class="text-sm font-semibold text-on-surface">{m.sx_ladder_title()}</h3>
         <p class="text-xs text-on-surface-variant">{m.sx_ladder_hint()}</p>
       </div>
-      <ol class="mt-3 flex flex-wrap items-center gap-y-2">
-        {#each ladder as role, i (role.id)}
-          {@const count = staff.membersWithGrade(role.name).length}
-          <li class="flex items-center">
-            <span class="ladder-step" style="--step: {staff.gradeColor(role.name) || 'var(--outline)'}">
-              <span class="ladder-step__dot" aria-hidden="true"></span>
-              {role.name}
-              <span class="ladder-step__count tabular-nums">{count}</span>
-            </span>
-            {#if i < ladder.length - 1}
-              <Papicon icon="chevron-right" size={14} class="mx-1 text-on-surface-variant" />
-            {/if}
-          </li>
-        {/each}
-      </ol>
+      {#each ladders as ladder (ladder.id)}
+        {#if ladders.length > 1}
+          <h4 class="mt-3 text-xs font-medium text-on-surface-variant">{ladder.name}</h4>
+        {/if}
+        <ol class="mt-2 flex flex-wrap items-center gap-y-2">
+          {#each ladder.roles as role, i (role.id)}
+            {@const count = staff.membersWithGrade(role.name).length}
+            <li class="flex items-center">
+              <span class="ladder-step" style="--step: {staff.gradeColor(role.name) || 'var(--outline)'}">
+                <span class="ladder-step__dot" aria-hidden="true"></span>
+                {role.name}
+                <span class="ladder-step__count tabular-nums">{count}</span>
+              </span>
+              {#if i < ladder.roles.length - 1}
+                <Papicon icon="chevron-right" size={14} class="mx-1 text-on-surface-variant" />
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {/each}
     </section>
   {/if}
 
