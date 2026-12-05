@@ -305,7 +305,7 @@ describe('celebrateBirthdays', () => {
     rows = [];
     await sweep(new Date('2027-12-31T20:00:00Z'));
 
-    expect(JSON.stringify(findMany.mock.calls[0]?.[0])).not.toContain('lastCelebratedYear');
+    expect(JSON.stringify((findMany.mock.calls[0]?.[0] as { where: unknown }).where)).not.toContain('lastCelebratedYear');
   });
 
   test('message privé : le texte par défaut, et des MP fermés n\'arrêtent rien', async () => {

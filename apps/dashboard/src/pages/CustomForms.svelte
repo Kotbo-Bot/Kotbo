@@ -345,7 +345,7 @@
                     onchange={(e) => patchForm(form.id, { maxSubmissionsPerUser: Number((e.currentTarget as HTMLInputElement).value) || null })}
                     class="w-20 bg-surface-container rounded-lg px-2 py-1 text-2xs font-semibold outline-none border border-field-border focus:border-primary" />
                 </label>
-                <p id="cf-max-per-user-{form.id}" class="text-2xs text-on-surface-variant/60 font-sans -mt-2">{m.cf_max_per_user_hint()}</p>
+                <p id="cf-max-per-user-{form.id}" class="text-2xs text-on-surface-variant font-sans -mt-2">{m.cf_max_per_user_hint()}</p>
                 {#if form.isRecruitment}
                   <p class="text-2xs text-on-surface-variant/40 font-sans -mt-2">
                     {m.cf_discord_auth_always()}
