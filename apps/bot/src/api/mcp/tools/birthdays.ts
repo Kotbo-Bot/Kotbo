@@ -19,9 +19,8 @@ import {
   getBirthdayStats,
   listUpcomingBirthdays,
   updateBirthdayConfig,
-  findGiftItem,
+  checkBirthdayPatch,
 } from '../../../services/features/birthdayService.js';
-import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 
@@ -125,15 +124,9 @@ export function registerBirthdayTools(ctx: McpToolContext) {
       const parsed = parseBirthdaySettingsPatch(body, guildId);
       if ('error' in parsed) return err(`Réglage refusé : ${parsed.error}.`);
 
-      const guild = client.guilds.cache.get(guildId);
       const { patch } = parsed;
-      if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) return err('Ce rôle n\'existe pas sur le serveur.');
-      const giftRole = patch.giftRoleId ? guild?.roles.cache.get(patch.giftRoleId) : undefined;
-      if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) return err('Le bot ne peut pas offrir ce rôle.');
-      if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) return err('Cet objet n\'existe pas sur le serveur.');
-      for (const id of [patch.channelId, patch.reminderChannelId, patch.calendarChannelId]) {
-        if (guild && id && !guild.channels.cache.has(id)) return err('Ce salon n\'existe pas sur le serveur.');
-      }
+      const refusal = await checkBirthdayPatch(client, guildId, patch);
+      if (refusal) return err(`${refusal}.`);
 
       try {
         const config = await updateBirthdayConfig(client, guildId, patch);

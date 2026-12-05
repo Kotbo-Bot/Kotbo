@@ -20,7 +20,7 @@ import {
   type MessageCreateOptions,
 } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
-import type { BirthdayConfig } from '@prisma/client';
+import type { BirthdayConfig, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
@@ -29,7 +29,7 @@ import { resolvePlaceholders } from '../../utils/placeholders.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { grantAutomaticRole } from './workflow/temporaryRoles.js';
-import { adminSpawnItem, getOrCreateEconomyConfig } from './economyService.js';
+import { adminSpawnItem, creditBalance, getOrCreateEconomyConfig, getOrCreateRpgProfile } from './economyService.js';
 import { addXp } from '../progression/levelingService.js';
 import { BIRTHDAY_UPCOMING_DAYS, DEFAULT_BIRTHDAY_SETTINGS, type BirthdaySettings } from '@kotbo/shared';
 import {
@@ -38,6 +38,7 @@ import {
   isValidBirthday,
   localDateIn,
   localHourIn,
+  monthsToScan,
   storedDatesCelebratedOn,
   type BirthdayDate,
   type CalendarDate,
@@ -46,6 +47,7 @@ import { isAnnounceDue, joinMentions, pickMessage, signupsByMonth } from './birt
 import { celebratedByDay } from './birthdayCalendarGrid.js';
 import { renderBirthdayCalendar } from './birthdayCalendarImage.js';
 import { getMemberIdentities } from '../moderation/memberIdentityService.js';
+import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 
 export const BIRTHDAY_MODULE = 'birthdays';
 
@@ -94,8 +96,8 @@ async function markCalendarStale(guildId: string): Promise<void> {
 }
 
 /**
- * Changer de date ne remet pas `lastCelebratedYear` à zéro : un membre déjà
- * fêté cette année ne l'est pas une seconde fois en déplaçant sa date.
+ * Un membre déjà fêté cette année ne l'est pas une seconde fois en déplaçant,
+ * ou en effaçant puis ressaisissant sa date : la trace annuelle fait foi.
  * `showInCalendar` absent garde l'accord déjà donné. Renvoie l'accord en vigueur.
  */
 export async function setBirthday(
@@ -192,6 +194,23 @@ export async function findGiftItem(guildId: string, itemId: string): Promise<{ i
   return prisma.rpgItem.findFirst({ where: { id: itemId, ...giftItemScope(guildId) }, select: { id: true } });
 }
 
+/**
+ * Ce que désignent les réglages existe sur le serveur, et un rôle offert reste
+ * acquis : jamais un rôle que le bot ne donnerait pas de lui-même. Renvoie la
+ * raison du refus, `null` si rien ne s'y oppose. Hors du cache de ce shard,
+ * seul l'objet offert peut être vérifié.
+ */
+export async function checkBirthdayPatch(client: Client, guildId: string, patch: Partial<BirthdaySettings>): Promise<string | null> {
+  const guild = client.guilds.cache.get(guildId);
+  if (guild && patch.roleId && !guild.roles.cache.has(patch.roleId)) return 'Ce rôle n\'existe pas sur le serveur';
+  const giftRole = patch.giftRoleId ? guild?.roles.cache.get(patch.giftRoleId) : undefined;
+  if (guild && patch.giftRoleId && (!giftRole || !isAutoGrantableRole(giftRole) || !giftRole.editable)) return 'Le bot ne peut pas offrir ce rôle';
+  if (patch.giftItemId && !(await findGiftItem(guildId, patch.giftItemId))) return 'Cet objet n\'existe pas sur le serveur';
+  const channels = [patch.channelId, patch.reminderChannelId, patch.calendarChannelId];
+  if (guild && channels.some((id) => id && !guild.channels.cache.has(id))) return 'Ce salon n\'existe pas sur le serveur';
+  return null;
+}
+
 export async function countBirthdays(guildId: string): Promise<number> {
   return prisma.memberBirthday.count({ where: { guildId } });
 }
@@ -228,10 +247,8 @@ export async function listUpcomingBirthdays(
 ): Promise<UpcomingBirthday[]> {
   const days = options.days ?? BIRTHDAY_UPCOMING_DAYS;
   const today = localDateIn(now, await resolveGuildTimezone(guildId));
-  const span = Math.ceil(days / 28) + 1;
-  const months = Array.from({ length: Math.min(12, span) }, (_, offset) => ((today.month - 1 + offset) % 12) + 1);
   const rows = await prisma.memberBirthday.findMany({
-    where: { guildId, month: { in: months }, ...(options.onlyVisible ? { showInCalendar: true } : {}) },
+    where: { guildId, month: { in: monthsToScan(today, days) }, ...(options.onlyVisible ? { showInCalendar: true } : {}) },
     select: { userId: true, day: true, month: true },
   });
   return rows
@@ -255,7 +272,7 @@ export function announcementButtons(input: { wishes: number | null; gift: boolea
     buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_WISH_BUTTON_ID).setStyle(ButtonStyle.Primary).setLabel(wishButtonLabel(input.wishes, input.locale)));
   }
   if (input.gift) {
-    buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_GIFT_BUTTON_ID).setStyle(ButtonStyle.Secondary).setEmoji('🎁').setLabel(m.bday_gift_button({}, { locale: input.locale })));
+    buttons.push(new ButtonBuilder().setCustomId(BIRTHDAY_GIFT_BUTTON_ID).setStyle(ButtonStyle.Secondary).setLabel(m.bday_gift_button({}, { locale: input.locale })));
   }
   return buttons.length > 0 ? [new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)] : [];
 }
@@ -327,7 +344,7 @@ export function buildAnnouncement(input: {
 }
 
 /** Ce que le membre reçoit en plus de l'annonce : rôle, cadeaux, événement. */
-async function rewardMember(client: Client, guildId: string, userId: string, year: number, config: BirthdaySettings): Promise<void> {
+async function rewardMember(client: Client, guildId: string, userId: string, config: BirthdaySettings): Promise<void> {
   if (config.roleId) {
     await grantAutomaticRole(client, guildId, userId, config.roleId, {
       durationHours: BIRTHDAY_ROLE_HOURS,
@@ -335,18 +352,14 @@ async function rewardMember(client: Client, guildId: string, userId: string, yea
     }).catch((error) => logger.warn('Birthdays', `Rôle d'anniversaire non donné à ${userId} sur ${guildId} :`, error));
   }
 
-  await giveServerGifts(client, guildId, userId, year, config)
+  await giveServerGifts(client, guildId, userId, config)
     .catch((error) => logger.warn('Birthdays', `Cadeaux non versés à ${userId} sur ${guildId} :`, error));
 
   kotboEventBus.publish('member:birthday', { guildId, userId, timestamp: Date.now() });
 }
 
-/** Cadeaux du serveur, une seule fois par an même si la date est effacée puis ressaisie. */
-async function giveServerGifts(client: Client, guildId: string, userId: string, year: number, config: BirthdaySettings): Promise<void> {
-  if (!config.giftCoins && !config.giftXp && !config.giftRoleId && !config.giftItemId) return;
-  const { count } = await prisma.birthdayReward.createMany({ data: [{ guildId, userId, year }], skipDuplicates: true });
-  if (count === 0) return;
-
+/** Cadeaux du serveur : versés avec la fête, donc une fois par an au plus. */
+async function giveServerGifts(client: Client, guildId: string, userId: string, config: BirthdaySettings): Promise<void> {
   if (config.giftRoleId) {
     await grantAutomaticRole(client, guildId, userId, config.giftRoleId, { reason: "Cadeau d'anniversaire" })
       .catch((error) => logger.warn('Birthdays', `Rôle offert non donné à ${userId} sur ${guildId} :`, error));
@@ -364,11 +377,9 @@ async function giveServerGifts(client: Client, guildId: string, userId: string, 
   }
 
   if (economy && config.giftCoins > 0) {
-    await prisma.rpgProfile.upsert({
-      where: { guildId_userId: { guildId, userId } },
-      update: { balance: { increment: config.giftCoins } },
-      create: { guildId, userId, balance: config.giftCoins },
-    }).catch((error) => logger.warn('Birthdays', `Cadeau en pièces non versé à ${userId} sur ${guildId} :`, error));
+    await getOrCreateRpgProfile(guildId, userId)
+      .then((profile) => creditBalance(profile.id, config.giftCoins))
+      .catch((error) => logger.warn('Birthdays', `Cadeau en pièces non versé à ${userId} sur ${guildId} :`, error));
   }
 
   // `addXp` vérifie lui-même que le leveling tourne.
@@ -411,6 +422,18 @@ function candidateDates(now: Date): BirthdayDate[] {
   return dates;
 }
 
+/**
+ * Écarte en base les dates déjà fêtées cette année. Autour du 1er janvier, deux
+ * années locales coexistent selon les fuseaux : le tri se fait alors serveur par serveur.
+ */
+function notCelebratedYet(now: Date): Prisma.MemberBirthdayWhereInput {
+  const years = new Set([-1, 1].map((offsetDays) => new Date(now.getTime() + offsetDays * 86_400_000).getUTCFullYear()));
+  if (years.size > 1) return {};
+  const [year] = years;
+  // `not` seul écarterait aussi les membres jamais fêtés : SQL compare mal à NULL.
+  return { AND: [{ OR: [{ lastCelebratedYear: null }, { lastCelebratedYear: { not: year } }] }] };
+}
+
 function isCelebratedOn(date: BirthdayDate, today: CalendarDate): boolean {
   return storedDatesCelebratedOn(today).some((d) => d.day === date.day && d.month === date.month);
 }
@@ -443,7 +466,7 @@ export async function celebrateBirthdays(client: Client, now = new Date()): Prom
   if (guildIds.length === 0) return;
 
   const rows = await prisma.memberBirthday.findMany({
-    where: { guildId: { in: guildIds }, OR: candidateDates(now) },
+    where: { guildId: { in: guildIds }, OR: candidateDates(now), ...notCelebratedYet(now) },
     select: { id: true, guildId: true, userId: true, day: true, month: true, lastCelebratedYear: true },
   });
 
@@ -492,16 +515,17 @@ async function celebrateGuild(
     }
 
     // Réservation avant tout effet : un autre processus qui voit le même serveur,
-    // ou le balayage suivant, ne fête pas une seconde fois.
-    const { count } = await prisma.memberBirthday.updateMany({
-      where: { id: row.id, OR: [{ lastCelebratedYear: null }, { lastCelebratedYear: { not: today.year } }] },
-      data: { lastCelebratedYear: today.year },
+    // le balayage suivant ou une date ressaisie ne fêtent pas une seconde fois.
+    const { count } = await prisma.birthdayCelebration.createMany({
+      data: [{ guildId, userId: row.userId, year: today.year }],
+      skipDuplicates: true,
     });
+    await prisma.memberBirthday.updateMany({ where: { id: row.id }, data: { lastCelebratedYear: today.year } });
     if (count > 0) celebrated.push(member);
   }
   if (celebrated.length === 0) return;
 
-  for (const member of celebrated) await rewardMember(client, guildId, member.id, today.year, config);
+  for (const member of celebrated) await rewardMember(client, guildId, member.id, config);
   await announce(guild, celebrated, config, await resolveGuildLocale(guildId));
 }
 
