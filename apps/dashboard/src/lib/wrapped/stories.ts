@@ -193,3 +193,17 @@ export function barProgress(barIndex: number, current: number, elapsed: number, 
 export function tapDirection(x: number, left: number, width: number): 'prev' | 'next' {
   return x - left < width * 0.33 ? 'prev' : 'next';
 }
+
+/** Tempo de la bande-annonce (134 bpm) : huit temps = 3 582 ms. */
+export const BEAT_MS = 60000 / 134;
+
+/** « Kotbo en 2026 » : bande-annonce statique, uniquement des releases publiées (`WRAPPED_RELEASES`). */
+export function trailerStory(): { route: StoryRoute; items: StoryItem[] } {
+  const t = (id: string, accent: StoryAccent, beats: number): StoryItem => ({
+    key: id, id, priority: 0, data: null, accent, mood: 'intro', cine: true, dur: Math.round(BEAT_MS * beats),
+  });
+  return {
+    route: 'trailer',
+    items: [t('hook', 'violet', 12), t('shield', 'rose', 8), t('site', 'cyan', 8), t('ident', 'violet', 8), t('tickets', 'blue', 8), t('dash', 'green', 8), t('end', 'orange', 20)],
+  };
+}
