@@ -175,6 +175,27 @@ describe('partage par jeton', () => {
   });
 });
 
+describe('lectures publiques : aucune fuite', () => {
+  test('le Wrapped membre partagé ne contient ni complices, ni staff, ni identifiant, et suit le filtre RPG', async () => {
+    await reads.readMemberWrapped(client, { viewerId: ALICE, guildId: GUILD, isBotAdmin: false, now: open });
+    const { token } = await service.shareMemberWrapped(GUILD, ALICE);
+    economyOn = false;
+    const body = JSON.stringify(await reads.readPublicShared(token!, open));
+    const ids = JSON.parse(body).snapshot.slides.map((s: { id: string }) => s.id);
+    expect(ids).not.toContain('accomplices');
+    expect(ids).not.toContain('staff');
+    expect(ids).not.toContain('rpg');
+    expect(body).not.toContain(ALICE);
+  });
+
+  test('le Wrapped serveur public suit aussi le filtre RPG', async () => {
+    settings[GUILD] = { publicEnabled: true, lockOverride: null };
+    economyOn = false;
+    const result = await reads.readPublicServer(client, GUILD, open);
+    expect(result.snapshot.slides.map((s) => s.id as string)).not.toContain('rpg');
+  });
+});
+
 describe('Wrapped serveur public', () => {
   test('refusé tant qu’un admin ne l’a pas activé, puis sans le podium nominatif', async () => {
     await expect(reads.readPublicServer(client, GUILD, open)).rejects.toMatchObject({ status: 404 });

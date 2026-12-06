@@ -59,7 +59,13 @@ export function publicationState(opts: {
  * conservée que parce que la personne a partagé son lien.
  */
 export function redactMemberForPublic(snapshot: WrappedMemberSnapshot): WrappedMemberSnapshot {
-  return { ...snapshot, slides: snapshot.slides.filter((slide) => slide.id !== 'accomplices' && slide.id !== 'staff') };
+  return {
+    ...snapshot,
+    // L'identifiant Discord n'a pas à circuler dans un lien public : le front n'a besoin que du nom et de la photo.
+    meta: { ...snapshot.meta, userId: null },
+    subject: { ...snapshot.subject, userId: '' },
+    slides: snapshot.slides.filter((slide) => slide.id !== 'accomplices' && slide.id !== 'staff'),
+  };
 }
 
 /**
