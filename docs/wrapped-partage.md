@@ -159,3 +159,73 @@ L'interface viendra plus tard dans la console admin.
 - Annonce : `apps/bot/src/services/wrapped/share/wrappedAnnounce.ts`, routes `api/routes/wrappedAnnounce.ts` et
   `api/routes/admin/wrappedAnnounce.ts`, cron `wrapped-announce` dans `events/crons.ts`.
 - Tests : `apps/bot/src/tests/unit/wrappedShare.test.ts`, `wrappedAnnounce.test.ts`.
+
+## « Envoyer sur Discord »
+
+Le message posté contient le LIEN `/w/<jeton>` ou `/w/s/<serveur>` : Discord le déplie avec l'aperçu décrit plus haut.
+Aucune image n'est ré-envoyée. Contrat : `packages/contracts/src/types/wrappedDiscord.ts`. Code :
+`services/wrapped/share/wrappedDiscordShare.ts` et `api/routes/wrappedDiscord.ts`.
+
+### Routes (session dashboard obligatoire, sauf le retour OAuth)
+
+| Méthode | Chemin | Rôle |
+| --- | --- | --- |
+| GET | `/api/user/wrapped/share/discord/targets` | Serveurs où Kotbo est présent et où je suis membre, avec les seuls salons où JE vois et écris ET où le bot écrit. 20 requêtes/min |
+| POST | `/api/user/wrapped/share/discord/send` | `{ kind, guildId, targetGuildId, channelId, message?, confirmPublic? }` : `{ ok, messageUrl }` |
+| POST | `/api/user/wrapped/share/discord/dm` | `{ kind, guildId, confirmPublic? }` : MP du bot à moi |
+| GET | `/api/user/wrapped/share/discord/webhook/start?kind=&guildId=&message=&confirmPublic=1` | `{ url }` d'autorisation Discord (voie OAuth), 404 `webhook_disabled` si désactivée |
+| GET | `/api/user/wrapped/share/discord/webhook/callback` | Retour de Discord : poste, supprime le webhook, redirige vers `<dashboard>/wrapped?guild=<id>&sent=1` ou `&sent=0&reason=` |
+
+Codes d'erreur stables (champ `code`) : `wrapped_locked`, `confirm_public_required`, `server_not_public`,
+`wrapped_unavailable`, `target_forbidden`, `duplicate`, `rate_limited`, `dm_closed`, `webhook_disabled`, `invalid_request`.
+Raisons de retour OAuth : `cancelled`, `invalid_state`, `expired`, `locked`, `not_shareable`, `duplicate`, `failed`.
+
+### Règles
+
+- Les permissions sont calculées côté serveur (`permissionsFor` du membre et du bot : rôles, overwrites, administrateur).
+  Salons retenus : texte et annonces seulement, ni NSFW (toujours écartés), ni salon que la personne ne voit pas ; membre en
+  exclusion temporaire ou en vérification d'arrivée : aucun salon. Le client ne fournit jamais de permissions.
+- Verrou de publication : comme les autres routes (avant le 25/12, admins Kotbo seulement).
+- Wrapped membre non encore partagé : l'envoi crée le jeton, donc le rend public par lien ; exige `confirmPublic: true`
+  (sinon 409 `confirm_public_required`). Wrapped serveur : `publicEnabled` obligatoire (sinon 403 `server_not_public`) ; l'activation
+  reste la route de visibilité existante.
+- Aucun ping : `allowed_mentions: { parse: [] }`. Le mot facultatif (200 caractères) perd ses liens, balises, mentions et balisage Markdown.
+  Texte : « envoyé par <pseudo> via Kotbo » sans mention. Langue : celle du serveur cible (MP : celle du serveur du Wrapped,
+  Kotbo ne stocke pas de langue par utilisateur). Clés `wrapped_share_discord_*`.
+- Limites : 3 envois/minute et 10/heure par utilisateur, anti-doublon 10 minutes (même lien, même destination). Compteurs en
+  mémoire du processus : ils repartent à zéro au redémarrage et ne sont pas partagés entre plusieurs instances.
+- Journal (logger, sans contenu) : `kind`, `guildId`, `targetGuildId`, `channelId`, `userId`.
+
+### Voie OAuth `webhook.incoming` (n'importe quel serveur, sans Kotbo)
+
+Vérifié dans la doc officielle (`docs.discord.com/developers/topics/oauth2`) : le scope `webhook.incoming` « génère un webhook
+renvoyé dans la réponse du token pour les octrois par code d'autorisation » ; Discord fait choisir le salon, la réponse
+contient `webhook` (`id`, `token`, `guild_id`, `channel_id`...). La doc ne dit rien de PKCE avec ce scope : le flux est donc un
+code d'autorisation classique avec le secret du client, sans PKCE.
+
+- Désactivée par défaut : `WRAPPED_DISCORD_WEBHOOK_ENABLED=true` pour l'activer.
+- `WRAPPED_DISCORD_WEBHOOK_REDIRECT_URI` (défaut `<API>/api/user/wrapped/share/discord/webhook/callback`, l'origine de l'API
+  étant celle de `DISCORD_REDIRECT_URI`). **Cette URI exacte doit être ajoutée aux Redirects du portail développeur Discord**
+  (OAuth2) de l'application `DISCORD_CLIENT_ID`. Même client et même secret que la connexion ; pas de nouveau secret.
+- `state` signé (HMAC-SHA256 avec le secret JWT) : utilisateur, Wrapped visé, mot, nonce, expiration 10 minutes. Lié au
+  navigateur par un cookie HttpOnly `kotbo_wrapped_share` (SameSite=Lax), à usage unique (nonce mémorisé), et la session au
+  retour doit être celle qui a démarré le flux.
+- Au retour : échange du code, envoi immédiat par le webhook, puis suppression du webhook, même si l'envoi échoue. Le jeton du
+  webhook n'est ni stocké, ni journalisé, ni renvoyé au navigateur ; la redirection ne contient qu'un statut. Le jeton d'accès
+  OAuth n'est pas conservé non plus.
+- Le message est publié sous le nom « Kotbo », sans mention possible.
+
+### Tests à faire sur la beta
+
+1. `GET /targets` : seuls mes salons autorisés apparaissent (tester un salon masqué par overwrite, un NSFW, un salon où le bot n'écrit pas).
+2. `POST /send` vers un salon : aperçu déplié, aucun ping avec un mot contenant `@everyone`, 409 `duplicate` au second envoi.
+3. Wrapped membre non partagé : 409 `confirm_public_required`, puis envoi avec `confirmPublic`, le partage apparaît dans la feuille de partage.
+4. `POST /dm` avec MP ouverts, puis fermés (`dm_closed`).
+5. Activer la voie OAuth sur la beta, déclarer l'URI, lancer `/webhook/start`, choisir un serveur SANS Kotbo : le message arrive, le
+   webhook disparaît des Intégrations du serveur. Refuser l'autorisation : retour `sent=0&reason=cancelled`.
+
+### Limites
+
+- Flux OAuth réel non vérifié de bout en bout (pas de réseau Discord en test) : le comportement exact de Discord est celui de la doc.
+- Les compteurs de débit et d'anti-doublon sont locaux au processus.
+- Salons de forum, fils et vocaux non proposés.
