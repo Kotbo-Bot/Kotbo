@@ -105,7 +105,7 @@
     </div>
   {:else}
   <div class="grid min-h-[calc(100dvh-60px)] place-items-center px-4 py-8">
-    <section class="grid max-w-md justify-items-center gap-3.5 text-center" aria-live="polite">
+    <section class="grid max-w-xl justify-items-center gap-3.5 text-center" aria-live="polite">
       {#if !guildId}
         <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
       {:else if avail === 'unknown' || avail === 'loading'}

@@ -303,7 +303,7 @@
 .wr-tile .v { margin-top: auto; font-size: clamp(32px, 18cqw, 64px); line-height: 1; font-weight: 800; letter-spacing: -.03em; color: var(--a); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .wr-tile .v.w { font-size: clamp(24px, 11cqw, 40px); letter-spacing: -.02em; }
 .wr-tile .s { font-size: 13px; color: var(--on-surface-variant); }
-.wr-tile img.tarch { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; margin: 6px 0; }
+.wr-tile img.tarch { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 12px; margin: 6px 0; }
 .wr-tile.a-violet { --a: #7c3aed; } .wr-tile.a-blue { --a: #2563eb; } .wr-tile.a-green { --a: #047857; }
 .wr-tile.a-rose { --a: #e11d48; } .wr-tile.a-orange { --a: #c2410c; } .wr-tile.a-cyan { --a: #0e7490; }
 :root.dark .wr-tile.a-violet { --a: #a78bfa; } :root.dark .wr-tile.a-blue { --a: #60a5fa; } :root.dark .wr-tile.a-green { --a: #34d399; }

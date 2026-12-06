@@ -52,7 +52,7 @@
   {@const days = wholeDays(d.hours)}
   <Lead>{m.wr_m_voice_lead()}</Lead>
   <Hero value={Math.round(d.hours)} unit={m.wr_m_voice_unit()} d={1} />
-  <Lead d={2}>{m.wr_m_voice_after()}{#if days} <b>{m.wr_m_voice_days({ n: days })}</b>{/if}</Lead>
+  <Lead d={2}>{m.wr_m_voice_after()}{#if days}{' '}<b>{m.wr_m_voice_days({ n: days })}</b>{/if}</Lead>
   {#if d.topChannel}<Foot d={4} items={[[`${Math.round(d.topChannel.hours)} h`, m.wr_m_voice_top({ channel: d.topChannel.name })]]} />{/if}
 {:else if item.id === 'streak'}
   {@const d = as('streak')}
@@ -170,7 +170,7 @@
   <div class="r tw" style="--d:4;--w:100%"><img class="tilt" style="--rot:-3deg" src={archetypeArt(d.archetype.id)} alt={archetypeLabel(d.archetype.id)} /></div>
   <Hero value={archetypeLabel(d.archetype.id)} d={7} mode="w" />
   <p class="sub r" style="--d:9">
-    {#if d.archetype.id === 'night_owl' && d.archetype.evidence.nightPercent}{m.wr_arch_night_percent({ n: d.archetype.evidence.nightPercent })} {/if}{archetypePhrase(d.archetype.id)}
+    {#if d.archetype.id === 'night_owl' && d.archetype.evidence.nightPercent}{m.wr_arch_night_percent({ n: d.archetype.evidence.nightPercent })}{' '}{/if}{archetypePhrase(d.archetype.id)}
   </p>
 {:else if item.id === 'end'}
   <Lead>{m.wr_m_end_lead({ guild: guildName })}</Lead>

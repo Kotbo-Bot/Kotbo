@@ -136,7 +136,7 @@
   let held = false;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let stage = $state<HTMLDivElement>();
-  const interactive = (target: EventTarget | null) => Boolean((target as HTMLElement | null)?.closest('button, a, input, [role="button"]'));
+  const interactive = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('button, a, input, [role="button"]'));
 
   function onpointerdown(event: PointerEvent) {
     if (interactive(event.target)) return;
@@ -159,10 +159,11 @@
 
   function onkeydown(event: KeyboardEvent) {
     // Une feuille ou un bouton prend ses propres touches.
-    if (externalPause || (event.target as HTMLElement | null)?.closest('input, textarea, [role="dialog"]')) return;
+    const from = event.target instanceof Element ? event.target : null;
+    if (externalPause || from?.closest('input, textarea, [role="dialog"]')) return;
     if (event.key === 'ArrowRight') { event.preventDefault(); next(); }
     else if (event.key === 'ArrowLeft') { event.preventDefault(); prev(); }
-    else if (event.key === ' ' && !(event.target as HTMLElement | null)?.closest('button')) { event.preventDefault(); paused = !paused; }
+    else if (event.key === ' ' && !from?.closest('button')) { event.preventDefault(); paused = !paused; }
     else if (event.key === 'Escape') { event.preventDefault(); onclose(); }
   }
 
@@ -218,7 +219,11 @@
         <Button variant="secondary" size="sm" icon="share" aria-label={m.wr_share()} onclick={() => onshare(index)} />
       {/if}
       {#if audio.available}
-        <Button variant="secondary" size="sm" icon={soundOn ? 'volume-2' : 'volume-x'} aria-pressed={soundOn} aria-label={soundOn ? m.wr_sound_off() : m.wr_sound_on()} onclick={toggleSound} />
+        <button type="button" class="btn btn-tonal btn-icon btn-sm" aria-pressed={soundOn} aria-label={soundOn ? m.wr_sound_off() : m.wr_sound_on()} onclick={toggleSound}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9z" />{#if soundOn}<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />{:else}<path d="M17 9l5 6M22 9l-5 6" />{/if}
+          </svg>
+        </button>
       {/if}
       <Button variant="secondary" size="sm" icon="x" aria-label={m.wr_close()} onclick={onclose} />
     </div>
