@@ -21,6 +21,7 @@
   import AdminCard from '../../lib/components/admin/AdminCard.svelte';
   import AdminBadge from '../../lib/components/admin/AdminBadge.svelte';
   import { Button, Callout, Field, FilterPills } from '../../lib/components/ui';
+  import WrappedAnnouncePanel from './WrappedAnnouncePanel.svelte';
   import WrappedExperience, { type ExperienceKind, type ExperienceSnapshot } from '../../lib/components/wrapped/WrappedExperience.svelte';
 
   interface AdminGuild { id: string; name: string }
@@ -199,6 +200,8 @@
       <Button variant="danger" icon="Trash" loading={busy === 'purge'} disabled={!idOk(guildId)} onclick={purge}>Purger les snapshots</Button>
     </div>
   </AdminCard>
+
+  {#if idOk(guildId)}<WrappedAnnouncePanel {guildId} guildName={guilds.find((g) => g.id === guildId)?.name} />{/if}
 
   <AdminCard title="Générations" icon="Database" description="Dernier calcul, durée et taille de chaque snapshot stocké pour ce serveur.">
     {#if loading}
