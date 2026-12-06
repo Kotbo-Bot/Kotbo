@@ -133,7 +133,7 @@ export function serverSnapshot(guildId: string): WrappedServerSnapshot {
       data: { total: 248900, mentions: 61200, top: [{ emoji: '🔥', count: 31400, custom: false }, { emoji: '💀', count: 24800, custom: false }, { emoji: '😭', count: 21300, custom: false }], monthly: [16.2, 17.8, 18.4, 19.9, 20.6, 18.1, 16.4, 19.3, 31.2, 24.1, 24.6, 22.3] },
     },
     { id: 'markdown', priority: 6, data: { percent: 14, topEmojis: [{ emoji: '💀', count: 18420, custom: false }, { emoji: '😭', count: 12900, custom: false }, { emoji: '🔥', count: 8870, custom: false }], breakdown: { bold: 22100, code: 9800, quote: 7400, spoiler: 3900 } } },
-    { id: 'climate', priority: 4, data: { pulseAverage: 78, trend: 'UP' } },
+    { id: 'climate', priority: 4, data: { pulseAverage: 78, trend: 'UP', emotions: [{ key: 'joy', percent: 41 }, { key: 'neutral', percent: 27 }, { key: 'surprise', percent: 18 }, { key: 'sad', percent: 8 }, { key: 'anger', percent: 6 }] } },
     { id: 'roles', priority: 6, data: { top: [{ roleId: '1', name: 'Membre vérifié', color: '#34d399', count: 1032 }, { roleId: '2', name: 'Niveau 10', color: '#60a5fa', count: 612 }, { roleId: '3', name: 'Tournoi 2026', color: '#fbbf24', count: 148 }, { roleId: '4', name: 'Néon', color: '#f472b6', count: 94 }] } },
     { id: 'staffSummary', priority: 4, data: { ticketsResolved: 1248, firstResponseMedianMinutes: 6, staffCount: 14, poles: 3 } },
     { id: 'kotboMoved', priority: 7, data: {} },

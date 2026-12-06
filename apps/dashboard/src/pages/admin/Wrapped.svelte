@@ -10,6 +10,7 @@
     WrappedAdminStatusResponse, WrappedGenerationState, WrappedGlobalSnapshot, WrappedKind,
   } from '@kotbo/contracts';
   import { fetchAdminGuilds } from '../../lib/api';
+  import { m } from '../../lib/i18n';
   import {
     fetchAdminWrappedSnapshot, fetchAdminWrappedStatus, generateAdminWrapped, purgeAdminWrapped, setAdminWrappedLock,
   } from '../../lib/api/wrapped';
@@ -80,7 +81,7 @@
     const result = await run('generate', () => generateAdminWrapped({ ...target(), asOf: asOf ? new Date(asOf).toISOString() : undefined }));
     if (!result) return;
     raw = result;
-    toast.success(`Snapshot ${KIND_LABEL[kind].toLowerCase()} généré en ${result.state.durationMs ?? '?'} ms.`);
+    toast.success(m.wr_admin_generated({ kind: KIND_LABEL[kind].toLowerCase(), ms: result.state.durationMs ?? '?' }));
     await refresh();
   }
 
@@ -93,7 +94,7 @@
     if (!idOk(guildId)) return;
     if (open === true && !(await confirmDialog.ask({ title: 'Ouvrir le Wrapped à tous les membres de ce serveur ?', description: 'Ils verront leur Wrapped avant la date de publication. À réserver aux serveurs de test.', confirmLabel: 'Ouvrir le verrou', variant: 'warning' }))) return;
     if (await run('lock', () => setAdminWrappedLock(guildId, { open }))) {
-      toast.success(open === null ? 'Verrou remis par défaut.' : open ? 'Verrou ouvert pour ce serveur.' : 'Verrou fermé pour ce serveur.');
+      toast.success(open === null ? m.wr_admin_lock_reset() : open ? m.wr_admin_lock_open() : m.wr_admin_lock_closed());
       await refresh();
     }
   }
@@ -103,7 +104,7 @@
     if (!(await confirmDialog.danger('Purger les snapshots de ce serveur ?', 'Les Wrapped déjà calculés seront supprimés et recalculés à la prochaine lecture. Les liens de partage cessent de fonctionner.', 'Purger'))) return;
     const result = await run('purge', () => purgeAdminWrapped(guildId));
     if (result) {
-      toast.success(`${result.deleted} snapshot(s) supprimé(s).`);
+      toast.success(m.wr_admin_purged({ n: result.deleted }));
       raw = null;
       await refresh();
     }

@@ -93,7 +93,7 @@ export function serverRecap(snapshot: WrappedServerSnapshot, locale: string): Ou
   const pod = get('podium');
   if (pod?.top.length) out.push({ id: 'podium', span: 2, accent: 'blue', label: m.wr_tile_podium(), people: pod.top.slice(0, 3).map((p) => ({ ...p, note: fmt(p.messages) })) });
   const climate = get('climate');
-  if (climate) out.push({ id: 'pulse', span: 2, accent: 'green', label: m.wr_tile_pulse(), value: String(Math.round(climate.pulseAverage)) });
+  if (climate && climate.pulseAverage !== null) out.push({ id: 'pulse', span: 2, accent: 'green', label: m.wr_tile_pulse(), value: String(Math.round(climate.pulseAverage)) });
   const hi = get('highlights');
   if (hi) {
     const rows: Array<{ label: string; value: string }> = [];

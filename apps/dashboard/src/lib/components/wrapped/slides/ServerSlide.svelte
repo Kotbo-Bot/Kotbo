@@ -4,7 +4,7 @@
   import { WRAPPED_RELEASES } from '@kotbo/contracts';
   import type { StoryItem } from '../../../wrapped/stories';
   import { dayMonth, initials, maxOf } from '../../../wrapped/format';
-  import { trendLabel } from '../../../wrapped/labels';
+  import { emotionLabel, trendLabel } from '../../../wrapped/labels';
   import { m } from '../../../i18n';
   import { Button } from '../../ui';
   import Hero from '../Hero.svelte';
@@ -112,10 +112,13 @@
   <Lead>{m.wr_s_cl_lead()}</Lead>
   <div class="r" style="--d:1">
     <div class="duo">
-      <Ring p={d.pulseAverage / 100} value={String(Math.round(d.pulseAverage))} label={m.wr_s_cl_label()} />
-      <div><Lead>{m.wr_s_cl_trend()}</Lead><div class="hero w" style="font-size:12cqw">{trendLabel(d.trend)}</div></div>
+      {#if d.pulseAverage !== null}<Ring p={d.pulseAverage / 100} value={String(Math.round(d.pulseAverage))} label={m.wr_s_cl_label()} />{/if}
+      {#if d.trend}<div><Lead>{m.wr_s_cl_trend()}</Lead><div class="hero w" style="font-size:12cqw">{trendLabel(d.trend)}</div></div>{/if}
     </div>
   </div>
+  {#if d.emotions?.length}
+    <Fill d={3} rows={d.emotions.map((e) => ({ label: emotionLabel(e.key), value: e.percent, text: `${Math.round(e.percent)} %` }))} />
+  {/if}
 {:else if item.id === 'roles'}
   {@const d = as('roles')}
   <Lead>{m.wr_s_ro_lead({ role: d.top[0]?.name ?? '' })}</Lead>
@@ -139,8 +142,8 @@
   <Lead>{m.wr_s_used_lead({ guild: guildName })}</Lead>
   <Stack d={1} cards={d.items.map((i) => ({
     big: fmt(i.count),
-    title: { site: m.wr_s_used_site(), shield: m.wr_s_used_shield(), quests: m.wr_s_used_quests(), tickets: m.wr_s_used_tickets() }[i.key],
-    sub: { site: m.wr_s_used_site_sub(), shield: m.wr_s_used_shield_sub(), quests: m.wr_s_used_quests_sub(), tickets: m.wr_s_used_tickets_sub() }[i.key],
+    title: { giveaways: m.wr_s_used_giveaways(), site: m.wr_s_used_site(), shield: m.wr_s_used_shield(), quests: m.wr_s_used_quests(), tickets: m.wr_s_used_tickets() }[i.key],
+    sub: { giveaways: m.wr_s_used_giveaways_sub(), site: m.wr_s_used_site_sub(), shield: m.wr_s_used_shield_sub(), quests: m.wr_s_used_quests_sub(), tickets: m.wr_s_used_tickets_sub() }[i.key],
   }))} />
   <div class="r" style="--d:5"><Button variant="primary" onclick={() => env.act('trailer')}>{m.wr_s_used_trailer()}</Button></div>
 {:else if item.id === 'end'}

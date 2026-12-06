@@ -21797,5 +21797,19 @@
   "wr_k_b_birthdays": "Module Anniversaires, en bêta|v10.1.3, 30 novembre",
   "wr_k_mk_alert": "Niveau d’alerte",
   "wr_k_mk_ticket": "Ouvrir un ticket",
-  "wr_aria_hero": "Wrapped, slide en cours"
+  "wr_aria_hero": "Wrapped, slide en cours",
+  "wr_s_cl_emo_joy": "Joie",
+  "wr_s_cl_emo_neutral": "Neutre",
+  "wr_s_cl_emo_surprise": "Surprise",
+  "wr_s_cl_emo_sad": "Tristesse",
+  "wr_s_cl_emo_anger": "Colère",
+  "wr_s_cl_emo_fear": "Peur",
+  "wr_s_cl_dominant": "Émotion dominante :",
+  "wr_s_used_giveaways": "giveaways organisés",
+  "wr_s_used_giveaways_sub": "giveaways, v9.x",
+  "wr_admin_generated": "Snapshot {kind} généré en {ms} ms.",
+  "wr_admin_lock_reset": "Verrou remis par défaut.",
+  "wr_admin_lock_open": "Verrou ouvert pour ce serveur.",
+  "wr_admin_lock_closed": "Verrou fermé pour ce serveur.",
+  "wr_admin_purged": "{n} snapshot(s) supprimé(s)."
 }

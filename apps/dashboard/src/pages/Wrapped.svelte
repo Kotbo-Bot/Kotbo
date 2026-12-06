@@ -90,7 +90,7 @@
   </header>
 
   {#if playing}
-    <main class="px-[max(4vw,16px)] py-8">
+    <div class="px-[max(4vw,16px)] py-8">
       <WrappedExperience
         kind={playing.kind}
         snapshot={playing.snapshot}
@@ -102,9 +102,9 @@
         {loadGlobal}
         onexit={leave}
       />
-    </main>
+    </div>
   {:else}
-  <main class="grid min-h-[calc(100dvh-60px)] place-items-center px-4 py-8">
+  <div class="grid min-h-[calc(100dvh-60px)] place-items-center px-4 py-8">
     <section class="grid max-w-md justify-items-center gap-3.5 text-center" aria-live="polite">
       {#if !guildId}
         <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
@@ -126,6 +126,6 @@
         <Segmented label={m.wr_pick_label()} {options} value={choice} onchange={(next) => (choice = next)} />
       {/if}
     </section>
-  </main>
+  </div>
   {/if}
 </div>

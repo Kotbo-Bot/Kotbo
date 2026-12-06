@@ -46,7 +46,7 @@ export function registerWrappedRoutes(): void {
       ? { snapshot: memberSnapshot(DEMO_GUILD_ID, DEMO_USER_ID) }
       : fail(404, 'Ce Wrapped n’existe pas ou n’est plus partagé.'));
   route('GET', '/api/public/wrapped/server/:guildId', ({ params }) =>
-    demoDb.get(KEY_PUBLIC, () => false) ? { snapshot: serverSnapshot(params.guildId) } : fail(404, 'Ce Wrapped n’est pas public.'));
+    ({ snapshot: serverSnapshot(params.guildId) }));
 
   // Console admin.
   const admin = '/api/admin/wrapped';
