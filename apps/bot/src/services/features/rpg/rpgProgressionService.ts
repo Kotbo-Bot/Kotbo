@@ -9,6 +9,7 @@
 
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
+import { trackMemberGain } from '../../analytics/analyticsService.js';
 import { CLASS_UNLOCK_LEVEL, getRpgClass, isRpgClassId, type RpgClassId } from './rpgClasses.js';
 import { MAX_UPGRADE_LEVEL, upgradeCost, upgradeSuccessChance } from './rpgStats.js';
 import { getWornInstance, getWornInstances, writeWornProgression } from './rpgItemInstanceService.js';
@@ -292,6 +293,9 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
 
     await addInventoryQuantity(tx, profile.id, recipe.resultItemId, 1);
   });
+
+  // Rien d'autre ne garde trace d'une fabrication.
+  void trackMemberGain(profile.guildId, userId, { itemsCrafted: 1 }).catch(() => null);
 
   return {
     itemName: recipe.resultItem.name,

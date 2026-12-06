@@ -216,6 +216,7 @@ export interface ReactionAddEvent {
   emoji: string;
   /** Message d'un bot (panneaux, rôles à réaction) ; faux si l'auteur n'est pas en cache. */
   messageAuthorIsBot?: boolean;
+  messageAuthorId?: string;
   timestamp: number;
 }
 

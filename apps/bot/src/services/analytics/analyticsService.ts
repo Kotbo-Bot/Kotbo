@@ -149,7 +149,7 @@ const memberGainBuffer = counterBuffer({
     { name: 'userId', type: 'text' },
     { name: 'dateKey', type: 'text' },
   ],
-  counterColumns: ['xpGained', 'coinsGained'],
+  counterColumns: ['xpGained', 'coinsGained', 'itemsCrafted', 'reactionsReceived'],
   timestamps: false,
 });
 
@@ -176,6 +176,19 @@ const messageReactionBuffer = counterBuffer({
     { name: 'messageId', type: 'text' },
   ],
   counterColumns: ['reactionsCount'],
+  timestamps: false,
+});
+
+const memberRoleGainBuffer = counterBuffer({
+  label: 'MemberRoleGains',
+  table: 'member_role_gains',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userId', type: 'text' },
+    { name: 'roleId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+  ],
+  counterColumns: ['gains'],
   timestamps: false,
 });
 
@@ -351,6 +364,7 @@ async function runAnalyticsFlush(): Promise<void> {
   await memberGainBuffer.flush();
   await voicePairBuffer.flush();
   await messageReactionBuffer.flush();
+  await memberRoleGainBuffer.flush();
 }
 
 export async function flushAllAnalyticsStats(): Promise<void> {
@@ -455,10 +469,31 @@ export const trackVoiceSession = async (guildId: string, userId: string, duratio
   }
 };
 
-/** XP de niveau et pièces réellement gagnées : ni ajustement de staff ni transfert. */
-export const trackMemberGain = async (guildId: string, userId: string, gain: { xpGained?: number; coinsGained?: number }) => {
+/** Compteurs quotidiens du Wrapped. XP et pièces : ni ajustement de staff ni transfert. */
+export const trackMemberGain = async (
+  guildId: string,
+  userId: string,
+  gain: { xpGained?: number; coinsGained?: number; itemsCrafted?: number; reactionsReceived?: number },
+) => {
   if (!(await isAnalyticsCollectionEnabled(guildId))) return;
   memberGainBuffer.add([guildId, userId, getDateKey()], gain);
+};
+
+/** Réaction au crédit de l'auteur du message : ni la sienne, ni sur un bot, ni sur un auteur hors cache. */
+export const trackReceivedReaction = async (
+  reaction: { guildId: string; userId: string; messageAuthorId?: string; messageAuthorIsBot?: boolean },
+  delta: 1 | -1,
+) => {
+  const { guildId, userId, messageAuthorId, messageAuthorIsBot } = reaction;
+  if (!messageAuthorId || messageAuthorIsBot || messageAuthorId === userId) return;
+  await trackMemberGain(guildId, messageAuthorId, { reactionsReceived: delta });
+};
+
+/** Rôles Discord qu'un membre vient de recevoir. */
+export const trackRoleGains = async (guildId: string, userId: string, roleIds: string[]) => {
+  if (roleIds.length === 0 || !(await isAnalyticsCollectionEnabled(guildId))) return;
+  const dateKey = getDateKey();
+  for (const roleId of roleIds) memberRoleGainBuffer.add([guildId, userId, roleId, dateKey], { gains: 1 });
 };
 
 /** Une minute de vocal partagée par chaque paire des membres présents dans un salon. */
