@@ -24,6 +24,8 @@
   import { archetypeLabel } from '../lib/wrapped/labels';
   import { countdown, estimateMinutes, stateOf, type HubChoice, type HubState } from '../lib/wrapped/hub';
   import { memberStory, serverStory, trailerStory, type StoryAccent } from '../lib/wrapped/stories';
+  import { discordReasonKey, parseSentReturn } from '../lib/wrapped/discordSend';
+  import { dynamicMessage } from '../lib/i18n';
   import { DEMO_MODE } from '../lib/demo/mode';
   import { resolveGuildIconSrc, resolveUserAvatarSrc } from '../lib/discordMedia';
 
@@ -48,6 +50,15 @@
     if (wanted && wanted !== authStore.selectedGuildId && authStore.guilds.some((g) => g.id === wanted)) authStore.setGuild(wanted);
   });
   onMount(() => {
+    // Retour de l'autorisation Discord (envoi sur n'importe quel serveur) : un toast, puis on nettoie l'adresse.
+    const back = parseSentReturn(window.location.search);
+    if (back) {
+      if (back.ok) toast.success(m.wr_dc_sent());
+      else toast.error(dynamicMessage(discordReasonKey(back.reason)) ?? m.wr_dc_reason_failed());
+      const params = new URLSearchParams(window.location.search);
+      params.delete('sent'); params.delete('reason');
+      history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`);
+    }
     if (authStore.selectedGuildId) markWrappedSeen(authStore.selectedGuildId);
     const tick = setInterval(() => (now = Date.now()), 30_000);
     return () => clearInterval(tick);

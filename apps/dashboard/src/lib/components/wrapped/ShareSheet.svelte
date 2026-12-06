@@ -10,6 +10,7 @@
   import { toast } from '../../stores/toast.svelte';
   import { revokeMyShare, setServerVisibility, shareMyWrapped, shareUrl } from '../../api/wrapped';
   import { sharePageUrl } from '../../wrapped/shareImages';
+  import DiscordSendModal from './DiscordSendModal.svelte';
 
   let {
     open = $bindable(false),
@@ -41,6 +42,7 @@
   } = $props();
 
   let busy = $state(false);
+  let discordOpen = $state(false);
   /** Quelle action tourne, pour n'afficher le chargement que sur son bouton. */
   let pending = $state<'slide' | 'card' | null>(null);
   let layout = $state<'poster' | 'mosaic'>('poster');
@@ -51,6 +53,7 @@
       ? (guildId ? sharePageUrl(window.location.origin, { type: 'server', guildId }, layout) : '')
       : share?.token ? shareUrl(share.token) : '',
   );
+  const canSend = $derived(canShare && Boolean(guildId) && (kind === 'member' || kind === 'server'));
   const showToggle = $derived(canShare && ((kind === 'member' && guildId) || (kind === 'server' && canManageVisibility)));
 
   async function togglePublic(next: boolean) {
@@ -91,6 +94,11 @@
 
 <Modal bind:open title={m.wr_share_title()} subtitle={fromSlide ? m.wr_share_sub_slide() : m.wr_share_sub_recap()} size="md" onClose={() => (open = false)}>
   <ListGroup>
+    {#if canSend}
+      <ListRow label={m.wr_dc_title()} description={m.wr_dc_row_desc()}>
+        <Button size="sm" variant="primary" disabled={busy} onclick={() => (discordOpen = true)}>{m.wr_dc_button()}</Button>
+      </ListRow>
+    {/if}
     {#if showToggle}
       <ListRow label={kind === 'server' ? m.wr_share_server_public() : m.wr_share_public()} description={kind === 'server' ? m.wr_share_server_public_desc() : isPublic ? m.wr_share_public_on() : m.wr_share_public_off()}>
         <ToggleSwitch checked={isPublic} disabled={busy} ariaLabel={m.wr_share_public()} onToggle={togglePublic} />
@@ -122,3 +130,7 @@
     <ListRow label={m.wr_share_video()} description={m.wr_share_video_desc()}><span class="badge">{m.wr_share_soon()}</span></ListRow>
   </ListGroup>
 </Modal>
+
+{#if canSend && guildId && (kind === 'member' || kind === 'server')}
+  <DiscordSendModal bind:open={discordOpen} {kind} {guildId} {share} {visibility} {canManageVisibility} {onvisibility} />
+{/if}

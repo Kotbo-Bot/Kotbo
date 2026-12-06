@@ -64,6 +64,16 @@ export function registerWrappedRoutes(): void {
   };
   route('PUT', `${user}/guilds/:guildId/reactions`, react(true));
   route('DELETE', `${user}/guilds/:guildId/reactions`, react(false));
+  const dc = `${user}/share/discord`;
+  route('GET', `${dc}/targets`, () => ({
+    webhookEnabled: true,
+    guilds: [{ id: DEMO_GUILD_ID, name: DEMO_GUILD_NAME, iconUrl: null, channels: [
+      { id: '900000000000000010', name: 'général', announcement: false }, { id: '900000000000000011', name: 'annonces', announcement: true },
+    ] }],
+  }));
+  route('POST', `${dc}/send`, () => ({ ok: true, messageUrl: 'https://discord.com/channels/900000000000000001/900000000000000010/910000000000000099' }));
+  route('POST', `${dc}/dm`, () => ({ ok: true }));
+  route('GET', `${dc}/webhook/start`, () => ({ url: `${window.location.pathname}?guild=${DEMO_GUILD_ID}&sent=1` }));
   route('GET', `${user}/global`, () => ({ snapshot: globalSnapshot(DEMO_USER_ID), publication: publication(), viewer: 'owner' }));
   route('GET', `${user}/guilds/:guildId/server`, ({ params }) => ({
     snapshot: serverSnapshot(params.guildId), publication: publication(), viewer: 'admin',

@@ -54,6 +54,16 @@ export interface WrappedReactionsRead {
   mine: Record<string, string[]>;
 }
 
+// « Envoyer sur Discord » : types provisoires, miroir de packages/contracts/src/types/wrappedDiscord.ts (branche feat/wrapped-discord).
+export type WrappedDiscordKind = 'member' | 'server';
+export const WRAPPED_DISCORD_MESSAGE_MAX = 200;
+export interface WrappedDiscordChannel { id: string; name: string; announcement: boolean }
+export interface WrappedDiscordTargetGuild { id: string; name: string; iconUrl: string | null; channels: WrappedDiscordChannel[] }
+export interface WrappedDiscordTargets { guilds: WrappedDiscordTargetGuild[]; webhookEnabled: boolean }
+export interface WrappedDiscordSendBody {
+  kind: WrappedDiscordKind; guildId: string; targetGuildId: string; channelId: string; message?: string; confirmPublic?: boolean;
+}
+
 export type AnnounceStatus = 'PENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
 export interface WrappedAnnounceEntry {
   guildId: string | null;
@@ -93,6 +103,19 @@ export const putReaction = (guildId: string, body: { slideId: string; emoji: str
   apiRequest<WrappedReactionsRead>(`${USER}/guilds/${guildId}/reactions`, { method: 'PUT', payload: body, silent: true });
 export const deleteReaction = (guildId: string, body: { slideId: string; emoji: string }) =>
   apiRequest<WrappedReactionsRead>(`${USER}/guilds/${guildId}/reactions`, { method: 'DELETE', payload: body, silent: true });
+
+const DISCORD = `${USER}/share/discord`;
+export const fetchDiscordTargets = () => apiRequest<WrappedDiscordTargets>(`${DISCORD}/targets`, { silent: true });
+export const sendToDiscord = (body: WrappedDiscordSendBody) =>
+  apiRequest<{ ok: true; messageUrl: string }>(`${DISCORD}/send`, { method: 'POST', payload: body, silent: true });
+export const sendToDiscordDm = (body: { kind: WrappedDiscordKind; guildId: string; confirmPublic?: boolean }) =>
+  apiRequest<{ ok: true }>(`${DISCORD}/dm`, { method: 'POST', payload: body, silent: true });
+export const startDiscordWebhook = (query: { kind: WrappedDiscordKind; guildId: string; message?: string; confirmPublic?: boolean }) => {
+  const params = new URLSearchParams({ kind: query.kind, guildId: query.guildId });
+  if (query.message) params.set('message', query.message);
+  if (query.confirmPublic) params.set('confirmPublic', '1');
+  return apiRequest<{ url: string }>(`${DISCORD}/webhook/start?${params}`, { silent: true });
+};
 
 export const fetchGlobalWrapped = () => apiRequest<WrappedGlobalReadResponse>(`${USER}/global`, { silent: true });
 
