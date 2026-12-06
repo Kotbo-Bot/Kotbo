@@ -14,6 +14,21 @@ import {
 const KEY_SHARE = 'wrapped.share';
 const KEY_PUBLIC = 'wrapped.publicServer';
 const KEY_LOCK = 'wrapped.lock';
+const KEY_ANNOUNCE = 'wrapped.announce';
+const KEY_REACTIONS = 'wrapped.reactions';
+const KEY_LOG = 'wrapped.announceLog';
+
+type Reactions = { counts: Record<string, Record<string, number>>; mine: Record<string, string[]> };
+type LogEntry = { guildId: string | null; status: string; attempts: number; reason: string | null; channelId: string | null; messageId: string | null; at: string };
+const announce = () => demoDb.get(KEY_ANNOUNCE, () => ({ enabled: true, channelId: null as string | null }));
+const reactions = () => demoDb.get<Reactions>(KEY_REACTIONS, () => ({
+  counts: { activity: { '🔥': 14, '😍': 3 }, recordDay: { '😮': 9, '🔥': 5 }, end: { '❤️': 21 } },
+  mine: {},
+}));
+const announceLog = () => demoDb.get<LogEntry[]>(KEY_LOG, () => [
+  { guildId: DEMO_GUILD_ID, status: 'SENT', attempts: 1, reason: null, channelId: '900000000000000001', messageId: '910000000000000001', at: '2026-12-25T09:00:12.000Z' },
+  { guildId: DEMO_SMALL_GUILD_ID, status: 'SKIPPED', attempts: 0, reason: 'Parcours petit serveur', channelId: null, messageId: null, at: '2026-12-25T09:00:14.000Z' },
+]);
 
 const publication = () => ({ publicFrom: '2026-12-25T00:00:00.000Z', open: true, overridden: demoDb.get<boolean | null>(KEY_LOCK, () => null) === true });
 const share = () => demoDb.get<WrappedShareState>(KEY_SHARE, () => ({ shared: false, token: null, sharedAt: null }));
@@ -31,6 +46,24 @@ function snapshotOf(kind: WrappedKind, guildId: string | null, userId: string | 
 export function registerWrappedRoutes(): void {
   const user = '/api/user/wrapped';
   route('GET', `${user}/guilds/:guildId/me`, ({ params }) => ({ snapshot: memberSnapshot(params.guildId, DEMO_USER_ID), publication: publication(), viewer: 'owner', share: share() }));
+  route('GET', `${user}/guilds/:guildId/status`, ({ params }) => ({
+    available: true, open: true, publicFrom: '2026-12-25T00:00:00.000Z', hasMemberSnapshot: true,
+    route: params.guildId === DEMO_SMALL_GUILD_ID ? 'small' : 'full', announce: announce(),
+  }));
+  route('GET', `${user}/guilds/:guildId/announce`, () => ({ settings: announce(), announced: false }));
+  route('PUT', `${user}/guilds/:guildId/announce`, ({ body }) => ({ settings: demoDb.set(KEY_ANNOUNCE, { ...announce(), ...(body ?? {}) }) }));
+  route('GET', `${user}/guilds/:guildId/reactions`, () => reactions());
+  const react = (add: boolean) => ({ body }: { body: Record<string, unknown> | null }) => {
+    const { slideId, emoji } = (body ?? {}) as { slideId: string; emoji: string };
+    const state = reactions();
+    const counts = { ...state.counts, [slideId]: { ...(state.counts[slideId] ?? {}) } };
+    const mine = new Set(state.mine[slideId] ?? []);
+    if (add && !mine.has(emoji)) { mine.add(emoji); counts[slideId][emoji] = (counts[slideId][emoji] ?? 0) + 1; }
+    if (!add && mine.delete(emoji)) counts[slideId][emoji] = Math.max(0, (counts[slideId][emoji] ?? 1) - 1);
+    return demoDb.set(KEY_REACTIONS, { counts, mine: { ...state.mine, [slideId]: [...mine] } });
+  };
+  route('PUT', `${user}/guilds/:guildId/reactions`, react(true));
+  route('DELETE', `${user}/guilds/:guildId/reactions`, react(false));
   route('GET', `${user}/global`, () => ({ snapshot: globalSnapshot(DEMO_USER_ID), publication: publication(), viewer: 'owner' }));
   route('GET', `${user}/guilds/:guildId/server`, ({ params }) => ({
     snapshot: serverSnapshot(params.guildId), publication: publication(), viewer: 'admin',
@@ -77,4 +110,24 @@ export function registerWrappedRoutes(): void {
   });
   route('PUT', `${admin}/lock/:guildId`, ({ body }) => ({ guildOverride: demoDb.set<boolean | null>(KEY_LOCK, body?.open ?? null) }));
   route('DELETE', `${admin}/guilds/:guildId`, () => ({ deleted: 4 }));
+
+  const hook = '/api/admin/wrapped-announce';
+  route('GET', `${hook}/status`, () => {
+    const entries = announceLog();
+    const counts: Record<string, number> = {};
+    for (const e of entries) counts[e.status] = (counts[e.status] ?? 0) + 1;
+    return { announceAt: '2026-12-25T09:00:00.000Z', windowOpen: false, counts, entries };
+  });
+  route('POST', `${hook}/test`, ({ body }) => ({ outcome: { guildId: body?.guildId, status: 'SENT', channelId: body?.channelId, messageId: '910000000000000009' } }));
+  route('POST', `${hook}/send`, ({ body }) => {
+    const entry: LogEntry = { guildId: String(body?.guildId), status: 'SENT', attempts: 1, reason: null, channelId: '900000000000000001', messageId: '910000000000000010', at: new Date(NOW).toISOString() };
+    demoDb.set(KEY_LOG, [entry, ...announceLog().filter((e) => e.guildId !== entry.guildId)]);
+    return { outcome: { guildId: entry.guildId, status: 'SENT', channelId: entry.channelId, messageId: entry.messageId } };
+  });
+  route('POST', `${hook}/run`, () => ({ summary: { due: false, processed: 0, sent: 0, failed: 0, skipped: 0, remaining: 2 } }));
+  route('DELETE', `${hook}/guilds/:guildId`, ({ params }) => {
+    const before = announceLog();
+    demoDb.set(KEY_LOG, before.filter((e) => e.guildId !== params.guildId));
+    return { deleted: before.length - announceLog().length };
+  });
 }

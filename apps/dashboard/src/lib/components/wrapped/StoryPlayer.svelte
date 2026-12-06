@@ -36,6 +36,7 @@
     paused: externalPause = false,
     sharing = true,
     slide,
+    overlay,
     onfinish,
     onclose,
     onshare,
@@ -50,6 +51,8 @@
     paused?: boolean;
     sharing?: boolean;
     slide: SlideSnippet;
+    /** Posé par-dessus chaque slide, dans ses couleurs (la barre de réactions). */
+    overlay?: SlideSnippet;
     onfinish: () => void;
     onclose: () => void;
     onshare?: (index: number) => void;
@@ -232,6 +235,7 @@
       {#each layers as layer (layer.uid)}
         <div class="sc a-{layer.item.accent}" class:up={layer.item.up} class:cine={layer.item.cine} class:on={layer.on} class:out={layer.out} aria-hidden={layer.out}>
           {@render slide({ item: layer.item, index: layer.index, unlock })}
+          {#if overlay}{@render overlay({ item: layer.item, index: layer.index, unlock })}{/if}
         </div>
       {/each}
     </div>
