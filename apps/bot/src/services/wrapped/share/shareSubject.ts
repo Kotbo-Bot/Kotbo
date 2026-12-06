@@ -158,6 +158,7 @@ function serverSlideImage(slide: ServerSlide): ShareSlideImage | null {
     case 'markdown':
       return { id: slide.id, kicker: kicker('Mise en forme'), big: `${formatNumber(slide.data.percent)} %`, label: 'de messages mis en forme', lines: [] };
     case 'climate':
+      if (slide.data.pulseAverage === null) return null;
       return { id: slide.id, kicker: kicker('Climat'), big: formatNumber(slide.data.pulseAverage), label: 'Pulse moyen', lines: [] };
     case 'staffSummary':
       return { id: slide.id, kicker: kicker('Équipe'), big: formatNumber(slide.data.ticketsResolved), label: 'tickets résolus', lines: [`${formatNumber(slide.data.staffCount)} membres du staff`] };
