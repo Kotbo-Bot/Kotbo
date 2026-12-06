@@ -5692,6 +5692,10 @@
   "wrapped_announce_button": "Voir le Wrapped",
   "wrapped_announce_test": "Message de test envoyé depuis la console admin : il ne compte pas comme l'annonce officielle.",
   "wrapped_announce_alt": "Wrapped 2026 de {guild}",
+  "wrapped_share_discord_member": "🎁 **{name}** partage son Kotbo Wrapped 2026 !",
+  "wrapped_share_discord_server": "🎁 Le Kotbo Wrapped 2026 de **{guild}** !",
+  "wrapped_share_discord_by": "-# Envoyé par {user} via Kotbo",
+  "wrapped_share_discord_dm": "Voici ton lien Kotbo Wrapped 2026. Garde-le ou partage-le où tu veux.",
   "wrapped_announce_notif_title": "Le Wrapped 2026 est annoncé",
   "wrapped_announce_notif_message": "Kotbo a annoncé le Wrapped de {guild} dans #{channel}. Tu peux le désactiver dans les réglages du Wrapped."
 }
