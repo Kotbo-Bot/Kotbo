@@ -47,6 +47,7 @@ import { registerProgressionRoutes } from './progression';
 import { registerClanRoutes } from './clans';
 import { registerRpgRoutes } from './rpg';
 import { registerOnboardingRoutes } from './onboarding';
+import { registerWrappedRoutes } from './wrapped';
 
 export function registerDemoRoutes(): void {
   // Avant les routes Analytics historiques : la première route qui correspond gagne.
@@ -93,4 +94,5 @@ export function registerDemoRoutes(): void {
   registerModulesRoutes();
   registerPulseRoutes();
   registerOnboardingRoutes();
+  registerWrappedRoutes();
 }
