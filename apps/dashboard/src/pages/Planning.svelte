@@ -3228,11 +3228,11 @@
               <Button size="sm" variant="secondary" onclick={() => goDate(new Date())}>{m.cal_today()}</Button>
             {/if}
           {/if}
-          <div class="ml-auto flex flex-wrap items-center gap-2">
+          <div class="ml-auto flex shrink-0 items-center gap-2">
             <SlidingTabs label={m.planning_view_aria()} options={layoutOptions} value={layout} onchange={setLayout} />
-            <Button size="sm" variant="secondary" icon="eye" aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}>{m.planning_display()}</Button>
-            <Button size="sm" variant="secondary" icon="share" onclick={() => (shareOpen = true)}>{m.planning_share()}</Button>
-            <div class="pl-search">
+            <Button size="sm" variant="secondary" icon="eye" aria-label={m.planning_display()} title={m.planning_display()} aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}><span class="pl-lbl">{m.planning_display()}</span></Button>
+            <Button size="sm" variant="secondary" icon="share" aria-label={m.planning_share()} title={m.planning_share()} onclick={() => (shareOpen = true)}><span class="pl-lbl">{m.planning_share()}</span></Button>
+            <div class="pl-search" class:pl-search--has={!!searchQuery}>
               <Papicon icon="search" size={14} class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
               <input type="search" class="input pl-8 py-1.5 text-body-sm rounded-full" bind:value={searchQuery} placeholder={m.planning_search_ph()} aria-label={m.planning_search_ph()} onkeydown={(e) => e.key === "Escape" && (searchQuery = "")} />
             </div>
@@ -3242,7 +3242,7 @@
               <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
             {/if}
             <div class="pl-split">
-              <Button size="sm" variant="primary" icon="plus" onclick={() => openFullCreate()}>{m.planning_new_event()}</Button>
+              <Button size="sm" variant="primary" icon="plus" aria-label={m.planning_new_event()} title={m.planning_new_event()} onclick={() => openFullCreate()}><span class="pl-lbl">{m.planning_new_event()}</span></Button>
               <Menu items={newEventMenu} label={m.planning_new_type_menu()} icon="chevron-down" />
             </div>
           </div>
@@ -4805,14 +4805,55 @@
       display: none;
     }
   }
+  /* Une seule ligne : sous 1280px (menu lateral compris) les libelles disparaissent et la recherche devient un bouton. */
   .pl-ribbon {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--color-outline-variant);
     background: var(--surface-card);
+  }
+  .pl-ribbon > :global(*) {
+    flex-shrink: 0;
+  }
+  @media (max-width: 1280px) {
+    .pl-lbl {
+      display: none;
+    }
+    .pl-search {
+      width: 2rem;
+    }
+    .pl-search > :global(:first-child) {
+      left: 0.5625rem;
+    }
+    .pl-search input {
+      padding: 0;
+      color: transparent;
+      cursor: pointer;
+    }
+    .pl-search input::placeholder {
+      color: transparent;
+    }
+    /* Deploie vers la gauche sans decaler le reste de la ligne. */
+    .pl-search:focus-within,
+    .pl-search--has {
+      width: 13rem;
+      margin-left: -11rem;
+      z-index: 5;
+    }
+    .pl-search:focus-within input,
+    .pl-search--has input {
+      padding-left: 2rem;
+      padding-right: 0.75rem;
+      color: inherit;
+      cursor: text;
+    }
+    .pl-search:focus-within input::placeholder,
+    .pl-search--has input::placeholder {
+      color: var(--color-on-surface-variant);
+    }
   }
   /* Bouton scinde en pilule : l'action par defaut, puis la fleche des autres types. */
   .pl-split {
