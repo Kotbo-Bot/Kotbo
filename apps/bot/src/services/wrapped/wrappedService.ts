@@ -218,12 +218,14 @@ export async function setLockOverride(guildId: string, lockOverride: boolean | n
 /** Tous les snapshots d'un serveur (les globaux des membres ne sont pas touchés). */
 export async function purgeGuildWrapped(guildId: string): Promise<number> {
   const { count } = await db().deleteMany({ where: { guildId, year: WRAPPED_YEAR } });
+  await prisma.wrappedSlideReaction.deleteMany({ where: { guildId } });
   return count;
 }
 
-/** Les snapshots d'un membre (suppression de ses données) : par serveur et global. */
+/** Les snapshots et réactions d'un membre (suppression de ses données) : par serveur et global. */
 export async function purgeUserWrapped(userId: string): Promise<number> {
   const { count } = await db().deleteMany({ where: { userId } });
+  await prisma.wrappedSlideReaction.deleteMany({ where: { userId } });
   return count;
 }
 
