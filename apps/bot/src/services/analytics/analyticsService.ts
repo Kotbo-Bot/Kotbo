@@ -166,6 +166,19 @@ const voicePairBuffer = counterBuffer({
   timestamps: false,
 });
 
+const messageReactionBuffer = counterBuffer({
+  label: 'MessageReactionDailyStats',
+  table: 'message_reaction_daily_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+    { name: 'channelId', type: 'text' },
+    { name: 'messageId', type: 'text' },
+  ],
+  counterColumns: ['reactionsCount'],
+  timestamps: false,
+});
+
 // ============================================================================
 // FLUSH PROCESSORS
 // ============================================================================
@@ -337,6 +350,7 @@ async function runAnalyticsFlush(): Promise<void> {
   await memberHourlyBuffer.flush();
   await memberGainBuffer.flush();
   await voicePairBuffer.flush();
+  await messageReactionBuffer.flush();
 }
 
 export async function flushAllAnalyticsStats(): Promise<void> {
@@ -498,6 +512,12 @@ export const trackReaction = async (guildId: string, userId: string) => {
   queueGuildDaily(guildId, dateKey, { reactionsCount: 1 });
   queueGuildHourly(guildId, dateKey, hour, { reactionsCount: 1 });
   queueMemberDaily(guildId, userId, dateKey, { reactionsCount: 1 });
+};
+
+/** Réactions reçues par un message, retraits compris : seuls ses identifiants sont gardés. */
+export const trackMessageReaction = async (guildId: string, channelId: string, messageId: string, delta: 1 | -1) => {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
+  messageReactionBuffer.add([guildId, getDateKey(), channelId, messageId], { reactionsCount: delta });
 };
 
 /**

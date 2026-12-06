@@ -246,6 +246,7 @@ export function registerEventBusBridge(client: Client): void {
       channelId: reaction.message.channelId,
       userId: user.id,
       messageId: reaction.message.id,
+      messageAuthorIsBot: reaction.message.author?.bot ?? false,
       emoji: reaction.emoji.name ?? reaction.emoji.id ?? '?',
       timestamp: Date.now(),
     });
@@ -261,6 +262,7 @@ export function registerEventBusBridge(client: Client): void {
       channelId: reaction.message.channelId,
       userId: user.id,
       messageId: reaction.message.id,
+      messageAuthorIsBot: reaction.message.author?.bot ?? false,
       emoji: reaction.emoji.name ?? reaction.emoji.id ?? '?',
       timestamp: Date.now(),
     });

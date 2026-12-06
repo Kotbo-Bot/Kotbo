@@ -13,6 +13,7 @@ import {
   trackMemberJoin,
   trackMemberLeave,
   trackReaction,
+  trackMessageReaction,
   trackThreadCreation,
   trackReply,
 } from '../services/analytics/analyticsService.js';
@@ -127,6 +128,15 @@ export function registerAnalyticsBusSubscribers(): void {
     await trackReaction(payload.guildId, payload.userId);
     // Ghost Analyzer : réagir sans écrire est le signal typique du spectateur
     trackGhostSignal(payload.guildId, payload.userId, 'reaction');
+    if (!payload.messageAuthorIsBot) {
+      await trackMessageReaction(payload.guildId, payload.channelId, payload.messageId, 1);
+    }
+  }, MODULE_NAME);
+
+  subscribeForModule('analytics', 'reaction:remove', async (payload) => {
+    if (!payload.messageAuthorIsBot) {
+      await trackMessageReaction(payload.guildId, payload.channelId, payload.messageId, -1);
+    }
   }, MODULE_NAME);
 
   // ── Threads ───────────────────────────────────────────────────
