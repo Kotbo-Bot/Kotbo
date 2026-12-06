@@ -36,6 +36,7 @@ export type BackgroundJobName =
   | 'staff-night-report'
   | 'analytics-reports'
   | 'pulse-snapshot'
+  | 'wrapped-nightly'
   | 'widget-refresh'
   | 'season-check'
   | 'clan-season-check'

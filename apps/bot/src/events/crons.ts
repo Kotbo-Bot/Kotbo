@@ -319,6 +319,11 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runPulseForAllGuilds } = await import('../services/analytics/pulseService.js');
       await runPulseForAllGuilds(client);
     },
+    'wrapped-nightly': async () => {
+      logger.debug('Cron', 'Recalcul nocturne du Wrapped...');
+      const { runWrappedNightly } = await import('../services/wrapped/wrappedService.js');
+      await runWrappedNightly(client);
+    },
     'season-check': async () => {
       logger.debug('Cron', 'Vérification des saisons de leveling...');
       const { checkAndProgressSeasons } = await import('../services/progression/seasonService.js');
@@ -1235,6 +1240,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('pulse-snapshot', async () => {
       const { runPulseForAllGuilds } = await import('../services/analytics/pulseService.js');
       await runPulseForAllGuilds(client);
+    });
+  }, { timezone: 'Europe/Paris' });
+
+  // Wrapped 2026 : recalcul nocturne des snapshots, après le Pulse ; figé après WRAPPED_FREEZE_AFTER.
+  cron.schedule('30 3 * * *', async () => {
+    await runCronJob('wrapped-nightly', async () => {
+      const { runWrappedNightly } = await import('../services/wrapped/wrappedService.js');
+      await runWrappedNightly(client);
     });
   }, { timezone: 'Europe/Paris' });
 

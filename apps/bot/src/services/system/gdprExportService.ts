@@ -127,6 +127,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'memberGainDailyStat', label: 'Gains, fabrications et réactions reçues par jour', model: 'memberGainDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberRoleGain', label: 'Rôles reçus', model: 'memberRoleGain', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'staff', key: 'staffGradeChange', label: 'Changements de grade', model: 'staffGradeChange', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'wrappedSnapshot', label: 'Bilans Wrapped', model: 'wrappedSnapshot', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'wrappedBaseline', label: 'XP et solde de référence', model: 'wrappedBaseline', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'voiceCoPresenceDailyStat', label: 'Temps de vocal partagé', model: 'voiceCoPresenceDailyStat', where: ({ discordId }) => ({ OR: [{ userIdA: discordId }, { userIdB: discordId }] }), project: projectVoiceCoPresence },
   { category: 'identity', key: 'boostEvent', label: 'Boosts du serveur', model: 'boostEvent', where: ({ discordId }) => ({ userId: discordId }) },
