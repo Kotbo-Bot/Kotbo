@@ -1,13 +1,14 @@
 <script lang="ts">
-  /** Récap final : grille bento des chiffres de l'année, puis les crédits de la musique. */
+  /** Récap final : grille bento des chiffres de l'année, puis un bouton qui ouvre les crédits de la musique (attribution CC BY). */
   import type { RecapTile } from '../../wrapped/recap';
   import type { StoryRoute } from '../../wrapped/stories';
-  import { creditsOf, MOOD_LABEL } from '../../wrapped/music';
   import { m } from '../../i18n';
   import UserDisplay from '../UserDisplay.svelte';
+  import { Button } from '../ui';
+  import CreditsModal from './CreditsModal.svelte';
 
   const { tiles, route }: { tiles: RecapTile[]; route: StoryRoute } = $props();
-  const credits = $derived(creditsOf(route));
+  let open = $state(false);
 </script>
 
 <div class="wr-recap-tiles">
@@ -41,26 +42,8 @@
   {/each}
 </div>
 
-<section class="list-group mt-6" aria-label={m.wr_credits_title()}>
-  <h2 class="list-group__title">{m.wr_credits_title()}</h2>
-  {#if credits.length}
-    <div class="section-card-flush list-rows">
-      {#each credits as { slug, mood, track } (slug)}
-        <div class="list-row">
-          <span>
-            <span class="list-row__label">« {track.title} »</span>
-            <span class="list-row__desc">
-              {track.artist}{track.album === 'incompetech.com' ? '' : `, ${track.album}`} ·
-              <a href={track.licenseUrl} target="_blank" rel="noopener noreferrer" class="underline">{track.license}</a> ·
-              <a href={track.sourceUrl} target="_blank" rel="noopener noreferrer" class="underline">{m.wr_credits_source()}</a>
-            </span>
-          </span>
-          <span class="list-row__control" style="font-weight:500;color:var(--on-surface-variant)">{MOOD_LABEL[mood]}</span>
-        </div>
-      {/each}
-    </div>
-    <p class="list-group__footer">{m.wr_credits_desc()}</p>
-  {:else}
-    <p class="list-group__footer">{m.wr_credits_none()}</p>
-  {/if}
-</section>
+<div class="mt-4 flex justify-center">
+  <Button variant="ghost" size="sm" onclick={() => (open = true)}>{m.wr_credits_open()}</Button>
+</div>
+
+<CreditsModal bind:open {route} />

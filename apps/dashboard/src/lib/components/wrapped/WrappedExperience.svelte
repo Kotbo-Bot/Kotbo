@@ -27,10 +27,15 @@
   import StaffSlide from './slides/StaffSlide.svelte';
   import TrailerSlide from './slides/TrailerSlide.svelte';
   import SmallSlide from './slides/SmallSlide.svelte';
+  import ReactionBar from './ReactionBar.svelte';
+  import CreditsModal from './CreditsModal.svelte';
+  import { WrappedReactions } from '../../stores/wrappedReactions.svelte';
   import type { SlideEnv } from './slides/types';
   import { globalStory, memberStory, serverStory, staffStory, trailerStory, type StoryItem, type StoryRoute } from '../../wrapped/stories';
   import { globalRecap, memberRecap, serverRecap, staffRecap, trailerRecap, type RecapTile } from '../../wrapped/recap';
   import { downloadBlob, readSlideText, renderCard } from '../../wrapped/shareImage';
+  import { fetchShareImage, shareImageUrl, shareSlideIndex, shareSource, type ShareKind } from '../../wrapped/shareImages';
+  import { API_BASE_URL } from '../../api/client';
   import { archetypeArt } from '../../wrapped/archetypeArt';
   import { archetypeLabel } from '../../wrapped/labels';
   import { WRAPPED_YEAR } from '@kotbo/contracts';
@@ -45,6 +50,7 @@
     visibility = $bindable(null),
     canManageVisibility = false,
     canShare = true,
+    startAt = 'story',
     loadGlobal = null,
     onexit,
   }: {
@@ -57,6 +63,8 @@
     visibility?: { publicEnabled: boolean } | null;
     canManageVisibility?: boolean;
     canShare?: boolean;
+    /** `recap` : ouvre directement le récap et la feuille de partage (depuis l'accueil). */
+    startAt?: 'story' | 'recap';
     /** Charge le Wrapped global (bonus après le Wrapped membre). */
     loadGlobal?: (() => Promise<WrappedGlobalSnapshot>) | null;
     onexit: () => void;
@@ -68,9 +76,10 @@
   const activeSnapshot = $derived(override ? override.snapshot : snapshot);
   const detour = $derived(override !== null);
 
-  let phase = $state<'story' | 'recap'>('story');
+  let phase = $state<'story' | 'recap'>(startAt === 'recap' ? 'recap' : 'story');
+  let creditsOpen = $state(false);
   let run = $state(0);
-  let shareOpen = $state(false);
+  let shareOpen = $state(startAt === 'recap' && canShare);
   let shareFromSlide = $state<number | null>(null);
   let compareOpen = $state(false);
   let player = $state<{ finishAudio: () => void }>();
@@ -84,6 +93,13 @@
     if (activeKind === 'server') return serverStory(s as WrappedServerSnapshot);
     if (activeKind === 'global') return globalStory(s as WrappedGlobalSnapshot);
     return staffStory(s as WrappedStaffSnapshot, viewerId);
+  });
+
+  // Réactions : seulement sur le Wrapped serveur d'un membre connecté (ni page publique, ni aperçu admin).
+  const reactions = new WrappedReactions();
+  const reactable = $derived(activeKind === 'server' && Boolean(guildId) && canShare && !isPublic && !detour && story.route !== 'small');
+  $effect(() => {
+    void reactions.load(reactable ? guildId : null);
   });
 
   const guildInfo = $derived(activeSnapshot && 'guild' in activeSnapshot ? activeSnapshot.guild : null);
@@ -100,7 +116,7 @@
   const tiles = $derived.by((): RecapTile[] => {
     const s = activeSnapshot;
     if (activeKind === 'trailer' || !s) return trailerRecap(locale);
-    if (activeKind === 'member') return memberRecap(s as WrappedMemberSnapshot, locale);
+    if (activeKind === 'member') return memberRecap(s as WrappedMemberSnapshot, locale, isPublic);
     if (activeKind === 'server') return serverRecap(s as WrappedServerSnapshot, locale);
     if (activeKind === 'global') return globalRecap(s as WrappedGlobalSnapshot, locale);
     return staffRecap(s as WrappedStaffSnapshot, viewerId, locale);
@@ -161,15 +177,33 @@
   }
 
   // ---- images à partager ----
+  // Le serveur dessine les images (route publique) quand le lien est public ; sinon, ou si la route échoue, le canvas.
   const accentOf = (i: number | null) => (i === null ? 'violet' : story.items[i]?.accent ?? 'violet');
+  const source = $derived(detour ? null : shareSource(activeKind as ShareKind, guildId, share, visibility));
+
+  async function fromServer(file: number | 'recap'): Promise<Blob | null> {
+    if (!source) return null;
+    try {
+      return await fetchShareImage(shareImageUrl(source, file, API_BASE_URL));
+    } catch {
+      return null;
+    }
+  }
+
   async function slideImage() {
     const index = shareFromSlide ?? 0;
+    const item = story.items[index];
+    const n = item ? shareSlideIndex(activeKind as ShareKind, activeSnapshot, item.id) : null;
+    const remote = n === null ? null : await fromServer(n);
+    if (remote) { downloadBlob(remote, `wrapped-${WRAPPED_YEAR}-${index + 1}.png`); return; }
     const scene = document.querySelector('.wr-scene .sc:not(.out)');
     const text = readSlideText(scene);
-    const blob = await renderCard({ accent: accentOf(index), dark: themeStore.mode === 'dark' || story.items[index]?.cine === true, kicker: who, ...text, footer: 'Kotbo Wrapped 2026' });
+    const blob = await renderCard({ accent: accentOf(index), dark: themeStore.mode === 'dark' || item?.cine === true, kicker: who, ...text, footer: 'Kotbo Wrapped 2026' });
     downloadBlob(blob, `wrapped-${WRAPPED_YEAR}-${index + 1}.png`);
   }
   async function cardImage() {
+    const remote = await fromServer('recap');
+    if (remote) { downloadBlob(remote, `wrapped-${WRAPPED_YEAR}-recap.png`); return; }
     const s = activeSnapshot;
     const arch = s && 'archetype' in s ? s.archetype : null;
     const lines = tiles.filter((t) => t.value).slice(0, 8).map((t): [string, string] => [t.label, t.value as string]);
@@ -192,7 +226,8 @@
       route={story.route}
       {who}
       {sharing}
-      paused={shareOpen || compareOpen}
+      paused={shareOpen || compareOpen || creditsOpen}
+      oncredits={() => (creditsOpen = true)}
       onclose={close}
       onfinish={() => (isSmall ? onexit() : finish())}
       onshare={(index) => { shareFromSlide = index; shareOpen = true; }}
@@ -213,10 +248,13 @@
           <TrailerSlide {item} env={e} />
         {/if}
       {/snippet}
+      {#snippet overlay({ item })}
+        {#if reactable && reactions.available}<ReactionBar {reactions} slideId={item.id} />{/if}
+      {/snippet}
     </StoryPlayer>
   {/key}
 {:else}
-  <div class="mx-auto w-full max-w-[1180px] space-y-5">
+  <div class="mx-auto w-full max-w-[1180px] 2xl:max-w-[1500px] space-y-5">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h2 class="text-3xl font-extrabold tracking-tight text-on-surface">{recapTitle}</h2>
@@ -231,9 +269,11 @@
       </div>
     </div>
     <WrappedRecap {tiles} route={story.route} />
+    {#if reactable && reactions.available}<ReactionBar {reactions} slideId="recap" inline />{/if}
   </div>
 {/if}
 
+<CreditsModal bind:open={creditsOpen} route={story.route} />
 <ShareSheet
   bind:open={shareOpen}
   kind={activeKind}

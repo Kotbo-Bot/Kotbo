@@ -44,6 +44,8 @@
         guildId={guild.id}
         isPublic
         canShare={false}
+        share={mode === 'share' ? { shared: true, token: id, sharedAt: null } : null}
+        visibility={mode === 'server' ? { publicEnabled: true } : null}
         onexit={() => (playing = false)}
       />
     {:else}

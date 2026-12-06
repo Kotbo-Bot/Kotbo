@@ -1,7 +1,8 @@
 /**
- * Images à partager (PNG 1080×1920) dessinées au canvas : aucune dépendance (`html-to-image` n'est pas dans le
- * dépôt). Le rendu est une carte typographique fidèle aux couleurs de la slide, pas une capture pixel à pixel :
- * une capture exacte (illustrations, graphiques) passera par une route serveur plus tard.
+ * Repli de dessin pour les images à partager (PNG 1080×1920) : canvas, sans dépendance. Le rendu normal vient des
+ * routes serveur `/api/og/wrapped/...` (voir `shareImages.ts`) ; on ne dessine ici que si le lien n'est pas public,
+ * si la slide n'a pas d'image serveur ou si la route répond une erreur. Carte typographique aux couleurs de la slide,
+ * pas une capture pixel à pixel.
  */
 import type { StoryAccent } from './stories';
 
@@ -146,6 +147,12 @@ export async function renderCard(spec: CardSpec): Promise<Blob> {
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
+  // Sans attribut `download` (anciens navigateurs mobiles), on ouvre l'image : appui long pour l'enregistrer.
+  if (!('download' in HTMLAnchorElement.prototype)) {
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return;
+  }
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
