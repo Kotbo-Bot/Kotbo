@@ -21811,5 +21811,12 @@
   "wr_admin_lock_reset": "Verrou remis par défaut.",
   "wr_admin_lock_open": "Verrou ouvert pour ce serveur.",
   "wr_admin_lock_closed": "Verrou fermé pour ce serveur.",
-  "wr_admin_purged": "{n} snapshot(s) supprimé(s)."
+  "wr_admin_purged": "{n} snapshot(s) supprimé(s).",
+  "wr_share_layout": "Aperçu du lien",
+  "wr_share_layout_poster": "Affiche",
+  "wr_share_layout_mosaic": "Mosaïque",
+  "wr_share_layout_poster_desc": "Une grande affiche dans l’aperçu Discord.",
+  "wr_share_layout_mosaic_desc": "Quatre cartes dans l’aperçu Discord.",
+  "wr_unavailable_title": "Pas de Wrapped sur ce serveur.",
+  "wr_unavailable_desc": "Les statistiques doivent être activées sur le serveur pour que Kotbo ait quelque chose à raconter."
 }

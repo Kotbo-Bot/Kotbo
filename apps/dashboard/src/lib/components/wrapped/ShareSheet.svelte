@@ -1,14 +1,15 @@
 <script lang="ts">
   /**
-   * Feuille de partage : interrupteur « public » (lien révocable), copie du lien, images 1080×1920.
-   * L'export vidéo est annoncé « bientôt ».
+   * Feuille de partage : interrupteur « public » (lien révocable), copie du lien (affiche ou mosaïque pour le
+   * Wrapped serveur), images 1080×1920. L'export vidéo est annoncé « bientôt ».
    */
   import type { WrappedShareState } from '@kotbo/contracts';
-  import { Button, ListGroup, ListRow, Modal, ToggleSwitch } from '../ui';
+  import { Button, ListGroup, ListRow, Modal, Segmented, ToggleSwitch } from '../ui';
   import { m } from '../../i18n';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { toast } from '../../stores/toast.svelte';
   import { revokeMyShare, setServerVisibility, shareMyWrapped, shareUrl } from '../../api/wrapped';
+  import { sharePageUrl } from '../../wrapped/shareImages';
 
   let {
     open = $bindable(false),
@@ -40,11 +41,14 @@
   } = $props();
 
   let busy = $state(false);
+  /** Quelle action tourne, pour n'afficher le chargement que sur son bouton. */
+  let pending = $state<'slide' | 'card' | null>(null);
+  let layout = $state<'poster' | 'mosaic'>('poster');
 
   const isPublic = $derived(kind === 'server' ? Boolean(visibility?.publicEnabled) : Boolean(share?.shared));
   const link = $derived(
     kind === 'server'
-      ? (guildId ? `${window.location.origin}/w/s/${guildId}` : '')
+      ? (guildId ? sharePageUrl(window.location.origin, { type: 'server', guildId }, layout) : '')
       : share?.token ? shareUrl(share.token) : '',
   );
   const showToggle = $derived(canShare && ((kind === 'member' && guildId) || (kind === 'server' && canManageVisibility)));
@@ -78,9 +82,10 @@
     }
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run(key: 'slide' | 'card', action: () => Promise<void>) {
     busy = true;
-    try { await action(); } catch { toast.error(m.wr_share_image_error()); } finally { busy = false; }
+    pending = key;
+    try { await action(); } catch { toast.error(m.wr_share_image_error()); } finally { busy = false; pending = null; }
   }
 </script>
 
@@ -93,12 +98,22 @@
     {/if}
     {#if fromSlide}
       <ListRow label={m.wr_share_slide_image()} description={m.wr_share_slide_image_desc()}>
-        <Button size="sm" icon="download" disabled={busy} onclick={() => run(onslideimage)}>{m.wr_share_download()}</Button>
+        <Button size="sm" icon="download" loading={pending === 'slide'} disabled={busy} onclick={() => run('slide', onslideimage)}>{m.wr_share_download()}</Button>
       </ListRow>
     {/if}
     <ListRow label={m.wr_share_card()} description={m.wr_share_card_desc()}>
-      <Button size="sm" icon="download" disabled={busy} onclick={() => run(oncardimage)}>{m.wr_share_download()}</Button>
+      <Button size="sm" icon="download" loading={pending === 'card'} disabled={busy} onclick={() => run('card', oncardimage)}>{m.wr_share_download()}</Button>
     </ListRow>
+    {#if kind === 'server' && showToggle && isPublic && link}
+      <ListRow label={m.wr_share_layout()} description={layout === 'mosaic' ? m.wr_share_layout_mosaic_desc() : m.wr_share_layout_poster_desc()}>
+        <Segmented
+          label={m.wr_share_layout()}
+          options={[{ value: 'poster', label: m.wr_share_layout_poster() }, { value: 'mosaic', label: m.wr_share_layout_mosaic() }]}
+          value={layout}
+          onchange={(next) => (layout = next)}
+        />
+      </ListRow>
+    {/if}
     {#if showToggle}
       <ListRow label={m.wr_share_link()} description={m.wr_share_link_desc()}>
         <Button size="sm" icon="copy" disabled={!isPublic || !link} onclick={copy}>{m.wr_share_copy()}</Button>

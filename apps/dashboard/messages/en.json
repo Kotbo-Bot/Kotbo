@@ -21807,5 +21807,12 @@
   "wr_admin_lock_reset": "Lock reset to default.",
   "wr_admin_lock_open": "Lock opened for this server.",
   "wr_admin_lock_closed": "Lock closed for this server.",
-  "wr_admin_purged": "{n} snapshot(s) deleted."
+  "wr_admin_purged": "{n} snapshot(s) deleted.",
+  "wr_share_layout": "Link preview",
+  "wr_share_layout_poster": "Poster",
+  "wr_share_layout_mosaic": "Mosaic",
+  "wr_share_layout_poster_desc": "One large poster in the Discord preview.",
+  "wr_share_layout_mosaic_desc": "Four cards in the Discord preview.",
+  "wr_unavailable_title": "No Wrapped on this server.",
+  "wr_unavailable_desc": "Statistics must be enabled on the server for Kotbo to have something to tell."
 }

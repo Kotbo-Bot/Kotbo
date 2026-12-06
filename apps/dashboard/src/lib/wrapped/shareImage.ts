@@ -146,6 +146,12 @@ export async function renderCard(spec: CardSpec): Promise<Blob> {
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
+  // Sans attribut `download` (anciens navigateurs mobiles), on ouvre l'image : appui long pour l'enregistrer.
+  if (!('download' in HTMLAnchorElement.prototype)) {
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return;
+  }
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;

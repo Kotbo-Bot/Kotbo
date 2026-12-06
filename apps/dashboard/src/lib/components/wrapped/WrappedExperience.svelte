@@ -31,6 +31,8 @@
   import { globalStory, memberStory, serverStory, staffStory, trailerStory, type StoryItem, type StoryRoute } from '../../wrapped/stories';
   import { globalRecap, memberRecap, serverRecap, staffRecap, trailerRecap, type RecapTile } from '../../wrapped/recap';
   import { downloadBlob, readSlideText, renderCard } from '../../wrapped/shareImage';
+  import { fetchShareImage, shareImageUrl, shareSlideIndex, shareSource, type ShareKind } from '../../wrapped/shareImages';
+  import { API_BASE_URL } from '../../api/client';
   import { archetypeArt } from '../../wrapped/archetypeArt';
   import { archetypeLabel } from '../../wrapped/labels';
   import { WRAPPED_YEAR } from '@kotbo/contracts';
@@ -161,15 +163,33 @@
   }
 
   // ---- images à partager ----
+  // Le serveur dessine les images (route publique) quand le lien est public ; sinon, ou si la route échoue, le canvas.
   const accentOf = (i: number | null) => (i === null ? 'violet' : story.items[i]?.accent ?? 'violet');
+  const source = $derived(detour ? null : shareSource(activeKind as ShareKind, guildId, share, visibility));
+
+  async function fromServer(file: number | 'recap'): Promise<Blob | null> {
+    if (!source) return null;
+    try {
+      return await fetchShareImage(shareImageUrl(source, file, API_BASE_URL));
+    } catch {
+      return null;
+    }
+  }
+
   async function slideImage() {
     const index = shareFromSlide ?? 0;
+    const item = story.items[index];
+    const n = item ? shareSlideIndex(activeKind as ShareKind, activeSnapshot, item.id) : null;
+    const remote = n === null ? null : await fromServer(n);
+    if (remote) { downloadBlob(remote, `wrapped-${WRAPPED_YEAR}-${index + 1}.png`); return; }
     const scene = document.querySelector('.wr-scene .sc:not(.out)');
     const text = readSlideText(scene);
-    const blob = await renderCard({ accent: accentOf(index), dark: themeStore.mode === 'dark' || story.items[index]?.cine === true, kicker: who, ...text, footer: 'Kotbo Wrapped 2026' });
+    const blob = await renderCard({ accent: accentOf(index), dark: themeStore.mode === 'dark' || item?.cine === true, kicker: who, ...text, footer: 'Kotbo Wrapped 2026' });
     downloadBlob(blob, `wrapped-${WRAPPED_YEAR}-${index + 1}.png`);
   }
   async function cardImage() {
+    const remote = await fromServer('recap');
+    if (remote) { downloadBlob(remote, `wrapped-${WRAPPED_YEAR}-recap.png`); return; }
     const s = activeSnapshot;
     const arch = s && 'archetype' in s ? s.archetype : null;
     const lines = tiles.filter((t) => t.value).slice(0, 8).map((t): [string, string] => [t.label, t.value as string]);
