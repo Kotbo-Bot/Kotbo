@@ -3281,6 +3281,24 @@ export async function handleAdminRoutes(
 
   }
 
+  // ── RGPD : effacement des données Wrapped d'un membre ──
+  // DELETE /api/admin/gdpr/:userId/wrapped
+  if (parts[2] === 'gdpr' && parts[3] && parts[4] === 'wrapped' && parts.length === 5 && method === 'DELETE') {
+    const userId = parts[3];
+    if (!/^\d{5,25}$/.test(userId)) return reply(c, 400, { error: 'Identifiant Discord invalide.' });
+    try {
+      const { eraseMemberWrapped } = await import('../../services/wrapped/wrappedErasure.js');
+      const report = await eraseMemberWrapped(userId);
+      const total = Object.values(report).reduce((sum, n) => sum + n, 0);
+      logger.info('AdminAPI', `Données Wrapped de ${userId} effacées (${total} lignes) par ${user.userId}`);
+      await audit({ action: 'gdpr.delete_wrapped', targetType: 'user', targetId: userId, summary: `Données Wrapped effacées (${total} lignes)`, metadata: report });
+      return reply(c, 200, { deleted: report, total });
+    } catch (err) {
+      logger.error('AdminAPI', 'GDPR Wrapped erasure error:', err);
+      return fail(c, err, "Erreur lors de l'effacement des données Wrapped.", 'AdminAPI');
+    }
+  }
+
   // ── RGPD : export des données d'un utilisateur ──────────────────
   // GET /api/admin/gdpr/:userId/preview - résumé (catégories + décomptes)
   // GET /api/admin/gdpr/:userId/export  - archive ZIP complète

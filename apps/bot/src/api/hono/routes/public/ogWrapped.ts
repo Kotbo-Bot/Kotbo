@@ -5,7 +5,9 @@ import { checkRateLimit, getDashboardUrl } from '../../../shared.js';
 import { getAllInstances } from '../../../../utils/instanceResolver.js';
 import { logger } from '../../../../utils/logger.js';
 import { readPublicServer, readPublicShared } from '../../../../services/wrapped/wrappedReads.js';
-import { GENERIC_SUBJECT } from '../../../../services/wrapped/share/shareSubject.js';
+import { genericSubject } from '../../../../services/wrapped/share/shareSubject.js';
+import { DEFAULT_SHARE_LOCALE, parseShareLang, type ShareLocale } from '../../../../services/wrapped/share/shareText.js';
+import { resolveGuildLocale } from '../../../../utils/i18n.js';
 import {
   hasMosaic, renderGenericPoster, renderShareImage, slideCount, variantKey, type ShareVariant,
 } from '../../../../services/wrapped/share/shareRender.js';
@@ -41,6 +43,7 @@ const etagOf = (key: string) => `"wr${createHash('sha1').update(key).digest('bas
 const readersFor = (client: Client): ShareReaders => ({
   shared: (token) => readPublicShared(token),
   server: (guildId) => readPublicServer(client, guildId),
+  locale: async (guildId) => resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale),
 });
 
 const imageBaseOf = (target: ShareTarget) =>
@@ -58,14 +61,18 @@ export function createOgWrappedRouter(client: Client) {
   const limited = (c: Context) => !checkRateLimit(limiter, ipOf(c), LIMIT, WINDOW_MS);
   const tooMany = (c: Context) => c.json({ error: 'Trop de requêtes' }, 429);
 
+  /** `?lang=fr|en` ; toute autre valeur est ignorée. */
+  const langOf = (c: Context): ShareLocale | undefined => parseShareLang(c.req.query('lang'));
+
   async function serveImage(c: Context, target: ShareTarget, wanted: ShareVariant) {
     if (limited(c)) return tooMany(c);
-    let subject = await loadShareSubject(target, readers);
+    const lang = langOf(c);
+    let subject = await loadShareSubject(target, readers, lang);
     let variant = wanted;
     // Index hors bornes ou mosaïque indisponible : on retombe sur l'affiche, jamais sur une erreur parlante.
     if (variant.type === 'card' && !hasMosaic(subject)) variant = { type: 'poster' };
-    if (variant.type === 'slide' && variant.index !== 'recap' && variant.index >= slideCount(subject)) subject = GENERIC_SUBJECT;
-    if (variant.type === 'slide' && variant.index === 'recap' && slideCount(subject) === 0 && subject.figures.length === 0) subject = GENERIC_SUBJECT;
+    if (variant.type === 'slide' && variant.index !== 'recap' && variant.index >= slideCount(subject)) subject = genericSubject(lang ?? DEFAULT_SHARE_LOCALE);
+    if (variant.type === 'slide' && variant.index === 'recap' && slideCount(subject) === 0 && subject.figures.length === 0) subject = genericSubject(lang ?? DEFAULT_SHARE_LOCALE);
 
     const generic = subject.kind === 'generic';
     const etag = etagOf(variantKey(subject, generic && variant.type === 'card' ? { type: 'poster' } : variant));
@@ -80,7 +87,7 @@ export function createOgWrappedRouter(client: Client) {
     if (png) return c.body(new Uint8Array(png), 200, { ...headers, 'Content-Type': 'image/png' });
 
     // Repli : l'affiche générique, courte durée de vie, pour qu'un incident ne reste pas collé aux CDN.
-    const fallback = await renderGenericPoster();
+    const fallback = await renderGenericPoster(lang);
     if (!fallback) return c.json({ error: 'Rendu indisponible' }, 503);
     return c.body(new Uint8Array(fallback), 200, {
       'Cache-Control': 'public, max-age=60', 'Content-Type': 'image/png', 'Cross-Origin-Resource-Policy': 'cross-origin',
@@ -122,34 +129,35 @@ export function createOgWrappedRouter(client: Client) {
   });
 
   // ---- Page pour les robots -------------------------------------------------
-  async function pageInput(c: Context, target: ShareTarget, mosaic: boolean): Promise<SharePageInput> {
-    const subject = await loadShareSubject(target, readers);
+  async function pageInput(c: Context, target: ShareTarget, mosaic: boolean, lang?: ShareLocale): Promise<SharePageInput> {
+    const subject = await loadShareSubject(target, readers, lang);
     return {
       subject,
       canonicalUrl: `${resolveDashboardOrigin(c)}${canonicalPath(target)}`,
       apiOrigin: resolveApiOrigin(c),
       imageBase: imageBaseOf(target),
       mosaic,
+      lang,
     };
   }
 
-  async function servePage(c: Context, target: ShareTarget, mosaic: boolean) {
+  async function servePage(c: Context, target: ShareTarget, mosaic: boolean, lang?: ShareLocale) {
     if (limited(c)) return tooMany(c);
-    const html = renderSharePage(await pageInput(c, target, mosaic));
+    const html = renderSharePage(await pageInput(c, target, mosaic, lang));
     c.header('Content-Type', 'text/html; charset=utf-8');
     c.header('Cache-Control', `public, max-age=${PAGE_CACHE_SECONDS}`);
     c.header('X-Robots-Tag', 'noindex, nofollow');
     return c.body(html);
   }
 
-  router.get('/w/:token', (c) => servePage(c, { type: 'token', token: c.req.param('token') }, c.req.query('layout') === 'mosaic'));
-  router.get('/w/s/:guildId', (c) => servePage(c, { type: 'server', guildId: c.req.param('guildId') }, c.req.query('layout') === 'mosaic'));
+  router.get('/w/:token', (c) => servePage(c, { type: 'token', token: c.req.param('token') }, c.req.query('layout') === 'mosaic', langOf(c)));
+  router.get('/w/s/:guildId', (c) => servePage(c, { type: 'server', guildId: c.req.param('guildId') }, c.req.query('layout') === 'mosaic', langOf(c)));
 
   // Le proxy du dashboard envoie les robots sur /api/og/preview?path=<chemin demandé> : les chemins /w/... sont
   // pris ici avant le routeur OG général, sans toucher au dashboard.
   router.use('/api/og/preview', async (c, next) => {
     const parsed = parseSharePath(c.req.query('path') ?? c.req.header('x-original-uri'));
-    return parsed ? servePage(c, parsed.target, parsed.mosaic) : next();
+    return parsed ? servePage(c, parsed.target, parsed.mosaic, parsed.lang) : next();
   });
 
   router.use('/api/og/oembed', async (c, next) => {
@@ -165,7 +173,7 @@ export function createOgWrappedRouter(client: Client) {
     const known = new Set([getDashboardUrl().replace(/\/$/, ''), ...getAllInstances().map((instance) => instance.dashboardOrigin)]);
     if (!known.has(target.origin)) return c.json({ error: 'URL hors du domaine' }, 400);
     c.header('Cache-Control', `public, max-age=${PAGE_CACHE_SECONDS}`);
-    return c.json(shareOembed(await pageInput(c, parsed.target, parsed.mosaic)));
+    return c.json(shareOembed(await pageInput(c, parsed.target, parsed.mosaic, parsed.lang)));
   });
 
   logger.debug('WrappedShare', 'Routes /api/og/wrapped/* et /w/* enregistrées');

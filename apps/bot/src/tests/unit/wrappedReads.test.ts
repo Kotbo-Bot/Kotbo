@@ -40,6 +40,7 @@ const wrappedSnapshot = {
 };
 const mockDb = {
   wrappedSnapshot,
+  wrappedSlideReaction: { deleteMany: mock(async () => ({ count: 0 })) },
   wrappedGuildSetting: {
     findUnique: mock(async ({ where }: { where: { guildId: string } }) => settings[where.guildId] ?? null),
     upsert: mock(async () => ({})),

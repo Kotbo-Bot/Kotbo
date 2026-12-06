@@ -21,7 +21,7 @@ Le global couvre les serveurs de l'utilisateur qui ont les stats activées et pa
 
 - Contrat : `packages/contracts/src/types/wrapped.ts` (`WRAPPED_SCHEMA_VERSION`). Un snapshot porte `meta` (dont `since`, les lacunes de collecte), `slides` dans l'ordre du récit et `dropped`.
 - Calcul : `apps/bot/src/services/wrapped/` (`computeMember|Server|Staff|Global.ts`). Règles pures (archétypes, slides, séries) dans `wrappedRules.ts`, droits et dates dans `wrappedPolicy.ts`.
-- Stockage : `wrapped_snapshots` (clé guilde + utilisateur + année + type, JSON, `computedAt`, `frozenAt`, `shareToken`) et `wrapped_guild_settings` (version publique du serveur, override du verrou). Migration `20270213090000_wrapped_snapshots`.
+- Stockage : `wrapped_snapshots` (clé guilde + utilisateur + année + type, JSON, `computedAt`, `frozenAt`, `shareToken`) et `wrapped_guild_settings` (version publique du serveur, override du verrou). Migrations `20270213090000_wrapped_snapshots` puis `20270214090000_wrapped_reactions_annonces` (réactions emoji et table d'annonce).
 - Lectures : `wrappedReads.ts` (verrou, appartenance, staff, jeton). Routes : `api/routes/wrapped.ts` (public et connecté), `api/routes/admin/wrapped.ts` (console admin).
 - Un membre est calculé à la première ouverture, puis servi depuis la base. Les requêtes sont bornées à l'année (jamais de 2027, même pour un calcul tardif), le rang passe par un agrégat SQL unique, le seuil du serveur est mis en cache 5 minutes.
 
@@ -52,6 +52,10 @@ Une valeur invalide retombe sur le défaut.
 |---|---|
 | `GET /api/user/wrapped/guilds/:guildId/me` | Session, membre du serveur, verrou ouvert |
 | `GET /api/user/wrapped/global` | Session, verrou ouvert |
+| `GET /api/user/wrapped/guilds/:guildId/status` | Session, membre du serveur (ou admin Kotbo). Léger, ne calcule rien : `available`, `open`, `publicFrom`, `route` (`full`, `small`, `none`), `hasMemberSnapshot`, `announce` |
+| `GET /api/user/wrapped/status` | Session : serveurs où l'utilisateur est actif en 2026, avec `open` et `hasMemberSnapshot` par serveur (100 au plus) |
+| `GET /api/user/wrapped/guilds/:guildId/reactions` | Session, membre (ou admin Kotbo), verrou ouvert, stats actives : compteurs par slide et emoji, plus ses propres réactions |
+| `PUT` / `DELETE /api/user/wrapped/guilds/:guildId/reactions` | Session, membre uniquement : `{ slideId, emoji }`, 30 écritures par minute et par utilisateur, idempotent |
 | `GET /api/user/wrapped/guilds/:guildId/server` | Session, membre du serveur (ou admin Kotbo) |
 | `GET /api/user/wrapped/guilds/:guildId/staff` | Accès dashboard du serveur ; admin : toutes les fiches |
 | `POST` / `DELETE /api/user/wrapped/guilds/:guildId/me/share` | Propriétaire : crée / révoque le lien |
@@ -64,15 +68,17 @@ Une valeur invalide retombe sur le défaut.
 | `PUT /api/admin/wrapped/lock/:guildId` | Admin Kotbo : `{ open: true \| false \| null }` |
 | `DELETE /api/admin/wrapped/guilds/:guildId` | Admin Kotbo : purge les snapshots du serveur |
 
+Réactions : liste blanche de six emojis (`WRAPPED_REACTION_EMOJIS`), slides du Wrapped serveur seulement, une ligne par serveur, slide, emoji et membre dans `wrapped_slide_reactions` (cascade avec le serveur). Les compteurs sortent agrégés, jamais nominatifs. Pour `route`, un serveur sans snapshot serveur est `full` par défaut (il se calcule à l'ouverture).
+
 Toutes les écritures admin sont auditées. Les réponses suivent le socle commun (`send` : ETag, erreurs publiques). Limites : 60 lectures et 20 écritures par minute et par utilisateur, 60 lectures publiques par minute et par IP.
 
 ## Vie privée
 
-Aucun contenu de message, uniquement des compteurs. Un Wrapped membre est privé : la route ne lit que la ligne de la session. La lecture publique par jeton retire les complices nommés et la partie staff. Les membres partis ou sans profil n'apparaissent jamais nommément (`displayName` null, la ligne est écartée). Le jeton est un secret de 192 bits, révoquer le supprime. Les snapshots sont inclus dans l'export RGPD (`wrappedSnapshot`) et purgés par `purgeUserWrapped`.
+Aucun contenu de message, uniquement des compteurs. Un Wrapped membre est privé : la route ne lit que la ligne de la session. La lecture publique par jeton retire les complices nommés et la partie staff. Les membres partis ou sans profil n'apparaissent jamais nommément (`displayName` null, la ligne est écartée). Le jeton est un secret de 192 bits, révoquer le supprime. Les snapshots et les réactions sont inclus dans l'export RGPD (`wrappedSnapshot`, `wrappedSlideReaction`) et purgés par `purgeUserWrapped`. L'effacement manuel complet (collectes comprises) passe par `DELETE /api/admin/gdpr/:userId/wrapped`, voir `docs/privacy/rights-procedure.md` ; le texte public est dans `docs/wrapped-confidentialite.md`.
 
 ## Décisions prudentes (défauts choisis)
 
-- Les anciens membres du staff ne sont pas couverts (décision produit non tranchée) : les fiches viennent du staff actuel.
+- Les anciens membres du staff ne sont pas couverts (décision produit non tranchée) : les fiches viennent du staff actuel. Ce qui survit à un départ : l'historique de grades (`staff_grade_changes`, par serveur et membre, sans cascade depuis le staff) et les compteurs d'activité ; ni fiche ni bilan d'équipe ne les nomment. Les cascades ne sont pas modifiées. Un effacement manuel du membre retire aussi cet historique.
 - « Sanctions annulées en appel » : approximées par les sanctions archivées du modérateur.
 - Le MVP du staff est le membre avec le plus de tickets traités (au moins 3 membres du staff), pas d'élection.
 - Le vocal par salon n'est pas collecté : `voice.topChannel` vaut toujours `null`.
@@ -86,7 +92,7 @@ Certaines stats n'existent que depuis le déploiement des collectes (`WrappedBas
 
 ## Déploiement beta (recette)
 
-1. Appliquer la migration `20270213090000_wrapped_snapshots` sur la base de la recette.
+1. Appliquer les migrations `20270213090000_wrapped_snapshots` et `20270214090000_wrapped_reactions_annonces` sur la base de la recette (la seconde reprend l'annonce stockée provisoirement dans `wrapped_snapshots`, année 202600, puis nettoie ces lignes).
 2. Régler `WRAPPED_PUBLIC_FROM` dans le futur (défaut) : seuls les admins Kotbo lisent.
 3. Pour un serveur de test, `PUT /api/admin/wrapped/lock/:guildId` avec `{ "open": true }` ; `POST /api/admin/wrapped/generate` pour générer à une date simulée (`asOf`).
 4. Après les tests, `DELETE /api/admin/wrapped/guilds/:guildId` puis retirer l'override (`open: null`).

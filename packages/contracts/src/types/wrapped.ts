@@ -441,3 +441,61 @@ export interface WrappedAdminLockBody {
 export interface WrappedAdminPurgeResponse {
   deleted: number;
 }
+
+// ---------------------------------------------------------------------------
+// Statut léger : GET /api/user/wrapped/guilds/:guildId/status et GET /api/user/wrapped/status
+// Ne calcule rien : lit l'état de publication, l'existence du snapshot et les réglages.
+// ---------------------------------------------------------------------------
+
+/** `none` : pas de Wrapped sur ce serveur (statistiques coupées). `full` aussi quand le snapshot n'existe pas encore. */
+export type WrappedStatusRoute = 'full' | 'small' | 'none';
+
+export interface WrappedStatusResponse {
+  /** Un Wrapped existe ou peut être calculé pour ce demandeur : statistiques actives et verrou ouvert pour lui. */
+  available: boolean;
+  /** Le verrou de publication est ouvert pour ce demandeur (admin Kotbo, override du serveur ou date passée). */
+  open: boolean;
+  /** Date d'ouverture publique (ISO). */
+  publicFrom: string;
+  route: WrappedStatusRoute;
+  /** Le demandeur a déjà un snapshot membre sur ce serveur (ouverture instantanée, sans calcul). */
+  hasMemberSnapshot: boolean;
+  /** Réglage de l'annonce du serveur. */
+  announce: { enabled: boolean; channelId: string | null };
+}
+
+export interface WrappedGlobalStatusEntry {
+  guildId: string;
+  /** Verrou ouvert pour ce serveur (override inclus). */
+  open: boolean;
+  hasMemberSnapshot: boolean;
+}
+
+/** Serveurs où l'utilisateur est actif en 2026 et dont les statistiques sont activées. */
+export interface WrappedGlobalStatusResponse {
+  publicFrom: string;
+  open: boolean;
+  guilds: WrappedGlobalStatusEntry[];
+}
+
+// ---------------------------------------------------------------------------
+// Réactions emoji sur le Wrapped serveur : /api/user/wrapped/guilds/:guildId/reactions
+// ---------------------------------------------------------------------------
+
+/** Liste blanche fixe : tout autre emoji est refusé (400). */
+export const WRAPPED_REACTION_EMOJIS = ['🔥', '😍', '😂', '😮', '👏', '💜'] as const;
+export type WrappedReactionEmoji = (typeof WRAPPED_REACTION_EMOJIS)[number];
+
+/** Écriture : `PUT` pose la réaction (idempotent), `DELETE` la retire (idempotent). */
+export interface WrappedReactionBody {
+  slideId: string;
+  emoji: WrappedReactionEmoji;
+}
+
+export interface WrappedReactionsResponse {
+  emojis: readonly WrappedReactionEmoji[];
+  /** Compteurs par slide puis par emoji ; les zéros sont absents. Jamais de liste nominative. */
+  counts: Record<string, Partial<Record<WrappedReactionEmoji, number>>>;
+  /** Ce que le demandeur a posé : slide -> emojis. */
+  mine: Record<string, WrappedReactionEmoji[]>;
+}

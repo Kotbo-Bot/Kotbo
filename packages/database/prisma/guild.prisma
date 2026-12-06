@@ -434,6 +434,8 @@ model Guild {
   memberHourlyStats MemberHourlyStat[]
   memberGainDailyStats MemberGainDailyStat[]
   wrappedBaselines WrappedBaseline[]
+  wrappedSlideReactions WrappedSlideReaction[]
+  wrappedAnnouncement WrappedAnnouncement?
   voiceCoPresenceDailyStats VoiceCoPresenceDailyStat[]
   messageReactionDailyStats MessageReactionDailyStat[]
   shieldRaidLogs ShieldRaidLog[]

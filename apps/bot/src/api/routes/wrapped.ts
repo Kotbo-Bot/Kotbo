@@ -20,12 +20,15 @@ import {
 } from '../../services/wrapped/wrappedReads.js';
 import { revokeMemberShare, setPublicEnabled, shareMemberWrapped, getOrComputeRow, getGuildSetting } from '../../services/wrapped/wrappedService.js';
 import { publicationState } from '../../services/wrapped/wrappedPolicy.js';
+import { readGlobalStatus, readGuildStatus } from '../../services/wrapped/wrappedStatus.js';
+import { parseReactionBody, readReactions, setReaction } from '../../services/wrapped/wrappedReactions.js';
 import { logger } from '../../utils/logger.js';
 
 const LOG = 'WrappedAPI';
 const readLimiter = new Map<string, number[]>();
 const writeLimiter = new Map<string, number[]>();
 const publicLimiter = new Map<string, number[]>();
+const reactionLimiter = new Map<string, number[]>();
 
 /** Une erreur écrite pour l'utilisateur garde son statut ; le reste passe par la réponse publique commune. */
 function failure(c: Context, err: unknown, fallback: string): Response {
@@ -42,6 +45,55 @@ const tooMany = (c: Context) => send(c, { error: 'Trop de requêtes. Réessaie d
 export function createWrappedRouter(client: Client) {
   const router = new Hono();
   const user = '/api/user/wrapped';
+
+  // Statut léger (bandeau, menu) : aucun calcul, contrairement à `/me`.
+  router.get(`${user}/guilds/:guildId/status`, dashboardAuth, async (c) => {
+    const { userId } = c.var.dashboardUser;
+    if (!checkRateLimit(readLimiter, userId, 60, 60_000)) return tooMany(c);
+    try {
+      const isBotAdmin = await resolveAdminAccess(client, userId);
+      return send(c, await readGuildStatus(client, { viewerId: userId, guildId: c.req.param('guildId'), isBotAdmin }));
+    } catch (err) {
+      return failure(c, err, 'Impossible de charger le statut du Wrapped.');
+    }
+  });
+
+  router.get(`${user}/status`, dashboardAuth, async (c) => {
+    const { userId } = c.var.dashboardUser;
+    if (!checkRateLimit(readLimiter, userId, 60, 60_000)) return tooMany(c);
+    try {
+      const isBotAdmin = await resolveAdminAccess(client, userId);
+      return send(c, await readGlobalStatus({ viewerId: userId, isBotAdmin }));
+    } catch (err) {
+      return failure(c, err, 'Impossible de charger le statut du Wrapped.');
+    }
+  });
+
+  // Réactions emoji sur le Wrapped serveur : compteurs agrégés, jamais nominatifs.
+  router.get(`${user}/guilds/:guildId/reactions`, dashboardAuth, async (c) => {
+    const { userId } = c.var.dashboardUser;
+    if (!checkRateLimit(readLimiter, userId, 60, 60_000)) return tooMany(c);
+    try {
+      const isBotAdmin = await resolveAdminAccess(client, userId);
+      return send(c, await readReactions(client, { viewerId: userId, guildId: c.req.param('guildId'), isBotAdmin }));
+    } catch (err) {
+      return failure(c, err, 'Impossible de charger les réactions.');
+    }
+  });
+
+  for (const method of ['put', 'delete'] as const) {
+    router[method](`${user}/guilds/:guildId/reactions`, dashboardAuth, async (c) => {
+      const { userId } = c.var.dashboardUser;
+      if (!checkRateLimit(reactionLimiter, userId, 30, 60_000)) return tooMany(c);
+      try {
+        const body = parseReactionBody(await readBody(c));
+        const isBotAdmin = await resolveAdminAccess(client, userId);
+        return send(c, await setReaction(client, { viewerId: userId, guildId: c.req.param('guildId'), isBotAdmin, present: method === 'put', ...body }));
+      } catch (err) {
+        return failure(c, err, 'Impossible d’enregistrer ta réaction.');
+      }
+    });
+  }
 
   // Mon Wrapped sur un serveur.
   router.get(`${user}/guilds/:guildId/me`, dashboardAuth, async (c) => {

@@ -88,11 +88,28 @@ pas du fait que le serveur ait rendu sa page publique.
   message posté. `notifyBroadcastToDashboardUsers` n'a pas été réutilisé : il est global et lié à une MAJ.
 - Le bouton ouvre `dashboardLink('/wrapped', guildId)`, c'est-à-dire `<dashboard>/wrapped?guild=<id>`.
 
-### Stockage sans migration
+### Stockage
 
-Pas de table dédiée : les lignes vivent dans `wrapped_snapshots` avec `year = 202600` (`ANNOUNCE_YEAR`) et `kind`
-`announce` (journal) ou `announce_cfg` (réglage du serveur). L'année réservée les garde hors du recalcul nocturne, du
-gel, de la purge et de la console du Wrapped. Si l'on veut une vraie table plus tard, seul `prismaStore` change.
+Table `wrapped_announcements`, une ligne par serveur (cascade avec le serveur) : réglage (`enabled`, `channelId`) et
+journal (`status` NONE, PENDING, SENT, SKIPPED ou FAILED, `attempts`, `claimedAt`, `sentAt`, `sentChannelId`, `messageId`,
+`lastError`). La migration `20270214090000_wrapped_reactions_annonces` reprend les anciennes lignes de `wrapped_snapshots`
+(année 202600, `announce` et `announce_cfg`) puis les supprime. Le contrat externe (routes du serveur et de la console
+admin) n'a pas changé ; `DELETE /api/admin/wrapped-announce/guilds/:guildId` remet le journal à zéro sans toucher au réglage.
+
+### Reprise après plantage, sans doublon
+
+Le salon visé est écrit (`begin`) AVANT l'envoi. Le fichier joint s'appelle `wrapped-<serveurId>.png` : c'est le
+marqueur. Si le processus meurt entre l'envoi et l'écriture du journal, la ligne reste PENDING ; après `STALE_MS`
+(15 min) la reprise relit les 50 derniers messages du salon enregistré, et si un message du bot porte ce fichier elle
+journalise SENT avec son identifiant au lieu de renvoyer. Si la lecture de l'historique du salon échoue, l'essai est
+compté comme un échec (jusqu'à `MAX_ATTEMPTS`) plutôt que de risquer un doublon.
+
+### Langue des images de partage
+
+Les images et pages `/w/` sont en français ou en anglais : `?lang=fr|en` (validé, toute autre valeur est ignorée), sinon la
+langue du serveur (réglage `Guild.language`, puis langue Discord du serveur). La carte générique (lien privé, révoqué ou
+inconnu) n'utilise JAMAIS la langue du serveur, seulement `?lang=` (français par défaut), pour ne rien révéler. La version
+du sujet, donc l'ETag et le cache, porte la langue ; l'URL des images de la page reprend `lang`.
 
 ### Réglage par serveur (administrateurs du serveur, session dashboard)
 

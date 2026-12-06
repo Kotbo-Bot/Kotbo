@@ -12,11 +12,10 @@ import type { Client } from 'discord.js';
 import type { Context } from 'hono';
 import type { AuthClaims } from '../../shared.js';
 import { fail, readBody, requestIp, send } from '../../hono/dashboard/kit.js';
-import prisma from '../../../utils/db.js';
 import { recordAdminAudit } from '../../../services/system/adminAuditService.js';
 import { WrappedError } from '../../../services/wrapped/wrappedContext.js';
 import {
-  ANNOUNCE_YEAR, announceAt, announceGuild, isAnnounceWindow, runWrappedAnnouncements, type AnnounceRecord,
+  announceAt, announceGuild, isAnnounceWindow, listAnnounceLog, resetAnnounceLog, runWrappedAnnouncements,
 } from '../../../services/wrapped/share/wrappedAnnounce.js';
 
 const DISCORD_ID = /^\d{17,20}$/;
@@ -42,11 +41,7 @@ export async function handleAdminWrappedAnnounceRoutes(
 
   if (parts[3] === 'status' && parts.length === 4 && method === 'GET') {
     try {
-      const rows = await prisma.wrappedSnapshot.findMany({
-        where: { year: ANNOUNCE_YEAR, kind: 'announce' }, orderBy: { computedAt: 'desc' }, take: 100,
-        select: { guildId: true, computedAt: true, data: true },
-      });
-      const entries = rows.map((r) => ({ guildId: r.guildId, ...(r.data as unknown as AnnounceRecord) }));
+      const entries = await listAnnounceLog();
       const counts: Record<string, number> = {};
       for (const e of entries) counts[e.status] = (counts[e.status] ?? 0) + 1;
       return send(c, { announceAt: announceAt().toISOString(), windowOpen: isAnnounceWindow(new Date()), counts, entries });
@@ -93,7 +88,7 @@ export async function handleAdminWrappedAnnounceRoutes(
   if (parts[3] === 'guilds' && parts.length === 5 && method === 'DELETE') {
     try {
       const guildId = idOf(parts[4], 'Identifiant de serveur');
-      const { count } = await prisma.wrappedSnapshot.deleteMany({ where: { guildId, year: ANNOUNCE_YEAR, kind: 'announce' } });
+      const count = await resetAnnounceLog(guildId);
       await audit('wrapped.announce.reset', 'Journal de l\'annonce du Wrapped effacé', guildId, { deleted: count });
       return send(c, { deleted: count });
     } catch (err) {

@@ -12,15 +12,15 @@
  * - File bornée : `MAX_PER_RUN` serveurs par passage, `PAUSE_MS` entre deux envois (limites Discord).
  * - Mode test : envoie vers un salon donné, sans écrire de journal ni compter pour l'annonce officielle.
  *
- * Stockage sans migration : les lignes vivent dans `wrapped_snapshots` avec une année réservée
- * (`ANNOUNCE_YEAR`), ce qui les tient hors des recalculs, du gel, de la purge et de la console. Une vraie table
- * (`WrappedAnnouncement`) reste possible plus tard sans changer ce module : seule `prismaStore` bouge.
+ * Stockage : table `wrapped_announcements`, une ligne par serveur (réglage + journal). Le salon et le nom de fichier
+ * sont écrits AVANT l'envoi (`begin`) : si le processus meurt entre l'envoi et l'écriture du journal, la reprise
+ * (après `STALE_MS`) cherche dans le salon un message du bot portant le fichier `wrapped-<serveur>.png` et ne
+ * renvoie rien s'il existe.
  */
 import {
   ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, ContainerBuilder, PermissionFlagsBits,
   type Client, type Guild,
 } from 'discord.js';
-import { WRAPPED_SCHEMA_VERSION } from '@kotbo/contracts';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
@@ -32,16 +32,14 @@ import { publicationState } from '../wrappedPolicy.js';
 import { renderShareImage } from './shareRender.js';
 import { serverSubject, type ShareSubject } from './shareSubject.js';
 
-export const ANNOUNCE_YEAR = 202_600;
-const KIND = 'announce';
-const KIND_SETTINGS = 'announce_cfg';
 export const MAX_ATTEMPTS = 3;
 export const STALE_MS = 15 * 60_000;
 export const MAX_PER_RUN = 30;
 export const PAUSE_MS = 1_200;
 /** Après cette durée suivant l'heure J, plus aucune annonce automatique (les envois manuels restent possibles). */
 export const WINDOW_MS = 72 * 3_600_000;
-const FILE_NAME = 'wrapped.png';
+/** Nom du fichier joint : sert aussi de marqueur pour retrouver un message déjà posté après un plantage. */
+export const announceFileName = (guildId: string) => `wrapped-${guildId}.png`;
 
 export type AnnounceStatus = 'PENDING' | 'SENT' | 'SKIPPED' | 'FAILED';
 
@@ -110,14 +108,14 @@ export function describeChannels(guild: Guild): ChannelCandidate[] {
 // Message
 // ---------------------------------------------------------------------------
 
-export function buildAnnounceMessage(opts: { guildName: string; locale: BotLocale; url: string; test: boolean; accent: string }) {
+export function buildAnnounceMessage(opts: { guildName: string; locale: BotLocale; url: string; test: boolean; accent: string; fileName: string }) {
   const { guildName, locale } = opts;
   const lines = [`## ${m.wrapped_announce_title({ guild: guildName }, { locale })}`, m.wrapped_announce_body({}, { locale })];
   if (opts.test) lines.push(`-# ${m.wrapped_announce_test({}, { locale })}`);
   const container = new ContainerBuilder()
     .setAccentColor(parseInt(opts.accent.replace('#', ''), 16) || 0x34d399)
     .addTextDisplayComponents(text(lines.join('\n')))
-    .addMediaGalleryComponents(mediaGallery(`attachment://${FILE_NAME}`))
+    .addMediaGalleryComponents(mediaGallery(`attachment://${opts.fileName}`))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(opts.url).setLabel(m.wrapped_announce_button({}, { locale })),
@@ -131,12 +129,14 @@ export function buildAnnounceMessage(opts: { guildName: string; locale: BotLocal
 // ---------------------------------------------------------------------------
 
 export type Claim =
-  | { state: 'owned'; attempts: number }
+  | { state: 'owned'; attempts: number; /** Journal d'un envoi interrompu repris ici : le message est peut-être déjà parti. */ resumed?: AnnounceRecord }
   | { state: 'done' | 'busy' | 'exhausted'; record: AnnounceRecord | null };
 
 export interface AnnounceStore {
   /** Prend le serveur pour cet envoi, ou dit pourquoi on ne le peut pas. Atomique. */
   claim(guildId: string, now: Date): Promise<Claim>;
+  /** Écrit le salon visé AVANT l'envoi, pour qu'une reprise sache où chercher un message déjà posté. */
+  begin(guildId: string, channelId: string): Promise<void>;
   finish(guildId: string, record: AnnounceRecord): Promise<void>;
   /** Serveurs à ne plus traiter : annoncés, écartés pour de bon, ou à court d'essais. */
   finished(): Promise<Set<string>>;
@@ -145,57 +145,84 @@ export interface AnnounceStore {
   saveSettings(guildId: string, settings: AnnounceSettings): Promise<void>;
 }
 
-const key = (guildId: string, kind: string) => ({ guildId, userId: '', year: ANNOUNCE_YEAR, kind });
-const where = (guildId: string) => ({ guildId_userId_year_kind: key(guildId, KIND) });
-const isTerminal = (r: AnnounceRecord) => r.status === 'SENT' || r.status === 'SKIPPED' || (r.status === 'FAILED' && r.attempts >= MAX_ATTEMPTS);
+const isTerminal = (r: Pick<AnnounceRecord, 'status' | 'attempts'>) => r.status === 'SENT' || r.status === 'SKIPPED' || (r.status === 'FAILED' && r.attempts >= MAX_ATTEMPTS);
+
+type AnnouncementRow = {
+  guildId: string; status: string; attempts: number; claimedAt: Date | null; sentChannelId: string | null; messageId: string | null; lastError: string | null; updatedAt: Date;
+};
+
+/** Ligne de la table vers l'enregistrement du journal (forme historique, utilisée par la console admin). */
+export const toRecord = (row: AnnouncementRow): AnnounceRecord => ({
+  status: row.status as AnnounceStatus, attempts: row.attempts, reason: row.lastError, channelId: row.sentChannelId,
+  messageId: row.messageId, at: (row.claimedAt ?? row.updatedAt).toISOString(),
+});
 
 export const prismaStore: AnnounceStore = {
   async claim(guildId, now) {
-    const fresh: AnnounceRecord = { status: 'PENDING', attempts: 1, reason: null, channelId: null, messageId: null, at: now.toISOString() };
-    try {
-      await prisma.wrappedSnapshot.create({ data: { ...key(guildId, KIND), schemaVersion: WRAPPED_SCHEMA_VERSION, data: fresh as never, computedAt: now } });
-      return { state: 'owned', attempts: 1 };
-    } catch (err) {
-      if ((err as { code?: string })?.code !== 'P2002') throw err;
-    }
-    const row = await prisma.wrappedSnapshot.findUnique({ where: where(guildId) });
+    // La ligne existe peut-être déjà (réglage seul) : on la crée sans écraser, puis on la prend en comparer-échanger.
+    await prisma.wrappedAnnouncement.createMany({ data: [{ guildId }], skipDuplicates: true });
+    const row = await prisma.wrappedAnnouncement.findUnique({ where: { guildId } });
     if (!row) return { state: 'busy', record: null };
-    const record = row.data as unknown as AnnounceRecord;
+    const record = toRecord(row);
     if (record.status === 'SENT' || record.status === 'SKIPPED') return { state: 'done', record };
-    if (record.status === 'PENDING' && now.getTime() - row.computedAt.getTime() < STALE_MS) return { state: 'busy', record };
+    if (record.status === 'PENDING' && row.claimedAt && now.getTime() - row.claimedAt.getTime() < STALE_MS) return { state: 'busy', record };
     if (record.attempts >= MAX_ATTEMPTS) return { state: 'exhausted', record };
-    const next: AnnounceRecord = { ...record, status: 'PENDING', attempts: record.attempts + 1, at: now.toISOString() };
-    // Comparer-échanger sur `computedAt` : deux processus ne reprennent jamais le même serveur.
-    const { count } = await prisma.wrappedSnapshot.updateMany({
-      where: { ...key(guildId, KIND), computedAt: row.computedAt },
-      data: { data: next as never, computedAt: now },
+    const attempts = record.attempts + 1;
+    // Comparer-échanger sur `status` et `claimedAt` : deux processus ne reprennent jamais le même serveur.
+    const { count } = await prisma.wrappedAnnouncement.updateMany({
+      where: { guildId, status: row.status, claimedAt: row.claimedAt },
+      data: { status: 'PENDING', attempts, claimedAt: now, lastError: null, sentChannelId: null, messageId: null },
     });
-    return count === 1 ? { state: 'owned', attempts: next.attempts } : { state: 'busy', record };
+    if (count !== 1) return { state: 'busy', record };
+    return { state: 'owned', attempts, ...(record.status === 'PENDING' ? { resumed: record } : {}) };
+  },
+  async begin(guildId, channelId) {
+    await prisma.wrappedAnnouncement.update({ where: { guildId }, data: { sentChannelId: channelId } });
   },
   async finish(guildId, record) {
-    await prisma.wrappedSnapshot.update({ where: where(guildId), data: { data: record as never } });
+    await prisma.wrappedAnnouncement.update({
+      where: { guildId },
+      data: {
+        status: record.status, attempts: record.attempts, lastError: record.reason, sentChannelId: record.channelId, messageId: record.messageId,
+        sentAt: record.status === 'SENT' ? new Date() : null,
+      },
+    });
   },
   async finished() {
-    const rows = await prisma.wrappedSnapshot.findMany({ where: { year: ANNOUNCE_YEAR, kind: KIND }, select: { guildId: true, data: true } });
-    return new Set(rows.filter((r) => isTerminal(r.data as unknown as AnnounceRecord)).map((r) => r.guildId));
+    const rows = await prisma.wrappedAnnouncement.findMany({ where: { status: { in: ['SENT', 'SKIPPED', 'FAILED'] } }, select: { guildId: true, status: true, attempts: true } });
+    return new Set(rows.filter((r) => isTerminal({ status: r.status as AnnounceStatus, attempts: r.attempts })).map((r) => r.guildId));
   },
   async settings(guildId) {
-    const row = await prisma.wrappedSnapshot.findUnique({ where: { guildId_userId_year_kind: key(guildId, KIND_SETTINGS) } });
-    return row ? { ...DEFAULT_SETTINGS, ...(row.data as Partial<AnnounceSettings>) } : DEFAULT_SETTINGS;
+    const row = await prisma.wrappedAnnouncement.findUnique({ where: { guildId }, select: { enabled: true, channelId: true } });
+    return row ? { enabled: row.enabled, channelId: row.channelId } : DEFAULT_SETTINGS;
   },
   async disabled() {
-    const rows = await prisma.wrappedSnapshot.findMany({ where: { year: ANNOUNCE_YEAR, kind: KIND_SETTINGS }, select: { guildId: true, data: true } });
-    return new Set(rows.filter((r) => (r.data as Partial<AnnounceSettings>).enabled === false).map((r) => r.guildId));
+    const rows = await prisma.wrappedAnnouncement.findMany({ where: { enabled: false }, select: { guildId: true } });
+    return new Set(rows.map((r) => r.guildId));
   },
   async saveSettings(guildId, settings) {
-    const now = new Date();
-    await prisma.wrappedSnapshot.upsert({
-      where: { guildId_userId_year_kind: key(guildId, KIND_SETTINGS) },
-      create: { ...key(guildId, KIND_SETTINGS), schemaVersion: WRAPPED_SCHEMA_VERSION, data: settings as never, computedAt: now },
-      update: { data: settings as never, computedAt: now },
+    await prisma.wrappedAnnouncement.upsert({
+      where: { guildId },
+      create: { guildId, enabled: settings.enabled, channelId: settings.channelId },
+      update: { enabled: settings.enabled, channelId: settings.channelId },
     });
   },
 };
+
+/** Efface le journal d'un serveur (beta) sans toucher à son réglage ; renvoie 1 si un journal existait. */
+export async function resetAnnounceLog(guildId: string): Promise<number> {
+  const { count } = await prisma.wrappedAnnouncement.updateMany({
+    where: { guildId, status: { not: 'NONE' } },
+    data: { status: 'NONE', attempts: 0, claimedAt: null, sentAt: null, sentChannelId: null, messageId: null, lastError: null },
+  });
+  return count;
+}
+
+/** Entrées du journal pour la console admin, les plus récentes d'abord. */
+export async function listAnnounceLog(take = 100): Promise<Array<AnnounceRecord & { guildId: string }>> {
+  const rows = await prisma.wrappedAnnouncement.findMany({ where: { status: { not: 'NONE' } }, orderBy: { updatedAt: 'desc' }, take });
+  return rows.map((row) => ({ guildId: row.guildId, ...toRecord(row) }));
+}
 
 // ---------------------------------------------------------------------------
 // Dépendances (remplaçables dans les tests)
@@ -209,6 +236,8 @@ export interface AnnounceDeps {
   ineligible(guildId: string, now: Date): Promise<string | null>;
   render(subject: ShareSubject): Promise<Buffer | null>;
   locale(guildId: string, discordLocale: string): Promise<BotLocale>;
+  /** Id d'un message du bot déjà posté dans ce salon avec ce fichier joint (envoi interrompu), sinon `null`. */
+  findSent(client: Client, guildId: string, channelId: string, fileName: string): Promise<string | null>;
   notifyStaff(guildId: string, guildName: string, channelName: string): Promise<void>;
   pause(ms: number): Promise<void>;
 }
@@ -217,7 +246,10 @@ async function loadServerSubject(client: Client, guildId: string): Promise<Share
   const { getOrComputeRow, snapshotOf } = await import('../wrappedService.js');
   const row = await getOrComputeRow(client, 'server', guildId, null);
   const snapshot = snapshotOf<import('@kotbo/contracts').WrappedServerSnapshot>(row);
-  return snapshot.small || snapshot.meta.route === 'small' ? null : serverSubject(snapshot);
+  if (snapshot.small || snapshot.meta.route === 'small') return null;
+  // Image dans la langue du message : celle du serveur.
+  const guild = client.guilds.cache.get(guildId);
+  return serverSubject(snapshot, await resolveGuildLocale(guildId, guild?.preferredLocale));
 }
 
 async function ineligibleReason(guildId: string, now: Date): Promise<string | null> {
@@ -234,6 +266,12 @@ export const defaultDeps: AnnounceDeps = {
   ineligible: ineligibleReason,
   render: (subject) => renderShareImage(subject, { type: 'poster' }),
   locale: (guildId, discordLocale) => resolveGuildLocale(guildId, discordLocale),
+  async findSent(client, guildId, channelId, fileName) {
+    const channel = client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
+    if (!channel?.isTextBased()) return null;
+    const recent = await channel.messages.fetch({ limit: 50 });
+    return recent.find((msg) => msg.author.id === client.user?.id && msg.attachments.some((file) => file.name === fileName))?.id ?? null;
+  },
   async notifyStaff(guildId, guildName, channelName) {
     const staff = await prisma.staffMember.findMany({ where: { guildId }, distinct: ['userId'], select: { userId: true }, take: 50 });
     await Promise.allSettled(staff.map((s) => notify({
@@ -277,6 +315,7 @@ export async function announceGuild(
   if (!test && !settings.enabled) return { guildId, status: 'SKIPPED', reason: 'disabled' };
 
   let attempts = 1;
+  let resumed: AnnounceRecord | undefined;
   if (!test) {
     // Pas de ligne au journal : l'inéligibilité peut tomber (verrou ouvert, module rallumé) avant la fin de la fenêtre.
     const hard = await deps.ineligible(guildId, now);
@@ -285,6 +324,7 @@ export async function announceGuild(
     if (claim.state === 'done' || claim.state === 'exhausted') return { guildId, status: 'ALREADY' };
     if (claim.state === 'busy') return { guildId, status: 'BUSY' };
     attempts = claim.state === 'owned' ? claim.attempts : 1;
+    resumed = claim.state === 'owned' ? claim.resumed : undefined;
   }
 
   const record = (patch: Partial<AnnounceRecord> & { status: AnnounceStatus }): AnnounceRecord => ({
@@ -307,12 +347,25 @@ export async function announceGuild(
       return conclude({ guildId, status: 'FAILED', reason: 'no_channel' }, record({ status: 'FAILED', reason: 'no_channel' }));
     }
 
+    const fileName = announceFileName(guildId);
+    // Reprise d'un envoi interrompu : le message est peut-être déjà posté (plantage entre l'envoi et le journal).
+    if (resumed?.channelId) {
+      const existing = await deps.findSent(client, guildId, resumed.channelId, fileName);
+      if (existing) {
+        const name = guild.channels.cache.get(resumed.channelId)?.name ?? '';
+        await deps.notifyStaff(guildId, guild.name, name).catch(() => undefined);
+        return conclude({ guildId, status: 'SENT', channelId: resumed.channelId, messageId: existing }, record({ status: 'SENT', channelId: resumed.channelId, messageId: existing }));
+      }
+    }
+
     const image = await deps.render(subject);
     if (!image) return conclude({ guildId, status: 'FAILED', reason: 'render' }, record({ status: 'FAILED', reason: 'render' }));
 
     const locale = await deps.locale(guildId, guild.preferredLocale);
-    const payload = buildAnnounceMessage({ guildName: guild.name, locale, url: dashboardLink('/wrapped', guildId), test, accent: subject.accent });
-    const sent = await channel.send({ ...payload, files: [new AttachmentBuilder(image, { name: FILE_NAME, description: m.wrapped_announce_alt({ guild: guild.name }, { locale }) })] });
+    const payload = buildAnnounceMessage({ guildName: guild.name, locale, url: dashboardLink('/wrapped', guildId), test, accent: subject.accent, fileName });
+    // « En cours » écrit avant l'envoi : si on tombe juste après, la reprise sait quel salon vérifier.
+    if (!test) await deps.store.begin(guildId, channel.id);
+    const sent = await channel.send({ ...payload, files: [new AttachmentBuilder(image, { name: fileName, description: m.wrapped_announce_alt({ guild: guild.name }, { locale }) })] });
 
     const done = record({ status: 'SENT', channelId: channel.id, messageId: sent.id });
     if (!test) await deps.notifyStaff(guildId, guild.name, channel.name).catch(() => undefined);
