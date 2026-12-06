@@ -297,10 +297,11 @@ export async function placeBid(
       });
       if (debited.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
-      if (current.bidderId && current.currentBid) {
+      const { bidderId: outbidId, currentBid: outbidAmount } = current;
+      if (outbidId && outbidAmount) {
         await withoutCoinGain(() => tx.rpgProfile.updateMany({
-          where: { guildId, userId: current.bidderId },
-          data: { balance: { increment: current.currentBid } },
+          where: { guildId, userId: outbidId },
+          data: { balance: { increment: outbidAmount } },
         }));
       }
 
@@ -339,10 +340,11 @@ export async function cancelListing(
       });
       if (claimed.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
 
-      if (listing.bidderId && listing.currentBid) {
+      const { bidderId, currentBid } = listing;
+      if (bidderId && currentBid) {
         await withoutCoinGain(() => tx.rpgProfile.updateMany({
-          where: { guildId, userId: listing.bidderId },
-          data: { balance: { increment: listing.currentBid } },
+          where: { guildId, userId: bidderId },
+          data: { balance: { increment: currentBid } },
         }));
       }
 

@@ -25,15 +25,16 @@ export function withoutCoinGain<T>(fn: () => PromiseLike<T>, upTo = Number.POSIT
 
 type Member = { guildId: string; userId: string };
 type ProfileLookup = (where: Record<string, unknown>) => Promise<Member | null>;
-type Operation = { args: any; query: (args: any) => Promise<any> };
+type Args = { where?: Record<string, unknown>; data?: unknown; update?: unknown; create?: unknown; select?: Record<string, unknown> | null };
+type Operation = { args: Args; query: (args: object) => Promise<unknown> };
 
 async function report(member: Member, coins: number): Promise<void> {
   const { trackMemberGain } = await import('./analyticsService.js');
   await trackMemberGain(member.guildId, member.userId, { coinsGained: coins });
 }
 
-function gainOf(data: any): number {
-  const increment = data?.balance?.increment;
+function gainOf(data: unknown): number {
+  const increment = (data as { balance?: { increment?: unknown } } | undefined)?.balance?.increment;
   if (typeof increment !== 'number') return 0;
   return Math.max(0, increment - (excluded.getStore() ?? 0));
 }
@@ -48,7 +49,7 @@ export function coinGainExtension(lookup: ProfileLookup, onGain: (member: Member
     const coins = gainOf(data);
     if (coins <= 0) return query(args);
     const row = await query(args.select ? { ...args, select: { ...args.select, guildId: true, userId: true } } : args);
-    record(row, coins);
+    record(row as Member, coins);
     return row;
   };
 
@@ -61,7 +62,7 @@ export function coinGainExtension(lookup: ProfileLookup, onGain: (member: Member
         async updateMany({ args, query }: Operation) {
           const coins = gainOf(args.data);
           const result = await query(args);
-          if (coins > 0 && result.count === 1) {
+          if (coins > 0 && (result as { count: number }).count === 1) {
             const { id, guildId, userId } = args.where ?? {};
             if (typeof guildId === 'string' && typeof userId === 'string') record({ guildId, userId }, coins);
             else if (typeof id === 'string') record(await lookup({ id }).catch(() => null), coins);
