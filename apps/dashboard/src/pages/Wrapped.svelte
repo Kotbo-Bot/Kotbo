@@ -15,12 +15,13 @@
   import WrappedExperience, { type ExperienceKind, type ExperienceSnapshot } from '../lib/components/wrapped/WrappedExperience.svelte';
   import { demoAvatar } from '../lib/wrapped/archetypeArt';
   import { DEMO_MODE } from '../lib/demo/mode';
+  import { resolveUserAvatarSrc } from '../lib/discordMedia';
 
   type Choice = Extract<ExperienceKind, 'member' | 'server' | 'global' | 'staff' | 'trailer'>;
 
   const guildId = $derived(authStore.selectedGuildId);
   const avail = $derived(wrappedStore.stateOf(guildId));
-  const response = $derived(wrappedStore.responseOf(guildId));
+  const response = $derived(wrappedStore.memberOf(guildId));
 
   let choice = $state<Choice>('member');
   let starting = $state(false);
@@ -54,13 +55,16 @@
     { value: 'trailer', label: m.wr_pick_trailer() },
   ]);
 
-  const avatar = $derived(response?.snapshot.subject.avatarUrl ?? (DEMO_MODE ? demoAvatar(authStore.user?.username ?? 'toi') : null));
+  const avatar = $derived(response?.snapshot.subject.avatarUrl ?? (DEMO_MODE ? demoAvatar(authStore.user?.username ?? 'toi') : resolveUserAvatarSrc(authStore.user?.id, authStore.user?.avatar)));
 
   async function launch() {
     if (!guildId || starting) return;
     starting = true;
     try {
-      if (choice === 'member' && response) playing = { kind: 'member', snapshot: response.snapshot };
+      if (choice === 'member') {
+        const member = await wrappedStore.loadMember(guildId);
+        playing = { kind: 'member', snapshot: member.snapshot };
+      }
       else if (choice === 'server') {
         serverRead = await fetchServerWrapped(guildId);
         visibility = serverRead.visibility;
@@ -113,13 +117,16 @@
       {:else if avail === 'locked'}
         <h1 class="text-3xl font-extrabold tracking-tight">{m.wr_locked_title()}</h1>
         <p class="text-on-surface-variant">{m.wr_locked_desc_nodate()}</p>
+      {:else if avail === 'unavailable'}
+        <h1 class="text-3xl font-extrabold tracking-tight">{m.wr_unavailable_title()}</h1>
+        <p class="text-on-surface-variant">{m.wr_unavailable_desc()}</p>
       {:else if avail === 'none'}
         <h1 class="text-3xl font-extrabold tracking-tight">{m.wr_error_title()}</h1>
         <p class="text-on-surface-variant">{m.wr_error_desc()}</p>
         <Button variant="primary" onclick={retry}>{m.wr_retry()}</Button>
       {:else}
         {#if avatar}<img src={avatar} alt="" class="h-24 w-24 rounded-[30%] object-cover shadow-xl" />{/if}
-        <p class="text-sm font-semibold text-on-surface-variant">{response?.snapshot.guild.name} · 2026</p>
+        <p class="text-sm font-semibold text-on-surface-variant">{authStore.currentGuild?.name ?? ''} · 2026</p>
         <h1 class="text-[clamp(28px,6vw,40px)] font-extrabold leading-tight tracking-tight">{m.wr_ready_title()}</h1>
         <p class="text-on-surface-variant">{m.wr_ready_desc()}</p>
         <Button variant="primary" loading={starting} onclick={launch}>{m.wr_launch()}</Button>

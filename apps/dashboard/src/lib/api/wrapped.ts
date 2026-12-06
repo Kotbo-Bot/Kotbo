@@ -26,10 +26,72 @@ import { API_BASE_URL, apiRequest, isDashboardApiError } from './client';
 
 const USER = '/api/user/wrapped';
 const ADMIN = '/api/admin/wrapped';
+const ADMIN_ANNOUNCE = '/api/admin/wrapped-announce';
+
+// Types provisoires : les contrats ci-dessous sont ajoutés à packages/contracts par la branche serveur
+// (feat/wrapped-restes-srv). À la fusion, les remplacer par les imports de @kotbo/contracts.
+export interface WrappedAnnounceSettings { enabled: boolean; channelId: string | null }
+export interface WrappedAnnounceRead { settings: WrappedAnnounceSettings; announced: boolean }
+
+export interface WrappedGuildStatus {
+  available: boolean;
+  open: boolean;
+  publicFrom: string | null;
+  route: 'full' | 'small' | 'none';
+  hasMemberSnapshot: boolean;
+  announce: WrappedAnnounceSettings;
+}
+
+/** Liste blanche des réactions (6 emojis) ; le contrat serveur la porte, on garde la même ici pour l'affichage. */
+export const WRAPPED_REACTION_EMOJIS = ['🔥', '😍', '😂', '😮', '👏', '❤️'] as const;
+export type WrappedReactionEmoji = (typeof WRAPPED_REACTION_EMOJIS)[number];
+export interface WrappedReactionsRead {
+  /** slideId -> emoji -> nombre. */
+  counts: Record<string, Partial<Record<string, number>>>;
+  /** slideId -> emoji posé par l'utilisateur connecté. */
+  mine: Record<string, string[]>;
+}
+
+export type AnnounceStatus = 'PENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
+export interface WrappedAnnounceEntry {
+  guildId: string | null;
+  status: AnnounceStatus;
+  attempts: number;
+  reason: string | null;
+  channelId: string | null;
+  messageId: string | null;
+  at: string;
+}
+export interface WrappedAnnounceAdminStatus {
+  announceAt: string;
+  windowOpen: boolean;
+  counts: Record<string, number>;
+  entries: WrappedAnnounceEntry[];
+}
+export interface WrappedAnnounceOutcome {
+  guildId: string;
+  status: 'SENT' | 'SKIPPED' | 'FAILED' | 'ALREADY' | 'BUSY';
+  reason?: string;
+  channelId?: string;
+  messageId?: string;
+}
+export interface WrappedAnnounceRunSummary { due: boolean; processed: number; sent: number; failed: number; skipped: number; remaining: number }
 
 export const fetchMemberWrapped = (guildId: string) => apiRequest<WrappedMemberReadResponse>(`${USER}/guilds/${guildId}/me`, { silent: true });
 export const fetchServerWrapped = (guildId: string) => apiRequest<WrappedServerReadResponse>(`${USER}/guilds/${guildId}/server`, { silent: true });
 export const fetchStaffWrapped = (guildId: string) => apiRequest<WrappedStaffReadResponse>(`${USER}/guilds/${guildId}/staff`, { silent: true });
+/** Disponibilité légère : ne calcule rien, contrairement à `/me`. */
+export const fetchGuildStatus = (guildId: string) => apiRequest<WrappedGuildStatus>(`${USER}/guilds/${guildId}/status`, { silent: true });
+export const fetchAnnounceSettings = (guildId: string) => apiRequest<WrappedAnnounceRead>(`${USER}/guilds/${guildId}/announce`, { silent: true });
+export const saveAnnounceSettings = (guildId: string, body: Partial<WrappedAnnounceSettings>) =>
+  apiRequest<{ settings: WrappedAnnounceSettings }>(`${USER}/guilds/${guildId}/announce`, { method: 'PUT', payload: body, silent: true });
+
+export const fetchReactions = (guildId: string) => apiRequest<WrappedReactionsRead>(`${USER}/guilds/${guildId}/reactions`, { silent: true });
+export const putReaction = (guildId: string, body: { slideId: string; emoji: string }) =>
+  apiRequest<WrappedReactionsRead>(`${USER}/guilds/${guildId}/reactions`, { method: 'PUT', payload: body, silent: true });
+export const deleteReaction = (guildId: string, body: { slideId: string; emoji: string }) =>
+  apiRequest<WrappedReactionsRead>(`${USER}/guilds/${guildId}/reactions`, { method: 'DELETE', payload: body, silent: true });
+
 export const fetchGlobalWrapped = () => apiRequest<WrappedGlobalReadResponse>(`${USER}/global`, { silent: true });
 
 export const shareMyWrapped = (guildId: string) => apiRequest<WrappedShareResponse>(`${USER}/guilds/${guildId}/me/share`, { method: 'POST', silent: true });
@@ -69,6 +131,14 @@ export const setAdminWrappedLock = (guildId: string, body: WrappedAdminLockBody)
   apiRequest<{ guildOverride: boolean | null }>(`${ADMIN}/lock/${guildId}`, { method: 'PUT', payload: body, silent: true });
 export const purgeAdminWrapped = (guildId: string) =>
   apiRequest<WrappedAdminPurgeResponse>(`${ADMIN}/guilds/${guildId}`, { method: 'DELETE', silent: true });
+
+export const fetchAnnounceAdminStatus = () => apiRequest<WrappedAnnounceAdminStatus>(`${ADMIN_ANNOUNCE}/status`, { silent: true });
+export const testAnnounce = (guildId: string, channelId: string) =>
+  apiRequest<{ outcome: WrappedAnnounceOutcome }>(`${ADMIN_ANNOUNCE}/test`, { method: 'POST', payload: { guildId, channelId }, silent: true });
+export const sendAnnounce = (guildId: string) =>
+  apiRequest<{ outcome: WrappedAnnounceOutcome }>(`${ADMIN_ANNOUNCE}/send`, { method: 'POST', payload: { guildId }, silent: true });
+export const runAnnounce = () => apiRequest<{ summary: WrappedAnnounceRunSummary }>(`${ADMIN_ANNOUNCE}/run`, { method: 'POST', silent: true });
+export const resetAnnounce = (guildId: string) => apiRequest<{ deleted: number }>(`${ADMIN_ANNOUNCE}/guilds/${guildId}`, { method: 'DELETE', silent: true });
 
 // Erreurs ---------------------------------------------------------------------------------------------------
 
