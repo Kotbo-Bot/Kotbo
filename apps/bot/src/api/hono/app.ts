@@ -21,6 +21,7 @@ import { createVerificationRouter } from './routes/verification.js';
 import { createChangelogRouter } from './routes/public/changelog.js';
 import { createPublicFeaturePagesRouter } from './routes/public/featurePages.js';
 import { createOgRouter } from './routes/public/og.js';
+import { createOgWrappedRouter } from './routes/public/ogWrapped.js';
 import { createBillingRouter } from './routes/billing.js';
 import { createSiteRenderRouter } from './routes/public/siteRender.js';
 import { createSiteApiRouter } from './routes/public/siteApi.js';
@@ -103,6 +104,8 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.route('/', createVerificationRouter(client));
   app.route('/', createChangelogRouter());
   app.route('/', createPublicFeaturePagesRouter());
+  // Avant le routeur OG : il prend les chemins /w/... que le proxy envoie sur /api/og/preview.
+  app.route('/', createOgWrappedRouter(client));
   app.route('/', createOgRouter(client));
   app.route('/', createBillingRouter(client));
   // Sites communautaires : le rendu avant l'API, dont le préfixe /api/site/:siteId l'engloberait.
