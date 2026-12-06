@@ -2,13 +2,12 @@
   /** Récap final : grille bento des chiffres de l'année, puis un bouton qui ouvre les crédits de la musique (attribution CC BY). */
   import type { RecapTile } from '../../wrapped/recap';
   import type { StoryRoute } from '../../wrapped/stories';
-  import { creditsOf, MOOD_LABEL } from '../../wrapped/music';
   import { m } from '../../i18n';
   import UserDisplay from '../UserDisplay.svelte';
-  import { Button, Modal } from '../ui';
+  import { Button } from '../ui';
+  import CreditsModal from './CreditsModal.svelte';
 
   const { tiles, route }: { tiles: RecapTile[]; route: StoryRoute } = $props();
-  const credits = $derived(creditsOf(route));
   let open = $state(false);
 </script>
 
@@ -47,22 +46,4 @@
   <Button variant="ghost" size="sm" onclick={() => (open = true)}>{m.wr_credits_open()}</Button>
 </div>
 
-<Modal bind:open title={m.wr_credits_title()} subtitle={credits.length ? m.wr_credits_desc() : m.wr_credits_none()} size="md" onClose={() => (open = false)}>
-  {#if credits.length}
-    <div class="section-card-flush list-rows">
-      {#each credits as { slug, mood, track } (slug)}
-        <div class="list-row">
-          <span>
-            <span class="list-row__label">« {track.title} »</span>
-            <span class="list-row__desc">
-              {track.artist}{track.album === 'incompetech.com' ? '' : `, ${track.album}`} ·
-              <a href={track.licenseUrl} target="_blank" rel="noopener noreferrer" class="underline">{track.license}</a> ·
-              <a href={track.sourceUrl} target="_blank" rel="noopener noreferrer" class="underline">{m.wr_credits_source()}</a>
-            </span>
-          </span>
-          <span class="list-row__control" style="font-weight:500;color:var(--on-surface-variant)">{MOOD_LABEL[mood]}</span>
-        </div>
-      {/each}
-    </div>
-  {/if}
-</Modal>
+<CreditsModal bind:open {route} />

@@ -40,6 +40,7 @@
     onfinish,
     onclose,
     onshare,
+    oncredits,
   }: {
     items: StoryItem[];
     route: StoryRoute;
@@ -56,6 +57,8 @@
     onfinish: () => void;
     onclose: () => void;
     onshare?: (index: number) => void;
+    /** Ouvre les crédits de la musique (panneau latéral du grand écran). */
+    oncredits?: () => void;
   } = $props();
 
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -67,6 +70,8 @@
   let soundOn = $state(true);
   let layers = $state<Array<{ uid: number; index: number; item: StoryItem; on: boolean; out: boolean }>>([]);
   let uid = 0;
+  // Grand écran : panneau des slides, ouvert d'office sur les très larges fenêtres.
+  let panelOpen = $state(typeof innerWidth === 'number' && innerWidth >= 1500);
 
   const current = $derived(items[index]);
   const duration = $derived(current ? slideDuration(current) : 0);
@@ -115,6 +120,7 @@
     show(n);
   }
   const prev = () => show(prevIndex(index));
+  const jump = (i: number) => { if (i !== index) show(i); };
 
   function unlock() {
     if (!current) return;
@@ -167,6 +173,7 @@
     if (event.key === 'ArrowRight') { event.preventDefault(); next(); }
     else if (event.key === 'ArrowLeft') { event.preventDefault(); prev(); }
     else if (event.key === ' ' && !from?.closest('button')) { event.preventDefault(); paused = !paused; }
+    else if ((event.key === 'm' || event.key === 'M') && audio.available && !from?.closest('button')) { event.preventDefault(); toggleSound(); }
     else if (event.key === 'Escape') { event.preventDefault(); onclose(); }
   }
 
@@ -196,7 +203,26 @@
 
 <svelte:window {onkeydown} />
 
-<div class="wr-overlay" role="presentation">
+<div class="wr-overlay" role="presentation" data-accent={current?.accent} class:is-cine={current?.cine}>
+  <div class="wr-desk">
+  {#if panelOpen}
+    <aside class="wr-panel" aria-label={m.wr_panel_title()}>
+      <h2 class="wr-panel-h">{m.wr_panel_title()}</h2>
+      <ol class="wr-thumbs">
+        {#each items as item, i (item.key)}
+          <li><button type="button" class="wr-thumb wr-acc a-{item.accent}" aria-current={i === index ? 'step' : undefined} aria-label={m.wr_slide_of({ n: i + 1, total: items.length })} onclick={() => jump(i)}><b>{i + 1}</b></button></li>
+        {/each}
+      </ol>
+      <div class="wr-panel-actions">
+        {#if sharing && onshare}<Button size="sm" icon="share" onclick={() => onshare(index)}>{m.wr_share()}</Button>{/if}
+        {#if oncredits}<Button size="sm" variant="ghost" onclick={oncredits}>{m.wr_credits_open()}</Button>{/if}
+      </div>
+    </aside>
+  {/if}
+  <button type="button" class="wr-side wr-prev" disabled={index === 0} aria-label={m.wr_prev()} onclick={prev}>
+    {#if index > 0}<span class="wr-ghost wr-acc a-{items[index - 1].accent}" aria-hidden="true">{index}</span>{/if}
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+  </button>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     bind:this={stage}
@@ -241,4 +267,11 @@
     </div>
     <p class="wr-sr" aria-live="polite">{announce}</p>
   </div>
+  <button type="button" class="wr-side wr-next" aria-label={m.wr_next()} onclick={next}>
+    {#if index < items.length - 1}<span class="wr-ghost wr-acc a-{items[index + 1].accent}" aria-hidden="true">{index + 2}</span>{/if}
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+  </button>
+  </div>
+  <button type="button" class="btn btn-tonal btn-sm wr-panel-toggle" aria-expanded={panelOpen} onclick={() => (panelOpen = !panelOpen)}>{panelOpen ? m.wr_panel_hide() : m.wr_panel_show()}</button>
+  <p class="wr-keys" aria-hidden="true">{m.wr_keys_hint()}</p>
 </div>
