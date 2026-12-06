@@ -246,7 +246,10 @@ async function loadServerSubject(client: Client, guildId: string): Promise<Share
   const { getOrComputeRow, snapshotOf } = await import('../wrappedService.js');
   const row = await getOrComputeRow(client, 'server', guildId, null);
   const snapshot = snapshotOf<import('@kotbo/contracts').WrappedServerSnapshot>(row);
-  return snapshot.small || snapshot.meta.route === 'small' ? null : serverSubject(snapshot);
+  if (snapshot.small || snapshot.meta.route === 'small') return null;
+  // Image dans la langue du message : celle du serveur.
+  const guild = client.guilds.cache.get(guildId);
+  return serverSubject(snapshot, await resolveGuildLocale(guildId, guild?.preferredLocale));
 }
 
 async function ineligibleReason(guildId: string, now: Date): Promise<string | null> {

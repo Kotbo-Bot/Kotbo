@@ -11,6 +11,7 @@
 import { WRAPPED_YEAR } from '@kotbo/contracts';
 import { hasMosaic, MOSAIC_CARDS, POSTER_SIZE } from './shareRender.js';
 import { shareTitle, type ShareSubject } from './shareSubject.js';
+import { shareText, type ShareLocale } from './shareText.js';
 
 export const COMPONENT_EMBED_MAX_BYTES = 3_000;
 const TITLE_MAX_BYTES = 70;
@@ -41,16 +42,18 @@ export interface SharePageInput {
   /** Chemin de base des images : `/api/og/wrapped/<jeton>` ou `/api/og/wrapped/server/<serveur>`. */
   imageBase: string;
   mosaic: boolean;
+  /** `?lang=` explicite : repris dans l'URL des images pour qu'elles parlent la même langue que la page. */
+  lang?: ShareLocale;
 }
 
-const slug = (subject: ShareSubject) => encodeURIComponent(subject.version);
+const slug = (i: SharePageInput) => `${encodeURIComponent(i.subject.version)}${i.lang ? `&lang=${i.lang}` : ''}`;
 
 export function posterUrl(i: SharePageInput): string {
-  return `${i.apiOrigin}${i.imageBase}.png?v=${slug(i.subject)}`;
+  return `${i.apiOrigin}${i.imageBase}.png?v=${slug(i)}`;
 }
 
 export function cardUrls(i: SharePageInput): string[] {
-  return Array.from({ length: MOSAIC_CARDS }, (_, n) => `${i.apiOrigin}${i.imageBase}/card/${n}.png?v=${slug(i.subject)}`);
+  return Array.from({ length: MOSAIC_CARDS }, (_, n) => `${i.apiOrigin}${i.imageBase}/card/${n}.png?v=${slug(i)}`);
 }
 
 export function shareDescription(subject: ShareSubject): string {
@@ -62,7 +65,7 @@ export function shareHeading(subject: ShareSubject): string {
 }
 
 const imageAlt = (subject: ShareSubject) =>
-  subject.kind === 'generic' ? `Kotbo Wrapped ${WRAPPED_YEAR}` : `${shareHeading(subject)} : ${subject.headline ? `${subject.headline.value} ${subject.headline.label}` : 'son année en stories'}`;
+  subject.kind === 'generic' ? `Kotbo Wrapped ${WRAPPED_YEAR}` : `${shareHeading(subject)} : ${subject.headline ? `${subject.headline.value} ${subject.headline.label}` : shareText(subject.locale).herYear}`;
 
 /** Charge utile du component embed ; échappe `<` pour vivre dans un `<script>`. */
 export function buildShareComponentEmbed(i: SharePageInput): string {
@@ -79,8 +82,8 @@ export function buildShareComponentEmbed(i: SharePageInput): string {
         {
           type: 1,
           components: [
-            { type: 2, style: 5, url: i.canonicalUrl, label: 'Voir le Wrapped' },
-            { type: 2, style: 5, url: `${i.apiOrigin}/api/public/invite`, label: 'Ajouter Kotbo' },
+            { type: 2, style: 5, url: i.canonicalUrl, label: shareText(subject.locale).viewWrapped },
+            { type: 2, style: 5, url: `${i.apiOrigin}/api/public/invite`, label: shareText(subject.locale).addKotbo },
           ],
         },
       ],
@@ -109,7 +112,7 @@ export function renderSharePage(i: SharePageInput): string {
     tag('og:description', description),
     tag('og:url', i.canonicalUrl),
     tag('og:type', 'website'),
-    tag('og:locale', 'fr_FR'),
+    tag('og:locale', shareText(subject.locale).ogLocale),
     tag('description', description, 'name'),
     // Un Wrapped est un lien personnel : jamais dans un index.
     tag('robots', 'noindex, nofollow', 'name'),
@@ -130,7 +133,7 @@ export function renderSharePage(i: SharePageInput): string {
   ];
 
   return `<!doctype html>
-<html lang="fr">
+<html lang="${shareText(subject.locale).htmlLang}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

@@ -172,7 +172,7 @@ describe('réactions emoji', () => {
     await put(ALICE, { slideId: 'activity', emoji: '🔥' });
     await put(ALICE, { slideId: 'activity', emoji: '💜' });
     const res = await put(ALICE, { slideId: 'recordDay', emoji: '😮' });
-    expect(res.mine.activity?.sort()).toEqual(['💜', '🔥'].sort());
+    expect([...(res.mine.activity ?? [])].map(String).sort()).toEqual((['💜', '🔥'] as string[]).sort());
     expect(res.mine.recordDay).toEqual(['😮']);
   });
 

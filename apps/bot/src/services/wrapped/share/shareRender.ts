@@ -14,7 +14,8 @@ import { logger } from '../../../utils/logger.js';
 import {
   UI, drawLogo, ensureFonts, fitText, font, hexToRgba, readableAccent, roundRect, wrapText, type FontRole,
 } from '../../system/ogImageService.js';
-import { GENERIC_SUBJECT, shareTitle, type ShareFigure, type ShareSubject } from './shareSubject.js';
+import { genericSubject, shareTitle, type ShareFigure, type ShareSubject } from './shareSubject.js';
+import { shareText, type ShareLocale } from './shareText.js';
 
 /** À incrémenter à chaque changement visible du dessin : l'URL et l'ETag le portent. */
 export const SHARE_RENDER_VERSION = 1;
@@ -140,12 +141,13 @@ const accentOf = (subject: ShareSubject) => readableAccent(subject.accent);
 async function drawPoster(subject: ShareSubject): Promise<Buffer> {
   const { canvas, ctx } = canvasFor(POSTER_SIZE.width, POSTER_SIZE.height);
   const accent = accentOf(subject);
+  const t = shareText(subject.locale);
 
   if (subject.kind === 'generic') {
     drawLogo(ctx, 60, 60, 96);
     text(ctx, `Kotbo Wrapped ${WRAPPED_YEAR}`, 60, 330, 88, 'title', UI.text, 'left', 1080);
-    text(ctx, 'Ce Wrapped est privé.', 62, 400, 40, 'semibold', UI.textMuted);
-    text(ctx, 'Lance le tien depuis ton serveur Discord.', 62, 452, 30, 'medium', UI.textFaint);
+    text(ctx, t.private, 62, 400, 40, 'semibold', UI.textMuted);
+    text(ctx, t.startYours, 62, 452, 30, 'medium', UI.textFaint);
     return canvas.toBuffer('image/png');
   }
 
@@ -180,7 +182,7 @@ async function drawPoster(subject: ShareSubject): Promise<Buffer> {
 
   if (subject.archetype) {
     roundRect(ctx, 744, 250, 400, 300, 26, hexToRgba(accent, 0.12), hexToRgba(accent, 0.4));
-    text(ctx, 'TON ARCHÉTYPE', 776, 306, 22, 'semibold', accent);
+    text(ctx, t.yourArchetype, 776, 306, 22, 'semibold', accent);
     ctx.font = font(44, 'title');
     ctx.fillStyle = UI.text;
     wrapText(ctx, subject.archetype.label, 336, 2).forEach((line, i) => ctx.fillText(line, 776, 372 + i * 52));
@@ -239,7 +241,7 @@ function frame(ctx: SKRSContext2D, subject: ShareSubject, accent: string) {
   text(ctx, `Kotbo Wrapped ${WRAPPED_YEAR}`, 200, 312, 44, 'title', UI.text);
   if (subject.kind === 'generic') return;
   text(ctx, subject.guildName || subject.name, 90, 1690, 40, 'semibold', UI.textMuted, 'left', 900);
-  text(ctx, subject.kind === 'member' ? subject.name : 'Le serveur en 2026', 90, 1744, 34, 'medium', UI.textFaint, 'left', 900);
+  text(ctx, subject.kind === 'member' ? subject.name : shareText(subject.locale).serverIn2026, 90, 1744, 34, 'medium', UI.textFaint, 'left', 900);
 }
 
 async function drawSlide(subject: ShareSubject, which: number | 'recap'): Promise<Buffer> {
@@ -247,15 +249,16 @@ async function drawSlide(subject: ShareSubject, which: number | 'recap'): Promis
   const accent = accentOf(subject);
   frame(ctx, subject, accent);
   const W = SLIDE_SIZE.width;
+  const t = shareText(subject.locale);
 
   if (subject.kind === 'generic') {
-    text(ctx, 'Ce Wrapped est privé.', W / 2, 940, 72, 'title', UI.text, 'center', 900);
-    text(ctx, 'Lance le tien depuis ton serveur Discord.', W / 2, 1030, 40, 'medium', UI.textMuted, 'center', 900);
+    text(ctx, t.private, W / 2, 940, 72, 'title', UI.text, 'center', 900);
+    text(ctx, t.startYours, W / 2, 1030, 40, 'medium', UI.textMuted, 'center', 900);
     return canvas.toBuffer('image/png');
   }
 
   if (which === 'recap') {
-    pill(ctx, 'RÉCAP', W / 2, 520, accent, 30, 'center');
+    pill(ctx, t.recap, W / 2, 520, accent, 30, 'center');
     text(ctx, subject.kind === 'member' ? subject.name : subject.guildName, W / 2, 700, 84, 'title', UI.text, 'center', 900);
     const items: ShareFigure[] = subject.kind === 'member'
       ? subject.slides.slice(0, 4).map((s) => ({ value: s.big, label: s.label }))
@@ -347,6 +350,6 @@ export function clearShareImageCache(): void {
 }
 
 /** L'image générique : sert de repli à toute erreur, sans jamais dépendre de la base. */
-export const renderGenericPoster = (): Promise<Buffer | null> => renderShareImage(GENERIC_SUBJECT, { type: 'poster' });
+export const renderGenericPoster = (lang?: ShareLocale): Promise<Buffer | null> => renderShareImage(genericSubject(lang), { type: 'poster' });
 
 export { shareTitle };

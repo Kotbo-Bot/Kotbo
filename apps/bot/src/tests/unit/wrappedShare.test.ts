@@ -275,3 +275,84 @@ describe('routes publiques', () => {
     expect((await get(`/api/og/wrapped/${SHARED_TOKEN}.png`, '10.9.9.8')).status).toBe(200);
   });
 });
+
+describe('langue des images et pages de partage', () => {
+  const app = new Hono();
+  app.route('/', createOgWrappedRouter({} as never));
+  const get = (url: string, ip = '10.1.0.1') => app.request(url, { headers: { 'x-forwarded-for': ip } });
+
+  test('?lang= validé : seules fr et en passent', async () => {
+    const text = await import('../../services/wrapped/share/shareText.js');
+    expect(text.parseShareLang('en')).toBe('en');
+    expect(text.parseShareLang('fr')).toBe('fr');
+    for (const bad of ['de', 'EN', '', null, undefined, 'en;drop', ['en']]) expect(text.parseShareLang(bad)).toBeUndefined();
+    expect(source.parseSharePath('/w/abc?lang=en')).toEqual({ target: { type: 'token', token: 'abc' }, mosaic: false, lang: 'en' });
+    expect(source.parseSharePath('/w/abc?lang=xx')?.lang).toBeUndefined();
+  });
+
+  test('sujet en anglais : libellés, archétype, nombres et titre traduits', () => {
+    const en = subject.memberSubject(memberSnapshot, 'en');
+    expect(en.locale).toBe('en');
+    expect(en.headline).toEqual({ value: '8,412', label: 'messages · top 3% of the server' });
+    expect(en.archetype?.label).toBe('The night owl');
+    expect(en.summary).toContain('in voice');
+    expect(en.slides[0].label).toBe('messages this year');
+    expect(subject.shareTitle(en)).toBe('Klay’s 2026 Wrapped');
+    expect(en.version).not.toBe(subject.memberSubject(memberSnapshot).version);
+    const fr = subject.memberSubject(memberSnapshot);
+    expect(fr.headline?.value).toBe('8 412');
+    expect(subject.shareTitle(fr)).toBe('Le Wrapped 2026 de Klay');
+  });
+
+  test('sujet serveur en anglais', () => {
+    const en = subject.serverSubject(serverSnapshot, 'en');
+    expect(en.summary).toContain('Relive the server’s year in stories.');
+    expect(en.figures.map((f) => f.label)).toContain('events');
+  });
+
+  test('la langue du serveur s’applique sans ?lang= ; ?lang= l’emporte', async () => {
+    const english: typeof readers = { ...readers, locale: async () => 'en' };
+    expect((await source.loadShareSubject({ type: 'token', token: SHARED_TOKEN }, english)).locale).toBe('en');
+    expect((await source.loadShareSubject({ type: 'token', token: SHARED_TOKEN }, english, 'fr')).locale).toBe('fr');
+    expect((await source.loadShareSubject({ type: 'server', guildId: PUBLIC_GUILD }, english)).locale).toBe('en');
+    expect((await source.loadShareSubject({ type: 'token', token: SHARED_TOKEN }, readers)).locale).toBe('fr');
+  });
+
+  test('le générique ignore la langue du serveur : seul ?lang= le traduit (rien ne fuit)', async () => {
+    const english: typeof readers = { ...readers, locale: async () => 'en' };
+    expect(await source.loadShareSubject({ type: 'token', token: REVOKED_TOKEN }, english)).toBe(subject.GENERIC_SUBJECT);
+    expect(await source.loadShareSubject({ type: 'server', guildId: PRIVATE_GUILD }, english)).toBe(subject.GENERIC_SUBJECT);
+    const generic = await source.loadShareSubject({ type: 'token', token: REVOKED_TOKEN }, english, 'en');
+    expect(generic).toBe(subject.genericSubject('en'));
+    expect(generic.summary).toBe('This Wrapped is private. Start yours from your Discord server.');
+  });
+
+  test('page /w/ en anglais : lang, og:locale, bouton et images portent la langue', async () => {
+    const html = await (await get(`/w/${SHARED_TOKEN}?lang=en`)).text();
+    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('content="en_US"');
+    expect(html).toContain('Klay’s 2026 Wrapped');
+    expect(html).toContain('View the Wrapped');
+    expect(html).toContain('&amp;lang=en');
+    const fr = await (await get(`/w/${SHARED_TOKEN}`)).text();
+    expect(fr).toContain('<html lang="fr">');
+    expect(fr).not.toContain('lang=en');
+  });
+
+  test('images : le PNG anglais diffère du français, et l’ETag aussi', async () => {
+    const fr = await get(`/api/og/wrapped/${SHARED_TOKEN}/slide/0.png`);
+    const en = await get(`/api/og/wrapped/${SHARED_TOKEN}/slide/0.png?lang=en`);
+    expect(en.headers.get('etag')).not.toBe(fr.headers.get('etag'));
+    expect(Buffer.compare(Buffer.from(await fr.arrayBuffer()), Buffer.from(await en.arrayBuffer()))).not.toBe(0);
+    const bad = await get(`/api/og/wrapped/${SHARED_TOKEN}/slide/0.png?lang=zz`);
+    expect(bad.headers.get('etag')).toBe(fr.headers.get('etag'));
+  });
+
+  test('jeton révoqué en anglais : image générique anglaise, identique pour un jeton inconnu', async () => {
+    const a = Buffer.from(await (await get(`/api/og/wrapped/${REVOKED_TOKEN}.png?lang=en`)).arrayBuffer());
+    const b = Buffer.from(await (await get('/api/og/wrapped/inconnu-inconnu-inconnu.png?lang=en')).arrayBuffer());
+    const fr = Buffer.from(await (await get(`/api/og/wrapped/${REVOKED_TOKEN}.png`)).arrayBuffer());
+    expect(Buffer.compare(a, b)).toBe(0);
+    expect(Buffer.compare(a, fr)).not.toBe(0);
+  });
+});

@@ -321,9 +321,9 @@ describe('reprise après plantage : pas de doublon', () => {
   test('le salon est écrit avant l’envoi, avec le fichier-marqueur', async () => {
     const store = memoryStore();
     const ch = fakeChannel('c1');
-    let seenBeforeSend: string | null = null;
+    let seenBeforeSend = '';
     ch.send.mockImplementationOnce(async (payload: unknown) => {
-      seenBeforeSend = store.rows.get(guildIds[0])?.channelId ?? null;
+      seenBeforeSend = store.rows.get(guildIds[0])?.channelId ?? '';
       ch.sent.push(payload);
       return { id: 'msg-1' };
     });
