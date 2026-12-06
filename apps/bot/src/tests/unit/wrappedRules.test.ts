@@ -41,6 +41,12 @@ describe('archétypes', () => {
     expect(nightPercent(hours(401, 599))).toBe(40);
   });
 
+  test('lève-tôt : strictement plus de 35 % entre 6 h et 10 h', () => {
+    const morning = (count: number, rest: number) => { const h = new Array<number>(24).fill(0); h[7] = count; h[14] = rest; return h; };
+    expect(pickArchetype(base({ hourly: morning(351, 649) })).id).toBe('early_bird');
+    expect(pickArchetype(base({ hourly: morning(350, 650) })).id).toBe('habitue');
+  });
+
   test('le premier qui passe gagne, dans l’ordre fixé', () => {
     const everything = base({
       hourly: hours(900, 100), longestStreakDays: 90, activeDays: 320, distinctPartners: 50, topPartnerShare: 0.1,
