@@ -329,6 +329,7 @@
   let visibleTypes = $state<string[]>([...TYPES, "coverage", ...SERVER_TYPES]);
   let peopleQuery = $state("");
   let searchQuery = $state("");
+  let ribbonW = $state(0);
   // Preferences d'affichage du lecteur, gardees dans son navigateur.
   let colorMode = $state<"type" | "person">(
     readPref("kotbo.planning.colorMode", "type"),
@@ -3211,7 +3212,7 @@
           {/snippet}
         </PlanningMobile>
       {:else}
-        <div class="pl-ribbon" role="toolbar" aria-label={m.planning_ribbon_aria()}>
+        <div class="pl-ribbon" class:pl-ribbon--compact={ribbonW < 1800} bind:clientWidth={ribbonW} role="toolbar" aria-label={m.planning_ribbon_aria()}>
           {#if layout !== "month"}
             <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_prev()} onclick={() => step(-1)}><Papicon icon="chevron-left" size={16} /></button>
             <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_next()} onclick={() => step(1)}><Papicon icon="chevron-right" size={16} /></button>
@@ -4805,7 +4806,7 @@
       display: none;
     }
   }
-  /* Une seule ligne : sous 1280px (menu lateral compris) les libelles disparaissent et la recherche devient un bouton. */
+  /* Une seule ligne : quand le ruban est trop etroit les libelles disparaissent et la recherche devient un bouton. */
   .pl-ribbon {
     display: flex;
     flex-wrap: nowrap;
@@ -4818,42 +4819,40 @@
   .pl-ribbon > :global(*) {
     flex-shrink: 0;
   }
-  @media (max-width: 1280px) {
-    .pl-lbl {
-      display: none;
-    }
-    .pl-search {
-      width: 2rem;
-    }
-    .pl-search > :global(:first-child) {
-      left: 0.5625rem;
-    }
-    .pl-search input {
-      padding: 0;
-      color: transparent;
-      cursor: pointer;
-    }
-    .pl-search input::placeholder {
-      color: transparent;
-    }
-    /* Deploie vers la gauche sans decaler le reste de la ligne. */
-    .pl-search:focus-within,
-    .pl-search--has {
-      width: 13rem;
-      margin-left: -11rem;
-      z-index: 5;
-    }
-    .pl-search:focus-within input,
-    .pl-search--has input {
-      padding-left: 2rem;
-      padding-right: 0.75rem;
-      color: inherit;
-      cursor: text;
-    }
-    .pl-search:focus-within input::placeholder,
-    .pl-search--has input::placeholder {
-      color: var(--color-on-surface-variant);
-    }
+  .pl-ribbon--compact .pl-lbl {
+    display: none;
+  }
+  .pl-ribbon--compact .pl-search {
+    width: 2rem;
+  }
+  .pl-ribbon--compact .pl-search > :global(:first-child) {
+    left: 0.5625rem;
+  }
+  .pl-ribbon--compact .pl-search input {
+    padding: 0;
+    color: transparent;
+    cursor: pointer;
+  }
+  .pl-ribbon--compact .pl-search input::placeholder {
+    color: transparent;
+  }
+  /* Deploie vers la gauche sans decaler le reste de la ligne. */
+  .pl-ribbon--compact .pl-search:focus-within,
+  .pl-ribbon--compact .pl-search--has {
+    width: 13rem;
+    margin-left: -11rem;
+    z-index: 5;
+  }
+  .pl-ribbon--compact .pl-search:focus-within input,
+  .pl-ribbon--compact .pl-search--has input {
+    padding-left: 2rem;
+    padding-right: 0.75rem;
+    color: inherit;
+    cursor: text;
+  }
+  .pl-ribbon--compact .pl-search:focus-within input::placeholder,
+  .pl-ribbon--compact .pl-search--has input::placeholder {
+    color: var(--color-on-surface-variant);
   }
   /* Bouton scinde en pilule : l'action par defaut, puis la fleche des autres types. */
   .pl-split {
