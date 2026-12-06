@@ -21,6 +21,7 @@ import { createVerificationRouter } from './routes/verification.js';
 import { createChangelogRouter } from './routes/public/changelog.js';
 import { createPublicFeaturePagesRouter } from './routes/public/featurePages.js';
 import { createOgRouter } from './routes/public/og.js';
+import { createOgWrappedRouter } from './routes/public/ogWrapped.js';
 import { createBillingRouter } from './routes/billing.js';
 import { createSiteRenderRouter } from './routes/public/siteRender.js';
 import { createSiteApiRouter } from './routes/public/siteApi.js';
@@ -32,6 +33,7 @@ import { createDashboardRouter } from './dashboard/index.js';
 import { createAdminRouter } from '../routes/admin.js';
 import { createUserRouter } from '../routes/user.js';
 import { createWrappedRouter } from '../routes/wrapped.js';
+import { createWrappedAnnounceRouter } from '../routes/wrappedAnnounce.js';
 import { createReportErrorRouter } from '../routes/error.js';
 import { createReportFeedbackRouter } from '../routes/feedback.js';
 import { createRestApiRouter } from '../mcp/restApi.js';
@@ -103,6 +105,8 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.route('/', createVerificationRouter(client));
   app.route('/', createChangelogRouter());
   app.route('/', createPublicFeaturePagesRouter());
+  // Avant le routeur OG : il prend les chemins /w/... que le proxy envoie sur /api/og/preview.
+  app.route('/', createOgWrappedRouter(client));
   app.route('/', createOgRouter(client));
   app.route('/', createBillingRouter(client));
   // Sites communautaires : le rendu avant l'API, dont le préfixe /api/site/:siteId l'engloberait.
@@ -114,6 +118,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   // Console admin (/api/admin/*) : après les routeurs admin spécialisés, qui passent la main via next().
   app.route('/', createAdminRouter(client));
   app.route('/', createWrappedRouter(client));
+  app.route('/', createWrappedAnnounceRouter(client));
   app.route('/', createUserRouter(client));
   app.route('/', createReportErrorRouter(client));
   app.route('/', createReportFeedbackRouter(client));

@@ -82,7 +82,7 @@ export function escapeHtml(value: string): string {
  * l'hote transmis par le proxy, mais uniquement s'il correspond a une instance
  * connue. Sinon la page canoniserait vers l'hote que l'appelant a choisi.
  */
-function resolveDashboardOrigin(c: Context): string {
+export function resolveDashboardOrigin(c: Context): string {
   const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
   if (forwardedHost) {
     for (const instance of getAllInstances()) {
@@ -103,7 +103,7 @@ function resolveDashboardOrigin(c: Context): string {
  * requete arrive par le proxy du dashboard, ce dernier en-tete porte l'hote du
  * DASHBOARD, qui ne sait pas servir les images de carte.
  */
-function resolveApiOrigin(c: Context): string {
+export function resolveApiOrigin(c: Context): string {
   try {
     const url = new URL(c.req.url);
     const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() ?? url.protocol.replace(':', '');

@@ -5686,5 +5686,12 @@
   "bday_gift_closed": "This announcement no longer takes gifts.",
   "bday_gift_off": "Member gifts are turned off here.",
   "bday_gift_self": "It's your birthday: this button is for everyone else!",
-  "bday_gift_invalid": "Enter a number of coins above zero."
+  "bday_gift_invalid": "Enter a number of coins above zero.",
+  "wrapped_announce_title": "{guild}'s 2026 Wrapped is here",
+  "wrapped_announce_body": "The server's year in stories: messages, voice and highlights. Your own Wrapped is waiting too: it is private by default, you choose whether to share it.",
+  "wrapped_announce_button": "View the Wrapped",
+  "wrapped_announce_test": "Test message sent from the admin console: it does not count as the official announcement.",
+  "wrapped_announce_alt": "{guild}'s 2026 Wrapped",
+  "wrapped_announce_notif_title": "The 2026 Wrapped has been announced",
+  "wrapped_announce_notif_message": "Kotbo announced the Wrapped of {guild} in #{channel}. You can turn this off in the Wrapped settings."
 }

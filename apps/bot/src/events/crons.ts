@@ -324,6 +324,10 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runWrappedNightly } = await import('../services/wrapped/wrappedService.js');
       await runWrappedNightly(client);
     },
+    'wrapped-announce': async () => {
+      const { runWrappedAnnouncements } = await import('../services/wrapped/share/wrappedAnnounce.js');
+      await runWrappedAnnouncements(client);
+    },
     'season-check': async () => {
       logger.debug('Cron', 'Vérification des saisons de leveling...');
       const { checkAndProgressSeasons } = await import('../services/progression/seasonService.js');
@@ -1248,6 +1252,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('wrapped-nightly', async () => {
       const { runWrappedNightly } = await import('../services/wrapped/wrappedService.js');
       await runWrappedNightly(client);
+    });
+  }, { timezone: 'Europe/Paris' });
+
+  // Annonce du Wrapped par le bot : toutes les 10 minutes, mais seulement dans la fenêtre qui suit la date J.
+  cron.schedule('*/10 * * * *', async () => {
+    await runCronJob('wrapped-announce', async () => {
+      const { runWrappedAnnouncements } = await import('../services/wrapped/share/wrappedAnnounce.js');
+      await runWrappedAnnouncements(client);
     });
   }, { timezone: 'Europe/Paris' });
 
