@@ -123,7 +123,9 @@
       // Formulaire de support et boutique : ouverts sans compte Discord.
       $router.path.startsWith("/support/") ||
       $router.path.startsWith("/boutique/") ||
-      $router.path.startsWith("/verify/"),
+      $router.path.startsWith("/verify/") ||
+      // Wrapped partagé : lien public d'un membre, ou version publique d'un serveur.
+      $router.path.startsWith("/w/"),
   );
 
   // `/profile/<id>` cible un autre membre, `/profile/<onglet>` mon propre profil :
@@ -734,6 +736,16 @@
         load={() => import("./pages/PublicShop.svelte")}
       />
       <LazyRoute
+        path="/w/s/:guildId"
+        load={() => import("./pages/WrappedPublic.svelte")}
+        props={(meta) => ({ mode: "server", id: meta.params.guildId })}
+      />
+      <LazyRoute
+        path="/w/:token"
+        load={() => import("./pages/WrappedPublic.svelte")}
+        props={(meta) => ({ mode: "share", id: meta.params.token })}
+      />
+      <LazyRoute
         path="/verify/:guildId/:token"
         load={() => import("./pages/Verify.svelte")}
         props={(meta) => ({ guildId: meta.params.guildId, token: meta.params.token })}
@@ -768,6 +780,12 @@
           <LazyRoute
             path="/servers"
             load={() => import("./pages/Servers.svelte")}
+          />
+        {:else if $router.path === "/wrapped"}
+          <!-- Le Wrapped a sa propre page, sans coquille : un membre sans accès au tableau de bord y a droit. -->
+          <LazyRoute
+            path="/wrapped"
+            load={() => import("./pages/Wrapped.svelte")}
           />
         {:else if isMemberSpace}
           <!-- Avant le parcours et l'activation : ils concernent le serveur
@@ -912,6 +930,10 @@
             <LazyRoute
               path="/admin/sites"
               load={() => import("./pages/admin/Sites.svelte")}
+            />
+            <LazyRoute
+              path="/admin/wrapped"
+              load={() => import("./pages/admin/Wrapped.svelte")}
             />
             <Route fallback>
               <NotFound />

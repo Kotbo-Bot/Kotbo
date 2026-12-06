@@ -14,6 +14,7 @@
   import { pagePlan, type PageConfig } from '../config/pages';
   import { resolveGuildIconSrc } from '../discordMedia';
   import { m } from '../i18n';
+  import { wrappedStore } from '../stores/wrapped.svelte';
   import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
   import { brandingStore } from '../stores/branding.svelte';
   import { dashboardStore } from '../stores/dashboard.svelte';
@@ -568,7 +569,7 @@
     {/if}
   </nav>
 
-  {#if authStore.isBotAdmin || navigationStore.canViewBilling}
+  {#if authStore.isBotAdmin || navigationStore.canViewBilling || wrappedStore.isOpen(authStore.selectedGuildId)}
     <div class="border-t border-outline-variant {isCollapsed ? 'lg:px-2 py-2' : 'px-3 py-2'} space-y-px">
       {#if navigationStore.canViewBilling && trialDaysLeft !== null && !isCollapsed}
         <!-- Le temps d'essai se voit des le premier jour : un essai dont on ne
@@ -585,6 +586,15 @@
           {@render railLink('/billing', 'credit-card', m.nav_billing(), isActiveNavItem('/billing'))}
         {:else}
           {@render pageLink({ name: m.nav_billing(), icon: 'credit-card', href: '/billing' }, true)}
+        {/if}
+      {/if}
+
+      <!-- Visible seulement quand le verrou de publication est ouvert pour ce serveur (ou pour un admin du bot). -->
+      {#if wrappedStore.isOpen(authStore.selectedGuildId)}
+        {#if isCollapsed}
+          {@render railLink('/wrapped', 'sparkles', m.wr_nav(), false)}
+        {:else}
+          {@render pageLink({ name: m.wr_nav(), icon: 'sparkles', href: '/wrapped' }, true)}
         {/if}
       {/if}
 

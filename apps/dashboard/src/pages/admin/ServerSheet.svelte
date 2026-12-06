@@ -195,6 +195,7 @@
     <Button icon="Copy" onclick={copyId}>Copier l’ID</Button>
     {#if sheet?.present}
       <Button icon="Link" onclick={openInvite}>Invitation</Button>
+      <Button icon="Sparkles" href="/admin/wrapped?guild={guildId}">Wrapped</Button>
       <Button variant="primary" icon="ExternalLink" href="/?guild={guildId}" target="_blank">Ouvrir son dashboard</Button>
     {/if}
   {/snippet}
