@@ -85,6 +85,7 @@ import { initRedis, assertRedisConnection } from './infra/redis.js';
 import { startBackgroundQueueWorker } from './infra/queues/backgroundQueue.js';
 import botPackageJson from '../package.json';
 import { registerLevelingListener } from './events/levelingEvents.js';
+import { startVoiceCoPresenceSampling } from './services/analytics/voiceCoPresenceService.js';
 import { registerSecurityVerificationListener } from './events/securityVerificationEvents.js';
 import { registerAutoResponseListener } from './events/autoResponseEvents.js';
 import { registerBumpReminderListener } from './events/bumpReminderEvents.js';
@@ -550,6 +551,7 @@ client.once(Events.ClientReady, async (c) => {
   registerGiveawayEventsListener(scopeClientToModule(client, 'giveaways'));
   registerMeetingEvents(scopeClientToModule(client, 'meetings'));
   registerLevelingListener(scopeClientToModule(client, 'leveling')); // XP vocale uniquement (boucle de polling)
+  startVoiceCoPresenceSampling(client);
   registerSecurityVerificationListener(scopeClientToModule(client, 'security_verification'));
   registerAutoResponseListener(scopeClientToModule(client, 'auto_responses'));
   registerBumpReminderListener(scopeClientToModule(client, 'bump_reminder'));

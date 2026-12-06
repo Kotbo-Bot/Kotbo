@@ -153,6 +153,19 @@ const memberGainBuffer = counterBuffer({
   timestamps: false,
 });
 
+const voicePairBuffer = counterBuffer({
+  label: 'VoiceCoPresenceDailyStats',
+  table: 'voice_co_presence_daily_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userIdA', type: 'text' },
+    { name: 'userIdB', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+  ],
+  counterColumns: ['minutes'],
+  timestamps: false,
+});
+
 // ============================================================================
 // FLUSH PROCESSORS
 // ============================================================================
@@ -323,6 +336,7 @@ async function runAnalyticsFlush(): Promise<void> {
   await flushMemberDailyStats();
   await memberHourlyBuffer.flush();
   await memberGainBuffer.flush();
+  await voicePairBuffer.flush();
 }
 
 export async function flushAllAnalyticsStats(): Promise<void> {
@@ -431,6 +445,19 @@ export const trackVoiceSession = async (guildId: string, userId: string, duratio
 export const trackMemberGain = async (guildId: string, userId: string, gain: { xpGained?: number; coinsGained?: number }) => {
   if (!(await isAnalyticsCollectionEnabled(guildId))) return;
   memberGainBuffer.add([guildId, userId, getDateKey()], gain);
+};
+
+/** Une minute de vocal partagée par chaque paire des membres présents dans un salon. */
+export const trackVoiceTogether = async (guildId: string, userIds: string[], now = new Date()) => {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
+
+  const dateKey = getDateKey(now);
+  const sorted = [...userIds].sort();
+  sorted.forEach((userIdA, i) => {
+    for (const userIdB of sorted.slice(i + 1)) {
+      voicePairBuffer.add([guildId, userIdA, userIdB, dateKey], { minutes: 1 });
+    }
+  });
 };
 
 /**
