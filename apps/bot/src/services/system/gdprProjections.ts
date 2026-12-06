@@ -63,6 +63,9 @@ export const projectProgressionBlacklist: GdprProjection = (record) => ({
 });
 
 /** Clé MCP : l'empreinte du secret ne sert qu'à l'authentification, elle ne sort pas. */
+/** Temps de vocal partagé : l'autre membre de la paire est retiré. */
+export const projectVoiceCoPresence: GdprProjection = ({ userIdA, userIdB, ...record }) => record;
+
 export const projectMcpApiKey: GdprProjection = (record) => {
   const { keyHash: _keyHash, ...key } = record;
   return key;

@@ -10,6 +10,7 @@ import {
   projectMcpApiKey,
   projectMemberReport,
   projectProgressionBlacklist,
+  projectVoiceCoPresence,
   type GdprSource,
 } from './gdprProjections.js';
 import { openNote, openProfileNote } from '../staff/wellbeingCrypto.js';
@@ -122,6 +123,10 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'seasonSnapshot', label: 'Instantanés de saison', model: 'seasonSnapshot', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'seasonBaseline', label: 'XP au début des saisons', model: 'seasonBaseline', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberDailyStat', label: 'Statistiques quotidiennes', model: 'memberDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'memberHourlyStat', label: 'Messages par heure', model: 'memberHourlyStat', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'memberGainDailyStat', label: 'XP et pièces gagnées par jour', model: 'memberGainDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'wrappedBaseline', label: 'XP et solde de référence', model: 'wrappedBaseline', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'voiceCoPresenceDailyStat', label: 'Temps de vocal partagé', model: 'voiceCoPresenceDailyStat', where: ({ discordId }) => ({ OR: [{ userIdA: discordId }, { userIdB: discordId }] }), project: projectVoiceCoPresence },
   { category: 'identity', key: 'boostEvent', label: 'Boosts du serveur', model: 'boostEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'discordAutoModEvent', label: "Événements de l'automod Discord", model: 'discordAutoModEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'tagAutomodEvent', label: "Événements de l'automod des tags", model: 'tagAutomodEvent', where: ({ discordId }) => ({ userId: discordId }) },

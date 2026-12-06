@@ -23,6 +23,7 @@ const SUBJECT_FIELDS = [
   'creatorId', 'buyerId', 'sellerId', 'giverId', 'reporterId', 'requesterId', 'applicantUserId',
   'staffUserId', 'claimedBy', 'purchasedById', 'redeemedById', 'challengerId', 'opponentId',
   'ghostClaimedBy', 'altUserId', 'duplicateUserId', 'responsableUserId',
+  'userIdA', 'userIdB',
 ];
 
 /** Listes de membres exportées : la source les interroge avec `has`. */

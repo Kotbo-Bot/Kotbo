@@ -12,4 +12,8 @@
 | Mesure d'audience et tunnel d'acquisition | Responsable | Visiteurs et admins : identifiant session éphémère (visitorId), HMAC d'acteur, canal de provenance | Intérêt légitime & exemption CNIL (sans traceur publicitaire, durée brève, opt-out direct) | Équipe Kotbo |
 | Facturation et commandes | Responsable | Acheteurs : identifiant client Stripe, factures, consentement horodaté | Exécution du contrat (art. 6-1-b) & obligations comptables (L123-22 C. com.) | Équipe Kotbo, Stripe |
 
+## Agrégats d'activité par membre
+
+Collectés seulement si la collecte analytique du serveur est active, sans aucun contenu de message : compteurs quotidiens (messages, vocal, réactions), messages par heure (UTC), XP et pièces gagnées par jour, minutes de vocal partagées par paire de membres, réactions reçues par message (sans auteur) et journal des épisodes de raid (sans identifiant de membre). Les tables fines sont purgées après 800 jours ; toutes sont supprimées avec le serveur. Une photo unique de l'XP et du solde sert de point de départ à la rétrospective annuelle. Les compteurs sont inclus dans l'export RGPD.
+
 Pour chaque serveur, l'administrateur complète ce registre avec ses finalités exactes, bases légales, destinataires et durées. La politique publique et le DPA constituent les références externes.

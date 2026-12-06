@@ -346,6 +346,7 @@ model MemberDailyStat {
 
   @@id([guildId, userId, dateKey])
   @@index([guildId, dateKey])
+  @@index([userId, dateKey])
   @@map("member_daily_stats")
 }
 

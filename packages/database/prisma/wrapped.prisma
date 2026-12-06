@@ -1,0 +1,100 @@
+// ============================================================================
+// COLLECTES DU WRAPPED - agrégats sans contenu de message
+// ============================================================================
+
+/// Messages par membre et par heure (UTC).
+model MemberHourlyStat {
+  guildId       String
+  userId        String
+  dateKey       String // YYYY-MM-DD
+  hour          Int
+  messagesCount Int    @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId, dateKey, hour])
+  @@index([userId])
+  @@index([dateKey])
+  @@map("member_hourly_stats")
+}
+
+/// XP de niveau et pièces gagnées par jour. Table à part : une ligne de
+/// `MemberDailyStat` vaut « membre actif », or un gain peut toucher un inactif.
+model MemberGainDailyStat {
+  guildId     String
+  userId      String
+  dateKey     String // YYYY-MM-DD
+  xpGained    Int    @default(0)
+  coinsGained Int    @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId, dateKey])
+  @@index([userId, dateKey])
+  @@index([dateKey])
+  @@map("member_gain_daily_stats")
+}
+
+/// Photo unique de l'XP et du solde au début de la collecte, prise par la migration.
+model WrappedBaseline {
+  guildId String
+  userId  String
+  xp      Int?
+  balance Int?
+  takenAt DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId])
+  @@index([userId])
+  @@map("wrapped_baselines")
+}
+
+/// Minutes de vocal partagées par une paire de membres (`userIdA` < `userIdB`).
+model VoiceCoPresenceDailyStat {
+  guildId String
+  userIdA String
+  userIdB String
+  dateKey String // YYYY-MM-DD
+  minutes Int    @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userIdA, userIdB, dateKey])
+  @@index([userIdA])
+  @@index([userIdB])
+  @@index([dateKey])
+  @@map("voice_co_presence_daily_stats")
+}
+
+/// Réactions reçues par message et par jour. Les jours passés ne gardent que le haut du classement.
+model MessageReactionDailyStat {
+  guildId        String
+  dateKey        String // YYYY-MM-DD
+  channelId      String
+  messageId      String
+  reactionsCount Int    @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, dateKey, channelId, messageId])
+  @@index([dateKey])
+  @@map("message_reaction_daily_stats")
+}
+
+/// Épisodes d'alerte : mode raid actif ou Shield au niveau 2 ou 1.
+model ShieldRaidLog {
+  id           String    @id @default(cuid())
+  guildId      String
+  startedAt    DateTime  @default(now())
+  endedAt      DateTime?
+  reason       String // AUTO | MANUAL | SHIELD
+  action       String // LOCK | CAPTCHA | KICK
+  shieldLevel  Int // niveau le plus grave atteint (1 = le pire)
+  refusedCount Int       @default(0) // arrivées expulsées ou bannies pendant l'épisode
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, startedAt])
+  @@map("shield_raid_logs")
+}

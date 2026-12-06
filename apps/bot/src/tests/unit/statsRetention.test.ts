@@ -23,12 +23,14 @@ const { pruneOldStats } = await import('../../services/analytics/statsRetentionS
 describe('pruneOldStats', () => {
   test('purge chaque table par lots, avec une date limite UTC', async () => {
     const total = await pruneOldStats(800);
+    const [trim, ...purges] = executed;
 
-    // 9 tables, plus une 2e passe pour la première (lot plein).
-    expect(executed).toHaveLength(10);
-    expect(total).toBe(20_000 + 3 + 8 * 3);
+    // La réduction des réactions (ici le lot « plein »), puis 13 tables.
+    expect(trim!.sql).toContain('row_number()');
+    expect(purges).toHaveLength(13);
+    expect(total).toBe(20_000 + 13 * 3);
     expect(executed.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.cutoff))).toBe(true);
-    expect(executed.every((e) => e.sql.includes('"dateKey" < $1'))).toBe(true);
+    expect(purges.every((e) => e.sql.includes('"dateKey" < $1'))).toBe(true);
   });
 
   test('ne touche jamais aux tables de cumul historique', async () => {
