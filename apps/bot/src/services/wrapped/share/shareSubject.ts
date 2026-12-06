@@ -56,7 +56,7 @@ export interface ShareSubject {
 
 /** Espaces fines et insécables : absentes des polices du dépôt, elles s'afficheraient en carré. */
 export const formatNumber = (value: number): string =>
-  new Intl.NumberFormat('fr-FR').format(Math.round(value)).replace(/s/g, ' ');
+  new Intl.NumberFormat('fr-FR').format(Math.round(value)).replace(/\s/g, ' ');
 
 const hours = (value: number): string => `${formatNumber(value)} h`;
 

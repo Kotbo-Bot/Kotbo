@@ -33,6 +33,7 @@ import { createDashboardRouter } from './dashboard/index.js';
 import { createAdminRouter } from '../routes/admin.js';
 import { createUserRouter } from '../routes/user.js';
 import { createWrappedRouter } from '../routes/wrapped.js';
+import { createWrappedAnnounceRouter } from '../routes/wrappedAnnounce.js';
 import { createReportErrorRouter } from '../routes/error.js';
 import { createReportFeedbackRouter } from '../routes/feedback.js';
 import { createRestApiRouter } from '../mcp/restApi.js';
@@ -117,6 +118,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   // Console admin (/api/admin/*) : après les routeurs admin spécialisés, qui passent la main via next().
   app.route('/', createAdminRouter(client));
   app.route('/', createWrappedRouter(client));
+  app.route('/', createWrappedAnnounceRouter(client));
   app.route('/', createUserRouter(client));
   app.route('/', createReportErrorRouter(client));
   app.route('/', createReportFeedbackRouter(client));
