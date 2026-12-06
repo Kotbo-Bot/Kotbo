@@ -14,6 +14,7 @@
   import DemoBanner from './DemoBanner.svelte';
   import DemoTour from './DemoTour.svelte';
   import PaymentAlertBanner from './PaymentAlertBanner.svelte';
+  import WrappedBanner from './wrapped/WrappedBanner.svelte';
   import { DEMO_MODE } from '../demo/mode';
 
   import { onMount, untrack } from 'svelte';
@@ -194,6 +195,7 @@
     >
       <DemoBanner />
       <PaymentAlertBanner />
+      <WrappedBanner />
       {#if !$isPhone && !fullBleed}
         <Breadcrumbs />
       {/if}
