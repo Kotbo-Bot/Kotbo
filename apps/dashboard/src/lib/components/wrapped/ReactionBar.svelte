@@ -3,7 +3,6 @@
    * Barre de réactions d'une slide du Wrapped serveur : six emojis, un compteur chacun, ton choix mis en avant.
    * La bascule est optimiste ; un échec la remet comme avant et le dit.
    */
-  import { WRAPPED_REACTION_EMOJIS } from '../../api/wrapped';
   import { m, dateLocale } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
   import type { WrappedReactions } from '../../stores/wrappedReactions.svelte';
@@ -13,7 +12,7 @@
 
   const NAMES: Record<string, () => string> = {
     '🔥': () => m.wr_react_fire(), '😍': () => m.wr_react_love(), '😂': () => m.wr_react_laugh(),
-    '😮': () => m.wr_react_wow(), '👏': () => m.wr_react_applause(), '❤️': () => m.wr_react_heart(),
+    '😮': () => m.wr_react_wow(), '👏': () => m.wr_react_applause(), '💜': () => m.wr_react_heart(),
   };
   const locale = $derived(dateLocale());
 
@@ -23,7 +22,7 @@
 </script>
 
 <div class="wr-react" class:inline role="group" aria-label={m.wr_react_group()}>
-  {#each WRAPPED_REACTION_EMOJIS as emoji (emoji)}
+  {#each reactions.emojis as emoji (emoji)}
     {@const count = countOf(reactions.state, slideId, emoji)}
     {@const mine = isMine(reactions.state, slideId, emoji)}
     <button

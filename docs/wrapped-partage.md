@@ -142,3 +142,18 @@ L'interface viendra plus tard dans la console admin.
 - Annonce : `apps/bot/src/services/wrapped/share/wrappedAnnounce.ts`, routes `api/routes/wrappedAnnounce.ts` et
   `api/routes/admin/wrappedAnnounce.ts`, cron `wrapped-announce` dans `events/crons.ts`.
 - Tests : `apps/bot/src/tests/unit/wrappedShare.test.ts`, `wrappedAnnounce.test.ts`.
+
+## Côté dashboard (vague 4)
+
+- Images de partage : `lib/wrapped/shareImages.ts` appelle les routes `slide/:n.png` et `recap.png`. `n` est le rang parmi
+  les slides du snapshot qui ont une image (`shareSlideIndex` refait le tri du bot : `intro` membre, `end`,
+  `accomplices`, `staff`, `podium` et un climat sans moyenne Pulse n'en ont pas). Une image n'est demandée que si le lien
+  est public (jeton partagé, ou Wrapped serveur public) : sinon le serveur répondrait la carte générique en HTTP 200.
+  Dans tous les autres cas, ou sur erreur, le canvas de `shareImage.ts` prend le relais.
+- Mise en page du lien (`?layout=mosaic`) : choix « Affiche / Mosaïque » dans la feuille de partage du Wrapped serveur.
+- Annonce : carte « Annonce du Wrapped » dans Pages publiques (`/public-pages`), et panneau d'actions dans
+  `/admin/wrapped` (test, envoi réel, passage du cron, effacement du journal, chacun avec confirmation).
+- Statut léger : `stores/wrapped.svelte.ts` lit `GET /api/user/wrapped/guilds/:guildId/status` ; le Wrapped membre n'est
+  lu (et calculé) qu'au lancement.
+- Réactions : `stores/wrappedReactions.svelte.ts` et `ReactionBar.svelte`, Wrapped serveur d'un membre connecté seulement.
+  Les types de ces routes sont provisoires dans `lib/api/wrapped.ts` jusqu'à leur arrivée dans `packages/contracts`.

@@ -43,9 +43,11 @@ export interface WrappedGuildStatus {
 }
 
 /** Liste blanche des réactions (6 emojis) ; le contrat serveur la porte, on garde la même ici pour l'affichage. */
-export const WRAPPED_REACTION_EMOJIS = ['🔥', '😍', '😂', '😮', '👏', '❤️'] as const;
+export const WRAPPED_REACTION_EMOJIS = ['🔥', '😍', '😂', '😮', '👏', '💜'] as const;
 export type WrappedReactionEmoji = (typeof WRAPPED_REACTION_EMOJIS)[number];
 export interface WrappedReactionsRead {
+  /** La liste blanche du serveur, dans l'ordre d'affichage ; à défaut, `WRAPPED_REACTION_EMOJIS`. */
+  emojis?: readonly string[];
   /** slideId -> emoji -> nombre. */
   counts: Record<string, Partial<Record<string, number>>>;
   /** slideId -> emoji posé par l'utilisateur connecté. */

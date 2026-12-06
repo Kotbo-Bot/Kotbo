@@ -22,7 +22,7 @@ type Reactions = { counts: Record<string, Record<string, number>>; mine: Record<
 type LogEntry = { guildId: string | null; status: string; attempts: number; reason: string | null; channelId: string | null; messageId: string | null; at: string };
 const announce = () => demoDb.get(KEY_ANNOUNCE, () => ({ enabled: true, channelId: null as string | null }));
 const reactions = () => demoDb.get<Reactions>(KEY_REACTIONS, () => ({
-  counts: { activity: { '🔥': 14, '😍': 3 }, recordDay: { '😮': 9, '🔥': 5 }, end: { '❤️': 21 } },
+  counts: { activity: { '🔥': 14, '😍': 3 }, recordDay: { '😮': 9, '🔥': 5 }, end: { '💜': 21 } },
   mine: {},
 }));
 const announceLog = () => demoDb.get<LogEntry[]>(KEY_LOG, () => [

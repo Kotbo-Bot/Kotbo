@@ -9,6 +9,8 @@ import { emptyReactions, isMine, normalizeReactions, toggled, type ReactionState
 export class WrappedReactions {
   state = $state<ReactionState>(emptyReactions());
   available = $state(false);
+  /** Les emojis proposés : la liste du serveur quand il la donne. */
+  emojis = $state<readonly string[]>(WRAPPED_REACTION_EMOJIS);
   private pending = $state<Record<string, true>>({});
   private guildId: string | null = null;
 
@@ -21,7 +23,8 @@ export class WrappedReactions {
     try {
       const read = await fetchReactions(guildId);
       if (this.guildId !== guildId) return;
-      this.state = normalizeReactions(read, WRAPPED_REACTION_EMOJIS);
+      this.emojis = read.emojis?.length ? read.emojis : WRAPPED_REACTION_EMOJIS;
+      this.state = normalizeReactions(read, this.emojis);
       this.available = true;
     } catch {
       // 403/404 : pas de réactions ici. Autre erreur : on masque aussi, une barre qui ne répond pas est pire que pas de barre.

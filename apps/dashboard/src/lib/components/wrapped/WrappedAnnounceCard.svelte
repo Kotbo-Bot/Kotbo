@@ -68,6 +68,7 @@
               value={settings.channelId}
               options={channels}
               placeholder={m.wr_announce_channel_auto()}
+              className="w-full"
               disabled={saving}
               onchange={(next) => save({ channelId: next })}
             />
