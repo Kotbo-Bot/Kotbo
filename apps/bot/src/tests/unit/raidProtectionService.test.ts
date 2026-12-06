@@ -6,6 +6,7 @@ let row = {} as RaidProtectionConfig;
 
 mock.module('../../utils/db.js', () => {
   const db = {
+    shieldRaidLog: { findFirst: async () => null, create: async () => {}, updateMany: async () => {} },
     raidProtectionConfig: {
       findUnique: async () => row,
       findMany: async () => [row],
@@ -14,7 +15,10 @@ mock.module('../../utils/db.js', () => {
   };
   return { default: db, prisma: db, prismaRead: db };
 });
-mock.module('../../utils/cache.js', () => ({ cache: { get: async () => null, set: async () => {}, delete: async () => {} } }));
+mock.module('../../utils/cache.js', () => ({
+  cache: { get: async () => null, set: async () => {}, delete: async () => {} },
+  getCachedGuild: async () => null,
+}));
 mock.module('../../services/notifications/notifyService.js', () => ({ notifyJoinBlocked: async () => {} }));
 
 const { activateRaidMode, deactivateRaidMode, renewActiveLocks } = await import('../../services/moderation/raidProtectionService.js');

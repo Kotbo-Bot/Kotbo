@@ -5,6 +5,7 @@ import { notifyJoinBlocked } from '../notifications/notifyService.js';
 import { logger } from '../../utils/logger.js';
 import { COLORS } from '../../utils/embeds.js';
 import type { Prisma, RaidProtectionConfig } from '@prisma/client';
+import { syncRaidLog } from './raidLogService.js';
 
 // Fenêtre max des incident actions Discord (invites/DMs pause) : 24h.
 // On renouvelle par cron tant que le lock est actif.
@@ -35,6 +36,8 @@ export async function upsertRaidProtectionConfig(guildId: string, data: RaidProt
     update: data as Prisma.RaidProtectionConfigUncheckedUpdateInput,
   });
   await cache.delete(`guild:${guildId}:raidprotection`);
+  // Toute écriture du mode raid ou du niveau Shield passe ici.
+  if ('raidModeActive' in data || 'shieldLevel' in data) await syncRaidLog(config);
   return config;
 }
 
