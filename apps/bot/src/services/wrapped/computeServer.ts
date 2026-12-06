@@ -238,14 +238,30 @@ async function loadContent(
 
 async function loadClimate(guildId: string, window: WrappedWindow) {
   const where = { guildId, dateKey: { gte: window.from, lte: window.to } };
-  const [avg, count, last] = await Promise.all([
+  const [avg, count, last, aegis, emotionSums] = await Promise.all([
     prismaRead.pulseSnapshot.aggregate({ where, _avg: { score: true } }),
     prismaRead.pulseSnapshot.count({ where }),
     prismaRead.pulseSnapshot.findFirst({ where, orderBy: { dateKey: 'desc' }, select: { trend: true } }),
+    prismaRead.aegisConfig.findUnique({ where: { guildId }, select: { enabled: true } }),
+    prismaRead.aegisHourlyStat.aggregate({
+      where,
+      _sum: { emotionAnalyzed: true, joy: true, sad: true, anger: true, fear: true, surprise: true, neutral: true },
+    }),
   ]);
-  if (count < 30 || avg._avg.score === null) return null;
-  const trend = last?.trend === 'UP' || last?.trend === 'DOWN' ? last.trend : 'STABLE';
-  return { pulseAverage: Math.round(avg._avg.score), trend } as const;
+  const hasPulse = count >= 30 && avg._avg.score !== null;
+  // Émotions : seulement si Aegis est actif et a assez analysé, jamais d'invention.
+  const analyzed = emotionSums._sum.emotionAnalyzed ?? 0;
+  const emotions = aegis?.enabled && analyzed >= 100
+    ? (['joy', 'neutral', 'surprise', 'sad', 'anger', 'fear'] as const)
+      .map((key) => ({ key, percent: percentOf(emotionSums._sum[key] ?? 0, analyzed) }))
+      .sort((a, b) => b.percent - a.percent)
+    : null;
+  if (!hasPulse && !emotions) return null;
+  return {
+    pulseAverage: hasPulse ? Math.round(avg._avg.score!) : null,
+    trend: hasPulse ? (last?.trend === 'UP' || last?.trend === 'DOWN' ? last.trend : 'STABLE') as 'UP' | 'DOWN' | 'STABLE' : null,
+    emotions,
+  };
 }
 
 async function loadRoleSlide(ctx: GuildContext, window: WrappedWindow, lag: string | null, since: Record<string, string>) {
@@ -281,14 +297,19 @@ async function loadStaffSummary(guildId: string, window: WrappedWindow) {
 
 async function loadKotboUsed(guildId: string, window: WrappedWindow, ctx: GuildContext) {
   const range = dateRange(window);
-  const [shield, quests, resolved] = await Promise.all([
+  const dateKey = { gte: window.from, lte: window.to };
+  const [shield, quests, tickets, site, giveaways] = await Promise.all([
     prismaRead.shieldRaidLog.count({ where: { guildId, startedAt: range } }),
     prismaRead.questProgress.count({ where: { guildId, status: 'COMPLETED', updatedAt: range } }),
     ctx.modules.tickets ? prismaRead.ticket.count({ where: { guildId, createdAt: range } }) : 0,
+    prismaRead.siteDailyStat.aggregate({ where: { guildId, dimension: 'all', dateKey }, _sum: { views: true } }),
+    ctx.modules.giveaways ? prismaRead.giveaway.count({ where: { guildId, endsAt: range } }) : 0,
   ]);
-  const items: Array<{ key: 'shield' | 'quests' | 'tickets'; count: number }> = [];
+  const items: Array<{ key: 'shield' | 'quests' | 'tickets' | 'site' | 'giveaways'; count: number }> = [];
+  if (site._sum.views) items.push({ key: 'site', count: site._sum.views });
   if (shield > 0) items.push({ key: 'shield', count: shield });
   if (quests > 0) items.push({ key: 'quests', count: quests });
-  if (resolved > 0) items.push({ key: 'tickets', count: resolved });
+  if (tickets > 0) items.push({ key: 'tickets', count: tickets });
+  if (giveaways > 0) items.push({ key: 'giveaways', count: giveaways });
   return items;
 }

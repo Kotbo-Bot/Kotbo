@@ -222,11 +222,16 @@ export interface WrappedServerSlides {
     topEmojis: Array<{ emoji: string; count: number; custom: boolean }>;
     breakdown: { bold: number; code: number; quote: number; spoiler: number };
   };
-  climate: { pulseAverage: number; trend: 'UP' | 'DOWN' | 'STABLE' };
+  /** `pulseAverage` null sans Pulse ; `emotions` null sans Kotbo × AegisAI actif (parts en %, plus fortes d'abord). */
+  climate: {
+    pulseAverage: number | null;
+    trend: 'UP' | 'DOWN' | 'STABLE' | null;
+    emotions: Array<{ key: 'joy' | 'neutral' | 'surprise' | 'sad' | 'anger' | 'fear'; percent: number }> | null;
+  };
   roles: { top: Array<{ roleId: string; name: string; color: string; count: number }> };
   staffSummary: { ticketsResolved: number; firstResponseMedianMinutes: number | null; staffCount: number; poles: number };
   kotboMoved: Record<string, never>;
-  kotboUsed: { items: Array<{ key: 'shield' | 'quests' | 'tickets' | 'site'; count: number }> };
+  kotboUsed: { items: Array<{ key: 'shield' | 'quests' | 'tickets' | 'site' | 'giveaways'; count: number }> };
   end: Record<string, never>;
 }
 
