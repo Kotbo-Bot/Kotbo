@@ -45,6 +45,7 @@ const mockDb = {
     upsert: mock(async () => ({})),
   },
   guild: { findMany: mock(async () => [{ id: '111111111111111111' }]) },
+  $executeRaw: mock(async () => 0),
 };
 for (const p of ['../../utils/db.ts', '../../utils/db.js']) {
   mock.module(path.resolve(import.meta.dir, p), () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb }));

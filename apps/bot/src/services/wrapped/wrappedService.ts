@@ -231,6 +231,12 @@ export async function purgeUserWrapped(userId: string): Promise<number> {
 // Cron nocturne
 // ---------------------------------------------------------------------------
 
+/** Snapshots d'un serveur supprimé : pas de clé étrangère (guildId vaut '' pour le global), donc nettoyage ici. */
+async function purgeOrphans(): Promise<void> {
+  const removed = await prisma.$executeRaw`DELETE FROM wrapped_snapshots WHERE "guildId" <> '' AND "guildId" NOT IN (SELECT id FROM guilds)`;
+  if (removed > 0) logger.info('Wrapped', `${removed} snapshots de serveurs supprimés purgés.`);
+}
+
 /** Fige tous les snapshots non figés. Idempotent. */
 export async function freezeAll(now: Date): Promise<number> {
   const { count } = await db().updateMany({ where: { year: WRAPPED_YEAR, frozenAt: null }, data: { frozenAt: now } });
@@ -242,6 +248,7 @@ export async function freezeAll(now: Date): Promise<number> {
  * utilisateurs déjà ouverts. Après le gel : fige ce qui ne l'est pas encore, et c'est tout.
  */
 export async function runWrappedNightly(client: Client, now: Date = new Date()): Promise<void> {
+  await purgeOrphans().catch((err) => logger.warn('Wrapped', 'Purge des orphelins impossible :', err));
   if (isFrozenAt(now)) {
     const frozen = await freezeAll(now);
     if (frozen > 0) logger.info('Wrapped', `${frozen} snapshots figés.`);
