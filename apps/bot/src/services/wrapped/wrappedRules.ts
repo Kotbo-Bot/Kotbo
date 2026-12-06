@@ -108,17 +108,17 @@ export function computeStreak(activeDateKeys: Iterable<string>, year: number): S
   };
 }
 
-/** Part des messages envoyés entre 23 h et 4 h (heures 23, 0, 1, 2, 3), en %. */
-export function nightPercent(hourly: number[]): number {
+const share = (hourly: number[], hours: number[]): number => {
   const total = hourly.reduce((sum, value) => sum + value, 0);
-  return percentOf([23, 0, 1, 2, 3].reduce((sum, hour) => sum + (hourly[hour] ?? 0), 0), total);
-}
+  return total > 0 ? hours.reduce((sum, hour) => sum + (hourly[hour] ?? 0), 0) / total : 0;
+};
 
-/** Part des messages envoyés entre 6 h et 10 h (heures 6 à 9), en %. */
-export function morningPercent(hourly: number[]): number {
-  const total = hourly.reduce((sum, value) => sum + value, 0);
-  return percentOf([6, 7, 8, 9].reduce((sum, hour) => sum + (hourly[hour] ?? 0), 0), total);
-}
+/** Part des messages envoyés entre 23 h et 4 h (heures 23, 0, 1, 2, 3), entre 0 et 1. */
+const nightShare = (hourly: number[]) => share(hourly, [23, 0, 1, 2, 3]);
+/** Part des messages envoyés entre 6 h et 10 h (heures 6 à 9), entre 0 et 1. */
+const morningShare = (hourly: number[]) => share(hourly, [6, 7, 8, 9]);
+
+export const nightPercent = (hourly: number[]): number => Math.round(nightShare(hourly) * 100);
 
 // ---------------------------------------------------------------------------
 // Archétypes
@@ -150,11 +150,11 @@ type Rule = { id: WrappedArchetypeId; test: (input: ArchetypeInput) => Record<st
 const RULES: Rule[] = [
   {
     id: 'night_owl',
-    test: (i) => (nightPercent(i.hourly) > 40 ? { nightPercent: nightPercent(i.hourly) } : null),
+    test: (i) => (nightShare(i.hourly) > 0.4 ? { nightPercent: nightPercent(i.hourly) } : null),
   },
   {
     id: 'early_bird',
-    test: (i) => (morningPercent(i.hourly) > 35 ? { morningPercent: morningPercent(i.hourly) } : null),
+    test: (i) => (morningShare(i.hourly) > 0.35 ? { morningPercent: Math.round(morningShare(i.hourly) * 100) } : null),
   },
   {
     id: 'voice_pillar',
