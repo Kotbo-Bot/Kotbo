@@ -18,6 +18,7 @@
  */
 import { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { recordStaffGradeChange } from './staffGradeHistory.js';
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -33,19 +34,28 @@ export async function upsertStaffMemberRow(
 ) {
   const find = () => prisma.staffMember.findFirst({
     where: { guildId, userId },
-    select: { id: true },
+    select: { id: true, grade: true },
     orderBy: { createdAt: 'asc' },
   });
+  const update = async (current: { id: string; grade: string }) => {
+    const updated = await prisma.staffMember.update({ where: { id: current.id }, data: data.update });
+    if (typeof data.update.grade === 'string') {
+      await recordStaffGradeChange(guildId, userId, current.grade, data.update.grade);
+    }
+    return updated;
+  };
 
   const existing = await find();
-  if (existing) return prisma.staffMember.update({ where: { id: existing.id }, data: data.update });
+  if (existing) return update(existing);
 
   try {
-    return await prisma.staffMember.create({ data: { ...data.create, guildId, userId } });
+    const created = await prisma.staffMember.create({ data: { ...data.create, guildId, userId } });
+    await recordStaffGradeChange(guildId, userId, null, data.create.grade ?? 'Staff');
+    return created;
   } catch (err) {
     const raced = isUniqueViolation(err) ? await find() : null;
     if (!raced) throw err;
-    return prisma.staffMember.update({ where: { id: raced.id }, data: data.update });
+    return update(raced);
   }
 }
 
@@ -57,18 +67,31 @@ export async function upsertHierarchyGradeRow<I extends Prisma.StaffMemberHierar
 ) {
   const find = () => prisma.staffMemberHierarchyGrade.findFirst({
     where: { staffMemberId, hierarchyId },
-    select: { id: true },
+    select: { id: true, grade: true },
   });
-  const update = (id: string) => prisma.staffMemberHierarchyGrade.update({ where: { id }, data: { grade }, include });
+  const record = async (from: string | null) => {
+    if (from === grade) return;
+    const member = await prisma.staffMember
+      .findUnique({ where: { id: staffMemberId }, select: { guildId: true, userId: true } })
+      .catch(() => null);
+    if (member) await recordStaffGradeChange(member.guildId, member.userId, from, grade, hierarchyId);
+  };
+  const update = async (current: { id: string; grade: string }) => {
+    const updated = await prisma.staffMemberHierarchyGrade.update({ where: { id: current.id }, data: { grade }, include });
+    await record(current.grade);
+    return updated;
+  };
 
   const existing = await find();
-  if (existing) return update(existing.id);
+  if (existing) return update(existing);
 
   try {
-    return await prisma.staffMemberHierarchyGrade.create({ data: { staffMemberId, hierarchyId, grade }, include });
+    const created = await prisma.staffMemberHierarchyGrade.create({ data: { staffMemberId, hierarchyId, grade }, include });
+    await record(null);
+    return created;
   } catch (err) {
     const raced = isUniqueViolation(err) ? await find() : null;
     if (!raced) throw err;
-    return update(raced.id);
+    return update(raced);
   }
 }

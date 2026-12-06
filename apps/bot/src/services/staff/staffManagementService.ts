@@ -1,4 +1,5 @@
 import prisma from '../../utils/db.js';
+import { recordStaffGradeChange } from './staffGradeHistory.js';
 import { withoutPausedModulePermissions } from '@kotbo/contracts';
 import { upsertHierarchyGradeRow, upsertStaffMemberRow } from './staffRowUpsert.js';
 import { resolveMemberAvatarUrl } from '../moderation/memberIdentityService.js';
@@ -531,6 +532,8 @@ export const updateStaffGrade = async (
     },
   });
 
+  if (oldMember) await recordStaffGradeChange(guildId, userId, oldMember.grade, newGrade);
+
   // Sync Discord roles in background
   void syncStaffDiscordRoles(guildId, userId, newGrade).catch(() => null);
 
@@ -725,9 +728,11 @@ export const removeStaffMember = async (guildId: string, userId: string) => {
 
   await cache.invalidateGuild(guildId);
 
-  return prisma.staffMember.delete({
+  const removed = await prisma.staffMember.delete({
     where: { guildId_userId: { guildId, userId } },
   });
+  await recordStaffGradeChange(guildId, userId, removed.grade, null);
+  return removed;
 };
 
 
