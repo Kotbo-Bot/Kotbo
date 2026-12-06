@@ -34,7 +34,7 @@
   <Hero value={m.wr_k_site_hero()} d={1} mode="w" />
   <Lead d={2}>{m.wr_k_site_lead()}</Lead>
   <div class="r devw" style="--d:3"><div class="dev phone" style="--rot:5deg"><div class="scr">
-    <div class="mk"><p class="mk-t">{env.guild?.name ?? 'Kotbo'}</p><div class="mk-blk"><b>Règlement</b><b>Évènements</b><b>Rejoindre</b></div><div class="mk-drag">+</div></div>
+    <div class="mk"><p class="mk-t">{env.guild?.name ?? 'Kotbo'}</p><div class="mk-blk"><b>{m.wr_k_mk_rules()}</b><b>{m.wr_k_mk_events()}</b><b>{m.wr_k_mk_join()}</b></div><div class="mk-drag">+</div></div>
   </div></div></div>
 {:else if item.id === 'ident'}
   <p class="kick r">{m.wr_k_ident_kick()}</p>
@@ -56,7 +56,7 @@
   <Hero value={m.wr_k_dash_hero()} d={1} mode="w" />
   <Lead d={2}>{m.wr_k_dash_lead()}</Lead>
   <div class="r" style="--d:3"><div class="dev laptop"><div class="scr" role="img" aria-label={m.wr_k_alt_accueil()}>
-    <div class="dash"><i></i><div><b>Tickets</b><b>Sanctions</b><b>Absences</b><b>Réunions</b></div></div>
+    <div class="dash"><i></i><div><b>Tickets</b><b>{m.wr_k_mk_sanctions()}</b><b>{m.wr_k_mk_absences()}</b><b>{m.wr_k_mk_meetings()}</b></div></div>
   </div></div></div>
 {:else if item.id === 'end'}
   <p class="kick r">{m.wr_k_end_kick()}</p>

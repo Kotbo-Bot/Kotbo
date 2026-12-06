@@ -36,7 +36,7 @@ function pick<M, K extends keyof M & string>(slides: ReadonlyArray<{ id: string;
   return found ? (found.data as M[K]) : null;
 }
 
-export function memberRecap(snapshot: WrappedMemberSnapshot, locale: string): Out {
+export function memberRecap(snapshot: WrappedMemberSnapshot, locale: string, isPublic = false): Out {
   const s = snapshot.slides;
   const get = <K extends keyof WrappedMemberSlides & string>(id: K) => pick<WrappedMemberSlides, K>(s, id);
   const fmt = (n: number) => new Intl.NumberFormat(locale).format(n);
@@ -46,7 +46,7 @@ export function memberRecap(snapshot: WrappedMemberSnapshot, locale: string): Ou
   const peak = get('peak');
   const pers = get('personality');
   const arch = pers?.archetype ?? snapshot.archetype;
-  out.push({ id: 'archetype', span: 2, accent: 'violet', label: m.wr_tile_archetype(), value: archetypeLabel(arch.id), image: archetypeArt(arch.id), sub: peak && arch.id === 'night_owl' ? m.wr_arch_night_percent({ n: peak.nightPercent }) : undefined });
+  out.push({ id: 'archetype', span: 2, accent: 'violet', label: m.wr_tile_archetype(), value: archetypeLabel(arch.id), image: archetypeArt(arch.id), sub: peak && arch.id === 'night_owl' ? (isPublic ? m.wr_arch_night_percent_pub({ n: peak.nightPercent }) : m.wr_arch_night_percent({ n: peak.nightPercent })) : undefined });
   const voice = get('voice');
   if (voice) out.push({ id: 'voice', span: 2, accent: 'cyan', label: m.wr_tile_voice(), value: `${fmt(Math.round(voice.hours))} h`, sub: voice.topChannel ? m.wr_sub_hours_in({ name: voice.topChannel.name }) : undefined });
   const streak = get('streak');

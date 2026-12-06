@@ -27,6 +27,8 @@
   import StaffSlide from './slides/StaffSlide.svelte';
   import TrailerSlide from './slides/TrailerSlide.svelte';
   import SmallSlide from './slides/SmallSlide.svelte';
+  import ReactionBar from './ReactionBar.svelte';
+  import { WrappedReactions } from '../../stores/wrappedReactions.svelte';
   import type { SlideEnv } from './slides/types';
   import { globalStory, memberStory, serverStory, staffStory, trailerStory, type StoryItem, type StoryRoute } from '../../wrapped/stories';
   import { globalRecap, memberRecap, serverRecap, staffRecap, trailerRecap, type RecapTile } from '../../wrapped/recap';
@@ -88,6 +90,13 @@
     return staffStory(s as WrappedStaffSnapshot, viewerId);
   });
 
+  // Réactions : seulement sur le Wrapped serveur d'un membre connecté (ni page publique, ni aperçu admin).
+  const reactions = new WrappedReactions();
+  const reactable = $derived(activeKind === 'server' && Boolean(guildId) && canShare && !isPublic && !detour && story.route !== 'small');
+  $effect(() => {
+    void reactions.load(reactable ? guildId : null);
+  });
+
   const guildInfo = $derived(activeSnapshot && 'guild' in activeSnapshot ? activeSnapshot.guild : null);
   const subject = $derived(activeSnapshot && 'subject' in activeSnapshot ? activeSnapshot.subject : null);
   const since = $derived(activeSnapshot?.meta.since ?? {});
@@ -102,7 +111,7 @@
   const tiles = $derived.by((): RecapTile[] => {
     const s = activeSnapshot;
     if (activeKind === 'trailer' || !s) return trailerRecap(locale);
-    if (activeKind === 'member') return memberRecap(s as WrappedMemberSnapshot, locale);
+    if (activeKind === 'member') return memberRecap(s as WrappedMemberSnapshot, locale, isPublic);
     if (activeKind === 'server') return serverRecap(s as WrappedServerSnapshot, locale);
     if (activeKind === 'global') return globalRecap(s as WrappedGlobalSnapshot, locale);
     return staffRecap(s as WrappedStaffSnapshot, viewerId, locale);
@@ -233,6 +242,9 @@
           <TrailerSlide {item} env={e} />
         {/if}
       {/snippet}
+      {#snippet overlay({ item })}
+        {#if reactable && reactions.available}<ReactionBar {reactions} slideId={item.id} />{/if}
+      {/snippet}
     </StoryPlayer>
   {/key}
 {:else}
@@ -251,6 +263,7 @@
       </div>
     </div>
     <WrappedRecap {tiles} route={story.route} />
+    {#if reactable && reactions.available}<ReactionBar {reactions} slideId="recap" inline />{/if}
   </div>
 {/if}
 
