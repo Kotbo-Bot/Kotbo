@@ -18,14 +18,16 @@ model MemberHourlyStat {
   @@map("member_hourly_stats")
 }
 
-/// XP de niveau et pièces gagnées par jour. Table à part : une ligne de
+/// XP de niveau et pièces gagnées, objets fabriqués et réactions reçues par jour. Table à part : une ligne de
 /// `MemberDailyStat` vaut « membre actif », or un gain peut toucher un inactif.
 model MemberGainDailyStat {
   guildId     String
   userId      String
   dateKey     String // YYYY-MM-DD
   xpGained    Int    @default(0)
-  coinsGained Int    @default(0)
+  coinsGained       Int @default(0)
+  itemsCrafted      Int @default(0)
+  reactionsReceived Int @default(0)
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
@@ -41,6 +43,8 @@ model WrappedBaseline {
   userId  String
   xp      Int?
   balance Int?
+  rpgLevel Int?
+  rpgXp    Int?
   takenAt DateTime @default(now())
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
@@ -97,4 +101,39 @@ model ShieldRaidLog {
 
   @@index([guildId, startedAt])
   @@map("shield_raid_logs")
+}
+
+/// Rôles Discord reçus : les rôles actuels sont connus, pas la date de leur obtention.
+model MemberRoleGain {
+  guildId String
+  userId  String
+  roleId  String
+  dateKey String // YYYY-MM-DD
+  gains   Int    @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId, roleId, dateKey])
+  @@index([userId])
+  @@index([dateKey])
+  @@map("member_role_gains")
+}
+
+/// Promotions, rétrogradations, entrées et départs : la fiche staff ne garde que le grade courant.
+model StaffGradeChange {
+  id          String   @id @default(cuid())
+  guildId     String
+  userId      String
+  hierarchyId String? // null = grade global
+  fromGrade   String? // null = entrée
+  toGrade     String? // null = départ
+  dateKey     String // YYYY-MM-DD
+  changedAt   DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, userId])
+  @@index([userId])
+  @@index([dateKey])
+  @@map("staff_grade_changes")
 }

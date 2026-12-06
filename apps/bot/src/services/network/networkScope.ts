@@ -38,7 +38,8 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   'PulseSnapshot', 'ReactionRoleDailyStat', 'SeasonSnapshot', 'SiteDailyStat', 'BoostEvent',
   'AegisHourlyStat', 'AegisMemberDailyStat', 'AegisDetection', 'DiscordAutoModEvent',
   'SecurityVerification', 'MemberHourlyStat', 'MemberGainDailyStat', 'WrappedBaseline',
-  'VoiceCoPresenceDailyStat', 'MessageReactionDailyStat', 'ShieldRaidLog', 'ServerBackup', 'GuildLogEventConfig', 'AuditLoggerConfig',
+  'VoiceCoPresenceDailyStat', 'MessageReactionDailyStat', 'ShieldRaidLog',
+  'MemberRoleGain', 'StaffGradeChange', 'ServerBackup', 'GuildLogEventConfig', 'AuditLoggerConfig',
   // État Discord éphémère : salons, messages, invitations et panneaux d'un serveur.
   'TempVoiceChannel', 'TempVoiceAccessRequestConfig', 'TempVoiceModPermissionsConfig',
   'ChannelLockdown', 'CaptchaSession', 'GuildInvite', 'MemberInvite', 'InviteApprovalRequest',

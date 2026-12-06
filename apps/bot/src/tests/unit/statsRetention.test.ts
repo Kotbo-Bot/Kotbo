@@ -25,10 +25,10 @@ describe('pruneOldStats', () => {
     const total = await pruneOldStats(800);
     const [trim, ...purges] = executed;
 
-    // La réduction des réactions (ici le lot « plein »), puis 13 tables.
+    // La réduction des réactions (ici le lot « plein »), puis 15 tables.
     expect(trim!.sql).toContain('row_number()');
-    expect(purges).toHaveLength(13);
-    expect(total).toBe(20_000 + 13 * 3);
+    expect(purges).toHaveLength(15);
+    expect(total).toBe(20_000 + 15 * 3);
     expect(executed.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.cutoff))).toBe(true);
     expect(purges.every((e) => e.sql.includes('"dateKey" < $1'))).toBe(true);
   });

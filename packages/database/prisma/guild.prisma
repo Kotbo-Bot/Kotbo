@@ -437,6 +437,8 @@ model Guild {
   voiceCoPresenceDailyStats VoiceCoPresenceDailyStat[]
   messageReactionDailyStats MessageReactionDailyStat[]
   shieldRaidLogs ShieldRaidLog[]
+  memberRoleGains MemberRoleGain[]
+  staffGradeChanges StaffGradeChange[]
   messageContentDailyStats MessageContentDailyStat[]
   analyticsAnnotations AnalyticsAnnotation[]
   memberInteractionDailyStats MemberInteractionDailyStat[]

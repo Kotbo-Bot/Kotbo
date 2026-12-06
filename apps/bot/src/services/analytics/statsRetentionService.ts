@@ -35,6 +35,8 @@ const PRUNED_TABLES = [
   'member_gain_daily_stats',
   'voice_co_presence_daily_stats',
   'message_reaction_daily_stats',
+  'member_role_gains',
+  'staff_grade_changes',
 ] as const;
 
 /** Messages les plus réagis gardés par serveur et par jour passé. */
