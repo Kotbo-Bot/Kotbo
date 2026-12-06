@@ -98,6 +98,49 @@ function queueMemberDaily(guildId: string, userId: string, dateKey: string, incr
   memberDailyStatsBuffer.set(key, existing);
 }
 
+/**
+ * Tampon de compteurs d'une table des collectes du Wrapped : les incréments
+ * d'une même clé s'additionnent en mémoire jusqu'au flush. Les clés sont des
+ * identifiants et des dates, qui ne contiennent jamais « : ».
+ */
+function counterBuffer(target: BulkTarget) {
+  const buffer = new Map<string, Record<string, number>>();
+  return {
+    add(keys: Array<string | number>, increments: Record<string, number>) {
+      const key = keys.join(':');
+      const counters = buffer.get(key) ?? {};
+      for (const [col, value] of Object.entries(increments)) {
+        counters[col] = (counters[col] || 0) + value;
+      }
+      buffer.set(key, counters);
+    },
+    async flush() {
+      const entries = [...buffer.entries()];
+      buffer.clear();
+      const rows: BulkRow[] = [];
+      for (const [key, data] of entries) {
+        const keys = key.split(':').map((part, i) => (target.keys[i]?.type === 'int' ? Number(part) : part));
+        const row = buildBulkRow(keys, target.counterColumns, data);
+        if (row) rows.push(row);
+      }
+      await flushBulk(target, rows);
+    },
+  };
+}
+
+const memberHourlyBuffer = counterBuffer({
+  label: 'MemberHourlyStats',
+  table: 'member_hourly_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+    { name: 'hour', type: 'int' },
+  ],
+  counterColumns: ['messagesCount'],
+  timestamps: false,
+});
+
 // ============================================================================
 // FLUSH PROCESSORS
 // ============================================================================
@@ -266,6 +309,7 @@ async function runAnalyticsFlush(): Promise<void> {
   await flushGuildHourlyStats();
   await flushChannelDailyStats();
   await flushMemberDailyStats();
+  await memberHourlyBuffer.flush();
 }
 
 export async function flushAllAnalyticsStats(): Promise<void> {
@@ -337,6 +381,7 @@ export const trackMessage = async (guildId: string, channelId: string, userId: s
 
   // 4. Queue Member Daily Stat
   queueMemberDaily(guildId, userId, dateKey, { messagesCount: 1 });
+  memberHourlyBuffer.add([guildId, userId, dateKey, hour], { messagesCount: 1 });
 };
 
 /**
