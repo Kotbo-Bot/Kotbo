@@ -238,7 +238,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
       if (subcommand === 'add' || subcommand === 'remove') {
         if (subcommand === 'add') {
-          await addXp(guildId, targetUser.id, amount, interaction.client);
+          await addXp(guildId, targetUser.id, amount, interaction.client, undefined, { manual: true });
         } else {
           await removeXp(guildId, targetUser.id, amount, interaction.client);
         }

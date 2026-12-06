@@ -1,6 +1,7 @@
 /** Outils MCP - write server assets (permission WRITE_MEMBERS). */
 import { guardAdminGrant, roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
 import { addXp, removeXp } from '../../../services/progression/levelingService.js';
+import { withoutCoinGain } from '../../../services/analytics/coinGainTracking.js';
 import { MAX_XP } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
 import { PermissionFlagsBits, type GuildDefaultMessageNotifications, type GuildEditOptions, type GuildVerificationLevel, type Locale } from 'discord.js';
@@ -815,11 +816,11 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
 
           const profile = amount < 0
             ? await prisma.rpgProfile.findUniqueOrThrow({ where: { guildId_userId: { guildId, userId: resolved.userId } } })
-            : await prisma.rpgProfile.upsert({
+            : await withoutCoinGain(() => prisma.rpgProfile.upsert({
               where: { guildId_userId: { guildId, userId: resolved.userId } },
               update: { balance: { increment: amount } },
               create: { guildId, userId: resolved.userId, balance: amount }
-            });
+            }));
 
           await audit(key_name, 'Ajustement monnaie MCP', resolved.label, `Montant: ${amount}`);
           return ok({ ok: true, userId: resolved.userId, newBalance: profile.balance });
@@ -849,7 +850,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
 
         try {
           if (amount >= 0) {
-            await addXp(guildId, resolved.userId, amount, client);
+            await addXp(guildId, resolved.userId, amount, client, undefined, { manual: true });
           } else {
             await removeXp(guildId, resolved.userId, -amount, client);
           }

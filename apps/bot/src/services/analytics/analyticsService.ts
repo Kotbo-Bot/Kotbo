@@ -141,6 +141,18 @@ const memberHourlyBuffer = counterBuffer({
   timestamps: false,
 });
 
+const memberGainBuffer = counterBuffer({
+  label: 'MemberGainDailyStats',
+  table: 'member_gain_daily_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+  ],
+  counterColumns: ['xpGained', 'coinsGained'],
+  timestamps: false,
+});
+
 // ============================================================================
 // FLUSH PROCESSORS
 // ============================================================================
@@ -310,6 +322,7 @@ async function runAnalyticsFlush(): Promise<void> {
   await flushChannelDailyStats();
   await flushMemberDailyStats();
   await memberHourlyBuffer.flush();
+  await memberGainBuffer.flush();
 }
 
 export async function flushAllAnalyticsStats(): Promise<void> {
@@ -412,6 +425,12 @@ export const trackVoiceSession = async (guildId: string, userId: string, duratio
       voiceMinutes: durationMinutes
     });
   }
+};
+
+/** XP de niveau et pièces réellement gagnées : ni ajustement de staff ni transfert. */
+export const trackMemberGain = async (guildId: string, userId: string, gain: { xpGained?: number; coinsGained?: number }) => {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
+  memberGainBuffer.add([guildId, userId, getDateKey()], gain);
 };
 
 /**

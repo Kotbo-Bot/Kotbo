@@ -1,4 +1,5 @@
 import prisma, { prismaRead } from '../../utils/db.js';
+import { withoutCoinGain } from '../analytics/coinGainTracking.js';
 import { logger } from '../../utils/logger.js';
 import { publishGuildSignal } from '../site/siteLive.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
@@ -202,10 +203,10 @@ export async function buyListing(
 
       // L'acheteur paie le prix affiché ; le vendeur touche ce prix moins la taxe du marché.
       const tax = marketplaceTax(listing.price, await readTaxPercent(tx, guildId));
-      await tx.rpgProfile.update({
+      await withoutCoinGain(() => tx.rpgProfile.update({
         where: { guildId_userId: { guildId, userId: listing.sellerId } },
         data: { balance: { increment: listing.price - tax } },
-      });
+      }));
       await deliverListing(tx, buyerProfile.id, listing);
       await tx.marketplaceTransaction.create({
         data: {
@@ -297,10 +298,10 @@ export async function placeBid(
       if (debited.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
       if (current.bidderId && current.currentBid) {
-        await tx.rpgProfile.updateMany({
+        await withoutCoinGain(() => tx.rpgProfile.updateMany({
           where: { guildId, userId: current.bidderId },
           data: { balance: { increment: current.currentBid } },
-        });
+        }));
       }
 
       return { itemId: current.itemId };
@@ -339,10 +340,10 @@ export async function cancelListing(
       if (claimed.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
 
       if (listing.bidderId && listing.currentBid) {
-        await tx.rpgProfile.updateMany({
+        await withoutCoinGain(() => tx.rpgProfile.updateMany({
           where: { guildId, userId: listing.bidderId },
           data: { balance: { increment: listing.currentBid } },
-        });
+        }));
       }
 
       const seller = await tx.rpgProfile.findUnique({
@@ -404,10 +405,10 @@ async function settleAuction(listing: ExpiredListing & { bidderId: string; curre
     // reprise en échec à chaque tour du cycle.
     if (!seller) {
       if (buyer) {
-        await tx.rpgProfile.update({
+        await withoutCoinGain(() => tx.rpgProfile.update({
           where: { id: buyer.id },
           data: { balance: { increment: listing.currentBid } },
-        });
+        }));
       }
       await tx.marketplaceListing.updateMany({ where: { id: listing.id }, data: { status: 'EXPIRED' } });
       logger.warn('Marketplace', `Vendeur introuvable pour l'enchère ${listing.id} : mise rendue.`);
@@ -415,10 +416,10 @@ async function settleAuction(listing: ExpiredListing & { bidderId: string; curre
     }
 
     const tax = marketplaceTax(listing.currentBid, await readTaxPercent(tx, listing.guildId));
-    await tx.rpgProfile.update({
+    await withoutCoinGain(() => tx.rpgProfile.update({
       where: { id: seller.id },
       data: { balance: { increment: listing.currentBid - tax } },
-    });
+    }));
 
     if (buyer) {
       await deliverListing(tx, buyer.id, listing);

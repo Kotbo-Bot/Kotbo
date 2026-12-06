@@ -103,7 +103,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     const payout = Math.floor(bet * multiplier);
     const netGain = payout - bet;
-    const newBalance = await creditBalance(profile.id, payout);
+    const newBalance = await creditBalance(profile.id, payout, bet);
 
     let accentColor = COLORS_RAW.danger;
     if (isWin) accentColor = COLORS_RAW.success;

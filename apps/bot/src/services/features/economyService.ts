@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { withoutCoinGain } from '../analytics/coinGainTracking.js';
 import prisma from '../../utils/db.js';
 import { DEFAULT_WORK_REWARD, rollReward, workCooldownMs, workSalary } from '@kotbo/shared';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
@@ -1576,10 +1577,10 @@ export async function transferCoins(guildId: string, senderId: string, receiverI
     });
     if (debited.count === 0) return false;
 
-    await tx.rpgProfile.update({
+    await withoutCoinGain(() => tx.rpgProfile.update({
       where: { id: receiverProfile.id },
       data: { balance: { increment: amount } }
-    });
+    }));
     return true;
   });
 
@@ -1614,17 +1615,17 @@ export async function takeBet(profileId: string, bet: number): Promise<boolean> 
   return debited.count > 0;
 }
 
-/** Verse un gain par incrément et renvoie le nouveau solde. */
-export async function creditBalance(profileId: string, amount: number): Promise<number> {
+/** Verse un gain par incrément et renvoie le nouveau solde. `stake` : part qui n'est que la mise rendue. */
+export async function creditBalance(profileId: string, amount: number, stake = 0): Promise<number> {
   if (amount <= 0) {
     const current = await prisma.rpgProfile.findUnique({ where: { id: profileId }, select: { balance: true } });
     return current?.balance ?? 0;
   }
-  const updated = await prisma.rpgProfile.update({
+  const updated = await withoutCoinGain(() => prisma.rpgProfile.update({
     where: { id: profileId },
     data: { balance: { increment: amount } },
     select: { balance: true },
-  });
+  }), stake);
   return updated.balance;
 }
 
