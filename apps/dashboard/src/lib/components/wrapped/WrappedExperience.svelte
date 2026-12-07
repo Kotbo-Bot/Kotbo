@@ -16,6 +16,7 @@
   import { Button } from '../ui';
   import { m, dateLocale } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
+  import { throughPortal } from '../../stores/wrappedPortal';
   import StoryPlayer from './StoryPlayer.svelte';
   import WrappedRecap from './WrappedRecap.svelte';
   import ShareSheet from './ShareSheet.svelte';
@@ -136,7 +137,7 @@
     guild: guildInfo, subject, isPublic, since, locale,
     act: (action) => {
       if (action === 'recap') finish();
-      else if (action === 'trailer') playOther('trailer', null);
+      else if (action === 'trailer') void throughPortal(document.querySelector('.wr-stage'), () => () => playOther('trailer', null), { tone: 'violet', title: m.wr_pick_trailer() });
       else if (action === 'share') { shareFromSlide = null; shareOpen = true; }
       else if (action === 'home') onexit();
       else if (action === 'add') window.open('/servers', '_blank', 'noopener');
@@ -148,9 +149,8 @@
     phase = 'recap';
     player?.finishAudio();
   }
-  function replay() {
-    phase = 'story';
-    run++;
+  function replay(event: MouseEvent) {
+    void throughPortal(event.currentTarget as Element, () => () => { phase = 'story'; run++; });
   }
   function playOther(next: ExperienceKind, snap: ExperienceSnapshot) {
     override = { kind: next, snapshot: snap };
@@ -161,9 +161,15 @@
     override = null;
     phase = 'recap';
   }
-  async function bonus() {
-    if (!loadGlobal) return;
-    try { playOther('global', await loadGlobal()); } catch { toast.error(m.wr_error_title()); }
+  async function bonus(event: MouseEvent) {
+    const load = loadGlobal;
+    if (!load) return;
+    try {
+      await throughPortal(event.currentTarget as Element, async () => {
+        const next = await load();
+        return () => playOther('global', next);
+      }, { tone: 'blue', title: m.wr_pick_global() });
+    } catch { toast.error(m.wr_error_title()); }
   }
   function close() {
     if (activeSnapshot && 'small' in activeSnapshot && activeSnapshot.small) { onexit(); return; }
