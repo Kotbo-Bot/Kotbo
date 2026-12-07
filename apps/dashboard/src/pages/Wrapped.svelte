@@ -198,7 +198,7 @@
   // Un fondu, pas le portail : ses effets saccadaient pendant le montage du dashboard.
   async function toDashboard() {
     // Chargé avant de partir : ni squelette ni écran vide entre les deux.
-    await loadPage('/', () => import('./Home.svelte')).catch(() => null);
+    if (authStore.hasGuildAccess) await loadPage('/', () => import('./Home.svelte')).catch(() => null);
     const go = async () => { router.goto('/'); await tick(); };
     if (document.startViewTransition) document.startViewTransition(go);
     else await go();
@@ -220,13 +220,10 @@
 
 <div class="flex min-h-screen flex-col bg-background text-on-surface">
   <header class="flex items-center justify-between gap-3 px-[max(4vw,16px)] py-3">
-    {#if authStore.hasGuildAccess}
-      <button type="button" class="shrink-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-primary" aria-label={m.wr_back()} title={m.wr_back()} onclick={toDashboard}>
-        <WrappedLogo size={48} />
-      </button>
-    {:else}
-      <WrappedLogo size={48} />
-    {/if}
+    <div class="flex shrink-0 items-center gap-2">
+      <Button variant="secondary" icon="arrow-left" onclick={toDashboard}>{authStore.hasGuildAccess ? m.me_back_dashboard() : m.me_title()}</Button>
+      <span class="max-sm:hidden"><WrappedLogo size={48} /></span>
+    </div>
     {#if !playing && authStore.guilds.length > 1}
       <button type="button" class="flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-full border border-outline-variant bg-surface-container-low py-1 pl-1.5 pr-3 transition-colors hover:bg-surface-container-high" aria-haspopup="dialog" onclick={serverSwitcherStore.show}>
         {#if guildIcon}
