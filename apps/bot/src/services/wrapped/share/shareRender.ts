@@ -8,17 +8,17 @@
  *   bannière) ne sont chargées que depuis le CDN Discord, avec un délai court ; sinon une initiale les remplace.
  * - Bornes : deux rendus à la fois, 8 s par rendu (Discord abandonne à ~10 s), cache LRU en mémoire.
  */
-import { createCanvas, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import { WRAPPED_YEAR } from '@kotbo/contracts';
+import { createCanvas, loadImage, Path2D, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { WRAPPED_FLAT, WRAPPED_INK, WRAPPED_YEAR, drawPearl, drawWrappedLogo } from '@kotbo/contracts';
 import { logger } from '../../../utils/logger.js';
 import {
-  UI, drawLogo, ensureFonts, fitText, font, hexToRgba, readableAccent, roundRect, wrapText, type FontRole,
+  UI, ensureFonts, fitText, font, roundRect, wrapText, type FontRole,
 } from '../../system/ogImageService.js';
 import { genericSubject, shareTitle, type ShareFigure, type ShareSubject } from './shareSubject.js';
 import { shareText, type ShareLocale } from './shareText.js';
 
 /** À incrémenter à chaque changement visible du dessin : l'URL et l'ETag le portent. */
-export const SHARE_RENDER_VERSION = 1;
+export const SHARE_RENDER_VERSION = 2;
 
 export const POSTER_SIZE = { width: 1200, height: 630 } as const;
 export const CARD_SIZE = 1080;
@@ -29,8 +29,9 @@ export const RENDER_TIMEOUT_MS = 8_000;
 const IMAGE_TIMEOUT_MS = 2_500;
 const MAX_CACHED = 48;
 
-const BG = '#111113';
-const CARD = '#1c1c1f';
+const BG = '#0f0f10';
+/** Ordre des aplats d'une image à la suivante. */
+const CYCLE = ['violet', 'blue', 'orange', 'green', 'rose', 'cyan'] as const;
 
 // ---------------------------------------------------------------------------
 // Images distantes
@@ -112,16 +113,28 @@ function fitSize(ctx: SKRSContext2D, value: string, role: FontRole, max: number,
   return size;
 }
 
-function pill(ctx: SKRSContext2D, label: string, x: number, y: number, accent: string, size = 24, align: 'left' | 'center' = 'left') {
-  ctx.font = font(size, 'semibold');
-  const width = ctx.measureText(label).width + size * 1.4;
-  const left = align === 'center' ? x - width / 2 : x;
-  const height = size * 1.9;
-  roundRect(ctx, left, y, width, height, height / 2, hexToRgba(accent, 0.16), hexToRgba(accent, 0.4));
-  ctx.fillStyle = accent;
-  ctx.textAlign = 'left';
-  ctx.fillText(label, left + size * 0.7, y + height * 0.66);
+/** Aplat arrondi des pochettes, avec son « 26 » coupé en haut à droite. */
+function flat(ctx: SKRSContext2D, color: string, x: number, y: number, w: number, h: number, radius: number, mark = 0, image: Image | null = null) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.clip();
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+  if (image) {
+    cover(ctx, image, x, y, w, h);
+    ctx.globalAlpha = 0.84;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1;
+  }
+  if (mark) text(ctx, '26', x + w + mark * 0.06, y + mark * 0.55, mark, 'title', 'rgba(255,255,255,0.14)', 'right');
+  ctx.restore();
 }
+
+const logo = (ctx: SKRSContext2D, x: number, y: number, height: number) => drawWrappedLogo(ctx, Path2D, x, y, height);
+/** Logo centré sur `cx`. */
+const logoAt = (ctx: SKRSContext2D, cx: number, y: number, height: number) => logo(ctx, cx - (height * 176) / 276, y, height);
 
 function canvasFor(width: number, height: number) {
   ensureFonts();
@@ -132,7 +145,7 @@ function canvasFor(width: number, height: number) {
   return { canvas, ctx };
 }
 
-const accentOf = (subject: ShareSubject) => readableAccent(subject.accent);
+const colorOf = (subject: ShareSubject) => (subject.kind === 'server' ? WRAPPED_FLAT.green : WRAPPED_FLAT.violet);
 
 // ---------------------------------------------------------------------------
 // Affiche 1200 x 630
@@ -140,14 +153,14 @@ const accentOf = (subject: ShareSubject) => readableAccent(subject.accent);
 
 async function drawPoster(subject: ShareSubject): Promise<Buffer> {
   const { canvas, ctx } = canvasFor(POSTER_SIZE.width, POSTER_SIZE.height);
-  const accent = accentOf(subject);
   const t = shareText(subject.locale);
 
   if (subject.kind === 'generic') {
-    drawLogo(ctx, 60, 60, 96);
-    text(ctx, `Kotbo Wrapped ${WRAPPED_YEAR}`, 60, 330, 88, 'title', UI.text, 'left', 1080);
-    text(ctx, t.private, 62, 400, 40, 'semibold', UI.textMuted);
-    text(ctx, t.startYours, 62, 452, 30, 'medium', UI.textFaint);
+    drawPearl(ctx, 32, 32, 1136, 566, 44);
+    logoAt(ctx, 600, 80, 220);
+    text(ctx, `Kotbo Wrapped ${WRAPPED_YEAR}`, 600, 420, 72, 'title', WRAPPED_INK, 'center', 1040);
+    text(ctx, t.private, 600, 480, 36, 'semibold', WRAPPED_INK, 'center', 1040);
+    text(ctx, t.startYours, 600, 534, 28, 'medium', WRAPPED_INK, 'center', 1040);
     return canvas.toBuffer('image/png');
   }
 
@@ -155,49 +168,34 @@ async function drawPoster(subject: ShareSubject): Promise<Buffer> {
     remoteImage(subject.bannerUrl),
     remoteImage(subject.kind === 'member' ? subject.avatarUrl : subject.guildIconUrl),
   ]);
-  if (banner) cover(ctx, banner, 0, 0, 1200, 230);
-  else {
-    ctx.fillStyle = hexToRgba(accent, 0.16);
-    ctx.fillRect(0, 0, 1200, 230);
-  }
-  const fade = ctx.createLinearGradient(0, 120, 0, 230);
-  fade.addColorStop(0, 'rgba(17,17,19,0)');
-  fade.addColorStop(1, BG);
-  ctx.fillStyle = fade;
-  ctx.fillRect(0, 120, 1200, 110);
 
-  roundRect(ctx, 52, 150, 156, 156, 40, BG);
-  avatar(ctx, icon, subject.name, 60, 158, 140);
-  text(ctx, subject.name, 232, 268, 60, 'title', UI.text, 'left', 760);
-  text(
-    ctx, subject.kind === 'member' ? `Wrapped ${WRAPPED_YEAR} · ${subject.guildName}` : `Wrapped ${WRAPPED_YEAR}`,
-    234, 306, 28, 'semibold', UI.textMuted, 'left', 760,
-  );
+  drawPearl(ctx, 32, 32, 420, 566, 44);
+  logoAt(ctx, 242, 76, 210);
+  avatar(ctx, icon, subject.name, 186, 332, 112);
+  text(ctx, subject.name, 242, 510, fitSize(ctx, subject.name, 'title', 46, 370, 30), 'title', WRAPPED_INK, 'center', 370);
+  text(ctx, subject.kind === 'member' ? subject.guildName : `Wrapped ${WRAPPED_YEAR}`, 242, 556, 26, 'semibold', WRAPPED_INK, 'center', 370);
 
+  flat(ctx, colorOf(subject), 476, 32, 692, 330, 36, 300, banner);
   if (subject.headline) {
-    const size = fitSize(ctx, subject.headline.value, 'title', 190, 640);
-    text(ctx, subject.headline.value, 56, 520, size, 'title', accent);
-    text(ctx, subject.headline.label, 60, 572, 30, 'semibold', UI.textSecondary, 'left', 660);
+    text(ctx, subject.headline.label, 516, 92, 30, 'semibold', '#fff', 'left', 612);
+    text(ctx, subject.headline.value, 512, 316, fitSize(ctx, subject.headline.value, 'title', 190, 610), 'title', '#fff');
   }
 
   if (subject.archetype) {
-    roundRect(ctx, 744, 250, 400, 300, 26, hexToRgba(accent, 0.12), hexToRgba(accent, 0.4));
-    text(ctx, t.yourArchetype, 776, 306, 22, 'semibold', accent);
-    ctx.font = font(44, 'title');
-    ctx.fillStyle = UI.text;
-    wrapText(ctx, subject.archetype.label, 336, 2).forEach((line, i) => ctx.fillText(line, 776, 372 + i * 52));
-    ctx.font = font(26, 'medium');
-    ctx.fillStyle = UI.textMuted;
-    wrapText(ctx, subject.archetype.phrase, 336, 3).forEach((line, i) => ctx.fillText(line, 776, 486 + i * 34));
+    flat(ctx, WRAPPED_FLAT.rose, 476, 386, 692, 212, 36);
+    text(ctx, t.yourArchetype, 516, 436, 22, 'semibold', '#fff');
+    text(ctx, subject.archetype.label, 516, 502, fitSize(ctx, subject.archetype.label, 'title', 52, 610, 32), 'title', '#fff', 'left', 610);
+    ctx.font = font(24, 'medium');
+    ctx.fillStyle = '#fff';
+    wrapText(ctx, subject.archetype.phrase, 610, 2).forEach((line, i) => ctx.fillText(line, 516, 544 + i * 32));
   } else {
-    subject.figures.slice(1, 4).forEach((figure, i) => {
-      const y = 262 + i * 100;
-      roundRect(ctx, 744, y, 400, 84, 20, CARD, UI.border);
-      text(ctx, figure.value, 768, y + 56, fitSize(ctx, figure.value, 'title', 40, 190, 24), 'title', accent);
-      text(ctx, figure.label, 1124, y + 52, 24, 'medium', UI.textMuted, 'right', 190);
+    subject.figures.slice(1, 3).forEach((figure, i) => {
+      const x = 476 + i * 358;
+      flat(ctx, i ? WRAPPED_FLAT.orange : WRAPPED_FLAT.blue, x, 386, 334, 212, 36);
+      text(ctx, figure.label, x + 32, 436, 24, 'semibold', '#fff', 'left', 270);
+      text(ctx, figure.value, x + 32, 560, fitSize(ctx, figure.value, 'title', 96, 270, 32), 'title', '#fff');
     });
   }
-  drawLogo(ctx, 1112, 30, 56);
   return canvas.toBuffer('image/png');
 }
 
@@ -211,19 +209,17 @@ export const hasMosaic = (subject: ShareSubject): boolean => subject.kind === 's
 
 async function drawMosaicCard(subject: ShareSubject, index: number): Promise<Buffer> {
   const { canvas, ctx } = canvasFor(CARD_SIZE, CARD_SIZE);
-  const accent = accentOf(subject);
-  ctx.fillStyle = CARD;
-  ctx.fillRect(0, 0, CARD_SIZE, CARD_SIZE);
+  flat(ctx, WRAPPED_FLAT[CYCLE[index % CYCLE.length]], 0, 0, CARD_SIZE, CARD_SIZE, 0, 620);
   const figure: ShareFigure | undefined = subject.figures[index];
   if (!figure) return canvas.toBuffer('image/png');
 
   // Contenu centré : la galerie de Discord recadre les carrés selon le nombre d'images.
   const icon = await remoteImage(subject.guildIconUrl);
-  avatar(ctx, icon, subject.name, 440, 190, 200);
-  text(ctx, subject.name, 540, 150, 48, 'semibold', UI.textMuted, 'center', 880);
-  text(ctx, figure.value, 540, 690, fitSize(ctx, figure.value, 'title', 260, 900), 'title', accent, 'center');
-  text(ctx, figure.label, 540, 800, 64, 'semibold', UI.textSecondary, 'center', 900);
-  text(ctx, `Wrapped ${WRAPPED_YEAR}`, 540, 940, 40, 'medium', UI.textFaint, 'center');
+  avatar(ctx, icon, subject.name, 450, 110, 180);
+  text(ctx, subject.name, 540, 370, 48, 'semibold', '#fff', 'center', 880);
+  text(ctx, figure.value, 540, 660, fitSize(ctx, figure.value, 'title', 260, 900), 'title', '#fff', 'center');
+  text(ctx, figure.label, 540, 760, 60, 'semibold', '#fff', 'center', 900);
+  logoAt(ctx, 540, 850, 170);
   return canvas.toBuffer('image/png');
 }
 
@@ -231,62 +227,60 @@ async function drawMosaicCard(subject: ShareSubject, index: number): Promise<Buf
 // Slides 1080 x 1920 et récap
 // ---------------------------------------------------------------------------
 
-function frame(ctx: SKRSContext2D, subject: ShareSubject, accent: string) {
-  const glow = ctx.createLinearGradient(0, 0, 0, 900);
-  glow.addColorStop(0, hexToRgba(accent, 0.22));
-  glow.addColorStop(1, hexToRgba(accent, 0));
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, SLIDE_SIZE.width, 900);
-  drawLogo(ctx, 90, 250, 88);
-  text(ctx, `Kotbo Wrapped ${WRAPPED_YEAR}`, 200, 312, 44, 'title', UI.text);
-  if (subject.kind === 'generic') return;
-  text(ctx, subject.guildName || subject.name, 90, 1690, 40, 'semibold', UI.textMuted, 'left', 900);
-  text(ctx, subject.kind === 'member' ? subject.name : shareText(subject.locale).serverIn2026, 90, 1744, 34, 'medium', UI.textFaint, 'left', 900);
-}
-
 async function drawSlide(subject: ShareSubject, which: number | 'recap'): Promise<Buffer> {
   const { canvas, ctx } = canvasFor(SLIDE_SIZE.width, SLIDE_SIZE.height);
-  const accent = accentOf(subject);
-  frame(ctx, subject, accent);
   const W = SLIDE_SIZE.width;
   const t = shareText(subject.locale);
 
   if (subject.kind === 'generic') {
-    text(ctx, t.private, W / 2, 940, 72, 'title', UI.text, 'center', 900);
-    text(ctx, t.startYours, W / 2, 1030, 40, 'medium', UI.textMuted, 'center', 900);
+    drawPearl(ctx, 60, 360, 960, 1200, 64);
+    logoAt(ctx, W / 2, 500, 400);
+    text(ctx, t.private, W / 2, 1140, 64, 'title', WRAPPED_INK, 'center', 860);
+    text(ctx, t.startYours, W / 2, 1230, 40, 'medium', WRAPPED_INK, 'center', 860);
     return canvas.toBuffer('image/png');
   }
 
+  const name = subject.kind === 'member' ? subject.name : subject.guildName;
+  const icon = await remoteImage(subject.kind === 'member' ? subject.avatarUrl : subject.guildIconUrl);
+  const under = subject.kind === 'member' ? subject.guildName : t.serverIn2026;
+
   if (which === 'recap') {
-    pill(ctx, t.recap, W / 2, 520, accent, 30, 'center');
-    text(ctx, subject.kind === 'member' ? subject.name : subject.guildName, W / 2, 700, 84, 'title', UI.text, 'center', 900);
+    drawPearl(ctx, 60, 120, 960, 780, 64);
+    logoAt(ctx, W / 2, 180, 320);
+    avatar(ctx, icon, name, 465, 540, 150);
+    text(ctx, name, W / 2, 780, fitSize(ctx, name, 'title', 84, 860, 40), 'title', WRAPPED_INK, 'center', 860);
+    text(ctx, under, W / 2, 846, 34, 'semibold', WRAPPED_INK, 'center', 860);
     const items: ShareFigure[] = subject.kind === 'member'
       ? subject.slides.slice(0, 4).map((s) => ({ value: s.big, label: s.label }))
       : subject.figures.slice(0, 4);
     items.forEach((item, i) => {
-      const x = 90 + (i % 2) * 450;
-      const y = 800 + Math.floor(i / 2) * 330;
-      roundRect(ctx, x, y, 420, 290, 32, CARD, UI.border);
-      text(ctx, item.value, x + 36, y + 150, fitSize(ctx, item.value, 'title', 84, 350, 32), 'title', accent);
-      ctx.font = font(30, 'medium');
-      ctx.fillStyle = UI.textMuted;
-      wrapText(ctx, item.label, 350, 2).forEach((line, j) => ctx.fillText(line, x + 36, y + 206 + j * 38));
+      const x = 60 + (i % 2) * 492;
+      const y = 932 + Math.floor(i / 2) * 424;
+      flat(ctx, WRAPPED_FLAT[CYCLE[i]], x, y, 468, 400, 48);
+      ctx.font = font(34, 'semibold');
+      ctx.fillStyle = '#fff';
+      wrapText(ctx, item.label, 388, 2).forEach((line, j) => ctx.fillText(line, x + 40, y + 76 + j * 44));
+      text(ctx, item.value, x + 40, y + 336, fitSize(ctx, item.value, 'title', 140, 388, 40), 'title', '#fff');
     });
     return canvas.toBuffer('image/png');
   }
 
   const slide = subject.slides[which];
   if (!slide) return canvas.toBuffer('image/png');
-  pill(ctx, slide.kicker, W / 2, 520, accent, 30, 'center');
-  text(ctx, slide.big, W / 2, 940, fitSize(ctx, slide.big, 'title', 240, 900, 48), 'title', accent, 'center');
-  ctx.font = font(54, 'semibold');
-  ctx.fillStyle = UI.text;
-  ctx.textAlign = 'center';
-  wrapText(ctx, slide.label, 900, 2).forEach((line, i) => ctx.fillText(line, W / 2, 1040 + i * 66));
-  ctx.font = font(44, 'medium');
-  ctx.fillStyle = UI.textMuted;
-  slide.lines.slice(0, 3).forEach((line, i) => ctx.fillText(fitText(ctx, line, 900), W / 2, 1230 + i * 66));
-  ctx.textAlign = 'left';
+  flat(ctx, WRAPPED_FLAT[CYCLE[which % CYCLE.length]], 0, 0, W, SLIDE_SIZE.height, 0, 760);
+  logo(ctx, 90, 210, 220);
+  text(ctx, slide.kicker, 90, 600, 40, 'semibold', '#fff', 'left', 900);
+  text(ctx, slide.big, 86, 950, fitSize(ctx, slide.big, 'title', 300, 900, 48), 'title', '#fff');
+  ctx.font = font(64, 'title');
+  ctx.fillStyle = '#fff';
+  wrapText(ctx, slide.label, 900, 2).forEach((line, i) => ctx.fillText(line, 90, 1070 + i * 78));
+  ctx.font = font(40, 'medium');
+  slide.lines.slice(0, 3).forEach((line, i) => ctx.fillText(fitText(ctx, line, 900), 90, 1290 + i * 62));
+
+  drawPearl(ctx, 60, 1610, 960, 220, 56);
+  avatar(ctx, icon, name, 100, 1650, 140);
+  text(ctx, name, 272, 1716, 50, 'title', WRAPPED_INK, 'left', 700);
+  text(ctx, under, 272, 1776, 32, 'semibold', WRAPPED_INK, 'left', 700);
   return canvas.toBuffer('image/png');
 }
 
