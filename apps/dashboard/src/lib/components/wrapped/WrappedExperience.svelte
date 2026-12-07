@@ -29,7 +29,6 @@
   import TrailerSlide from './slides/TrailerSlide.svelte';
   import SmallSlide from './slides/SmallSlide.svelte';
   import ReactionBar from './ReactionBar.svelte';
-  import CreditsModal from './CreditsModal.svelte';
   import { WrappedReactions } from '../../stores/wrappedReactions.svelte';
   import type { SlideEnv } from './slides/types';
   import { globalStory, memberStory, serverStory, staffStory, trailerStory, type StoryItem, type StoryRoute } from '../../wrapped/stories';
@@ -74,7 +73,6 @@
   const detour = $derived(override !== null);
 
   let phase = $state<'story' | 'recap'>('story');
-  let creditsOpen = $state(false);
   let run = $state(0);
   let shareOpen = $state(false);
   let shareFromSlide = $state<number | null>(null);
@@ -223,8 +221,7 @@
       route={story.route}
       {who}
       {sharing}
-      paused={shareOpen || compareOpen || creditsOpen}
-      oncredits={() => (creditsOpen = true)}
+      paused={shareOpen || compareOpen}
       onclose={close}
       onfinish={() => (isSmall ? onexit() : finish())}
       onshare={(index) => { shareFromSlide = index; shareOpen = true; }}
@@ -279,7 +276,6 @@
   </div>
 {/if}
 
-<CreditsModal bind:open={creditsOpen} route={story.route} />
 <ShareSheet
   bind:open={shareOpen}
   kind={activeKind}
