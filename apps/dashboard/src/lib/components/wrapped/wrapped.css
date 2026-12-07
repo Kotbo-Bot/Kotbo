@@ -294,19 +294,27 @@
   .wr-overlay .r { opacity: 1; transform: none; filter: none; }
 }
 
-/* ---------- récap (grille bento, interface du dashboard) ---------- */
-.wr-recap-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; --wr-spring: cubic-bezier(.34, 1.56, .64, 1); }
-.wr-tile { display: flex; flex-direction: column; gap: 4px; padding: 1rem 1.25rem; min-height: 140px; container-type: inline-size; opacity: 0; transform: translateY(16px) scale(.98); animation: wr-tin .8s var(--wr-spring) forwards; animation-delay: calc(var(--k) * 50ms); --a: var(--primary-color); }
+/* ---------- fin : la carte nacrée et ses actions, puis les chiffres en aplats comme les pochettes ---------- */
+.wr-final { display: grid; gap: 24px; justify-items: center; width: 100%; max-width: 1180px; margin-inline: auto; }
+.wr-final > * { width: 100%; min-width: 0; }
+.wr-final-side { display: grid; align-content: start; gap: 12px; max-width: 380px; }
+@media (min-width: 1000px) { .wr-final { grid-template-columns: 380px minmax(0, 1fr); align-items: start; } .wr-final-side { position: sticky; top: 24px; } }
+.wr-final-side .wr-pass { min-height: 440px; }
+.wr-pass .wr-final-title { margin: 0; font-size: 22px; font-weight: 800; line-height: 1.15; letter-spacing: -.01em; }
+.wr-recap-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-flow: dense; gap: 14px; --wr-spring: cubic-bezier(.34, 1.56, .64, 1); }
+.wr-tile { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding: 20px; min-height: 160px; border-radius: 1.5rem; color: #fff; background: var(--a); container-type: inline-size; opacity: 0; transform: translateY(16px) scale(.98); animation: wr-tin .8s var(--wr-spring) forwards; animation-delay: calc(var(--k) * 50ms); }
+.wr-tile * { color: inherit; }
+.wr-tile:first-child::after { content: '26'; position: absolute; z-index: -1; right: -.08em; top: -.22em; font-size: 150px; line-height: 1; font-weight: 900; letter-spacing: -.08em; color: rgb(255 255 255 / .16); }
 @keyframes wr-tin { to { opacity: 1; transform: none; } }
-.wr-tile .l { font-size: 13px; font-weight: 600; color: var(--on-surface-variant); }
-.wr-tile .v { margin-top: auto; font-size: clamp(32px, 18cqw, 64px); line-height: 1; font-weight: 800; letter-spacing: -.03em; color: var(--a); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wr-tile .l { font-size: 13px; font-weight: 700; }
+.wr-tile .v { margin-top: auto; font-size: clamp(32px, 18cqw, 68px); line-height: 1; font-weight: 900; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .wr-tile .v.w { font-size: clamp(24px, 11cqw, 40px); letter-spacing: -.02em; }
-.wr-tile .s { font-size: 13px; color: var(--on-surface-variant); }
-.wr-tile img.tarch { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 12px; margin: 6px 0; }
-.wr-tile.a-violet { --a: #7c3aed; } .wr-tile.a-blue { --a: #2563eb; } .wr-tile.a-green { --a: #047857; }
-.wr-tile.a-rose { --a: #e11d48; } .wr-tile.a-orange { --a: #c2410c; } .wr-tile.a-cyan { --a: #0e7490; }
-:root.dark .wr-tile.a-violet { --a: #a78bfa; } :root.dark .wr-tile.a-blue { --a: #60a5fa; } :root.dark .wr-tile.a-green { --a: #34d399; }
-:root.dark .wr-tile.a-rose { --a: #fb7185; } :root.dark .wr-tile.a-orange { --a: #fb923c; } :root.dark .wr-tile.a-cyan { --a: #22d3ee; }
+.wr-tile .s { font-size: 13px; font-weight: 500; }
+.wr-tile .rows { display: grid; margin-top: 8px; font-size: 14px; }
+.wr-tile .rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid rgb(255 255 255 / .28); }
+.wr-tile .rows b { font-weight: 800; text-align: right; }
+.wr-tile.a-violet { --a: #6d28d9; } .wr-tile.a-blue { --a: #1d4ed8; } .wr-tile.a-green { --a: #047857; }
+.wr-tile.a-rose { --a: #be123c; } .wr-tile.a-orange { --a: #c2410c; } .wr-tile.a-cyan { --a: #0e7490; }
 .wr-s1 { grid-column: span 1; } .wr-s2 { grid-column: span 2; } .wr-s3 { grid-column: span 3; } .wr-s4 { grid-column: span 4; } .wr-s6 { grid-column: span 6; }
 @media (max-width: 600px) {
   .wr-recap-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

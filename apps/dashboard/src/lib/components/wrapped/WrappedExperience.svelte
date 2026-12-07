@@ -19,6 +19,7 @@
   import { throughPortal } from '../../stores/wrappedPortal';
   import StoryPlayer from './StoryPlayer.svelte';
   import WrappedRecap from './WrappedRecap.svelte';
+  import WrappedSticker from './WrappedSticker.svelte';
   import ShareSheet from './ShareSheet.svelte';
   import CompareSheet from './CompareSheet.svelte';
   import MemberSlide from './slides/MemberSlide.svelte';
@@ -132,6 +133,8 @@
           : activeKind === 'staff' ? m.wr_recap_staff_sub()
             : m.wr_recap_trailer_sub(),
   );
+
+  const faceUrl = $derived(subject?.avatarUrl ?? guildInfo?.iconUrl ?? null);
 
   const env = $derived<Omit<SlideEnv, 'unlock'>>({
     guild: guildInfo, subject, isPublic, since, locale,
@@ -248,22 +251,31 @@
     </StoryPlayer>
   {/key}
 {:else}
-  <div class="mx-auto w-full max-w-[1180px] 2xl:max-w-[1500px] space-y-5">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h2 class="text-3xl font-extrabold tracking-tight text-on-surface">{recapTitle}</h2>
-        {#if recapSub}<p class="mt-1 text-on-surface-variant">{recapSub}</p>{/if}
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <Button variant="primary" icon="share" onclick={() => { shareFromSlide = null; shareOpen = true; }}>{m.wr_share()}</Button>
-        {#if activeKind === 'member' && !isPublic && canShare}<Button icon="users" onclick={() => (compareOpen = true)}>{m.wr_recap_compare()}</Button>{/if}
+  <div class="wr-final">
+    <div class="wr-final-side">
+      <article class="wr-pass holo-sticker">
+        <header class="wr-pass-head"><span class="wr-pass-guild"><span>{who}</span></span></header>
+        <div class="wr-pass-seal"><WrappedSticker size={200} /></div>
+        <div class="wr-pass-who">
+          {#if faceUrl}<img src={faceUrl} alt="" width="52" height="52" />{/if}
+          <div class="min-w-0">
+            <h2 class="wr-final-title">{recapTitle}</h2>
+            {#if recapSub}<p class="wr-pass-type">{recapSub}</p>{/if}
+          </div>
+        </div>
+      </article>
+      <Button variant="primary" icon="share" fullWidth onclick={() => { shareFromSlide = null; shareOpen = true; }}>{m.wr_share()}</Button>
+      <div class="flex flex-wrap justify-center gap-2">
         <Button icon="play" onclick={replay}>{m.wr_recap_replay()}</Button>
+        {#if activeKind === 'member' && !isPublic && canShare}<Button icon="users" onclick={() => (compareOpen = true)}>{m.wr_recap_compare()}</Button>{/if}
         {#if activeKind === 'member' && loadGlobal && !detour}<Button onclick={bonus}>{m.wr_recap_bonus()}</Button>{/if}
         {#if detour}<Button onclick={backToMine}>{m.wr_back()}</Button>{:else}<Button variant="ghost" onclick={onexit}>{m.wr_home()}</Button>{/if}
       </div>
     </div>
-    <WrappedRecap {tiles} route={story.route} />
-    {#if reactable && reactions.available}<ReactionBar {reactions} slideId="recap" inline />{/if}
+    <div class="grid gap-4">
+      <WrappedRecap {tiles} route={story.route} />
+      {#if reactable && reactions.available}<ReactionBar {reactions} slideId="recap" inline />{/if}
+    </div>
   </div>
 {/if}
 

@@ -1,5 +1,5 @@
 /**
- * Cartes du récap final (grille bento) : une liste de tuiles calculée depuis le snapshot, sans rendu.
+ * Tuiles du récap final : une liste de tuiles calculée depuis le snapshot, sans rendu.
  * Les slides absentes du snapshot (données insuffisantes, plafond) n'ont pas de tuile.
  */
 import type {
@@ -8,7 +8,6 @@ import type {
 } from '@kotbo/contracts';
 import { WRAPPED_RELEASES } from '@kotbo/contracts';
 import { m } from '../i18n';
-import { archetypeArt } from './archetypeArt';
 import { archetypeLabel } from './labels';
 import { dayMonth, weekdayName } from './format';
 import type { StoryAccent } from './stories';
@@ -21,7 +20,6 @@ export interface RecapTile {
   label: string;
   value?: string;
   sub?: string;
-  image?: string;
   /** Histogramme (valeurs brutes) et index mis en avant. */
   bars?: { values: number[]; peak: number };
   people?: Array<WrappedPerson & { note?: string }>;
@@ -46,7 +44,7 @@ export function memberRecap(snapshot: WrappedMemberSnapshot, locale: string, isP
   const peak = get('peak');
   const pers = get('personality');
   const arch = pers?.archetype ?? snapshot.archetype;
-  out.push({ id: 'archetype', span: 2, accent: 'violet', label: m.wr_tile_archetype(), value: archetypeLabel(arch.id), image: archetypeArt(arch.id), sub: peak && arch.id === 'night_owl' ? (isPublic ? m.wr_arch_night_percent_pub({ n: peak.nightPercent }) : m.wr_arch_night_percent({ n: peak.nightPercent })) : undefined });
+  out.push({ id: 'archetype', span: 2, accent: 'violet', label: m.wr_tile_archetype(), value: archetypeLabel(arch.id), sub: peak && arch.id === 'night_owl' ? (isPublic ? m.wr_arch_night_percent_pub({ n: peak.nightPercent }) : m.wr_arch_night_percent({ n: peak.nightPercent })) : undefined });
   const voice = get('voice');
   if (voice) out.push({ id: 'voice', span: 2, accent: 'cyan', label: m.wr_tile_voice(), value: `${fmt(Math.round(voice.hours))} h`, sub: voice.topChannel ? m.wr_sub_hours_in({ name: voice.topChannel.name }) : undefined });
   const streak = get('streak');
@@ -123,7 +121,7 @@ export function globalRecap(snapshot: WrappedGlobalSnapshot, locale: string): Ou
   if (servers) out.push({ id: 'servers', span: 3, accent: 'blue', label: m.wr_tile_servers(), value: fmt(servers.count) });
   if (top) out.push({ id: 'top', span: 3, accent: 'orange', label: m.wr_tile_top_server(), value: top.name, sub: m.wr_sub_servers_top({ n: fmt(top.messages) }) });
   if (totals) out.push({ id: 'totals', span: 4, accent: 'green', label: m.wr_tile_totals(), value: fmt(totals.messages), sub: m.wr_sub_totals({ voice: fmt(Math.round(totals.voiceHours)), days: totals.activeDays }) });
-  out.push({ id: 'archetype', span: 2, accent: 'violet', label: m.wr_tile_archetype(), value: archetypeLabel(snapshot.archetype.id), image: archetypeArt(snapshot.archetype.id) });
+  out.push({ id: 'archetype', span: 2, accent: 'violet', label: m.wr_tile_archetype(), value: archetypeLabel(snapshot.archetype.id) });
   return out;
 }
 
