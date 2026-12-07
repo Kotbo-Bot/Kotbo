@@ -10,11 +10,15 @@
   import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
   import { resolveGuildIconSrc } from '../discordMedia';
   import { m } from '../i18n';
+  import { isPhone } from '../stores/media.svelte';
+  import BottomSheet from './mobile/BottomSheet.svelte';
 
   let query = $state('');
   let selectedIndex = $state(0);
   let inputEl = $state<HTMLInputElement>();
   let expandedGroups = $state<Set<string>>(new Set());
+  /** Sur téléphone : champ saisi, la feuille passe en plein écran. */
+  let searching = $state(false);
 
   const open = $derived(serverSwitcherStore.open);
 
@@ -86,7 +90,9 @@
     if (open) {
       query = '';
       selectedIndex = 0;
-      setTimeout(() => inputEl?.focus(), 50);
+      searching = false;
+      // Pas sur téléphone : le clavier surgirait avant qu'on ait vu la liste.
+      if (!$isPhone) setTimeout(() => inputEl?.focus(), 50);
     }
   });
 
@@ -151,7 +157,7 @@
   }
 </script>
 
-{#if open}
+{#if open && !$isPhone}
   <div
     class="server-switcher-modal layer-command fixed inset-0 flex items-start justify-center pt-[15vh] px-4"
     use:portal
@@ -176,6 +182,50 @@
       transition:scale={{ start: 0.98, duration: 150 }}
     >
       <div class="flex items-center gap-2 p-3">
+        {@render searchField()}
+        <button type="button" class="kbd-key hidden sm:inline-flex cursor-pointer" onclick={close} aria-label={m.common_close()}>Esc</button>
+      </div>
+
+      <div bind:this={listEl} class="max-h-[50vh] overflow-y-auto px-1.5 pb-1.5">
+        {@render serverRows()}
+      </div>
+
+      <div class="border-t border-outline-variant p-1.5">
+        {@render addServer()}
+      </div>
+
+      <div class="hidden sm:flex items-center gap-4 px-4 py-2.5 border-t border-outline-variant bg-surface-container-low">
+        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+          <kbd class="kbd-key">↑↓</kbd>
+          {m.d7_navigate()}
+        </div>
+        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
+          <kbd class="kbd-key">↵</kbd>
+          {m.d7_select()}
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<BottomSheet open={open && $isPhone} immersive={searching} title={m.nav_switch_server()} onclose={close}>
+  <div class="sticky top-0 z-2 flex items-center gap-2 bg-surface-container-lowest pb-2">
+    {@render searchField()}
+    {#if searching}
+      <button type="button" class="min-h-11 shrink-0 px-1 font-medium text-primary" onclick={() => { query = ''; searching = false; inputEl?.blur(); }}>
+        {m.common_cancel()}
+      </button>
+    {/if}
+  </div>
+  <div class="pb-3">
+    {@render serverRows()}
+    {#if !searching}
+      <div class="mt-2 border-t border-outline-variant pt-2">{@render addServer()}</div>
+    {/if}
+  </div>
+</BottomSheet>
+
+{#snippet searchField()}
         <label class="flex flex-1 min-w-0 items-center gap-2.5 rounded-full bg-surface-container pl-4 focus-within:ring-2 focus-within:ring-primary/60">
           <Papicon icon="Search" size={16} class="text-on-surface-variant shrink-0" />
           <input aria-label={m.d7_search_server()}
@@ -183,15 +233,15 @@
             bind:value={query}
             oninput={() => selectedIndex = 0}
             onkeydown={handleKeydown}
+            onfocus={() => (searching = true)}
             type="text"
             placeholder={m.d7_search_server()}
             class="min-h-11 flex-1 min-w-0 rounded-r-full bg-transparent pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus-visible:outline-none!"
           />
         </label>
-        <button type="button" class="kbd-key hidden sm:inline-flex cursor-pointer" onclick={close} aria-label={m.common_close()}>Esc</button>
-      </div>
+{/snippet}
 
-      <div bind:this={listEl} class="max-h-[50vh] overflow-y-auto px-1.5 pb-1.5">
+{#snippet serverRows()}
         <p class="text-xs font-semibold text-on-surface-variant px-2.5 py-1.5">
           {m.d7_servers_count({ count: filteredGroups.length })}
         </p>
@@ -273,9 +323,9 @@
             <p class="text-sm text-on-surface-variant">{m.d7_no_server_found()}</p>
           </div>
         {/each}
-      </div>
+{/snippet}
 
-      <div class="border-t border-outline-variant p-1.5">
+{#snippet addServer()}
         <button type="button" onclick={goToServers} class="pick-row">
           <span class="icon-disc" aria-hidden="true"><Papicon icon="Plus" size={15} /></span>
           <span class="min-w-0 flex-1">
@@ -284,18 +334,4 @@
           </span>
           <Papicon icon="ChevronRight" size={14} class="shrink-0 text-on-surface-variant" />
         </button>
-      </div>
-
-      <div class="hidden sm:flex items-center gap-4 px-4 py-2.5 border-t border-outline-variant bg-surface-container-low">
-        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
-          <kbd class="kbd-key">↑↓</kbd>
-          {m.d7_navigate()}
-        </div>
-        <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
-          <kbd class="kbd-key">↵</kbd>
-          {m.d7_select()}
-        </div>
-      </div>
-    </div>
-  </div>
-{/if}
+{/snippet}
