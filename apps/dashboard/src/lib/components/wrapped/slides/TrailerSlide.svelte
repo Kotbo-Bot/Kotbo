@@ -12,13 +12,10 @@
 </script>
 
 {#if item.id === 'hook'}
-  <p class="kick r">{m.wr_k_hook_kick()}</p>
   <Hero value={m.wr_k_hook_1()} d={1} mode="w" />
   <Hero value={WRAPPED_RELEASES.length} unit={m.wr_k_hook_2()} d={2} />
   <Hero value={m.wr_k_hook_3()} d={3} mode="w" />
-  <div class="fan r" style="--d:4" aria-hidden="true">
-    {#each [['9.6', '#7c3aed', '#be123c'], ['10.0', '#0e7490', '#4f46e5'], ['10.1', '#9a3412', '#be185d']] as [v, c1, c2], i (v)}<span style="--i:{i};--c1:{c1};--c2:{c2}">v{v}</span>{/each}
-  </div>
+  <img class="fiche r" style="--d:4" src="{import.meta.env.BASE_URL}wrapped-releases/10.1.webp" alt="Kotbo 10.1" width="1230" height="1100" />
 {:else if item.id === 'shield'}
   <p class="kick r">{m.wr_k_shield_kick()}</p>
   <Hero value={m.wr_k_shield_hero()} d={1} mode="w" />

@@ -248,8 +248,7 @@
 .wr-overlay .ctas .btn { width: 100%; justify-content: center; }
 
 /* appareils de la bande-annonce */
-.wr-overlay .fan { position: relative; height: 30cqw; margin-top: 2cqw; }
-.wr-overlay .fan span { position: absolute; left: calc(var(--i) * 14%); top: calc(var(--i) * 4cqw); width: 72%; aspect-ratio: 8 / 3; border-radius: 14px; display: grid; place-items: center; font-size: 8cqw; font-weight: 800; color: #fff; transform: rotate(calc(-7deg + var(--i) * 6deg)); box-shadow: 0 22px 50px -20px #000; border: 1px solid #ffffff22; background: linear-gradient(135deg, var(--c1), var(--c2)); }
+.wr-overlay .fiche { display: block; width: 70cqw; height: auto; margin: 3cqw auto 0; border-radius: 4cqw; box-shadow: 0 16px 36px -18px rgb(0 0 0 / .6); }
 .wr-overlay .devw { width: 58%; }
 .wr-overlay .devw.e { margin-left: auto; }
 .wr-overlay .devw.sm { width: 47%; }
