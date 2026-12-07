@@ -22,7 +22,6 @@
     position: relative;
     display: inline-block;
     flex-shrink: 0;
-    transform: rotate(-9deg);
     filter: drop-shadow(0 3px 8px rgb(0 0 0 / 0.28));
   }
   .face,
