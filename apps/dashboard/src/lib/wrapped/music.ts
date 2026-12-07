@@ -21,9 +21,9 @@ export interface WrappedTrack {
   mood: StoryMood;
 }
 
-const CC4 = ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.fr'] as const;
-const CC0 = ['CC0 1.0', 'https://creativecommons.org/publicdomain/zero/1.0/deed.fr'] as const;
-const CC2 = ['CC BY 2.0 FR', 'https://creativecommons.org/licenses/by/2.0/fr/deed.fr'] as const;
+const CC4 = ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'] as const;
+const CC0 = ['CC0 1.0', 'https://creativecommons.org/publicdomain/zero/1.0/'] as const;
+const CC2 = ['CC BY 2.0 FR', 'https://creativecommons.org/licenses/by/2.0/fr/'] as const;
 const INC = 'incompetech.com';
 const IA = 'https://archive.org/details/';
 const km = (title: string, isrc: string, mood: StoryMood): WrappedTrack => ({
@@ -98,10 +98,6 @@ export const PLAYLISTS: Record<StoryRoute, Pool> = {
   },
   trailer: { intro: ['raving-energy-faster'] },
   small: { douce: ['hug-convoy'], relais: ['sweet-sun'] },
-};
-
-export const MOOD_LABEL: Record<StoryMood, string> = {
-  intro: 'ouverture', chill: 'habitudes', douce: 'relations', epique: 'moments forts', fete: 'final', relais: 'relais',
 };
 
 export interface ListeningPlan {
