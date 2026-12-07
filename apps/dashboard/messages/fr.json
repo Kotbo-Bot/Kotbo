@@ -11289,6 +11289,8 @@
   "prg_roles_sync_title": "Attribuer les rôles aux membres",
   "prg_roles_sync_desc": "Le bot ne revoit les rôles qu'au prochain gain de RP, donc jamais pour un membre inactif. Cette passe les met tous à jour d'un coup.",
   "prg_roles_sync_action": "Attribuer maintenant",
+  "prg_roles_sync_confirm_title": "Attribuer les rôles à {count} membres ?",
+  "prg_roles_sync_confirm_desc": "Le bot vérifie le rôle de palier de chaque membre classé et le corrige si besoin. Sur un serveur peuplé, la passe prend plusieurs minutes ; vous pourrez l'arrêter en cours de route.",
   "prg_roles_sync_started": "Attribution lancée : elle continue en arrière-plan.",
   "prg_roles_sync_progress": "{done} / {total} membres",
   "prg_roles_sync_stop": "Arrêter",

@@ -646,6 +646,17 @@
   }
 
   async function startRoleSync() {
+    // La passe touche chaque membre classe au rythme de l'API Discord : le
+    // chiffre annonce l'ampleur du geste avant qu'il parte.
+    const count = stats?.rankedMembers ?? 0;
+    const confirmed = await confirmDialog.ask({
+      title: m.prg_roles_sync_confirm_title({ count: count.toLocaleString() }),
+      description: m.prg_roles_sync_confirm_desc(),
+      confirmLabel: m.prg_roles_sync_action(),
+      variant: 'warning',
+    });
+    if (!confirmed) return;
+
     await roleAction.run(async () => {
       const status: (Partial<RoleSync> & { error?: string; started?: boolean }) | null = await runRankedTierRoleSync();
       if (!status) throw new Error(m.prg_roles_err_failed());

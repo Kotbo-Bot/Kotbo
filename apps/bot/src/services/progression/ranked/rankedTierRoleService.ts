@@ -470,7 +470,12 @@ export async function startTierRoleSync(
   if (options.userIds?.length === 0) return { started: false, pending: 0, error: 'no_members' };
 
   const members = await prismaRead.rankedMember.findMany({
-    where: { guildId, ...(options.userIds ? { userId: { in: options.userIds } } : {}) },
+    // La passe complète s'en tient aux membres classés (RP > 0), ceux que le
+    // dashboard compte et annonce avant de la lancer. Une liste explicite est
+    // prise telle quelle : après une remise à zéro de saison, tous sont à 0.
+    where: options.userIds
+      ? { guildId, userId: { in: options.userIds } }
+      : { guildId, rp: { gt: 0 } },
     select: { userId: true, rp: true },
     orderBy: { rp: 'desc' },
   });

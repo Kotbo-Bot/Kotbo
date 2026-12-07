@@ -11289,6 +11289,8 @@
   "prg_roles_sync_title": "Assign the roles to members",
   "prg_roles_sync_desc": "The bot only revisits roles on the next RP gain, so never for an inactive member. This pass brings everyone up to date at once.",
   "prg_roles_sync_action": "Assign now",
+  "prg_roles_sync_confirm_title": "Assign the roles to {count} members?",
+  "prg_roles_sync_confirm_desc": "The bot checks each ranked member's tier role and fixes it if needed. On a busy server the pass takes several minutes; you can stop it along the way.",
   "prg_roles_sync_started": "Assignment started: it keeps running in the background.",
   "prg_roles_sync_progress": "{done} / {total} members",
   "prg_roles_sync_stop": "Stop",
