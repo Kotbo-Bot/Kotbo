@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { countdown, estimateMinutes, stateOf } from './hub';
+import { countdown, stateOf } from './hub';
 
 describe('countdown', () => {
   const now = Date.parse('2026-12-06T12:00:00Z');
@@ -12,12 +12,6 @@ describe('countdown', () => {
     expect(countdown(now, 'oups')).toBeNull();
     expect(countdown(now, null)).toBeNull();
   });
-});
-
-test('estimateMinutes arrondit et garde un plancher d’une minute', () => {
-  expect(estimateMinutes([{ dur: 7000 }, { dur: 7000 }])).toBe(1);
-  expect(estimateMinutes(Array.from({ length: 15 }, () => ({ dur: 7000 })))).toBe(2);
-  expect(estimateMinutes([{ locked: true, dur: 0 }])).toBe(1);
 });
 
 describe('stateOf', () => {

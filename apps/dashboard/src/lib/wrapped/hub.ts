@@ -1,7 +1,4 @@
-/** Logique pure de l'accueil du Wrapped : décompte, durée estimée, état d'une ligne. */
-import type { StoryItem } from './stories';
-import { slideDuration } from './stories';
-
+/** Logique pure de l'accueil du Wrapped : décompte, état d'un Wrapped. */
 export type HubChoice = 'member' | 'server' | 'global' | 'staff' | 'trailer';
 export type HubState = 'open' | 'locked' | 'insufficient' | 'unavailable';
 
@@ -13,13 +10,7 @@ export function countdown(now: number, target: string | number | null): { days: 
   return { days: Math.floor(minutes / 1440), hours: Math.floor((minutes % 1440) / 60), minutes: minutes % 60 };
 }
 
-/** Durée d'un parcours en minutes (au moins 1) : somme des slides qui avancent seules, quiz compté 12 s. */
-export function estimateMinutes(items: Pick<StoryItem, 'dur' | 'locked'>[]): number {
-  const ms = items.reduce((sum, item) => sum + (slideDuration(item) || (item.locked ? 12_000 : 0)), 0);
-  return Math.max(1, Math.round(ms / 60_000));
-}
-
-/** État d'une ligne de l'accueil. Le trailer et le global ne dépendent pas des données du serveur courant. */
+/** État d'un Wrapped sur l'accueil. Le trailer et le global ne dépendent pas des données du serveur courant. */
 export function stateOf(choice: HubChoice, avail: 'open' | 'locked' | 'unavailable', route: 'full' | 'small' | 'none' | undefined): HubState {
   if (choice === 'trailer') return 'open';
   if (avail === 'locked') return 'locked';

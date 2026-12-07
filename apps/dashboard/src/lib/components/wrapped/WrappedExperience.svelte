@@ -50,7 +50,6 @@
     visibility = $bindable(null),
     canManageVisibility = false,
     canShare = true,
-    startAt = 'story',
     loadGlobal = null,
     onexit,
   }: {
@@ -63,8 +62,6 @@
     visibility?: { publicEnabled: boolean } | null;
     canManageVisibility?: boolean;
     canShare?: boolean;
-    /** `recap` : ouvre directement le récap et la feuille de partage (depuis l'accueil). */
-    startAt?: 'story' | 'recap';
     /** Charge le Wrapped global (bonus après le Wrapped membre). */
     loadGlobal?: (() => Promise<WrappedGlobalSnapshot>) | null;
     onexit: () => void;
@@ -76,10 +73,10 @@
   const activeSnapshot = $derived(override ? override.snapshot : snapshot);
   const detour = $derived(override !== null);
 
-  let phase = $state<'story' | 'recap'>(startAt === 'recap' ? 'recap' : 'story');
+  let phase = $state<'story' | 'recap'>('story');
   let creditsOpen = $state(false);
   let run = $state(0);
-  let shareOpen = $state(startAt === 'recap' && canShare);
+  let shareOpen = $state(false);
   let shareFromSlide = $state<number | null>(null);
   let compareOpen = $state(false);
   let player = $state<{ finishAudio: () => void }>();
