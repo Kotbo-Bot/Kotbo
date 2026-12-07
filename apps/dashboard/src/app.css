@@ -1860,26 +1860,20 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(var(--color-primary), 0.3); border-radius: 3px; }
 
-/* Liseré holographique du Wrapped (barre latérale, bandeau, notification). Le masque ne garde que le contour. */
-.holo-edge { position: relative; isolation: isolate; }
-.holo-edge::before,
-.holo-edge::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(115deg, #ff7ad9, #ffd36e, #7dffb2, #6ed6ff, #b58cff, #ff7ad9) 0 0 / 160% 100%;
-  animation: holo-slide 6s linear infinite;
-  pointer-events: none;
+/* Sticker holographique du Wrapped (barre latérale, bandeau, notification) : argent brossé et reflets irisés.
+   Toujours clair, dans les deux thèmes : le texte y est donc forcé en encre foncée. */
+.holo-sticker {
+  position: relative;
+  color: #17181c;
+  background:
+    linear-gradient(115deg, transparent 24%, rgb(255 150 224 / 0.38) 34%, rgb(142 222 255 / 0.42) 43%, rgb(190 255 164 / 0.36) 51%, rgb(255 226 140 / 0.3) 58%, rgb(190 162 255 / 0.4) 68%, transparent 80%) 0 0 / 230% 100%,
+    linear-gradient(100deg, #aeb4bf, #f4f5f7 16%, #b6bcc7 31%, #fdfdfe 47%, #b9bfca 63%, #e4e7ec 79%, #a9afbb);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.75), 0 0 0 1px rgb(125 130 142 / 0.45);
+  animation: holo-shine 7s ease-in-out infinite alternate;
 }
-.holo-edge::before {
-  padding: 1.5px;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-/* Reflet très léger derrière le texte : il ne doit pas toucher au contraste. */
-.holo-edge::after { z-index: -1; opacity: 0.12; }
-@keyframes holo-slide { to { background-position: 266.667% 0; } }
+.holo-sticker > * { background: transparent; }
+.holo-sticker :not(button, button *) { color: #17181c; }
+@keyframes holo-shine { to { background-position: 100% 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .holo-edge::before, .holo-edge::after { animation: none; }
+  .holo-sticker { animation: none; }
 }

@@ -29,12 +29,12 @@
 </script>
 
 {#if visible}
-  <div class="holo-edge rounded-2xl mb-5" role="status">
+  <div class="holo-sticker rounded-2xl mb-5" role="status">
     <Callout variant="info" icon="sparkles" title={m.wr_banner_title()}>
       {m.wr_banner_desc({ guild: authStore.currentGuild?.name ?? '' })}
       {#snippet actions()}
         <Button variant="primary" size="sm" onclick={open}>{m.wr_banner_open()}</Button>
-        <Button variant="ghost" size="sm" onclick={dismiss}>{m.wr_banner_dismiss()}</Button>
+        <Button variant="secondary" size="sm" onclick={dismiss}>{m.wr_banner_dismiss()}</Button>
       {/snippet}
     </Callout>
   </div>

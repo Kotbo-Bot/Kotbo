@@ -206,7 +206,7 @@
         {@const meta = severityMeta(notif.type)}
         <button
           type="button"
-          class="flex items-start gap-2.5 px-2.5 py-2.5 rounded-xl text-left hover:bg-surface-container transition-colors cursor-pointer {notif.link?.startsWith('/wrapped') ? 'holo-edge shrink-0' : ''} {notif.isRead
+          class="flex items-start gap-2.5 px-2.5 py-2.5 rounded-xl text-left hover:bg-surface-container transition-colors cursor-pointer {notif.link?.startsWith('/wrapped') ? 'holo-sticker shrink-0' : ''} {notif.isRead
             ? 'opacity-60'
             : 'bg-surface-container-low'}"
           onclick={() => openNotification(notif)}

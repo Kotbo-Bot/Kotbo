@@ -591,7 +591,7 @@
 
       <!-- Visible seulement quand le verrou de publication est ouvert pour ce serveur (ou pour un admin du bot). -->
       {#if wrappedStore.isOpen(authStore.selectedGuildId)}
-        <div class="holo-edge rounded-xl">
+        <div class="holo-sticker rounded-xl">
           {#if isCollapsed}
             {@render railLink('/wrapped', 'sparkles', m.wr_nav(), false)}
           {:else}
