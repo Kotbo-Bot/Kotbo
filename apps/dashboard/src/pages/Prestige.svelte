@@ -131,7 +131,7 @@
   };
   type RankedStats = { rankedMembers: number; totalRp: number; activeStreaks: number; bestStreak: number };
   type TierRole = { tierKey: string; roleId: string };
-  type RoleSync = { pending: number; done: number; updated: number; running: boolean };
+  type RoleSync = { pending: number; done: number; updated: number; failed: number; running: boolean };
   type DecayReport = { affected: number; rpLost: number };
   type RankedOverview = {
     config: RankedConfigData;
@@ -606,6 +606,12 @@
     const confirmed = await confirmDialog.ask({
       title: m.prg_roles_delete_confirm_title({ count: linkedRoleCount }),
       description: m.prg_roles_delete_confirm_desc(),
+      // Les effets en cascade : ceux que l'on decouvrirait sinon dans Discord.
+      impacts: [
+        ...(stats?.rankedMembers ? [m.prg_roles_delete_impact_members({ count: stats.rankedMembers.toLocaleString() })] : []),
+        m.prg_roles_delete_impact_manual(),
+        m.prg_roles_delete_impact_links(),
+      ],
       confirmLabel: m.prg_roles_delete_action(),
       variant: 'danger',
     });
@@ -630,7 +636,7 @@
     });
   }
 
-  let roleSync = $state<{ pending: number; done: number; updated: number; running: boolean }>({ pending: 0, done: 0, updated: 0, running: false });
+  let roleSync = $state<RoleSync>({ pending: 0, done: 0, updated: 0, failed: 0, running: false });
   let syncTimer: ReturnType<typeof setInterval> | null = null;
 
   function watchRoleSync() {
@@ -641,18 +647,48 @@
       if (!roleSync.running && syncTimer) {
         clearInterval(syncTimer);
         syncTimer = null;
+        reportRoleSync(roleSync);
       }
     }, 3000);
   }
 
+  /**
+   * Bilan d'une passe arrivee au bout. Les refus de Discord sont dits, avec
+   * leur cause la plus courante : sans ca, une passe sans effet passait pour
+   * reussie.
+   */
+  function reportRoleSync(status: RoleSync) {
+    if (status.pending === 0 || status.done < status.pending) return;
+    const updated = status.updated.toLocaleString();
+    if (status.failed > 0) {
+      roleAction.setError(m.prg_roles_sync_finished_partial({ updated, failed: status.failed.toLocaleString() }));
+    } else {
+      roleAction.setMessage(m.prg_roles_sync_finished({ updated }));
+    }
+  }
+
   async function startRoleSync() {
+    // La passe touche chaque membre classe au rythme de l'API Discord : le
+    // chiffre annonce l'ampleur du geste avant qu'il parte.
+    // Sans membre classe, rien a confirmer : le serveur repond « aucun membre ».
+    const count = stats?.rankedMembers ?? 0;
+    if (count > 0) {
+      const confirmed = await confirmDialog.ask({
+        title: m.prg_roles_sync_confirm_title({ count: count.toLocaleString() }),
+        description: m.prg_roles_sync_confirm_desc(),
+        confirmLabel: m.prg_roles_sync_action(),
+        variant: 'warning',
+      });
+      if (!confirmed) return;
+    }
+
     await roleAction.run(async () => {
       const status: (Partial<RoleSync> & { error?: string; started?: boolean }) | null = await runRankedTierRoleSync();
       if (!status) throw new Error(m.prg_roles_err_failed());
       if (status.error && !status.started) {
         throw new Error((PROVISION_ERRORS[status.error] ?? m.prg_roles_err_failed)());
       }
-      roleSync = { pending: status.pending ?? 0, done: status.done ?? 0, updated: status.updated ?? 0, running: true };
+      roleSync = { pending: status.pending ?? 0, done: status.done ?? 0, updated: status.updated ?? 0, failed: status.failed ?? 0, running: true };
       watchRoleSync();
       return true;
     }, { successMessage: m.prg_roles_sync_started() });

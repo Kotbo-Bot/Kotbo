@@ -10,7 +10,7 @@
  */
 
 import type { Prisma } from '@prisma/client';
-import { Client, PermissionFlagsBits, type Guild as DiscordGuild } from 'discord.js';
+import { Client, PermissionFlagsBits, type Guild as DiscordGuild, type GuildMember } from 'discord.js';
 import { rankedTierIndex, type RankedLadder } from '@kotbo/shared';
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -32,7 +32,7 @@ const DISCORD_ROLE_LIMIT = 250;
 /** Rythme de l'attribution en masse, calé sur celui du rangement de niveaux. */
 const SYNC_PAUSE_MS = 1_100;
 
-/** Au-delà, une passe oubliée n'a plus de rapport avec l'état de la guilde. */
+/** Au-delà, le bilan d'une passe terminée n'a plus de rapport avec l'état de la guilde. */
 const SYNC_TTL_MS = 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
@@ -57,6 +57,43 @@ export async function linkTierRole(guildId: string, tierKey: string, roleId: str
   const mapping = await setTierRole(guildId, tierKey, roleId);
   await enableTierRoles(guildId);
   return mapping;
+}
+
+// ---------------------------------------------------------------------------
+// Écriture des rôles d'un membre
+// ---------------------------------------------------------------------------
+
+export type TierRoleWriteOutcome = 'unchanged' | 'updated' | 'failed';
+
+/**
+ * Aligne les rôles de palier d'un membre sur le rôle visé.
+ *
+ * Point de passage commun au gain de RP, au decay et à l'attribution en masse.
+ * Un refus de Discord - le plus souvent un rôle placé au-dessus de celui du
+ * bot - est rendu comme un échec plutôt qu'avalé : compté comme une mise à
+ * jour, il faisait croire au staff que la passe avait fonctionné.
+ */
+export async function applyMemberTierRoles(
+  member: GuildMember,
+  targetRoleId: string | null,
+  managedRoleIds: string[],
+  exclusive: boolean,
+): Promise<TierRoleWriteOutcome> {
+  const toAdd = targetRoleId && !member.roles.cache.has(targetRoleId) ? [targetRoleId] : [];
+  const toRemove = exclusive
+    ? managedRoleIds.filter((roleId) => roleId !== targetRoleId && member.roles.cache.has(roleId))
+    : [];
+  if (toAdd.length === 0 && toRemove.length === 0) return 'unchanged';
+
+  const removed = toRemove.length === 0 || await member.roles.remove(toRemove).then(() => true, (err) => {
+    logger.warn(LOG_TAG, `Retrait des rôles de palier impossible pour ${member.id}:`, err);
+    return false;
+  });
+  const added = toAdd.length === 0 || await member.roles.add(toAdd).then(() => true, (err) => {
+    logger.warn(LOG_TAG, `Attribution du rôle de palier impossible pour ${member.id}:`, err);
+    return false;
+  });
+  return removed && added ? 'updated' : 'failed';
 }
 
 // ---------------------------------------------------------------------------
@@ -412,20 +449,30 @@ type TierRoleSyncJob = {
   startedAt: number;
   done: number;
   updated: number;
+  /** Membres dont Discord a refusé au moins une écriture. */
+  failed: number;
+  /** Fin de la passe : l'expiration du bilan part de là, pas du lancement. */
+  finishedAt: number | null;
   running: boolean;
   stopping: boolean;
 };
 
 const syncJobs = new Map<string, TierRoleSyncJob>();
 
+/**
+ * Avancement de la passe, puis son bilan : une passe terminée reste lisible
+ * jusqu'à expiration, sinon le dashboard ne verrait jamais combien d'écritures
+ * Discord a refusées.
+ */
 export function getTierRoleSyncStatus(guildId: string) {
+  const idle = { pending: 0, done: 0, updated: 0, failed: 0, running: false };
   const job = syncJobs.get(guildId);
-  if (!job) return { pending: 0, done: 0, updated: 0, running: false };
-  if (!job.running && Date.now() - job.startedAt > SYNC_TTL_MS) {
+  if (!job) return idle;
+  if (!job.running && Date.now() - (job.finishedAt ?? job.startedAt) > SYNC_TTL_MS) {
     syncJobs.delete(guildId);
-    return { pending: 0, done: 0, updated: 0, running: false };
+    return idle;
   }
-  return { pending: job.members.length, done: job.done, updated: job.updated, running: job.running };
+  return { pending: job.members.length, done: job.done, updated: job.updated, failed: job.failed, running: job.running };
 }
 
 /** Interrompt la passe en cours : elle s'arrête au membre suivant. */
@@ -470,7 +517,12 @@ export async function startTierRoleSync(
   if (options.userIds?.length === 0) return { started: false, pending: 0, error: 'no_members' };
 
   const members = await prismaRead.rankedMember.findMany({
-    where: { guildId, ...(options.userIds ? { userId: { in: options.userIds } } : {}) },
+    // La passe complète s'en tient aux membres classés (RP > 0), ceux que le
+    // dashboard compte et annonce avant de la lancer. Une liste explicite est
+    // prise telle quelle : après une remise à zéro de saison, tous sont à 0.
+    where: options.userIds
+      ? { guildId, userId: { in: options.userIds } }
+      : { guildId, rp: { gt: 0 } },
     select: { userId: true, rp: true },
     orderBy: { rp: 'desc' },
   });
@@ -481,6 +533,8 @@ export async function startTierRoleSync(
     startedAt: Date.now(),
     done: 0,
     updated: 0,
+    failed: 0,
+    finishedAt: null,
     running: true,
     stopping: false,
   };
@@ -511,37 +565,32 @@ async function runTierRoleSync(guildId: string, discordGuild: DiscordGuild, job:
 
       const entry = job.members[index];
       const member = await discordGuild.members.fetch(entry.userId).catch(() => null);
-      let touched = false;
+      let outcome: TierRoleWriteOutcome = 'unchanged';
 
       if (member) {
         const tier = ladder[rankedTierIndex(entry.rp, ladder)];
-        const targetRoleId = roleOf.get(tier.key) ?? null;
-        const toAdd = targetRoleId && !member.roles.cache.has(targetRoleId) ? [targetRoleId] : [];
-        const toRemove = exclusive
-          ? managed.filter((roleId) => roleId !== targetRoleId && member.roles.cache.has(roleId))
-          : [];
-
-        if (toRemove.length > 0) await member.roles.remove(toRemove).catch(() => null);
-        if (toAdd.length > 0) await member.roles.add(toAdd).catch(() => null);
-        touched = toAdd.length > 0 || toRemove.length > 0;
-        if (touched) job.updated++;
+        outcome = await applyMemberTierRoles(member, roleOf.get(tier.key) ?? null, managed, exclusive);
+        if (outcome === 'updated') job.updated++;
+        if (outcome === 'failed') job.failed++;
       }
 
       job.done++;
       // Un membre déjà en règle n'a coûté aucune écriture : la longue pause est
-      // réservée à ceux dont les rôles ont bougé, sinon une guilde déjà à jour
-      // mettrait des heures à se relire.
-      await new Promise((resolve) => setTimeout(resolve, touched ? SYNC_PAUSE_MS : 60));
+      // réservée à ceux pour qui une écriture est partie, réussie ou non, sinon
+      // une guilde déjà à jour mettrait des heures à se relire.
+      await new Promise((resolve) => setTimeout(resolve, outcome === 'unchanged' ? 60 : SYNC_PAUSE_MS));
     }
 
     if (!job.stopping) {
-      logger.info(LOG_TAG, `Attribution terminée sur ${guildId} : ${job.updated} membres modifiés.`);
+      logger.info(LOG_TAG, `Attribution terminée sur ${guildId} : ${job.updated} membres modifiés, ${job.failed} en échec.`);
     }
   } catch (err) {
     logger.error(LOG_TAG, `Attribution des rôles de palier interrompue sur ${guildId}:`, err);
   } finally {
+    // La passe reste en mémoire pour son bilan ; `getTierRoleSyncStatus` la
+    // retire passé `SYNC_TTL_MS`, et une nouvelle passe la remplace.
     job.running = false;
     job.stopping = false;
-    if (job.done >= job.members.length) syncJobs.delete(guildId);
+    job.finishedAt = Date.now();
   }
 }

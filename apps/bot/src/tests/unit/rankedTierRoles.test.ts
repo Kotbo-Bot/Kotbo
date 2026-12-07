@@ -99,12 +99,12 @@ for (const suffixe of ['.ts', '.js']) {
 }
 
 const { applyRpDelta } = await import('../../services/progression/ranked/rankedService.js');
-const { linkTierRole, planTierRoleRemap, provisionTierRoles, getTierRoleSyncStatus } =
+const { linkTierRole, planTierRoleRemap, provisionTierRoles, getTierRoleSyncStatus, startTierRoleSync } =
   await import('../../services/progression/ranked/rankedTierRoleService.js');
 const { closeRankedSeason } = await import('../../services/progression/ranked/rankedSeasonService.js');
 
 /** Guilde Discord réduite à ce que touchent les rôles de palier. */
-function discordFactice() {
+function discordFactice(options: { refus?: boolean } = {}) {
   const portes = new Map<string, Set<string>>();
   const roles = new Map<string, { id: string; name: string; position: number }>();
   const ajouts: Array<{ userId: string; roleIds: string[] }> = [];
@@ -115,7 +115,12 @@ function discordFactice() {
     return {
       roles: {
         cache: { has: (id: string) => porte.has(id) },
-        add: async (ids: string[]) => { ajouts.push({ userId, roleIds: ids }); for (const id of ids) porte.add(id); },
+        add: async (ids: string[]) => {
+          // Discord refuse un rôle placé au-dessus de celui du bot.
+          if (options.refus) throw new Error('Missing Permissions');
+          ajouts.push({ userId, roleIds: ids });
+          for (const id of ids) porte.add(id);
+        },
         remove: async (ids: string[]) => { for (const id of ids) porte.delete(id); },
       },
     };
@@ -202,6 +207,36 @@ describe('attribution au fil de l\'activité', () => {
   });
 });
 
+async function attendreFinDePasse() {
+  for (let attente = 0; attente < 50 && getTierRoleSyncStatus(guildId).running; attente++) await Bun.sleep(100);
+}
+
+describe('attribution en masse', () => {
+  test('le bilan reste lisible une fois la passe terminée', async () => {
+    configurer(true);
+    associations = [{ guildId, tierKey: PREMIER, roleId: 'role-bronze' }];
+    membres = [membre('actif', 10)];
+    const { client } = discordFactice();
+
+    await startTierRoleSync(guildId, client);
+    await attendreFinDePasse();
+
+    expect(getTierRoleSyncStatus(guildId)).toMatchObject({ running: false, done: 1, updated: 1, failed: 0 });
+  });
+
+  test('un refus de Discord compte comme un échec, pas comme une mise à jour', async () => {
+    configurer(true);
+    associations = [{ guildId, tierKey: PREMIER, roleId: 'role-bronze' }];
+    membres = [membre('actif', 10)];
+    const { client } = discordFactice({ refus: true });
+
+    await startTierRoleSync(guildId, client);
+    await attendreFinDePasse();
+
+    expect(getTierRoleSyncStatus(guildId)).toMatchObject({ running: false, done: 1, updated: 0, failed: 1 });
+  });
+});
+
 describe('clôture de saison', () => {
   test('les membres qui ont quitté leur palier récupèrent le rôle de leur nouveau palier', async () => {
     configurer(true);
@@ -219,7 +254,7 @@ describe('clôture de saison', () => {
 
     // Seul le membre sorti du premier palier est repassé : `bas` y était déjà.
     expect(getTierRoleSyncStatus(guildId).pending).toBe(1);
-    for (let attente = 0; attente < 50 && getTierRoleSyncStatus(guildId).running; attente++) await Bun.sleep(100);
+    await attendreFinDePasse();
 
     expect([...portes.get('haut')!]).toEqual(['role-bronze-1']);
   });
