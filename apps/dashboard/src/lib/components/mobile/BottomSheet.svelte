@@ -324,7 +324,7 @@
   .sheet__body {
     min-height: 0;
     flex: 1 1 auto;
-    padding: 0 1rem env(safe-area-inset-bottom);
+    padding: 0 1rem;
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
@@ -333,7 +333,7 @@
 
   .sheet__footer {
     flex: none;
-    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    padding: 0.75rem 1rem;
     border-top: 1px solid var(--outline-variant);
     background: var(--surface-container-lowest);
   }
