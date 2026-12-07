@@ -1872,6 +1872,8 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
   animation: holo-shine 6s ease-in-out infinite alternate;
 }
 .holo-sticker > * { background: transparent; }
+/* !important : le survol de la ligne du menu reposerait un fond sombre sous l'encre foncée. */
+.holo-sticker > :is(.nav-row, a):hover { background: transparent !important; }
 .holo-sticker :not(button, button *) { color: #17181c; }
 @keyframes holo-shine { to { background-position: 100% 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) {
