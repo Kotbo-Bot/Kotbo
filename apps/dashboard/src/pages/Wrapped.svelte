@@ -55,8 +55,13 @@
   // Le bouton de l'annonce du bot ouvre `/wrapped?guild=<id>` : on sélectionne ce serveur une fois la session lue.
   $effect(() => {
     if (!authStore.initialized) return;
-    const wanted = new URLSearchParams(window.location.search).get('guild');
-    if (wanted && wanted !== authStore.selectedGuildId && authStore.guilds.some((g) => g.id === wanted)) authStore.setGuild(wanted);
+    const params = new URLSearchParams(window.location.search);
+    const wanted = params.get('guild');
+    if (!wanted) return;
+    // Consommé : sinon il annulerait le prochain changement de serveur.
+    params.delete('guild');
+    history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`);
+    if (authStore.guilds.some((g) => g.id === wanted)) authStore.setGuild(wanted);
   });
   // Les entrées de l'accueil attendent que le portail s'ouvre.
   const covered = $derived($wrappedPortal !== null && !$wrappedPortal.leaving);
