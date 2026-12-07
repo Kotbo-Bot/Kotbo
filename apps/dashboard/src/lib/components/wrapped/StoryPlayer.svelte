@@ -16,7 +16,7 @@
    * Lecteur de stories plein écran (9:16 centré sur ordinateur, plein écran sur téléphone).
    *
    * Barre de progression segmentée, avance automatique, tap gauche/droite, appui long ou espace = pause,
-   * flèches, Échap. Transition circulaire entre slides, entrées décalées, respect de `prefers-reduced-motion`.
+   * flèches, Échap, glisser vers le bas = fermer. Transition circulaire entre slides, entrées décalées, respect de `prefers-reduced-motion`.
    * Le contenu des slides vient du snippet `slide` ; le lecteur ne connaît que ce que dit `StoryItem`.
    */
   import { onDestroy, onMount } from 'svelte';
@@ -24,7 +24,7 @@
   import { m } from '../../i18n';
   import { WrappedAudio } from '../../wrapped/audio';
   import { listeningPlan } from '../../wrapped/music';
-  import { barProgress, nextIndex, prevIndex, slideDuration, tapDirection, type StoryRoute } from '../../wrapped/stories';
+  import { barProgress, nextIndex, prevIndex, slideDuration, swipeCloses, tapDirection, type StoryRoute } from '../../wrapped/stories';
   import { frameMeter, lighten } from '../../wrapped/perf';
   import './wrapped.css';
 
@@ -147,13 +147,41 @@
   let stage = $state<HTMLDivElement>();
   const interactive = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('button, a, input, [role="button"]'));
 
+  let start: { x: number; y: number; t: number } | null = null;
+  let drag = $state(0);
+  let dragging = $state(false);
+  function endSwipe() {
+    start = null;
+    drag = 0;
+    if (dragging) { dragging = false; paused = false; }
+  }
+
   function onpointerdown(event: PointerEvent) {
     if (interactive(event.target)) return;
+    start = event.pointerType === 'mouse' ? null : { x: event.clientX, y: event.clientY, t: event.timeStamp };
     held = false;
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => { held = true; paused = true; }, 230);
   }
+  function onpointermove(event: PointerEvent) {
+    if (!start) return;
+    const dy = event.clientY - start.y;
+    if (!dragging) {
+      if (dy < 12 || dy < Math.abs(event.clientX - start.x)) return;
+      clearTimeout(holdTimer);
+      held = false;
+      dragging = paused = true;
+    }
+    drag = Math.max(0, dy);
+  }
   function onpointerup(event: PointerEvent) {
+    if (dragging) {
+      const close = swipeCloses(event.clientY - start!.y, event.timeStamp - start!.t);
+      endSwipe();
+      if (close) onclose();
+      return;
+    }
+    start = null;
     if (interactive(event.target)) return;
     clearTimeout(holdTimer);
     if (held) { held = false; paused = false; return; }
@@ -162,6 +190,7 @@
     else next();
   }
   function onpointercancel() {
+    endSwipe();
     clearTimeout(holdTimer);
     if (held) { held = false; paused = false; }
   }
@@ -217,7 +246,10 @@
     aria-roledescription="stories"
     aria-label={m.wr_player_label()}
     tabindex="0"
+    style:transform={drag ? `translateY(${drag}px) scale(${1 - Math.min(drag, 400) / 4000})` : null}
+    class:is-dragging={dragging}
     {onpointerdown}
+    {onpointermove}
     {onpointerup}
     {onpointercancel}
     oncontextmenu={(event) => event.preventDefault()}

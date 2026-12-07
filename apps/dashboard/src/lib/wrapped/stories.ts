@@ -196,6 +196,11 @@ export function tapDirection(x: number, left: number, width: number): 'prev' | '
   return x - left < width * 0.33 ? 'prev' : 'next';
 }
 
+/** Glissement vers le bas qui ferme la story : assez long, ou un coup sec. */
+export function swipeCloses(dy: number, ms: number): boolean {
+  return dy > 120 || (dy > 40 && dy / ms > 0.5);
+}
+
 /** Tempo de la bande-annonce (134 bpm) : huit temps = 3 582 ms. */
 export const BEAT_MS = 60000 / 134;
 

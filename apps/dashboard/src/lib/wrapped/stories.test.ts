@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { WRAPPED_SLIDE_PRIORITY, type WrappedMemberSnapshot } from '@kotbo/contracts';
-import { globalStory, barProgress, capByPriority, memberStory, nextIndex, slideDuration, smallStory, staffStory, tapDirection } from './stories';
+import { globalStory, barProgress, capByPriority, memberStory, nextIndex, slideDuration, smallStory, staffStory, swipeCloses, tapDirection } from './stories';
 import { creditsOf, listeningPlan, PLAYLISTS, TRACKS, trackUrl } from './music';
 import { nightShare, sinceDate } from './format';
 
@@ -60,6 +60,10 @@ describe('navigation', () => {
     expect(barProgress(1, 1, 3500, 7000)).toBe(0.5);
     expect(tapDirection(10, 0, 300)).toBe('prev');
     expect(tapDirection(200, 0, 300)).toBe('next');
+    expect(swipeCloses(150, 900)).toBe(true);
+    expect(swipeCloses(60, 80)).toBe(true);
+    expect(swipeCloses(60, 600)).toBe(false);
+    expect(swipeCloses(-150, 100)).toBe(false);
   });
 });
 
