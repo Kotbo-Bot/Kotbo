@@ -1861,13 +1861,14 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(var(--color-primary), 0.3); border-radius: 3px; }
 
 /* Sticker holographique du Wrapped (barre latérale, bandeau, notification) : nacre argentée aux pastels doux.
-   Toujours clair, dans les deux thèmes : le texte y est donc forcé en encre foncée. */
+   Toujours clair, dans les deux thèmes : le texte y est donc forcé en encre foncée.
+   --hx / --hy (0 à 1) : position de la souris, posée par App.svelte ; les stickers imbriqués en héritent. */
 .holo-sticker {
   position: relative;
   color: #17181c;
   background:
     linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.85) 46%, transparent 62%) 0 0 / 230% 100%,
-    conic-gradient(from 210deg at 55% 50%, #ddd3f8, #d2e9fa, #dcf5e2, #faf4cf, #f9dbe6, #ddd3f8 78%, #dbdee6 90%, #ddd3f8);
+    conic-gradient(from calc(150deg + var(--hx, 0.5) * 120deg) at calc(35% + var(--hx, 0.5) * 40%) calc(30% + var(--hy, 0.5) * 40%), #ddd3f8, #d2e9fa, #dcf5e2, #faf4cf, #f9dbe6, #ddd3f8 78%, #dbdee6 90%, #ddd3f8);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 0 1px rgb(125 130 142 / 0.35);
   animation: holo-shine 6s ease-in-out infinite alternate;
 }
@@ -1876,6 +1877,8 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .holo-sticker > :is(.nav-row, a):hover { background: transparent !important; }
 .holo-sticker :not(button, button *) { color: #17181c; }
 @keyframes holo-shine { to { background-position: 100% 0, 0 0; } }
+/* Au survol, la bande de lumière quitte sa boucle et se place sous le curseur. */
+.holo-sticker:hover, .holo-sticker:hover .holo-sticker { animation: none; background-position: calc((1.06 - var(--hx, 0.5)) / 1.3 * 100%) 0, 0 0 !important; }
 @media (prefers-reduced-motion: reduce) {
   .holo-sticker { animation: none; }
 }

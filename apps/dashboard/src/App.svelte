@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet, type SvelteComponent } from "svelte";
+  import WrappedPortal from "./lib/components/wrapped/WrappedPortal.svelte";
   import { Route as RouteLegacy, router, type meta } from "tinro";
   // tinro ne déclare pas `Route` comme composant Svelte : on lui donne ses props et son slot.
   const Route = RouteLegacy as unknown as typeof SvelteComponent<
@@ -607,7 +608,20 @@
       }
     }
   });
+
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  /** Reflet des stickers holographiques du Wrapped, délégué ici pour couvrir toutes leurs surfaces. */
+  function shineHolo(e: PointerEvent) {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('.holo-sticker') : null;
+    if (!el || calm.matches) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--hx', ((e.clientX - r.left) / r.width).toFixed(3));
+    el.style.setProperty('--hy', ((e.clientY - r.top) / r.height).toFixed(3));
+  }
 </script>
+
+<svelte:window onpointermove={shineHolo} />
+<WrappedPortal />
 
 {#snippet handleLegacyRedirect(moduleId: string)}
   {@const mapping: Record<string, string> = {
