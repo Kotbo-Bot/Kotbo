@@ -5,7 +5,7 @@
    * Sans la coquille du dashboard : les membres sans accès au dashboard y ont droit aussi.
    * Rien de la console admin (verrou, génération) ici.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { router } from 'tinro';
   import type { WrappedGlobalSnapshot, WrappedServerReadResponse, WrappedShareState, WrappedStaffReadResponse, WrappedStaffSnapshot } from '@kotbo/contracts';
   import { WRAPPED_YEAR } from '@kotbo/contracts';
@@ -36,6 +36,7 @@
   import { discordReasonKey, parseSentReturn } from '../lib/wrapped/discordSend';
   import { dynamicMessage } from '../lib/i18n';
   import { DEMO_MODE } from '../lib/demo/mode';
+  import { loadPage } from '../lib/lazyRoutes';
   import { resolveGuildIconSrc, resolveUserAvatarSrc } from '../lib/discordMedia';
 
   const guildId = $derived(authStore.selectedGuildId);
@@ -194,6 +195,15 @@
     }
   }
 
+  // Un fondu, pas le portail : ses effets saccadaient pendant le montage du dashboard.
+  async function toDashboard() {
+    // Chargé avant de partir : ni squelette ni écran vide entre les deux.
+    await loadPage('/', () => import('./Home.svelte')).catch(() => null);
+    const go = async () => { router.goto('/'); await tick(); };
+    if (document.startViewTransition) document.startViewTransition(go);
+    else await go();
+  }
+
   const loadGlobal = async (): Promise<WrappedGlobalSnapshot> => (await fetchGlobalWrapped()).snapshot;
   function leave() {
     playing = null;
@@ -211,7 +221,7 @@
 <div class="flex min-h-screen flex-col bg-background text-on-surface">
   <header class="flex items-center justify-between gap-3 px-[max(4vw,16px)] py-3">
     {#if authStore.hasGuildAccess}
-      <button type="button" class="shrink-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-primary" aria-label={m.wr_back()} title={m.wr_back()} onclick={(e) => void throughPortal(e.currentTarget, () => router.goto('/'))}>
+      <button type="button" class="shrink-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-primary" aria-label={m.wr_back()} title={m.wr_back()} onclick={toDashboard}>
         <WrappedLogo size={48} />
       </button>
     {:else}
