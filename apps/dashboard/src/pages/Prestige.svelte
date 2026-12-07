@@ -606,6 +606,12 @@
     const confirmed = await confirmDialog.ask({
       title: m.prg_roles_delete_confirm_title({ count: linkedRoleCount }),
       description: m.prg_roles_delete_confirm_desc(),
+      // Les effets en cascade : ceux que l'on decouvrirait sinon dans Discord.
+      impacts: [
+        ...(stats?.rankedMembers ? [m.prg_roles_delete_impact_members({ count: stats.rankedMembers.toLocaleString() })] : []),
+        m.prg_roles_delete_impact_manual(),
+        m.prg_roles_delete_impact_links(),
+      ],
       confirmLabel: m.prg_roles_delete_action(),
       variant: 'danger',
     });
@@ -648,14 +654,17 @@
   async function startRoleSync() {
     // La passe touche chaque membre classe au rythme de l'API Discord : le
     // chiffre annonce l'ampleur du geste avant qu'il parte.
+    // Sans membre classe, rien a confirmer : le serveur repond « aucun membre ».
     const count = stats?.rankedMembers ?? 0;
-    const confirmed = await confirmDialog.ask({
-      title: m.prg_roles_sync_confirm_title({ count: count.toLocaleString() }),
-      description: m.prg_roles_sync_confirm_desc(),
-      confirmLabel: m.prg_roles_sync_action(),
-      variant: 'warning',
-    });
-    if (!confirmed) return;
+    if (count > 0) {
+      const confirmed = await confirmDialog.ask({
+        title: m.prg_roles_sync_confirm_title({ count: count.toLocaleString() }),
+        description: m.prg_roles_sync_confirm_desc(),
+        confirmLabel: m.prg_roles_sync_action(),
+        variant: 'warning',
+      });
+      if (!confirmed) return;
+    }
 
     await roleAction.run(async () => {
       const status: (Partial<RoleSync> & { error?: string; started?: boolean }) | null = await runRankedTierRoleSync();
