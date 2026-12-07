@@ -32,6 +32,8 @@ export interface ShareText {
   voiceSuffix: string;
   messagesWord: string;
   eventsWord: string;
+  /** Lien `/wrapped` partagé : affiche et aperçu qui invitent à lancer le sien. */
+  launch: { heading: string; description: string; open: string; title: [string, string]; sub: string; tiles: [string, string, string] };
   slide: {
     kMessages: string; kVoice: string; kStreak: string; kRhythm: string; kFavChannel: string; kMarkdown: string;
     kReactions: string; kLevels: string; kRoles: string; kEvents: string; kRpg: string; kArchetype: string;
@@ -68,6 +70,14 @@ const FR: ShareText = {
   voiceSuffix: 'de vocal',
   messagesWord: 'messages',
   eventsWord: 'évènements',
+  launch: {
+    heading: 'Kotbo Wrapped 2026 : ton année sur Discord',
+    description: 'Tes messages, ton vocal, ton archétype et les moments forts de ton serveur, racontés en stories. Gratuit avec Kotbo.',
+    open: 'Voir mon Wrapped',
+    title: ['Ton année', 'sur Discord.'],
+    sub: 'En stories, avec le son. Gratuit avec Kotbo.',
+    tiles: ['Messages', 'Vocal', 'Archétype'],
+  },
   slide: {
     kMessages: 'Messages', kVoice: 'Vocal', kStreak: 'Série', kRhythm: 'Rythme', kFavChannel: 'Salon favori',
     kMarkdown: 'Mise en forme', kReactions: 'Réactions', kLevels: 'Niveaux', kRoles: 'Rôles', kEvents: 'Évènements',
@@ -107,6 +117,14 @@ const EN: ShareText = {
   voiceSuffix: 'in voice',
   messagesWord: 'messages',
   eventsWord: 'events',
+  launch: {
+    heading: 'Kotbo Wrapped 2026: your year on Discord',
+    description: 'Your messages, voice time, archetype and your server’s best moments, told as stories. Free with Kotbo.',
+    open: 'See my Wrapped',
+    title: ['Your year', 'on Discord.'],
+    sub: 'In stories, with sound. Free with Kotbo.',
+    tiles: ['Messages', 'Voice', 'Archetype'],
+  },
   slide: {
     kMessages: 'Messages', kVoice: 'Voice', kStreak: 'Streak', kRhythm: 'Rhythm', kFavChannel: 'Favorite channel',
     kMarkdown: 'Formatting', kReactions: 'Reactions', kLevels: 'Levels', kRoles: 'Roles', kEvents: 'Events',

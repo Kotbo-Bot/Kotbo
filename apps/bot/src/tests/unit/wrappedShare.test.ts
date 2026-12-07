@@ -356,3 +356,12 @@ describe('langue des images et pages de partage', () => {
     expect(Buffer.compare(a, fr)).not.toBe(0);
   });
 });
+
+test('le lien /wrapped a son aperçu et son affiche d’invitation', async () => {
+  const router = createOgWrappedRouter({} as never);
+  const html = await (await router.request('/api/og/preview?path=%2Fwrapped%3Fguild%3D123456789012345678')).text();
+  expect(html).toContain('Kotbo Wrapped 2026 : ton année sur Discord');
+  expect(html).toContain('/wrapped?guild=123456789012345678');
+  expect(html).toContain('/api/og/wrapped/launch.png');
+  expect(pngSize(Buffer.from(await (await router.request('/api/og/wrapped/launch.png')).arrayBuffer()))).toEqual({ width: 1200, height: 630 });
+});

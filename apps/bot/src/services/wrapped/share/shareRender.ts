@@ -199,6 +199,22 @@ async function drawPoster(subject: ShareSubject): Promise<Buffer> {
   return canvas.toBuffer('image/png');
 }
 
+/** Affiche d'invitation du lien `/wrapped` : aucune donnée, elle donne envie de lancer le sien. */
+function drawLaunch(locale: ShareLocale): Buffer {
+  const { canvas, ctx } = canvasFor(POSTER_SIZE.width, POSTER_SIZE.height);
+  const t = shareText(locale);
+  drawPearl(ctx, 758, 32, 410, 566, 44);
+  logoAt(ctx, 963, 165, 300);
+  t.launch.title.forEach((line, i) => text(ctx, line, 36, 132 + i * 96, fitSize(ctx, line, 'title', 90, 690, 44), 'title', '#fff'));
+  text(ctx, t.launch.sub, 40, 306, 30, 'medium', '#d4d4d8', 'left', 690);
+  t.launch.tiles.forEach((label, i) => {
+    const x = 32 + i * 237;
+    flat(ctx, WRAPPED_FLAT[(['violet', 'blue', 'orange'] as const)[i]], x, 356, 224, 242, 32, 170);
+    text(ctx, label, x + 24, 566, fitSize(ctx, label, 'title', 34, 180, 22), 'title', '#fff', 'left', 180);
+  });
+  return canvas.toBuffer('image/png');
+}
+
 // ---------------------------------------------------------------------------
 // Cartes carrées de la mosaïque
 // ---------------------------------------------------------------------------
@@ -337,6 +353,13 @@ export async function renderShareImage(subject: ShareSubject, variant: ShareVari
     logger.warn('WrappedShare', `Rendu impossible (${key}) :`, err);
     return null;
   }
+}
+
+const launchCache = new Map<ShareLocale, Buffer>();
+export function renderLaunchPoster(lang: ShareLocale = 'fr'): Buffer {
+  const hit = launchCache.get(lang) ?? drawLaunch(lang);
+  launchCache.set(lang, hit);
+  return hit;
 }
 
 export function clearShareImageCache(): void {

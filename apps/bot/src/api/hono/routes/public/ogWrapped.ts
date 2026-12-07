@@ -6,10 +6,10 @@ import { getAllInstances } from '../../../../utils/instanceResolver.js';
 import { logger } from '../../../../utils/logger.js';
 import { readPublicServer, readPublicShared } from '../../../../services/wrapped/wrappedReads.js';
 import { genericSubject } from '../../../../services/wrapped/share/shareSubject.js';
-import { DEFAULT_SHARE_LOCALE, parseShareLang, type ShareLocale } from '../../../../services/wrapped/share/shareText.js';
+import { DEFAULT_SHARE_LOCALE, parseShareLang, shareText, type ShareLocale } from '../../../../services/wrapped/share/shareText.js';
 import { resolveGuildLocale } from '../../../../utils/i18n.js';
 import {
-  hasMosaic, renderGenericPoster, renderShareImage, slideCount, variantKey, type ShareVariant,
+  hasMosaic, renderGenericPoster, renderLaunchPoster, renderShareImage, slideCount, variantKey, type ShareVariant,
 } from '../../../../services/wrapped/share/shareRender.js';
 import {
   loadShareSubject, parseSharePath, type ShareReaders, type ShareTarget,
@@ -103,6 +103,13 @@ export function createOgWrappedRouter(client: Client) {
     if (stem === 'recap') return 'recap';
     return stem && /^\d{1,2}$/.test(stem) ? Number(stem) : null;
   };
+  // Avant `:file` : « launch » n'est pas un jeton.
+  router.get('/api/og/wrapped/launch.png', (c) => {
+    if (limited(c)) return tooMany(c);
+    return c.body(new Uint8Array(renderLaunchPoster(langOf(c))), 200, {
+      'Cache-Control': `public, max-age=${IMAGE_CACHE_SECONDS}`, 'Content-Type': 'image/png', 'Cross-Origin-Resource-Policy': 'cross-origin',
+    });
+  });
   router.get('/api/og/wrapped/:file', (c) => {
     const token = png(c.req.param('file'));
     return serveImage(c, { type: 'token', token: token ?? 'x' }, { type: 'poster' });
@@ -153,10 +160,38 @@ export function createOgWrappedRouter(client: Client) {
   router.get('/w/:token', (c) => servePage(c, { type: 'token', token: c.req.param('token') }, c.req.query('layout') === 'mosaic', langOf(c)));
   router.get('/w/s/:guildId', (c) => servePage(c, { type: 'server', guildId: c.req.param('guildId') }, c.req.query('layout') === 'mosaic', langOf(c)));
 
+  /** `/wrapped[?guild=…&lang=…]`, le lien que les membres collent dans Discord. `null` pour tout autre chemin. */
+  function launchInput(c: Context, raw: string | undefined): SharePageInput | null {
+    const url = URL.parse(raw ?? '', 'http://x');
+    if (!url || url.pathname.replace(/\/$/, '') !== '/wrapped') return null;
+    const guild = url.searchParams.get('guild') ?? '';
+    const lang = parseShareLang(url.searchParams.get('lang'));
+    const locale = lang ?? DEFAULT_SHARE_LOCALE;
+    const { launch } = shareText(locale);
+    return {
+      subject: { ...genericSubject(locale), summary: launch.description },
+      title: launch.heading,
+      openLabel: launch.open,
+      canonicalUrl: `${resolveDashboardOrigin(c)}/wrapped${/^\d{17,20}$/.test(guild) ? `?guild=${guild}` : ''}`,
+      apiOrigin: resolveApiOrigin(c),
+      imageBase: '/api/og/wrapped/launch',
+      mosaic: false,
+      lang,
+    };
+  }
+
   // Le proxy du dashboard envoie les robots sur /api/og/preview?path=<chemin demandé> : les chemins /w/... sont
   // pris ici avant le routeur OG général, sans toucher au dashboard.
   router.use('/api/og/preview', async (c, next) => {
-    const parsed = parseSharePath(c.req.query('path') ?? c.req.header('x-original-uri'));
+    const path = c.req.query('path') ?? c.req.header('x-original-uri');
+    const launch = launchInput(c, path);
+    if (launch) {
+      if (limited(c)) return tooMany(c);
+      c.header('Content-Type', 'text/html; charset=utf-8');
+      c.header('Cache-Control', `public, max-age=${PAGE_CACHE_SECONDS}`);
+      return c.body(renderSharePage(launch));
+    }
+    const parsed = parseSharePath(path);
     return parsed ? servePage(c, parsed.target, parsed.mosaic, parsed.lang) : next();
   });
 
@@ -168,12 +203,13 @@ export function createOgWrappedRouter(client: Client) {
       return next();
     }
     const parsed = parseSharePath(`${target.pathname}${target.search}`);
-    if (!parsed) return next();
+    const launch = launchInput(c, `${target.pathname}${target.search}`);
+    if (!parsed && !launch) return next();
     if (limited(c)) return tooMany(c);
     const known = new Set([getDashboardUrl().replace(/\/$/, ''), ...getAllInstances().map((instance) => instance.dashboardOrigin)]);
     if (!known.has(target.origin)) return c.json({ error: 'URL hors du domaine' }, 400);
     c.header('Cache-Control', `public, max-age=${PAGE_CACHE_SECONDS}`);
-    return c.json(shareOembed(await pageInput(c, parsed.target, parsed.mosaic, parsed.lang)));
+    return c.json(shareOembed(launch ?? await pageInput(c, parsed!.target, parsed!.mosaic, parsed!.lang)));
   });
 
   logger.debug('WrappedShare', 'Routes /api/og/wrapped/* et /w/* enregistrées');

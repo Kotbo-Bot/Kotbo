@@ -44,6 +44,9 @@ export interface SharePageInput {
   mosaic: boolean;
   /** `?lang=` explicite : repris dans l'URL des images pour qu'elles parlent la même langue que la page. */
   lang?: ShareLocale;
+  /** Remplacent le titre et le bouton d'ouverture (invitation du lien `/wrapped`). */
+  title?: string;
+  openLabel?: string;
 }
 
 const slug = (i: SharePageInput) => `${encodeURIComponent(i.subject.version)}${i.lang ? `&lang=${i.lang}` : ''}`;
@@ -77,12 +80,12 @@ export function buildShareComponentEmbed(i: SharePageInput): string {
       type: 17,
       accent_color: parseInt(subject.accent.replace('#', ''), 16) || 0xa78bfa,
       components: [
-        { type: 10, content: `# ${shareHeading(subject)}\n${clipBytes(plain(subject.summary), 220)}` },
+        { type: 10, content: `# ${i.title ?? shareHeading(subject)}\n${clipBytes(plain(subject.summary), 220)}` },
         { type: 12, items: images.map((url) => ({ media: { url }, description: clipBytes(imageAlt(subject), 200) })) },
         {
           type: 1,
           components: [
-            { type: 2, style: 5, url: i.canonicalUrl, label: shareText(subject.locale).viewWrapped },
+            { type: 2, style: 5, url: i.canonicalUrl, label: i.openLabel ?? shareText(subject.locale).viewWrapped },
             { type: 2, style: 5, url: `${i.apiOrigin}/api/public/invite`, label: shareText(subject.locale).addKotbo },
           ],
         },
@@ -98,7 +101,7 @@ function tag(property: string, content: string, kind: 'property' | 'name' = 'pro
 
 export function renderSharePage(i: SharePageInput): string {
   const { subject } = i;
-  const title = shareHeading(subject);
+  const title = i.title ?? shareHeading(subject);
   const description = shareDescription(subject);
   const useMosaic = i.mosaic && hasMosaic(subject);
   const images = useMosaic ? cardUrls(i) : [posterUrl(i)];
@@ -161,7 +164,7 @@ export function shareOembed(i: SharePageInput): Record<string, unknown> {
     type: 'link',
     provider_name: 'Kotbo',
     provider_url: i.canonicalUrl.replace(/\/w\/.*$/, ''),
-    title: shareHeading(subject),
+    title: i.title ?? shareHeading(subject),
     ...(subject.kind !== 'generic' && subject.guildName ? { author_name: subject.guildName, author_url: i.canonicalUrl } : {}),
     thumbnail_url: posterUrl(i),
     thumbnail_width: POSTER_SIZE.width,
