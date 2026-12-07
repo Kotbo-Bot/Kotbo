@@ -131,7 +131,7 @@
   }
 </script>
 
-<BottomSheet {open} title={m.nav_browse()} onclose={() => mobileNav.close()}>
+<BottomSheet {open} immersive={searching} title={m.nav_browse()} onclose={() => mobileNav.close()}>
   <!-- Choisir les onglets de la barre du bas se fait ici, a cote de la liste
        dont ils sont tires. -->
   {#snippet header()}

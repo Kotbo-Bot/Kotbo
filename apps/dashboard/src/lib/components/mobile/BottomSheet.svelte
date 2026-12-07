@@ -17,6 +17,8 @@
     subtitle?: string;
     /** Cran à l'ouverture : « half » pour les listes courtes. */
     start?: 'full' | 'half';
+    /** Plein écran sans en-tête, calé au-dessus du clavier : le temps d'une recherche. */
+    immersive?: boolean;
     onclose: () => void;
     header?: Snippet;
     children: Snippet;
@@ -28,6 +30,7 @@
     title,
     subtitle,
     start = 'full',
+    immersive = false,
     onclose,
     header,
     children,
@@ -46,6 +49,22 @@
       dragHeight = null;
       dragOffset = 0;
     }
+  });
+
+  // Le clavier ne réduit que la fenêtre visuelle : `100dvh` laisserait le bas de la liste dessous.
+  let viewport = $state<{ height: number; top: number } | null>(null);
+  $effect(() => {
+    const vv = window.visualViewport;
+    if (!immersive || !vv) return;
+    const read = () => (viewport = { height: vv.height, top: vv.offsetTop });
+    read();
+    vv.addEventListener('resize', read);
+    vv.addEventListener('scroll', read);
+    return () => {
+      vv.removeEventListener('resize', read);
+      vv.removeEventListener('scroll', read);
+      viewport = null;
+    };
   });
 
   /** Tirer vers le bas depuis n'importe où ferme la feuille, tant que rien sous le doigt n'est déjà défilé. */
@@ -134,6 +153,7 @@
     use:scrollLock
     class="sheet"
     class:sheet--static={$prefersReducedMotion}
+    class:sheet--immersive={immersive}
     role="presentation"
   >
     <button
@@ -150,7 +170,7 @@
       use:dialogFocus={{ onEscape: onclose }}
       class="sheet__panel"
       class:sheet__panel--dragging={dragging}
-      style={sheetStyle(detent, dragHeight)}
+      style={immersive ? `height: ${viewport ? `${viewport.height}px` : '100dvh'}; margin-top: ${viewport?.top ?? 0}px` : sheetStyle(detent, dragHeight)}
       style:transform={dragOffset > 0 ? `translate3d(0, ${dragOffset}px, 0)` : undefined}
       role="dialog"
       aria-modal="true"
@@ -336,6 +356,25 @@
     padding: 0.75rem 1rem;
     border-top: 1px solid var(--outline-variant);
     background: var(--surface-container-lowest);
+  }
+
+  .sheet--immersive {
+    align-items: flex-start;
+  }
+
+  .sheet--immersive .sheet__panel {
+    padding-top: env(safe-area-inset-top);
+    border: 0;
+    border-radius: 0;
+    transition: none;
+  }
+
+  .sheet--immersive .sheet__head {
+    display: none;
+  }
+
+  .sheet--immersive .sheet__body {
+    padding-top: 0.75rem;
   }
 
   @keyframes sheet-scrim-in {
