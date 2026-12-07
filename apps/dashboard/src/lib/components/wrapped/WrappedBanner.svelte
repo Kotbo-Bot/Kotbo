@@ -5,6 +5,7 @@
   import { authStore } from '../../stores/auth.svelte';
   import { markWrappedSeen, wrappedSeen, wrappedStore } from '../../stores/wrapped.svelte';
   import { m } from '../../i18n';
+  import { openWrapped } from './WrappedPortal.svelte';
   import Button from '../ui/Button.svelte';
   import WrappedLogo from './WrappedLogo.svelte';
   import { scallopPolygon } from '../../wrapped/scallop';
@@ -25,9 +26,10 @@
     markWrappedSeen(guildId);
     dismissed[guildId] = true;
   }
-  function open() {
-    dismiss();
-    router.goto('/wrapped');
+  function open(event: MouseEvent) {
+    // Le portail part du bandeau entier ; on ne le retire qu'une fois à couvert.
+    const from = (event.currentTarget as Element).closest('.wr-long');
+    void openWrapped(from, () => { dismiss(); router.goto('/wrapped'); });
   }
 </script>
 

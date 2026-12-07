@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { openWrapped } from "./wrapped/WrappedPortal.svelte";
   import {
     notificationsStore,
     type Notification,
@@ -20,9 +21,10 @@
   /** La boîte est personnelle et couvre tous les serveurs : on montre d'où vient chaque ligne dès qu'il y en a plusieurs. */
   const multiGuild = $derived(authStore.guilds.length > 1);
 
-  function openNotification(notif: Notification) {
+  function openNotification(notif: Notification, from: Element) {
+    if (notif.link?.startsWith('/wrapped')) void openWrapped(from, () => notificationsStore.open(notif));
+    else void notificationsStore.open(notif);
     open = false;
-    notificationsStore.open(notif);
   }
 
   $effect(() => {
@@ -209,7 +211,7 @@
           class="flex items-start gap-2.5 px-2.5 py-2.5 rounded-xl text-left hover:bg-surface-container transition-colors cursor-pointer {notif.link?.startsWith('/wrapped') ? 'holo-sticker shrink-0' : ''} {notif.isRead
             ? 'opacity-60'
             : 'bg-surface-container-low'}"
-          onclick={() => openNotification(notif)}
+          onclick={(event) => openNotification(notif, event.currentTarget)}
         >
           <div
             class="shrink-0 w-7 h-7 rounded-full flex items-center justify-center mt-0.5 {meta.bg} {meta.text}"
