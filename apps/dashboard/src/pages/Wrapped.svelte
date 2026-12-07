@@ -7,7 +7,7 @@
    */
   import { onMount } from 'svelte';
   import { router } from 'tinro';
-  import type { WrappedGlobalSnapshot, WrappedServerReadResponse, WrappedShareState, WrappedStaffSnapshot } from '@kotbo/contracts';
+  import type { WrappedGlobalSnapshot, WrappedServerReadResponse, WrappedShareState, WrappedStaffReadResponse, WrappedStaffSnapshot } from '@kotbo/contracts';
   import { m, dateLocale } from '../lib/i18n';
   import { authStore } from '../lib/stores/auth.svelte';
   import { markWrappedSeen, wrappedStore } from '../lib/stores/wrapped.svelte';
@@ -22,7 +22,7 @@
   import { demoAvatar } from '../lib/wrapped/archetypeArt';
   import { archetypeLabel } from '../lib/wrapped/labels';
   import { countdown, stateOf, type HubChoice } from '../lib/wrapped/hub';
-  import type { StoryAccent } from '../lib/wrapped/stories';
+  import { staffStory, type StoryAccent } from '../lib/wrapped/stories';
   import { discordReasonKey, parseSentReturn } from '../lib/wrapped/discordSend';
   import { dynamicMessage } from '../lib/i18n';
   import { DEMO_MODE } from '../lib/demo/mode';
@@ -40,7 +40,8 @@
   let visibility = $state<{ publicEnabled: boolean } | null>(null);
   let launching = $state<HubChoice | null>(null);
   let creditsOpen = $state(false);
-  let staffSnap = $state<WrappedStaffSnapshot | null>(null);
+  let staffRead = $state<WrappedStaffReadResponse | null>(null);
+  const staffSnap = $derived(staffRead?.snapshot ?? null);
   let now = $state(Date.now());
 
   // Le bouton de l'annonce du bot ouvre `/wrapped?guild=<id>` : on sélectionne ce serveur une fois la session lue.
@@ -68,14 +69,14 @@
     if (guildId) void wrappedStore.load(guildId);
   });
 
-  // Une fois ouvert, on lit le Wrapped membre pour la carte, et celui du staff pour les visages de sa pochette.
+  // Une fois ouvert, on lit le Wrapped membre pour la carte, et celui du staff pour sa pochette.
   $effect(() => {
     const id = guildId;
     serverRead = null;
-    staffSnap = null;
+    staffRead = null;
     if (!id || avail !== 'open') return;
     void wrappedStore.loadMember(id).catch(() => null);
-    if (authStore.hasGuildAccess) void fetchStaffWrapped(id).then((read) => { if (guildId === id) staffSnap = read.snapshot; }).catch(() => null);
+    if (authStore.hasGuildAccess) void fetchStaffWrapped(id).then((read) => { if (guildId === id) staffRead = read; }).catch(() => null);
   });
   $effect(() => {
     share = member?.share ?? null;
@@ -92,14 +93,22 @@
   const voice = $derived(slideOf<{ hours: number }>(memberSnap, 'voice'));
   const streak = $derived(slideOf<{ longestDays: number }>(memberSnap, 'streak'));
   const archetype = $derived(memberSnap?.archetype ?? null);
+  // Un admin Kotbo lit tous les serveurs : sans fiche à lui, il n'est pas dans cette équipe.
+  const inStaff = $derived.by(() => {
+    if (hubAvail === 'locked') return authStore.hasGuildAccess;
+    const read = staffRead;
+    const viewerId = authStore.user?.id ?? '';
+    if (!read || (read.viewer === 'botAdmin' && !read.snapshot.sheets[viewerId])) return false;
+    return staffStory(read.snapshot, viewerId).items.length > 0;
+  });
   const covers = $derived.by(() => {
     const cover = (id: HubChoice, title: string, accent: StoryAccent) => ({ id, title, accent, state: stateOf(id, hubAvail, route) });
     return [
       cover('server', m.wr_pick_server(), 'green'),
       cover('global', m.wr_pick_global(), 'blue'),
-      ...(authStore.hasGuildAccess ? [cover('staff', m.wr_pick_staff(), 'orange')] : []),
+      ...(inStaff ? [cover('staff', m.wr_pick_staff(), 'orange')] : []),
       cover('trailer', m.wr_pick_trailer(), 'violet'),
-    ];
+    ].filter((c) => c.state === 'open' || c.state === 'locked');
   });
 
   // Triés par identifiant : la pochette ne doit rien dire du classement que le Wrapped staff révèle.
@@ -248,7 +257,7 @@
 
           <div class="wr-covers">
             {#each covers as cover (cover.id)}
-              <button type="button" class="wr-cover a-{cover.accent}" aria-busy={launching === cover.id} disabled={closed(cover.state)} onclick={() => launch(cover.id)}>
+              <button type="button" class="wr-cover a-{cover.accent}" aria-busy={launching === cover.id} disabled={cover.state === 'locked'} onclick={() => launch(cover.id)}>
                 {#if cover.state === 'locked'}<span class="wr-cover-soon">{m.wr_hub_soon()}</span>{/if}
                 <span class="wr-cover-art" aria-hidden="true">
                   {#if cover.id === 'server'}
