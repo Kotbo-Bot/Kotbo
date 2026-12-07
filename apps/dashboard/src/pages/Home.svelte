@@ -1258,7 +1258,7 @@
     const spanV = maxV - minV || 1;
     const pts = values.map((v, i) => ({
       x: (i / (values.length - 1)) * 100,
-      y: 38 - ((v - minV) / spanV) * 24,
+      y: 90 - ((v - minV) / spanV) * 80,
     }));
     const n = pts.length;
     const dx: number[] = [];
@@ -3010,16 +3010,28 @@
         {:else if item.id === "pulse"}
           {@const pulse = homeWidgets?.pulse}
           <div class="relative flex flex-col h-full justify-between">
+            <div
+              class="flex items-center justify-between mb-3 shrink-0"
+            >
+              <h3 class="text-sm font-medium text-on-surface-variant">
+                {m.home_mod_pulse_title()}
+              </h3>
+              <button
+                onclick={() => router.goto("/pulse")}
+                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
+                >{m.home_pulse_open()}</button
+              >
+            </div>
             {#if pulse && pulse.history.length > 1}
               {@const linePath = smoothPulsePath(pulse.history)}
               <div
-                class="pointer-events-none absolute -inset-5 overflow-hidden rounded-[inherit]"
+                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg
                   viewBox="0 0 100 100"
                   preserveAspectRatio="none"
-                  class="w-full h-full"
+                  class="absolute inset-0 w-full h-full"
                 >
                   <defs>
                     <linearGradient
@@ -3056,19 +3068,7 @@
                 </svg>
               </div>
             {/if}
-            <div
-              class="relative z-10 flex items-center justify-between mb-3 shrink-0"
-            >
-              <h3 class="text-sm font-medium text-on-surface-variant">
-                {m.home_mod_pulse_title()}
-              </h3>
-              <button
-                onclick={() => router.goto("/pulse")}
-                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
-                >{m.home_pulse_open()}</button
-              >
-            </div>
-            <div class="relative z-10 grow flex flex-col justify-end gap-1.5">
+            <div class="flex flex-col gap-1.5">
               {#if pulse && !pulse.hasData}
                 <p class="text-2xs text-on-surface-variant text-center">
                   {m.home_pulse_no_data()}
@@ -3305,16 +3305,28 @@
         {:else if item.id === "climate"}
           {@const climate = homeWidgets?.climate}
           <div class="relative flex flex-col h-full justify-between">
+            <div
+              class="flex items-center justify-between mb-3 shrink-0"
+            >
+              <h3 class="text-sm font-medium text-on-surface-variant">
+                {m.home_mod_climate_title()}
+              </h3>
+              <button
+                onclick={() => router.goto("/analytics")}
+                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
+                >{m.home_details()}</button
+              >
+            </div>
             {#if climate && climate.history.length > 1}
               {@const cPath = smoothPulsePath(climate.history)}
               <div
-                class="pointer-events-none absolute -inset-5 overflow-hidden rounded-[inherit]"
+                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg
                   viewBox="0 0 100 100"
                   preserveAspectRatio="none"
-                  class="w-full h-full"
+                  class="absolute inset-0 w-full h-full"
                 >
                   <defs>
                     <linearGradient
@@ -3351,19 +3363,7 @@
                 </svg>
               </div>
             {/if}
-            <div
-              class="relative z-10 flex items-center justify-between mb-3 shrink-0"
-            >
-              <h3 class="text-sm font-medium text-on-surface-variant">
-                {m.home_mod_climate_title()}
-              </h3>
-              <button
-                onclick={() => router.goto("/analytics")}
-                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
-                >{m.home_details()}</button
-              >
-            </div>
-            <div class="relative z-10 grow flex flex-col justify-end gap-1.5">
+            <div class="flex flex-col gap-1.5">
               {#if climate && !climate.enabled && climate.analyzed === 0}
                 <p class="text-2xs text-on-surface-variant text-center">
                   {m.home_climate_disabled()}
