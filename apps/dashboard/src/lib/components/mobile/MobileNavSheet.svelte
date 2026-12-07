@@ -7,6 +7,9 @@
   import { navigationStore, isActiveNavItem } from '../../stores/navigation.svelte';
   import { notificationsStore } from '../../stores/notifications.svelte';
   import { unsavedChanges } from '../../stores/unsavedChanges.svelte';
+  import { authStore } from '../../stores/auth.svelte';
+  import { wrappedStore } from '../../stores/wrapped.svelte';
+  import WrappedLogo from '../wrapped/WrappedLogo.svelte';
   import BottomSheet from './BottomSheet.svelte';
   import Papicon from '../Papicon.svelte';
 
@@ -197,6 +200,16 @@
         {/if}
       {/if}
     {:else}
+      <!-- La barre laterale n'existe pas sur telephone : sans cette ligne, le Wrapped ne se trouve que par l'URL. -->
+      {#if wrappedStore.isOpen(authStore.selectedGuildId)}
+        <div class="holo-sticker mb-3 rounded-xl">
+          <button type="button" class="navsheet__row w-full" onclick={() => go('/wrapped')}>
+            <WrappedLogo size={28} />
+            <span class="navsheet__label">{m.wr_nav()}</span>
+          </button>
+        </div>
+      {/if}
+
       {#if pinnedItems.length > 0}
         {@render section(m.nav_pinned(), pinnedItems)}
       {/if}

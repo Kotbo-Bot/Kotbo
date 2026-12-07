@@ -8,6 +8,9 @@
   import { mobileNav } from '../../stores/mobileNav.svelte';
   import { serverSwitcherStore } from '../../stores/serverSwitcher.svelte';
   import { unsavedChanges } from '../../stores/unsavedChanges.svelte';
+  import { guardedLinkClick } from '../../navigationGuard';
+  import { wrappedStore } from '../../stores/wrapped.svelte';
+  import WrappedLogo from '../wrapped/WrappedLogo.svelte';
   import NotificationBell from '../NotificationBell.svelte';
   import Papicon from '../Papicon.svelte';
 
@@ -158,6 +161,13 @@
   {/if}
 
   <div class="topbar__trailing">
+    <!-- Reste là après « Plus tard » sur le bandeau. -->
+    {#if wrappedStore.isOpen(authStore.selectedGuildId)}
+      <a class="topbar__avatar" href="/wrapped" aria-label={m.wr_nav()} onclick={(event) => guardedLinkClick(event, '/wrapped')}>
+        <WrappedLogo size={30} />
+      </a>
+    {/if}
+
     <NotificationBell />
 
     <button
