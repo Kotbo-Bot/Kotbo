@@ -21717,6 +21717,7 @@
   "wr_s_small_lead": "Not enough data yet.",
   "wr_s_small_hero": "See you next year.",
   "wr_s_small_desc": "{guild}: {members} active members and {messages} messages this year. The Wrapped opens at {minMembers} active members and {minMessages} messages.",
+  "wr_s_small_global": "None of your servers has enough activity this year yet, or its statistics are turned off.",
   "wr_s_small_after": "Until then, your activity still counts.",
   "wr_g_servers_lead": "In 2026, you made",
   "wr_g_servers_unit": " servers thrive.",

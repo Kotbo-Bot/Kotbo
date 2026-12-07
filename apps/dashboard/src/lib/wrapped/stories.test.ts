@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { WRAPPED_SLIDE_PRIORITY, type WrappedMemberSnapshot } from '@kotbo/contracts';
-import { barProgress, capByPriority, memberStory, nextIndex, slideDuration, smallStory, staffStory, tapDirection } from './stories';
+import { globalStory, barProgress, capByPriority, memberStory, nextIndex, slideDuration, smallStory, staffStory, tapDirection } from './stories';
 import { creditsOf, listeningPlan, PLAYLISTS, TRACKS, trackUrl } from './music';
 import { nightShare, sinceDate } from './format';
 
@@ -89,4 +89,8 @@ describe('format', () => {
     hourly[23] = 50; hourly[12] = 50;
     expect(nightShare(hourly)).toBe(50);
   });
+});
+
+test('un Wrapped global sans slide montre « pas assez de données », jamais un lecteur vide', () => {
+  expect(globalStory({ slides: [] } as unknown as Parameters<typeof globalStory>[0]).route).toBe('small');
 });

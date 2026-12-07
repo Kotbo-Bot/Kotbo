@@ -21721,6 +21721,7 @@
   "wr_s_small_lead": "Pas encore assez de données.",
   "wr_s_small_hero": "Rendez-vous l’an prochain.",
   "wr_s_small_desc": "{guild} : {members} membres actifs et {messages} messages cette année. Le Wrapped s’ouvre à partir de {minMembers} membres actifs et {minMessages} messages.",
+  "wr_s_small_global": "Aucun de tes serveurs n’a encore assez d’activité cette année, ou ses statistiques sont désactivées.",
   "wr_s_small_after": "D’ici là, ton activité continue de compter.",
   "wr_g_servers_lead": "En 2026, tu as fait vivre",
   "wr_g_servers_unit": " serveurs.",

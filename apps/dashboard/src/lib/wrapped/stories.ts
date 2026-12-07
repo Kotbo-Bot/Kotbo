@@ -154,7 +154,9 @@ export function serverStory(snapshot: WrappedServerSnapshot): { route: StoryRout
 }
 
 export function globalStory(snapshot: WrappedGlobalSnapshot): { route: StoryRoute; items: StoryItem[] } {
-  return { route: 'global', items: toItems(snapshot.slides, GLOBAL_STYLE, WRAPPED_SLIDE_PRIORITY.global) };
+  const items = toItems(snapshot.slides, GLOBAL_STYLE, WRAPPED_SLIDE_PRIORITY.global);
+  // Aucun serveur au-dessus du seuil : l'écran « pas assez de données » plutôt qu'un lecteur vide.
+  return items.length ? { route: 'global', items } : smallStory();
 }
 
 /** Bilan d'équipe puis, si on en a une, la fiche du demandeur (visible par lui et les admins). */
