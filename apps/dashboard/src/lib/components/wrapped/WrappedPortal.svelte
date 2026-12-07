@@ -4,6 +4,7 @@
   import { authStore } from '../../stores/auth.svelte';
   import { wrappedStore } from '../../stores/wrapped.svelte';
   import { throughPortal } from '../../stores/wrappedPortal';
+  import '../../wrapped/perf';
 
   /** Page et disponibilité chargées à couvert : le portail s'ouvre sur les cartes, pas sur un squelette. */
   export const openWrapped = (from: Element | null, go: () => unknown = () => router.goto('/wrapped')) =>
@@ -143,4 +144,6 @@
     animation: rise 0.5s var(--out) calc(var(--go) + 0.15s) backwards;
   }
   @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+
+  :global(.wr-lite) :is(.rays, .wave, .bit:nth-of-type(even)) { display: none; }
 </style>

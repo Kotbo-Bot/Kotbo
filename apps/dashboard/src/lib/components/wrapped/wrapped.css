@@ -88,6 +88,15 @@
 .wr-overlay .sc.out { pointer-events: none; z-index: 1; animation: none; }
 @keyframes wr-scin { from { clip-path: circle(0% at 50% 110%); } to { clip-path: circle(150% at 50% 110%); } }
 
+/* Machine à la peine (`wrapped/perf.ts`) : glissement au lieu de la découpe, ni flou ni cascade de cases. */
+@keyframes wr-scup { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .wr-lite .wr-overlay .sc:not(.out) { animation: wr-scup .45s cubic-bezier(.2, .8, .2, 1) both; }
+  .wr-lite .wr-overlay .cal i { transition: none; }
+}
+.wr-lite .wr-overlay .r.hero, .wr-lite .wr-overlay .r.zoom { filter: none; }
+.wr-lite .holo-sticker { animation: none; }
+
 /* Les mêmes aplats que les pochettes, dans les deux thèmes. */
 .wr-overlay .sc { --ink: #ffffff; }
 .wr-overlay .a-violet.sc { --bg1: #6d28d9; --hi: #ddd6fe; --mut: #ede9fe; }

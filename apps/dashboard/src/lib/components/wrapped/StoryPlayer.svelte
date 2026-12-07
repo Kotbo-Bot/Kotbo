@@ -25,6 +25,7 @@
   import { WrappedAudio } from '../../wrapped/audio';
   import { listeningPlan } from '../../wrapped/music';
   import { barProgress, nextIndex, prevIndex, slideDuration, tapDirection, type StoryRoute } from '../../wrapped/stories';
+  import { frameMeter, lighten } from '../../wrapped/perf';
   import './wrapped.css';
 
   const {
@@ -98,6 +99,8 @@
     if (!item) return;
     index = i;
     elapsed = 0;
+    // Au changement de slide seulement : en cours de route, l'entrée de la slide affichée rejouerait.
+    if (struggling) lighten();
     for (const layer of layers) layer.out = true;
     layers.push({ uid: ++uid, index: i, item, on: false, out: false });
     const layer = layers[layers.length - 1];
@@ -125,9 +128,12 @@
   // ---- horloge ----
   let raf = 0;
   let last = 0;
+  let struggling = false;
+  const measure = frameMeter(() => { struggling = true; });
   function tick(now: number) {
     const dt = now - last;
     last = now;
+    measure(dt);
     if (!halted && !locked && !document.hidden) {
       elapsed += dt;
       if (duration > 0 && elapsed >= duration) next();
