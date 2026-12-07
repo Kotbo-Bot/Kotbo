@@ -72,7 +72,7 @@
     --out: cubic-bezier(0.23, 1, 0.32, 1);
     position: fixed;
     inset: 0;
-    z-index: 200;
+    z-index: 9999;
     overflow: hidden;
     color: #fff;
     background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--c) 70%, #fff), var(--c) 45%, #0b0813 120%);
@@ -89,7 +89,8 @@
   @keyframes grow { from { clip-path: inset(var(--t) var(--r) var(--b) var(--l) round 28px); } to { clip-path: inset(0 round 0); } }
   @keyframes leave { to { opacity: 0; } }
 
-  .stage { position: absolute; inset: 0; display: grid; place-items: center; }
+  /* place-content : les rayons débordent, la piste doit rester centrée sur l'écran. */
+  .stage { position: absolute; inset: 0; display: grid; place-content: center; place-items: center; }
   .stage > * { grid-area: 1 / 1; }
   .leaving .stage { transition: transform 0.42s var(--out); transform: scale(1.7); }
 
