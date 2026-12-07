@@ -1,5 +1,7 @@
 <!-- Sticker festonné nacré du Wrapped. Décoratif : le texte utile est porté par le bandeau. -->
 <script lang="ts">
+  import WrappedLogo from './WrappedLogo.svelte';
+
   let { size = 92 }: { size?: number } = $props();
 
   // 14 festons : rayon qui ondule autour de 46 % de la boîte.
@@ -17,9 +19,8 @@
     <path id="wr-sticker-bottom" d="M 14 50 A 36 36 0 0 0 86 50" fill="none" />
     <text><textPath href="#wr-sticker-top" startOffset="50%">Kotbo Wrapped</textPath></text>
     <text><textPath href="#wr-sticker-bottom" startOffset="50%">2026</textPath></text>
-    <circle cx="50" cy="50" r="13" />
-    <path d="M 44 50.5 L 48.5 55 L 56.5 46" />
   </svg>
+  <span class="logo"><WrappedLogo size={size * 0.34} /></span>
 </span>
 
 <style>
@@ -43,12 +44,10 @@
     fill: #17181c;
     text-anchor: middle;
   }
-  circle,
-  svg > path:last-child {
-    fill: none;
-    stroke: #17181c;
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+  .logo {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
   }
 </style>
