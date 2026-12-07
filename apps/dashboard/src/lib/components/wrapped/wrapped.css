@@ -432,3 +432,25 @@
 .wr-cover.a-violet { --t1: #6d28d9; } .wr-cover.a-blue { --t1: #1d4ed8; } .wr-cover.a-green { --t1: #047857; }
 .wr-cover.a-rose { --t1: #be123c; } .wr-cover.a-orange { --t1: #c2410c; } .wr-cover.a-cyan { --t1: #0e7490; }
 @media (prefers-reduced-motion: reduce) { .wr-cover { transition: none; } }
+
+/* ---------- entrées : l'accueil se distribue comme des cartes (à chaque serveur), le récap pareil ---------- */
+/* `backwards` et non `both` : l'entrée finie, elle ne doit plus écraser le retour d'appui. */
+@media (prefers-reduced-motion: no-preference) {
+  .wr-deal > section, .wr-final-side > .wr-pass { animation: wr-flip .9s cubic-bezier(.23, 1, .32, 1) backwards; }
+  .wr-deal .wr-pass-seal, .wr-final-side .wr-pass-seal { animation: wr-seal .7s cubic-bezier(.34, 1.56, .64, 1) .35s backwards; }
+  .wr-deal .wr-cover { animation: wr-dealt .6s cubic-bezier(.23, 1, .32, 1) backwards; animation-delay: calc(var(--i) * 70ms + 150ms); }
+  .wr-deal .wr-cover-art > * { animation: wr-pop .5s cubic-bezier(.34, 1.56, .64, 1) backwards; animation-delay: calc(var(--i) * 70ms + 450ms); }
+  .wr-final-side > :not(.wr-pass) { animation: wr-dealt .6s cubic-bezier(.23, 1, .32, 1) .25s backwards; }
+  .wr-final-side > :last-child { animation-delay: .32s; }
+  .wr-hub-guild { transition: transform .16s ease-out, background-color .2s ease; }
+  .wr-hub-guild:active { transform: scale(.95); }
+  .wr-hub-guild[aria-checked="true"] { animation: wr-pick .45s cubic-bezier(.34, 1.56, .64, 1); }
+  .wr-pass { transition: scale .16s ease-out; }
+  .wr-pass:has(.wr-pass-hit:active:not(:disabled)) { scale: .98; }
+  .wr-held * { animation-play-state: paused !important; }
+}
+@keyframes wr-flip { from { opacity: 0; transform: perspective(1200px) rotateY(-80deg) scale(.9); } }
+@keyframes wr-seal { from { opacity: 0; scale: .6; rotate: -90deg; } }
+@keyframes wr-dealt { from { opacity: 0; transform: translateY(48px) rotate(4deg) scale(.92); } }
+@keyframes wr-pop { from { opacity: 0; scale: .5; translate: 0 14px; } }
+@keyframes wr-pick { from { scale: .9; } }

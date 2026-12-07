@@ -14,6 +14,8 @@
   import { markWrappedSeen, wrappedStore } from '../lib/stores/wrapped.svelte';
   import { fetchGlobalWrapped, fetchServerWrapped, fetchStaffWrapped, wrappedFailure } from '../lib/api/wrapped';
   import { toast } from '../lib/stores/toast.svelte';
+  import { get } from 'svelte/store';
+  import { throughPortal, wrappedPortal } from '../lib/stores/wrappedPortal';
   import { Button, Callout } from '../lib/components/ui';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -56,7 +58,11 @@
     const wanted = new URLSearchParams(window.location.search).get('guild');
     if (wanted && wanted !== authStore.selectedGuildId && authStore.guilds.some((g) => g.id === wanted)) authStore.setGuild(wanted);
   });
+  // Les entrées de l'accueil attendent que le portail s'ouvre.
+  const covered = $derived($wrappedPortal !== null && !$wrappedPortal.leaving);
   onMount(() => {
+    // Arrivée directe (bouton de l'annonce, rechargement) : le portail s'ouvre quand même.
+    if (!get(wrappedPortal)) void throughPortal(null, () => {});
     // Retour de l'autorisation Discord (envoi sur n'importe quel serveur) : un toast, puis on nettoie l'adresse.
     const back = parseSentReturn(window.location.search);
     if (back) {
@@ -150,19 +156,29 @@
     });
   }
 
-  async function launch(choice: HubChoice) {
-    if (!guildId || launching) return;
+  async function read(id: string, choice: HubChoice): Promise<NonNullable<typeof playing>> {
+    if (choice === 'member') return { kind: 'member', snapshot: (await wrappedStore.loadMember(id)).snapshot };
+    if (choice === 'server') {
+      const server = serverRead ?? (await fetchServerWrapped(id));
+      serverRead = server;
+      visibility = server.visibility;
+      return { kind: 'server', snapshot: server.snapshot };
+    }
+    if (choice === 'global') return { kind: 'global', snapshot: (await fetchGlobalWrapped()).snapshot };
+    if (choice === 'staff') return { kind: 'staff', snapshot: (await fetchStaffWrapped(id)).snapshot };
+    return { kind: 'trailer', snapshot: null };
+  }
+
+  async function launch(choice: HubChoice, from: Element | null) {
+    const id = guildId;
+    if (!id || launching) return;
     launching = choice;
+    const cover = covers.find((c) => c.id === choice);
     try {
-      if (choice === 'member') playing = { kind: 'member', snapshot: (await wrappedStore.loadMember(guildId)).snapshot };
-      else if (choice === 'server') {
-        const read = serverRead ?? (await fetchServerWrapped(guildId));
-        serverRead = read;
-        visibility = read.visibility;
-        playing = { kind: 'server', snapshot: read.snapshot };
-      } else if (choice === 'global') playing = { kind: 'global', snapshot: (await fetchGlobalWrapped()).snapshot };
-      else if (choice === 'staff') playing = { kind: 'staff', snapshot: (await fetchStaffWrapped(guildId)).snapshot };
-      else playing = { kind: 'trailer', snapshot: null };
+      await throughPortal(from, async () => {
+        const next = await read(id, choice);
+        return () => (playing = next);
+      }, { tone: cover?.accent ?? 'holo', title: cover?.title ?? m.wr_pick_member() });
     } catch (err) {
       toast.error(wrappedFailure(err) === 'locked' ? m.wr_locked_title() : m.wr_error_title());
     } finally {
@@ -190,7 +206,7 @@
     <div class="flex gap-1">
       <!-- Les attributions CC BY de la musique doivent rester accessibles. -->
       <Button variant="ghost" size="sm" onclick={() => (creditsOpen = true)}>{m.wr_credits_open()}</Button>
-      {#if authStore.hasGuildAccess}<Button variant="ghost" size="sm" onclick={() => router.goto('/')}>{m.wr_back()}</Button>{/if}
+      {#if authStore.hasGuildAccess}<Button variant="ghost" size="sm" onclick={(e: MouseEvent) => void throughPortal(e.currentTarget as Element, () => router.goto('/'))}>{m.wr_back()}</Button>{/if}
     </div>
   </header>
 
@@ -209,7 +225,7 @@
       />
     </div>
   {:else}
-    <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2">
+    <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2" class:wr-held={covered}>
       <h1 class="sr-only">{m.wr_hub_title()}</h1>
       {#if authStore.guilds.length > 1}
         <div class="wr-hub-guilds justify-self-center" role="radiogroup" aria-label={m.wr_hub_guilds()}>
@@ -245,7 +261,8 @@
           <Callout variant="warning" title={m.wr_unavailable_title()}>{m.wr_unavailable_desc()}</Callout>
         {/if}
 
-        <div class="wr-hub-grid">
+        {#key guildId}
+        <div class="wr-hub-grid wr-deal">
           <section class="grid content-start gap-3" aria-label={m.wr_pick_member()}>
             <article class="wr-pass holo-sticker" class:closed={closed(heroState)}>
               <header class="wr-pass-head">
@@ -270,7 +287,7 @@
                 </dl>
               {/if}
               <span class="wr-pass-go" aria-hidden="true">{locked ? m.wr_hub_soon() : m.wr_launch()}</span>
-              <button type="button" class="wr-pass-hit" aria-label={locked ? m.wr_hub_soon() : m.wr_launch()} aria-busy={launching === 'member'} disabled={closed(heroState)} onclick={() => launch('member')}></button>
+              <button type="button" class="wr-pass-hit" aria-label={locked ? m.wr_hub_soon() : m.wr_launch()} aria-busy={launching === 'member'} disabled={closed(heroState)} onclick={(e) => launch('member', e.currentTarget.parentElement)}></button>
             </article>
             {#if canShareCard}
               <div class="mx-auto w-full max-w-[380px]"><Button icon="share" fullWidth onclick={() => (shareOpen = true)}>{m.wr_share()}</Button></div>
@@ -278,8 +295,8 @@
           </section>
 
           <div class="wr-covers">
-            {#each covers as cover (cover.id)}
-              <button type="button" class="wr-cover a-{cover.accent}" aria-busy={launching === cover.id} disabled={cover.state === 'locked'} onclick={() => launch(cover.id)}>
+            {#each covers as cover, i (cover.id)}
+              <button type="button" class="wr-cover a-{cover.accent}" style="--i:{i}" aria-busy={launching === cover.id} disabled={cover.state === 'locked'} onclick={(e) => launch(cover.id, e.currentTarget)}>
                 {#if cover.state === 'locked'}<span class="wr-cover-soon">{m.wr_hub_soon()}</span>{/if}
                 <span class="wr-cover-art" aria-hidden="true">
                   {#if cover.id === 'server'}
@@ -297,6 +314,7 @@
             {/each}
           </div>
         </div>
+        {/key}
       {/if}
     </div>
   {/if}
