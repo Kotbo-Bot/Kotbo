@@ -15,6 +15,7 @@
   import { resolveGuildIconSrc } from '../discordMedia';
   import { m } from '../i18n';
   import { wrappedStore } from '../stores/wrapped.svelte';
+  import WrappedLogo from './wrapped/WrappedLogo.svelte';
   import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
   import { brandingStore } from '../stores/branding.svelte';
   import { dashboardStore } from '../stores/dashboard.svelte';
@@ -302,7 +303,9 @@
       title={off ? m.mp_module_off_title() : undefined}
       class="flex-1 flex items-center gap-2.5 min-w-0 py-1.5 {withIcon ? 'pl-2.5' : 'pl-3'} pr-1.5 {off ? 'opacity-50' : ''}"
     >
-      {#if withIcon}
+      {#if item.href === '/wrapped'}
+        <span class="flex w-4 shrink-0 justify-center"><WrappedLogo size={20} /></span>
+      {:else if withIcon}
         <Papicon icon={item.icon} size={16} class="shrink-0 nav-row__icon" />
       {/if}
       <span class="flex-1 min-w-0 truncate text-body-sm">{item.name}</span>
@@ -341,7 +344,7 @@
     class="relative flex items-center justify-center w-full h-10 rounded-xl transition-colors duration-150
       {active ? 'text-primary bg-primary/12' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'}"
   >
-    <Papicon {icon} size={18} />
+    {#if href === '/wrapped'}<WrappedLogo size={26} />{:else}<Papicon {icon} size={18} />{/if}
     {#if href === '/notifications' && unread > 0}
       <span class="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
     {/if}
