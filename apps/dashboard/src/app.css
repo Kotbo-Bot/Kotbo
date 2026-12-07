@@ -1859,3 +1859,27 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(var(--color-primary), 0.3); border-radius: 3px; }
+
+/* Liseré holographique du Wrapped (barre latérale, bandeau, notification). Le masque ne garde que le contour. */
+.holo-edge { position: relative; isolation: isolate; }
+.holo-edge::before,
+.holo-edge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, #ff7ad9, #ffd36e, #7dffb2, #6ed6ff, #b58cff, #ff7ad9) 0 0 / 160% 100%;
+  animation: holo-slide 6s linear infinite;
+  pointer-events: none;
+}
+.holo-edge::before {
+  padding: 1.5px;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+/* Reflet très léger derrière le texte : il ne doit pas toucher au contraste. */
+.holo-edge::after { z-index: -1; opacity: 0.12; }
+@keyframes holo-slide { to { background-position: 266.667% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .holo-edge::before, .holo-edge::after { animation: none; }
+}

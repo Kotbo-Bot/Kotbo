@@ -591,11 +591,13 @@
 
       <!-- Visible seulement quand le verrou de publication est ouvert pour ce serveur (ou pour un admin du bot). -->
       {#if wrappedStore.isOpen(authStore.selectedGuildId)}
-        {#if isCollapsed}
-          {@render railLink('/wrapped', 'sparkles', m.wr_nav(), false)}
-        {:else}
-          {@render pageLink({ name: m.wr_nav(), icon: 'sparkles', href: '/wrapped' }, true)}
-        {/if}
+        <div class="holo-edge rounded-xl">
+          {#if isCollapsed}
+            {@render railLink('/wrapped', 'sparkles', m.wr_nav(), false)}
+          {:else}
+            {@render pageLink({ name: m.wr_nav(), icon: 'sparkles', href: '/wrapped' }, true)}
+          {/if}
+        </div>
       {/if}
 
       {#if authStore.isBotAdmin}

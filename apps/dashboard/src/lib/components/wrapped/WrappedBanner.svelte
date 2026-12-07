@@ -29,7 +29,7 @@
 </script>
 
 {#if visible}
-  <div class="mb-5" role="status">
+  <div class="holo-edge rounded-2xl mb-5" role="status">
     <Callout variant="info" icon="sparkles" title={m.wr_banner_title()}>
       {m.wr_banner_desc({ guild: authStore.currentGuild?.name ?? '' })}
       {#snippet actions()}
