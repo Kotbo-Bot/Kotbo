@@ -149,7 +149,7 @@ export function registerProgressionRoutes(): void {
       defaultLadder: DEFAULT_RANKED_LADDER,
       defaultLadderCurve: DEFAULT_LADDER_CURVE,
       tierRoles: ladder.slice(-4).map((tier, i) => row('RankedTierRole', { id: `rtr-${i}`, guildId: DEMO_GUILD_ID, tierKey: tier.key, roleId: role('Habitué').id })),
-      tierRoleSync: { pending: 0, done: 0, updated: 0, running: false },
+      tierRoleSync: { pending: 0, done: 0, updated: 0, failed: 0, running: false },
       stats: {
         rankedMembers: members.length,
         activeStreaks: members.filter((m) => m.streakDays >= 2).length,
@@ -191,8 +191,8 @@ export function registerProgressionRoutes(): void {
   route('DELETE', `${G}/ranked/tier-roles/:tierKey`, () => ({ success: true }));
   route('DELETE', `${G}/ranked/tier-roles`, () => ({ success: true }));
   route('POST', `${G}/ranked/tier-roles/provision`, () => ({ success: true, created: 4 }));
-  route('GET', `${G}/ranked/tier-roles/sync`, () => ({ pending: 0, done: 40, updated: 6, running: false }));
-  route('POST', `${G}/ranked/tier-roles/sync`, () => ({ pending: 0, done: 40, updated: 6, running: false }));
+  route('GET', `${G}/ranked/tier-roles/sync`, () => ({ pending: 0, done: 40, updated: 6, failed: 0, running: false }));
+  route('POST', `${G}/ranked/tier-roles/sync`, () => ({ pending: 0, done: 40, updated: 6, failed: 0, running: false }));
   route('POST', `${G}/ranked/announce-channel`, () => ({ channelId: channelByName('niveaux').id }));
   route('POST', `${G}/ranked/events`, ({ body }) => {
     const event = row('RankedEvent', { ...(body ?? {}), id: demoId(), guildId: DEMO_GUILD_ID, status: 'SCHEDULED' });

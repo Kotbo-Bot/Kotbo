@@ -40,6 +40,7 @@ import {
   streakConfigFromRankedConfig,
 } from './rankedConfigService.js';
 import { getActiveEventMultiplier, creditEventBonus } from './rankedEventService.js';
+import { applyMemberTierRoles } from './rankedTierRoleService.js';
 
 const LOG_TAG = 'RankedService';
 
@@ -357,22 +358,8 @@ export async function syncTierRoles(guildId: string, userId: string, tierKey: st
   const member = await discordGuild.members.fetch(userId).catch(() => null);
   if (!member) return;
 
-  const target = mappings.find((mapping) => mapping.tierKey === tierKey);
-  const toAdd = target && !member.roles.cache.has(target.roleId) ? [target.roleId] : [];
-  const toRemove = config.tierRolesExclusive
-    ? mappings
-        .filter((mapping) => mapping.tierKey !== tierKey && member.roles.cache.has(mapping.roleId))
-        .map((mapping) => mapping.roleId)
-    : [];
-
-  if (toRemove.length > 0) {
-    await member.roles.remove(toRemove).catch((err) =>
-      logger.warn(LOG_TAG, `Retrait des rôles de palier impossible pour ${userId}:`, err));
-  }
-  if (toAdd.length > 0) {
-    await member.roles.add(toAdd).catch((err) =>
-      logger.warn(LOG_TAG, `Attribution du rôle de palier impossible pour ${userId}:`, err));
-  }
+  const target = mappings.find((mapping) => mapping.tierKey === tierKey)?.roleId ?? null;
+  await applyMemberTierRoles(member, target, mappings.map((mapping) => mapping.roleId), config.tierRolesExclusive);
 }
 
 /**
