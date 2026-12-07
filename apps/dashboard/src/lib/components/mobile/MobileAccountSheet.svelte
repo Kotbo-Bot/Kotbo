@@ -159,6 +159,7 @@
 
     <ul class="account__list">
       {@render action('settings', m.navbar_settings(), () => go('/userSettings'))}
+      {@render action('tune', m.nav_tabbar_title(), () => mobileNav.open('tabs'))}
       {@render action('history', m.navbar_my_activity(), () => go('/activity'))}
       {@render action('school', m.navbar_tutorial(), startTutorial)}
       {@render action('bug_report', m.navbar_feedback(), openFeedback)}
