@@ -21,6 +21,9 @@
   import Papicon from '../lib/components/Papicon.svelte';
   import WrappedExperience, { type ExperienceKind, type ExperienceSnapshot } from '../lib/components/wrapped/WrappedExperience.svelte';
   import CreditsModal from '../lib/components/wrapped/CreditsModal.svelte';
+  import WrappedLogo from '../lib/components/wrapped/WrappedLogo.svelte';
+  import ServerSwitcherModal from '../lib/components/ServerSwitcherModal.svelte';
+  import { serverSwitcherStore } from '../lib/stores/serverSwitcher.svelte';
   import WrappedSticker from '../lib/components/wrapped/WrappedSticker.svelte';
   import ShareSheet from '../lib/components/wrapped/ShareSheet.svelte';
   import { downloadRecapCard } from '../lib/wrapped/shareImage';
@@ -205,14 +208,27 @@
   {#if icon}<img class="tile" src={icon} alt="" />{:else}<span class="tile">{name.slice(0, 1)}</span>{/if}
 {/snippet}
 
-<div class="min-h-screen bg-background text-on-surface">
+<div class="flex min-h-screen flex-col bg-background text-on-surface">
   <header class="flex items-center justify-between gap-3 px-[max(4vw,16px)] py-3">
-    <span class="font-semibold">{m.wr_title()}</span>
-    <div class="flex gap-1">
-      <!-- Les attributions CC BY de la musique doivent rester accessibles. -->
-      <Button variant="ghost" size="sm" onclick={() => (creditsOpen = true)}>{m.wr_credits_open()}</Button>
-      {#if authStore.hasGuildAccess}<Button variant="ghost" size="sm" onclick={(e: MouseEvent) => void throughPortal(e.currentTarget as Element, () => router.goto('/'))}>{m.wr_back()}</Button>{/if}
-    </div>
+    {#if authStore.hasGuildAccess}
+      <button type="button" class="shrink-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-primary" aria-label={m.wr_back()} title={m.wr_back()} onclick={(e) => void throughPortal(e.currentTarget, () => router.goto('/'))}>
+        <WrappedLogo size={48} />
+      </button>
+    {:else}
+      <WrappedLogo size={48} />
+    {/if}
+    {#if !playing && authStore.guilds.length > 1}
+      <button type="button" class="flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-full border border-outline-variant bg-surface-container-low py-1 pl-1.5 pr-3 transition-colors hover:bg-surface-container-high" aria-haspopup="dialog" onclick={serverSwitcherStore.show}>
+        {#if guildIcon}
+          <img src={guildIcon} alt="" width="32" height="32" class="h-8 w-8 shrink-0 rounded-full object-cover" />
+        {:else}
+          <span class="icon-disc text-sm font-bold" aria-hidden="true">{guildName.slice(0, 1)}</span>
+        {/if}
+        <span class="sr-only">{m.sbx_switch_server()}</span>
+        <span class="truncate text-sm font-semibold">{guildName || m.sbx_server()}</span>
+        <Papicon icon="chevron-down" size={16} class="shrink-0 text-on-surface-variant" />
+      </button>
+    {/if}
   </header>
 
   {#if playing}
@@ -232,18 +248,6 @@
   {:else}
     <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2" class:wr-held={covered}>
       <h1 class="sr-only">{m.wr_hub_title()}</h1>
-      {#if authStore.guilds.length > 1}
-        <div class="wr-hub-guilds justify-self-center" role="radiogroup" aria-label={m.wr_hub_guilds()}>
-          {#each authStore.guilds as g (g.id)}
-            {@const icon = resolveGuildIconSrc(g.id, g.icon)}
-            <button type="button" role="radio" aria-checked={g.id === guildId} class="wr-hub-guild" onclick={() => authStore.setGuild(g.id)}>
-              {#if icon}<img src={icon} alt="" width="22" height="22" />{:else}<span class="ini" aria-hidden="true">{g.name.slice(0, 1)}</span>{/if}
-              <span>{g.name}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
-
       {#if !guildId}
         <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
       {:else if avail === 'unknown' || avail === 'loading'}
@@ -323,8 +327,15 @@
       {/if}
     </div>
   {/if}
+
+  <!-- Les attributions CC BY de la musique doivent rester accessibles. -->
+  <footer class="mt-auto flex justify-center px-4 py-3">
+    <Button variant="ghost" size="sm" onclick={() => (creditsOpen = true)}>{m.wr_credits_open()}</Button>
+  </footer>
 </div>
 
+<!-- Sans rechargement : la page suit le serveur choisi et redistribue ses cartes. -->
+<ServerSwitcherModal reload={false} />
 <CreditsModal bind:open={creditsOpen} route="member" />
 {#if canShareCard && !playing}
   <ShareSheet

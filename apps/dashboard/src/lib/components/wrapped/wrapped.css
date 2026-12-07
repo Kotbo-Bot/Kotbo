@@ -337,11 +337,6 @@
 }
 
 /* ---------- accueil du Wrapped (hub) ---------- */
-.wr-hub-guilds { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 2px; }
-.wr-hub-guild { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 40px; padding: 0 12px 0 8px; border-radius: 999px; border: 1px solid var(--outline-variant); background: var(--surface-container-low); color: var(--on-surface); font-size: 14px; font-weight: 600; cursor: pointer; }
-.wr-hub-guild[aria-checked="true"] { background: var(--on-surface); color: var(--background); border-color: var(--on-surface); }
-.wr-hub-guild img, .wr-hub-guild .ini { width: 24px; height: 24px; border-radius: 8px; object-fit: cover; display: grid; place-items: center; background: var(--surface-container-high); font-size: 12px; }
-.wr-hub-guild:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 .wr-hub-grid { display: grid; justify-items: center; gap: 20px; }
 .wr-hub-grid > * { width: 100%; max-width: 380px; min-width: 0; }
 @media (min-width: 900px) { .wr-hub-grid { grid-template-columns: 380px minmax(0, 1fr); align-items: stretch; } .wr-hub-grid > :last-child { max-width: none; } }
@@ -407,9 +402,6 @@
   .wr-deal .wr-cover-art > * { animation: wr-pop .5s cubic-bezier(.34, 1.56, .64, 1) backwards; animation-delay: calc(var(--i) * 70ms + 450ms); }
   .wr-final-side > :not(.wr-pass) { animation: wr-dealt .6s cubic-bezier(.23, 1, .32, 1) .25s backwards; }
   .wr-final-side > :last-child { animation-delay: .32s; }
-  .wr-hub-guild { transition: transform .16s ease-out, background-color .2s ease; }
-  .wr-hub-guild:active { transform: scale(.95); }
-  .wr-hub-guild[aria-checked="true"] { animation: wr-pick .45s cubic-bezier(.34, 1.56, .64, 1); }
   .wr-pass { transition: scale .16s ease-out; }
   .wr-pass:has(.wr-pass-hit:active:not(:disabled)) { scale: .98; }
   .wr-held * { animation-play-state: paused !important; }
@@ -418,4 +410,3 @@
 @keyframes wr-seal { from { opacity: 0; scale: .6; rotate: -90deg; } }
 @keyframes wr-dealt { from { opacity: 0; transform: translateY(48px) rotate(4deg) scale(.92); } }
 @keyframes wr-pop { from { opacity: 0; scale: .5; translate: 0 14px; } }
-@keyframes wr-pick { from { scale: .9; } }

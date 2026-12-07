@@ -13,6 +13,9 @@
   import { isPhone } from '../stores/media.svelte';
   import BottomSheet from './mobile/BottomSheet.svelte';
 
+  /** `false` pour une page qui suit seule le changement de serveur. */
+  let { reload = true }: { reload?: boolean } = $props();
+
   let query = $state('');
   let selectedIndex = $state(0);
   let inputEl = $state<HTMLInputElement>();
@@ -131,7 +134,7 @@
     }
     authStore.setGuild(guildId);
     close();
-    window.location.reload();
+    if (reload) window.location.reload();
   }
 
   function handleKeydown(e: KeyboardEvent) {
