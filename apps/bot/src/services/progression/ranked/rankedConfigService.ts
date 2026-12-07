@@ -33,6 +33,10 @@ function ladderCacheKey(guildId: string): string {
   return `guild:${guildId}:ranked_ladder`;
 }
 
+function tierRolesCacheKey(guildId: string): string {
+  return `guild:${guildId}:ranked_tier_roles`;
+}
+
 export async function getOrCreateRankedConfig(guildId: string): Promise<RankedConfig> {
   const key = configCacheKey(guildId);
   const cached = await cache.get<RankedConfig>(key);
@@ -62,6 +66,7 @@ export async function getRankedConfigSafe(guildId: string): Promise<RankedConfig
 export async function invalidateRankedConfigCache(guildId: string): Promise<void> {
   await cache.delete(configCacheKey(guildId));
   await cache.delete(ladderCacheKey(guildId));
+  await cache.delete(tierRolesCacheKey(guildId));
 }
 
 /** Colonnes réellement modifiables depuis le dashboard ou les commandes. */
@@ -251,20 +256,40 @@ export function decayConfigFromRankedConfig(config: RankedConfig, ladder: Ranked
 // Rôles de palier
 // ---------------------------------------------------------------------------
 
-export async function getTierRoles(guildId: string) {
-  return prismaRead.rankedTierRole.findMany({ where: { guildId } });
+export type TierRoleMapping = { tierKey: string; roleId: string };
+
+/**
+ * Associations palier -> rôle de la guilde.
+ *
+ * Lues à chaque gain de RP pour vérifier le rôle du membre : elles passent donc
+ * par le cache, comme la config, et chaque écriture l'invalide.
+ */
+export async function getTierRoles(guildId: string): Promise<TierRoleMapping[]> {
+  const key = tierRolesCacheKey(guildId);
+  const cached = await cache.get<TierRoleMapping[]>(key);
+  if (cached) return cached;
+
+  const mappings = await prismaRead.rankedTierRole.findMany({
+    where: { guildId },
+    select: { tierKey: true, roleId: true },
+  });
+  await cache.set(key, mappings, CONFIG_TTL_SECONDS);
+  return mappings;
 }
 
-export async function setTierRole(guildId: string, tierKey: string, roleId: string) {
+export async function setTierRole(guildId: string, tierKey: string, roleId: string): Promise<TierRoleMapping> {
   await upsertRetryingRace(() => prisma.guild.upsert({ where: { id: guildId }, update: {}, create: { id: guildId } }));
-  return prisma.rankedTierRole.upsert({
+  await prisma.rankedTierRole.upsert({
     where: { guildId_tierKey: { guildId, tierKey } },
     update: { roleId },
     create: { guildId, tierKey, roleId },
   });
+  await cache.delete(tierRolesCacheKey(guildId));
+  return { tierKey, roleId };
 }
 
 export async function removeTierRole(guildId: string, tierKey: string): Promise<boolean> {
   const deleted = await prisma.rankedTierRole.deleteMany({ where: { guildId, tierKey } });
+  await cache.delete(tierRolesCacheKey(guildId));
   return deleted.count > 0;
 }

@@ -477,12 +477,14 @@
     if (!config) return false;
     let retiered = 0;
     const success = await saveAction.run(async () => {
-      const result: { config?: RankedConfigData; ladder?: RankedLadder; retiered?: number } | null =
+      const result: { config?: RankedConfigData; ladder?: RankedLadder; retiered?: number; tierRoles?: TierRole[] } | null =
         await updateRankedConfig(changedSnapshot());
       if (!result?.config) throw new Error(m.prg_save_error());
       config = result.config;
       savedConfig = JSON.parse(JSON.stringify(result.config));
       if (result.ladder) savedLadder = result.ladder;
+      // Une echelle aux cles changees reporte les roles sur les nouveaux paliers.
+      if (result.tierRoles) tierRoles = result.tierRoles;
       retiered = result.retiered ?? 0;
       return true;
     }, { successMessage: m.prg_saved(), failureMessage: m.prg_save_error() });
@@ -504,7 +506,8 @@
     if (!config) return;
     Object.assign(config, changes);
     try {
-      const result: { config?: RankedConfigData; ladder?: RankedLadder } | null = await updateRankedConfig(changes);
+      const result: { config?: RankedConfigData; ladder?: RankedLadder; tierRoles?: TierRole[] } | null = await updateRankedConfig(changes);
+      if (result?.tierRoles) tierRoles = result.tierRoles;
       // Seules les colonnes envoyees passent dans l'instantane : reprendre la
       // config entiere effacerait les curseurs encore en attente d'un
       // enregistrement, sans que rien ne le signale.
@@ -529,11 +532,21 @@
       } else {
         await setRankedTierRole(tierKey, roleId);
         tierRoles = [...tierRoles.filter((mapping) => mapping.tierKey !== tierKey), { tierKey, roleId }];
+        markTierRolesEnabled();
       }
       toast.success(m.prg_saved());
     } catch {
       toast.error(m.prg_save_error());
     }
+  }
+
+  /**
+   * Le serveur allume l'attribution des qu'un role est associe ou cree : sans
+   * ce reflet, l'interrupteur resterait eteint jusqu'au prochain chargement.
+   */
+  function markTierRolesEnabled() {
+    if (config) config.tierRolesEnabled = true;
+    if (savedConfig) savedConfig.tierRolesEnabled = true;
   }
 
   function roleFor(tierKey: string): string | null {
@@ -573,7 +586,10 @@
       // Les rôles viennent d'être créés sur Discord : sans ce rafraîchissement,
       // les listes déroulantes ne les connaissent pas encore et les paliers
       // qu'ils viennent de couvrir s'affichent toujours comme orphelins.
-      if (result.created > 0) await dashboardStore.refresh();
+      if (result.created > 0) {
+        markTierRolesEnabled();
+        await dashboardStore.refresh();
+      }
       roleAction.setMessage(
         result.created === 0
           ? m.prg_roles_created_none()
