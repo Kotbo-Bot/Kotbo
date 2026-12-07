@@ -40,7 +40,7 @@
       bind:offsetHeight={height}
       style:clip-path={width ? scallopPolygon(width, height) : undefined}
     >
-      <WrappedLogo size={52} />
+      <WrappedLogo size={88} />
       <div class="min-w-0 flex-1 basis-56">
         <p class="text-lg font-extrabold">{m.wr_banner_title()}</p>
         <p class="text-body-sm">{m.wr_banner_desc({ guild: authStore.currentGuild?.name ?? '' })}</p>
