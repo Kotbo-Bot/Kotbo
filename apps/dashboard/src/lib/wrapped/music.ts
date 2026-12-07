@@ -1,8 +1,8 @@
 /**
  * Bande-son du Wrapped : catalogue des pistes (toutes sous licence libre) et plan d'écoute par parcours.
  *
- * Les fichiers audio sont dans apps/dashboard/public/wrapped/audio/<slug>.mp3 (branche feat/wrapped-audio),
- * servis avec le dashboard sous `/wrapped/audio`. `VITE_WRAPPED_AUDIO_BASE` peut les rediriger vers un CDN.
+ * Les fichiers audio sont dans apps/dashboard/public/wrapped-audio/<slug>.mp3 (branche feat/wrapped-audio),
+ * servis avec le dashboard sous `/wrapped-audio`. `VITE_WRAPPED_AUDIO_BASE` peut les rediriger vers un CDN.
  * Un fichier absent ou illisible ne lève aucune erreur : le Wrapped se joue en silence.
  *
  * Règles du plan : une piste par segment d'ambiance, prise dans la réserve du parcours ; aucune piste n'est
@@ -133,7 +133,7 @@ export function listeningPlan(route: StoryRoute, moods: readonly StoryMood[], pl
 }
 
 /** Base par défaut : les pistes sont servies avec le dashboard (même origine, pas de CORS). */
-export const DEFAULT_AUDIO_BASE = '/wrapped/audio';
+export const DEFAULT_AUDIO_BASE = '/wrapped-audio';
 
 /** Base des fichiers audio ; `VITE_WRAPPED_AUDIO_BASE` la remplace (CDN futur), `off` coupe le son. */
 export function audioBase(): string {

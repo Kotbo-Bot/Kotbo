@@ -75,7 +75,7 @@ describe('musique', () => {
     expect(plan.tracks).toEqual(['show-your-moves', 'happy-bee-surf', 'funkorama', null]);
   });
   test('URL et crédits', () => {
-    expect(trackUrl('pamgaea', '/wrapped/audio')).toBe('/wrapped/audio/pamgaea.mp3');
+    expect(trackUrl('pamgaea', '/wrapped-audio')).toBe('/wrapped-audio/pamgaea.mp3');
     expect(trackUrl('pamgaea', '')).toBeNull();
     expect(creditsOf('global').length).toBe(5);
   });
