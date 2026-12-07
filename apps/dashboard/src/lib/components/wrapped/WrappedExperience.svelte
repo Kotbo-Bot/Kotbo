@@ -15,7 +15,6 @@
    */
   import { Button } from '../ui';
   import { m, dateLocale } from '../../i18n';
-  import { themeStore } from '../../stores/theme.svelte';
   import { toast } from '../../stores/toast.svelte';
   import StoryPlayer from './StoryPlayer.svelte';
   import WrappedRecap from './WrappedRecap.svelte';
@@ -33,10 +32,9 @@
   import type { SlideEnv } from './slides/types';
   import { globalStory, memberStory, serverStory, staffStory, trailerStory, type StoryItem, type StoryRoute } from '../../wrapped/stories';
   import { globalRecap, memberRecap, serverRecap, staffRecap, trailerRecap, type RecapTile } from '../../wrapped/recap';
-  import { downloadBlob, readSlideText, renderCard } from '../../wrapped/shareImage';
+  import { downloadBlob, downloadRecapCard, readSlideText, renderCard } from '../../wrapped/shareImage';
   import { fetchShareImage, shareImageUrl, shareSlideIndex, shareSource, type ShareKind } from '../../wrapped/shareImages';
   import { API_BASE_URL } from '../../api/client';
-  import { archetypeArt } from '../../wrapped/archetypeArt';
   import { archetypeLabel } from '../../wrapped/labels';
   import { WRAPPED_YEAR } from '@kotbo/contracts';
 
@@ -195,20 +193,13 @@
     if (remote) { downloadBlob(remote, `wrapped-${WRAPPED_YEAR}-${index + 1}.png`); return; }
     const scene = document.querySelector('.wr-scene .sc:not(.out)');
     const text = readSlideText(scene);
-    const blob = await renderCard({ accent: accentOf(index), dark: themeStore.mode === 'dark' || item?.cine === true, kicker: who, ...text, footer: 'Kotbo Wrapped 2026' });
+    const blob = await renderCard({ accent: accentOf(index), kicker: who, ...text, footer: 'Kotbo Wrapped 2026' });
     downloadBlob(blob, `wrapped-${WRAPPED_YEAR}-${index + 1}.png`);
   }
   async function cardImage() {
-    const remote = await fromServer('recap');
-    if (remote) { downloadBlob(remote, `wrapped-${WRAPPED_YEAR}-recap.png`); return; }
     const s = activeSnapshot;
     const arch = s && 'archetype' in s ? s.archetype : null;
-    const lines = tiles.filter((t) => t.value).slice(0, 8).map((t): [string, string] => [t.label, t.value as string]);
-    const blob = await renderCard({
-      accent: 'violet', dark: themeStore.mode === 'dark', kicker: who, lead: [recapTitle],
-      hero: arch ? archetypeLabel(arch.id) : String(WRAPPED_YEAR), lines, art: arch ? archetypeArt(arch.id) : undefined, footer: 'Kotbo Wrapped 2026',
-    });
-    downloadBlob(blob, `wrapped-${WRAPPED_YEAR}-recap.png`);
+    await downloadRecapCard(source, { kicker: who, title: recapTitle, hero: arch ? archetypeLabel(arch.id) : String(WRAPPED_YEAR), tiles });
   }
 
   const isSmall = $derived(story.route === 'small');

@@ -1,13 +1,14 @@
 <script lang="ts">
   /**
    * Accueil du Wrapped, façon Spotify : la carte du membre lance son Wrapped au toucher, les autres sont des
-   * pochettes. Rien d'autre à lire ; le partage est à la fin de chaque Wrapped. Les stories s'ouvrent par-dessus.
+   * pochettes. Rien d'autre à lire ; la carte du membre se partage d'ici. Les stories s'ouvrent par-dessus.
    * Sans la coquille du dashboard : les membres sans accès au dashboard y ont droit aussi.
    * Rien de la console admin (verrou, génération) ici.
    */
   import { onMount } from 'svelte';
   import { router } from 'tinro';
   import type { WrappedGlobalSnapshot, WrappedServerReadResponse, WrappedShareState, WrappedStaffReadResponse, WrappedStaffSnapshot } from '@kotbo/contracts';
+  import { WRAPPED_YEAR } from '@kotbo/contracts';
   import { m, dateLocale } from '../lib/i18n';
   import { authStore } from '../lib/stores/auth.svelte';
   import { markWrappedSeen, wrappedStore } from '../lib/stores/wrapped.svelte';
@@ -19,10 +20,14 @@
   import WrappedExperience, { type ExperienceKind, type ExperienceSnapshot } from '../lib/components/wrapped/WrappedExperience.svelte';
   import CreditsModal from '../lib/components/wrapped/CreditsModal.svelte';
   import WrappedSticker from '../lib/components/wrapped/WrappedSticker.svelte';
+  import ShareSheet from '../lib/components/wrapped/ShareSheet.svelte';
+  import { downloadRecapCard } from '../lib/wrapped/shareImage';
+  import { shareSource } from '../lib/wrapped/shareImages';
+  import { memberRecap } from '../lib/wrapped/recap';
   import { demoAvatar } from '../lib/wrapped/archetypeArt';
   import { archetypeLabel } from '../lib/wrapped/labels';
   import { countdown, stateOf, type HubChoice } from '../lib/wrapped/hub';
-  import { staffStory, type StoryAccent } from '../lib/wrapped/stories';
+  import { memberStory, staffStory, type StoryAccent } from '../lib/wrapped/stories';
   import { discordReasonKey, parseSentReturn } from '../lib/wrapped/discordSend';
   import { dynamicMessage } from '../lib/i18n';
   import { DEMO_MODE } from '../lib/demo/mode';
@@ -40,6 +45,7 @@
   let visibility = $state<{ publicEnabled: boolean } | null>(null);
   let launching = $state<HubChoice | null>(null);
   let creditsOpen = $state(false);
+  let shareOpen = $state(false);
   let staffRead = $state<WrappedStaffReadResponse | null>(null);
   const staffSnap = $derived(staffRead?.snapshot ?? null);
   let now = $state(Date.now());
@@ -130,6 +136,19 @@
   const memberName = $derived(memberSnap?.subject.displayName ?? authStore.user?.username ?? '');
   const guildIcon = $derived(resolveGuildIconSrc(guildId, authStore.currentGuild?.icon));
   const closed = (state: string) => state === 'locked' || state === 'unavailable';
+
+  // Un serveur trop petit n'a pas de carte à montrer.
+  const canShareCard = $derived(heroState === 'open' && memberSnap !== null && memberStory(memberSnap).route !== 'small');
+  async function cardImage() {
+    if (!memberSnap) return;
+    const guild = memberSnap.guild.name;
+    await downloadRecapCard(shareSource('member', guildId, share, null), {
+      kicker: `${guild} · ${WRAPPED_YEAR}`,
+      title: m.wr_recap_member_title({ guild }),
+      hero: archetype ? archetypeLabel(archetype.id) : String(WRAPPED_YEAR),
+      tiles: memberRecap(memberSnap, locale, false),
+    });
+  }
 
   async function launch(choice: HubChoice) {
     if (!guildId || launching) return;
@@ -227,7 +246,7 @@
         {/if}
 
         <div class="wr-hub-grid">
-          <section aria-label={m.wr_pick_member()}>
+          <section class="grid content-start gap-3" aria-label={m.wr_pick_member()}>
             <article class="wr-pass holo-sticker" class:closed={closed(heroState)}>
               <header class="wr-pass-head">
                 <span class="wr-pass-guild">
@@ -253,6 +272,9 @@
               <span class="wr-pass-go" aria-hidden="true">{locked ? m.wr_hub_soon() : m.wr_launch()}</span>
               <button type="button" class="wr-pass-hit" aria-label={locked ? m.wr_hub_soon() : m.wr_launch()} aria-busy={launching === 'member'} disabled={closed(heroState)} onclick={() => launch('member')}></button>
             </article>
+            {#if canShareCard}
+              <div class="mx-auto w-full max-w-[380px]"><Button icon="share" fullWidth onclick={() => (shareOpen = true)}>{m.wr_share()}</Button></div>
+            {/if}
           </section>
 
           <div class="wr-covers">
@@ -281,3 +303,14 @@
 </div>
 
 <CreditsModal bind:open={creditsOpen} route="member" />
+{#if canShareCard && !playing}
+  <ShareSheet
+    bind:open={shareOpen}
+    kind="member"
+    {guildId}
+    {share}
+    onshare={(next) => { share = next; if (guildId) wrappedStore.setShare(guildId, next); }}
+    onslideimage={async () => {}}
+    oncardimage={cardImage}
+  />
+{/if}
