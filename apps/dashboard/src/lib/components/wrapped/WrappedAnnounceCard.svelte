@@ -55,7 +55,7 @@
 </script>
 
 {#if !hidden}
-  <SectionCard title={m.wr_announce_title()} description={m.wr_announce_desc()} icon="sparkles">
+  <SectionCard title={m.wr_announce_title()} description={m.wr_announce_desc()} icon="trophy">
     {#if settings}
       <ListGroup>
         <ListRow label={m.wr_announce_toggle()} description={announced ? m.wr_announce_done() : m.wr_announce_when()}>

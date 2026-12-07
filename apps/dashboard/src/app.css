@@ -1860,16 +1860,16 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(var(--color-primary), 0.3); border-radius: 3px; }
 
-/* Sticker holographique du Wrapped (barre latérale, bandeau, notification) : argent brossé et reflets irisés.
+/* Sticker holographique du Wrapped (barre latérale, bandeau, notification) : nacre argentée aux pastels doux.
    Toujours clair, dans les deux thèmes : le texte y est donc forcé en encre foncée. */
 .holo-sticker {
   position: relative;
   color: #17181c;
   background:
-    linear-gradient(115deg, transparent 24%, rgb(255 150 224 / 0.38) 34%, rgb(142 222 255 / 0.42) 43%, rgb(190 255 164 / 0.36) 51%, rgb(255 226 140 / 0.3) 58%, rgb(190 162 255 / 0.4) 68%, transparent 80%) 0 0 / 230% 100%,
-    linear-gradient(100deg, #aeb4bf, #f4f5f7 16%, #b6bcc7 31%, #fdfdfe 47%, #b9bfca 63%, #e4e7ec 79%, #a9afbb);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.75), 0 0 0 1px rgb(125 130 142 / 0.45);
-  animation: holo-shine 7s ease-in-out infinite alternate;
+    linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.85) 46%, transparent 62%) 0 0 / 230% 100%,
+    conic-gradient(from 210deg at 55% 50%, #ddd3f8, #d2e9fa, #dcf5e2, #faf4cf, #f9dbe6, #ddd3f8 78%, #dbdee6 90%, #ddd3f8);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 0 1px rgb(125 130 142 / 0.35);
+  animation: holo-shine 6s ease-in-out infinite alternate;
 }
 .holo-sticker > * { background: transparent; }
 .holo-sticker :not(button, button *) { color: #17181c; }

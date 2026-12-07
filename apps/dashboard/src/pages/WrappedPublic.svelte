@@ -36,7 +36,7 @@
 <svelte:head><title>{m.wr_title()}</title><meta name="robots" content="noindex" /></svelte:head>
 
 {#if status === 'ready' && snapshot && guild}
-  <PublicShell serverId={guild.id} subtitle={m.wr_title()} icon="sparkles" guildName={guild.name} guildIcon={guild.iconUrl} width="narrow">
+  <PublicShell serverId={guild.id} subtitle={m.wr_title()} icon="trophy" guildName={guild.name} guildIcon={guild.iconUrl} width="narrow">
     {#if playing}
       <WrappedExperience
         kind={mode === 'share' ? 'member' : 'server'}

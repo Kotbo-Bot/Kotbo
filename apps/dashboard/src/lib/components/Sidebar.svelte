@@ -593,9 +593,9 @@
       {#if wrappedStore.isOpen(authStore.selectedGuildId)}
         <div class="holo-sticker rounded-xl">
           {#if isCollapsed}
-            {@render railLink('/wrapped', 'sparkles', m.wr_nav(), false)}
+            {@render railLink('/wrapped', 'trophy', m.wr_nav(), false)}
           {:else}
-            {@render pageLink({ name: m.wr_nav(), icon: 'sparkles', href: '/wrapped' }, true)}
+            {@render pageLink({ name: m.wr_nav(), icon: 'trophy', href: '/wrapped' }, true)}
           {/if}
         </div>
       {/if}
