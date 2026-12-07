@@ -46,6 +46,11 @@
        * en ligne et bloquant : il doit passer avant la premiere peinture.
        */
       (function () {
+        // Android annonçait la marge des boutons système alors que la page s'arrêtait déjà au-dessus
+        // (barre d'onglets trop haute jusqu'au premier défilement). iOS en a besoin pour l'encoche.
+        if (/Android/i.test(navigator.userAgent)) {
+          document.querySelector('meta[name="viewport"]').content = 'width=device-width, initial-scale=1.0';
+        }
         try {
           // Doit rester aligne sur les presets de mode 'light' de
           // src/lib/stores/theme.svelte.ts : un preset clair oublie ici
