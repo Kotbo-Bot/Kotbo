@@ -16,9 +16,9 @@ import {
   getGuildLadder,
   getOrCreateRankedConfig,
   removeTierRole,
-  setTierRole,
   updateRankedConfig,
 } from '../../services/progression/ranked/rankedConfigService.js';
+import { linkTierRole } from '../../services/progression/ranked/rankedTierRoleService.js';
 import { adjustMemberRp } from '../../services/progression/ranked/rankedService.js';
 import { createRankedEvent } from '../../services/progression/ranked/rankedEventService.js';
 import { getRankedGuildStats } from '../../services/progression/ranked/rankedLeaderboardService.js';
@@ -334,10 +334,7 @@ async function handleRole(interaction: ChatInputCommandInteraction, guildId: str
     return;
   }
 
-  await setTierRole(guildId, tierKey, role.id);
-  // Poser un rôle sans activer l'attribution laisserait le staff croire que la
-  // récompense est en place alors qu'aucun membre ne la recevrait.
-  await updateRankedConfig(guildId, { tierRolesEnabled: true });
+  await linkTierRole(guildId, tierKey, role.id);
 
   await interaction.editReply({ content: m.b5_prestigeadmin_role_set({ tier: tier.name, role: `<@&${role.id}>` }, { locale }) });
 }

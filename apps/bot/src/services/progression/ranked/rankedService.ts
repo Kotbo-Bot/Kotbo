@@ -196,9 +196,13 @@ export async function applyRpDelta(
     }).catch(() => null);
   }
 
-  if (client && tierShift !== 0) {
+  if (client) {
+    // À chaque mouvement, pas seulement au changement de palier : le premier
+    // palier n'est jamais « franchi », et un membre déjà classé quand les rôles
+    // ont été posés n'en changerait peut-être jamais. Seuls les membres actifs
+    // passent ici, et un membre déjà en règle ne coûte aucune écriture Discord.
     await syncTierRoles(guildId, userId, tierAfter.key, client).catch(() => null);
-    if (options.announce !== false) {
+    if (tierShift !== 0 && options.announce !== false) {
       await announceTierChange(guildId, userId, tierBefore, tierAfter, tierShift, client, rpAfter).catch(() => null);
     }
   }

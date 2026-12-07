@@ -14,7 +14,15 @@ import { Client, PermissionFlagsBits, type Guild as DiscordGuild } from 'discord
 import { rankedTierIndex, type RankedLadder } from '@kotbo/shared';
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
-import { getGuildLadder, getRankedConfigSafe, getTierRoles, removeTierRole, setTierRole } from './rankedConfigService.js';
+import {
+  getGuildLadder,
+  getRankedConfigSafe,
+  getTierRoles,
+  removeTierRole,
+  setTierRole,
+  updateRankedConfig,
+  type TierRoleMapping,
+} from './rankedConfigService.js';
 
 const LOG_TAG = 'RankedTierRoles';
 
@@ -26,6 +34,30 @@ const SYNC_PAUSE_MS = 1_100;
 
 /** Au-delà, une passe oubliée n'a plus de rapport avec l'état de la guilde. */
 const SYNC_TTL_MS = 60 * 60 * 1000;
+
+// ---------------------------------------------------------------------------
+// Association des rôles
+// ---------------------------------------------------------------------------
+
+/**
+ * Allume l'attribution des rôles de palier si elle ne l'est pas déjà.
+ *
+ * Poser ou créer un rôle sans l'allumer laisserait le staff croire que la
+ * récompense est en place alors qu'aucun membre ne la recevrait : c'était le
+ * cas depuis le dashboard, où l'interrupteur se règle à part.
+ */
+async function enableTierRoles(guildId: string): Promise<void> {
+  const config = await getRankedConfigSafe(guildId);
+  if (config?.tierRolesEnabled) return;
+  await updateRankedConfig(guildId, { tierRolesEnabled: true });
+}
+
+/** Associe un rôle à un palier et allume l'attribution. */
+export async function linkTierRole(guildId: string, tierKey: string, roleId: string): Promise<TierRoleMapping> {
+  const mapping = await setTierRole(guildId, tierKey, roleId);
+  await enableTierRoles(guildId);
+  return mapping;
+}
 
 // ---------------------------------------------------------------------------
 // Création des rôles
@@ -153,7 +185,10 @@ export async function provisionTierRoles(
 
   // Une création partielle laisse quand même la pile à ranger : les paliers
   // déjà en place n'ont aucune raison d'attendre la passe suivante.
-  if (created > 0) await orderTierRoles(discordGuild, ladder, roleOf);
+  if (created > 0) {
+    await orderTierRoles(discordGuild, ladder, roleOf);
+    await enableTierRoles(guildId);
+  }
 
   logger.info(LOG_TAG, `Rôles de palier sur ${guildId} : ${created} créés, ${kept} conservés, ${failed} en échec.`);
   return { created, kept, failed };
@@ -281,6 +316,55 @@ export async function resyncRankedTiers(
   return changed;
 }
 
+export type TierRoleMove = { from: string; to: string; roleId: string };
+
+/**
+ * Reports d'associations à faire quand l'échelle change de clés.
+ *
+ * Les clés dépendent des divisions (`GOLD_2` avec trois divisions, `GOLD` sans) :
+ * changer la courbe laissait les rôles rattachés à des clés disparues, et les
+ * nouveaux paliers sans rôle. Une association orpheline passe au premier palier
+ * libre de la même famille, divisions dans l'ordre. Quand plusieurs divisions
+ * fusionnent en une, seule la plus basse est reportée : les autres restent
+ * associées à leur ancienne clé, ce qui permet encore au mode exclusif de les
+ * retirer et au dashboard de les supprimer.
+ */
+export function planTierRoleRemap(
+  previous: RankedLadder,
+  next: RankedLadder,
+  mappings: TierRoleMapping[],
+): TierRoleMove[] {
+  const nextKeys = new Set(next.map((tier) => tier.key));
+  const taken = new Set(mappings.filter((mapping) => nextKeys.has(mapping.tierKey)).map((mapping) => mapping.tierKey));
+  const previousByKey = new Map(previous.map((tier) => [tier.key, tier]));
+
+  const orphans = mappings
+    .filter((mapping) => !nextKeys.has(mapping.tierKey) && previousByKey.has(mapping.tierKey))
+    .map((mapping) => ({ mapping, tier: previousByKey.get(mapping.tierKey)! }))
+    .sort((a, b) => a.tier.minRp - b.tier.minRp);
+
+  const moves: TierRoleMove[] = [];
+  for (const { mapping, tier } of orphans) {
+    const target = next.find((candidate) => candidate.tier === tier.tier && !taken.has(candidate.key));
+    if (!target) continue;
+    taken.add(target.key);
+    moves.push({ from: mapping.tierKey, to: target.key, roleId: mapping.roleId });
+  }
+  return moves;
+}
+
+/** Applique `planTierRoleRemap` ; renvoie le nombre d'associations reportées. */
+export async function remapTierRoles(guildId: string, previous: RankedLadder, next: RankedLadder): Promise<number> {
+  const moves = planTierRoleRemap(previous, next, await getTierRoles(guildId));
+  for (const move of moves) {
+    // La nouvelle association d'abord : une coupure entre les deux laisse un
+    // rôle rattaché deux fois, jamais un rôle perdu.
+    await setTierRole(guildId, move.to, move.roleId);
+    await removeTierRole(guildId, move.from);
+  }
+  return moves.length;
+}
+
 export type LadderImpact = {
   total: number;
   /** Membres qui changeraient de palier avec l'échelle proposée. */
@@ -353,7 +437,8 @@ export function stopTierRoleSync(guildId: string): boolean {
 }
 
 /**
- * Attribue à chaque membre classé le rôle de son palier.
+ * Attribue à chaque membre classé le rôle de son palier, ou aux seuls
+ * `userIds` quand ils sont donnés.
  *
  * Détaché de la requête : sur un serveur peuplé, la passe prend des minutes au
  * rythme imposé par l'API Discord. Le dashboard suit l'avancement par
@@ -362,6 +447,7 @@ export function stopTierRoleSync(guildId: string): boolean {
 export async function startTierRoleSync(
   guildId: string,
   client: Client,
+  options: { userIds?: string[] } = {},
 ): Promise<{ started: boolean; pending: number; error?: string }> {
   const existing = syncJobs.get(guildId);
   if (existing?.running) return { started: false, pending: existing.members.length };
@@ -381,8 +467,10 @@ export async function startTierRoleSync(
     return { started: false, pending: 0, error: 'missing_manage_roles' };
   }
 
+  if (options.userIds?.length === 0) return { started: false, pending: 0, error: 'no_members' };
+
   const members = await prismaRead.rankedMember.findMany({
-    where: { guildId },
+    where: { guildId, ...(options.userIds ? { userId: { in: options.userIds } } : {}) },
     select: { userId: true, rp: true },
     orderBy: { rp: 'desc' },
   });
