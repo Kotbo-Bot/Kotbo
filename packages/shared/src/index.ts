@@ -8,6 +8,7 @@
 export * from './textDiff.js';
 export * from './regexSafety.js';
 export * from './staffSeparator.js';
+export * from './discordAppearance.js';
 export * from './workflow/types.js';
 export * from './workflow/cron.js';
 export * from './workflow/catalog.js';
@@ -23,6 +24,9 @@ export * from './leveling/curve.js';
 export * from './leveling/clanPoints.js';
 export * from './clans/bets.js';
 export * from './drops/policy.js';
+export * from './lottery/policy.js';
+export * from './lottery/wheel.js';
+export * from './lottery/stats.js';
 export * from './seasonalEvents/policy.js';
 export * from './economy/rewards.js';
 export * from './pagination/timeCursor.js';

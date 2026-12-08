@@ -3,6 +3,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DashboardApiError, messageForApiCode, messageForNotice, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES, usableServerMessage } from './errors';
 import { m } from '../i18n';
+import {
+  LOTTERY_DETAILS_ERRORS,
+  LOTTERY_OFFER_ERRORS,
+  LOTTERY_PRIZE_ERRORS,
+  LOTTERY_PUBLISH_BLOCKERS,
+  lotteryErrorCode,
+} from '@kotbo/shared';
 
 /**
  * Table code -> message des erreurs de la route vocale (`tv_*`) : le dashboard
@@ -119,6 +126,33 @@ describe('codes d\'erreur de la route des anniversaires', () => {
       data: { code: 'bday_role_cooldown', params: { by: 'Ana', minutes: 3 } },
     });
     expect(error.message).toBe(m.api_err_bday_role_cooldown({ by: 'Ana', minutes: '3' }));
+  });
+});
+
+/**
+ * Codes de la route des loteries (`lot_*`) : les littéraux de la route, plus les codes
+ * qu'elle dérive des listes d'erreurs de `@kotbo/shared` et des refus de publication.
+ */
+describe('codes d\'erreur de la route des loteries', () => {
+  const lotteriesRoute = readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'api', 'routes', 'dashboard', 'lotteries.ts'), 'utf-8');
+  const emittedLottery = [...new Set([
+    ...[...lotteriesRoute.matchAll(/'(lot_[a-z_]+)'/g)].map((x) => x[1]),
+    ...[...LOTTERY_DETAILS_ERRORS, ...LOTTERY_OFFER_ERRORS, ...LOTTERY_PRIZE_ERRORS, ...LOTTERY_PUBLISH_BLOCKERS, 'NOT_DRAFT', 'CHANNEL_UNAVAILABLE']
+      .map((error) => lotteryErrorCode(error)),
+  ])];
+
+  test('la route émet bien des codes littéraux', () => {
+    expect([...lotteriesRoute.matchAll(/'(lot_[a-z_]+)'/g)].length).toBeGreaterThanOrEqual(9);
+  });
+
+  test('chaque code émis est traduit, chaque entrée `lot_` est encore émise', () => {
+    expect(emittedLottery.filter((code) => !TRANSLATED_API_CODES.includes(code))).toEqual([]);
+    expect(TRANSLATED_API_CODES.filter((code) => code.startsWith('lot_') && !emittedLottery.includes(code))).toEqual([]);
+  });
+
+  test('un code de loterie remplace le texte français du serveur', () => {
+    const error = new DashboardApiError({ kind: 'conflict', status: 409, code: 'lot_not_deletable', serverMessage: 'Seul un brouillon se supprime' });
+    expect(error.message).toBe(m.api_err_lot_not_deletable());
   });
 });
 

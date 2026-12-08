@@ -8,9 +8,11 @@
  *   bannière) ne sont chargées que depuis le CDN Discord, avec un délai court ; sinon une initiale les remplace.
  * - Bornes : deux rendus à la fois, 8 s par rendu (Discord abandonne à ~10 s), cache LRU en mémoire.
  */
-import { createCanvas, loadImage, Path2D, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, Path2D, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { WRAPPED_FLAT, WRAPPED_INK, WRAPPED_YEAR, drawPearl, drawWrappedLogo } from '@kotbo/contracts';
 import { logger } from '../../../utils/logger.js';
+import { loadRemoteImage } from '../../../utils/remoteImage.js';
+import { createRenderGate } from '../../../utils/renderGate.js';
 import {
   UI, ensureFonts, fitText, font, roundRect, wrapText, type FontRole,
 } from '../../system/ogImageService.js';
@@ -37,28 +39,9 @@ const CYCLE = ['violet', 'blue', 'orange', 'green', 'rose', 'cyan'] as const;
 // Images distantes
 // ---------------------------------------------------------------------------
 
-/** Seul le CDN Discord est contacté : l'URL vient d'un snapshot, pas de l'appelant, mais on ne s'y fie pas. */
-export function isAllowedImageUrl(raw: string | null | undefined): raw is string {
-  if (!raw) return false;
-  try {
-    const url = new URL(raw);
-    return url.protocol === 'https:' && /(^|\.)(discordapp\.com|discordapp\.net|discord\.com)$/.test(url.hostname);
-  } catch {
-    return false;
-  }
-}
+export { isAllowedImageUrl } from '../../../utils/remoteImage.js';
 
-async function remoteImage(url: string | null): Promise<Image | null> {
-  if (!isAllowedImageUrl(url)) return null;
-  try {
-    return await Promise.race([
-      loadImage(url),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), IMAGE_TIMEOUT_MS)),
-    ]);
-  } catch {
-    return null;
-  }
-}
+const remoteImage = (url: string | null): Promise<Image | null> => loadRemoteImage(url, IMAGE_TIMEOUT_MS);
 
 // ---------------------------------------------------------------------------
 // Aides de dessin
@@ -305,19 +288,7 @@ async function drawSlide(subject: ShareSubject, which: number | 'recap'): Promis
 // ---------------------------------------------------------------------------
 
 const cache = new Map<string, Buffer>();
-let running = 0;
-const waiting: Array<() => void> = [];
-
-async function slot<T>(job: () => Promise<T>): Promise<T> {
-  if (running >= MAX_CONCURRENT_RENDERS) await new Promise<void>((resolve) => waiting.push(resolve));
-  running += 1;
-  try {
-    return await job();
-  } finally {
-    running -= 1;
-    waiting.shift()?.();
-  }
-}
+const slot = createRenderGate(MAX_CONCURRENT_RENDERS);
 
 export type ShareVariant =
   | { type: 'poster' }
