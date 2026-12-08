@@ -26,6 +26,7 @@ import type { Prisma } from '@prisma/client';
 import {
   LOTTERY_PAYOUT_MAX_ATTEMPTS,
   drawLotteryWinners,
+  lotteryMemberLimitReached,
   lotteryPublishBlocker,
   lotteryRoleAllowed,
   lotteryPurchaseBlocker,
@@ -218,12 +219,15 @@ function buildOpenMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale
       { name: m.lottery_embed_offers({}, { locale }), value: offers.map((offer) => offerLabel(offer, labels, locale)).join('\n') },
       { name: m.lottery_embed_draw({}, { locale }), value: `<t:${endsAt}:F> (<t:${endsAt}:R>)`, inline: true },
       { name: m.lottery_embed_pool({}, { locale }), value: poolValue(lottery, locale), inline: true },
-      {
-        name: m.lottery_embed_limit({}, { locale }),
-        value: m.lottery_embed_limit_value({ count: formatNumber(lottery.maxTicketsPerMember, locale) }, { locale }),
-        inline: true,
-      },
     );
+  // Une limite à 0 n'en pose aucune : le champ disparaît plutôt que d'annoncer « 0 ticket ».
+  if (lottery.maxTicketsPerMember > 0) {
+    embed.addFields({
+      name: m.lottery_embed_limit({}, { locale }),
+      value: m.lottery_embed_limit_value({ count: formatNumber(lottery.maxTicketsPerMember, locale) }, { locale }),
+      inline: true,
+    });
+  }
   if (lottery.requiredRoleIds.length > 0) {
     embed.addFields({ name: m.lottery_embed_roles({}, { locale }), value: roleMentions(lottery.requiredRoleIds), inline: true });
   }
@@ -733,7 +737,7 @@ async function acceptRequest(lottery: LotteryRow, request: { id: string; userId:
       create: { lotteryId: lottery.id, guildId: lottery.guildId, userId: request.userId, tickets: 0 },
       update: {},
     });
-    if (entry.tickets + request.tickets > lottery.maxTicketsPerMember) throw new LotteryPurchaseRefused('limit');
+    if (lotteryMemberLimitReached(entry.tickets, request.tickets, lottery.maxTicketsPerMember)) throw new LotteryPurchaseRefused('limit');
     await tx.lotteryEntry.update({ where: { id: entry.id }, data: { tickets: { increment: request.tickets } } });
   });
 }
