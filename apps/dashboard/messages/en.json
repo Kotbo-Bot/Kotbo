@@ -21428,6 +21428,7 @@
   "wr_paused": "Paused",
   "wr_share": "Share",
   "wr_close": "Close",
+  "wr_volume": "Music volume",
   "wr_sound_off": "Mute",
   "wr_sound_on": "Unmute",
   "wr_hint_keys": "Arrow keys to move, space to pause, Escape to close.",

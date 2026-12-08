@@ -21,11 +21,17 @@ export class WrappedAudio {
   private current: string | null = null;
   private ready = false;
   private enabled = true;
+  /** Volume réglé par l'utilisateur (0..1), gardé d'une visite à l'autre. */
+  private level = 1;
   /** Appelé quand la piste en cours se termine : renvoie la suivante (ou `null`). */
   onEnded: ((slug: string) => string | null) | null = null;
 
   constructor(base: string = audioBase()) {
     this.base = base;
+    try {
+      const saved = Number(localStorage.getItem('kotbo.wrapped.volume'));
+      if (localStorage.getItem('kotbo.wrapped.volume') !== null && Number.isFinite(saved)) this.level = Math.max(0, Math.min(1, saved));
+    } catch { /* stockage indisponible : volume par défaut */ }
   }
 
   private get sameOrigin(): boolean {
@@ -48,6 +54,7 @@ export class WrappedAudio {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new Ctx();
       this.master = this.ctx.createGain();
+      this.master.gain.value = this.enabled ? this.level : 0;
       this.master.connect(this.ctx.destination);
       if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     } catch {
@@ -99,10 +106,11 @@ export class WrappedAudio {
       return;
     }
     const from = entry.el.volume;
+    const goal = to * this.level;
     const start = performance.now();
     const step = (now: number) => {
       const p = Math.min(1, (now - start) / (seconds * 1000));
-      entry.el.volume = Math.max(0, Math.min(1, from + (to - from) * p));
+      entry.el.volume = Math.max(0, Math.min(1, from + (goal - from) * p));
       if (p < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -152,9 +160,25 @@ export class WrappedAudio {
     this.ready = false;
   }
 
+  get volume(): number {
+    return this.level;
+  }
+
+  setVolume(value: number): void {
+    this.level = Math.max(0, Math.min(1, value));
+    try { localStorage.setItem('kotbo.wrapped.volume', String(this.level)); } catch { /* sans stockage, le réglage ne dure que la session */ }
+    this.applyLevel();
+  }
+
+  private applyLevel(): void {
+    if (this.master) this.master.gain.value = this.enabled ? this.level : 0;
+    // Sans Web Audio, le volume de l'élément porte le réglage.
+    for (const entry of Object.values(this.entries)) if (!entry.gain && entry.volume) entry.el.volume = Math.min(1, entry.volume * this.level);
+  }
+
   setEnabled(on: boolean): void {
     this.enabled = on;
-    if (this.master) this.master.gain.value = on ? 1 : 0;
+    if (this.master) this.master.gain.value = on ? this.level : 0;
     for (const entry of Object.values(this.entries)) entry.el.muted = !on;
   }
 

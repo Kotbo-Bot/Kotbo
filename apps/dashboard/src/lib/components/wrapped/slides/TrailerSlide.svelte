@@ -52,7 +52,7 @@
   <p class="kick r">{m.wr_k_dash_kick()}</p>
   <Hero value={m.wr_k_dash_hero()} d={1} mode="w" />
   <Lead d={2}>{m.wr_k_dash_lead()}</Lead>
-  <div class="r" style="--d:3"><div class="dev laptop"><div class="scr" role="img" aria-label={m.wr_k_alt_accueil()}>
+  <div class="r devw wide" style="--d:3"><div class="dev laptop"><div class="scr" role="img" aria-label={m.wr_k_alt_accueil()}>
     <div class="dash"><i></i><div><b>Tickets</b><b>{m.wr_k_mk_sanctions()}</b><b>{m.wr_k_mk_absences()}</b><b>{m.wr_k_mk_meetings()}</b></div></div>
   </div></div></div>
 {:else if item.id === 'end'}

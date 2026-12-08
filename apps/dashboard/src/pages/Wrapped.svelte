@@ -26,7 +26,7 @@
   import { serverSwitcherStore } from '../lib/stores/serverSwitcher.svelte';
   import WrappedSticker from '../lib/components/wrapped/WrappedSticker.svelte';
   import ShareSheet from '../lib/components/wrapped/ShareSheet.svelte';
-  import { downloadRecapCard } from '../lib/wrapped/shareImage';
+  import { recapBlob, type ShareLayout } from '../lib/wrapped/shareImage';
   import { shareSource } from '../lib/wrapped/shareImages';
   import { memberRecap } from '../lib/wrapped/recap';
   import { demoAvatar } from '../lib/wrapped/archetypeArt';
@@ -154,15 +154,15 @@
 
   // Un serveur trop petit n'a pas de carte à montrer.
   const canShareCard = $derived(heroState === 'open' && memberSnap !== null && memberStory(memberSnap).route !== 'small');
-  async function cardImage() {
-    if (!memberSnap) return;
+  async function formatImage(layout: ShareLayout): Promise<Blob> {
+    if (!memberSnap) throw new Error('no snapshot');
     const guild = memberSnap.guild.name;
-    await downloadRecapCard(shareSource('member', guildId, share, null), {
+    return recapBlob(shareSource('member', guildId, share, null), {
       kicker: `${guild} · ${WRAPPED_YEAR}`,
       title: m.wr_recap_member_title({ guild }),
       hero: archetype ? archetypeLabel(archetype.id) : String(WRAPPED_YEAR),
       tiles: memberRecap(memberSnap, locale, false),
-    });
+    }, layout);
   }
 
   async function read(id: string, choice: HubChoice): Promise<NonNullable<typeof playing>> {
@@ -352,6 +352,6 @@
     {share}
     onshare={(next) => { share = next; if (guildId) wrappedStore.setShare(guildId, next); }}
     onslideimage={async () => {}}
-    oncardimage={cardImage}
+    onformat={formatImage}
   />
 {/if}

@@ -113,7 +113,7 @@
   <div class="r" style="--d:1">
     <div class="duo">
       {#if d.pulseAverage !== null}<Ring p={d.pulseAverage / 100} value={String(Math.round(d.pulseAverage))} label={m.wr_s_cl_label()} />{/if}
-      {#if d.trend}<div><Lead>{m.wr_s_cl_trend()}</Lead><div class="hero w" style="font-size:12cqw">{trendLabel(d.trend)}</div></div>{/if}
+      {#if d.trend}<div><Lead>{m.wr_s_cl_trend()}</Lead><div class="hero w" style="font-size:calc(12 * var(--u))">{trendLabel(d.trend)}</div></div>{/if}
     </div>
   </div>
   {#if d.emotions?.length}

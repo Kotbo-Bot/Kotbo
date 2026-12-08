@@ -20,14 +20,12 @@
   import { wrappedPortal } from '../../stores/wrappedPortal';
   import WrappedSticker from './WrappedSticker.svelte';
 
-  const COLORS = ['#ff5ea8', '#a855f7', '#38bdf8', '#fde047', '#4ade80', '#fff'];
-  // Éventail régulier, portées et tailles alternées : pas de hasard, le rendu est le même à chaque fois.
-  const confetti = Array.from({ length: 36 }, (_, i) => ({
-    angle: i * 10 + (i % 3) * 3,
-    reach: 26 + ((i * 7) % 11) * 3,
-    size: 7 + (i % 4) * 3,
-    color: COLORS[i % COLORS.length],
-  }));
+  // Étincelles fixes autour du sticker : pas de hasard, le rendu est le même à chaque fois.
+  const sparks = [
+    { x: -150, y: -120, s: 26, d: 0.35 }, { x: 160, y: -90, s: 18, d: 0.5 }, { x: -190, y: 40, s: 14, d: 0.6 },
+    { x: 190, y: 70, s: 28, d: 0.42 }, { x: -90, y: 150, s: 18, d: 0.7 }, { x: 110, y: 160, s: 14, d: 0.55 },
+    { x: 20, y: -170, s: 16, d: 0.65 },
+  ];
 
   // Tous les liens « Wrapped » (menu, rail) passent par le portail sans le savoir.
   function enter(event: MouseEvent) {
@@ -48,20 +46,23 @@
   {@const rect = show.rect}
   <div
     class="portal t-{show.tone}"
-    class:grow={rect !== null}
     class:leaving={show.leaving}
     style={rect ? `--t:${rect.top}px;--l:${rect.left}px;--r:calc(100% - ${rect.left + rect.width}px);--b:calc(100% - ${rect.top + rect.height}px)` : undefined}
     aria-hidden="true"
   >
-    <div class="stage">
-      <span class="rays"></span>
-      <span class="wave"></span><span class="wave"></span><span class="wave"></span>
-      {#each confetti as c, i (i)}
-        <i class="bit" style="--a:{c.angle}deg;--d:{c.reach}vmax;--s:{c.size}px;background:{c.color}"></i>
-      {/each}
-      <div class="core">
-        <span class="stamp"><WrappedSticker size={260} /></span>
-        {#if show.title}<p>{show.title}</p>{/if}
+    <!-- Rideau : trois bandes qui se relèvent l'une après l'autre sur ce qui est dessous. -->
+    <i class="band b2"></i><i class="band b1"></i>
+    <div class="sheet" class:grow={rect !== null}>
+      <span class="holo"></span>
+      <div class="stage">
+        <span class="ring"></span>
+        {#each sparks as s, i (i)}
+          <i class="spark" style="--x:{s.x}px;--y:{s.y}px;--s:{s.s}px;--w:{s.d}s"></i>
+        {/each}
+        <div class="core">
+          <span class="stamp"><WrappedSticker size={260} /></span>
+          {#if show.title}<p>{show.title}</p>{/if}
+        </div>
       </div>
     </div>
   </div>
@@ -71,69 +72,85 @@
   .portal {
     --go: 0s;
     --out: cubic-bezier(0.23, 1, 0.32, 1);
+    --lift: cubic-bezier(0.77, 0, 0.175, 1);
     position: fixed;
     inset: 0;
     z-index: 9999;
     overflow: hidden;
     color: #fff;
-    background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--c) 70%, #fff), var(--c) 45%, #0b0813 120%);
+    pointer-events: auto;
   }
-  .t-holo { --c: #6d28d9; }
-  .t-violet { --c: #6d28d9; }
-  .t-blue { --c: #1d4ed8; }
-  .t-green { --c: #047857; }
-  .t-orange { --c: #c2410c; }
-  .t-rose { --c: #be123c; }
-  .t-cyan { --c: #0e7490; }
-  .grow { --go: 0.3s; animation: grow 0.48s cubic-bezier(0.77, 0, 0.175, 1) both; }
-  .leaving { animation: leave 0.42s var(--out) forwards; pointer-events: none; }
-  @keyframes grow { from { clip-path: inset(var(--t) var(--r) var(--b) var(--l) round 28px); } to { clip-path: inset(0 round 0); } }
-  @keyframes leave { to { opacity: 0; } }
+  .t-holo, .t-violet { --c: #6d28d9; --c2: #1d4ed8; --c3: #0e7490; }
+  .t-blue { --c: #1d4ed8; --c2: #0e7490; --c3: #047857; }
+  .t-green { --c: #047857; --c2: #0e7490; --c3: #1d4ed8; }
+  .t-orange { --c: #c2410c; --c2: #be123c; --c3: #6d28d9; }
+  .t-rose { --c: #be123c; --c2: #6d28d9; --c3: #1d4ed8; }
+  .t-cyan { --c: #0e7490; --c2: #1d4ed8; --c3: #6d28d9; }
 
-  /* place-content : les rayons débordent, la piste doit rester centrée sur l'écran. */
+  .sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow: hidden;
+    background:
+      radial-gradient(80% 60% at 85% 0%, color-mix(in srgb, var(--c) 40%, #fff), transparent 70%),
+      linear-gradient(165deg, color-mix(in srgb, var(--c) 86%, #fff), var(--c) 45%, color-mix(in srgb, var(--c) 60%, #000));
+    transition: transform 0.62s var(--lift);
+  }
+  .grow { animation: grow 0.48s cubic-bezier(0.77, 0, 0.175, 1) both; --go: 0.3s; }
+  @keyframes grow { from { clip-path: inset(var(--t) var(--r) var(--b) var(--l) round 28px); } to { clip-path: inset(0 round 0); } }
+
+  .band { position: absolute; inset: 0; visibility: hidden; transition: transform 0.62s var(--lift); }
+  .b1 { z-index: 1; background: var(--c2); }
+  .b2 { z-index: 0; background: var(--c3); }
+  .leaving { pointer-events: none; }
+  .leaving .band { visibility: visible; }
+  .leaving .sheet { transform: translateY(-101%); }
+  .leaving .b1 { transform: translateY(-101%); transition-delay: 0.09s; }
+  .leaving .b2 { transform: translateY(-101%); transition-delay: 0.18s; }
+  .leaving .stage { transition: opacity 0.3s ease, transform 0.5s var(--out); opacity: 0; transform: translateY(-40px) scale(1.06); }
+
+  /* Reflet holographique : la même bande irisée que la carte nacrée, qui traverse l'écran. */
+  .holo {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(115deg, transparent 28%, rgb(255 255 255 / 0.22) 42%, rgb(255 190 235 / 0.2) 49%, rgb(170 225 255 / 0.22) 56%, transparent 70%) 0 0 / 280% 100%,
+      repeating-linear-gradient(55deg, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 5px);
+    animation: sweep 1.6s ease-in-out var(--go) both;
+  }
+  @keyframes sweep { from { background-position: 100% 0, 0 0; } to { background-position: 0 0, 0 0; } }
+
+  /* place-content : le décor déborde, la piste doit rester centrée sur l'écran. */
   .stage { position: absolute; inset: 0; display: grid; place-content: center; place-items: center; }
   .stage > * { grid-area: 1 / 1; }
-  .leaving .stage { transition: transform 0.42s var(--out); transform: scale(1.7); }
 
-  .rays {
-    width: 220vmax;
-    height: 220vmax;
+  .ring {
+    width: 320px;
+    height: 320px;
     border-radius: 50%;
-    background: repeating-conic-gradient(rgb(255 255 255 / 0.14) 0 7deg, transparent 7deg 18deg);
-    mask-image: radial-gradient(closest-side, #000 10%, transparent 75%);
-    animation: spin 14s linear infinite, appear 0.6s var(--out) var(--go) backwards;
-  }
-  @keyframes spin { to { rotate: 360deg; } }
-  @keyframes appear { from { opacity: 0; scale: 0.4; } }
-
-  .wave {
-    width: 260px;
-    height: 260px;
-    border-radius: 50%;
-    border: 3px solid #fff;
+    border: 2px solid rgb(255 255 255 / 0.7);
+    box-shadow: 0 0 60px rgb(255 255 255 / 0.25), inset 0 0 40px rgb(255 255 255 / 0.15);
     opacity: 0;
-    animation: wave 0.9s var(--out) calc(var(--go) + 0.12s) forwards;
+    animation: ring 1.3s var(--out) calc(var(--go) + 0.1s) forwards;
   }
-  .wave:nth-of-type(3) { animation-delay: calc(var(--go) + 0.24s); }
-  .wave:nth-of-type(4) { animation-delay: calc(var(--go) + 0.36s); }
-  @keyframes wave { from { opacity: 0.9; transform: scale(0.6); } to { opacity: 0; transform: scale(4.2); } }
+  @keyframes ring { from { opacity: 0.9; transform: scale(0.5); } to { opacity: 0; transform: scale(3.4); } }
 
-  .bit {
+  .spark {
     width: var(--s);
-    height: calc(var(--s) * 1.8);
-    border-radius: 3px;
+    height: var(--s);
+    background: #fff;
+    clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+    translate: var(--x) var(--y);
     opacity: 0;
-    animation: burst 1.1s var(--out) calc(var(--go) + 0.1s) forwards;
+    animation: twinkle 1.1s ease-in-out calc(var(--go) + var(--w)) infinite;
   }
-  @keyframes burst {
-    from { opacity: 1; transform: rotate(var(--a)) translateY(-40px) rotate(0); }
-    70% { opacity: 1; }
-    to { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--d) * -1)) rotate(260deg); }
-  }
+  @keyframes twinkle { 0%, 100% { opacity: 0; scale: 0.3; rotate: 0deg; } 45% { opacity: 1; scale: 1; rotate: 45deg; } }
 
   .core { display: grid; justify-items: center; gap: 24px; z-index: 1; }
-  .stamp { animation: stamp 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) var(--go) backwards; }
-  @keyframes stamp { from { opacity: 0; transform: scale(2.2) rotate(-70deg); } }
+  .stamp { animation: pop 0.75s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--go) + 0.05s) backwards, bob 2.6s ease-in-out calc(var(--go) + 0.8s) infinite alternate; filter: drop-shadow(0 18px 30px rgb(0 0 0 / 0.35)); }
+  @keyframes pop { from { opacity: 0; transform: translateY(70px) scale(0.55); } }
+  @keyframes bob { to { transform: translateY(-8px); } }
   p {
     margin: 0;
     padding: 0 16px;
@@ -141,9 +158,9 @@
     font-size: clamp(26px, 5vw, 44px);
     font-weight: 900;
     letter-spacing: -0.02em;
-    animation: rise 0.5s var(--out) calc(var(--go) + 0.15s) backwards;
+    animation: rise 0.5s var(--out) calc(var(--go) + 0.25s) backwards;
   }
   @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
 
-  :global(.wr-lite) :is(.rays, .wave, .bit:nth-of-type(even)) { display: none; }
+  :global(.wr-lite) :is(.ring, .spark, .holo) { display: none; }
 </style>

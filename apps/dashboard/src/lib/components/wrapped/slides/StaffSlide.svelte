@@ -35,7 +35,7 @@
   {/if}
   <div class="r" style="--d:3">
     <div class="well">
-      <div class="hist" style="height:22cqw" role="img" aria-label={m.wr_t_fr_lead()}>{#each months as v, i (i)}<i style="height:{(v / top) * 100}%;--k:{i}" class={i === months.length - 1 ? 'm' : ''}></i>{/each}</div>
+      <div class="hist" style="height:calc(22 * var(--u))" role="img" aria-label={m.wr_t_fr_lead()}>{#each months as v, i (i)}<i style="height:{(v / top) * 100}%;--k:{i}" class={i === months.length - 1 ? 'm' : ''}></i>{/each}</div>
       <div class="hax"><span>{m.wr_t_fr_axis_start()}</span><span>{m.wr_t_fr_axis_end()}</span></div>
     </div>
   </div>

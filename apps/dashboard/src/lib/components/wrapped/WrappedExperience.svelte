@@ -17,6 +17,9 @@
   import { m, dateLocale } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
   import { throughPortal } from '../../stores/wrappedPortal';
+  import { onDestroy } from 'svelte';
+  import { WrappedAudio } from '../../wrapped/audio';
+  import SoundControl from './SoundControl.svelte';
   import StoryPlayer from './StoryPlayer.svelte';
   import WrappedRecap from './WrappedRecap.svelte';
   import WrappedSticker from './WrappedSticker.svelte';
@@ -33,7 +36,7 @@
   import type { SlideEnv } from './slides/types';
   import { globalStory, memberStory, serverStory, staffStory, trailerStory, type StoryItem, type StoryRoute } from '../../wrapped/stories';
   import { globalRecap, memberRecap, serverRecap, staffRecap, trailerRecap, type RecapTile } from '../../wrapped/recap';
-  import { downloadBlob, downloadRecapCard, readSlideText, renderCard } from '../../wrapped/shareImage';
+  import { downloadBlob, readSlideText, recapBlob, renderCard, type ShareLayout } from '../../wrapped/shareImage';
   import { fetchShareImage, shareImageUrl, shareSlideIndex, shareSource, type ShareKind } from '../../wrapped/shareImages';
   import { API_BASE_URL } from '../../api/client';
   import { archetypeLabel } from '../../wrapped/labels';
@@ -78,6 +81,9 @@
   let shareFromSlide = $state<number | null>(null);
   let compareOpen = $state(false);
   let player = $state<{ finishAudio: () => void }>();
+  // La bande-son vit avec l'expérience, pas avec le lecteur : elle continue sur le récap.
+  const audio = new WrappedAudio();
+  onDestroy(() => audio.dispose());
 
   const locale = $derived(dateLocale());
 
@@ -172,6 +178,13 @@
       }, { tone: 'blue', title: m.wr_pick_global() });
     } catch { toast.error(m.wr_error_title()); }
   }
+  /** Fermeture du récap : un court fondu, puis on quitte. */
+  let leaving = $state(false);
+  function closeRecap() {
+    if (leaving) return;
+    leaving = true;
+    setTimeout(() => { leaving = false; close(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420);
+  }
   function close() {
     if (activeSnapshot && 'small' in activeSnapshot && activeSnapshot.small) { onexit(); return; }
     if (phase === 'story' && detour) { backToMine(); return; }
@@ -203,10 +216,10 @@
     const blob = await renderCard({ accent: accentOf(index), kicker: who, ...text, footer: 'Kotbo Wrapped 2026' });
     downloadBlob(blob, `wrapped-${WRAPPED_YEAR}-${index + 1}.png`);
   }
-  async function cardImage() {
+  async function formatImage(layout: ShareLayout): Promise<Blob> {
     const s = activeSnapshot;
     const arch = s && 'archetype' in s ? s.archetype : null;
-    await downloadRecapCard(source, { kicker: who, title: recapTitle, hero: arch ? archetypeLabel(arch.id) : String(WRAPPED_YEAR), tiles });
+    return recapBlob(source, { kicker: who, title: recapTitle, hero: arch ? archetypeLabel(arch.id) : String(WRAPPED_YEAR), tiles }, layout);
   }
 
   const isSmall = $derived(story.route === 'small');
@@ -217,6 +230,7 @@
   {#key `${run}-${activeKind}`}
     <StoryPlayer
       bind:this={player}
+      {audio}
       items={story.items}
       route={story.route}
       {who}
@@ -248,30 +262,45 @@
     </StoryPlayer>
   {/key}
 {:else}
-  <div class="wr-final">
-    <div class="wr-final-side">
-      <article class="wr-pass holo-sticker">
-        <header class="wr-pass-head"><span class="wr-pass-guild"><span>{who}</span></span></header>
-        <div class="wr-pass-seal"><WrappedSticker size={200} /></div>
-        <div class="wr-pass-who">
-          {#if faceUrl}<img src={faceUrl} alt="" width="52" height="52" />{/if}
-          <div class="min-w-0">
-            <h2 class="wr-final-title">{recapTitle}</h2>
-            {#if recapSub}<p class="wr-pass-type">{recapSub}</p>{/if}
-          </div>
+  <div class="wr-overlay wr-recap" class:wr-closing={leaving} style:--wr-hi="#b9a2ff">
+    <div class="sc a-violet on">
+      <div class="wr-top">
+        <div class="wr-who"><span>{who}</span></div>
+        <div class="wr-tools">
+          <SoundControl {audio} />
+          <button type="button" class="wr-sq" aria-label={m.wr_close()} onclick={closeRecap}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </div>
-      </article>
-      <Button variant="primary" icon="share" fullWidth onclick={() => { shareFromSlide = null; shareOpen = true; }}>{m.wr_share()}</Button>
-      <div class="flex flex-wrap justify-center gap-2">
-        <Button icon="play" onclick={replay}>{m.wr_recap_replay()}</Button>
-        {#if activeKind === 'member' && !isPublic && canShare}<Button icon="users" onclick={() => (compareOpen = true)}>{m.wr_recap_compare()}</Button>{/if}
-        {#if activeKind === 'member' && loadGlobal && !detour}<Button onclick={bonus}>{m.wr_recap_bonus()}</Button>{/if}
-        {#if detour}<Button onclick={backToMine}>{m.wr_back()}</Button>{:else}<Button variant="ghost" onclick={onexit}>{m.wr_home()}</Button>{/if}
+      </div>
+      <div class="wr-recap-in">
+    <div class="wr-final">
+      <div class="wr-final-side">
+        <article class="wr-pass holo-sticker">
+          <header class="wr-pass-head"><span class="wr-pass-guild"><span>{who}</span></span></header>
+          <div class="wr-pass-seal"><WrappedSticker size={200} /></div>
+          <div class="wr-pass-who">
+            {#if faceUrl}<img src={faceUrl} alt="" width="52" height="52" />{/if}
+            <div class="min-w-0">
+              <h2 class="wr-final-title">{recapTitle}</h2>
+              {#if recapSub}<p class="wr-pass-type">{recapSub}</p>{/if}
+            </div>
+          </div>
+        </article>
+        <Button variant="primary" icon="share" fullWidth onclick={() => { shareFromSlide = null; shareOpen = true; }}>{m.wr_share()}</Button>
+        <div class="flex flex-wrap justify-center gap-2">
+          <Button icon="play" onclick={replay}>{m.wr_recap_replay()}</Button>
+          {#if activeKind === 'member' && !isPublic && canShare}<Button icon="users" onclick={() => (compareOpen = true)}>{m.wr_recap_compare()}</Button>{/if}
+          {#if activeKind === 'member' && loadGlobal && !detour}<Button onclick={bonus}>{m.wr_recap_bonus()}</Button>{/if}
+          {#if detour}<Button onclick={backToMine}>{m.wr_back()}</Button>{:else}<Button variant="ghost" onclick={onexit}>{m.wr_home()}</Button>{/if}
+        </div>
+      </div>
+      <div class="grid gap-4">
+        <WrappedRecap {tiles} route={story.route} />
+        {#if reactable && reactions.available}<ReactionBar {reactions} slideId="recap" inline />{/if}
       </div>
     </div>
-    <div class="grid gap-4">
-      <WrappedRecap {tiles} route={story.route} />
-      {#if reactable && reactions.available}<ReactionBar {reactions} slideId="recap" inline />{/if}
+      </div>
     </div>
   </div>
 {/if}
@@ -288,7 +317,7 @@
   onshare={(next) => (share = next)}
   onvisibility={(next) => (visibility = next)}
   onslideimage={slideImage}
-  oncardimage={cardImage}
+  onformat={formatImage}
 />
 {#if activeKind === 'member' && activeSnapshot}
   <CompareSheet bind:open={compareOpen} mine={activeSnapshot as WrappedMemberSnapshot} {locale} />

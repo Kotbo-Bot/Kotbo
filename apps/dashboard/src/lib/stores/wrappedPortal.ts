@@ -15,7 +15,7 @@ export interface PortalShow {
 
 export const wrappedPortal = writable<PortalShow | null>(null);
 
-const PORTAL_MS = { cover: 480, hold: 560, leave: 420 };
+const PORTAL_MS = { cover: 480, hold: 900, leave: 900 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 

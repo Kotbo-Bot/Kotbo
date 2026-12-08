@@ -20,9 +20,9 @@
    * Le contenu des slides vient du snippet `slide` ; le lecteur ne connaît que ce que dit `StoryItem`.
    */
   import { onDestroy, onMount } from 'svelte';
-  import { Button } from '../ui';
   import { m } from '../../i18n';
-  import { WrappedAudio } from '../../wrapped/audio';
+  import type { WrappedAudio } from '../../wrapped/audio';
+  import SoundControl from './SoundControl.svelte';
   import { listeningPlan } from '../../wrapped/music';
   import { barProgress, nextIndex, prevIndex, slideDuration, swipeCloses, tapDirection, type StoryRoute } from '../../wrapped/stories';
   import { frameMeter, lighten } from '../../wrapped/perf';
@@ -34,6 +34,7 @@
     who,
     logo = null,
     startSound = true,
+    audio,
     paused: externalPause = false,
     sharing = true,
     slide,
@@ -48,6 +49,8 @@
     who: string;
     logo?: string | null;
     startSound?: boolean;
+    /** Possédé par l'expérience : la musique continue sur le récap. */
+    audio: WrappedAudio;
     /** Suspend l'avance (une feuille de partage est ouverte). */
     paused?: boolean;
     sharing?: boolean;
@@ -59,13 +62,18 @@
     onshare?: (index: number) => void;
   } = $props();
 
+  /** Encre des commandes, la même que celle de la slide affichée. */
+  const ACCENT_HI: Record<string, string> = { violet: '#b9a2ff', blue: '#6aa8ff', green: '#3ee8a0', rose: '#ff72a6', orange: '#ffab52', cyan: '#33e6f7' };
+
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let index = $state(0);
+  /** Fermeture en cours : l'animation se joue, puis `onclose` est appelé. */
+  let closing = $state(false);
   let elapsed = $state(0);
   let paused = $state(false);
   let unlocked = $state<Set<string>>(new Set());
-  let soundOn = $state(true);
+  let sound = $state<{ toggle: () => void }>();
   let layers = $state<Array<{ uid: number; index: number; item: StoryItem; on: boolean; out: boolean }>>([]);
   let uid = 0;
 
@@ -75,7 +83,6 @@
   const halted = $derived(paused || externalPause);
 
   // ---- son ----
-  const audio = new WrappedAudio();
   const plan = listeningPlan(route, items.map((item) => item.mood));
   const played = new Set<string>();
   let segment = -1;
@@ -118,6 +125,13 @@
     show(n);
   }
   const prev = () => show(prevIndex(index));
+
+  function requestClose() {
+    if (closing) return;
+    closing = true;
+    paused = true;
+    setTimeout(onclose, reduced ? 0 : 460);
+  }
 
   function unlock() {
     if (!current) return;
@@ -178,7 +192,7 @@
     if (dragging) {
       const close = swipeCloses(event.clientY - start!.y, event.timeStamp - start!.t);
       endSwipe();
-      if (close) onclose();
+      if (close) requestClose();
       return;
     }
     start = null;
@@ -202,13 +216,8 @@
     if (event.key === 'ArrowRight') { event.preventDefault(); next(); }
     else if (event.key === 'ArrowLeft') { event.preventDefault(); prev(); }
     else if (event.key === ' ' && !from?.closest('button')) { event.preventDefault(); paused = !paused; }
-    else if ((event.key === 'm' || event.key === 'M') && audio.available && !from?.closest('button')) { event.preventDefault(); toggleSound(); }
-    else if (event.key === 'Escape') { event.preventDefault(); onclose(); }
-  }
-
-  function toggleSound() {
-    soundOn = !soundOn;
-    audio.setEnabled(soundOn);
+    else if ((event.key === 'm' || event.key === 'M') && audio.available && !from?.closest('button')) { event.preventDefault(); sound?.toggle(); }
+    else if (event.key === 'Escape') { event.preventDefault(); requestClose(); }
   }
 
   onMount(() => {
@@ -221,7 +230,6 @@
   onDestroy(() => {
     cancelAnimationFrame(raf);
     clearTimeout(holdTimer);
-    audio.dispose();
   });
 
   /** Avancer en dehors du lecteur : le récap rejoue la dernière piste. */
@@ -232,11 +240,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="wr-overlay" role="presentation" data-accent={current?.accent} class:is-cine={current?.cine}>
-  <div class="wr-desk">
-  <button type="button" class="wr-side wr-prev" disabled={index === 0} aria-label={m.wr_prev()} onclick={prev}>
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
-  </button>
+<div class="wr-overlay" role="presentation" style:--wr-hi={current ? ACCENT_HI[current.accent] : null} class:is-cine={current?.cine} class:wr-closing={closing}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     bind:this={stage}
@@ -254,38 +258,46 @@
     {onpointercancel}
     oncontextmenu={(event) => event.preventDefault()}
   >
-    <div class="wr-bars" aria-hidden="true">
-      {#each items as item, i (item.key)}
-        <span><i style="width:{barProgress(i, index, elapsed, duration) * 100}%"></i></span>
-      {/each}
-    </div>
-    <div class="wr-bar">
+    <div class="wr-top">
       <div class="wr-who">{#if logo}<img src={logo} alt="" />{/if}<span>{who}</span></div>
-      {#if sharing && onshare}
-        <Button variant="secondary" size="sm" icon="share" aria-label={m.wr_share()} onclick={() => onshare(index)} />
-      {/if}
-      {#if audio.available}
-        <button type="button" class="btn btn-tonal btn-icon btn-sm" aria-pressed={soundOn} aria-label={soundOn ? m.wr_sound_off() : m.wr_sound_on()} onclick={toggleSound}>
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 9v6h4l5 4V5L8 9z" />{#if soundOn}<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />{:else}<path d="M17 9l5 6M22 9l-5 6" />{/if}
-          </svg>
+      <div class="wr-tools">
+        {#if sharing && onshare}
+          <button type="button" class="wr-sq" aria-label={m.wr_share()} onclick={() => onshare(index)}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6" /></svg>
+          </button>
+        {/if}
+        <SoundControl bind:this={sound} {audio} />
+        <button type="button" class="wr-sq" aria-label={m.wr_close()} onclick={requestClose}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
-      {/if}
-      <Button variant="secondary" size="sm" icon="x" aria-label={m.wr_close()} onclick={onclose} />
+      </div>
     </div>
     {#if halted}<span class="badge wr-paused">{m.wr_paused()}</span>{/if}
     <div class="wr-scene">
       {#each layers as layer (layer.uid)}
         <div class="sc a-{layer.item.accent}" class:up={layer.item.up} class:cine={layer.item.cine} class:on={layer.on} class:out={layer.out} aria-hidden={layer.out}>
-          {@render slide({ item: layer.item, index: layer.index, unlock })}
-          {#if overlay}{@render overlay({ item: layer.item, index: layer.index, unlock })}{/if}
+          <div class="sc-in">
+            {@render slide({ item: layer.item, index: layer.index, unlock })}
+            {#if overlay}{@render overlay({ item: layer.item, index: layer.index, unlock })}{/if}
+          </div>
         </div>
       {/each}
     </div>
+    <div class="wr-bottom">
+      <button type="button" class="wr-sq wr-sq--lg" disabled={index === 0} aria-label={m.wr_prev()} onclick={prev}>
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7" /></svg>
+      </button>
+      <ol class="wr-dots" aria-hidden="true">
+        {#each items as item, i (item.key)}
+          <li class:is-past={i < index} class:is-next={i > index} class:is-now={i === index} class:is-near={Math.abs(i - index) <= 1}>
+            {#if i === index}<i style="width:{barProgress(i, index, elapsed, duration) * 100}%"></i>{/if}
+          </li>
+        {/each}
+      </ol>
+      <button type="button" class="wr-sq wr-sq--lg wr-sq--solid" aria-label={m.wr_next()} onclick={next}>
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M4 12h15M13 5l7 7-7 7" /></svg>
+      </button>
+    </div>
     <p class="wr-sr" aria-live="polite">{announce}</p>
-  </div>
-  <button type="button" class="wr-side wr-next" aria-label={m.wr_next()} onclick={next}>
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-  </button>
   </div>
 </div>
