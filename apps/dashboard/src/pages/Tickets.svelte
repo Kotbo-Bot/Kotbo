@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m } from '../lib/i18n';
   import { MemberCaseState } from '../lib/memberCase.svelte';
   import { onMount, onDestroy } from 'svelte';
@@ -15,14 +14,14 @@
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
   import { dashboardFetch } from '../lib/api';
   import ModulePage from '../lib/components/ModulePage.svelte';
-  import RefreshButton from '../lib/components/RefreshButton.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import FormInput from '../lib/components/FormInput.svelte';
   import FormTextarea from '../lib/components/FormTextarea.svelte';
 
   import { errorMessage } from '@kotbo/shared';
   import TicketInboxList from '../lib/components/tickets/TicketInboxList.svelte';
-  import TicketProperties from '../lib/components/tickets/TicketProperties.svelte';
+  import TicketSidePanel from '../lib/components/tickets/TicketSidePanel.svelte';
+  import TicketComposer from '../lib/components/tickets/TicketComposer.svelte';
   import DoingListPin from '../lib/components/doingLists/DoingListPin.svelte';
   import TicketPerformance from '../lib/components/tickets/TicketPerformance.svelte';
   import TicketBlacklist from '../lib/components/tickets/TicketBlacklist.svelte';
@@ -30,11 +29,7 @@
   import TicketSatisfactionTab from '../lib/components/tickets/TicketSatisfactionTab.svelte';
   import TicketMacros from '../lib/components/tickets/TicketMacros.svelte';
   import TicketSettings from '../lib/components/tickets/TicketSettings.svelte';
-  import TicketMemberPanel from '../lib/components/tickets/TicketMemberPanel.svelte';
   import TicketWellbeingTransfer from '../lib/components/tickets/TicketWellbeingTransfer.svelte';
-  import TicketImportModal from '../lib/components/tickets/TicketImportModal.svelte';
-  import { dashboardStore } from '../lib/stores/dashboard.svelte';
-  let showImportModal = $state(false);
   import type { InboxTicket, InboxView } from '../lib/api';
   import { resolveUserAvatarSrc } from '../lib/discordMedia';
   import { MessageList } from '@arcscord/discord-ui-svelte';
@@ -125,18 +120,37 @@
   let chatScrollContainer = $state<HTMLDivElement | null>(null);
   let unsubscribeRealtime: (() => void) | null = null;
   
-  let showMobileChat = $state(false);
+  /** Volet affiché quand la place manque : la liste, la conversation ou les infos du ticket. */
+  let pane = $state<'list' | 'conv' | 'info'>('list');
 
-  // Propriétés et renommage restent repliés par défaut : dépliés en permanence,
-  // ils mangeaient plus de la moitié de la hauteur de la conversation.
-  const DETAILS_OPEN_KEY = 'kotbo.tickets.detailsOpen';
-  let detailsOpen = $state((() => {
-    try { return localStorage.getItem(DETAILS_OPEN_KEY) === '1'; } catch { return false; }
-  })());
-  function toggleDetails() {
-    detailsOpen = !detailsOpen;
-    try { localStorage.setItem(DETAILS_OPEN_KEY, detailsOpen ? '1' : '0'); } catch { /* stockage indisponible */ }
+  const EMPTY_SLA = { firstResponse: null, resolution: null, worst: null } as const;
+
+  /**
+   * Un ticket que l'on vient de fermer, d'archiver ou de prendre peut sortir de la vue
+   * affichée : il reste en tête de liste, sélectionné, jusqu'au prochain choix. Seule la
+   * suppression le retire.
+   */
+  const displayTickets = $derived.by(() => {
+    if (!selectedTicketId || tickets.some((t) => t.id === selectedTicketId)) return tickets;
+    const detail = selectedTicketDetail;
+    if (!detail || detail.id !== selectedTicketId) return tickets;
+    return [{ ...detail, sla: EMPTY_SLA } as InboxTicket, ...tickets];
+  });
+
+  function pickTicket(ticketId: string) {
+    selectTicket(ticketId);
+    pane = 'conv';
   }
+
+  /** Variables de macro que le tableau de bord sait résoudre à la place du bot. */
+  const macroVariables = $derived({
+    user: selectedTicketDetail?.userId ? `<@${selectedTicketDetail.userId}>` : '',
+    staff: authStore.user?.username ?? '',
+    ticket_id: selectedTicketDetail?.id ?? '',
+    ticket_type: selectedTicketDetail?.ticketTypeLabel ?? '',
+    ticket_channel: selectedTicketDetail?.channelId ? `<#${selectedTicketDetail.channelId}>` : '',
+    server: authStore.guilds.find((g) => g.id === authStore.selectedGuildId)?.name ?? '',
+  });
 
   async function changeTab(tab: typeof activeTab) {
     if (unsavedChanges.isDirty && unsavedChanges.ownerId === 'tickets') {
@@ -219,21 +233,6 @@
 
   /** Relecture des onglets devenus composants : ils écoutent ce compteur. */
   let refreshToken = $state(0);
-
-  async function handleRefresh() {
-    if (activeTab === 'transcripts') {
-      refreshToken += 1;
-    } else if (activeTab === 'satisfaction') {
-      refreshToken += 1;
-    } else if (activeTab === 'blacklist') {
-      refreshToken += 1;
-    } else if (activeTab === 'macros') {
-      refreshToken += 1;
-    } else {
-      if (activeTab === 'config') refreshToken += 1;
-      await loadTicketsAndConfig();
-    }
-  }
 
   // Fetch details & messages for selected ticket
   const selectedInboxRow = $derived(tickets.find((t) => t.id === selectedTicketId) as InboxTicket | undefined);
@@ -593,6 +592,7 @@
         });
       if (!res.ok) throw new Error(m.e1_tickets_err_delete());
       showDeleteConfirmModal = false;
+      pane = 'list';
       selectedTicketId = null;
       selectedTicketDetail = null;
       conversation = EMPTY_CONVERSATION;
@@ -639,14 +639,12 @@
     }
   }
 
-  // Pastille affichée dans l'en-tête quand le panneau Détails est replié.
-  const PRIORITY_CHIP = {
-    LOW: { label: () => m.th_priority_low(), tone: 'bg-outline-variant/10 text-on-surface-variant border-outline-variant/20' },
-    HIGH: { label: () => m.th_priority_high(), tone: 'bg-warning/10 text-on-warning-container border-warning/20' },
-    URGENT: { label: () => m.th_priority_urgent(), tone: 'bg-error/10 text-on-error-container border-error/20' },
-  };
+  const INBOX_VIEWS: InboxView[] = ['open', 'unassigned', 'mine', 'waiting_staff', 'breached', 'pending', 'closed', 'all'];
 
   onMount(async () => {
+    // Lien depuis Performance (« Voir la file ») : /tickets?view=unassigned.
+    const linkedView = new URLSearchParams(window.location.search).get('view') as InboxView | null;
+    if (linkedView && INBOX_VIEWS.includes(linkedView)) inboxView = linkedView;
     await loadTicketsAndConfig();
     // Lien profond depuis une liste de suivi : /tickets?ticket=<id>.
     const linkedTicketId = new URLSearchParams(window.location.search).get('ticket');
@@ -685,17 +683,6 @@
   icon="message-square"
   featureKey="tickets"
 >
-  {#snippet actions()}
-    <!-- La roue crantee qui menait a « Configuration » faisait doublon avec
-         l'onglet du meme nom, juste en dessous : elle est retiree. -->
-    {#if dashboardStore.state.access?.canManageSettings}
-      <Button variant="secondary" onclick={() => (showImportModal = true)}>{m.ti_button()}</Button>
-    {/if}
-    <RefreshButton onClick={handleRefresh} loading={loading} label={m.e1_tickets_refresh()} />
-  {/snippet}
-
-  <TicketImportModal bind:open={showImportModal} onimported={() => loadTicketsAndConfig()} />
-
   <Tabs
     label={m.e1_tickets_page_title()}
     class="mb-6"
@@ -708,359 +695,220 @@
     {#if error}
       <Callout variant="danger" class="mb-4">{error}</Callout>
     {/if}
-    <!-- Tickets Main View - mobile: master/detail pattern -->
-    <!-- Les colonnes latérales ont une largeur bornée : en douzièmes, elles
-         grandissaient avec l'écran et la conversation restait étroite. -->
-    <div class="grid grid-cols-1 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)] xl:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)_minmax(16rem,19rem)] gap-4 h-auto lg:h-[calc(100dvh-13rem)] lg:min-h-144">
+    <!-- La mise en page suit la largeur de la zone, pas celle de la fenêtre : trois colonnes
+         quand il y a la place, deux quand le panneau de droite devient le bouton « Infos »,
+         une seule (liste → conversation → infos) sur téléphone. Les colonnes ont une largeur
+         fixe : changer de ticket ne déplace rien. -->
+    <div class="tk-shell" data-pane={pane}>
+      <div class="tk-grid">
 
-      <!-- Left Panel: Tickets Browser -->
-      <div data-tour="tickets-list" class="bg-surface-container-low/40 border border-outline-variant/10 rounded-xl p-4 flex flex-col overflow-hidden {showMobileChat && selectedTicketId ? 'hidden lg:flex' : 'flex'} h-[50vh] lg:h-full">
-        <TicketInboxList
-          tickets={tickets as InboxTicket[]}
-          view={inboxView}
-          counts={viewCounts}
-          sort={inboxSort}
-          {loading}
-          loadingMore={loadingMoreTickets}
-          hasMore={ticketsHasMore}
-          selectedId={selectedTicketId}
-          slaConfigured={!!(config.ticketSlaFirstResponseMinutes || config.ticketSlaResolutionHours)}
-          statusLabel={getStatusLabel}
-          onview={(view) => { selectedTicketId = null; selectedTicketDetail = null; conversation = EMPTY_CONVERSATION; changeInbox({ view }); }}
-          onsearch={(query) => changeInbox({ query })}
-          onsort={(sort) => changeInbox({ sort })}
-          onselect={(id) => { selectTicket(id); showMobileChat = true; }}
-          onloadmore={() => loadTicketsAndConfig(false)}
-        />
-      </div>
+        <!-- Colonne de gauche : la boîte de réception -->
+        <section data-tour="tickets-list" class="tk-pane tk-list">
+          <TicketInboxList
+            tickets={displayTickets}
+            view={inboxView}
+            counts={viewCounts}
+            sort={inboxSort}
+            {loading}
+            loadingMore={loadingMoreTickets}
+            hasMore={ticketsHasMore}
+            selectedId={selectedTicketId}
+            slaConfigured={!!(config.ticketSlaFirstResponseMinutes || config.ticketSlaResolutionHours)}
+            onview={(view) => { selectedTicketId = null; selectedTicketDetail = null; conversation = EMPTY_CONVERSATION; changeInbox({ view }); }}
+            onsearch={(query) => changeInbox({ query })}
+            onsort={(sort) => changeInbox({ sort })}
+            onselect={pickTicket}
+            onloadmore={() => loadTicketsAndConfig(false)}
+          />
+        </section>
 
-      <!-- Right Panel: Live Chat & Actions -->
-      <div data-tour="tickets-chat" class="min-w-0 bg-surface-container-low/40 border border-outline-variant/10 rounded-xl flex flex-col overflow-hidden {!showMobileChat && selectedTicketId ? 'hidden lg:flex' : !selectedTicketId ? 'hidden lg:flex' : 'flex'} h-[75vh] lg:h-full">
-        {#if !selectedTicketId}
-          <div class="flex-1 flex flex-col items-center justify-center text-on-surface-variant/30 py-20">
-            <div class="w-16 h-16 rounded-xl bg-surface-container flex items-center justify-center mb-4 shadow-inner">
-              <Papicon icon="message-square" size={32} />
+        <!-- Colonne centrale : la conversation -->
+        <section data-tour="tickets-chat" class="tk-pane tk-conv">
+          {#if !selectedTicketId}
+            <div class="flex-1 flex flex-col items-start justify-center gap-1 px-8 py-16">
+              <h3 class="text-lg font-semibold text-on-surface">{m.e1_tickets_no_selection_title()}</h3>
+              <p class="text-body-sm text-on-surface-variant">{m.e1_tickets_no_selection_desc()}</p>
             </div>
-            <h3 class="text-lg font-semibold text-on-surface/40">{m.e1_tickets_no_selection_title()}</h3>
-            <p class="text-xs opacity-60 mt-1">{m.e1_tickets_no_selection_desc()}</p>
-          </div>
-        {:else}
-          <!-- Chat Header : bornée en hauteur et défilante, pour que la
-               conversation garde toujours la plus grande part du panneau. -->
-          <div class="shrink-0 max-h-[55%] overflow-y-auto px-3 py-3 lg:px-4 border-b border-outline-variant/10 bg-surface-container/20">
-            <div class="flex items-center gap-3">
-              <!-- Mobile back button -->
-              <button onclick={() => showMobileChat = false} class="lg:hidden p-2 -ml-1 rounded-lg hover:bg-surface-container transition-colors">
-                <Papicon icon="arrow-left" size={18} />
-              </button>
-              {#if selectedTicketDetail?.userAvatar}
-                <img src={selectedTicketDetail.userAvatar} alt={selectedTicketDetail.username} class="w-9 h-9 rounded-xl object-cover shadow-inner shrink-0" />
-              {:else}
-                <div class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-semibold text-base shadow-inner shrink-0">
-                  {selectedTicketDetail?.username?.charAt(0).toUpperCase() || '?'}
-                </div>
-              {/if}
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="text-sm lg:text-base font-semibold text-on-surface truncate">@{selectedTicketDetail?.username || m.e1_tickets_user_fallback()}</h3>
-                  <span class="px-2 py-0.5 rounded-full text-xs font-semibold border {getStatusColor(selectedTicketDetail?.status)}">
-                    {getStatusLabel(selectedTicketDetail?.status)}
-                  </span>
-                  {#if selectedTicketDetail?.mode && selectedTicketDetail.mode !== 'CHANNEL'}
-                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                      {selectedTicketDetail.mode === 'DM' ? m.e1_tickets_mode_dm() : m.e1_tickets_mode_thread()}
-                    </span>
-                  {/if}
-                  <!-- Panneau replié : la priorité hors normale et les
-                       étiquettes restent lisibles sans le déplier. -->
-                  {#if !detailsOpen}
-                    {#if selectedTicketDetail?.priority && selectedTicketDetail.priority !== 'NORMAL'}
-                      <span class="px-2 py-0.5 rounded-full text-xs font-semibold border {PRIORITY_CHIP[selectedTicketDetail.priority as keyof typeof PRIORITY_CHIP]?.tone ?? ''}">
-                        {PRIORITY_CHIP[selectedTicketDetail.priority as keyof typeof PRIORITY_CHIP]?.label()}
+          {:else}
+            <div class="shrink-0 border-b border-outline-variant/40 bg-surface-container/20">
+              <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
+                <div class="flex items-center gap-2 min-w-0 flex-1 basis-56">
+                  <button type="button" onclick={() => (pane = 'list')} class="tk-back -ml-2 p-2 rounded-lg hover:bg-surface-container transition-colors" aria-label={m.tkt2_back_list()}>
+                    <Papicon icon="arrow-left" size={18} />
+                  </button>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h3 class="text-base font-semibold text-on-surface break-words">{selectedTicketDetail?.reason || selectedTicketDetail?.ticketTypeLabel || `@${selectedTicketDetail?.username ?? m.e1_tickets_user_fallback()}`}</h3>
+                      <span class="px-2 py-0.5 rounded-full text-xs font-semibold border {getStatusColor(selectedTicketDetail?.status)}">
+                        {getStatusLabel(selectedTicketDetail?.status)}
                       </span>
+                      {#if selectedTicketDetail?.mode && selectedTicketDetail.mode !== 'CHANNEL'}
+                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                          {selectedTicketDetail.mode === 'DM' ? m.e1_tickets_mode_dm() : m.e1_tickets_mode_thread()}
+                        </span>
+                      {/if}
+                    </div>
+                    {#if deletionLock}
+                      <p class="mt-0.5 text-2xs text-on-warning-container">
+                        {m.e1_tickets_lock_banner()}
+                        · {deletionLock.until ? m.e1_tickets_lock_until({ date: new Date(deletionLock.until).toLocaleDateString() }) : m.e1_tickets_lock_permanent()}
+                        {#if deletionLock.byName}· {m.e1_tickets_lock_by({ name: deletionLock.byName })}{/if}
+                      </p>
                     {/if}
-                    {#each (selectedTicketDetail?.tags ?? []).slice(0, 3) as tag (tag)}
-                      <span class="px-2 py-0.5 rounded-full text-xs bg-surface-container text-on-surface-variant">#{tag}</span>
-                    {/each}
-                    {#if (selectedTicketDetail?.tags?.length ?? 0) > 3}
-                      <span class="text-xs text-on-surface-variant">+{selectedTicketDetail.tags.length - 3}</span>
+                  </div>
+                </div>
+
+                <!-- Les actions sont à droite, sur la même ligne que le titre. -->
+                <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
+                  {#if selectedTicketDetail?.status === 'OPEN'}
+                    <Button size="sm" variant="primary" icon="user-check" onclick={claimTicket}>{m.e1_tickets_btn_claim()}</Button>
+                  {/if}
+                  {#if selectedTicketDetail?.status === 'CLAIMED' && selectedTicketDetail.claimedById !== authStore.user?.id && (config.ticketAllowOverclaim ?? true) && config.ticketOverclaimPermission !== 'NONE'}
+                    <Button size="sm" icon="user-check" onclick={claimTicket}>{m.e1_tickets_btn_overclaim()}</Button>
+                  {/if}
+                  {#if selectedTicketDetail?.status === 'OPEN' || selectedTicketDetail?.status === 'CLAIMED'}
+                    <Button size="sm" icon="x-circle" onclick={() => (showCloseModal = true)}>{m.e1_tickets_btn_close()}</Button>
+                  {/if}
+                  {#if (selectedTicketDetail?.status === 'CLOSED' || selectedTicketDetail?.status === 'ARCHIVED') && selectedTicketDetail.channelId}
+                    <Button size="sm" variant="primary" icon="refresh" onclick={reopenTicket}>{m.e1_tickets_btn_reopen()}</Button>
+                    <!-- Archiver conserve tout : le salon passe en lecture seule au lieu d'être détruit. -->
+                    {#if selectedTicketDetail.status === 'ARCHIVED'}
+                      <Button size="sm" icon="upload" onclick={() => archiveTicket(true)}>{m.e1_tickets_btn_unarchive()}</Button>
+                    {:else}
+                      <Button size="sm" icon="archive" onclick={() => archiveTicket(false)}>{m.e1_tickets_btn_archive()}</Button>
                     {/if}
+                    {#if deletionLock}
+                      <Button size="sm" icon="unlock" onclick={unlockTicket}>{m.e1_tickets_btn_unlock()}</Button>
+                    {:else}
+                      <Button size="sm" icon="lock" onclick={() => (showLockModal = true)}>{m.e1_tickets_btn_lock()}</Button>
+                    {/if}
+                    <!-- Sous verrou le bouton reste visible mais inerte : le masquer laisserait croire que la suppression n'existe pas. -->
+                    <Button size="sm" variant="danger" icon="delete" disabled={!!deletionLock} disabledReason={m.e1_tickets_delete_locked_hint()} onclick={() => (showDeleteConfirmModal = true)}>{m.e1_tickets_btn_delete()}</Button>
+                  {/if}
+                  {#if selectedTicketDetail?.userId}
+                    <Button size="sm" class="tk-infos" icon="sliders" onclick={() => (pane = 'info')}>{m.tkt2_infos()}</Button>
                   {/if}
                 </div>
-                {#if selectedTicketDetail?.claimedByName}
-                  <div class="flex items-center gap-1 text-2xs text-primary/80 font-bold">
-                    {#if selectedTicketDetail.claimedByAvatar}
-                      <img src={selectedTicketDetail.claimedByAvatar} alt={selectedTicketDetail.claimedByName} class="w-4 h-4 rounded-full object-cover" />
-                    {/if}
-                    {m.e1_tickets_assigned_to({ name: selectedTicketDetail.claimedByName })}
-                  </div>
-                {/if}
               </div>
-              {#if selectedTicketDetail}
-                <button
-                  type="button"
-                  onclick={toggleDetails}
-                  aria-expanded={detailsOpen}
-                  aria-controls="ticket-details-panel"
-                  class="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 border transition-colors {detailsOpen ? 'bg-primary/10 text-primary border-primary/20' : 'text-on-surface-variant border-outline-variant/20 hover:bg-surface-container'}"
-                >
-                  <Papicon icon="sliders" size={12} />
-                  <span class="hidden sm:inline">{m.e1_tickets_details_toggle()}</span>
-                  <Papicon icon={detailsOpen ? 'chevron-up' : 'chevron-down'} size={12} />
-                </button>
+
+              <!-- Demande en attente ou refusée : aucun salon n'existe, l'écran
+                   doit dire pourquoi plutôt que rester vide. -->
+              {#if selectedTicketDetail?.status === 'PENDING'}
+                <div class="mx-4 mb-3 flex items-start gap-2 p-3 rounded-xl bg-sky-500/5 border border-sky-500/20">
+                  <Papicon icon="clock" size={14} class="text-sky-400 shrink-0 mt-0.5" />
+                  <div class="flex-1 min-w-0">
+                    <p class="text-2xs text-on-surface-variant">{m.e1_tickets_pending_notice()}</p>
+                    <div class="flex flex-wrap gap-2 mt-2">
+                      <Button size="sm" variant="primary" icon="check" loading={reviewBusy} onclick={approvePendingTicket}>{m.tr_approve()}</Button>
+                      <Button size="sm" variant="danger" icon="x" disabled={reviewBusy} onclick={() => { rejectReason = ''; showRejectModal = true; }}>{m.tr_reject()}</Button>
+                    </div>
+                  </div>
+                </div>
+              {:else if selectedTicketDetail?.status === 'REJECTED'}
+                <div class="mx-4 mb-3 flex items-start gap-2 p-3 rounded-xl bg-error/5 border border-error/20">
+                  <Papicon icon="x-circle" size={14} class="text-error shrink-0 mt-0.5" />
+                  <p class="text-2xs text-on-surface-variant">
+                    {m.e1_tickets_rejected_notice({ name: selectedTicketDetail.reviewedByName || '-' })}
+                    {#if selectedTicketDetail.rejectionReason}<br />{m.e1_tickets_rejected_reason({ reason: selectedTicketDetail.rejectionReason })}{/if}
+                  </p>
+                </div>
               {/if}
             </div>
 
-            <!-- Demande en attente ou refusée : aucun salon n'existe, l'écran
-                 doit dire pourquoi plutôt que rester vide. -->
-            {#if selectedTicketDetail?.status === 'PENDING'}
-              <div class="mt-3 flex items-start gap-2 p-3 rounded-xl bg-sky-500/5 border border-sky-500/20">
-                <Papicon icon="clock" size={14} class="text-sky-400 shrink-0 mt-0.5" />
-                <div class="flex-1 min-w-0">
-                  <p class="text-2xs text-on-surface-variant">{m.e1_tickets_pending_notice()}</p>
-                  <div class="flex flex-wrap gap-2 mt-2">
-                    <Button size="sm" variant="primary" icon="check" loading={reviewBusy} onclick={approvePendingTicket}>{m.tr_approve()}</Button>
-                    <Button size="sm" variant="danger" icon="x" disabled={reviewBusy} onclick={() => { rejectReason = ''; showRejectModal = true; }}>{m.tr_reject()}</Button>
-                  </div>
+            <!-- Messages : le fondu rejoue à chaque changement de ticket. -->
+            <div
+              bind:this={chatScrollContainer}
+              class="flex-1 overflow-y-auto scrollbar-hide {themeStore.mode === 'light' ? 'bg-[#fbfbfb]' : 'bg-[#313338]'}"
+            >
+              {#key selectedTicketId}
+                <div class="tk-fade min-h-full">
+                  {#if loadingDetail && messages.length === 0}
+                    <div class="flex items-center justify-center h-full min-h-40">
+                      <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
+                    </div>
+                  {:else if messages.length === 0}
+                    <div class="flex flex-col items-center justify-center h-full min-h-40 {themeStore.mode === 'light' ? 'text-black/50' : 'text-white/30'}">
+                      <Papicon icon="forum" size={28} class="opacity-50 mb-2" />
+                      <p class="text-xs">{m.e1_tickets_no_message()}</p>
+                    </div>
+                  {:else}
+                    <DiscordScope class="ticket-chat" entities={conversation.entities}>
+                      <MessageList messages={chatMessages} />
+                    </DiscordScope>
+                  {/if}
                 </div>
-              </div>
-            {:else if selectedTicketDetail?.status === 'REJECTED'}
-              <div class="mt-3 flex items-start gap-2 p-3 rounded-xl bg-error/5 border border-error/20">
-                <Papicon icon="x-circle" size={14} class="text-error shrink-0 mt-0.5" />
-                <p class="text-2xs text-on-surface-variant">
-                  {m.e1_tickets_rejected_notice({ name: selectedTicketDetail.reviewedByName || '-' })}
-                  {#if selectedTicketDetail.rejectionReason}<br />{m.e1_tickets_rejected_reason({ reason: selectedTicketDetail.rejectionReason })}{/if}
-                </p>
+              {/key}
+            </div>
+
+            {#if selectedTicketDetail?.status === 'OPEN' || selectedTicketDetail?.status === 'CLAIMED'}
+              <TicketComposer
+                bind:value={chatInput}
+                bind:profileId={replyProfileId}
+                profiles={config.ticketReplyProfiles ?? []}
+                variables={macroVariables}
+                onsend={sendMessage}
+              />
+            {:else if selectedTicketDetail?.status === 'CLOSED' || selectedTicketDetail?.status === 'ARCHIVED'}
+              <div class="flex items-center justify-between gap-3 px-4 py-3 border-t border-outline-variant/40 text-body-sm text-on-surface-variant">
+                <span class="flex items-center gap-2"><Papicon icon="lock" size={14} /> {m.e1_tickets_closed_banner()}</span>
+                {#if selectedTicketDetail.channelId}
+                  <Button size="sm" onclick={reopenTicket}>{m.e1_tickets_btn_reopen()}</Button>
+                {/if}
               </div>
             {/if}
+          {/if}
+        </section>
 
-            <!-- Actions : elles passent à la ligne. En défilement horizontal à barre
-                 masquée, celles qui dépassaient de la colonne disparaissaient. -->
-            <div class="flex flex-wrap items-center gap-2 mt-3">
-              {#if memberCase.canOpen && selectedTicketDetail}
-                <button
-                  onclick={() => openMemberCase(selectedTicketDetail.userId, selectedTicketDetail.username)}
-                  class="btn btn-tonal btn-sm shrink-0"
-                >
-                  <Papicon icon="shield" size={12} /> {m.e1_tickets_btn_case()}
+        <!-- Colonne de droite : le ticket et son auteur, en deux onglets. -->
+        {#if selectedTicketDetail?.userId}
+          <aside class="tk-pane tk-side" aria-label={m.tmp_label()}>
+            <TicketSidePanel
+              ticket={{ ...(selectedInboxRow ?? {}), ...selectedTicketDetail, sla: selectedInboxRow?.sla ?? null }}
+              knownTags={knownTags}
+              statusLabel={getStatusLabel}
+              onchange={patchSelectedTicket}
+              onopencase={(id, name) => openMemberCase(id, name)}
+              onopenticket={pickTicket}
+            >
+              {#snippet back()}
+                <button type="button" onclick={() => (pane = 'conv')} class="tk-back p-2 -ml-2 rounded-lg hover:bg-surface-container transition-colors" aria-label={m.tkt2_back_conv()}>
+                  <Papicon icon="arrow-left" size={18} />
                 </button>
-              {/if}
-
-              {#if selectedTicketDetail?.id && (selectedTicketDetail.status === 'OPEN' || selectedTicketDetail.status === 'CLAIMED' || selectedTicketDetail.status === 'CLOSED')}
-                <TicketWellbeingTransfer ticketId={selectedTicketDetail.id}
-                  ticketOpen={selectedTicketDetail.status !== 'CLOSED'}
-                  ontransferred={() => void loadTicketsAndConfig()} />
-              {/if}
-
-              {#if selectedTicketDetail?.status === 'OPEN' || selectedTicketDetail?.status === 'CLAIMED'}
-                {#if selectedTicketDetail.status === 'OPEN'}
-                  <button onclick={claimTicket}
-                    class="px-3 py-1.5 bg-warning/10 text-on-warning-container border border-warning/20 rounded-lg text-xs font-semibold hover:bg-amber-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
-                  >
-                    <Papicon icon="user-check" size={12} /> {m.e1_tickets_btn_claim()}
-                  </button>
+              {/snippet}
+              {#snippet actions()}
+                {#if selectedTicketDetail?.id && (selectedTicketDetail.status === 'OPEN' || selectedTicketDetail.status === 'CLAIMED' || selectedTicketDetail.status === 'CLOSED')}
+                  <TicketWellbeingTransfer ticketId={selectedTicketDetail.id}
+                    ticketOpen={selectedTicketDetail.status !== 'CLOSED'}
+                    ontransferred={() => void loadTicketsAndConfig()} />
                 {/if}
-                <button onclick={() => showCloseModal = true}
-                  class="px-3 py-1.5 bg-error/10 text-on-error-container border border-error/20 rounded-lg text-xs font-semibold hover:bg-rose-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
-                >
-                  <Papicon icon="x-circle" size={12} /> {m.e1_tickets_btn_close()}
-                </button>
-              {/if}
-
-              {#if selectedTicketDetail?.status === 'CLAIMED' && selectedTicketDetail.claimedById !== authStore.user?.id && (config.ticketAllowOverclaim ?? true) && config.ticketOverclaimPermission !== 'NONE'}
-                <button onclick={claimTicket}
-                  class="px-3 py-1.5 bg-warning/10 text-on-warning-container border border-warning/20 rounded-lg text-xs font-semibold hover:bg-amber-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
-                >
-                  <Papicon icon="user-check" size={12} /> {m.e1_tickets_btn_overclaim()}
-                </button>
-              {/if}
-
-              {#if selectedTicketDetail?.status === 'CLOSED' || selectedTicketDetail?.status === 'ARCHIVED'}
-                {#if selectedTicketDetail.channelId}
-                  <button onclick={reopenTicket}
-                    class="px-3 py-1.5 bg-success/10 text-on-success-container border border-success/20 rounded-lg text-xs font-semibold hover:bg-emerald-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
-                  >
-                    <Papicon icon="refresh" size={12} /> {m.e1_tickets_btn_reopen()}
-                  </button>
-
-                  <!-- Archiver conserve tout : le salon passe en lecture seule
-                       au lieu d'être détruit. C'est l'alternative à Supprimer,
-                       posée juste avant lui pour se présenter d'abord. -->
-                  {#if selectedTicketDetail.status === 'ARCHIVED'}
-                    <button onclick={() => archiveTicket(true)}
-                      class="px-3 py-1.5 bg-sky-500/10 text-sky-400 border border-sky-500/20 rounded-lg text-xs font-semibold hover:bg-sky-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
-                    >
-                      <Papicon icon="upload" size={12} /> {m.e1_tickets_btn_unarchive()}
-                    </button>
-                  {:else}
-                    <button onclick={() => archiveTicket(false)}
-                      class="px-3 py-1.5 bg-slate-500/10 text-on-surface-variant border border-slate-500/20 rounded-lg text-xs font-semibold hover:bg-slate-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
-                    >
-                      <Papicon icon="archive" size={12} /> {m.e1_tickets_btn_archive()}
-                    </button>
-                  {/if}
-
-                  {#if deletionLock}
-                    <button onclick={unlockTicket}
-                      class="px-3 py-1.5 bg-warning/10 text-on-warning-container border border-warning/20 rounded-lg text-xs font-semibold hover:bg-amber-500 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
-                    >
-                      <Papicon icon="unlock" size={12} /> {m.e1_tickets_btn_unlock()}
-                    </button>
-                  {:else}
-                    <button onclick={() => showLockModal = true}
-                      class="px-3 py-1.5 bg-outline-variant/10 text-on-surface-variant border border-outline-variant/20 rounded-lg text-xs font-semibold hover:bg-on-surface-variant hover:text-surface transition-all flex items-center gap-1.5 shrink-0"
-                    >
-                      <Papicon icon="lock" size={12} /> {m.e1_tickets_btn_lock()}
-                    </button>
-                  {/if}
-
-                  <!-- Sous verrou le bouton reste visible mais inerte : le
-                       masquer laisserait croire que la suppression n'existe pas. -->
-                  <button onclick={() => { if (!deletionLock) showDeleteConfirmModal = true; }}
-                    disabled={!!deletionLock}
-                    title={deletionLock ? m.e1_tickets_delete_locked_hint() : undefined}
-                    class="px-3 py-1.5 rounded-lg text-xs font-semibold active:scale-[0.98] transition-all flex items-center gap-1.5 shrink-0 {deletionLock ? 'bg-surface-container text-on-surface-variant/30 border border-outline-variant/10 cursor-not-allowed' : 'bg-rose-600 text-white border border-transparent hover:bg-rose-500'}"
-                  >
-                    <Papicon icon="delete" size={12} /> {m.e1_tickets_btn_delete()}
-                  </button>
+                {#if selectedTicketId}
+                  <DoingListPin module="tickets" sourceId={selectedTicketId} />
                 {/if}
-                {#if selectedTicketDetail?.transcriptId}
+                {#if selectedTicketDetail?.transcriptId && (selectedTicketDetail.status === 'CLOSED' || selectedTicketDetail.status === 'ARCHIVED')}
                   {@const restoreMax = selectedTicketDetail.reopenMax === undefined ? 3 : selectedTicketDetail.reopenMax}
                   {@const restoresLeft = restoreMax === null ? Infinity : restoreMax - (selectedTicketDetail.restoreCount ?? 0)}
-                  <button
-                    onclick={() => { if (restoresLeft > 0) showRestoreModal = true; }}
+                  <Button
+                    size="sm"
+                    icon="refresh-ccw"
                     disabled={restoresLeft <= 0}
-                    title={restoreMax === null ? undefined : restoresLeft <= 0 ? m.e1_tickets_restore_limit_tooltip({ max: restoreMax }) : m.e1_tickets_restore_left_tooltip({ count: restoresLeft })}
-                    class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-all {restoresLeft > 0 ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20 hover:bg-purple-500 hover:text-white cursor-pointer' : 'bg-surface-container text-on-surface-variant/30 border border-outline-variant/10 cursor-not-allowed'}"
-                  >
-                    <Papicon icon="refresh-ccw" size={12} /> {restoreMax === null ? m.e1_tickets_btn_restore_unlimited() : m.e1_tickets_btn_restore({ left: restoresLeft, max: restoreMax })}
-                  </button>
+                    disabledReason={restoreMax === null ? '' : m.e1_tickets_restore_limit_tooltip({ max: restoreMax })}
+                    onclick={() => (showRestoreModal = true)}
+                  >{restoreMax === null ? m.e1_tickets_btn_restore_unlimited() : m.e1_tickets_btn_restore({ left: restoresLeft, max: restoreMax })}</Button>
                 {/if}
-              {/if}
-
-              {#if selectedTicketId}
-                <DoingListPin module="tickets" sourceId={selectedTicketId} />
-              {/if}
-
-              {#if selectedTicketDetail?.transcriptId}
-                <a href="/transcripts/{selectedTicketDetail.transcriptId}" target="_blank"
-                  class="btn btn-tonal btn-sm shrink-0"
-                >
-                  <Papicon icon="external-link" size={12} /> {m.e1_tickets_original_transcript()}
-                </a>
-              {/if}
-            </div>
-
-            {#if deletionLock}
-              <div class="mt-3 flex items-start gap-2 p-3 rounded-lg bg-warning/5 border border-warning/20">
-                <Papicon icon="lock" size={14} class="text-warning mt-0.5 shrink-0" />
-                <div class="text-2xs text-warning/90 leading-relaxed">
-                  <p class="font-semibold">
-                    {m.e1_tickets_lock_banner()}
-                    · {deletionLock.until ? m.e1_tickets_lock_until({ date: new Date(deletionLock.until).toLocaleDateString() }) : m.e1_tickets_lock_permanent()}
-                    {#if deletionLock.byName}· {m.e1_tickets_lock_by({ name: deletionLock.byName })}{/if}
-                  </p>
-                  {#if deletionLock.reason}<p class="mt-0.5 opacity-80">{deletionLock.reason}</p>{/if}
-                </div>
-              </div>
-            {/if}
-
-            {#if detailsOpen && selectedTicketDetail}
-              <div id="ticket-details-panel">
-                <TicketProperties
-                  ticket={{ ...(selectedInboxRow ?? {}), ...selectedTicketDetail, sla: selectedInboxRow?.sla ?? null }}
-                  {knownTags}
-                  onchange={patchSelectedTicket}
-                />
-
-                {#if selectedTicketDetail.channelId && selectedTicketDetail.mode !== 'DM'}
-                  <div class="mt-3 flex gap-2 items-center">
+                {#if selectedTicketDetail?.transcriptId}
+                  <Button size="sm" icon="external-link" href={`/transcripts/${selectedTicketDetail.transcriptId}`} target="_blank">{m.e1_tickets_original_transcript()}</Button>
+                {/if}
+                {#if selectedTicketDetail?.channelId && selectedTicketDetail.mode !== 'DM'}
+                  <div class="flex gap-2 items-center pt-1">
                     <FormInput ariaLabel={m.e1_tickets_rename_ph()} type="text" bind:value={ticketRenameName} placeholder={m.e1_tickets_rename_ph()} className="flex-1" />
-                    <button onclick={renameTicket} disabled={renameAction.state.loading} use:explainDisabled={(!ticketRenameName.trim()) ? m.common_reason_fill_field() : ''}
-                      class="px-3 py-1.5 bg-primary/10 text-primary border border-primary/20 rounded-lg text-xs font-semibold hover:bg-primary hover:text-white transition-all disabled:opacity-50 disabled:pointer-events-none flex items-center gap-1.5 shrink-0"
-                    >
-                      <Papicon icon="edit" size={12} />
-                      {renameAction.state.loading ? '...' : m.e1_tickets_rename_btn()}
-                    </button>
+                    <Button size="sm" icon="edit" loading={renameAction.state.loading} disabled={!ticketRenameName.trim()} disabledReason={m.common_reason_fill_field()} onclick={renameTicket}>{m.e1_tickets_rename_btn()}</Button>
                   </div>
                 {/if}
-              </div>
-            {/if}
-          </div>
-
-          <!-- Chat Messages Container -->
-          <div
-            bind:this={chatScrollContainer}
-            class="flex-1 overflow-y-auto scrollbar-hide {themeStore.mode === 'light' ? 'bg-[#fbfbfb]' : 'bg-[#313338]'}"
-          >
-            {#if loadingDetail && messages.length === 0}
-              <div class="flex items-center justify-center h-full">
-                <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
-              </div>
-            {:else if messages.length === 0}
-              <div class="flex flex-col items-center justify-center h-full {themeStore.mode === 'light' ? 'text-black/50' : 'text-white/30'}">
-                <Papicon icon="forum" size={28} class="opacity-50 mb-2" />
-                <p class="text-xs">{m.e1_tickets_no_message()}</p>
-              </div>
-            {:else}
-              <DiscordScope class="ticket-chat" entities={conversation.entities}>
-                <MessageList messages={chatMessages} />
-              </DiscordScope>
-            {/if}
-          </div>
-
-          <!-- Chat Input Bar -->
-          {#if selectedTicketDetail?.status === 'OPEN' || selectedTicketDetail?.status === 'CLAIMED'}
-            <div class="p-3 lg:p-4 border-t border-outline-variant/10 bg-surface-container/20 flex gap-2 lg:gap-3">
-              {#if config.ticketReplyProfiles?.length}
-                <select
-                  bind:value={replyProfileId}
-                  aria-label={m.tickets_reply_as()}
-                  class="max-w-44 shrink-0 bg-surface-container text-sm px-3 rounded-lg border-2 border-transparent focus:border-primary/50 outline-none"
-                >
-                  <option value="">{m.tickets_reply_as_me()}</option>
-                  {#each config.ticketReplyProfiles as profile (profile.id)}
-                    <option value={profile.id}>{profile.name}</option>
-                  {/each}
-                </select>
-              {/if}
-              <input
-                type="text"
-                bind:value={chatInput}
-                onkeydown={(e) => e.key === 'Enter' && sendMessage()}
-                placeholder={m.e1_tickets_message_ph()}
-                class="flex-1 bg-surface-container rounded-lg px-4 py-3 focus:outline-hidden border-2 border-transparent focus:border-primary/50 text-sm"
-              />
-              <button
-                onclick={sendMessage}
-                use:explainDisabled={(!chatInput.trim()) ? m.common_reason_fill_field() : ''}
-                class="btn btn-primary btn-icon w-11 h-11 shrink-0"
-              >
-                <Papicon icon="send" size={18} />
-              </button>
-            </div>
-          {:else if selectedTicketDetail?.status === 'CLOSED' || selectedTicketDetail?.status === 'ARCHIVED'}
-            <div class="p-3 lg:p-4 border-t border-outline-variant/10 bg-error/10 text-on-error-container flex items-center justify-center text-xs font-medium gap-2">
-              <Papicon icon="lock" size={14} /> {m.e1_tickets_closed_banner()}
-            </div>
-          {/if}
+              {/snippet}
+            </TicketSidePanel>
+          </aside>
         {/if}
       </div>
-
-      <!-- Profil de l'auteur, comme le panneau de profil de Discord. Sur les
-           écrans plus étroits, le même dossier reste accessible par le bouton
-           « Dossier » de l'en-tête. -->
-      {#if selectedTicketDetail?.userId}
-        <aside class="hidden xl:flex flex-col bg-surface-container-low/40 border border-outline-variant/10 rounded-xl overflow-hidden h-full" aria-label={m.tmp_label()}>
-          <TicketMemberPanel
-            userId={selectedTicketDetail.userId}
-            fallbackName={selectedTicketDetail.username}
-            onopencase={(id, name) => openMemberCase(id, name)}
-          />
-        </aside>
-      {:else}
-        <div class="hidden xl:block"></div>
-      {/if}
     </div>
   {:else if activeTab === 'performance'}
     <TicketPerformance />
@@ -1261,8 +1109,119 @@
     min-height: 100%;
     padding: 1rem 0;
   }
+  /* Le dernier message apparaît en montant : l'arrivée d'un nouveau se remarque. */
+  :global(.arcscord-discord-ui.ticket-chat > :last-child) {
+    animation: tk-rise 260ms ease-out both;
+  }
   .scrollbar-hide::-webkit-scrollbar { display: none; }
   .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 
+  /* ── Mise en page : suit la largeur de la zone, pas celle de la fenêtre ── */
+  .tk-shell {
+    container-type: inline-size;
+  }
+  .tk-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    height: calc(100dvh - 13rem);
+    min-height: 36rem;
+  }
+  .tk-pane {
+    display: none;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent);
+    border-radius: 0.75rem;
+    background: color-mix(in srgb, var(--surface-container-low) 60%, transparent);
+  }
 
+  /* Une colonne : liste → conversation → infos, avec un glissement entre les écrans. */
+  .tk-shell[data-pane='list'] .tk-list,
+  .tk-shell[data-pane='conv'] .tk-conv,
+  .tk-shell[data-pane='info'] .tk-side {
+    display: flex;
+  }
+  @container (max-width: 39.999rem) {
+    .tk-shell[data-pane='conv'] .tk-conv,
+    .tk-shell[data-pane='info'] .tk-side {
+      animation: tk-slide 300ms cubic-bezier(0.2, 0.8, 0.3, 1);
+    }
+    .tk-shell[data-pane='list'] .tk-list {
+      animation: tk-slide-back 300ms cubic-bezier(0.2, 0.8, 0.3, 1);
+    }
+  }
+  .tk-back {
+    display: inline-flex;
+  }
+  .tk-shell :global(.tk-infos) {
+    display: inline-flex;
+  }
+
+  /* Deux colonnes : la liste reste là, le panneau de droite devient « Infos ». */
+  @container (min-width: 40rem) {
+    .tk-grid {
+      grid-template-columns: 18.75rem minmax(0, 1fr);
+    }
+    .tk-shell .tk-list {
+      display: flex;
+    }
+    .tk-shell .tk-conv {
+      display: flex;
+    }
+    .tk-shell[data-pane='info'] .tk-conv {
+      display: none;
+    }
+    .tk-shell .tk-side {
+      display: none;
+    }
+    .tk-shell[data-pane='info'] .tk-side {
+      display: flex;
+    }
+    .tk-shell .tk-back {
+      display: none;
+    }
+    .tk-shell .tk-side .tk-back {
+      display: inline-flex;
+    }
+  }
+  /* Trois colonnes. */
+  @container (min-width: 66.25rem) {
+    .tk-grid {
+      grid-template-columns: 18.75rem minmax(0, 1fr) 20rem;
+    }
+    .tk-shell .tk-conv,
+    .tk-shell[data-pane='info'] .tk-conv {
+      display: flex;
+    }
+    .tk-shell .tk-side {
+      display: flex;
+    }
+    .tk-shell :global(.tk-infos),
+    .tk-shell .tk-side .tk-back {
+      display: none;
+    }
+  }
+
+  .tk-fade {
+    animation: tk-rise 260ms ease-out both;
+  }
+  @keyframes tk-rise {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+  @keyframes tk-slide {
+    from { opacity: 0; transform: translateX(28px); }
+  }
+  @keyframes tk-slide-back {
+    from { opacity: 0; transform: translateX(-28px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tk-fade,
+    :global(.arcscord-discord-ui.ticket-chat > :last-child),
+    .tk-pane {
+      animation: none !important;
+    }
+  }
 </style>

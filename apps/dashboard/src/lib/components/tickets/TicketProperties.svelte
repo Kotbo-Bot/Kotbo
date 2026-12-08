@@ -1,7 +1,7 @@
 <!--
-  Propriétés du ticket ouvert : priorité, personne en charge, étiquettes et
-  échéances de service. La colonne de droite d'un ticket Zendesk, posée ici en
-  bandeau au-dessus de la conversation.
+  Propriétés du ticket ouvert : personne en charge, priorité, étiquettes,
+  ancienneté et échéances de service, en lignes dans l'onglet « Ticket » du
+  panneau de droite.
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
@@ -31,6 +31,7 @@
       claimedById: string | null;
       claimedByName: string | null;
       sla?: TicketSla | null;
+      createdAt?: string;
     };
     /** Étiquettes déjà utilisées sur le serveur, proposées à la saisie. */
     knownTags?: string[];
@@ -138,20 +139,15 @@
     { value: 'URGENT', label: () => m.th_priority_urgent() },
   ];
 
-  const tagListId = `ticket-tags-${Math.random().toString(36).slice(2)}`;
+  const uid = Math.random().toString(36).slice(2);
+  const tagListId = `ticket-tags-${uid}`;
+  const ids = { assignee: `ticket-assignee-${uid}`, priority: `ticket-priority-${uid}` };
 </script>
 
-<div class="tp-grid" aria-busy={saving}>
-  <label class="tp-field">
-    <span>{m.th_priority()}</span>
-    <select class="input tp-select" value={ticket.priority ?? 'NORMAL'} onchange={(event) => setPriority(event.currentTarget.value as TicketPriority)}>
-      {#each PRIORITIES as option (option.value)}<option value={option.value}>{option.label()}</option>{/each}
-    </select>
-  </label>
-
-  <label class="tp-field">
-    <span>{m.th_assignee()}</span>
-    <select class="input tp-select" value={ticket.claimedById ?? ''} disabled={!active} onchange={(event) => setAssignee(event.currentTarget.value)}>
+<div class="tp-list" aria-busy={saving}>
+  <div class="tp-row">
+    <label for={ids.assignee} class="tp-label">{m.th_assignee()}</label>
+    <select id={ids.assignee} class="input tp-select" value={ticket.claimedById ?? ''} disabled={!active} onchange={(event) => setAssignee(event.currentTarget.value)}>
       <option value="">{m.th_nobody()}</option>
       {#if ticket.claimedById && !agents.some((agent) => agent.id === ticket.claimedById)}
         <option value={ticket.claimedById}>{ticket.claimedByName ?? ticket.claimedById}</option>
@@ -160,10 +156,17 @@
         <option value={agent.id}>{agent.name}{agent.openTickets ? ` · ${m.th_agent_load({ count: agent.openTickets })}` : ''}</option>
       {/each}
     </select>
-  </label>
+  </div>
 
-  <div class="tp-field tp-field--wide">
-    <span>{m.th_tags()}</span>
+  <div class="tp-row">
+    <label for={ids.priority} class="tp-label">{m.th_priority()}</label>
+    <select id={ids.priority} class="input tp-select" value={ticket.priority ?? 'NORMAL'} onchange={(event) => setPriority(event.currentTarget.value as TicketPriority)}>
+      {#each PRIORITIES as option (option.value)}<option value={option.value}>{option.label()}</option>{/each}
+    </select>
+  </div>
+
+  <div class="tp-row tp-row--top">
+    <span class="tp-label tp-label--top">{m.th_tags()}</span>
     <div class="tp-tags">
       {#each tags as tag (tag)}
         <span class="tp-tag">#{tag}<button type="button" aria-label={m.th_remove_tag({ tag })} onclick={() => saveTags(tags.filter((t) => t !== tag))}><Papicon icon="x" size={10} /></button></span>
@@ -171,7 +174,7 @@
       <input aria-label={m.th_add_tag()}
         class="tp-tag-input"
         list={tagListId}
-        placeholder={tags.length ? '' : m.th_add_tag()}
+        placeholder={m.th_add_tag()}
         bind:value={tagInput}
         onkeydown={onTagKey}
         onblur={addTag}
@@ -181,65 +184,66 @@
     </div>
   </div>
 
-  {#if ticket.sla?.firstResponse || ticket.sla?.resolution}
-    <div class="tp-field">
-      <span>{m.th_sla()}</span>
-      <div class="flex flex-col text-2xs leading-snug">
-        {#if ticket.sla.firstResponse}
-          {@const d = describe(ticket.sla.firstResponse)}
-          <span>{m.th_sla_first()} <strong class="font-medium {d.tone}">{d.text}</strong></span>
-        {/if}
-        {#if ticket.sla.resolution}
-          {@const d = describe(ticket.sla.resolution)}
-          <span>{m.th_sla_resolution()} <strong class="font-medium {d.tone}">{d.text}</strong></span>
-        {/if}
-      </div>
+  {#if ticket.createdAt}
+    <div class="tp-row">
+      <span class="tp-label">{m.tkt2_opened()}</span>
+      <span class="text-body-sm text-on-surface tabular-nums" title={new Date(ticket.createdAt).toLocaleString()}>{m.tkt2_ago({ time: span(now - new Date(ticket.createdAt).getTime()) })}</span>
     </div>
+  {/if}
+
+  {#if ticket.sla?.firstResponse}
+    {@const d = describe(ticket.sla.firstResponse)}
+    <div class="tp-row"><span class="tp-label">{m.th_sla_first()}</span><strong class="text-body-sm font-semibold {d.tone}">{d.text}</strong></div>
+  {/if}
+  {#if ticket.sla?.resolution}
+    {@const d = describe(ticket.sla.resolution)}
+    <div class="tp-row"><span class="tp-label">{m.th_sla_resolution()}</span><strong class="text-body-sm font-semibold {d.tone}">{d.text}</strong></div>
   {/if}
 </div>
 
 <style>
-  .tp-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-    gap: 0.6rem 0.9rem;
-    margin-top: 0.75rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent);
-  }
-  .tp-field {
+  .tp-row {
     display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 3.25rem;
+    padding: 0.5rem 1.125rem;
   }
-  .tp-field > span {
-    font-size: 0.6875rem;
-    color: var(--on-surface-variant);
+  .tp-row + .tp-row {
+    border-top: 1px solid color-mix(in srgb, var(--outline-variant) 70%, transparent);
   }
-  .tp-field--wide {
-    grid-column: span 2;
+  .tp-row--top {
+    align-items: flex-start;
+  }
+  .tp-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--on-surface);
+    white-space: nowrap;
+  }
+  .tp-label--top {
+    padding-top: 0.5rem;
   }
   .tp-select {
+    width: 9.5rem;
     padding: 0.35rem 0.55rem;
     font-size: 0.8125rem;
   }
   .tp-tags {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 0.3rem;
-    min-height: 2rem;
-    padding: 0.2rem 0.4rem;
-    border: 1px solid var(--outline-variant);
-    border-radius: 0.5rem;
-    background: var(--surface-container-lowest);
+    min-width: 0;
+    flex: 1;
   }
   .tp-tag {
     display: inline-flex;
     align-items: center;
     gap: 0.2rem;
-    padding: 0.05rem 0.35rem 0.05rem 0.45rem;
+    padding: 0.1rem 0.35rem 0.1rem 0.5rem;
     border-radius: 999px;
     background: var(--surface-container);
     color: var(--on-surface);
@@ -250,17 +254,16 @@
     color: var(--on-surface-variant);
   }
   .tp-tag-input {
-    flex: 1;
-    min-width: 5rem;
-    border: none;
+    width: 5.5rem;
+    padding: 0.15rem 0.5rem;
+    border: 1px dashed var(--outline-variant);
+    border-radius: 999px;
     outline: none;
     background: transparent;
     color: var(--on-surface);
-    font-size: 0.75rem;
+    font-size: 0.6875rem;
   }
-  @media (max-width: 640px) {
-    .tp-field--wide {
-      grid-column: auto;
-    }
+  .tp-tag-input:focus {
+    border-color: var(--primary);
   }
 </style>

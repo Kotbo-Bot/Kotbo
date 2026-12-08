@@ -1,18 +1,18 @@
 <!--
   Boîte de réception du support.
 
-  Une vue par file de travail (comme dans Zendesk ou Front) avec son
-  compteur, une recherche, l'ordre de traitement, et pour chaque ticket ce
-  qui décide de son urgence : priorité, échéance de service, et à qui revient
-  la parole. `j` / `k` parcourent la liste au clavier.
+  Un seul sélecteur de vue (menu groupé File / À surveiller / Archives, feuille
+  du bas sur téléphone), une recherche (`/` pour y aller, Échap pour l'effacer),
+  puis des lignes légères à hauteur fixe : avatar et point de statut, nom,
+  sujet, ancienneté. `j` / `k` parcourent la liste au clavier.
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
-  import { FilterPills, type FilterOption } from '../ui';
+  import BottomSheet from '../mobile/BottomSheet.svelte';
   import { m } from '../../i18n';
+  import { isPhone } from '../../stores/media.svelte';
   import type { InboxTicket, InboxView } from '../../api';
-  import { EMOTION_COLORS, emotionLabel } from '../aegis/aegisFormat';
 
   const {
     tickets,
@@ -24,7 +24,6 @@
     hasMore = false,
     selectedId = null,
     slaConfigured = false,
-    statusLabel,
     onview,
     onsearch,
     onsort,
@@ -40,7 +39,6 @@
     hasMore?: boolean;
     selectedId?: string | null;
     slaConfigured?: boolean;
-    statusLabel: (status: string) => string;
     onview: (view: InboxView) => void;
     onsearch: (query: string) => void;
     onsort: (sort: 'newest' | 'oldest') => void;
@@ -48,24 +46,73 @@
     onloadmore: () => void;
   } = $props();
 
-  const viewOptions: FilterOption<InboxView>[] = $derived([
-    { value: 'open', label: m.th_view_open(), count: counts.open },
-    { value: 'unassigned', label: m.th_view_unassigned(), count: counts.unassigned },
-    { value: 'mine', label: m.th_view_mine(), count: counts.mine },
-    { value: 'waiting_staff', label: m.th_view_waiting(), count: counts.waiting_staff },
-    ...(slaConfigured ? [{ value: 'breached' as const, label: m.th_view_breached(), count: counts.breached }] : []),
-    ...((counts.pending ?? 0) > 0 || view === 'pending' ? [{ value: 'pending' as const, label: m.th_view_pending(), count: counts.pending }] : []),
-    { value: 'closed', label: m.th_view_closed() },
-    { value: 'all', label: m.th_view_all() },
-  ]);
+  type ViewEntry = { value: InboxView; label: string; count?: number };
+  type ViewGroup = { title: string; entries: ViewEntry[] };
+
+  const entry = (value: InboxView, label: string, count?: number): ViewEntry => ({ value, label, count });
+
+  const groups: ViewGroup[] = $derived(
+    [
+      {
+        title: m.tkt2_group_queue(),
+        entries: [
+          entry('open', m.th_view_open(), counts.open),
+          entry('unassigned', m.th_view_unassigned(), counts.unassigned),
+          entry('mine', m.th_view_mine(), counts.mine),
+          entry('waiting_staff', m.th_view_waiting(), counts.waiting_staff),
+        ],
+      },
+      {
+        title: m.tkt2_group_watch(),
+        entries: [
+          ...(slaConfigured ? [entry('breached', m.th_view_breached(), counts.breached)] : []),
+          ...((counts.pending ?? 0) > 0 || view === 'pending' ? [entry('pending', m.th_view_pending(), counts.pending)] : []),
+        ],
+      },
+      {
+        title: m.tkt2_group_archive(),
+        entries: [entry('closed', m.th_view_closed()), entry('all', m.th_view_all())],
+      },
+    ].filter((group) => group.entries.length > 0),
+  );
+
+  const current = $derived(groups.flatMap((group) => group.entries).find((entry) => entry.value === view));
+
+  // ── Sélecteur de vue ───────────────────────────────────
+  let menuOpen = $state(false);
+  let menuRoot = $state<HTMLDivElement | null>(null);
+
+  function pickView(next: InboxView) {
+    menuOpen = false;
+    if (next !== view) onview(next);
+  }
+
+  function onWindowPointer(event: PointerEvent) {
+    if (menuOpen && menuRoot && !menuRoot.contains(event.target as Node)) menuOpen = false;
+  }
 
   // ── Recherche, en différé ──────────────────────────────
   let query = $state('');
+  let searchInput = $state<HTMLInputElement | null>(null);
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   function updateQuery(value: string) {
     query = value;
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => onsearch(query.trim()), 300);
+  }
+  function clearQuery() {
+    if (searchTimer) clearTimeout(searchTimer);
+    query = '';
+    onsearch('');
+  }
+  function onSearchKey(event: KeyboardEvent) {
+    if (event.key === 'Escape' && query) {
+      event.preventDefault();
+      clearQuery();
+    } else if (event.key === 'Enter' && tickets[0]) {
+      event.preventDefault();
+      onselect(tickets[0].id);
+    }
   }
 
   // ── Horloge des échéances ──────────────────────────────
@@ -81,11 +128,16 @@
     window.removeEventListener('keydown', onKeydown);
   });
 
-  /** `j` / `k` (et les flèches avec Alt) parcourent la liste, hors saisie. */
+  /** `/` ouvre la recherche ; `j` / `k` (et Alt + flèches) parcourent la liste, hors saisie. */
   function onKeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement | null;
     if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
     if (event.ctrlKey || event.metaKey) return;
+    if (event.key === '/') {
+      event.preventDefault();
+      searchInput?.focus();
+      return;
+    }
     const down = event.key === 'j' || (event.altKey && event.key === 'ArrowDown');
     const up = event.key === 'k' || (event.altKey && event.key === 'ArrowUp');
     if (!down && !up) return;
@@ -107,119 +159,132 @@
     return m.th_days({ count: Math.round(hours / 24) });
   }
 
-  function remaining(iso: string): string {
-    const minutes = Math.round((new Date(iso).getTime() - now) / 60_000);
-    if (minutes < 60) return m.th_min({ count: Math.max(1, minutes) });
-    return m.th_hours({ count: Math.round(minutes / 60) });
-  }
-
-  /** Pastille de service : l'échéance la plus proche qui n'est pas tenue. */
-  function slaBadge(ticket: InboxTicket): { label: string; tone: string } | null {
-    const clocks = [ticket.sla.firstResponse, ticket.sla.resolution].filter((clock) => clock && !clock.completedAt);
-    const breached = clocks.find((clock) => clock!.status === 'breached');
-    if (breached) return { label: m.th_sla_breached({ time: ago(breached.dueAt) }), tone: 'bg-error/10 text-on-error-container' };
-    const atRisk = clocks.find((clock) => clock!.status === 'at_risk');
-    if (atRisk) return { label: m.th_sla_due({ time: remaining(atRisk.dueAt) }), tone: 'bg-warning/10 text-on-warning-container' };
-    return null;
-  }
-
-  const PRIORITY_BAR: Record<string, string> = {
-    URGENT: 'bg-error',
-    HIGH: 'bg-warning',
-    NORMAL: 'bg-transparent',
-    LOW: 'bg-transparent',
+  /** Point de statut : la couleur dit où en est le ticket sans pill supplémentaire. */
+  const STATUS_DOT: Record<string, string> = {
+    OPEN: 'bg-success',
+    CLAIMED: 'bg-warning',
+    PENDING: 'bg-sky-400',
+    QUEUED: 'bg-sky-400',
+    CLOSED: 'bg-error',
+    REJECTED: 'bg-error',
+    ORPHANED: 'bg-orange-400',
+    ARCHIVED: 'bg-on-surface-variant',
   };
+
+  const isBreached = (ticket: InboxTicket) => ticket.sla.worst === 'breached';
+  const subject = (ticket: InboxTicket) => [ticket.ticketTypeLabel, ticket.reason].filter(Boolean).join(' · ');
 </script>
 
+<svelte:window onpointerdown={onWindowPointer} />
+
 <div class="flex flex-col h-full min-h-0">
-  <div class="space-y-3 mb-3">
+  <div class="p-3 pb-2 relative" bind:this={menuRoot}>
+    <button
+      type="button"
+      class="inbox-view"
+      aria-haspopup="listbox"
+      aria-expanded={menuOpen}
+      aria-label={m.th_views()}
+      onclick={() => (menuOpen = !menuOpen)}
+    >
+      <span class="flex items-center gap-2 min-w-0">
+        <span class="truncate text-body-sm font-semibold text-on-surface">{current?.label ?? m.th_views()}</span>
+        {#if current?.count !== undefined}<span class="text-body-sm tabular-nums text-on-surface-variant">{current.count}</span>{/if}
+      </span>
+      <Papicon icon="chevron-down" size={14} class="shrink-0 text-on-surface-variant transition-transform duration-150 {menuOpen ? 'rotate-180' : ''}" />
+    </button>
+
+    {#if menuOpen && !$isPhone}
+      <div class="inbox-menu" role="listbox" aria-label={m.th_views()}>
+        {#each groups as group (group.title)}
+          <p class="px-3.5 pt-2.5 pb-1 text-2xs font-semibold text-on-surface-variant">{group.title}</p>
+          {#each group.entries as entry (entry.value)}
+            <button type="button" role="option" aria-selected={entry.value === view} class="inbox-menu__item" onclick={() => pickView(entry.value)}>
+              <span class={entry.value === view ? 'font-semibold' : ''}>{entry.label}</span>
+              <span class="flex items-center gap-2.5 text-on-surface-variant">
+                {#if entry.count !== undefined}<span class="tabular-nums text-body-sm">{entry.count}</span>{/if}
+                {#if entry.value === view}<Papicon icon="check" size={14} class="text-primary" />{/if}
+              </span>
+            </button>
+          {/each}
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  <div class="px-3 pb-2">
     <label class="relative block">
       <span class="sr-only">{m.th_search()}</span>
       <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-surface-variant"><Papicon icon="search" size={14} /></span>
       <input
+        bind:this={searchInput}
         type="search"
         class="input w-full inbox-search"
         placeholder={m.th_search_placeholder()}
+        aria-keyshortcuts="/"
         value={query}
         oninput={(event) => updateQuery(event.currentTarget.value)}
+        onkeydown={onSearchKey}
       />
+      {#if query}
+        <span class="absolute inset-y-0 right-2 flex items-center gap-1.5">
+          <kbd class="kbd-key hidden lg:inline-flex">{m.tkt2_esc()}</kbd>
+          <button type="button" class="inbox-clear" aria-label={m.tkt2_clear_search()} onclick={clearQuery}><Papicon icon="x" size={12} /></button>
+        </span>
+      {:else}
+        <kbd class="kbd-key absolute right-3 top-1/2 -translate-y-1/2 hidden lg:inline-flex pointer-events-none" aria-hidden="true">/</kbd>
+      {/if}
     </label>
-    <FilterPills label={m.th_views()} options={viewOptions} value={view} onchange={onview} />
-    <div class="flex items-center justify-between text-2xs text-on-surface-variant">
-      <span>{m.th_shortcuts()}</span>
-      <button type="button" class="flex items-center gap-1 hover:text-on-surface" onclick={() => onsort(sort === 'oldest' ? 'newest' : 'oldest')}>
-        <Papicon icon={sort === 'oldest' ? 'arrow-up' : 'arrow-down'} size={12} />
-        {sort === 'oldest' ? m.th_sort_oldest() : m.th_sort_newest()}
-      </button>
-    </div>
   </div>
 
-  <div class="flex-1 overflow-y-auto -mx-1 px-1 space-y-1.5" role="listbox" aria-label={m.th_views()}>
+  <div class="px-3.5 pb-2 flex items-center justify-between text-2xs text-on-surface-variant">
+    <span class="tabular-nums">{m.tkt2_count({ count: tickets.length })}</span>
+    <button type="button" class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 -mr-1.5 hover:bg-surface-container hover:text-on-surface transition-colors" onclick={() => onsort(sort === 'oldest' ? 'newest' : 'oldest')}>
+      {m.tkt2_sort({ mode: sort === 'oldest' ? m.tkt2_sort_oldest() : m.tkt2_sort_newest() })}
+      <Papicon icon="chevron-down" size={11} />
+    </button>
+  </div>
+
+  <div class="flex-1 overflow-y-auto border-t border-outline-variant/40" role="listbox" aria-label={m.th_views()}>
     {#if loading && tickets.length === 0}
       {#each Array(6) as _}
-        <div class="h-[4.5rem] rounded-lg bg-surface-container/40 animate-pulse"></div>
+        <div class="inbox-row"><span class="w-9 h-9 rounded-full bg-surface-container animate-pulse"></span><span class="flex-1 space-y-2"><span class="block h-3 w-2/5 rounded-full bg-surface-container animate-pulse"></span><span class="block h-2.5 w-4/5 rounded-full bg-surface-container animate-pulse"></span></span></div>
       {/each}
     {:else if tickets.length === 0}
-      <div class="flex flex-col items-center justify-center py-14 text-center text-on-surface-variant">
-        <Papicon icon="inbox" size={26} />
-        <p class="mt-2 text-body-sm font-medium text-on-surface">{view === 'open' || view === 'mine' || view === 'unassigned' || view === 'waiting_staff' || view === 'breached' ? m.th_empty_done() : m.th_empty()}</p>
-        <p class="text-2xs mt-0.5">{m.th_empty_desc()}</p>
+      <div class="flex flex-col items-start gap-1 px-4 py-8 text-on-surface-variant">
+        <p class="text-body-sm font-medium text-on-surface">{view === 'open' || view === 'mine' || view === 'unassigned' || view === 'waiting_staff' || view === 'breached' ? m.th_empty_done() : m.th_empty()}</p>
+        <p class="text-2xs">{m.th_empty_desc()}</p>
       </div>
     {:else}
-      {#each tickets as ticket (ticket.id)}
-        {@const badge = slaBadge(ticket)}
+      {#each tickets as ticket, index (ticket.id)}
         <button
           type="button"
           id={`inbox-row-${ticket.id}`}
           role="option"
           aria-selected={selectedId === ticket.id}
-          class="inbox-row {selectedId === ticket.id ? 'inbox-row--active' : ''}"
+          class="inbox-row inbox-row--in {selectedId === ticket.id ? 'inbox-row--active' : ''}"
+          style="--i: {Math.min(index, 8)};"
           onclick={() => onselect(ticket.id)}
         >
-          <span class="inbox-row__priority {PRIORITY_BAR[ticket.priority] ?? 'bg-transparent'}" aria-hidden="true"></span>
-          {#if ticket.userAvatar}
-            <img src={ticket.userAvatar} alt="" class="w-8 h-8 rounded-lg object-cover shrink-0" />
-          {:else}
-            <span class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-body-sm font-semibold text-on-surface-variant shrink-0">{ticket.username?.charAt(0).toUpperCase() || '?'}</span>
-          {/if}
+          <span class="relative shrink-0">
+            {#if ticket.userAvatar}
+              <img src={ticket.userAvatar} alt="" class="w-9 h-9 rounded-full object-cover" />
+            {:else}
+              <span class="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-body-sm font-semibold text-on-surface-variant">{ticket.username?.charAt(0).toUpperCase() || '?'}</span>
+            {/if}
+            <span class="inbox-dot {STATUS_DOT[ticket.status] ?? 'bg-on-surface-variant'}" title={m.tkt2_status_dot()}></span>
+          </span>
           <span class="min-w-0 flex-1">
             <span class="flex items-baseline justify-between gap-2">
-              <span class="text-body-sm font-semibold text-on-surface truncate">
-                {#if ticket.waitingOn === 'staff'}<span class="inbox-dot" title={m.th_waiting_staff()}></span>{/if}
-                @{ticket.username}
-              </span>
-              <span class="text-2xs text-on-surface-variant shrink-0 tabular-nums" title={new Date(ticket.createdAt).toLocaleString()}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
+              <span class="text-body-sm font-semibold text-on-surface truncate">@{ticket.username}</span>
+              <span class="text-2xs shrink-0 tabular-nums {isBreached(ticket) ? 'text-error font-semibold' : 'text-on-surface-variant'}" title={new Date(ticket.createdAt).toLocaleString()}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
             </span>
-            <span class="block text-2xs text-on-surface-variant truncate mt-0.5">
-              {#if ticket.ticketTypeLabel}<span class="text-on-surface">{ticket.ticketTypeLabel}</span> · {/if}{ticket.reason}
-            </span>
-            <span class="flex flex-wrap items-center gap-1 mt-1.5">
-              {#if ticket.status !== 'OPEN' && ticket.status !== 'CLAIMED'}
-                <span class="inbox-chip bg-surface-container text-on-surface-variant">{statusLabel(ticket.status)}</span>
-              {/if}
-              {#if ticket.priority === 'URGENT' || ticket.priority === 'HIGH'}
-                <span class="inbox-chip {ticket.priority === 'URGENT' ? 'bg-error/10 text-error' : 'bg-warning/10 text-warning'}">{ticket.priority === 'URGENT' ? m.th_priority_urgent() : m.th_priority_high()}</span>
-              {/if}
-              {#if badge}<span class="inbox-chip {badge.tone}">{badge.label}</span>{/if}
-              {#if ticket.moodLabel === 'anger' || ticket.moodLabel === 'sad' || ticket.moodLabel === 'fear'}
-                <span class="inbox-chip bg-surface-container text-on-surface-variant" title={m.aegis_ticket_mood({ mood: emotionLabel(ticket.moodLabel) })}>
-                  <span class="inbox-mood" style="background: {EMOTION_COLORS[ticket.moodLabel]};" aria-hidden="true"></span>{emotionLabel(ticket.moodLabel)}
-                </span>
-              {/if}
-              {#if ticket.waitingOn === 'member'}<span class="inbox-chip bg-surface-container text-on-surface-variant">{m.th_waiting_member()}</span>{/if}
-              {#each ticket.tags.slice(0, 3) as tag (tag)}<span class="inbox-chip bg-surface-container text-on-surface-variant">#{tag}</span>{/each}
-              {#if ticket.claimedByName}
-                <span class="ml-auto flex items-center gap-1 text-2xs text-on-surface-variant" title={m.th_assigned_to({ name: ticket.claimedByName })}>
-                  {#if ticket.claimedByAvatar}<img src={ticket.claimedByAvatar} alt="" class="w-4 h-4 rounded-full" />{:else}<Papicon icon="user" size={11} />{/if}
-                  <span class="truncate max-w-[6rem]">{ticket.claimedByName}</span>
-                </span>
-              {/if}
-            </span>
+            <span class="block text-body-sm text-on-surface-variant truncate">{subject(ticket)}</span>
           </span>
         </button>
       {/each}
       {#if hasMore}
-        <button type="button" class="w-full mt-1 py-2 rounded-lg text-xs text-on-surface-variant hover:bg-surface-container disabled:opacity-50" disabled={loadingMore} onclick={onloadmore}>
+        <button type="button" class="w-full py-3 text-xs text-on-surface-variant hover:bg-surface-container disabled:opacity-50" disabled={loadingMore} onclick={onloadmore}>
           {loadingMore ? m.e1_tickets_loading_more() : m.e1_tickets_load_more()}
         </button>
       {/if}
@@ -227,62 +292,144 @@
   </div>
 </div>
 
+{#if $isPhone}
+  <BottomSheet open={menuOpen} title={m.th_views()} start="half" onclose={() => (menuOpen = false)}>
+    {#each groups as group (group.title)}
+      <p class="px-5 pt-3 pb-1 text-2xs font-semibold text-on-surface-variant">{group.title}</p>
+      {#each group.entries as entry (entry.value)}
+        <button type="button" class="inbox-sheet-item" aria-pressed={entry.value === view} onclick={() => pickView(entry.value)}>
+          <span class={entry.value === view ? 'font-semibold' : ''}>{entry.label}</span>
+          <span class="flex items-center gap-2.5 text-on-surface-variant">
+            {#if entry.count !== undefined}<span class="tabular-nums text-body-sm">{entry.count}</span>{/if}
+            {#if entry.value === view}<Papicon icon="check" size={16} class="text-primary" />{/if}
+          </span>
+        </button>
+      {/each}
+    {/each}
+  </BottomSheet>
+{/if}
+
 <style>
   /* `.input` fixe son propre retrait gauche : sans cette règle, plus précise,
      le texte passait sous la loupe. */
   .inbox-search {
     padding-left: 2.25rem;
+    padding-right: 4.25rem;
   }
+  .inbox-view {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    height: 2.625rem;
+    padding: 0 0.875rem;
+    border: 1px solid var(--outline-variant);
+    border-radius: 999px;
+    background: var(--surface-container-low);
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .inbox-view:hover {
+    background: var(--surface-container);
+    border-color: var(--outline);
+  }
+  .inbox-menu {
+    position: absolute;
+    z-index: 20;
+    inset-inline: 0.75rem;
+    top: 3.5rem;
+    padding: 0.375rem 0 0.5rem;
+    border: 1px solid var(--outline-variant);
+    border-radius: 1rem;
+    background: var(--surface-container-lowest);
+    box-shadow: var(--glass-quiet-shadow);
+    animation: inbox-pop 140ms ease-out;
+  }
+  .inbox-menu__item,
+  .inbox-sheet-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.375rem 0.875rem;
+    text-align: left;
+    font-size: 0.875rem;
+    color: var(--on-surface);
+    transition: background-color 120ms ease;
+  }
+  .inbox-sheet-item {
+    min-height: 3.25rem;
+    padding-inline: 1.25rem;
+    font-size: 1rem;
+  }
+  .inbox-menu__item:hover,
+  .inbox-sheet-item:hover {
+    background: var(--surface-container);
+  }
+  .inbox-clear {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background: var(--surface-container);
+    color: var(--on-surface-variant);
+  }
+  .inbox-clear:hover {
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+  }
+  /* Hauteur fixe : choisir un ticket ne fait jamais bouger la liste. */
   .inbox-row {
     position: relative;
     display: flex;
-    align-items: flex-start;
-    gap: 0.65rem;
+    align-items: center;
+    gap: 0.75rem;
     width: 100%;
-    padding: 0.65rem 0.75rem 0.65rem 0.9rem;
-    border: 1px solid transparent;
-    border-radius: 0.625rem;
+    height: 4rem;
+    flex-shrink: 0;
+    padding: 0 0.875rem;
     text-align: left;
-    transition: background-color 120ms ease, border-color 120ms ease;
+    transition: background-color 120ms ease;
+  }
+  .inbox-row + .inbox-row::before {
+    content: '';
+    position: absolute;
+    inset: 0 0.875rem auto;
+    height: 1px;
+    background: color-mix(in srgb, var(--outline-variant) 70%, transparent);
   }
   .inbox-row:hover {
-    background: var(--surface-container-low);
+    background: var(--surface-container);
   }
   .inbox-row--active {
-    border-color: color-mix(in srgb, var(--primary) 45%, transparent);
-    background: color-mix(in srgb, var(--primary) 7%, transparent);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
   }
-  .inbox-mood {
-    display: inline-block;
-    width: 0.4375rem;
-    height: 0.4375rem;
-    margin-right: 0.25rem;
-    border-radius: 999px;
-  }
-
-  .inbox-row__priority {
-    position: absolute;
-    left: 0.3rem;
-    top: 0.7rem;
-    bottom: 0.7rem;
-    width: 3px;
-    border-radius: 999px;
-  }
-  .inbox-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.05rem 0.45rem;
-    border-radius: 999px;
-    font-size: 0.6875rem;
-    line-height: 1.4;
+  .inbox-row--in {
+    animation: inbox-in 300ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 28ms);
   }
   .inbox-dot {
-    display: inline-block;
-    width: 0.45rem;
-    height: 0.45rem;
-    margin-right: 0.3rem;
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 0.75rem;
+    height: 0.75rem;
     border-radius: 999px;
-    background: var(--primary);
-    vertical-align: middle;
+    border: 2px solid var(--surface-container-low);
+  }
+  @keyframes inbox-in {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+  @keyframes inbox-pop {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .inbox-row--in,
+    .inbox-menu {
+      animation: none;
+    }
   }
 </style>
