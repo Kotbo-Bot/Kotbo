@@ -127,10 +127,19 @@
     }
   }
 
+  /**
+   * Plafond de toute la loterie, `null` sans limite. Une API pas encore à jour (bot déployé
+   * après le dashboard) n'envoie pas le champ : absent vaut alors sans limite.
+   */
+  function maxTotal(lottery: Lottery): number | null {
+    return lottery.maxTickets ?? null;
+  }
+
   /** Tickets en jeu, rapportés au plafond de la loterie s'il y en a un. */
   function poolLabel(lottery: Lottery): string {
     const count = formatNumber(lottery.ticketCount);
-    return lottery.maxTickets === null ? count : m.lot_pool_of_max({ count, max: formatNumber(lottery.maxTickets) });
+    const max = maxTotal(lottery);
+    return max === null ? count : m.lot_pool_of_max({ count, max: formatNumber(max) });
   }
 
   function roleNames(roleIds: string[]): string {
@@ -382,8 +391,8 @@
           </span>
           <span class="flex items-center gap-1"><Papicon icon="Hash" size={13} /> {channelName(lottery.channelId)}</span>
           <span class="flex items-center gap-1"><Papicon icon="User" size={13} /> {m.lot_limit_value({ count: formatNumber(lottery.maxTicketsPerMember) })}</span>
-          {#if lottery.maxTickets !== null}
-            <span class="flex items-center gap-1"><Papicon icon="Ticket" size={13} /> {m.lot_max_total_value({ count: formatNumber(lottery.maxTickets) })}</span>
+          {#if maxTotal(lottery) !== null}
+            <span class="flex items-center gap-1"><Papicon icon="Ticket" size={13} /> {m.lot_max_total_value({ count: formatNumber(lottery.maxTickets ?? 0) })}</span>
           {/if}
           {#if lottery.requestChannelId}
             <span class="flex items-center gap-1"><Papicon icon="Send" size={13} /> {m.lot_requests_in({ channel: channelName(lottery.requestChannelId) })}</span>
