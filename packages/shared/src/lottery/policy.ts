@@ -15,6 +15,10 @@ export const LOTTERY_DESCRIPTION_MAX = 1000;
 export const LOTTERY_OFFERS_MAX = 5;
 export const LOTTERY_PRIZES_MAX = 10;
 export const LOTTERY_PRIZE_LABEL_MAX = 100;
+/** Billet d'entrée libre (« 5 diamants Minecraft ») : il tient sur un bouton avec ses tickets. */
+export const LOTTERY_OFFER_LABEL_MAX = 60;
+/** Rôles dont l'un est demandé pour participer ; aucun = loterie ouverte à tous. */
+export const LOTTERY_REQUIRED_ROLES_MAX = 10;
 export const LOTTERY_OFFER_TICKETS = { min: 1, max: 100 } as const;
 export const LOTTERY_OFFER_COINS = { min: 1, max: 1_000_000 } as const;
 export const LOTTERY_ITEM_QUANTITY = { min: 1, max: 1000 } as const;
@@ -28,9 +32,16 @@ export const LOTTERY_PAYOUT_MAX_ATTEMPTS = 5;
 export const LOTTERY_STATUSES = ['DRAFT', 'OPEN', 'DRAWN', 'CANCELLED'] as const;
 export type LotteryStatus = (typeof LOTTERY_STATUSES)[number];
 
+/**
+ * Offre de tickets. `FREE` : gratuite, une fois par membre. `CUSTOM` : billet payé hors de
+ * Discord (jeu externe…), décrit en texte libre ; le membre en fait la demande et le staff
+ * la valide avant que les tickets comptent.
+ */
 export type LotteryOffer =
   | { kind: 'COINS'; coins: number; tickets: number }
-  | { kind: 'ITEM'; itemId: string; quantity: number; tickets: number };
+  | { kind: 'ITEM'; itemId: string; quantity: number; tickets: number }
+  | { kind: 'FREE'; tickets: number }
+  | { kind: 'CUSTOM'; label: string; tickets: number };
 
 /** Lot d'un rang. `CUSTOM` : lot libre, le bot désigne le gagnant et le staff le remet. */
 export type LotteryPrize =
@@ -47,7 +58,9 @@ export const LOTTERY_OFFER_ERRORS = [
   'BAD_OFFER_COINS',
   'BAD_OFFER_ITEM',
   'BAD_OFFER_QUANTITY',
+  'BAD_OFFER_LABEL',
   'DUPLICATE_OFFER',
+  'TOO_MANY_FREE_OFFERS',
 ] as const;
 export type LotteryOfferError = (typeof LOTTERY_OFFER_ERRORS)[number];
 
@@ -63,7 +76,15 @@ export const LOTTERY_PRIZE_ERRORS = [
 ] as const;
 export type LotteryPrizeError = (typeof LOTTERY_PRIZE_ERRORS)[number];
 
-export const LOTTERY_DETAILS_ERRORS = ['BAD_TITLE', 'BAD_DESCRIPTION', 'BAD_END_DATE', 'END_TOO_SOON', 'END_TOO_FAR', 'BAD_MAX_TICKETS'] as const;
+export const LOTTERY_DETAILS_ERRORS = [
+  'BAD_TITLE',
+  'BAD_DESCRIPTION',
+  'BAD_END_DATE',
+  'END_TOO_SOON',
+  'END_TOO_FAR',
+  'BAD_MAX_TICKETS',
+  'BAD_REQUIRED_ROLES',
+] as const;
 export type LotteryDetailsError = (typeof LOTTERY_DETAILS_ERRORS)[number];
 
 export const LOTTERY_PUBLISH_BLOCKERS = ['NO_CHANNEL', 'NO_OFFER', 'NO_PRIZE', 'END_TOO_SOON'] as const;
@@ -84,6 +105,7 @@ export interface LotteryDetails {
   description: string;
   endsAt: Date;
   maxTicketsPerMember: number;
+  requiredRoleIds: string[];
 }
 
 const MINUTE_MS = 60 * 1000;
@@ -109,6 +131,15 @@ function readOffer(item: Record<string, unknown> | null): LotteryOffer | Lottery
     if (!isIntIn(item.quantity, LOTTERY_ITEM_QUANTITY)) return 'BAD_OFFER_QUANTITY';
     return { kind: 'ITEM', itemId: item.itemId, quantity: item.quantity, tickets };
   }
+  if (item?.kind === 'FREE') {
+    return isIntIn(tickets, LOTTERY_OFFER_TICKETS) ? { kind: 'FREE', tickets } : 'BAD_OFFER_TICKETS';
+  }
+  if (item?.kind === 'CUSTOM') {
+    if (!isIntIn(tickets, LOTTERY_OFFER_TICKETS)) return 'BAD_OFFER_TICKETS';
+    const label = typeof item.label === 'string' ? item.label.trim() : '';
+    if (label.length === 0 || label.length > LOTTERY_OFFER_LABEL_MAX) return 'BAD_OFFER_LABEL';
+    return { kind: 'CUSTOM', label, tickets };
+  }
   return 'BAD_OFFER_KIND';
 }
 
@@ -125,6 +156,8 @@ export function validateLotteryOffers(value: unknown): { offers: LotteryOffer[] 
   }
 
   if (new Set(offers.map((offer) => JSON.stringify(offer))).size !== offers.length) return { error: 'DUPLICATE_OFFER' };
+  // Une seule offre gratuite : chacune se prend une fois, deux reviendraient à en cumuler.
+  if (offers.filter((offer) => offer.kind === 'FREE').length > 1) return { error: 'TOO_MANY_FREE_OFFERS' };
   return { offers };
 }
 
@@ -204,9 +237,22 @@ export function validateLotteryEndsAt(value: unknown, now: Date):
   return { endsAt };
 }
 
-/** Valide le titre, la description, l'échéance et le plafond de tickets par membre. */
+/** Rôles demandés pour participer, sans doublon ; `null` quand la liste est invalide. */
+export function readLotteryRequiredRoles(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || !value.every(isId)) return null;
+  const roleIds = [...new Set(value as string[])];
+  return roleIds.length <= LOTTERY_REQUIRED_ROLES_MAX ? roleIds : null;
+}
+
+/** Un membre participe s'il porte l'un des rôles demandés, ou si aucun ne l'est. */
+export function lotteryRoleAllowed(memberRoleIds: readonly string[], requiredRoleIds: readonly string[]): boolean {
+  return requiredRoleIds.length === 0 || requiredRoleIds.some((roleId) => memberRoleIds.includes(roleId));
+}
+
+/** Valide le titre, la description, l'échéance, le plafond par membre et les rôles demandés. */
 export function validateLotteryDetails(
-  input: { title: unknown; description: unknown; endsAt: unknown; maxTicketsPerMember: unknown },
+  input: { title: unknown; description: unknown; endsAt: unknown; maxTicketsPerMember: unknown; requiredRoleIds?: unknown },
   now: Date,
 ): { details: LotteryDetails } | { error: LotteryDetailsError } {
   const text = validateLotteryText(input);
@@ -214,8 +260,10 @@ export function validateLotteryDetails(
   const schedule = validateLotteryEndsAt(input.endsAt, now);
   if ('error' in schedule) return schedule;
   if (!isIntIn(input.maxTicketsPerMember, LOTTERY_MAX_TICKETS_PER_MEMBER)) return { error: 'BAD_MAX_TICKETS' };
+  const requiredRoleIds = readLotteryRequiredRoles(input.requiredRoleIds);
+  if (!requiredRoleIds) return { error: 'BAD_REQUIRED_ROLES' };
 
-  return { details: { ...text.text, endsAt: schedule.endsAt, maxTicketsPerMember: input.maxTicketsPerMember } };
+  return { details: { ...text.text, endsAt: schedule.endsAt, maxTicketsPerMember: input.maxTicketsPerMember, requiredRoleIds } };
 }
 
 /** Ce qui empêche de publier un brouillon, dans l'ordre du formulaire ; `null` s'il est prêt. */

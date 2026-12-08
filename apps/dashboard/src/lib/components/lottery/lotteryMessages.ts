@@ -8,6 +8,7 @@ import {
   LOTTERY_DURATION_MINUTES,
   LOTTERY_ITEM_QUANTITY,
   LOTTERY_MAX_TICKETS_PER_MEMBER,
+  LOTTERY_OFFER_LABEL_MAX,
   LOTTERY_OFFERS_MAX,
   LOTTERY_OFFER_COINS,
   LOTTERY_OFFER_ERRORS,
@@ -17,6 +18,7 @@ import {
   LOTTERY_PRIZE_ERRORS,
   LOTTERY_PRIZE_LABEL_MAX,
   LOTTERY_PUBLISH_BLOCKERS,
+  LOTTERY_REQUIRED_ROLES_MAX,
   LOTTERY_TITLE_MAX,
   lotteryErrorCode,
   type LotteryDetailsError,
@@ -35,6 +37,7 @@ export const LOTTERY_DETAILS_MESSAGES: Record<LotteryDetailsError, () => string>
   END_TOO_SOON: () => m.lot_error_end_too_soon({ min: LOTTERY_DURATION_MINUTES.min }),
   END_TOO_FAR: () => m.lot_error_end_too_far({ days: Math.floor(LOTTERY_DURATION_MINUTES.max / (24 * 60)) }),
   BAD_MAX_TICKETS: () => m.lot_error_max_tickets({ max: number(LOTTERY_MAX_TICKETS_PER_MEMBER.max) }),
+  BAD_REQUIRED_ROLES: () => m.lot_error_required_roles({ max: LOTTERY_REQUIRED_ROLES_MAX }),
 };
 
 export const LOTTERY_OFFER_MESSAGES: Record<LotteryOfferError, () => string> = {
@@ -45,7 +48,9 @@ export const LOTTERY_OFFER_MESSAGES: Record<LotteryOfferError, () => string> = {
   BAD_OFFER_COINS: () => m.lot_error_offer_coins({ max: number(LOTTERY_OFFER_COINS.max) }),
   BAD_OFFER_ITEM: () => m.lot_error_offer_item(),
   BAD_OFFER_QUANTITY: () => m.lot_error_quantity({ max: number(LOTTERY_ITEM_QUANTITY.max) }),
+  BAD_OFFER_LABEL: () => m.lot_error_offer_label({ max: LOTTERY_OFFER_LABEL_MAX }),
   DUPLICATE_OFFER: () => m.lot_error_offer_duplicate(),
+  TOO_MANY_FREE_OFFERS: () => m.lot_error_offers_free(),
 };
 
 export const LOTTERY_PRIZE_MESSAGES: Record<LotteryPrizeError, () => string> = {
@@ -89,4 +94,6 @@ export const LOTTERY_API_CODE_MESSAGES: Array<[string, () => string]> = [
   ['lot_not_deletable', () => m.api_err_lot_not_deletable()],
   ['lot_not_open', () => m.api_err_lot_not_open()],
   ['lot_not_custom', () => m.api_err_lot_not_custom()],
+  ['lot_request_not_pending', () => m.api_err_lot_request_not_pending()],
+  ['lot_request_limit', () => m.api_err_lot_request_limit()],
 ];

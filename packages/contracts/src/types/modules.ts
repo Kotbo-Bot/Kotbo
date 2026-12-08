@@ -529,13 +529,12 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   {
     key: 'lottery',
     name: 'Loterie',
-    description: "Loteries organisées par le staff : tickets payés en pièces ou en objets, lots tirés au sort.",
+    description: "Loteries organisées par le staff : tickets gratuits, payés en monnaie ou en objets, ou billets libres validés par le staff (jeux externes) ; lots tirés au sort.",
     category: 'community',
     icon: 'Ticket',
     defaultEnabled: false,
-    // Les tickets se paient en pièces ou en objets RPG, et les lots en versent :
-    // sans l'économie, il n'y a rien à miser ni à gagner hormis les rôles.
-    requires: ['economy'],
+    // Sans `requires` : tickets gratuits, billets libres, rôles et lots libres se passent de
+    // l'économie. Les offres et lots en monnaie ou en objets la demandent, le bot le vérifie.
     apiSegments: ['lotteries'],
     paths: ['/lotteries'],
     interactionPrefixes: ['lottery:'],
