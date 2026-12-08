@@ -36,6 +36,7 @@
   import { LOTTERY_PUBLISH_MESSAGES } from '../lib/components/lottery/lotteryMessages';
   import { createLotteryLabels } from '../lib/components/lottery/lotteryLabels';
   import { seasonRoleRefusal } from '../lib/components/seasons/seasonRoleBlockers';
+  import { countdown } from '../lib/countdown';
   import { m, dateLocale } from '../lib/i18n';
 
   type Tab = 'current' | 'history';
@@ -52,6 +53,9 @@
   /** Action en cours, `<id>:<geste>` : un seul bouton tourne à la fois. */
   let busy = $state<string | null>(null);
   const wide = new MediaQuery('min-width: 64rem');
+  /** Fait avancer le temps restant avant chaque tirage. */
+  let now = $state(new Date());
+  const nowTicker = setInterval(() => now = new Date(), 30 * 1000);
 
   /** Les loteries sont réservées aux administrateurs : l'API refuse les autres écritures. */
   const canManage = $derived(!!dashboardStore.state.access?.canManageSettings);
@@ -114,6 +118,20 @@
    */
   function maxTotal(lottery: Lottery): number | null {
     return lottery.maxTickets ?? null;
+  }
+
+  /** Part du plafond de la loterie déjà vendue, en pourcentage ; `null` sans plafond. */
+  function fillPercent(lottery: Lottery): number | null {
+    const max = maxTotal(lottery);
+    return max === null ? null : Math.min(100, Math.round((lottery.ticketCount / max) * 100));
+  }
+
+  /** Échéance d'une loterie ouverte, avec le temps restant ; le tirage passé attend le cycle du bot. */
+  function drawLabel(lottery: Lottery): string {
+    const endsAt = new Date(lottery.endsAt);
+    if (lottery.status !== 'OPEN') return m.lot_draw_on({ date: formatDateTime(lottery.endsAt) });
+    if (endsAt <= now) return m.lot_draw_due();
+    return m.lot_draw_on_countdown({ date: formatDateTime(lottery.endsAt), when: countdown(endsAt, now, dateLocale()) });
   }
 
   /** Tickets en jeu, rapportés au plafond de la loterie s'il y en a un. */
@@ -246,7 +264,10 @@
     textChannels = channels?.textChannels ?? [];
   });
 
-  onDestroy(() => unsubscribeRealtime?.());
+  onDestroy(() => {
+    unsubscribeRealtime?.();
+    clearInterval(nowTicker);
+  });
 </script>
 
 {#snippet statusPanel()}
@@ -368,12 +389,15 @@
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="text-lg font-semibold text-on-surface">{lottery.title}</h2>
           {@render statusPill(lottery.status)}
+          {#if lottery.requests.length > 0}
+            <span class="text-2xs font-semibold px-2 py-0.5 rounded-full border bg-warning/10 text-warning border-warning/30">{m.lot_requests_heading({ count: lottery.requests.length })}</span>
+          {/if}
         </div>
         <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-variant mt-1">
           <span class="flex items-center gap-1"><Papicon icon="Calendar" size={13} />
             {#if lottery.status === 'DRAWN' && lottery.drawnAt}{m.lot_drawn_on({ date: formatDateTime(lottery.drawnAt) })}
             {:else if lottery.status === 'CANCELLED' && lottery.cancelledAt}{m.lot_cancelled_on({ date: formatDateTime(lottery.cancelledAt) })}
-            {:else}{m.lot_draw_on({ date: formatDateTime(lottery.endsAt) })}{/if}
+            {:else}{drawLabel(lottery)}{/if}
           </span>
           <span class="flex items-center gap-1"><Papicon icon="Hash" size={13} /> {channelName(lottery.channelId)}</span>
           <span class="flex items-center gap-1"><Papicon icon="User" size={13} /> {lottery.maxTicketsPerMember > 0 ? m.lot_limit_value({ count: formatNumber(lottery.maxTicketsPerMember) }) : m.lot_limit_unlimited()}</span>
@@ -432,11 +456,20 @@
     {/if}
 
     {#if lottery.status !== 'DRAFT'}
+      {@const fill = fillPercent(lottery)}
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatTile icon="Ticket" tone="bg-primary/10 text-primary" value={poolLabel(lottery)} label={m.lot_stat_tickets()} />
         <StatTile icon="Users" tone="bg-success/10 text-on-success-container" value={formatNumber(lottery.participants)} label={m.lot_stat_participants()} />
         <StatTile icon="Award" tone="bg-warning/10 text-on-warning-container" value={String(lottery.prizes.length)} label={m.lot_stat_prizes()} />
       </div>
+      {#if fill !== null}
+        <div class="space-y-1">
+          <div class="h-2 rounded-full bg-surface-container-high/50 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill} aria-label={m.lot_stat_tickets()}>
+            <div class="h-full rounded-full {fill >= 100 ? 'bg-warning' : 'bg-primary'}" style="width: {fill}%"></div>
+          </div>
+          <p class="text-xs text-on-surface-variant">{fill >= 100 && lottery.status === 'OPEN' ? m.lot_fill_full() : m.lot_fill_value({ percent: fill })}</p>
+        </div>
+      {/if}
     {/if}
 
     {#if lottery.requests.length > 0}
