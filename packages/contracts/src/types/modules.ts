@@ -527,6 +527,20 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     interactionPrefixes: ['drop_claim:'],
   },
   {
+    key: 'lottery',
+    name: 'Loterie',
+    description: "Loteries organisées par le staff : tickets payés en pièces ou en objets, lots tirés au sort.",
+    category: 'community',
+    icon: 'Ticket',
+    defaultEnabled: false,
+    // Les tickets se paient en pièces ou en objets RPG, et les lots en versent :
+    // sans l'économie, il n'y a rien à miser ni à gagner hormis les rôles.
+    requires: ['economy'],
+    apiSegments: ['lotteries'],
+    paths: ['/lotteries'],
+    interactionPrefixes: ['lottery:'],
+  },
+  {
     key: 'economy',
     name: 'Économie & RPG',
     description: 'Monnaie, boutique, objets, jeux de hasard et aventures textuelles.',

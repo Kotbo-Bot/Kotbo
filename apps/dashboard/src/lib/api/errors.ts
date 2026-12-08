@@ -25,6 +25,7 @@ import {
   SEASON_TIER_XP,
 } from '@kotbo/shared';
 import { m, dateLocale, getLocale } from '../i18n';
+import { LOTTERY_API_CODE_MESSAGES } from '../components/lottery/lotteryMessages';
 
 export type ApiErrorKind =
   /** Aucune connexion : hors ligne, DNS, ou serveur qui n'accepte pas la connexion. */
@@ -200,6 +201,8 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['bday_role_busy', () => m.api_err_bday_role_busy()],
   ['bday_role_cooldown', (p) => m.api_err_bday_role_cooldown({ by: String(p.by ?? ''), minutes: String(p.minutes ?? '') })],
   ['bday_bot_missing_permissions', (p) => m.api_err_bday_bot_missing_permissions({ permissions: String(p.permissions ?? '') })],
+  // Loteries : les refus de validation reprennent les textes du formulaire.
+  ...LOTTERY_API_CODE_MESSAGES,
   // Pannes classées par le bot (`failureKind.ts`), communes à toutes les routes.
   // `internal_error` n'y figure pas : son texte décrit l'opération ratée.
   ['database_unavailable', () => m.api_err_fail_database_unavailable()],

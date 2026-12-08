@@ -1,0 +1,185 @@
+/**
+ * Routes dashboard des loteries.
+ *
+ * Préfixe `zzz-` : ce fichier remplace `lotteryService` et `panelMessage` pour tout le
+ * process (`mock.module` est global). Il doit charger après les tests de ces modules.
+ */
+import { describe, expect, test, mock, beforeEach } from 'bun:test';
+import path from 'node:path';
+import type { Client } from 'discord.js';
+import { DASHBOARD_ACCESS_ADMIN, DASHBOARD_ACCESS_MODERATOR } from '../../api/shared.js';
+import { completeModuleMock } from '../helpers/moduleMock.js';
+import { dashboardCall, mockDashboardGate, setDashboardAccess } from '../helpers/honoDashboard.js';
+
+const GUILD = '999999999999999999';
+const CHANNEL = '333333333333333333';
+const URL = `/api/dashboard/guilds/${GUILD}/lotteries`;
+
+let lotteryRow: Record<string, unknown> | null = null;
+
+const mockDb = {
+  dashboardAuditLog: { create: mock(async (_args?: unknown) => ({})) },
+  lottery: {
+    create: mock(async (args: { data: Record<string, unknown> }) => ({ id: 'lot-1', ...args.data })),
+    findFirst: mock(async (_args?: unknown) => lotteryRow),
+    update: mock(async (_args?: unknown) => lotteryRow),
+    updateMany: mock(async (_args?: unknown) => ({ count: 1 })),
+    deleteMany: mock(async (_args?: unknown) => ({ count: 0 })),
+    findMany: mock(async (_args?: unknown) => []),
+  },
+  lotteryEntry: { groupBy: mock(async (_args?: unknown) => []) },
+  lotteryPurchase: { groupBy: mock(async (_args?: unknown) => []) },
+  lotteryWinner: { updateMany: mock(async (_args?: unknown) => ({ count: 0 })) },
+  rpgItem: { findMany: mock(async (_args?: unknown) => [{ id: 'sword' }]) },
+  economyConfig: { findUnique: mock(async (_args?: unknown) => ({ rpgEnabled: true })) },
+};
+for (const dbPath of ['../../utils/db.ts', '../../utils/db.js']) {
+  mock.module(path.resolve(__dirname, dbPath), () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb }));
+}
+
+function mockModule(relative: string, implementation: Record<string, unknown>) {
+  const source = path.resolve(__dirname, `${relative}.ts`);
+  for (const suffix of ['.ts', '.js']) {
+    mock.module(path.resolve(__dirname, `${relative}${suffix}`), () => completeModuleMock(source, implementation));
+  }
+}
+
+const service = {
+  publishLottery: mock(async (_client: unknown, _id: string): Promise<{ ok: boolean; reason?: string }> => ({ ok: true })),
+  drawLottery: mock(async (_client: unknown, _id: string) => true),
+  cancelLottery: mock(async (_client: unknown, _id: string) => ({ cancelled: true, refunded: 2, failed: 0 })),
+  refreshLotteryMessage: mock(async (_client: unknown, _id: string) => {}),
+  retryLotteryPrizes: mock(async (_client: unknown, _id: string) => 0),
+};
+mockModule('../../services/features/lotteryService', service);
+mockModule('../../utils/panelMessage', { isGuildChannel: mock(async () => true) });
+
+mockDashboardGate(DASHBOARD_ACCESS_ADMIN, { userId: 'user-1', username: 'Admin' });
+const { createLotteriesRouter } = await import('../../api/routes/dashboard/lotteries.js');
+const router = createLotteriesRouter({ guilds: { cache: new Map() } } as unknown as Client);
+
+const inOneDay = () => new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+function draftBody(overrides: Record<string, unknown> = {}) {
+  return {
+    title: 'Loterie de Noel',
+    description: '',
+    channelId: CHANNEL,
+    endsAt: inOneDay(),
+    maxTicketsPerMember: 10,
+    offers: [{ kind: 'COINS', coins: 100, tickets: 1 }],
+    prizes: [{ kind: 'CUSTOM', label: 'Un dessin' }],
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  setDashboardAccess(DASHBOARD_ACCESS_ADMIN, { userId: 'user-1', username: 'Admin' });
+  lotteryRow = null;
+  for (const table of Object.values(mockDb)) for (const fn of Object.values(table)) fn.mockClear();
+  for (const fn of Object.values(service)) fn.mockClear();
+});
+
+describe('routes des loteries', () => {
+  test('les ecritures sont reservees aux administrateurs', async () => {
+    setDashboardAccess(DASHBOARD_ACCESS_MODERATOR);
+    const { status, body } = await dashboardCall(router, 'POST', URL, draftBody());
+    expect(status).toBe(403);
+    expect(body.code).toBe('lot_forbidden');
+    expect(mockDb.lottery.create).not.toHaveBeenCalled();
+  });
+
+  test('cree un brouillon et note son auteur', async () => {
+    const { status, body } = await dashboardCall(router, 'POST', URL, draftBody());
+    expect(status).toBe(201);
+    expect(body.id).toBe('lot-1');
+    const data = mockDb.lottery.create.mock.calls[0][0].data;
+    expect(data.createdBy).toBe('user-1');
+    expect(data.offers).toEqual([{ kind: 'COINS', coins: 100, tickets: 1 }]);
+  });
+
+  test('refuse une offre invalide avec un code que la page traduit', async () => {
+    const { status, body } = await dashboardCall(router, 'POST', URL, draftBody({ offers: [{ kind: 'COINS', coins: 0, tickets: 1 }] }));
+    expect(status).toBe(400);
+    expect(body.code).toBe('lot_bad_offer_coins');
+  });
+
+  test('refuse un objet qui n existe pas sur le serveur', async () => {
+    mockDb.rpgItem.findMany.mockImplementationOnce(async () => []);
+    const { status, body } = await dashboardCall(router, 'POST', URL, draftBody({ prizes: [{ kind: 'ITEM', itemId: 'ghost', quantity: 1 }] }));
+    expect(status).toBe(400);
+    expect(body.code).toBe('lot_unknown_item');
+  });
+
+  test('une loterie ouverte ne change que de texte et d echeance', async () => {
+    lotteryRow = {
+      id: 'lot-1',
+      guildId: GUILD,
+      status: 'OPEN',
+      title: 'Ancien titre',
+      description: '',
+      channelId: CHANNEL,
+      endsAt: new Date(inOneDay()),
+      maxTicketsPerMember: 10,
+      offers: [{ kind: 'COINS', coins: 100, tickets: 1 }],
+      prizes: [{ kind: 'COINS', coins: 1000 }],
+    };
+    const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, {
+      title: 'Nouveau titre',
+      offers: [{ kind: 'COINS', coins: 1, tickets: 100 }],
+    });
+    expect(status).toBe(200);
+    const { data } = mockDb.lottery.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(data.title).toBe('Nouveau titre');
+    expect(data).not.toHaveProperty('offers');
+    expect(service.refreshLotteryMessage).toHaveBeenCalled();
+  });
+
+  test('le titre d une loterie au tirage imminent se corrige sans toucher a l echeance', async () => {
+    const endsAt = new Date(Date.now() + 2 * 60 * 1000);
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'Ancien', description: '', endsAt, maxTicketsPerMember: 10 };
+    const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { title: 'Corrige' });
+    expect(status).toBe(200);
+    const { data } = mockDb.lottery.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(data).toEqual({ title: 'Corrige', description: '', endsAt });
+  });
+
+  test('une loterie tiree ne se modifie plus', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAWN', title: 'T' };
+    const { status, body } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { title: 'X' });
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_not_editable');
+  });
+
+  test('seul un brouillon se supprime', async () => {
+    const { status, body } = await dashboardCall(router, 'DELETE', `${URL}/lot-1`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_not_deletable');
+    expect(mockDb.lottery.deleteMany.mock.calls[0][0]).toEqual({ where: { id: 'lot-1', guildId: GUILD, status: 'DRAFT' } });
+  });
+
+  test('un refus de publication remonte avec son code', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAFT', title: 'T', prizes: [] };
+    service.publishLottery.mockImplementationOnce(async () => ({ ok: false, reason: 'NO_PRIZE' }));
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/publish`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_no_prize');
+  });
+
+  test('l annulation rend le bilan des remboursements', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T' };
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/cancel`);
+    expect(status).toBe(200);
+    expect(body).toEqual({ refunded: 2, failed: 0 });
+  });
+
+  test('seul un lot libre en attente se marque remis', async () => {
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/delivered`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_not_custom');
+    expect(mockDb.lotteryWinner.updateMany.mock.calls[0][0]).toEqual({
+      where: { id: 'win-1', lotteryId: 'lot-1', guildId: GUILD, prizeKind: 'CUSTOM', paidAt: null },
+      data: { paidAt: expect.any(Date) },
+    });
+  });
+});

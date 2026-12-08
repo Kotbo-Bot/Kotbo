@@ -1,0 +1,471 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { lotteryPublishBlocker, type LotteryOffer, type LotteryPrize } from '@kotbo/shared';
+  import {
+    cancelLottery,
+    deleteLottery,
+    drawLotteryNow,
+    fetchDiscordChannels,
+    fetchLotteries,
+    markLotteryPrizeDelivered,
+    publishLottery,
+    retryLotteryPrizes,
+    type LotteriesData,
+    type Lottery,
+    type LotteryWinner,
+  } from '../lib/api';
+  import { dashboardStore } from '../lib/stores/dashboard.svelte';
+  import { authStore } from '../lib/stores/auth.svelte';
+  import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
+  import { subscribeRealtime } from '../lib/stores/realtime.svelte';
+  import ModulePage from '../lib/components/ModulePage.svelte';
+  import Papicon from '../lib/components/Papicon.svelte';
+  import { StatTile } from '../lib/components/ui';
+  import EmptyState from '../lib/components/EmptyState.svelte';
+  import UserDisplay from '../lib/components/UserDisplay.svelte';
+  import Skeleton from '../lib/components/Skeleton.svelte';
+  import Modal from '../lib/components/Modal.svelte';
+  import Button from '../lib/components/ui/Button.svelte';
+  import Callout from '../lib/components/ui/Callout.svelte';
+  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
+  import LotteryEditorModal from '../lib/components/lottery/LotteryEditorModal.svelte';
+  import { LOTTERY_PUBLISH_MESSAGES } from '../lib/components/lottery/lotteryMessages';
+  import { seasonRoleRefusal } from '../lib/components/seasons/seasonRoleBlockers';
+  import { m, dateLocale } from '../lib/i18n';
+
+  type Tab = 'current' | 'history';
+
+  let activeTab = $state<Tab>('current');
+  let loading = $state(true);
+  let data = $state<LotteriesData | null>(null);
+  let textChannels = $state<Array<{ id: string; name: string }>>([]);
+  let editorOpen = $state(false);
+  let editing = $state<Lottery | null>(null);
+  let statusOpen = $state(false);
+  /** Action en cours, `<id>:<geste>` : un seul bouton tourne à la fois. */
+  let busy = $state<string | null>(null);
+  const wide = new MediaQuery('min-width: 64rem');
+
+  /** Les loteries sont réservées aux administrateurs : l'API refuse les autres écritures. */
+  const canManage = $derived(!!dashboardStore.state.access?.canManageSettings);
+  /** @everyone porte l'id du serveur : il n'a rien à faire dans un lot. */
+  const roles = $derived(
+    ((dashboardStore.state.discordRoles || []) as Array<{ id: string; name: string; position?: number }>).filter((role) => role.id !== authStore.selectedGuildId)
+  );
+
+  const lotteries = $derived(data?.lotteries ?? []);
+  /** Ouvertes d'abord, de la plus proche du tirage à la plus lointaine, puis les brouillons. */
+  const current = $derived([
+    ...lotteries.filter((lottery) => lottery.status === 'OPEN').sort((a, b) => a.endsAt.localeCompare(b.endsAt)),
+    ...lotteries.filter((lottery) => lottery.status === 'DRAFT'),
+  ]);
+  const history = $derived(lotteries.filter((lottery) => lottery.status === 'DRAWN' || lottery.status === 'CANCELLED'));
+  const openCount = $derived(lotteries.filter((lottery) => lottery.status === 'OPEN').length);
+  const draftCount = $derived(lotteries.filter((lottery) => lottery.status === 'DRAFT').length);
+  const openTickets = $derived(lotteries.filter((lottery) => lottery.status === 'OPEN').reduce((sum, lottery) => sum + lottery.ticketCount, 0));
+  const awaitingPrizes = $derived(lotteries.reduce((sum, lottery) => sum + lottery.winners.filter((winner) => !winner.paidAt).length, 0));
+
+  const tabItems = $derived<TabItem[]>([
+    { id: 'current', label: m.lot_tab_current(), icon: 'Ticket', badge: current.length || undefined },
+    { id: 'history', label: m.lot_tab_history(), icon: 'Clock', badge: history.length || undefined },
+  ]);
+
+  const STATUS: Record<Lottery['status'], { label: () => string; cls: string }> = {
+    DRAFT: { label: () => m.lot_status_draft(), cls: 'bg-surface-container-high/40 text-on-surface-variant border-outline-variant/20' },
+    OPEN: { label: () => m.lot_status_open(), cls: 'bg-success/10 text-on-success-container border-success/20' },
+    DRAWN: { label: () => m.lot_status_drawn(), cls: 'bg-primary/10 text-primary border-primary/20' },
+    CANCELLED: { label: () => m.lot_status_cancelled(), cls: 'bg-error/10 text-error border-error/20' },
+  };
+
+  const FAILURES: Record<NonNullable<LotteryWinner['failure']>, () => string> = {
+    member_left: () => m.lot_failure_member_left(),
+    role_blocked: () => m.lot_failure_role_blocked(),
+    item_gone: () => m.lot_failure_item_gone(),
+    error: () => m.lot_failure_error(),
+  };
+
+  function formatDateTime(iso: string): string {
+    return new Date(iso).toLocaleString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function formatNumber(value: number): string {
+    return value.toLocaleString(dateLocale());
+  }
+
+  function channelName(channelId: string | null): string {
+    if (!channelId) return m.lot_none();
+    return `#${textChannels.find((channel) => channel.id === channelId)?.name ?? channelId}`;
+  }
+
+  function itemLabel(itemId: string, quantity: number): string {
+    const item = data?.items.find((entry) => entry.id === itemId);
+    return m.lot_item_quantity({ quantity: formatNumber(quantity), item: item ? `${item.emoji} ${item.name}`.trim() : m.lot_item_deleted() });
+  }
+
+  function prizeLabel(prize: LotteryPrize | null): string {
+    if (!prize) return m.lot_prize_unreadable();
+    switch (prize.kind) {
+      case 'COINS': return m.lot_coins_value({ coins: formatNumber(prize.coins) });
+      case 'ITEM': return itemLabel(prize.itemId, prize.quantity);
+      case 'ROLE': return `@${roles.find((role) => role.id === prize.roleId)?.name ?? prize.roleId}`;
+      case 'CUSTOM': return prize.label;
+    }
+  }
+
+  function offerLabel(offer: LotteryOffer): string {
+    const cost = offer.kind === 'COINS' ? m.lot_coins_value({ coins: formatNumber(offer.coins) }) : itemLabel(offer.itemId, offer.quantity);
+    return m.lot_offer_value({ tickets: formatNumber(offer.tickets), cost });
+  }
+
+  /** Ce qui manque à un brouillon pour être publié, `null` s'il est prêt. */
+  function publishProblem(lottery: Lottery): string | null {
+    const blocker = lotteryPublishBlocker({ ...lottery, endsAt: new Date(lottery.endsAt) }, new Date());
+    return blocker ? LOTTERY_PUBLISH_MESSAGES[blocker]() : null;
+  }
+
+  /** Rôles de lot que le bot ne pourra pas donner, avec la raison. */
+  function blockedRoles(lottery: Lottery): string[] {
+    return lottery.prizes.flatMap((prize) => {
+      if (prize.kind !== 'ROLE') return [];
+      const reason = seasonRoleRefusal(prize.roleId, roles, data?.botRoleAccess ?? null);
+      return reason ? [m.lot_blocked_role_line({ role: prizeLabel(prize), reason })] : [];
+    });
+  }
+
+  /** Une offre ou un lot en objets ne fonctionne pas sans le RPG, qui porte l'inventaire. */
+  function needsRpg(lottery: Lottery): boolean {
+    return !data?.rpgEnabled && [...lottery.offers, ...lottery.prizes].some((entry) => entry.kind === 'ITEM');
+  }
+
+  /** Lots en base ou rôles qui n'ont pas pu être remis ; les lots libres attendent le staff. */
+  function failedPrizes(lottery: Lottery): LotteryWinner[] {
+    return lottery.winners.filter((winner) => !winner.paidAt && winner.prize?.kind !== 'CUSTOM');
+  }
+
+  async function load(quiet = false) {
+    if (!quiet) loading = true;
+    try {
+      data = await fetchLotteries();
+    } catch {
+      data = null;
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function run(lottery: Lottery, action: string, task: () => Promise<boolean>) {
+    busy = `${lottery.id}:${action}`;
+    try {
+      if (await task()) await load(true);
+    } finally {
+      busy = null;
+    }
+  }
+
+  function openEditor(lottery: Lottery | null) {
+    editing = lottery;
+    editorOpen = true;
+  }
+
+  async function handlePublish(lottery: Lottery) {
+    const confirmed = await confirmDialog.ask({
+      title: m.lot_publish_confirm_title({ title: lottery.title }),
+      description: m.lot_publish_confirm_desc({ channel: channelName(lottery.channelId) }),
+      confirmLabel: m.lot_btn_publish(),
+      impacts: [m.lot_publish_impact_locked(), m.lot_publish_impact_draw({ date: formatDateTime(lottery.endsAt) })],
+    });
+    if (confirmed) await run(lottery, 'publish', () => publishLottery(lottery.id));
+  }
+
+  async function handleDraw(lottery: Lottery) {
+    const confirmed = await confirmDialog.ask({
+      title: m.lot_draw_confirm_title({ title: lottery.title }),
+      description: m.lot_draw_confirm_desc({ tickets: formatNumber(lottery.ticketCount), participants: formatNumber(lottery.participants) }),
+      confirmLabel: m.lot_btn_draw(),
+      variant: 'warning',
+    });
+    if (confirmed) await run(lottery, 'draw', () => drawLotteryNow(lottery.id));
+  }
+
+  async function handleCancel(lottery: Lottery) {
+    const confirmed = await confirmDialog.ask({
+      title: m.lot_cancel_confirm_title({ title: lottery.title }),
+      description: m.lot_cancel_confirm_desc(),
+      confirmLabel: m.lot_btn_cancel(),
+      variant: 'danger',
+      impacts: [m.lot_cancel_impact_refund({ tickets: formatNumber(lottery.ticketCount) }), m.lot_cancel_impact_final()],
+    });
+    if (confirmed) await run(lottery, 'cancel', () => cancelLottery(lottery.id));
+  }
+
+  async function handleDelete(lottery: Lottery) {
+    const confirmed = await confirmDialog.ask({
+      title: m.lot_delete_confirm_title({ title: lottery.title }),
+      description: m.lot_delete_confirm_desc(),
+      confirmLabel: m.lot_btn_delete(),
+      variant: 'danger',
+    });
+    if (confirmed) await run(lottery, 'delete', () => deleteLottery(lottery.id));
+  }
+
+  let unsubscribeRealtime: (() => void) | null = null;
+
+  onMount(async () => {
+    // Les achats ne préviennent pas la page : le filet d'une minute fait monter les compteurs.
+    unsubscribeRealtime = subscribeRealtime({
+      reasons: ['lottery_updated'],
+      fallbackMs: 60_000,
+      onUpdate: () => load(true),
+    });
+    await load();
+    const channels = await fetchDiscordChannels().catch(() => null);
+    textChannels = channels?.textChannels ?? [];
+  });
+
+  onDestroy(() => unsubscribeRealtime?.());
+</script>
+
+{#snippet statusPanel()}
+  {#if loading || !data}
+    <Skeleton height="140px" />
+  {:else}
+    <dl class="space-y-2 text-sm">
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_open()}</dt>
+        <dd class="font-semibold">{openCount}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_drafts()}</dt>
+        <dd class="font-semibold">{draftCount}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_tickets()}</dt>
+        <dd class="font-semibold">{formatNumber(openTickets)}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_awaiting()}</dt>
+        <dd class="font-semibold {awaitingPrizes > 0 ? 'text-warning' : ''}">{awaitingPrizes}</dd>
+      </div>
+    </dl>
+  {/if}
+{/snippet}
+
+{#snippet statusPill(status: Lottery['status'])}
+  <span class="text-2xs font-semibold px-2 py-0.5 rounded-full border {STATUS[status].cls}">{STATUS[status].label()}</span>
+{/snippet}
+
+{#snippet chips(lottery: Lottery)}
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div class="space-y-2">
+      <h4 class="text-xs font-semibold flex items-center gap-1.5 text-on-surface-variant"><Papicon icon="Award" size={13} /> {m.lot_prizes_heading()}</h4>
+      <ul class="flex flex-wrap gap-2">
+        {#each lottery.prizes as prize, index (index)}
+          <li class="text-xs px-2.5 py-1 rounded-full bg-surface-container-high/40 border border-outline-variant/20 flex items-center gap-1.5">
+            <span class="font-semibold">#{index + 1}</span> {prizeLabel(prize)}
+            {#if prize.kind === 'CUSTOM'}<Papicon icon="User" size={12} />{/if}
+          </li>
+        {:else}
+          <li class="text-xs text-on-surface-variant">{m.lot_prizes_none()}</li>
+        {/each}
+      </ul>
+    </div>
+    <div class="space-y-2">
+      <h4 class="text-xs font-semibold flex items-center gap-1.5 text-on-surface-variant"><Papicon icon="Ticket" size={13} /> {m.lot_offers_heading()}</h4>
+      <ul class="flex flex-wrap gap-2">
+        {#each lottery.offers as offer, index (index)}
+          <li class="text-xs px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">{offerLabel(offer)}</li>
+        {:else}
+          <li class="text-xs text-on-surface-variant">{m.lot_offers_none()}</li>
+        {/each}
+      </ul>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet winnersList(lottery: Lottery)}
+  {#if lottery.winners.length === 0}
+    <p class="text-sm text-on-surface-variant">{m.lot_no_winner()}</p>
+  {:else}
+    <ol class="space-y-1">
+      {#each lottery.winners as winner (winner.id)}
+        <li class="flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-lg bg-surface-container-high/10 text-sm">
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-2xs font-bold bg-warning/15 text-on-warning-container">{winner.rank}</span>
+          <UserDisplay userId={winner.userId} name={winner.name ?? winner.userId} avatarUrl={winner.avatarUrl} size="xs" class="min-w-0 flex-1" />
+          <span class="text-xs text-on-surface-variant">{prizeLabel(winner.prize)}</span>
+          {#if winner.paidAt}
+            <span class="text-2xs px-2 py-0.5 rounded-full bg-success/10 text-success border border-success/20 flex items-center gap-1"><Papicon icon="Check" size={11} /> {m.lot_prize_given()}</span>
+          {:else if winner.prize?.kind === 'CUSTOM'}
+            <span class="text-2xs px-2 py-0.5 rounded-full bg-warning/10 text-warning border border-warning/30">{m.lot_prize_to_deliver()}</span>
+            {#if canManage}
+              <Button size="sm" icon="Check" loading={busy === `${lottery.id}:deliver:${winner.id}`} onclick={() => run(lottery, `deliver:${winner.id}`, () => markLotteryPrizeDelivered(lottery.id, winner.id))}>{m.lot_btn_mark_delivered()}</Button>
+            {/if}
+          {:else}
+            <span class="text-2xs px-2 py-0.5 rounded-full bg-warning/10 text-warning border border-warning/30 flex items-center gap-1" title={winner.failure ? FAILURES[winner.failure]() : undefined}>
+              <Papicon icon="AlertTriangle" size={11} /> {winner.failure ? FAILURES[winner.failure]() : m.lot_prize_pending()}
+            </span>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+  {/if}
+{/snippet}
+
+{#snippet lotteryCard(lottery: Lottery)}
+  {@const problem = lottery.status === 'DRAFT' ? publishProblem(lottery) : null}
+  {@const blocked = lottery.status === 'DRAFT' || lottery.status === 'OPEN' ? blockedRoles(lottery) : []}
+  {@const failed = lottery.status === 'DRAWN' ? failedPrizes(lottery) : []}
+  <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-lg font-semibold text-on-surface">{lottery.title}</h2>
+          {@render statusPill(lottery.status)}
+        </div>
+        <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-variant mt-1">
+          <span class="flex items-center gap-1"><Papicon icon="Calendar" size={13} />
+            {#if lottery.status === 'DRAWN' && lottery.drawnAt}{m.lot_drawn_on({ date: formatDateTime(lottery.drawnAt) })}
+            {:else if lottery.status === 'CANCELLED' && lottery.cancelledAt}{m.lot_cancelled_on({ date: formatDateTime(lottery.cancelledAt) })}
+            {:else}{m.lot_draw_on({ date: formatDateTime(lottery.endsAt) })}{/if}
+          </span>
+          <span class="flex items-center gap-1"><Papicon icon="Hash" size={13} /> {channelName(lottery.channelId)}</span>
+          <span class="flex items-center gap-1"><Papicon icon="User" size={13} /> {m.lot_limit_value({ count: formatNumber(lottery.maxTicketsPerMember) })}</span>
+        </div>
+        {#if lottery.description}<p class="text-sm text-on-surface-variant mt-2 whitespace-pre-line">{lottery.description}</p>{/if}
+      </div>
+      {#if canManage}
+        <div class="flex flex-wrap gap-2">
+          {#if lottery.status === 'DRAFT'}
+            <Button size="sm" variant="primary" icon="Send" disabled={!!problem} disabledReason={problem ?? undefined} loading={busy === `${lottery.id}:publish`} onclick={() => handlePublish(lottery)}>{m.lot_btn_publish()}</Button>
+            <Button size="sm" variant="ghost" icon="Pencil" aria-label={m.lot_btn_edit()} onclick={() => openEditor(lottery)} />
+            <Button size="sm" variant="ghost" icon="Trash" aria-label={m.lot_btn_delete()} loading={busy === `${lottery.id}:delete`} onclick={() => handleDelete(lottery)} />
+          {:else if lottery.status === 'OPEN'}
+            <Button size="sm" icon="Pencil" onclick={() => openEditor(lottery)}>{m.lot_btn_edit()}</Button>
+            <Button size="sm" icon="Gift" loading={busy === `${lottery.id}:draw`} onclick={() => handleDraw(lottery)}>{m.lot_btn_draw()}</Button>
+            <Button size="sm" variant="danger" icon="Cross" loading={busy === `${lottery.id}:cancel`} onclick={() => handleCancel(lottery)}>{m.lot_btn_cancel()}</Button>
+          {:else if lottery.status === 'DRAWN' && failed.length > 0}
+            <Button size="sm" icon="RefreshCw" loading={busy === `${lottery.id}:retry`} onclick={() => run(lottery, 'retry', () => retryLotteryPrizes(lottery.id))}>{m.lot_btn_retry_prizes()}</Button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    {#if problem}
+      <Callout variant="info" title={m.lot_draft_not_ready()}><p>{problem}</p></Callout>
+    {/if}
+    {#if blocked.length > 0}
+      <Callout variant="warning" title={m.lot_advice_blocked_title()}>
+        <p>{m.lot_advice_blocked_desc()}</p>
+        <ul class="mt-1 list-disc pl-4 space-y-0.5">{#each blocked as line (line)}<li>{line}</li>{/each}</ul>
+      </Callout>
+    {/if}
+    {#if needsRpg(lottery) && (lottery.status === 'DRAFT' || lottery.status === 'OPEN')}
+      <Callout variant="warning" title={m.lot_advice_rpg_off_title()}><p>{m.lot_advice_rpg_off_desc()}</p></Callout>
+    {/if}
+    {#if failed.length > 0}
+      <Callout variant="warning" title={m.lot_advice_failed_title({ count: failed.length })}><p>{m.lot_advice_failed_desc()}</p></Callout>
+    {/if}
+    {#if lottery.status === 'CANCELLED' && lottery.unrefundedPurchases > 0}
+      <Callout variant="warning" title={m.lot_advice_unrefunded_title({ count: lottery.unrefundedPurchases })}><p>{m.lot_advice_unrefunded_desc()}</p></Callout>
+    {/if}
+
+    {#if lottery.status !== 'DRAFT'}
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatTile icon="Ticket" tone="bg-primary/10 text-primary" value={formatNumber(lottery.ticketCount)} label={m.lot_stat_tickets()} />
+        <StatTile icon="Users" tone="bg-success/10 text-on-success-container" value={formatNumber(lottery.participants)} label={m.lot_stat_participants()} />
+        <StatTile icon="Award" tone="bg-warning/10 text-on-warning-container" value={String(lottery.prizes.length)} label={m.lot_stat_prizes()} />
+      </div>
+    {/if}
+
+    {@render chips(lottery)}
+
+    {#if lottery.status === 'DRAWN'}
+      <div class="space-y-2">
+        <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Crown" size={15} /> {m.lot_winners_heading()}</h3>
+        {@render winnersList(lottery)}
+      </div>
+    {/if}
+  </section>
+{/snippet}
+
+<ModulePage
+  title={m.lot_page_title()}
+  description={m.lot_page_desc()}
+  icon="ticket"
+  featureKey="lottery"
+>
+  {#snippet actions()}
+    {#if canManage}
+      <Button variant="primary" icon="Plus" onclick={() => openEditor(null)}>{m.lot_btn_new()}</Button>
+    {/if}
+  {/snippet}
+
+  {#if !wide.current}
+    <div class="mb-4">
+      <Button size="sm" icon="List" onclick={() => statusOpen = true}>{m.lot_status_panel_title()}</Button>
+    </div>
+    <Modal bind:open={statusOpen} onClose={() => statusOpen = false} title={m.lot_status_panel_title()}>
+      {@render statusPanel()}
+    </Modal>
+  {/if}
+
+  <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
+    <div class="min-w-0">
+      <Tabs label={m.lot_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => activeTab = id as Tab} class="mb-6" />
+
+      {#if loading}
+        <div class="space-y-6">
+          <Skeleton height="200px" />
+          <Skeleton height="200px" />
+        </div>
+      {:else if !data}
+        <EmptyState icon="ticket" title={m.lot_load_error()} actionLabel={m.lot_retry()} onAction={() => load()} />
+      {:else if activeTab === 'current'}
+        {#if current.length === 0}
+          <EmptyState
+            icon="ticket"
+            title={m.lot_empty_title()}
+            description={m.lot_empty_desc()}
+            actionLabel={canManage ? m.lot_btn_new() : ''}
+            onAction={canManage ? () => openEditor(null) : undefined}
+            reason={canManage ? undefined : 'read-only'}
+          />
+        {:else}
+          <div class="space-y-6">
+            {#each current as lottery (lottery.id)}
+              {@render lotteryCard(lottery)}
+            {/each}
+          </div>
+        {/if}
+      {:else if history.length === 0}
+        <EmptyState icon="clock" title={m.lot_history_empty_title()} description={m.lot_history_empty_desc()} reason="accumulating" />
+      {:else}
+        <div class="space-y-6">
+          {#each history as lottery (lottery.id)}
+            {@render lotteryCard(lottery)}
+          {/each}
+        </div>
+      {/if}
+    </div>
+
+    {#if wide.current}
+      <aside class="sticky top-4 space-y-4" aria-label={m.lot_status_panel_title()}>
+        <section class="bg-surface-container-low/40 border border-outline-variant/30 p-4 rounded-xl space-y-3">
+          <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="List" size={15} /> {m.lot_status_panel_title()}</h3>
+          {@render statusPanel()}
+        </section>
+      </aside>
+    {/if}
+  </div>
+</ModulePage>
+
+<LotteryEditorModal
+  bind:open={editorOpen}
+  lottery={editing}
+  {roles}
+  channels={textChannels}
+  items={data?.items ?? []}
+  rpgEnabled={data?.rpgEnabled ?? false}
+  botRoleAccess={data?.botRoleAccess ?? null}
+  onDone={() => load(true)}
+/>

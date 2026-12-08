@@ -1,0 +1,289 @@
+/**
+ * Loteries organisées par le staff : règles partagées entre le bot et le dashboard.
+ *
+ * Une loterie liste des offres de tickets (« 100 pièces = 1 ticket », « 1 Épée = 2
+ * tickets ») et des lots classés par rang. À l'échéance, chaque ticket vaut une chance,
+ * et un membre ne remporte qu'un lot : une fois tiré, il sort du tirage.
+ *
+ * Le formulaire et l'API valident avec les mêmes fonctions : la page ne peut pas
+ * proposer ce que l'API refuserait ensuite.
+ */
+
+export const LOTTERY_TITLE_MAX = 80;
+export const LOTTERY_DESCRIPTION_MAX = 1000;
+/** Une offre = un bouton, et une rangée Discord en tient cinq. */
+export const LOTTERY_OFFERS_MAX = 5;
+export const LOTTERY_PRIZES_MAX = 10;
+export const LOTTERY_PRIZE_LABEL_MAX = 100;
+export const LOTTERY_OFFER_TICKETS = { min: 1, max: 100 } as const;
+export const LOTTERY_OFFER_COINS = { min: 1, max: 1_000_000 } as const;
+export const LOTTERY_ITEM_QUANTITY = { min: 1, max: 1000 } as const;
+export const LOTTERY_PRIZE_COINS = { min: 1, max: 10_000_000 } as const;
+export const LOTTERY_MAX_TICKETS_PER_MEMBER = { min: 1, max: 10_000 } as const;
+/** Durée entre maintenant et le tirage : assez pour que les membres voient passer l'annonce. */
+export const LOTTERY_DURATION_MINUTES = { min: 5, max: 90 * 24 * 60 } as const;
+/** Reprises d'un lot non remis (rôle refusé par Discord, erreur passagère) avant abandon. */
+export const LOTTERY_PAYOUT_MAX_ATTEMPTS = 5;
+
+export const LOTTERY_STATUSES = ['DRAFT', 'OPEN', 'DRAWN', 'CANCELLED'] as const;
+export type LotteryStatus = (typeof LOTTERY_STATUSES)[number];
+
+export type LotteryOffer =
+  | { kind: 'COINS'; coins: number; tickets: number }
+  | { kind: 'ITEM'; itemId: string; quantity: number; tickets: number };
+
+/** Lot d'un rang. `CUSTOM` : lot libre, le bot désigne le gagnant et le staff le remet. */
+export type LotteryPrize =
+  | { kind: 'COINS'; coins: number }
+  | { kind: 'ITEM'; itemId: string; quantity: number }
+  | { kind: 'ROLE'; roleId: string }
+  | { kind: 'CUSTOM'; label: string };
+
+export const LOTTERY_OFFER_ERRORS = [
+  'OFFERS_NOT_ARRAY',
+  'TOO_MANY_OFFERS',
+  'BAD_OFFER_KIND',
+  'BAD_OFFER_TICKETS',
+  'BAD_OFFER_COINS',
+  'BAD_OFFER_ITEM',
+  'BAD_OFFER_QUANTITY',
+  'DUPLICATE_OFFER',
+] as const;
+export type LotteryOfferError = (typeof LOTTERY_OFFER_ERRORS)[number];
+
+export const LOTTERY_PRIZE_ERRORS = [
+  'PRIZES_NOT_ARRAY',
+  'TOO_MANY_PRIZES',
+  'BAD_PRIZE_KIND',
+  'BAD_PRIZE_COINS',
+  'BAD_PRIZE_ITEM',
+  'BAD_PRIZE_QUANTITY',
+  'BAD_PRIZE_ROLE',
+  'BAD_PRIZE_LABEL',
+] as const;
+export type LotteryPrizeError = (typeof LOTTERY_PRIZE_ERRORS)[number];
+
+export const LOTTERY_DETAILS_ERRORS = ['BAD_TITLE', 'BAD_DESCRIPTION', 'BAD_END_DATE', 'END_TOO_SOON', 'END_TOO_FAR', 'BAD_MAX_TICKETS'] as const;
+export type LotteryDetailsError = (typeof LOTTERY_DETAILS_ERRORS)[number];
+
+export const LOTTERY_PUBLISH_BLOCKERS = ['NO_CHANNEL', 'NO_OFFER', 'NO_PRIZE', 'END_TOO_SOON'] as const;
+export type LotteryPublishBlocker = (typeof LOTTERY_PUBLISH_BLOCKERS)[number];
+
+export type LotteryPurchaseBlocker = 'CLOSED' | 'LIMIT_REACHED';
+
+/**
+ * Code d'erreur renvoyé par l'API pour une erreur de validation ou un refus de publication :
+ * `BAD_TITLE` devient `lot_bad_title`. Le dashboard traduit chacun.
+ */
+export function lotteryErrorCode(error: string): string {
+  return `lot_${error.toLowerCase()}`;
+}
+
+export interface LotteryDetails {
+  title: string;
+  description: string;
+  endsAt: Date;
+  maxTicketsPerMember: number;
+}
+
+const MINUTE_MS = 60 * 1000;
+
+function isIntIn(value: unknown, range: { min: number; max: number }): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= range.min && value <= range.max;
+}
+
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function readOffer(item: Record<string, unknown> | null): LotteryOffer | LotteryOfferError {
+  const tickets = item?.tickets;
+  if (item?.kind === 'COINS') {
+    if (!isIntIn(tickets, LOTTERY_OFFER_TICKETS)) return 'BAD_OFFER_TICKETS';
+    if (!isIntIn(item.coins, LOTTERY_OFFER_COINS)) return 'BAD_OFFER_COINS';
+    return { kind: 'COINS', coins: item.coins, tickets };
+  }
+  if (item?.kind === 'ITEM') {
+    if (!isIntIn(tickets, LOTTERY_OFFER_TICKETS)) return 'BAD_OFFER_TICKETS';
+    if (!isId(item.itemId)) return 'BAD_OFFER_ITEM';
+    if (!isIntIn(item.quantity, LOTTERY_ITEM_QUANTITY)) return 'BAD_OFFER_QUANTITY';
+    return { kind: 'ITEM', itemId: item.itemId, quantity: item.quantity, tickets };
+  }
+  return 'BAD_OFFER_KIND';
+}
+
+/** Valide les offres reçues de l'API. L'ordre est conservé : c'est celui des boutons. */
+export function validateLotteryOffers(value: unknown): { offers: LotteryOffer[] } | { error: LotteryOfferError } {
+  if (!Array.isArray(value)) return { error: 'OFFERS_NOT_ARRAY' };
+  if (value.length > LOTTERY_OFFERS_MAX) return { error: 'TOO_MANY_OFFERS' };
+
+  const offers: LotteryOffer[] = [];
+  for (const item of value as Array<Record<string, unknown> | null>) {
+    const offer = readOffer(item);
+    if (typeof offer === 'string') return { error: offer };
+    offers.push(offer);
+  }
+
+  if (new Set(offers.map((offer) => JSON.stringify(offer))).size !== offers.length) return { error: 'DUPLICATE_OFFER' };
+  return { offers };
+}
+
+/**
+ * Relit les offres enregistrées. Ce qui ne passe plus la validation ne vend rien
+ * plutôt que de vendre au mauvais prix.
+ */
+export function readStoredLotteryOffers(value: unknown): LotteryOffer[] {
+  const result = validateLotteryOffers(value ?? []);
+  return 'offers' in result ? result.offers : [];
+}
+
+function readPrize(item: Record<string, unknown> | null): LotteryPrize | LotteryPrizeError {
+  switch (item?.kind) {
+    case 'COINS':
+      return isIntIn(item.coins, LOTTERY_PRIZE_COINS) ? { kind: 'COINS', coins: item.coins } : 'BAD_PRIZE_COINS';
+    case 'ITEM':
+      if (!isId(item.itemId)) return 'BAD_PRIZE_ITEM';
+      if (!isIntIn(item.quantity, LOTTERY_ITEM_QUANTITY)) return 'BAD_PRIZE_QUANTITY';
+      return { kind: 'ITEM', itemId: item.itemId, quantity: item.quantity };
+    case 'ROLE':
+      return isId(item.roleId) ? { kind: 'ROLE', roleId: item.roleId } : 'BAD_PRIZE_ROLE';
+    case 'CUSTOM': {
+      const label = typeof item.label === 'string' ? item.label.trim() : '';
+      return label.length > 0 && label.length <= LOTTERY_PRIZE_LABEL_MAX ? { kind: 'CUSTOM', label } : 'BAD_PRIZE_LABEL';
+    }
+    default:
+      return 'BAD_PRIZE_KIND';
+  }
+}
+
+/** Valide les lots reçus de l'API. Le premier va au premier tiré, et ainsi de suite. */
+export function validateLotteryPrizes(value: unknown): { prizes: LotteryPrize[] } | { error: LotteryPrizeError } {
+  if (!Array.isArray(value)) return { error: 'PRIZES_NOT_ARRAY' };
+  if (value.length > LOTTERY_PRIZES_MAX) return { error: 'TOO_MANY_PRIZES' };
+
+  const prizes: LotteryPrize[] = [];
+  for (const item of value as Array<Record<string, unknown> | null>) {
+    const prize = readPrize(item);
+    if (typeof prize === 'string') return { error: prize };
+    prizes.push(prize);
+  }
+  return { prizes };
+}
+
+/** Relit les lots enregistrés ; ce qui ne passe plus la validation n'est pas remis. */
+export function readStoredLotteryPrizes(value: unknown): LotteryPrize[] {
+  const result = validateLotteryPrizes(value ?? []);
+  return 'prizes' in result ? result.prizes : [];
+}
+
+/** Valide le titre et la description, rendus sans espaces autour. */
+export function validateLotteryText(input: { title: unknown; description: unknown }):
+  | { text: { title: string; description: string } }
+  | { error: 'BAD_TITLE' | 'BAD_DESCRIPTION' } {
+  const title = typeof input.title === 'string' ? input.title.trim() : '';
+  if (title.length === 0 || title.length > LOTTERY_TITLE_MAX) return { error: 'BAD_TITLE' };
+
+  const description = input.description === undefined || input.description === null ? '' : input.description;
+  if (typeof description !== 'string' || description.trim().length > LOTTERY_DESCRIPTION_MAX) return { error: 'BAD_DESCRIPTION' };
+
+  return { text: { title, description: description.trim() } };
+}
+
+/**
+ * Valide une échéance de tirage. Validée seule quand elle change : une loterie ouverte
+ * dont le tirage approche doit pouvoir changer de titre sans repousser sa date.
+ */
+export function validateLotteryEndsAt(value: unknown, now: Date):
+  | { endsAt: Date }
+  | { error: 'BAD_END_DATE' | 'END_TOO_SOON' | 'END_TOO_FAR' } {
+  const endsAt = value instanceof Date ? value : new Date(typeof value === 'string' ? value : NaN);
+  if (Number.isNaN(endsAt.getTime())) return { error: 'BAD_END_DATE' };
+  const minutes = (endsAt.getTime() - now.getTime()) / MINUTE_MS;
+  if (minutes < LOTTERY_DURATION_MINUTES.min) return { error: 'END_TOO_SOON' };
+  if (minutes > LOTTERY_DURATION_MINUTES.max) return { error: 'END_TOO_FAR' };
+  return { endsAt };
+}
+
+/** Valide le titre, la description, l'échéance et le plafond de tickets par membre. */
+export function validateLotteryDetails(
+  input: { title: unknown; description: unknown; endsAt: unknown; maxTicketsPerMember: unknown },
+  now: Date,
+): { details: LotteryDetails } | { error: LotteryDetailsError } {
+  const text = validateLotteryText(input);
+  if ('error' in text) return text;
+  const schedule = validateLotteryEndsAt(input.endsAt, now);
+  if ('error' in schedule) return schedule;
+  if (!isIntIn(input.maxTicketsPerMember, LOTTERY_MAX_TICKETS_PER_MEMBER)) return { error: 'BAD_MAX_TICKETS' };
+
+  return { details: { ...text.text, endsAt: schedule.endsAt, maxTicketsPerMember: input.maxTicketsPerMember } };
+}
+
+/** Ce qui empêche de publier un brouillon, dans l'ordre du formulaire ; `null` s'il est prêt. */
+export function lotteryPublishBlocker(
+  lottery: { channelId: string | null; offers: readonly LotteryOffer[]; prizes: readonly LotteryPrize[]; endsAt: Date },
+  now: Date,
+): LotteryPublishBlocker | null {
+  if (!lottery.channelId) return 'NO_CHANNEL';
+  if (lottery.offers.length === 0) return 'NO_OFFER';
+  if (lottery.prizes.length === 0) return 'NO_PRIZE';
+  if (lottery.endsAt.getTime() - now.getTime() < LOTTERY_DURATION_MINUTES.min * MINUTE_MS) return 'END_TOO_SOON';
+  return null;
+}
+
+/**
+ * Ce qui empêche un membre d'acheter `tickets` tickets, `null` sinon. Le paiement
+ * lui-même (solde, inventaire) est vérifié à l'écriture, dans la transaction.
+ */
+export function lotteryPurchaseBlocker(input: {
+  status: string;
+  endsAt: Date;
+  now: Date;
+  held: number;
+  tickets: number;
+  maxTicketsPerMember: number;
+}): LotteryPurchaseBlocker | null {
+  if (input.status !== 'OPEN' || input.endsAt.getTime() <= input.now.getTime()) return 'CLOSED';
+  if (input.held + input.tickets > input.maxTicketsPerMember) return 'LIMIT_REACHED';
+  return null;
+}
+
+/**
+ * Tire jusqu'à `prizeCount` gagnants distincts, dans l'ordre des lots.
+ *
+ * Chaque ticket est une chance ; un membre tiré sort du tirage, il ne remporte donc
+ * qu'un lot. Avec moins de participants que de lots, les lots restants ne sont pas
+ * attribués. `random` rend une valeur dans [0, 1), injecté pour les tests.
+ */
+export function drawLotteryWinners(
+  entries: ReadonlyArray<{ userId: string; tickets: number }>,
+  prizeCount: number,
+  random: () => number,
+): string[] {
+  let pool = entries.filter((entry) => entry.tickets > 0);
+  const winners: string[] = [];
+
+  while (winners.length < prizeCount && pool.length > 0) {
+    const total = pool.reduce((sum, entry) => sum + entry.tickets, 0);
+    const target = random() * total;
+    let cumulative = 0;
+    // Le dernier sert de repli si l'arrondi laisse la cible au bout de l'intervalle.
+    let picked = pool[pool.length - 1];
+    for (const entry of pool) {
+      cumulative += entry.tickets;
+      if (target < cumulative) {
+        picked = entry;
+        break;
+      }
+    }
+    winners.push(picked.userId);
+    pool = pool.filter((entry) => entry !== picked);
+  }
+
+  return winners;
+}
+
+/** Part des tickets vendus que détient un membre, en pourcentage arrondi au dixième. */
+export function lotteryWinChance(held: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.round((held / total) * 1000) / 10;
+}

@@ -19,6 +19,7 @@ import { getEffectiveLocale, getLocale, resolveGuildLocale, type BotLocale } fro
 import * as gvwMessages from '../lib/paraglide/messages.js';
 import { handleRpgButton, handleRpgModalSubmit, handleRpgSelectMenu } from '../services/features/rpgPanelService.js';
 import { DROP_CLAIM_PREFIX, handleDropClaim } from '../services/features/dropService.js';
+import { LOTTERY_PREFIX, handleLotteryInteraction } from '../services/features/lotteryService.js';
 import { ADVENT_OPEN_PREFIX, EGG_CLAIM_PREFIX, handleAdventOpen, handleEggClaim } from '../services/features/seasonalEventService.js';
 import { checkInMeeting } from '../services/staff/staffLeadershipService.js';
 import { notifyMany } from '../services/notifications/notifyService.js';
@@ -281,6 +282,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     const dropId = customId.slice(DROP_CLAIM_PREFIX.length);
     if (!dropId) return;
     await handleDropClaim(interaction, dropId);
+    return;
+  }
+
+  // ── Loterie : achat de tickets, tickets détenus ─────────────────────
+  if (customId.startsWith(LOTTERY_PREFIX)) {
+    await handleLotteryInteraction(interaction);
     return;
   }
 

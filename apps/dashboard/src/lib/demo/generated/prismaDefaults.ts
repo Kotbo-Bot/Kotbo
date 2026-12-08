@@ -3584,6 +3584,59 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
+  "Lottery": {
+    "id": "",
+    "guildId": "",
+    "title": "",
+    "description": "",
+    "channelId": null,
+    "messageId": null,
+    "status": "DRAFT",
+    "offers": [],
+    "prizes": [],
+    "maxTicketsPerMember": 10,
+    "ticketCount": 0,
+    "endsAt": "__NOW__",
+    "openedAt": null,
+    "drawnAt": null,
+    "cancelledAt": null,
+    "createdBy": null,
+    "createdAt": "__NOW__",
+    "updatedAt": "__NOW__"
+  },
+  "LotteryEntry": {
+    "id": "",
+    "lotteryId": "",
+    "guildId": "",
+    "userId": "",
+    "tickets": 0,
+    "createdAt": "__NOW__",
+    "updatedAt": "__NOW__"
+  },
+  "LotteryPurchase": {
+    "id": "",
+    "lotteryId": "",
+    "guildId": "",
+    "userId": "",
+    "tickets": 0,
+    "offer": {},
+    "refundedAt": null,
+    "createdAt": "__NOW__"
+  },
+  "LotteryWinner": {
+    "id": "",
+    "lotteryId": "",
+    "guildId": "",
+    "rank": 0,
+    "userId": "",
+    "prize": {},
+    "prizeKind": "",
+    "paidAt": null,
+    "attempts": 0,
+    "attemptedAt": "__NOW__",
+    "failure": null,
+    "createdAt": "__NOW__"
+  },
   "MarketplaceListing": {
     "id": "",
     "guildId": "",
@@ -6245,5 +6298,113 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
   "WorkflowSweep": {
     "workflowId": "",
     "sweptUntil": "__NOW__"
+  },
+  "WrappedSlideReaction": {
+    "guildId": "",
+    "slideId": "",
+    "emoji": "",
+    "userId": "",
+    "createdAt": "__NOW__"
+  },
+  "WrappedAnnouncement": {
+    "guildId": "",
+    "enabled": true,
+    "channelId": null,
+    "status": "NONE",
+    "attempts": 0,
+    "claimedAt": null,
+    "sentAt": null,
+    "sentChannelId": null,
+    "messageId": null,
+    "lastError": null,
+    "updatedAt": "__NOW__"
+  },
+  "WrappedSnapshot": {
+    "guildId": "",
+    "userId": "",
+    "year": 0,
+    "kind": "",
+    "schemaVersion": 0,
+    "route": "full",
+    "data": {},
+    "sizeBytes": 0,
+    "durationMs": null,
+    "computedAt": "__NOW__",
+    "frozenAt": null,
+    "shareToken": null,
+    "sharedAt": null,
+    "revokedAt": null
+  },
+  "WrappedGuildSetting": {
+    "guildId": "",
+    "publicEnabled": false,
+    "lockOverride": null,
+    "updatedAt": "__NOW__"
+  },
+  "MemberHourlyStat": {
+    "guildId": "",
+    "userId": "",
+    "dateKey": "",
+    "hour": 0,
+    "messagesCount": 0
+  },
+  "MemberGainDailyStat": {
+    "guildId": "",
+    "userId": "",
+    "dateKey": "",
+    "xpGained": 0,
+    "coinsGained": 0,
+    "itemsCrafted": 0,
+    "reactionsReceived": 0
+  },
+  "WrappedBaseline": {
+    "guildId": "",
+    "userId": "",
+    "xp": null,
+    "balance": null,
+    "rpgLevel": null,
+    "rpgXp": null,
+    "takenAt": "__NOW__"
+  },
+  "VoiceCoPresenceDailyStat": {
+    "guildId": "",
+    "userIdA": "",
+    "userIdB": "",
+    "dateKey": "",
+    "minutes": 0
+  },
+  "MessageReactionDailyStat": {
+    "guildId": "",
+    "dateKey": "",
+    "channelId": "",
+    "messageId": "",
+    "reactionsCount": 0
+  },
+  "ShieldRaidLog": {
+    "id": "",
+    "guildId": "",
+    "startedAt": "__NOW__",
+    "endedAt": null,
+    "reason": "",
+    "action": "",
+    "shieldLevel": 0,
+    "refusedCount": 0
+  },
+  "MemberRoleGain": {
+    "guildId": "",
+    "userId": "",
+    "roleId": "",
+    "dateKey": "",
+    "gains": 0
+  },
+  "StaffGradeChange": {
+    "id": "",
+    "guildId": "",
+    "userId": "",
+    "hierarchyId": null,
+    "fromGrade": null,
+    "toGrade": null,
+    "dateKey": "",
+    "changedAt": "__NOW__"
   }
 };

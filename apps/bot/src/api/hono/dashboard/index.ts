@@ -48,6 +48,7 @@ import { createRegulationRouter } from '../../routes/dashboard/modules/regulatio
 import { createVerificationModuleRouter } from '../../routes/dashboard/modules/verification.js';
 import { createChannelLinksRouter } from '../../routes/dashboard/channelLinks.js';
 import { createDropsRouter } from '../../routes/dashboard/drops.js';
+import { createLotteriesRouter } from '../../routes/dashboard/lotteries.js';
 import { createCustomFormsRouter } from '../../routes/dashboard/customForms.js';
 import { createPublicThemeRouter } from '../../routes/dashboard/publicTheme.js';
 import { createStaffServerRouter } from '../../routes/dashboard/staffServer.js';
@@ -167,6 +168,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createCustomFormsRouter(client));
   router.route('/', createPublicThemeRouter(client));
   router.route('/', createDropsRouter(client));
+  router.route('/', createLotteriesRouter(client));
   router.route('/', createChannelLinksRouter(client));
   router.route('/', createVerificationModuleRouter(client));
   router.route('/', createRegulationRouter(client));
