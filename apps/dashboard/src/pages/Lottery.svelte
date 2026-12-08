@@ -32,6 +32,7 @@
   import Callout from '../lib/components/ui/Callout.svelte';
   import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import LotteryEditorModal from '../lib/components/lottery/LotteryEditorModal.svelte';
+  import LotteryStatsModal from '../lib/components/lottery/LotteryStatsModal.svelte';
   import { LOTTERY_PUBLISH_MESSAGES } from '../lib/components/lottery/lotteryMessages';
   import { createLotteryLabels } from '../lib/components/lottery/lotteryLabels';
   import { seasonRoleRefusal } from '../lib/components/seasons/seasonRoleBlockers';
@@ -46,6 +47,8 @@
   let editorOpen = $state(false);
   let editing = $state<Lottery | null>(null);
   let statusOpen = $state(false);
+  let statsOpen = $state(false);
+  let statsLottery = $state<Lottery | null>(null);
   /** Action en cours, `<id>:<geste>` : un seul bouton tourne à la fois. */
   let busy = $state<string | null>(null);
   const wide = new MediaQuery('min-width: 64rem');
@@ -103,7 +106,7 @@
     return `#${textChannels.find((channel) => channel.id === channelId)?.name ?? channelId}`;
   }
 
-  const { prizeLabel, offerLabel } = createLotteryLabels(() => ({ items: data?.items ?? [], currencyLabel, roles }));
+  const { itemLabel, prizeLabel, offerLabel } = createLotteryLabels(() => ({ items: data?.items ?? [], currencyLabel, roles }));
 
   /**
    * Plafond de toute la loterie, `null` sans limite. Une API pas encore à jour (bot déployé
@@ -176,6 +179,11 @@
     } finally {
       busy = null;
     }
+  }
+
+  function openStats(lottery: Lottery) {
+    statsLottery = lottery;
+    statsOpen = true;
   }
 
   function openEditor(lottery: Lottery | null) {
@@ -381,8 +389,11 @@
         </div>
         {#if lottery.description}<p class="text-sm text-on-surface-variant mt-2 whitespace-pre-line">{lottery.description}</p>{/if}
       </div>
-      {#if canManage}
-        <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2">
+        {#if lottery.status !== 'DRAFT'}
+          <Button size="sm" variant="ghost" icon="BarChart3" onclick={() => openStats(lottery)}>{m.lot_btn_stats()}</Button>
+        {/if}
+        {#if canManage}
           {#if lottery.status === 'DRAFT'}
             <Button size="sm" variant="primary" icon="Send" disabled={!!problem} disabledReason={problem ?? undefined} loading={busy === `${lottery.id}:publish`} onclick={() => handlePublish(lottery)}>{m.lot_btn_publish()}</Button>
             <Button size="sm" variant="ghost" icon="Pencil" aria-label={m.lot_btn_edit()} onclick={() => openEditor(lottery)} />
@@ -394,8 +405,8 @@
           {:else if lottery.status === 'DRAWN' && failed.length > 0}
             <Button size="sm" icon="RefreshCw" loading={busy === `${lottery.id}:retry`} onclick={() => run(lottery, 'retry', () => retryLotteryPrizes(lottery.id))}>{m.lot_btn_retry_prizes()}</Button>
           {/if}
-        </div>
-      {/if}
+        {/if}
+      </div>
     </div>
 
     {#if problem}
@@ -526,3 +537,5 @@
   botRoleAccess={data?.botRoleAccess ?? null}
   onDone={() => load(true)}
 />
+
+<LotteryStatsModal bind:open={statsOpen} lottery={statsLottery} {currencyLabel} {offerLabel} {itemLabel} />

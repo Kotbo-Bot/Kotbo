@@ -1,5 +1,5 @@
 /** Loteries organisées par le staff. */
-import type { LotteryAppearance, LotteryOffer, LotteryPrize, LotteryStatus } from '@kotbo/shared';
+import type { LotteryAppearance, LotteryOffer, LotteryPrize, LotterySalesStats, LotteryStatus } from '@kotbo/shared';
 import type { BotRoleAccess } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
 import { dashboardMutation, dashboardRequest } from './client';
@@ -150,4 +150,13 @@ export async function decideLotteryRequest(lotteryId: string, requestId: string,
     guildId,
     errorContext: 'API Error (Lottery Request):',
   });
+}
+
+/** Statistiques de vente d'une loterie, avec le nom des plus gros acheteurs. */
+export type LotteryStats = Omit<LotterySalesStats, 'topBuyers'> & {
+  topBuyers: Array<LotterySalesStats['topBuyers'][number] & { name: string | null; avatarUrl: string | null }>;
+};
+
+export async function fetchLotteryStats(lotteryId: string, guildId = authStore.selectedGuildId): Promise<LotteryStats | null> {
+  return dashboardRequest<LotteryStats>(`/lotteries/${lotteryId}/stats`, { method: 'GET', guildId, errorContext: 'API Error (Lottery Stats):', silent: true });
 }
