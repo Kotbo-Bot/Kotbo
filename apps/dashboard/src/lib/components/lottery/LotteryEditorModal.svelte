@@ -28,6 +28,7 @@
     type LotteryPrize,
   } from '@kotbo/shared';
   import type { BotRoleAccess } from '@kotbo/contracts';
+  import { fly } from 'svelte/transition';
   import { createLottery, updateLottery, type Lottery, type LotteryItem } from '../../api/lottery';
   import { sortItemsByRarity } from '../../dropItemPicker';
   import { m, dateLocale } from '../../i18n';
@@ -143,6 +144,8 @@
   let imageUrl = $state('');
   let mineButton = $state<LookRow>(toLookRow(undefined));
   let saving = $state(false);
+  /** Volet de l'apparence (boutons et annonce), ouvert sur le côté du formulaire. */
+  let showLook = $state(false);
 
   /** Une loterie ouverte a déjà vendu des tickets sur ces offres et ces lots : ils sont figés. */
   const locked = $derived(lottery?.status === 'OPEN');
@@ -156,6 +159,7 @@
 
   $effect(() => {
     if (!open) return;
+    showLook = false;
     title = lottery?.title ?? '';
     description = lottery?.description ?? '';
     channelId = lottery?.channelId ?? null;
@@ -222,6 +226,19 @@
   const itemOptions = $derived(sortItemsByRarity(items).map((item) => ({ id: item.id, name: `${item.emoji} ${item.name}`.trim() })));
   const roleOptions = $derived(roles.map((role) => ({ id: role.id, name: `@${role.name}` })));
   const { offerLabel, prizeLabel } = createLotteryLabels(() => ({ items, currencyLabel, roles }));
+
+  const lookIsCustom = (look: LookRow) => !!(look.label.trim() || look.emoji.trim() || look.style);
+  /** Une apparence a été changée : l'onglet du volet le signale tant qu'il est fermé. */
+  const hasCustomLook = $derived(!!embedColor || !!imageUrl.trim() || lookIsCustom(mineButton) || offers.some((row) => lookIsCustom(row.button)));
+
+  /**
+   * Échap ferme d'abord le volet ; la fenêtre ne se ferme qu'à l'appui suivant. Le volet se
+   * ferme après coup : la fenêtre lit encore `closeOnEscape` à faux pendant cet appui, quel
+   * que soit l'ordre des écouteurs.
+   */
+  function closeLookOnEscape(event: KeyboardEvent) {
+    if (event.key === 'Escape' && open && showLook) setTimeout(() => showLook = false);
+  }
 
   /** Couleur de l'annonce quand le staff n'en choisit pas : celle du bot. */
   const DEFAULT_EMBED_COLOR = '#5865F2';
@@ -332,7 +349,7 @@
 {/snippet}
 
 {#snippet lookFields(prefix: string, look: LookRow, placeholder: string, error: string | undefined)}
-  <div class="col-span-full grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-end gap-3">
+  <div class="space-y-3">
     <Field id="{prefix}-emoji" label={m.lot_field_button_emoji()}>
       {#snippet children(id)}
         <div class="flex gap-1.5 items-center">
@@ -355,13 +372,33 @@
   </div>
 {/snippet}
 
+{#snippet lookToggle()}
+  <button
+    type="button"
+    onclick={() => showLook = !showLook}
+    aria-expanded={showLook}
+    aria-controls="lottery-look"
+    class="relative inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
+  >
+    <Papicon icon="Palette" size={14} /> {m.lot_look_open()}
+    {#if hasCustomLook && !showLook}
+      <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+    {/if}
+  </button>
+{/snippet}
+
+<svelte:window onkeydown={closeLookOnEscape} />
+
 <Modal
   bind:open
   onClose={() => open = false}
   title={lottery ? m.lot_edit_title() : m.lot_create_title()}
   subtitle={lottery ? lottery.title : m.lot_create_subtitle()}
   size="lg"
+  closeOnEscape={!showLook}
 >
+  <!-- Le volet d'apparence se pose par-dessus le bord droit du formulaire, sans en changer la largeur. -->
+  <div class="relative">
   <div class="space-y-5">
     {#if locked}
       <Callout variant="info"><p>{m.lot_editor_locked()}</p></Callout>
@@ -428,7 +465,10 @@
 
     <section class="space-y-3">
       <div>
-        <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Ticket" size={15} /> {m.lot_offers_heading()}</h3>
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Ticket" size={15} /> {m.lot_offers_heading()}</h3>
+          {@render lookToggle()}
+        </div>
         <p class="text-xs text-on-surface-variant mt-1">{m.lot_offers_desc()}</p>
       </div>
       <ul class="space-y-3">
@@ -465,7 +505,6 @@
             {#if row.kind === 'FREE' || row.kind === 'CUSTOM'}
               <p class="col-span-full text-xs text-on-surface-variant">{row.kind === 'FREE' ? m.lot_free_hint() : m.lot_ticket_custom_hint()}</p>
             {/if}
-            {@render lookFields(`offer-${index}-button`, row.button, offerButtonDefault(row), undefined)}
           </li>
         {/each}
       </ul>
@@ -529,36 +568,15 @@
       {/if}
     </section>
 
-    <section class="space-y-3">
-      <div>
-        <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Palette" size={15} /> {m.lot_appearance_heading()}</h3>
-        <p class="text-xs text-on-surface-variant mt-1">{m.lot_appearance_desc()}</p>
-      </div>
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <p class="text-2xs font-semibold text-on-surface-variant">{m.lot_field_embed_color()}</p>
-          {#if embedColor}
-            <button type="button" onclick={() => embedColor = ''} class="text-2xs font-semibold text-primary hover:underline cursor-pointer">
-              {m.reaction_roles_embed_color_reset()}
-            </button>
-          {/if}
-        </div>
-        <FormColorPicker bind:value={embedColor} />
-        {#if embedColorError}<p class="text-xs text-error" role="alert">{embedColorError}</p>{/if}
-      </div>
-      <Field id="lottery-image" label={m.lot_field_image_url()} hint={m.lot_image_url_hint()} error={imageUrlError}>
-        {#snippet children(id, describedBy)}
-          <input {id} type="url" class="input" maxlength={EMBED_IMAGE_URL_MAX} placeholder="https://" bind:value={imageUrl} aria-describedby={describedBy} />
-        {/snippet}
-      </Field>
-      <div class="grid grid-cols-2 gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-high/10 p-3">
-        <p class="col-span-full text-xs font-semibold text-on-surface">{m.lot_mine_button_heading()}</p>
-        {@render lookFields('lottery-mine', mineButton, m.lot_mine_button_default(), mineButtonError)}
-      </div>
-    </section>
-
     <section class="space-y-2" aria-label={m.lot_preview_heading()}>
-      <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Eye" size={15} /> {m.lot_preview_heading()}</h3>
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Eye" size={15} /> {m.lot_preview_heading()}</h3>
+        {@render lookToggle()}
+      </div>
+      <!-- Volet fermé : l'erreur reste visible, sinon l'enregistrement bloqué ne s'expliquerait pas. -->
+      {#if !showLook && 'error' in appearanceCheck}
+        <p class="text-xs text-error" role="alert">{LOTTERY_APPEARANCE_MESSAGES[appearanceCheck.error]()}</p>
+      {/if}
       <DiscordButtonMessagePreview
         title={title.trim() || m.lot_title_ph()}
         description={description.trim()}
@@ -575,6 +593,66 @@
       <p class="text-xs text-warning">{m.lot_advice_rpg_off_desc()}</p>
     {/if}
     <Callout variant="info"><p>{m.lot_editor_explainer()}</p></Callout>
+  </div>
+
+  {#if showLook}
+    <aside id="lottery-look" class="absolute inset-y-0 right-0 z-20 w-[min(20rem,100%)]" aria-label={m.lot_look_title()} transition:fly={{ x: 12, duration: 160 }}>
+      <!-- Collé en haut de la zone qui défile : le volet reste visible quand on descend dans le formulaire. -->
+      <div class="sticky top-0 max-h-[70vh] overflow-y-auto rounded-xl bg-surface-container-low border border-outline-variant/20 p-5 space-y-4 shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm font-semibold text-on-surface">{m.lot_look_title()}</p>
+            <p class="text-2xs text-on-surface-variant mt-0.5">{m.lot_appearance_desc()}</p>
+          </div>
+          <button
+            type="button"
+            onclick={() => showLook = false}
+            class="p-1.5 rounded-full text-on-surface-variant hover:bg-surface-container-high/50 transition-colors cursor-pointer"
+            aria-label={m.common_close()}
+          >
+            <Papicon icon="Cross" size={14} />
+          </button>
+        </div>
+
+        <div class="rounded-lg border border-outline-variant/15 bg-surface-container/60 p-3 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-semibold text-on-surface">{m.lot_field_embed_color()}</p>
+            {#if embedColor}
+              <button type="button" onclick={() => embedColor = ''} class="text-2xs font-semibold text-primary hover:underline cursor-pointer">
+                {m.reaction_roles_embed_color_reset()}
+              </button>
+            {/if}
+          </div>
+          <FormColorPicker bind:value={embedColor} />
+          {#if embedColorError}<p class="text-xs text-error" role="alert">{embedColorError}</p>{/if}
+        </div>
+
+        <div class="rounded-lg border border-outline-variant/15 bg-surface-container/60 p-3">
+          <Field id="lottery-image" label={m.lot_field_image_url()} hint={m.lot_image_url_hint()} error={imageUrlError}>
+            {#snippet children(id, describedBy)}
+              <input {id} type="url" class="input" maxlength={EMBED_IMAGE_URL_MAX} placeholder="https://" bind:value={imageUrl} aria-describedby={describedBy} />
+            {/snippet}
+          </Field>
+        </div>
+
+        <div class="rounded-lg border border-outline-variant/15 bg-surface-container/60 p-3 space-y-3">
+          <p class="text-xs font-semibold text-on-surface">{m.lot_mine_button_heading()}</p>
+          {@render lookFields('lottery-mine', mineButton, m.lot_mine_button_default(), mineButtonError)}
+        </div>
+
+        {#each offers as row, index (row.key)}
+          <div class="rounded-lg border border-outline-variant/15 bg-surface-container/60 p-3 space-y-3">
+            <p class="flex items-center gap-2 text-xs font-semibold text-on-surface min-w-0">
+              <span class="text-2xs text-on-surface-variant shrink-0">{index + 1}</span>
+              <span class="truncate">{offerButtonDefault(row)}</span>
+            </p>
+            {@render lookFields(`offer-${index}-button`, row.button, offerButtonDefault(row), undefined)}
+          </div>
+        {/each}
+        {#if offersError}<p class="text-xs text-error" role="alert">{offersError}</p>{/if}
+      </div>
+    </aside>
+  {/if}
   </div>
 
   {#snippet footer()}
