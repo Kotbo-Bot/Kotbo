@@ -12,13 +12,17 @@ import type { Client } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import {
   lotteryErrorCode,
+  readStoredLotteryAppearance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
+  sameLotteryOfferTerms,
+  validateLotteryAppearance,
   validateLotteryDetails,
   validateLotteryEndsAt,
   validateLotteryOffers,
   validateLotteryPrizes,
   validateLotteryText,
+  type LotteryAppearanceError,
   type LotteryDetailsError,
   type LotteryOffer,
   type LotteryOfferError,
@@ -45,7 +49,7 @@ import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 /** Loteries listées par la page, des plus récentes aux plus anciennes. */
 const LIST_LIMIT = 50;
 
-type InputError = LotteryDetailsError | LotteryOfferError | LotteryPrizeError;
+type InputError = LotteryDetailsError | LotteryOfferError | LotteryPrizeError | LotteryAppearanceError;
 
 function refuse(c: Context, status: number, code: string, message: string): Response {
   return send(c, { error: message, code }, status);
@@ -76,6 +80,7 @@ interface LotteryBody {
   requiredRoleIds?: unknown;
   offers?: unknown;
   prizes?: unknown;
+  appearance?: unknown;
 }
 
 /** Objets cités par les offres et les lots qui n'existent pas sur ce serveur. */
@@ -124,6 +129,7 @@ async function readDraftInput(
     requiredRoleIds: string[];
     offers: unknown;
     prizes: unknown;
+    appearance: unknown;
   } | null,
 ) {
   const details = validateLotteryDetails({
@@ -140,6 +146,8 @@ async function readDraftInput(
   if ('error' in offers) return { response: refuseInput(c, offers.error) };
   const prizes = validateLotteryPrizes(body.prizes ?? current?.prizes ?? []);
   if ('error' in prizes) return { response: refuseInput(c, prizes.error) };
+  const appearance = validateLotteryAppearance(body.appearance === undefined ? current?.appearance : body.appearance);
+  if ('error' in appearance) return { response: refuseInput(c, appearance.error) };
 
   const channelId = readChannel(body.channelId, current?.channelId ?? null);
   const requestChannelId = readChannel(body.requestChannelId, current?.requestChannelId ?? null);
@@ -154,7 +162,9 @@ async function readDraftInput(
   }
 
   const wheelAnimation = readFlag(body.wheelAnimation, current?.wheelAnimation ?? true);
-  return { input: { ...details.details, channelId, requestChannelId, wheelAnimation, offers: offers.offers, prizes: prizes.prizes } };
+  return {
+    input: { ...details.details, channelId, requestChannelId, wheelAnimation, offers: offers.offers, prizes: prizes.prizes, appearance: appearance.appearance },
+  };
 }
 
 /** Case du formulaire : absente ou illisible = inchangée. */
@@ -166,6 +176,28 @@ function readFlag(value: unknown, current: boolean): boolean {
 function readChannel(value: unknown, current: string | null): string | null {
   if (value === undefined) return current;
   return typeof value === 'string' && value ? value : null;
+}
+
+/**
+ * Apparence envoyée pour une loterie ouverte : les boutons des offres (sans toucher à ce
+ * qu'elles vendent) et l'annonce. Seul ce qui est envoyé est rendu, pour être écrit.
+ */
+function readOpenLook(body: LotteryBody, storedOffers: unknown):
+  | { data: { offers?: Prisma.InputJsonValue; appearance?: Prisma.InputJsonValue } }
+  | { error: LotteryOfferError | LotteryAppearanceError | 'OFFERS_LOCKED' } {
+  const data: { offers?: Prisma.InputJsonValue; appearance?: Prisma.InputJsonValue } = {};
+  if (body.offers !== undefined) {
+    const offers = validateLotteryOffers(body.offers);
+    if ('error' in offers) return offers;
+    if (!sameLotteryOfferTerms(readStoredLotteryOffers(storedOffers), offers.offers)) return { error: 'OFFERS_LOCKED' };
+    data.offers = offers.offers as unknown as Prisma.InputJsonValue;
+  }
+  if (body.appearance !== undefined) {
+    const appearance = validateLotteryAppearance(body.appearance);
+    if ('error' in appearance) return appearance;
+    data.appearance = appearance.appearance as unknown as Prisma.InputJsonValue;
+  }
+  return { data };
 }
 
 /** Les salons choisis existent sur le serveur ; aucun salon choisi passe. */
@@ -213,10 +245,11 @@ async function listLotteries(client: Client, guildId: string) {
     rows.find((row) => row.lotteryId === id)?._count._all ?? 0;
   const identity = await namedMembers(client, guildId, [...lotteries.flatMap((lottery) => lottery.winners), ...requests]);
 
-  return lotteries.map(({ winners, offers, prizes, ...lottery }) => ({
+  return lotteries.map(({ winners, offers, prizes, appearance, ...lottery }) => ({
     ...lottery,
     offers: readStoredLotteryOffers(offers),
     prizes: readStoredLotteryPrizes(prizes),
+    appearance: readStoredLotteryAppearance(appearance),
     endsAt: lottery.endsAt.toISOString(),
     openedAt: lottery.openedAt?.toISOString() ?? null,
     drawnAt: lottery.drawnAt?.toISOString() ?? null,
@@ -333,6 +366,7 @@ export function createLotteriesRouter(client: Client) {
           requiredRoleIds: input.requiredRoleIds,
           offers: input.offers as unknown as Prisma.InputJsonValue,
           prizes: input.prizes as unknown as Prisma.InputJsonValue,
+          appearance: input.appearance as unknown as Prisma.InputJsonValue,
           createdBy: c.var.dashboardUser.userId,
         },
       });
@@ -370,11 +404,13 @@ export function createLotteriesRouter(client: Client) {
             requiredRoleIds: input.requiredRoleIds,
             offers: input.offers as unknown as Prisma.InputJsonValue,
             prizes: input.prizes as unknown as Prisma.InputJsonValue,
+            appearance: input.appearance as unknown as Prisma.InputJsonValue,
           },
         });
       } else if (current.status === 'OPEN') {
         // Des membres ont payé en lisant les offres et les lots : seuls le texte,
-        // l'échéance, le salon des demandes et la roue (affaires du staff) bougent encore.
+        // l'échéance, le salon des demandes, la roue et l'apparence (affaires du staff)
+        // bougent encore.
         const text = validateLotteryText({ title: body.title ?? current.title, description: body.description ?? current.description });
         if ('error' in text) return refuseInput(c, text.error);
         // L'échéance n'est validée que si elle change : un tirage imminent ne doit pas
@@ -387,9 +423,15 @@ export function createLotteriesRouter(client: Client) {
         }
         const requestChannelId = readChannel(body.requestChannelId, current.requestChannelId);
         if (!(await channelsExist(guildId, [requestChannelId]))) return refuse(c, 400, 'lot_bad_channel', 'Salon invalide.');
+        const look = readOpenLook(body, current.offers);
+        if ('error' in look) {
+          return look.error === 'OFFERS_LOCKED'
+            ? refuse(c, 409, 'lot_offers_locked', 'Les conditions des offres ne changent plus une fois la loterie ouverte.')
+            : refuseInput(c, look.error);
+        }
         const updated = await prisma.lottery.updateMany({
           where: { id: current.id, status: 'OPEN' },
-          data: { ...text.text, endsAt, requestChannelId, wheelAnimation: readFlag(body.wheelAnimation, current.wheelAnimation) },
+          data: { ...text.text, endsAt, requestChannelId, wheelAnimation: readFlag(body.wheelAnimation, current.wheelAnimation), ...look.data },
         });
         if (updated.count === 0) return refuse(c, 409, 'lot_not_editable', 'Cette loterie ne peut plus être modifiée.');
         await refreshLotteryMessage(client, current.id);

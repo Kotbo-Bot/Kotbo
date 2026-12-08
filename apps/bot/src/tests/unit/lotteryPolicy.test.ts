@@ -17,8 +17,11 @@ import {
   lotteryPurchaseBlocker,
   lotteryRoleAllowed,
   lotteryWinChance,
+  readStoredLotteryAppearance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
+  sameLotteryOfferTerms,
+  validateLotteryAppearance,
   validateLotteryDetails,
   validateLotteryEndsAt,
   validateLotteryOffers,
@@ -111,10 +114,82 @@ describe('validateLotteryOffers', () => {
     expect(validateLotteryOffers([{ kind: 'FREE', tickets: 1 }, { kind: 'FREE', tickets: 2 }])).toEqual({ error: 'TOO_MANY_FREE_OFFERS' });
   });
 
+  test('garde l apparence du bouton d une offre, et l omet quand elle est vide', () => {
+    expect(validateLotteryOffers([
+      { kind: 'COINS', coins: 100, tickets: 1, button: { label: ' Je tente ', emoji: '<:ticket:123456789012345678>', style: 'danger' } },
+      { kind: 'FREE', tickets: 1, button: { label: '', style: '' } },
+    ])).toEqual({
+      offers: [
+        { kind: 'COINS', coins: 100, tickets: 1, button: { label: 'Je tente', emoji: '<:ticket:123456789012345678>', style: 'danger' } },
+        { kind: 'FREE', tickets: 1 },
+      ],
+    });
+  });
+
+  test('refuse une apparence de bouton invalide', () => {
+    expect(validateLotteryOffers([{ kind: 'COINS', coins: 100, tickets: 1, button: { style: 'arc-en-ciel' } }])).toEqual({ error: 'BAD_OFFER_BUTTON' });
+  });
+
+  test('deux offres aux memes conditions restent en double, meme habillees autrement', () => {
+    expect(validateLotteryOffers([
+      { kind: 'COINS', coins: 100, tickets: 1, button: { style: 'success' } },
+      { kind: 'COINS', coins: 100, tickets: 1, button: { style: 'danger' } },
+    ])).toEqual({ error: 'DUPLICATE_OFFER' });
+  });
+
   test('relit le JSON stocke, et ne rend rien de ce qui ne passe plus', () => {
     expect(readStoredLotteryOffers([{ kind: 'COINS', coins: 100, tickets: 1 }])).toEqual([{ kind: 'COINS', coins: 100, tickets: 1 }]);
     expect(readStoredLotteryOffers([{ kind: 'COINS', coins: -3, tickets: 1 }])).toEqual([]);
     expect(readStoredLotteryOffers(null)).toEqual([]);
+  });
+});
+
+describe('sameLotteryOfferTerms', () => {
+  const offers = [{ kind: 'COINS' as const, coins: 100, tickets: 1 }, { kind: 'FREE' as const, tickets: 1 }];
+
+  test('l apparence des boutons ne change pas les conditions', () => {
+    expect(sameLotteryOfferTerms(offers, [
+      { ...offers[0], button: { label: 'Je tente', style: 'success' } },
+      { ...offers[1], button: { emoji: '<:ticket:123456789012345678>' } },
+    ])).toBe(true);
+  });
+
+  test('un prix, un nombre de tickets, l ordre ou le nombre d offres qui changent, si', () => {
+    expect(sameLotteryOfferTerms(offers, [{ ...offers[0], coins: 1 }, offers[1]])).toBe(false);
+    expect(sameLotteryOfferTerms(offers, [{ ...offers[0], tickets: 2 }, offers[1]])).toBe(false);
+    expect(sameLotteryOfferTerms(offers, [offers[1], offers[0]])).toBe(false);
+    expect(sameLotteryOfferTerms(offers, [offers[0]])).toBe(false);
+  });
+});
+
+describe('validateLotteryAppearance', () => {
+  test('absente : l annonce garde son apparence par defaut', () => {
+    expect(validateLotteryAppearance(undefined)).toEqual({ appearance: {} });
+    expect(validateLotteryAppearance(null)).toEqual({ appearance: {} });
+    expect(validateLotteryAppearance({ embedColor: '', imageUrl: ' ', mineButton: {} })).toEqual({ appearance: {} });
+  });
+
+  test('garde la couleur, l image et le bouton Mes tickets', () => {
+    expect(validateLotteryAppearance({
+      embedColor: '#f1c40f',
+      imageUrl: 'https://exemple.fr/lot.png',
+      mineButton: { label: 'Mes billets', style: 'primary' },
+    })).toEqual({
+      appearance: { embedColor: '#F1C40F', imageUrl: 'https://exemple.fr/lot.png', mineButton: { label: 'Mes billets', style: 'primary' } },
+    });
+  });
+
+  test('refuse chaque reglage invalide avec son code', () => {
+    expect(validateLotteryAppearance('bleu')).toEqual({ error: 'BAD_APPEARANCE' });
+    expect(validateLotteryAppearance({ embedColor: 'bleu' })).toEqual({ error: 'BAD_EMBED_COLOR' });
+    expect(validateLotteryAppearance({ imageUrl: 'http://exemple.fr/lot.png' })).toEqual({ error: 'BAD_IMAGE_URL' });
+    expect(validateLotteryAppearance({ mineButton: { style: 'link' } })).toEqual({ error: 'BAD_MINE_BUTTON' });
+  });
+
+  test('relit le JSON stocke, et retombe sur l apparence par defaut si elle ne passe plus', () => {
+    expect(readStoredLotteryAppearance({ embedColor: '#F1C40F' })).toEqual({ embedColor: '#F1C40F' });
+    expect(readStoredLotteryAppearance({ embedColor: 'bleu' })).toEqual({});
+    expect(readStoredLotteryAppearance(null)).toEqual({});
   });
 });
 

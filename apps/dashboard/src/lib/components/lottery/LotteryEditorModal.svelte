@@ -1,5 +1,8 @@
 <script lang="ts">
   import {
+    DISCORD_BUTTON_EMOJI_MAX,
+    DISCORD_BUTTON_LABEL_MAX,
+    EMBED_IMAGE_URL_MAX,
     LOTTERY_DESCRIPTION_MAX,
     LOTTERY_ITEM_QUANTITY,
     LOTTERY_MAX_TICKETS_PER_MEMBER,
@@ -12,11 +15,14 @@
     LOTTERY_PRIZE_COINS,
     LOTTERY_PRIZE_LABEL_MAX,
     LOTTERY_TITLE_MAX,
+    validateLotteryAppearance,
     validateLotteryDetails,
     validateLotteryEndsAt,
     validateLotteryOffers,
     validateLotteryPrizes,
     validateLotteryText,
+    type DiscordButtonLook,
+    type DiscordButtonStyle,
     type LotteryDetailsError,
     type LotteryOffer,
     type LotteryPrize,
@@ -24,7 +30,7 @@
   import type { BotRoleAccess } from '@kotbo/contracts';
   import { createLottery, updateLottery, type Lottery, type LotteryItem } from '../../api/lottery';
   import { sortItemsByRarity } from '../../dropItemPicker';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import Modal from '../Modal.svelte';
   import SearchableSelect from '../SearchableSelect.svelte';
   import MultiSelect from '../MultiSelect.svelte';
@@ -32,8 +38,13 @@
   import Button from '../ui/Button.svelte';
   import Callout from '../ui/Callout.svelte';
   import Field from '../ui/Field.svelte';
+  import EmojiPicker from '../EmojiPicker.svelte';
+  import FormColorPicker from '../FormColorPicker.svelte';
+  import ButtonStylePicker from '../ButtonStylePicker.svelte';
+  import DiscordButtonMessagePreview from '../DiscordButtonMessagePreview.svelte';
   import { seasonRoleRefusal } from '../seasons/seasonRoleBlockers';
-  import { LOTTERY_DETAILS_MESSAGES, LOTTERY_OFFER_MESSAGES, LOTTERY_PRIZE_MESSAGES } from './lotteryMessages';
+  import { createLotteryLabels } from './lotteryLabels';
+  import { LOTTERY_APPEARANCE_MESSAGES, LOTTERY_DETAILS_MESSAGES, LOTTERY_OFFER_MESSAGES, LOTTERY_PRIZE_MESSAGES } from './lotteryMessages';
 
   let {
     open = $bindable(false),
@@ -69,10 +80,15 @@
    * choisie, pour qu'en changer puis revenir ne perde rien. `key` : repère stable, pour
    * que supprimer une ligne ne décale pas les sélecteurs des suivantes.
    */
-  type OfferRow = { key: number; kind: LotteryOffer['kind']; coins: number; itemId: string | null; quantity: number; label: string; tickets: number };
+  /** Apparence d'un bouton dans le formulaire : texte vide et couleur absente = par défaut. */
+  type LookRow = { label: string; emoji: string; style: DiscordButtonStyle | undefined };
+  type OfferRow = { key: number; kind: LotteryOffer['kind']; coins: number; itemId: string | null; quantity: number; label: string; tickets: number; button: LookRow };
   type PrizeRow = { key: number; kind: LotteryPrize['kind']; coins: number; itemId: string | null; quantity: number; roleId: string | null; label: string };
 
   let nextKey = 0;
+  const toLookRow = (look: DiscordButtonLook | undefined): LookRow => ({ label: look?.label ?? '', emoji: look?.emoji ?? '', style: look?.style });
+  /** Les champs vides sont écartés par la validation partagée : le bouton garde alors sa valeur par défaut. */
+  const fromLookRow = (row: LookRow) => ({ label: row.label, emoji: row.emoji, style: row.style });
   const toOfferRow = (offer: LotteryOffer): OfferRow => ({
     key: nextKey++,
     kind: offer.kind,
@@ -81,6 +97,7 @@
     quantity: offer.kind === 'ITEM' ? offer.quantity : 1,
     label: offer.kind === 'CUSTOM' ? offer.label : '',
     tickets: offer.tickets,
+    button: toLookRow(offer.button),
   });
   const toPrizeRow = (prize: LotteryPrize): PrizeRow => ({
     key: nextKey++,
@@ -92,11 +109,12 @@
     label: prize.kind === 'CUSTOM' ? prize.label : '',
   });
   function fromOfferRow(row: OfferRow) {
+    const button = fromLookRow(row.button);
     switch (row.kind) {
-      case 'COINS': return { kind: row.kind, coins: row.coins, tickets: row.tickets };
-      case 'ITEM': return { kind: row.kind, itemId: row.itemId ?? '', quantity: row.quantity, tickets: row.tickets };
-      case 'FREE': return { kind: row.kind, tickets: row.tickets };
-      case 'CUSTOM': return { kind: row.kind, label: row.label, tickets: row.tickets };
+      case 'COINS': return { kind: row.kind, coins: row.coins, tickets: row.tickets, button };
+      case 'ITEM': return { kind: row.kind, itemId: row.itemId ?? '', quantity: row.quantity, tickets: row.tickets, button };
+      case 'FREE': return { kind: row.kind, tickets: row.tickets, button };
+      case 'CUSTOM': return { kind: row.kind, label: row.label, tickets: row.tickets, button };
     }
   }
   function fromPrizeRow(row: PrizeRow) {
@@ -120,6 +138,10 @@
   let requiredRoleIds = $state<string[]>([]);
   let offers = $state<OfferRow[]>([]);
   let prizes = $state<PrizeRow[]>([]);
+  /** Couleur de l'annonce ; vide = celle du bot. */
+  let embedColor = $state('');
+  let imageUrl = $state('');
+  let mineButton = $state<LookRow>(toLookRow(undefined));
   let saving = $state(false);
 
   /** Une loterie ouverte a déjà vendu des tickets sur ces offres et ces lots : ils sont figés. */
@@ -145,6 +167,10 @@
     requiredRoleIds = [...(lottery?.requiredRoleIds ?? [])];
     offers = (lottery?.offers ?? [{ kind: 'COINS', coins: 100, tickets: 1 }]).map(toOfferRow);
     prizes = (lottery?.prizes ?? []).map(toPrizeRow);
+    // Absente quand le bot n'est pas encore à jour : l'annonce garde son apparence par défaut.
+    embedColor = lottery?.appearance?.embedColor ?? '';
+    imageUrl = lottery?.appearance?.imageUrl ?? '';
+    mineButton = toLookRow(lottery?.appearance?.mineButton);
   });
 
   const endsAtIso = $derived.by(() => {
@@ -165,6 +191,7 @@
   });
   const offersCheck = $derived(validateLotteryOffers(offers.map(fromOfferRow)));
   const prizesCheck = $derived(validateLotteryPrizes(prizes.map(fromPrizeRow)));
+  const appearanceCheck = $derived(validateLotteryAppearance({ embedColor, imageUrl, mineButton: fromLookRow(mineButton) }));
 
   const DATE_ERRORS: LotteryDetailsError[] = ['BAD_END_DATE', 'END_TOO_SOON', 'END_TOO_FAR'];
   const fieldError = (errors: LotteryDetailsError[]) => (detailsError && errors.includes(detailsError) ? LOTTERY_DETAILS_MESSAGES[detailsError]() : undefined);
@@ -177,15 +204,53 @@
   const channelOptions = $derived(channels.map((channel) => ({ id: channel.id, name: `#${channel.name}` })));
   /** Le salon des demandes ne sert qu'aux billets libres : il n'apparaît qu'avec eux. */
   const hasCustomOffer = $derived(offers.some((row) => row.kind === 'CUSTOM'));
-  const offersError = $derived(!locked && 'error' in offersCheck ? LOTTERY_OFFER_MESSAGES[offersCheck.error]() : null);
+  // Une loterie ouverte change encore l'apparence de ses boutons : ses offres restent vérifiées.
+  const offersError = $derived('error' in offersCheck ? LOTTERY_OFFER_MESSAGES[offersCheck.error]() : null);
   const prizesError = $derived(!locked && 'error' in prizesCheck ? LOTTERY_PRIZE_MESSAGES[prizesCheck.error]() : null);
-  const canSubmit = $derived(!detailsError && (locked || ('offers' in offersCheck && 'prizes' in prizesCheck)) && !saving);
+  const appearanceError = (errors: Array<keyof typeof LOTTERY_APPEARANCE_MESSAGES>) =>
+    'error' in appearanceCheck && errors.includes(appearanceCheck.error) ? LOTTERY_APPEARANCE_MESSAGES[appearanceCheck.error]() : undefined;
+  const embedColorError = $derived(appearanceError(['BAD_APPEARANCE', 'BAD_EMBED_COLOR']));
+  const imageUrlError = $derived(appearanceError(['BAD_IMAGE_URL']));
+  const mineButtonError = $derived(appearanceError(['BAD_MINE_BUTTON']));
+  const canSubmit = $derived(
+    !detailsError && 'offers' in offersCheck && 'appearance' in appearanceCheck && (locked || 'prizes' in prizesCheck) && !saving,
+  );
   const usesItems = $derived([...offers, ...prizes].some((row) => row.kind === 'ITEM'));
   const usesEconomy = $derived(usesItems || [...offers, ...prizes].some((row) => row.kind === 'COINS'));
   const currencyLabel = $derived(`${currency.emoji} ${currency.name}`.trim());
 
   const itemOptions = $derived(sortItemsByRarity(items).map((item) => ({ id: item.id, name: `${item.emoji} ${item.name}`.trim() })));
   const roleOptions = $derived(roles.map((role) => ({ id: role.id, name: `@${role.name}` })));
+  const { offerLabel, prizeLabel } = createLotteryLabels(() => ({ items, currencyLabel, roles }));
+
+  /** Couleur de l'annonce quand le staff n'en choisit pas : celle du bot. */
+  const DEFAULT_EMBED_COLOR = '#5865F2';
+  /** Texte d'un bouton d'offre laissé vide : celui que le bot tire de l'offre. */
+  const offerButtonDefault = (row: OfferRow) => {
+    const offer = validateLotteryOffers([{ ...fromOfferRow(row), button: undefined }]);
+    return 'offers' in offer ? offerLabel(offer.offers[0]) : m.reaction_roles_preview_button_default();
+  };
+  const offerPreview = $derived(offers.map((row) => ({
+    emoji: row.button.emoji.trim() || undefined,
+    text: (row.button.label.trim() || offerButtonDefault(row)).slice(0, DISCORD_BUTTON_LABEL_MAX),
+    style: row.button.style ?? (row.kind === 'FREE' ? 'success' as const : 'primary' as const),
+  })));
+  const minePreview = $derived({
+    emoji: mineButton.emoji.trim() || undefined,
+    text: mineButton.label.trim() || m.lot_mine_button_default(),
+    style: mineButton.style ?? 'secondary' as const,
+  });
+  const previewFields = $derived([
+    ...(prizes.length > 0 && 'prizes' in prizesCheck
+      ? [{ name: m.lot_prizes_heading(), value: prizesCheck.prizes.map((prize, index) => `${index + 1}. ${prizeLabel(prize)}`).join('\n') }]
+      : []),
+    ...('offers' in offersCheck && offersCheck.offers.length > 0
+      ? [{ name: m.lot_offers_heading(), value: offersCheck.offers.map(offerLabel).join('\n') }]
+      : []),
+    ...(endsAtIso
+      ? [{ name: m.lot_field_ends_at(), value: new Date(endsAtIso).toLocaleString(dateLocale(), { dateStyle: 'full', timeStyle: 'short' }), inline: true }]
+      : []),
+  ]);
   const refusal = (roleId: string | null) => seasonRoleRefusal(roleId, roles, botRoleAccess) ?? undefined;
 
   const OFFER_KINDS: Array<{ id: LotteryOffer['kind']; label: () => string }> = [
@@ -224,13 +289,17 @@
     try {
       const text = { title: title.trim(), description: description.trim() };
       let ok: boolean;
+      if (!('offers' in offersCheck) || !('appearance' in appearanceCheck)) return;
+      const appearance = appearanceCheck.appearance;
       if (locked && lottery) {
-        // Le salon des demandes et la roue restent modifiables : ils ne changent rien aux tickets.
-        const open = { ...text, requestChannelId, wheelAnimation };
+        // Le salon des demandes, la roue et l'apparence restent modifiables : ils ne changent
+        // rien aux tickets. Les offres partent pour l'apparence de leurs boutons ; l'API
+        // refuse toute autre différence.
+        const open = { ...text, requestChannelId, wheelAnimation, offers: offersCheck.offers, appearance };
         ok = await updateLottery(lottery.id, endsAtChanged ? { ...open, endsAt: endsAtIso } : open);
       } else {
-        if (!('offers' in offersCheck) || !('prizes' in prizesCheck)) return;
-        const payload = { ...text, endsAt: endsAtIso, channelId, requestChannelId, wheelAnimation, maxTicketsPerMember, maxTickets, requiredRoleIds, offers: offersCheck.offers, prizes: prizesCheck.prizes };
+        if (!('prizes' in prizesCheck)) return;
+        const payload = { ...text, endsAt: endsAtIso, channelId, requestChannelId, wheelAnimation, maxTicketsPerMember, maxTickets, requiredRoleIds, offers: offersCheck.offers, prizes: prizesCheck.prizes, appearance };
         ok = lottery ? await updateLottery(lottery.id, payload) : await createLottery(payload);
       }
       if (ok) {
@@ -260,6 +329,30 @@
       <input {id} type="number" class="input" min={LOTTERY_ITEM_QUANTITY.min} max={LOTTERY_ITEM_QUANTITY.max} bind:value={row.quantity} disabled={locked} />
     {/snippet}
   </Field>
+{/snippet}
+
+{#snippet lookFields(prefix: string, look: LookRow, placeholder: string, error: string | undefined)}
+  <div class="col-span-full grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-end gap-3">
+    <Field id="{prefix}-emoji" label={m.lot_field_button_emoji()}>
+      {#snippet children(id)}
+        <div class="flex gap-1.5 items-center">
+          <input {id} type="text" class="input min-w-0" maxlength={DISCORD_BUTTON_EMOJI_MAX} bind:value={look.emoji} />
+          <EmojiPicker bind:value={look.emoji} />
+        </div>
+      {/snippet}
+    </Field>
+    <Field id="{prefix}-label" label={m.lot_field_button_label()} {error}>
+      {#snippet children(id, describedBy)}
+        <input {id} type="text" class="input" maxlength={DISCORD_BUTTON_LABEL_MAX} {placeholder} bind:value={look.label} aria-describedby={describedBy} />
+      {/snippet}
+    </Field>
+    <ButtonStylePicker
+      label={m.lot_field_button_style()}
+      selected={look.style}
+      onSelect={(style) => look.style = style}
+      onReset={() => look.style = undefined}
+    />
+  </div>
 {/snippet}
 
 <Modal
@@ -372,6 +465,7 @@
             {#if row.kind === 'FREE' || row.kind === 'CUSTOM'}
               <p class="col-span-full text-xs text-on-surface-variant">{row.kind === 'FREE' ? m.lot_free_hint() : m.lot_ticket_custom_hint()}</p>
             {/if}
+            {@render lookFields(`offer-${index}-button`, row.button, offerButtonDefault(row), undefined)}
           </li>
         {/each}
       </ul>
@@ -433,6 +527,46 @@
       {#if !locked}
         <Button size="sm" icon="Plus" disabled={prizes.length >= LOTTERY_PRIZES_MAX} disabledReason={m.lot_error_prizes_too_many({ max: LOTTERY_PRIZES_MAX })} onclick={addPrize}>{m.lot_prize_add()}</Button>
       {/if}
+    </section>
+
+    <section class="space-y-3">
+      <div>
+        <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Palette" size={15} /> {m.lot_appearance_heading()}</h3>
+        <p class="text-xs text-on-surface-variant mt-1">{m.lot_appearance_desc()}</p>
+      </div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-2xs font-semibold text-on-surface-variant">{m.lot_field_embed_color()}</p>
+          {#if embedColor}
+            <button type="button" onclick={() => embedColor = ''} class="text-2xs font-semibold text-primary hover:underline cursor-pointer">
+              {m.reaction_roles_embed_color_reset()}
+            </button>
+          {/if}
+        </div>
+        <FormColorPicker bind:value={embedColor} />
+        {#if embedColorError}<p class="text-xs text-error" role="alert">{embedColorError}</p>{/if}
+      </div>
+      <Field id="lottery-image" label={m.lot_field_image_url()} hint={m.lot_image_url_hint()} error={imageUrlError}>
+        {#snippet children(id, describedBy)}
+          <input {id} type="url" class="input" maxlength={EMBED_IMAGE_URL_MAX} placeholder="https://" bind:value={imageUrl} aria-describedby={describedBy} />
+        {/snippet}
+      </Field>
+      <div class="grid grid-cols-2 gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-high/10 p-3">
+        <p class="col-span-full text-xs font-semibold text-on-surface">{m.lot_mine_button_heading()}</p>
+        {@render lookFields('lottery-mine', mineButton, m.lot_mine_button_default(), mineButtonError)}
+      </div>
+    </section>
+
+    <section class="space-y-2" aria-label={m.lot_preview_heading()}>
+      <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Eye" size={15} /> {m.lot_preview_heading()}</h3>
+      <DiscordButtonMessagePreview
+        title={title.trim() || m.lot_title_ph()}
+        description={description.trim()}
+        fields={previewFields}
+        imageUrl={'appearance' in appearanceCheck ? appearanceCheck.appearance.imageUrl : undefined}
+        color={('appearance' in appearanceCheck ? appearanceCheck.appearance.embedColor : undefined) ?? DEFAULT_EMBED_COLOR}
+        buttonRows={[offerPreview, [minePreview]]}
+      />
     </section>
 
     {#if usesEconomy && !economyEnabled}

@@ -6,7 +6,7 @@
 ///
 /// Brouillon tant qu'elle n'est pas publiée : tout se modifie. Une fois ouverte, offres,
 /// lots, salon et plafond sont figés, des membres ont payé en les lisant ; seuls le
-/// titre, la description et l'échéance bougent encore.
+/// titre, la description, l'échéance et l'apparence (boutons, annonce) bougent encore.
 model Lottery {
   id      String @id @default(cuid())
   guildId String
@@ -20,12 +20,16 @@ model Lottery {
   requestChannelId String?
   /// Roue animée (GIF) jointe à l'annonce des gagnants.
   wheelAnimation   Boolean @default(true)
+  /// Apparence de l'annonce : `{ embedColor?, imageUrl?, mineButton? }`, validée par
+  /// `@kotbo/shared`. Vide = apparence par défaut. Reste modifiable une fois ouverte.
+  appearance       Json    @default("{}")
 
   /// DRAFT | OPEN | DRAWN | CANCELLED
   status String @default("DRAFT")
 
   /// Offres de tickets, une par bouton : `[{ kind: 'COINS', coins, tickets }]` ou
-  /// `[{ kind: 'ITEM', itemId, quantity, tickets }]`. Validées par `@kotbo/shared`.
+  /// `[{ kind: 'ITEM', itemId, quantity, tickets }]`, avec l'apparence facultative du
+  /// bouton (`button: { label?, emoji?, style? }`). Validées par `@kotbo/shared`.
   offers Json @default("[]")
   /// Lots par rang, le premier au premier tiré : pièces, objet, rôle, ou lot libre
   /// (`CUSTOM`) que le staff remet lui-même.

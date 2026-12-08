@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { Client, EmbedBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder, MessageFlags, GuildMember, RESTJSONErrorCodes, type ButtonInteraction, type HexColorString, type Guild, type Role } from 'discord.js';
+import { Client, EmbedBuilder, ButtonBuilder, ActionRowBuilder, MessageFlags, GuildMember, RESTJSONErrorCodes, type ButtonInteraction, type HexColorString, type Guild, type Role } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
@@ -14,6 +14,8 @@ import {
   type ReactionRoleButtonMode,
   type ReactionRoleMenuMode,
 } from '@kotbo/contracts';
+import { DISCORD_BUTTON_STYLES, parseDiscordButtonStyle, type DiscordButtonStyle } from '@kotbo/shared';
+import { toDiscordButtonStyle } from '../../utils/discordButtonStyle.js';
 import { shouldAlertStaff, type RoleBlocker } from './reactionRoleAccess.js';
 import { botMember, getBotRoleAccess, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { rolesToSwapOut } from './reactionRoleExclusive.js';
@@ -26,16 +28,9 @@ export const MAX_REACTION_ROLE_BUTTONS = 25;
 export { buttonLabelWithCount, normalizeMenuMode };
 export type { ReactionRoleButtonMode, ReactionRoleMenuMode };
 
-export const REACTION_ROLE_BUTTON_STYLES = ['secondary', 'primary', 'success', 'danger'] as const;
+export const REACTION_ROLE_BUTTON_STYLES = DISCORD_BUTTON_STYLES;
 
-export type ReactionRoleButtonStyle = (typeof REACTION_ROLE_BUTTON_STYLES)[number];
-
-const DISCORD_BUTTON_STYLES: Record<ReactionRoleButtonStyle, ButtonStyle> = {
-  secondary: ButtonStyle.Secondary,
-  primary: ButtonStyle.Primary,
-  success: ButtonStyle.Success,
-  danger: ButtonStyle.Danger,
-};
+export type ReactionRoleButtonStyle = DiscordButtonStyle;
 
 export type ReactionRoleOption = {
   emoji?: string;
@@ -47,9 +42,7 @@ export type ReactionRoleOption = {
 
 /** La couleur écrite sur un bouton, ou `null` s'il garde la couleur par défaut. */
 export function parseButtonStyle(value: unknown): ReactionRoleButtonStyle | null {
-  return REACTION_ROLE_BUTTON_STYLES.includes(value as ReactionRoleButtonStyle)
-    ? (value as ReactionRoleButtonStyle)
-    : null;
+  return parseDiscordButtonStyle(value);
 }
 
 export function normalizeButtonStyle(
@@ -356,7 +349,7 @@ export async function sendOrUpdateMenuMessage(client: Client, menuId: string, { 
       const button = new ButtonBuilder()
         .setCustomId(`role_toggle:${opt.roleId}:${i}`)
         .setLabel(label)
-        .setStyle(DISCORD_BUTTON_STYLES[normalizeButtonStyle(opt.style)]);
+        .setStyle(toDiscordButtonStyle(normalizeButtonStyle(opt.style)));
 
       if (opt.emoji) {
         button.setEmoji(opt.emoji);
