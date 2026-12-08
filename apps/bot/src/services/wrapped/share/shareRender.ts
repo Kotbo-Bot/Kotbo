@@ -9,7 +9,7 @@
  * - Bornes : deux rendus à la fois, 8 s par rendu (Discord abandonne à ~10 s), cache LRU en mémoire.
  */
 import { createCanvas, Path2D, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import { WRAPPED_FLAT, WRAPPED_INK, WRAPPED_YEAR, drawPearl, drawWrappedLogo } from '@kotbo/contracts';
+import { WRAPPED_FLAT, WRAPPED_INK, WRAPPED_YEAR, drawHoloFlat, drawPearl, drawWrappedLogo } from '@kotbo/contracts';
 import { logger } from '../../../utils/logger.js';
 import { loadRemoteImage } from '../../../utils/remoteImage.js';
 import { createRenderGate } from '../../../utils/renderGate.js';
@@ -20,7 +20,7 @@ import { genericSubject, shareTitle, type ShareFigure, type ShareSubject } from 
 import { shareText, type ShareLocale } from './shareText.js';
 
 /** À incrémenter à chaque changement visible du dessin : l'URL et l'ETag le portent. */
-export const SHARE_RENDER_VERSION = 2;
+export const SHARE_RENDER_VERSION = 3;
 
 export const POSTER_SIZE = { width: 1200, height: 630 } as const;
 export const CARD_SIZE = 1080;
@@ -31,7 +31,7 @@ export const RENDER_TIMEOUT_MS = 8_000;
 const IMAGE_TIMEOUT_MS = 2_500;
 const MAX_CACHED = 48;
 
-const BG = '#0f0f10';
+const BG = '#0b0a14';
 /** Ordre des aplats d'une image à la suivante. */
 const CYCLE = ['violet', 'blue', 'orange', 'green', 'rose', 'cyan'] as const;
 
@@ -102,14 +102,16 @@ function flat(ctx: SKRSContext2D, color: string, x: number, y: number, w: number
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, radius);
   ctx.clip();
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, h);
   if (image) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
     cover(ctx, image, x, y, w, h);
     ctx.globalAlpha = 0.84;
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
     ctx.globalAlpha = 1;
+  } else {
+    drawHoloFlat(ctx, color, x, y, w, h, radius);
   }
   if (mark) text(ctx, '26', x + w + mark * 0.06, y + mark * 0.55, mark, 'title', 'rgba(255,255,255,0.14)', 'right');
   ctx.restore();

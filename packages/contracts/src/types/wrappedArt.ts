@@ -26,7 +26,12 @@ export interface WrappedCanvas {
   fillStyle: unknown;
   strokeStyle: unknown;
   lineWidth: number;
+  clip(): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
   createLinearGradient(x0: number, y0: number, x1: number, y1: number): { addColorStop(offset: number, color: string): void };
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): { addColorStop(offset: number, color: string): void };
   createConicGradient(angle: number, x: number, y: number): { addColorStop(offset: number, color: string): void };
 }
 type PathCtor = new (d: string) => unknown;
@@ -93,4 +98,47 @@ export function drawPearl(ctx: WrappedCanvas, x: number, y: number, w: number, h
   ctx.roundRect(x, y, w, h, radius);
   ctx.fillStyle = conic;
   ctx.fill();
+}
+
+/** Mélange `hex` (#rrggbb) avec du blanc (`amount` > 0) ou du noir (`amount` < 0), de 0 à 1. */
+export function wrappedShade(hex: string, amount: number): string {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const target = amount >= 0 ? 255 : 0;
+  const k = Math.abs(amount);
+  const channel = (shift: number) => Math.round(((n >> shift) & 255) * (1 - k) + target * k);
+  return `rgb(${channel(16)} ${channel(8)} ${channel(0)})`;
+}
+
+/**
+ * Aplat « holographique » des images : dégradé franc de la couleur, lueur en haut à droite, bande de lumière irisée
+ * et fines hachures, comme les slides du lecteur. `radius` 0 pour une image pleine.
+ */
+export function drawHoloFlat(ctx: WrappedCanvas, color: string, x: number, y: number, w: number, h: number, radius: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.clip();
+  const base = ctx.createLinearGradient(x, y, x + w * 0.35, y + h);
+  base.addColorStop(0, wrappedShade(color, 0.14));
+  base.addColorStop(0.45, color);
+  base.addColorStop(1, wrappedShade(color, -0.4));
+  ctx.fillStyle = base;
+  ctx.fillRect(x, y, w, h);
+  const reach = Math.max(w, h) * 0.75;
+  const glow = ctx.createRadialGradient(x + w * 0.9, y, 0, x + w * 0.9, y, reach);
+  glow.addColorStop(0, 'rgba(255,255,255,0.34)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(x, y, w, h);
+  const band = ctx.createLinearGradient(x, y, x + w, y + h * 0.55);
+  for (const [offset, tint] of [[0.28, 'rgba(255,255,255,0)'], [0.42, 'rgba(255,255,255,0.18)'], [0.5, 'rgba(255,190,235,0.14)'], [0.58, 'rgba(170,225,255,0.16)'], [0.72, 'rgba(255,255,255,0)']] as const) band.addColorStop(offset, tint);
+  ctx.fillStyle = band;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const step = 14;
+  for (let d = -h; d < w; d += step) { ctx.moveTo(x + d, y + h); ctx.lineTo(x + d + h * 0.7, y); }
+  ctx.stroke();
+  ctx.restore();
 }
