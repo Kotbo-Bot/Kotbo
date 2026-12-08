@@ -40,6 +40,32 @@ export async function fetchStaffSatisfactionReviews(
   );
 }
 
+export async function fetchSatisfactionTrend(days = 30, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/satisfaction/trend?days=${days}`, { method: 'GET', guildId, errorContext: 'API Error (Satisfaction Trend):' });
+}
+
+export async function fetchSatisfactionReviews(
+  options: {
+    limit?: number;
+    offset?: number;
+    days?: number;
+    rating?: number;
+    staffId?: string;
+    commentsOnly?: boolean;
+    q?: string;
+    sort?: 'newest' | 'oldest' | 'rating_desc' | 'rating_asc';
+  } = {},
+  guildId = authStore.selectedGuildId,
+) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options)) {
+    if (value === undefined || value === '' || value === false) continue;
+    params.set(key, String(value));
+  }
+  const query = params.toString();
+  return dashboardRequest(`/satisfaction/reviews${query ? `?${query}` : ''}`, { method: 'GET', guildId, errorContext: 'API Error (Satisfaction Reviews):' });
+}
+
 // ============================================================================
 // ANALYTICS PREDICTIONS
 // ============================================================================

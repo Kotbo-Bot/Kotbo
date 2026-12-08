@@ -1,13 +1,22 @@
 <!--
-  Satisfaction du support : note moyenne, répartition, notes par membre du
-  staff avec leurs commentaires, avis récents. Onglet autonome de la page
+  Satisfaction du support : chiffres clés et courbe sur la période, répartition
+  et notes par membre du staff, puis un fil d'avis unique que la barre d'outils
+  filtre (recherche, commentaire, note, staff, tri). Onglet autonome de la page
   Tickets.
 -->
 <script lang="ts">
   import { m, dateLocale } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
-  import { fetchSatisfactionData, fetchStaffSatisfactionReviews } from '../../api';
+  import { fetchSatisfactionData, fetchSatisfactionReviews, fetchSatisfactionTrend } from '../../api';
+  import { guardedLinkClick } from '../../navigationGuard';
+  import { Button, EmptyState, FilterPills, SectionCard, type FilterOption } from '../ui';
+  import FormSelect from '../FormSelect.svelte';
   import Papicon from '../Papicon.svelte';
+  import AnalyticsSkeleton from '../analytics/AnalyticsSkeleton.svelte';
+  import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
+  import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
+  import { fmtNumber, fmtPct, shortDate, SERIES } from '../analytics/analyticsFormat';
+  import { relativeDelta } from '../analytics/analyticsFilters.svelte';
 
   const {
     refreshToken = 0,
@@ -19,461 +28,484 @@
     onopenmember?: (userId: string, name: string) => void;
   } = $props();
 
-  // Satisfaction State
-  let satisfactionLoading = $state(false);
-  let satisfactionData = $state<SatisfactionData | null>(null);
-
-  type SatisfactionPerson = {
-    userId: string;
-    username?: string | null;
-    displayName?: string | null;
-    avatarUrl?: string | null;
-  };
-
-  type SatisfactionReview = {
+  type Person = { userId: string; username?: string | null; displayName?: string | null; avatarUrl?: string | null };
+  type Review = {
     rating: number;
-    staffId: string;
+    staffId: string | null;
     userId: string;
     comment: string | null;
     createdAt: string;
     ticketId: string;
-    user: SatisfactionPerson | null;
+    user: Person | null;
+    staff?: Person | null;
+  };
+  type Overview = {
+    global: { averageRating: number; totalResponses: number; distribution: { rating: number; count: number }[] };
+    byStaff: { staffId: string; staff: Person | null; averageRating: number; totalResponses: number; commentCount: number }[];
+  };
+  type Summary = { count: number; average: number | null; comments: number };
+  type Trend = {
+    current: { date: string; count: number; average: number | null; comments: number }[];
+    previous: { date: string; count: number; average: number | null; comments: number }[];
+    summary: { current: Summary; previous: Summary };
   };
 
-  type SatisfactionData = {
-    global: {
-      averageRating: number;
-      totalResponses: number;
-      distribution: { rating: number; count: number }[];
-      recent: (SatisfactionReview & { staff: SatisfactionPerson | null })[];
+  // ── Période et comparaison ────────────────────────────
+  type Period = '7' | '30' | '90';
+  let period = $state<Period>('30');
+  let compare = $state(true);
+  const periodOptions: FilterOption<Period>[] = $derived([
+    { value: '7', label: m.th_period_7() },
+    { value: '30', label: m.th_period_30() },
+    { value: '90', label: m.th_period_90() },
+  ]);
+
+  // ── Chiffres, courbe, répartition ─────────────────────
+  let overview = $state<Overview | null>(null);
+  let trend = $state<Trend | null>(null);
+  let loading = $state(true);
+  let trendLoading = $state(false);
+
+  $effect(() => {
+    void refreshToken;
+    loading = true;
+    fetchSatisfactionData()
+      .then((res) => { overview = res; })
+      .catch(() => toast.error(m.e1_tickets_err_load_satisfaction()))
+      .finally(() => { loading = false; });
+  });
+
+  $effect(() => {
+    void refreshToken;
+    const days = Number(period);
+    trendLoading = true;
+    fetchSatisfactionTrend(days)
+      .then((res) => { trend = res; })
+      .catch(() => toast.error(m.e1_tickets_err_load_satisfaction()))
+      .finally(() => { trendLoading = false; });
+  });
+
+  type MetricId = 'average' | 'count' | 'comments';
+  let active = $state<MetricId>('average');
+
+  const rating = (value: number | null) => (value === null ? '—' : `${value.toLocaleString(dateLocale(), { maximumFractionDigits: 1 })}/5`);
+  const deltaOf = (value: number | null, previous: number | null) =>
+    value === null || previous === null ? null : relativeDelta(value, previous);
+  const commentShare = (s: Summary) => (s.count > 0 ? (s.comments / s.count) * 100 : null);
+
+  const tiles: MetricTab[] = $derived.by(() => {
+    if (!trend) return [];
+    const { current, previous } = trend.summary;
+    return [
+      {
+        id: 'average', label: m.tks2_avg(), value: rating(current.average), color: SERIES[4],
+        delta: deltaOf(current.average, previous.average), spark: trend.current.map((d) => d.average ?? 0),
+      },
+      {
+        id: 'count', label: m.tks2_responses(), value: fmtNumber(current.count), color: SERIES[0],
+        delta: relativeDelta(current.count, previous.count), spark: trend.current.map((d) => d.count),
+      },
+      {
+        id: 'comments', label: m.tks2_with_comment(), value: commentShare(current) === null ? '—' : fmtPct(commentShare(current) ?? 0),
+        hint: m.e1_tickets_sat_comments_count({ count: current.comments }), color: SERIES[2],
+        delta: deltaOf(commentShare(current), commentShare(previous)), spark: trend.current.map((d) => d.comments),
+      },
+    ];
+  });
+
+  const chart = $derived.by(() => {
+    if (!trend) return null;
+    const tile = tiles.find((t) => t.id === active);
+    const pick = (list: Trend['current']) => list.map((d) => (active === 'average' ? d.average : active === 'count' ? d.count : d.comments));
+    return {
+      labels: trend.current.map((d) => shortDate(d.date)),
+      mode: active === 'average' ? ('line' as const) : ('bar' as const),
+      main: { label: tile?.label ?? '', values: pick(trend.current), color: tile?.color ?? SERIES[4] },
+      previous: compare ? { label: m.th_previous_period(), values: pick(trend.previous) } : null,
+      format: active === 'average' ? (v: number) => rating(v) : fmtNumber,
     };
-    byStaff: {
-      staffId: string;
-      staff: SatisfactionPerson | null;
-      averageRating: number;
-      totalResponses: number;
-      commentCount: number;
-      recentComments: SatisfactionReview[];
-    }[];
-  };
+  });
 
-  const ratingEmojis = ['', '\u{1F621}', '\u{1F615}', '\u{1F610}', '\u{1F642}', '\u{1F929}'];
-  const ratingLabels = $derived(['', m.e1_tickets_sat_rating_1(), m.e1_tickets_sat_rating_2(), m.e1_tickets_sat_rating_3(), m.e1_tickets_sat_rating_4(), m.e1_tickets_sat_rating_5()]);
+  // ── Fil d'avis filtré côté serveur ────────────────────
+  const PAGE_SIZE = 15;
+  type Sort = 'newest' | 'oldest' | 'rating_desc' | 'rating_asc';
+  let query = $state('');
+  let appliedQuery = $state('');
+  let commentsOnly = $state(false);
+  let ratingFilter = $state('all');
+  let staffFilter = $state('all');
+  let sort = $state<Sort>('newest');
 
-  function getSatisfactionPersonName(person: SatisfactionPerson | null | undefined, userId: string): string {
-    return person?.displayName || person?.username || m.e1_tickets_sat_user_fallback({ userId });
+  let reviews = $state<Review[]>([]);
+  let total = $state(0);
+  let hasMore = $state(false);
+  let feedLoading = $state(false);
+  let searchInput = $state<HTMLInputElement>();
+  let queryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Une réponse arrivée après un filtre plus récent est ignorée. */
+  let feedSeq = 0;
+
+  function filters() {
+    return {
+      days: Number(period),
+      q: appliedQuery || undefined,
+      rating: ratingFilter === 'all' ? undefined : Number(ratingFilter),
+      staffId: staffFilter === 'all' ? undefined : staffFilter,
+      commentsOnly,
+      sort,
+    };
   }
 
-  function getSatisfactionPersonHandle(person: SatisfactionPerson | null | undefined, userId: string): string {
-    return person?.username ? `@${person.username}` : m.e1_tickets_sat_user_id({ userId });
-  }
-
-  function getSatisfactionInitials(person: SatisfactionPerson | null | undefined, userId: string): string {
-    const name = getSatisfactionPersonName(person, userId).trim();
-    const initials = name
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join('');
-    return initials || userId.slice(0, 2);
-  }
-
-  function openSatisfactionMember(userId: string, person: SatisfactionPerson | null | undefined) {
-    onopenmember?.(userId, getSatisfactionPersonName(person, userId));
-  }
-
-  function getRatingColor(rating: number): string {
-    if (rating >= 4.5) return 'var(--color-success)';
-    if (rating >= 3.5) return 'var(--color-primary, #5865F2)';
-    if (rating >= 2.5) return 'var(--color-warning)';
-    return 'var(--color-error)';
-  }
-
-  async function loadSatisfaction() {
-    satisfactionLoading = true;
+  async function loadFeed(append: boolean) {
+    const seq = ++feedSeq;
+    feedLoading = true;
     try {
-      satisfactionData = await fetchSatisfactionData();
+      const page = await fetchSatisfactionReviews({ ...filters(), limit: PAGE_SIZE, offset: append ? reviews.length : 0 });
+      if (seq !== feedSeq) return;
+      reviews = append ? [...reviews, ...(page.reviews ?? [])] : (page.reviews ?? []);
+      total = page.total ?? 0;
+      hasMore = page.hasMore === true;
     } catch {
-      toast.error(m.e1_tickets_err_load_satisfaction());
+      if (seq === feedSeq) toast.error(m.e1_tickets_err_load_satisfaction());
     } finally {
-      satisfactionLoading = false;
+      if (seq === feedSeq) feedLoading = false;
     }
-  }
-
-  // Ligne staff depliee : apercu des derniers commentaires deja charges avec la vue.
-  let expandedStaffId = $state<string | null>(null);
-
-  function toggleStaffComments(staffId: string) {
-    expandedStaffId = expandedStaffId === staffId ? null : staffId;
-  }
-
-  // Modale « Voir tous les avis » : la liste complete est paginee cote serveur.
-  const STAFF_REVIEWS_PAGE_SIZE = 20;
-  let reviewsModalStaff = $state<{ staffId: string; staff: SatisfactionPerson | null } | null>(null);
-  let reviewsModalItems = $state<SatisfactionReview[]>([]);
-  let reviewsModalTotal = $state(0);
-  let reviewsModalOffset = $state(0);
-  let reviewsModalHasMore = $state(false);
-  let reviewsModalLoading = $state(false);
-  let reviewsModalCommentsOnly = $state(false);
-
-  async function fetchReviewsPage(offset: number, append: boolean) {
-    if (!reviewsModalStaff) return;
-    reviewsModalLoading = true;
-    try {
-      const page = await fetchStaffSatisfactionReviews(reviewsModalStaff.staffId, {
-        limit: STAFF_REVIEWS_PAGE_SIZE,
-        offset,
-        commentsOnly: reviewsModalCommentsOnly
-      });
-      reviewsModalItems = append ? [...reviewsModalItems, ...(page.reviews ?? [])] : (page.reviews ?? []);
-      reviewsModalTotal = page.total ?? 0;
-      reviewsModalHasMore = page.hasMore === true;
-      reviewsModalOffset = offset + (page.reviews?.length ?? 0);
-    } catch {
-      toast.error(m.e1_tickets_err_load_satisfaction());
-    } finally {
-      reviewsModalLoading = false;
-    }
-  }
-
-  function openStaffReviews(staffId: string, staff: SatisfactionPerson | null) {
-    reviewsModalStaff = { staffId, staff };
-    reviewsModalItems = [];
-    reviewsModalTotal = 0;
-    reviewsModalOffset = 0;
-    reviewsModalHasMore = false;
-    reviewsModalCommentsOnly = false;
-    void fetchReviewsPage(0, false);
-  }
-
-  function closeStaffReviews() {
-    reviewsModalStaff = null;
-    reviewsModalItems = [];
-  }
-
-  function toggleReviewsCommentsOnly() {
-    reviewsModalCommentsOnly = !reviewsModalCommentsOnly;
-    void fetchReviewsPage(0, false);
   }
 
   $effect(() => {
     void refreshToken;
-    void loadSatisfaction();
+    void period; void appliedQuery; void commentsOnly; void ratingFilter; void staffFilter; void sort;
+    void loadFeed(false);
   });
+
+  function onQueryInput(value: string) {
+    query = value;
+    if (queryTimer) clearTimeout(queryTimer);
+    queryTimer = setTimeout(() => { appliedQuery = value.trim(); }, 300);
+  }
+
+  function clearQuery() {
+    if (queryTimer) clearTimeout(queryTimer);
+    query = '';
+    appliedQuery = '';
+  }
+
+  function onSearchKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && query) {
+      event.preventDefault();
+      clearQuery();
+    }
+  }
+
+  /** « / » met la recherche au clavier, comme ailleurs dans le dashboard. */
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    const el = document.activeElement as HTMLElement | null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+    event.preventDefault();
+    searchInput?.focus();
+  }
+
+  const filtered = $derived(appliedQuery !== '' || commentsOnly || ratingFilter !== 'all' || staffFilter !== 'all');
+
+  function resetFilters() {
+    clearQuery();
+    commentsOnly = false;
+    ratingFilter = 'all';
+    staffFilter = 'all';
+  }
+
+  const ratingLabels = $derived(['', m.e1_tickets_sat_rating_1(), m.e1_tickets_sat_rating_2(), m.e1_tickets_sat_rating_3(), m.e1_tickets_sat_rating_4(), m.e1_tickets_sat_rating_5()]);
+
+  const ratingOptions = $derived([
+    { value: 'all', label: m.tks2_rating_all() },
+    ...[5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} / 5 · ${ratingLabels[n]}` })),
+  ]);
+  const staffOptions = $derived([
+    { value: 'all', label: m.tks2_staff_all() },
+    ...(overview?.byStaff ?? []).map((s) => ({ value: s.staffId, label: personName(s.staff, s.staffId) })),
+  ]);
+
+  // ── Personnes et notes ────────────────────────────────
+  function personName(person: Person | null | undefined, userId: string): string {
+    return person?.displayName || person?.username || m.e1_tickets_sat_user_fallback({ userId });
+  }
+
+  function initials(person: Person | null | undefined, userId: string): string {
+    const parts = personName(person, userId).trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('');
+    return parts || userId.slice(0, 2);
+  }
+
+  function openMember(userId: string, person: Person | null | undefined) {
+    onopenmember?.(userId, personName(person, userId));
+  }
+
+  /** Vert à 4,5 et plus, couleur principale dès 3,5, puis avertissement et erreur. */
+  function ratingColor(value: number): string {
+    if (value >= 4.5) return 'var(--color-success)';
+    if (value >= 3.5) return 'var(--color-primary, #5865F2)';
+    if (value >= 2.5) return 'var(--color-warning)';
+    return 'var(--color-error)';
+  }
+
+  function relativeDate(iso: string): string {
+    const diff = new Date(iso).getTime() - Date.now();
+    const rtf = new Intl.RelativeTimeFormat(dateLocale(), { numeric: 'auto' });
+    const minutes = Math.round(diff / 60_000);
+    if (Math.abs(minutes) < 60) return rtf.format(minutes, 'minute');
+    const hours = Math.round(minutes / 60);
+    if (Math.abs(hours) < 48) return rtf.format(hours, 'hour');
+    return rtf.format(Math.round(hours / 24), 'day');
+  }
+
+  const RING = 2 * Math.PI * 34;
+  const maxCount = $derived(Math.max(1, ...(overview?.global.distribution.map((d) => d.count) ?? [1])));
 </script>
 
-<!-- Satisfaction Tab -->
-{#if satisfactionLoading}
-  <div class="flex items-center justify-center py-16">
-    <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
-  </div>
-{:else if satisfactionData}
-  <div class="sat-grid">
-    <!-- Overview Card -->
-    <div class="sat-card sat-overview-card">
-      <div class="sat-avg-rating" style="color: {getRatingColor(satisfactionData.global.averageRating)}">
-        <span class="sat-avg-value">{satisfactionData.global.averageRating.toFixed(1)}</span>
-        <span class="sat-avg-max">/5</span>
-      </div>
-      <p class="sat-avg-label">{m.e1_tickets_sat_responses({ count: satisfactionData.global.totalResponses })}</p>
+<svelte:window onkeydown={onWindowKeydown} />
 
-      <div class="sat-distribution">
-        {#each satisfactionData.global.distribution as d}
-          <div class="sat-dist-row">
-            <span class="sat-dist-label">{ratingEmojis[d.rating]} {d.rating}</span>
-            <div class="sat-dist-bar">
-              <div class="sat-dist-fill" style="width: {satisfactionData.global.totalResponses > 0 ? (d.count / satisfactionData.global.totalResponses * 100) : 0}%"></div>
+{#snippet avatar(person: Person | null | undefined, userId: string, size: string)}
+  {#if person?.avatarUrl}
+    <img src={person.avatarUrl} alt="" class="{size} rounded-full object-cover shrink-0" />
+  {:else}
+    <span class="{size} rounded-full bg-surface-container-high text-on-surface-variant text-2xs font-semibold grid place-items-center shrink-0">{initials(person, userId)}</span>
+  {/if}
+{/snippet}
+
+{#snippet personButton(person: Person | null | undefined, userId: string, label: string, extra: string)}
+  <button
+    type="button"
+    class="sat-link {extra}"
+    disabled={!onopenmember}
+    title={onopenmember ? m.tks2_open_profile({ name: label }) : undefined}
+    onclick={() => openMember(userId, person)}
+  >{label}</button>
+{/snippet}
+
+<div class="flex flex-col gap-4 sat-root">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <p class="text-body-sm text-on-surface-variant">{m.tks2_intro()}</p>
+    <div class="flex flex-wrap items-center gap-3">
+      <label class="flex items-center gap-2 text-body-sm text-on-surface-variant">
+        <input type="checkbox" bind:checked={compare} />
+        {m.th_compare_previous()}
+      </label>
+      <FilterPills label={m.th_period()} options={periodOptions} value={period} onchange={(value) => (period = value)} />
+    </div>
+  </div>
+
+  {#if loading && !overview}
+    <AnalyticsSkeleton />
+  {:else if !overview || (overview.global.totalResponses === 0 && overview.byStaff.length === 0)}
+    <EmptyState icon="smile" title={m.e1_tickets_sat_empty()} description={m.tks2_empty_desc()} />
+  {:else}
+    <div class="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <!-- Note moyenne et répartition : chaque ligne filtre le fil d'avis. -->
+      <SectionCard>
+        <div class="p-4 flex flex-col gap-4">
+          <div class="flex items-center gap-4">
+            <svg viewBox="0 0 80 80" width="84" height="84" role="img" aria-label={rating(overview.global.averageRating)} class="shrink-0">
+              <circle cx="40" cy="40" r="34" fill="none" stroke="var(--outline-variant)" stroke-width="7" />
+              <circle
+                cx="40" cy="40" r="34" fill="none" stroke={ratingColor(overview.global.averageRating)} stroke-width="7" stroke-linecap="round"
+                stroke-dasharray="{(overview.global.averageRating / 5) * RING} {RING}" transform="rotate(-90 40 40)"
+              />
+              <text x="40" y="46" text-anchor="middle" class="sat-ring-value" fill="var(--on-surface)">{overview.global.averageRating.toLocaleString(dateLocale(), { maximumFractionDigits: 1 })}</text>
+            </svg>
+            <div class="min-w-0">
+              <p class="text-body-sm font-semibold text-on-surface">{m.tks2_avg()}</p>
+              <p class="text-2xs text-on-surface-variant">{m.e1_tickets_sat_responses({ count: overview.global.totalResponses })}</p>
+              <p class="text-2xs text-on-surface-variant">{m.tks2_all_time()}</p>
             </div>
-            <span class="sat-dist-count">{d.count}</span>
           </div>
-        {/each}
-      </div>
+          <div class="flex flex-col gap-1" role="group" aria-label={m.tks2_distribution()}>
+            {#each overview.global.distribution as d (d.rating)}
+              <button
+                type="button"
+                class="sat-dist"
+                aria-pressed={ratingFilter === String(d.rating)}
+                onclick={() => (ratingFilter = ratingFilter === String(d.rating) ? 'all' : String(d.rating))}
+              >
+                <span class="text-body-sm tabular-nums">{d.rating}</span>
+                <span class="sat-dist__bar"><span style="width: {(d.count / maxCount) * 100}%; background: {ratingColor(d.rating)}"></span></span>
+                <span class="text-2xs text-on-surface-variant tabular-nums text-right">{d.count}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      </SectionCard>
+
+      <!-- Évolution sur la période, avec la période d'avant en pointillés. -->
+      <SectionCard>
+        <div class="p-4 flex flex-col gap-4" class:opacity-60={trendLoading}>
+          {#if trend}
+            <MetricTabs metrics={tiles} {active} onchange={(id) => (active = id as MetricId)} {compare} label={m.tks2_trend_label()} />
+            {#if chart}
+              <TimeSeriesChart labels={chart.labels} mode={chart.mode} main={chart.main} previous={chart.previous} format={chart.format} height={220} />
+            {/if}
+          {:else}
+            <AnalyticsSkeleton />
+          {/if}
+        </div>
+      </SectionCard>
     </div>
 
-    <!-- Staff Satisfaction Card -->
-    <div class="sat-card sat-staff-card">
-      <h3 class="sat-card-title">{m.e1_tickets_sat_by_staff()}</h3>
-      {#if satisfactionData.byStaff.length === 0}
-        <p class="sat-empty">{m.e1_tickets_sat_no_staff_data()}</p>
+    <!-- Satisfaction par membre du staff -->
+    <SectionCard title={m.e1_tickets_sat_by_staff()} flush>
+      {#if overview.byStaff.length === 0}
+        <p class="px-5 pb-5 text-body-sm text-on-surface-variant">{m.e1_tickets_sat_no_staff_data()}</p>
       {:else}
-        <div class="sat-staff-list">
-          {#each satisfactionData.byStaff as staff}
-            {@const isExpanded = expandedStaffId === staff.staffId}
-            {@const commentCount = staff.commentCount ?? 0}
-            {@const previews = staff.recentComments ?? []}
-            <div class="sat-staff-item">
-              <div class="sat-staff-row">
-                <button type="button" class="sat-person-main sat-clickable-person" disabled={!onopenmember} onclick={() => openSatisfactionMember(staff.staffId, staff.staff)}>
-                  {#if staff.staff?.avatarUrl}
-                    <img src={staff.staff.avatarUrl} alt="" class="sat-person-avatar" />
-                  {:else}
-                    <span class="sat-person-avatar sat-avatar-fallback">{getSatisfactionInitials(staff.staff, staff.staffId)}</span>
-                  {/if}
-                  <span class="sat-person-text">
-                    <span class="sat-person-name">{getSatisfactionPersonName(staff.staff, staff.staffId)}</span>
-                    <span class="sat-person-handle">{getSatisfactionPersonHandle(staff.staff, staff.staffId)}</span>
-                  </span>
-                </button>
-                <div class="sat-staff-rating" style="color: {getRatingColor(staff.averageRating)}">
-                  {staff.averageRating.toFixed(1)}/5
+        <div class="p-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {#each overview.byStaff as staff (staff.staffId)}
+            {@const name = personName(staff.staff, staff.staffId)}
+            <div class="sat-staff" class:is-active={staffFilter === staff.staffId}>
+              <div class="flex items-center gap-3 min-w-0">
+                {@render avatar(staff.staff, staff.staffId, 'w-9 h-9')}
+                <div class="min-w-0 flex-1">
+                  {@render personButton(staff.staff, staff.staffId, name, 'text-body-sm font-semibold truncate max-w-full')}
+                  <p class="text-2xs text-on-surface-variant">{m.e1_tickets_sat_reviews_count({ count: staff.totalResponses })} · {m.e1_tickets_sat_comments_count({ count: staff.commentCount })}</p>
                 </div>
-                <span class="sat-staff-count">{m.e1_tickets_sat_reviews_count({ count: staff.totalResponses })}</span>
-                <div class="sat-staff-actions">
-                  <button
-                    type="button"
-                    class="sat-staff-chip"
-                    class:sat-staff-chip-muted={commentCount === 0}
-                    disabled={commentCount === 0}
-                    aria-expanded={isExpanded}
-                    title={commentCount === 0 ? m.e1_tickets_sat_no_comment() : m.e1_tickets_sat_comments_count({ count: commentCount })}
-                    onclick={() => toggleStaffComments(staff.staffId)}
-                  >
-                    <Papicon icon="message-square" size={13} />
-                    <span>{commentCount}</span>
-                    {#if commentCount > 0}
-                      <Papicon icon={isExpanded ? 'chevron-up' : 'chevron-down'} size={13} />
+                <span class="text-body font-semibold tabular-nums" style="color: {ratingColor(staff.averageRating)}">{staff.averageRating.toLocaleString(dateLocale(), { maximumFractionDigits: 1 })}</span>
+              </div>
+              <div class="sat-dist__bar"><span style="width: {(staff.averageRating / 5) * 100}%; background: {ratingColor(staff.averageRating)}"></span></div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onclick={() => (staffFilter = staffFilter === staff.staffId ? 'all' : staff.staffId)}
+              >{staffFilter === staff.staffId ? m.tks2_staff_filter_off() : m.tks2_see_reviews()}</Button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </SectionCard>
+
+    <!-- Fil d'avis : une seule barre d'outils. -->
+    <SectionCard title={m.tks2_feed_title()} description={m.e1_tickets_sat_reviews_count({ count: total })} flush>
+      <div class="px-4 pb-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="relative block flex-1 min-w-52">
+            <span class="sr-only">{m.tks2_search_aria()}</span>
+            <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-on-surface-variant"><Papicon icon="search" size={15} /></span>
+            <input
+              bind:this={searchInput}
+              type="search"
+              class="input w-full sat-search"
+              placeholder={m.tks2_search_ph()}
+              value={query}
+              oninput={(event) => onQueryInput(event.currentTarget.value)}
+              onkeydown={onSearchKeydown}
+            />
+            {#if query}
+              <button type="button" class="sat-search__end sat-search__clear" aria-label={m.tks2_search_clear()} onclick={clearQuery}><Papicon icon="close" size={12} /></button>
+            {:else}
+              <kbd class="kbd-key sat-search__end pointer-events-none" aria-hidden="true">/</kbd>
+            {/if}
+          </label>
+          <FormSelect ariaLabel={m.tks2_filter_aria()} value={commentsOnly ? 'with' : 'all'} onchange={(e) => (commentsOnly = (e.currentTarget as HTMLSelectElement).value === 'with')} className="sat-select">
+            <option value="all">{m.tks2_filter_all()}</option>
+            <option value="with">{m.tks2_with_comment()}</option>
+          </FormSelect>
+          <FormSelect ariaLabel={m.tks2_rating_aria()} value={ratingFilter} onchange={(e) => (ratingFilter = (e.currentTarget as HTMLSelectElement).value)} className="sat-select">
+            {#each ratingOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+          </FormSelect>
+          <FormSelect ariaLabel={m.tks2_staff_aria()} value={staffFilter} onchange={(e) => (staffFilter = (e.currentTarget as HTMLSelectElement).value)} className="sat-select">
+            {#each staffOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+          </FormSelect>
+          <FormSelect ariaLabel={m.tks2_sort_aria()} value={sort} onchange={(e) => (sort = (e.currentTarget as HTMLSelectElement).value as Sort)} className="sat-select">
+            <option value="newest">{m.tks2_sort_newest()}</option>
+            <option value="oldest">{m.tks2_sort_oldest()}</option>
+            <option value="rating_desc">{m.tks2_sort_best()}</option>
+            <option value="rating_asc">{m.tks2_sort_worst()}</option>
+          </FormSelect>
+        </div>
+      </div>
+
+      <div class="sat-feed" class:opacity-60={feedLoading && reviews.length > 0}>
+        {#if feedLoading && reviews.length === 0}
+          {#each Array(4) as _, i (i)}<div class="h-16 mx-4 my-2 rounded-lg bg-surface-container/40 animate-pulse"></div>{/each}
+        {:else if reviews.length === 0}
+          <div class="px-5 pb-6">
+            <p class="text-body-sm text-on-surface-variant">{filtered ? m.tks2_no_match() : m.e1_tickets_sat_no_review()}</p>
+            {#if filtered}
+              <Button variant="secondary" size="sm" class="mt-3" onclick={resetFilters}>{m.tks2_reset()}</Button>
+            {/if}
+          </div>
+        {:else}
+          <ul>
+            {#each reviews as review (review.ticketId + review.userId + review.createdAt)}
+              {@const name = personName(review.user, review.userId)}
+              <li class="sat-review">
+                <span class="sat-score" style="color: {ratingColor(review.rating)}" title={ratingLabels[review.rating]}>{review.rating}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    {@render avatar(review.user, review.userId, 'w-5 h-5')}
+                    {@render personButton(review.user, review.userId, name, 'text-body-sm font-semibold')}
+                    {#if review.staffId}
+                      <span class="text-2xs text-on-surface-variant inline-flex gap-1">
+                        {m.tks2_handled_by()}
+                        {@render personButton(review.staff, review.staffId, personName(review.staff, review.staffId), 'text-2xs')}
+                      </span>
                     {/if}
-                  </button>
-                  <button type="button" class="sat-staff-chip" onclick={() => openStaffReviews(staff.staffId, staff.staff)}>
-                    {m.e1_tickets_sat_view_all()}
-                  </button>
-                </div>
-              </div>
-
-              {#if isExpanded}
-                <div class="sat-comment-list">
-                  {#each previews as review}
-                    <div class="sat-comment">
-                      <div class="sat-comment-head">
-                        <span class="sat-comment-emoji">{ratingEmojis[review.rating]}</span>
-                        <button type="button" class="sat-comment-author sat-clickable-person" disabled={!onopenmember} onclick={() => openSatisfactionMember(review.userId, review.user)}>
-                          {getSatisfactionPersonName(review.user, review.userId)}
-                        </button>
-                        <span class="sat-comment-date">{new Date(review.createdAt).toLocaleDateString(dateLocale())}</span>
-                      </div>
-                      <p class="sat-comment-body">{review.comment}</p>
-                    </div>
-                  {/each}
-                  {#if commentCount > previews.length}
-                    <button type="button" class="sat-comment-more" onclick={() => openStaffReviews(staff.staffId, staff.staff)}>
-                      {m.e1_tickets_sat_more_comments({ count: commentCount - previews.length })}
-                    </button>
+                    <span class="text-2xs text-on-surface-variant ml-auto">{relativeDate(review.createdAt)}</span>
+                  </div>
+                  {#if review.comment}
+                    <p class="sat-comment">{review.comment}</p>
                   {/if}
+                  <a class="sat-ticket" href="/tickets?ticket={review.ticketId}" onclick={(e) => guardedLinkClick(e, `/tickets?ticket=${review.ticketId}`)}>
+                    {m.tks2_view_ticket()}<Papicon icon="arrow-right" size={12} />
+                  </a>
                 </div>
-              {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if hasMore}
+            <div class="p-4">
+              <Button variant="secondary" fullWidth disabled={feedLoading} onclick={() => loadFeed(true)}>
+                {feedLoading ? m.common_loading() : m.e1_tickets_sat_load_more()}
+              </Button>
             </div>
-          {/each}
-        </div>
-      {/if}
-    </div>
-
-    <!-- Recent Reviews Card -->
-    <div class="sat-card sat-recent-card">
-      <h3 class="sat-card-title">{m.e1_tickets_sat_recent()}</h3>
-      {#if satisfactionData.global.recent.length === 0}
-        <p class="sat-empty">{m.e1_tickets_sat_no_review()}</p>
-      {:else}
-        <div class="sat-recent-list">
-          {#each satisfactionData.global.recent.slice(0, 15) as review}
-            <div class="sat-review-item">
-              <div class="sat-review-row">
-                <span class="sat-review-emoji">{ratingEmojis[review.rating]}</span>
-                <button type="button" class="sat-review-user sat-clickable-person" disabled={!onopenmember} onclick={() => openSatisfactionMember(review.userId, review.user)}>
-                  {#if review.user?.avatarUrl}
-                    <img src={review.user.avatarUrl} alt="" class="sat-person-avatar" />
-                  {:else}
-                    <span class="sat-person-avatar sat-avatar-fallback">{getSatisfactionInitials(review.user, review.userId)}</span>
-                  {/if}
-                  <span class="sat-person-text">
-                    <span class="sat-person-name">{getSatisfactionPersonName(review.user, review.userId)}</span>
-                    <span class="sat-person-handle">{getSatisfactionPersonHandle(review.user, review.userId)}</span>
-                  </span>
-                </button>
-                {#if review.staff}
-                  <span class="sat-review-staff">{m.e1_tickets_sat_handled_by({ name: getSatisfactionPersonName(review.staff, review.staffId) })}</span>
-                {/if}
-                <span class="sat-review-date">{new Date(review.createdAt).toLocaleDateString(dateLocale())}</span>
-              </div>
-              {#if review.comment}
-                <p class="sat-review-comment">{review.comment}</p>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  </div>
-{:else}
-  <div class="flex flex-col items-center justify-center py-16 text-on-surface-variant/30">
-    <Papicon icon="smile" size={36} class="opacity-50 mb-2" />
-    <p class="text-xs font-bold">{m.e1_tickets_sat_empty()}</p>
-  </div>
-{/if}
-
-<!-- Avis d'un membre du staff (pagines) -->
-{#if reviewsModalStaff}
-  <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-sm animate-in zoom-in-95 duration-300">
-      <div class="flex items-center gap-3 p-6 border-b border-outline-variant/20">
-        {#if reviewsModalStaff.staff?.avatarUrl}
-          <img src={reviewsModalStaff.staff.avatarUrl} alt="" class="w-10 h-10 rounded-full object-cover" />
-        {:else}
-          <span class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-xs font-bold">
-            {getSatisfactionInitials(reviewsModalStaff.staff, reviewsModalStaff.staffId)}
-          </span>
-        {/if}
-        <div class="min-w-0 flex-1">
-          <h3 class="text-base font-semibold truncate">{m.e1_tickets_sat_reviews_of({ name: getSatisfactionPersonName(reviewsModalStaff.staff, reviewsModalStaff.staffId) })}</h3>
-          <p class="text-2xs text-on-surface-variant">{m.e1_tickets_sat_reviews_count({ count: reviewsModalTotal })}</p>
-        </div>
-        <button type="button" class="sat-staff-chip" class:sat-chip-active={reviewsModalCommentsOnly} onclick={toggleReviewsCommentsOnly}>
-          <Papicon icon="message-square" size={13} />
-          {m.e1_tickets_sat_comments_only()}
-        </button>
-        <button type="button" onclick={closeStaffReviews} aria-label={m.common_cancel()} class="p-2 rounded-lg hover:bg-surface-container transition-colors">
-          <Papicon icon="close" size={18} />
-        </button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-6 space-y-3">
-        {#if reviewsModalLoading && reviewsModalItems.length === 0}
-          <div class="flex items-center justify-center py-10">
-            <div class="w-6 h-6 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
-          </div>
-        {:else if reviewsModalItems.length === 0}
-          <p class="sat-empty">{m.e1_tickets_sat_no_review()}</p>
-        {:else}
-          {#each reviewsModalItems as review}
-            <div class="sat-comment">
-              <div class="sat-comment-head">
-                <span class="sat-comment-emoji">{ratingEmojis[review.rating]}</span>
-                <button type="button" class="sat-comment-author sat-clickable-person" disabled={!onopenmember} onclick={() => openSatisfactionMember(review.userId, review.user)}>
-                  {getSatisfactionPersonName(review.user, review.userId)}
-                </button>
-                <span class="sat-comment-rating" style="color: {getRatingColor(review.rating)}">{ratingLabels[review.rating]}</span>
-                <span class="sat-comment-date">{new Date(review.createdAt).toLocaleDateString(dateLocale())}</span>
-              </div>
-              {#if review.comment}
-                <p class="sat-comment-body">{review.comment}</p>
-              {:else}
-                <p class="sat-comment-body sat-comment-empty">{m.e1_tickets_sat_no_comment()}</p>
-              {/if}
-            </div>
-          {/each}
-
-          {#if reviewsModalHasMore}
-            <button
-              type="button"
-              class="w-full py-3 rounded-xl text-xs font-semibold bg-surface-container hover:bg-surface-container-high transition-colors disabled:opacity-50"
-              disabled={reviewsModalLoading}
-              onclick={() => fetchReviewsPage(reviewsModalOffset, true)}
-            >
-              {reviewsModalLoading ? m.common_loading() : m.e1_tickets_sat_load_more()}
-            </button>
           {/if}
         {/if}
       </div>
-    </div>
-  </div>
-{/if}
+    </SectionCard>
+  {/if}
+</div>
 
 <style>
-  /* Satisfaction Tab Styles */
-  .sat-grid { display: grid; grid-template-columns: 300px 1fr; gap: 1rem; }
-  .sat-card { background: var(--color-surface, rgba(255,255,255,0.05)); border: 1px solid var(--color-outline-variant); border-radius: 12px; padding: 1.25rem; }
-  .sat-card-title { margin: 0 0 1rem; font-size: 0.95rem; color: var(--color-on-surface-variant); }
+  .sat-ring-value { font-size: 1.35rem; font-weight: 700; }
 
-  .sat-overview-card { text-align: center; }
-  .sat-avg-rating { display: flex; align-items: baseline; justify-content: center; gap: 0.25rem; }
-  .sat-avg-value { font-size: 3rem; font-weight: 700; }
-  .sat-avg-max { font-size: 1rem; color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); }
-  .sat-avg-label { color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); font-size: 0.875rem; margin: 0.5rem 0 1.5rem; }
-
-  .sat-distribution { display: flex; flex-direction: column; gap: 0.5rem; }
-  .sat-dist-row { display: grid; grid-template-columns: 40px 1fr 30px; align-items: center; gap: 0.5rem; }
-  .sat-dist-label { font-size: 0.85rem; }
-  .sat-dist-bar { height: 8px; background: var(--color-outline-variant); border-radius: 4px; overflow: hidden; }
-  .sat-dist-fill { height: 100%; background: var(--color-primary, #5865F2); border-radius: 4px; }
-  .sat-dist-count { text-align: right; font-size: 0.8rem; color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); }
-
-  .sat-staff-list { display: flex; flex-direction: column; gap: 0.5rem; }
-  .sat-staff-item { border-radius: 10px; border: 1px solid transparent; transition: border-color 160ms ease, background-color 160ms ease; }
-  .sat-staff-item:has(.sat-comment-list) { border-color: var(--color-outline-variant); background: var(--color-surface-container, rgba(255,255,255,0.03)); }
-  .sat-staff-row { display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.55rem; border-radius: 8px; text-align: left; }
-  .sat-staff-rating { font-weight: 600; }
-  .sat-staff-count { font-size: 0.8rem; color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); }
-  .sat-staff-actions { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; flex: 0 0 auto; }
-  .sat-staff-chip {
-    display: inline-flex; align-items: center; gap: 0.3rem;
-    padding: 0.28rem 0.55rem; border-radius: 999px; cursor: pointer;
-    border: 1px solid var(--color-outline-variant);
-    background: transparent; color: var(--color-on-surface-variant);
-    font: inherit; font-size: 0.72rem; font-weight: 700; white-space: nowrap;
-    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  /* La recherche garde sa loupe à gauche et son raccourci ou son effacement à droite. */
+  .sat-search { padding-left: 2.4rem; padding-right: 4rem; }
+  .sat-search__end { position: absolute; top: 50%; right: 0.75rem; transform: translateY(-50%); }
+  .sat-search__clear {
+    display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 999px;
+    color: var(--on-surface-variant); background: var(--surface-container);
   }
-  .sat-staff-chip:hover:not(:disabled) { background: var(--color-surface-container-high, rgba(255,255,255,0.08)); color: var(--color-on-surface); }
-  .sat-staff-chip:focus-visible { outline: 2px solid var(--color-primary, #5865F2); outline-offset: 2px; }
-  .sat-staff-chip-muted { opacity: 0.45; cursor: default; }
-  .sat-chip-active { border-color: var(--color-primary, #5865F2); color: var(--color-primary, #5865F2); }
+  .sat-search__clear:hover { color: var(--on-surface); background: var(--surface-container-high); }
+  :global(.sat-select) { width: auto; min-width: 9.5rem; }
 
-  .sat-comment-list { display: flex; flex-direction: column; gap: 0.5rem; padding: 0 0.55rem 0.65rem 3.35rem; }
-  .sat-comment {
-    border-left: 2px solid var(--color-primary, #5865F2);
-    padding: 0.35rem 0 0.35rem 0.65rem;
-  }
-  .sat-comment-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.75rem; }
-  .sat-comment-emoji { font-size: 0.95rem; }
-  .sat-comment-author { font-weight: 700; border-radius: 4px; padding: 0 0.15rem; }
-  .sat-comment-rating { font-weight: 600; }
-  .sat-comment-date { color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); margin-left: auto; }
-  /* Un avis est du texte libre : il doit passer a la ligne, jamais deborder. */
-  .sat-comment-body { margin: 0.2rem 0 0; font-size: 0.82rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-on-surface); }
-  .sat-comment-empty { font-style: italic; color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); }
-  .sat-comment-more {
-    align-self: flex-start; border: 0; background: transparent; cursor: pointer; padding: 0;
-    font: inherit; font-size: 0.72rem; font-weight: 700; color: var(--color-primary, #5865F2);
-  }
-  .sat-comment-more:hover { text-decoration: underline; }
+  .sat-link { background: none; border: 0; padding: 0; color: var(--on-surface); font: inherit; text-align: left; cursor: pointer; }
+  .sat-link:disabled { cursor: default; }
+  .sat-link:hover:not(:disabled) { color: var(--primary-color); }
 
-  .sat-recent-card { grid-column: 1 / -1; }
-  .sat-recent-list { display: flex; flex-direction: column; gap: 0.25rem; }
-  .sat-review-item { padding: 0.35rem 0; border-bottom: 1px solid var(--color-outline-variant); }
-  .sat-review-item:last-child { border-bottom: 0; }
-  .sat-review-row { display: grid; grid-template-columns: 2rem minmax(180px, 260px) minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; padding: 0.1rem 0; font-size: 0.85rem; }
-  .sat-review-emoji { font-size: 1.1rem; }
-  .sat-review-user { min-width: 0; }
-  .sat-review-staff { color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sat-review-comment {
-    margin: 0.15rem 0 0.35rem 2.75rem; font-size: 0.82rem; line-height: 1.45;
-    white-space: pre-wrap; overflow-wrap: anywhere;
-    color: var(--color-on-surface);
-    border-left: 2px solid var(--color-outline-variant); padding-left: 0.6rem;
-  }
-  .sat-review-date { color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); font-size: 0.75rem; }
+  .sat-dist { display: grid; grid-template-columns: 1rem minmax(0, 1fr) 2rem; align-items: center; gap: 0.6rem; padding: 0.25rem 0.4rem; border-radius: 0.5rem; text-align: left; }
+  .sat-dist:hover { background: var(--surface-container); }
+  .sat-dist[aria-pressed='true'] { background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  .sat-dist__bar { height: 0.4rem; border-radius: 999px; background: var(--outline-variant); overflow: hidden; }
+  .sat-dist__bar > span { display: block; height: 100%; border-radius: 999px; transition: width 300ms ease; }
 
-  .sat-clickable-person { border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; padding: 0; transition: background-color 160ms ease, color 160ms ease; }
-  .sat-clickable-person:disabled { cursor: default; }
-  .sat-clickable-person:hover:not(:disabled) { background: var(--color-surface-container-high, rgba(255,255,255,0.08)); }
-  .sat-clickable-person:focus-visible { outline: 2px solid var(--color-primary, #5865F2); outline-offset: 2px; }
-  .sat-person-main,
-  .sat-review-user { display: flex; align-items: center; gap: 0.65rem; }
-  .sat-person-main { flex: 1; min-width: 0; }
-  .sat-person-avatar { width: 2rem; height: 2rem; border-radius: 999px; object-fit: cover; flex: 0 0 auto; }
-  .sat-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; background: var(--color-primary, #5865F2); color: white; font-size: 0.68rem; font-weight: 800; }
-  .sat-person-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
-  .sat-person-name { color: var(--color-on-surface); font-size: 0.86rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sat-person-handle { color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); font-size: 0.7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sat-staff { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.85rem; border: 1px solid var(--outline-variant); border-radius: 0.75rem; align-items: stretch; transition: border-color 160ms ease, background-color 160ms ease; }
+  .sat-staff.is-active { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 6%, transparent); }
 
-  .sat-empty { color: color-mix(in srgb, var(--color-on-surface-variant) 75%, transparent); font-style: italic; }
+  .sat-review { display: flex; gap: 0.85rem; padding: 0.85rem 1rem; border-top: 1px solid var(--outline-variant); animation: sat-in 220ms ease both; }
+  .sat-score { flex: none; width: 2rem; height: 2rem; border-radius: 0.6rem; display: grid; place-items: center; font-weight: 700; background: var(--surface-container); }
+  .sat-comment { margin: 0.3rem 0 0; font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--on-surface); }
+  .sat-ticket { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.3rem; font-size: 0.72rem; font-weight: 600; color: var(--on-surface-variant); }
+  .sat-ticket:hover { color: var(--primary-color); }
 
-  @media (max-width: 768px) {
-    .sat-grid { grid-template-columns: 1fr; }
-    .sat-review-row { grid-template-columns: 2rem minmax(0, 1fr) auto; }
-    .sat-review-staff { display: none; }
-    .sat-review-comment { margin-left: 0; }
-    .sat-staff-row { flex-wrap: wrap; }
-    .sat-staff-actions { margin-left: 0; width: 100%; }
-    .sat-comment-list { padding-left: 0.55rem; }
+  @keyframes sat-in { from { opacity: 0; transform: translateY(4px); } }
+  @media (prefers-reduced-motion: reduce) {
+    .sat-review { animation: none; }
+    .sat-dist__bar > span { transition: none; }
   }
 </style>
