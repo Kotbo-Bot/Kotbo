@@ -187,7 +187,7 @@ function normalizeTicketPanelTypes(rawTypes: unknown, fallback: {
           id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `ticket-type-${index + 1}`,
           label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : `Ticket ${index + 1}`,
           description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : null,
-          emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 16) : null,
+          emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 64) : null,
           categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim() : null,
           staffRoleId: typeof item.staffRoleId === 'string' && item.staffRoleId.trim() ? item.staffRoleId.trim() : null,
           buttonStyle,

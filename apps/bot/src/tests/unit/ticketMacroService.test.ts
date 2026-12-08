@@ -29,6 +29,12 @@ describe('parseMacroInput', () => {
     expect(parseMacroInput({ name: 'Accueil', content: '   ' })).toEqual({ error: 'Le contenu de la macro est obligatoire.' });
   });
 
+  test('un emoji personnalisé du serveur reste entier', () => {
+    const custom = '<a:kotbo_ticket_ok:123456789012345678>';
+    const parsed = parseMacroInput({ name: 'Accueil', content: 'Bonjour', emoji: custom });
+    expect('data' in parsed && parsed.data.emoji).toBe(custom);
+  });
+
   test('valeurs par défaut quand seuls nom et contenu sont fournis', () => {
     const parsed = parseMacroInput({ name: ' Accueil ', content: 'Bonjour {user}' });
     expect(parsed).toEqual({

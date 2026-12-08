@@ -16,7 +16,7 @@ import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 /** Champs d'une macro exposes en snake_case, comme le reste des outils MCP. */
 const macroFields = {
   category: z.string().max(60).optional().describe('Regroupement libre affiché dans le sélecteur Discord'),
-  emoji: z.string().max(16).optional().describe('Emoji affiché devant la macro'),
+  emoji: z.string().max(64).optional().describe('Emoji affiché devant la macro'),
   enabled: z.boolean().optional().describe('Macro utilisable (défaut : true)'),
   position: z.number().int().min(0).optional().describe("Ordre d'affichage à usage égal, plus petit = plus haut"),
   ticket_type_ids: z.array(z.string()).max(50).optional().describe('Types de ticket concernés (vide = tous)'),
