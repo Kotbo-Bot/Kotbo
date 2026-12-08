@@ -1882,3 +1882,9 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   .holo-sticker { animation: none; }
 }
+
+/* Mot cherché dans les transcriptions (action searchHighlight) : l'ambre du dashboard, pas du vert. */
+::highlight(tkr-hit) {
+  background-color: color-mix(in srgb, var(--warning-color, #f59e0b) 38%, transparent);
+  color: inherit;
+}

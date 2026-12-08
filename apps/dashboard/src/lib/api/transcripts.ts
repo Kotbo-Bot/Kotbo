@@ -3,6 +3,7 @@ import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 
 import { m } from '../i18n';
+import type { ConversationAuthor, DiscordApiMessage } from '../discordConversation';
 // ─────────────────────────────────────────────────────────────
 // Transcripts
 // ─────────────────────────────────────────────────────────────
@@ -17,6 +18,15 @@ export interface TranscriptSummary {
   startTime: string | null;
   endTime: string | null;
   createdAt: string;
+  /** Messages qui contiennent le mot cherché (recherche dans le contenu), `null` hors recherche. */
+  hits?: TranscriptHits | null;
+}
+
+/** Les premiers messages trouvés, au format de l'API Discord, et le nombre total. */
+export interface TranscriptHits {
+  total: number;
+  messages: DiscordApiMessage[];
+  authors: Record<string, ConversationAuthor>;
 }
 
 export interface TranscriptListResult {
