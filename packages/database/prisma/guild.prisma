@@ -371,6 +371,7 @@ model Guild {
   clans                 Clan[]
   dropConfigs           DropConfig[]
   drops                 Drop[]
+  lotteries             Lottery[]
   clanMemberContributions ClanMemberContribution[]
   clanContributionEvents ClanContributionEvent[]
   clanBets ClanBet[]

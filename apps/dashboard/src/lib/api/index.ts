@@ -50,6 +50,7 @@ export * from './raidProtection';
 export * from './clans';
 export * from './staffApiKeys';
 export * from './drops';
+export * from './lottery';
 export * from './ghostMembers';
 export * from './auditEvents';
 export * from './workflows';

@@ -1,0 +1,126 @@
+// ============================================================================
+// LOTERIES (organisées par le staff depuis le dashboard)
+// ============================================================================
+
+/// Une loterie : des offres de tickets, des lots classés par rang, un tirage à échéance.
+///
+/// Brouillon tant qu'elle n'est pas publiée : tout se modifie. Une fois ouverte, offres,
+/// lots, salon et plafond sont figés, des membres ont payé en les lisant ; seuls le
+/// titre, la description et l'échéance bougent encore.
+model Lottery {
+  id      String @id @default(cuid())
+  guildId String
+
+  title       String
+  description String @default("")
+  /// Salon de l'annonce. Requis pour publier, pas pour un brouillon.
+  channelId   String?
+  messageId   String?
+
+  /// DRAFT | OPEN | DRAWN | CANCELLED
+  status String @default("DRAFT")
+
+  /// Offres de tickets, une par bouton : `[{ kind: 'COINS', coins, tickets }]` ou
+  /// `[{ kind: 'ITEM', itemId, quantity, tickets }]`. Validées par `@kotbo/shared`.
+  offers Json @default("[]")
+  /// Lots par rang, le premier au premier tiré : pièces, objet, rôle, ou lot libre
+  /// (`CUSTOM`) que le staff remet lui-même.
+  prizes Json @default("[]")
+
+  maxTicketsPerMember Int @default(10)
+  /// Tickets vendus. Incrémenté dans la transaction d'achat, conditionnée à l'état
+  /// ouvert : c'est elle qui empêche un achat de se glisser après le tirage.
+  ticketCount         Int @default(0)
+
+  endsAt      DateTime
+  openedAt    DateTime?
+  drawnAt     DateTime?
+  cancelledAt DateTime?
+  /// Administrateur qui l'a créée, pour le journal.
+  createdBy   String?
+
+  guild     Guild             @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  entries   LotteryEntry[]
+  purchases LotteryPurchase[]
+  winners   LotteryWinner[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, createdAt])
+  /// Balayage des loteries ouvertes arrivées à échéance.
+  @@index([status, endsAt])
+  @@map("lotteries")
+}
+
+/// Tickets d'un membre dans une loterie. L'unicité et l'incrément conditionnel sur
+/// `tickets` tiennent le plafond par membre face aux clics simultanés.
+model LotteryEntry {
+  id        String @id @default(cuid())
+  lotteryId String
+  guildId   String
+  userId    String
+  tickets   Int    @default(0)
+
+  lottery Lottery @relation(fields: [lotteryId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([lotteryId, userId])
+  @@map("lottery_entries")
+}
+
+/// Un achat de tickets, avec ce qui a été payé : c'est ce que l'annulation rembourse.
+model LotteryPurchase {
+  id        String @id @default(cuid())
+  lotteryId String
+  guildId   String
+  userId    String
+  tickets   Int
+  /// Offre payée, recopiée : le remboursement rend ce qui a été pris, même si
+  /// l'offre n'existe plus sous cette forme.
+  offer     Json
+
+  /// Rendu au membre à l'annulation. Posé dans la transaction du remboursement.
+  refundedAt DateTime?
+
+  lottery Lottery @relation(fields: [lotteryId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([lotteryId, refundedAt])
+  @@map("lottery_purchases")
+}
+
+/// Gagnant d'un rang, et la remise de son lot.
+///
+/// Les lots en base (pièces, objets) sont remis dans la transaction qui pose `paidAt`.
+/// Un rôle passe par Discord : un refus laisse le lot en attente, repris par le cycle
+/// jusqu'à `LOTTERY_PAYOUT_MAX_ATTEMPTS`. Un lot libre attend que le staff le marque remis.
+model LotteryWinner {
+  id        String @id @default(cuid())
+  lotteryId String
+  guildId   String
+  rank      Int
+  userId    String
+  /// Lot recopié du tirage : le modifier ensuite ne change pas ce qui a été gagné.
+  prize     Json
+  /// COINS | ITEM | ROLE | CUSTOM, recopié pour que la reprise écarte les lots libres.
+  prizeKind String
+
+  paidAt      DateTime?
+  attempts    Int       @default(0)
+  attemptedAt DateTime  @default(now())
+  /// Dernier motif d'échec (`member_left`, `role_blocked`, `item_gone`, `error`).
+  failure     String?
+
+  lottery Lottery @relation(fields: [lotteryId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([lotteryId, rank])
+  /// Reprise des lots restés en attente.
+  @@index([paidAt, prizeKind, attempts])
+  @@map("lottery_winners")
+}

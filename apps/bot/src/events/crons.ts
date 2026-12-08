@@ -264,6 +264,11 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runDropCycle } = await import('../services/features/dropService.js');
       await runDropCycle(client);
     },
+    'lottery-cycle': async () => {
+      logger.debug('Cron', 'Cycle des loteries (tirages échus, lots en attente)...');
+      const { runLotteryCycle } = await import('../services/features/lotteryService.js');
+      await runLotteryCycle(client);
+    },
     'seasonal-events-cycle': async () => {
       logger.debug('Cron', 'Cycle des événements saisonniers (œufs, clôtures)...');
       const { runSeasonalCycle } = await import('../services/features/seasonalEventService.js');
@@ -663,6 +668,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('drop-cycle', async () => {
       const { runDropCycle } = await import('../services/features/dropService.js');
       await runDropCycle(client);
+    });
+  });
+
+  // Loteries : toutes les minutes (tirage des loteries échues, reprise des lots en attente)
+  cron.schedule('* * * * *', async () => {
+    await runCronJob('lottery-cycle', async () => {
+      const { runLotteryCycle } = await import('../services/features/lotteryService.js');
+      await runLotteryCycle(client);
     });
   });
 

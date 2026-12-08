@@ -161,6 +161,7 @@ export const levelingItems: PageConfig[] = [
   { get name() { return m.nav_reputation(); },          icon: "star",          href: "/reputation",       featureKey: "reputation", beta: false, wip: false },
   { get name() { return m.nav_clans(); },               icon: "shield",        href: "/clans",            featureKey: "clans", beta: false, wip: false },
   { get name() { return m.nav_drops(); },               icon: "arrow-down-box", href: "/drops",            featureKey: "drops", beta: false, wip: false },
+  { get name() { return m.nav_lottery(); },             icon: "ticket",        href: "/lotteries",        featureKey: "lottery", beta: false, wip: false },
 ];
 
 export const economyItems: PageConfig[] = [
