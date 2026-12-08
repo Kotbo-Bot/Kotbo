@@ -1,33 +1,40 @@
 <!--
-  Performance du support, présentée comme Analytics : des tuiles de chiffres
-  clés qui pilotent la courbe du dessous (écart et mini-courbe dans chacune),
-  la période d'avant en pointillés, puis les chiffres de la file, le tableau
-  par membre du staff et les classements par type et par étiquette.
+  Performance du support, construite sur Analytics v3 : la période et la
+  comparaison à la période d'avant se règlent comme dans Analytics (menu de
+  période, bascule de comparaison), puis la carte de courbe v3 (tuiles de
+  mesure, courbe, barres ou tableau, lissage, chiffres de la période), l'état
+  de la file, le tableau par membre du staff et les classements.
 -->
 <script lang="ts">
-  import { Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
+  import { AnalyticsChartCard, type AnalyticsCardMetric } from '@kotbo/ui/analytics';
+  import { router } from 'tinro';
+  import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
   import AnalyticsSkeleton from '../analytics/AnalyticsSkeleton.svelte';
   import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
-  import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
+  import Popover from '../analytics/Popover.svelte';
   import BarList from '../analytics/BarList.svelte';
   import { fmtDuration, fmtNumber, fmtPct, shortDate, SERIES } from '../analytics/analyticsFormat';
-  import { relativeDelta } from '../analytics/analyticsFilters.svelte';
+  import { analyticsFilters, relativeDelta } from '../analytics/analyticsFilters.svelte';
   import { m, dateLocale } from '../../i18n';
   import { fetchTicketStats, type TicketStats } from '../../api';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
 
+  // L'API calcule sur 7 à 90 jours : les périodes d'Analytics hors de cette plage (24 h, un an, dates libres) ne sont pas proposées.
   type Period = '7' | '30' | '90';
-  let period = $state<Period>('30');
-  let compare = $state(true);
+  const initial = analyticsFilters.period;
+  let period = $state<Period>(initial === '7' || initial === '90' ? initial : '30');
   let stats = $state<TicketStats | null>(null);
   let loading = $state(true);
   let error = $state('');
 
+  const compare = $derived(analyticsFilters.compare);
+
   const periodOptions: FilterOption<Period>[] = $derived([
-    { value: '7', label: m.th_period_7() },
-    { value: '30', label: m.th_period_30() },
-    { value: '90', label: m.th_period_90() },
+    { value: '7', label: m.an_period_7d() },
+    { value: '30', label: m.an_period_30d() },
+    { value: '90', label: m.an_period_90d() },
   ]);
+  const periodLabel = $derived(periodOptions.find((option) => option.value === period)?.label ?? '');
 
   $effect(() => {
     const days = Number(period);
@@ -39,6 +46,12 @@
       .finally(() => { loading = false; });
   });
 
+  const rangeText = $derived.by(() => {
+    if (!stats) return '';
+    const fmt = (iso: string) => new Date(iso).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' });
+    return m.tkp2_range({ from: fmt(stats.window.from), to: fmt(stats.window.to) });
+  });
+
   /** Minutes en durée lisible, à l'échelle utile. */
   const duration = (minutes: number | null) => (minutes === null ? '—' : fmtDuration(minutes * 60));
   const rating = (value: number | null) => (value === null ? '—' : `${value.toLocaleString(dateLocale(), { maximumFractionDigits: 1 })}/5`);
@@ -46,53 +59,53 @@
     value === null || previous === null ? null : relativeDelta(value, previous);
   const spark = (values: (number | null)[]) => values.map((value) => value ?? 0);
 
-  // ── Tuiles qui pilotent la courbe ─────────────────────
+  // ── Carte de courbe Analytics v3 ──────────────────────
   type MetricId = 'created' | 'closed' | 'firstResponse' | 'resolution' | 'satisfaction';
   let active = $state<MetricId>('created');
+  let view = $state('line');
 
-  const tiles: MetricTab[] = $derived(stats ? [
+  // Les volumes se lisent mieux en barres, les délais et la note en courbe ; un choix de tableau est gardé.
+  $effect(() => {
+    const wanted = active === 'created' || active === 'closed' ? 'bar' : 'line';
+    if (view !== 'table') view = wanted;
+  });
+
+  const metrics: AnalyticsCardMetric[] = $derived(stats ? [
     {
       id: 'created', label: m.th_kpi_created(), value: fmtNumber(stats.volume.created), color: SERIES[0],
       delta: relativeDelta(stats.volume.created, stats.previous.created), spark: stats.daily.current.created,
+      values: stats.daily.current.created, previousValues: stats.daily.previous.created,
+      format: fmtNumber, aggregate: 'sum', canForecast: false,
     },
     {
       id: 'closed', label: m.th_legend_closed(), value: fmtNumber(stats.volume.closed), color: SERIES[1],
       delta: relativeDelta(stats.volume.closed, stats.previous.closed), spark: stats.daily.current.closed,
+      values: stats.daily.current.closed, previousValues: stats.daily.previous.closed,
+      format: fmtNumber, aggregate: 'sum', canForecast: false,
     },
     {
       id: 'firstResponse', label: m.th_kpi_first_response(), value: duration(stats.firstResponse.median), color: SERIES[2],
       hint: stats.firstResponse.p90 !== null ? m.th_p90({ time: duration(stats.firstResponse.p90) }) : undefined,
       // Un délai qui monte est une mauvaise nouvelle.
       invert: true, delta: deltaOf(stats.firstResponse.median, stats.previous.firstResponseMedian), spark: spark(stats.daily.current.firstResponse),
+      values: stats.daily.current.firstResponse, previousValues: stats.daily.previous.firstResponse,
+      format: (value: number) => duration(value), aggregate: 'avg', canForecast: false,
     },
     {
       id: 'resolution', label: m.th_kpi_resolution(), value: duration(stats.resolution.median), color: SERIES[3],
       hint: stats.resolution.p90 !== null ? m.th_p90({ time: duration(stats.resolution.p90) }) : undefined,
       invert: true, delta: deltaOf(stats.resolution.median, stats.previous.resolutionMedian), spark: spark(stats.daily.current.resolution),
+      values: stats.daily.current.resolution, previousValues: stats.daily.previous.resolution,
+      format: (value: number) => duration(value), aggregate: 'avg', canForecast: false,
     },
     {
       id: 'satisfaction', label: m.th_kpi_csat(), value: rating(stats.satisfaction.average), color: SERIES[4],
       hint: m.th_kpi_csat_count({ count: stats.satisfaction.count }),
       delta: deltaOf(stats.satisfaction.average, stats.previous.satisfaction), spark: spark(stats.daily.current.satisfaction),
+      values: stats.daily.current.satisfaction, previousValues: stats.daily.previous.satisfaction,
+      format: rating, aggregate: 'avg', canForecast: false,
     },
   ] : []);
-
-  const chart = $derived.by(() => {
-    if (!stats) return null;
-    const tile = tiles.find((t) => t.id === active);
-    const current = stats.daily.current[active];
-    const previous = stats.daily.previous[active];
-    const isCount = active === 'created' || active === 'closed';
-    return {
-      labels: stats.daily.dates.map((d) => shortDate(d)),
-      mode: isCount ? 'bar' as const : 'line' as const,
-      main: { label: tile?.label ?? '', values: current, color: tile?.color ?? SERIES[0] },
-      previous: compare ? { label: m.th_previous_period(), values: previous } : null,
-      format: active === 'satisfaction'
-        ? (value: number) => rating(value)
-        : isCount ? fmtNumber : (value: number) => duration(value),
-    };
-  });
 
   // ── Chiffres de la file, sans courbe ──────────────────
   const queueTiles: MetricTab[] = $derived(stats ? [
@@ -115,6 +128,13 @@
       value: stats.backlog.oldestActiveAt ? duration((Date.now() - new Date(stats.backlog.oldestActiveAt).getTime()) / 60_000) : '—',
     },
   ] : []);
+
+  /** « Voir la file » ouvre l'onglet Tickets sur la vue qui pose problème. */
+  function openQueue() {
+    if (!stats) return;
+    const view = stats.backlog.unassigned > 0 ? 'unassigned' : 'waiting_staff';
+    router.goto(`/tickets?view=${view}`);
+  }
 
   // ── Tableau du staff ──────────────────────────────────
   type SortKey = 'handled' | 'closed' | 'firstResponse' | 'resolution' | 'rating' | 'openNow' | 'unanswered';
@@ -142,15 +162,25 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <p class="text-body-sm text-on-surface-variant">{m.th_stats_intro()}</p>
-    <div class="flex flex-wrap items-center gap-3">
-      <label class="flex items-center gap-2 text-body-sm text-on-surface-variant">
-        <input type="checkbox" bind:checked={compare} />
-        {m.th_compare_previous()}
-      </label>
-      <FilterPills label={m.th_period()} options={periodOptions} value={period} onchange={(value) => (period = value)} />
-    </div>
+  <!-- La barre de contrôles d'Analytics : un menu de période, la comparaison, puis la plage couverte. -->
+  <div class="flex flex-wrap items-center gap-3">
+    <Popover label={periodLabel} align="left">
+      {#snippet children()}
+        <div class="flex flex-col gap-3 p-1">
+          <FilterPills label={m.th_period()} options={periodOptions} value={period} onchange={(value) => (period = value)} />
+          <Button
+            size="sm"
+            variant={compare ? 'primary' : 'secondary'}
+            icon="GitCompare"
+            aria-pressed={compare}
+            onclick={() => analyticsFilters.toggleCompare()}
+          >
+            {m.th_compare_previous()}
+          </Button>
+        </div>
+      {/snippet}
+    </Popover>
+    {#if rangeText}<span class="text-body-sm text-on-surface-variant">{rangeText}</span>{/if}
   </div>
 
   {#if loading && !stats}
@@ -158,23 +188,38 @@
   {:else if error && !stats}
     <Callout variant="danger">{error}</Callout>
   {:else if stats}
-    <div class="flex flex-col gap-4" class:opacity-60={loading}>
+    <div class="perf flex flex-col gap-4" class:opacity-60={loading}>
+      {#if stats.backlog.unassigned > 0 || stats.backlog.waitingStaff > 0}
+        <Callout variant="warning" title={m.tkp2_todo_title()}>
+          {m.tkp2_todo_text({ unassigned: stats.backlog.unassigned, waiting: stats.backlog.waitingStaff, breached: stats.backlog.breached })}
+          {#snippet actions()}
+            <Button size="sm" variant="primary" onclick={openQueue}>{m.tkp2_see_queue()}</Button>
+          {/snippet}
+        </Callout>
+      {/if}
+
       <SectionCard>
-        <div class="p-4 flex flex-col gap-4">
-          <MetricTabs metrics={tiles} {active} onchange={(id) => (active = id as MetricId)} {compare} label={m.th_tab_performance()} />
-          {#if chart}
-            <TimeSeriesChart labels={chart.labels} mode={chart.mode} main={chart.main} previous={chart.previous} format={chart.format} height={260} />
-          {/if}
+        <div class="p-4">
+          <AnalyticsChartCard
+            {metrics}
+            bind:active
+            bind:view
+            labels={stats.daily.dates.map((d) => shortDate(d))}
+            {compare}
+            onToggleCompare={() => analyticsFilters.toggleCompare()}
+            storageKey="kotbo.tickets.performance.chart"
+            busy={loading}
+          />
         </div>
       </SectionCard>
 
-      <MetricTabs metrics={queueTiles} active="" onchange={() => {}} label={m.th_kpi_backlog()} interactive={false} />
-
-      {#if stats.backlog.unassigned > 0 || stats.backlog.waitingStaff > 0}
-        <Callout variant={stats.backlog.breached > 0 ? 'warning' : 'info'}>
-          {m.th_backlog_callout({ unassigned: stats.backlog.unassigned, waiting: stats.backlog.waitingStaff })}
-        </Callout>
-      {/if}
+      <section class="flex flex-col gap-2" aria-labelledby="perf-live">
+        <div>
+          <h2 id="perf-live" class="text-title-sm font-semibold text-on-surface">{m.tkp2_live_title()}</h2>
+          <p class="text-body-sm text-on-surface-variant">{m.tkp2_live_desc()}</p>
+        </div>
+        <MetricTabs metrics={queueTiles} active="" onchange={() => {}} label={m.th_kpi_backlog()} interactive={false} />
+      </section>
 
       <SectionCard title={m.th_agents_title()} description={m.th_agents_desc()} flush>
         {#if agents.length === 0}
@@ -244,6 +289,24 @@
 </div>
 
 <style>
+  .perf {
+    /* Même entrée discrète que les autres pages d'Analytics. */
+    animation: perf-in 220ms ease-out both;
+  }
+
+  @keyframes perf-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .perf {
+      animation: none;
+    }
+  }
+
   .table-wrap {
     max-height: 30rem;
     overflow: auto;
