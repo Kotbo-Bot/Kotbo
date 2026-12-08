@@ -50,6 +50,7 @@ const service = {
   cancelLottery: mock(async (_client: unknown, _id: string) => ({ cancelled: true, refunded: 2, failed: 0 })),
   refreshLotteryMessage: mock(async (_client: unknown, _id: string) => {}),
   retryLotteryPrizes: mock(async (_client: unknown, _id: string) => 0),
+  decideLotteryRequest: mock(async (_client: unknown, _lotteryId: string, _requestId: string, _accept: boolean, _staffId: string): Promise<string> => 'accepted'),
 };
 mockModule('../../services/features/lotteryService', service);
 mockModule('../../utils/panelMessage', { isGuildChannel: mock(async () => true) });
@@ -96,6 +97,16 @@ describe('routes des loteries', () => {
     const data = mockDb.lottery.create.mock.calls[0][0].data;
     expect(data.createdBy).toBe('user-1');
     expect(data.offers).toEqual([{ kind: 'COINS', coins: 100, tickets: 1 }]);
+    expect(data.requiredRoleIds).toEqual([]);
+  });
+
+  test('garde les roles requis et les offres gratuite et libre', async () => {
+    const offers = [{ kind: 'FREE', tickets: 1 }, { kind: 'CUSTOM', label: '5 diamants Minecraft', tickets: 2 }];
+    const { status } = await dashboardCall(router, 'POST', URL, draftBody({ requiredRoleIds: ['role-1'], offers }));
+    expect(status).toBe(201);
+    const data = mockDb.lottery.create.mock.calls[0][0].data;
+    expect(data.requiredRoleIds).toEqual(['role-1']);
+    expect(data.offers).toEqual(offers);
   });
 
   test('refuse une offre invalide avec un code que la page traduit', async () => {
@@ -181,5 +192,29 @@ describe('routes des loteries', () => {
       where: { id: 'win-1', lotteryId: 'lot-1', guildId: GUILD, prizeKind: 'CUSTOM', paidAt: null },
       data: { paidAt: expect.any(Date) },
     });
+  });
+
+  test('accepter un billet libre passe par le service, avec le membre du staff', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T' };
+    const { status } = await dashboardCall(router, 'POST', `${URL}/lot-1/requests/req-1/accept`);
+    expect(status).toBe(200);
+    expect(service.decideLotteryRequest.mock.calls[0].slice(1)).toEqual(['lot-1', 'req-1', true, 'user-1']);
+  });
+
+  test('un billet qui ferait depasser la limite est refuse avec son code', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T' };
+    service.decideLotteryRequest.mockImplementationOnce(async () => 'limit');
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/requests/req-1/accept`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_request_limit');
+  });
+
+  test('une demande deja traitee ne se refuse pas deux fois', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T' };
+    service.decideLotteryRequest.mockImplementationOnce(async () => 'not_pending');
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/requests/req-1/reject`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_request_not_pending');
+    expect(service.decideLotteryRequest.mock.calls[0][3]).toBe(false);
   });
 });

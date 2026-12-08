@@ -24,6 +24,7 @@ import {
   LOTTERY_PAYOUT_MAX_ATTEMPTS,
   drawLotteryWinners,
   lotteryPublishBlocker,
+  lotteryRoleAllowed,
   lotteryPurchaseBlocker,
   lotteryWinChance,
   readStoredLotteryOffers,
@@ -40,6 +41,7 @@ import * as m from '../../lib/paraglide/messages.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
 import { botMember, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { getOrCreateRpgProfile } from './economyService.js';
 import { addInventoryQuantity, lockRpgProfile, takeInventoryQuantity } from './rpg/rpgInventoryWrites.js';
 
@@ -58,7 +60,8 @@ const BUTTON_LABEL_MAX = 80;
 
 type LotteryRow = NonNullable<Awaited<ReturnType<typeof prisma.lottery.findUnique>>>;
 type WinnerRow = NonNullable<Awaited<ReturnType<typeof prisma.lotteryWinner.findFirst>>>;
-type ItemNames = Map<string, string>;
+/** Noms des objets cités et de la monnaie du serveur, lus une fois par message. */
+type Labels = { items: Map<string, string>; currency: string };
 
 export type LotteryPrizeFailure = 'member_left' | 'role_blocked' | 'item_gone' | 'error';
 
@@ -74,15 +77,23 @@ function secureRandom(): number {
   return randomInt(0, 2 ** 32) / 2 ** 32;
 }
 
-/** Objets nommés par les offres et les lots, en une lecture. Un objet supprimé est absent. */
-async function itemNamesFor(guildId: string, itemIds: string[]): Promise<ItemNames> {
+/**
+ * Objets nommés par les offres et les lots, et monnaie du serveur (celle de l'économie,
+ * renommable). Un objet supprimé est absent de la table.
+ */
+async function labelsFor(guildId: string, itemIds: string[]): Promise<Labels> {
   const ids = [...new Set(itemIds)];
-  if (ids.length === 0) return new Map();
-  const items = await prisma.rpgItem.findMany({
-    where: { id: { in: ids }, OR: [{ guildId: null }, { guildId }] },
-    select: { id: true, name: true, emoji: true },
-  });
-  return new Map(items.map((item) => [item.id, `${item.emoji} ${item.name}`.trim()]));
+  const [items, economy] = await Promise.all([
+    prisma.rpgItem.findMany({
+      where: { id: { in: ids }, OR: [{ guildId: null }, { guildId }] },
+      select: { id: true, name: true, emoji: true },
+    }),
+    prisma.economyConfig.findUnique({ where: { guildId }, select: { currencyName: true, currencyEmoji: true } }),
+  ]);
+  return {
+    items: new Map(items.map((item) => [item.id, `${item.emoji} ${item.name}`.trim()])),
+    currency: `${economy?.currencyEmoji ?? ''} ${economy?.currencyName ?? 'KotboCoins'}`.trim(),
+  };
 }
 
 function itemIdsOf(offers: readonly LotteryOffer[], prizes: readonly LotteryPrize[]): string[] {
@@ -92,16 +103,16 @@ function itemIdsOf(offers: readonly LotteryOffer[], prizes: readonly LotteryPriz
   ];
 }
 
-function itemLabel(items: ItemNames, itemId: string, quantity: number, locale: BotLocale): string {
-  return m.lottery_cost_item({ quantity: formatNumber(quantity, locale), item: items.get(itemId) ?? itemId }, { locale });
+function itemLabel(labels: Labels, itemId: string, quantity: number, locale: BotLocale): string {
+  return m.lottery_cost_item({ quantity: formatNumber(quantity, locale), item: labels.items.get(itemId) ?? itemId }, { locale });
 }
 
-export function lotteryPrizeLabel(prize: LotteryPrize, items: ItemNames, locale: BotLocale): string {
+export function lotteryPrizeLabel(prize: LotteryPrize, labels: Labels, locale: BotLocale): string {
   switch (prize.kind) {
     case 'COINS':
-      return m.lottery_cost_coins({ amount: formatNumber(prize.coins, locale) }, { locale });
+      return m.lottery_cost_coins({ amount: formatNumber(prize.coins, locale), currency: labels.currency }, { locale });
     case 'ITEM':
-      return itemLabel(items, prize.itemId, prize.quantity, locale);
+      return itemLabel(labels, prize.itemId, prize.quantity, locale);
     case 'ROLE':
       return `<@&${prize.roleId}>`;
     case 'CUSTOM':
@@ -109,14 +120,21 @@ export function lotteryPrizeLabel(prize: LotteryPrize, items: ItemNames, locale:
   }
 }
 
-function offerCost(offer: LotteryOffer, items: ItemNames, locale: BotLocale): string {
-  return offer.kind === 'COINS'
-    ? m.lottery_cost_coins({ amount: formatNumber(offer.coins, locale) }, { locale })
-    : itemLabel(items, offer.itemId, offer.quantity, locale);
+/** Ce que coûte une offre payante ; une offre gratuite n'a pas de coût. */
+function offerCost(offer: Exclude<LotteryOffer, { kind: 'FREE' }>, labels: Labels, locale: BotLocale): string {
+  switch (offer.kind) {
+    case 'COINS':
+      return m.lottery_cost_coins({ amount: formatNumber(offer.coins, locale), currency: labels.currency }, { locale });
+    case 'ITEM':
+      return itemLabel(labels, offer.itemId, offer.quantity, locale);
+    case 'CUSTOM':
+      return offer.label;
+  }
 }
 
-function offerLabel(offer: LotteryOffer, items: ItemNames, locale: BotLocale): string {
-  const cost = offerCost(offer, items, locale);
+function offerLabel(offer: LotteryOffer, labels: Labels, locale: BotLocale): string {
+  if (offer.kind === 'FREE') return m.lottery_offer_free({ tickets: formatNumber(offer.tickets, locale) }, { locale });
+  const cost = offerCost(offer, labels, locale);
   return offer.tickets === 1
     ? m.lottery_offer_one({ cost }, { locale })
     : m.lottery_offer_many({ tickets: formatNumber(offer.tickets, locale), cost }, { locale });
@@ -129,6 +147,10 @@ function prizeList(lines: string[], locale: BotLocale): string {
   });
 }
 
+function roleMentions(roleIds: readonly string[]): string {
+  return roleIds.map((roleId) => `<@&${roleId}>`).join(', ');
+}
+
 function buyCustomId(lotteryId: string, offerIndex: number): string {
   return `${LOTTERY_PREFIX}${BUY_ACTION}:${lotteryId}:${offerIndex}`;
 }
@@ -138,7 +160,7 @@ function mineCustomId(lotteryId: string): string {
 }
 
 /** Annonce d'une loterie ouverte : lots, offres, échéance et plafond, un bouton par offre. */
-function buildOpenMessage(lottery: LotteryRow, items: ItemNames, locale: BotLocale) {
+function buildOpenMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale) {
   const offers = readStoredLotteryOffers(lottery.offers);
   const prizes = readStoredLotteryPrizes(lottery.prizes);
   const endsAt = Math.floor(lottery.endsAt.getTime() / 1000);
@@ -147,8 +169,8 @@ function buildOpenMessage(lottery: LotteryRow, items: ItemNames, locale: BotLoca
     .setTitle(lottery.title)
     .setColor(COLORS.primary)
     .addFields(
-      { name: m.lottery_embed_prizes({}, { locale }), value: prizeList(prizes.map((prize) => lotteryPrizeLabel(prize, items, locale)), locale) },
-      { name: m.lottery_embed_offers({}, { locale }), value: offers.map((offer) => offerLabel(offer, items, locale)).join('\n') },
+      { name: m.lottery_embed_prizes({}, { locale }), value: prizeList(prizes.map((prize) => lotteryPrizeLabel(prize, labels, locale)), locale) },
+      { name: m.lottery_embed_offers({}, { locale }), value: offers.map((offer) => offerLabel(offer, labels, locale)).join('\n') },
       { name: m.lottery_embed_draw({}, { locale }), value: `<t:${endsAt}:F> (<t:${endsAt}:R>)`, inline: true },
       {
         name: m.lottery_embed_limit({}, { locale }),
@@ -156,13 +178,16 @@ function buildOpenMessage(lottery: LotteryRow, items: ItemNames, locale: BotLoca
         inline: true,
       },
     );
+  if (lottery.requiredRoleIds.length > 0) {
+    embed.addFields({ name: m.lottery_embed_roles({}, { locale }), value: roleMentions(lottery.requiredRoleIds), inline: true });
+  }
   if (lottery.description) embed.setDescription(lottery.description);
 
   const buyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     offers.map((offer, index) => new ButtonBuilder()
       .setCustomId(buyCustomId(lottery.id, index))
-      .setLabel(offerLabel(offer, items, locale).slice(0, BUTTON_LABEL_MAX))
-      .setStyle(ButtonStyle.Primary)),
+      .setLabel(offerLabel(offer, labels, locale).slice(0, BUTTON_LABEL_MAX))
+      .setStyle(offer.kind === 'FREE' ? ButtonStyle.Success : ButtonStyle.Primary)),
   );
   const mineRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
@@ -175,7 +200,7 @@ function buildOpenMessage(lottery: LotteryRow, items: ItemNames, locale: BotLoca
 }
 
 /** Bilan d'une loterie tirée : gagnants par rang, tickets vendus et participants. */
-async function buildDrawnMessage(lottery: LotteryRow, items: ItemNames, locale: BotLocale) {
+async function buildDrawnMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale) {
   const [winners, participants] = await Promise.all([
     prisma.lotteryWinner.findMany({ where: { lotteryId: lottery.id }, orderBy: { rank: 'asc' } }),
     prisma.lotteryEntry.count({ where: { lotteryId: lottery.id, tickets: { gt: 0 } } }),
@@ -185,7 +210,7 @@ async function buildDrawnMessage(lottery: LotteryRow, items: ItemNames, locale: 
     .setTitle(m.lottery_drawn_title({ title: lottery.title }, { locale }))
     .setColor(winners.length > 0 ? COLORS.success : COLORS.dark)
     .setDescription(winners.length > 0
-      ? winners.map((winner) => resultLine(winner, items, locale)).join('\n')
+      ? winners.map((winner) => resultLine(winner, labels, locale)).join('\n')
       : m.lottery_drawn_none({}, { locale }))
     .setFooter({
       text: m.lottery_drawn_footer({
@@ -205,23 +230,23 @@ function buildCancelledMessage(lottery: LotteryRow, locale: BotLocale) {
   return { embeds: [embed], components: [] };
 }
 
-function resultLine(winner: WinnerRow, items: ItemNames, locale: BotLocale): string {
+function resultLine(winner: WinnerRow, labels: Labels, locale: BotLocale): string {
   const [prize] = readStoredLotteryPrizes([winner.prize]);
   return m.lottery_results_line({
     rank: winner.rank,
     user: `<@${winner.userId}>`,
-    prize: prize ? lotteryPrizeLabel(prize, items, locale) : '?',
+    prize: prize ? lotteryPrizeLabel(prize, labels, locale) : '?',
   }, { locale });
 }
 
 async function messageFor(lottery: LotteryRow, locale: BotLocale) {
-  const items = await itemNamesFor(
+  const labels = await labelsFor(
     lottery.guildId,
     itemIdsOf(readStoredLotteryOffers(lottery.offers), readStoredLotteryPrizes(lottery.prizes)),
   );
-  if (lottery.status === 'DRAWN') return buildDrawnMessage(lottery, items, locale);
+  if (lottery.status === 'DRAWN') return buildDrawnMessage(lottery, labels, locale);
   if (lottery.status === 'CANCELLED') return buildCancelledMessage(lottery, locale);
-  return buildOpenMessage(lottery, items, locale);
+  return buildOpenMessage(lottery, labels, locale);
 }
 
 /** Remet le message d'une loterie à son état en base (titre modifié, tirage, annulation). */
@@ -284,7 +309,16 @@ export async function publishLottery(client: Client, lotteryId: string): Promise
   return { ok: true };
 }
 
-type PurchaseRefusal = 'closed' | 'limit' | 'no_coins' | 'no_items' | 'item_gone' | 'rpg_off';
+type PurchaseRefusal =
+  | 'closed'
+  | 'limit'
+  | 'no_coins'
+  | 'no_items'
+  | 'item_gone'
+  | 'rpg_off'
+  | 'economy_off'
+  | 'free_taken'
+  | 'request_pending';
 
 class LotteryPurchaseRefused extends Error {
   constructor(readonly reason: PurchaseRefusal) {
@@ -292,9 +326,12 @@ class LotteryPurchaseRefused extends Error {
   }
 }
 
-/** L'objet demandé par une offre existe encore, et le RPG qui porte l'inventaire est actif. */
-async function itemOfferRefusal(guildId: string, offer: LotteryOffer): Promise<PurchaseRefusal | null> {
-  if (offer.kind !== 'ITEM') return null;
+/** Ce qui empêche de payer une offre avant même d'ouvrir la transaction. */
+async function paymentRefusal(guildId: string, offer: LotteryOffer): Promise<PurchaseRefusal | null> {
+  if (offer.kind !== 'COINS' && offer.kind !== 'ITEM') return null;
+  // Pièces et objets vivent dans l'économie : sans elle, il n'y a rien à débiter.
+  if (!(await isModuleEnabled(guildId, 'economy'))) return 'economy_off';
+  if (offer.kind === 'COINS') return null;
   const config = await prisma.economyConfig.findUnique({ where: { guildId }, select: { rpgEnabled: true } });
   if (!config?.rpgEnabled) return 'rpg_off';
   const item = await prisma.rpgItem.findFirst({
@@ -305,49 +342,64 @@ async function itemOfferRefusal(guildId: string, offer: LotteryOffer): Promise<P
 }
 
 /**
- * Achète les tickets d'une offre, en une transaction.
- *
- * La ligne de la loterie est d'abord incrémentée sous condition d'état ouvert : elle est
- * ainsi verrouillée jusqu'à la fin, ce qui range les achats d'une même loterie l'un après
- * l'autre et ferme la porte à un achat qui se glisserait après le tirage. Le plafond par
- * membre, le paiement et le journal d'achat suivent ; un refus annule le tout.
+ * Verrouille la ligne d'une loterie ouverte et non échue, en y ajoutant `tickets`. Les
+ * achats d'une même loterie passent ainsi l'un après l'autre, et aucun ne se glisse après
+ * le tirage, qui prend le même verrou.
  */
-async function purchaseTickets(lottery: LotteryRow, offer: LotteryOffer, userId: string) {
-  const profile = await getOrCreateRpgProfile(lottery.guildId, userId);
+async function lockOpenLottery(tx: Prisma.TransactionClient, lotteryId: string, tickets: number, now: Date): Promise<void> {
+  const open = await tx.lottery.updateMany({
+    where: { id: lotteryId, status: 'OPEN', endsAt: { gt: now } },
+    data: { ticketCount: { increment: tickets } },
+  });
+  if (open.count === 0) throw new LotteryPurchaseRefused('closed');
+}
+
+/** Plafond par membre, vérifié sous le verrou de la loterie. */
+function checkLimit(lottery: LotteryRow, held: number, tickets: number, now: Date): void {
+  const blocker = lotteryPurchaseBlocker({
+    status: 'OPEN',
+    endsAt: lottery.endsAt,
+    now,
+    held,
+    tickets,
+    maxTicketsPerMember: lottery.maxTicketsPerMember,
+  });
+  if (blocker) throw new LotteryPurchaseRefused(blocker === 'LIMIT_REACHED' ? 'limit' : 'closed');
+}
+
+/**
+ * Prend les tickets d'une offre payée sur Discord (pièces, objets) ou gratuite, en une
+ * transaction : verrou, plafond, paiement, journal. Un refus annule le tout.
+ */
+async function purchaseTickets(lottery: LotteryRow, offer: Exclude<LotteryOffer, { kind: 'CUSTOM' }>, userId: string) {
+  const profile = offer.kind === 'FREE' ? null : await getOrCreateRpgProfile(lottery.guildId, userId);
 
   return prisma.$transaction(async (tx) => {
     const now = new Date();
-    const open = await tx.lottery.updateMany({
-      where: { id: lottery.id, status: 'OPEN', endsAt: { gt: now } },
-      data: { ticketCount: { increment: offer.tickets } },
-    });
-    if (open.count === 0) throw new LotteryPurchaseRefused('closed');
+    await lockOpenLottery(tx, lottery.id, offer.tickets, now);
 
     const entry = await tx.lotteryEntry.upsert({
       where: { lotteryId_userId: { lotteryId: lottery.id, userId } },
       create: { lotteryId: lottery.id, guildId: lottery.guildId, userId, tickets: 0 },
       update: {},
     });
-    const blocker = lotteryPurchaseBlocker({
-      status: 'OPEN',
-      endsAt: lottery.endsAt,
-      now,
-      held: entry.tickets,
-      tickets: offer.tickets,
-      maxTicketsPerMember: lottery.maxTicketsPerMember,
-    });
-    if (blocker) throw new LotteryPurchaseRefused(blocker === 'LIMIT_REACHED' ? 'limit' : 'closed');
+    checkLimit(lottery, entry.tickets, offer.tickets, now);
     await tx.lotteryEntry.update({ where: { id: entry.id }, data: { tickets: { increment: offer.tickets } } });
 
-    await lockRpgProfile(tx, profile.id);
-    if (offer.kind === 'COINS') {
-      const paid = await tx.rpgProfile.updateMany({
-        where: { id: profile.id, balance: { gte: offer.coins } },
-        data: { balance: { decrement: offer.coins } },
-      });
-      if (paid.count === 0) throw new LotteryPurchaseRefused('no_coins');
-    } else if (!(await takeInventoryQuantity(tx, profile.id, offer.itemId, offer.quantity))) {
-      throw new LotteryPurchaseRefused('no_items');
+    if (offer.kind === 'FREE') {
+      const taken = await tx.lotteryPurchase.count({ where: { lotteryId: lottery.id, userId, offerKind: 'FREE' } });
+      if (taken > 0) throw new LotteryPurchaseRefused('free_taken');
+    } else if (profile) {
+      await lockRpgProfile(tx, profile.id);
+      if (offer.kind === 'COINS') {
+        const paid = await tx.rpgProfile.updateMany({
+          where: { id: profile.id, balance: { gte: offer.coins } },
+          data: { balance: { decrement: offer.coins } },
+        });
+        if (paid.count === 0) throw new LotteryPurchaseRefused('no_coins');
+      } else if (!(await takeInventoryQuantity(tx, profile.id, offer.itemId, offer.quantity))) {
+        throw new LotteryPurchaseRefused('no_items');
+      }
     }
 
     await tx.lotteryPurchase.create({
@@ -357,6 +409,7 @@ async function purchaseTickets(lottery: LotteryRow, offer: LotteryOffer, userId:
         userId,
         tickets: offer.tickets,
         offer: offer as unknown as Prisma.InputJsonValue,
+        offerKind: offer.kind,
       },
     });
 
@@ -365,35 +418,85 @@ async function purchaseTickets(lottery: LotteryRow, offer: LotteryOffer, userId:
   });
 }
 
-function refusalMessage(reason: PurchaseRefusal, lottery: LotteryRow, offer: LotteryOffer, items: ItemNames, locale: BotLocale): string {
+/**
+ * Billet libre, payé hors de Discord : la demande attend le staff, rien n'est compté avant.
+ * Une seule demande en attente par membre, et elle doit tenir sous le plafond.
+ */
+async function requestTickets(lottery: LotteryRow, offer: Extract<LotteryOffer, { kind: 'CUSTOM' }>, userId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const now = new Date();
+    await lockOpenLottery(tx, lottery.id, 0, now);
+
+    const pending = await tx.lotteryPurchase.count({ where: { lotteryId: lottery.id, userId, status: 'PENDING' } });
+    if (pending > 0) throw new LotteryPurchaseRefused('request_pending');
+    const entry = await tx.lotteryEntry.findUnique({ where: { lotteryId_userId: { lotteryId: lottery.id, userId } }, select: { tickets: true } });
+    checkLimit(lottery, entry?.tickets ?? 0, offer.tickets, now);
+
+    await tx.lotteryPurchase.create({
+      data: {
+        lotteryId: lottery.id,
+        guildId: lottery.guildId,
+        userId,
+        tickets: offer.tickets,
+        offer: offer as unknown as Prisma.InputJsonValue,
+        offerKind: offer.kind,
+        status: 'PENDING',
+      },
+    });
+  });
+  broadcastDashboardStateChange(lottery.guildId, 'lottery_updated');
+}
+
+function refusalMessage(reason: PurchaseRefusal, lottery: LotteryRow, offer: LotteryOffer, labels: Labels, locale: BotLocale): string {
+  const cost = offer.kind === 'FREE' ? '' : offerCost(offer, labels, locale);
   switch (reason) {
     case 'closed':
       return m.lottery_buy_closed({}, { locale });
     case 'limit':
       return m.lottery_buy_limit({ max: formatNumber(lottery.maxTicketsPerMember, locale) }, { locale });
     case 'no_coins':
-      return m.lottery_buy_no_coins({ cost: offerCost(offer, items, locale) }, { locale });
+      return m.lottery_buy_no_coins({ cost }, { locale });
     case 'no_items':
-      return m.lottery_buy_no_items({ cost: offerCost(offer, items, locale) }, { locale });
+      return m.lottery_buy_no_items({ cost }, { locale });
     case 'item_gone':
       return m.lottery_buy_item_gone({}, { locale });
     case 'rpg_off':
       return m.lottery_buy_rpg_off({}, { locale });
+    case 'economy_off':
+      return m.lottery_buy_economy_off({}, { locale });
+    case 'free_taken':
+      return m.lottery_buy_free_taken({}, { locale });
+    case 'request_pending':
+      return m.lottery_request_pending({}, { locale });
   }
+}
+
+/** Rôles du membre qui clique : la loterie peut être réservée à certains rôles. */
+function memberRoleIds(interaction: ButtonInteraction): string[] {
+  const roles = interaction.member?.roles;
+  if (!roles) return [];
+  return Array.isArray(roles) ? roles : [...roles.cache.keys()];
 }
 
 async function handleBuy(interaction: ButtonInteraction, lotteryId: string, offerIndex: number, locale: BotLocale): Promise<string> {
   const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId } });
   if (!lottery || lottery.guildId !== interaction.guildId) return m.lottery_buy_gone({}, { locale });
+  if (!lotteryRoleAllowed(memberRoleIds(interaction), lottery.requiredRoleIds)) {
+    return m.lottery_buy_role_missing({ roles: roleMentions(lottery.requiredRoleIds) }, { locale });
+  }
 
   const offer = readStoredLotteryOffers(lottery.offers)[offerIndex];
   if (!offer) return m.lottery_buy_gone({}, { locale });
-  const items = await itemNamesFor(lottery.guildId, itemIdsOf([offer], []));
+  const labels = await labelsFor(lottery.guildId, itemIdsOf([offer], []));
 
-  const itemRefusal = await itemOfferRefusal(lottery.guildId, offer);
-  if (itemRefusal) return refusalMessage(itemRefusal, lottery, offer, items, locale);
+  const refusal = await paymentRefusal(lottery.guildId, offer);
+  if (refusal) return refusalMessage(refusal, lottery, offer, labels, locale);
 
   try {
+    if (offer.kind === 'CUSTOM') {
+      await requestTickets(lottery, offer, interaction.user.id);
+      return m.lottery_request_sent({ tickets: formatNumber(offer.tickets, locale), cost: offer.label }, { locale });
+    }
     const { held, total } = await purchaseTickets(lottery, offer, interaction.user.id);
     return m.lottery_buy_success({
       held: formatNumber(held, locale),
@@ -401,7 +504,7 @@ async function handleBuy(interaction: ButtonInteraction, lotteryId: string, offe
       chance: formatNumber(lotteryWinChance(held, total), locale),
     }, { locale });
   } catch (error) {
-    if (error instanceof LotteryPurchaseRefused) return refusalMessage(error.reason, lottery, offer, items, locale);
+    if (error instanceof LotteryPurchaseRefused) return refusalMessage(error.reason, lottery, offer, labels, locale);
     logger.error('Lottery', `Achat sur la loterie ${lotteryId} impossible pour ${interaction.user.id}:`, error);
     return m.lottery_buy_failed({}, { locale });
   }
@@ -411,24 +514,31 @@ async function handleMine(interaction: ButtonInteraction, lotteryId: string, loc
   const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId }, select: { guildId: true, ticketCount: true } });
   if (!lottery || lottery.guildId !== interaction.guildId) return m.lottery_buy_gone({}, { locale });
 
-  const entry = await prisma.lotteryEntry.findUnique({
-    where: { lotteryId_userId: { lotteryId, userId: interaction.user.id } },
-    select: { tickets: true },
-  });
+  const userId = interaction.user.id;
+  const [entry, request] = await Promise.all([
+    prisma.lotteryEntry.findUnique({ where: { lotteryId_userId: { lotteryId, userId } }, select: { tickets: true } }),
+    prisma.lotteryPurchase.findFirst({ where: { lotteryId, userId, status: 'PENDING' }, select: { tickets: true, offer: true } }),
+  ]);
   const held = entry?.tickets ?? 0;
-  if (held === 0) return m.lottery_mine_none({}, { locale });
-  return m.lottery_mine({
-    held: formatNumber(held, locale),
-    total: formatNumber(lottery.ticketCount, locale),
-    chance: formatNumber(lotteryWinChance(held, lottery.ticketCount), locale),
-  }, { locale });
+  const lines = [held === 0
+    ? m.lottery_mine_none({}, { locale })
+    : m.lottery_mine({
+      held: formatNumber(held, locale),
+      total: formatNumber(lottery.ticketCount, locale),
+      chance: formatNumber(lotteryWinChance(held, lottery.ticketCount), locale),
+    }, { locale })];
+  const [pendingOffer] = request ? readStoredLotteryOffers([request.offer]) : [];
+  if (request && pendingOffer?.kind === 'CUSTOM') {
+    lines.push(m.lottery_mine_pending({ tickets: formatNumber(request.tickets, locale), cost: pendingOffer.label }, { locale }));
+  }
+  return lines.join('\n');
 }
 
-/** Boutons du message d'une loterie : acheter une offre, ou voir ses tickets. */
+/** Boutons du message d'une loterie : prendre une offre, ou voir ses tickets. */
 export async function handleLotteryInteraction(interaction: ButtonInteraction): Promise<void> {
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] }).catch(() => null);
   const locale = await resolveGuildLocale(interaction.guildId ?? '');
-  const reply = (content: string) => interaction.editReply({ content }).catch(() => null);
+  const reply = (content: string) => interaction.editReply({ content, allowedMentions: { parse: [] } }).catch(() => null);
 
   if (!interaction.guildId || !(await isModuleEnabled(interaction.guildId, 'lottery'))) {
     await reply(m.lottery_buy_module_off({}, { locale }));
@@ -447,6 +557,77 @@ export async function handleLotteryInteraction(interaction: ButtonInteraction): 
   await reply(await handleBuy(interaction, lotteryId, offerIndex, locale));
 }
 
+export type LotteryRequestDecision = 'accepted' | 'rejected' | 'not_pending' | 'closed' | 'limit';
+
+/** Prévient le membre de la décision sur son billet libre ; un MP fermé n'est pas une erreur. */
+async function notifyRequestDecision(client: Client, lottery: LotteryRow, userId: string, tickets: number, accepted: boolean): Promise<void> {
+  const locale = await resolveGuildLocale(lottery.guildId);
+  const content = accepted
+    ? m.lottery_request_accepted_dm({ title: lottery.title, tickets: formatNumber(tickets, locale) }, { locale })
+    : m.lottery_request_rejected_dm({ title: lottery.title }, { locale });
+  await client.users.send(userId, { content }).catch(() => null);
+}
+
+/**
+ * Accepte ou refuse un billet libre. Accepter compte les tickets sous le verrou de la
+ * loterie, plafond revérifié ; la demande ne passe qu'une fois de l'attente à la décision.
+ */
+export async function decideLotteryRequest(
+  client: Client,
+  lotteryId: string,
+  requestId: string,
+  accept: boolean,
+  staffId: string,
+): Promise<LotteryRequestDecision> {
+  const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId } });
+  const request = await prisma.lotteryPurchase.findFirst({ where: { id: requestId, lotteryId, status: 'PENDING' } });
+  if (!lottery || !request) return 'not_pending';
+
+  if (!accept) {
+    const rejected = await prisma.lotteryPurchase.updateMany({
+      where: { id: request.id, status: 'PENDING' },
+      data: { status: 'REJECTED', decidedAt: new Date(), decidedBy: staffId },
+    });
+    if (rejected.count === 0) return 'not_pending';
+    await notifyRequestDecision(client, lottery, request.userId, request.tickets, false);
+    return 'rejected';
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const open = await tx.lottery.updateMany({
+        where: { id: lottery.id, status: 'OPEN' },
+        data: { ticketCount: { increment: request.tickets } },
+      });
+      if (open.count === 0) throw new LotteryPurchaseRefused('closed');
+      const decided = await tx.lotteryPurchase.updateMany({
+        where: { id: request.id, status: 'PENDING' },
+        data: { status: 'PAID', decidedAt: new Date(), decidedBy: staffId },
+      });
+      if (decided.count === 0) throw new LotteryPurchaseRefused('request_pending');
+
+      const entry = await tx.lotteryEntry.upsert({
+        where: { lotteryId_userId: { lotteryId: lottery.id, userId: request.userId } },
+        create: { lotteryId: lottery.id, guildId: lottery.guildId, userId: request.userId, tickets: 0 },
+        update: {},
+      });
+      if (entry.tickets + request.tickets > lottery.maxTicketsPerMember) throw new LotteryPurchaseRefused('limit');
+      await tx.lotteryEntry.update({ where: { id: entry.id }, data: { tickets: { increment: request.tickets } } });
+    });
+  } catch (error) {
+    if (!(error instanceof LotteryPurchaseRefused)) throw error;
+    if (error.reason === 'closed') return 'closed';
+    if (error.reason === 'limit') return 'limit';
+    return 'not_pending';
+  }
+  await notifyRequestDecision(client, lottery, request.userId, request.tickets, true);
+  return 'accepted';
+}
+
+/** Billets libres restés en attente quand la loterie se ferme : refusés, sans décideur. */
+async function closePendingRequests(db: Prisma.TransactionClient, lotteryId: string): Promise<void> {
+  await db.lotteryPurchase.updateMany({ where: { lotteryId, status: 'PENDING' }, data: { status: 'REJECTED', decidedAt: new Date() } });
+}
 /**
  * Tire une loterie ouverte, échue ou non (le dashboard peut avancer le tirage).
  *
@@ -461,6 +642,7 @@ export async function drawLottery(client: Client, lotteryId: string, random: () 
       data: { status: 'DRAWN', drawnAt: new Date() },
     });
     if (claimed.count === 0) return false;
+    await closePendingRequests(tx, lotteryId);
 
     const lottery = await tx.lottery.findUniqueOrThrow({ where: { id: lotteryId } });
     const entries = await tx.lotteryEntry.findMany({
@@ -502,10 +684,10 @@ async function announceLotteryResults(client: Client, lotteryId: string): Promis
 
   const locale = await resolveGuildLocale(lottery.guildId);
   const winners = await prisma.lotteryWinner.findMany({ where: { lotteryId }, orderBy: { rank: 'asc' } });
-  const items = await itemNamesFor(lottery.guildId, itemIdsOf([], readStoredLotteryPrizes(winners.map((winner) => winner.prize))));
+  const labels = await labelsFor(lottery.guildId, itemIdsOf([], readStoredLotteryPrizes(winners.map((winner) => winner.prize))));
 
   const content = winners.length > 0
-    ? [m.lottery_results_announce({ title: lottery.title }, { locale }), ...winners.map((winner) => resultLine(winner, items, locale))].join('\n')
+    ? [m.lottery_results_announce({ title: lottery.title }, { locale }), ...winners.map((winner) => resultLine(winner, labels, locale))].join('\n')
     : m.lottery_results_none({ title: lottery.title }, { locale });
 
   await channel.send({
@@ -641,14 +823,20 @@ export async function runLotteryCycle(client: Client): Promise<void> {
   await retryPendingPrizes(client);
 }
 
-/** Rend un achat à son auteur, dans la transaction qui le marque remboursé. */
+/**
+ * Rend un achat à son auteur, dans la transaction qui le marque remboursé. Un ticket
+ * gratuit n'a rien à rendre ; un billet libre, payé hors de Discord, reste au staff.
+ */
 async function refundPurchase(purchase: { id: string; guildId: string; userId: string; offer: Prisma.JsonValue }): Promise<boolean> {
   const [offer] = readStoredLotteryOffers([purchase.offer]);
-  if (!offer) return false;
+  if (!offer || offer.kind === 'CUSTOM') return false;
+  const markRefunded = (db: Prisma.TransactionClient) =>
+    db.lotteryPurchase.updateMany({ where: { id: purchase.id, refundedAt: null }, data: { refundedAt: new Date() } });
+  if (offer.kind === 'FREE') return (await markRefunded(prisma)).count > 0;
   const profile = await getOrCreateRpgProfile(purchase.guildId, purchase.userId);
 
   return prisma.$transaction(async (tx) => {
-    const marked = await tx.lotteryPurchase.updateMany({ where: { id: purchase.id, refundedAt: null }, data: { refundedAt: new Date() } });
+    const marked = await markRefunded(tx);
     if (marked.count === 0) return false;
     await lockRpgProfile(tx, profile.id);
     if (offer.kind === 'COINS') {
@@ -662,7 +850,8 @@ async function refundPurchase(purchase: { id: string; guildId: string; userId: s
 
 /**
  * Annule une loterie ouverte et rembourse chaque achat. Un achat qui ne peut être rendu
- * (objet supprimé depuis) reste non remboursé et compté : la page le signale.
+ * (objet supprimé depuis, billet libre payé hors de Discord) reste non remboursé et
+ * compté : la page le signale au staff.
  */
 export async function cancelLottery(client: Client, lotteryId: string): Promise<{ cancelled: boolean; refunded: number; failed: number }> {
   const cancelled = await prisma.lottery.updateMany({
@@ -670,9 +859,10 @@ export async function cancelLottery(client: Client, lotteryId: string): Promise<
     data: { status: 'CANCELLED', cancelledAt: new Date() },
   });
   if (cancelled.count === 0) return { cancelled: false, refunded: 0, failed: 0 };
+  await closePendingRequests(prisma, lotteryId);
 
   const purchases = await prisma.lotteryPurchase.findMany({
-    where: { lotteryId, refundedAt: null },
+    where: { lotteryId, refundedAt: null, status: 'PAID' },
     select: { id: true, guildId: true, userId: true, offer: true },
   });
   let refunded = 0;

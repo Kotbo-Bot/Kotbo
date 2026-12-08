@@ -20,6 +20,18 @@ export interface LotteryWinner {
   attempts: number;
 }
 
+/** Billet libre (payé hors de Discord) qu'un membre a demandé et que le staff doit valider. */
+export interface LotteryRequest {
+  id: string;
+  userId: string;
+  name: string | null;
+  avatarUrl: string | null;
+  tickets: number;
+  /** Offre demandée, recopiée ; `null` si elle ne se relit plus. */
+  offer: LotteryOffer | null;
+  createdAt: string;
+}
+
 export interface Lottery {
   id: string;
   title: string;
@@ -29,6 +41,8 @@ export interface Lottery {
   offers: LotteryOffer[];
   prizes: LotteryPrize[];
   maxTicketsPerMember: number;
+  /** Rôles dont l'un est demandé pour participer ; vide = ouverte à tous. */
+  requiredRoleIds: string[];
   ticketCount: number;
   participants: number;
   /** Achats d'une loterie annulée que le remboursement n'a pas pu rendre. */
@@ -39,6 +53,8 @@ export interface Lottery {
   cancelledAt: string | null;
   createdAt: string;
   winners: LotteryWinner[];
+  /** Billets libres en attente, sur une loterie ouverte. */
+  requests: LotteryRequest[];
 }
 
 export interface LotteryItem {
@@ -51,8 +67,12 @@ export interface LotteryItem {
 export interface LotteriesData {
   lotteries: Lottery[];
   items: LotteryItem[];
+  /** Sans l'économie, les offres et lots en monnaie ou en objets ne fonctionnent pas. */
+  economyEnabled: boolean;
   /** Sans RPG, les offres en objets ne peuvent pas être payées. */
   rpgEnabled: boolean;
+  /** Monnaie de l'économie du serveur, renommable. */
+  currency: { name: string; emoji: string };
   botRoleAccess: BotRoleAccess | null;
 }
 
@@ -62,6 +82,7 @@ export interface LotteryPayload {
   channelId: string | null;
   endsAt: string;
   maxTicketsPerMember: number;
+  requiredRoleIds: string[];
   offers: LotteryOffer[];
   prizes: LotteryPrize[];
 }
@@ -101,4 +122,14 @@ export async function retryLotteryPrizes(lotteryId: string, guildId = authStore.
 
 export async function markLotteryPrizeDelivered(lotteryId: string, winnerId: string, guildId = authStore.selectedGuildId): Promise<boolean> {
   return dashboardMutation(`/lotteries/${lotteryId}/winners/${winnerId}/delivered`, { method: 'POST', successMessage: m.api_ok_lottery_prize_delivered(), guildId, errorContext: 'API Error (Lottery Prize Delivered):' });
+}
+
+/** Accepte (les tickets comptent) ou refuse le billet libre demandé par un membre. */
+export async function decideLotteryRequest(lotteryId: string, requestId: string, accept: boolean, guildId = authStore.selectedGuildId): Promise<boolean> {
+  return dashboardMutation(`/lotteries/${lotteryId}/requests/${requestId}/${accept ? 'accept' : 'reject'}`, {
+    method: 'POST',
+    successMessage: accept ? m.api_ok_accept_lottery_request() : m.api_ok_reject_lottery_request(),
+    guildId,
+    errorContext: 'API Error (Lottery Request):',
+  });
 }

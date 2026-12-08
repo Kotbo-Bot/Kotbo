@@ -5,6 +5,7 @@
     LOTTERY_MAX_TICKETS_PER_MEMBER,
     LOTTERY_OFFERS_MAX,
     LOTTERY_OFFER_COINS,
+    LOTTERY_OFFER_LABEL_MAX,
     LOTTERY_OFFER_TICKETS,
     LOTTERY_PRIZES_MAX,
     LOTTERY_PRIZE_COINS,
@@ -25,6 +26,7 @@
   import { m } from '../../i18n';
   import Modal from '../Modal.svelte';
   import SearchableSelect from '../SearchableSelect.svelte';
+  import MultiSelect from '../MultiSelect.svelte';
   import Papicon from '../Papicon.svelte';
   import Button from '../ui/Button.svelte';
   import Callout from '../ui/Callout.svelte';
@@ -38,7 +40,9 @@
     roles,
     channels,
     items,
+    economyEnabled,
     rpgEnabled,
+    currency,
     botRoleAccess = null,
     onDone,
   }: {
@@ -48,8 +52,12 @@
     roles: Array<{ id: string; name: string; position?: number }>;
     channels: Array<{ id: string; name: string }>;
     items: LotteryItem[];
+    /** Sans l'économie, les offres et les lots en monnaie ou en objets ne fonctionnent pas. */
+    economyEnabled: boolean;
     /** Sans RPG, les offres et les lots en objets ne fonctionnent pas. */
     rpgEnabled: boolean;
+    /** Monnaie de l'économie du serveur, nommée par lui. */
+    currency: { name: string; emoji: string };
     /** Ce que le bot peut attribuer : un rôle qu'il ne pourra pas donner est signalé. */
     botRoleAccess?: BotRoleAccess | null;
     onDone?: () => void;
@@ -60,7 +68,7 @@
    * choisie, pour qu'en changer puis revenir ne perde rien. `key` : repère stable, pour
    * que supprimer une ligne ne décale pas les sélecteurs des suivantes.
    */
-  type OfferRow = { key: number; kind: 'COINS' | 'ITEM'; coins: number; itemId: string | null; quantity: number; tickets: number };
+  type OfferRow = { key: number; kind: LotteryOffer['kind']; coins: number; itemId: string | null; quantity: number; label: string; tickets: number };
   type PrizeRow = { key: number; kind: LotteryPrize['kind']; coins: number; itemId: string | null; quantity: number; roleId: string | null; label: string };
 
   let nextKey = 0;
@@ -70,6 +78,7 @@
     coins: offer.kind === 'COINS' ? offer.coins : 100,
     itemId: offer.kind === 'ITEM' ? offer.itemId : null,
     quantity: offer.kind === 'ITEM' ? offer.quantity : 1,
+    label: offer.kind === 'CUSTOM' ? offer.label : '',
     tickets: offer.tickets,
   });
   const toPrizeRow = (prize: LotteryPrize): PrizeRow => ({
@@ -81,9 +90,14 @@
     roleId: prize.kind === 'ROLE' ? prize.roleId : null,
     label: prize.kind === 'CUSTOM' ? prize.label : '',
   });
-  const fromOfferRow = (row: OfferRow) => (row.kind === 'COINS'
-    ? { kind: row.kind, coins: row.coins, tickets: row.tickets }
-    : { kind: row.kind, itemId: row.itemId ?? '', quantity: row.quantity, tickets: row.tickets });
+  function fromOfferRow(row: OfferRow) {
+    switch (row.kind) {
+      case 'COINS': return { kind: row.kind, coins: row.coins, tickets: row.tickets };
+      case 'ITEM': return { kind: row.kind, itemId: row.itemId ?? '', quantity: row.quantity, tickets: row.tickets };
+      case 'FREE': return { kind: row.kind, tickets: row.tickets };
+      case 'CUSTOM': return { kind: row.kind, label: row.label, tickets: row.tickets };
+    }
+  }
   function fromPrizeRow(row: PrizeRow) {
     switch (row.kind) {
       case 'COINS': return { kind: row.kind, coins: row.coins };
@@ -98,6 +112,7 @@
   let channelId = $state<string | null>(null);
   let endsAtLocal = $state('');
   let maxTicketsPerMember = $state(10);
+  let requiredRoleIds = $state<string[]>([]);
   let offers = $state<OfferRow[]>([]);
   let prizes = $state<PrizeRow[]>([]);
   let saving = $state(false);
@@ -119,6 +134,7 @@
     channelId = lottery?.channelId ?? null;
     endsAtLocal = toLocalInput(lottery?.endsAt ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString());
     maxTicketsPerMember = lottery?.maxTicketsPerMember ?? 10;
+    requiredRoleIds = [...(lottery?.requiredRoleIds ?? [])];
     offers = (lottery?.offers ?? [{ kind: 'COINS', coins: 100, tickets: 1 }]).map(toOfferRow);
     prizes = (lottery?.prizes ?? []).map(toPrizeRow);
   });
@@ -131,7 +147,7 @@
   const endsAtChanged = $derived(!lottery || toLocalInput(lottery.endsAt) !== endsAtLocal);
   const detailsError = $derived.by((): LotteryDetailsError | null => {
     if (!locked) {
-      const check = validateLotteryDetails({ title, description, endsAt: endsAtIso, maxTicketsPerMember }, new Date());
+      const check = validateLotteryDetails({ title, description, endsAt: endsAtIso, maxTicketsPerMember, requiredRoleIds }, new Date());
       return 'error' in check ? check.error : null;
     }
     const text = validateLotteryText({ title, description });
@@ -148,17 +164,26 @@
   const descriptionError = $derived(fieldError(['BAD_DESCRIPTION']));
   const dateError = $derived(fieldError(DATE_ERRORS));
   const maxError = $derived(fieldError(['BAD_MAX_TICKETS']));
+  const rolesError = $derived(fieldError(['BAD_REQUIRED_ROLES']));
   const offersError = $derived(!locked && 'error' in offersCheck ? LOTTERY_OFFER_MESSAGES[offersCheck.error]() : null);
   const prizesError = $derived(!locked && 'error' in prizesCheck ? LOTTERY_PRIZE_MESSAGES[prizesCheck.error]() : null);
   const canSubmit = $derived(!detailsError && (locked || ('offers' in offersCheck && 'prizes' in prizesCheck)) && !saving);
   const usesItems = $derived([...offers, ...prizes].some((row) => row.kind === 'ITEM'));
+  const usesEconomy = $derived(usesItems || [...offers, ...prizes].some((row) => row.kind === 'COINS'));
+  const currencyLabel = $derived(`${currency.emoji} ${currency.name}`.trim());
 
   const itemOptions = $derived(sortItemsByRarity(items).map((item) => ({ id: item.id, name: `${item.emoji} ${item.name}`.trim() })));
   const roleOptions = $derived(roles.map((role) => ({ id: role.id, name: `@${role.name}` })));
   const refusal = (roleId: string | null) => seasonRoleRefusal(roleId, roles, botRoleAccess) ?? undefined;
 
+  const OFFER_KINDS: Array<{ id: LotteryOffer['kind']; label: () => string }> = [
+    { id: 'COINS', label: () => currencyLabel },
+    { id: 'ITEM', label: () => m.lot_kind_item() },
+    { id: 'FREE', label: () => m.lot_kind_free() },
+    { id: 'CUSTOM', label: () => m.lot_kind_ticket_custom() },
+  ];
   const PRIZE_KINDS: Array<{ id: LotteryPrize['kind']; label: () => string }> = [
-    { id: 'COINS', label: () => m.lot_kind_coins() },
+    { id: 'COINS', label: () => currencyLabel },
     { id: 'ITEM', label: () => m.lot_kind_item() },
     { id: 'ROLE', label: () => m.lot_kind_role() },
     { id: 'CUSTOM', label: () => m.lot_kind_custom() },
@@ -191,7 +216,7 @@
         ok = await updateLottery(lottery.id, endsAtChanged ? { ...text, endsAt: endsAtIso } : text);
       } else {
         if (!('offers' in offersCheck) || !('prizes' in prizesCheck)) return;
-        const payload = { ...text, endsAt: endsAtIso, channelId, maxTicketsPerMember, offers: offersCheck.offers, prizes: prizesCheck.prizes };
+        const payload = { ...text, endsAt: endsAtIso, channelId, maxTicketsPerMember, requiredRoleIds, offers: offersCheck.offers, prizes: prizesCheck.prizes };
         ok = lottery ? await updateLottery(lottery.id, payload) : await createLottery(payload);
       }
       if (ok) {
@@ -266,6 +291,12 @@
       {/snippet}
     </Field>
 
+    <Field id="lottery-roles" label={m.lot_field_required_roles()} hint={m.lot_required_roles_hint()} error={rolesError}>
+      {#snippet children(id, describedBy)}
+        <MultiSelect {id} {describedBy} bind:values={requiredRoleIds} options={roleOptions} placeholder={m.lot_required_roles_ph()} disabled={locked} />
+      {/snippet}
+    </Field>
+
     <section class="space-y-3">
       <div>
         <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Ticket" size={15} /> {m.lot_offers_heading()}</h3>
@@ -276,7 +307,7 @@
           <li class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] items-end gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-high/10 p-3">
             <Field id="offer-{index}-kind" label={m.lot_field_payment()}>
               {#snippet children(id)}
-                {@render kindSelect(id, row.kind, PRIZE_KINDS.slice(0, 2), (value) => row.kind = value as OfferRow['kind'])}
+                {@render kindSelect(id, row.kind, OFFER_KINDS, (value) => row.kind = value as OfferRow['kind'])}
               {/snippet}
             </Field>
             {#if row.kind === 'COINS'}
@@ -285,8 +316,14 @@
                   <input {id} type="number" class="input" min={LOTTERY_OFFER_COINS.min} max={LOTTERY_OFFER_COINS.max} bind:value={row.coins} disabled={locked} />
                 {/snippet}
               </Field>
-            {:else}
+            {:else if row.kind === 'ITEM'}
               {@render itemFields(`offer-${index}`, row)}
+            {:else if row.kind === 'CUSTOM'}
+              <Field id="offer-{index}-label" label={m.lot_field_ticket_label()}>
+                {#snippet children(id)}
+                  <input {id} type="text" class="input" maxlength={LOTTERY_OFFER_LABEL_MAX} placeholder={m.lot_ticket_label_ph()} bind:value={row.label} disabled={locked} />
+                {/snippet}
+              </Field>
             {/if}
             <Field id="offer-{index}-tickets" label={m.lot_field_tickets()}>
               {#snippet children(id)}
@@ -295,6 +332,9 @@
             </Field>
             {#if !locked}
               <Button variant="ghost" icon="Trash" aria-label={m.lot_offer_remove({ index: index + 1 })} onclick={() => offers = offers.filter((other) => other.key !== row.key)} />
+            {/if}
+            {#if row.kind === 'FREE' || row.kind === 'CUSTOM'}
+              <p class="col-span-full text-xs text-on-surface-variant">{row.kind === 'FREE' ? m.lot_free_hint() : m.lot_ticket_custom_hint()}</p>
             {/if}
           </li>
         {/each}
@@ -333,9 +373,9 @@
                 {/snippet}
               </Field>
             {:else}
-              <Field id="prize-{index}-label" label={m.lot_field_custom_label()} hint={m.lot_custom_hint()}>
-                {#snippet children(id, describedBy)}
-                  <input {id} type="text" class="input" maxlength={LOTTERY_PRIZE_LABEL_MAX} placeholder={m.lot_custom_ph()} bind:value={row.label} disabled={locked} aria-describedby={describedBy} />
+              <Field id="prize-{index}-label" label={m.lot_field_custom_label()}>
+                {#snippet children(id)}
+                  <input {id} type="text" class="input" maxlength={LOTTERY_PRIZE_LABEL_MAX} placeholder={m.lot_custom_ph()} bind:value={row.label} disabled={locked} />
                 {/snippet}
               </Field>
             {/if}
@@ -346,6 +386,10 @@
                 <Button variant="ghost" icon="Trash" aria-label={m.lot_prize_remove({ rank: index + 1 })} onclick={() => prizes = prizes.filter((other) => other.key !== row.key)} />
               </div>
             {/if}
+            {#if row.kind === 'CUSTOM'}
+              <!-- Sous la rangée, pas dans le champ : une aide sous une seule case décalait les autres. -->
+              <p class="col-span-full text-xs text-on-surface-variant">{m.lot_custom_hint()}</p>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -355,7 +399,9 @@
       {/if}
     </section>
 
-    {#if usesItems && !rpgEnabled}
+    {#if usesEconomy && !economyEnabled}
+      <p class="text-xs text-warning">{m.lot_advice_economy_off_desc()}</p>
+    {:else if usesItems && !rpgEnabled}
       <p class="text-xs text-warning">{m.lot_advice_rpg_off_desc()}</p>
     {/if}
     <Callout variant="info"><p>{m.lot_editor_explainer()}</p></Callout>

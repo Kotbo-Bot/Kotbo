@@ -4,6 +4,7 @@
   import { lotteryPublishBlocker, type LotteryOffer, type LotteryPrize } from '@kotbo/shared';
   import {
     cancelLottery,
+    decideLotteryRequest,
     deleteLottery,
     drawLotteryNow,
     fetchDiscordChannels,
@@ -13,6 +14,7 @@
     retryLotteryPrizes,
     type LotteriesData,
     type Lottery,
+    type LotteryRequest,
     type LotteryWinner,
   } from '../lib/api';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
@@ -65,6 +67,8 @@
   const draftCount = $derived(lotteries.filter((lottery) => lottery.status === 'DRAFT').length);
   const openTickets = $derived(lotteries.filter((lottery) => lottery.status === 'OPEN').reduce((sum, lottery) => sum + lottery.ticketCount, 0));
   const awaitingPrizes = $derived(lotteries.reduce((sum, lottery) => sum + lottery.winners.filter((winner) => !winner.paidAt).length, 0));
+  const pendingRequests = $derived(lotteries.reduce((sum, lottery) => sum + lottery.requests.length, 0));
+  const currencyLabel = $derived(data ? `${data.currency.emoji} ${data.currency.name}`.trim() : '');
 
   const tabItems = $derived<TabItem[]>([
     { id: 'current', label: m.lot_tab_current(), icon: 'Ticket', badge: current.length || undefined },
@@ -106,7 +110,7 @@
   function prizeLabel(prize: LotteryPrize | null): string {
     if (!prize) return m.lot_prize_unreadable();
     switch (prize.kind) {
-      case 'COINS': return m.lot_coins_value({ coins: formatNumber(prize.coins) });
+      case 'COINS': return m.lot_coins_value({ coins: formatNumber(prize.coins), currency: currencyLabel });
       case 'ITEM': return itemLabel(prize.itemId, prize.quantity);
       case 'ROLE': return `@${roles.find((role) => role.id === prize.roleId)?.name ?? prize.roleId}`;
       case 'CUSTOM': return prize.label;
@@ -114,8 +118,17 @@
   }
 
   function offerLabel(offer: LotteryOffer): string {
-    const cost = offer.kind === 'COINS' ? m.lot_coins_value({ coins: formatNumber(offer.coins) }) : itemLabel(offer.itemId, offer.quantity);
-    return m.lot_offer_value({ tickets: formatNumber(offer.tickets), cost });
+    const tickets = formatNumber(offer.tickets);
+    switch (offer.kind) {
+      case 'FREE': return m.lot_offer_free_value({ tickets });
+      case 'COINS': return m.lot_offer_value({ tickets, cost: m.lot_coins_value({ coins: formatNumber(offer.coins), currency: currencyLabel }) });
+      case 'ITEM': return m.lot_offer_value({ tickets, cost: itemLabel(offer.itemId, offer.quantity) });
+      case 'CUSTOM': return m.lot_offer_value({ tickets, cost: offer.label });
+    }
+  }
+
+  function roleNames(roleIds: string[]): string {
+    return roleIds.map((roleId) => `@${roles.find((role) => role.id === roleId)?.name ?? roleId}`).join(', ');
   }
 
   /** Ce qui manque à un brouillon pour être publié, `null` s'il est prêt. */
@@ -133,9 +146,18 @@
     });
   }
 
+  /** Monnaie et objets vivent dans l'économie : sans elle, ces offres et ces lots ne marchent pas. */
+  function needsEconomy(lottery: Lottery): boolean {
+    return !data?.economyEnabled && [...lottery.offers, ...lottery.prizes].some((entry) => entry.kind === 'COINS' || entry.kind === 'ITEM');
+  }
+
   /** Une offre ou un lot en objets ne fonctionne pas sans le RPG, qui porte l'inventaire. */
   function needsRpg(lottery: Lottery): boolean {
-    return !data?.rpgEnabled && [...lottery.offers, ...lottery.prizes].some((entry) => entry.kind === 'ITEM');
+    return !!data?.economyEnabled && !data.rpgEnabled && [...lottery.offers, ...lottery.prizes].some((entry) => entry.kind === 'ITEM');
+  }
+
+  function requestLabel(request: LotteryRequest): string {
+    return request.offer ? offerLabel(request.offer) : m.lot_prize_unreadable();
   }
 
   /** Lots en base ou rôles qui n'ont pas pu être remis ; les lots libres attendent le staff. */
@@ -244,6 +266,10 @@
         <dd class="font-semibold">{formatNumber(openTickets)}</dd>
       </div>
       <div class="flex items-center justify-between gap-3">
+        <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_requests()}</dt>
+        <dd class="font-semibold {pendingRequests > 0 ? 'text-warning' : ''}">{pendingRequests}</dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
         <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_awaiting()}</dt>
         <dd class="font-semibold {awaitingPrizes > 0 ? 'text-warning' : ''}">{awaitingPrizes}</dd>
       </div>
@@ -311,6 +337,26 @@
   {/if}
 {/snippet}
 
+{#snippet requestsList(lottery: Lottery)}
+  <div class="space-y-2">
+    <h3 class="text-sm font-semibold flex items-center gap-2"><Papicon icon="Ticket" size={15} /> {m.lot_requests_heading({ count: lottery.requests.length })}</h3>
+    <p class="text-xs text-on-surface-variant">{m.lot_requests_desc()}</p>
+    <ul class="space-y-1">
+      {#each lottery.requests as request (request.id)}
+        <li class="flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-lg bg-surface-container-high/10 text-sm">
+          <UserDisplay userId={request.userId} name={request.name ?? request.userId} avatarUrl={request.avatarUrl} size="xs" class="min-w-0 flex-1" />
+          <span class="text-xs text-on-surface-variant">{requestLabel(request)}</span>
+          <span class="text-2xs text-on-surface-variant">{formatDateTime(request.createdAt)}</span>
+          {#if canManage}
+            <Button size="sm" icon="Check" loading={busy === `${lottery.id}:accept:${request.id}`} onclick={() => run(lottery, `accept:${request.id}`, () => decideLotteryRequest(lottery.id, request.id, true))}>{m.lot_btn_accept()}</Button>
+            <Button size="sm" variant="ghost" icon="Cross" loading={busy === `${lottery.id}:reject:${request.id}`} onclick={() => run(lottery, `reject:${request.id}`, () => decideLotteryRequest(lottery.id, request.id, false))}>{m.lot_btn_reject()}</Button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </div>
+{/snippet}
+
 {#snippet lotteryCard(lottery: Lottery)}
   {@const problem = lottery.status === 'DRAFT' ? publishProblem(lottery) : null}
   {@const blocked = lottery.status === 'DRAFT' || lottery.status === 'OPEN' ? blockedRoles(lottery) : []}
@@ -330,6 +376,9 @@
           </span>
           <span class="flex items-center gap-1"><Papicon icon="Hash" size={13} /> {channelName(lottery.channelId)}</span>
           <span class="flex items-center gap-1"><Papicon icon="User" size={13} /> {m.lot_limit_value({ count: formatNumber(lottery.maxTicketsPerMember) })}</span>
+          {#if lottery.requiredRoleIds.length > 0}
+            <span class="flex items-center gap-1"><Papicon icon="Users" size={13} /> {m.lot_reserved_to({ roles: roleNames(lottery.requiredRoleIds) })}</span>
+          {/if}
         </div>
         {#if lottery.description}<p class="text-sm text-on-surface-variant mt-2 whitespace-pre-line">{lottery.description}</p>{/if}
       </div>
@@ -359,6 +408,9 @@
         <ul class="mt-1 list-disc pl-4 space-y-0.5">{#each blocked as line (line)}<li>{line}</li>{/each}</ul>
       </Callout>
     {/if}
+    {#if needsEconomy(lottery) && (lottery.status === 'DRAFT' || lottery.status === 'OPEN')}
+      <Callout variant="warning" title={m.lot_advice_economy_off_title()}><p>{m.lot_advice_economy_off_desc()}</p></Callout>
+    {/if}
     {#if needsRpg(lottery) && (lottery.status === 'DRAFT' || lottery.status === 'OPEN')}
       <Callout variant="warning" title={m.lot_advice_rpg_off_title()}><p>{m.lot_advice_rpg_off_desc()}</p></Callout>
     {/if}
@@ -375,6 +427,10 @@
         <StatTile icon="Users" tone="bg-success/10 text-on-success-container" value={formatNumber(lottery.participants)} label={m.lot_stat_participants()} />
         <StatTile icon="Award" tone="bg-warning/10 text-on-warning-container" value={String(lottery.prizes.length)} label={m.lot_stat_prizes()} />
       </div>
+    {/if}
+
+    {#if lottery.requests.length > 0}
+      {@render requestsList(lottery)}
     {/if}
 
     {@render chips(lottery)}
@@ -465,7 +521,9 @@
   {roles}
   channels={textChannels}
   items={data?.items ?? []}
+  economyEnabled={data?.economyEnabled ?? false}
   rpgEnabled={data?.rpgEnabled ?? false}
+  currency={data?.currency ?? { name: 'KotboCoins', emoji: '' }}
   botRoleAccess={data?.botRoleAccess ?? null}
   onDone={() => load(true)}
 />

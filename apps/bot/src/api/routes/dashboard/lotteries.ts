@@ -31,8 +31,10 @@ import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
 import { botMember, getBotRoleAccess, roleBlockerOf } from '../../../utils/botRoleAccess.js';
 import { isGuildChannel } from '../../../utils/panelMessage.js';
+import { isModuleEnabled } from '../../../services/core/moduleGate.js';
 import {
   cancelLottery,
+  decideLotteryRequest,
   drawLottery,
   publishLottery,
   refreshLotteryMessage,
@@ -68,6 +70,7 @@ interface LotteryBody {
   channelId?: unknown;
   endsAt?: unknown;
   maxTicketsPerMember?: unknown;
+  requiredRoleIds?: unknown;
   offers?: unknown;
   prizes?: unknown;
 }
@@ -106,13 +109,23 @@ async function readDraftInput(
   client: Client,
   guildId: string,
   body: LotteryBody,
-  current: { title: string; description: string; channelId: string | null; endsAt: Date; maxTicketsPerMember: number; offers: unknown; prizes: unknown } | null,
+  current: {
+    title: string;
+    description: string;
+    channelId: string | null;
+    endsAt: Date;
+    maxTicketsPerMember: number;
+    requiredRoleIds: string[];
+    offers: unknown;
+    prizes: unknown;
+  } | null,
 ) {
   const details = validateLotteryDetails({
     title: body.title ?? current?.title,
     description: body.description ?? current?.description,
     endsAt: body.endsAt ?? current?.endsAt,
     maxTicketsPerMember: body.maxTicketsPerMember ?? current?.maxTicketsPerMember,
+    requiredRoleIds: body.requiredRoleIds ?? current?.requiredRoleIds,
   }, new Date());
   if ('error' in details) return { response: refuseInput(c, details.error) };
 
@@ -135,10 +148,10 @@ async function readDraftInput(
   return { input: { ...details.details, channelId, offers: offers.offers, prizes: prizes.prizes } };
 }
 
-/** Gagnants avec leur nom, depuis le cache du serveur complété d'une seule requête. */
-async function namedWinners(client: Client, guildId: string, winners: Array<{ userId: string }>) {
+/** Gagnants et demandeurs avec leur nom, depuis le cache du serveur complété d'une seule requête. */
+async function namedMembers(client: Client, guildId: string, people: Array<{ userId: string }>) {
   const guild = client.guilds.cache.get(guildId);
-  const missing = winners.map((winner) => winner.userId).filter((userId) => !guild?.members.cache.has(userId));
+  const missing = [...new Set(people.map((person) => person.userId))].filter((userId) => !guild?.members.cache.has(userId));
   if (guild && missing.length > 0) await guild.members.fetch({ user: missing }).catch(() => null);
   return (userId: string) => {
     const member = guild?.members.cache.get(userId);
@@ -154,17 +167,23 @@ async function listLotteries(client: Client, guildId: string) {
     include: { winners: { orderBy: { rank: 'asc' } } },
   });
   const ids = lotteries.map((lottery) => lottery.id);
-  const [participants, unrefunded] = await Promise.all([
+  const [participants, unrefunded, requests] = await Promise.all([
     prisma.lotteryEntry.groupBy({ by: ['lotteryId'], where: { lotteryId: { in: ids }, tickets: { gt: 0 } }, _count: { _all: true } }),
     prisma.lotteryPurchase.groupBy({
       by: ['lotteryId'],
-      where: { lotteryId: { in: lotteries.filter((lottery) => lottery.status === 'CANCELLED').map((lottery) => lottery.id) }, refundedAt: null },
+      where: { lotteryId: { in: lotteries.filter((lottery) => lottery.status === 'CANCELLED').map((lottery) => lottery.id) }, refundedAt: null, status: 'PAID' },
       _count: { _all: true },
+    }),
+    // Billets libres en attente du staff, sur les loteries ouvertes.
+    prisma.lotteryPurchase.findMany({
+      where: { lotteryId: { in: lotteries.filter((lottery) => lottery.status === 'OPEN').map((lottery) => lottery.id) }, status: 'PENDING' },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, lotteryId: true, userId: true, tickets: true, offer: true, createdAt: true },
     }),
   ]);
   const countOf = (rows: Array<{ lotteryId: string; _count: { _all: number } }>, id: string) =>
     rows.find((row) => row.lotteryId === id)?._count._all ?? 0;
-  const identity = await namedWinners(client, guildId, lotteries.flatMap((lottery) => lottery.winners));
+  const identity = await namedMembers(client, guildId, [...lotteries.flatMap((lottery) => lottery.winners), ...requests]);
 
   return lotteries.map(({ winners, offers, prizes, ...lottery }) => ({
     ...lottery,
@@ -188,6 +207,16 @@ async function listLotteries(client: Client, guildId: string) {
       failure: winner.failure,
       attempts: winner.attempts,
     })),
+    requests: requests
+      .filter((request) => request.lotteryId === lottery.id)
+      .map((request) => ({
+        id: request.id,
+        userId: request.userId,
+        ...identity(request.userId),
+        tickets: request.tickets,
+        offer: readStoredLotteryOffers([request.offer])[0] ?? null,
+        createdAt: request.createdAt.toISOString(),
+      })),
   }));
 }
 
@@ -232,15 +261,19 @@ export function createLotteriesRouter(client: Client) {
     const guildId = c.req.param('guildId');
     try {
       const discordGuild = client.guilds.cache.get(guildId) ?? null;
-      const [lotteries, items, economy] = await Promise.all([
+      const [lotteries, items, economy, economyEnabled] = await Promise.all([
         listLotteries(client, guildId),
         pickableItems(guildId),
-        prisma.economyConfig.findUnique({ where: { guildId }, select: { rpgEnabled: true } }),
+        prisma.economyConfig.findUnique({ where: { guildId }, select: { rpgEnabled: true, currencyName: true, currencyEmoji: true } }),
+        isModuleEnabled(guildId, 'economy'),
       ]);
       return send(c, {
         lotteries,
         items,
-        rpgEnabled: economy?.rpgEnabled ?? false,
+        // Pièces et objets se paient dans l'économie : la page prévient quand elle est éteinte.
+        economyEnabled,
+        rpgEnabled: economyEnabled && (economy?.rpgEnabled ?? false),
+        currency: { name: economy?.currencyName ?? 'KotboCoins', emoji: economy?.currencyEmoji ?? '' },
         // Ce que le bot peut attribuer : la page signale un rôle de lot qu'il ne pourra pas donner.
         botRoleAccess: discordGuild ? await getBotRoleAccess(discordGuild) : null,
       });
@@ -266,6 +299,7 @@ export function createLotteriesRouter(client: Client) {
           channelId: input.channelId,
           endsAt: input.endsAt,
           maxTicketsPerMember: input.maxTicketsPerMember,
+          requiredRoleIds: input.requiredRoleIds,
           offers: input.offers as unknown as Prisma.InputJsonValue,
           prizes: input.prizes as unknown as Prisma.InputJsonValue,
           createdBy: c.var.dashboardUser.userId,
@@ -299,6 +333,7 @@ export function createLotteriesRouter(client: Client) {
             channelId: input.channelId,
             endsAt: input.endsAt,
             maxTicketsPerMember: input.maxTicketsPerMember,
+            requiredRoleIds: input.requiredRoleIds,
             offers: input.offers as unknown as Prisma.InputJsonValue,
             prizes: input.prizes as unknown as Prisma.InputJsonValue,
           },
@@ -419,6 +454,28 @@ export function createLotteriesRouter(client: Client) {
       return fail(c, err, 'Erreur lors de la remise des lots.', 'LotteryAPI');
     }
   });
+
+  // Billet libre (payé hors de Discord) : le staff accepte ou refuse la demande d'un membre.
+  for (const decision of ['accept', 'reject'] as const) {
+    router.post(`${base}/:lotteryId/requests/:requestId/${decision}`, ...gate, async (c) => {
+      const guildId = c.req.param('guildId');
+      try {
+        const lottery = await findLottery(guildId, c.req.param('lotteryId'));
+        if (!lottery) return refuse(c, 404, 'lot_not_found', 'Loterie introuvable.');
+        const result = await decideLotteryRequest(client, lottery.id, c.req.param('requestId'), decision === 'accept', c.var.dashboardUser.userId);
+        if (result === 'not_pending') return refuse(c, 409, 'lot_request_not_pending', 'Cette demande a déjà été traitée.');
+        if (result === 'closed') return refuse(c, 409, 'lot_not_open', 'Cette loterie n\'est pas ouverte.');
+        if (result === 'limit') return refuse(c, 409, 'lot_request_limit', 'Ces tickets feraient dépasser la limite par membre.');
+
+        await audit(c, guildId, decision === 'accept' ? 'Billet de loterie accepté' : 'Billet de loterie refusé', `« ${lottery.title} », demande ${c.req.param('requestId')}`);
+        broadcastDashboardStateChange(guildId, 'lottery_updated');
+        return send(c, { ok: true });
+      } catch (err) {
+        logger.error('LotteryAPI', 'Error deciding lottery request:', err);
+        return fail(c, err, 'Erreur lors du traitement de la demande.', 'LotteryAPI');
+      }
+    });
+  }
 
   // Lot libre : le bot a désigné le gagnant, le staff indique l'avoir remis.
   router.post(`${base}/:lotteryId/winners/:winnerId/delivered`, ...gate, async (c) => {

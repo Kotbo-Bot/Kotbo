@@ -5,13 +5,16 @@ import {
   LOTTERY_MAX_TICKETS_PER_MEMBER,
   LOTTERY_OFFERS_MAX,
   LOTTERY_OFFER_COINS,
+  LOTTERY_OFFER_LABEL_MAX,
   LOTTERY_OFFER_TICKETS,
   LOTTERY_PRIZES_MAX,
   LOTTERY_PRIZE_LABEL_MAX,
+  LOTTERY_REQUIRED_ROLES_MAX,
   LOTTERY_TITLE_MAX,
   drawLotteryWinners,
   lotteryPublishBlocker,
   lotteryPurchaseBlocker,
+  lotteryRoleAllowed,
   lotteryWinChance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
@@ -86,6 +89,27 @@ describe('validateLotteryOffers', () => {
     ])).toEqual({ error: 'DUPLICATE_OFFER' });
   });
 
+  test('accepte une offre gratuite et un billet libre, texte nettoye', () => {
+    expect(validateLotteryOffers([
+      { kind: 'FREE', tickets: 1 },
+      { kind: 'CUSTOM', label: '  5 diamants Minecraft ', tickets: 2 },
+    ])).toEqual({
+      offers: [
+        { kind: 'FREE', tickets: 1 },
+        { kind: 'CUSTOM', label: '5 diamants Minecraft', tickets: 2 },
+      ],
+    });
+  });
+
+  test('refuse un billet libre sans texte ou trop long', () => {
+    expect(validateLotteryOffers([{ kind: 'CUSTOM', label: '  ', tickets: 1 }])).toEqual({ error: 'BAD_OFFER_LABEL' });
+    expect(validateLotteryOffers([{ kind: 'CUSTOM', label: 'x'.repeat(LOTTERY_OFFER_LABEL_MAX + 1), tickets: 1 }])).toEqual({ error: 'BAD_OFFER_LABEL' });
+  });
+
+  test('une seule offre gratuite : chacune se prend une fois par membre', () => {
+    expect(validateLotteryOffers([{ kind: 'FREE', tickets: 1 }, { kind: 'FREE', tickets: 2 }])).toEqual({ error: 'TOO_MANY_FREE_OFFERS' });
+  });
+
   test('relit le JSON stocke, et ne rend rien de ce qui ne passe plus', () => {
     expect(readStoredLotteryOffers([{ kind: 'COINS', coins: 100, tickets: 1 }])).toEqual([{ kind: 'COINS', coins: 100, tickets: 1 }]);
     expect(readStoredLotteryOffers([{ kind: 'COINS', coins: -3, tickets: 1 }])).toEqual([]);
@@ -136,8 +160,17 @@ describe('validateLotteryDetails', () => {
 
   test('accepte des details complets et nettoie le texte', () => {
     expect(validateLotteryDetails({ ...valid, title: '  Loterie de Noel ' }, now)).toEqual({
-      details: { title: 'Loterie de Noel', description: 'Bonne chance', endsAt: new Date(valid.endsAt), maxTicketsPerMember: 10 },
+      details: { title: 'Loterie de Noel', description: 'Bonne chance', endsAt: new Date(valid.endsAt), maxTicketsPerMember: 10, requiredRoleIds: [] },
     });
+  });
+
+  test('garde les roles requis sans doublon, et refuse une liste invalide ou trop longue', () => {
+    const check = validateLotteryDetails({ ...valid, requiredRoleIds: ['r1', 'r2', 'r1'] }, now);
+    expect('details' in check && check.details.requiredRoleIds).toEqual(['r1', 'r2']);
+    expect(validateLotteryDetails({ ...valid, requiredRoleIds: [''] }, now)).toEqual({ error: 'BAD_REQUIRED_ROLES' });
+    expect(validateLotteryDetails({ ...valid, requiredRoleIds: 'r1' }, now)).toEqual({ error: 'BAD_REQUIRED_ROLES' });
+    const tooMany = Array.from({ length: LOTTERY_REQUIRED_ROLES_MAX + 1 }, (_, i) => `r${i}`);
+    expect(validateLotteryDetails({ ...valid, requiredRoleIds: tooMany }, now)).toEqual({ error: 'BAD_REQUIRED_ROLES' });
   });
 
   test('refuse un titre vide ou trop long', () => {
@@ -247,9 +280,20 @@ describe('lotteryWinChance', () => {
   });
 });
 
+describe('lotteryRoleAllowed', () => {
+  test('sans role requis, tout le monde participe', () => {
+    expect(lotteryRoleAllowed([], [])).toBe(true);
+  });
+
+  test('il suffit de porter l un des roles requis', () => {
+    expect(lotteryRoleAllowed(['a', 'b'], ['b', 'c'])).toBe(true);
+    expect(lotteryRoleAllowed(['a'], ['b', 'c'])).toBe(false);
+  });
+});
+
 describe('module Loterie', () => {
-  test('depend de l economie, qui porte les pieces et les objets', () => {
-    expect(getModuleDefinition('lottery')?.requires).toEqual(['economy']);
+  test('ne depend pas de l economie : tickets gratuits et billets libres s en passent', () => {
+    expect(getModuleDefinition('lottery')?.requires ?? []).toEqual([]);
   });
 
   test('ses boutons sont rattaches au module', () => {

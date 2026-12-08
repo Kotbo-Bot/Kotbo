@@ -3595,6 +3595,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "offers": [],
     "prizes": [],
     "maxTicketsPerMember": 10,
+    "requiredRoleIds": [],
     "ticketCount": 0,
     "endsAt": "__NOW__",
     "openedAt": null,
@@ -3620,6 +3621,10 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "userId": "",
     "tickets": 0,
     "offer": {},
+    "offerKind": "",
+    "status": "PAID",
+    "decidedAt": null,
+    "decidedBy": null,
     "refundedAt": null,
     "createdAt": "__NOW__"
   },

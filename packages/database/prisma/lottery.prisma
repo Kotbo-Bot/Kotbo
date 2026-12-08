@@ -28,6 +28,8 @@ model Lottery {
   prizes Json @default("[]")
 
   maxTicketsPerMember Int @default(10)
+  /// Rôles dont l'un est demandé pour participer ; vide = ouverte à tous.
+  requiredRoleIds     String[] @default([])
   /// Tickets vendus. Incrémenté dans la transaction d'achat, conditionnée à l'état
   /// ouvert : c'est elle qui empêche un achat de se glisser après le tirage.
   ticketCount         Int @default(0)
@@ -81,6 +83,14 @@ model LotteryPurchase {
   /// Offre payée, recopiée : le remboursement rend ce qui a été pris, même si
   /// l'offre n'existe plus sous cette forme.
   offer     Json
+  /// COINS | ITEM | FREE | CUSTOM, recopié : l'offre gratuite se prend une fois par membre.
+  offerKind String
+  /// PAID : tickets comptés. PENDING : billet libre en attente du staff.
+  /// REJECTED : refusé par le staff, ou resté en attente au tirage ou à l'annulation.
+  status    String @default("PAID")
+  decidedAt DateTime?
+  /// Membre du staff qui a accepté ou refusé un billet libre.
+  decidedBy String?
 
   /// Rendu au membre à l'annulation. Posé dans la transaction du remboursement.
   refundedAt DateTime?
@@ -90,6 +100,8 @@ model LotteryPurchase {
   createdAt DateTime @default(now())
 
   @@index([lotteryId, refundedAt])
+  @@index([lotteryId, status])
+  @@index([lotteryId, userId, offerKind])
   @@map("lottery_purchases")
 }
 
