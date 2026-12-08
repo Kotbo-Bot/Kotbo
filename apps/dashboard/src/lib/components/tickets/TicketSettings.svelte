@@ -1,18 +1,20 @@
 <!--
-  Configuration du système de tickets : mode, salons, panneau, accueil,
-  types et formulaires, validation, archivage, inactivité, objectifs de
-  service, quotas, satisfaction. Onglet autonome de la page Tickets : il lit
-  sa configuration complète, l'enregistre, et prévient la page pour qu'elle
-  relise la liste.
+  Configuration du système de tickets. Une navigation de gauche façon barre
+  latérale (Fonctionnement / Messages / Au-delà du ticket, plus les types), un
+  bandeau d'état en haut (les trois réglages sans lesquels un ticket ne peut
+  pas s'ouvrir) et une section à la fois, de largeur constante.
+
+  Onglet autonome de la page Tickets : il lit sa configuration complète,
+  l'enregistre, et prévient la page pour qu'elle relise la liste.
 -->
 <script lang="ts">
-  import { explainDisabled } from '../../actions/explainDisabled';
   import { onMount, untrack } from 'svelte';
   import { m } from '../../i18n';
   import { channelDisplayName } from '../../channelUtils';
   import { guide } from '../../stores/guide.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { toast } from '../../stores/toast.svelte';
+  import { isPhone } from '../../stores/media.svelte';
   import { isMissingReference } from '../../discordReferences';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { createAsyncActionState } from '../../asyncAction.svelte';
@@ -26,11 +28,18 @@
   import FormTextarea from '../FormTextarea.svelte';
   import FormSelect from '../FormSelect.svelte';
   import MultiSelect from '../MultiSelect.svelte';
+  import SearchableSelect from '../SearchableSelect.svelte';
   import FormColorPicker from '../FormColorPicker.svelte';
   import ToggleSwitch from '../ToggleSwitch.svelte';
-  import Callout from '../ui/Callout.svelte';
+  import EmojiText from '../EmojiText.svelte';
+  import Modal from '../Modal.svelte';
+  import { Button, Callout, ListGroup, ListRow, Segmented } from '../ui';
   import TicketRecordingNoticePreview from './TicketRecordingNoticePreview.svelte';
+  import TicketImportModal from './TicketImportModal.svelte';
   import DiscordEmbedPreview from '../DiscordEmbedPreview.svelte';
+  import SettingsNav, { type NavItem, type NavSpace } from './settings/SettingsNav.svelte';
+  import SettingsStatusBar, { type Essential } from './settings/SettingsStatusBar.svelte';
+  import TicketTypeEditor, { type TicketTypeDraft, type TypeEditorDefaults } from './settings/TicketTypeEditor.svelte';
 
   const {
     refreshToken = 0,
@@ -118,71 +127,40 @@
   let ticketWelcomeThumbnail = $state('');
   let ticketWelcomeImage = $state('');
   let ticketWelcomeFooter = $state('');
-  let ticketTypes = $state<Array<{
-    id: string;
-    label: string;
-    description: string;
-    emoji: string;
-    categoryId: string;
-    staffRoleId: string;
-    staffRoleIds: string[];
-    supervisorRoleIds: string[];
-    pingRoleIds: string[];
-    openerRoleIds: string[];
-    welcomeTitle: string;
-    welcomeDesc: string;
-    embedColor: string;
-    embedThumbnail: string;
-    embedImage: string;
-    embedFooter: string;
-    panelChannelId: string;
-    panelTitle: string;
-    panelDesc: string;
-    buttonStyle: 'PRIMARY' | 'SECONDARY' | 'SUCCESS' | 'DANGER';
-    mode: '' | 'CHANNEL' | 'DM' | 'THREAD';
-    anonymous: boolean;
-    staffServerRelay: boolean;
-    staffServerChannel: boolean;
-    staffServerCategoryId: string;
-    /** Tri-etat : '' herite du serveur, 'YES'/'NO' tranchent pour ce type. */
-    lockUntilClaim: '' | 'YES' | 'NO';
-    requireApproval: '' | 'YES' | 'NO';
-    /** Seuils propres au type : `null` herite du serveur. */
-    quotaOpenMax: number | null;
-    quotaCooldownMinutes: number | null;
-    quotaPeriodMax: number | null;
-    quotaReopenMax: number | null;
-    formEnabled: boolean;
-    formCustomFields: Array<{
-      id: string;
-      label: string;
-      placeholder: string;
-      style: 'SHORT' | 'PARAGRAPH' | 'SELECT' | 'RADIO' | 'FILE';
-      required: boolean;
-      choices?: string[];
-      choicesString?: string;
-    }>;
-  }>>([]);
+  let ticketTypes = $state<TicketTypeDraft[]>([]);
 
-  // Config sections accordion
-  let expandedConfigSection = $state<string | null>('mode');
-  let expandedTicketTypeIndex = $state<number | null>(null);
+  // ─── Navigation ────────────────────────────────────────────────────────────
+  type SectionId =
+    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity'
+    | 'embed' | 'welcome' | 'recording' | 'satisfaction'
+    | 'archive' | 'external' | 'types';
 
-  function toggleConfigSection(section: string) {
-    expandedConfigSection = expandedConfigSection === section ? null : section;
+  let activeSection = $state<SectionId>('channels');
+  /** Écrans étroits : la liste des sections, puis la section choisie. */
+  let mobileView = $state<'nav' | 'detail'>('nav');
+  let showImportModal = $state(false);
+
+  function selectSection(id: string) {
+    activeSection = id as SectionId;
+    mobileView = 'detail';
   }
 
-  // « Me guider » depuis l'accueil vise un reglage range dans une section
-  // repliee : on la deplie pour que le champ soit visible sous la mise en
-  // evidence.
-  const GUIDED_SECTIONS: Record<string, string> = {
+  // « Me guider » depuis l'accueil vise un réglage rangé dans une section : on
+  // l'ouvre pour que le champ soit visible sous la mise en évidence.
+  const GUIDED_SECTIONS: Record<string, SectionId> = {
     'tickets-channels': 'channels',
     'tickets-quotas': 'quotas',
   };
   $effect(() => {
     const section = guide.target ? GUIDED_SECTIONS[guide.target] : undefined;
-    if (section) untrack(() => (expandedConfigSection = section));
+    if (section) {
+      untrack(() => {
+        activeSection = section;
+        mobileView = 'detail';
+      });
+    }
   });
+
 
   let savedSettingsConfig = $state<typeof currentSettings | null>(null);
 
@@ -352,19 +330,6 @@
   const discordCategories = $derived(dashboardStore.state.discordCategories || []);
   const discordRoles = $derived(dashboardStore.state.discordRoles || []);
 
-  /**
-   * Les seuls reglages qui empechent un ticket d'exister. Tout le reste de la
-   * page en affine le comportement : les melanger ferait passer pour egales
-   * une categorie manquante et une couleur d'embed non choisie.
-   */
-  const configBlockers = $derived(
-    [
-      { key: 'category', label: m.tq_blocker_category(), ok: !!ticketCategoryId },
-      { key: 'staffRole', label: m.tq_blocker_staff_role(), ok: !!ticketStaffRoleId },
-      { key: 'panelChannel', label: m.tq_blocker_panel_channel(), ok: !!ticketChannelId },
-    ].filter((item) => !item.ok)
-  );
-
   const STAFF_LOAD_MODES = [
     { value: 'OFF', get label() { return m.tq_load_off(); } },
     { value: 'WARN', get label() { return m.tq_load_warn(); } },
@@ -450,8 +415,6 @@
     return null;
   }
 
-  type TicketTypeDraft = (typeof ticketTypes)[number];
-
   /** Type de ticket tel que la route le renvoie : tri-états en booléens, champs partiels. */
   type RawTicketType = Partial<Omit<TicketTypeDraft, 'lockUntilClaim' | 'requireApproval' | 'formCustomFields'>> & {
     lockUntilClaim?: unknown;
@@ -512,51 +475,7 @@
     };
   }
 
-  function normalizeTicketTypes(config: TicketConfig): Array<{
-    id: string;
-    label: string;
-    description: string;
-    emoji: string;
-    categoryId: string;
-    staffRoleId: string;
-    staffRoleIds: string[];
-    supervisorRoleIds: string[];
-    pingRoleIds: string[];
-    openerRoleIds: string[];
-    welcomeTitle: string;
-    welcomeDesc: string;
-    embedColor: string;
-    embedThumbnail: string;
-    embedImage: string;
-    embedFooter: string;
-    panelChannelId: string;
-    panelTitle: string;
-    panelDesc: string;
-    buttonStyle: 'PRIMARY' | 'SECONDARY' | 'SUCCESS' | 'DANGER';
-    mode: '' | 'CHANNEL' | 'DM' | 'THREAD';
-    anonymous: boolean;
-    staffServerRelay: boolean;
-    staffServerChannel: boolean;
-    staffServerCategoryId: string;
-    /** Tri-etat : '' herite du serveur, 'YES'/'NO' tranchent pour ce type. */
-    lockUntilClaim: '' | 'YES' | 'NO';
-    requireApproval: '' | 'YES' | 'NO';
-    /** Seuils propres au type : `null` herite du serveur. */
-    quotaOpenMax: number | null;
-    quotaCooldownMinutes: number | null;
-    quotaPeriodMax: number | null;
-    quotaReopenMax: number | null;
-    formEnabled: boolean;
-    formCustomFields: Array<{
-      id: string;
-      label: string;
-      placeholder: string;
-      style: 'SHORT' | 'PARAGRAPH' | 'SELECT' | 'RADIO' | 'FILE';
-      required: boolean;
-      choices?: string[];
-      choicesString?: string;
-    }>;
-  }> {
+  function normalizeTicketTypes(config: TicketConfig): TicketTypeDraft[] {
     if (Array.isArray(config?.ticketTypes) && config.ticketTypes.length > 0) {
       return config.ticketTypes
         .filter((item) => item && typeof item === 'object')
@@ -564,7 +483,7 @@
           id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : crypto.randomUUID(),
           label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : m.e1_tickets_default_ticket_label({ index: index + 1 }),
           description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : '',
-          emoji: typeof item.emoji === 'string' && item.emoji.trim() ? item.emoji.trim().slice(0, 16) : '📩',
+          emoji: typeof item.emoji === 'string' && item.emoji.trim() ? item.emoji.trim().slice(0, 64) : '📩',
           categoryId: typeof item.categoryId === 'string' ? item.categoryId : '',
           staffRoleId: typeof item.staffRoleId === 'string' ? item.staffRoleId : '',
           staffRoleIds: item.staffRoleIds?.length ? item.staffRoleIds : item.staffRoleId ? [item.staffRoleId] : [],
@@ -614,75 +533,85 @@
       return [createTicketTypeDraft(0, config)];
   }
 
-  function addCustomField(typeIndex: number) {
-    const ticketType = ticketTypes[typeIndex];
-    if (!ticketType.formCustomFields) {
-      ticketType.formCustomFields = [];
-    }
-    if (ticketType.formCustomFields.length >= 5) {
-      toast.error(m.e1_tickets_err_max_fields());
-      return;
-    }
-    const newId = 'field_' + Math.random().toString(36).substring(2, 10);
-    ticketType.formCustomFields = [...ticketType.formCustomFields, {
-      id: newId,
-      label: m.e1_tickets_default_question_label({ index: ticketType.formCustomFields.length + 1 }),
-      placeholder: '',
-      style: 'SHORT',
-      required: true,
-      // Ces deux champs doivent exister des la creation : `bind:value` sur une
-      // valeur `undefined` fait planter la page des qu'on choisit un type a choix.
-      choices: [],
-      choicesString: ''
-    }];
+
+  // ─── Types de tickets ──────────────────────────────────────────────────────
+  /** Index du type ouvert dans la fenêtre d'édition. */
+  let editingTypeIndex = $state<number | null>(null);
+  let typeModalOpen = $state(false);
+  /** Copie du type à l'ouverture : « Annuler » la rétablit. `null` pour un type tout juste créé. */
+  let typeSnapshot: string | null = null;
+  const editingType = $derived(editingTypeIndex !== null ? (ticketTypes[editingTypeIndex] ?? null) : null);
+
+  function openTypeEditor(index: number, fresh = false) {
+    editingTypeIndex = index;
+    typeSnapshot = fresh ? null : JSON.stringify($state.snapshot(ticketTypes[index]));
+    typeModalOpen = true;
   }
 
-  function removeCustomField(typeIndex: number, fieldId: string) {
-    const ticketType = ticketTypes[typeIndex];
-    ticketType.formCustomFields = ticketType.formCustomFields.filter(f => f.id !== fieldId);
+  /** Fermer (croix, Échap, « Terminé ») garde les changements : ils attendent l'enregistrement de la page. */
+  function closeTypeEditor() {
+    typeModalOpen = false;
+    editingTypeIndex = null;
+    typeSnapshot = null;
+  }
+
+  function cancelTypeEditor() {
+    const index = editingTypeIndex;
+    if (index !== null) {
+      if (typeSnapshot === null) {
+        // Type créé pour l'occasion puis abandonné : on ne le garde pas.
+        ticketTypes = ticketTypes.filter((_, i) => i !== index);
+        if (ticketTypes.length === 0) ticketTypes = [createTicketTypeDraft(0)];
+      } else {
+        ticketTypes[index] = JSON.parse(typeSnapshot);
+      }
+    }
+    closeTypeEditor();
   }
 
   function addTicketType() {
     ticketTypes = [...ticketTypes, createTicketTypeDraft(ticketTypes.length)];
-    expandedTicketTypeIndex = ticketTypes.length - 1; // Expands the newly created ticket type
+    openTypeEditor(ticketTypes.length - 1, true);
+  }
+
+  function duplicateTicketType(index: number) {
+    const copy: TicketTypeDraft = JSON.parse(JSON.stringify($state.snapshot(ticketTypes[index])));
+    copy.id = crypto.randomUUID();
+    copy.label = `${copy.label} ${m.tkc2_type_copy_suffix()}`.trim().slice(0, 80);
+    ticketTypes = [...ticketTypes.slice(0, index + 1), copy, ...ticketTypes.slice(index + 1)];
   }
 
   function removeTicketType(index: number) {
     ticketTypes = ticketTypes.filter((_, currentIndex) => currentIndex !== index);
-    if (expandedTicketTypeIndex === index) {
-      expandedTicketTypeIndex = null;
-    } else if (expandedTicketTypeIndex !== null && expandedTicketTypeIndex > index) {
-      expandedTicketTypeIndex--;
-    }
-    if (ticketTypes.length === 0) {
-      ticketTypes = [createTicketTypeDraft(0)];
-      expandedTicketTypeIndex = 0;
-    }
+    if (ticketTypes.length === 0) ticketTypes = [createTicketTypeDraft(0)];
   }
 
   function moveTicketType(index: number, direction: 'UP' | 'DOWN') {
-    if (direction === 'UP' && index > 0) {
-      const temp = ticketTypes[index];
-      ticketTypes[index] = ticketTypes[index - 1];
-      ticketTypes[index - 1] = temp;
-      ticketTypes = [...ticketTypes];
-      if (expandedTicketTypeIndex === index) {
-        expandedTicketTypeIndex = index - 1;
-      } else if (expandedTicketTypeIndex === index - 1) {
-        expandedTicketTypeIndex = index;
-      }
-    } else if (direction === 'DOWN' && index < ticketTypes.length - 1) {
-      const temp = ticketTypes[index];
-      ticketTypes[index] = ticketTypes[index + 1];
-      ticketTypes[index + 1] = temp;
-      ticketTypes = [...ticketTypes];
-      if (expandedTicketTypeIndex === index) {
-        expandedTicketTypeIndex = index + 1;
-      } else if (expandedTicketTypeIndex === index + 1) {
-        expandedTicketTypeIndex = index;
-      }
-    }
+    const target = direction === 'UP' ? index - 1 : index + 1;
+    if (target < 0 || target >= ticketTypes.length) return;
+    const next = [...ticketTypes];
+    [next[index], next[target]] = [next[target], next[index]];
+    ticketTypes = next;
   }
+
+  /** Valeurs du serveur héritées par un type : affichées en filigrane dans son éditeur. */
+  const typeDefaults = $derived<TypeEditorDefaults>({
+    ticketMode,
+    lockUntilClaim: ticketLockUntilClaim,
+    approvalEnabled: ticketApprovalEnabled,
+    quotaOpenEnabled: ticketQuotaOpenEnabled,
+    quotaOpenMax: ticketQuotaOpenMax,
+    quotaCooldownEnabled: ticketQuotaCooldownEnabled,
+    quotaCooldownMinutes: ticketQuotaCooldownMinutes,
+    quotaPeriodEnabled: ticketQuotaPeriodEnabled,
+    quotaPeriodMax: ticketQuotaPeriodMax,
+    quotaReopenEnabled: ticketQuotaReopenEnabled,
+    quotaReopenMax: ticketQuotaReopenMax,
+    welcomeTitle: ticketWelcomeTitle,
+    welcomeDesc: ticketWelcomeDesc,
+    welcomeColor: ticketWelcomeColor,
+    welcomeFooter: ticketWelcomeFooter,
+  });
 
   /** Reporte la configuration lue dans les champs, puis la garde comme référence. */
   function applyConfig(config: TicketConfig) {
@@ -973,1418 +902,655 @@
   onMount(() => {
     void loadStaffServerInfo();
   });
+
+  // ─── Données de la mise en page ────────────────────────────────────────────
+  const roleOptions = $derived(discordRoles.map((r) => ({ id: r.id, name: `@${r.name}` })));
+  const channelOptions = $derived(discordChannels.map((c) => ({ id: c.id, name: channelDisplayName(c) })));
+  const categoryOptions = $derived(discordCategories.map((c) => ({ id: c.id, name: c.name })));
+  const canImport = $derived(!!dashboardStore.state.access?.canManageSettings);
+
+  const essentials = $derived<Essential[]>([
+    { key: 'category', label: m.tq_blocker_category(), ok: !!ticketCategoryId },
+    { key: 'staffRole', label: m.tq_blocker_staff_role(), ok: !!ticketStaffRoleId },
+    { key: 'panelChannel', label: m.tq_blocker_panel_channel(), ok: !!ticketChannelId },
+  ]);
+
+  const gatekeepingActive = $derived(ticketLockUntilClaim || ticketApprovalEnabled);
+  const quotaBadge = $derived(
+    activeQuotaCount > 1 ? m.tq_active_many({ count: activeQuotaCount }) : activeQuotaCount === 1 ? m.tq_active_one() : undefined
+  );
+  const activeBadge = $derived(m.e1_tickets_active_badge());
+
+  const navSpaces = $derived<NavSpace[]>([
+    {
+      key: 'operation',
+      label: m.tkc2_space_functioning(),
+      items: [
+        { id: 'channels', label: m.e1_tickets_sec_channels_title() },
+        { id: 'gatekeeping', label: m.e1_tickets_sec_gatekeeping_title(), badge: gatekeepingActive ? activeBadge : undefined },
+        { id: 'quotas', label: m.tq_title(), badge: quotaBadge },
+        { id: 'sla', label: m.th_sla_section_title(), badge: ticketSlaFirstResponseMinutes || ticketSlaResolutionHours ? activeBadge : undefined },
+        { id: 'inactivity', label: m.e1_tickets_sec_inactivity_title(), badge: ticketInactivityEnabled || ticketStaffReminderEnabled ? activeBadge : undefined },
+      ],
+    },
+    {
+      key: 'messages',
+      label: m.tkc2_space_messages(),
+      items: [
+        { id: 'embed', label: m.e1_tickets_sec_embed_title() },
+        { id: 'welcome', label: m.e1_tickets_sec_welcome_title() },
+        { id: 'recording', label: m.tn_section_title(), badge: ticketRecordingNoticeEnabled ? activeBadge : undefined },
+        { id: 'satisfaction', label: m.e1_tickets_sec_satisfaction_title(), badge: ticketSatisfactionCommentEnabled || ticketSatisfactionLogChannelId ? activeBadge : undefined },
+      ],
+    },
+    {
+      key: 'beyond',
+      label: m.tkc2_space_beyond(),
+      items: [
+        { id: 'archive', label: m.e1_tickets_cfg_archive_title(), badge: ticketArchiveCategoryId || ticketHistoryPanelEnabled ? activeBadge : undefined },
+        { id: 'external', label: m.tkc2_external_title(), badge: ticketWebFormEnabled || ticketInboundEmailEnabled ? activeBadge : undefined },
+      ],
+    },
+  ]);
+  const navExtra = $derived<NavItem[]>([{ id: 'types', label: m.e1_tickets_sec_types_title(), badge: String(ticketTypes.length) }]);
+
+  const formCardClass = 'space-y-4 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4';
+  const labelClass = 'mb-1.5 block text-xs font-semibold text-on-surface-variant';
+
 </script>
 
 {#if loadError}
   <Callout variant="danger" class="mb-4">{loadError}</Callout>
 {/if}
 
-{#await Promise.all([
-  import('../SearchableSelect.svelte'),
-  import('../EmojiPicker.svelte')
-]) then configComponents}
-{@const SearchableSelect = configComponents[0].default}
-{@const EmojiPicker = configComponents[1].default}
-<!-- Configuration Panel - redesigned sections -->
-<div class="max-w-4xl mx-auto space-y-4">
+<div class="space-y-4">
+  <SettingsStatusBar
+    {essentials}
+    setupLoading={setupAction.state.loading}
+    sendLoading={sendEmbedAction.state.loading}
+    sendDisabledReason={ticketChannelId ? '' : m.common_reason_pick_channel()}
+    onsetup={runTicketSetup}
+    onsend={sendEmbedPanel}
+    onstep={() => selectSection('channels')}
+  />
 
-  <!-- Header actions -->
-  <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2">
-    <div>
-      <h3 class="text-lg font-semibold text-on-surface">{m.e1_tickets_config_title()}</h3>
-      <p class="text-on-surface-variant text-xs mt-0.5">{m.e1_tickets_config_desc()}</p>
+  <!-- Largeur fixe : la colonne de navigation fait 270 px, le contenu prend tout le reste, quelle que soit la section. -->
+  <div class="grid gap-4 lg:grid-cols-[270px_minmax(0,1fr)] lg:items-start">
+    <div class={mobileView === 'detail' ? 'hidden lg:block' : ''}>
+      <SettingsNav
+        spaces={navSpaces}
+        extra={navExtra}
+        active={activeSection}
+        onselect={selectSection}
+        onimport={canImport ? () => (showImportModal = true) : undefined}
+      />
     </div>
-    <div class="flex items-center gap-2 shrink-0">
-      <button
-        onclick={runTicketSetup}
-        disabled={setupAction.state.loading}
-        class="px-4 py-2.5 bg-surface-container-high text-on-surface rounded-xl text-xs font-semibold active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center gap-2 shrink-0"
-      >
-        <Papicon icon="sparkles" size={13} />
-        {setupAction.state.loading ? m.e1_tickets_setup_running() : m.e1_tickets_setup()}
-      </button>
-      <button
-        onclick={sendEmbedPanel}
-        disabled={sendEmbedAction.state.loading}
-        use:explainDisabled={(!ticketChannelId) ? m.common_reason_pick_channel() : ''}
-        class="btn btn-primary btn-sm shrink-0"
-      >
-        <Papicon icon="send" size={13} />
-        {sendEmbedAction.state.loading ? m.e1_tickets_sending() : m.e1_tickets_send_embed()}
-      </button>
-    </div>
-  </div>
 
-  <!-- ─── Préparation ────────────────────────────────────────────────
-       Les trois réglages sans lesquels un membre ne peut pas ouvrir de
-       ticket, séparés de la trentaine d'options d'affinage qui suivent.
-       Ils étaient noyés dans le premier accordéon, replié par défaut. -->
-  {#if configBlockers.length > 0}
-    <div class="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3.5">
-      <div class="flex items-start gap-3">
-        <Papicon icon="alert-triangle" size={16} class="text-warning mt-0.5 shrink-0" />
-        <div class="min-w-0">
-          <p class="text-body-sm font-semibold text-on-surface">
-            {m.tq_not_ready_title()}
-          </p>
-          <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
-            {configBlockers.length === 1
-              ? m.tq_not_ready_one({ list: configBlockers.map((b) => b.label).join(', ') })
-              : m.tq_not_ready_many({ count: configBlockers.length, list: configBlockers.map((b) => b.label).join(', ') })}
-            {m.tq_not_ready_hint()}
-          </p>
-          <button
-            type="button"
-            class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
-            bg-warning/15 text-on-warning-container border border-warning/30 hover:bg-warning/25 transition-colors"
-            onclick={() => (expandedConfigSection = 'channels')}
-          >
-            <Papicon icon="arrow-right" size={13} />
-            {m.tq_complete()}
-          </button>
-        </div>
+    <div class="min-w-0 {mobileView === 'nav' ? 'hidden lg:block' : ''}">
+      <div class="mb-3 lg:hidden">
+        <Button variant="ghost" size="sm" icon="arrow-left" onclick={() => (mobileView = 'nav')}>{m.tkc2_back_sections()}</Button>
       </div>
-    </div>
-  {:else}
-    <div class="rounded-xl border border-success/25 bg-success/5 px-4 py-3 flex items-center gap-3">
-      <Papicon icon="check-circle" size={16} class="text-success shrink-0" />
-      <p class="text-xs text-on-surface">
-        {m.tq_ready()}
-      </p>
-    </div>
-  {/if}
 
-  <!-- ─── Section 1: Salons & Rôles ──────────────────────────────────── -->
-  <div data-guide="tickets-channels" class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('channels')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-success/10 text-on-success-container flex items-center justify-center shrink-0">
-          <Papicon icon="hash" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_sec_channels_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_sec_channels_desc()}</p>
-        </div>
-      </div>
-      <Papicon icon={expandedConfigSection === 'channels' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40 shrink-0" />
-    </button>
-    {#if expandedConfigSection === 'channels'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_category()}</span>
-            <SearchableSelect bind:value={ticketCategoryId} options={discordCategories.map(c => ({ id: c.id, name: c.name }))} placeholder={m.e1_tickets_select_ph()} className="w-full" />
-            {#if isMissingReference(ticketCategoryId, discordCategories)}
-              <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-            {/if}
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_panel_channel()}</span>
-            <SearchableSelect bind:value={ticketChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_select_ph()} className="w-full" />
-            {#if isMissingReference(ticketChannelId, discordChannels)}
-              <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-            {/if}
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_log_channel()}</span>
-            <SearchableSelect bind:value={ticketLogChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_select_ph()} className="w-full" />
-            {#if isMissingReference(ticketLogChannelId, discordChannels)}
-              <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-            {/if}
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_staff_role()}</span>
-            <SearchableSelect bind:value={ticketStaffRoleId} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.e1_tickets_select_ph()} className="w-full" />
-            {#if isMissingReference(ticketStaffRoleId, discordRoles)}
-              <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-            {/if}
-          </label>
-          <div>
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-1 block">{m.tkr_extra_staff()}</span>
-            <p class="text-2xs text-on-surface-variant ml-1 mb-2">{m.tkr_extra_staff_hint()}</p>
-            <MultiSelect bind:values={ticketStaffRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
-          </div>
-          <div>
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-1 block">{m.tkr_supervisors()}</span>
-            <p class="text-2xs text-on-surface-variant ml-1 mb-2">{m.tkr_supervisors_hint()}</p>
-            <MultiSelect bind:values={ticketSupervisorRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
-          </div>
-          <div>
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-1 block">{m.tkr_ping()}</span>
-            <p class="text-2xs text-on-surface-variant ml-1 mb-2">{m.tkr_ping_hint()}</p>
-            <MultiSelect bind:values={ticketPingRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
-          </div>
-          <label class="block col-span-1 md:col-span-2">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_dm_relay()}</span>
-            <SearchableSelect bind:value={ticketDmRelayChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_select_channel_ph()} className="w-full" />
-            {#if isMissingReference(ticketDmRelayChannelId, discordChannels)}
-              <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-            {/if}
-          </label>
-        </div>
+      {#key activeSection}
+        <div class="tkc-section space-y-4">
+          {#if activeSection === 'channels'}
+            <div data-guide="tickets-channels" class="space-y-4">
+              {@render head(m.e1_tickets_sec_channels_title(), m.e1_tickets_sec_channels_desc())}
+              <div class="tkc-eq grid gap-4 md:grid-cols-2">
+                <ListGroup title={m.tkc2_group_channels()}>
+                  <ListRow stacked label={m.e1_tickets_field_category()}>
+                    <SearchableSelect bind:value={ticketCategoryId} options={categoryOptions} placeholder={m.e1_tickets_select_ph()} className="w-full" />
+                    {@render missing(ticketCategoryId, discordCategories)}
+                  </ListRow>
+                  <ListRow stacked label={m.e1_tickets_field_panel_channel()}>
+                    <SearchableSelect bind:value={ticketChannelId} options={channelOptions} placeholder={m.e1_tickets_select_ph()} className="w-full" />
+                    {@render missing(ticketChannelId, discordChannels)}
+                  </ListRow>
+                  <ListRow stacked label={m.e1_tickets_field_log_channel()}>
+                    <SearchableSelect bind:value={ticketLogChannelId} options={channelOptions} placeholder={m.e1_tickets_select_ph()} className="w-full" />
+                    {@render missing(ticketLogChannelId, discordChannels)}
+                  </ListRow>
+                  <ListRow stacked label={m.e1_tickets_field_dm_relay()}>
+                    <SearchableSelect bind:value={ticketDmRelayChannelId} options={channelOptions} placeholder={m.e1_tickets_select_channel_ph()} className="w-full" />
+                    {@render missing(ticketDmRelayChannelId, discordChannels)}
+                  </ListRow>
+                </ListGroup>
 
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketAllowOverclaim} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.e1_tickets_overclaim_label()}</span>
-              <p class="text-2xs text-on-surface-variant">{m.e1_tickets_overclaim_desc()}</p>
-            </div>
-          </label>
-          {#if ticketAllowOverclaim}
-            <label class="block ml-7">
-              <span class="text-xs font-bold text-on-surface-variant/80 mb-2 block">{m.e1_tickets_overclaim_who()}</span>
-              <FormSelect bind:value={ticketOverclaimPermission} className="w-full">
-                <option value="ANY">{m.e1_tickets_overclaim_any()}</option>
-                <option value="SUPERIOR_OR_EQUAL">{m.e1_tickets_overclaim_superior()}</option>
-              </FormSelect>
-            </label>
-          {/if}
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketAutoClaimOnReply} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.e1_tickets_autoclaim_label()}</span>
-              <p class="text-2xs text-on-surface-variant">{m.e1_tickets_autoclaim_desc()}</p>
-            </div>
-          </label>
-          <div class="p-2.5 space-y-2">
-            <span class="text-xs font-bold text-on-surface block">{m.tickets_reply_profiles()}</span>
-            <p class="text-2xs text-on-surface-variant">{m.tickets_reply_profiles_hint()}</p>
-            {#each ticketReplyProfiles as profile, i (profile.id)}
-              <div class="flex items-center gap-2">
-                {#if profile.avatarUrl}
-                  <img src={profile.avatarUrl} alt="" class="w-8 h-8 rounded-full object-cover shrink-0" />
-                {:else}
-                  <div class="w-8 h-8 rounded-full bg-surface-container-high shrink-0"></div>
-                {/if}
-                <FormInput type="text" bind:value={profile.name} ariaLabel={m.tk_profile_name_label()} placeholder={m.tickets_reply_profile_name_ph()} className="flex-1" />
-                <FormInput type="url" bind:value={profile.avatarUrl} ariaLabel={m.tk_profile_avatar_label()} placeholder="https://..." className="flex-1" />
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-icon shrink-0"
-                  aria-label={m.tickets_reply_profile_remove()}
-                  onclick={() => (ticketReplyProfiles = ticketReplyProfiles.filter((_, j) => j !== i))}
-                >
-                  <Papicon icon="delete" size={16} />
-                </button>
+                <ListGroup title={m.tkc2_group_roles()}>
+                  <ListRow stacked label={m.e1_tickets_field_staff_role()}>
+                    <SearchableSelect bind:value={ticketStaffRoleId} options={roleOptions} placeholder={m.e1_tickets_select_ph()} className="w-full" />
+                    {@render missing(ticketStaffRoleId, discordRoles)}
+                  </ListRow>
+                  <ListRow stacked label={m.tkr_extra_staff()} description={m.tkr_extra_staff_hint()}>
+                    <MultiSelect bind:values={ticketStaffRoleIds} options={roleOptions} placeholder={m.tq_no_role()} />
+                  </ListRow>
+                  <ListRow stacked label={m.tkr_supervisors()} description={m.tkr_supervisors_hint()}>
+                    <MultiSelect bind:values={ticketSupervisorRoleIds} options={roleOptions} placeholder={m.tq_no_role()} />
+                  </ListRow>
+                  <ListRow stacked label={m.tkr_ping()} description={m.tkr_ping_hint()}>
+                    <MultiSelect bind:values={ticketPingRoleIds} options={roleOptions} placeholder={m.tq_no_role()} />
+                  </ListRow>
+                </ListGroup>
               </div>
-            {/each}
-            {#if ticketReplyProfiles.length < 10}
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                onclick={() => (ticketReplyProfiles = [...ticketReplyProfiles, { id: crypto.randomUUID().slice(0, 12), name: '', avatarUrl: null }])}
-              >
-                <Papicon icon="add" size={14} /> {m.tickets_reply_profile_add()}
-              </button>
-            {/if}
-          </div>
-        </div>
-      </div>
-    {/if}
-  </div>
 
-  <!-- ─── Section 3: Personnalisation Embed ──────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('embed')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-purple-500/10 text-purple-400 flex items-center justify-center shrink-0">
-          <Papicon icon="palette" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_sec_embed_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_sec_embed_desc()}</p>
-        </div>
-      </div>
-      <Papicon icon={expandedConfigSection === 'embed' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40 shrink-0" />
-    </button>
-    {#if expandedConfigSection === 'embed'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_title()}</span>
-            <FormInput type="text" bind:value={ticketEmbedTitle} placeholder={m.e1_tickets_embed_title_ph()} className="w-full" />
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_button_text()}</span>
-            <FormInput type="text" bind:value={ticketEmbedButtonText} placeholder={m.e1_tickets_embed_button_ph()} className="w-full" />
-          </label>
-        </div>
-        <label class="block">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_description()}</span>
-          <FormTextarea bind:value={ticketEmbedDesc} placeholder={m.e1_tickets_embed_desc_ph()} className="w-full h-20" />
-          <p class="text-2xs text-on-surface-variant mt-1.5">{m.e1_tickets_default_hint()}</p>
-        </label>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_thumbnail()}</span>
-            <FormInput type="text" bind:value={ticketEmbedThumbnail} placeholder="https://..." className="w-full" />
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_image()}</span>
-            <FormInput type="text" bind:value={ticketEmbedImage} placeholder="https://..." className="w-full" />
-          </label>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_author_name()}</span>
-            <FormInput type="text" bind:value={ticketEmbedAuthorName} placeholder={m.e1_tickets_embed_author_ph()} className="w-full" />
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_author_icon()}</span>
-            <FormInput type="text" bind:value={ticketEmbedAuthorIcon} placeholder="https://..." className="w-full" />
-          </label>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_color()}</span>
-            <FormColorPicker bind:value={ticketEmbedColor} />
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_footer()}</span>
-            <FormInput type="text" bind:value={ticketEmbedFooter} placeholder={m.e1_tickets_embed_footer_ph()} className="w-full" />
-          </label>
-        </div>
+              <div class="tkc-eq grid gap-4 md:grid-cols-2">
+                <ListGroup title={m.tkc2_group_claim()}>
+                  <ListRow label={m.e1_tickets_overclaim_label()} description={m.e1_tickets_overclaim_desc()}>
+                    <ToggleSwitch checked={ticketAllowOverclaim} onToggle={(v) => (ticketAllowOverclaim = v)} ariaLabel={m.e1_tickets_overclaim_label()} />
+                  </ListRow>
+                  {#if ticketAllowOverclaim}
+                    <ListRow label={m.e1_tickets_overclaim_who()}>
+                      <FormSelect id="tkc-overclaim" ariaLabel={m.e1_tickets_overclaim_who()} bind:value={ticketOverclaimPermission} className="w-56">
+                        <option value="ANY">{m.e1_tickets_overclaim_any()}</option>
+                        <option value="SUPERIOR_OR_EQUAL">{m.e1_tickets_overclaim_superior()}</option>
+                      </FormSelect>
+                    </ListRow>
+                  {/if}
+                  <ListRow label={m.e1_tickets_autoclaim_label()} description={m.e1_tickets_autoclaim_desc()}>
+                    <ToggleSwitch checked={ticketAutoClaimOnReply} onToggle={(v) => (ticketAutoClaimOnReply = v)} ariaLabel={m.e1_tickets_autoclaim_label()} />
+                  </ListRow>
+                </ListGroup>
 
-        <div class="border-t border-outline-variant/10 pt-4">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-3 block">{m.e1_tickets_interaction_type()}</span>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {#each [
-              { value: 'BUTTONS', label: m.e1_tickets_interaction_buttons(), icon: 'mouse-pointer', desc: m.e1_tickets_interaction_buttons_desc() },
-              { value: 'DROPDOWN', label: m.e1_tickets_interaction_dropdown(), icon: 'list', desc: m.e1_tickets_interaction_dropdown_desc() }
-            ] as typeOption}
-              <button
-                onclick={() => ticketEmbedType = typeOption.value as typeof ticketEmbedType}
-                class="p-4 rounded-xl border-2 text-left transition-all {ticketEmbedType === typeOption.value ? 'border-primary bg-primary/5' : 'border-outline-variant/10 hover:border-outline-variant/30 bg-surface-container/20'}"
-              >
-                <div class="flex items-center gap-2.5 mb-2">
-                  <div class="w-8 h-8 rounded-lg flex items-center justify-center {ticketEmbedType === typeOption.value ? 'bg-primary/15 text-primary' : 'bg-surface-container text-on-surface-variant'}">
-                    <Papicon icon={typeOption.icon} size={16} />
-                  </div>
-                  <span class="text-sm font-semibold {ticketEmbedType === typeOption.value ? 'text-primary' : 'text-on-surface'}">{typeOption.label}</span>
-                </div>
-                <p class="text-2xs text-on-surface-variant leading-relaxed">{typeOption.desc}</p>
-              </button>
-            {/each}
-          </div>
-        </div>
-
-        <div class="space-y-2">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 block">{m.tk_preview()}</span>
-          <DiscordEmbedPreview
-            title={ticketEmbedTitle || m.e1_tickets_default_embed_title()}
-            body={ticketEmbedDesc || m.e1_tickets_default_embed_desc()}
-            color={ticketEmbedColor || '#5865F2'}
-            footer={ticketEmbedFooter || undefined}
-            image={ticketEmbedImage}
-            thumbnail={ticketEmbedThumbnail}
-            author={ticketEmbedAuthorName}
-            authorIcon={ticketEmbedAuthorIcon}
-          />
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Section: Message d'accueil dans le ticket ──────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('welcome')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0">
-          <Papicon icon="message-square" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_sec_welcome_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_sec_welcome_desc()}</p>
-        </div>
-      </div>
-      <Papicon icon={expandedConfigSection === 'welcome' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40 shrink-0" />
-    </button>
-    {#if expandedConfigSection === 'welcome'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block col-span-1 md:col-span-2">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_welcome_title_label()}</span>
-            <FormInput type="text" bind:value={ticketWelcomeTitle} placeholder={m.e1_tickets_welcome_title_ph({ type_label: '{type_label}' })} className="w-full" />
-          </label>
-        </div>
-        <label class="block">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_welcome_desc_label()}</span>
-          <FormTextarea bind:value={ticketWelcomeDesc} placeholder={m.e1_tickets_welcome_desc_ph({ user: '{user}', staff_mention: '{staff_mention}' })} className="w-full h-32" />
-          <p class="text-2xs text-on-surface-variant mt-1.5">{m.e1_tickets_default_hint()}</p>
-        </label>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_thumbnail()}</span>
-            <FormInput type="text" bind:value={ticketWelcomeThumbnail} placeholder="https://..." className="w-full" />
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_image()}</span>
-            <FormInput type="text" bind:value={ticketWelcomeImage} placeholder="https://..." className="w-full" />
-          </label>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_embed_color()}</span>
-            <FormColorPicker bind:value={ticketWelcomeColor} />
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_field_footer()}</span>
-            <FormInput type="text" bind:value={ticketWelcomeFooter} placeholder={m.e1_tickets_welcome_footer_ph({ ticket_id: '{ticket_id}' })} className="w-full" />
-          </label>
-        </div>
-        <div class="space-y-2">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 block">{m.tk_preview()}</span>
-          {@render welcomePreview(null)}
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Section : Validation & verrouillage ────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('gatekeeping')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
-          <Papicon icon="shield" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_sec_gatekeeping_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_sec_gatekeeping_desc()}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if ticketLockUntilClaim || ticketApprovalEnabled}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">{m.e1_tickets_active_badge()}</span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'gatekeeping' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'gatekeeping'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketLockUntilClaim} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-bold text-on-surface">{m.e1_tickets_lock_until_claim()}</span>
-            <p class="text-2xs text-on-surface-variant">{m.e1_tickets_lock_until_claim_desc()}</p>
-          </div>
-        </label>
-
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketApprovalEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.e1_tickets_approval_enable()}</span>
-              <p class="text-2xs text-on-surface-variant">{m.e1_tickets_approval_enable_desc()}</p>
+                <ListGroup title={m.tickets_reply_profiles()} footer={m.tickets_reply_profiles_hint()}>
+                  {#each ticketReplyProfiles as profile, i (profile.id)}
+                    <div class="flex items-center gap-2 p-3">
+                      {#if profile.avatarUrl}
+                        <img src={profile.avatarUrl} alt="" class="h-8 w-8 shrink-0 rounded-full object-cover" />
+                      {:else}
+                        <div class="h-8 w-8 shrink-0 rounded-full bg-surface-container-high"></div>
+                      {/if}
+                      <FormInput type="text" bind:value={profile.name} ariaLabel={m.tk_profile_name_label()} placeholder={m.tickets_reply_profile_name_ph()} className="min-w-0 flex-1" />
+                      <FormInput type="url" bind:value={profile.avatarUrl} ariaLabel={m.tk_profile_avatar_label()} placeholder="https://..." className="min-w-0 flex-1" />
+                      <Button variant="ghost" size="sm" icon="delete" aria-label={m.tickets_reply_profile_remove()} onclick={() => (ticketReplyProfiles = ticketReplyProfiles.filter((_, j) => j !== i))} />
+                    </div>
+                  {/each}
+                  {#if ticketReplyProfiles.length < 10}
+                    <div class="p-3">
+                      <Button size="sm" icon="add" onclick={() => (ticketReplyProfiles = [...ticketReplyProfiles, { id: crypto.randomUUID().slice(0, 12), name: '', avatarUrl: null }])}>
+                        {m.tickets_reply_profile_add()}
+                      </Button>
+                    </div>
+                  {/if}
+                </ListGroup>
+              </div>
             </div>
-          </label>
-          {#if ticketApprovalEnabled}
-            <label class="block ml-7">
-              <span class="text-xs font-bold text-on-surface-variant/80 mb-2 block">{m.e1_tickets_approval_channel()}</span>
-              <SearchableSelect bind:value={ticketApprovalChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_approval_channel_ph()} className="w-full" />
-              {#if isMissingReference(ticketApprovalChannelId, discordChannels)}
-                <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
+          {:else if activeSection === 'gatekeeping'}
+            {@render head(m.e1_tickets_sec_gatekeeping_title(), m.e1_tickets_sec_gatekeeping_desc(), gatekeepingActive ? m.e1_tickets_active_badge() : '')}
+            <ListGroup footer={m.e1_tickets_gatekeeping_override_hint()}>
+              <ListRow label={m.e1_tickets_lock_until_claim()} description={m.e1_tickets_lock_until_claim_desc()}>
+                <ToggleSwitch checked={ticketLockUntilClaim} onToggle={(v) => (ticketLockUntilClaim = v)} ariaLabel={m.e1_tickets_lock_until_claim()} />
+              </ListRow>
+              <ListRow label={m.e1_tickets_approval_enable()} description={m.e1_tickets_approval_enable_desc()}>
+                <ToggleSwitch checked={ticketApprovalEnabled} onToggle={(v) => (ticketApprovalEnabled = v)} ariaLabel={m.e1_tickets_approval_enable()} />
+              </ListRow>
+              {#if ticketApprovalEnabled}
+                <ListRow stacked label={m.e1_tickets_approval_channel()} description={m.e1_tickets_approval_channel_hint()}>
+                  <SearchableSelect bind:value={ticketApprovalChannelId} options={channelOptions} placeholder={m.e1_tickets_approval_channel_ph()} className="w-full" />
+                  {@render missing(ticketApprovalChannelId, discordChannels)}
+                </ListRow>
               {/if}
-              <p class="text-2xs text-on-surface-variant mt-1.5">{m.e1_tickets_approval_channel_hint()}</p>
-            </label>
-          {/if}
-        </div>
+            </ListGroup>
+          {:else if activeSection === 'quotas'}
+            <div data-guide="tickets-quotas" class="space-y-4">
+              {@render head(m.tq_title(), m.tq_desc(), activeQuotaCount > 0 ? (activeQuotaCount > 1 ? m.tq_active_many({ count: activeQuotaCount }) : m.tq_active_one()) : '')}
+              <ListGroup title={m.tkc2_group_member_limits()} footer={m.tq_intro()}>
+                <ListRow label={m.tq_open_title()} description={m.tq_open_desc()}>
+                  <ToggleSwitch checked={ticketQuotaOpenEnabled} onToggle={(v) => (ticketQuotaOpenEnabled = v)} ariaLabel={m.tq_open_title()} />
+                </ListRow>
+                {#if ticketQuotaOpenEnabled}
+                  {@render numberRow(m.tq_open_max(), 'tkc-q-open', ticketQuotaOpenMax, (v) => (ticketQuotaOpenMax = v), 1, 50)}
+                {/if}
+                <ListRow label={m.tq_cooldown_title()} description={m.tq_cooldown_desc()}>
+                  <ToggleSwitch checked={ticketQuotaCooldownEnabled} onToggle={(v) => (ticketQuotaCooldownEnabled = v)} ariaLabel={m.tq_cooldown_title()} />
+                </ListRow>
+                {#if ticketQuotaCooldownEnabled}
+                  {@render numberRow(m.tq_cooldown_minutes(), 'tkc-q-cooldown', ticketQuotaCooldownMinutes, (v) => (ticketQuotaCooldownMinutes = v), 1, 10080, m.tkc2_unit_min())}
+                {/if}
+                <ListRow label={m.tq_period_title()} description={m.tq_period_desc()}>
+                  <ToggleSwitch checked={ticketQuotaPeriodEnabled} onToggle={(v) => (ticketQuotaPeriodEnabled = v)} ariaLabel={m.tq_period_title()} />
+                </ListRow>
+                {#if ticketQuotaPeriodEnabled}
+                  {@render numberRow(m.tq_period_max(), 'tkc-q-period-max', ticketQuotaPeriodMax, (v) => (ticketQuotaPeriodMax = v), 1, 500)}
+                  {@render numberRow(m.tq_period_hours(), 'tkc-q-period-hours', ticketQuotaPeriodHours, (v) => (ticketQuotaPeriodHours = v), 1, 720, m.tkc2_unit_h())}
+                {/if}
+                <ListRow label={m.tq_reopen_title()} description={m.tq_reopen_desc()}>
+                  <ToggleSwitch checked={ticketQuotaReopenEnabled} onToggle={(v) => (ticketQuotaReopenEnabled = v)} ariaLabel={m.tq_reopen_title()} />
+                </ListRow>
+                {#if ticketQuotaReopenEnabled}
+                  {@render numberRow(m.tq_reopen_max(), 'tkc-q-reopen', ticketQuotaReopenMax, (v) => (ticketQuotaReopenMax = v), 1, 50)}
+                {/if}
+              </ListGroup>
 
-        <p class="text-2xs text-on-surface-variant border-t border-outline-variant/10 pt-3">{m.e1_tickets_gatekeeping_override_hint()}</p>
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Section : Archivage & historique côté membre ───────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('archive')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-slate-500/10 text-on-surface-variant flex items-center justify-center shrink-0">
-          <Papicon icon="archive" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_cfg_archive_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_cfg_archive_desc()}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if ticketArchiveCategoryId || ticketHistoryPanelEnabled}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">{m.e1_tickets_active_badge()}</span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'archive' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'archive'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <label class="block">
-          <span class="text-xs font-bold text-on-surface-variant/80 mb-2 block">{m.e1_tickets_cfg_archive_category()}</span>
-          <SearchableSelect bind:value={ticketArchiveCategoryId} options={discordCategories.map(c => ({ id: c.id, name: c.name }))} placeholder={m.e1_tickets_select_ph()} className="w-full" />
-          {#if isMissingReference(ticketArchiveCategoryId, discordCategories)}
-            <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-          {/if}
-          <p class="text-2xs text-on-surface-variant mt-1.5">{m.e1_tickets_cfg_archive_category_hint()}</p>
-        </label>
-
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketArchiveKeepOpenerView} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-bold text-on-surface">{m.e1_tickets_cfg_archive_keep_view()}</span>
-            <p class="text-2xs text-on-surface-variant">{m.e1_tickets_cfg_archive_keep_view_desc()}</p>
-          </div>
-        </label>
-
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <div>
-            <p class="text-xs font-bold text-on-surface">{m.e1_tickets_cfg_history_title()}</p>
-            <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_cfg_history_desc()}</p>
-          </div>
-
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketHistoryPanelEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.e1_tickets_cfg_history_panel()}</span>
-              <p class="text-2xs text-on-surface-variant">{m.e1_tickets_cfg_history_panel_desc()}</p>
+              <ListGroup title={m.tq_load_title()} footer={m.tq_load_desc()}>
+                <ListRow label={m.tkc2_load_mode()}>
+                  <Segmented label={m.tq_load_title()} options={STAFF_LOAD_MODES.map((mode) => ({ value: mode.value, label: mode.label }))} value={ticketQuotaStaffLoadMode as 'OFF' | 'WARN' | 'BLOCK'} onchange={(v) => (ticketQuotaStaffLoadMode = v)} />
+                </ListRow>
+                {#if ticketQuotaStaffLoadMode !== 'OFF'}
+                  {@render numberRow(m.tq_load_max(), 'tkc-q-load', ticketQuotaStaffLoadMax, (v) => (ticketQuotaStaffLoadMax = v), 1, 200)}
+                  <ListRow stacked label={m.tq_load_bypass()} description={m.tq_load_bypass_hint()}>
+                    <MultiSelect bind:values={ticketQuotaStaffLoadBypassRoleIds} options={roleOptions} placeholder={m.tq_no_role()} />
+                  </ListRow>
+                {/if}
+              </ListGroup>
             </div>
-          </label>
-
-          {#if ticketHistoryPanelEnabled}
-            <div class="ml-7 space-y-3">
-              <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-                <input type="checkbox" bind:checked={ticketSelfReopenEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-                <div>
-                  <span class="text-xs font-bold text-on-surface">{m.e1_tickets_cfg_self_reopen()}</span>
-                  <p class="text-2xs text-on-surface-variant">{m.e1_tickets_cfg_self_reopen_desc()}</p>
+          {:else if activeSection === 'sla'}
+            {@render head(m.th_sla_section_title(), m.th_sla_section_desc(), ticketSlaFirstResponseMinutes || ticketSlaResolutionHours ? m.e1_tickets_active_badge() : '')}
+            <ListGroup>
+              <ListRow label={m.th_sla_first_label()} description={m.th_sla_first_hint()}>
+                <div class="flex items-center gap-2">
+                  <input id="tkc-sla-first" aria-label={m.th_sla_first_label()} type="number" min="1" max="10080" placeholder={m.th_sla_none_placeholder()} bind:value={ticketSlaFirstResponseMinutes} class="input w-28" />
+                  <span class="text-xs text-on-surface-variant">{m.tkc2_unit_min()}</span>
                 </div>
-              </label>
-              <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-                <input type="checkbox" bind:checked={ticketSelfDeleteEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-                <div>
-                  <span class="text-xs font-bold text-on-surface">{m.e1_tickets_cfg_self_delete()}</span>
-                  <p class="text-2xs text-on-surface-variant">{m.e1_tickets_cfg_self_delete_desc()}</p>
+              </ListRow>
+              <ListRow label={m.th_sla_resolution_label()} description={m.th_sla_resolution_hint()}>
+                <div class="flex items-center gap-2">
+                  <input id="tkc-sla-resolution" aria-label={m.th_sla_resolution_label()} type="number" min="1" max="720" placeholder={m.th_sla_none_placeholder()} bind:value={ticketSlaResolutionHours} class="input w-28" />
+                  <span class="text-xs text-on-surface-variant">{m.tkc2_unit_h()}</span>
                 </div>
-              </label>
-            </div>
-          {/if}
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Section 4: Inactivité ──────────────────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('inactivity')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-warning/10 text-on-warning-container flex items-center justify-center shrink-0">
-          <Papicon icon="clock" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_sec_inactivity_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_sec_inactivity_desc()}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if ticketInactivityEnabled || ticketStaffReminderEnabled}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">{m.e1_tickets_active_badge()}</span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'inactivity' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'inactivity'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketInactivityEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-bold text-on-surface">{m.e1_tickets_enable_reminders()}</span>
-            <p class="text-2xs text-on-surface-variant">{m.e1_tickets_reminders_desc()}</p>
-          </div>
-        </label>
-        {#if ticketInactivityEnabled}
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <label class="block">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_delay_hours()}</span>
-              <input type="number" bind:value={ticketInactivityHours} min={1} max={168} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-            </label>
-            <label class="block sm:col-span-2">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_inactivity_message_label()}</span>
-              <FormTextarea bind:value={ticketInactivityMessage} placeholder={m.e1_tickets_inactivity_ph({ user: '{user}' })} className="w-full h-20" />
-            </label>
-          </div>
-        {/if}
-
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketStaffReminderEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-bold text-on-surface">{m.e1_tickets_staff_reminder_enable()}</span>
-            <p class="text-2xs text-on-surface-variant">{m.e1_tickets_staff_reminder_desc()}</p>
-          </div>
-        </label>
-        {#if ticketStaffReminderEnabled}
-          <label class="block sm:max-w-[33%]">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_staff_reminder_minutes()}</span>
-            <input type="number" bind:value={ticketStaffReminderMinutes} min={1} max={10080} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-          </label>
-          <div class="space-y-3">
-            <label class="block sm:max-w-[50%]">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_staff_reminder_target()}</span>
-              <select bind:value={ticketStaffReminderTarget} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 outline-none">
-                <option value="TICKET">{m.e1_tickets_staff_reminder_target_ticket()}</option>
-                <option value="DASHBOARD">{m.e1_tickets_staff_reminder_target_dashboard()}</option>
-                <option value="CHANNEL">{m.e1_tickets_staff_reminder_target_channel()}</option>
-              </select>
-            </label>
-            {#if ticketStaffReminderTarget === 'CHANNEL'}
-              <label class="block sm:max-w-[50%]">
-                <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_staff_reminder_channel()}</span>
-                <input type="text" bind:value={ticketStaffReminderChannelId} placeholder={m.e1_tickets_staff_reminder_channel_id_ph()} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 outline-none" />
-              </label>
-            {/if}
-          </div>
-        {/if}
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Avertissement d'enregistrement ──────────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('recording')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-          <Papicon icon="info" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.tn_section_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.tn_section_desc()}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if ticketRecordingNoticeEnabled}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold bg-success/10 text-on-success-container border border-success/20">{m.e1_tickets_active_badge()}</span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'recording' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'recording'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketRecordingNoticeEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-semibold text-on-surface">{m.tn_enable()}</span>
-            <p class="text-2xs text-on-surface-variant">{m.tn_enable_desc()}</p>
-          </div>
-        </label>
-        {#if ticketRecordingNoticeEnabled}
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <label class="block">
-              <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-2 block">{m.tn_seconds()}</span>
-              <input type="number" min="5" max="30" bind:value={ticketRecordingNoticeSeconds} class="input" />
-              <span class="text-2xs text-on-surface-variant ml-1 mt-1 block">{m.tn_seconds_hint()}</span>
-            </label>
-            <label class="block sm:col-span-2">
-              <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-2 block">{m.tn_text()}</span>
-              <FormTextarea bind:value={ticketRecordingNoticeText} placeholder={m.tn_text_ph()} className="w-full h-28" />
-              <span class="text-2xs text-on-surface-variant ml-1 mt-1 block">{m.tn_text_hint()}</span>
-            </label>
-          </div>
-          <!-- Aperçu : ce que voit le membre, lui seul, avant la création. -->
-          <div aria-label={m.tn_preview()}>
-            <TicketRecordingNoticePreview
-              text={ticketRecordingNoticeText.trim() || m.tn_default_text()}
-              seconds={Math.min(30, Math.max(5, Number(ticketRecordingNoticeSeconds) || 10))}
-            />
-          </div>
-        {/if}
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Support hors Discord (Web & E-mail) ───────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('external')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-          <Papicon icon="globe" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">Support hors Discord (Web & E-mail)</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">Formulaire public externe, suivi web (/me) et réception par e-mail</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if ticketWebFormEnabled || ticketInboundEmailEnabled}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold bg-success/10 text-on-success-container border border-success/20">{m.e1_tickets_active_badge()}</span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'external' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'external'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketWebFormEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-semibold text-on-surface">Activer le formulaire web public</span>
-            <p class="text-2xs text-on-surface-variant">Permet à toute personne d'ouvrir un ticket sans passer par Discord.</p>
-          </div>
-        </label>
-        {#if ticketWebFormEnabled && authStore.selectedGuildId}
-          <!-- Le lien affiché est celui déjà enregistré : un lien non sauvegardé ne mènerait nulle part. -->
-          {@const webFormUrl = `${window.location.origin}/support/${savedSettingsConfig?.ticketWebSlug || authStore.selectedGuildId}`}
-          <label class="block">
-            <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-1.5 block">{m.tickets_web_slug_label()}</span>
-            <input type="text" bind:value={ticketWebSlug} maxlength={40} class="input w-full font-mono" placeholder="mon-serveur" autocapitalize="off" spellcheck="false" />
-            <span class="text-2xs text-on-surface-variant ml-1 mt-1 block">{m.tickets_web_slug_hint()}</span>
-          </label>
-          <div class="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-lowest px-3 py-2 text-xs">
-            <span class="font-mono truncate flex-1">{webFormUrl}</span>
-            <button
-              type="button"
-              onclick={() => {
-                navigator.clipboard.writeText(webFormUrl);
-                toast.success(m.toast_link_copied());
-              }}
-              class="px-2.5 py-1 rounded-md bg-primary/15 text-primary font-semibold hover:bg-primary/25 transition-colors"
-            >
-              Copier
-            </button>
-          </div>
-        {/if}
-
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketInboundEmailEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-semibold text-on-surface">Activer le support par e-mail (inbound)</span>
-            <p class="text-2xs text-on-surface-variant">Ouvre et alimente un ticket dès qu'un e-mail arrive sur le webhook dédié.</p>
-          </div>
-        </label>
-        {#if ticketInboundEmailEnabled}
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label class="block">
-              <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-1.5 block">Adresse e-mail de support</span>
-              <input type="email" bind:value={ticketInboundEmailAddress} class="input w-full" placeholder="support@domaine.fr" />
-            </label>
-            <label class="block">
-              <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-1.5 block">Secret webhook (X-Inbound-Secret)</span>
-              <input type="text" bind:value={ticketInboundEmailSecret} class="input w-full font-mono" placeholder="secret_..." />
-            </label>
-          </div>
-          {#if authStore.selectedGuildId}
-            <div class="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-lowest px-3 py-2 text-xs">
-              <span class="font-mono truncate flex-1">{API_BASE_URL}/api/public/tickets/{authStore.selectedGuildId}/inbound-email</span>
-              <button
-                type="button"
-                onclick={() => {
-                  navigator.clipboard.writeText(`${API_BASE_URL}/api/public/tickets/${authStore.selectedGuildId}/inbound-email`);
-                  toast.success(m.toast_webhook_url_copied());
-                }}
-                class="px-2.5 py-1 rounded-md bg-primary/15 text-primary font-semibold hover:bg-primary/25 transition-colors"
-              >
-                Copier
-              </button>
-            </div>
-          {/if}
-        {/if}
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Objectifs de service ───────────────────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('sla')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-          <Papicon icon="timer" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.th_sla_section_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.th_sla_section_desc()}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if ticketSlaFirstResponseMinutes || ticketSlaResolutionHours}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold bg-success/10 text-on-success-container border border-success/20">{m.e1_tickets_active_badge()}</span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'sla' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'sla'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label class="block">
-            <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-2 block">{m.th_sla_first_label()}</span>
-            <input type="number" min="1" max="10080" placeholder={m.th_sla_none_placeholder()} bind:value={ticketSlaFirstResponseMinutes} class="input" />
-            <span class="text-2xs text-on-surface-variant ml-1 mt-1 block">{m.th_sla_first_hint()}</span>
-          </label>
-          <label class="block">
-            <span class="text-xs font-semibold text-on-surface-variant ml-1 mb-2 block">{m.th_sla_resolution_label()}</span>
-            <input type="number" min="1" max="720" placeholder={m.th_sla_none_placeholder()} bind:value={ticketSlaResolutionHours} class="input" />
-            <span class="text-2xs text-on-surface-variant ml-1 mt-1 block">{m.th_sla_resolution_hint()}</span>
-          </label>
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Quotas ─────────────────────────────────────────────────────── -->
-  <div data-guide="tickets-quotas" class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('quotas')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0">
-          <Papicon icon="gauge" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.tq_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.tq_desc()}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if activeQuotaCount > 0}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">
-            {activeQuotaCount > 1 ? m.tq_active_many({ count: activeQuotaCount }) : m.tq_active_one()}
-          </span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'quotas' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'quotas'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <p class="text-2xs text-on-surface-variant leading-relaxed">
-          {m.tq_intro()}
-        </p>
-
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketQuotaOpenEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.tq_open_title()}</span>
-              <p class="text-2xs text-on-surface-variant">{m.tq_open_desc()}</p>
-            </div>
-          </label>
-          {#if ticketQuotaOpenEnabled}
-            <label class="block ml-7 max-w-[220px]">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tq_open_max()}</span>
-              <input type="number" bind:value={ticketQuotaOpenMax} min={1} max={50} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-            </label>
-          {/if}
-        </div>
-
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketQuotaCooldownEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.tq_cooldown_title()}</span>
-              <p class="text-2xs text-on-surface-variant">{m.tq_cooldown_desc()}</p>
-            </div>
-          </label>
-          {#if ticketQuotaCooldownEnabled}
-            <label class="block ml-7 max-w-[220px]">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tq_cooldown_minutes()}</span>
-              <input type="number" bind:value={ticketQuotaCooldownMinutes} min={1} max={10080} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-            </label>
-          {/if}
-        </div>
-
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketQuotaPeriodEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.tq_period_title()}</span>
-              <p class="text-2xs text-on-surface-variant">{m.tq_period_desc()}</p>
-            </div>
-          </label>
-          {#if ticketQuotaPeriodEnabled}
-            <div class="ml-7 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-[460px]">
-              <label class="block">
-                <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tq_period_max()}</span>
-                <input type="number" bind:value={ticketQuotaPeriodMax} min={1} max={500} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-              </label>
-              <label class="block">
-                <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tq_period_hours()}</span>
-                <input type="number" bind:value={ticketQuotaPeriodHours} min={1} max={720} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-              </label>
-            </div>
-          {/if}
-        </div>
-
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <div>
-            <p class="text-xs font-bold text-on-surface">{m.tq_load_title()}</p>
-            <p class="text-2xs text-on-surface-variant mt-0.5">
-              {m.tq_load_desc()}
-            </p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            {#each STAFF_LOAD_MODES as opt (opt.value)}
-              <button
-                type="button"
-                class="px-3 py-1.5 rounded-lg text-2xs font-semibold border transition-colors
-                {ticketQuotaStaffLoadMode === opt.value
-                  ? 'bg-primary/15 border-primary/40 text-primary'
-                  : 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant hover:text-on-surface'}"
-                onclick={() => (ticketQuotaStaffLoadMode = opt.value)}
-              >
-                {opt.label}
-              </button>
-            {/each}
-          </div>
-          {#if ticketQuotaStaffLoadMode !== 'OFF'}
-            <div class="space-y-3">
-              <label class="block max-w-[220px]">
-                <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tq_load_max()}</span>
-                <input type="number" bind:value={ticketQuotaStaffLoadMax} min={1} max={200} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-              </label>
-              <div>
-                <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-1 block">{m.tq_load_bypass()}</span>
-                <p class="text-2xs text-on-surface-variant ml-1 mb-2">
-                  {m.tq_load_bypass_hint()}
-                </p>
-                <MultiSelect
-                  bind:values={ticketQuotaStaffLoadBypassRoleIds}
-                  options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))}
-                  placeholder={m.tq_no_role()}
+              </ListRow>
+            </ListGroup>
+          {:else if activeSection === 'inactivity'}
+            {@render head(m.e1_tickets_sec_inactivity_title(), m.e1_tickets_sec_inactivity_desc(), ticketInactivityEnabled || ticketStaffReminderEnabled ? m.e1_tickets_active_badge() : '')}
+            <ListGroup title={m.tkc2_group_member_reminder()}>
+              <ListRow label={m.e1_tickets_enable_reminders()} description={m.e1_tickets_reminders_desc()}>
+                <ToggleSwitch checked={ticketInactivityEnabled} onToggle={(v) => (ticketInactivityEnabled = v)} ariaLabel={m.e1_tickets_enable_reminders()} />
+              </ListRow>
+              {#if ticketInactivityEnabled}
+                {@render numberRow(m.e1_tickets_delay_hours(), 'tkc-inactivity-hours', ticketInactivityHours, (v) => (ticketInactivityHours = v), 1, 168, m.tkc2_unit_h())}
+                <ListRow stacked label={m.e1_tickets_inactivity_message_label()}>
+                  <FormTextarea id="tkc-inactivity-message" ariaLabel={m.e1_tickets_inactivity_message_label()} bind:value={ticketInactivityMessage} placeholder={m.e1_tickets_inactivity_ph({ user: '{user}' })} className="w-full h-20" />
+                </ListRow>
+              {/if}
+            </ListGroup>
+            <ListGroup title={m.tkc2_group_staff_reminder()}>
+              <ListRow label={m.e1_tickets_staff_reminder_enable()} description={m.e1_tickets_staff_reminder_desc()}>
+                <ToggleSwitch checked={ticketStaffReminderEnabled} onToggle={(v) => (ticketStaffReminderEnabled = v)} ariaLabel={m.e1_tickets_staff_reminder_enable()} />
+              </ListRow>
+              {#if ticketStaffReminderEnabled}
+                {@render numberRow(m.e1_tickets_staff_reminder_minutes(), 'tkc-reminder-minutes', ticketStaffReminderMinutes, (v) => (ticketStaffReminderMinutes = v), 1, 10080, m.tkc2_unit_min())}
+                <ListRow label={m.e1_tickets_staff_reminder_target()}>
+                  <FormSelect id="tkc-reminder-target" ariaLabel={m.e1_tickets_staff_reminder_target()} bind:value={ticketStaffReminderTarget} className="w-64">
+                    <option value="TICKET">{m.e1_tickets_staff_reminder_target_ticket()}</option>
+                    <option value="DASHBOARD">{m.e1_tickets_staff_reminder_target_dashboard()}</option>
+                    <option value="CHANNEL">{m.e1_tickets_staff_reminder_target_channel()}</option>
+                  </FormSelect>
+                </ListRow>
+                {#if ticketStaffReminderTarget === 'CHANNEL'}
+                  <ListRow stacked label={m.e1_tickets_staff_reminder_channel()}>
+                    <FormInput id="tkc-reminder-channel" ariaLabel={m.e1_tickets_staff_reminder_channel()} type="text" bind:value={ticketStaffReminderChannelId} placeholder={m.e1_tickets_staff_reminder_channel_id_ph()} className="w-full" />
+                  </ListRow>
+                {/if}
+              {/if}
+            </ListGroup>
+          {:else if activeSection === 'embed'}
+            {@render head(m.e1_tickets_sec_embed_title(), m.e1_tickets_sec_embed_desc())}
+            <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+              <div class={formCardClass}>
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_title()}</span>
+                    <FormInput type="text" bind:value={ticketEmbedTitle} placeholder={m.e1_tickets_embed_title_ph()} className="w-full" />
+                  </label>
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_button_text()}</span>
+                    <FormInput type="text" bind:value={ticketEmbedButtonText} placeholder={m.e1_tickets_embed_button_ph()} className="w-full" />
+                  </label>
+                </div>
+                <label class="block">
+                  <span class={labelClass}>{m.e1_tickets_field_description()}</span>
+                  <FormTextarea bind:value={ticketEmbedDesc} placeholder={m.e1_tickets_embed_desc_ph()} className="w-full h-20" />
+                  <span class="mt-1 block text-2xs text-on-surface-variant">{m.e1_tickets_default_hint()}</span>
+                </label>
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_thumbnail()}</span>
+                    <FormInput type="text" bind:value={ticketEmbedThumbnail} placeholder="https://..." className="w-full" />
+                  </label>
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_image()}</span>
+                    <FormInput type="text" bind:value={ticketEmbedImage} placeholder="https://..." className="w-full" />
+                  </label>
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_author_name()}</span>
+                    <FormInput type="text" bind:value={ticketEmbedAuthorName} placeholder={m.e1_tickets_embed_author_ph()} className="w-full" />
+                  </label>
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_author_icon()}</span>
+                    <FormInput type="text" bind:value={ticketEmbedAuthorIcon} placeholder="https://..." className="w-full" />
+                  </label>
+                  <div>
+                    <span class={labelClass}>{m.e1_tickets_field_color()}</span>
+                    <FormColorPicker bind:value={ticketEmbedColor} />
+                  </div>
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_footer()}</span>
+                    <FormInput type="text" bind:value={ticketEmbedFooter} placeholder={m.e1_tickets_embed_footer_ph()} className="w-full" />
+                  </label>
+                </div>
+                <div>
+                  <span class={labelClass}>{m.e1_tickets_interaction_type()}</span>
+                  <Segmented
+                    label={m.e1_tickets_interaction_type()}
+                    options={[
+                      { value: 'BUTTONS', label: m.e1_tickets_interaction_buttons(), title: m.e1_tickets_interaction_buttons_desc() },
+                      { value: 'DROPDOWN', label: m.e1_tickets_interaction_dropdown(), title: m.e1_tickets_interaction_dropdown_desc() },
+                    ]}
+                    value={ticketEmbedType}
+                    onchange={(v) => (ticketEmbedType = v)}
+                  />
+                  <span class="mt-1.5 block text-2xs text-on-surface-variant">
+                    {ticketEmbedType === 'BUTTONS' ? m.e1_tickets_interaction_buttons_desc() : m.e1_tickets_interaction_dropdown_desc()}
+                  </span>
+                </div>
+              </div>
+              <div class="xl:sticky xl:top-20 xl:self-start">
+                <span class={labelClass}>{m.tk_preview()}</span>
+                <DiscordEmbedPreview
+                  title={ticketEmbedTitle || m.e1_tickets_default_embed_title()}
+                  body={ticketEmbedDesc || m.e1_tickets_default_embed_desc()}
+                  color={ticketEmbedColor || '#5865F2'}
+                  footer={ticketEmbedFooter || undefined}
+                  image={ticketEmbedImage}
+                  thumbnail={ticketEmbedThumbnail}
+                  author={ticketEmbedAuthorName}
+                  authorIcon={ticketEmbedAuthorIcon}
                 />
               </div>
             </div>
-          {/if}
-        </div>
-
-        <div class="border-t border-outline-variant/10 pt-4 space-y-3">
-          <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-            <input type="checkbox" bind:checked={ticketQuotaReopenEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-            <div>
-              <span class="text-xs font-bold text-on-surface">{m.tq_reopen_title()}</span>
-              <p class="text-2xs text-on-surface-variant">
-                {m.tq_reopen_desc()}
-              </p>
-            </div>
-          </label>
-          {#if ticketQuotaReopenEnabled}
-            <label class="block ml-7 max-w-[220px]">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tq_reopen_max()}</span>
-              <input type="number" bind:value={ticketQuotaReopenMax} min={1} max={50} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-            </label>
-          {/if}
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Section 5: Sondage de satisfaction ─────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('satisfaction')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-success/10 text-on-success-container flex items-center justify-center shrink-0">
-          <Papicon icon="smile" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_sec_satisfaction_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_sec_satisfaction_desc()}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        {#if ticketSatisfactionCommentEnabled || ticketSatisfactionLogChannelId}
-          <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">{m.e1_tickets_active_badge()}</span>
-        {/if}
-        <Papicon icon={expandedConfigSection === 'satisfaction' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40" />
-      </div>
-    </button>
-    {#if expandedConfigSection === 'satisfaction'}
-      <div class="px-4 lg:px-5 pb-5 space-y-4 border-t border-outline-variant/10 pt-4">
-        <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-          <input type="checkbox" bind:checked={ticketSatisfactionCommentEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-          <div>
-            <span class="text-xs font-bold text-on-surface">{m.e1_tickets_sat_comment_enable()}</span>
-            <p class="text-2xs text-on-surface-variant">{m.e1_tickets_sat_comment_enable_desc()}</p>
-          </div>
-        </label>
-        {#if ticketSatisfactionCommentEnabled}
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <label class="block sm:col-span-2">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_sat_comment_question_label()}</span>
-              <FormInput type="text" bind:value={ticketSatisfactionCommentQuestion} placeholder={m.e1_tickets_sat_comment_question_ph()} className="w-full" />
-            </label>
-            <label class="block">
-              <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_sat_comment_timeout_label()}</span>
-              <input type="number" bind:value={ticketSatisfactionCommentTimeout} min={30} max={900} step={10} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-            </label>
-          </div>
-          <p class="text-2xs text-on-surface-variant ml-1">{m.e1_tickets_sat_comment_hint()}</p>
-        {/if}
-
-        <div class="pt-2 border-t border-outline-variant/10 space-y-4">
-          <label class="block">
-            <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_sat_log_label()}</span>
-            <SearchableSelect bind:value={ticketSatisfactionLogChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_select_ph()} className="w-full" />
-            {#if isMissingReference(ticketSatisfactionLogChannelId, discordChannels)}
-              <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-            {/if}
-            <p class="text-2xs text-on-surface-variant ml-1 mt-1.5">{m.e1_tickets_sat_log_desc()}</p>
-          </label>
-          {#if ticketSatisfactionLogChannelId}
-            <label class="flex items-center gap-3 cursor-pointer p-2.5 hover:bg-white/5 rounded-xl transition-colors">
-              <input type="checkbox" bind:checked={ticketSatisfactionLogAnonymous} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-              <div>
-                <span class="text-xs font-bold text-on-surface">{m.e1_tickets_sat_log_anonymous()}</span>
-                <p class="text-2xs text-on-surface-variant">{m.e1_tickets_sat_log_anonymous_desc()}</p>
-              </div>
-            </label>
-          {/if}
-        </div>
-      </div>
-    {/if}
-  </div>
-
-  <!-- ─── Section 2: Types de tickets ────────────────────────────────── -->
-  <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
-    <button onclick={() => toggleConfigSection('types')} class="w-full flex items-center justify-between p-4 lg:p-5 hover:bg-white/3 transition-colors text-left">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-error/10 text-on-error-container flex items-center justify-center shrink-0">
-          <Papicon icon="layers" size={18} />
-        </div>
-        <div>
-          <p class="text-sm font-semibold text-on-surface">{m.e1_tickets_sec_types_title()}</p>
-          <p class="text-2xs text-on-surface-variant mt-0.5">{m.e1_tickets_sec_types_desc({ count: ticketTypes.length })}</p>
-        </div>
-      </div>
-      <Papicon icon={expandedConfigSection === 'types' ? 'chevron-up' : 'chevron-down'} size={16} class="text-on-surface-variant/40 shrink-0" />
-    </button>
-    {#if expandedConfigSection === 'types'}
-      <div class="px-4 lg:px-5 pb-5 border-t border-outline-variant/10 pt-4 space-y-4">
-        <div class="flex justify-end">
-          <button onclick={addTicketType}
-            class="btn btn-primary btn-sm"
-          >
-            <Papicon icon="plus" size={13} /> {m.e1_tickets_add_type()}
-          </button>
-        </div>
-
-        <div class="space-y-3">
-          {#each ticketTypes as ticketType, index}
-            {@const isExpanded = expandedTicketTypeIndex === index}
-            <div class="rounded-xl border transition-all {isExpanded ? 'border-primary/40 bg-surface-container/35 shadow-sm' : 'border-outline-variant/10 bg-surface-container/15 hover:border-outline-variant/20'}">
-              
-              <!-- Accordion Header -->
-              <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between p-3.5 gap-3">
-                <button
-                  onclick={() => expandedTicketTypeIndex = isExpanded ? null : index}
-                  class="flex-1 flex flex-wrap items-center gap-2.5 text-left outline-none"
-                >
-                  <span class="text-lg shrink-0">{ticketType.emoji || '📩'}</span>
-                  <div class="min-w-0 flex-1">
-                    <span class="text-sm font-semibold text-on-surface block truncate">{ticketType.label || `Type #${index + 1}`}</span>
-                    
-                    <!-- Badges summary of configuration -->
-                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
-                      <!-- Mode badge -->
-                      {#if ticketType.mode === 'CHANNEL'}
-                        <span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/15">{m.e1_tickets_badge_channel()}</span>
-                      {:else if ticketType.mode === 'DM'}
-                        <span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/15">{m.e1_tickets_badge_dm()}</span>
-                      {:else if ticketType.mode === 'THREAD'}
-                        <span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-warning/10 text-on-warning-container border border-warning/15">{m.e1_tickets_badge_thread()}</span>
-                      {:else}
-                        <span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-surface-container-high text-on-surface-variant border border-outline-variant/10">{m.e1_tickets_badge_global_mode()}</span>
-                      {/if}
-
-                      <!-- Staff Role Badge -->
-                      {#if ticketType.staffRoleIds.length}
-                        {@const names = ticketType.staffRoleIds.map((id) => `@${discordRoles.find((r) => r.id === id)?.name || m.e1_tickets_unknown_role()}`)}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-success/10 text-on-success-container border border-success/15">Staff: {names.join(', ')}</span>
-                      {:else}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-surface-container-high text-on-surface-variant/40 border border-outline-variant/10">{m.e1_tickets_badge_inherited_staff()}</span>
-                      {/if}
-
-                      <!-- Form Enabled Badge -->
-                      {#if ticketType.formEnabled}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-primary/10 text-primary border border-primary/15">{m.e1_tickets_badge_form_with_questions({ count: (ticketType.formCustomFields || []).length })}</span>
-                      {:else}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-semibold tracking-wider bg-surface-container-high text-on-surface-variant/40 border border-outline-variant/10">{m.e1_tickets_badge_direct_creation()}</span>
-                      {/if}
-                    </div>
+          {:else if activeSection === 'welcome'}
+            {@render head(m.e1_tickets_sec_welcome_title(), m.e1_tickets_sec_welcome_desc())}
+            <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+              <div class={formCardClass}>
+                <label class="block">
+                  <span class={labelClass}>{m.e1_tickets_welcome_title_label()}</span>
+                  <FormInput type="text" bind:value={ticketWelcomeTitle} placeholder={m.e1_tickets_welcome_title_ph({ type_label: '{type_label}' })} className="w-full" />
+                </label>
+                <label class="block">
+                  <span class={labelClass}>{m.e1_tickets_welcome_desc_label()}</span>
+                  <FormTextarea bind:value={ticketWelcomeDesc} placeholder={m.e1_tickets_welcome_desc_ph({ user: '{user}', staff_mention: '{staff_mention}' })} className="w-full h-32" />
+                  <span class="mt-1 block text-2xs text-on-surface-variant">{m.e1_tickets_default_hint()}</span>
+                </label>
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_thumbnail()}</span>
+                    <FormInput type="text" bind:value={ticketWelcomeThumbnail} placeholder="https://..." className="w-full" />
+                  </label>
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_image()}</span>
+                    <FormInput type="text" bind:value={ticketWelcomeImage} placeholder="https://..." className="w-full" />
+                  </label>
+                  <div>
+                    <span class={labelClass}>{m.e1_tickets_field_embed_color()}</span>
+                    <FormColorPicker bind:value={ticketWelcomeColor} />
                   </div>
-                </button>
-
-                <!-- Reorder & Delete actions in header -->
-                <div class="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                  <!-- Reordering buttons -->
-                  <button
-                    onclick={() => moveTicketType(index, 'UP')}
-                    disabled={index === 0}
-                    class="p-1.5 rounded-lg border border-outline-variant/10 text-on-surface-variant hover:bg-white/5 disabled:opacity-30 transition-colors"
-                    title={m.e1_tickets_move_up()}
-                  >
-                    <Papicon icon="arrow-up" size={13} />
-                  </button>
-                  <button
-                    onclick={() => moveTicketType(index, 'DOWN')}
-                    disabled={index === ticketTypes.length - 1}
-                    class="p-1.5 rounded-lg border border-outline-variant/10 text-on-surface-variant hover:bg-white/5 disabled:opacity-30 transition-colors"
-                    title={m.e1_tickets_move_down()}
-                  >
-                    <Papicon icon="arrow-down" size={13} />
-                  </button>
-
-                  <div class="w-px h-5 bg-outline-variant/10 mx-1"></div>
-
-                  <!-- Edit expansion toggle button -->
-                  <button
-                    onclick={() => expandedTicketTypeIndex = isExpanded ? null : index}
-                    class="px-2.5 py-1.5 rounded-lg border text-2xs font-semibold uppercase tracking-wider transition-colors {isExpanded ? 'bg-primary text-white border-primary' : 'bg-surface-container text-on-surface hover:bg-white/5 border-outline-variant/10'}"
-                  >
-                    {isExpanded ? m.e1_tickets_type_collapse() : m.e1_tickets_type_edit()}
-                  </button>
-
-                  <!-- Delete button -->
-                  <button
-                    onclick={() => removeTicketType(index)}
-                    class="p-1.5 rounded-lg bg-error/10 text-on-error-container hover:bg-rose-500 hover:text-white border border-error/15 transition-all"
-                    title={m.e1_tickets_type_delete()}
-                  >
-                    <Papicon icon="trash-2" size={13} />
-                  </button>
+                  <label class="block">
+                    <span class={labelClass}>{m.e1_tickets_field_footer()}</span>
+                    <FormInput type="text" bind:value={ticketWelcomeFooter} placeholder={m.e1_tickets_welcome_footer_ph({ ticket_id: '{ticket_id}' })} className="w-full" />
+                  </label>
                 </div>
               </div>
-
-              <!-- Accordion Content -->
-              {#if isExpanded}
-                <div class="px-4 pb-4 pt-3 border-t border-outline-variant/10 bg-surface-container-low/10 space-y-4 animate-fade-in">
-                  
-                  <!-- Button label, emoji, style select -->
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_label()}</span>
-                      <FormInput type="text" bind:value={ticketType.label} placeholder={m.e1_tickets_type_label_ph()} className="w-full" />
-                    </label>
-                    <div class="grid grid-cols-2 gap-3">
-                      <label class="block">
-                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_emoji()}</span>
-                        <div class="flex gap-1.5">
-                          <FormInput type="text" bind:value={ticketType.emoji} placeholder="📩" className="w-full" />
-                          <EmojiPicker bind:value={ticketType.emoji} />
-                        </div>
-                      </label>
-                      <label class="block">
-                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_style()}</span>
-                        <FormSelect bind:value={ticketType.buttonStyle} className="w-full">
-                          <option value="PRIMARY">{m.e1_tickets_style_primary()}</option>
-                          <option value="SECONDARY">{m.e1_tickets_style_secondary()}</option>
-                          <option value="SUCCESS">{m.e1_tickets_style_success()}</option>
-                          <option value="DANGER">{m.e1_tickets_style_danger()}</option>
-                        </FormSelect>
-                      </label>
+              <div class="xl:sticky xl:top-20 xl:self-start">
+                <span class={labelClass}>{m.tk_preview()}</span>
+                {@render welcomePreview(null)}
+              </div>
+            </div>
+          {:else if activeSection === 'recording'}
+            {@render head(m.tn_section_title(), m.tn_section_desc(), ticketRecordingNoticeEnabled ? m.e1_tickets_active_badge() : '')}
+            <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+              <ListGroup>
+                <ListRow label={m.tn_enable()} description={m.tn_enable_desc()}>
+                  <ToggleSwitch checked={ticketRecordingNoticeEnabled} onToggle={(v) => (ticketRecordingNoticeEnabled = v)} ariaLabel={m.tn_enable()} />
+                </ListRow>
+                {#if ticketRecordingNoticeEnabled}
+                  <ListRow label={m.tn_seconds()} description={m.tn_seconds_hint()}>
+                    <div class="flex items-center gap-2">
+                      <input id="tkc-notice-seconds" aria-label={m.tn_seconds()} type="number" min="5" max="30" bind:value={ticketRecordingNoticeSeconds} class="input w-24" />
+                      <span class="text-xs text-on-surface-variant">{m.tkc2_unit_s()}</span>
                     </div>
-                  </div>
-
-                  <label class="block">
-                    <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_desc()}</span>
-                    <FormTextarea bind:value={ticketType.description} placeholder={m.e1_tickets_type_desc_ph()} className="w-full h-16" />
-                  </label>
-
-                  <!-- Salons & Rôles targets -->
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_mode()}</span>
-                      <FormSelect bind:value={ticketType.mode} className="w-full">
-                        <option value="">{m.e1_tickets_mode_default()}</option>
-                        <option value="CHANNEL">{m.e1_tickets_mode_channel_opt()}</option>
-                        <option value="DM">{m.e1_tickets_mode_dm_opt()}</option>
-                        <option value="THREAD">{m.e1_tickets_mode_thread_opt()}</option>
-                      </FormSelect>
-                    </label>
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_category()}</span>
-                      <SearchableSelect bind:value={ticketType.categoryId} options={discordCategories.map(c => ({ id: c.id, name: c.name }))} placeholder={m.e1_tickets_inherited_ph()} className="w-full" />
-                      {#if isMissingReference(ticketType.categoryId, discordCategories)}
-                        <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-                      {/if}
-                    </label>
-                  </div>
-
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_staff_role()}</span>
-                      <MultiSelect bind:values={ticketType.staffRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.e1_tickets_inherited_ph()} />
-                    </div>
-                    <div>
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_supervisors()}</span>
-                      <MultiSelect bind:values={ticketType.supervisorRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tq_no_role()} />
-                    </div>
-                    <div>
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_ping()}</span>
-                      <MultiSelect bind:values={ticketType.pingRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.e1_tickets_inherited_ph()} />
-                    </div>
-                    <div>
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_openers()}</span>
-                      <MultiSelect bind:values={ticketType.openerRoleIds} options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.tkr_everyone()} />
-                    </div>
-                  </div>
-
-                  <div class="space-y-3">
-                    <p class="text-2xs text-on-surface-variant">{m.tkr_welcome_hint()}</p>
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_welcome_title()}</span>
-                      <FormInput bind:value={ticketType.welcomeTitle} placeholder={ticketWelcomeTitle} />
-                    </label>
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_welcome_desc()}</span>
-                      <FormTextarea bind:value={ticketType.welcomeDesc} placeholder={ticketWelcomeDesc} rows={4} />
-                    </label>
-                  </div>
-
-                  <div class="space-y-3">
-                    <p class="text-2xs text-on-surface-variant">{m.tk_look_hint()}</p>
-                    <div>
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_color()}</span>
-                      {#if ticketType.embedColor}
-                        <div class="flex flex-wrap items-center gap-3">
-                          <FormColorPicker bind:value={ticketType.embedColor} />
-                          <button type="button" class="btn btn-ghost btn-sm" onclick={() => (ticketType.embedColor = '')}>{m.tk_look_color_reset()}</button>
-                        </div>
-                      {:else}
-                        <button type="button" class="btn btn-secondary btn-sm" onclick={() => (ticketType.embedColor = ticketWelcomeColor || '#5865F2')}>{m.tk_look_color_own()}</button>
-                      {/if}
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label class="block">
-                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_thumbnail()}</span>
-                        <FormInput type="url" bind:value={ticketType.embedThumbnail} placeholder="https://..." className="w-full" />
-                      </label>
-                      <label class="block">
-                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_image()}</span>
-                        <FormInput type="url" bind:value={ticketType.embedImage} placeholder="https://..." className="w-full" />
-                      </label>
-                    </div>
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_field_footer()}</span>
-                      <FormInput bind:value={ticketType.embedFooter} placeholder={ticketWelcomeFooter} />
-                    </label>
-                    {@render welcomePreview(ticketType)}
-                  </div>
-
-                  <div class="space-y-3">
-                    <p class="text-2xs text-on-surface-variant">{m.tkr_panel_hint()}</p>
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_panel_channel()}</span>
-                      <SearchableSelect bind:value={ticketType.panelChannelId} options={discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.e1_tickets_select_channel_ph()} className="w-full" />
-                    </label>
-                    {#if ticketType.panelChannelId}
-                      <label class="block">
-                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_panel_title()}</span>
-                        <FormInput bind:value={ticketType.panelTitle} placeholder={ticketType.label} />
-                      </label>
-                      <label class="block">
-                        <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tkr_panel_desc()}</span>
-                        <FormTextarea bind:value={ticketType.panelDesc} placeholder={ticketType.description} rows={3} />
-                      </label>
-                      <button type="button" class="btn btn-primary" disabled={sendEmbedAction.state.loading} onclick={() => sendTypePanel(ticketType.id)}>
-                        {m.tkr_panel_send()}
-                      </button>
-                    {/if}
-                  </div>
-
-                  <!-- Surcharges validation / verrouillage propres au type -->
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_lock_until_claim()}</span>
-                      <FormSelect bind:value={ticketType.lockUntilClaim} className="w-full">
-                        <option value="">{m.e1_tickets_type_inherit({ value: ticketLockUntilClaim ? m.e1_tickets_type_enabled() : m.e1_tickets_type_disabled() })}</option>
-                        <option value="YES">{m.e1_tickets_type_enabled()}</option>
-                        <option value="NO">{m.e1_tickets_type_disabled()}</option>
-                      </FormSelect>
-                    </label>
-                    <label class="block">
-                      <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_type_require_approval()}</span>
-                      <FormSelect bind:value={ticketType.requireApproval} className="w-full">
-                        <option value="">{m.e1_tickets_type_inherit({ value: ticketApprovalEnabled ? m.e1_tickets_type_enabled() : m.e1_tickets_type_disabled() })}</option>
-                        <option value="YES">{m.e1_tickets_type_enabled()}</option>
-                        <option value="NO">{m.e1_tickets_type_disabled()}</option>
-                      </FormSelect>
-                    </label>
-                  </div>
-
-                  <!-- Seuils de quota propres au type : seuls les quotas actifs
-                       au niveau du serveur se surchargent. -->
-                  {#if ticketQuotaOpenEnabled || ticketQuotaCooldownEnabled || ticketQuotaPeriodEnabled || ticketQuotaReopenEnabled}
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {#if ticketQuotaOpenEnabled}
-                        <label class="block">
-                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_open_max()}</span>
-                          <input type="number" bind:value={ticketType.quotaOpenMax} min={1} max={50} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaOpenMax) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-                        </label>
-                      {/if}
-                      {#if ticketQuotaCooldownEnabled}
-                        <label class="block">
-                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_cooldown_minutes()}</span>
-                          <input type="number" bind:value={ticketType.quotaCooldownMinutes} min={1} max={10080} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaCooldownMinutes) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-                        </label>
-                      {/if}
-                      {#if ticketQuotaPeriodEnabled}
-                        <label class="block">
-                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_period_max()}</span>
-                          <input type="number" bind:value={ticketType.quotaPeriodMax} min={1} max={500} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaPeriodMax) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-                        </label>
-                      {/if}
-                      {#if ticketQuotaReopenEnabled}
-                        <label class="block">
-                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.tq_reopen_max()}</span>
-                          <input type="number" bind:value={ticketType.quotaReopenMax} min={1} max={50} placeholder={m.e1_tickets_type_inherit({ value: String(ticketQuotaReopenMax) })} class="w-full bg-surface-container-high text-sm px-4 py-2.5 rounded-xl border border-field-border focus:ring-1 ring-primary/30 transition-all outline-none" />
-                        </label>
-                      {/if}
-                    </div>
-                  {/if}
-
-                  <!-- Toggle Options -->
-                  {#if ticketType.mode === 'DM' || (ticketType.mode === '' && ticketMode === 'DM')}
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                      <div class="flex items-center gap-2.5 p-1">
-                        <ToggleSwitch checked={ticketType.anonymous} onToggle={(v) => { ticketType.anonymous = v; }} size="sm" />
-                        <div>
-                          <span class="text-xs font-semibold text-on-surface">{m.e1_tickets_staff_anonymity()}</span>
-                          <p class="text-2xs text-on-surface-variant leading-none mt-0.5">{m.e1_tickets_staff_anonymity_desc()}</p>
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-2.5 p-1">
-                        <ToggleSwitch checked={ticketType.staffServerRelay} onToggle={(v) => { ticketType.staffServerRelay = v; }} size="sm" />
-                        <div>
-                          <span class="text-xs font-semibold text-on-surface">{m.e1_tickets_thread_on_staff_server()}</span>
-                          <p class="text-2xs text-on-surface-variant leading-none mt-0.5">{m.e1_tickets_thread_on_staff_server_desc()}</p>
-                        </div>
-                      </div>
-                    </div>
-                  {/if}
-
-                  <!-- Ticket interne sur le serveur staff (mode CHANNEL uniquement) -->
-                  {#if staffServerInfo.staffGuildId && (ticketType.mode === 'CHANNEL' || (ticketType.mode === '' && ticketMode === 'CHANNEL'))}
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                      <div class="flex items-center gap-2.5 p-1">
-                        <ToggleSwitch checked={ticketType.staffServerChannel} onToggle={(v) => { ticketType.staffServerChannel = v; }} size="sm" />
-                        <div>
-                          <span class="text-xs font-semibold text-on-surface">{m.e1_tickets_channel_on_staff_server()}</span>
-                          <p class="text-2xs text-on-surface-variant leading-none mt-0.5">{m.e1_tickets_channel_on_staff_server_desc({ name: staffServerInfo.staffGuildName ?? "" })}</p>
-                        </div>
-                      </div>
-                      {#if ticketType.staffServerChannel}
-                        <label class="block">
-                          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.e1_tickets_staff_server_category()}</span>
-                          <SearchableSelect bind:value={ticketType.staffServerCategoryId} options={staffServerInfo.categories.map((c) => ({ id: c.id, name: c.name }))} placeholder={m.e1_tickets_select_category_ph()} className="w-full" />
-                          {#if isMissingReference(ticketType.staffServerCategoryId, staffServerInfo.categories)}
-                            <p class="text-2xs text-warning mt-1.5">{m.e1_tickets_missing_ref()}</p>
-                          {/if}
-                        </label>
-                      {/if}
-                    </div>
-                  {/if}
-
-                  <!-- Modal Form Configurator -->
-                  <div class="pt-4 border-t border-outline-variant/10 mt-3">
-                    <label class="flex items-center gap-3 cursor-pointer p-1 rounded-xl transition-colors">
-                      <input type="checkbox" bind:checked={ticketType.formEnabled} class="w-4 h-4 rounded text-primary focus:ring-primary border-outline-variant/30" />
-                      <div>
-                        <span class="text-xs font-bold text-on-surface">{m.e1_tickets_enable_form()}</span>
-                        <p class="text-2xs text-on-surface-variant">{m.e1_tickets_enable_form_desc()}</p>
-                      </div>
-                    </label>
-
-                    {#if ticketType.formEnabled}
-                      <div class="space-y-4 pt-4 pl-7">
-                        <div class="flex items-center justify-between">
-                          <span class="text-xs font-bold text-on-surface-variant/80">{m.e1_tickets_custom_questions()}</span>
-                          <button
-                            onclick={() => addCustomField(index)}
-                            disabled={(ticketType.formCustomFields || []).length >= 5}
-                            class="px-2 py-1 bg-primary/10 text-primary hover:bg-primary/20 disabled:opacity-40 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
-                          >
-                            <Papicon icon="plus" size={11} /> {m.e1_tickets_add_question()}
-                          </button>
-                        </div>
-
-                        {#if !(ticketType.formCustomFields || []).length}
-                          <div class="p-4 rounded-xl border border-dashed border-outline-variant/20 bg-surface-container/10 text-center">
-                            <p class="text-xs text-on-surface-variant">{m.e1_tickets_no_question()}</p>
-                            <p class="text-2xs text-on-surface-variant/40 mt-1">{m.e1_tickets_no_question_hint()}</p>
-                          </div>
-                        {:else}
-                          <div class="space-y-3">
-                            {#each ticketType.formCustomFields as field, fieldIndex}
-                              <div class="p-3 rounded-lg border border-outline-variant/10 bg-surface-container/10 space-y-3 relative group">
-                                <div class="flex items-center justify-between">
-                                  <span class="text-2xs font-bold text-primary">{m.e1_tickets_question_number({ index: fieldIndex + 1 })}</span>
-                                  <button
-                                    onclick={() => removeCustomField(index, field.id)}
-                                    class="text-error hover:text-error p-1 rounded-lg hover:bg-error/10 transition-colors"
-                                  >
-                                    <Papicon icon="trash-2" size={13} />
-                                  </button>
-                                </div>
-
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  <label class="block">
-                                    <span class="text-2xs font-bold text-on-surface-variant mb-1 block">{m.e1_tickets_field_question()}</span>
-                                    <FormInput type="text" bind:value={field.label} placeholder={m.e1_tickets_field_question_ph()} className="w-full" />
-                                  </label>
-                                  <label class="block">
-                                    <span class="text-2xs font-bold text-on-surface-variant mb-1 block">{m.e1_tickets_field_hint()}</span>
-                                    <FormInput type="text" bind:value={field.placeholder} placeholder={m.e1_tickets_field_hint_ph()} className="w-full" />
-                                  </label>
-                                </div>
-
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  <label class="block">
-                                    <span class="text-2xs font-bold text-on-surface-variant mb-1 block">{m.e1_tickets_answer_type()}</span>
-                                    <FormSelect bind:value={field.style} className="w-full">
-                                      <option value="SHORT">{m.e1_tickets_answer_short()}</option>
-                                      <option value="PARAGRAPH">{m.e1_tickets_answer_paragraph()}</option>
-                                      <option value="SELECT">{m.e1_tickets_answer_select()}</option>
-                                      <option value="RADIO">{m.e1_tickets_answer_radio()}</option>
-                                      <option value="FILE">{m.e1_tickets_answer_file()}</option>
-                                    </FormSelect>
-                                  </label>
-                                  <label class="flex items-center gap-2 cursor-pointer pt-5">
-                                    <input type="checkbox" bind:checked={field.required} class="w-3.5 h-3.5 rounded text-primary focus:ring-primary border-outline-variant/30" />
-                                    <span class="text-2xs font-bold text-on-surface">{m.e1_tickets_field_required()}</span>
-                                  </label>
-                                </div>
-
-                                {#if field.style === 'SELECT' || field.style === 'RADIO'}
-                                  <div class="pt-1">
-                                    <label class="block">
-                                      <span class="text-2xs font-bold text-on-surface-variant mb-1 block">{m.e1_tickets_field_choices()}</span>
-                                      <FormInput
-                                        type="text"
-                                        bind:value={field.choicesString}
-                                        placeholder={m.e1_tickets_field_choices_ph()}
-                                        className="w-full"
-                                      />
-                                    </label>
-                                    {#if field.style === 'RADIO'}
-                                      <p class="text-2xs text-on-surface-variant/40 mt-1">{m.e1_tickets_field_choices_radio_hint()}</p>
-                                    {/if}
-                                  </div>
-                                {/if}
-
-                                {#if field.style === 'SELECT' || field.style === 'RADIO' || field.style === 'FILE'}
-                                  <p class="text-2xs text-primary/70 leading-snug">{m.e1_tickets_field_interactive_hint()}</p>
-                                {/if}
-                              </div>
-                            {/each}
-                          </div>
-                        {/if}
-                      </div>
-                    {/if}
-                  </div>
-
+                  </ListRow>
+                  <ListRow stacked label={m.tn_text()} description={m.tn_text_hint()}>
+                    <FormTextarea id="tkc-notice-text" ariaLabel={m.tn_text()} bind:value={ticketRecordingNoticeText} placeholder={m.tn_text_ph()} className="w-full h-28" />
+                  </ListRow>
+                {/if}
+              </ListGroup>
+              {#if ticketRecordingNoticeEnabled}
+                <!-- Aperçu : ce que voit le membre, lui seul, avant la création. -->
+                <div class="xl:sticky xl:top-20 xl:self-start" aria-label={m.tn_preview()}>
+                  <span class={labelClass}>{m.tk_preview()}</span>
+                  <TicketRecordingNoticePreview
+                    text={ticketRecordingNoticeText.trim() || m.tn_default_text()}
+                    seconds={Math.min(30, Math.max(5, Number(ticketRecordingNoticeSeconds) || 10))}
+                  />
                 </div>
               {/if}
             </div>
-          {/each}
-        </div>
-      </div>
-    {/if}
-  </div>
+          {:else if activeSection === 'satisfaction'}
+            {@render head(m.e1_tickets_sec_satisfaction_title(), m.e1_tickets_sec_satisfaction_desc(), ticketSatisfactionCommentEnabled || ticketSatisfactionLogChannelId ? m.e1_tickets_active_badge() : '')}
+            <ListGroup title={m.tkc2_group_survey_comment()} footer={ticketSatisfactionCommentEnabled ? m.e1_tickets_sat_comment_hint() : ''}>
+              <ListRow label={m.e1_tickets_sat_comment_enable()} description={m.e1_tickets_sat_comment_enable_desc()}>
+                <ToggleSwitch checked={ticketSatisfactionCommentEnabled} onToggle={(v) => (ticketSatisfactionCommentEnabled = v)} ariaLabel={m.e1_tickets_sat_comment_enable()} />
+              </ListRow>
+              {#if ticketSatisfactionCommentEnabled}
+                <ListRow stacked label={m.e1_tickets_sat_comment_question_label()}>
+                  <FormInput id="tkc-sat-question" ariaLabel={m.e1_tickets_sat_comment_question_label()} type="text" bind:value={ticketSatisfactionCommentQuestion} placeholder={m.e1_tickets_sat_comment_question_ph()} className="w-full" />
+                </ListRow>
+                <ListRow label={m.e1_tickets_sat_comment_timeout_label()}>
+                  <div class="flex items-center gap-2">
+                    <input id="tkc-sat-timeout" aria-label={m.e1_tickets_sat_comment_timeout_label()} type="number" bind:value={ticketSatisfactionCommentTimeout} min={30} max={900} step={10} class="input w-24" />
+                    <span class="text-xs text-on-surface-variant">{m.tkc2_unit_s()}</span>
+                  </div>
+                </ListRow>
+              {/if}
+            </ListGroup>
+            <ListGroup title={m.tkc2_group_survey_log()}>
+              <ListRow stacked label={m.e1_tickets_sat_log_label()} description={m.e1_tickets_sat_log_desc()}>
+                <SearchableSelect bind:value={ticketSatisfactionLogChannelId} options={channelOptions} placeholder={m.e1_tickets_select_ph()} className="w-full" />
+                {@render missing(ticketSatisfactionLogChannelId, discordChannels)}
+              </ListRow>
+              {#if ticketSatisfactionLogChannelId}
+                <ListRow label={m.e1_tickets_sat_log_anonymous()} description={m.e1_tickets_sat_log_anonymous_desc()}>
+                  <ToggleSwitch checked={ticketSatisfactionLogAnonymous} onToggle={(v) => (ticketSatisfactionLogAnonymous = v)} ariaLabel={m.e1_tickets_sat_log_anonymous()} />
+                </ListRow>
+              {/if}
+            </ListGroup>
+          {:else if activeSection === 'archive'}
+            {@render head(m.e1_tickets_cfg_archive_title(), m.e1_tickets_cfg_archive_desc(), ticketArchiveCategoryId || ticketHistoryPanelEnabled ? m.e1_tickets_active_badge() : '')}
+            <ListGroup title={m.tkc2_group_archive()}>
+              <ListRow stacked label={m.e1_tickets_cfg_archive_category()} description={m.e1_tickets_cfg_archive_category_hint()}>
+                <SearchableSelect bind:value={ticketArchiveCategoryId} options={categoryOptions} placeholder={m.e1_tickets_select_ph()} className="w-full" />
+                {@render missing(ticketArchiveCategoryId, discordCategories)}
+              </ListRow>
+              <ListRow label={m.e1_tickets_cfg_archive_keep_view()} description={m.e1_tickets_cfg_archive_keep_view_desc()}>
+                <ToggleSwitch checked={ticketArchiveKeepOpenerView} onToggle={(v) => (ticketArchiveKeepOpenerView = v)} ariaLabel={m.e1_tickets_cfg_archive_keep_view()} />
+              </ListRow>
+            </ListGroup>
+            <ListGroup title={m.e1_tickets_cfg_history_title()} footer={m.e1_tickets_cfg_history_desc()}>
+              <ListRow label={m.e1_tickets_cfg_history_panel()} description={m.e1_tickets_cfg_history_panel_desc()}>
+                <ToggleSwitch checked={ticketHistoryPanelEnabled} onToggle={(v) => (ticketHistoryPanelEnabled = v)} ariaLabel={m.e1_tickets_cfg_history_panel()} />
+              </ListRow>
+              {#if ticketHistoryPanelEnabled}
+                <ListRow label={m.e1_tickets_cfg_self_reopen()} description={m.e1_tickets_cfg_self_reopen_desc()}>
+                  <ToggleSwitch checked={ticketSelfReopenEnabled} onToggle={(v) => (ticketSelfReopenEnabled = v)} ariaLabel={m.e1_tickets_cfg_self_reopen()} />
+                </ListRow>
+                <ListRow label={m.e1_tickets_cfg_self_delete()} description={m.e1_tickets_cfg_self_delete_desc()}>
+                  <ToggleSwitch checked={ticketSelfDeleteEnabled} onToggle={(v) => (ticketSelfDeleteEnabled = v)} ariaLabel={m.e1_tickets_cfg_self_delete()} />
+                </ListRow>
+              {/if}
+            </ListGroup>
+          {:else if activeSection === 'external'}
+            {@render head(m.tkc2_external_title(), m.tkc2_external_desc(), ticketWebFormEnabled || ticketInboundEmailEnabled ? m.e1_tickets_active_badge() : '')}
+            <ListGroup title={m.tkc2_group_web()}>
+              <ListRow label={m.tkc2_web_enable()} description={m.tkc2_web_enable_desc()}>
+                <ToggleSwitch checked={ticketWebFormEnabled} onToggle={(v) => (ticketWebFormEnabled = v)} ariaLabel={m.tkc2_web_enable()} />
+              </ListRow>
+              {#if ticketWebFormEnabled && authStore.selectedGuildId}
+                <ListRow stacked label={m.tickets_web_slug_label()} description={m.tickets_web_slug_hint()}>
+                  <input id="tkc-web-slug" aria-label={m.tickets_web_slug_label()} type="text" bind:value={ticketWebSlug} maxlength={40} class="input w-full font-mono" placeholder="mon-serveur" autocapitalize="off" spellcheck="false" />
+                </ListRow>
+                <!-- Le lien affiché est celui déjà enregistré : un lien non sauvegardé ne mènerait nulle part. -->
+                {@const webFormUrl = `${window.location.origin}/support/${savedSettingsConfig?.ticketWebSlug || authStore.selectedGuildId}`}
+                {@render copyRow(m.tkc2_web_link(), webFormUrl, m.toast_link_copied())}
+              {/if}
+            </ListGroup>
+            <ListGroup title={m.tkc2_group_email()}>
+              <ListRow label={m.tkc2_email_enable()} description={m.tkc2_email_enable_desc()}>
+                <ToggleSwitch checked={ticketInboundEmailEnabled} onToggle={(v) => (ticketInboundEmailEnabled = v)} ariaLabel={m.tkc2_email_enable()} />
+              </ListRow>
+              {#if ticketInboundEmailEnabled}
+                <ListRow stacked label={m.tkc2_email_address()}>
+                  <input id="tkc-email-address" aria-label={m.tkc2_email_address()} type="email" bind:value={ticketInboundEmailAddress} class="input w-full" placeholder="support@domaine.fr" />
+                </ListRow>
+                <ListRow stacked label={m.tkc2_email_secret()}>
+                  <input id="tkc-email-secret" aria-label={m.tkc2_email_secret()} type="text" bind:value={ticketInboundEmailSecret} class="input w-full font-mono" placeholder="secret_..." />
+                </ListRow>
+                {#if authStore.selectedGuildId}
+                  {@const hookUrl = `${API_BASE_URL}/api/public/tickets/${authStore.selectedGuildId}/inbound-email`}
+                  {@render copyRow(m.tkc2_email_webhook(), hookUrl, m.toast_webhook_url_copied())}
+                {/if}
+              {/if}
+            </ListGroup>
+          {:else if activeSection === 'types'}
+            <header class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="text-lg font-semibold text-on-surface">{m.e1_tickets_sec_types_title()}</h3>
+                <p class="mt-0.5 text-sm text-on-surface-variant">{m.e1_tickets_sec_types_desc({ count: ticketTypes.length })}</p>
+              </div>
+              <Button variant="primary" size="sm" icon="plus" onclick={addTicketType}>{m.e1_tickets_add_type()}</Button>
+            </header>
 
+            <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {#each ticketTypes as ticketType, index (ticketType.id)}
+                <li class="tkc-type">
+                  <button type="button" class="tkc-type__main" onclick={() => openTypeEditor(index)} aria-label={m.e1_tickets_type_edit()}>
+                    <EmojiText value={ticketType.emoji || '📩'} size="1.75rem" class="text-3xl leading-none" />
+                    <span class="min-w-0">
+                      <span class="block truncate text-sm font-semibold text-on-surface">{ticketType.label || `Type #${index + 1}`}</span>
+                      <span class="mt-1.5 flex flex-wrap items-center gap-1">
+                        <span class="tkc-pill {ticketType.mode === 'CHANNEL' ? 'tkc-pill--blue' : ticketType.mode === 'DM' ? 'tkc-pill--violet' : ticketType.mode === 'THREAD' ? 'tkc-pill--amber' : ''}">
+                          {ticketType.mode === 'CHANNEL' ? m.e1_tickets_badge_channel() : ticketType.mode === 'DM' ? m.e1_tickets_badge_dm() : ticketType.mode === 'THREAD' ? m.e1_tickets_badge_thread() : m.e1_tickets_badge_global_mode()}
+                        </span>
+                        <span class="tkc-pill {ticketType.staffRoleIds.length ? 'tkc-pill--green' : ''}">
+                          {#if ticketType.staffRoleIds.length}
+                            {m.tkc2_type_staff_count({ count: ticketType.staffRoleIds.length })}
+                          {:else}
+                            {m.e1_tickets_badge_inherited_staff()}
+                          {/if}
+                        </span>
+                        <span class="tkc-pill {ticketType.formEnabled ? 'tkc-pill--blue' : ''}">
+                          {ticketType.formEnabled ? m.e1_tickets_badge_form_with_questions({ count: (ticketType.formCustomFields || []).length }) : m.e1_tickets_badge_direct_creation()}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                  <div class="tkc-type__actions">
+                    <Button variant="ghost" size="sm" icon="arrow-up" disabled={index === 0} aria-label={m.e1_tickets_move_up()} onclick={() => moveTicketType(index, 'UP')} />
+                    <Button variant="ghost" size="sm" icon="arrow-down" disabled={index === ticketTypes.length - 1} aria-label={m.e1_tickets_move_down()} onclick={() => moveTicketType(index, 'DOWN')} />
+                    <Button variant="ghost" size="sm" icon="copy" aria-label={m.tkc2_type_duplicate()} onclick={() => duplicateTicketType(index)} />
+                    <Button variant="ghost" size="sm" icon="trash-2" aria-label={m.e1_tickets_type_delete()} onclick={() => removeTicketType(index)} />
+                    <Button size="sm" onclick={() => openTypeEditor(index)}>{m.e1_tickets_type_edit()}</Button>
+                  </div>
+                </li>
+              {/each}
+              <li>
+                <button type="button" class="tkc-type tkc-type--add" onclick={addTicketType}>
+                  <Papicon icon="plus" size={18} />
+                  <span class="text-sm font-semibold">{m.e1_tickets_add_type()}</span>
+                </button>
+              </li>
+            </ul>
+          {/if}
+        </div>
+      {/key}
+    </div>
+  </div>
 </div>
-{/await}
+
+<Modal
+  bind:open={typeModalOpen}
+  onClose={closeTypeEditor}
+  size={$isPhone ? 'screen' : 'xl'}
+  title={editingType ? editingType.label || m.tkc2_type_modal_title() : m.tkc2_type_modal_title()}
+  subtitle={m.tkc2_type_modal_desc()}
+>
+  {#if editingType && editingTypeIndex !== null}
+    <TicketTypeEditor
+      bind:type={ticketTypes[editingTypeIndex]}
+      defaults={typeDefaults}
+      {staffServerInfo}
+      sendingPanel={sendEmbedAction.state.loading}
+      onsendpanel={sendTypePanel}
+      preview={typeWelcomePreview}
+    />
+  {/if}
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <Button variant="ghost" onclick={cancelTypeEditor}>{m.common_cancel()}</Button>
+      <Button variant="primary" onclick={() => (typeModalOpen = false)}>{m.tkc2_type_done()}</Button>
+    </div>
+  {/snippet}
+</Modal>
+
+<TicketImportModal
+  bind:open={showImportModal}
+  onimported={() => {
+    void loadConfig();
+    onsaved?.();
+  }}
+/>
+
+{#snippet head(title: string, desc: string, active: string = '')}
+  <header class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h3 class="text-lg font-semibold text-on-surface">{title}</h3>
+      <p class="mt-0.5 text-sm text-on-surface-variant">{desc}</p>
+    </div>
+    {#if active}
+      <span class="tkc-pill tkc-pill--green shrink-0">{active}</span>
+    {/if}
+  </header>
+{/snippet}
+
+<!-- Une référence supprimée du serveur : le module ne marcherait plus tant qu'il pointe dessus. -->
+{#snippet missing(id: string, list: { id: string }[])}
+  {#if isMissingReference(id, list)}
+    <p class="mt-1.5 text-2xs text-warning">{m.e1_tickets_missing_ref()}</p>
+  {/if}
+{/snippet}
+
+{#snippet numberRow(label: string, id: string, value: number, set: (v: number) => void, min: number, max: number, unit: string = '')}
+  <ListRow {label}>
+    <div class="flex items-center gap-2">
+      <input {id} aria-label={label} type="number" class="input w-24" {value} {min} {max} oninput={(e) => { const n = e.currentTarget.valueAsNumber; if (!Number.isNaN(n)) set(n); }} />
+      {#if unit}<span class="text-xs text-on-surface-variant">{unit}</span>{/if}
+    </div>
+  </ListRow>
+{/snippet}
+
+{#snippet copyRow(label: string, url: string, doneMessage: string)}
+  <ListRow {label}>
+    <div class="flex min-w-0 max-w-full items-center gap-2">
+      <code class="min-w-0 max-w-[16rem] truncate rounded-lg bg-surface-container px-2.5 py-1.5 text-xs">{url}</code>
+      <Button
+        size="sm"
+        icon="copy"
+        onclick={() => {
+          void navigator.clipboard.writeText(url);
+          toast.success(doneMessage);
+        }}
+      >
+        {m.tkc2_copy()}
+      </Button>
+    </div>
+  </ListRow>
+{/snippet}
+
+<!-- Aperçu du message d'accueil d'un type, fourni à l'éditeur de type. -->
+{#snippet typeWelcomePreview(type: TicketTypeDraft)}
+  {@render welcomePreview(type)}
+{/snippet}
 
 <!-- Message d'accueil tel qu'il s'ouvrira, avec des valeurs d'exemple à la place des variables. -->
-{#snippet welcomePreview(type: (typeof ticketTypes)[number] | null)}
+{#snippet welcomePreview(type: TicketTypeDraft | null)}
   {@const fill = (value: string) =>
     value
       .replaceAll(String.fromCharCode(92) + 'n', String.fromCharCode(10))
@@ -2404,3 +1570,116 @@
     thumbnail={type?.embedThumbnail || ticketWelcomeThumbnail}
   />
 {/snippet}
+
+<style>
+  /* Cartes d'une même rangée à la même hauteur, la liste de réglages s'étire. */
+  .tkc-eq > :global(.list-group) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .tkc-eq > :global(.list-group > .list-rows) {
+    flex: 1;
+  }
+
+  .tkc-section {
+    animation: tkc-in 180ms ease;
+  }
+
+  .tkc-type {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    height: 100%;
+    padding: 1rem;
+    border: 1px solid var(--outline-variant);
+    border-radius: 1rem;
+    background: var(--surface-container-lowest);
+    transition: border-color 150ms ease;
+  }
+
+  .tkc-type:hover {
+    border-color: var(--outline);
+  }
+
+  .tkc-type__main {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .tkc-type__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.125rem;
+    margin-top: auto;
+  }
+
+  .tkc-type--add {
+    align-items: center;
+    justify-content: center;
+    flex-direction: row;
+    min-height: 7rem;
+    border-style: dashed;
+    color: var(--on-surface-variant);
+  }
+
+  .tkc-type--add:hover {
+    color: var(--on-surface);
+  }
+
+  .tkc-pill {
+    display: inline-flex;
+    max-width: 100%;
+    padding: 0 0.5rem;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: var(--surface-container-high);
+    color: var(--on-surface-variant);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tkc-pill--green {
+    background: color-mix(in srgb, var(--success-color) 14%, transparent);
+    color: var(--on-success-container-color, var(--success-color));
+  }
+
+  .tkc-pill--blue {
+    background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+    color: var(--primary-color);
+  }
+
+  .tkc-pill--violet {
+    background: color-mix(in srgb, var(--tertiary-color) 16%, transparent);
+    color: var(--tertiary-color);
+  }
+
+  .tkc-pill--amber {
+    background: color-mix(in srgb, var(--warning-color) 14%, transparent);
+    color: var(--on-warning-container-color, var(--warning-color));
+  }
+
+  @keyframes tkc-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tkc-section {
+      animation: none;
+    }
+    .tkc-type {
+      transition: none;
+    }
+  }
+</style>
