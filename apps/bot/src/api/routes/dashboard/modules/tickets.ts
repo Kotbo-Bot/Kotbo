@@ -17,8 +17,9 @@ import { type ProvisionedEntry, acquireProvisionLock, missingProvisionPermission
 import { Prisma } from '@prisma/client';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ColorResolvable, EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
+import { CONTENT_SEARCH_MIN, CONTENT_SEARCH_SCAN_LIMIT, findHits, likePattern, type TranscriptHits } from '../../../../services/features/transcriptSearch.js';
 import { ticketTypeLook } from '../../../../services/features/ticketTypeLook.js';
-import { addExternalMessage, buildConversation, type DiscordConversation } from '../../../../services/features/transcriptData.js';
+import { addExternalMessage, buildConversation, type DiscordConversation, type TranscriptDataV1 } from '../../../../services/features/transcriptData.js';
 import { clampCommentTimeout } from '../../../../services/features/ticketSatisfactionService.js';
 import { INBOX_VIEWS, computeSla, normalizeView, viewWhere, waitingOn, type SlaConfig } from '../../../../services/features/ticketHelpdesk.js';
 import { noticeSeconds } from '../../../../services/features/ticketRecordingNotice.js';
@@ -230,12 +231,33 @@ export function createTicketsRouter(client: Client) {
       const offset = Math.max(parseInt((c.req.query('offset') ?? null) || '0', 10) || 0, 0);
       const includeTotal = (c.req.query('includeTotal') ?? null) !== 'false';
 
+      // Au-delà du nom du salon : les messages des transcriptions JSON récentes. La base
+      // présélectionne, `findHits` confirme qu'un message contient bien le mot.
+      const hitsById = new Map<string, TranscriptHits>();
+      if (q.length >= CONTENT_SEARCH_MIN) {
+        const candidates = await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT t."id" FROM "transcripts" t
+           WHERE t."id" IN (
+             SELECT "id" FROM "transcripts"
+              WHERE "guildId" = ${guildId} AND "format" = 'json'
+              ORDER BY "createdAt" DESC LIMIT ${CONTENT_SEARCH_SCAN_LIMIT}
+           ) AND t."data"::text ILIKE ${likePattern(q)}`;
+        if (candidates.length > 0) {
+          const rows = await prisma.transcript.findMany({ where: { id: { in: candidates.map((r) => r.id) } }, select: { id: true, data: true } });
+          for (const row of rows) {
+            const hits = findHits(row.data as Pick<TranscriptDataV1, 'messages' | 'authors'>, q);
+            if (hits) hitsById.set(row.id, hits);
+          }
+        }
+      }
+
       const where: Record<string, unknown> = { guildId };
       if (q) {
         where.OR = [
           { channelName: { contains: q, mode: 'insensitive' } },
           { channelId: { contains: q } },
           { id: { contains: q } },
+          ...(hitsById.size > 0 ? [{ id: { in: [...hitsById.keys()] } }] : []),
         ];
       }
       if (from || to) {
@@ -265,10 +287,32 @@ export function createTicketsRouter(client: Client) {
         }),
         includeTotal ? prisma.transcript.count({ where }) : Promise.resolve(null),
       ]);
-      return send(c, { transcripts, total, limit, offset });
+      return send(c, { transcripts: transcripts.map((t) => ({ ...t, hits: hitsById.get(t.id) ?? null })), total, limit, offset });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error listing transcripts: ${(err as Error).message}`);
       return send(c, { error: 'Erreur lors de la récupération des transcriptions' }, 500);
+    }
+  });
+
+  // Lecture d'une transcription (lecteur de l'onglet), quel que soit son format.
+  router.get(`${base}/tickets/transcripts/:transcriptId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const transcriptId = c.req.param('transcriptId');
+    if (!/^[a-zA-Z0-9_-]+$/.test(transcriptId)) return send(c, { error: 'ID de transcription invalide' }, 400);
+    try {
+      const transcript = await prisma.transcript.findFirst({
+        where: { id: transcriptId, guildId },
+        select: { ...STORED_TRANSCRIPT_SELECT, id: true, channelName: true, startTime: true, endTime: true, createdAt: true },
+      });
+      if (!transcript) return send(c, { error: 'Transcription introuvable' }, 404);
+      const conversation = transcriptConversation(transcript, (transcript.endTime ?? transcript.createdAt).toISOString());
+      return send(c, {
+        transcript: { id: transcript.id, channelName: transcript.channelName, startTime: transcript.startTime, endTime: transcript.endTime, createdAt: transcript.createdAt },
+        conversation,
+      });
+    } catch (err: unknown) {
+      logger.error('TicketsAPI', `Error reading transcript ${transcriptId}: ${(err as Error).message}`);
+      return send(c, { error: 'Erreur lors de la lecture de la transcription' }, 500);
     }
   });
 
@@ -509,7 +553,7 @@ export function createTicketsRouter(client: Client) {
                         id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `ticket-type-${index + 1}`,
                         label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : `Ticket ${index + 1}`,
                         description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : null,
-                        emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 16) : null,
+                        emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 64) : null,
                         categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim() : null,
                         staffRoleId: typeof item.staffRoleId === 'string' && item.staffRoleId.trim() ? item.staffRoleId.trim() : null,
                         staffRoleIds: roleIdList(item.staffRoleIds),
