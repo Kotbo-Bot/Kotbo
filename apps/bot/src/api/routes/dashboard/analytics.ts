@@ -480,7 +480,7 @@ export function createAnalyticsRouter(client: Client) {
     try {
       const { getServerTagAnalytics } = await import('../../../services/analytics/serverTagAnalyticsService.js');
       const includeBots = q.get('includeBots') === '1';
-      return send(c, await cache.wrap(`guild:${guildId}:analytics:server-tags:${includeBots ? 'b' : ''}`, 120, () =>
+      return send(c, await cache.swr(`guild:${guildId}:analytics:server-tags:${includeBots ? 'b' : ''}`, 120, () =>
           getServerTagAnalytics(client, guildId, { includeBots }),
         ),);
     } catch (err) {
