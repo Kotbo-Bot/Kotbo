@@ -70,6 +70,9 @@ interface LotteryBody {
   channelId?: unknown;
   endsAt?: unknown;
   maxTicketsPerMember?: unknown;
+  maxTickets?: unknown;
+  requestChannelId?: unknown;
+  wheelAnimation?: unknown;
   requiredRoleIds?: unknown;
   offers?: unknown;
   prizes?: unknown;
@@ -115,6 +118,9 @@ async function readDraftInput(
     channelId: string | null;
     endsAt: Date;
     maxTicketsPerMember: number;
+    maxTickets: number | null;
+    requestChannelId: string | null;
+    wheelAnimation: boolean;
     requiredRoleIds: string[];
     offers: unknown;
     prizes: unknown;
@@ -125,6 +131,7 @@ async function readDraftInput(
     description: body.description ?? current?.description,
     endsAt: body.endsAt ?? current?.endsAt,
     maxTicketsPerMember: body.maxTicketsPerMember ?? current?.maxTicketsPerMember,
+    maxTickets: body.maxTickets === undefined ? current?.maxTickets : body.maxTickets,
     requiredRoleIds: body.requiredRoleIds ?? current?.requiredRoleIds,
   }, new Date());
   if ('error' in details) return { response: refuseInput(c, details.error) };
@@ -134,8 +141,9 @@ async function readDraftInput(
   const prizes = validateLotteryPrizes(body.prizes ?? current?.prizes ?? []);
   if ('error' in prizes) return { response: refuseInput(c, prizes.error) };
 
-  const channelId = body.channelId === undefined ? current?.channelId ?? null : (typeof body.channelId === 'string' && body.channelId ? body.channelId : null);
-  if (channelId && !(await isGuildChannel(guildId, channelId))) {
+  const channelId = readChannel(body.channelId, current?.channelId ?? null);
+  const requestChannelId = readChannel(body.requestChannelId, current?.requestChannelId ?? null);
+  if (!(await channelsExist(guildId, [channelId, requestChannelId]))) {
     return { response: refuse(c, 400, 'lot_bad_channel', 'Salon invalide.') };
   }
   if ((await unknownItemIds(guildId, offers.offers, prizes.prizes)).length > 0) {
@@ -145,7 +153,27 @@ async function readDraftInput(
     return { response: refuse(c, 400, 'lot_bad_role', 'Le bot ne peut pas donner un des rôles choisis.') };
   }
 
-  return { input: { ...details.details, channelId, offers: offers.offers, prizes: prizes.prizes } };
+  const wheelAnimation = readFlag(body.wheelAnimation, current?.wheelAnimation ?? true);
+  return { input: { ...details.details, channelId, requestChannelId, wheelAnimation, offers: offers.offers, prizes: prizes.prizes } };
+}
+
+/** Case du formulaire : absente ou illisible = inchangée. */
+function readFlag(value: unknown, current: boolean): boolean {
+  return typeof value === 'boolean' ? value : current;
+}
+
+/** Salon reçu du formulaire : absent = inchangé, vide = aucun. */
+function readChannel(value: unknown, current: string | null): string | null {
+  if (value === undefined) return current;
+  return typeof value === 'string' && value ? value : null;
+}
+
+/** Les salons choisis existent sur le serveur ; aucun salon choisi passe. */
+async function channelsExist(guildId: string, channelIds: Array<string | null>): Promise<boolean> {
+  for (const channelId of channelIds) {
+    if (channelId && !(await isGuildChannel(guildId, channelId))) return false;
+  }
+  return true;
 }
 
 /** Gagnants et demandeurs avec leur nom, depuis le cache du serveur complété d'une seule requête. */
@@ -299,6 +327,9 @@ export function createLotteriesRouter(client: Client) {
           channelId: input.channelId,
           endsAt: input.endsAt,
           maxTicketsPerMember: input.maxTicketsPerMember,
+          maxTickets: input.maxTickets,
+          requestChannelId: input.requestChannelId,
+          wheelAnimation: input.wheelAnimation,
           requiredRoleIds: input.requiredRoleIds,
           offers: input.offers as unknown as Prisma.InputJsonValue,
           prizes: input.prizes as unknown as Prisma.InputJsonValue,
@@ -333,14 +364,17 @@ export function createLotteriesRouter(client: Client) {
             channelId: input.channelId,
             endsAt: input.endsAt,
             maxTicketsPerMember: input.maxTicketsPerMember,
+            maxTickets: input.maxTickets,
+            requestChannelId: input.requestChannelId,
+            wheelAnimation: input.wheelAnimation,
             requiredRoleIds: input.requiredRoleIds,
             offers: input.offers as unknown as Prisma.InputJsonValue,
             prizes: input.prizes as unknown as Prisma.InputJsonValue,
           },
         });
       } else if (current.status === 'OPEN') {
-        // Des membres ont payé en lisant les offres et les lots : seuls le texte et
-        // l'échéance bougent encore. Le reste du corps est ignoré.
+        // Des membres ont payé en lisant les offres et les lots : seuls le texte,
+        // l'échéance, le salon des demandes et la roue (affaires du staff) bougent encore.
         const text = validateLotteryText({ title: body.title ?? current.title, description: body.description ?? current.description });
         if ('error' in text) return refuseInput(c, text.error);
         // L'échéance n'est validée que si elle change : un tirage imminent ne doit pas
@@ -351,9 +385,11 @@ export function createLotteriesRouter(client: Client) {
           if ('error' in schedule) return refuseInput(c, schedule.error);
           endsAt = schedule.endsAt;
         }
+        const requestChannelId = readChannel(body.requestChannelId, current.requestChannelId);
+        if (!(await channelsExist(guildId, [requestChannelId]))) return refuse(c, 400, 'lot_bad_channel', 'Salon invalide.');
         const updated = await prisma.lottery.updateMany({
           where: { id: current.id, status: 'OPEN' },
-          data: { ...text.text, endsAt },
+          data: { ...text.text, endsAt, requestChannelId, wheelAnimation: readFlag(body.wheelAnimation, current.wheelAnimation) },
         });
         if (updated.count === 0) return refuse(c, 409, 'lot_not_editable', 'Cette loterie ne peut plus être modifiée.');
         await refreshLotteryMessage(client, current.id);
@@ -466,9 +502,10 @@ export function createLotteriesRouter(client: Client) {
         if (result === 'not_pending') return refuse(c, 409, 'lot_request_not_pending', 'Cette demande a déjà été traitée.');
         if (result === 'closed') return refuse(c, 409, 'lot_not_open', 'Cette loterie n\'est pas ouverte.');
         if (result === 'limit') return refuse(c, 409, 'lot_request_limit', 'Ces tickets feraient dépasser la limite par membre.');
+        if (result === 'sold_out') return refuse(c, 409, 'lot_request_sold_out', 'Ces tickets feraient dépasser le plafond de la loterie.');
 
+        // Le service prévient déjà la page : la décision peut aussi venir du salon des demandes.
         await audit(c, guildId, decision === 'accept' ? 'Billet de loterie accepté' : 'Billet de loterie refusé', `« ${lottery.title} », demande ${c.req.param('requestId')}`);
-        broadcastDashboardStateChange(guildId, 'lottery_updated');
         return send(c, { ok: true });
       } catch (err) {
         logger.error('LotteryAPI', 'Error deciding lottery request:', err);

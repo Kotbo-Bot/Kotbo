@@ -3,6 +3,7 @@
     LOTTERY_DESCRIPTION_MAX,
     LOTTERY_ITEM_QUANTITY,
     LOTTERY_MAX_TICKETS_PER_MEMBER,
+    LOTTERY_MAX_TICKETS_TOTAL,
     LOTTERY_OFFERS_MAX,
     LOTTERY_OFFER_COINS,
     LOTTERY_OFFER_LABEL_MAX,
@@ -112,6 +113,10 @@
   let channelId = $state<string | null>(null);
   let endsAtLocal = $state('');
   let maxTicketsPerMember = $state(10);
+  /** Vide = sans plafond pour toute la loterie. */
+  let maxTickets = $state<number | null>(null);
+  let requestChannelId = $state<string | null>(null);
+  let wheelAnimation = $state(true);
   let requiredRoleIds = $state<string[]>([]);
   let offers = $state<OfferRow[]>([]);
   let prizes = $state<PrizeRow[]>([]);
@@ -134,6 +139,9 @@
     channelId = lottery?.channelId ?? null;
     endsAtLocal = toLocalInput(lottery?.endsAt ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString());
     maxTicketsPerMember = lottery?.maxTicketsPerMember ?? 10;
+    maxTickets = lottery?.maxTickets ?? null;
+    requestChannelId = lottery?.requestChannelId ?? null;
+    wheelAnimation = lottery?.wheelAnimation ?? true;
     requiredRoleIds = [...(lottery?.requiredRoleIds ?? [])];
     offers = (lottery?.offers ?? [{ kind: 'COINS', coins: 100, tickets: 1 }]).map(toOfferRow);
     prizes = (lottery?.prizes ?? []).map(toPrizeRow);
@@ -147,7 +155,7 @@
   const endsAtChanged = $derived(!lottery || toLocalInput(lottery.endsAt) !== endsAtLocal);
   const detailsError = $derived.by((): LotteryDetailsError | null => {
     if (!locked) {
-      const check = validateLotteryDetails({ title, description, endsAt: endsAtIso, maxTicketsPerMember, requiredRoleIds }, new Date());
+      const check = validateLotteryDetails({ title, description, endsAt: endsAtIso, maxTicketsPerMember, maxTickets, requiredRoleIds }, new Date());
       return 'error' in check ? check.error : null;
     }
     const text = validateLotteryText({ title, description });
@@ -165,6 +173,10 @@
   const dateError = $derived(fieldError(DATE_ERRORS));
   const maxError = $derived(fieldError(['BAD_MAX_TICKETS']));
   const rolesError = $derived(fieldError(['BAD_REQUIRED_ROLES']));
+  const maxTotalError = $derived(fieldError(['BAD_MAX_TOTAL']));
+  const channelOptions = $derived(channels.map((channel) => ({ id: channel.id, name: `#${channel.name}` })));
+  /** Le salon des demandes ne sert qu'aux billets libres : il n'apparaît qu'avec eux. */
+  const hasCustomOffer = $derived(offers.some((row) => row.kind === 'CUSTOM'));
   const offersError = $derived(!locked && 'error' in offersCheck ? LOTTERY_OFFER_MESSAGES[offersCheck.error]() : null);
   const prizesError = $derived(!locked && 'error' in prizesCheck ? LOTTERY_PRIZE_MESSAGES[prizesCheck.error]() : null);
   const canSubmit = $derived(!detailsError && (locked || ('offers' in offersCheck && 'prizes' in prizesCheck)) && !saving);
@@ -213,10 +225,12 @@
       const text = { title: title.trim(), description: description.trim() };
       let ok: boolean;
       if (locked && lottery) {
-        ok = await updateLottery(lottery.id, endsAtChanged ? { ...text, endsAt: endsAtIso } : text);
+        // Le salon des demandes et la roue restent modifiables : ils ne changent rien aux tickets.
+        const open = { ...text, requestChannelId, wheelAnimation };
+        ok = await updateLottery(lottery.id, endsAtChanged ? { ...open, endsAt: endsAtIso } : open);
       } else {
         if (!('offers' in offersCheck) || !('prizes' in prizesCheck)) return;
-        const payload = { ...text, endsAt: endsAtIso, channelId, maxTicketsPerMember, requiredRoleIds, offers: offersCheck.offers, prizes: prizesCheck.prizes };
+        const payload = { ...text, endsAt: endsAtIso, channelId, requestChannelId, wheelAnimation, maxTicketsPerMember, maxTickets, requiredRoleIds, offers: offersCheck.offers, prizes: prizesCheck.prizes };
         ok = lottery ? await updateLottery(lottery.id, payload) : await createLottery(payload);
       }
       if (ok) {
@@ -272,10 +286,16 @@
       {/snippet}
     </Field>
 
+    <Field id="lottery-ends" label={m.lot_field_ends_at()} hint={m.lot_ends_at_hint()} error={dateError}>
+      {#snippet children(id, describedBy)}
+        <input {id} type="datetime-local" class="input" bind:value={endsAtLocal} aria-describedby={describedBy} />
+      {/snippet}
+    </Field>
+
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Field id="lottery-ends" label={m.lot_field_ends_at()} hint={m.lot_ends_at_hint()} error={dateError}>
+      <Field id="lottery-max-total" label={m.lot_field_max_total()} hint={m.lot_max_total_hint()} error={maxTotalError}>
         {#snippet children(id, describedBy)}
-          <input {id} type="datetime-local" class="input" bind:value={endsAtLocal} aria-describedby={describedBy} />
+          <input {id} type="number" class="input" min={LOTTERY_MAX_TICKETS_TOTAL.min} max={LOTTERY_MAX_TICKETS_TOTAL.max} placeholder={m.lot_max_total_ph()} bind:value={maxTickets} disabled={locked} aria-describedby={describedBy} />
         {/snippet}
       </Field>
       <Field id="lottery-max" label={m.lot_field_max_tickets()} hint={m.lot_max_tickets_hint()} error={maxError}>
@@ -287,9 +307,25 @@
 
     <Field id="lottery-channel" label={m.lot_field_channel()} hint={m.lot_channel_hint()}>
       {#snippet children(id, describedBy)}
-        <SearchableSelect {describedBy} {id} bind:value={channelId} options={channels.map((channel) => ({ id: channel.id, name: `#${channel.name}` }))} placeholder={m.lot_channel_pick()} disabled={locked} />
+        <SearchableSelect {describedBy} {id} bind:value={channelId} options={channelOptions} placeholder={m.lot_channel_pick()} disabled={locked} />
       {/snippet}
     </Field>
+
+    {#if hasCustomOffer || requestChannelId}
+      <Field id="lottery-request-channel" label={m.lot_field_request_channel()} hint={m.lot_request_channel_hint()}>
+        {#snippet children(id, describedBy)}
+          <SearchableSelect {describedBy} {id} bind:value={requestChannelId} options={channelOptions} placeholder={m.lot_request_channel_none()} />
+        {/snippet}
+      </Field>
+    {/if}
+
+    <label class="flex items-start gap-3 cursor-pointer">
+      <input type="checkbox" bind:checked={wheelAnimation} class="mt-0.5 w-4 h-4 accent-primary cursor-pointer" />
+      <span>
+        <span class="block text-sm text-on-surface">{m.lot_field_wheel()}</span>
+        <span class="block field-hint">{m.lot_wheel_hint()}</span>
+      </span>
+    </label>
 
     <Field id="lottery-roles" label={m.lot_field_required_roles()} hint={m.lot_required_roles_hint()} error={rolesError}>
       {#snippet children(id, describedBy)}

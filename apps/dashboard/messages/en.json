@@ -21999,7 +21999,7 @@
   "lot_drawn_on": "Drawn on {date}",
   "lot_edit_title": "Edit lottery",
   "lot_editor_explainer": "Members buy tickets through the offers. At the draw, each ticket is one chance to win, and a member wins at most one prize.",
-  "lot_editor_locked": "The lottery is open: only the title, description and draw date can still be changed.",
+  "lot_editor_locked": "The lottery is open: only the title, description, draw date, requests channel and animated wheel can still be changed.",
   "lot_empty_desc": "Create a lottery, choose its offers and prizes, then post it in a channel.",
   "lot_empty_title": "No current lottery",
   "lot_ends_at_hint": "The bot draws the winners automatically at this time.",
@@ -22118,5 +22118,18 @@
   "lot_requests_heading": "{count} pending request(s)",
   "lot_requests_desc": "Custom tickets paid outside Discord: accept a request once the payment is received, its tickets then count for the draw.",
   "lot_reserved_to": "Reserved for {roles}",
-  "lot_status_panel_requests": "Pending requests"
+  "lot_status_panel_requests": "Pending requests",
+  "api_err_lot_request_sold_out": "These tickets would go over the lottery's cap. Decline the request or raise the cap.",
+  "lot_error_max_total": "The lottery cap is between 1 and {max} tickets, or left empty.",
+  "lot_field_max_total": "Max tickets in the lottery",
+  "lot_max_total_hint": "Once this number is reached, no more tickets are sold. Empty: no limit.",
+  "lot_max_total_ph": "No limit",
+  "lot_max_total_value": "{count} tickets at most",
+  "lot_pool_of_max": "{count} / {max}",
+  "lot_field_request_channel": "Requests channel",
+  "lot_request_channel_hint": "The bot posts each custom ticket request there, with buttons to accept or decline it. Only members who can manage the server can use them.",
+  "lot_request_channel_none": "None: requests only shown here",
+  "lot_requests_in": "Requests in {channel}",
+  "lot_field_wheel": "Animated wheel in the announcement",
+  "lot_wheel_hint": "The bot attaches a short GIF to the results: a wheel where each participant gets a slice sized by their tickets, stopping on the first winner."
 }

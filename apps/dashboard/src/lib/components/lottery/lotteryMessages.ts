@@ -8,6 +8,7 @@ import {
   LOTTERY_DURATION_MINUTES,
   LOTTERY_ITEM_QUANTITY,
   LOTTERY_MAX_TICKETS_PER_MEMBER,
+  LOTTERY_MAX_TICKETS_TOTAL,
   LOTTERY_OFFER_LABEL_MAX,
   LOTTERY_OFFERS_MAX,
   LOTTERY_OFFER_COINS,
@@ -37,6 +38,7 @@ export const LOTTERY_DETAILS_MESSAGES: Record<LotteryDetailsError, () => string>
   END_TOO_SOON: () => m.lot_error_end_too_soon({ min: LOTTERY_DURATION_MINUTES.min }),
   END_TOO_FAR: () => m.lot_error_end_too_far({ days: Math.floor(LOTTERY_DURATION_MINUTES.max / (24 * 60)) }),
   BAD_MAX_TICKETS: () => m.lot_error_max_tickets({ max: number(LOTTERY_MAX_TICKETS_PER_MEMBER.max) }),
+  BAD_MAX_TOTAL: () => m.lot_error_max_total({ max: number(LOTTERY_MAX_TICKETS_TOTAL.max) }),
   BAD_REQUIRED_ROLES: () => m.lot_error_required_roles({ max: LOTTERY_REQUIRED_ROLES_MAX }),
 };
 
@@ -96,4 +98,5 @@ export const LOTTERY_API_CODE_MESSAGES: Array<[string, () => string]> = [
   ['lot_not_custom', () => m.api_err_lot_not_custom()],
   ['lot_request_not_pending', () => m.api_err_lot_request_not_pending()],
   ['lot_request_limit', () => m.api_err_lot_request_limit()],
+  ['lot_request_sold_out', () => m.api_err_lot_request_sold_out()],
 ];

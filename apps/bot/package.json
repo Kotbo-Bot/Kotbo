@@ -46,6 +46,7 @@
     "dotenv": "^16.6.1",
     "fflate": "^0.8.3",
     "franc-min": "^6.2.0",
+    "gifenc": "^1.0.3",
     "hono": "^4.13.19",
     "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.3",

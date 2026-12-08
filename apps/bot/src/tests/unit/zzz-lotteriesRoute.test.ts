@@ -109,6 +109,45 @@ describe('routes des loteries', () => {
     expect(data.offers).toEqual(offers);
   });
 
+  test('garde le plafond de la loterie et le salon des demandes', async () => {
+    const { status } = await dashboardCall(router, 'POST', URL, draftBody({ maxTickets: 200, requestChannelId: CHANNEL }));
+    expect(status).toBe(201);
+    const data = mockDb.lottery.create.mock.calls[0][0].data;
+    expect(data.maxTickets).toBe(200);
+    expect(data.requestChannelId).toBe(CHANNEL);
+  });
+
+  test('roue animee par defaut, retiree sur demande', async () => {
+    await dashboardCall(router, 'POST', URL, draftBody());
+    await dashboardCall(router, 'POST', URL, draftBody({ wheelAnimation: false }));
+    expect(mockDb.lottery.create.mock.calls[0][0].data.wheelAnimation).toBe(true);
+    expect(mockDb.lottery.create.mock.calls[1][0].data.wheelAnimation).toBe(false);
+  });
+
+  test('une loterie ouverte coupe encore la roue', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T', description: '', endsAt: new Date(inOneDay()), requestChannelId: null, wheelAnimation: true };
+    const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { wheelAnimation: false });
+    expect(status).toBe(200);
+    const { data } = mockDb.lottery.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(data.wheelAnimation).toBe(false);
+  });
+
+  test('une loterie ouverte change encore de salon des demandes', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T', description: '', endsAt: new Date(inOneDay()), requestChannelId: null };
+    const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { requestChannelId: CHANNEL });
+    expect(status).toBe(200);
+    const { data } = mockDb.lottery.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(data.requestChannelId).toBe(CHANNEL);
+  });
+
+  test('un billet accepte au-dela du plafond de la loterie est refuse avec son code', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T' };
+    service.decideLotteryRequest.mockImplementationOnce(async () => 'sold_out');
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/requests/req-1/accept`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_request_sold_out');
+  });
+
   test('refuse une offre invalide avec un code que la page traduit', async () => {
     const { status, body } = await dashboardCall(router, 'POST', URL, draftBody({ offers: [{ kind: 'COINS', coins: 0, tickets: 1 }] }));
     expect(status).toBe(400);
@@ -148,11 +187,11 @@ describe('routes des loteries', () => {
 
   test('le titre d une loterie au tirage imminent se corrige sans toucher a l echeance', async () => {
     const endsAt = new Date(Date.now() + 2 * 60 * 1000);
-    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'Ancien', description: '', endsAt, maxTicketsPerMember: 10 };
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'Ancien', description: '', endsAt, maxTicketsPerMember: 10, requestChannelId: null, wheelAnimation: true };
     const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { title: 'Corrige' });
     expect(status).toBe(200);
     const { data } = mockDb.lottery.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
-    expect(data).toEqual({ title: 'Corrige', description: '', endsAt });
+    expect(data).toEqual({ title: 'Corrige', description: '', endsAt, requestChannelId: null, wheelAnimation: true });
   });
 
   test('une loterie tiree ne se modifie plus', async () => {

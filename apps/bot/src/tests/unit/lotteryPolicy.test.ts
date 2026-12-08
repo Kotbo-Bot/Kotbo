@@ -3,6 +3,7 @@ import { getModuleDefinition } from '@kotbo/contracts';
 import {
   LOTTERY_DURATION_MINUTES,
   LOTTERY_MAX_TICKETS_PER_MEMBER,
+  LOTTERY_MAX_TICKETS_TOTAL,
   LOTTERY_OFFERS_MAX,
   LOTTERY_OFFER_COINS,
   LOTTERY_OFFER_LABEL_MAX,
@@ -160,8 +161,17 @@ describe('validateLotteryDetails', () => {
 
   test('accepte des details complets et nettoie le texte', () => {
     expect(validateLotteryDetails({ ...valid, title: '  Loterie de Noel ' }, now)).toEqual({
-      details: { title: 'Loterie de Noel', description: 'Bonne chance', endsAt: new Date(valid.endsAt), maxTicketsPerMember: 10, requiredRoleIds: [] },
+      details: { title: 'Loterie de Noel', description: 'Bonne chance', endsAt: new Date(valid.endsAt), maxTicketsPerMember: 10, maxTickets: null, requiredRoleIds: [] },
     });
+  });
+
+  test('un plafond de loterie vide veut dire sans limite, sinon il reste dans ses bornes', () => {
+    const capped = validateLotteryDetails({ ...valid, maxTickets: 500 }, now);
+    expect('details' in capped && capped.details.maxTickets).toBe(500);
+    const empty = validateLotteryDetails({ ...valid, maxTickets: '' }, now);
+    expect('details' in empty && empty.details.maxTickets).toBeNull();
+    expect(validateLotteryDetails({ ...valid, maxTickets: 0 }, now)).toEqual({ error: 'BAD_MAX_TOTAL' });
+    expect(validateLotteryDetails({ ...valid, maxTickets: LOTTERY_MAX_TICKETS_TOTAL.max + 1 }, now)).toEqual({ error: 'BAD_MAX_TOTAL' });
   });
 
   test('garde les roles requis sans doublon, et refuse une liste invalide ou trop longue', () => {
@@ -237,6 +247,12 @@ describe('lotteryPurchaseBlocker', () => {
   test('une loterie non ouverte ou echue ne vend plus', () => {
     expect(lotteryPurchaseBlocker({ ...open, status: 'DRAWN' })).toBe('CLOSED');
     expect(lotteryPurchaseBlocker({ ...open, endsAt: now })).toBe('CLOSED');
+  });
+
+  test('le plafond de la loterie se remplit pile, pas au-dela', () => {
+    expect(lotteryPurchaseBlocker({ ...open, ticketCount: 97, maxTickets: 100 })).toBeNull();
+    expect(lotteryPurchaseBlocker({ ...open, ticketCount: 98, maxTickets: 100 })).toBe('SOLD_OUT');
+    expect(lotteryPurchaseBlocker({ ...open, ticketCount: 5000, maxTickets: null })).toBeNull();
   });
 });
 
