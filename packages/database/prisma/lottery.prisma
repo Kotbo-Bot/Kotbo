@@ -35,6 +35,7 @@ model Lottery {
   /// (`CUSTOM`) que le staff remet lui-même.
   prizes Json @default("[]")
 
+  /// Tickets max par membre ; 0 = sans limite.
   maxTicketsPerMember Int @default(10)
   /// Plafond de tickets de toute la loterie ; null = sans limite.
   maxTickets          Int?

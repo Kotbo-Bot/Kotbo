@@ -29,7 +29,8 @@ export const LOTTERY_OFFER_TICKETS = { min: 1, max: 100 } as const;
 export const LOTTERY_OFFER_COINS = { min: 1, max: 1_000_000 } as const;
 export const LOTTERY_ITEM_QUANTITY = { min: 1, max: 1000 } as const;
 export const LOTTERY_PRIZE_COINS = { min: 1, max: 10_000_000 } as const;
-export const LOTTERY_MAX_TICKETS_PER_MEMBER = { min: 1, max: 10_000 } as const;
+/** Tickets max par membre ; 0 = sans limite. */
+export const LOTTERY_MAX_TICKETS_PER_MEMBER = { min: 0, max: 10_000 } as const;
 /** Tickets en jeu dans toute la loterie, facultatif : une fois atteint, plus rien ne se vend. */
 export const LOTTERY_MAX_TICKETS_TOTAL = { min: 1, max: 1_000_000 } as const;
 /** Durée entre maintenant et le tirage : assez pour que les membres voient passer l'annonce. */
@@ -391,8 +392,13 @@ export function lotteryPurchaseBlocker(input: {
 }): LotteryPurchaseBlocker | null {
   if (input.status !== 'OPEN' || input.endsAt.getTime() <= input.now.getTime()) return 'CLOSED';
   if (input.maxTickets != null && (input.ticketCount ?? 0) + input.tickets > input.maxTickets) return 'SOLD_OUT';
-  if (input.held + input.tickets > input.maxTicketsPerMember) return 'LIMIT_REACHED';
+  if (lotteryMemberLimitReached(input.held, input.tickets, input.maxTicketsPerMember)) return 'LIMIT_REACHED';
   return null;
+}
+
+/** `tickets` de plus feraient dépasser la limite par membre ; une limite à 0 n'en pose aucune. */
+export function lotteryMemberLimitReached(held: number, tickets: number, maxTicketsPerMember: number): boolean {
+  return maxTicketsPerMember > 0 && held + tickets > maxTicketsPerMember;
 }
 
 /**

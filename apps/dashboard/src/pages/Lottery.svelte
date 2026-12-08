@@ -368,7 +368,7 @@
             {:else}{m.lot_draw_on({ date: formatDateTime(lottery.endsAt) })}{/if}
           </span>
           <span class="flex items-center gap-1"><Papicon icon="Hash" size={13} /> {channelName(lottery.channelId)}</span>
-          <span class="flex items-center gap-1"><Papicon icon="User" size={13} /> {m.lot_limit_value({ count: formatNumber(lottery.maxTicketsPerMember) })}</span>
+          <span class="flex items-center gap-1"><Papicon icon="User" size={13} /> {lottery.maxTicketsPerMember > 0 ? m.lot_limit_value({ count: formatNumber(lottery.maxTicketsPerMember) }) : m.lot_limit_unlimited()}</span>
           {#if maxTotal(lottery) !== null}
             <span class="flex items-center gap-1"><Papicon icon="Ticket" size={13} /> {m.lot_max_total_value({ count: formatNumber(lottery.maxTickets ?? 0) })}</span>
           {/if}

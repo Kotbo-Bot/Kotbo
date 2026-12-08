@@ -13,6 +13,7 @@ import {
   LOTTERY_REQUIRED_ROLES_MAX,
   LOTTERY_TITLE_MAX,
   drawLotteryWinners,
+  lotteryMemberLimitReached,
   lotteryPublishBlocker,
   lotteryPurchaseBlocker,
   lotteryRoleAllowed,
@@ -269,8 +270,13 @@ describe('validateLotteryDetails', () => {
     expect(validateLotteryDetails({ ...valid, endsAt: inMinutes(LOTTERY_DURATION_MINUTES.max + 1) }, now)).toEqual({ error: 'END_TOO_FAR' });
   });
 
+  test('une limite par membre a 0 veut dire sans limite', () => {
+    const check = validateLotteryDetails({ ...valid, maxTicketsPerMember: 0 }, now);
+    expect('details' in check && check.details.maxTicketsPerMember).toBe(0);
+  });
+
   test('refuse un plafond de tickets hors bornes', () => {
-    expect(validateLotteryDetails({ ...valid, maxTicketsPerMember: 0 }, now)).toEqual({ error: 'BAD_MAX_TICKETS' });
+    expect(validateLotteryDetails({ ...valid, maxTicketsPerMember: -1 }, now)).toEqual({ error: 'BAD_MAX_TICKETS' });
     expect(validateLotteryDetails({ ...valid, maxTicketsPerMember: LOTTERY_MAX_TICKETS_PER_MEMBER.max + 1 }, now)).toEqual({ error: 'BAD_MAX_TICKETS' });
   });
 });
@@ -317,6 +323,16 @@ describe('lotteryPurchaseBlocker', () => {
   test('le plafond est atteint pile, pas depasse', () => {
     expect(lotteryPurchaseBlocker({ ...open, held: 7 })).toBeNull();
     expect(lotteryPurchaseBlocker({ ...open, held: 8 })).toBe('LIMIT_REACHED');
+  });
+
+  test('sans limite par membre, un membre achete autant qu il veut', () => {
+    expect(lotteryPurchaseBlocker({ ...open, held: 5000, tickets: 100, maxTicketsPerMember: 0 })).toBeNull();
+  });
+
+  test('lotteryMemberLimitReached : 0 ne bloque jamais, sinon le plafond se remplit pile', () => {
+    expect(lotteryMemberLimitReached(9999, 100, 0)).toBe(false);
+    expect(lotteryMemberLimitReached(7, 3, 10)).toBe(false);
+    expect(lotteryMemberLimitReached(8, 3, 10)).toBe(true);
   });
 
   test('une loterie non ouverte ou echue ne vend plus', () => {
