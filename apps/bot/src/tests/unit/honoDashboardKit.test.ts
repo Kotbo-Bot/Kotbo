@@ -33,7 +33,7 @@ for (const ext of ['ts', 'js']) {
 }
 
 const { send, readBody, fail, guildRoute } = await import('../../api/hono/dashboard/kit.js');
-const { HttpError } = await import('../../api/shared.js');
+const { HttpError, setDashboardStateBroadcaster } = await import('../../api/shared.js');
 
 const app = new Hono();
 app.get('/data', (c) => send(c, { a: 1 }));
@@ -49,9 +49,21 @@ const client = {} as Client;
 app.get('/api/dashboard/guilds/:guildId/x', ...guildRoute(client), (c) => send(c, { level: c.var.effectiveAccess.level }));
 app.post('/api/dashboard/guilds/:guildId/x', ...guildRoute(client), (c) => send(c, { ok: true }));
 
+app.post('/api/dashboard/guilds/:guildId/tasks', ...guildRoute(client), (c) => send(c, {}, Number(c.req.query('status') ?? 200)));
+
 const cookie = { cookie: 'kotbo_session=abc' };
 
 describe('kit Hono du dashboard', () => {
+  test('seule une écriture réussie du planning est diffusée', async () => {
+    const sent: string[] = [];
+    setDashboardStateBroadcaster((guildId, reason) => sent.push(`${guildId}:${reason}`));
+    await app.request('/api/dashboard/guilds/g1/x', { method: 'POST', headers: cookie });
+    await app.request('/api/dashboard/guilds/g1/tasks?status=400', { method: 'POST', headers: cookie });
+    await app.request('/api/dashboard/guilds/g1/tasks', { method: 'POST', headers: cookie });
+    expect(sent).toEqual(['g1:planning_updated']);
+    invalidated.length = 0;
+  });
+
   test('send signe les lectures et répond 304 si le client a la même version', async () => {
     const first = await app.request('/data');
     const etag = first.headers.get('etag');
