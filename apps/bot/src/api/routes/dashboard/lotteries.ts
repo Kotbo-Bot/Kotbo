@@ -16,6 +16,7 @@ import {
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
   sameLotteryOfferTerms,
+  summarizeLotterySales,
   validateLotteryAppearance,
   validateLotteryDetails,
   validateLotteryEndsAt,
@@ -341,6 +342,29 @@ export function createLotteriesRouter(client: Client) {
     } catch (err) {
       logger.error('LotteryAPI', 'Error fetching lotteries:', err);
       return fail(c, err, 'Erreur lors de la récupération des loteries.', 'LotteryAPI');
+    }
+  });
+
+  // Statistiques de vente, en lecture seule : tirées des achats payés.
+  router.get(`${base}/:lotteryId/stats`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const lottery = await findLottery(guildId, c.req.param('lotteryId'));
+      if (!lottery) return refuse(c, 404, 'lot_not_found', 'Loterie introuvable.');
+
+      const purchases = await prisma.lotteryPurchase.findMany({
+        where: { lotteryId: lottery.id, status: 'PAID' },
+        select: { userId: true, tickets: true, offer: true, createdAt: true },
+      });
+      const stats = summarizeLotterySales(purchases.map((purchase) => ({
+        ...purchase,
+        offer: readStoredLotteryOffers([purchase.offer])[0] ?? null,
+      })));
+      const identity = await namedMembers(client, guildId, stats.topBuyers);
+      return send(c, { ...stats, topBuyers: stats.topBuyers.map((buyer) => ({ ...buyer, ...identity(buyer.userId) })) });
+    } catch (err) {
+      logger.error('LotteryAPI', 'Error fetching lottery stats:', err);
+      return fail(c, err, 'Erreur lors du calcul des statistiques de la loterie.', 'LotteryAPI');
     }
   });
 

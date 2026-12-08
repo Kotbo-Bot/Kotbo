@@ -184,7 +184,7 @@ function readOffer(item: Record<string, unknown> | null): LotteryOffer | Lottery
 }
 
 /** Ce que l'offre vend, sans l'apparence de son bouton. */
-function offerTermsKey(offer: LotteryOffer): string {
+export function lotteryOfferTermsKey(offer: LotteryOffer): string {
   const { button: _button, ...terms } = offer;
   return JSON.stringify(terms);
 }
@@ -194,7 +194,7 @@ function offerTermsKey(offer: LotteryOffer): string {
  * boutons peut différer. C'est ce qu'une loterie ouverte laisse encore modifier.
  */
 export function sameLotteryOfferTerms(a: readonly LotteryOffer[], b: readonly LotteryOffer[]): boolean {
-  return a.length === b.length && a.every((offer, index) => offerTermsKey(offer) === offerTermsKey(b[index]));
+  return a.length === b.length && a.every((offer, index) => lotteryOfferTermsKey(offer) === lotteryOfferTermsKey(b[index]));
 }
 
 /** Valide les offres reçues de l'API. L'ordre est conservé : c'est celui des boutons. */
@@ -211,7 +211,7 @@ export function validateLotteryOffers(value: unknown): { offers: LotteryOffer[] 
 
   // Comparées sans leur apparence : deux boutons de couleurs différentes qui vendent la
   // même chose restent en double.
-  if (new Set(offers.map(offerTermsKey)).size !== offers.length) return { error: 'DUPLICATE_OFFER' };
+  if (new Set(offers.map(lotteryOfferTermsKey)).size !== offers.length) return { error: 'DUPLICATE_OFFER' };
   // Une seule offre gratuite : chacune se prend une fois, deux reviendraient à en cumuler.
   if (offers.filter((offer) => offer.kind === 'FREE').length > 1) return { error: 'TOO_MANY_FREE_OFFERS' };
   return { offers };
