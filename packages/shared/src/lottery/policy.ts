@@ -24,6 +24,8 @@ export const LOTTERY_OFFER_COINS = { min: 1, max: 1_000_000 } as const;
 export const LOTTERY_ITEM_QUANTITY = { min: 1, max: 1000 } as const;
 export const LOTTERY_PRIZE_COINS = { min: 1, max: 10_000_000 } as const;
 export const LOTTERY_MAX_TICKETS_PER_MEMBER = { min: 1, max: 10_000 } as const;
+/** Tickets en jeu dans toute la loterie, facultatif : une fois atteint, plus rien ne se vend. */
+export const LOTTERY_MAX_TICKETS_TOTAL = { min: 1, max: 1_000_000 } as const;
 /** Durée entre maintenant et le tirage : assez pour que les membres voient passer l'annonce. */
 export const LOTTERY_DURATION_MINUTES = { min: 5, max: 90 * 24 * 60 } as const;
 /** Reprises d'un lot non remis (rôle refusé par Discord, erreur passagère) avant abandon. */
@@ -83,6 +85,7 @@ export const LOTTERY_DETAILS_ERRORS = [
   'END_TOO_SOON',
   'END_TOO_FAR',
   'BAD_MAX_TICKETS',
+  'BAD_MAX_TOTAL',
   'BAD_REQUIRED_ROLES',
 ] as const;
 export type LotteryDetailsError = (typeof LOTTERY_DETAILS_ERRORS)[number];
@@ -90,7 +93,7 @@ export type LotteryDetailsError = (typeof LOTTERY_DETAILS_ERRORS)[number];
 export const LOTTERY_PUBLISH_BLOCKERS = ['NO_CHANNEL', 'NO_OFFER', 'NO_PRIZE', 'END_TOO_SOON'] as const;
 export type LotteryPublishBlocker = (typeof LOTTERY_PUBLISH_BLOCKERS)[number];
 
-export type LotteryPurchaseBlocker = 'CLOSED' | 'LIMIT_REACHED';
+export type LotteryPurchaseBlocker = 'CLOSED' | 'SOLD_OUT' | 'LIMIT_REACHED';
 
 /**
  * Code d'erreur renvoyé par l'API pour une erreur de validation ou un refus de publication :
@@ -105,6 +108,8 @@ export interface LotteryDetails {
   description: string;
   endsAt: Date;
   maxTicketsPerMember: number;
+  /** Plafond de tickets de toute la loterie ; `null` = sans limite. */
+  maxTickets: number | null;
   requiredRoleIds: string[];
 }
 
@@ -250,9 +255,15 @@ export function lotteryRoleAllowed(memberRoleIds: readonly string[], requiredRol
   return requiredRoleIds.length === 0 || requiredRoleIds.some((roleId) => memberRoleIds.includes(roleId));
 }
 
-/** Valide le titre, la description, l'échéance, le plafond par membre et les rôles demandés. */
+/** Plafond total de tickets : absent ou vide = sans limite ; `undefined` quand il est invalide. */
+export function readLotteryMaxTickets(value: unknown): number | null | undefined {
+  if (value === undefined || value === null || value === '') return null;
+  return isIntIn(value, LOTTERY_MAX_TICKETS_TOTAL) ? value : undefined;
+}
+
+/** Valide le titre, la description, l'échéance, les plafonds et les rôles demandés. */
 export function validateLotteryDetails(
-  input: { title: unknown; description: unknown; endsAt: unknown; maxTicketsPerMember: unknown; requiredRoleIds?: unknown },
+  input: { title: unknown; description: unknown; endsAt: unknown; maxTicketsPerMember: unknown; maxTickets?: unknown; requiredRoleIds?: unknown },
   now: Date,
 ): { details: LotteryDetails } | { error: LotteryDetailsError } {
   const text = validateLotteryText(input);
@@ -260,10 +271,12 @@ export function validateLotteryDetails(
   const schedule = validateLotteryEndsAt(input.endsAt, now);
   if ('error' in schedule) return schedule;
   if (!isIntIn(input.maxTicketsPerMember, LOTTERY_MAX_TICKETS_PER_MEMBER)) return { error: 'BAD_MAX_TICKETS' };
+  const maxTickets = readLotteryMaxTickets(input.maxTickets);
+  if (maxTickets === undefined) return { error: 'BAD_MAX_TOTAL' };
   const requiredRoleIds = readLotteryRequiredRoles(input.requiredRoleIds);
   if (!requiredRoleIds) return { error: 'BAD_REQUIRED_ROLES' };
 
-  return { details: { ...text.text, endsAt: schedule.endsAt, maxTicketsPerMember: input.maxTicketsPerMember, requiredRoleIds } };
+  return { details: { ...text.text, endsAt: schedule.endsAt, maxTicketsPerMember: input.maxTicketsPerMember, maxTickets, requiredRoleIds } };
 }
 
 /** Ce qui empêche de publier un brouillon, dans l'ordre du formulaire ; `null` s'il est prêt. */
@@ -289,8 +302,12 @@ export function lotteryPurchaseBlocker(input: {
   held: number;
   tickets: number;
   maxTicketsPerMember: number;
+  /** Tickets déjà en jeu dans la loterie, sans ceux de cet achat. */
+  ticketCount?: number;
+  maxTickets?: number | null;
 }): LotteryPurchaseBlocker | null {
   if (input.status !== 'OPEN' || input.endsAt.getTime() <= input.now.getTime()) return 'CLOSED';
+  if (input.maxTickets != null && (input.ticketCount ?? 0) + input.tickets > input.maxTickets) return 'SOLD_OUT';
   if (input.held + input.tickets > input.maxTicketsPerMember) return 'LIMIT_REACHED';
   return null;
 }

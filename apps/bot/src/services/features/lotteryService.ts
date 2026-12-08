@@ -12,10 +12,12 @@
 import { randomInt } from 'node:crypto';
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
   MessageFlags,
+  PermissionFlagsBits,
   type ButtonInteraction,
   type Client,
 } from 'discord.js';
@@ -44,10 +46,19 @@ import { isModuleEnabled } from '../core/moduleGate.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { getOrCreateRpgProfile } from './economyService.js';
 import { addInventoryQuantity, lockRpgProfile, takeInventoryQuantity } from './rpg/rpgInventoryWrites.js';
+import { renderLotteryWheel, type WheelPerson } from './lotteryWheel.js';
 
 export const LOTTERY_PREFIX = 'lottery:';
 const BUY_ACTION = 'buy';
 const MINE_ACTION = 'mine';
+/** Boutons du salon des demandes : `lottery:accept:<loterie>:<demande>`. */
+const ACCEPT_ACTION = 'accept';
+const REJECT_ACTION = 'reject';
+/**
+ * Délai avant de remettre à jour le compteur du message après un achat : les achats
+ * rapprochés n'en déclenchent qu'une, pour ne pas buter sur les limites de Discord.
+ */
+const REFRESH_DELAY_MS = 15_000;
 
 /** Loteries échues tirées par passage du cycle. */
 const DRAW_BATCH = 10;
@@ -147,6 +158,14 @@ function prizeList(lines: string[], locale: BotLocale): string {
   });
 }
 
+/** Tickets en jeu, rapportés au plafond de la loterie s'il y en a un. */
+function poolValue(lottery: LotteryRow, locale: BotLocale): string {
+  const count = formatNumber(lottery.ticketCount, locale);
+  return lottery.maxTickets === null
+    ? m.lottery_embed_pool_value({ count }, { locale })
+    : m.lottery_embed_pool_max({ count, max: formatNumber(lottery.maxTickets, locale) }, { locale });
+}
+
 function roleMentions(roleIds: readonly string[]): string {
   return roleIds.map((roleId) => `<@&${roleId}>`).join(', ');
 }
@@ -157,6 +176,10 @@ function buyCustomId(lotteryId: string, offerIndex: number): string {
 
 function mineCustomId(lotteryId: string): string {
   return `${LOTTERY_PREFIX}${MINE_ACTION}:${lotteryId}`;
+}
+
+function decisionCustomId(action: typeof ACCEPT_ACTION | typeof REJECT_ACTION, lotteryId: string, requestId: string): string {
+  return `${LOTTERY_PREFIX}${action}:${lotteryId}:${requestId}`;
 }
 
 /** Annonce d'une loterie ouverte : lots, offres, échéance et plafond, un bouton par offre. */
@@ -172,6 +195,7 @@ function buildOpenMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale
       { name: m.lottery_embed_prizes({}, { locale }), value: prizeList(prizes.map((prize) => lotteryPrizeLabel(prize, labels, locale)), locale) },
       { name: m.lottery_embed_offers({}, { locale }), value: offers.map((offer) => offerLabel(offer, labels, locale)).join('\n') },
       { name: m.lottery_embed_draw({}, { locale }), value: `<t:${endsAt}:F> (<t:${endsAt}:R>)`, inline: true },
+      { name: m.lottery_embed_pool({}, { locale }), value: poolValue(lottery, locale), inline: true },
       {
         name: m.lottery_embed_limit({}, { locale }),
         value: m.lottery_embed_limit_value({ count: formatNumber(lottery.maxTicketsPerMember, locale) }, { locale }),
@@ -265,6 +289,21 @@ export async function refreshLotteryMessage(client: Client, lotteryId: string): 
   });
 }
 
+const scheduledRefreshes = new Map<string, NodeJS.Timeout>();
+
+/** Met à jour le message un peu plus tard ; les demandes entre-temps se fondent dans la même. */
+function scheduleLotteryRefresh(client: Client, lotteryId: string): void {
+  if (scheduledRefreshes.has(lotteryId)) return;
+  const timer = setTimeout(() => {
+    scheduledRefreshes.delete(lotteryId);
+    refreshLotteryMessage(client, lotteryId).catch((error: unknown) => {
+      logger.warn('Lottery', `Mise à jour différée de la loterie ${lotteryId} impossible:`, error);
+    });
+  }, REFRESH_DELAY_MS);
+  timer.unref?.();
+  scheduledRefreshes.set(lotteryId, timer);
+}
+
 export type PublishLotteryResult = { ok: true } | { ok: false; reason: LotteryPublishBlocker | 'NOT_DRAFT' | 'CHANNEL_UNAVAILABLE' };
 
 /**
@@ -318,7 +357,8 @@ type PurchaseRefusal =
   | 'rpg_off'
   | 'economy_off'
   | 'free_taken'
-  | 'request_pending';
+  | 'request_pending'
+  | 'sold_out';
 
 class LotteryPurchaseRefused extends Error {
   constructor(readonly reason: PurchaseRefusal) {
@@ -344,18 +384,22 @@ async function paymentRefusal(guildId: string, offer: LotteryOffer): Promise<Pur
 /**
  * Verrouille la ligne d'une loterie ouverte et non échue, en y ajoutant `tickets`. Les
  * achats d'une même loterie passent ainsi l'un après l'autre, et aucun ne se glisse après
- * le tirage, qui prend le même verrou.
+ * le tirage, qui prend le même verrou. Renvoie les tickets en jeu avant cet ajout.
  */
-async function lockOpenLottery(tx: Prisma.TransactionClient, lotteryId: string, tickets: number, now: Date): Promise<void> {
+async function lockOpenLottery(tx: Prisma.TransactionClient, lotteryId: string, tickets: number, now: Date): Promise<number> {
   const open = await tx.lottery.updateMany({
     where: { id: lotteryId, status: 'OPEN', endsAt: { gt: now } },
     data: { ticketCount: { increment: tickets } },
   });
   if (open.count === 0) throw new LotteryPurchaseRefused('closed');
+  const { ticketCount } = await tx.lottery.findUniqueOrThrow({ where: { id: lotteryId }, select: { ticketCount: true } });
+  return ticketCount - tickets;
 }
 
-/** Plafond par membre, vérifié sous le verrou de la loterie. */
-function checkLimit(lottery: LotteryRow, held: number, tickets: number, now: Date): void {
+const BLOCKER_REFUSALS = { CLOSED: 'closed', SOLD_OUT: 'sold_out', LIMIT_REACHED: 'limit' } as const;
+
+/** Plafonds de la loterie et du membre, vérifiés sous le verrou de la loterie. */
+function checkLimits(lottery: LotteryRow, held: number, tickets: number, ticketCount: number, now: Date): void {
   const blocker = lotteryPurchaseBlocker({
     status: 'OPEN',
     endsAt: lottery.endsAt,
@@ -363,8 +407,10 @@ function checkLimit(lottery: LotteryRow, held: number, tickets: number, now: Dat
     held,
     tickets,
     maxTicketsPerMember: lottery.maxTicketsPerMember,
+    ticketCount,
+    maxTickets: lottery.maxTickets,
   });
-  if (blocker) throw new LotteryPurchaseRefused(blocker === 'LIMIT_REACHED' ? 'limit' : 'closed');
+  if (blocker) throw new LotteryPurchaseRefused(BLOCKER_REFUSALS[blocker]);
 }
 
 /**
@@ -376,14 +422,14 @@ async function purchaseTickets(lottery: LotteryRow, offer: Exclude<LotteryOffer,
 
   return prisma.$transaction(async (tx) => {
     const now = new Date();
-    await lockOpenLottery(tx, lottery.id, offer.tickets, now);
+    const before = await lockOpenLottery(tx, lottery.id, offer.tickets, now);
 
     const entry = await tx.lotteryEntry.upsert({
       where: { lotteryId_userId: { lotteryId: lottery.id, userId } },
       create: { lotteryId: lottery.id, guildId: lottery.guildId, userId, tickets: 0 },
       update: {},
     });
-    checkLimit(lottery, entry.tickets, offer.tickets, now);
+    checkLimits(lottery, entry.tickets, offer.tickets, before, now);
     await tx.lotteryEntry.update({ where: { id: entry.id }, data: { tickets: { increment: offer.tickets } } });
 
     if (offer.kind === 'FREE') {
@@ -413,8 +459,7 @@ async function purchaseTickets(lottery: LotteryRow, offer: Exclude<LotteryOffer,
       },
     });
 
-    const { ticketCount } = await tx.lottery.findUniqueOrThrow({ where: { id: lottery.id }, select: { ticketCount: true } });
-    return { held: entry.tickets + offer.tickets, total: ticketCount };
+    return { held: entry.tickets + offer.tickets, total: before + offer.tickets };
   });
 }
 
@@ -422,17 +467,17 @@ async function purchaseTickets(lottery: LotteryRow, offer: Exclude<LotteryOffer,
  * Billet libre, payé hors de Discord : la demande attend le staff, rien n'est compté avant.
  * Une seule demande en attente par membre, et elle doit tenir sous le plafond.
  */
-async function requestTickets(lottery: LotteryRow, offer: Extract<LotteryOffer, { kind: 'CUSTOM' }>, userId: string): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+async function requestTickets(client: Client, lottery: LotteryRow, offer: Extract<LotteryOffer, { kind: 'CUSTOM' }>, userId: string): Promise<void> {
+  const request = await prisma.$transaction(async (tx) => {
     const now = new Date();
-    await lockOpenLottery(tx, lottery.id, 0, now);
+    const ticketCount = await lockOpenLottery(tx, lottery.id, 0, now);
 
     const pending = await tx.lotteryPurchase.count({ where: { lotteryId: lottery.id, userId, status: 'PENDING' } });
     if (pending > 0) throw new LotteryPurchaseRefused('request_pending');
     const entry = await tx.lotteryEntry.findUnique({ where: { lotteryId_userId: { lotteryId: lottery.id, userId } }, select: { tickets: true } });
-    checkLimit(lottery, entry?.tickets ?? 0, offer.tickets, now);
+    checkLimits(lottery, entry?.tickets ?? 0, offer.tickets, ticketCount, now);
 
-    await tx.lotteryPurchase.create({
+    return tx.lotteryPurchase.create({
       data: {
         lotteryId: lottery.id,
         guildId: lottery.guildId,
@@ -442,9 +487,77 @@ async function requestTickets(lottery: LotteryRow, offer: Extract<LotteryOffer, 
         offerKind: offer.kind,
         status: 'PENDING',
       },
+      select: { id: true },
     });
   });
   broadcastDashboardStateChange(lottery.guildId, 'lottery_updated');
+  // La demande est enregistrée : un salon des demandes injoignable ne doit pas faire croire au membre qu'elle a échoué.
+  await postRequestNotice(client, lottery, request.id, userId, offer).catch((error: unknown) => {
+    logger.warn('Lottery', `Avis de la demande ${request.id} impossible:`, error);
+  });
+}
+
+/** Pose la demande dans le salon des demandes, avec de quoi l'accepter ou la refuser. */
+async function postRequestNotice(
+  client: Client,
+  lottery: LotteryRow,
+  requestId: string,
+  userId: string,
+  offer: Extract<LotteryOffer, { kind: 'CUSTOM' }>,
+): Promise<void> {
+  if (!lottery.requestChannelId) return;
+  const channel = await fetchGuildChannel(client, lottery.guildId, lottery.requestChannelId);
+  if (!channel?.isTextBased() || !channel.isSendable()) return;
+
+  const locale = await resolveGuildLocale(lottery.guildId);
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(decisionCustomId(ACCEPT_ACTION, lottery.id, requestId))
+      .setLabel(m.lottery_request_button_accept({}, { locale }))
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(decisionCustomId(REJECT_ACTION, lottery.id, requestId))
+      .setLabel(m.lottery_request_button_reject({}, { locale }))
+      .setStyle(ButtonStyle.Danger),
+  );
+  const message = await channel.send({
+    content: m.lottery_request_notice({
+      user: `<@${userId}>`,
+      tickets: formatNumber(offer.tickets, locale),
+      title: lottery.title,
+      cost: offer.label,
+    }, { locale }),
+    components: [row],
+    allowedMentions: { parse: [] },
+  }).catch((error: unknown) => {
+    logger.warn('Lottery', `Demande ${requestId} non postée dans le salon des demandes:`, error);
+    return null;
+  });
+  if (message) await prisma.lotteryPurchase.update({ where: { id: requestId }, data: { noticeMessageId: message.id } });
+}
+
+/** Retire les boutons d'une demande traitée et dit qui l'a fait. */
+async function closeRequestNotice(
+  client: Client,
+  lottery: LotteryRow,
+  request: { noticeMessageId: string | null; userId: string; tickets: number; offer: Prisma.JsonValue },
+  outcome: string,
+): Promise<void> {
+  if (!lottery.requestChannelId || !request.noticeMessageId) return;
+  const channel = await fetchGuildChannel(client, lottery.guildId, lottery.requestChannelId);
+  if (!channel?.isTextBased()) return;
+  const message = await channel.messages.fetch(request.noticeMessageId).catch(() => null);
+  if (!message) return;
+
+  const locale = await resolveGuildLocale(lottery.guildId);
+  const [offer] = readStoredLotteryOffers([request.offer]);
+  const notice = m.lottery_request_notice({
+    user: `<@${request.userId}>`,
+    tickets: formatNumber(request.tickets, locale),
+    title: lottery.title,
+    cost: offer?.kind === 'CUSTOM' ? offer.label : '?',
+  }, { locale });
+  await message.edit({ content: `${notice}\n${outcome}`, components: [], allowedMentions: { parse: [] } }).catch(() => null);
 }
 
 function refusalMessage(reason: PurchaseRefusal, lottery: LotteryRow, offer: LotteryOffer, labels: Labels, locale: BotLocale): string {
@@ -468,6 +581,8 @@ function refusalMessage(reason: PurchaseRefusal, lottery: LotteryRow, offer: Lot
       return m.lottery_buy_free_taken({}, { locale });
     case 'request_pending':
       return m.lottery_request_pending({}, { locale });
+    case 'sold_out':
+      return m.lottery_buy_sold_out({}, { locale });
   }
 }
 
@@ -494,10 +609,11 @@ async function handleBuy(interaction: ButtonInteraction, lotteryId: string, offe
 
   try {
     if (offer.kind === 'CUSTOM') {
-      await requestTickets(lottery, offer, interaction.user.id);
+      await requestTickets(interaction.client, lottery, offer, interaction.user.id);
       return m.lottery_request_sent({ tickets: formatNumber(offer.tickets, locale), cost: offer.label }, { locale });
     }
     const { held, total } = await purchaseTickets(lottery, offer, interaction.user.id);
+    scheduleLotteryRefresh(interaction.client, lottery.id);
     return m.lottery_buy_success({
       held: formatNumber(held, locale),
       total: formatNumber(total, locale),
@@ -552,12 +668,16 @@ export async function handleLotteryInteraction(interaction: ButtonInteraction): 
     await reply(await handleMine(interaction, lotteryId, locale));
     return;
   }
+  if (action === ACCEPT_ACTION || action === REJECT_ACTION) {
+    if (rawIndex) await reply(await handleDecisionButton(interaction, lotteryId, rawIndex, action === ACCEPT_ACTION, locale));
+    return;
+  }
   const offerIndex = Number(rawIndex);
   if (action !== BUY_ACTION || !Number.isInteger(offerIndex)) return;
   await reply(await handleBuy(interaction, lotteryId, offerIndex, locale));
 }
 
-export type LotteryRequestDecision = 'accepted' | 'rejected' | 'not_pending' | 'closed' | 'limit';
+export type LotteryRequestDecision = 'accepted' | 'rejected' | 'not_pending' | 'closed' | 'limit' | 'sold_out';
 
 /** Prévient le membre de la décision sur son billet libre ; un MP fermé n'est pas une erreur. */
 async function notifyRequestDecision(client: Client, lottery: LotteryRow, userId: string, tickets: number, accepted: boolean): Promise<void> {
@@ -568,9 +688,37 @@ async function notifyRequestDecision(client: Client, lottery: LotteryRow, userId
   await client.users.send(userId, { content }).catch(() => null);
 }
 
+/** Compte les tickets d'un billet accepté, sous le verrou de la loterie, plafonds revérifiés. */
+async function acceptRequest(lottery: LotteryRow, request: { id: string; userId: string; tickets: number }, staffId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const open = await tx.lottery.updateMany({
+      where: { id: lottery.id, status: 'OPEN' },
+      data: { ticketCount: { increment: request.tickets } },
+    });
+    if (open.count === 0) throw new LotteryPurchaseRefused('closed');
+    const { ticketCount } = await tx.lottery.findUniqueOrThrow({ where: { id: lottery.id }, select: { ticketCount: true } });
+    if (lottery.maxTickets !== null && ticketCount > lottery.maxTickets) throw new LotteryPurchaseRefused('sold_out');
+
+    const decided = await tx.lotteryPurchase.updateMany({
+      where: { id: request.id, status: 'PENDING' },
+      data: { status: 'PAID', decidedAt: new Date(), decidedBy: staffId },
+    });
+    if (decided.count === 0) throw new LotteryPurchaseRefused('request_pending');
+
+    const entry = await tx.lotteryEntry.upsert({
+      where: { lotteryId_userId: { lotteryId: lottery.id, userId: request.userId } },
+      create: { lotteryId: lottery.id, guildId: lottery.guildId, userId: request.userId, tickets: 0 },
+      update: {},
+    });
+    if (entry.tickets + request.tickets > lottery.maxTicketsPerMember) throw new LotteryPurchaseRefused('limit');
+    await tx.lotteryEntry.update({ where: { id: entry.id }, data: { tickets: { increment: request.tickets } } });
+  });
+}
+
 /**
- * Accepte ou refuse un billet libre. Accepter compte les tickets sous le verrou de la
- * loterie, plafond revérifié ; la demande ne passe qu'une fois de l'attente à la décision.
+ * Accepte ou refuse un billet libre, depuis le dashboard ou le salon des demandes. La
+ * demande ne passe qu'une fois de l'attente à la décision ; le membre est prévenu, le
+ * message du salon des demandes perd ses boutons et le compteur de la loterie suit.
  */
 export async function decideLotteryRequest(
   client: Client,
@@ -583,45 +731,68 @@ export async function decideLotteryRequest(
   const request = await prisma.lotteryPurchase.findFirst({ where: { id: requestId, lotteryId, status: 'PENDING' } });
   if (!lottery || !request) return 'not_pending';
 
-  if (!accept) {
+  if (accept) {
+    try {
+      await acceptRequest(lottery, request, staffId);
+    } catch (error) {
+      if (!(error instanceof LotteryPurchaseRefused)) throw error;
+      if (error.reason === 'closed' || error.reason === 'limit' || error.reason === 'sold_out') return error.reason;
+      return 'not_pending';
+    }
+    scheduleLotteryRefresh(client, lottery.id);
+  } else {
     const rejected = await prisma.lotteryPurchase.updateMany({
       where: { id: request.id, status: 'PENDING' },
       data: { status: 'REJECTED', decidedAt: new Date(), decidedBy: staffId },
     });
     if (rejected.count === 0) return 'not_pending';
-    await notifyRequestDecision(client, lottery, request.userId, request.tickets, false);
-    return 'rejected';
   }
 
-  try {
-    await prisma.$transaction(async (tx) => {
-      const open = await tx.lottery.updateMany({
-        where: { id: lottery.id, status: 'OPEN' },
-        data: { ticketCount: { increment: request.tickets } },
-      });
-      if (open.count === 0) throw new LotteryPurchaseRefused('closed');
-      const decided = await tx.lotteryPurchase.updateMany({
-        where: { id: request.id, status: 'PENDING' },
-        data: { status: 'PAID', decidedAt: new Date(), decidedBy: staffId },
-      });
-      if (decided.count === 0) throw new LotteryPurchaseRefused('request_pending');
+  const locale = await resolveGuildLocale(lottery.guildId);
+  const outcome = accept
+    ? m.lottery_request_notice_accepted({ staff: `<@${staffId}>` }, { locale })
+    : m.lottery_request_notice_rejected({ staff: `<@${staffId}>` }, { locale });
+  await Promise.all([
+    notifyRequestDecision(client, lottery, request.userId, request.tickets, accept),
+    closeRequestNotice(client, lottery, request, outcome),
+  ]);
+  broadcastDashboardStateChange(lottery.guildId, 'lottery_updated');
+  return accept ? 'accepted' : 'rejected';
+}
 
-      const entry = await tx.lotteryEntry.upsert({
-        where: { lotteryId_userId: { lotteryId: lottery.id, userId: request.userId } },
-        create: { lotteryId: lottery.id, guildId: lottery.guildId, userId: request.userId, tickets: 0 },
-        update: {},
-      });
-      if (entry.tickets + request.tickets > lottery.maxTicketsPerMember) throw new LotteryPurchaseRefused('limit');
-      await tx.lotteryEntry.update({ where: { id: entry.id }, data: { tickets: { increment: request.tickets } } });
-    });
-  } catch (error) {
-    if (!(error instanceof LotteryPurchaseRefused)) throw error;
-    if (error.reason === 'closed') return 'closed';
-    if (error.reason === 'limit') return 'limit';
-    return 'not_pending';
-  }
-  await notifyRequestDecision(client, lottery, request.userId, request.tickets, true);
-  return 'accepted';
+const DECISION_REPLIES: Record<LotteryRequestDecision, (locale: BotLocale) => string> = {
+  accepted: (locale) => m.lottery_request_done_accepted({}, { locale }),
+  rejected: (locale) => m.lottery_request_done_rejected({}, { locale }),
+  not_pending: (locale) => m.lottery_request_handled({}, { locale }),
+  closed: (locale) => m.lottery_buy_closed({}, { locale }),
+  limit: (locale) => m.lottery_request_over_limit({}, { locale }),
+  sold_out: (locale) => m.lottery_buy_sold_out({}, { locale }),
+};
+
+/** Bouton du salon des demandes, réservé à qui peut gérer le serveur. */
+async function handleDecisionButton(interaction: ButtonInteraction, lotteryId: string, requestId: string, accept: boolean, locale: BotLocale): Promise<string> {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return m.lottery_request_forbidden({}, { locale });
+  const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId }, select: { guildId: true } });
+  if (!lottery || lottery.guildId !== interaction.guildId) return m.lottery_buy_gone({}, { locale });
+
+  const result = await decideLotteryRequest(interaction.client, lotteryId, requestId, accept, interaction.user.id);
+  // Déjà traitée (dashboard, tirage, annulation) : le message ne doit plus proposer de boutons.
+  if (result === 'not_pending') await interaction.message.edit({ components: [] }).catch(() => null);
+  return DECISION_REPLIES[result](locale);
+}
+
+/** Après un tirage ou une annulation : les demandes closes d'office perdent leurs boutons. */
+async function expireRequestNotices(client: Client, lotteryId: string): Promise<void> {
+  const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId } });
+  if (!lottery?.requestChannelId) return;
+  const expired = await prisma.lotteryPurchase.findMany({
+    where: { lotteryId, status: 'REJECTED', decidedBy: null, noticeMessageId: { not: null } },
+    select: { noticeMessageId: true, userId: true, tickets: true, offer: true },
+  });
+  if (expired.length === 0) return;
+  const locale = await resolveGuildLocale(lottery.guildId);
+  const outcome = m.lottery_request_notice_expired({}, { locale });
+  for (const request of expired) await closeRequestNotice(client, lottery, request, outcome);
 }
 
 /** Billets libres restés en attente quand la loterie se ferme : refusés, sans décideur. */
@@ -672,7 +843,36 @@ export async function drawLottery(client: Client, lotteryId: string, random: () 
   for (const winner of pending) await settleWinner(client, winner);
   await refreshLotteryMessage(client, lotteryId);
   await announceLotteryResults(client, lotteryId);
+  await expireRequestNotices(client, lotteryId).catch((error: unknown) => {
+    logger.warn('Lottery', `Demandes closes de la loterie ${lotteryId} non mises à jour:`, error);
+  });
   return true;
+}
+
+/** Nom et avatar d'un membre pour la roue ; parti du serveur, son compte suffit. */
+async function wheelPerson(client: Client, guildId: string, userId: string): Promise<WheelPerson> {
+  const member = await client.guilds.cache.get(guildId)?.members.fetch(userId).catch(() => null);
+  const user = member?.user ?? await client.users.fetch(userId).catch(() => null);
+  return {
+    name: member?.displayName ?? user?.displayName ?? userId,
+    avatarUrl: (member ?? user)?.displayAvatarURL({ extension: 'png', size: 64 }) ?? null,
+  };
+}
+
+/** GIF de la roue arrêtée sur le premier gagnant, ou `null` : l'annonce part alors sans lui. */
+async function wheelAttachment(client: Client, lottery: { id: string; guildId: string }, winnerId: string, locale: BotLocale): Promise<AttachmentBuilder | null> {
+  const entries = await prisma.lotteryEntry.findMany({
+    where: { lotteryId: lottery.id, tickets: { gt: 0 } },
+    select: { userId: true, tickets: true },
+  });
+  const gif = await renderLotteryWheel({
+    entries,
+    winnerId,
+    people: async (userIds) => new Map(await Promise.all(userIds.map(async (userId) => [userId, await wheelPerson(client, lottery.guildId, userId)] as const))),
+    othersLabel: (count) => m.lottery_wheel_others({ count }, { locale }),
+    random: secureRandom,
+  });
+  return gif ? new AttachmentBuilder(gif, { name: 'lottery-wheel.gif' }) : null;
 }
 
 /** Résultats en réponse au message de la loterie : les gagnants y sont mentionnés. */
@@ -689,9 +889,11 @@ async function announceLotteryResults(client: Client, lotteryId: string): Promis
   const content = winners.length > 0
     ? [m.lottery_results_announce({ title: lottery.title }, { locale }), ...winners.map((winner) => resultLine(winner, labels, locale))].join('\n')
     : m.lottery_results_none({ title: lottery.title }, { locale });
+  const wheel = lottery.wheelAnimation && winners[0] ? await wheelAttachment(client, lottery, winners[0].userId, locale) : null;
 
   await channel.send({
     content,
+    files: wheel ? [wheel] : [],
     reply: lottery.messageId ? { messageReference: lottery.messageId, failIfNotExists: false } : undefined,
     allowedMentions: { users: winners.map((winner) => winner.userId), roles: [] },
   }).catch((error: unknown) => {
@@ -877,6 +1079,9 @@ export async function cancelLottery(client: Client, lotteryId: string): Promise<
   }
 
   await refreshLotteryMessage(client, lotteryId);
+  await expireRequestNotices(client, lotteryId).catch((error: unknown) => {
+    logger.warn('Lottery', `Demandes closes de la loterie ${lotteryId} non mises à jour:`, error);
+  });
   logger.info('Lottery', `Loterie ${lotteryId} annulée : ${refunded} achats remboursés, ${failed} en échec.`);
   return { cancelled: true, refunded, failed };
 }

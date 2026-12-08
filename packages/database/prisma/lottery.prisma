@@ -16,6 +16,10 @@ model Lottery {
   /// Salon de l'annonce. Requis pour publier, pas pour un brouillon.
   channelId   String?
   messageId   String?
+  /// Salon où le bot pose les demandes de billets libres, avec boutons pour les traiter.
+  requestChannelId String?
+  /// Roue animée (GIF) jointe à l'annonce des gagnants.
+  wheelAnimation   Boolean @default(true)
 
   /// DRAFT | OPEN | DRAWN | CANCELLED
   status String @default("DRAFT")
@@ -28,6 +32,8 @@ model Lottery {
   prizes Json @default("[]")
 
   maxTicketsPerMember Int @default(10)
+  /// Plafond de tickets de toute la loterie ; null = sans limite.
+  maxTickets          Int?
   /// Rôles dont l'un est demandé pour participer ; vide = ouverte à tous.
   requiredRoleIds     String[] @default([])
   /// Tickets vendus. Incrémenté dans la transaction d'achat, conditionnée à l'état
@@ -91,6 +97,8 @@ model LotteryPurchase {
   decidedAt DateTime?
   /// Membre du staff qui a accepté ou refusé un billet libre.
   decidedBy String?
+  /// Message posé dans le salon des demandes, mis à jour une fois la demande traitée.
+  noticeMessageId String?
 
   /// Rendu au membre à l'annulation. Posé dans la transaction du remboursement.
   refundedAt DateTime?

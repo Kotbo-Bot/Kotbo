@@ -37,10 +37,16 @@ export interface Lottery {
   title: string;
   description: string;
   channelId: string | null;
+  /** Salon où le bot pose les demandes de billets libres. */
+  requestChannelId: string | null;
+  /** Roue animée (GIF) jointe à l'annonce des gagnants. */
+  wheelAnimation: boolean;
   status: LotteryStatus;
   offers: LotteryOffer[];
   prizes: LotteryPrize[];
   maxTicketsPerMember: number;
+  /** Plafond de tickets de toute la loterie ; `null` = sans limite. */
+  maxTickets: number | null;
   /** Rôles dont l'un est demandé pour participer ; vide = ouverte à tous. */
   requiredRoleIds: string[];
   ticketCount: number;
@@ -82,6 +88,9 @@ export interface LotteryPayload {
   channelId: string | null;
   endsAt: string;
   maxTicketsPerMember: number;
+  maxTickets: number | null;
+  requestChannelId: string | null;
+  wheelAnimation: boolean;
   requiredRoleIds: string[];
   offers: LotteryOffer[];
   prizes: LotteryPrize[];
@@ -95,7 +104,7 @@ export async function createLottery(payload: LotteryPayload, guildId = authStore
   return dashboardMutation('/lotteries', { method: 'POST', successMessage: m.api_ok_create_lottery(), payload, guildId, errorContext: 'API Error (Create Lottery):' });
 }
 
-/** Une loterie ouverte ne garde que le titre, la description et l'échéance envoyés. */
+/** Une loterie ouverte ne garde que le titre, la description, l'échéance et le salon des demandes envoyés. */
 export async function updateLottery(lotteryId: string, payload: Partial<LotteryPayload>, guildId = authStore.selectedGuildId): Promise<boolean> {
   return dashboardMutation(`/lotteries/${lotteryId}`, { method: 'PUT', successMessage: m.api_ok_update_lottery(), payload, guildId, errorContext: 'API Error (Update Lottery):' });
 }

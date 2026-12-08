@@ -22003,7 +22003,7 @@
   "lot_drawn_on": "Tirée le {date}",
   "lot_edit_title": "Modifier la loterie",
   "lot_editor_explainer": "Les membres achètent des tickets avec les offres. Au tirage, chaque ticket est une chance de gagner, et un membre ne gagne qu'un lot.",
-  "lot_editor_locked": "La loterie est ouverte : seuls le titre, la description et la date de tirage se modifient encore.",
+  "lot_editor_locked": "La loterie est ouverte : seuls le titre, la description, la date de tirage, le salon des demandes et la roue animée se modifient encore.",
   "lot_empty_desc": "Crée une loterie, choisis ses offres et ses lots, puis publie-la dans un salon.",
   "lot_empty_title": "Aucune loterie en cours",
   "lot_ends_at_hint": "Le bot tire les gagnants automatiquement à cette date.",
@@ -22122,5 +22122,18 @@
   "lot_requests_heading": "{count} demande(s) en attente",
   "lot_requests_desc": "Billets libres payés hors de Discord : accepte une demande une fois le paiement reçu, ses tickets comptent alors pour le tirage.",
   "lot_reserved_to": "Réservée à {roles}",
-  "lot_status_panel_requests": "Demandes en attente"
+  "lot_status_panel_requests": "Demandes en attente",
+  "api_err_lot_request_sold_out": "Ces tickets feraient dépasser le plafond de la loterie. Refuse la demande ou relève le plafond.",
+  "lot_error_max_total": "Le plafond de la loterie va de 1 à {max} tickets, ou reste vide.",
+  "lot_field_max_total": "Tickets max dans la loterie",
+  "lot_max_total_hint": "Une fois ce nombre atteint, plus aucun ticket n'est vendu. Vide : sans limite.",
+  "lot_max_total_ph": "Sans limite",
+  "lot_max_total_value": "{count} tickets au plus",
+  "lot_pool_of_max": "{count} / {max}",
+  "lot_field_request_channel": "Salon des demandes",
+  "lot_request_channel_hint": "Le bot y poste chaque demande de billet libre, avec des boutons pour l'accepter ou la refuser. Réservés à qui peut gérer le serveur.",
+  "lot_request_channel_none": "Aucun : demandes visibles ici seulement",
+  "lot_requests_in": "Demandes dans {channel}",
+  "lot_field_wheel": "Roue animée à l'annonce",
+  "lot_wheel_hint": "Le bot joint aux résultats un court GIF : une roue où chaque participant a une part à la mesure de ses tickets, qui s'arrête sur le premier gagnant."
 }
