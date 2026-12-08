@@ -74,6 +74,25 @@ function draftBody(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Loterie ouverte enregistree, avec une offre en pieces et un lot. */
+function openRow() {
+  return {
+    id: 'lot-1',
+    guildId: GUILD,
+    status: 'OPEN',
+    title: 'Ancien titre',
+    description: '',
+    channelId: CHANNEL,
+    endsAt: new Date(inOneDay()),
+    maxTicketsPerMember: 10,
+    requestChannelId: null,
+    wheelAnimation: true,
+    offers: [{ kind: 'COINS', coins: 100, tickets: 1 }],
+    prizes: [{ kind: 'COINS', coins: 1000 }],
+    appearance: {},
+  };
+}
+
 beforeEach(() => {
   setDashboardAccess(DASHBOARD_ACCESS_ADMIN, { userId: 'user-1', username: 'Admin' });
   lotteryRow = null;
@@ -174,15 +193,43 @@ describe('routes des loteries', () => {
       offers: [{ kind: 'COINS', coins: 100, tickets: 1 }],
       prizes: [{ kind: 'COINS', coins: 1000 }],
     };
-    const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, {
-      title: 'Nouveau titre',
-      offers: [{ kind: 'COINS', coins: 1, tickets: 100 }],
-    });
+    const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { title: 'Nouveau titre' });
     expect(status).toBe(200);
     const { data } = mockDb.lottery.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
     expect(data.title).toBe('Nouveau titre');
     expect(data).not.toHaveProperty('offers');
     expect(service.refreshLotteryMessage).toHaveBeenCalled();
+  });
+
+  test('une loterie ouverte refuse de changer les conditions de ses offres', async () => {
+    lotteryRow = { ...openRow() };
+    const { status, body } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { offers: [{ kind: 'COINS', coins: 1, tickets: 100 }] });
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_offers_locked');
+    expect(mockDb.lottery.updateMany).not.toHaveBeenCalled();
+  });
+
+  test('une loterie ouverte change encore l apparence de ses boutons et de son annonce', async () => {
+    lotteryRow = { ...openRow() };
+    const offers = [{ kind: 'COINS', coins: 100, tickets: 1, button: { label: 'Je tente', style: 'success' } }];
+    const appearance = { embedColor: '#F1C40F', imageUrl: 'https://exemple.fr/lot.png', mineButton: { label: 'Mes billets' } };
+    const { status } = await dashboardCall(router, 'PUT', `${URL}/lot-1`, { offers, appearance });
+    expect(status).toBe(200);
+    const { data } = mockDb.lottery.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(data.offers).toEqual(offers);
+    expect(data.appearance).toEqual(appearance);
+    expect(service.refreshLotteryMessage).toHaveBeenCalled();
+  });
+
+  test('garde l apparence d un brouillon et refuse un reglage invalide avec son code', async () => {
+    const appearance = { embedColor: '#F1C40F', mineButton: { emoji: '<:ticket:123456789012345678>', style: 'primary' } };
+    const created = await dashboardCall(router, 'POST', URL, draftBody({ appearance }));
+    expect(created.status).toBe(201);
+    expect(mockDb.lottery.create.mock.calls[0][0].data.appearance).toEqual(appearance);
+
+    const refused = await dashboardCall(router, 'POST', URL, draftBody({ appearance: { imageUrl: 'http://exemple.fr/lot.png' } }));
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('lot_bad_image_url');
   });
 
   test('le titre d une loterie au tirage imminent se corrige sans toucher a l echeance', async () => {

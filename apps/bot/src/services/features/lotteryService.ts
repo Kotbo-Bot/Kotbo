@@ -20,6 +20,7 @@ import {
   PermissionFlagsBits,
   type ButtonInteraction,
   type Client,
+  type HexColorString,
 } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import {
@@ -29,8 +30,10 @@ import {
   lotteryRoleAllowed,
   lotteryPurchaseBlocker,
   lotteryWinChance,
+  readStoredLotteryAppearance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
+  type DiscordButtonLook,
   type LotteryOffer,
   type LotteryPrize,
   type LotteryPublishBlocker,
@@ -41,6 +44,8 @@ import { COLORS, joinFieldEntries } from '../../utils/embeds.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
+import { resolveEmojiShortcodes } from '../../utils/emojis.js';
+import { toDiscordButtonStyle } from '../../utils/discordButtonStyle.js';
 import { botMember, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
@@ -182,15 +187,32 @@ function decisionCustomId(action: typeof ACCEPT_ACTION | typeof REJECT_ACTION, l
   return `${LOTTERY_PREFIX}${action}:${lotteryId}:${requestId}`;
 }
 
-/** Annonce d'une loterie ouverte : lots, offres, échéance et plafond, un bouton par offre. */
+/**
+ * Bouton habillé par le staff : chaque réglage absent garde la valeur par défaut. Le texte
+ * est coupé à la limite de Discord, qui refuserait sinon tout le message.
+ */
+function lookedButton(customId: string, look: DiscordButtonLook | undefined, fallback: { label: string; style: ButtonStyle }): ButtonBuilder {
+  const button = new ButtonBuilder()
+    .setCustomId(customId)
+    .setLabel((look?.label ?? fallback.label).slice(0, BUTTON_LABEL_MAX))
+    .setStyle(look?.style ? toDiscordButtonStyle(look.style) : fallback.style);
+  if (look?.emoji) button.setEmoji(resolveEmojiShortcodes(look.emoji));
+  return button;
+}
+
+/**
+ * Annonce d'une loterie ouverte : lots, offres, échéance et plafond, un bouton par offre.
+ * Le champ des offres garde leurs conditions réelles, même quand un bouton a son propre texte.
+ */
 function buildOpenMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale) {
   const offers = readStoredLotteryOffers(lottery.offers);
   const prizes = readStoredLotteryPrizes(lottery.prizes);
+  const appearance = readStoredLotteryAppearance(lottery.appearance);
   const endsAt = Math.floor(lottery.endsAt.getTime() / 1000);
 
   const embed = new EmbedBuilder()
     .setTitle(lottery.title)
-    .setColor(COLORS.primary)
+    .setColor(appearance.embedColor ? (appearance.embedColor as HexColorString) : COLORS.primary)
     .addFields(
       { name: m.lottery_embed_prizes({}, { locale }), value: prizeList(prizes.map((prize) => lotteryPrizeLabel(prize, labels, locale)), locale) },
       { name: m.lottery_embed_offers({}, { locale }), value: offers.map((offer) => offerLabel(offer, labels, locale)).join('\n') },
@@ -206,18 +228,19 @@ function buildOpenMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale
     embed.addFields({ name: m.lottery_embed_roles({}, { locale }), value: roleMentions(lottery.requiredRoleIds), inline: true });
   }
   if (lottery.description) embed.setDescription(lottery.description);
+  if (appearance.imageUrl) embed.setImage(appearance.imageUrl);
 
   const buyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    offers.map((offer, index) => new ButtonBuilder()
-      .setCustomId(buyCustomId(lottery.id, index))
-      .setLabel(offerLabel(offer, labels, locale).slice(0, BUTTON_LABEL_MAX))
-      .setStyle(offer.kind === 'FREE' ? ButtonStyle.Success : ButtonStyle.Primary)),
+    offers.map((offer, index) => lookedButton(buyCustomId(lottery.id, index), offer.button, {
+      label: offerLabel(offer, labels, locale),
+      style: offer.kind === 'FREE' ? ButtonStyle.Success : ButtonStyle.Primary,
+    })),
   );
   const mineRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(mineCustomId(lottery.id))
-      .setLabel(m.lottery_button_mine({}, { locale }))
-      .setStyle(ButtonStyle.Secondary),
+    lookedButton(mineCustomId(lottery.id), appearance.mineButton, {
+      label: m.lottery_button_mine({}, { locale }),
+      style: ButtonStyle.Secondary,
+    }),
   );
 
   return { embeds: [embed], components: [buyRow, mineRow] };

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { lotteryPublishBlocker, type LotteryOffer, type LotteryPrize } from '@kotbo/shared';
+  import { lotteryPublishBlocker } from '@kotbo/shared';
   import {
     cancelLottery,
     decideLotteryRequest,
@@ -33,6 +33,7 @@
   import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import LotteryEditorModal from '../lib/components/lottery/LotteryEditorModal.svelte';
   import { LOTTERY_PUBLISH_MESSAGES } from '../lib/components/lottery/lotteryMessages';
+  import { createLotteryLabels } from '../lib/components/lottery/lotteryLabels';
   import { seasonRoleRefusal } from '../lib/components/seasons/seasonRoleBlockers';
   import { m, dateLocale } from '../lib/i18n';
 
@@ -102,30 +103,7 @@
     return `#${textChannels.find((channel) => channel.id === channelId)?.name ?? channelId}`;
   }
 
-  function itemLabel(itemId: string, quantity: number): string {
-    const item = data?.items.find((entry) => entry.id === itemId);
-    return m.lot_item_quantity({ quantity: formatNumber(quantity), item: item ? `${item.emoji} ${item.name}`.trim() : m.lot_item_deleted() });
-  }
-
-  function prizeLabel(prize: LotteryPrize | null): string {
-    if (!prize) return m.lot_prize_unreadable();
-    switch (prize.kind) {
-      case 'COINS': return m.lot_coins_value({ coins: formatNumber(prize.coins), currency: currencyLabel });
-      case 'ITEM': return itemLabel(prize.itemId, prize.quantity);
-      case 'ROLE': return `@${roles.find((role) => role.id === prize.roleId)?.name ?? prize.roleId}`;
-      case 'CUSTOM': return prize.label;
-    }
-  }
-
-  function offerLabel(offer: LotteryOffer): string {
-    const tickets = formatNumber(offer.tickets);
-    switch (offer.kind) {
-      case 'FREE': return m.lot_offer_free_value({ tickets });
-      case 'COINS': return m.lot_offer_value({ tickets, cost: m.lot_coins_value({ coins: formatNumber(offer.coins), currency: currencyLabel }) });
-      case 'ITEM': return m.lot_offer_value({ tickets, cost: itemLabel(offer.itemId, offer.quantity) });
-      case 'CUSTOM': return m.lot_offer_value({ tickets, cost: offer.label });
-    }
-  }
+  const { prizeLabel, offerLabel } = createLotteryLabels(() => ({ items: data?.items ?? [], currencyLabel, roles }));
 
   /**
    * Plafond de toute la loterie, `null` sans limite. Une API pas encore à jour (bot déployé

@@ -19,7 +19,8 @@
   import EmojiPicker from '../lib/components/EmojiPicker.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
   import FormColorPicker from '../lib/components/FormColorPicker.svelte';
-  import ReactionRoleDiscordPreview from '../lib/components/ReactionRoleDiscordPreview.svelte';
+  import ButtonStylePicker from '../lib/components/ButtonStylePicker.svelte';
+  import DiscordButtonMessagePreview from '../lib/components/DiscordButtonMessagePreview.svelte';
   import { parseDiscordEmojisAndMarkdown } from '../lib/emojiParser';
 
   const actionState = createAsyncActionState();
@@ -84,15 +85,6 @@
     { emoji: '', label: '', roleId: '', mode: '', style: 'secondary' }
   ]);
 
-  // Les couleurs Discord des quatre styles de bouton, reprises telles quelles
-  // pour que l'aperçu montre ce que les membres verront.
-  const PREVIEW_STYLE_CLASSES: Record<ReactionRoleButtonStyle, string> = {
-    secondary: 'bg-[#4e5058] hover:bg-[#6d6f78]',
-    primary: 'bg-[#5865f2] hover:bg-[#4752c4]',
-    success: 'bg-[#248046] hover:bg-[#1a6334]',
-    danger: 'bg-[#da373c] hover:bg-[#a12828]',
-  };
-
   /** Couleur de la barre de l'embed quand le staff n'en choisit pas. */
   const DEFAULT_EMBED_COLOR = '#5865F2';
 
@@ -116,8 +108,6 @@
    */
   const hasCustomOptions = $derived(formShowCounts || !!formEmbedColor || formOptions.some(opt =>
     opt.style !== 'secondary' || (opt.mode !== '' && formButtonMode !== 'exclusive')));
-
-  const BUTTON_STYLES: ReactionRoleButtonStyle[] = ['secondary', 'primary', 'success', 'danger'];
 
   const BUTTON_MODE_SEGMENTS: Array<{ value: ReactionRoleButtonMode | ''; label: () => string }> = [
     { value: '', label: m.reaction_roles_mode_inherit },
@@ -179,15 +169,6 @@
 
   function resolveStyle(style: string | null | undefined): ReactionRoleButtonStyle {
     return style === 'primary' || style === 'success' || style === 'danger' ? style : 'secondary';
-  }
-
-  function styleLabel(style: string | null | undefined) {
-    switch (resolveStyle(style)) {
-      case 'primary': return m.reaction_roles_style_primary_label();
-      case 'success': return m.reaction_roles_style_success_label();
-      case 'danger': return m.reaction_roles_style_danger_label();
-      default: return m.reaction_roles_style_secondary_label();
-    }
   }
 
   const editedMenu = $derived(menus.find(item => item.id === editingMenuId) ?? null);
@@ -656,7 +637,7 @@
               </div>
 
               <!-- Le message tel que les membres le voient -->
-              <ReactionRoleDiscordPreview
+              <DiscordButtonMessagePreview
                 compact
                 title={menu.title}
                 description={cardDescription(menu)}
@@ -1071,7 +1052,7 @@
 
           {#if showPreview}
             <div id="reaction-roles-preview" transition:slide={{ duration: 160 }}>
-              <ReactionRoleDiscordPreview
+              <DiscordButtonMessagePreview
                 title={formTitle || m.reaction_roles_field_title_ph()}
                 description={formDescription.trim() || previewSubtitle}
                 buttons={previewButtons}
@@ -1196,23 +1177,12 @@
               <span class="truncate">{buttonLabel(opt) || m.reaction_roles_preview_button_default()}</span>
             </p>
 
-            <div class="space-y-1.5">
-              <p class="text-2xs font-semibold text-on-surface-variant">{m.reaction_roles_button_style()}</p>
-              <div class="flex gap-2" role="radiogroup" aria-label={m.reaction_roles_button_style()}>
-                {#each BUTTON_STYLES as style (style)}
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={opt.style === style}
-                    aria-label={styleLabel(style)}
-                    title={styleLabel(style)}
-                    onclick={() => { opt.style = style; }}
-                    disabled={!canManageSettings}
-                    class="w-7 h-7 rounded-md transition-shadow cursor-pointer disabled:cursor-not-allowed ring-offset-2 ring-offset-surface-container-low {PREVIEW_STYLE_CLASSES[style]} {opt.style === style ? 'ring-2 ring-primary' : ''}"
-                  ></button>
-                {/each}
-              </div>
-            </div>
+            <ButtonStylePicker
+              label={m.reaction_roles_button_style()}
+              selected={opt.style}
+              onSelect={(style) => { opt.style = style; }}
+              disabled={!canManageSettings}
+            />
 
             {#if formButtonMode !== 'exclusive'}
               <div class="space-y-1.5">

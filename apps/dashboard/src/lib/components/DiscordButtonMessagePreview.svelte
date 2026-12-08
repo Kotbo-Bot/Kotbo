@@ -1,8 +1,8 @@
 <!--
-  Message d'un menu de rôles tel que Discord l'affiche : embed (titre, texte,
-  barre de couleur) puis boutons par rangées de cinq. Sert à l'aperçu de la
-  fenêtre d'édition et, en version compacte, aux cartes des menus publiés.
-  Rendu par @arcscord/discord-ui.
+  Message du bot tel que Discord l'affiche : embed (titre, texte, champs, image,
+  barre de couleur) puis boutons par rangées de cinq. Sert aux aperçus des
+  rôles-boutons (fenêtre d'édition et, en version compacte, cartes des menus
+  publiés) et de l'annonce d'une loterie. Rendu par @arcscord/discord-ui.
 -->
 <script lang="ts">
   import { ActionRow, Avatar, Button, Embed, Markdown, MessageFrame, MessageHeader, type EmbedView, type MessageAuthor } from '@arcscord/discord-ui-svelte';
@@ -12,41 +12,53 @@
   import { mergeEntities, toPreviewMarkdown } from './discord/previewEntities.svelte';
 
   type PreviewStyle = 'secondary' | 'primary' | 'success' | 'danger';
+  type PreviewButton = { emoji?: string; text: string; style: PreviewStyle };
 
   const {
     title,
     description,
-    buttons,
+    buttons = [],
+    buttonRows,
+    fields = [],
+    imageUrl,
     color = '#5865F2',
     compact = false,
   }: {
     title: string;
     description: string;
-    /** `text` vide : bouton incomplet, montré grisé avec un libellé d'attente. */
-    buttons: Array<{ emoji?: string; text: string; style: PreviewStyle }>;
+    /** `text` vide : bouton incomplet, montré grisé avec un libellé d'attente. Rangés par cinq. */
+    buttons?: PreviewButton[];
+    /** Rangées imposées, à la place du rangement par cinq de `buttons`. */
+    buttonRows?: PreviewButton[][];
+    fields?: Array<{ name: string; value: string; inline?: boolean }>;
+    imageUrl?: string;
     color?: string;
     /** Sans en-tête du bot, plus serré : pour les cartes. */
     compact?: boolean;
   } = $props();
 
   const rows = $derived.by(() => {
-    const result: (typeof buttons)[] = [];
+    if (buttonRows) return buttonRows.filter((row) => row.length > 0);
+    const result: PreviewButton[][] = [];
     for (let i = 0; i < buttons.length; i += 5) result.push(buttons.slice(i, i + 5));
     return result;
   });
+  const allButtons = $derived(rows.flat());
 
   const embed = $derived<EmbedView>({
-    id: 'reaction-roles',
+    id: 'bot-message',
     color,
     ...(title ? { title } : {}),
     ...(description ? { description } : {}),
+    ...(fields.length > 0 ? { fields: fields.map((field, index) => ({ id: `bot-message-field-${index}`, name: field.name, value: field.value, inline: field.inline ?? false })) } : {}),
+    ...(imageUrl ? { image: { id: 'bot-message-image', url: imageUrl, alt: '' } } : {}),
   });
 
   /** Rôles du serveur pour les `<@&id>` du texte, émojis du serveur en image. */
   const entities = $derived.by(() => {
     const roles: Record<string, { name: string; color?: string }> = {};
     for (const role of dashboardStore.state.discordRoles || []) roles[role.id] = { name: role.name, ...(role.color ? { color: role.color } : {}) };
-    const texts = [title, description, ...buttons.map((button) => button.emoji ?? '')].filter(Boolean);
+    const texts = [title, description, ...fields.map((field) => field.value), ...allButtons.map((button) => button.emoji ?? '')].filter(Boolean);
     return mergeEntities([{ roles }, ...texts.map((text) => toPreviewMarkdown(text, { mentions: false }).entities)]);
   });
 

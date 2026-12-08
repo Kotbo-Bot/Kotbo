@@ -3,6 +3,9 @@
  * traduction des codes d'erreur de l'API : les deux appliquent les mêmes règles.
  */
 import {
+  DISCORD_BUTTON_EMOJI_MAX,
+  DISCORD_BUTTON_LABEL_MAX,
+  LOTTERY_APPEARANCE_ERRORS,
   LOTTERY_DESCRIPTION_MAX,
   LOTTERY_DETAILS_ERRORS,
   LOTTERY_DURATION_MINUTES,
@@ -22,6 +25,7 @@ import {
   LOTTERY_REQUIRED_ROLES_MAX,
   LOTTERY_TITLE_MAX,
   lotteryErrorCode,
+  type LotteryAppearanceError,
   type LotteryDetailsError,
   type LotteryOfferError,
   type LotteryPrizeError,
@@ -51,6 +55,7 @@ export const LOTTERY_OFFER_MESSAGES: Record<LotteryOfferError, () => string> = {
   BAD_OFFER_ITEM: () => m.lot_error_offer_item(),
   BAD_OFFER_QUANTITY: () => m.lot_error_quantity({ max: number(LOTTERY_ITEM_QUANTITY.max) }),
   BAD_OFFER_LABEL: () => m.lot_error_offer_label({ max: LOTTERY_OFFER_LABEL_MAX }),
+  BAD_OFFER_BUTTON: () => m.lot_error_button({ max: DISCORD_BUTTON_LABEL_MAX, emojiMax: DISCORD_BUTTON_EMOJI_MAX }),
   DUPLICATE_OFFER: () => m.lot_error_offer_duplicate(),
   TOO_MANY_FREE_OFFERS: () => m.lot_error_offers_free(),
 };
@@ -64,6 +69,13 @@ export const LOTTERY_PRIZE_MESSAGES: Record<LotteryPrizeError, () => string> = {
   BAD_PRIZE_QUANTITY: () => m.lot_error_quantity({ max: number(LOTTERY_ITEM_QUANTITY.max) }),
   BAD_PRIZE_ROLE: () => m.lot_error_prize_role(),
   BAD_PRIZE_LABEL: () => m.lot_error_prize_label({ max: LOTTERY_PRIZE_LABEL_MAX }),
+};
+
+export const LOTTERY_APPEARANCE_MESSAGES: Record<LotteryAppearanceError, () => string> = {
+  BAD_APPEARANCE: () => m.lot_error_appearance(),
+  BAD_EMBED_COLOR: () => m.lot_error_embed_color(),
+  BAD_IMAGE_URL: () => m.lot_error_image_url(),
+  BAD_MINE_BUTTON: () => m.lot_error_button({ max: DISCORD_BUTTON_LABEL_MAX, emojiMax: DISCORD_BUTTON_EMOJI_MAX }),
 };
 
 export const LOTTERY_PUBLISH_MESSAGES: Record<LotteryPublishBlocker, () => string> = {
@@ -81,6 +93,7 @@ export const LOTTERY_API_CODE_MESSAGES: Array<[string, () => string]> = [
   ...LOTTERY_DETAILS_ERRORS.map((error): [string, () => string] => [lotteryErrorCode(error), LOTTERY_DETAILS_MESSAGES[error]]),
   ...LOTTERY_OFFER_ERRORS.map((error): [string, () => string] => [lotteryErrorCode(error), LOTTERY_OFFER_MESSAGES[error]]),
   ...LOTTERY_PRIZE_ERRORS.map((error): [string, () => string] => [lotteryErrorCode(error), LOTTERY_PRIZE_MESSAGES[error]]),
+  ...LOTTERY_APPEARANCE_ERRORS.map((error): [string, () => string] => [lotteryErrorCode(error), LOTTERY_APPEARANCE_MESSAGES[error]]),
   // `END_TOO_SOON` est aussi un refus de publication : son code vient déjà des détails.
   ...LOTTERY_PUBLISH_BLOCKERS
     .filter((blocker) => blocker !== 'END_TOO_SOON')
@@ -93,6 +106,7 @@ export const LOTTERY_API_CODE_MESSAGES: Array<[string, () => string]> = [
   ['lot_bad_role', () => m.api_err_lot_bad_role()],
   ['lot_not_found', () => m.api_err_lot_not_found()],
   ['lot_not_editable', () => m.api_err_lot_not_editable()],
+  ['lot_offers_locked', () => m.api_err_lot_offers_locked()],
   ['lot_not_deletable', () => m.api_err_lot_not_deletable()],
   ['lot_not_open', () => m.api_err_lot_not_open()],
   ['lot_not_custom', () => m.api_err_lot_not_custom()],

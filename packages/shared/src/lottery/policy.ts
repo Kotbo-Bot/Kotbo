@@ -8,6 +8,12 @@
  * Le formulaire et l'API valident avec les mêmes fonctions : la page ne peut pas
  * proposer ce que l'API refuserait ensuite.
  */
+import {
+  readDiscordButtonLook,
+  readEmbedColor,
+  readEmbedImageUrl,
+  type DiscordButtonLook,
+} from '../discordAppearance.js';
 
 export const LOTTERY_TITLE_MAX = 80;
 export const LOTTERY_DESCRIPTION_MAX = 1000;
@@ -39,11 +45,27 @@ export type LotteryStatus = (typeof LOTTERY_STATUSES)[number];
  * Discord (jeu externe…), décrit en texte libre ; le membre en fait la demande et le staff
  * la valide avant que les tickets comptent.
  */
-export type LotteryOffer =
+export type LotteryOfferTerms =
   | { kind: 'COINS'; coins: number; tickets: number }
   | { kind: 'ITEM'; itemId: string; quantity: number; tickets: number }
   | { kind: 'FREE'; tickets: number }
   | { kind: 'CUSTOM'; label: string; tickets: number };
+
+/**
+ * Offre de tickets avec l'apparence de son bouton. `button` absent : texte tiré de l'offre
+ * (« 100 pièces → 1 ticket »), vert pour l'offre gratuite, bleu pour les autres.
+ */
+export type LotteryOffer = LotteryOfferTerms & { button?: DiscordButtonLook };
+
+/**
+ * Apparence de l'annonce d'une loterie ouverte. Chaque réglage absent garde la valeur par
+ * défaut : couleur du bot, pas d'image, bouton « Mes tickets » gris.
+ */
+export type LotteryAppearance = {
+  embedColor?: string;
+  imageUrl?: string;
+  mineButton?: DiscordButtonLook;
+};
 
 /** Lot d'un rang. `CUSTOM` : lot libre, le bot désigne le gagnant et le staff le remet. */
 export type LotteryPrize =
@@ -61,6 +83,7 @@ export const LOTTERY_OFFER_ERRORS = [
   'BAD_OFFER_ITEM',
   'BAD_OFFER_QUANTITY',
   'BAD_OFFER_LABEL',
+  'BAD_OFFER_BUTTON',
   'DUPLICATE_OFFER',
   'TOO_MANY_FREE_OFFERS',
 ] as const;
@@ -89,6 +112,9 @@ export const LOTTERY_DETAILS_ERRORS = [
   'BAD_REQUIRED_ROLES',
 ] as const;
 export type LotteryDetailsError = (typeof LOTTERY_DETAILS_ERRORS)[number];
+
+export const LOTTERY_APPEARANCE_ERRORS = ['BAD_APPEARANCE', 'BAD_EMBED_COLOR', 'BAD_IMAGE_URL', 'BAD_MINE_BUTTON'] as const;
+export type LotteryAppearanceError = (typeof LOTTERY_APPEARANCE_ERRORS)[number];
 
 export const LOTTERY_PUBLISH_BLOCKERS = ['NO_CHANNEL', 'NO_OFFER', 'NO_PRIZE', 'END_TOO_SOON'] as const;
 export type LotteryPublishBlocker = (typeof LOTTERY_PUBLISH_BLOCKERS)[number];
@@ -123,7 +149,7 @@ function isId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function readOffer(item: Record<string, unknown> | null): LotteryOffer | LotteryOfferError {
+function readOfferTerms(item: Record<string, unknown> | null): LotteryOfferTerms | LotteryOfferError {
   const tickets = item?.tickets;
   if (item?.kind === 'COINS') {
     if (!isIntIn(tickets, LOTTERY_OFFER_TICKETS)) return 'BAD_OFFER_TICKETS';
@@ -148,6 +174,28 @@ function readOffer(item: Record<string, unknown> | null): LotteryOffer | Lottery
   return 'BAD_OFFER_KIND';
 }
 
+function readOffer(item: Record<string, unknown> | null): LotteryOffer | LotteryOfferError {
+  const terms = readOfferTerms(item);
+  if (typeof terms === 'string') return terms;
+  const button = readDiscordButtonLook(item?.button);
+  if (!button) return 'BAD_OFFER_BUTTON';
+  return Object.keys(button).length > 0 ? { ...terms, button } : terms;
+}
+
+/** Ce que l'offre vend, sans l'apparence de son bouton. */
+function offerTermsKey(offer: LotteryOffer): string {
+  const { button: _button, ...terms } = offer;
+  return JSON.stringify(terms);
+}
+
+/**
+ * Les deux listes vendent la même chose, dans le même ordre : seule l'apparence des
+ * boutons peut différer. C'est ce qu'une loterie ouverte laisse encore modifier.
+ */
+export function sameLotteryOfferTerms(a: readonly LotteryOffer[], b: readonly LotteryOffer[]): boolean {
+  return a.length === b.length && a.every((offer, index) => offerTermsKey(offer) === offerTermsKey(b[index]));
+}
+
 /** Valide les offres reçues de l'API. L'ordre est conservé : c'est celui des boutons. */
 export function validateLotteryOffers(value: unknown): { offers: LotteryOffer[] } | { error: LotteryOfferError } {
   if (!Array.isArray(value)) return { error: 'OFFERS_NOT_ARRAY' };
@@ -160,7 +208,9 @@ export function validateLotteryOffers(value: unknown): { offers: LotteryOffer[] 
     offers.push(offer);
   }
 
-  if (new Set(offers.map((offer) => JSON.stringify(offer))).size !== offers.length) return { error: 'DUPLICATE_OFFER' };
+  // Comparées sans leur apparence : deux boutons de couleurs différentes qui vendent la
+  // même chose restent en double.
+  if (new Set(offers.map(offerTermsKey)).size !== offers.length) return { error: 'DUPLICATE_OFFER' };
   // Une seule offre gratuite : chacune se prend une fois, deux reviendraient à en cumuler.
   if (offers.filter((offer) => offer.kind === 'FREE').length > 1) return { error: 'TOO_MANY_FREE_OFFERS' };
   return { offers };
@@ -212,6 +262,39 @@ export function validateLotteryPrizes(value: unknown): { prizes: LotteryPrize[] 
 export function readStoredLotteryPrizes(value: unknown): LotteryPrize[] {
   const result = validateLotteryPrizes(value ?? []);
   return 'prizes' in result ? result.prizes : [];
+}
+
+/**
+ * Valide l'apparence de l'annonce. Absente, ou chaque réglage vide : valeur par défaut.
+ * Elle ne change rien à ce que les membres paient : une loterie ouverte la modifie encore.
+ */
+export function validateLotteryAppearance(value: unknown): { appearance: LotteryAppearance } | { error: LotteryAppearanceError } {
+  if (value === undefined || value === null) return { appearance: {} };
+  if (typeof value !== 'object' || Array.isArray(value)) return { error: 'BAD_APPEARANCE' };
+  const source = value as Record<string, unknown>;
+  const isBlank = (field: unknown) => field === undefined || field === null || (typeof field === 'string' && field.trim() === '');
+
+  const appearance: LotteryAppearance = {};
+  if (!isBlank(source.embedColor)) {
+    const embedColor = readEmbedColor(source.embedColor);
+    if (!embedColor) return { error: 'BAD_EMBED_COLOR' };
+    appearance.embedColor = embedColor;
+  }
+  if (!isBlank(source.imageUrl)) {
+    const imageUrl = readEmbedImageUrl(source.imageUrl);
+    if (!imageUrl) return { error: 'BAD_IMAGE_URL' };
+    appearance.imageUrl = imageUrl;
+  }
+  const mineButton = readDiscordButtonLook(source.mineButton);
+  if (!mineButton) return { error: 'BAD_MINE_BUTTON' };
+  if (Object.keys(mineButton).length > 0) appearance.mineButton = mineButton;
+  return { appearance };
+}
+
+/** Relit l'apparence enregistrée ; si elle ne passe plus, l'annonce reprend l'apparence par défaut. */
+export function readStoredLotteryAppearance(value: unknown): LotteryAppearance {
+  const result = validateLotteryAppearance(value);
+  return 'appearance' in result ? result.appearance : {};
 }
 
 /** Valide le titre et la description, rendus sans espaces autour. */

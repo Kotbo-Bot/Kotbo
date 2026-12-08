@@ -1,5 +1,5 @@
 /** Loteries organisées par le staff. */
-import type { LotteryOffer, LotteryPrize, LotteryStatus } from '@kotbo/shared';
+import type { LotteryAppearance, LotteryOffer, LotteryPrize, LotteryStatus } from '@kotbo/shared';
 import type { BotRoleAccess } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
 import { dashboardMutation, dashboardRequest } from './client';
@@ -49,6 +49,11 @@ export interface Lottery {
   maxTickets: number | null;
   /** Rôles dont l'un est demandé pour participer ; vide = ouverte à tous. */
   requiredRoleIds: string[];
+  /**
+   * Couleur, image et bouton « Mes tickets » de l'annonce. Absent tant que le bot n'est
+   * pas déployé avec : l'annonce garde alors son apparence par défaut.
+   */
+  appearance?: LotteryAppearance;
   ticketCount: number;
   participants: number;
   /** Achats d'une loterie annulée que le remboursement n'a pas pu rendre. */
@@ -94,6 +99,7 @@ export interface LotteryPayload {
   requiredRoleIds: string[];
   offers: LotteryOffer[];
   prizes: LotteryPrize[];
+  appearance: LotteryAppearance;
 }
 
 export async function fetchLotteries(guildId = authStore.selectedGuildId): Promise<LotteriesData | null> {
@@ -104,7 +110,10 @@ export async function createLottery(payload: LotteryPayload, guildId = authStore
   return dashboardMutation('/lotteries', { method: 'POST', successMessage: m.api_ok_create_lottery(), payload, guildId, errorContext: 'API Error (Create Lottery):' });
 }
 
-/** Une loterie ouverte ne garde que le titre, la description, l'échéance et le salon des demandes envoyés. */
+/**
+ * Une loterie ouverte ne garde que le titre, la description, l'échéance, le salon des
+ * demandes, la roue et l'apparence envoyés ; ses offres ne changent que d'apparence.
+ */
 export async function updateLottery(lotteryId: string, payload: Partial<LotteryPayload>, guildId = authStore.selectedGuildId): Promise<boolean> {
   return dashboardMutation(`/lotteries/${lotteryId}`, { method: 'PUT', successMessage: m.api_ok_update_lottery(), payload, guildId, errorContext: 'API Error (Update Lottery):' });
 }

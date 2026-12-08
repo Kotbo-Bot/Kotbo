@@ -3593,6 +3593,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "messageId": null,
     "requestChannelId": null,
     "wheelAnimation": true,
+    "appearance": {},
     "status": "DRAFT",
     "offers": [],
     "prizes": [],
