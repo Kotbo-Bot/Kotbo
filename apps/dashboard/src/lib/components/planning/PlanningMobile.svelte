@@ -50,7 +50,6 @@
     search = $bindable(''),
     resultCount,
     onShare,
-    onRefresh,
     onMyDay,
     taskCount,
     settings,
@@ -88,7 +87,6 @@
     search?: string;
     resultCount: number;
     onShare: () => void;
-    onRefresh: () => void;
     onMyDay: () => void;
     taskCount: number;
     settings: MenuItem[];
@@ -550,10 +548,6 @@
         <span class="flex-1 text-body-sm font-semibold">{m.planning_my_day()}</span>
         {#if taskCount}<span class="text-xs text-on-surface-variant">{taskCount}</span>{/if}
         <Papicon icon="chevron-right" size={14} />
-      </button>
-      <button type="button" class="pm-row" onclick={() => leave(onRefresh)}>
-        <Papicon icon="refresh" size={17} />
-        <span class="flex-1 text-body-sm font-semibold">{m.planning_refresh()}</span>
       </button>
     </div>
     <div class="pm-card pm-card--flush">{@render filters()}</div>

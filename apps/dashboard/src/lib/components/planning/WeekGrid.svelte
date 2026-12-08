@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { m, dateLocale } from '../../i18n';
   import { planningDrag, trackPointer } from '../../planning/drag.svelte';
   import {
@@ -57,14 +57,16 @@
     onPending: (id: string) => void;
   } = $props();
 
-  const HOUR = 48;
-  const WORK_START = 8;
-  const WORK_END = 18;
+  // La zone visible montre la soirée du staff d'un coup : 9 h à 23 h.
+  const FIRST_HOUR = 9;
+  const VISIBLE_HOURS = 14;
   const LANE_ROWS = 2;
   const hours = Array.from({ length: 24 }, (_, i) => i);
 
   let root = $state<HTMLElement>();
   let scroller = $state<HTMLElement>();
+  let viewport = $state(0);
+  const HOUR = $derived(Math.max(40, viewport / VISIBLE_HOURS));
   let now = $state(new Date());
   let expanded = $state(false);
   let selection = $state<{ day: number; a: number; b: number } | null>(null);
@@ -238,16 +240,26 @@
   const open = (block: PlanningBlock, event: Event) =>
     onOpen(block, (event.currentTarget as HTMLElement).getBoundingClientRect());
 
+  // Quand la hauteur change (bandeau de réunion), l'heure en haut de la grille ne bouge pas.
+  let lastHour = 0;
+  $effect(() => {
+    if (!viewport) return;
+    const hour = HOUR;
+    const previous = lastHour;
+    lastHour = hour;
+    // Un créneau plus matinal reste visible à l'ouverture.
+    const first = untrack(() => Math.min(FIRST_HOUR, ...columns.flatMap((c) => c.timed.map((e) => Math.floor(e.start / 60)))));
+    const top = previous && scroller ? (scroller.scrollTop / previous) * hour : first * hour;
+    void tick().then(() => scroller && (scroller.scrollTop = top));
+  });
+
   onMount(() => {
-    const hour = shown.some((d) => sameDay(d, now)) ? clamp(now.getHours() - 2, 0, 17) : WORK_START;
-    if (scroller) scroller.scrollTop = hour * HOUR;
     const clock = setInterval(() => (now = new Date()), 60000);
     return () => clearInterval(clock);
   });
 </script>
 
-<div class="wk" bind:this={root} style="--cols: {shown.length}">
-  <div class="wk-scroll" bind:this={scroller}>
+<div class="wk" bind:this={root} style="--cols: {shown.length}; --hour: {HOUR}px">
     <div class="wk-head">
       <div class="wk-row">
         <span></span>
@@ -259,6 +271,7 @@
         {/each}
       </div>
 
+      {#if rowCount}
       <div class="wk-row wk-lane" class:wk-lane--expanded={expanded}>
         <div class="wk-label" style="grid-row: 1 / span {laneRows + 1}">
           <span>{m.cal_all_day()}</span>
@@ -314,12 +327,14 @@
           {/if}
         {/each}
       </div>
+      {/if}
     </div>
 
+  <div class="wk-scroll" bind:this={scroller} bind:clientHeight={viewport}>
     <div class="wk-row" style="height: {px(DAY)}px">
       <div class="wk-gutter">
-        {#each hours.slice(1) as hour (hour)}
-          <span style="top: {hour * HOUR}px">{String(hour).padStart(2, '0')}:00</span>
+        {#each hours as hour (hour)}
+          <span style="top: {hour * HOUR}px">{dateLocale().startsWith('fr') ? `${hour} h` : `${String(hour).padStart(2, '0')}:00`}</span>
         {/each}
       </div>
 
@@ -337,7 +352,7 @@
           onkeydown={(e) => columnKey(column.day, e)}
         >
           {#each hours as hour (hour)}
-            <div class="wk-cell" class:wk-off={isWeekend(column.day) || hour < WORK_START || hour >= WORK_END}></div>
+            <div class="wk-cell"></div>
           {/each}
 
           {#if selection && selection.day === i}
@@ -362,6 +377,7 @@
               type="button"
               class="wk-block"
               class:wk-block--movable={item.block.movable}
+              class:wk-block--tall={height >= 50}
               class:wk-block--selected={selectedKey === item.key}
               class:wk-block--moving={movingKey === item.key}
               class:wk-past={item.block.end < now}
@@ -439,26 +455,24 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    overflow: hidden;
-    border: 1px solid var(--outline-variant);
-    border-radius: 1.375rem;
-    background: var(--surface-container-lowest);
+    padding: 0 0 1rem 1rem;
     color: var(--on-surface);
   }
 
+  /* Barre de défilement masquée : visible, elle décalerait les colonnes de celles des jours. */
   .wk-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-width: none;
+    border: 1px solid var(--outline-variant);
+    border-radius: 1.375rem;
+    background: var(--surface-container-lowest);
   }
 
-  /* Dans le défilement : l'en-tête partage la largeur des colonnes, barre de défilement comprise. */
+  /* Même bordure latérale que la grille, pour que les colonnes tombent juste. */
   .wk-head {
-    position: sticky;
-    top: 0;
-    z-index: 8;
-    background: var(--surface-container-lowest);
-    border-bottom: 1px solid var(--outline-variant);
+    border-inline: 1px solid transparent;
   }
 
   .wk-row {
@@ -615,7 +629,7 @@
   .wk-gutter span {
     position: absolute;
     right: 0.375rem;
-    transform: translateY(-50%);
+    margin-top: 0.125rem;
   }
 
   .wk-col {
@@ -627,12 +641,8 @@
   }
 
   .wk-cell {
-    height: 48px;
+    height: var(--hour);
     border-bottom: 1px solid var(--outline-variant);
-  }
-
-  .wk-off {
-    background: color-mix(in srgb, var(--surface-container) 45%, transparent);
   }
 
   .wk-draft {
@@ -706,7 +716,21 @@
     white-space: nowrap;
   }
 
+  .wk-block--tall {
+    justify-content: center;
+  }
+
+  .wk-block--tall .wk-block__title {
+    display: -webkit-box;
+    flex-shrink: 0;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
   .wk-block__meta {
+    flex-shrink: 0;
     overflow: hidden;
     font-size: 0.6875rem;
     color: var(--on-surface-variant);

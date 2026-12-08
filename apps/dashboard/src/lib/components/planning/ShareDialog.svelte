@@ -87,9 +87,12 @@
     <div
       role="img"
       aria-label={m.pln_c_share_preview()}
-      class="grid h-[120px] gap-1 rounded-2xl border border-outline-variant bg-surface-container-low p-3"
+      class="relative grid h-[120px] gap-1 rounded-2xl border border-outline-variant bg-surface-container-low p-3"
       style="grid-template-columns: repeat({days.length}, minmax(0, 1fr))"
     >
+      {#if preview.every((bars) => bars.length === 0)}
+        <p class="absolute inset-0 grid place-items-center text-xs text-on-surface-variant">{m.planning_share_empty()}</p>
+      {/if}
       {#each preview as bars, i (i)}
         <div class="relative">
           {#each bars as bar (bar.key)}

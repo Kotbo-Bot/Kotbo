@@ -82,6 +82,10 @@
   import { MAX_REPEAT, repeatDates } from "../lib/planningRepeat";
   import { API_BASE_URL } from "../lib/api/client";
   import AnchoredPopover from "../lib/components/planning/AnchoredPopover.svelte";
+  import { floatingPanel } from "../lib/actions/floatingPanel";
+  import { fitRibbon } from "../lib/actions/fitRibbon";
+  import { tooltips } from "../lib/actions/tooltip";
+  import { subscribeRealtime } from "../lib/stores/realtime.svelte";
   import ModulePage from "../lib/components/ModulePage.svelte";
   import SearchableSelect from "../lib/components/SearchableSelect.svelte";
   import Skeleton from "../lib/components/Skeleton.svelte";
@@ -329,7 +333,8 @@
   let visibleTypes = $state<string[]>([...TYPES, "coverage", ...SERVER_TYPES]);
   let peopleQuery = $state("");
   let searchQuery = $state("");
-  let ribbonW = $state(0);
+  let searchOpen = $state(false);
+  let displayAnchor = $state<HTMLElement | null>(null);
   // Preferences d'affichage du lecteur, gardees dans son navigateur.
   let colorMode = $state<"type" | "person">(
     readPref("kotbo.planning.colorMode", "type"),
@@ -1486,14 +1491,6 @@
     creatableTypes.map((t) => ({ value: t, label: TYPE_META[t].label() })),
   );
 
-  const newEventMenu = $derived<MenuItem[]>(
-    creatableTypes.map((t) => ({
-      label: TYPE_META[t].label(),
-      icon: TYPE_META[t].icon,
-      onselect: () => openFullCreate(t),
-    })),
-  );
-
   async function exportAbsencesAndNotes(format: "csv" | "json") {
     try {
       const res = await fetchStaffNotesAbsencesExport();
@@ -1527,6 +1524,7 @@
           note: "",
         })),
       ];
+      if (combined.length === 0) return void toast.error(m.planning_export_empty());
       exportRows(
         format,
         "kotbo_absences_notes_staff",
@@ -2440,7 +2438,7 @@
   const periodLabel = $derived(
     layout === "team" && !$isPhone
       ? capitalize(calendarCurrentDate.toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long" }))
-      : `${shortDay(weekDays[0])} – ${weekDays[6].toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" })}`,
+      : `${shortDay(weekDays[0])} – ${weekDays[6].toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: weekDays[6].getFullYear() === new Date().getFullYear() ? undefined : "numeric" })}`,
   );
   const layoutOptions = $derived([
     { value: "week" as Layout, label: m.cal_view_week(), icon: "calendar-days" },
@@ -2458,6 +2456,13 @@
       "kotbo-dashboard-refresh-request",
       handleDashboardRefresh,
     );
+    // Les changements arrivent par WebSocket ; le filet lent rattrape ce qui vient de Discord sans evenement.
+    const unsubscribe = subscribeRealtime({
+      reasons: ["planning_updated", "meetings_updated", "absence_decided", "events_updated", "notifications_updated"],
+      onUpdate: refreshAll,
+      fallbackMs: 120_000,
+      throttleMs: 2000,
+    });
     // Volets lateraux replies sur petit ecran : le calendrier prend la place.
     if (window.matchMedia("(max-width: 1023px)").matches) leftPaneOpen = false;
     if (window.matchMedia("(max-width: 1279px)").matches) myDayOpen = false;
@@ -2488,6 +2493,7 @@
     const ticking = setInterval(() => (clock = Date.now()), 30000);
     return () => {
       clearInterval(ticking);
+      unsubscribe();
       void deferred.flush();
       window.removeEventListener(
         "kotbo-dashboard-refresh-request",
@@ -2739,7 +2745,7 @@
 {/snippet}
 
 {#snippet filterPane()}
-              <label class="pl-filter px-4 pt-3">
+              <label class="pl-filter mt-1">
                 <input type="checkbox" class="pl-check" style="--evt: {EVENT_TYPE_COLOR.absence}" checked={showPending} onchange={() => { showPending = !showPending; writePref("kotbo.planning.pending", showPending ? "on" : "off"); }} />
                 <span class="flex-1 text-body-sm text-on-surface">{m.planning_layer_pending()}</span>
                 <span class="text-2xs text-on-surface-variant">{requests.length}</span>
@@ -3167,7 +3173,7 @@
   {#if loading && allStaff.length === 0}
     <div class="pl-shell"><Skeleton height="h-full" radius="0" /></div>
   {:else}
-    <div class="pl-shell">
+    <div class="pl-shell" use:tooltips>
       {#if $isPhone}
         <PlanningMobile
           date={calendarCurrentDate}
@@ -3198,7 +3204,6 @@
           bind:search={searchQuery}
           resultCount={calendarEvents.length}
           onShare={() => (shareOpen = true)}
-          onRefresh={refreshAll}
           onMyDay={() => (myDayOpen = true)}
           taskCount={pendingTasks.length}
           settings={settingsMenu.filter((item) => item.icon !== "calendar-days")}
@@ -3212,7 +3217,7 @@
           {/snippet}
         </PlanningMobile>
       {:else}
-        <div class="pl-ribbon" class:pl-ribbon--compact={ribbonW < 1800} bind:clientWidth={ribbonW} role="toolbar" aria-label={m.planning_ribbon_aria()}>
+        <div class="pl-ribbon" use:fitRibbon role="toolbar" aria-label={m.planning_ribbon_aria()}>
           {#if layout !== "month"}
             <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_prev()} onclick={() => step(-1)}><Papicon icon="chevron-left" size={16} /></button>
             <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_next()} onclick={() => step(1)}><Papicon icon="chevron-right" size={16} /></button>
@@ -3231,21 +3236,26 @@
           {/if}
           <div class="ml-auto flex shrink-0 items-center gap-2">
             <SlidingTabs label={m.planning_view_aria()} options={layoutOptions} value={layout} onchange={setLayout} />
-            <Button size="sm" variant="secondary" icon="eye" aria-label={m.planning_display()} title={m.planning_display()} aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}><span class="pl-lbl">{m.planning_display()}</span></Button>
-            <Button size="sm" variant="secondary" icon="share" aria-label={m.planning_share()} title={m.planning_share()} onclick={() => (shareOpen = true)}><span class="pl-lbl">{m.planning_share()}</span></Button>
-            <div class="pl-search" class:pl-search--has={!!searchQuery}>
-              <Papicon icon="search" size={14} class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
-              <input type="search" class="input pl-8 py-1.5 text-body-sm rounded-full" bind:value={searchQuery} placeholder={m.planning_search_ph()} aria-label={m.planning_search_ph()} onkeydown={(e) => e.key === "Escape" && (searchQuery = "")} />
-            </div>
-            <Button variant="ghost" size="sm" icon="refresh" aria-label={m.planning_refresh()} title={m.planning_refresh()} onclick={refreshAll} />
-            <Button variant="ghost" size="sm" icon="clipboard-list" aria-label={m.planning_my_day()} title={m.planning_my_day()} aria-pressed={myDayOpen} onclick={() => (myDayOpen = !myDayOpen)} />
+            <div class="pl-tools">
+            <span class="flex" bind:this={displayAnchor}>
+              <Button size="sm" variant="ghost" icon="eye" aria-label={m.planning_display()} title={m.planning_display()} aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}><span class="pl-lbl">{m.planning_display()}</span></Button>
+            </span>
+            <Button size="sm" variant="ghost" icon="share" aria-label={m.planning_share()} title={m.planning_share()} onclick={() => (shareOpen = true)}><span class="pl-lbl">{m.planning_share()}</span></Button>
+            {#if searchOpen || searchQuery}
+              <div class="pl-search pl-search--has">
+                <Papicon icon="search" size={14} class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
+                <!-- svelte-ignore a11y_autofocus -->
+                <input type="search" autofocus class="input pl-8 py-1.5 text-body-sm rounded-full" bind:value={searchQuery} placeholder={m.planning_search_ph()} aria-label={m.planning_search_ph()} onblur={() => !searchQuery && (searchOpen = false)} onkeydown={(e) => e.key === "Escape" && ((searchQuery = ""), (searchOpen = false))} />
+              </div>
+            {:else}
+              <Button size="sm" variant="ghost" icon="search" aria-label={m.planning_search_ph()} title={m.planning_search_ph()} onclick={() => (searchOpen = true)} />
+            {/if}
+              <Button variant="ghost" size="sm" icon="clipboard-list" aria-label={m.planning_my_day()} title={m.planning_my_day()} aria-pressed={myDayOpen} onclick={() => (myDayOpen = !myDayOpen)} />
             {#if settingsMenu.length > 0}
               <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
             {/if}
-            <div class="pl-split">
-              <Button size="sm" variant="primary" icon="plus" aria-label={m.planning_new_event()} title={m.planning_new_event()} onclick={() => openFullCreate()}><span class="pl-lbl">{m.planning_new_event()}</span></Button>
-              <Menu items={newEventMenu} label={m.planning_new_type_menu()} icon="chevron-down" />
             </div>
+            <Button size="sm" variant="primary" icon="plus" aria-label={m.planning_new_event()} title={m.planning_new_event()} onclick={() => openFullCreate()}>{m.planning_new_short()}</Button>
           </div>
         </div>
 
@@ -3257,9 +3267,13 @@
         <!-- ===== Volet gauche ===== -->
         {#if leftPaneOpen}
           <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (leftPaneOpen = false)}></button>
-          <aside class="pl-left pl-left--float">
-            {@render filterPane()}
-          </aside>
+          <!-- L'enveloppe reste en place : sans elle, Svelte perd ses reperes quand le volet part dans <body>. -->
+          <div>
+            <aside class="pl-left pl-left--float" use:floatingPanel={{ anchor: displayAnchor, align: "start" }}>
+              <!-- Borne a la place sous le bouton, pour ne pas remonter sur la barre. -->
+              <div class="pl-left-scroll" style="max-height: calc(100dvh - {(displayAnchor?.getBoundingClientRect().bottom ?? 120) + 24}px)">{@render filterPane()}</div>
+            </aside>
+          </div>
         {/if}
 
         <!-- ===== Calendrier ===== -->
@@ -3364,8 +3378,32 @@
           {/if}
         </div>
 
-        {#if !myDayOpen}
-          <div class="pl-side">
+        <!-- ===== Volet droit : a traiter ou ma journee, au meme endroit ===== -->
+        <aside class="pl-side" class:pl-side--open={myDayOpen}>
+          <div class="pl-side-head items-center gap-1 p-3 pb-2">
+            <div class="flex-1 min-w-0">
+              <SlidingTabs
+                stretch
+                label={m.planning_side_aria()}
+                options={[{ value: "todo", label: m.planning_side_todo() }, { value: "day", label: m.planning_my_day() }]}
+                value={myDayOpen ? "day" : "todo"}
+                onchange={(v) => (myDayOpen = v === "day")}
+              />
+            </div>
+            {#if myDayOpen}
+              <span class="pl-narrow-only">
+                <Button variant="ghost" size="sm" icon="x" aria-label={m.planning_close_aria()} onclick={() => (myDayOpen = false)} />
+              </span>
+            {/if}
+          </div>
+          {#if myDayOpen}
+            <div class="flex items-center justify-between gap-2 px-4">
+              <p class="text-2xs text-on-surface-variant">{myDaySubtitle}</p>
+              <Button variant="ghost" size="sm" icon="copy" aria-label={m.planning_recap_copy()} title={m.planning_recap_copy()} onclick={copyDailyRecap} />
+            </div>
+            {@render myDayContent()}
+          {:else}
+            <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
             <SidePanel
               {todos}
               canAdd={!!myStaffRecord}
@@ -3381,40 +3419,9 @@
               zone={dropZone}
               {arrivedId}
             />
-          </div>
-        {/if}
-
-        <!-- ===== Ma journee ===== -->
-        {#if myDayOpen}
-          <aside class="pl-right">
-            <header class="flex items-center justify-between px-4 pt-3">
-              <div>
-                <h2 class="text-base font-semibold text-on-surface">
-                  {m.planning_my_day()}
-                </h2>
-                <p class="text-2xs text-on-surface-variant">{myDaySubtitle}</p>
-              </div>
-              <div class="flex items-center gap-0.5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="copy"
-                  aria-label={m.planning_recap_copy()}
-                  title={m.planning_recap_copy()}
-                  onclick={copyDailyRecap}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="x"
-                  aria-label={m.planning_close_aria()}
-                  onclick={() => (myDayOpen = false)}
-                />
-              </div>
-            </header>
-            {@render myDayContent()}
-          </aside>
-        {/if}
+            </div>
+          {/if}
+        </aside>
       </div>
       {/if}
     </div>
@@ -4776,13 +4783,10 @@
     background: var(--color-surface-container-lowest);
     box-shadow: 0 18px 44px -12px rgb(0 0 0 / 0.28);
   }
-  .pl-left--float {
-    position: absolute;
-    top: 0.5rem;
-    right: 0.75rem;
-    z-index: 30;
-    max-height: calc(100% - 1rem);
+  .pl-left.pl-left--float {
+    border-right: 1px solid var(--color-outline-variant);
     width: 17rem;
+    overflow: hidden;
     border: 1px solid var(--color-outline-variant);
     border-radius: 1.25rem;
     background: var(--color-surface-container-lowest);
@@ -4795,83 +4799,152 @@
     flex-direction: column;
     overflow: hidden;
   }
-  .pl-side {
-    width: 18rem;
-    flex-shrink: 0;
+  .pl-left-scroll {
+    min-height: 12rem;
     overflow-y: auto;
-    padding: 0.75rem;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    padding: 0.25rem 0 0.5rem;
   }
+  /* Panneau « Afficher » : même gabarit que le menu des réglages (lignes pleine largeur, survol plein). */
+  .pl-left-scroll .pl-left-section {
+    padding: 0.5rem 0;
+  }
+  .pl-left-scroll .pl-left-title {
+    padding: 0.5rem 1rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+    color: var(--color-on-surface-variant);
+  }
+  .pl-left-scroll .pl-filter {
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
+    border-radius: 0;
+    font-size: 0.875rem;
+  }
+  .pl-left-scroll .pl-filter:hover {
+    background: var(--color-surface-container-high);
+  }
+  .pl-left-scroll .pl-link {
+    margin: 0 0 0.25rem 0.5rem;
+    padding: 0.25rem 0.5rem;
+  }
+  .pl-side {
+    width: 19rem;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .pl-narrow-only {
+    display: none;
+  }
+  /* Sur petit ecran le volet ne s'ouvre qu'a la demande, par-dessus le calendrier. */
   @media (max-width: 1100px) {
     .pl-side {
       display: none;
     }
+    .pl-side--open {
+      display: flex;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      z-index: 20;
+      width: min(20rem, 90vw);
+      background: var(--color-surface-container-lowest);
+      box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+    }
+    .pl-narrow-only {
+      display: flex;
+    }
   }
-  /* Une seule ligne : quand le ruban est trop etroit les libelles disparaissent et la recherche devient un bouton. */
+  /* Une seule ligne : `fitRibbon` replie la recherche puis les libelles quand la place manque. */
   .pl-ribbon {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--color-outline-variant);
     background: var(--surface-card);
   }
   .pl-ribbon > :global(*) {
     flex-shrink: 0;
   }
-  .pl-ribbon--compact .pl-lbl {
+  .pl-ribbon:global(.is-tight) .pl-lbl {
     display: none;
   }
-  .pl-ribbon--compact .pl-search {
+  .pl-ribbon:global(.is-search-tight) .pl-search {
     width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
   }
-  .pl-ribbon--compact .pl-search > :global(:first-child) {
+  .pl-ribbon:global(.is-search-tight) .pl-search > :global(:first-child) {
     left: 0.5625rem;
   }
-  .pl-ribbon--compact .pl-search input {
+  .pl-ribbon:global(.is-search-tight) .pl-search input {
+    height: 100%;
     padding: 0;
     color: transparent;
     cursor: pointer;
   }
-  .pl-ribbon--compact .pl-search input::placeholder {
+  .pl-ribbon:global(.is-search-tight) .pl-search input::placeholder {
     color: transparent;
   }
-  /* Deploie vers la gauche sans decaler le reste de la ligne. */
-  .pl-ribbon--compact .pl-search:focus-within,
-  .pl-ribbon--compact .pl-search--has {
-    width: 13rem;
-    margin-left: -11rem;
-    z-index: 5;
+  /* Replie, le champ s'ouvre sous son bouton : rien ne bouge ni ne se chevauche dans la barre. */
+  .pl-ribbon:global(.is-search-tight) .pl-search:focus-within,
+  .pl-ribbon:global(.is-search-tight) .pl-search--has {
+    background: var(--color-surface-container);
   }
-  .pl-ribbon--compact .pl-search:focus-within input,
-  .pl-ribbon--compact .pl-search--has input {
-    padding-left: 2rem;
-    padding-right: 0.75rem;
+  .pl-ribbon:global(.is-search-tight) .pl-search:focus-within input,
+  .pl-ribbon:global(.is-search-tight) .pl-search--has input {
+    position: absolute;
+    top: calc(100% + 0.625rem);
+    right: 0;
+    z-index: 30;
+    width: 16rem;
+    height: 2.25rem;
+    padding: 0 0.875rem;
     color: inherit;
     cursor: text;
+    background: var(--color-surface-container-lowest);
+    box-shadow: var(--shadow-float);
   }
-  .pl-ribbon--compact .pl-search:focus-within input::placeholder,
-  .pl-ribbon--compact .pl-search--has input::placeholder {
+  .pl-ribbon:global(.is-search-tight) .pl-search:focus-within input::placeholder,
+  .pl-ribbon:global(.is-search-tight) .pl-search--has input::placeholder {
     color: var(--color-on-surface-variant);
   }
   /* Bouton scinde en pilule : l'action par defaut, puis la fleche des autres types. */
-  .pl-split {
+  .pl-side-head {
+    display: none;
+  }
+  @media (max-width: 1279px) {
+    .pl-side-head {
+      display: flex;
+    }
+  }
+  .pl-tools {
     display: flex;
-    align-items: stretch;
+    align-items: center;
+    padding: 0.125rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 9999px;
+    background: var(--surface-container-lowest);
   }
-  .pl-split > :global(.btn:first-child) {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
+  /* Le conteneur porte déjà la bordure : le champ n'en remet pas une seconde. */
+  .pl-tools .pl-search input {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    transition: background-color 0.15s;
   }
-  .pl-split > :global(.btn + .btn) {
-    height: auto;
-    align-self: stretch;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-    border-left: 1px solid
-      color-mix(in srgb, var(--color-on-primary) 30%, transparent);
-    background-color: var(--color-primary);
-    color: var(--color-on-primary);
+  .pl-tools .pl-search input::placeholder {
+    color: var(--color-on-surface-variant);
+    opacity: 1;
+  }
+  .pl-tools .pl-search input:hover,
+  .pl-tools .pl-search input:focus {
+    background: var(--color-surface-container);
   }
   .pl-body {
     flex: 1;
@@ -4892,33 +4965,6 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-  }
-  .pl-right {
-    width: 20rem;
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    border-left: 1px solid var(--color-outline-variant);
-    background: var(--color-surface-container-low);
-  }
-  /* Sur petit ecran, les volets passent par-dessus le calendrier. */
-  @media (max-width: 1023px) {
-    .pl-left,
-    .pl-right {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      z-index: 20;
-      background: var(--color-surface-container-lowest);
-      box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
-    }
-    .pl-left {
-      left: 0;
-    }
-    .pl-right {
-      right: 0;
-      width: min(20rem, 90vw);
-    }
   }
   .pl-left-section {
     padding: 0.75rem;
@@ -4982,10 +5028,39 @@
     background: var(--color-surface-container);
   }
   .pl-check {
+    appearance: none;
     width: 1rem;
     height: 1rem;
     flex-shrink: 0;
-    accent-color: var(--evt, var(--color-primary));
+    display: grid;
+    place-content: center;
+    margin: 0;
+    cursor: pointer;
+    border: 1.5px solid var(--color-outline);
+    border-radius: 0.3rem;
+    background: transparent;
+    transition: background-color 0.12s, border-color 0.12s;
+  }
+  .pl-check::after {
+    content: "";
+    width: 0.3rem;
+    height: 0.55rem;
+    margin-top: -0.1rem;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg) scale(0);
+    transition: transform 0.12s;
+  }
+  .pl-check:checked {
+    border-color: var(--evt, var(--color-primary));
+    background: var(--evt, var(--color-primary));
+  }
+  .pl-check:checked::after {
+    transform: rotate(45deg) scale(1);
+  }
+  .pl-check:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
   .pl-row {
     display: flex;
