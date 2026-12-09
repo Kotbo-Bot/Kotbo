@@ -37,6 +37,8 @@
   import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
   import { themeStore } from '../lib/stores/theme.svelte';
   import { isPhone } from '../lib/stores/media.svelte';
+  import TicketSections from '../lib/components/tickets/TicketSections.svelte';
+  import { TICKET_SECTIONS, sectionOf, tabForSection } from '../lib/ticketSections';
   import { swipeBack } from '../lib/actions/swipeBack';
   import { swipeable } from '../lib/components/analytics/swipe';
   import { conversationOf, conversationViews, EMPTY_CONVERSATION, type DiscordApiMessage, type DiscordConversation } from '../lib/discordConversation';
@@ -172,12 +174,12 @@
     server: authStore.guilds.find((g) => g.id === authStore.selectedGuildId)?.name ?? '',
   });
 
-  /** Sur téléphone, balayer change d'onglet — sauf si une feuille (conversation, infos) est ouverte. */
+  /** Sur téléphone, balayer change de section — sauf si une feuille (conversation, infos) est ouverte. */
   const tabSwipe = $derived({
-    index: ticketsTabs.indexOf(activeTab),
-    count: $isPhone && !(activeTab === 'tickets' && pane !== 'list') ? ticketsTabs.length : 1,
-    onselect: (i: number) => void changeTab(ticketsTabs[i]),
-    label: (i: number) => pageTabItems('/tickets').find((t) => t.id === ticketsTabs[i])?.label ?? '',
+    index: sectionOf(activeTab),
+    count: $isPhone && !(activeTab === 'tickets' && pane !== 'list') ? TICKET_SECTIONS.length : 1,
+    onselect: (i: number) => void changeTab(tabForSection(i)),
+    label: (i: number) => TICKET_SECTIONS[i].label(),
   });
 
   async function changeTab(tab: typeof activeTab) {
@@ -713,13 +715,19 @@
   {#snippet children({ pageMenu, menuLabel }: { pageMenu: MenuItem[]; menuLabel: string })}
   <!-- Pas d'en-tête de page : le menu du module (désactiver…) rejoint la barre des onglets. -->
   <div class="mb-6 flex items-center gap-2" class:hidden={immersive}>
-    <Tabs
-      label={m.e1_tickets_page_title()}
-      class="min-w-0 flex-1"
-      tabs={pageTabItems('/tickets')}
-      active={activeTab}
-      onchange={(id) => changeTab(id as typeof activeTab)}
-    />
+    {#if $isPhone}
+      <div class="min-w-0 flex-1">
+        <TicketSections active={activeTab} onchange={(tab) => changeTab(tab)} />
+      </div>
+    {:else}
+      <Tabs
+        label={m.e1_tickets_page_title()}
+        class="min-w-0 flex-1"
+        tabs={pageTabItems('/tickets')}
+        active={activeTab}
+        onchange={(id) => changeTab(id as typeof activeTab)}
+      />
+    {/if}
     {#if pageMenu.length > 0}
       <Menu items={pageMenu} label={menuLabel} />
     {/if}
