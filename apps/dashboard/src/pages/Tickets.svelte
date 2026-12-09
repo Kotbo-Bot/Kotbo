@@ -14,6 +14,7 @@
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
   import { dashboardFetch } from '../lib/api';
   import ModulePage from '../lib/components/ModulePage.svelte';
+  import Menu, { type MenuItem } from '../lib/components/ui/Menu.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import FormInput from '../lib/components/FormInput.svelte';
   import FormTextarea from '../lib/components/FormTextarea.svelte';
@@ -678,18 +679,24 @@
 
 <ModulePage 
   title={m.e1_tickets_page_title()}
-  description={m.e1_tickets_page_desc()}
-
   icon="message-square"
   featureKey="tickets"
+  headless
 >
-  <Tabs
-    label={m.e1_tickets_page_title()}
-    class="mb-6"
-    tabs={pageTabItems('/tickets')}
-    active={activeTab}
-    onchange={(id) => changeTab(id as typeof activeTab)}
-  />
+  {#snippet children({ pageMenu, menuLabel }: { pageMenu: MenuItem[]; menuLabel: string })}
+  <!-- Pas d'en-tête de page : le menu du module (désactiver…) rejoint la barre des onglets. -->
+  <div class="mb-6 flex items-center gap-2">
+    <Tabs
+      label={m.e1_tickets_page_title()}
+      class="min-w-0 flex-1"
+      tabs={pageTabItems('/tickets')}
+      active={activeTab}
+      onchange={(id) => changeTab(id as typeof activeTab)}
+    />
+    {#if pageMenu.length > 0}
+      <Menu items={pageMenu} label={menuLabel} />
+    {/if}
+  </div>
 
   {#if activeTab === 'tickets'}
     {#if error}
@@ -923,6 +930,7 @@
   {:else if activeTab === 'blacklist'}
     <TicketBlacklist {refreshToken} />
   {/if}
+  {/snippet}
 </ModulePage>
 
 <!-- ============================================== -->
