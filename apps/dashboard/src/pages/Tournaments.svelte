@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { lotteryMessageUrl, type TournamentLayout, type TournamentMatch } from '@kotbo/shared';
+  import { bracketPublicPath, lotteryMessageUrl, type TournamentLayout, type TournamentMatch } from '@kotbo/shared';
   import { fetchDiscordChannels } from '../lib/api';
   import {
     cancelTournament,
@@ -36,7 +36,8 @@
   import TournamentLayoutModal from '../lib/components/tournaments/TournamentLayoutModal.svelte';
   import TournamentPhaseBoard from '../lib/components/tournaments/TournamentPhaseBoard.svelte';
   import TournamentResultModal from '../lib/components/tournaments/TournamentResultModal.svelte';
-  import TournamentEntrantLabel from '../lib/components/tournaments/TournamentEntrantLabel.svelte';
+  import TournamentFinalStandings from '../lib/components/tournaments/TournamentFinalStandings.svelte';
+  import TournamentChampion from '../lib/components/tournaments/TournamentChampion.svelte';
   import { STATUS, phaseName, phaseSummary } from '../lib/components/tournaments/tournamentLabels';
   import { m } from '../lib/i18n';
 
@@ -75,6 +76,8 @@
   const phaseView = $derived(board?.phases[activePhase] ?? null);
   const phaseConfig = $derived(tournament?.phases[activePhase]);
   const messageUrl = $derived(tournament && authStore.selectedGuildId ? lotteryMessageUrl(authStore.selectedGuildId, tournament) : null);
+  /** Un brouillon n'a pas de page publique : l'API le cache comme s'il n'existait pas. */
+  const publicUrl = $derived(tournament && status !== 'DRAFT' && authStore.selectedGuildId ? bracketPublicPath(authStore.selectedGuildId, tournament.id) : null);
 
   const avatars = $derived(new Map((detail?.entrants ?? []).map((entrant) => [entrant.id, entrant.avatarUrl])));
   const avatarOf = (id: string) => avatars.get(id) ?? null;
@@ -288,6 +291,9 @@
             <p class="text-xs text-on-surface-variant">{tournament.phases.map((phase, index) => `${phaseName(phase, index)}: ${phaseSummary(phase)}`).join(' → ')}</p>
           </div>
           <div class="flex flex-wrap gap-2">
+            {#if publicUrl}
+              <Button size="sm" variant="ghost" icon="Globe" href={publicUrl} target="_blank">{m.trn_btn_public()}</Button>
+            {/if}
             {#if messageUrl}
               <Button size="sm" variant="ghost" icon="ExternalLink" href={messageUrl} target="_blank">{m.trn_btn_discord()}</Button>
             {/if}
@@ -312,9 +318,7 @@
           </div>
         </div>
         {#if board.champion}
-          <p class="mt-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm font-semibold text-on-warning-container">
-            <Papicon icon="Crown" size={16} /> {m.trn_champion({ name: board.champion.name })}
-          </p>
+          <TournamentChampion champion={board.champion} avatarUrl={avatarOf(board.champion.id)} class="mt-4" />
         {/if}
       </section>
 
@@ -342,7 +346,7 @@
           {/if}
           {#if phaseView}
             {#if detail.entrants.length < 2}
-              <EmptyState icon="Users" title={m.trn_board_empty()} description={m.trn_board_empty_desc()} />
+              <EmptyState icon="Users" title={m.trn_board_empty()} description={m.trn_board_empty_desc()} reason="accumulating" />
             {:else}
               <TournamentPhaseBoard view={phaseView} phase={phaseConfig} {avatarOf} onOpen={onOpenMatch} />
             {/if}
@@ -357,29 +361,7 @@
         </section>
       {:else}
         <section class="section-card p-5">
-          <table class="w-full text-sm tabular-nums">
-            <thead>
-              <tr class="text-left text-xs text-on-surface-variant">
-                <th scope="col" class="w-12 py-1.5 pr-2 font-medium">{m.trn_col_place()}</th>
-                <th scope="col" class="py-1.5 pr-2 font-medium">{m.trn_col_entrant()}</th>
-                <th scope="col" class="py-1.5 pr-2 text-right font-medium">{m.trn_col_record()}</th>
-                <th scope="col" class="py-1.5 pr-2 text-right font-medium">{m.trn_col_sets()}</th>
-                <th scope="col" class="py-1.5 text-right font-medium">{m.trn_col_points()}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each board.standings as row (row.entrant.id)}
-                <tr class="border-t border-outline-variant">
-                  <td class="py-2 pr-2 font-semibold {row.placement === 1 ? 'text-primary' : ''}">{row.placement ?? '-'}</td>
-                  <td class="max-w-0 py-2 pr-2"><TournamentEntrantLabel entrant={row.entrant} avatarUrl={avatarOf(row.entrant.id)} empty="" /></td>
-                  <td class="py-2 pr-2 text-right">{row.wins}-{row.losses}</td>
-                  <td class="py-2 pr-2 text-right text-on-surface-variant">{row.setsWon}-{row.setsLost}</td>
-                  <td class="py-2 text-right">{row.points}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-          {#if !board.complete}<p class="mt-3 text-xs text-on-surface-variant">{m.trn_standings_running()}</p>{/if}
+          <TournamentFinalStandings {board} {avatarOf} />
         </section>
       {/if}
 

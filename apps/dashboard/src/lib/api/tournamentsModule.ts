@@ -2,9 +2,9 @@
  * Module Tournois (payant). À ne pas confondre avec `./tournaments`, le tournoi
  * simple rattaché à un événement.
  */
-import type { TournamentBoard, TournamentPhase, TournamentStatus } from '@kotbo/shared';
+import type { PublicTournamentView, TournamentBoard, TournamentPhase, TournamentStatus } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
-import { dashboardMutation, dashboardRequest } from './client';
+import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 import { m } from '../i18n';
 
 export interface TournamentSummary {
@@ -120,4 +120,23 @@ export async function saveTournamentResult(id: string, ref: TournamentMatchRef, 
 
 export async function clearTournamentResult(id: string, ref: TournamentMatchRef, guildId = guild()): Promise<boolean> {
   return dashboardMutation(resultPath(id, ref), { method: 'DELETE', guildId, successMessage: m.api_ok_tournament_result_cleared(), errorContext: 'API Error (Clear Tournament Result):' });
+}
+
+/** Page publique : module éteint (`enabled: false`) ou tableau visible de tous. */
+export type PublicBracketResponse = { guildName: string; guildIcon: string | null } & (
+  | { enabled: false }
+  | ({ enabled: true } & PublicTournamentView)
+);
+
+/** Lecture sans connexion. `null` : tournoi inexistant, en brouillon ou lien bricolé. */
+export async function fetchPublicBracket(guildId: string, tournamentId: string): Promise<PublicBracketResponse | null> {
+  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/brackets/${encodeURIComponent(tournamentId)}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (response.status === 404 || response.status === 400) return null;
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || m.trn_public_failed());
+  }
+  return response.json();
 }

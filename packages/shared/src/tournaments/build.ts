@@ -36,6 +36,8 @@ const placeholders = (phase: number, count: number): TournamentEntrant[] =>
 
 const bySeed = (a: TournamentEntrant, b: TournamentEntrant) => a.seed - b.seed;
 
+const allMatches = (views: TournamentPhaseView[]) => views.flatMap((v) => v.stages.flatMap((s) => s.rounds.flat()));
+
 /** Recalcule tout le tournoi. `entrants` : les inscrits retenus, avec leur tête de série. */
 export function buildTournament(phases: TournamentPhase[], entrants: TournamentEntrant[], results: StoredTournamentResult[]): TournamentBoard {
   const ctx = new MatchContext(results);
@@ -81,8 +83,7 @@ export function buildTournament(phases: TournamentPhase[], entrants: TournamentE
     return null;
   };
 
-  const matches = views.flatMap((v) => v.stages.flatMap((s) => s.rounds.flat()));
-  const totals = tallyDuels(matches);
+  const totals = tallyDuels(allMatches(views));
   const points = tallyPoints(views);
   const standings: TournamentStandingRow[] = entrants
     .map((entrant) => {
@@ -109,4 +110,11 @@ function tallyPoints(views: TournamentPhaseView[]) {
 
 export function findTournamentMatch(board: TournamentBoard, phase: number, stage: string, round: number, position: number): TournamentMatch | null {
   return board.phases[phase]?.stages.find((s) => s.id === stage)?.rounds[round - 1]?.find((m) => m.position === position) ?? null;
+}
+
+/** Matchs dont les participants sont connus et qui attendent leur résultat, par numéro. */
+export function tournamentMatchesToPlay(board: TournamentBoard): TournamentMatch[] {
+  return allMatches(board.phases)
+    .filter((match) => match.status === 'ready')
+    .sort((a, b) => a.number - b.number);
 }

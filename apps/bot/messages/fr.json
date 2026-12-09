@@ -5786,5 +5786,9 @@
   "tourney_join_role": "Ce tournoi est réservé à certains rôles.",
   "tourney_leave_done": "Tu n'es plus inscrit au tournoi « {title} ».",
   "tourney_leave_closed": "Le tournoi a commencé : demande au staff de te remplacer.",
-  "tourney_leave_not_in": "Tu n'es pas inscrit à ce tournoi."
+  "tourney_leave_not_in": "Tu n'es pas inscrit à ce tournoi.",
+  "tourney_embed_to_play": "Matchs à jouer",
+  "tourney_embed_match": "Match {number} : {players}",
+  "tourney_embed_versus": "{a} contre {b}",
+  "tourney_button_bracket": "Voir le tableau"
 }

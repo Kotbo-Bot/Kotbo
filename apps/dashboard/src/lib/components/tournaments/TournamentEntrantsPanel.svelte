@@ -114,7 +114,7 @@
   {/if}
 
   {#if entrants.length === 0}
-    <EmptyState icon="Users" title={m.trn_entrants_empty()} description={m.trn_entrants_empty_desc()} />
+    <EmptyState icon="Users" title={m.trn_entrants_empty()} description={m.trn_entrants_empty_desc()} reason="accumulating" />
   {:else}
     {#if editable && open}<p class="text-xs text-on-surface-variant">{m.trn_entrants_order_hint()}</p>{/if}
     <ol class="divide-y divide-outline-variant rounded-xl border border-outline-variant">

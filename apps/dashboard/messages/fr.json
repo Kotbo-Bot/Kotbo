@@ -22693,5 +22693,18 @@
   "trn_entrant_remove": "Retirer",
   "trn_entrant_remove_named": "Retirer {name}",
   "trn_entrant_remove_title": "Retirer ce participant ?",
-  "trn_entrant_remove_desc": "{name} quitte le tournoi."
+  "trn_entrant_remove_desc": "{name} quitte le tournoi.",
+  "trn_btn_public": "Page publique",
+  "trn_public_subtitle": "Tournoi",
+  "trn_public_title": "{title} - {guildName}",
+  "trn_public_meta_desc": "Tableau, résultats et classement d'un tournoi de {guildName}, en direct.",
+  "trn_public_failed": "Impossible de charger le tournoi.",
+  "trn_public_error_title": "Tournoi indisponible",
+  "trn_public_disabled_title": "Tournois désactivés",
+  "trn_public_disabled_desc": "Ce serveur n'organise pas de tournois en ce moment.",
+  "trn_public_not_found_title": "Tournoi introuvable",
+  "trn_public_not_found_desc": "Ce tournoi n'existe pas ou n'est pas encore publié.",
+  "trn_public_not_started": "Le tableau s'affichera au lancement du tournoi. Les inscriptions se font sur Discord.",
+  "trn_public_refresh_hint": "La page se met à jour toute seule toutes les 30 secondes.",
+  "trn_public_no_entrant": "Personne n'est encore inscrit."
 }

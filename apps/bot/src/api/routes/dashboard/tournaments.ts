@@ -33,6 +33,7 @@ import {
   setTournamentResult,
   startTournament,
   updateTournamentEntrant,
+  withEntrantAvatars,
   type EntrantRefusal,
   type ResultRefusal,
 } from '../../../services/features/tournaments/tournamentsService.js';
@@ -158,17 +159,15 @@ export function createTournamentsRouter(client: Client) {
     try {
       const loaded = await loadTournament(c.req.param('tournamentId'), guildId);
       if (!loaded) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
-      const guild = client.guilds.cache.get(guildId);
-      const userIds = loaded.entrants.flatMap((e) => (e.userId && !guild?.members.cache.has(e.userId) ? [e.userId] : []));
-      if (guild && userIds.length) await guild.members.fetch({ user: userIds }).catch(() => null);
+      const entrants = await withEntrantAvatars(client, guildId, loaded.entrants);
       return send(c, {
         tournament: { ...loaded.tournament, phases: readTournamentPhases(loaded.tournament.phases) },
-        entrants: loaded.entrants.map((entrant, i) => ({
+        entrants: entrants.map((entrant, i) => ({
           id: entrant.id,
           userId: entrant.userId,
           name: entrant.name,
           seed: i + 1,
-          avatarUrl: entrant.userId ? guild?.members.cache.get(entrant.userId)?.displayAvatarURL({ size: 64 }) ?? null : null,
+          avatarUrl: entrant.avatarUrl,
         })),
         board: loaded.board,
       });

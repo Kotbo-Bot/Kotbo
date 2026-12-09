@@ -1,17 +1,19 @@
 /**
  * Pages publiques communautaires d'un serveur : classements (niveaux, prestige),
- * giveaways, loteries, tournois, quiz et accès signé aux transcriptions.
+ * giveaways, loteries, tournois (Événements et module Tournois), quiz et accès
+ * signé aux transcriptions.
  */
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Client } from 'discord.js';
-import { normalizeLevelCurve, publicLotteryView, type PublicLottery } from '@kotbo/shared';
+import { normalizeLevelCurve, publicLotteryView, publicTournamentView, type PublicLottery } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { cache } from '../../../../utils/cache.js';
 import { publicGiveawaysRateLimiter, publicLevelingRateLimiter, publicLotteriesRateLimiter, publicTournamentsRateLimiter } from '../../../limiters.js';
 import { isBrowserPageRequest, SCRAPE_REFUSED } from '../../../shared/scrapeGuard.js';
 import { getTournament } from '../../../../services/features/tournament/tournamentService.js';
+import { TOURNAMENTS_MODULE, loadTournament, withEntrantAvatars } from '../../../../services/features/tournaments/tournamentsService.js';
 import { getPublicQuizState, recordQuizAnswer } from '../../../../services/features/eventService.js';
 import { isModuleEnabled } from '../../../../services/core/moduleGate.js';
 import { getMemberIdentities, resolveMemberAvatarUrl } from '../../../../services/moderation/memberIdentityService.js';
@@ -31,6 +33,9 @@ const PUBLIC_GIVEAWAYS_CACHE_TTL_S = 15;
 
 /** Loteries tirées encore listées sur la page publique ; les ouvertes sont toutes envoyées. */
 const PUBLIC_LOTTERIES_DRAWN_LIMIT = 20;
+
+/** Tableau du module Tournois : la page se relit toutes les 30 s, un résultat y paraît vite. */
+const PUBLIC_BRACKET_CACHE_TTL_S = 10;
 
 const SLUG = /^[a-zA-Z0-9_-]{1,64}$/;
 const TOO_MANY = { error: 'Trop de requêtes. Veuillez réessayer plus tard.' };
@@ -278,10 +283,12 @@ export function createPublicCommunityRouter(client: Client): Hono {
   });
 
   /** Réponse mise en cache d'une page de giveaway, avec son en-tête de cache public. */
-  const cachedGiveawayReply = (c: Context, payload: unknown) => {
-    c.header('Cache-Control', `public, max-age=${PUBLIC_GIVEAWAYS_CACHE_TTL_S}`);
+  const cachedReply = (c: Context, payload: unknown, ttlSeconds: number) => {
+    c.header('Cache-Control', `public, max-age=${ttlSeconds}`);
     return send(c, payload);
   };
+  const cachedGiveawayReply = (c: Context, payload: unknown) => cachedReply(c, payload, PUBLIC_GIVEAWAYS_CACHE_TTL_S);
+  const bracketReply = (c: Context, payload: unknown) => cachedReply(c, payload, PUBLIC_BRACKET_CACHE_TTL_S);
 
   router.get('/api/public/guilds/:guildId/giveaways', async (c) => {
     const guildId = c.req.param('guildId');
@@ -513,6 +520,40 @@ export function createPublicCommunityRouter(client: Client): Hono {
     } catch (err: unknown) {
       logger.error('PublicAPI', `Error fetching public lottery ${lotteryId} for guild ${guildId}: ${err instanceof Error ? err.message : String(err)}`);
       return send(c, { error: 'Erreur lors du chargement de la loterie' }, 500);
+    }
+  });
+
+  // Module Tournois. `/tournaments/:eventId` sert déjà le tournoi d'un événement.
+  router.get('/api/public/guilds/:guildId/brackets/:tournamentId', async (c) => {
+    const guildId = c.req.param('guildId');
+    const tournamentId = c.req.param('tournamentId');
+    if (!SNOWFLAKE.test(guildId) || !SLUG.test(tournamentId)) return send(c, { error: 'Adresse de tournoi invalide' }, 400);
+    if (!underLimit(c, publicTournamentsRateLimiter, 60, 60_000)) return send(c, TOO_MANY, 429);
+
+    const cacheKey = `guild:${guildId}:public-bracket:${tournamentId}`;
+    const cachedPayload = await cache.get<unknown>(cacheKey);
+    if (cachedPayload) return bracketReply(c, cachedPayload);
+
+    try {
+      const discordGuild = await guildOf(guildId);
+      const guildIdentity = {
+        guildName: discordGuild?.name || 'Kotbo Server',
+        guildIcon: discordGuild?.iconURL({ size: 128 }) || null,
+      };
+      if (!(await isModuleEnabled(guildId, TOURNAMENTS_MODULE))) return send(c, { enabled: false, ...guildIdentity });
+
+      // Le filtre sur `guildId` empêche de lire, depuis l'adresse d'un serveur, le tournoi d'un autre.
+      const loaded = await loadTournament(tournamentId, guildId);
+      const view = loaded && publicTournamentView(loaded.tournament, await withEntrantAvatars(client, guildId, loaded.entrants), loaded.board);
+      // Brouillon : introuvable, comme un tournoi qui n'existe pas.
+      if (!view) return send(c, { error: 'Tournoi introuvable sur ce serveur' }, 404);
+
+      const payload = { enabled: true, ...guildIdentity, ...view };
+      await cache.set(cacheKey, payload, PUBLIC_BRACKET_CACHE_TTL_S);
+      return bracketReply(c, payload);
+    } catch (err: unknown) {
+      logger.error('PublicAPI', `Error fetching public bracket ${tournamentId} for guild ${guildId}: ${err instanceof Error ? err.message : String(err)}`);
+      return send(c, { error: 'Erreur lors du chargement du tournoi' }, 500);
     }
   });
 

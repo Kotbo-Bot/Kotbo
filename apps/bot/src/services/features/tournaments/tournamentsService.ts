@@ -13,6 +13,7 @@ import { randomInt } from 'node:crypto';
 import { MessageFlags, type ButtonInteraction, type Client } from 'discord.js';
 import { Prisma, type Tournament, type TournamentEntrant } from '@prisma/client';
 import {
+  bracketPublicPath,
   buildTournament,
   cleanTournamentEntrantName,
   findTournamentMatch,
@@ -35,13 +36,14 @@ import { fetchGuildChannel } from '../../../utils/panelMessage.js';
 import { memberRoleIds } from '../../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import { broadcastDashboardStateChange } from '../../../api/shared/sharding.js';
+import { getDashboardUrl } from '../../../api/shared.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { JOIN_ACTION, LEAVE_ACTION, TOURNEY_PREFIX, buildTournamentMessage } from './tournamentMessage.js';
 
 export { TOURNEY_PREFIX };
 export const TOURNAMENTS_MODULE = 'tournaments';
 
-/** Les inscriptions rapprochées ne remettent le message à jour qu'une fois. */
+/** Les inscriptions et les résultats rapprochés ne remettent le message à jour qu'une fois. */
 const REFRESH_DELAY_MS = 5_000;
 
 type TournamentRow = Tournament;
@@ -69,9 +71,25 @@ export async function loadTournament(tournamentId: string, guildId?: string): Pr
   return { tournament, entrants: ordered, board };
 }
 
+/** Photo de chaque place tenue par un membre, lue sur le serveur (les absents du cache sont chargés d'un coup). */
+export async function withEntrantAvatars<T extends { userId: string | null }>(client: Client, guildId: string, entrants: T[]): Promise<Array<T & { avatarUrl: string | null }>> {
+  const guild = client.guilds.cache.get(guildId);
+  const missing = entrants.flatMap((e) => (e.userId && !guild?.members.cache.has(e.userId) ? [e.userId] : []));
+  if (guild && missing.length) await guild.members.fetch({ user: missing }).catch(() => null);
+  return entrants.map((entrant) => ({
+    ...entrant,
+    avatarUrl: entrant.userId ? guild?.members.cache.get(entrant.userId)?.displayAvatarURL({ size: 64 }) ?? null : null,
+  }));
+}
+
+/** Page publique du tableau, ouverte à tous sans connexion. */
+const bracketPublicUrl = (guildId: string, tournamentId: string) =>
+  `${getDashboardUrl().replace(/\/$/, '')}${bracketPublicPath(guildId, tournamentId)}`;
+
 async function messageFor(loaded: LoadedTournament) {
-  const locale = await resolveGuildLocale(loaded.tournament.guildId);
-  return buildTournamentMessage(loaded.tournament, readTournamentPhases(loaded.tournament.phases), loaded.entrants, loaded.board, locale);
+  const { tournament } = loaded;
+  const locale = await resolveGuildLocale(tournament.guildId);
+  return buildTournamentMessage(tournament, readTournamentPhases(tournament.phases), loaded.entrants, loaded.board, locale, bracketPublicUrl(tournament.guildId, tournament.id));
 }
 
 /** Remet le message du tournoi à son état en base. */
@@ -412,7 +430,8 @@ export async function setTournamentResult(
       data: { status, finishedAt: status === 'FINISHED' ? new Date() : null },
     });
   }
-  changed(client, guildId, tournamentId);
+  // Saisie, correction ou effacement, et la fin qui en découle : une série de résultats ne réécrit le message qu'une fois.
+  changed(client, guildId, tournamentId, true);
   return { ok: true, board: loaded.board };
 }
 

@@ -22689,5 +22689,18 @@
   "trn_entrant_remove": "Remove",
   "trn_entrant_remove_named": "Remove {name}",
   "trn_entrant_remove_title": "Remove this participant?",
-  "trn_entrant_remove_desc": "{name} leaves the tournament."
+  "trn_entrant_remove_desc": "{name} leaves the tournament.",
+  "trn_btn_public": "Public page",
+  "trn_public_subtitle": "Tournament",
+  "trn_public_title": "{title} - {guildName}",
+  "trn_public_meta_desc": "Live bracket, results and standings of a {guildName} tournament.",
+  "trn_public_failed": "Could not load the tournament.",
+  "trn_public_error_title": "Tournament unavailable",
+  "trn_public_disabled_title": "Tournaments disabled",
+  "trn_public_disabled_desc": "This server is not running tournaments right now.",
+  "trn_public_not_found_title": "Tournament not found",
+  "trn_public_not_found_desc": "This tournament does not exist or has not been published yet.",
+  "trn_public_not_started": "The bracket will show up once the tournament starts. Sign-ups happen on Discord.",
+  "trn_public_refresh_hint": "This page refreshes on its own every 30 seconds.",
+  "trn_public_no_entrant": "Nobody has signed up yet."
 }

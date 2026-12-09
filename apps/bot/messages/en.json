@@ -5786,5 +5786,9 @@
   "tourney_join_role": "This tournament is restricted to certain roles.",
   "tourney_leave_done": "You are no longer signed up for the tournament \"{title}\".",
   "tourney_leave_closed": "The tournament has started: ask the staff to replace you.",
-  "tourney_leave_not_in": "You are not signed up for this tournament."
+  "tourney_leave_not_in": "You are not signed up for this tournament.",
+  "tourney_embed_to_play": "Matches to play",
+  "tourney_embed_match": "Match {number}: {players}",
+  "tourney_embed_versus": "{a} vs {b}",
+  "tourney_button_bracket": "View the bracket"
 }
