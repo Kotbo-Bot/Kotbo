@@ -8,6 +8,7 @@ import { describe, expect, test, mock, beforeEach } from 'bun:test';
 import path from 'node:path';
 import type { Client } from 'discord.js';
 import { DASHBOARD_ACCESS_ADMIN, DASHBOARD_ACCESS_MODERATOR } from '../../api/shared.js';
+import { LOTTERY_OVERVIEW_LOTTERIES } from '@kotbo/shared';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 import { dashboardCall, mockDashboardGate, setDashboardAccess } from '../helpers/honoDashboard.js';
 
@@ -17,6 +18,9 @@ const URL = `/api/dashboard/guilds/${GUILD}/lotteries`;
 
 let lotteryRow: Record<string, unknown> | null = null;
 let purchaseRows: Array<Record<string, unknown>> = [];
+let drawnRows: Array<Record<string, unknown>> = [];
+let winnerRows: Array<Record<string, unknown>> = [];
+let entryRow: Record<string, unknown> | null = null;
 
 const mockDb = {
   dashboardAuditLog: { create: mock(async (_args?: unknown) => ({})) },
@@ -26,14 +30,20 @@ const mockDb = {
     update: mock(async (_args?: unknown) => lotteryRow),
     updateMany: mock(async (_args?: unknown) => ({ count: 1 })),
     deleteMany: mock(async (_args?: unknown) => ({ count: 0 })),
-    findMany: mock(async (_args?: unknown) => []),
+    findMany: mock(async (_args?: unknown) => drawnRows),
   },
-  lotteryEntry: { groupBy: mock(async (_args?: unknown) => []) },
+  lotteryEntry: {
+    groupBy: mock(async (_args?: unknown) => []),
+    findUnique: mock(async (_args?: unknown) => entryRow),
+  },
   lotteryPurchase: {
     groupBy: mock(async (_args?: unknown) => []),
     findMany: mock(async (_args?: unknown) => purchaseRows),
   },
-  lotteryWinner: { updateMany: mock(async (_args?: unknown) => ({ count: 0 })) },
+  lotteryWinner: {
+    updateMany: mock(async (_args?: unknown) => ({ count: 0 })),
+    findMany: mock(async (_args?: unknown) => winnerRows),
+  },
   rpgItem: { findMany: mock(async (_args?: unknown) => [{ id: 'sword' }]) },
   economyConfig: { findUnique: mock(async (_args?: unknown) => ({ rpgEnabled: true })) },
 };
@@ -54,6 +64,7 @@ const service = {
   cancelLottery: mock(async (_client: unknown, _id: string) => ({ cancelled: true, refunded: 2, failed: 0 })),
   refreshLotteryMessage: mock(async (_client: unknown, _id: string) => {}),
   retryLotteryPrizes: mock(async (_client: unknown, _id: string) => 0),
+  rerollLotteryWinner: mock(async (_client: unknown, _lotteryId: string, _winnerId: string): Promise<string> => 'rerolled'),
   decideLotteryRequest: mock(async (_client: unknown, _lotteryId: string, _requestId: string, _accept: boolean, _staffId: string): Promise<string> => 'accepted'),
 };
 mockModule('../../services/features/lotteryService', service);
@@ -101,6 +112,9 @@ beforeEach(() => {
   setDashboardAccess(DASHBOARD_ACCESS_ADMIN, { userId: 'user-1', username: 'Admin' });
   lotteryRow = null;
   purchaseRows = [];
+  drawnRows = [];
+  winnerRows = [];
+  entryRow = null;
   for (const table of Object.values(mockDb)) for (const fn of Object.values(table)) fn.mockClear();
   for (const fn of Object.values(service)) fn.mockClear();
 });
@@ -285,6 +299,36 @@ describe('routes des loteries', () => {
     });
   });
 
+  test('nouveau tirage d un rang : le service ne tire que ce gagnant', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAWN', title: 'T' };
+    const { status } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(200);
+    expect(service.rerollLotteryWinner.mock.calls[0].slice(1)).toEqual(['lot-1', 'win-1']);
+    expect(mockDb.dashboardAuditLog.create).toHaveBeenCalled();
+  });
+
+  test('nouveau tirage refuse pour un lot deja remis', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAWN', title: 'T' };
+    service.rerollLotteryWinner.mockImplementationOnce(async () => 'not_pending');
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_winner_not_pending');
+  });
+
+  test('nouveau tirage sans personne a tirer', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAWN', title: 'T' };
+    service.rerollLotteryWinner.mockImplementationOnce(async () => 'no_candidate');
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_no_candidate');
+  });
+
+  test('nouveau tirage sur une loterie d un autre serveur : introuvable', async () => {
+    const { status } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(404);
+    expect(service.rerollLotteryWinner).not.toHaveBeenCalled();
+  });
+
   test('accepter un billet libre passe par le service, avec le membre du staff', async () => {
     lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'OPEN', title: 'T' };
     const { status } = await dashboardCall(router, 'POST', `${URL}/lot-1/requests/req-1/accept`);
@@ -315,8 +359,16 @@ describe('routes des loteries', () => {
     expect(body.code).toBe('lot_not_found');
   });
 
-  test('les statistiques ne comptent que les achats payes, et se lisent sans droit d ecriture', async () => {
+  test('les statistiques sont reservees aux administrateurs : elles montrent ce que chacun a achete', async () => {
     setDashboardAccess(DASHBOARD_ACCESS_MODERATOR);
+    lotteryRow = openRow();
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/stats`);
+    expect(status).toBe(403);
+    expect(body.code).toBe('lot_forbidden');
+    expect(mockDb.lotteryPurchase.findMany).not.toHaveBeenCalled();
+  });
+
+  test('les statistiques ne comptent que les achats payes', async () => {
     lotteryRow = openRow();
     purchaseRows = [
       { userId: 'a', tickets: 1, offer: { kind: 'COINS', coins: 100, tickets: 1 }, createdAt: new Date('2026-12-01T10:05:00Z') },
@@ -337,5 +389,84 @@ describe('routes des loteries', () => {
       { userId: 'a', tickets: 2, name: null, avatarUrl: null },
       { userId: 'b', tickets: 2, name: null, avatarUrl: null },
     ]);
+  });
+
+  test('le bilan est reserve aux administrateurs', async () => {
+    setDashboardAccess(DASHBOARD_ACCESS_MODERATOR);
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/overview`);
+    expect(status).toBe(403);
+    expect(body.code).toBe('lot_forbidden');
+    expect(mockDb.lottery.findMany).not.toHaveBeenCalled();
+  });
+
+  test('le bilan porte sur les dernieres loteries tirees, achats payes et gagnants', async () => {
+    drawnRows = [
+      { id: 'l2', title: 'Deuxieme', drawnAt: new Date('2026-12-08T20:00:00Z') },
+      { id: 'l1', title: 'Premiere', drawnAt: new Date('2026-12-01T20:00:00Z') },
+    ];
+    purchaseRows = [
+      { lotteryId: 'l1', userId: 'a', tickets: 1, offer: { kind: 'COINS', coins: 100, tickets: 1 } },
+      { lotteryId: 'l2', userId: 'a', tickets: 1, offer: { kind: 'COINS', coins: 100, tickets: 1 } },
+      { lotteryId: 'l2', userId: 'b', tickets: 2, offer: 'illisible' },
+    ];
+    winnerRows = [{ lotteryId: 'l2', userId: 'b', prize: { kind: 'COINS', coins: 500 }, paidAt: new Date('2026-12-08T20:01:00Z') }];
+
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/overview`);
+    expect(status).toBe(200);
+    expect(mockDb.lottery.findMany.mock.calls[0][0]).toMatchObject({
+      where: { guildId: GUILD, status: 'DRAWN' },
+      orderBy: { drawnAt: 'desc' },
+      take: LOTTERY_OVERVIEW_LOTTERIES,
+    });
+    expect(mockDb.lotteryPurchase.findMany.mock.calls[0][0]).toMatchObject({ where: { lotteryId: { in: ['l2', 'l1'] }, status: 'PAID' } });
+    expect(body.lotteries).toBe(2);
+    expect(body.tickets).toBe(4);
+    expect(body.coins).toEqual({ spent: 200, awarded: 500 });
+    expect(body.trend.map((row: { lotteryId: string }) => row.lotteryId)).toEqual(['l1', 'l2']);
+    expect(body.regulars).toEqual([
+      { userId: 'a', lotteries: 2, tickets: 2, wins: 0, name: null, avatarUrl: null },
+      { userId: 'b', lotteries: 1, tickets: 2, wins: 1, name: null, avatarUrl: null },
+    ]);
+  });
+
+  test('la fiche d un participant est reservee aux administrateurs', async () => {
+    setDashboardAccess(DASHBOARD_ACCESS_MODERATOR);
+    lotteryRow = openRow();
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(403);
+    expect(body.code).toBe('lot_forbidden');
+  });
+
+  test('la fiche d un participant d une loterie inconnue est introuvable', async () => {
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(404);
+    expect(body.code).toBe('lot_not_found');
+  });
+
+  test('la fiche d un participant donne ses tickets et tous ses achats, demandes comprises', async () => {
+    lotteryRow = openRow();
+    entryRow = { tickets: 3 };
+    purchaseRows = [
+      { id: 'p2', tickets: 2, offer: { kind: 'CUSTOM', label: '5 diamants', tickets: 2 }, status: 'PENDING', createdAt: new Date('2026-12-02T10:00:00Z'), refundedAt: null },
+      { id: 'p1', tickets: 3, offer: 'illisible', status: 'PAID', createdAt: new Date('2026-12-01T10:00:00Z'), refundedAt: null },
+    ];
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(200);
+    expect(mockDb.lotteryPurchase.findMany.mock.calls[0][0]).toMatchObject({
+      where: { lotteryId: 'lot-1', userId: '111111111111111111' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(body.tickets).toBe(3);
+    expect(body.purchases).toEqual([
+      { id: 'p2', tickets: 2, offer: { kind: 'CUSTOM', label: '5 diamants', tickets: 2 }, status: 'PENDING', createdAt: '2026-12-02T10:00:00.000Z', refunded: false },
+      { id: 'p1', tickets: 3, offer: null, status: 'PAID', createdAt: '2026-12-01T10:00:00.000Z', refunded: false },
+    ]);
+  });
+
+  test('un membre sans ticket ni achat a une fiche vide', async () => {
+    lotteryRow = openRow();
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(200);
+    expect(body).toEqual({ tickets: 0, purchases: [] });
   });
 });

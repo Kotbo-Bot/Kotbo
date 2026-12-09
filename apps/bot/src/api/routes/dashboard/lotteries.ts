@@ -1,8 +1,9 @@
 /**
  * Loteries du dashboard : création en brouillon, publication, tirage anticipé,
- * annulation avec remboursement, remise des lots libres.
+ * annulation avec remboursement, remise des lots libres, nouveau tirage d'un rang.
  *
- * Réservé aux administrateurs du dashboard : chaque écriture demande `canManageSettings`.
+ * Réservé aux administrateurs du dashboard : chaque écriture demande `canManageSettings`,
+ * comme les statistiques et le bilan, qui montrent ce que chaque membre a joué.
  * Les règles de forme viennent de `@kotbo/shared`, celles qui touchent le serveur (salon,
  * objets, rôles que le bot peut donner) sont vérifiées ici.
  */
@@ -11,11 +12,14 @@ import { createMiddleware } from 'hono/factory';
 import type { Client } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import {
+  LOTTERY_OVERVIEW_LOTTERIES,
   lotteryErrorCode,
+  lotteryMessageUrl,
   readStoredLotteryAppearance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
   sameLotteryOfferTerms,
+  summarizeLotteryOverview,
   summarizeLotterySales,
   validateLotteryAppearance,
   validateLotteryDetails,
@@ -43,9 +47,13 @@ import {
   drawLottery,
   publishLottery,
   refreshLotteryMessage,
+  rerollLotteryWinner,
   retryLotteryPrizes,
 } from '../../../services/features/lotteryService.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
+
+/** Identifiant Discord d'un membre. */
+const DISCORD_ID = /^\d{17,20}$/;
 
 /** Loteries listées par la page, des plus récentes aux plus anciennes. */
 const LIST_LIMIT = 50;
@@ -251,6 +259,7 @@ async function listLotteries(client: Client, guildId: string) {
     offers: readStoredLotteryOffers(offers),
     prizes: readStoredLotteryPrizes(prizes),
     appearance: readStoredLotteryAppearance(appearance),
+    messageUrl: lotteryMessageUrl(guildId, lottery),
     endsAt: lottery.endsAt.toISOString(),
     openedAt: lottery.openedAt?.toISOString() ?? null,
     drawnAt: lottery.drawnAt?.toISOString() ?? null,
@@ -295,13 +304,15 @@ export function createLotteriesRouter(client: Client) {
   const router = new Hono();
   const base = '/api/dashboard/guilds/:guildId/lotteries';
 
-  const writeAccess = createMiddleware(async (c, next) => {
-    if (c.req.method !== 'GET' && !c.var.effectiveAccess.canManageSettings) {
+  /** Réservé aux administrateurs ; `writesOnly` laisse passer les lectures. */
+  const adminAccess = (writesOnly: boolean) => createMiddleware(async (c, next) => {
+    if ((!writesOnly || c.req.method !== 'GET') && !c.var.effectiveAccess.canManageSettings) {
       return refuse(c, 403, 'lot_forbidden', 'Permissions insuffisantes');
     }
     await next();
   });
-  const gate = [...guildRoute(client), writeAccess] as const;
+  const gate = [...guildRoute(client), adminAccess(true)] as const;
+  const adminGate = [...guildRoute(client), adminAccess(false)] as const;
 
   const audit = (c: Context, guildId: string, action: string, details: string) => {
     const user = c.var.dashboardUser;
@@ -345,8 +356,42 @@ export function createLotteriesRouter(client: Client) {
     }
   });
 
+  // Bilan des dernières loteries tirées, en lecture seule : ventes payées et gagnants.
+  router.get(`${base}/overview`, ...adminGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const lotteries = await prisma.lottery.findMany({
+        where: { guildId, status: 'DRAWN' },
+        orderBy: { drawnAt: 'desc' },
+        take: LOTTERY_OVERVIEW_LOTTERIES,
+        select: { id: true, title: true, drawnAt: true },
+      });
+      const ids = lotteries.map((lottery) => lottery.id);
+      const [purchases, winners] = await Promise.all([
+        prisma.lotteryPurchase.findMany({
+          where: { lotteryId: { in: ids }, status: 'PAID' },
+          select: { lotteryId: true, userId: true, tickets: true, offer: true },
+        }),
+        prisma.lotteryWinner.findMany({
+          where: { lotteryId: { in: ids } },
+          select: { lotteryId: true, userId: true, prize: true, paidAt: true },
+        }),
+      ]);
+      const overview = summarizeLotteryOverview({
+        lotteries: lotteries.flatMap((lottery) => lottery.drawnAt ? [{ id: lottery.id, title: lottery.title, drawnAt: lottery.drawnAt }] : []),
+        sales: purchases.map((purchase) => ({ ...purchase, offer: readStoredLotteryOffers([purchase.offer])[0] ?? null })),
+        winners: winners.map((winner) => ({ ...winner, prize: readStoredLotteryPrizes([winner.prize])[0] ?? null })),
+      });
+      const identity = await namedMembers(client, guildId, overview.regulars);
+      return send(c, { ...overview, regulars: overview.regulars.map((regular) => ({ ...regular, ...identity(regular.userId) })) });
+    } catch (err) {
+      logger.error('LotteryAPI', 'Error fetching lottery overview:', err);
+      return fail(c, err, 'Erreur lors du calcul du bilan des loteries.', 'LotteryAPI');
+    }
+  });
+
   // Statistiques de vente, en lecture seule : tirées des achats payés.
-  router.get(`${base}/:lotteryId/stats`, ...gate, async (c) => {
+  router.get(`${base}/:lotteryId/stats`, ...adminGate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
       const lottery = await findLottery(guildId, c.req.param('lotteryId'));
@@ -365,6 +410,40 @@ export function createLotteriesRouter(client: Client) {
     } catch (err) {
       logger.error('LotteryAPI', 'Error fetching lottery stats:', err);
       return fail(c, err, 'Erreur lors du calcul des statistiques de la loterie.', 'LotteryAPI');
+    }
+  });
+
+  // Fiche d'un participant, pour le support : ses tickets et chacun de ses achats ou demandes.
+  router.get(`${base}/:lotteryId/members/:userId`, ...adminGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const userId = c.req.param('userId');
+    if (!DISCORD_ID.test(userId)) return refuse(c, 400, 'lot_bad_member', 'Membre invalide.');
+    try {
+      const lottery = await findLottery(guildId, c.req.param('lotteryId'));
+      if (!lottery) return refuse(c, 404, 'lot_not_found', 'Loterie introuvable.');
+
+      const [entry, purchases] = await Promise.all([
+        prisma.lotteryEntry.findUnique({ where: { lotteryId_userId: { lotteryId: lottery.id, userId } }, select: { tickets: true } }),
+        prisma.lotteryPurchase.findMany({
+          where: { lotteryId: lottery.id, userId },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, tickets: true, offer: true, status: true, createdAt: true, refundedAt: true },
+        }),
+      ]);
+      return send(c, {
+        tickets: entry?.tickets ?? 0,
+        purchases: purchases.map((purchase) => ({
+          id: purchase.id,
+          tickets: purchase.tickets,
+          offer: readStoredLotteryOffers([purchase.offer])[0] ?? null,
+          status: purchase.status,
+          createdAt: purchase.createdAt.toISOString(),
+          refunded: purchase.refundedAt !== null,
+        })),
+      });
+    } catch (err) {
+      logger.error('LotteryAPI', 'Error fetching lottery member:', err);
+      return fail(c, err, 'Erreur lors de la lecture des achats du membre.', 'LotteryAPI');
     }
   });
 
@@ -596,6 +675,25 @@ export function createLotteriesRouter(client: Client) {
     } catch (err) {
       logger.error('LotteryAPI', 'Error marking prize delivered:', err);
       return fail(c, err, 'Erreur lors de la remise du lot.', 'LotteryAPI');
+    }
+  });
+
+  // Gagnant qui ne peut pas recevoir son lot : seul son rang est tiré à nouveau.
+  router.post(`${base}/:lotteryId/winners/:winnerId/reroll`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const lottery = await findLottery(guildId, c.req.param('lotteryId'));
+      if (!lottery) return refuse(c, 404, 'lot_not_found', 'Loterie introuvable.');
+      const result = await rerollLotteryWinner(client, lottery.id, c.req.param('winnerId'));
+      if (result === 'not_pending') return refuse(c, 409, 'lot_winner_not_pending', 'Ce lot a déjà été remis.');
+      if (result === 'no_candidate') return refuse(c, 409, 'lot_no_candidate', 'Plus aucun participant ne peut être tiré.');
+
+      await audit(c, guildId, 'Nouveau tirage d\'un lot de loterie', `« ${lottery.title} », gagnant ${c.req.param('winnerId')}`);
+      broadcastDashboardStateChange(guildId, 'lottery_updated');
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('LotteryAPI', 'Error rerolling lottery winner:', err);
+      return fail(c, err, 'Erreur lors du nouveau tirage.', 'LotteryAPI');
     }
   });
 

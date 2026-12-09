@@ -1,13 +1,13 @@
 /**
  * Libellés des offres et des lots d'une loterie, partagés par la page (cartes des
- * loteries) et par l'aperçu Discord de l'éditeur.
+ * loteries), par l'aperçu Discord de l'éditeur et par la page publique.
  */
 import type { LotteryOffer, LotteryPrize } from '@kotbo/shared';
 import type { LotteryItem } from '../../api/lottery';
 import { m, dateLocale } from '../../i18n';
 
 export interface LotteryLabelContext {
-  items: LotteryItem[];
+  items: Array<Pick<LotteryItem, 'id' | 'name' | 'emoji'>>;
   /** Emoji et nom de la monnaie de l'économie. */
   currencyLabel: string;
   roles: Array<{ id: string; name: string }>;
