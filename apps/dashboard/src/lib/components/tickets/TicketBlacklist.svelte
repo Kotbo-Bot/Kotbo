@@ -16,6 +16,8 @@
   import MemberName from '../MemberName.svelte';
   import MemberSearchSelect from '../MemberSearchSelect.svelte';
   import Skeleton from '../Skeleton.svelte';
+  import SearchSheet from '../mobile/SearchSheet.svelte';
+  import { isPhone } from '../../stores/media.svelte';
   import { Button, EmptyState, Field, Modal, Segmented, StatTile, ToggleSwitch } from '../ui';
   import {
     DISCORD_ID,
@@ -35,6 +37,7 @@
   let entries = $state<TicketBlacklistEntry[]>([]);
   let loading = $state(false);
   let query = $state('');
+  let searchOpen = $state(false);
   let filter = $state<BlacklistFilter>('all');
   let searchEl = $state<HTMLInputElement>();
 
@@ -178,10 +181,19 @@
 
 <div class="w-full space-y-4">
   <!-- Chiffres clés -->
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+  <div class="hidden sm:grid grid-cols-3 gap-3">
     <StatTile icon="UserCross" tone="bg-error/10 text-on-error-container" value={entries.length} label={m.tkb2_stat_blocked()} />
     <StatTile icon="Lock" tone="bg-primary/10 text-primary" value={permanentCount} label={m.tkb2_stat_permanent()} />
     <StatTile icon="Clock" tone="bg-warning/10 text-on-warning-container" value={soonCount} label={m.tkb2_stat_soon()} />
+  </div>
+  <!-- Téléphone : une seule carte, trois chiffres sur une ligne -->
+  <div class="sm:hidden grid grid-cols-[repeat(3,minmax(0,1fr))] divide-x divide-outline-variant/40 rounded-2xl bg-surface-container-low py-3">
+    {#each [[entries.length, m.tkb2_stat_blocked()], [permanentCount, m.tkb2_stat_permanent()], [soonCount, m.tkb2_stat_soon()]] as [value, label] (label)}
+      <div class="px-3 min-w-0">
+        <div class="text-lg font-semibold leading-none">{value}</div>
+        <div class="mt-1 text-[11px] leading-tight text-on-surface-variant">{label}</div>
+      </div>
+    {/each}
   </div>
 
   <!-- Barre d'outils : recherche, filtre, ajout -->
@@ -192,6 +204,8 @@
         bind:this={searchEl}
         bind:value={query}
         onkeydown={onSearchKey}
+        readonly={$isPhone}
+        onclick={() => { if ($isPhone) searchOpen = true; }}
         type="search"
         aria-label={m.tkb2_search_label()}
         aria-keyshortcuts="/"
@@ -200,7 +214,7 @@
       />
       {#if query}
         <span class="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-          <kbd class="kbd-key hidden sm:inline-flex">Esc</kbd>
+          <kbd class="kbd-key hidden lg:inline-flex">Esc</kbd>
           <button
             type="button"
             class="grid size-6 place-items-center rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors"
@@ -209,7 +223,7 @@
           ><Papicon icon="x" size={12} /></button>
         </span>
       {:else}
-        <kbd class="kbd-key pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 sm:inline-flex" title={m.tkb2_search_hint({ key: `${modKey} F` })}>{modKey} F</kbd>
+        <kbd class="kbd-key pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 lg:inline-flex" title={m.tkb2_search_hint({ key: `${modKey} F` })}>{modKey} F</kbd>
       {/if}
     </div>
 
@@ -246,59 +260,73 @@
         onAction={() => { query = ''; filter = 'all'; }}
       />
     {:else}
-      <ul class="divide-y divide-outline-variant/10">
-        {#each visible as entry (entry.id)}
-          {@const timing = entryTiming(entry)}
-          <li class="flex flex-wrap items-center gap-x-3.5 gap-y-2 p-3.5 motion-safe:animate-in motion-safe:fade-in">
-            {#if entry.avatarUrl}
-              <img src={entry.avatarUrl} alt="" class="size-11 shrink-0 rounded-full object-cover" />
-            {:else}
-              <div class="grid size-11 shrink-0 place-items-center rounded-full bg-surface-container text-primary font-semibold">
-                {(entry.username || '?').charAt(0).toUpperCase()}
-              </div>
-            {/if}
-
-            <div class="min-w-0 flex-1 basis-56">
-              <p class="truncate text-sm font-semibold text-on-surface"><MemberName userId={entry.userId} name={entry.username} prefix="@" /></p>
-              <p class="truncate text-xs text-on-surface-variant">{entry.reason || m.e1_tickets_bl_no_reason()}</p>
-              <p class="mt-0.5 truncate text-2xs text-on-surface-variant">
-                {#if entry.addedByTag}
-                  {m.tkb2_added_by()}
-                  {#if memberCaseModal.canOpen}
-                    <button type="button" class="font-semibold text-on-surface-variant hover:text-primary transition-colors" onclick={() => openAuthor(entry.addedByTag ?? '')}>{entry.addedByTag}</button>
-                  {:else}
-                    <span class="font-semibold">{entry.addedByTag}</span>
-                  {/if}
-                  ·
-                {/if}
-                {m.tkb2_added_on({ date: new Date(entry.createdAt).toLocaleDateString(dateLocale()) })}
-              </p>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              {#if entry.allowReopen}
-                <span class="rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-2xs font-semibold text-sky-400">{m.e1_tickets_bl_reopen_allowed()}</span>
-              {/if}
-              {#if timing.permanent}
-                <span class="rounded-full border border-error/20 bg-error/10 px-2.5 py-0.5 text-2xs font-semibold text-on-error-container">{m.e1_tickets_bl_permanent()}</span>
-              {:else}
-                <div class="w-28" title={m.e1_tickets_bl_until({ date: new Date(entry.expiresAt ?? '').toLocaleString(dateLocale()) })}>
-                  <span class="block rounded-full border border-warning/20 bg-warning/10 px-2.5 py-0.5 text-center text-2xs font-semibold text-on-warning-container">{timeLeft(entry)}</span>
-                  <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-container-high" aria-hidden="true">
-                    <div class="h-full rounded-full bg-warning/70" style="width: {Math.round(timing.progress * 100)}%"></div>
-                  </div>
-                </div>
-              {/if}
-              <Button size="sm" variant="secondary" aria-label={m.tkb2_remove_aria({ name: entry.username || entry.userId })} onclick={() => remove(entry)}>
-                {m.e1_tickets_bl_remove_confirm()}
-              </Button>
-            </div>
-          </li>
-        {/each}
-      </ul>
+      {@render entryRows()}
     {/if}
   </div>
 </div>
+
+{#snippet entryRows()}
+  <ul class="divide-y divide-outline-variant/10">
+    {#each visible as entry (entry.id)}
+      {@const timing = entryTiming(entry)}
+      <li class="flex flex-wrap items-center gap-x-3.5 gap-y-2 p-3.5 motion-safe:animate-in motion-safe:fade-in">
+        {#if entry.avatarUrl}
+          <img src={entry.avatarUrl} alt="" class="size-11 shrink-0 rounded-full object-cover" />
+        {:else}
+          <div class="grid size-11 shrink-0 place-items-center rounded-full bg-surface-container text-primary font-semibold">
+            {(entry.username || '?').charAt(0).toUpperCase()}
+          </div>
+        {/if}
+
+        <div class="min-w-0 flex-1 basis-56">
+          <p class="truncate text-sm font-semibold text-on-surface"><MemberName userId={entry.userId} name={entry.username} prefix="@" /></p>
+          <p class="truncate text-xs text-on-surface-variant">{entry.reason || m.e1_tickets_bl_no_reason()}</p>
+          <p class="mt-0.5 truncate text-2xs text-on-surface-variant">
+            {#if entry.addedByTag}
+              {m.tkb2_added_by()}
+              {#if memberCaseModal.canOpen}
+                <button type="button" class="font-semibold text-on-surface-variant hover:text-primary transition-colors" onclick={() => openAuthor(entry.addedByTag ?? '')}>{entry.addedByTag}</button>
+              {:else}
+                <span class="font-semibold">{entry.addedByTag}</span>
+              {/if}
+              ·
+            {/if}
+            {m.tkb2_added_on({ date: new Date(entry.createdAt).toLocaleDateString(dateLocale()) })}
+          </p>
+        </div>
+
+        <div class="flex w-full items-center gap-2 sm:w-auto sm:flex-wrap sm:justify-end">
+          {#if entry.allowReopen}
+            <span class="rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-2xs font-semibold text-sky-400">{m.e1_tickets_bl_reopen_allowed()}</span>
+          {/if}
+          {#if timing.permanent}
+            <span class="rounded-full border border-error/20 bg-error/10 px-2.5 py-0.5 text-2xs font-semibold text-on-error-container">{m.e1_tickets_bl_permanent()}</span>
+          {:else}
+            <div class="w-28" title={m.e1_tickets_bl_until({ date: new Date(entry.expiresAt ?? '').toLocaleString(dateLocale()) })}>
+              <span class="block rounded-full border border-warning/20 bg-warning/10 px-2.5 py-0.5 text-center text-2xs font-semibold text-on-warning-container">{timeLeft(entry)}</span>
+              <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-container-high" aria-hidden="true">
+                <div class="h-full rounded-full bg-warning/70" style="width: {Math.round(timing.progress * 100)}%"></div>
+              </div>
+            </div>
+          {/if}
+          <Button size="sm" variant="secondary" class="ml-auto" aria-label={m.tkb2_remove_aria({ name: entry.username || entry.userId })} onclick={() => remove(entry)}>
+            {m.e1_tickets_bl_remove_confirm()}
+          </Button>
+        </div>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if $isPhone}
+  <SearchSheet open={searchOpen} title={m.tkb2_search_label()} {query} placeholder={m.tkb2_search_ph()} oninput={(value) => (query = value)} onclose={() => (searchOpen = false)}>
+    {#if visible.length === 0}
+      <p class="px-2 py-8 text-body-sm text-on-surface-variant">{query.trim() ? m.tkb2_no_results({ q: query.trim() }) : m.tkb2_no_filter_results()}</p>
+    {:else}
+      {@render entryRows()}
+    {/if}
+  </SearchSheet>
+{/if}
 
 <!-- Ajout d'un membre -->
 <Modal bind:open={addOpen} title={m.tkb2_modal_title()} subtitle={m.tkb2_modal_subtitle()} size="md">

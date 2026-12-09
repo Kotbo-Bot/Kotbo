@@ -11,7 +11,7 @@
   import { focusSearchOnShortcut } from '../../searchShortcut';
   import { onDestroy, onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
-  import BottomSheet from '../mobile/BottomSheet.svelte';
+  import SearchSheet from '../mobile/SearchSheet.svelte';
   import { m } from '../../i18n';
   import { isPhone } from '../../stores/media.svelte';
   import type { InboxTicket, InboxView } from '../../api';
@@ -111,12 +111,8 @@
   // ── Recherche, en différé ──────────────────────────────
   let query = $state('');
   let searchInput = $state<HTMLInputElement | null>(null);
-  /** Téléphone : la recherche s'ouvre en plein écran, au-dessus de la boîte, clavier levé. */
+  /** Téléphone : la recherche s'ouvre en feuille à mi-hauteur, plein écran au toucher du champ. */
   let searchOpen = $state(false);
-  let sheetInput = $state<HTMLInputElement | null>(null);
-  $effect(() => {
-    if (searchOpen) sheetInput?.focus();
-  });
   function pickFromSearch(id: string) {
     searchOpen = false;
     onselect(id);
@@ -362,26 +358,7 @@
 </div>
 
 {#if $isPhone}
-  <BottomSheet open={searchOpen} immersive title={m.th_search()} onclose={() => (searchOpen = false)}>
-    <div class="flex items-center gap-2 px-3 py-3 border-b border-outline-variant/40">
-      <label class="relative block flex-1">
-        <span class="sr-only">{m.th_search()}</span>
-        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-surface-variant"><Papicon icon="search" size={14} /></span>
-        <input
-          bind:this={sheetInput}
-          type="search"
-          class="input w-full inbox-search"
-          placeholder={m.th_search_placeholder()}
-          value={query}
-          oninput={(event) => updateQuery(event.currentTarget.value)}
-          onkeydown={onSearchKey}
-        />
-        {#if query}
-          <button type="button" class="inbox-clear absolute inset-y-0 right-2 my-auto" aria-label={m.tkt2_clear_search()} onclick={clearQuery}><Papicon icon="x" size={12} /></button>
-        {/if}
-      </label>
-      <button type="button" class="px-2 py-2 text-body-sm font-semibold text-on-surface" onclick={() => (searchOpen = false)}>{m.common_cancel()}</button>
-    </div>
+  <SearchSheet open={searchOpen} title={m.th_search()} {query} placeholder={m.th_search_placeholder()} oninput={updateQuery} onkeydown={onSearchKey} onclose={() => (searchOpen = false)}>
     <div role="listbox" aria-label={m.th_views()}>
       {#if tickets.length === 0 && !loading}
         <div class="flex flex-col items-start gap-1 px-4 py-8 text-on-surface-variant">
@@ -392,7 +369,7 @@
         {@render ticketRows(pickFromSearch, 'search-row')}
       {/if}
     </div>
-  </BottomSheet>
+  </SearchSheet>
 {/if}
 
 <style>

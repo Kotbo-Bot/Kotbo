@@ -5,6 +5,8 @@
 -->
 <script lang="ts">
   import { modKey } from '../../platform';
+  import SearchSheet from '../mobile/SearchSheet.svelte';
+  import { isPhone } from '../../stores/media.svelte';
   import { focusSearchOnShortcut } from '../../searchShortcut';
   import { onDestroy, onMount } from 'svelte';
   import { m, dateLocale } from '../../i18n';
@@ -34,6 +36,11 @@
   let hasMore = $state(false);
   let error = $state('');
   let query = $state('');
+  let searchOpen = $state(false);
+  // Lire une transcription ferme la feuille de recherche, sinon elle resterait dessus.
+  $effect(() => {
+    if (reading) searchOpen = false;
+  });
   /** Recherche envoyée au serveur : la saisie, un peu après la dernière frappe. */
   let applied = $state('');
   let typeFilter = $state<TypeFilter>('all');
@@ -152,6 +159,8 @@
         placeholder={m.tkr2_search_ph()}
         aria-keyshortcuts="/"
         value={query}
+        readonly={$isPhone}
+        onclick={() => { if ($isPhone) searchOpen = true; }}
         oninput={(event) => onInput(event.currentTarget.value)}
         onkeydown={onSearchKey}
       />
@@ -206,42 +215,7 @@
         <span>{m.e1_tickets_th_generated()}</span>
         <span class="text-right">{m.e1_tickets_th_action()}</span>
       </div>
-      <ul class="divide-y divide-outline-variant/30">
-        {#each visible as t (t.id)}
-          <li class="px-4 py-3 hover:bg-surface-container/40 transition-colors animate-in fade-in duration-200 motion-reduce:animate-none">
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 md:grid-cols-[minmax(0,2.2fr)_7.5rem_minmax(0,1.4fr)_7rem_9rem]">
-              <button type="button" class="flex min-w-0 items-center gap-3 text-left" onclick={() => (reading = t)}>
-                <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-container font-mono text-xs font-bold text-primary/80" aria-hidden="true">#</span>
-                <span class="min-w-0">
-                  <span class="block truncate font-mono text-sm font-bold text-on-surface">#{t.channelName}</span>
-                </span>
-              </button>
-              <span class="justify-self-end md:justify-self-start">
-                {#if isTicket(t)}
-                  <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-blue-500/10 text-blue-400 border border-blue-500/20">{m.e1_tickets_badge_ticket()}</span>
-                {:else}
-                  <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">/transcript</span>
-                {/if}
-              </span>
-              <span class="col-start-1 text-xs text-on-surface-variant md:col-start-auto">
-                {#if period(t)}{period(t)}{:else}<span class="italic text-on-surface-variant">{m.e1_tickets_period_all()}</span>{/if}
-              </span>
-              <span class="text-xs text-on-surface-variant justify-self-end md:justify-self-start">{day(t.createdAt)}</span>
-              <span class="col-span-2 flex items-center gap-2 md:col-span-1 md:justify-end">
-                <Button size="sm" onclick={() => (reading = t)}>{m.e1_tickets_view_btn()}</Button>
-                {#if canDeleteTranscripts}
-                  <Button variant="danger" size="sm" icon="trash" aria-label={m.common_delete()} onclick={() => removeTranscript(t)} />
-                {/if}
-              </span>
-            </div>
-            {#if t.hits && contentSearch}
-              <div class="mt-2.5">
-                <TranscriptHits hits={t.hits} query={applied} channel={t.channelName} onopen={() => (reading = t)} />
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      {@render transcriptRows()}
       {#if hasMore}
         <div class="flex justify-center border-t border-outline-variant/30 p-3">
           <Button size="sm" loading={loadingMore} onclick={() => load(false)}>{m.tkr2_load_more()}</Button>
@@ -250,6 +224,55 @@
     {/if}
   </section>
 </div>
+
+{#snippet transcriptRows()}
+  <ul class="divide-y divide-outline-variant/30">
+    {#each visible as t (t.id)}
+      <li class="px-4 py-3 hover:bg-surface-container/40 transition-colors animate-in fade-in duration-200 motion-reduce:animate-none">
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 md:grid-cols-[minmax(0,2.2fr)_7.5rem_minmax(0,1.4fr)_7rem_9rem]">
+          <button type="button" class="flex min-w-0 items-center gap-3 text-left" onclick={() => (reading = t)}>
+            <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-container font-mono text-xs font-bold text-primary/80" aria-hidden="true">#</span>
+            <span class="min-w-0">
+              <span class="block truncate font-mono text-sm font-bold text-on-surface">#{t.channelName}</span>
+            </span>
+          </button>
+          <span class="justify-self-end md:justify-self-start">
+            {#if isTicket(t)}
+              <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-blue-500/10 text-blue-400 border border-blue-500/20">{m.e1_tickets_badge_ticket()}</span>
+            {:else}
+              <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">/transcript</span>
+            {/if}
+          </span>
+          <span class="col-start-1 text-xs text-on-surface-variant md:col-start-auto">
+            {#if period(t)}{period(t)}{:else}<span class="italic text-on-surface-variant">{m.e1_tickets_period_all()}</span>{/if}
+          </span>
+          <span class="text-xs text-on-surface-variant justify-self-end md:justify-self-start">{day(t.createdAt)}</span>
+          <span class="col-span-2 flex items-center gap-2 md:col-span-1 md:justify-end">
+            <Button size="sm" onclick={() => (reading = t)}>{m.e1_tickets_view_btn()}</Button>
+            {#if canDeleteTranscripts}
+              <Button variant="danger" size="sm" icon="trash" aria-label={m.common_delete()} onclick={() => removeTranscript(t)} />
+            {/if}
+          </span>
+        </div>
+        {#if t.hits && contentSearch}
+          <div class="mt-2.5">
+            <TranscriptHits hits={t.hits} query={applied} channel={t.channelName} onopen={() => (reading = t)} />
+          </div>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if $isPhone}
+  <SearchSheet open={searchOpen} title={m.tkr2_search_label()} {query} placeholder={m.tkr2_search_ph()} oninput={onInput} onkeydown={onSearchKey} onclose={() => (searchOpen = false)}>
+    {#if visible.length === 0}
+      <p class="px-2 py-8 text-body-sm text-on-surface-variant">{loading ? m.common_loading() : m.tkr2_no_results_title()}</p>
+    {:else}
+      {@render transcriptRows()}
+    {/if}
+  </SearchSheet>
+{/if}
 
 <TranscriptReader
   transcript={reading}
