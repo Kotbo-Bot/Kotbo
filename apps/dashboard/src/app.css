@@ -1888,3 +1888,9 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
   background-color: color-mix(in srgb, var(--warning-color, #f59e0b) 38%, transparent);
   color: inherit;
 }
+
+/* Liste à choix multiples : la boîte porte déjà l'anneau de focus, celui du
+   champ interne s'y ajoutait et dessinait une double sélection. */
+.kotbo-mselect__input:focus-visible {
+  box-shadow: none;
+}
