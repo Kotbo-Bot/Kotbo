@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type NavItem = { id: string; label: string; badge?: string };
+  export type NavItem = { id: string; label: string; badge?: string; icon?: string };
   export type NavSpace = { key: string; label: string; items: NavItem[] };
 </script>
 
@@ -9,7 +9,9 @@
   vertical et une pastille sur la section courante.
 -->
 <script lang="ts">
+  import { fade } from 'svelte/transition';
   import Papicon from '../../Papicon.svelte';
+  import { slideToActive } from '../../../actions/slideToActive';
   import { m } from '../../../i18n';
 
   const {
@@ -30,6 +32,12 @@
 
   const activeSpace = $derived(spaces.find((space) => space.items.some((item) => item.id === active))?.key ?? null);
   let openSpace = $state<string | null>(null);
+
+  /** Rangee couverte par la pastille pendant la glissade : son icone la suit. */
+  let sliderHref = $state<string | null>(null);
+  const sliderIcon = $derived(
+    spaces.flatMap((space) => space.items).find((item) => item.id === (sliderHref ?? active))?.icon ?? 'circle',
+  );
 
   // La section courante garde son espace ouvert ; ouvrir un autre le referme.
   $effect(() => {
@@ -53,11 +61,24 @@
       <span class="tkc-chevron" class:is-open={open} aria-hidden="true"><Papicon icon="chevron-down" size={12} /></span>
     </button>
     {#if open}
-      <div id="tkc-space-{space.key}" class="tkc-thread">
+      <div
+        id="tkc-space-{space.key}"
+        class="nav-thread"
+        use:slideToActive={{ href: current ? active : null, ontrack: (href) => (sliderHref = href) }}
+      >
+        {#if current}
+          <span class="nav-slider" aria-hidden="true">
+            {#key sliderIcon}
+              <span class="nav-slider__icon" in:fade={{ duration: 120 }}>
+                <Papicon icon={sliderIcon} size={12} />
+              </span>
+            {/key}
+          </span>
+        {/if}
         {#each space.items as item (item.id)}
           {@const isActive = item.id === active}
-          <div class="tkc-row" class:is-active={isActive}>
-            {#if isActive}<span class="tkc-knob" aria-hidden="true"></span>{/if}
+          <div class="nav-row" class:is-active={isActive} data-href={item.id}>
+            <span class="nav-row__node" aria-hidden="true"><Papicon icon={item.icon ?? 'circle'} size={12} /></span>
             <button type="button" aria-current={isActive ? 'page' : undefined} onclick={() => onselect(item.id)}>
               <span class="tkc-row__label">{item.label}</span>
               {#if item.badge}<span class="tkc-badge">{item.badge}</span>{/if}
@@ -143,14 +164,17 @@
     transform: none;
   }
 
-  .tkc-thread {
+  /* Le fil de l'espace ouvert : une ligne fine relie ses sections a son
+     titre. La section courante porte une pastille ronde avec son icone, qui
+     glisse le long du fil d'une section a l'autre (meme rendu que la barre
+     laterale) ; survoler une autre section fait paraitre la sienne. */
+  .nav-thread {
     position: relative;
     margin: 1px 0 0.5rem 1.1rem;
     padding-left: 0.5rem;
   }
 
-  /* Le fil relie les sections de l'espace ouvert à son titre. */
-  .tkc-thread::before {
+  .nav-thread::before {
     content: '';
     position: absolute;
     left: 0;
@@ -158,6 +182,100 @@
     bottom: 0.25rem;
     width: 1px;
     background: var(--outline-variant);
+  }
+
+  .nav-row {
+    position: relative;
+    color: var(--on-surface-variant);
+  }
+
+  .nav-row button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.125rem;
+    padding: 0 0.625rem 0 0.75rem;
+    border-radius: 0.75rem;
+    color: inherit;
+    font-size: 0.8125rem;
+    text-align: left;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .nav-row button:hover {
+    background: var(--surface-container);
+    color: var(--on-surface);
+  }
+
+  .nav-row.is-active button {
+    color: var(--primary-color);
+    font-weight: 600;
+  }
+
+  .nav-row.is-active button:hover {
+    background: var(--surface-container);
+  }
+
+  /* Centree sur le fil : la ligne est a 0.5rem a gauche de la rangee. */
+  .nav-row__node {
+    position: absolute;
+    left: calc(-0.5rem - 10px);
+    top: 50%;
+    width: 20px;
+    height: 20px;
+    margin-top: -10px;
+    display: grid;
+    place-items: center;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--primary-color) 18%, var(--surface-container-lowest));
+    color: var(--primary-color);
+    box-shadow: 0 0 0 2px var(--surface-container-lowest);
+    opacity: 0;
+    transform: scale(0.6);
+    transition: opacity 150ms ease, transform 150ms ease;
+    pointer-events: none;
+  }
+
+  .nav-row:hover .nav-row__node,
+  .nav-row:focus-within .nav-row__node {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* La pastille de la section courante passe par-dessus : celle de la rangee
+     ne doit pas se montrer dessous pendant la glissade. */
+  .nav-row.is-active .nav-row__node {
+    opacity: 0;
+  }
+
+  /* Une seule pastille par espace ; `--slider-y` est le milieu de la rangee active. */
+  .nav-slider {
+    position: absolute;
+    z-index: 1;
+    left: -10px;
+    top: 0;
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border-radius: 9999px;
+    background: var(--primary-color);
+    color: var(--on-primary-color);
+    box-shadow: 0 0 0 2px var(--surface-container-lowest);
+    transform: translateY(calc(var(--slider-y, 0px) - 10px));
+    transition: transform 280ms cubic-bezier(0.34, 1.3, 0.64, 1);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .nav-slider:global(.is-placed) {
+    opacity: 1;
+  }
+
+  .nav-slider__icon {
+    display: grid;
+    place-items: center;
   }
 
   .tkc-row {
@@ -170,16 +288,12 @@
     gap: 0.5rem;
     width: 100%;
     min-height: 2.125rem;
-    padding: 0 0.625rem 0 0.75rem;
+    padding: 0 0.625rem;
     border-radius: 0.75rem;
     color: var(--on-surface-variant);
     font-size: 0.8125rem;
     text-align: left;
     transition: background-color 150ms ease, color 150ms ease;
-  }
-
-  .tkc-row--flat button {
-    padding-left: 0.625rem;
   }
 
   .tkc-row button:hover {
@@ -188,12 +302,9 @@
   }
 
   .tkc-row.is-active button {
+    background: color-mix(in srgb, var(--primary-color) 10%, transparent);
     color: var(--primary-color);
     font-weight: 600;
-  }
-
-  .tkc-row--flat.is-active button {
-    background: color-mix(in srgb, var(--primary-color) 10%, transparent);
   }
 
   .tkc-row__label {
@@ -202,20 +313,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .tkc-knob {
-    position: absolute;
-    z-index: 1;
-    left: -0.8125rem;
-    top: 50%;
-    width: 0.625rem;
-    height: 0.625rem;
-    margin-top: -0.3125rem;
-    border-radius: 9999px;
-    background: var(--primary-color);
-    box-shadow: 0 0 0 2px var(--surface-container-lowest);
-    animation: tkc-pop 200ms ease;
   }
 
   .tkc-badge {
@@ -236,21 +333,17 @@
     background: var(--outline-variant);
   }
 
-  @keyframes tkc-pop {
-    from {
-      transform: scale(0.4);
-      opacity: 0;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .tkc-chevron,
     .tkc-row button,
-    .tkc-space {
+    .nav-row button,
+    .tkc-space,
+    .nav-row__node,
+    .nav-slider {
       transition: none;
     }
-    .tkc-knob {
-      animation: none;
+    .nav-row__node {
+      transform: none;
     }
   }
 </style>
