@@ -4,6 +4,8 @@
   suppression. Onglet autonome de la page Tickets.
 -->
 <script lang="ts">
+  import { modKey } from '../../platform';
+  import { focusSearchOnShortcut } from '../../searchShortcut';
   import { onDestroy, onMount } from 'svelte';
   import { m, dateLocale } from '../../i18n';
   import { authStore } from '../../stores/auth.svelte';
@@ -104,13 +106,9 @@
     }
   }
 
-  /** `/` ouvre la recherche, hors saisie (comme la boîte de réception des tickets). */
+  /** Ctrl/Cmd + F ouvre la recherche (comme la boîte de réception des tickets). */
   function onKeydown(event: KeyboardEvent) {
-    const target = event.target as HTMLElement | null;
-    if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.key !== '/') return;
-    event.preventDefault();
-    searchInput?.focus();
+    focusSearchOnShortcut(event, searchInput);
   }
 
   onMount(() => window.addEventListener('keydown', onKeydown));
@@ -163,7 +161,7 @@
           <button type="button" class="flex size-6 items-center justify-center rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface" aria-label={m.tkr2_clear()} onclick={clearSearch}><Papicon icon="x" size={12} /></button>
         </span>
       {:else}
-        <kbd class="kbd-key pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 lg:inline-flex" aria-hidden="true">/</kbd>
+        <kbd class="kbd-key pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 lg:inline-flex" aria-hidden="true">{modKey} F</kbd>
       {/if}
     </label>
     <select class="input w-auto min-w-40" aria-label={m.tkr2_type_label()} bind:value={typeFilter}>

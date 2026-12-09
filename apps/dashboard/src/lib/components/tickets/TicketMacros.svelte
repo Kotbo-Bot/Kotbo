@@ -5,6 +5,8 @@
   modale (MacroEditorModal) et signature en petite modale.
 -->
 <script lang="ts">
+  import { modKey } from '../../platform';
+  import { focusSearchOnShortcut } from '../../searchShortcut';
   import { Message, type MessageView } from '@arcscord/discord-ui-svelte';
   import { authStore } from '../../stores/auth.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
@@ -78,13 +80,9 @@
     });
   });
 
-  /** « / » met le focus sur la recherche, sauf quand on est déjà en train d'écrire ou qu'une fenêtre est ouverte. */
+  /** Ctrl/Cmd + F met le focus sur la recherche, sauf si le champ l'a déjà ou qu'une fenêtre est ouverte. */
   function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
-    event.preventDefault();
-    searchEl?.focus();
+    focusSearchOnShortcut(event, searchEl);
   }
 
   function onSearchKeydown(event: KeyboardEvent) {
@@ -299,7 +297,7 @@
           <Papicon icon="x" size={12} />
         </button>
       {:else}
-        <kbd class="kbd-key pointer-events-none absolute inset-y-0 right-3 my-auto hidden h-5 items-center sm:inline-flex" aria-hidden="true">/</kbd>
+        <kbd class="kbd-key pointer-events-none absolute inset-y-0 right-3 my-auto hidden h-5 items-center sm:inline-flex" aria-hidden="true">{modKey} F</kbd>
       {/if}
     </label>
 

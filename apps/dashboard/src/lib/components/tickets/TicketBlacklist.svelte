@@ -3,6 +3,8 @@
   quand, et pourquoi. Onglet autonome de la page Tickets.
 -->
 <script lang="ts">
+  import { modKey } from '../../platform';
+  import { focusSearchOnShortcut } from '../../searchShortcut';
   import { m, dateLocale } from '../../i18n';
   import { authStore } from '../../stores/auth.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -68,16 +70,10 @@
     void load();
   });
 
-  // ─── Recherche : « / » la focalise, Échap l'efface, Entrée ouvre le premier résultat ───
-  function typing(el: Element | null): boolean {
-    if (!el) return false;
-    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.getAttribute('contenteditable') === 'true';
-  }
-
+  // ─── Recherche : Ctrl/Cmd + F la focalise, Échap l'efface, Entrée ouvre le premier résultat ───
   function onWindowKey(e: KeyboardEvent) {
-    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || addOpen || typing(document.activeElement)) return;
-    e.preventDefault();
-    searchEl?.focus();
+    if (addOpen) return;
+    focusSearchOnShortcut(e, searchEl);
   }
 
   function onSearchKey(e: KeyboardEvent) {
@@ -213,7 +209,7 @@
           ><Papicon icon="x" size={12} /></button>
         </span>
       {:else}
-        <kbd class="kbd-key pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 sm:inline-flex" title={m.tkb2_search_hint()}>/</kbd>
+        <kbd class="kbd-key pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 sm:inline-flex" title={m.tkb2_search_hint({ key: `${modKey} F` })}>{modKey} F</kbd>
       {/if}
     </div>
 

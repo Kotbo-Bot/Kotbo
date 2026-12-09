@@ -7,6 +7,8 @@
   sujet, ancienneté. `j` / `k` parcourent la liste au clavier.
 -->
 <script lang="ts">
+  import { modKey } from '../../platform';
+  import { focusSearchOnShortcut } from '../../searchShortcut';
   import { onDestroy, onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
   import BottomSheet from '../mobile/BottomSheet.svelte';
@@ -128,16 +130,12 @@
     window.removeEventListener('keydown', onKeydown);
   });
 
-  /** `/` ouvre la recherche ; `j` / `k` (et Alt + flèches) parcourent la liste, hors saisie. */
+  /** Ctrl/Cmd + F ouvre la recherche ; `j` / `k` (et Alt + flèches) parcourent la liste, hors saisie. */
   function onKeydown(event: KeyboardEvent) {
+    if (focusSearchOnShortcut(event, searchInput)) return;
     const target = event.target as HTMLElement | null;
     if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
     if (event.ctrlKey || event.metaKey) return;
-    if (event.key === '/') {
-      event.preventDefault();
-      searchInput?.focus();
-      return;
-    }
     const down = event.key === 'j' || (event.altKey && event.key === 'ArrowDown');
     const up = event.key === 'k' || (event.altKey && event.key === 'ArrowUp');
     if (!down && !up) return;
@@ -232,7 +230,7 @@
           <button type="button" class="inbox-clear" aria-label={m.tkt2_clear_search()} onclick={clearQuery}><Papicon icon="x" size={12} /></button>
         </span>
       {:else}
-        <kbd class="kbd-key absolute right-3 top-1/2 -translate-y-1/2 hidden lg:inline-flex pointer-events-none" aria-hidden="true">/</kbd>
+        <kbd class="kbd-key absolute right-3 top-1/2 -translate-y-1/2 hidden lg:inline-flex pointer-events-none" aria-hidden="true">{modKey} F</kbd>
       {/if}
     </label>
   </div>

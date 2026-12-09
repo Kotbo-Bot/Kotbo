@@ -5,6 +5,8 @@
   Tickets.
 -->
 <script lang="ts">
+  import { modKey } from '../../platform';
+  import { focusSearchOnShortcut } from '../../searchShortcut';
   import { m, dateLocale } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
   import { fetchSatisfactionData, fetchSatisfactionReviews, fetchSatisfactionTrend } from '../../api';
@@ -80,7 +82,7 @@
     const days = Number(period);
     trendLoading = true;
     fetchSatisfactionTrend(days)
-      .then((res) => { trend = res; })
+      .then((res) => { trend = res?.summary && res.current && res.previous ? res : null; })
       .catch(() => toast.error(m.e1_tickets_err_load_satisfaction()))
       .finally(() => { trendLoading = false; });
   });
@@ -197,13 +199,9 @@
     }
   }
 
-  /** « / » met la recherche au clavier, comme ailleurs dans le dashboard. */
+  /** Ctrl/Cmd + F met la recherche au clavier. */
   function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
-    const el = document.activeElement as HTMLElement | null;
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
-    event.preventDefault();
-    searchInput?.focus();
+    focusSearchOnShortcut(event, searchInput);
   }
 
   const filtered = $derived(appliedQuery !== '' || commentsOnly || ratingFilter !== 'all' || staffFilter !== 'all');
@@ -398,7 +396,7 @@
             {#if query}
               <button type="button" class="sat-search__end sat-search__clear" aria-label={m.tks2_search_clear()} onclick={clearQuery}><Papicon icon="close" size={12} /></button>
             {:else}
-              <kbd class="kbd-key sat-search__end pointer-events-none" aria-hidden="true">/</kbd>
+              <kbd class="kbd-key sat-search__end pointer-events-none" aria-hidden="true">{modKey} F</kbd>
             {/if}
           </label>
           <FormSelect ariaLabel={m.tks2_filter_aria()} value={commentsOnly ? 'with' : 'all'} onchange={(e) => (commentsOnly = (e.currentTarget as HTMLSelectElement).value === 'with')} className="sat-select">
