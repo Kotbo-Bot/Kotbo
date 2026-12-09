@@ -18,6 +18,8 @@
   import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
   import MetricHero from '../analytics/MetricHero.svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import SearchSheet from '../mobile/SearchSheet.svelte';
+  import { isPhone } from '../../stores/media.svelte';
   import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
   import { fmtNumber, fmtPct, shortDate, SERIES } from '../analytics/analyticsFormat';
   import { relativeDelta } from '../analytics/analyticsFilters.svelte';
@@ -135,6 +137,7 @@
   const PAGE_SIZE = 15;
   type Sort = 'newest' | 'oldest' | 'rating_desc' | 'rating_asc';
   let query = $state('');
+  let searchOpen = $state(false);
   let appliedQuery = $state('');
   let commentsOnly = $state(false);
   let ratingFilter = $state('all');
@@ -264,6 +267,46 @@
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
+
+{#snippet reviewRows()}
+  <ul>
+    {#each reviews as review (review.ticketId + review.userId + review.createdAt)}
+      {@const name = personName(review.user, review.userId)}
+      <li class="sat-review">
+        <span class="sat-score" style="color: {ratingColor(review.rating)}" title={ratingLabels[review.rating]}>{review.rating}</span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            {@render avatar(review.user, review.userId, 'w-5 h-5')}
+            {@render personButton(review.user, review.userId, name, 'text-body-sm font-semibold')}
+            {#if review.staffId}
+              <span class="text-2xs text-on-surface-variant inline-flex gap-1">
+                {m.tks2_handled_by()}
+                {@render personButton(review.staff, review.staffId, personName(review.staff, review.staffId), 'text-2xs')}
+              </span>
+            {/if}
+            <span class="text-2xs text-on-surface-variant ml-auto">{relativeDate(review.createdAt)}</span>
+          </div>
+          {#if review.comment}
+            <p class="sat-comment">{review.comment}</p>
+          {/if}
+          <a class="sat-ticket" href="/tickets?ticket={review.ticketId}" onclick={(e) => guardedLinkClick(e, `/tickets?ticket=${review.ticketId}`)}>
+            {m.tks2_view_ticket()}<Papicon icon="arrow-right" size={12} />
+          </a>
+        </div>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if $isPhone}
+  <SearchSheet open={searchOpen} title={m.tks2_search_aria()} {query} placeholder={m.tks2_search_ph()} oninput={onQueryInput} onkeydown={onSearchKeydown} onclose={() => (searchOpen = false)}>
+    {#if reviews.length === 0}
+      <p class="px-2 py-8 text-body-sm text-on-surface-variant">{feedLoading ? m.common_loading() : filtered ? m.tks2_no_match() : m.e1_tickets_sat_no_review()}</p>
+    {:else}
+      {@render reviewRows()}
+    {/if}
+  </SearchSheet>
+{/if}
 
 {#snippet avatar(person: Person | null | undefined, userId: string, size: string)}
   {#if person?.avatarUrl}
@@ -404,6 +447,8 @@
               class="input w-full sat-search"
               placeholder={m.tks2_search_ph()}
               value={query}
+              readonly={$isPhone}
+              onclick={() => { if ($isPhone) searchOpen = true; }}
               oninput={(event) => onQueryInput(event.currentTarget.value)}
               onkeydown={onSearchKeydown}
             />
@@ -443,33 +488,7 @@
             {/if}
           </div>
         {:else}
-          <ul>
-            {#each reviews as review (review.ticketId + review.userId + review.createdAt)}
-              {@const name = personName(review.user, review.userId)}
-              <li class="sat-review">
-                <span class="sat-score" style="color: {ratingColor(review.rating)}" title={ratingLabels[review.rating]}>{review.rating}</span>
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    {@render avatar(review.user, review.userId, 'w-5 h-5')}
-                    {@render personButton(review.user, review.userId, name, 'text-body-sm font-semibold')}
-                    {#if review.staffId}
-                      <span class="text-2xs text-on-surface-variant inline-flex gap-1">
-                        {m.tks2_handled_by()}
-                        {@render personButton(review.staff, review.staffId, personName(review.staff, review.staffId), 'text-2xs')}
-                      </span>
-                    {/if}
-                    <span class="text-2xs text-on-surface-variant ml-auto">{relativeDate(review.createdAt)}</span>
-                  </div>
-                  {#if review.comment}
-                    <p class="sat-comment">{review.comment}</p>
-                  {/if}
-                  <a class="sat-ticket" href="/tickets?ticket={review.ticketId}" onclick={(e) => guardedLinkClick(e, `/tickets?ticket=${review.ticketId}`)}>
-                    {m.tks2_view_ticket()}<Papicon icon="arrow-right" size={12} />
-                  </a>
-                </div>
-              </li>
-            {/each}
-          </ul>
+          {@render reviewRows()}
           {#if hasMore}
             <div class="p-4">
               <Button variant="secondary" fullWidth disabled={feedLoading} onclick={() => loadFeed(true)}>
