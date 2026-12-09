@@ -36,6 +36,9 @@
   import { MessageList } from '@arcscord/discord-ui-svelte';
   import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
   import { themeStore } from '../lib/stores/theme.svelte';
+  import { isPhone } from '../lib/stores/media.svelte';
+  import { swipeBack } from '../lib/actions/swipeBack';
+  import { swipeable } from '../lib/components/analytics/swipe';
   import { conversationOf, conversationViews, EMPTY_CONVERSATION, type DiscordApiMessage, type DiscordConversation } from '../lib/discordConversation';
   // Navigation & Tabs
   const ticketsTabs = ['tickets', 'performance', 'transcripts', 'satisfaction', 'macros', 'blacklist', 'config'] as const;
@@ -124,6 +127,15 @@
   /** Volet affiché quand la place manque : la liste, la conversation ou les infos du ticket. */
   let pane = $state<'list' | 'conv' | 'info'>('list');
 
+  // Une colonne : la conversation et les infos sont des feuilles posées sur la liste, qu'on retire au doigt.
+  let shellWidth = $state(0);
+  let listEl = $state<HTMLElement | null>(null);
+  let convEl = $state<HTMLElement | null>(null);
+  /** Même seuil que la mise en page à une colonne (39,999 rem). */
+  const narrow = $derived(shellWidth > 0 && shellWidth < 640);
+  const backFromConv = $derived({ enabled: narrow && pane === 'conv', onback: () => (pane = 'list'), under: () => listEl });
+  const backFromInfo = $derived({ enabled: narrow && pane === 'info', onback: () => (pane = 'conv'), under: () => convEl });
+
   const EMPTY_SLA = { firstResponse: null, resolution: null, worst: null } as const;
 
   /**
@@ -151,6 +163,14 @@
     ticket_type: selectedTicketDetail?.ticketTypeLabel ?? '',
     ticket_channel: selectedTicketDetail?.channelId ? `<#${selectedTicketDetail.channelId}>` : '',
     server: authStore.guilds.find((g) => g.id === authStore.selectedGuildId)?.name ?? '',
+  });
+
+  /** Sur téléphone, balayer change d'onglet — sauf si une feuille (conversation, infos) est ouverte. */
+  const tabSwipe = $derived({
+    index: ticketsTabs.indexOf(activeTab),
+    count: $isPhone && !(activeTab === 'tickets' && pane !== 'list') ? ticketsTabs.length : 1,
+    onselect: (i: number) => void changeTab(ticketsTabs[i]),
+    label: (i: number) => pageTabItems('/tickets').find((t) => t.id === ticketsTabs[i])?.label ?? '',
   });
 
   async function changeTab(tab: typeof activeTab) {
@@ -698,6 +718,7 @@
     {/if}
   </div>
 
+  <div class="tk-tabpage" use:swipeable={tabSwipe}>
   {#if activeTab === 'tickets'}
     {#if error}
       <Callout variant="danger" class="mb-4">{error}</Callout>
@@ -706,11 +727,11 @@
          quand il y a la place, deux quand le panneau de droite devient le bouton « Infos »,
          une seule (liste → conversation → infos) sur téléphone. Les colonnes ont une largeur
          fixe : changer de ticket ne déplace rien. -->
-    <div class="tk-shell" data-pane={pane}>
+    <div class="tk-shell" data-pane={pane} bind:clientWidth={shellWidth}>
       <div class="tk-grid">
 
         <!-- Colonne de gauche : la boîte de réception -->
-        <section data-tour="tickets-list" class="tk-pane tk-list">
+        <section data-tour="tickets-list" class="tk-pane tk-list" bind:this={listEl}>
           <TicketInboxList
             tickets={displayTickets}
             view={inboxView}
@@ -730,7 +751,7 @@
         </section>
 
         <!-- Colonne centrale : la conversation -->
-        <section data-tour="tickets-chat" class="tk-pane tk-conv">
+        <section data-tour="tickets-chat" class="tk-pane tk-conv" bind:this={convEl} use:swipeBack={backFromConv}>
           {#if !selectedTicketId}
             <div class="flex-1 flex flex-col items-start justify-center gap-1 px-8 py-16">
               <h3 class="text-lg font-semibold text-on-surface">{m.e1_tickets_no_selection_title()}</h3>
@@ -868,7 +889,7 @@
 
         <!-- Colonne de droite : le ticket et son auteur, en deux onglets. -->
         {#if selectedTicketDetail?.userId}
-          <aside class="tk-pane tk-side" aria-label={m.tmp_label()}>
+          <aside class="tk-pane tk-side" aria-label={m.tmp_label()} use:swipeBack={backFromInfo}>
             <TicketSidePanel
               ticket={{ ...(selectedInboxRow ?? {}), ...selectedTicketDetail, sla: selectedInboxRow?.sla ?? null }}
               knownTags={knownTags}
@@ -930,6 +951,7 @@
   {:else if activeTab === 'blacklist'}
     <TicketBlacklist {refreshToken} />
   {/if}
+  </div>
   {/snippet}
 </ModulePage>
 
@@ -1154,13 +1176,53 @@
   .tk-shell[data-pane='info'] .tk-side {
     display: flex;
   }
+  /*
+   * Une colonne, façon pile d'écrans iPhone : la conversation puis les infos sont des
+   * feuilles posées sur la liste. Les trois restent rendues : en glissant, on voit
+   * l'écran du dessous (décalé d'un quart de largeur, assombri). Le geste est dans
+   * actions/swipeBack.ts ; ici, seuls les états de repos.
+   */
   @container (max-width: 39.999rem) {
+    .tk-grid {
+      position: relative;
+      overflow: hidden;
+    }
+    .tk-shell .tk-pane {
+      display: flex;
+    }
+    .tk-shell .tk-list {
+      transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), filter 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .tk-shell .tk-conv,
+    .tk-shell .tk-side {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      visibility: hidden;
+      transform: translate3d(100%, 0, 0);
+      box-shadow: -14px 0 40px rgb(0 0 0 / 0.45);
+      /* La visibilité attend la fin de la glissade : la feuille ne disparaît pas avant d'être sortie. */
+      transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), filter 300ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 300ms;
+    }
+    .tk-shell .tk-side {
+      z-index: 3;
+    }
     .tk-shell[data-pane='conv'] .tk-conv,
     .tk-shell[data-pane='info'] .tk-side {
-      animation: tk-slide 300ms cubic-bezier(0.2, 0.8, 0.3, 1);
+      visibility: visible;
+      transform: none;
+      transition-delay: 0s;
     }
-    .tk-shell[data-pane='list'] .tk-list {
-      animation: tk-slide-back 300ms cubic-bezier(0.2, 0.8, 0.3, 1);
+    .tk-shell[data-pane='info'] .tk-conv {
+      visibility: visible;
+      transform: translate3d(-25%, 0, 0);
+      filter: brightness(0.7);
+      transition-delay: 0s;
+    }
+    .tk-shell[data-pane='conv'] .tk-list,
+    .tk-shell[data-pane='info'] .tk-list {
+      transform: translate3d(-25%, 0, 0);
+      filter: brightness(0.7);
     }
   }
   .tk-back {
@@ -1221,17 +1283,29 @@
   @keyframes tk-rise {
     from { opacity: 0; transform: translateY(6px); }
   }
-  @keyframes tk-slide {
-    from { opacity: 0; transform: translateX(28px); }
+  /* Balayer entre onglets : la voisine arrive collée à côté, sans faire défiler la page de côté. */
+  .tk-tabpage {
+    overflow-x: clip;
   }
-  @keyframes tk-slide-back {
-    from { opacity: 0; transform: translateX(-28px); }
+  .tk-tabpage :global(.swipe-ghost) {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .tk-tabpage :global(.swipe-ghost)::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--color-on-surface-variant);
   }
   @media (prefers-reduced-motion: reduce) {
     .tk-fade,
-    :global(.arcscord-discord-ui.ticket-chat > :last-child),
+    :global(.arcscord-discord-ui.ticket-chat > :last-child) {
+      animation: none !important;
+    }
     .tk-pane {
       animation: none !important;
+      transition: none !important;
     }
   }
 </style>
