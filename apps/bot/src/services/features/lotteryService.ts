@@ -50,6 +50,7 @@ import { fetchGuildChannel } from '../../utils/panelMessage.js';
 import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { toDiscordButtonStyle } from '../../utils/discordButtonStyle.js';
 import { botMember, roleBlockerOf } from '../../utils/botRoleAccess.js';
+import { memberRoleIds } from '../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { presentAmong } from '../analytics/memberPresenceService.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
@@ -617,13 +618,6 @@ function refusalMessage(reason: PurchaseRefusal, lottery: LotteryRow, offer: Lot
     case 'sold_out':
       return m.lottery_buy_sold_out({}, { locale });
   }
-}
-
-/** Rôles du membre qui clique : la loterie peut être réservée à certains rôles. */
-function memberRoleIds(interaction: ButtonInteraction): string[] {
-  const roles = interaction.member?.roles;
-  if (!roles) return [];
-  return Array.isArray(roles) ? roles : [...roles.cache.keys()];
 }
 
 async function handleBuy(interaction: ButtonInteraction, lotteryId: string, offerIndex: number, locale: BotLocale): Promise<string> {

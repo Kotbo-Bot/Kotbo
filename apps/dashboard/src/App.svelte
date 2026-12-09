@@ -113,6 +113,7 @@
       /^\/\d{17,19}\/giveaways(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
       /^\/\d{17,19}\/lotteries(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
       /^\/\d{17,19}\/tournaments\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
+      /^\/\d{17,19}\/brackets\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
       /^\/\d{17,19}\/quiz\/[A-Za-z0-9_-]+(\/presentation)?\/?$/.test($router.path) ||
       // Un membre sans role de staff n'a pas de tableau de bord autour du
       // profil : il le voit comme un visiteur, depuis « Mon espace ».
@@ -712,6 +713,12 @@
         path="/:serverId/tournaments/:eventId"
         load={() => import("./pages/TournamentPublic.svelte")}
         props={(meta) => ({ serverId: meta.params.serverId, eventId: meta.params.eventId })}
+      />
+      <!-- Module Tournois : /tournaments sert deja le tournoi d'un evenement. -->
+      <LazyRoute
+        path="/:serverId/brackets/:tournamentId"
+        load={() => import("./pages/BracketPublic.svelte")}
+        props={(meta) => ({ serverId: meta.params.serverId, tournamentId: meta.params.tournamentId })}
       />
       <LazyRoute
         path="/:serverId/quiz/:eventId/presentation"
@@ -1360,6 +1367,10 @@
             <LazyRoute
               path="/lotteries"
               load={() => import("./pages/Lottery.svelte")}
+            />
+            <LazyRoute
+              path="/tournaments"
+              load={() => import("./pages/Tournaments.svelte")}
             />
 
             <LazyRoute
