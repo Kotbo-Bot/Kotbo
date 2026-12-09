@@ -1,5 +1,5 @@
 /** Libellés communs du module Tournois : formats, phases, tableaux et tours. */
-import type { TournamentPhase, TournamentPhaseKind, TournamentStage, TournamentStatus } from '@kotbo/shared';
+import type { TournamentPhase, TournamentPhaseKind, TournamentPresetId, TournamentStage, TournamentStatus } from '@kotbo/shared';
 import { m } from '../../i18n';
 
 export const PHASE_KINDS: Array<{ id: TournamentPhaseKind; label: () => string; hint: () => string; icon: string }> = [
@@ -62,3 +62,23 @@ export function roundTitle(stage: TournamentStage, index: number): string {
   if (fromEnd === 2) return m.trn_round_quarters();
   return m.trn_round_n({ n: index + 1 });
 }
+
+/** Formats prêts à l'emploi : nom, phrase qui dit à qui il convient, noms donnés à ses phases. */
+export const PRESETS: Record<TournamentPresetId, { label: () => string; hint: () => string; names?: Array<() => string> }> = {
+  single: { label: () => m.trn_preset_single(), hint: () => m.trn_preset_single_hint() },
+  double: { label: () => m.trn_preset_double(), hint: () => m.trn_preset_double_hint() },
+  groups: { label: () => m.trn_preset_groups(), hint: () => m.trn_preset_groups_hint() },
+  swiss: { label: () => m.trn_preset_swiss(), hint: () => m.trn_preset_swiss_hint() },
+  points: { label: () => m.trn_preset_points(), hint: () => m.trn_preset_points_hint() },
+  heats: { label: () => m.trn_preset_heats(), hint: () => m.trn_preset_heats_hint() },
+  gold_silver: {
+    label: () => m.trn_preset_gold_silver(),
+    hint: () => m.trn_preset_gold_silver_hint(),
+    names: [() => '', () => m.trn_preset_gold_name(), () => m.trn_preset_silver_name()],
+  },
+  consolation: {
+    label: () => m.trn_preset_consolation(),
+    hint: () => m.trn_preset_consolation_hint(),
+    names: [() => '', () => m.trn_preset_consolation_name()],
+  },
+};

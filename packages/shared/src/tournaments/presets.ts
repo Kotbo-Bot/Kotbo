@@ -53,3 +53,47 @@ export function sampleTournamentEntrants(count: number, label: (n: number) => st
   const n = Number.isFinite(count) ? Math.min(Math.max(Math.round(count), 2), TOURNAMENT_PREVIEW_MAX) : 2;
   return Array.from({ length: n }, (_, i) => ({ id: `sample-${i + 1}`, name: label(i + 1), seed: i + 1 }));
 }
+
+type RawPhase = Partial<TournamentPhase> & { kind: TournamentPhaseKind };
+
+/** Poules d'environ 4 joueurs, en nombre puissance de 2 pour que l'arbre qui suit tombe juste. */
+function groupPlan(players: number) {
+  const groups = Math.min(32, 2 ** Math.floor(Math.log2(Math.max(players, 4) / 4)));
+  return { groups, qualified: groups === 1 ? 4 : groups * 2 };
+}
+
+/** Un format prêt à l'emploi réglé pour `players` joueurs : poules, tranches et qualifiés tombent juste. */
+export function tunedTournamentPreset(id: TournamentPresetId, players: number): RawPhase[] {
+  const preset = TOURNAMENT_PRESETS.find((p) => p.id === id)!;
+  const { groups, qualified } = groupPlan(players);
+  switch (id) {
+    case 'groups':
+      return [{ kind: 'GROUPS', groupCount: groups }, { kind: 'SINGLE', source: { phase: 0, first: 1, last: qualified } }];
+    case 'gold_silver':
+      return [
+        { kind: 'GROUPS', groupCount: groups },
+        { kind: 'SINGLE', source: { phase: 0, first: 1, last: qualified } },
+        { kind: 'SINGLE', source: { phase: 0, first: qualified + 1, last: qualified * 2 } },
+      ];
+    case 'swiss':
+      return [{ kind: 'SWISS' }, { kind: 'SINGLE', bestOf: 3, source: { phase: 0, first: 1, last: players >= 16 ? 8 : 4 } }];
+    default:
+      return preset.phases.map((phase) => ({ ...phase }));
+  }
+}
+
+export type TournamentGuideAnswers = {
+  players: number;
+  /** Des duels (1 contre 1, équipe contre équipe) ou des parties à plusieurs. */
+  style: 'duel' | 'ffa';
+  /** Tout le monde doit-il jouer plusieurs matchs, même après une défaite ? */
+  everyoneSeveral: boolean;
+};
+
+/** Le format conseillé par l'aide au choix. */
+export function recommendTournamentPreset({ players, style, everyoneSeveral }: TournamentGuideAnswers): TournamentPresetId {
+  if (style === 'ffa') return everyoneSeveral ? 'points' : 'heats';
+  if (!everyoneSeveral) return 'single';
+  if (players <= 16) return 'double';
+  return players <= 64 ? 'groups' : 'swiss';
+}

@@ -3,6 +3,7 @@ import {
   TOURNAMENT_MAX_ENTRANTS,
   buildTournament,
   readTournamentPhases,
+  tournamentBranchChoices,
   tournamentCuts,
   tournamentFlow,
   tournamentGraph,
@@ -210,5 +211,26 @@ describe('schéma en briques', () => {
     expect(tournamentNextSlice(flow.phases[0])).toEqual({ first: 9, last: 16 });
     expect(tournamentNextSlice(flow.phases[1])).toEqual({ first: 1, last: 4 });
     expect(tournamentNextSlice(flow.entrants)).toEqual({ first: 33, last: 40 });
+  });
+});
+
+describe('choix du +', () => {
+  const node = (plays: number, routes: Array<{ to: number; first: number; last: number }> = []) => ({ plays, base: 0, routes, stops: [] });
+
+  test('les premiers, la suite du classement, ou tout le monde', () => {
+    expect(tournamentBranchChoices(node(32, [{ to: 1, first: 1, last: 8 }]))).toEqual([
+      { id: 'top', first: 1, last: 8 },
+      { id: 'next', first: 9, last: 16 },
+      { id: 'all', first: 1, last: 32 },
+    ]);
+  });
+
+  test('jamais de tranche vide ni de doublon', () => {
+    expect(tournamentBranchChoices(node(8, [{ to: 0, first: 1, last: 8 }]))).toEqual([
+      { id: 'top', first: 1, last: 4 },
+      { id: 'all', first: 1, last: 8 },
+    ]);
+    expect(tournamentBranchChoices(node(3))).toEqual([{ id: 'all', first: 1, last: 3 }]);
+    expect(tournamentBranchChoices(node(1))).toEqual([]);
   });
 });
