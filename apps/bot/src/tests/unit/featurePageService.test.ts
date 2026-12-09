@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { missingForPublication, normalizeContent } from '../../services/system/featurePageService.js';
-import { featurePageSeedModules } from '../../services/system/featurePageSeeds.js';
+import { featurePageSeedModules, modulesWithoutSeed } from '../../services/system/featurePageSeeds.js';
 import { RICH_FEATURE_PAGE_SEEDS } from '../../services/system/featurePageRichSeeds.js';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -42,6 +42,18 @@ describe('featurePageService', () => {
       expect(new Set(slugs).size).toBe(slugs.length);
       for (const seed of seeds) expect(seed.slug[locale]).toMatch(SLUG);
     }
+  });
+
+  test('Loterie et Anniversaires ont leur page à importer, en français et en anglais', () => {
+    const modules = new Map(featurePageSeedModules().map((module) => [module.key, module]));
+    for (const key of ['lottery', 'birthdays']) {
+      const seed = modules.get(key);
+      expect(seed).toBeDefined();
+      expect(seed?.name.en.length).toBeGreaterThan(0);
+      expect(seed?.description.en.length).toBeGreaterThan(0);
+    }
+    expect(modulesWithoutSeed()).not.toContain('lottery');
+    expect(modulesWithoutSeed()).not.toContain('birthdays');
   });
 
   test('une page rédigée et le module qu’elle décrit partagent clé et adresse', () => {
