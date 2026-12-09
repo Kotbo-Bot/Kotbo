@@ -2,7 +2,8 @@
  * Loteries du dashboard : création en brouillon, publication, tirage anticipé,
  * annulation avec remboursement, remise des lots libres, nouveau tirage d'un rang.
  *
- * Réservé aux administrateurs du dashboard : chaque écriture demande `canManageSettings`.
+ * Réservé aux administrateurs du dashboard : chaque écriture demande `canManageSettings`,
+ * comme les statistiques et le bilan, qui montrent ce que chaque membre a joué.
  * Les règles de forme viennent de `@kotbo/shared`, celles qui touchent le serveur (salon,
  * objets, rôles que le bot peut donner) sont vérifiées ici.
  */
@@ -11,11 +12,13 @@ import { createMiddleware } from 'hono/factory';
 import type { Client } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import {
+  LOTTERY_OVERVIEW_LOTTERIES,
   lotteryErrorCode,
   readStoredLotteryAppearance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
   sameLotteryOfferTerms,
+  summarizeLotteryOverview,
   summarizeLotterySales,
   validateLotteryAppearance,
   validateLotteryDetails,
@@ -296,13 +299,15 @@ export function createLotteriesRouter(client: Client) {
   const router = new Hono();
   const base = '/api/dashboard/guilds/:guildId/lotteries';
 
-  const writeAccess = createMiddleware(async (c, next) => {
-    if (c.req.method !== 'GET' && !c.var.effectiveAccess.canManageSettings) {
+  /** Réservé aux administrateurs ; `writesOnly` laisse passer les lectures. */
+  const adminAccess = (writesOnly: boolean) => createMiddleware(async (c, next) => {
+    if ((!writesOnly || c.req.method !== 'GET') && !c.var.effectiveAccess.canManageSettings) {
       return refuse(c, 403, 'lot_forbidden', 'Permissions insuffisantes');
     }
     await next();
   });
-  const gate = [...guildRoute(client), writeAccess] as const;
+  const gate = [...guildRoute(client), adminAccess(true)] as const;
+  const adminGate = [...guildRoute(client), adminAccess(false)] as const;
 
   const audit = (c: Context, guildId: string, action: string, details: string) => {
     const user = c.var.dashboardUser;
@@ -346,8 +351,42 @@ export function createLotteriesRouter(client: Client) {
     }
   });
 
+  // Bilan des dernières loteries tirées, en lecture seule : ventes payées et gagnants.
+  router.get(`${base}/overview`, ...adminGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const lotteries = await prisma.lottery.findMany({
+        where: { guildId, status: 'DRAWN' },
+        orderBy: { drawnAt: 'desc' },
+        take: LOTTERY_OVERVIEW_LOTTERIES,
+        select: { id: true, title: true, drawnAt: true },
+      });
+      const ids = lotteries.map((lottery) => lottery.id);
+      const [purchases, winners] = await Promise.all([
+        prisma.lotteryPurchase.findMany({
+          where: { lotteryId: { in: ids }, status: 'PAID' },
+          select: { lotteryId: true, userId: true, tickets: true, offer: true },
+        }),
+        prisma.lotteryWinner.findMany({
+          where: { lotteryId: { in: ids } },
+          select: { lotteryId: true, userId: true, prize: true, paidAt: true },
+        }),
+      ]);
+      const overview = summarizeLotteryOverview({
+        lotteries: lotteries.flatMap((lottery) => lottery.drawnAt ? [{ id: lottery.id, title: lottery.title, drawnAt: lottery.drawnAt }] : []),
+        sales: purchases.map((purchase) => ({ ...purchase, offer: readStoredLotteryOffers([purchase.offer])[0] ?? null })),
+        winners: winners.map((winner) => ({ ...winner, prize: readStoredLotteryPrizes([winner.prize])[0] ?? null })),
+      });
+      const identity = await namedMembers(client, guildId, overview.regulars);
+      return send(c, { ...overview, regulars: overview.regulars.map((regular) => ({ ...regular, ...identity(regular.userId) })) });
+    } catch (err) {
+      logger.error('LotteryAPI', 'Error fetching lottery overview:', err);
+      return fail(c, err, 'Erreur lors du calcul du bilan des loteries.', 'LotteryAPI');
+    }
+  });
+
   // Statistiques de vente, en lecture seule : tirées des achats payés.
-  router.get(`${base}/:lotteryId/stats`, ...gate, async (c) => {
+  router.get(`${base}/:lotteryId/stats`, ...adminGate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
       const lottery = await findLottery(guildId, c.req.param('lotteryId'));

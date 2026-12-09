@@ -1,5 +1,5 @@
 /** Loteries organisées par le staff. */
-import type { LotteryAppearance, LotteryOffer, LotteryPrize, LotterySalesStats, LotteryStatus } from '@kotbo/shared';
+import type { LotteryAppearance, LotteryOffer, LotteryOverview, LotteryPrize, LotterySalesStats, LotteryStatus } from '@kotbo/shared';
 import type { BotRoleAccess } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
 import { dashboardMutation, dashboardRequest } from './client';
@@ -161,6 +161,15 @@ export async function decideLotteryRequest(lotteryId: string, requestId: string,
 export type LotteryStats = Omit<LotterySalesStats, 'topBuyers'> & {
   topBuyers: Array<LotterySalesStats['topBuyers'][number] & { name: string | null; avatarUrl: string | null }>;
 };
+
+/** Bilan des dernières loteries tirées, avec le nom des habitués. Réservé aux admins. */
+export type LotteryOverviewData = Omit<LotteryOverview, 'regulars'> & {
+  regulars: Array<LotteryOverview['regulars'][number] & { name: string | null; avatarUrl: string | null }>;
+};
+
+export async function fetchLotteryOverview(guildId = authStore.selectedGuildId): Promise<LotteryOverviewData | null> {
+  return dashboardRequest<LotteryOverviewData>('/lotteries/overview', { method: 'GET', guildId, errorContext: 'API Error (Lottery Overview):', silent: true });
+}
 
 export async function fetchLotteryStats(lotteryId: string, guildId = authStore.selectedGuildId): Promise<LotteryStats | null> {
   return dashboardRequest<LotteryStats>(`/lotteries/${lotteryId}/stats`, { method: 'GET', guildId, errorContext: 'API Error (Lottery Stats):', silent: true });

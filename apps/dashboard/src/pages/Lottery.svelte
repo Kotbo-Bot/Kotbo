@@ -34,13 +34,14 @@
   import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import LotteryEditorModal from '../lib/components/lottery/LotteryEditorModal.svelte';
   import LotteryStatsModal from '../lib/components/lottery/LotteryStatsModal.svelte';
+  import LotteryOverviewPanel from '../lib/components/lottery/LotteryOverviewPanel.svelte';
   import { LOTTERY_PUBLISH_MESSAGES } from '../lib/components/lottery/lotteryMessages';
   import { createLotteryLabels } from '../lib/components/lottery/lotteryLabels';
   import { seasonRoleRefusal } from '../lib/components/seasons/seasonRoleBlockers';
   import { countdown } from '../lib/countdown';
   import { m, dateLocale } from '../lib/i18n';
 
-  type Tab = 'current' | 'history';
+  type Tab = 'current' | 'history' | 'overview';
 
   let activeTab = $state<Tab>('current');
   let loading = $state(true);
@@ -82,6 +83,8 @@
   const tabItems = $derived<TabItem[]>([
     { id: 'current', label: m.lot_tab_current(), icon: 'Ticket', badge: current.length || undefined },
     { id: 'history', label: m.lot_tab_history(), icon: 'Clock', badge: history.length || undefined },
+    // Le bilan montre ce que chaque membre a joué : réservé aux admins, comme l'API.
+    ...(canManage ? [{ id: 'overview', label: m.lot_tab_overview(), icon: 'BarChart3' }] : []),
   ]);
 
   const STATUS: Record<Lottery['status'], { label: () => string; cls: string }> = {
@@ -428,7 +431,7 @@
         {#if lottery.description}<p class="text-sm text-on-surface-variant mt-2 whitespace-pre-line">{lottery.description}</p>{/if}
       </div>
       <div class="flex flex-wrap gap-2">
-        {#if lottery.status !== 'DRAFT'}
+        {#if lottery.status !== 'DRAFT' && canManage}
           <Button size="sm" variant="ghost" icon="BarChart3" onclick={() => openStats(lottery)}>{m.lot_btn_stats()}</Button>
         {/if}
         {#if canManage}
@@ -550,6 +553,8 @@
             {/each}
           </div>
         {/if}
+      {:else if activeTab === 'overview' && canManage}
+        <LotteryOverviewPanel {currencyLabel} />
       {:else if history.length === 0}
         <EmptyState icon="clock" title={m.lot_history_empty_title()} description={m.lot_history_empty_desc()} reason="accumulating" />
       {:else}
