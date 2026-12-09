@@ -825,10 +825,10 @@
             <!-- Messages : le fondu rejoue à chaque changement de ticket. -->
             <div
               bind:this={chatScrollContainer}
-              class="flex-1 overflow-y-auto scrollbar-hide {themeStore.mode === 'light' ? 'bg-[#fbfbfb]' : 'bg-[#313338]'}"
+              class="flex flex-1 flex-col overflow-y-auto bg-surface-container-lowest scrollbar-hide"
             >
               {#key selectedTicketId}
-                <div class="tk-fade min-h-full">
+                <div class="tk-fade flex min-h-full flex-1 flex-col">
                   {#if loadingDetail && messages.length === 0}
                     <div class="flex items-center justify-center h-full min-h-40">
                       <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
@@ -1114,7 +1114,8 @@
 <style>
   /* La conversation occupe tout le panneau ; les messages ont leur propre marge. */
   :global(.arcscord-discord-ui.ticket-chat) {
-    min-height: 100%;
+    /* Remplit toute la zone : sinon le fond de la lib s'arrête au dernier message. */
+    flex: 1 1 auto;
     padding: 1rem 0;
   }
   /* Le dernier message apparaît en montant : l'arrivée d'un nouveau se remarque. */
@@ -1132,8 +1133,9 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
-    height: calc(100dvh - 13rem);
-    min-height: 36rem;
+    /* Barre du haut 3.5rem + marges de la page + onglets : la grille tient dans l'écran, sans défilement de page. */
+    height: calc(100dvh - 14.5rem);
+    min-height: 32rem;
   }
   .tk-pane {
     display: none;
