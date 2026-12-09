@@ -1,8 +1,8 @@
 <!--
   Zone d'écriture d'un ticket : une seule ligne. À gauche l'identité de la
   réponse (toi, ou un profil d'équipe), au milieu le champ, à droite les macros
-  et l'envoi. Dès que l'on tape, l'identité se réduit à son rond et les macros
-  s'effacent : tout l'espace va au texte.
+  et l'envoi. Dès que l'on tape, l'identité se réduit à son rond (et sa flèche,
+  toujours cliquable) et les macros s'effacent : tout l'espace va au texte.
 -->
 <script lang="ts">
   import Papicon from '../Papicon.svelte';
@@ -233,11 +233,11 @@
   }
   /* Dès que l'on tape : le rond seul, sans nom ni flèche ni macros. */
   .composer--typing .composer__who {
-    gap: 0;
-    padding: 0 0.1875rem;
+    gap: 0.125rem;
+    padding: 0 0.375rem 0 0.1875rem;
   }
+  /* La flèche reste visible : on peut changer d'identité en cours de frappe. */
   .composer--typing .composer__name,
-  .composer--typing .composer__chev,
   .composer--typing .composer__macros {
     max-width: 0;
     opacity: 0;
