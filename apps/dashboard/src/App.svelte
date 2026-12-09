@@ -1361,6 +1361,10 @@
               path="/lotteries"
               load={() => import("./pages/Lottery.svelte")}
             />
+            <LazyRoute
+              path="/tournaments"
+              load={() => import("./pages/Tournaments.svelte")}
+            />
 
             <LazyRoute
               path="/invitations/:code"

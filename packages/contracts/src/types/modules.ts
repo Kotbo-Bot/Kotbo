@@ -547,7 +547,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'Trophy',
     defaultEnabled: false,
     apiSegments: ['tournaments'],
-    // `paths: ['/tournaments']` arrive avec la page du dashboard.
+    paths: ['/tournaments'],
     interactionPrefixes: ['tourney:'],
   },
   {
