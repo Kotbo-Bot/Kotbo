@@ -194,6 +194,25 @@
     ARCHIVED: 'bg-on-surface-variant',
   };
 
+  const STATUS_LABEL: Record<string, () => string> = {
+    PENDING: m.e1_tickets_status_pending,
+    QUEUED: m.e1_tickets_status_queued,
+    OPEN: m.e1_tickets_status_open,
+    CLAIMED: m.e1_tickets_status_claimed,
+    CLOSED: m.e1_tickets_status_closed,
+    ARCHIVED: m.e1_tickets_status_archived,
+    REJECTED: m.e1_tickets_status_rejected,
+    ORPHANED: m.e1_tickets_status_orphaned,
+  };
+  /** Teinte de la pastille de statut sur téléphone : la même que le point de la ligne. */
+  const STATUS_PILL: Record<string, string> = {
+    OPEN: 'inbox-pill--ok',
+    CLAIMED: 'inbox-pill--warn',
+    PENDING: 'inbox-pill--info',
+    QUEUED: 'inbox-pill--info',
+    CLOSED: 'inbox-pill--bad',
+    REJECTED: 'inbox-pill--bad',
+  };
   const isBreached = (ticket: InboxTicket) => ticket.sla.worst === 'breached';
   const subject = (ticket: InboxTicket) => [ticket.ticketTypeLabel, ticket.reason].filter(Boolean).join(' · ');
 </script>
@@ -225,6 +244,14 @@
           <span class="text-2xs shrink-0 tabular-nums {isBreached(ticket) ? 'text-error font-semibold' : 'text-on-surface-variant'}" title={new Date(ticket.createdAt).toLocaleString()}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
         </span>
         <span class="block text-body-sm text-on-surface-variant truncate">{subject(ticket)}</span>
+        {#if $isPhone}
+          <span class="inbox-pills">
+            <span class="inbox-pill {STATUS_PILL[ticket.status] ?? ''}">{STATUS_LABEL[ticket.status]?.() ?? ticket.status}</span>
+            {#if isBreached(ticket)}<span class="inbox-pill inbox-pill--bad">{m.th_view_breached()}</span>{/if}
+            {#if ticket.priority === 'URGENT'}<span class="inbox-pill inbox-pill--warn">{m.th_priority_urgent()}</span>
+            {:else if ticket.priority === 'HIGH'}<span class="inbox-pill inbox-pill--warn">{m.th_priority_high()}</span>{/if}
+          </span>
+        {/if}
       </span>
     </button>
   {/each}
@@ -482,6 +509,25 @@
     color: var(--on-surface);
   }
   /* Hauteur fixe : choisir un ticket ne fait jamais bouger la liste. */
+  .inbox-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin-top: 0.375rem;
+  }
+  .inbox-pill {
+    padding: 0.0625rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--on-surface-variant);
+  }
+  .inbox-pill--ok { background: color-mix(in srgb, var(--color-success) 15%, transparent); color: var(--color-success); }
+  .inbox-pill--warn { background: color-mix(in srgb, var(--color-warning) 15%, transparent); color: var(--color-warning); }
+  .inbox-pill--bad { background: color-mix(in srgb, var(--color-error) 15%, transparent); color: var(--color-error); }
+  .inbox-pill--info { background: color-mix(in srgb, #38bdf8 15%, transparent); color: #7dd3fc; }
   .inbox-row {
     position: relative;
     display: flex;
@@ -493,6 +539,15 @@
     padding: 0 0.875rem;
     text-align: left;
     transition: background-color 120ms ease;
+  }
+  /* Téléphone : la ligne grandit pour loger les pastilles. */
+  @media (max-width: 767px) {
+    .inbox-row {
+      height: auto;
+      min-height: 5.25rem;
+      align-items: flex-start;
+      padding-block: 0.75rem;
+    }
   }
   .inbox-row + .inbox-row::before {
     content: '';
