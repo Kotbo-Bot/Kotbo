@@ -10,14 +10,14 @@
   let {
     rows,
     kind,
-    qualified = 0,
+    cuts = [],
     avatarOf,
     highlight = $bindable(null),
   }: {
     rows: TournamentTableRow[];
     kind: 'group' | 'swiss' | 'points';
-    /** Nombre de premières places qui passent à la phase suivante (0 : aucune marque). */
-    qualified?: number;
+    /** Rangs après lesquels le classement part ailleurs (une phase, ou l'arrêt) : un filet les sépare. */
+    cuts?: number[];
     avatarOf: (id: string) => string | null;
     highlight?: string | null;
   } = $props();
@@ -43,7 +43,7 @@
     {#each rows as row (row.entrant.id)}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <tr
-        class="border-t border-outline-variant {highlight === row.entrant.id ? 'bg-primary/10' : ''} {qualified > 0 && row.rank === qualified ? 'border-b-2 border-b-primary/40' : ''}"
+        class="border-t border-outline-variant {highlight === row.entrant.id ? 'bg-primary/10' : ''} {cuts.includes(row.rank) ? 'border-b-2 border-b-primary/40' : ''}"
         onmouseenter={() => highlight = row.entrant.placeholder ? null : row.entrant.id}
         onmouseleave={() => highlight = null}
       >

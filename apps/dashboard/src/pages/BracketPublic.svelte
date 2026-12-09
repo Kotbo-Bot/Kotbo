@@ -86,7 +86,6 @@
   /** Un tournoi annulé en cours de route garde son tableau ; la réouverture efface le lancement. */
   const started = $derived(!!tournament?.startedAt);
   const phaseView = $derived(board?.phases[activePhase] ?? null);
-  const phaseConfig = $derived(tournament?.phases[activePhase]);
 
   const avatars = $derived(new Map((view?.entrants ?? []).map((entrant) => [entrant.id, entrant.avatarUrl])));
   const avatarOf = (id: string) => avatars.get(id) ?? null;
@@ -156,7 +155,7 @@
           <p class="text-sm text-on-surface-variant">{m.trn_phase_waiting()}</p>
         {/if}
         {#if phaseView}
-          <TournamentPhaseBoard view={phaseView} phase={phaseConfig} {avatarOf} />
+          <TournamentPhaseBoard view={phaseView} {avatarOf} />
         {/if}
         {#if live}
           <p class="text-xs text-on-surface-variant">{m.trn_public_refresh_hint()}</p>

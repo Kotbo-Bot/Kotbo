@@ -16,7 +16,10 @@ export function groupStage({ ctx, index, phase, entrants }: PhaseInput<Extract<T
   let complete = true;
   groups.forEach((members, g) => {
     const stage = groupStageId(g);
-    const rounds = roundRobin(members).map((pairs, day) =>
+    // Aller, puis retour sur les mêmes journées, places inversées.
+    const firstLeg = roundRobin(members);
+    const days = phase.legs === 2 ? [...firstLeg, ...firstLeg.map((pairs) => pairs.map(([a, b]): [TournamentEntrant, TournamentEntrant] => [b, a]))] : firstLeg;
+    const rounds = days.map((pairs, day) =>
       pairs.map(([a, b], p) => ctx.duel(index, stage, day + 1, p, filled(a), filled(b), phase.bestOf).match),
     );
     const matches = rounds.flat();

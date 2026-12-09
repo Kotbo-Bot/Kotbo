@@ -64,6 +64,7 @@ const TRANSLATED = [
   'lib/components/tournaments/TournamentEntrantLabel.svelte',
   'lib/components/tournaments/TournamentEntrantsPanel.svelte',
   'lib/components/tournaments/TournamentFinalStandings.svelte',
+  'lib/components/tournaments/TournamentGraph.svelte',
   'lib/components/tournaments/TournamentHeatCard.svelte',
   'lib/components/tournaments/TournamentLayoutModal.svelte',
   'lib/components/tournaments/TournamentMatchCard.svelte',

@@ -5764,7 +5764,6 @@
   "tourney_phase_swiss": "Swiss system, {count} rounds",
   "tourney_phase_points": "Points matches, {count} game(s)",
   "tourney_phase_default_name": "Phase {number}",
-  "tourney_phase_advance": "({count} qualify)",
   "tourney_embed_status": "Status",
   "tourney_embed_format": "Format",
   "tourney_embed_entrants": "Participants ({count})",
@@ -5790,5 +5789,9 @@
   "tourney_embed_to_play": "Matches to play",
   "tourney_embed_match": "Match {number}: {players}",
   "tourney_embed_versus": "{a} vs {b}",
-  "tourney_button_bracket": "View the bracket"
+  "tourney_button_bracket": "View the bracket",
+  "tourney_phase_from": "(places {first} to {last} of {phase})",
+  "tourney_phase_from_entrants": "(sign-ups {first} to {last})",
+  "tourney_phase_legs": "home and away",
+  "tourney_phase_heats": "Elimination lobbies (lobbies of {size}, {keep} advance)"
 }
