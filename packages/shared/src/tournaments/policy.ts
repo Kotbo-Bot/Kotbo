@@ -1,0 +1,106 @@
+/**
+ * Règles du module Tournois hors du tableau lui-même : détails saisis par le staff,
+ * inscription par le bouton, lancement, modifications permises une fois lancé.
+ */
+import type { TournamentPhase } from './types.js';
+
+export const TOURNAMENT_TITLE_MAX = 100;
+export const TOURNAMENT_DESCRIPTION_MAX = 2000;
+export const TOURNAMENT_ENTRANT_NAME_MAX = 64;
+export const TOURNAMENT_REQUIRED_ROLES_MAX = 10;
+
+export const TOURNAMENT_STATUSES = ['DRAFT', 'REGISTRATION', 'RUNNING', 'FINISHED', 'CANCELLED'] as const;
+export type TournamentStatus = (typeof TOURNAMENT_STATUSES)[number];
+
+const DISCORD_ID = /^\d{17,20}$/;
+
+export type TournamentDetails = { title: string; description: string; maxEntrants: number; requiredRoleIds: string[] };
+export type TournamentDetailsError = 'TITLE_REQUIRED' | 'TITLE_TOO_LONG' | 'DESCRIPTION_TOO_LONG';
+
+export function validateTournamentDetails(input: {
+  title?: unknown;
+  description?: unknown;
+  maxEntrants?: unknown;
+  requiredRoleIds?: unknown;
+}): { details: TournamentDetails } | { error: TournamentDetailsError } {
+  const title = typeof input.title === 'string' ? input.title.trim() : '';
+  if (!title) return { error: 'TITLE_REQUIRED' };
+  if (title.length > TOURNAMENT_TITLE_MAX) return { error: 'TITLE_TOO_LONG' };
+  const description = typeof input.description === 'string' ? input.description.trim() : '';
+  if (description.length > TOURNAMENT_DESCRIPTION_MAX) return { error: 'DESCRIPTION_TOO_LONG' };
+  const max = Number(input.maxEntrants);
+  const requiredRoleIds = Array.isArray(input.requiredRoleIds)
+    ? [...new Set(input.requiredRoleIds.filter((id): id is string => typeof id === 'string' && DISCORD_ID.test(id)))].slice(0, TOURNAMENT_REQUIRED_ROLES_MAX)
+    : [];
+  return {
+    details: {
+      title,
+      description,
+      maxEntrants: Number.isInteger(max) && max > 0 ? Math.min(max, 1024) : 0,
+      requiredRoleIds,
+    },
+  };
+}
+
+/** Nom libre d'un participant (équipe, invité), ou null s'il est vide. */
+export function cleanTournamentEntrantName(value: unknown): string | null {
+  const name = typeof value === 'string' ? value.trim().slice(0, TOURNAMENT_ENTRANT_NAME_MAX) : '';
+  return name || null;
+}
+
+export type TournamentRegistrationBlocker = 'closed' | 'already' | 'full' | 'role';
+
+export function tournamentRegistrationBlocker(state: {
+  status: string;
+  entrantCount: number;
+  maxEntrants: number;
+  alreadyIn: boolean;
+  hasRequiredRole: boolean;
+}): TournamentRegistrationBlocker | null {
+  if (state.status !== 'REGISTRATION') return 'closed';
+  if (state.alreadyIn) return 'already';
+  if (!state.hasRequiredRole) return 'role';
+  if (state.maxEntrants > 0 && state.entrantCount >= state.maxEntrants) return 'full';
+  return null;
+}
+
+export type TournamentStartBlocker = 'ALREADY_STARTED' | 'NOT_ENOUGH_ENTRANTS';
+
+/** Un brouillon se lance aussi : le staff peut tout gérer sans message d'inscription. */
+export function tournamentStartBlocker(state: { status: string; entrantCount: number }): TournamentStartBlocker | null {
+  if (state.status !== 'DRAFT' && state.status !== 'REGISTRATION') return 'ALREADY_STARTED';
+  if (state.entrantCount < 2) return 'NOT_ENOUGH_ENTRANTS';
+  return null;
+}
+
+/**
+ * Ordre des têtes de série : valeur choisie par le staff, puis date d'inscription.
+ * Avec `randomIndex` (entier dans [0, max)), un tirage au sort remplace cet ordre.
+ */
+export function orderTournamentEntrants<T extends { id: string; seed: number; createdAt: Date }>(
+  entrants: T[],
+  randomIndex?: (max: number) => number,
+): T[] {
+  const ordered = [...entrants].sort((a, b) => a.seed - b.seed || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  if (!randomIndex) return ordered;
+  const drawn: T[] = [];
+  while (ordered.length) drawn.push(ordered.splice(randomIndex(ordered.length), 1)[0]);
+  return drawn;
+}
+
+/** Ce qui fait les règles d'une phase : tout sauf son nom et ses affiches. */
+const rulesOf = (phase: TournamentPhase) => {
+  const { name: _name, layout: _layout, ...rules } = phase;
+  return JSON.stringify(rules, Object.keys(rules).sort());
+};
+
+/** Une fois le tournoi lancé, changer de format effacerait le sens des résultats. */
+export function sameTournamentRules(before: TournamentPhase[], after: TournamentPhase[]): boolean {
+  return before.length === after.length && before.every((phase, i) => rulesOf(phase) === rulesOf(after[i]));
+}
+
+/** Le tournoi se termine quand le tableau est complet, et reprend si une correction le rouvre. */
+export function tournamentStatusAfterResult(status: string, complete: boolean): string {
+  if (status !== 'RUNNING' && status !== 'FINISHED') return status;
+  return complete ? 'FINISHED' : 'RUNNING';
+}

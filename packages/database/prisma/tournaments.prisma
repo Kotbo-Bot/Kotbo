@@ -1,0 +1,105 @@
+// ============================================================================
+// TOURNOIS (module payant, organisés par le staff depuis le dashboard)
+// ============================================================================
+// À ne pas confondre avec le tournoi du module Événements (`EventTournamentMatch`),
+// qui reste un format simple rattaché à un événement.
+
+/// Un tournoi : des phases enchaînées, des participants, les résultats saisis par le staff.
+///
+/// DRAFT : brouillon, rien n'est public. REGISTRATION : message posé, inscriptions
+/// ouvertes par bouton. RUNNING : têtes de série figées, résultats saisis, le tableau
+/// avance tout seul. FINISHED : tous les matchs de la dernière phase sont joués ; corriger
+/// un résultat peut le faire repasser en cours. CANCELLED : arrêté par le staff.
+model Tournament {
+  id      String @id @default(cuid())
+  guildId String
+
+  title       String
+  description String  @default("")
+  /// Salon du message d'inscription puis de suivi. Requis pour publier.
+  channelId   String?
+  messageId   String?
+
+  /// DRAFT | REGISTRATION | RUNNING | FINISHED | CANCELLED
+  status String @default("DRAFT")
+
+  /// Phases, dans l'ordre, lues par `readTournamentPhases` de `@kotbo/shared`.
+  /// Une fois le tournoi lancé, seuls leur nom et les affiches choisies à la main bougent.
+  phases Json @default("[]")
+
+  /// Participants max par le bouton d'inscription ; 0 = sans limite. Le staff peut en
+  /// ajouter au-delà depuis le dashboard.
+  maxEntrants     Int      @default(0)
+  /// Rôles dont l'un est demandé pour s'inscrire ; vide = ouvert à tous.
+  requiredRoleIds String[] @default([])
+
+  publishedAt DateTime?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  cancelledAt DateTime?
+  /// Administrateur qui l'a créé, pour le journal.
+  createdBy   String?
+
+  guild    Guild               @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  entrants TournamentEntrant[]
+  results  TournamentResult[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, createdAt])
+  @@map("tournaments")
+}
+
+/// Un participant : un membre inscrit par le bouton ou par le staff, ou un nom libre
+/// saisi par le staff (équipe, invité hors du serveur).
+///
+/// Les résultats citent cet id, pas le membre : remplacer la personne derrière une
+/// place garde ses matchs déjà joués.
+model TournamentEntrant {
+  id           String  @id @default(cuid())
+  tournamentId String
+  guildId      String
+  /// Membre Discord ; null pour un nom libre.
+  userId       String?
+  /// Nom affiché, recopié à l'inscription : le pseudo du membre peut changer ensuite.
+  name         String
+  /// Ordre des têtes de série ; le moteur renumérote de 1 à n dans cet ordre, la date
+  /// d'inscription départageant deux valeurs égales.
+  seed         Int     @default(0)
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Un membre une seule fois par tournoi ; les noms libres (userId null) ne se gênent pas.
+  @@unique([tournamentId, userId])
+  @@index([tournamentId, seed])
+  @@map("tournament_entrants")
+}
+
+/// Résultat d'un match, saisi par le staff. Retenu par le moteur tant que les participants
+/// enregistrés sont toujours ceux du match : corriger en amont rend la suite caduque.
+model TournamentResult {
+  id           String   @id @default(cuid())
+  tournamentId String
+  guildId      String
+  phase        Int
+  stage        String
+  round        Int
+  position     Int
+  entrantIds   String[]
+  /// Duel : manches gagnées par chacun. Manche à points : place de chacun.
+  scores       Int[]
+  /// Membre du staff qui l'a saisi, pour le journal.
+  reportedBy   String?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tournamentId, phase, stage, round, position])
+  @@map("tournament_results")
+}

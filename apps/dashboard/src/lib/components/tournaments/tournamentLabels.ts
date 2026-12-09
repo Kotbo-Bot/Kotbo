@@ -1,0 +1,59 @@
+/** Libellés communs du module Tournois : formats, phases, tableaux et tours. */
+import type { TournamentPhase, TournamentPhaseKind, TournamentStage, TournamentStatus } from '@kotbo/shared';
+import { m } from '../../i18n';
+
+export const PHASE_KINDS: Array<{ id: TournamentPhaseKind; label: () => string; hint: () => string; icon: string }> = [
+  { id: 'SINGLE', label: () => m.trn_kind_single(), hint: () => m.trn_kind_single_hint(), icon: 'GitBranch' },
+  { id: 'DOUBLE', label: () => m.trn_kind_double(), hint: () => m.trn_kind_double_hint(), icon: 'GitBranch' },
+  { id: 'GROUPS', label: () => m.trn_kind_groups(), hint: () => m.trn_kind_groups_hint(), icon: 'Users' },
+  { id: 'SWISS', label: () => m.trn_kind_swiss(), hint: () => m.trn_kind_swiss_hint(), icon: 'Swords' },
+  { id: 'POINTS', label: () => m.trn_kind_points(), hint: () => m.trn_kind_points_hint(), icon: 'Medal' },
+];
+
+export const kindLabel = (kind: TournamentPhaseKind) => PHASE_KINDS.find((k) => k.id === kind)?.label() ?? kind;
+
+export const phaseName = (phase: Pick<TournamentPhase, 'name'>, index: number) => phase.name || m.trn_phase_default_name({ number: index + 1 });
+
+/** Une ligne qui résume la phase : format, puis ce qui la règle. */
+export function phaseSummary(phase: TournamentPhase): string {
+  const parts = [kindLabel(phase.kind)];
+  if (phase.kind === 'GROUPS') parts.push(m.trn_summary_groups({ count: phase.groupCount }));
+  if (phase.kind === 'SWISS') parts.push(phase.rounds > 0 ? m.trn_summary_rounds({ count: phase.rounds }) : m.trn_summary_rounds_auto());
+  if (phase.kind === 'POINTS') parts.push(m.trn_summary_points({ size: phase.lobbySize, games: phase.games }));
+  if (phase.kind !== 'POINTS' && phase.bestOf > 1) parts.push(`BO${phase.bestOf}`);
+  if (phase.advance > 0) parts.push(m.trn_summary_advance({ count: phase.advance }));
+  return parts.join(' · ');
+}
+
+export const STATUS: Record<TournamentStatus, { label: () => string; cls: string }> = {
+  DRAFT: { label: () => m.trn_status_draft(), cls: 'bg-surface-container-high border-outline-variant text-on-surface' },
+  REGISTRATION: { label: () => m.trn_status_registration(), cls: 'bg-success/10 text-on-success-container border-success/20' },
+  RUNNING: { label: () => m.trn_status_running(), cls: 'bg-primary/10 text-primary border-primary/20' },
+  FINISHED: { label: () => m.trn_status_finished(), cls: 'bg-warning/10 text-on-warning-container border-warning/30' },
+  CANCELLED: { label: () => m.trn_status_cancelled(), cls: 'bg-error/10 text-error border-error/20' },
+};
+
+const groupLetter = (stageId: string) => String.fromCharCode(65 + Number(stageId.slice(1)));
+
+export function stageTitle(stage: TournamentStage, kind: TournamentPhaseKind): string {
+  switch (stage.id) {
+    case 'W': return kind === 'DOUBLE' ? m.trn_stage_winners() : m.trn_stage_bracket();
+    case 'L': return m.trn_stage_losers();
+    case 'GF': return m.trn_stage_grand_final();
+    case 'P3': return m.trn_stage_third_place();
+    case 'S': return m.trn_stage_swiss();
+    case 'P': return m.trn_stage_points();
+    default: return m.trn_stage_group({ letter: groupLetter(stage.id) });
+  }
+}
+
+/** Nom d'un tour : finale, demies, quarts en fin d'arbre principal, sinon son numéro. */
+export function roundTitle(stage: TournamentStage, index: number): string {
+  if (stage.kind === 'points') return m.trn_round_game({ n: index + 1 });
+  if (stage.id !== 'W') return m.trn_round_n({ n: index + 1 });
+  const fromEnd = stage.rounds.length - 1 - index;
+  if (fromEnd === 0) return m.trn_round_final();
+  if (fromEnd === 1) return m.trn_round_semis();
+  if (fromEnd === 2) return m.trn_round_quarters();
+  return m.trn_round_n({ n: index + 1 });
+}
