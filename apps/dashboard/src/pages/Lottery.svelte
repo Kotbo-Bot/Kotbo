@@ -11,6 +11,7 @@
     fetchLotteries,
     markLotteryPrizeDelivered,
     publishLottery,
+    rerollLotteryWinner,
     retryLotteryPrizes,
     type LotteriesData,
     type Lottery,
@@ -229,6 +230,16 @@
     if (confirmed) await run(lottery, 'draw', () => drawLotteryNow(lottery.id));
   }
 
+  async function handleReroll(lottery: Lottery, winner: LotteryWinner) {
+    const confirmed = await confirmDialog.ask({
+      title: m.lot_reroll_confirm_title({ rank: winner.rank }),
+      description: m.lot_reroll_confirm_desc({ name: winner.name ?? winner.userId }),
+      confirmLabel: m.lot_btn_reroll(),
+      variant: 'warning',
+    });
+    if (confirmed) await run(lottery, `reroll:${winner.id}`, () => rerollLotteryWinner(lottery.id, winner.id));
+  }
+
   async function handleCancel(lottery: Lottery) {
     const confirmed = await confirmDialog.ask({
       title: m.lot_cancel_confirm_title({ title: lottery.title }),
@@ -352,6 +363,9 @@
             <span class="text-2xs px-2 py-0.5 rounded-full bg-warning/10 text-warning border border-warning/30 flex items-center gap-1" title={winner.failure ? FAILURES[winner.failure]() : undefined}>
               <Papicon icon="AlertTriangle" size={11} /> {winner.failure ? FAILURES[winner.failure]() : m.lot_prize_pending()}
             </span>
+          {/if}
+          {#if !winner.paidAt && canManage}
+            <Button size="sm" variant="ghost" icon="RotateCcw" loading={busy === `${lottery.id}:reroll:${winner.id}`} onclick={() => handleReroll(lottery, winner)}>{m.lot_btn_reroll()}</Button>
           {/if}
         </li>
       {/each}

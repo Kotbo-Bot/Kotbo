@@ -406,14 +406,16 @@ export function lotteryMemberLimitReached(held: number, tickets: number, maxTick
  *
  * Chaque ticket est une chance ; un membre tiré sort du tirage, il ne remporte donc
  * qu'un lot. Avec moins de participants que de lots, les lots restants ne sont pas
- * attribués. `random` rend une valeur dans [0, 1), injecté pour les tests.
+ * attribués. `excluded` : membres qui ne peuvent pas gagner (partis du serveur, déjà
+ * gagnants). `random` rend une valeur dans [0, 1), injecté pour les tests.
  */
 export function drawLotteryWinners(
   entries: ReadonlyArray<{ userId: string; tickets: number }>,
   prizeCount: number,
   random: () => number,
+  excluded: ReadonlySet<string> = new Set(),
 ): string[] {
-  let pool = entries.filter((entry) => entry.tickets > 0);
+  let pool = entries.filter((entry) => entry.tickets > 0 && !excluded.has(entry.userId));
   const winners: string[] = [];
 
   while (winners.length < prizeCount && pool.length > 0) {
@@ -434,6 +436,26 @@ export function drawLotteryWinners(
   }
 
   return winners;
+}
+
+/**
+ * Nouveau gagnant pour un seul rang, quand le premier ne peut pas recevoir son lot. Les
+ * autres rangs ne bougent pas : `excluded` écarte leurs gagnants. `null` : plus personne.
+ */
+export function drawLotteryReplacement(
+  entries: ReadonlyArray<{ userId: string; tickets: number }>,
+  excluded: ReadonlySet<string>,
+  random: () => number,
+): string | null {
+  return drawLotteryWinners(entries, 1, random, excluded)[0] ?? null;
+}
+
+/**
+ * Membres écartés d'un nouveau tirage : les gagnants de chaque rang et ceux qu'un nouveau
+ * tirage a déjà remplacés, pour qu'un même membre ne revienne pas sur le rang qu'il a perdu.
+ */
+export function lotteryRerollExcluded(winners: ReadonlyArray<{ userId: string; replacedUserIds: readonly string[] }>): Set<string> {
+  return new Set(winners.flatMap((winner) => [winner.userId, ...winner.replacedUserIds]));
 }
 
 /** Part des tickets vendus que détient un membre, en pourcentage arrondi au dixième. */

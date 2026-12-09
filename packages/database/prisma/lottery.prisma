@@ -133,6 +133,8 @@ model LotteryWinner {
   prize     Json
   /// COINS | ITEM | ROLE | CUSTOM, recopié pour que la reprise écarte les lots libres.
   prizeKind String
+  /// Gagnants précédents de ce rang, remplacés par un nouveau tirage : ils n'y reviennent pas.
+  replacedUserIds String[] @default([])
 
   paidAt      DateTime?
   attempts    Int       @default(0)

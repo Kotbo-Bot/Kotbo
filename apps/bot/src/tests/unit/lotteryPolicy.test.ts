@@ -12,8 +12,10 @@ import {
   LOTTERY_PRIZE_LABEL_MAX,
   LOTTERY_REQUIRED_ROLES_MAX,
   LOTTERY_TITLE_MAX,
+  drawLotteryReplacement,
   drawLotteryWinners,
   lotteryMemberLimitReached,
+  lotteryRerollExcluded,
   lotteryPublishBlocker,
   lotteryPurchaseBlocker,
   lotteryRoleAllowed,
@@ -373,6 +375,46 @@ describe('drawLotteryWinners', () => {
   test('sans ticket, personne ne gagne', () => {
     expect(drawLotteryWinners([], 3, Math.random)).toEqual([]);
     expect(drawLotteryWinners([{ userId: 'a', tickets: 0 }], 1, Math.random)).toEqual([]);
+  });
+
+  test('les membres ecartes (partis du serveur) ne sont pas tires', () => {
+    // Sans c, il reste a et b (4 tickets) : 0.95 * 4 = 3.8 -> b.
+    expect(drawLotteryWinners(entries, 1, sequence([0.95]), new Set(['c']))).toEqual(['b']);
+    expect(drawLotteryWinners(entries, 3, sequence([0.5]), new Set(['a', 'b', 'c']))).toEqual([]);
+  });
+});
+
+describe('drawLotteryReplacement', () => {
+  const entries = [
+    { userId: 'a', tickets: 1 },
+    { userId: 'b', tickets: 3 },
+    { userId: 'c', tickets: 6 },
+  ];
+
+  test('tire un seul remplacant parmi ceux qui ne sont pas ecartes', () => {
+    // a et c ecartes : seul b reste, quel que soit le tirage.
+    expect(drawLotteryReplacement(entries, new Set(['a', 'c']), sequence([0.99]))).toBe('b');
+  });
+
+  test('suit les poids des tickets restants', () => {
+    // b ecarte : a [0, 1), c [1, 7). 0.1 * 7 = 0.7 -> a ; 0.5 * 7 = 3.5 -> c.
+    expect(drawLotteryReplacement(entries, new Set(['b']), sequence([0.1]))).toBe('a');
+    expect(drawLotteryReplacement(entries, new Set(['b']), sequence([0.5]))).toBe('c');
+  });
+
+  test('personne a tirer : null', () => {
+    expect(drawLotteryReplacement(entries, new Set(['a', 'b', 'c']), Math.random)).toBeNull();
+    expect(drawLotteryReplacement([], new Set(), Math.random)).toBeNull();
+  });
+});
+
+describe('lotteryRerollExcluded', () => {
+  test('ecarte les gagnants de tous les rangs et ceux deja remplaces', () => {
+    const excluded = lotteryRerollExcluded([
+      { userId: 'a', replacedUserIds: [] },
+      { userId: 'b', replacedUserIds: ['c', 'd'] },
+    ]);
+    expect([...excluded].sort()).toEqual(['a', 'b', 'c', 'd']);
   });
 });
 

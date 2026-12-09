@@ -54,6 +54,7 @@ const service = {
   cancelLottery: mock(async (_client: unknown, _id: string) => ({ cancelled: true, refunded: 2, failed: 0 })),
   refreshLotteryMessage: mock(async (_client: unknown, _id: string) => {}),
   retryLotteryPrizes: mock(async (_client: unknown, _id: string) => 0),
+  rerollLotteryWinner: mock(async (_client: unknown, _lotteryId: string, _winnerId: string): Promise<string> => 'rerolled'),
   decideLotteryRequest: mock(async (_client: unknown, _lotteryId: string, _requestId: string, _accept: boolean, _staffId: string): Promise<string> => 'accepted'),
 };
 mockModule('../../services/features/lotteryService', service);
@@ -283,6 +284,36 @@ describe('routes des loteries', () => {
       where: { id: 'win-1', lotteryId: 'lot-1', guildId: GUILD, prizeKind: 'CUSTOM', paidAt: null },
       data: { paidAt: expect.any(Date) },
     });
+  });
+
+  test('nouveau tirage d un rang : le service ne tire que ce gagnant', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAWN', title: 'T' };
+    const { status } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(200);
+    expect(service.rerollLotteryWinner.mock.calls[0].slice(1)).toEqual(['lot-1', 'win-1']);
+    expect(mockDb.dashboardAuditLog.create).toHaveBeenCalled();
+  });
+
+  test('nouveau tirage refuse pour un lot deja remis', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAWN', title: 'T' };
+    service.rerollLotteryWinner.mockImplementationOnce(async () => 'not_pending');
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_winner_not_pending');
+  });
+
+  test('nouveau tirage sans personne a tirer', async () => {
+    lotteryRow = { id: 'lot-1', guildId: GUILD, status: 'DRAWN', title: 'T' };
+    service.rerollLotteryWinner.mockImplementationOnce(async () => 'no_candidate');
+    const { status, body } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(409);
+    expect(body.code).toBe('lot_no_candidate');
+  });
+
+  test('nouveau tirage sur une loterie d un autre serveur : introuvable', async () => {
+    const { status } = await dashboardCall(router, 'POST', `${URL}/lot-1/winners/win-1/reroll`);
+    expect(status).toBe(404);
+    expect(service.rerollLotteryWinner).not.toHaveBeenCalled();
   });
 
   test('accepter un billet libre passe par le service, avec le membre du staff', async () => {
