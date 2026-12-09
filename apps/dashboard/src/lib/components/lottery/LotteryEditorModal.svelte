@@ -149,6 +149,10 @@
   /** Une loterie ouverte a déjà vendu des tickets sur ces offres et ces lots : ils sont figés. */
   const locked = $derived(lottery?.status === 'OPEN');
 
+  /** Durées proposées en un clic à côté de la date du tirage. */
+  const QUICK_DAYS = [1, 3, 7] as const;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
   /** `datetime-local` attend l'heure locale, sans fuseau ni secondes. */
   function toLocalInput(iso: string): string {
     const date = new Date(iso);
@@ -391,6 +395,11 @@
     <Field id="lottery-ends" label={m.lot_field_ends_at()} hint={m.lot_ends_at_hint()} error={dateError}>
       {#snippet children(id, describedBy)}
         <input {id} type="datetime-local" class="input" bind:value={endsAtLocal} aria-describedby={describedBy} />
+        <div class="flex flex-wrap gap-2 mt-2" role="group" aria-label={m.lot_quick_durations()}>
+          {#each QUICK_DAYS as days (days)}
+            <Button size="sm" variant="ghost" onclick={() => endsAtLocal = toLocalInput(new Date(Date.now() + days * DAY_MS).toISOString())}>{m.lot_quick_days({ count: days })}</Button>
+          {/each}
+        </div>
       {/snippet}
     </Field>
 

@@ -20,6 +20,7 @@ let lotteryRow: Record<string, unknown> | null = null;
 let purchaseRows: Array<Record<string, unknown>> = [];
 let drawnRows: Array<Record<string, unknown>> = [];
 let winnerRows: Array<Record<string, unknown>> = [];
+let entryRow: Record<string, unknown> | null = null;
 
 const mockDb = {
   dashboardAuditLog: { create: mock(async (_args?: unknown) => ({})) },
@@ -31,7 +32,10 @@ const mockDb = {
     deleteMany: mock(async (_args?: unknown) => ({ count: 0 })),
     findMany: mock(async (_args?: unknown) => drawnRows),
   },
-  lotteryEntry: { groupBy: mock(async (_args?: unknown) => []) },
+  lotteryEntry: {
+    groupBy: mock(async (_args?: unknown) => []),
+    findUnique: mock(async (_args?: unknown) => entryRow),
+  },
   lotteryPurchase: {
     groupBy: mock(async (_args?: unknown) => []),
     findMany: mock(async (_args?: unknown) => purchaseRows),
@@ -110,6 +114,7 @@ beforeEach(() => {
   purchaseRows = [];
   drawnRows = [];
   winnerRows = [];
+  entryRow = null;
   for (const table of Object.values(mockDb)) for (const fn of Object.values(table)) fn.mockClear();
   for (const fn of Object.values(service)) fn.mockClear();
 });
@@ -422,5 +427,46 @@ describe('routes des loteries', () => {
       { userId: 'a', lotteries: 2, tickets: 2, wins: 0, name: null, avatarUrl: null },
       { userId: 'b', lotteries: 1, tickets: 2, wins: 1, name: null, avatarUrl: null },
     ]);
+  });
+
+  test('la fiche d un participant est reservee aux administrateurs', async () => {
+    setDashboardAccess(DASHBOARD_ACCESS_MODERATOR);
+    lotteryRow = openRow();
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(403);
+    expect(body.code).toBe('lot_forbidden');
+  });
+
+  test('la fiche d un participant d une loterie inconnue est introuvable', async () => {
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(404);
+    expect(body.code).toBe('lot_not_found');
+  });
+
+  test('la fiche d un participant donne ses tickets et tous ses achats, demandes comprises', async () => {
+    lotteryRow = openRow();
+    entryRow = { tickets: 3 };
+    purchaseRows = [
+      { id: 'p2', tickets: 2, offer: { kind: 'CUSTOM', label: '5 diamants', tickets: 2 }, status: 'PENDING', createdAt: new Date('2026-12-02T10:00:00Z'), refundedAt: null },
+      { id: 'p1', tickets: 3, offer: 'illisible', status: 'PAID', createdAt: new Date('2026-12-01T10:00:00Z'), refundedAt: null },
+    ];
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(200);
+    expect(mockDb.lotteryPurchase.findMany.mock.calls[0][0]).toMatchObject({
+      where: { lotteryId: 'lot-1', userId: '111111111111111111' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(body.tickets).toBe(3);
+    expect(body.purchases).toEqual([
+      { id: 'p2', tickets: 2, offer: { kind: 'CUSTOM', label: '5 diamants', tickets: 2 }, status: 'PENDING', createdAt: '2026-12-02T10:00:00.000Z', refunded: false },
+      { id: 'p1', tickets: 3, offer: null, status: 'PAID', createdAt: '2026-12-01T10:00:00.000Z', refunded: false },
+    ]);
+  });
+
+  test('un membre sans ticket ni achat a une fiche vide', async () => {
+    lotteryRow = openRow();
+    const { status, body } = await dashboardCall(router, 'GET', `${URL}/lot-1/members/111111111111111111`);
+    expect(status).toBe(200);
+    expect(body).toEqual({ tickets: 0, purchases: [] });
   });
 });

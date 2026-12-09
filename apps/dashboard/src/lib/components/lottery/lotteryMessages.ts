@@ -115,4 +115,5 @@ export const LOTTERY_API_CODE_MESSAGES: Array<[string, () => string]> = [
   ['lot_request_sold_out', () => m.api_err_lot_request_sold_out()],
   ['lot_winner_not_pending', () => m.api_err_lot_winner_not_pending()],
   ['lot_no_candidate', () => m.api_err_lot_no_candidate()],
+  ['lot_bad_member', () => m.api_err_lot_bad_member()],
 ];

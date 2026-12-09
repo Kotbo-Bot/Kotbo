@@ -208,7 +208,7 @@ function lookedButton(customId: string, look: DiscordButtonLook | undefined, fal
  * Annonce d'une loterie ouverte : lots, offres, échéance et plafond, un bouton par offre.
  * Le champ des offres garde leurs conditions réelles, même quand un bouton a son propre texte.
  */
-function buildOpenMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale) {
+function buildOpenMessage(lottery: LotteryRow, participants: number, labels: Labels, locale: BotLocale) {
   const offers = readStoredLotteryOffers(lottery.offers);
   const prizes = readStoredLotteryPrizes(lottery.prizes);
   const appearance = readStoredLotteryAppearance(lottery.appearance);
@@ -222,6 +222,7 @@ function buildOpenMessage(lottery: LotteryRow, labels: Labels, locale: BotLocale
       { name: m.lottery_embed_offers({}, { locale }), value: offers.map((offer) => offerLabel(offer, labels, locale)).join('\n') },
       { name: m.lottery_embed_draw({}, { locale }), value: `<t:${endsAt}:F> (<t:${endsAt}:R>)`, inline: true },
       { name: m.lottery_embed_pool({}, { locale }), value: poolValue(lottery, locale), inline: true },
+      { name: m.lottery_embed_participants({}, { locale }), value: formatNumber(participants, locale), inline: true },
     );
   // Une limite à 0 n'en pose aucune : le champ disparaît plutôt que d'annoncer « 0 ticket ».
   if (lottery.maxTicketsPerMember > 0) {
@@ -300,7 +301,9 @@ async function messageFor(lottery: LotteryRow, locale: BotLocale) {
   );
   if (lottery.status === 'DRAWN') return buildDrawnMessage(lottery, labels, locale);
   if (lottery.status === 'CANCELLED') return buildCancelledMessage(lottery, locale);
-  return buildOpenMessage(lottery, labels, locale);
+  // Participants : ceux qui ont au moins un ticket compté, comme au tirage.
+  const participants = await prisma.lotteryEntry.count({ where: { lotteryId: lottery.id, tickets: { gt: 0 } } });
+  return buildOpenMessage(lottery, participants, labels, locale);
 }
 
 /** Remet le message d'une loterie à son état en base (titre modifié, tirage, annulation). */

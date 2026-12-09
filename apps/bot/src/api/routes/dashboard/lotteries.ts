@@ -14,6 +14,7 @@ import type { Prisma } from '@prisma/client';
 import {
   LOTTERY_OVERVIEW_LOTTERIES,
   lotteryErrorCode,
+  lotteryMessageUrl,
   readStoredLotteryAppearance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
@@ -50,6 +51,9 @@ import {
   retryLotteryPrizes,
 } from '../../../services/features/lotteryService.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
+
+/** Identifiant Discord d'un membre. */
+const DISCORD_ID = /^\d{17,20}$/;
 
 /** Loteries listées par la page, des plus récentes aux plus anciennes. */
 const LIST_LIMIT = 50;
@@ -255,6 +259,7 @@ async function listLotteries(client: Client, guildId: string) {
     offers: readStoredLotteryOffers(offers),
     prizes: readStoredLotteryPrizes(prizes),
     appearance: readStoredLotteryAppearance(appearance),
+    messageUrl: lotteryMessageUrl(guildId, lottery),
     endsAt: lottery.endsAt.toISOString(),
     openedAt: lottery.openedAt?.toISOString() ?? null,
     drawnAt: lottery.drawnAt?.toISOString() ?? null,
@@ -405,6 +410,40 @@ export function createLotteriesRouter(client: Client) {
     } catch (err) {
       logger.error('LotteryAPI', 'Error fetching lottery stats:', err);
       return fail(c, err, 'Erreur lors du calcul des statistiques de la loterie.', 'LotteryAPI');
+    }
+  });
+
+  // Fiche d'un participant, pour le support : ses tickets et chacun de ses achats ou demandes.
+  router.get(`${base}/:lotteryId/members/:userId`, ...adminGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const userId = c.req.param('userId');
+    if (!DISCORD_ID.test(userId)) return refuse(c, 400, 'lot_bad_member', 'Membre invalide.');
+    try {
+      const lottery = await findLottery(guildId, c.req.param('lotteryId'));
+      if (!lottery) return refuse(c, 404, 'lot_not_found', 'Loterie introuvable.');
+
+      const [entry, purchases] = await Promise.all([
+        prisma.lotteryEntry.findUnique({ where: { lotteryId_userId: { lotteryId: lottery.id, userId } }, select: { tickets: true } }),
+        prisma.lotteryPurchase.findMany({
+          where: { lotteryId: lottery.id, userId },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, tickets: true, offer: true, status: true, createdAt: true, refundedAt: true },
+        }),
+      ]);
+      return send(c, {
+        tickets: entry?.tickets ?? 0,
+        purchases: purchases.map((purchase) => ({
+          id: purchase.id,
+          tickets: purchase.tickets,
+          offer: readStoredLotteryOffers([purchase.offer])[0] ?? null,
+          status: purchase.status,
+          createdAt: purchase.createdAt.toISOString(),
+          refunded: purchase.refundedAt !== null,
+        })),
+      });
+    } catch (err) {
+      logger.error('LotteryAPI', 'Error fetching lottery member:', err);
+      return fail(c, err, 'Erreur lors de la lecture des achats du membre.', 'LotteryAPI');
     }
   });
 
