@@ -89,6 +89,21 @@
     if (next !== view) onview(next);
   }
 
+  // Téléphone : les vues sont des pastilles à faire défiler ; une pastille pleine glisse sous la vue choisie.
+  let chipsRoot = $state<HTMLElement | null>(null);
+  $effect(() => {
+    void view;
+    void counts;
+    void groups;
+    const root = chipsRoot;
+    const on = root?.querySelector<HTMLElement>('[aria-checked="true"]');
+    const pill = root?.querySelector<HTMLElement>('.inbox-chips__pill');
+    if (!root || !on || !pill) return;
+    pill.style.width = `${on.offsetWidth}px`;
+    pill.style.transform = `translateX(${on.offsetLeft}px)`;
+    root.scrollTo({ left: on.offsetLeft - 48, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+
   function onWindowPointer(event: PointerEvent) {
     if (menuOpen && menuRoot && !menuRoot.contains(event.target as Node)) menuOpen = false;
   }
@@ -217,6 +232,17 @@
 
 
 <div class="flex flex-col h-full min-h-0">
+  {#if $isPhone}
+    <div class="inbox-chips" role="radiogroup" aria-label={m.th_views()} bind:this={chipsRoot}>
+      <span class="inbox-chips__pill" aria-hidden="true"></span>
+      {#each groups.flatMap((group) => group.entries) as chip (chip.value)}
+        <button type="button" role="radio" aria-checked={chip.value === view} class="inbox-chip" onclick={() => pickView(chip.value)}>
+          {chip.label}
+          {#if chip.count !== undefined}<span class="tabular-nums opacity-70">{chip.count}</span>{/if}
+        </button>
+      {/each}
+    </div>
+  {:else}
   <div class="p-3 pb-2 relative" bind:this={menuRoot}>
     <button
       type="button"
@@ -250,6 +276,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   <div class="px-3 pb-2">
     <label class="relative block">
@@ -339,21 +366,6 @@
       {/if}
     </div>
   </BottomSheet>
-
-  <BottomSheet open={menuOpen} title={m.th_views()} start="half" onclose={() => (menuOpen = false)}>
-    {#each groups as group (group.title)}
-      <p class="px-5 pt-3 pb-1 text-2xs font-semibold text-on-surface-variant">{group.title}</p>
-      {#each group.entries as entry (entry.value)}
-        <button type="button" class="inbox-sheet-item" aria-pressed={entry.value === view} onclick={() => pickView(entry.value)}>
-          <span class={entry.value === view ? 'font-semibold' : ''}>{entry.label}</span>
-          <span class="flex items-center gap-2.5 text-on-surface-variant">
-            {#if entry.count !== undefined}<span class="tabular-nums text-body-sm">{entry.count}</span>{/if}
-            {#if entry.value === view}<Papicon icon="check" size={16} class="text-primary" />{/if}
-          </span>
-        </button>
-      {/each}
-    {/each}
-  </BottomSheet>
 {/if}
 
 <style>
@@ -362,6 +374,54 @@
   .inbox-search {
     padding-left: 2.25rem;
     padding-right: 4.25rem;
+  }
+  .inbox-chips {
+    position: relative;
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .inbox-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .inbox-chips__pill {
+    position: absolute;
+    top: 0.75rem;
+    left: 0;
+    width: 0;
+    height: 2.25rem;
+    border-radius: 999px;
+    background: var(--on-surface);
+    pointer-events: none;
+    transition: transform 360ms cubic-bezier(0.3, 1.35, 0.5, 1), width 300ms cubic-bezier(0.3, 1.35, 0.5, 1);
+  }
+  .inbox-chip {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 0.375rem;
+    height: 2.25rem;
+    padding: 0 0.875rem;
+    border: 1px solid var(--outline-variant);
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--on-surface-variant);
+    transition: color 200ms ease, border-color 200ms ease;
+  }
+  .inbox-chip[aria-checked='true'] {
+    border-color: transparent;
+    color: var(--surface);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .inbox-chips__pill {
+      transition: none;
+    }
   }
   .inbox-view {
     display: flex;
@@ -392,8 +452,7 @@
     box-shadow: var(--glass-quiet-shadow);
     animation: inbox-pop 140ms ease-out;
   }
-  .inbox-menu__item,
-  .inbox-sheet-item {
+  .inbox-menu__item {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -406,13 +465,7 @@
     color: var(--on-surface);
     transition: background-color 120ms ease;
   }
-  .inbox-sheet-item {
-    min-height: 3.25rem;
-    padding-inline: 1.25rem;
-    font-size: 1rem;
-  }
-  .inbox-menu__item:hover,
-  .inbox-sheet-item:hover {
+  .inbox-menu__item:hover {
     background: var(--surface-container);
   }
   .inbox-clear {
