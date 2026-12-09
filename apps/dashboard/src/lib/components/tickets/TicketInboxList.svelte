@@ -96,6 +96,16 @@
   // ── Recherche, en différé ──────────────────────────────
   let query = $state('');
   let searchInput = $state<HTMLInputElement | null>(null);
+  /** Téléphone : la recherche s'ouvre en plein écran, au-dessus de la boîte, clavier levé. */
+  let searchOpen = $state(false);
+  let sheetInput = $state<HTMLInputElement | null>(null);
+  $effect(() => {
+    if (searchOpen) sheetInput?.focus();
+  });
+  function pickFromSearch(id: string) {
+    searchOpen = false;
+    onselect(id);
+  }
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   function updateQuery(value: string) {
     query = value;
@@ -175,6 +185,37 @@
 
 <svelte:window onpointerdown={onWindowPointer} />
 
+{#snippet ticketRows(pick: (id: string) => void, prefix: string)}
+  {#each tickets as ticket, index (ticket.id)}
+    <button
+      type="button"
+      id={`${prefix}-${ticket.id}`}
+      role="option"
+      aria-selected={selectedId === ticket.id}
+      class="inbox-row inbox-row--in {selectedId === ticket.id ? 'inbox-row--active' : ''}"
+      style="--i: {Math.min(index, 8)};"
+      onclick={() => pick(ticket.id)}
+    >
+      <span class="relative shrink-0">
+        {#if ticket.userAvatar}
+          <img src={ticket.userAvatar} alt="" class="w-9 h-9 rounded-full object-cover" />
+        {:else}
+          <span class="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-body-sm font-semibold text-on-surface-variant">{ticket.username?.charAt(0).toUpperCase() || '?'}</span>
+        {/if}
+        <span class="inbox-dot {STATUS_DOT[ticket.status] ?? 'bg-on-surface-variant'}" title={m.tkt2_status_dot()}></span>
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="flex items-baseline justify-between gap-2">
+          <span class="text-body-sm font-semibold text-on-surface truncate">@{ticket.username}</span>
+          <span class="text-2xs shrink-0 tabular-nums {isBreached(ticket) ? 'text-error font-semibold' : 'text-on-surface-variant'}" title={new Date(ticket.createdAt).toLocaleString()}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
+        </span>
+        <span class="block text-body-sm text-on-surface-variant truncate">{subject(ticket)}</span>
+      </span>
+    </button>
+  {/each}
+{/snippet}
+
+
 <div class="flex flex-col h-full min-h-0">
   <div class="p-3 pb-2 relative" bind:this={menuRoot}>
     <button
@@ -220,6 +261,8 @@
         class="input w-full inbox-search"
         placeholder={m.th_search_placeholder()}
         aria-keyshortcuts="/"
+        readonly={$isPhone}
+        onclick={() => { if ($isPhone) searchOpen = true; }}
         value={query}
         oninput={(event) => updateQuery(event.currentTarget.value)}
         onkeydown={onSearchKey}
@@ -254,33 +297,7 @@
         <p class="text-2xs">{m.th_empty_desc()}</p>
       </div>
     {:else}
-      {#each tickets as ticket, index (ticket.id)}
-        <button
-          type="button"
-          id={`inbox-row-${ticket.id}`}
-          role="option"
-          aria-selected={selectedId === ticket.id}
-          class="inbox-row inbox-row--in {selectedId === ticket.id ? 'inbox-row--active' : ''}"
-          style="--i: {Math.min(index, 8)};"
-          onclick={() => onselect(ticket.id)}
-        >
-          <span class="relative shrink-0">
-            {#if ticket.userAvatar}
-              <img src={ticket.userAvatar} alt="" class="w-9 h-9 rounded-full object-cover" />
-            {:else}
-              <span class="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-body-sm font-semibold text-on-surface-variant">{ticket.username?.charAt(0).toUpperCase() || '?'}</span>
-            {/if}
-            <span class="inbox-dot {STATUS_DOT[ticket.status] ?? 'bg-on-surface-variant'}" title={m.tkt2_status_dot()}></span>
-          </span>
-          <span class="min-w-0 flex-1">
-            <span class="flex items-baseline justify-between gap-2">
-              <span class="text-body-sm font-semibold text-on-surface truncate">@{ticket.username}</span>
-              <span class="text-2xs shrink-0 tabular-nums {isBreached(ticket) ? 'text-error font-semibold' : 'text-on-surface-variant'}" title={new Date(ticket.createdAt).toLocaleString()}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
-            </span>
-            <span class="block text-body-sm text-on-surface-variant truncate">{subject(ticket)}</span>
-          </span>
-        </button>
-      {/each}
+      {@render ticketRows(onselect, 'inbox-row')}
       {#if hasMore}
         <button type="button" class="w-full py-3 text-xs text-on-surface-variant hover:bg-surface-container disabled:opacity-50" disabled={loadingMore} onclick={onloadmore}>
           {loadingMore ? m.e1_tickets_loading_more() : m.e1_tickets_load_more()}
@@ -291,6 +308,38 @@
 </div>
 
 {#if $isPhone}
+  <BottomSheet open={searchOpen} immersive title={m.th_search()} onclose={() => (searchOpen = false)}>
+    <div class="flex items-center gap-2 px-3 py-3 border-b border-outline-variant/40">
+      <label class="relative block flex-1">
+        <span class="sr-only">{m.th_search()}</span>
+        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-surface-variant"><Papicon icon="search" size={14} /></span>
+        <input
+          bind:this={sheetInput}
+          type="search"
+          class="input w-full inbox-search"
+          placeholder={m.th_search_placeholder()}
+          value={query}
+          oninput={(event) => updateQuery(event.currentTarget.value)}
+          onkeydown={onSearchKey}
+        />
+        {#if query}
+          <button type="button" class="inbox-clear absolute inset-y-0 right-2 my-auto" aria-label={m.tkt2_clear_search()} onclick={clearQuery}><Papicon icon="x" size={12} /></button>
+        {/if}
+      </label>
+      <button type="button" class="px-2 py-2 text-body-sm font-semibold text-on-surface" onclick={() => (searchOpen = false)}>{m.common_cancel()}</button>
+    </div>
+    <div role="listbox" aria-label={m.th_views()}>
+      {#if tickets.length === 0 && !loading}
+        <div class="flex flex-col items-start gap-1 px-4 py-8 text-on-surface-variant">
+          <p class="text-body-sm font-medium text-on-surface">{m.th_empty()}</p>
+          <p class="text-2xs">{m.th_empty_desc()}</p>
+        </div>
+      {:else}
+        {@render ticketRows(pickFromSearch, 'search-row')}
+      {/if}
+    </div>
+  </BottomSheet>
+
   <BottomSheet open={menuOpen} title={m.th_views()} start="half" onclose={() => (menuOpen = false)}>
     {#each groups as group (group.title)}
       <p class="px-5 pt-3 pb-1 text-2xs font-semibold text-on-surface-variant">{group.title}</p>
