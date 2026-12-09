@@ -51,21 +51,21 @@ const placements = (board: TournamentBoard) => Object.fromEntries(board.standing
 describe('réglages des phases', () => {
   test('sans réglage : une élimination directe en BO1', () => {
     expect(readTournamentPhases(undefined)).toEqual([
-      { kind: 'SINGLE', name: '', bestOf: 1, advance: 0, layout: null, finalBestOf: null, thirdPlace: false },
+      { kind: 'SINGLE', name: '', bestOf: 1, source: { phase: null, first: 1, last: 256 }, layout: null, finalBestOf: null, thirdPlace: false },
     ]);
   });
 
-  test('la dernière phase ne qualifie personne, les autres au moins 2', () => {
+  test('ancien réglage : au moins 2 qualifiés pour la phase suivante', () => {
     const phases = readTournamentPhases([
       { kind: 'GROUPS', groupCount: 2, advance: 1 },
       { kind: 'SINGLE', advance: 9 },
     ]);
-    expect(phases.map((p) => p.advance)).toEqual([2, 0]);
+    expect(phases[1].source).toEqual({ phase: 0, first: 1, last: 2 });
   });
 
   test('type inconnu, BO interdit et phases en trop sont corrigés', () => {
-    const phases = readTournamentPhases(Array.from({ length: 6 }, () => ({ kind: 'NOPE', bestOf: 4 })));
-    expect(phases).toHaveLength(4);
+    const phases = readTournamentPhases(Array.from({ length: 10 }, () => ({ kind: 'NOPE', bestOf: 4 })));
+    expect(phases).toHaveLength(8);
     expect(phases.every((p) => p.kind === 'SINGLE' && p.bestOf === 1)).toBe(true);
   });
 

@@ -105,14 +105,22 @@ export function doubleElimination({ ctx, index, phase, entrants }: PhaseInput<Ex
     }
   }
 
-  const final = ctx.duel(index, 'GF', 1, 0, winners.champion, current[0] ?? PENDING, phase.finalBestOf ?? phase.bestOf);
+  const finalBestOf = phase.finalBestOf ?? phase.bestOf;
+  const lowerChampion = current[0] ?? PENDING;
+  let final = ctx.duel(index, 'GF', 1, 0, winners.champion, lowerChampion, finalBestOf);
+  const finals = [[final.match]];
+  // Revanche : le joueur du haut n'a encore jamais perdu, sa première défaite ne l'élimine pas.
+  if (phase.grandFinalReset && final.match.status === 'done' && final.match.winner === 1) {
+    final = ctx.duel(index, 'GF', 2, 0, winners.champion, lowerChampion, finalBestOf);
+    finals.push([final.match]);
+  }
   eliminate(keys, final.loser, rounds.length + 1);
   eliminate(keys, final.winner, rounds.length + 2);
   return outcome(
     [
       { id: 'W', kind: 'bracket', rounds: winners.rounds },
       { id: 'L', kind: 'bracket', rounds },
-      { id: 'GF', kind: 'bracket', rounds: [[final.match]] },
+      { id: 'GF', kind: 'bracket', rounds: finals },
     ],
     keys,
     entrants,

@@ -4,7 +4,7 @@
  * bouton lien mène toujours à la page publique du tableau.
  */
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
-import { swissRoundCount, tournamentMatchesToPlay, type TournamentBoard, type TournamentMatch, type TournamentPhase } from '@kotbo/shared';
+import { TOURNAMENT_MAX_ENTRANTS, swissRoundCount, tournamentMatchesToPlay, type TournamentBoard, type TournamentMatch, type TournamentPhase } from '@kotbo/shared';
 import { COLORS } from '../../../utils/embeds.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -35,19 +35,29 @@ const actionId = (action: string, tournamentId: string) => `${TOURNEY_PREFIX}${a
 /** Un membre s'affiche par sa mention (sans notification : le message n'en autorise aucune). */
 const entrantLabel = (entrant: MessageEntrant) => (entrant.userId ? `<@${entrant.userId}>` : entrant.name);
 
-function phaseLabel(phase: TournamentPhase, index: number, entrantCount: number, locale: BotLocale): string {
+const phaseName = (phases: TournamentPhase[], index: number, locale: BotLocale) =>
+  phases[index].name || m.tourney_phase_default_name({ number: index + 1 }, { locale });
+
+/** D'où viennent les joueurs : rien pour tous les inscrits, sinon la tranche jouée. */
+function sourceLabel(phases: TournamentPhase[], phase: TournamentPhase, locale: BotLocale): string {
+  const { phase: from, first, last } = phase.source;
+  if (from !== null) return ` ${m.tourney_phase_from({ first, last, phase: phaseName(phases, from, locale) }, { locale })}`;
+  return first === 1 && last >= TOURNAMENT_MAX_ENTRANTS ? '' : ` ${m.tourney_phase_from_entrants({ first, last }, { locale })}`;
+}
+
+function phaseLabel(phases: TournamentPhase[], index: number, entrantCount: number, locale: BotLocale): string {
+  const phase = phases[index];
   const kind = (() => {
     switch (phase.kind) {
       case 'SINGLE': return m.tourney_phase_single({}, { locale });
       case 'DOUBLE': return m.tourney_phase_double({}, { locale });
-      case 'GROUPS': return m.tourney_phase_groups({ count: phase.groupCount }, { locale });
+      case 'GROUPS': return m.tourney_phase_groups({ count: phase.groupCount }, { locale }) + (phase.legs === 2 ? ` ${m.tourney_phase_legs({}, { locale })}` : '');
       case 'SWISS': return m.tourney_phase_swiss({ count: swissRoundCount(phase.rounds, entrantCount) }, { locale });
       case 'POINTS': return m.tourney_phase_points({ count: phase.games }, { locale });
+      case 'HEATS': return m.tourney_phase_heats({ size: phase.lobbySize, keep: phase.keep }, { locale });
     }
   })();
-  const name = phase.name || m.tourney_phase_default_name({ number: index + 1 }, { locale });
-  const advance = phase.advance > 0 ? ` ${m.tourney_phase_advance({ count: phase.advance }, { locale })}` : '';
-  return `**${name}** : ${kind}${advance}`;
+  return `**${phaseName(phases, index, locale)}** : ${kind}${sourceLabel(phases, phase, locale)}`;
 }
 
 /** Les `max` premiers éléments, un compte pour le reste, le tout tenu dans un champ d'embed. */
@@ -75,7 +85,7 @@ function statusLine(tournament: MessageTournament, phases: TournamentPhase[], bo
   if (tournament.status === 'FINISHED') return m.tourney_status_finished({}, { locale });
   if (tournament.status === 'CANCELLED') return m.tourney_status_cancelled({}, { locale });
   const current = board.phases.find((phase) => !phase.complete) ?? board.phases[board.phases.length - 1];
-  const name = current ? phases[current.index].name || m.tourney_phase_default_name({ number: current.index + 1 }, { locale }) : '';
+  const name = current ? phaseName(phases, current.index, locale) : '';
   return m.tourney_status_running({ phase: name }, { locale });
 }
 
@@ -108,7 +118,7 @@ export function buildTournamentMessage(
     .setColor(color)
     .addFields(
       { name: m.tourney_embed_status({}, { locale }), value: statusLine(tournament, phases, board, locale) },
-      { name: m.tourney_embed_format({}, { locale }), value: phases.map((phase, i) => phaseLabel(phase, i, entrants.length, locale)).join('\n') },
+      { name: m.tourney_embed_format({}, { locale }), value: phases.map((_, i) => phaseLabel(phases, i, entrants.length, locale)).join('\n') },
       { name: m.tourney_embed_entrants({ count }, { locale }), value: entrantList(entrants, locale) },
     );
   if (tournament.description) embed.setDescription(tournament.description);

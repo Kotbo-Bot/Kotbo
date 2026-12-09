@@ -4,8 +4,10 @@
  * tableau (qui joue quel match, qui passe à la phase suivante) et le classement.
  */
 import { MatchContext, placeFromKeys, type PhaseInput, type PhaseOutcome } from './context.js';
+import { tournamentFlow, type TournamentFlowNode } from './flow.js';
 import { doubleElimination, singleElimination } from './elimination.js';
 import { groupStage } from './groups.js';
+import { heatsStage } from './heats.js';
 import { pointsStage } from './points.js';
 import { swissStage } from './swiss.js';
 import { compareByRecord, tallyDuels, tallyOf } from './tally.js';
@@ -27,6 +29,7 @@ function runPhase(input: PhaseInput): PhaseOutcome {
     case 'GROUPS': return groupStage({ ...input, phase });
     case 'SWISS': return swissStage({ ...input, phase });
     case 'POINTS': return pointsStage({ ...input, phase });
+    case 'HEATS': return heatsStage({ ...input, phase });
   }
 }
 
@@ -38,50 +41,73 @@ const bySeed = (a: TournamentEntrant, b: TournamentEntrant) => a.seed - b.seed;
 
 const allMatches = (views: TournamentPhaseView[]) => views.flatMap((v) => v.stages.flatMap((s) => s.rounds.flat()));
 
+/** Une phase de moins de deux joueurs ne se joue pas : son classement est connu d'emblée. */
+const idle = (entrants: TournamentEntrant[]): PhaseOutcome => ({
+  stages: [],
+  keys: new Map(entrants.map((e) => [e.id, -e.seed])),
+  order: [...entrants],
+  layout: 'auto',
+});
+
 /** Recalcule tout le tournoi. `entrants` : les inscrits retenus, avec leur tête de série. */
 export function buildTournament(phases: TournamentPhase[], entrants: TournamentEntrant[], results: StoredTournamentResult[]): TournamentBoard {
   const ctx = new MatchContext(results);
+  const flow = tournamentFlow(phases, entrants.length);
+  const registered = [...entrants].sort(bySeed);
   const views: TournamentPhaseView[] = [];
   const outcomes: PhaseOutcome[] = [];
 
   phases.forEach((phase, index) => {
-    let current = [...entrants].sort(bySeed);
-    if (index > 0) {
-      const previous = outcomes[index - 1];
-      const count = Math.min(phases[index - 1].advance, views[index - 1].entrants.length);
-      current = previous.order
-        ? previous.order.slice(0, count).map((e, i) => ({ ...e, seed: i + 1 }))
-        : placeholders(index, count);
-    }
+    const { phase: from, first } = phase.source;
+    const count = flow.phases[index].plays;
+    const order = from === null ? registered : outcomes[from].order;
+    const current = order
+      ? order.slice(first - 1, first - 1 + count).map((e, i) => ({ ...e, seed: i + 1 }))
+      : placeholders(index, count);
+    const known = current.every((e) => !e.placeholder);
     const outcome: PhaseOutcome = current.length >= 2
       ? runPhase({ ctx, index, phase, entrants: current })
-      : { stages: [], keys: new Map(), order: null, layout: phase.layout ? 'ignored' : 'auto' };
+      : known ? idle(current) : { stages: [], keys: new Map(), order: null, layout: 'auto' };
+    if (current.length < 2 && phase.layout) outcome.layout = 'ignored';
     outcomes.push(outcome);
     views.push({
       index,
       kind: phase.kind,
       name: phase.name,
       entrants: current,
-      known: current.every((e) => !e.placeholder),
+      known,
       complete: outcome.order !== null,
       layout: outcome.layout,
       stages: outcome.stages,
+      flow: flow.phases[index],
     });
   });
 
-  // Place finale : celle de la phase où l'on s'arrête. Ceux qui passent finissent tous
-  // devant ceux qui restent, d'où le plancher à advance + 1 en cas d'égalité au seuil.
-  const placement = (id: string): number | null => {
-    for (let k = 0; k < phases.length; k++) {
-      const ids = views[k].entrants.map((e) => e.id);
-      const place = placeFromKeys(ids, outcomes[k].keys, id);
-      const advance = phases[k].advance;
-      if (k === phases.length - 1) return place;
-      if (outcomes[k].order === null) return place !== null && place > advance ? place : null;
-      if (!views[k + 1].entrants.some((e) => e.id === id)) return place === null ? null : Math.max(place, advance + 1);
+  /**
+   * Place finale : celle de la dernière phase jouée, décalée de la base de cette phase.
+   * Ceux qui partent dans une autre tranche finissent devant ceux qui restent, d'où le
+   * saut après la tranche en cas d'égalité à son seuil. Tant qu'une phase tourne, une
+   * place qui pourrait encore partir ailleurs reste inconnue.
+   */
+  const placeIn = (node: TournamentFlowNode, ids: string[], outcome: Pick<PhaseOutcome, 'keys' | 'order'>, id: string): number | null => {
+    if (outcome.order) {
+      const rank = outcome.order.findIndex((e) => e.id === id) + 1;
+      const route = node.routes.find((r) => rank >= r.first && rank <= r.last);
+      if (route) return placeInPhase(route.to, id);
+      let place = placeFromKeys(ids, outcome.keys, id) ?? rank;
+      for (const r of [...node.routes].sort((a, b) => a.first - b.first)) if (place >= r.first && place <= r.last) place = r.last + 1;
+      return node.base + place;
     }
-    return null;
+    const place = placeFromKeys(ids, outcome.keys, id);
+    if (place === null) return null;
+    const tied = ids.filter((other) => outcome.keys.get(other) === outcome.keys.get(id)).length;
+    const open = node.routes.some((r) => r.first <= place + tied - 1 && r.last >= place);
+    return open ? null : node.base + place;
   };
+  const placeInPhase = (index: number, id: string): number | null =>
+    placeIn(flow.phases[index], views[index].entrants.map((e) => e.id), outcomes[index], id);
+  const registeredIds = registered.map((e) => e.id);
+  const placement = (id: string) => placeIn(flow.entrants, registeredIds, { keys: new Map(), order: registered }, id);
 
   const totals = tallyDuels(allMatches(views));
   const points = tallyPoints(views);
@@ -92,8 +118,7 @@ export function buildTournament(phases: TournamentPhase[], entrants: TournamentE
     })
     .sort((a, b) => (a.placement ?? 0) - (b.placement ?? 0) || compareByRecord(totals)(a.entrant, b.entrant));
 
-  const last = views[views.length - 1];
-  const complete = Boolean(last?.complete);
+  const complete = views.every((view) => view.complete);
   const leaders = standings.filter((row) => row.placement === 1);
   return { phases: views, standings, champion: complete && leaders.length === 1 ? leaders[0].entrant : null, complete };
 }

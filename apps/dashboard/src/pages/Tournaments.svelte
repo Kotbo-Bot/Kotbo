@@ -358,7 +358,7 @@
             {#if detail.entrants.length < 2}
               <EmptyState icon="Users" title={m.trn_board_empty()} description={m.trn_board_empty_desc()} reason="accumulating" />
             {:else}
-              <TournamentPhaseBoard view={phaseView} phase={phaseConfig} {avatarOf} onOpen={onOpenMatch} />
+              <TournamentPhaseBoard view={phaseView} {avatarOf} onOpen={onOpenMatch} />
             {/if}
           {/if}
           {#if running && canManage}

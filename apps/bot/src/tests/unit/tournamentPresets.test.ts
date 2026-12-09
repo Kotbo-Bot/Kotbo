@@ -2,11 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { TOURNAMENT_PREVIEW_MAX, TOURNAMENT_PRESETS, readTournamentPhases, sampleTournamentEntrants, tournamentPresetOf } from '@kotbo/shared';
 
 describe('formats prêts à l emploi', () => {
-  test('cinq formats, dont deux qui enchaînent une phase puis un arbre', () => {
-    expect(TOURNAMENT_PRESETS.map((preset) => preset.id)).toEqual(['single', 'double', 'groups', 'swiss', 'points']);
+  test('huit formats, dont des schémas à plusieurs tableaux', () => {
+    expect(TOURNAMENT_PRESETS.map((preset) => preset.id)).toEqual(['single', 'double', 'groups', 'swiss', 'points', 'heats', 'gold_silver', 'consolation']);
     expect(TOURNAMENT_PRESETS.map((preset) => preset.phases.map((phase) => phase.kind))).toEqual([
-      ['SINGLE'], ['DOUBLE'], ['GROUPS', 'SINGLE'], ['SWISS', 'SINGLE'], ['POINTS'],
+      ['SINGLE'], ['DOUBLE'], ['GROUPS', 'SINGLE'], ['SWISS', 'SINGLE'], ['POINTS'], ['HEATS'], ['GROUPS', 'SINGLE', 'SINGLE'], ['SINGLE', 'SINGLE'],
     ]);
+  });
+
+  test('Or et Argent puisent deux tranches des poules, la consolante les perdants des quarts', () => {
+    const sources = (id: string) => readTournamentPhases(TOURNAMENT_PRESETS.find((preset) => preset.id === id)!.phases).map((phase) => phase.source);
+    expect(sources('gold_silver').slice(1)).toEqual([{ phase: 0, first: 1, last: 8 }, { phase: 0, first: 9, last: 16 }]);
+    expect(sources('consolation')[1]).toEqual({ phase: 0, first: 5, last: 8 });
   });
 
   test('chaque format se reconnaît une fois appliqué', () => {

@@ -2,9 +2,10 @@
  * Formats prêts à l'emploi de l'éditeur : un clic remplit les phases, qui restent
  * réglables ensuite. Les phases passent par `readTournamentPhases`, qui complète le reste.
  */
+import { readTournamentPhases } from './phases.js';
 import type { TournamentEntrant, TournamentPhase, TournamentPhaseKind } from './types.js';
 
-export type TournamentPresetId = 'single' | 'double' | 'groups' | 'swiss' | 'points';
+export type TournamentPresetId = 'single' | 'double' | 'groups' | 'swiss' | 'points' | 'heats' | 'gold_silver' | 'consolation';
 
 export const TOURNAMENT_PRESETS: ReadonlyArray<{
   id: TournamentPresetId;
@@ -12,20 +13,33 @@ export const TOURNAMENT_PRESETS: ReadonlyArray<{
 }> = [
   { id: 'single', phases: [{ kind: 'SINGLE' }] },
   { id: 'double', phases: [{ kind: 'DOUBLE' }] },
-  { id: 'groups', phases: [{ kind: 'GROUPS', groupCount: 4, advance: 8 }, { kind: 'SINGLE' }] },
-  { id: 'swiss', phases: [{ kind: 'SWISS', advance: 8 }, { kind: 'SINGLE', bestOf: 3 }] },
+  { id: 'groups', phases: [{ kind: 'GROUPS', groupCount: 4 }, { kind: 'SINGLE', source: { phase: 0, first: 1, last: 8 } }] },
+  { id: 'swiss', phases: [{ kind: 'SWISS' }, { kind: 'SINGLE', bestOf: 3, source: { phase: 0, first: 1, last: 8 } }] },
   { id: 'points', phases: [{ kind: 'POINTS' }] },
+  { id: 'heats', phases: [{ kind: 'HEATS' }] },
+  {
+    id: 'gold_silver',
+    phases: [
+      { kind: 'GROUPS', groupCount: 4 },
+      { kind: 'SINGLE', source: { phase: 0, first: 1, last: 8 } },
+      { kind: 'SINGLE', source: { phase: 0, first: 9, last: 16 } },
+    ],
+  },
+  { id: 'consolation', phases: [{ kind: 'SINGLE' }, { kind: 'SINGLE', source: { phase: 0, first: 5, last: 8 } }] },
 ];
 
-const sequence = (phases: ReadonlyArray<Pick<TournamentPhase, 'kind'>>) => phases.map((phase) => phase.kind).join('>');
+/** Forme du schéma : format de chaque phase, d'où elle puise, et si elle prend le haut du classement. */
+const sequence = (phases: ReadonlyArray<Pick<TournamentPhase, 'kind' | 'source'>>) =>
+  phases.map((phase) => `${phase.kind}<${phase.source.phase ?? '*'}${phase.source.first === 1 ? '' : '+'}`).join('>');
 
 /**
- * Le format dont les phases ont encore la même suite de formats, ou null. Régler une
- * phase (BO, poules, qualifiés) garde le format ; ajouter, retirer ou changer une phase le quitte.
+ * Le format dont les phases ont encore la même forme, ou null. Régler une phase (BO,
+ * poules, taille d'une tranche) garde le format ; ajouter, retirer ou changer une phase,
+ * ou la faire puiser ailleurs, le quitte.
  */
-export function tournamentPresetOf(phases: ReadonlyArray<Pick<TournamentPhase, 'kind'>>): TournamentPresetId | null {
+export function tournamentPresetOf(phases: ReadonlyArray<Pick<TournamentPhase, 'kind' | 'source'>>): TournamentPresetId | null {
   const current = sequence(phases);
-  return TOURNAMENT_PRESETS.find((preset) => sequence(preset.phases) === current)?.id ?? null;
+  return TOURNAMENT_PRESETS.find((preset) => sequence(readTournamentPhases(preset.phases)) === current)?.id ?? null;
 }
 
 /** Plafond de l'aperçu de l'éditeur : au-delà, le tableau ne se lit plus d'un coup d'oeil. */

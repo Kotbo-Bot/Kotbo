@@ -8,6 +8,7 @@ export const PHASE_KINDS: Array<{ id: TournamentPhaseKind; label: () => string; 
   { id: 'GROUPS', label: () => m.trn_kind_groups(), hint: () => m.trn_kind_groups_hint(), icon: 'Users' },
   { id: 'SWISS', label: () => m.trn_kind_swiss(), hint: () => m.trn_kind_swiss_hint(), icon: 'Swords' },
   { id: 'POINTS', label: () => m.trn_kind_points(), hint: () => m.trn_kind_points_hint(), icon: 'Medal' },
+  { id: 'HEATS', label: () => m.trn_kind_heats(), hint: () => m.trn_kind_heats_hint(), icon: 'Filter' },
 ];
 
 export const kindLabel = (kind: TournamentPhaseKind) => PHASE_KINDS.find((k) => k.id === kind)?.label() ?? kind;
@@ -18,10 +19,12 @@ export const phaseName = (phase: Pick<TournamentPhase, 'name'>, index: number) =
 export function phaseSummary(phase: TournamentPhase): string {
   const parts = [kindLabel(phase.kind)];
   if (phase.kind === 'GROUPS') parts.push(m.trn_summary_groups({ count: phase.groupCount }));
+  if (phase.kind === 'GROUPS' && phase.legs === 2) parts.push(m.trn_summary_legs());
+  if (phase.kind === 'DOUBLE' && phase.grandFinalReset) parts.push(m.trn_summary_reset());
+  if (phase.kind === 'HEATS') parts.push(m.trn_summary_heats({ size: phase.lobbySize, keep: phase.keep }));
   if (phase.kind === 'SWISS') parts.push(phase.rounds > 0 ? m.trn_summary_rounds({ count: phase.rounds }) : m.trn_summary_rounds_auto());
   if (phase.kind === 'POINTS') parts.push(m.trn_summary_points({ size: phase.lobbySize, games: phase.games }));
-  if (phase.kind !== 'POINTS' && phase.bestOf > 1) parts.push(`BO${phase.bestOf}`);
-  if (phase.advance > 0) parts.push(m.trn_summary_advance({ count: phase.advance }));
+  if (phase.kind !== 'POINTS' && phase.kind !== 'HEATS' && phase.bestOf > 1) parts.push(`BO${phase.bestOf}`);
   return parts.join(' · ');
 }
 
@@ -43,6 +46,7 @@ export function stageTitle(stage: TournamentStage, kind: TournamentPhaseKind): s
     case 'P3': return m.trn_stage_third_place();
     case 'S': return m.trn_stage_swiss();
     case 'P': return m.trn_stage_points();
+    case 'H': return m.trn_stage_heats();
     default: return m.trn_stage_group({ letter: groupLetter(stage.id) });
   }
 }
@@ -50,6 +54,7 @@ export function stageTitle(stage: TournamentStage, kind: TournamentPhaseKind): s
 /** Nom d'un tour : finale, demies, quarts en fin d'arbre principal, sinon son numéro. */
 export function roundTitle(stage: TournamentStage, index: number): string {
   if (stage.kind === 'points') return m.trn_round_game({ n: index + 1 });
+  if (stage.kind === 'heats') return index === stage.rounds.length - 1 ? m.trn_round_final_lobby() : m.trn_round_n({ n: index + 1 });
   if (stage.id !== 'W') return m.trn_round_n({ n: index + 1 });
   const fromEnd = stage.rounds.length - 1 - index;
   if (fromEnd === 0) return m.trn_round_final();
