@@ -445,6 +445,13 @@
   color: var(--on-surface-variant);
 }
 
+/* Pas de clavier sous le doigt : les raccourcis (Ctrl F, Échap…) n'ont rien à faire à l'écran. */
+@media (pointer: coarse) {
+  .kbd-key {
+    display: none;
+  }
+}
+
 /* ── Listes et sélecteurs façon tafac (ui/ListGroup, ListRow, Segmented) ── */
 
 .list-group { display: flex; flex-direction: column; gap: 0.4375rem; min-width: 0; scroll-margin-top: calc(var(--app-navbar-height) + 1rem); }

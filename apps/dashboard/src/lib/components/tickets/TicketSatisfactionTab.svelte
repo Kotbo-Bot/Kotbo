@@ -16,6 +16,8 @@
   import Papicon from '../Papicon.svelte';
   import AnalyticsSkeleton from '../analytics/AnalyticsSkeleton.svelte';
   import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
+  import MetricHero from '../analytics/MetricHero.svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
   import { fmtNumber, fmtPct, shortDate, SERIES } from '../analytics/analyticsFormat';
   import { relativeDelta } from '../analytics/analyticsFilters.svelte';
@@ -95,6 +97,7 @@
     value === null || previous === null ? null : relativeDelta(value, previous);
   const commentShare = (s: Summary) => (s.count > 0 ? (s.comments / s.count) * 100 : null);
 
+  const phone = new MediaQuery('max-width: 639px');
   const tiles: MetricTab[] = $derived.by(() => {
     if (!trend) return [];
     const { current, previous } = trend.summary;
@@ -337,7 +340,18 @@
       <SectionCard>
         <div class="p-4 flex flex-col gap-4" class:opacity-60={trendLoading}>
           {#if trend}
-            <MetricTabs metrics={tiles} {active} onchange={(id) => (active = id as MetricId)} {compare} label={m.tks2_trend_label()} />
+            {#if phone.current}
+              <MetricHero
+                metrics={tiles.map((t) => ({ id: t.id, label: t.label, value: t.value, delta: t.delta }))}
+                {active}
+                onchange={(id) => (active = id as MetricId)}
+                days={trend.current.length}
+                {compare}
+                label={m.tks2_trend_label()}
+              />
+            {:else}
+              <MetricTabs metrics={tiles} {active} onchange={(id) => (active = id as MetricId)} {compare} label={m.tks2_trend_label()} />
+            {/if}
             {#if chart}
               <TimeSeriesChart labels={chart.labels} mode={chart.mode} main={chart.main} previous={chart.previous} format={chart.format} height={220} />
             {/if}
@@ -380,8 +394,8 @@
     <!-- Fil d'avis : une seule barre d'outils. -->
     <SectionCard title={m.tks2_feed_title()} description={m.e1_tickets_sat_reviews_count({ count: total })} flush>
       <div class="px-4 pb-4 flex flex-col gap-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <label class="relative block flex-1 min-w-52">
+        <div class="sat-filters flex flex-wrap items-center gap-2">
+          <label class="relative block flex-1 min-w-52 sat-filters__search">
             <span class="sr-only">{m.tks2_search_aria()}</span>
             <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-on-surface-variant"><Papicon icon="search" size={15} /></span>
             <input
@@ -396,7 +410,7 @@
             {#if query}
               <button type="button" class="sat-search__end sat-search__clear" aria-label={m.tks2_search_clear()} onclick={clearQuery}><Papicon icon="close" size={12} /></button>
             {:else}
-              <kbd class="kbd-key sat-search__end pointer-events-none" aria-hidden="true">{modKey} F</kbd>
+              <kbd class="kbd-key sat-search__end pointer-events-none hidden lg:inline-flex" aria-hidden="true">{modKey} F</kbd>
             {/if}
           </label>
           <FormSelect ariaLabel={m.tks2_filter_aria()} value={commentsOnly ? 'with' : 'all'} onchange={(e) => (commentsOnly = (e.currentTarget as HTMLSelectElement).value === 'with')} className="sat-select">
@@ -481,6 +495,12 @@
   }
   .sat-search__clear:hover { color: var(--on-surface); background: var(--surface-container-high); }
   :global(.sat-select) { width: auto; min-width: 9.5rem; }
+  /* Téléphone : recherche pleine largeur, puis les filtres sur deux colonnes. */
+  @media (max-width: 639px) {
+    .sat-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sat-filters__search { grid-column: 1 / -1; }
+    .sat-filters :global(.sat-select) { width: 100%; min-width: 0; }
+  }
 
   .sat-link { background: none; border: 0; padding: 0; color: var(--on-surface); font: inherit; text-align: left; cursor: pointer; }
   .sat-link:disabled { cursor: default; }

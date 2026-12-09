@@ -316,9 +316,9 @@
     }
     .perf-staff tbody tr {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.625rem 1rem;
-      padding: 0.875rem 1rem;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.875rem 0.75rem;
+      padding: 1rem;
       border-top: 1px solid var(--color-outline-variant);
     }
     .perf-staff tbody tr:first-child {
@@ -336,6 +336,11 @@
       grid-column: 1 / -1;
       padding: 0;
       border: 0;
+      font-size: 1rem;
+    }
+    .perf-staff.perf-staff td {
+      font-size: 1rem;
+      font-weight: 600;
     }
     .perf-staff.perf-staff td {
       padding: 0;
@@ -345,7 +350,9 @@
     .perf-staff td::before {
       content: attr(data-label);
       display: block;
-      font-size: 0.6875rem;
+      margin-bottom: 0.125rem;
+      font-size: 0.75rem;
+      font-weight: 400;
       color: var(--color-on-surface-variant);
     }
   }
