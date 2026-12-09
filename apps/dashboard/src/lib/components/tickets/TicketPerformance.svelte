@@ -9,7 +9,9 @@
   import { AnalyticsChartCard, type AnalyticsCardMetric } from '@kotbo/ui/analytics';
   import { router } from 'tinro';
   import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
+  import { MediaQuery } from 'svelte/reactivity';
   import AnalyticsSkeleton from '../analytics/AnalyticsSkeleton.svelte';
+  import MetricHero from '../analytics/MetricHero.svelte';
   import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
   import Popover from '../analytics/Popover.svelte';
   import BarList from '../analytics/BarList.svelte';
@@ -28,6 +30,8 @@
   let error = $state('');
 
   const compare = $derived(analyticsFilters.compare);
+  /** Même seuil qu'Analytics : en dessous, une mesure à la fois plutôt que des tuiles empilées. */
+  const phone = new MediaQuery('max-width: 639px');
 
   const periodOptions: FilterOption<Period>[] = $derived([
     { value: '7', label: m.an_period_7d() },
@@ -198,20 +202,29 @@
         </Callout>
       {/if}
 
-      <SectionCard>
-        <div class="p-4">
-          <AnalyticsChartCard
-            {metrics}
-            bind:active
-            bind:view
-            labels={stats.daily.dates.map((d) => shortDate(d))}
+      <!-- La carte de courbe est déjà une carte : pas de seconde carte autour. -->
+      <div class="perf-chart" class:perf-chart--phone={phone.current}>
+        {#if phone.current}
+          <MetricHero
+            metrics={metrics.map((item) => ({ id: item.id, label: item.label, value: item.value, delta: item.delta, invert: item.invert, previous: item.previous }))}
+            active={active}
+            onchange={(id) => (active = id as MetricId)}
+            days={Number(period)}
             {compare}
-            onToggleCompare={() => analyticsFilters.toggleCompare()}
-            storageKey="kotbo.tickets.performance.chart"
-            busy={loading}
+            label={m.anx_metrics_label()}
           />
-        </div>
-      </SectionCard>
+        {/if}
+        <AnalyticsChartCard
+          {metrics}
+          bind:active
+          bind:view
+          labels={stats.daily.dates.map((d) => shortDate(d))}
+          {compare}
+          onToggleCompare={() => analyticsFilters.toggleCompare()}
+          storageKey="kotbo.tickets.performance.chart"
+          busy={loading}
+        />
+      </div>
 
       <section class="flex flex-col gap-2" aria-labelledby="perf-live">
         <div>
@@ -225,8 +238,8 @@
         {#if agents.length === 0}
           <p class="px-5 py-6 text-body-sm text-on-surface-variant">{m.th_agents_empty_desc()}</p>
         {:else}
-          <div class="table-wrap">
-            <table class="data-table">
+          <div class="table-wrap perf-staff-wrap">
+            <table class="data-table perf-staff" data-mobile-table="own">
               <thead>
                 <tr>
                   <th scope="col">{m.th_col_agent()}</th>
@@ -249,15 +262,15 @@
                       {/if}
                       <span class="agent-bar" aria-hidden="true"><span style="width: {Math.max(2, (agent.handled / maxHandled) * 100)}%;"></span></span>
                     </th>
-                    <td class="num">{fmtNumber(agent.handled)}</td>
-                    <td class="num">{fmtNumber(agent.closed)}</td>
-                    <td class="num">{duration(agent.firstResponse.median)}</td>
-                    <td class="num">{duration(agent.resolution.median)}</td>
-                    <td class="num {agent.rating !== null && agent.rating < 3.5 ? 'text-warning' : ''}">
+                    <td class="num" data-label={m.th_col_handled()}>{fmtNumber(agent.handled)}</td>
+                    <td class="num" data-label={m.th_col_closed()}>{fmtNumber(agent.closed)}</td>
+                    <td class="num" data-label={m.th_col_first_response()}>{duration(agent.firstResponse.median)}</td>
+                    <td class="num" data-label={m.th_col_resolution()}>{duration(agent.resolution.median)}</td>
+                    <td class="num {agent.rating !== null && agent.rating < 3.5 ? 'text-warning' : ''}" data-label={m.th_col_csat()}>
                       {rating(agent.rating)}{#if agent.ratings} <span class="text-on-surface-variant">· {agent.ratings}</span>{/if}
                     </td>
-                    <td class="num">{fmtNumber(agent.openNow)}</td>
-                    <td class="num {agent.unanswered > 0 ? 'text-warning' : ''}">{fmtNumber(agent.unanswered)}</td>
+                    <td class="num" data-label={m.th_col_open()}>{fmtNumber(agent.openNow)}</td>
+                    <td class="num {agent.unanswered > 0 ? 'text-warning' : ''}" data-label={m.th_col_unanswered()}>{fmtNumber(agent.unanswered)}</td>
                   </tr>
                 {/each}
               </tbody>
@@ -289,6 +302,62 @@
 </div>
 
 <style>
+  /* Téléphone : chaque membre est un bloc de deux colonnes, sans les libellés empilés qui laissaient du vide. */
+  @media (max-width: 767px) {
+    .perf-staff {
+      min-width: 0 !important;
+    }
+    .perf-staff thead {
+      display: none;
+    }
+    .perf-staff,
+    .perf-staff tbody {
+      display: block;
+    }
+    .perf-staff tbody tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.625rem 1rem;
+      padding: 0.875rem 1rem;
+      border-top: 1px solid var(--color-outline-variant);
+    }
+    .perf-staff tbody tr:first-child {
+      border-top: 0;
+    }
+    /* Le tableau n'a plus de cadre propre : la carte du dessus suffit. */
+    .perf-staff-wrap {
+      border: 0 !important;
+      border-radius: 0 !important;
+      background: none !important;
+      overflow: visible !important;
+      max-height: none !important;
+    }
+    .perf-staff.perf-staff th[scope='row'] {
+      grid-column: 1 / -1;
+      padding: 0;
+      border: 0;
+    }
+    .perf-staff.perf-staff td {
+      padding: 0;
+      border: 0;
+      text-align: left;
+    }
+    .perf-staff td::before {
+      content: attr(data-label);
+      display: block;
+      font-size: 0.6875rem;
+      color: var(--color-on-surface-variant);
+    }
+  }
+  .perf-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  /* Le sélecteur de mesures du téléphone remplace les tuiles de la carte. */
+  .perf-chart--phone :global(.metric-tabs) {
+    display: none !important;
+  }
   .perf {
     /* Même entrée discrète que les autres pages d'Analytics. */
     animation: perf-in 220ms ease-out both;
