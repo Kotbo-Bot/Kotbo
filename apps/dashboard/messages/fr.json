@@ -22657,7 +22657,6 @@
   "trn_field_phase_name": "Nom de la phase {number}",
   "trn_phase_remove": "Retirer la phase {number}",
   "trn_phase_add": "Ajouter une phase",
-  "trn_phases_max": "{max} phases au maximum.",
   "trn_field_kind": "Format",
   "trn_field_best_of": "Matchs en",
   "trn_best_of_same": "Comme les autres",
@@ -22707,5 +22706,15 @@
   "trn_public_not_started": "Le tableau s'affichera au lancement du tournoi. Les inscriptions se font sur Discord.",
   "trn_public_refresh_hint": "La page se met à jour toute seule toutes les 30 secondes.",
   "trn_public_no_entrant": "Personne n'est encore inscrit.",
-  "trn_phase_add_hint": "Ajoute une étape à la suite : les qualifiés de la phase précédente la jouent, comme dans « Poules puis arbre ». Le nombre de qualifiés se règle sur la phase précédente."
+  "trn_phase_add_hint": "Ajoute une étape à la suite : les qualifiés de la phase précédente la jouent, comme dans « Poules puis arbre ». Le nombre de qualifiés se règle sur la phase précédente.",
+  "trn_studio_cancel": "Annuler",
+  "trn_studio_details": "Infos et inscriptions",
+  "trn_studio_chain": "Enchaînement des phases",
+  "trn_studio_kind_heading": "Format de la phase {number}",
+  "trn_studio_settings_heading": "Réglages de la phase {number}",
+  "trn_studio_preview_heading": "Aperçu : {name}",
+  "trn_studio_preview_entrants": "Avec les {count} participants inscrits, sans résultats. Le tableau suit chaque réglage ; rien n'est enregistré avant le bouton.",
+  "trn_studio_preview_sample": "Avec des joueurs fictifs, en attendant les inscriptions. Le tableau suit chaque réglage ; rien n'est enregistré avant le bouton.",
+  "trn_studio_sample_count": "Joueurs fictifs",
+  "trn_sample_player": "Joueur {n}"
 }

@@ -2,7 +2,7 @@
  * Formats prêts à l'emploi de l'éditeur : un clic remplit les phases, qui restent
  * réglables ensuite. Les phases passent par `readTournamentPhases`, qui complète le reste.
  */
-import type { TournamentPhase, TournamentPhaseKind } from './types.js';
+import type { TournamentEntrant, TournamentPhase, TournamentPhaseKind } from './types.js';
 
 export type TournamentPresetId = 'single' | 'double' | 'groups' | 'swiss' | 'points';
 
@@ -26,4 +26,16 @@ const sequence = (phases: ReadonlyArray<Pick<TournamentPhase, 'kind'>>) => phase
 export function tournamentPresetOf(phases: ReadonlyArray<Pick<TournamentPhase, 'kind'>>): TournamentPresetId | null {
   const current = sequence(phases);
   return TOURNAMENT_PRESETS.find((preset) => sequence(preset.phases) === current)?.id ?? null;
+}
+
+/** Plafond de l'aperçu de l'éditeur : au-delà, le tableau ne se lit plus d'un coup d'oeil. */
+export const TOURNAMENT_PREVIEW_MAX = 64;
+
+/**
+ * Joueurs fictifs pour voir un format avant les inscriptions, numérotés comme leurs
+ * têtes de série. `label` donne le nom affiché (traduit par l'appelant).
+ */
+export function sampleTournamentEntrants(count: number, label: (n: number) => string): TournamentEntrant[] {
+  const n = Number.isFinite(count) ? Math.min(Math.max(Math.round(count), 2), TOURNAMENT_PREVIEW_MAX) : 2;
+  return Array.from({ length: n }, (_, i) => ({ id: `sample-${i + 1}`, name: label(i + 1), seed: i + 1 }));
 }

@@ -31,7 +31,7 @@
   import Button from '../lib/components/ui/Button.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
   import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
-  import TournamentEditorModal from '../lib/components/tournaments/TournamentEditorModal.svelte';
+  import TournamentStudio from '../lib/components/tournaments/TournamentStudio.svelte';
   import TournamentEntrantsPanel from '../lib/components/tournaments/TournamentEntrantsPanel.svelte';
   import TournamentLayoutModal from '../lib/components/tournaments/TournamentLayoutModal.svelte';
   import TournamentPhaseBoard from '../lib/components/tournaments/TournamentPhaseBoard.svelte';
@@ -121,6 +121,7 @@
     if (id) void loadDetail();
   }
 
+  /** Le studio prend la place de la liste ou de la fiche, puis y revient. */
   function openEditor(target: TournamentSummary | null) {
     editing = target;
     editorOpen = true;
@@ -230,7 +231,16 @@
 {/snippet}
 
 <ModulePage title={m.trn_page_title()} description={m.trn_page_desc()} icon="Trophy" featureKey="tournaments">
-  {#if !selectedId}
+  {#if editorOpen}
+    <TournamentStudio
+      tournament={editing}
+      entrants={editing ? detail?.entrants ?? [] : []}
+      {roles}
+      channels={textChannels}
+      onClose={() => editorOpen = false}
+      onSaved={() => { editorOpen = false; void reload(); }}
+    />
+  {:else if !selectedId}
     <div class="mb-4 flex items-center justify-between gap-3">
       <h2 class="text-base font-semibold">{m.trn_list_heading()}</h2>
       {#if canManage}
@@ -373,7 +383,6 @@
   {/if}
 </ModulePage>
 
-<TournamentEditorModal bind:open={editorOpen} tournament={editing} {roles} channels={textChannels} onDone={reload} />
 
 <Modal open={startOpen} onClose={() => startOpen = false} size="sm" title={m.trn_start_title()}>
   <fieldset class="space-y-3">
