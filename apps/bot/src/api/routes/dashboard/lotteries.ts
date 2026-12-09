@@ -1,6 +1,6 @@
 /**
  * Loteries du dashboard : création en brouillon, publication, tirage anticipé,
- * annulation avec remboursement, remise des lots libres.
+ * annulation avec remboursement, remise des lots libres, nouveau tirage d'un rang.
  *
  * Réservé aux administrateurs du dashboard : chaque écriture demande `canManageSettings`.
  * Les règles de forme viennent de `@kotbo/shared`, celles qui touchent le serveur (salon,
@@ -43,6 +43,7 @@ import {
   drawLottery,
   publishLottery,
   refreshLotteryMessage,
+  rerollLotteryWinner,
   retryLotteryPrizes,
 } from '../../../services/features/lotteryService.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
@@ -596,6 +597,25 @@ export function createLotteriesRouter(client: Client) {
     } catch (err) {
       logger.error('LotteryAPI', 'Error marking prize delivered:', err);
       return fail(c, err, 'Erreur lors de la remise du lot.', 'LotteryAPI');
+    }
+  });
+
+  // Gagnant qui ne peut pas recevoir son lot : seul son rang est tiré à nouveau.
+  router.post(`${base}/:lotteryId/winners/:winnerId/reroll`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const lottery = await findLottery(guildId, c.req.param('lotteryId'));
+      if (!lottery) return refuse(c, 404, 'lot_not_found', 'Loterie introuvable.');
+      const result = await rerollLotteryWinner(client, lottery.id, c.req.param('winnerId'));
+      if (result === 'not_pending') return refuse(c, 409, 'lot_winner_not_pending', 'Ce lot a déjà été remis.');
+      if (result === 'no_candidate') return refuse(c, 409, 'lot_no_candidate', 'Plus aucun participant ne peut être tiré.');
+
+      await audit(c, guildId, 'Nouveau tirage d\'un lot de loterie', `« ${lottery.title} », gagnant ${c.req.param('winnerId')}`);
+      broadcastDashboardStateChange(guildId, 'lottery_updated');
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('LotteryAPI', 'Error rerolling lottery winner:', err);
+      return fail(c, err, 'Erreur lors du nouveau tirage.', 'LotteryAPI');
     }
   });
 

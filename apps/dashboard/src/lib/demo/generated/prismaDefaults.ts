@@ -3641,6 +3641,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "userId": "",
     "prize": {},
     "prizeKind": "",
+    "replacedUserIds": [],
     "paidAt": null,
     "attempts": 0,
     "attemptedAt": "__NOW__",

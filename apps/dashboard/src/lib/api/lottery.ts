@@ -142,6 +142,11 @@ export async function markLotteryPrizeDelivered(lotteryId: string, winnerId: str
   return dashboardMutation(`/lotteries/${lotteryId}/winners/${winnerId}/delivered`, { method: 'POST', successMessage: m.api_ok_lottery_prize_delivered(), guildId, errorContext: 'API Error (Lottery Prize Delivered):' });
 }
 
+/** Tire un nouveau gagnant pour le seul rang de ce gagnant, dont le lot n'est pas remis. */
+export async function rerollLotteryWinner(lotteryId: string, winnerId: string, guildId = authStore.selectedGuildId): Promise<boolean> {
+  return dashboardMutation(`/lotteries/${lotteryId}/winners/${winnerId}/reroll`, { method: 'POST', successMessage: m.api_ok_lottery_reroll(), guildId, errorContext: 'API Error (Lottery Reroll):' });
+}
+
 /** Accepte (les tickets comptent) ou refuse le billet libre demandé par un membre. */
 export async function decideLotteryRequest(lotteryId: string, requestId: string, accept: boolean, guildId = authStore.selectedGuildId): Promise<boolean> {
   return dashboardMutation(`/lotteries/${lotteryId}/requests/${requestId}/${accept ? 'accept' : 'reject'}`, {

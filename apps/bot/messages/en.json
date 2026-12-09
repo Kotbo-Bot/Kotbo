@@ -5715,6 +5715,7 @@
   "lottery_drawn_footer": "{tickets} tickets sold, {participants} participants",
   "lottery_cancelled_title": "{title}: lottery cancelled",
   "lottery_cancelled_desc": "This lottery was cancelled by the staff. Tickets paid on Discord have been refunded.",
+  "lottery_reroll_announce": "New draw for the **{title}** lottery:",
   "lottery_results_announce": "Results of the **{title}** lottery:",
   "lottery_results_line": "{rank}. {user} wins {prize}",
   "lottery_results_none": "No ticket was sold for the **{title}** lottery: there is no winner.",
