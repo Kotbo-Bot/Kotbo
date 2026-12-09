@@ -59,6 +59,41 @@
 
   let tab = $state<PanelTab>('ticket');
 
+  /**
+   * Au doigt, vers la gauche : « Membre » ; vers la droite : « Ticket ». Sur « Ticket », un balayage
+   * vers la droite n'est pas pour nous : il ferme le panneau (actions/swipeBack, posée par la page),
+   * qui ignore justement les gestes partis de « Membre » (data-no-swipe).
+   */
+  function swipeTabs(node: HTMLElement) {
+    let start: { x: number; y: number; id: number } | null = null;
+    node.style.touchAction = 'pan-y';
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' || (event.target as Element).closest('input, textarea, select')) return;
+      start = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    };
+    const move = (event: PointerEvent) => {
+      if (!start || event.pointerId !== start.id) return;
+      const dx = event.clientX - start.x;
+      if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(event.clientY - start.y) * 1.4) return;
+      if (dx < 0 && tab === 'ticket') tab = 'member';
+      else if (dx > 0 && tab === 'member') tab = 'ticket';
+      start = null;
+    };
+    const end = () => (start = null);
+    node.addEventListener('pointerdown', down);
+    node.addEventListener('pointermove', move);
+    node.addEventListener('pointerup', end);
+    node.addEventListener('pointercancel', end);
+    return {
+      destroy() {
+        node.removeEventListener('pointerdown', down);
+        node.removeEventListener('pointermove', move);
+        node.removeEventListener('pointerup', end);
+        node.removeEventListener('pointercancel', end);
+      },
+    };
+  }
+
   // Ancienneté du demandeur dans l'en-tête : le dossier n'est lisible qu'avec l'accès « Membres ».
   let displayName = $state('');
   let joinedAt = $state<string | null>(null);
@@ -118,7 +153,7 @@
     </div>
   </div>
 
-  <div class="flex-1 min-h-0 overflow-y-auto border-t border-outline-variant/40">
+  <div class="flex-1 min-h-0 overflow-y-auto border-t border-outline-variant/40" use:swipeTabs data-no-swipe={tab === 'member' ? '' : undefined}>
     {#key tab}
       <div class="side-in">
         {#if tab === 'ticket'}
