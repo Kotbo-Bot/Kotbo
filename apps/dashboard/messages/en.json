@@ -12560,6 +12560,8 @@
   "mod_drops_desc": "Random gifts dropped in channels: XP, clan points or coins to pick up.",
   "mod_lottery_name": "Lottery",
   "mod_lottery_desc": "Staff-run lotteries: free tickets, tickets paid in currency or items, or custom tickets approved by the staff; prizes drawn at random.",
+  "mod_tournaments_name": "Tournaments",
+  "mod_tournaments_desc": "Staff-run tournaments: single or double elimination, groups, Swiss rounds or points matches, in chained phases; sign-up by button, a bracket that moves forward as results are entered.",
   "mod_economy_name": "Economy",
   "mod_economy_desc": "Currency, shop, items, games and adventures.",
   "mod_marketplace_name": "Market",

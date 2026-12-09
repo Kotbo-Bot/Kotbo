@@ -540,6 +540,17 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     interactionPrefixes: ['lottery:'],
   },
   {
+    key: 'tournaments',
+    name: 'Tournois',
+    description: "Tournois organisés par le staff : élimination directe ou double, poules, ronde suisse ou matchs aux points, en phases enchaînées ; inscription par bouton, tableau qui avance avec les résultats saisis.",
+    category: 'community',
+    icon: 'Trophy',
+    defaultEnabled: false,
+    apiSegments: ['tournaments'],
+    // `paths: ['/tournaments']` arrive avec la page du dashboard.
+    interactionPrefixes: ['tourney:'],
+  },
+  {
     key: 'economy',
     name: 'Économie & RPG',
     description: 'Monnaie, boutique, objets, jeux de hasard et aventures textuelles.',

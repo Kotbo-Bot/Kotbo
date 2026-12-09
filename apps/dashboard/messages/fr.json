@@ -12560,6 +12560,8 @@
   "mod_drops_desc": "Des cadeaux posés au hasard dans les salons : XP, points de clan ou pièces à ramasser.",
   "mod_lottery_name": "Loterie",
   "mod_lottery_desc": "Loteries organisées par le staff : tickets gratuits, payés en monnaie ou en objets, ou billets libres validés par le staff ; lots tirés au sort.",
+  "mod_tournaments_name": "Tournois",
+  "mod_tournaments_desc": "Tournois organisés par le staff : élimination directe ou double, poules, ronde suisse ou matchs aux points, en phases enchaînées ; inscription par bouton, tableau qui avance avec les résultats saisis.",
   "mod_economy_name": "Économie",
   "mod_economy_desc": "Monnaie, boutique, objets, jeux et aventures.",
   "mod_marketplace_name": "Marché",
