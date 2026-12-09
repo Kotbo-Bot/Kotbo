@@ -11,6 +11,8 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
   import Papicon from '../../Papicon.svelte';
+  import { ListGroup, ListRow } from '../../ui';
+  import { isMobile } from '../../../stores/media.svelte';
   import { slideToActive } from '../../../actions/slideToActive';
   import { m } from '../../../i18n';
 
@@ -45,6 +47,40 @@
   });
 </script>
 
+{#if $isMobile}
+  <!-- Téléphone : une liste à plat, une ligne par section ; toucher une ligne ouvre la section en feuille. -->
+  <nav class="flex flex-col gap-4" aria-label={m.tkc2_nav_label()}>
+    {#each spaces as space (space.key)}
+      <ListGroup title={space.label}>
+        {#each space.items as item (item.id)}
+          {#if item.badge}
+            <ListRow icon={item.icon} label={item.label} onclick={() => onselect(item.id)}>
+              <span class="tkc-badge">{item.badge}</span>
+              <Papicon icon="chevron-right" size={14} class="ml-2 shrink-0 text-on-surface-variant" />
+            </ListRow>
+          {:else}
+            <ListRow icon={item.icon} label={item.label} onclick={() => onselect(item.id)} />
+          {/if}
+        {/each}
+      </ListGroup>
+    {/each}
+    {#if extra.length > 0 || onimport}
+      <ListGroup>
+        {#each extra as item (item.id)}
+          {#if item.badge}
+            <ListRow label={item.label} onclick={() => onselect(item.id)}>
+              <span class="tkc-badge">{item.badge}</span>
+              <Papicon icon="chevron-right" size={14} class="ml-2 shrink-0 text-on-surface-variant" />
+            </ListRow>
+          {:else}
+            <ListRow label={item.label} onclick={() => onselect(item.id)} />
+          {/if}
+        {/each}
+        {#if onimport}<ListRow label={m.tkc2_nav_import()} onclick={onimport} />{/if}
+      </ListGroup>
+    {/if}
+  </nav>
+{:else}
 <nav class="tkc-nav" aria-label={m.tkc2_nav_label()}>
   {#each spaces as space (space.key)}
     {@const open = openSpace === space.key}
@@ -110,6 +146,7 @@
     </div>
   {/if}
 </nav>
+{/if}
 
 <style>
   .tkc-nav {

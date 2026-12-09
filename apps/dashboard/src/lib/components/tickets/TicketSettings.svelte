@@ -14,7 +14,8 @@
   import { guide } from '../../stores/guide.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { toast } from '../../stores/toast.svelte';
-  import { isPhone } from '../../stores/media.svelte';
+  import { isMobile, isPhone } from '../../stores/media.svelte';
+  import { swipeBack } from '../../actions/swipeBack';
   import { isMissingReference } from '../../discordReferences';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { createAsyncActionState } from '../../asyncAction.svelte';
@@ -138,6 +139,7 @@
   let activeSection = $state<SectionId>('channels');
   /** Écrans étroits : la liste des sections, puis la section choisie. */
   let mobileView = $state<'nav' | 'detail'>('nav');
+  let navEl = $state<HTMLElement | null>(null);
   let showImportModal = $state(false);
 
   function selectSection(id: string) {
@@ -953,6 +955,7 @@
     },
   ]);
   const navExtra = $derived<NavItem[]>([{ id: 'types', label: m.e1_tickets_sec_types_title(), badge: String(ticketTypes.length) }]);
+  const activeLabel = $derived([...navSpaces.flatMap((space) => space.items), ...navExtra].find((item) => item.id === activeSection)?.label ?? '');
 
   const formCardClass = 'space-y-4 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4';
   const labelClass = 'mb-1.5 block text-xs font-semibold text-on-surface-variant';
@@ -976,7 +979,7 @@
 
   <!-- Largeur fixe : la colonne de navigation fait 270 px, le contenu prend tout le reste, quelle que soit la section. -->
   <div class="grid gap-4 lg:grid-cols-[270px_minmax(0,1fr)] lg:items-start">
-    <div class={mobileView === 'detail' ? 'hidden lg:block' : ''}>
+    <div class={mobileView === 'detail' ? 'hidden lg:block' : ''} bind:this={navEl}>
       <SettingsNav
         spaces={navSpaces}
         extra={navExtra}
@@ -986,9 +989,16 @@
       />
     </div>
 
-    <div class="min-w-0 {mobileView === 'nav' ? 'hidden lg:block' : ''}">
-      <div class="mb-3 lg:hidden">
-        <Button variant="ghost" size="sm" icon="arrow-left" onclick={() => (mobileView = 'nav')}>{m.tkc2_back_sections()}</Button>
+    <!-- Étroit : la section s'ouvre en feuille sur la liste, qu'on retire en glissant vers la droite. -->
+    <div
+      class="min-w-0 {mobileView === 'nav' ? 'hidden lg:block' : 'tkc-sheet'}"
+      use:swipeBack={{ enabled: $isMobile && mobileView === 'detail', onback: () => (mobileView = 'nav'), under: () => navEl }}
+    >
+      <div class="tkc-sheet__bar lg:hidden">
+        <button type="button" class="tkc-sheet__back" aria-label={m.tkc2_back_sections()} onclick={() => (mobileView = 'nav')}>
+          <Papicon icon="arrow-left" size={18} />
+        </button>
+        <h2 class="truncate text-base font-semibold text-on-surface">{activeLabel}</h2>
       </div>
 
       {#key activeSection}
@@ -1572,6 +1582,53 @@
 {/snippet}
 
 <style>
+  /* Étroit : la section ouverte est une feuille posée entre les barres du tableau de bord (voir actions/swipeBack.ts). */
+  @media (max-width: 1023px) {
+    .tkc-sheet {
+      position: fixed;
+      inset: calc(3.25rem + env(safe-area-inset-top, 0px)) 0 var(--mobile-tabbar-clearance, 3.8125rem) 0;
+      z-index: 30;
+      overflow-y: auto;
+      padding: 0 1rem 1.5rem;
+      background: var(--surface);
+      box-shadow: -14px 0 40px rgb(0 0 0 / 0.45);
+      animation: tkc-push 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .tkc-sheet__bar {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      margin: 0 -1rem 1rem;
+      padding: 0.5rem 1rem 0.5rem 0.5rem;
+      border-bottom: 1px solid var(--outline-variant);
+      background: var(--surface);
+    }
+    .tkc-sheet__back {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 999px;
+      color: var(--on-surface);
+    }
+    .tkc-sheet__back:hover {
+      background: var(--surface-container);
+    }
+  }
+  @keyframes tkc-push {
+    from {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tkc-sheet {
+      animation: none;
+    }
+  }
   /* Cartes d'une même rangée à la même hauteur, la liste de réglages s'étire. */
   .tkc-eq > :global(.list-group) {
     display: flex;
