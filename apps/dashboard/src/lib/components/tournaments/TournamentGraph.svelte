@@ -2,12 +2,21 @@
   Canevas du studio : le tournoi en briques. Les inscrits à gauche, puis une colonne
   par profondeur ; chaque lien porte la tranche du classement qui part jouer la brique
   suivante. Cliquer une brique l'ouvre dans les réglages, son « + » en branche une
-  nouvelle sur les places qui suivent celles déjà parties.
+  nouvelle (les premiers, la suite du classement ou tout le monde), la corbeille la retire.
 -->
 <script lang="ts">
-  import { tournamentGraph, type TournamentFlow, type TournamentPhase } from '@kotbo/shared';
+  import {
+    tournamentBranchChoices,
+    tournamentGraph,
+    type TournamentBranchChoice,
+    type TournamentFlow,
+    type TournamentFlowNode,
+    type TournamentPhase,
+    type TournamentPlaceRange,
+  } from '@kotbo/shared';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
+  import Menu, { type MenuItem } from '../ui/Menu.svelte';
   import { phaseName, phaseSummary } from './tournamentLabels';
 
   let {
@@ -16,8 +25,10 @@
     selected,
     overlaps = [],
     canBranch,
+    canRemove,
     onSelect,
     onBranch,
+    onRemove,
   }: {
     phases: TournamentPhase[];
     flow: TournamentFlow;
@@ -25,10 +36,13 @@
     selected: number;
     /** Briques qui reprennent des places déjà parties ailleurs. */
     overlaps?: number[];
+    /** Brancher (avant le lancement, sous le plafond de briques) et retirer des briques. */
     canBranch: boolean;
+    canRemove: boolean;
     onSelect: (index: number) => void;
-    /** Brancher une brique sur une autre (son index), ou sur les inscrits (null). */
-    onBranch: (from: number | null) => void;
+    /** Brancher une brique sur une autre (son index), ou sur les inscrits (null), avec la tranche choisie. */
+    onBranch: (from: number | null, slice: TournamentPlaceRange) => void;
+    onRemove: (index: number) => void;
   } = $props();
 
   // Taille fixe des briques : les liens se tracent sans mesurer le rendu.
@@ -67,24 +81,33 @@
     }),
   );
 
+  const CHOICES: Record<TournamentBranchChoice['id'], { label: (c: TournamentBranchChoice) => string; description: () => string; icon: string }> = {
+    top: { label: (c) => m.trn_graph_choice_top({ count: c.last }), description: () => m.trn_graph_choice_top_desc(), icon: 'trophy' },
+    next: { label: (c) => m.trn_graph_choice_next({ first: c.first, last: c.last }), description: () => m.trn_graph_choice_next_desc(), icon: 'git-branch' },
+    all: { label: (c) => m.trn_graph_choice_all({ count: c.last }), description: () => m.trn_graph_choice_all_desc(), icon: 'users' },
+  };
+
+  /** Les tranches qu'un + propose : jamais une brique vide. */
+  const branchItems = (from: number | null, node: TournamentFlowNode): MenuItem[] =>
+    tournamentBranchChoices(node).map((choice) => ({
+      label: CHOICES[choice.id].label(choice),
+      description: CHOICES[choice.id].description(),
+      icon: CHOICES[choice.id].icon,
+      onselect: () => onBranch(from, { first: choice.first, last: choice.last }),
+    }));
+
   const stopsLabel = (index: number | null) => {
     const stops = (index === null ? flow.entrants : flow.phases[index]).stops;
     return stops.map((stop) => range(stop.first, stop.last)).join(', ');
   };
 </script>
 
-{#snippet branchButton(from: number | null, x: number, y: number, name: string)}
-  {#if canBranch}
-    <button
-      type="button"
-      class="absolute flex h-7 w-7 items-center justify-center rounded-full border border-outline-variant bg-surface text-on-surface-variant transition-colors hover:border-primary hover:text-primary"
-      style="left: {x - 14}px; top: {y - 14}px;"
-      aria-label={m.trn_graph_branch({ name })}
-      title={m.trn_graph_branch({ name })}
-      onclick={() => onBranch(from)}
-    >
-      <Papicon icon="Plus" size={14} />
-    </button>
+{#snippet branchMenu(from: number | null, node: TournamentFlowNode, x: number, y: number, name: string)}
+  {@const items = canBranch ? branchItems(from, node) : []}
+  {#if items.length}
+    <div class="absolute rounded-full bg-surface" style="left: {x - 16}px; top: {y - 16}px;">
+      <Menu {items} label={m.trn_graph_branch({ name })} icon="plus" />
+    </div>
   {/if}
 {/snippet}
 
@@ -113,7 +136,7 @@
         <span class="mt-0.5 text-xs text-on-warning-container">{m.trn_graph_idle({ places: stopsLabel(null) })}</span>
       {/if}
     </div>
-    {@render branchButton(null, CARD_W, top(graph.entrants.row) + CARD_H / 2, m.trn_studio_source_entrants())}
+    {@render branchMenu(null, flow.entrants, CARD_W, top(graph.entrants.row) + CARD_H / 2, m.trn_studio_source_entrants())}
 
     {#each phases as phase, index (index)}
       {@const cell = graph.phases[index]}
@@ -127,7 +150,7 @@
         style="left: {left(cell.column)}px; top: {top(cell.row)}px; width: {CARD_W}px; height: {CARD_H}px;"
         onclick={() => onSelect(index)}
       >
-        <span class="flex min-w-0 items-center gap-2">
+        <span class="flex min-w-0 items-center gap-2 {canRemove ? 'pr-7' : ''}">
           <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-2xs font-bold text-primary">{index + 1}</span>
           <span class="truncate text-sm font-semibold">{phaseName(phase, index)}</span>
         </span>
@@ -138,7 +161,19 @@
           <span class="truncate text-xs text-on-surface-variant">{m.trn_graph_stops({ places: stopsLabel(index) })}</span>
         {/if}
       </button>
-      {@render branchButton(index, left(cell.column) + CARD_W, top(cell.row) + CARD_H / 2, phaseName(phase, index))}
+      {#if canRemove}
+        <button
+          type="button"
+          class="absolute flex h-7 w-7 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-error/10 hover:text-error"
+          style="left: {left(cell.column) + CARD_W - 32}px; top: {top(cell.row) + 4}px;"
+          aria-label={m.trn_graph_remove({ name: phaseName(phase, index) })}
+          title={m.trn_graph_remove({ name: phaseName(phase, index) })}
+          onclick={() => onRemove(index)}
+        >
+          <Papicon icon="Trash" size={14} />
+        </button>
+      {/if}
+      {@render branchMenu(index, node, left(cell.column) + CARD_W, top(cell.row) + CARD_H / 2, phaseName(phase, index))}
     {/each}
   </div>
 </div>

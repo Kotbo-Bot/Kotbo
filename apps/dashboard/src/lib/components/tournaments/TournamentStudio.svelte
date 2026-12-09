@@ -12,18 +12,19 @@
     TOURNAMENT_DESCRIPTION_MAX,
     TOURNAMENT_MAX_PHASES,
     TOURNAMENT_PHASE_NAME_MAX,
-    TOURNAMENT_PRESETS,
     TOURNAMENT_PREVIEW_MAX,
     TOURNAMENT_TITLE_MAX,
     buildTournament,
     readTournamentPhases,
     sampleTournamentEntrants,
     tournamentFlow,
-    tournamentNextSlice,
     tournamentOverlaps,
     tournamentPresetOf,
+    tournamentSuggestions,
+    tournamentSummary,
+    tunedTournamentPreset,
     validateTournamentDetails,
-    type TournamentPhase,
+    type TournamentSuggestion,
     type TournamentPhaseKind,
     type TournamentPresetId,
   } from '@kotbo/shared';
@@ -36,8 +37,11 @@
   import Callout from '../ui/Callout.svelte';
   import Field from '../ui/Field.svelte';
   import TournamentGraph from './TournamentGraph.svelte';
+  import { fromRows, toRow, toRows, type PhaseRow } from './tournamentRows';
   import TournamentPhaseBoard from './TournamentPhaseBoard.svelte';
-  import { PHASE_KINDS, phaseName } from './tournamentLabels';
+  import TournamentPresetPicker from './TournamentPresetPicker.svelte';
+  import TournamentSentences from './TournamentSentences.svelte';
+  import { PHASE_KINDS, PRESETS, kindLabel, phaseName } from './tournamentLabels';
 
   let {
     tournament = null,
@@ -56,104 +60,6 @@
     onSaved: () => void;
   } = $props();
 
-  /** Ligne de l'éditeur : tous les réglages de tous les formats, pour garder les valeurs en changeant de format. */
-  type PhaseRow = {
-    key: number;
-    kind: TournamentPhaseKind;
-    name: string;
-    bestOf: number;
-    /** Phase dont viennent les joueurs (sa clé), ou null pour les inscrits. */
-    sourceKey: number | null;
-    first: number;
-    last: number;
-    finalBestOf: number | null;
-    thirdPlace: boolean;
-    grandFinalReset: boolean;
-    groupCount: number;
-    legs: number;
-    rounds: number;
-    keep: number;
-    lobbySize: number;
-    games: number;
-    points: string;
-    layout: TournamentPhase['layout'];
-  };
-
-  let nextKey = 0;
-  /** Réglages par défaut du moteur pour chaque format, repris quand une phase n'en a pas. */
-  const DEFAULTS = {
-    single: readTournamentPhases([{ kind: 'SINGLE' }])[0] as Extract<TournamentPhase, { kind: 'SINGLE' }>,
-    groups: readTournamentPhases([{ kind: 'GROUPS' }])[0] as Extract<TournamentPhase, { kind: 'GROUPS' }>,
-    swiss: readTournamentPhases([{ kind: 'SWISS' }])[0] as Extract<TournamentPhase, { kind: 'SWISS' }>,
-    points: readTournamentPhases([{ kind: 'POINTS' }])[0] as Extract<TournamentPhase, { kind: 'POINTS' }>,
-    heats: readTournamentPhases([{ kind: 'HEATS' }])[0] as Extract<TournamentPhase, { kind: 'HEATS' }>,
-  };
-
-  function toRow(phase: TournamentPhase): PhaseRow {
-    return {
-      key: nextKey++,
-      kind: phase.kind,
-      name: phase.name,
-      bestOf: phase.bestOf,
-      sourceKey: null,
-      first: phase.source.first,
-      last: phase.source.last,
-      finalBestOf: phase.kind === 'SINGLE' || phase.kind === 'DOUBLE' ? phase.finalBestOf : DEFAULTS.single.finalBestOf,
-      thirdPlace: phase.kind === 'SINGLE' ? phase.thirdPlace : DEFAULTS.single.thirdPlace,
-      grandFinalReset: phase.kind === 'DOUBLE' && phase.grandFinalReset,
-      groupCount: phase.kind === 'GROUPS' ? phase.groupCount : DEFAULTS.groups.groupCount,
-      legs: phase.kind === 'GROUPS' ? phase.legs : DEFAULTS.groups.legs,
-      rounds: phase.kind === 'SWISS' ? phase.rounds : DEFAULTS.swiss.rounds,
-      keep: phase.kind === 'HEATS' ? phase.keep : DEFAULTS.heats.keep,
-      lobbySize: phase.kind === 'POINTS' || phase.kind === 'HEATS' ? phase.lobbySize : DEFAULTS.points.lobbySize,
-      games: phase.kind === 'POINTS' ? phase.games : DEFAULTS.points.games,
-      points: (phase.kind === 'POINTS' ? phase.points : DEFAULTS.points.points).join(', '),
-      layout: phase.layout,
-    };
-  }
-
-  /** Lignes des phases, la provenance reliée par clé pour survivre au retrait d'une phase. */
-  function toRows(list: TournamentPhase[]): PhaseRow[] {
-    const rows = list.map(toRow);
-    list.forEach((phase, i) => rows[i].sourceKey = phase.source.phase === null ? null : rows[phase.source.phase].key);
-    return rows;
-  }
-
-  function fromRow(row: PhaseRow, rows: PhaseRow[]): Record<string, unknown> {
-    return {
-      kind: row.kind,
-      name: row.name.trim(),
-      bestOf: row.bestOf,
-      source: { phase: row.sourceKey === null ? null : rows.findIndex((other) => other.key === row.sourceKey), first: row.first, last: row.last },
-      layout: row.layout,
-      finalBestOf: row.finalBestOf,
-      thirdPlace: row.thirdPlace,
-      grandFinalReset: row.grandFinalReset,
-      groupCount: row.groupCount,
-      legs: row.legs,
-      rounds: row.rounds,
-      keep: row.keep,
-      lobbySize: row.lobbySize,
-      games: row.games,
-      points: row.points.split(/[\s,;]+/).filter(Boolean).map(Number),
-    };
-  }
-
-  const PRESET_LABELS: Record<TournamentPresetId, () => string> = {
-    single: () => m.trn_preset_single(),
-    double: () => m.trn_preset_double(),
-    groups: () => m.trn_preset_groups(),
-    swiss: () => m.trn_preset_swiss(),
-    points: () => m.trn_preset_points(),
-    heats: () => m.trn_preset_heats(),
-    gold_silver: () => m.trn_preset_gold_silver(),
-    consolation: () => m.trn_preset_consolation(),
-  };
-  /** Noms donnés aux phases d'un format, pour que le schéma se lise d'emblée. */
-  const PRESET_NAMES: Partial<Record<TournamentPresetId, Array<() => string>>> = {
-    gold_silver: [() => '', () => m.trn_preset_gold_name(), () => m.trn_preset_silver_name()],
-    consolation: [() => '', () => m.trn_preset_consolation_name()],
-  };
 
   // Le studio s'ouvre sur un tournoi donné : ses valeurs de départ ne suivent plus la prop ensuite.
   const initial = untrack(() => tournament);
@@ -167,6 +73,8 @@
   let selectedKey = $state(untrack(() => phases[0].key));
   let sampleCount = $state(Math.min(initial?.maxEntrants || 8, TOURNAMENT_PREVIEW_MAX));
   let saving = $state(false);
+  /** Mode simple (formats et phrases) par défaut ; le schéma en briques à la demande, ou d'emblée pour un format sur mesure. */
+  let mode = $state<'simple' | 'advanced'>(untrack(() => tournamentPresetOf(readTournamentPhases(fromRows(phases)))) || !initial ? 'simple' : 'advanced');
 
   const started = initial?.status === 'RUNNING' || initial?.status === 'FINISHED';
   const published = !!initial?.messageId;
@@ -177,7 +85,7 @@
   const roleOptions = $derived(roles.map((role) => ({ id: role.id, name: `@${role.name}` })));
 
   /** Les phases telles que le moteur les lira, bornes appliquées. */
-  const parsed = $derived(readTournamentPhases(phases.map((row) => fromRow(row, phases))));
+  const parsed = $derived(readTournamentPhases(fromRows(phases)));
   const activePreset = $derived(tournamentPresetOf(parsed));
   const selectedIndex = $derived(Math.max(phases.findIndex((row) => row.key === selectedKey), 0));
   const selected = $derived(phases[selectedIndex]);
@@ -191,6 +99,22 @@
   const previewBoard = $derived(buildTournament(parsed, previewEntrants, []));
   const flow = $derived(tournamentFlow(parsed, previewEntrants.length));
   const overlaps = $derived(tournamentOverlaps(flow));
+  const summary = $derived(tournamentSummary(previewBoard));
+  const suggestions = $derived(tournamentSuggestions(parsed, flow));
+  /** Le chemin des meilleurs, de tranche en tranche : « 32 joueurs → Poules → 16 → Élimination directe ». */
+  const pathLabel = $derived.by(() => {
+    const steps = [m.trn_studio_plays({ count: flow.entrants.plays })];
+    let node = flow.entrants;
+    for (let guard = 0; guard < parsed.length; guard++) {
+      const route = node.routes.find((r) => r.first === 1);
+      if (!route) break;
+      const next = flow.phases[route.to];
+      if (node !== flow.entrants) steps.push(String(next.plays));
+      steps.push(kindLabel(parsed[route.to].kind));
+      node = next;
+    }
+    return steps.join(' → ');
+  });
   /** Où finit chacun : une ligne par tranche de places, dans l'ordre du classement final. */
   const finalRanges = $derived(
     [
@@ -201,15 +125,30 @@
   const avatars = $derived(new Map(entrants.map((entrant) => [entrant.id, entrant.avatarUrl])));
   const avatarOf = (id: string) => avatars.get(id) ?? null;
 
-  function applyPreset(preset: (typeof TOURNAMENT_PRESETS)[number]) {
-    const names = PRESET_NAMES[preset.id];
-    phases = toRows(readTournamentPhases(preset.phases)).map((row, i) => ({ ...row, name: names?.[i]?.() ?? row.name }));
+  /** Applique un format réglé pour `players` joueurs ; sans inscrits, l'aperçu prend ce nombre. */
+  function applyPreset(id: TournamentPresetId, players: number) {
+    const names = PRESETS[id].names;
+    phases = toRows(readTournamentPhases(tunedTournamentPreset(id, players))).map((row, i) => ({ ...row, name: names?.[i]?.() ?? row.name }));
     selectedKey = phases[0].key;
+    if (!useEntrants) sampleCount = Math.min(Math.max(2, players), TOURNAMENT_PREVIEW_MAX);
   }
 
-  /** Branche une brique sur une autre (index) ou sur les inscrits (null), sur les places qui suivent celles déjà parties. */
-  function addPhase(from: number | null) {
-    const slice = tournamentNextSlice(from === null ? flow.entrants : flow.phases[from]);
+  function applySuggestion(suggestion: TournamentSuggestion) {
+    if (suggestion.kind === 'empty') removePhase(phases[suggestion.phase].key);
+    else phases[suggestion.phase].last = suggestion.last;
+  }
+
+  function suggestionText(suggestion: TournamentSuggestion): string {
+    const name = phaseName(phases[suggestion.phase], suggestion.phase);
+    switch (suggestion.kind) {
+      case 'empty': return m.trn_fix_empty({ name, players: previewEntrants.length });
+      case 'uneven_groups': return m.trn_fix_uneven({ name, count: suggestion.count, groups: suggestion.groups });
+      case 'bracket_byes': return m.trn_fix_byes({ name, count: suggestion.count, byes: suggestion.byes });
+    }
+  }
+
+  /** Branche une brique sur une autre (index) ou sur les inscrits (null), avec la tranche choisie dans le menu +. */
+  function addPhase(from: number | null, slice: { first: number; last: number }) {
     const row = { ...toRow(readTournamentPhases([{ kind: 'SINGLE' }])[0]), sourceKey: from === null ? null : phases[from].key, ...slice };
     phases = [...phases, row];
     selectedKey = row.key;
@@ -335,35 +274,56 @@
 
     <section class="min-w-0 space-y-5" aria-labelledby="trn-studio-format">
       <div class="section-card space-y-4 p-5">
-        <div>
-          <h3 id="trn-studio-format" class="flex items-center gap-2 text-sm font-semibold"><Papicon icon="GitBranch" size={15} /> {m.trn_phases_heading()}</h3>
-          <p class="mt-1 text-xs text-on-surface-variant">{m.trn_phases_desc()}</p>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 id="trn-studio-format" class="flex items-center gap-2 text-sm font-semibold"><Papicon icon="GitBranch" size={15} /> {m.trn_phases_heading()}</h3>
+            <p class="mt-1 text-xs text-on-surface-variant">{mode === 'simple' ? m.trn_phases_desc_simple() : m.trn_phases_desc()}</p>
+          </div>
+          <Button size="sm" variant="ghost" icon={mode === 'simple' ? 'Settings' : 'ArrowLeft'} onclick={() => mode = mode === 'simple' ? 'advanced' : 'simple'}>
+            {mode === 'simple' ? m.trn_mode_advanced() : m.trn_mode_simple()}
+          </Button>
         </div>
 
+        <p class="rounded-xl bg-primary/5 px-3 py-2 text-sm" role="status">
+          <span class="font-semibold">{pathLabel}</span>
+          <span class="block text-xs text-on-surface-variant">{m.trn_summary_line({ players: previewEntrants.length, matches: summary.matches, rounds: summary.rounds })}</span>
+        </p>
+
         {#if !started}
-          <div class="flex flex-wrap items-center gap-2" role="group" aria-label={m.trn_presets_label()}>
-            <span class="text-xs font-medium text-on-surface-variant">{m.trn_presets_label()}</span>
-            {#each TOURNAMENT_PRESETS as preset (preset.id)}
-              {@const active = activePreset === preset.id}
-              <Button size="sm" variant={active ? 'secondary' : 'ghost'} icon={active ? 'Check' : undefined} aria-pressed={active} onclick={() => applyPreset(preset)}>{PRESET_LABELS[preset.id]()}</Button>
-            {/each}
-          </div>
+          {#each suggestions as suggestion (`${suggestion.kind}-${suggestion.phase}`)}
+            <Callout variant="info">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <p>{suggestionText(suggestion)}</p>
+                <Button size="sm" variant="secondary" onclick={() => applySuggestion(suggestion)}>{suggestion.kind === 'empty' ? m.trn_fix_remove() : m.trn_fix_apply({ count: suggestion.last - phases[suggestion.phase].first + 1 })}</Button>
+              </div>
+            </Callout>
+          {/each}
         {/if}
 
-        <TournamentGraph
-          phases={parsed}
-          {flow}
-          selected={selectedIndex}
-          {overlaps}
-          canBranch={!started && phases.length < TOURNAMENT_MAX_PHASES}
-          onSelect={(index) => selectedKey = phases[index].key}
-          onBranch={addPhase}
-        />
-        {#if !started}
-          <p class="text-xs text-on-surface-variant">{m.trn_phase_add_hint()}</p>
-        {/if}
-        {#if overlaps.length}
-          <Callout variant="warning"><p>{m.trn_studio_overlap({ phases: overlaps.map((i) => phaseName(phases[i], i)).join(', ') })}</p></Callout>
+        {#if mode === 'simple'}
+          {#if !started}
+            <TournamentPresetPicker active={activePreset} players={previewEntrants.length} onPick={applyPreset} />
+          {/if}
+          <TournamentSentences bind:phases {parsed} {flow} {started} />
+        {:else}
+          <TournamentGraph
+            phases={parsed}
+            {flow}
+            selected={selectedIndex}
+            {overlaps}
+            canBranch={!started && phases.length < TOURNAMENT_MAX_PHASES}
+            canRemove={!started && phases.length > 1}
+            onSelect={(index) => selectedKey = phases[index].key}
+            onBranch={addPhase}
+            onRemove={(index) => removePhase(phases[index].key)}
+          />
+          {#if !started}
+            <p class="text-xs text-on-surface-variant">{m.trn_phase_add_hint()}</p>
+          {/if}
+          {#if overlaps.length}
+            <Callout variant="warning"><p>{m.trn_studio_overlap({ phases: overlaps.map((i) => phaseName(phases[i], i)).join(', ') })}</p></Callout>
+          {/if}
+
         {/if}
 
         <div class="rounded-xl border border-outline-variant bg-surface-container-low p-3">
@@ -378,6 +338,7 @@
 
       {#if selected}
         {@const row = selected}
+        {#if mode === 'advanced'}
         <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div class="section-card min-w-0 space-y-3 p-5">
             <h4 class="text-sm font-semibold">{m.trn_studio_kind_heading({ number: selectedIndex + 1 })}</h4>
@@ -466,8 +427,16 @@
             {/if}
           </div>
         </div>
+        {/if}
 
         <div class="section-card min-w-0 space-y-4 p-5">
+          {#if mode === 'simple' && phases.length > 1}
+            <div class="flex flex-wrap gap-2" role="group" aria-label={m.trn_studio_preview_pick()}>
+              {#each phases as other, index (other.key)}
+                <Button size="sm" variant={index === selectedIndex ? 'secondary' : 'ghost'} aria-pressed={index === selectedIndex} onclick={() => selectedKey = other.key}>{phaseName(other, index)}</Button>
+              {/each}
+            </div>
+          {/if}
           <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h4 class="flex items-center gap-2 text-sm font-semibold"><Papicon icon="Eye" size={15} /> {m.trn_studio_preview_heading({ name: phaseName(row, selectedIndex) })}</h4>

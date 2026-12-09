@@ -116,3 +116,23 @@ export function tournamentGraph(phases: TournamentPhase[]): {
   }
   return { entrants, phases: cells, columns, rows };
 }
+
+export type TournamentBranchChoice = TournamentPlaceRange & { id: 'top' | 'next' | 'all' };
+
+/**
+ * Ce que propose le + d'une brique : les premiers de son classement (la moitié,
+ * 8 au plus), la suite après les tranches déjà parties, ou tout le monde. Seulement
+ * les tranches d'au moins deux joueurs, sans doublon.
+ */
+export function tournamentBranchChoices(node: TournamentFlowNode): TournamentBranchChoice[] {
+  const { plays } = node;
+  const next = tournamentNextSlice(node);
+  const candidates: TournamentBranchChoice[] = [
+    ...(plays >= 4 ? [{ id: 'top' as const, first: 1, last: Math.min(Math.floor(plays / 2), NEW_SLICE_MAX) }] : []),
+    ...(node.routes.length ? [{ id: 'next' as const, first: next.first, last: Math.min(next.last, plays) }] : []),
+    { id: 'all', first: 1, last: plays },
+  ];
+  return candidates.filter((choice, i) =>
+    choice.last - choice.first >= 1
+    && !candidates.slice(0, i).some((other) => other.first === choice.first && other.last === choice.last));
+}
