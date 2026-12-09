@@ -9,11 +9,14 @@
     TOURNAMENT_DESCRIPTION_MAX,
     TOURNAMENT_MAX_PHASES,
     TOURNAMENT_PHASE_NAME_MAX,
+    TOURNAMENT_PRESETS,
     TOURNAMENT_TITLE_MAX,
     readTournamentPhases,
+    tournamentPresetOf,
     validateTournamentDetails,
     type TournamentPhase,
     type TournamentPhaseKind,
+    type TournamentPresetId,
   } from '@kotbo/shared';
   import { createTournament, updateTournament, type TournamentSummary } from '../../api/tournamentsModule';
   import { m } from '../../i18n';
@@ -101,14 +104,14 @@
     };
   }
 
-  /** Formats prêts à l'emploi : un clic, puis tout reste réglable. */
-  const PRESETS: Array<{ id: string; label: () => string; phases: Array<Record<string, unknown>> }> = [
-    { id: 'single', label: () => m.trn_preset_single(), phases: [{ kind: 'SINGLE' }] },
-    { id: 'double', label: () => m.trn_preset_double(), phases: [{ kind: 'DOUBLE' }] },
-    { id: 'groups', label: () => m.trn_preset_groups(), phases: [{ kind: 'GROUPS', groupCount: 4, advance: 8 }, { kind: 'SINGLE' }] },
-    { id: 'swiss', label: () => m.trn_preset_swiss(), phases: [{ kind: 'SWISS', advance: 8 }, { kind: 'SINGLE', bestOf: 3 }] },
-    { id: 'points', label: () => m.trn_preset_points(), phases: [{ kind: 'POINTS' }] },
-  ];
+  /** Libellés des formats prêts à l'emploi (`@kotbo/shared`) : un clic, puis tout reste réglable. */
+  const PRESET_LABELS: Record<TournamentPresetId, () => string> = {
+    single: () => m.trn_preset_single(),
+    double: () => m.trn_preset_double(),
+    groups: () => m.trn_preset_groups(),
+    swiss: () => m.trn_preset_swiss(),
+    points: () => m.trn_preset_points(),
+  };
 
   let title = $state('');
   let description = $state('');
@@ -120,6 +123,8 @@
   let lastOpened: string | null | undefined;
 
   const started = $derived(tournament?.status === 'RUNNING' || tournament?.status === 'FINISHED');
+  /** Format prêt à l'emploi que les phases suivent encore ; aucun dès qu'on en change la suite. */
+  const activePreset = $derived(tournamentPresetOf(phases));
   const published = $derived(!!tournament?.messageId);
 
   $effect(() => {
@@ -143,7 +148,7 @@
   const channelOptions = $derived(channels.map((channel) => ({ id: channel.id, name: `#${channel.name}` })));
   const roleOptions = $derived(roles.map((role) => ({ id: role.id, name: `@${role.name}` })));
 
-  function applyPreset(preset: (typeof PRESETS)[number]) {
+  function applyPreset(preset: (typeof TOURNAMENT_PRESETS)[number]) {
     phases = readTournamentPhases(preset.phases).map(toRow);
   }
 
@@ -244,8 +249,9 @@
 
       {#if !started}
         <div class="flex flex-wrap gap-2" role="group" aria-label={m.trn_presets_label()}>
-          {#each PRESETS as preset (preset.id)}
-            <Button size="sm" variant="ghost" onclick={() => applyPreset(preset)}>{preset.label()}</Button>
+          {#each TOURNAMENT_PRESETS as preset (preset.id)}
+            {@const active = activePreset === preset.id}
+            <Button size="sm" variant={active ? 'secondary' : 'ghost'} icon={active ? 'Check' : undefined} aria-pressed={active} onclick={() => applyPreset(preset)}>{PRESET_LABELS[preset.id]()}</Button>
           {/each}
         </div>
       {/if}
@@ -322,7 +328,10 @@
       </ol>
 
       {#if !started}
-        <Button size="sm" icon="Plus" disabled={phases.length >= TOURNAMENT_MAX_PHASES} disabledReason={m.trn_phases_max({ max: TOURNAMENT_MAX_PHASES })} onclick={addPhase}>{m.trn_phase_add()}</Button>
+        <div class="space-y-1.5">
+          <Button size="sm" icon="Plus" disabled={phases.length >= TOURNAMENT_MAX_PHASES} disabledReason={m.trn_phases_max({ max: TOURNAMENT_MAX_PHASES })} onclick={addPhase}>{m.trn_phase_add()}</Button>
+          <p class="text-xs text-on-surface-variant">{m.trn_phase_add_hint()}</p>
+        </div>
       {/if}
     </section>
   </div>

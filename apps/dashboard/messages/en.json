@@ -22702,5 +22702,6 @@
   "trn_public_not_found_desc": "This tournament does not exist or has not been published yet.",
   "trn_public_not_started": "The bracket will show up once the tournament starts. Sign-ups happen on Discord.",
   "trn_public_refresh_hint": "This page refreshes on its own every 30 seconds.",
-  "trn_public_no_entrant": "Nobody has signed up yet."
+  "trn_public_no_entrant": "Nobody has signed up yet.",
+  "trn_phase_add_hint": "Adds a stage after the last one: the players who qualify from the previous phase play it, as in \"Groups then bracket\". Set how many qualify on the previous phase."
 }
