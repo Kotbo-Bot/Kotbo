@@ -5743,6 +5743,7 @@
   "lottery_embed_pool": "Tickets in play",
   "lottery_embed_pool_value": "{count}",
   "lottery_embed_pool_max": "{count} / {max}",
+  "lottery_embed_participants": "Participants",
   "lottery_buy_sold_out": "All the tickets of this lottery are gone.",
   "lottery_request_notice": "{user} asks for {tickets} ticket(s) in the lottery **{title}**: {cost}",
   "lottery_request_button_accept": "Accept",

@@ -1,8 +1,8 @@
 /** Loteries organisées par le staff. */
-import type { LotteryAppearance, LotteryOffer, LotteryOverview, LotteryPrize, LotterySalesStats, LotteryStatus } from '@kotbo/shared';
+import type { LotteryAppearance, LotteryOffer, LotteryOverview, LotteryPrize, LotterySalesStats, LotteryStatus, PublicLottery } from '@kotbo/shared';
 import type { BotRoleAccess } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
-import { dashboardMutation, dashboardRequest } from './client';
+import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 import { m } from '../i18n';
 
 /** Gagnant d'un rang. `name` vide quand le membre a quitté le serveur. */
@@ -54,6 +54,8 @@ export interface Lottery {
    * pas déployé avec : l'annonce garde alors son apparence par défaut.
    */
   appearance?: LotteryAppearance;
+  /** Lien vers l'annonce sur Discord ; `null` tant qu'elle n'est pas publiée. */
+  messageUrl: string | null;
   ticketCount: number;
   participants: number;
   /** Achats d'une loterie annulée que le remboursement n'a pas pu rendre. */
@@ -171,6 +173,71 @@ export async function fetchLotteryOverview(guildId = authStore.selectedGuildId):
   return dashboardRequest<LotteryOverviewData>('/lotteries/overview', { method: 'GET', guildId, errorContext: 'API Error (Lottery Overview):', silent: true });
 }
 
+/** Tickets et achats d'un membre dans une loterie, pour le support. Réservé aux admins. */
+export interface LotteryMemberSheet {
+  tickets: number;
+  purchases: Array<{
+    id: string;
+    tickets: number;
+    offer: LotteryOffer | null;
+    /** PAID : tickets comptés ; PENDING : billet libre en attente ; REJECTED : refusé. */
+    status: 'PAID' | 'PENDING' | 'REJECTED';
+    createdAt: string;
+    refunded: boolean;
+  }>;
+}
+
+export async function fetchLotteryMember(lotteryId: string, userId: string, guildId = authStore.selectedGuildId): Promise<LotteryMemberSheet | null> {
+  return dashboardRequest<LotteryMemberSheet>(`/lotteries/${lotteryId}/members/${userId}`, { method: 'GET', guildId, errorContext: 'API Error (Lottery Member):', silent: true });
+}
+
 export async function fetchLotteryStats(lotteryId: string, guildId = authStore.selectedGuildId): Promise<LotteryStats | null> {
   return dashboardRequest<LotteryStats>(`/lotteries/${lotteryId}/stats`, { method: 'GET', guildId, errorContext: 'API Error (Lottery Stats):', silent: true });
+}
+
+/** Loterie de la page publique : gagnants avec pseudo et avatar, jamais les participants. */
+export interface PublicLotteryEntry extends Omit<PublicLottery, 'winners'> {
+  winners: Array<PublicLottery['winners'][number] & { displayName: string | null; avatarUrl: string | null }>;
+}
+
+/** De quoi nommer offres, lots et rôles sur la page publique. */
+interface PublicLotteryLabels {
+  guildName: string;
+  guildIcon: string | null;
+  currency: string;
+  items: Array<Pick<LotteryItem, 'id' | 'name' | 'emoji'>>;
+  roles: Array<{ id: string; name: string }>;
+}
+
+export interface PublicLotteriesResponse extends PublicLotteryLabels {
+  enabled: boolean;
+  lotteries: PublicLotteryEntry[];
+}
+
+export interface PublicLotteryResponse extends PublicLotteryLabels {
+  enabled: boolean;
+  lottery: PublicLotteryEntry | null;
+}
+
+const NO_LABELS: PublicLotteryLabels = { guildName: 'Kotbo Server', guildIcon: null, currency: '', items: [], roles: [] };
+
+async function publicLotteryGet<T>(path: string, failure: () => string): Promise<T | null> {
+  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${path}`, { method: 'GET', headers: { Accept: 'application/json' } });
+  // Loterie supprimée, en brouillon ou lien bricolé : pas une panne, la page l'annonce.
+  if (response.status === 404 || response.status === 400) return null;
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || failure());
+  }
+  return response.json();
+}
+
+export async function fetchPublicLotteries(guildId: string): Promise<PublicLotteriesResponse> {
+  return (await publicLotteryGet<PublicLotteriesResponse>(`${guildId}/lotteries`, () => m.lot_public_failed()))
+    ?? { enabled: true, ...NO_LABELS, lotteries: [] };
+}
+
+export async function fetchPublicLottery(guildId: string, lotteryId: string): Promise<PublicLotteryResponse> {
+  return (await publicLotteryGet<PublicLotteryResponse>(`${guildId}/lotteries/${encodeURIComponent(lotteryId)}`, () => m.lot_public_failed()))
+    ?? { enabled: true, ...NO_LABELS, lottery: null };
 }

@@ -1,15 +1,15 @@
 /**
  * Pages publiques communautaires d'un serveur : classements (niveaux, prestige),
- * giveaways, tournois, quiz et accès signé aux transcriptions.
+ * giveaways, loteries, tournois, quiz et accès signé aux transcriptions.
  */
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Client } from 'discord.js';
-import { normalizeLevelCurve } from '@kotbo/shared';
+import { normalizeLevelCurve, publicLotteryView, type PublicLottery } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { cache } from '../../../../utils/cache.js';
-import { publicGiveawaysRateLimiter, publicLevelingRateLimiter, publicTournamentsRateLimiter } from '../../../limiters.js';
+import { publicGiveawaysRateLimiter, publicLevelingRateLimiter, publicLotteriesRateLimiter, publicTournamentsRateLimiter } from '../../../limiters.js';
 import { isBrowserPageRequest, SCRAPE_REFUSED } from '../../../shared/scrapeGuard.js';
 import { getTournament } from '../../../../services/features/tournament/tournamentService.js';
 import { getPublicQuizState, recordQuizAnswer } from '../../../../services/features/eventService.js';
@@ -28,6 +28,9 @@ import { SNOWFLAKE, authOf, fail, headersOf, readBody, send, underLimit } from '
 const PUBLIC_GIVEAWAYS_ENDED_LIMIT = 30;
 /** Court : compte à rebours et compteur bougent en permanence, mais une page très vue ne relit pas la base à chaque visiteur. */
 const PUBLIC_GIVEAWAYS_CACHE_TTL_S = 15;
+
+/** Loteries tirées encore listées sur la page publique ; les ouvertes sont toutes envoyées. */
+const PUBLIC_LOTTERIES_DRAWN_LIMIT = 20;
 
 const SLUG = /^[a-zA-Z0-9_-]{1,64}$/;
 const TOO_MANY = { error: 'Trop de requêtes. Veuillez réessayer plus tard.' };
@@ -390,6 +393,126 @@ export function createPublicCommunityRouter(client: Client): Hono {
     } catch (err: unknown) {
       logger.error('PublicAPI', `Error fetching public giveaway ${giveawayId} for guild ${guildId}: ${err instanceof Error ? err.message : String(err)}`);
       return send(c, { error: 'Erreur lors du chargement du giveaway' }, 500);
+    }
+  });
+
+  /**
+   * Loteries publiques et ce qu'il faut pour les lire : noms des objets et des rôles,
+   * monnaie, pseudo et avatar des gagnants. Jamais la liste des participants.
+   */
+  const publicLotteries = async (guildId: string, rows: Parameters<typeof publicLotteryView>[1][]) => {
+    const ids = rows.map((row) => row.id);
+    const [entries, winners, economy] = await Promise.all([
+      prisma.lotteryEntry.groupBy({ by: ['lotteryId'], where: { lotteryId: { in: ids }, tickets: { gt: 0 } }, _count: { _all: true } }),
+      prisma.lotteryWinner.findMany({ where: { lotteryId: { in: ids } }, select: { lotteryId: true, rank: true, userId: true, prize: true } }),
+      prisma.economyConfig.findUnique({ where: { guildId }, select: { currencyName: true, currencyEmoji: true } }),
+    ]);
+    const lotteries = rows
+      .map((row) => publicLotteryView(
+        guildId,
+        row,
+        entries.find((entry) => entry.lotteryId === row.id)?._count._all ?? 0,
+        winners.filter((winner) => winner.lotteryId === row.id),
+      ))
+      .filter((lottery): lottery is PublicLottery => lottery !== null);
+
+    const itemIds = lotteries.flatMap((lottery) => [
+      ...lottery.offers.flatMap((offer) => (offer.kind === 'ITEM' ? [offer.itemId] : [])),
+      ...lottery.prizes.flatMap((prize) => (prize.kind === 'ITEM' ? [prize.itemId] : [])),
+    ]);
+    const items = itemIds.length === 0 ? [] : await prisma.rpgItem
+      .findMany({ where: { id: { in: [...new Set(itemIds)] }, OR: [{ guildId: null }, { guildId }] }, select: { id: true, name: true, emoji: true } })
+      .catch(() => []);
+    const roleIds = new Set(lotteries.flatMap((lottery) => [
+      ...lottery.requiredRoleIds,
+      ...lottery.prizes.flatMap((prize) => (prize.kind === 'ROLE' ? [prize.roleId] : [])),
+    ]));
+    const discordGuild = client.guilds.cache.get(guildId);
+    const roles = [...roleIds].map((id) => ({ id, name: discordGuild?.roles.cache.get(id)?.name ?? id }));
+    const identities = await resolvePublicIdentities(client, guildId, lotteries.flatMap((lottery) => lottery.winners.map((winner) => winner.userId)));
+
+    return {
+      currency: `${economy?.currencyEmoji ?? ''} ${economy?.currencyName ?? 'KotboCoins'}`.trim(),
+      items,
+      roles,
+      lotteries: lotteries.map((lottery) => ({
+        ...lottery,
+        winners: lottery.winners.map((winner) => ({
+          ...winner,
+          displayName: identities.get(winner.userId)?.displayName ?? null,
+          avatarUrl: identities.get(winner.userId)?.avatarUrl ?? null,
+        })),
+      })),
+    };
+  };
+
+  router.get('/api/public/guilds/:guildId/lotteries', async (c) => {
+    const guildId = c.req.param('guildId');
+    if (!SNOWFLAKE.test(guildId)) return send(c, { error: 'ID de guilde invalide' }, 400);
+    if (!underLimit(c, publicLotteriesRateLimiter, 90, 60_000)) return send(c, TOO_MANY, 429);
+
+    const cacheKey = `guild:${guildId}:public-lotteries`;
+    const cachedPayload = await cache.get<unknown>(cacheKey);
+    if (cachedPayload) return cachedGiveawayReply(c, cachedPayload);
+
+    try {
+      const discordGuild = await guildOf(guildId);
+      const guildIdentity = {
+        guildName: discordGuild?.name || 'Kotbo Server',
+        guildIcon: discordGuild?.iconURL({ size: 128 }) || null,
+      };
+      // Module éteint : la page se ferme, comme celle des giveaways.
+      if (!(await isModuleEnabled(guildId, 'lottery'))) {
+        return send(c, { enabled: false, ...guildIdentity, lotteries: [] });
+      }
+
+      const [open, drawn] = await Promise.all([
+        prisma.lottery.findMany({ where: { guildId, status: 'OPEN' }, orderBy: { endsAt: 'asc' } }),
+        prisma.lottery.findMany({ where: { guildId, status: 'DRAWN' }, orderBy: { drawnAt: 'desc' }, take: PUBLIC_LOTTERIES_DRAWN_LIMIT }),
+      ]);
+      const payload = { enabled: true, ...guildIdentity, ...(await publicLotteries(guildId, [...open, ...drawn])) };
+
+      await cache.set(cacheKey, payload, PUBLIC_GIVEAWAYS_CACHE_TTL_S);
+      return cachedGiveawayReply(c, payload);
+    } catch (err: unknown) {
+      logger.error('PublicAPI', `Error fetching public lotteries for guild ${guildId}: ${err instanceof Error ? err.message : String(err)}`);
+      return send(c, { error: 'Erreur lors du chargement des loteries' }, 500);
+    }
+  });
+
+  router.get('/api/public/guilds/:guildId/lotteries/:lotteryId', async (c) => {
+    const guildId = c.req.param('guildId');
+    const lotteryId = c.req.param('lotteryId');
+    if (!SNOWFLAKE.test(guildId)) return send(c, { error: 'ID de guilde invalide' }, 400);
+    if (!SLUG.test(lotteryId)) return send(c, { error: 'ID de loterie invalide' }, 400);
+    if (!underLimit(c, publicLotteriesRateLimiter, 90, 60_000)) return send(c, TOO_MANY, 429);
+
+    const cacheKey = `guild:${guildId}:public-lottery:${lotteryId}`;
+    const cachedPayload = await cache.get<unknown>(cacheKey);
+    if (cachedPayload) return cachedGiveawayReply(c, cachedPayload);
+
+    try {
+      const discordGuild = await guildOf(guildId);
+      const guildIdentity = {
+        guildName: discordGuild?.name || 'Kotbo Server',
+        guildIcon: discordGuild?.iconURL({ size: 128 }) || null,
+      };
+      if (!(await isModuleEnabled(guildId, 'lottery'))) {
+        return send(c, { enabled: false, ...guildIdentity, lottery: null });
+      }
+
+      // Le filtre sur `guildId` empêche de lire, depuis l'adresse d'un serveur, la loterie d'un autre.
+      const row = await prisma.lottery.findFirst({ where: { id: lotteryId, guildId } });
+      const { lotteries, ...labels } = await publicLotteries(guildId, row ? [row] : []);
+      // Brouillon ou annulée : introuvable, comme une loterie qui n'existe pas.
+      if (lotteries.length === 0) return send(c, { error: 'Loterie introuvable sur ce serveur' }, 404);
+
+      const payload = { enabled: true, ...guildIdentity, ...labels, lottery: lotteries[0] };
+      await cache.set(cacheKey, payload, PUBLIC_GIVEAWAYS_CACHE_TTL_S);
+      return cachedGiveawayReply(c, payload);
+    } catch (err: unknown) {
+      logger.error('PublicAPI', `Error fetching public lottery ${lotteryId} for guild ${guildId}: ${err instanceof Error ? err.message : String(err)}`);
+      return send(c, { error: 'Erreur lors du chargement de la loterie' }, 500);
     }
   });
 

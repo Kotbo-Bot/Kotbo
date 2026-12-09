@@ -1,6 +1,7 @@
 <!--
   Statistiques de vente d'une loterie, en lecture seule : quand les tickets se vendent,
-  quelles offres marchent, qui achète le plus et ce que la loterie a rapporté.
+  quelles offres marchent, qui achète le plus et ce que la loterie a rapporté. En bas, la
+  fiche d'un participant pour répondre au support.
 -->
 <script lang="ts">
   import { lotteryWinChance, type LotteryOffer } from '@kotbo/shared';
@@ -14,6 +15,7 @@
   import UserDisplay from '../UserDisplay.svelte';
   import { StatTile } from '../ui';
   import Callout from '../ui/Callout.svelte';
+  import LotteryMemberLookup from './LotteryMemberLookup.svelte';
 
   let {
     open = $bindable(false),
@@ -142,5 +144,12 @@
         </section>
       {/if}
     </div>
+  {/if}
+  {#if lottery && !loading}
+    {#key lottery.id}
+      <div class="mt-6 pt-6 border-t border-outline-variant/30">
+        <LotteryMemberLookup lotteryId={lottery.id} {offerLabel} />
+      </div>
+    {/key}
   {/if}
 </Modal>

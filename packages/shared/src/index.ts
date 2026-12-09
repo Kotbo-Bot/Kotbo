@@ -27,6 +27,7 @@ export * from './drops/policy.js';
 export * from './lottery/policy.js';
 export * from './lottery/wheel.js';
 export * from './lottery/stats.js';
+export * from './lottery/publicView.js';
 export * from './seasonalEvents/policy.js';
 export * from './economy/rewards.js';
 export * from './pagination/timeCursor.js';

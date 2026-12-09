@@ -111,6 +111,7 @@
       /^\/\d{17,19}\/rpg\/?$/.test($router.path) ||
       /^\/\d{17,19}\/clan-rpg\/?$/.test($router.path) ||
       /^\/\d{17,19}\/giveaways(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
+      /^\/\d{17,19}\/lotteries(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
       /^\/\d{17,19}\/tournaments\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
       /^\/\d{17,19}\/quiz\/[A-Za-z0-9_-]+(\/presentation)?\/?$/.test($router.path) ||
       // Un membre sans role de staff n'a pas de tableau de bord autour du
@@ -696,6 +697,16 @@
         path="/:serverId/giveaways/:giveawayId"
         load={() => import("./pages/GiveawaysPublic.svelte")}
         props={(meta) => ({ serverId: meta.params.serverId, giveawayId: meta.params.giveawayId })}
+      />
+      <LazyRoute
+        path="/:serverId/lotteries"
+        load={() => import("./pages/LotteriesPublic.svelte")}
+        props={(meta) => ({ serverId: meta.params.serverId })}
+      />
+      <LazyRoute
+        path="/:serverId/lotteries/:lotteryId"
+        load={() => import("./pages/LotteriesPublic.svelte")}
+        props={(meta) => ({ serverId: meta.params.serverId, lotteryId: meta.params.lotteryId })}
       />
       <LazyRoute
         path="/:serverId/tournaments/:eventId"

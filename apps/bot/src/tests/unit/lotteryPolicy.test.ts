@@ -15,6 +15,7 @@ import {
   drawLotteryReplacement,
   drawLotteryWinners,
   lotteryMemberLimitReached,
+  lotteryMessageUrl,
   lotteryRerollExcluded,
   lotteryPublishBlocker,
   lotteryPurchaseBlocker,
@@ -447,5 +448,16 @@ describe('module Loterie', () => {
 
   test('ses boutons sont rattaches au module', () => {
     expect(getModuleDefinition('lottery')?.interactionPrefixes).toEqual(['lottery:']);
+  });
+});
+
+describe('lotteryMessageUrl', () => {
+  test('lien vers l annonce publiee', () => {
+    expect(lotteryMessageUrl('1', { channelId: '2', messageId: '3' })).toBe('https://discord.com/channels/1/2/3');
+  });
+
+  test('pas de lien sans annonce', () => {
+    expect(lotteryMessageUrl('1', { channelId: '2', messageId: null })).toBeNull();
+    expect(lotteryMessageUrl('1', { channelId: null, messageId: '3' })).toBeNull();
   });
 });

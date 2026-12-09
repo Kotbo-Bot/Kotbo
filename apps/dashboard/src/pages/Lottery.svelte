@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { MediaQuery, SvelteSet } from 'svelte/reactivity';
   import { lotteryPublishBlocker } from '@kotbo/shared';
   import {
     cancelLottery,
@@ -52,6 +52,17 @@
   let statusOpen = $state(false);
   let statsOpen = $state(false);
   let statsLottery = $state<Lottery | null>(null);
+  /** Adresse de la page publique des loteries, partageable telle quelle. */
+  const publicLotteriesUrl = $derived(authStore.selectedGuildId ? `${window.location.origin}/${authStore.selectedGuildId}/lotteries` : '');
+  let copied = $state(false);
+  async function copyPublicLotteriesUrl() {
+    await navigator.clipboard.writeText(publicLotteriesUrl);
+    copied = true;
+    setTimeout(() => { copied = false; }, 2000);
+  }
+
+  /** Loteries de l'historique dépliées à la main ; les autres s'y résument à une ligne. */
+  const expanded = new SvelteSet<string>();
   /** Action en cours, `<id>:<geste>` : un seul bouton tourne à la fois. */
   let busy = $state<string | null>(null);
   const wide = new MediaQuery('min-width: 64rem');
@@ -78,6 +89,8 @@
   const openTickets = $derived(lotteries.filter((lottery) => lottery.status === 'OPEN').reduce((sum, lottery) => sum + lottery.ticketCount, 0));
   const awaitingPrizes = $derived(lotteries.reduce((sum, lottery) => sum + lottery.winners.filter((winner) => !winner.paidAt).length, 0));
   const pendingRequests = $derived(lotteries.reduce((sum, lottery) => sum + lottery.requests.length, 0));
+  const firstWithRequests = $derived(lotteries.find((lottery) => lottery.requests.length > 0));
+  const firstAwaitingPrize = $derived(lotteries.find((lottery) => lottery.winners.some((winner) => !winner.paidAt)));
   const currencyLabel = $derived(data ? `${data.currency.emoji} ${data.currency.name}`.trim() : '');
 
   const tabItems = $derived<TabItem[]>([
@@ -254,6 +267,25 @@
     if (confirmed) await run(lottery, 'cancel', () => cancelLottery(lottery.id));
   }
 
+  /** Une loterie terminée qui demande encore une action reste dépliée dans l'historique. */
+  function needsAttention(lottery: Lottery): boolean {
+    return lottery.winners.some((winner) => !winner.paidAt) || lottery.unrefundedPurchases > 0;
+  }
+
+  function isExpanded(lottery: Lottery): boolean {
+    return expanded.has(lottery.id) || needsAttention(lottery);
+  }
+
+  /** Ouvre l'onglet de la loterie, la déplie et l'amène à l'écran (depuis le panneau d'état). */
+  async function focusLottery(lottery: Lottery | undefined) {
+    if (!lottery) return;
+    statusOpen = false;
+    activeTab = lottery.status === 'OPEN' || lottery.status === 'DRAFT' ? 'current' : 'history';
+    expanded.add(lottery.id);
+    await tick();
+    document.getElementById(`lottery-${lottery.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   async function handleDelete(lottery: Lottery) {
     const confirmed = await confirmDialog.ask({
       title: m.lot_delete_confirm_title({ title: lottery.title }),
@@ -303,11 +335,19 @@
       </div>
       <div class="flex items-center justify-between gap-3">
         <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_requests()}</dt>
-        <dd class="font-semibold {pendingRequests > 0 ? 'text-warning' : ''}">{pendingRequests}</dd>
+        <dd class="font-semibold">
+          {#if pendingRequests > 0}
+            <button type="button" class="text-warning hover:underline" aria-label={m.lot_status_panel_requests_jump({ count: pendingRequests })} onclick={() => focusLottery(firstWithRequests)}>{pendingRequests}</button>
+          {:else}0{/if}
+        </dd>
       </div>
       <div class="flex items-center justify-between gap-3">
         <dt class="text-on-surface-variant shrink-0">{m.lot_status_panel_awaiting()}</dt>
-        <dd class="font-semibold {awaitingPrizes > 0 ? 'text-warning' : ''}">{awaitingPrizes}</dd>
+        <dd class="font-semibold">
+          {#if awaitingPrizes > 0}
+            <button type="button" class="text-warning hover:underline" aria-label={m.lot_status_panel_awaiting_jump({ count: awaitingPrizes })} onclick={() => focusLottery(firstAwaitingPrize)}>{awaitingPrizes}</button>
+          {:else}0{/if}
+        </dd>
       </div>
     </dl>
   {/if}
@@ -396,11 +436,32 @@
   </div>
 {/snippet}
 
+{#snippet historyRow(lottery: Lottery)}
+  {@const first = lottery.winners.find((winner) => winner.rank === 1)}
+  {@const at = lottery.drawnAt ?? lottery.cancelledAt}
+  <button
+    type="button"
+    id="lottery-{lottery.id}"
+    aria-expanded="false"
+    onclick={() => expanded.add(lottery.id)}
+    class="scroll-mt-4 w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 rounded-xl bg-surface-container-low/40 border border-outline-variant/30 text-left hover:bg-surface-container-high/20 transition-colors"
+  >
+    <span class="min-w-0 flex-1 truncate font-semibold text-on-surface">{lottery.title}</span>
+    {@render statusPill(lottery.status)}
+    {#if at}<span class="text-xs text-on-surface-variant">{formatDateTime(at)}</span>{/if}
+    <span class="text-xs text-on-surface-variant flex items-center gap-1"><Papicon icon="Ticket" size={12} /> {formatNumber(lottery.ticketCount)}</span>
+    {#if first}
+      <span class="text-xs text-on-surface flex items-center gap-1"><Papicon icon="Crown" size={12} /> {first.name ?? first.userId}</span>
+    {/if}
+    <Papicon icon="ChevronDown" size={14} />
+  </button>
+{/snippet}
+
 {#snippet lotteryCard(lottery: Lottery)}
   {@const problem = lottery.status === 'DRAFT' ? publishProblem(lottery) : null}
   {@const blocked = lottery.status === 'DRAFT' || lottery.status === 'OPEN' ? blockedRoles(lottery) : []}
   {@const failed = lottery.status === 'DRAWN' ? failedPrizes(lottery) : []}
-  <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+  <section id="lottery-{lottery.id}" class="scroll-mt-4 bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
@@ -431,6 +492,9 @@
         {#if lottery.description}<p class="text-sm text-on-surface-variant mt-2 whitespace-pre-line">{lottery.description}</p>{/if}
       </div>
       <div class="flex flex-wrap gap-2">
+        {#if lottery.messageUrl}
+          <Button size="sm" variant="ghost" icon="ExternalLink" href={lottery.messageUrl} target="_blank">{m.lot_btn_view_discord()}</Button>
+        {/if}
         {#if lottery.status !== 'DRAFT' && canManage}
           <Button size="sm" variant="ghost" icon="BarChart3" onclick={() => openStats(lottery)}>{m.lot_btn_stats()}</Button>
         {/if}
@@ -558,10 +622,31 @@
       {:else if history.length === 0}
         <EmptyState icon="clock" title={m.lot_history_empty_title()} description={m.lot_history_empty_desc()} reason="accumulating" />
       {:else}
-        <div class="space-y-6">
+        <div class="space-y-3">
           {#each history as lottery (lottery.id)}
-            {@render lotteryCard(lottery)}
+            {#if isExpanded(lottery)}
+              {#if !needsAttention(lottery)}
+                <div class="flex justify-end">
+                  <Button size="sm" variant="ghost" icon="ChevronUp" onclick={() => expanded.delete(lottery.id)}>{m.lot_history_collapse()}</Button>
+                </div>
+              {/if}
+              {@render lotteryCard(lottery)}
+            {:else}
+              {@render historyRow(lottery)}
+            {/if}
           {/each}
+        </div>
+      {/if}
+
+      <!-- Page publique : vitrine sans compte, une ligne sous la liste comme pour les giveaways. -->
+      {#if publicLotteriesUrl}
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-outline-variant/20 pt-4 text-sm text-on-surface-variant">
+          <Papicon icon="Globe" size={14} class="shrink-0" />
+          <span>{m.lot_public_line()}</span>
+          <span class="flex items-center gap-1">
+            <Button href={publicLotteriesUrl} target="_blank" variant="ghost" size="sm" iconRight="ExternalLink">{m.lot_public_view()}</Button>
+            <Button variant="ghost" size="sm" icon={copied ? 'Check' : 'Copy'} onclick={copyPublicLotteriesUrl}>{copied ? m.lot_public_copied() : m.lot_public_copy()}</Button>
+          </span>
         </div>
       {/if}
     </div>

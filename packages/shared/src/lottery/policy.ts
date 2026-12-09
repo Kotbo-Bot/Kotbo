@@ -463,3 +463,10 @@ export function lotteryWinChance(held: number, total: number): number {
   if (total <= 0) return 0;
   return Math.round((held / total) * 1000) / 10;
 }
+
+/** Lien vers l'annonce de la loterie sur Discord ; `null` tant qu'elle n'est pas publiée. */
+export function lotteryMessageUrl(guildId: string, lottery: { channelId: string | null; messageId: string | null }): string | null {
+  return lottery.channelId && lottery.messageId
+    ? `https://discord.com/channels/${guildId}/${lottery.channelId}/${lottery.messageId}`
+    : null;
+}
