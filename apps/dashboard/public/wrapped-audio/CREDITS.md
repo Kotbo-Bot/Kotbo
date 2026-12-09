@@ -22,12 +22,8 @@ Morceaux sous licence libre, utilisés en extraits de 60 s. Ne pas retirer cette
 | Sweet Sun | Loyalty Freak Music | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr) | https://archive.org/details/LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839 |
 | Funkula | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
 | Sambarama | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
-| Del Carnaval | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
-| El Cha Cha Man | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
-| Limbodrome | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
 | Exotica | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
 | La Course | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
-| Apprenons le cha cha cha | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
 | En Croisière | Juanitos | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/deed.fr) | https://archive.org/details/Exotica-5081 |
 | Show Your Moves | Kevin MacLeod | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr) | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100751 |
 | Happy Bee - Surf | Kevin MacLeod | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr) | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300015 |
@@ -38,3 +34,8 @@ Morceaux sous licence libre, utilisés en extraits de 60 s. Ne pas retirer cette
 | Realizer | Kevin MacLeod | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr) | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900024 |
 | Bit Shift | Kevin MacLeod | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr) | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600045 |
 | Nonstop | Kevin MacLeod | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr) | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600042 |
+
+| Fade | Qube | Uppbeat, code de licence 4O6QWE67QGPDGHUN | https://uppbeat.io/c/qube |
+| Love Got You | Pecan Pie | Uppbeat, code de licence LFBFLMGG1PCBNKAN | https://uppbeat.io/c/pecan-pie |
+| Neon Tears | Hartzmann | Uppbeat, code de licence 45UARE6EDTE85DS1 | https://uppbeat.io/c/hartzmann |
+| Dreamflux | Trinity | Uppbeat, code de licence OUAYX4N8YTPVML0B | https://uppbeat.io/c/trinity |

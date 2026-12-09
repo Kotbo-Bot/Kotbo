@@ -33,6 +33,10 @@ const km = (title: string, isrc: string, mood: StoryMood): WrappedTrack => ({
 const lf = (title: string, album: string, ia: string, mood: StoryMood): WrappedTrack => ({
   title, artist: 'Loyalty Freak Music', album, license: CC0[0], licenseUrl: CC0[1], sourceUrl: IA + ia, mood,
 });
+const up = (title: string, artist: string, slug: string, code: string, mood: StoryMood): WrappedTrack => ({
+  title, artist, album: 'Uppbeat', license: `Uppbeat (licence ${code})`, licenseUrl: 'https://uppbeat.io/terms-of-use',
+  sourceUrl: `https://uppbeat.io/track/${slug}`, mood,
+});
 const jn = (title: string, mood: StoryMood): WrappedTrack => ({
   title, artist: 'Juanitos', album: 'Exotica', license: CC2[0], licenseUrl: CC2[1], sourceUrl: `${IA}Exotica-5081`, mood,
 });
@@ -60,12 +64,12 @@ export const TRACKS: Record<string, WrappedTrack> = {
   'sweet-sun': lf('Sweet Sun', 'POSITIVE ATTITUDE !', POSITIVE, 'relais'),
   funkula: jn('Funkula', 'douce'),
   sambarama: jn('Sambarama', 'fete'),
-  'del-carnaval': jn('Del Carnaval', 'fete'),
-  'cha-cha-man': jn('El Cha Cha Man', 'fete'),
-  limbodrome: jn('Limbodrome', 'fete'),
+  fade: up('Fade', 'Qube', 'qube/fade', '4O6QWE67QGPDGHUN', 'fete'),
+  'neon-tears': up('Neon Tears', 'Hartzmann', 'hartzmann/neon-tears', '45UARE6EDTE85DS1', 'fete'),
+  dreamflux: up('Dreamflux', 'Trinity', 'trinity/dreamflux', 'OUAYX4N8YTPVML0B', 'relais'),
   exotica: jn('Exotica', 'douce'),
   'la-course': jn('La Course', 'fete'),
-  apprenons: jn('Apprenons le cha cha cha', 'relais'),
+  'love-got-you': up('Love Got You', 'Pecan Pie', 'pecan-pie/love-got-you', 'LFBFLMGG1PCBNKAN', 'relais'),
   'en-croisiere': jn('En Croisière', 'relais'),
   'show-your-moves': km('Show Your Moves', 'USUAN1100751', 'intro'),
   'happy-bee-surf': km('Happy Bee - Surf', 'USUAN1300015', 'chill'),
@@ -85,13 +89,13 @@ type Pool = Partial<Record<StoryMood, string[]>>;
 export const PLAYLISTS: Record<StoryRoute, Pool> = {
   member: {
     intro: ['show-your-moves'], chill: ['happy-bee-surf'], douce: ['funkorama', 'getting-it-done'],
-    epique: ['sunglasses', 'motivator'], fete: ['sambarama'], relais: ['apprenons', 'sweat-time'],
+    epique: ['sunglasses', 'motivator'], fete: ['sambarama'], relais: ['love-got-you', 'sweat-time'],
   },
   server: {
     intro: ['bit-shift'], chill: ['after-party', 'voxel-revolution'], epique: ['walking-shoes', 'pamgaea'],
-    douce: ['funkula', 'go-to-the-picnic'], fete: ['del-carnaval'], relais: ['en-croisiere', 'nonstop'],
+    douce: ['funkula', 'go-to-the-picnic'], fete: ['fade'], relais: ['en-croisiere', 'nonstop'],
   },
-  global: { intro: ['montauk-point'], epique: ['rollin-at-5'], fete: ['cha-cha-man'], relais: ['so-alive', 'limbodrome'] },
+  global: { intro: ['montauk-point'], epique: ['rollin-at-5'], fete: ['neon-tears'], relais: ['so-alive', 'dreamflux'] },
   staff: {
     chill: ['disco-con-tutti', 'feels-good'], epique: ['summer-pride', 'realizer'], douce: ['exotica'],
     fete: ['la-course'], relais: ['dance-robot'],
