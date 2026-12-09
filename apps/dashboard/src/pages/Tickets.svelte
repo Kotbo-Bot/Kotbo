@@ -175,11 +175,15 @@
   });
 
   /** Sur téléphone, balayer change de section — sauf si une feuille (conversation, infos) est ouverte. */
+  let settingsSheetOpen = $state(false);
+  /** Côté du balayage en cours : la page voisine est alors rendue pour de vrai à côté de la courante. */
+  let peekSide = $state<1 | -1 | null>(null);
+  const peekTab = $derived(peekSide === null ? null : tabForSection(sectionOf(activeTab) + peekSide));
   const tabSwipe = $derived({
     index: sectionOf(activeTab),
-    count: $isPhone && !(activeTab === 'tickets' && pane !== 'list') ? TICKET_SECTIONS.length : 1,
+    count: $isPhone && !(activeTab === 'tickets' && pane !== 'list') && !settingsSheetOpen ? TICKET_SECTIONS.length : 1,
     onselect: (i: number) => void changeTab(tabForSection(i)),
-    label: (i: number) => TICKET_SECTIONS[i].label(),
+    peek: (side: 1 | -1 | null) => (peekSide = side),
   });
 
   async function changeTab(tab: typeof activeTab) {
@@ -714,7 +718,7 @@
 >
   {#snippet children({ pageMenu, menuLabel }: { pageMenu: MenuItem[]; menuLabel: string })}
   <!-- Pas d'en-tête de page : le menu du module (désactiver…) rejoint la barre des onglets. -->
-  <div class="mb-6 flex items-center gap-2" class:hidden={immersive}>
+  <div class="mb-6 flex gap-2" class:items-center={!$isPhone} class:items-start={$isPhone} class:hidden={immersive}>
     {#if $isPhone}
       <div class="min-w-0 flex-1">
         <TicketSections active={activeTab} onchange={(tab) => changeTab(tab)} />
@@ -729,10 +733,14 @@
       />
     {/if}
     {#if pageMenu.length > 0}
-      <Menu items={pageMenu} label={menuLabel} />
+      <!-- Sur téléphone, les trois points restent à hauteur de la rangée des sections, pas centrés sur les deux. -->
+      <div class={$isPhone ? 'flex h-12 items-center' : ''}>
+        <Menu items={pageMenu} label={menuLabel} />
+      </div>
     {/if}
   </div>
 
+  <div class="tk-tabclip">
   <div class="tk-tabpage" use:swipeable={tabSwipe}>
   {#if activeTab === 'tickets'}
     {#if error}
@@ -956,7 +964,7 @@
   {:else if activeTab === 'performance'}
     <TicketPerformance />
   {:else if activeTab === 'config'}
-    <TicketSettings {refreshToken} onsaved={() => loadTicketsAndConfig()} />
+    <TicketSettings {refreshToken} bind:sheetOpen={settingsSheetOpen} onsaved={() => loadTicketsAndConfig()} />
   {:else if activeTab === 'transcripts'}
     <TicketTranscripts {refreshToken} />
   {:else if activeTab === 'satisfaction'}
@@ -966,6 +974,27 @@
   {:else if activeTab === 'blacklist'}
     <TicketBlacklist {refreshToken} />
   {/if}
+  {#if peekTab}
+    <div class="tk-peek" style:left="{(peekSide ?? 1) * 100}%" aria-hidden="true" inert>
+      {#if peekTab === 'performance'}
+        <TicketPerformance />
+      {:else if peekTab === 'config'}
+        <TicketSettings {refreshToken} />
+      {:else if peekTab === 'transcripts'}
+        <TicketTranscripts {refreshToken} />
+      {:else if peekTab === 'satisfaction'}
+        <TicketSatisfactionTab {refreshToken} />
+      {:else if peekTab === 'macros'}
+        <TicketMacros {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
+      {:else if peekTab === 'blacklist'}
+        <TicketBlacklist {refreshToken} />
+      {:else}
+        <!-- La boîte de réception ne se rend qu'une fois (références de colonnes) : un titre en attendant. -->
+        <p class="py-8 text-center text-body-sm font-semibold text-on-surface-variant">{TICKET_SECTIONS[0].label()}</p>
+      {/if}
+    </div>
+  {/if}
+  </div>
   </div>
   {/snippet}
 </ModulePage>
@@ -1308,8 +1337,19 @@
     from { opacity: 0; transform: translateY(6px); }
   }
   /* Balayer entre onglets : la voisine arrive collée à côté, sans faire défiler la page de côté. */
-  .tk-tabpage {
+  /* Le rognage se fait sur l'enveloppe : sur la page elle-même, il couperait la voisine qui arrive à côté. */
+  .tk-tabclip {
     overflow-x: clip;
+  }
+  .tk-tabpage {
+    position: relative;
+  }
+  .tk-peek {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    max-height: 100%;
+    overflow: hidden;
   }
   .tk-tabpage :global(.swipe-ghost) {
     position: absolute;

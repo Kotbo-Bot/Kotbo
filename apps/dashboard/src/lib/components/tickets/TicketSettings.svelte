@@ -42,14 +42,17 @@
   import SettingsStatusBar, { type Essential } from './settings/SettingsStatusBar.svelte';
   import TicketTypeEditor, { type TicketTypeDraft, type TypeEditorDefaults } from './settings/TicketTypeEditor.svelte';
 
-  const {
+  let {
     refreshToken = 0,
     onsaved,
+    sheetOpen = $bindable(false),
   }: {
     /** Incrémenté par la page (bouton Actualiser) pour relire la configuration. */
     refreshToken?: number;
     /** Appelé après un enregistrement : la liste de la page en dépend. */
     onsaved?: () => void;
+    /** Sur téléphone : une section est ouverte en feuille (le balayage de la page doit alors se taire). */
+    sheetOpen?: boolean;
   } = $props();
 
   // Configuration Bindings
@@ -139,6 +142,9 @@
   let activeSection = $state<SectionId>('channels');
   /** Écrans étroits : la liste des sections, puis la section choisie. */
   let mobileView = $state<'nav' | 'detail'>('nav');
+  $effect(() => {
+    sheetOpen = $isMobile && mobileView === 'detail';
+  });
   let navEl = $state<HTMLElement | null>(null);
   let showImportModal = $state(false);
 
