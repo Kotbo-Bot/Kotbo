@@ -129,10 +129,17 @@
 
   // Une colonne : la conversation et les infos sont des feuilles posées sur la liste, qu'on retire au doigt.
   let shellWidth = $state(0);
+  let shellEl = $state<HTMLElement | null>(null);
   let listEl = $state<HTMLElement | null>(null);
   let convEl = $state<HTMLElement | null>(null);
   /** Même seuil que la mise en page à une colonne (39,999 rem). */
   const narrow = $derived(shellWidth > 0 && shellWidth < 640);
+  /** Dans une conversation sur téléphone, les onglets s'effacent : l'écran est à elle, comme dans une messagerie. */
+  const immersive = $derived(activeTab === 'tickets' && narrow && pane !== 'list');
+  // Entrer dans une conversation ramène l'écran en haut de la boîte : elle remplit alors exactement l'espace entre les barres.
+  $effect(() => {
+    if (immersive) shellEl?.scrollIntoView({ block: 'start' });
+  });
   const backFromConv = $derived({ enabled: narrow && pane === 'conv', onback: () => (pane = 'list'), under: () => listEl });
   const backFromInfo = $derived({ enabled: narrow && pane === 'info', onback: () => (pane = 'conv'), under: () => convEl });
 
@@ -705,7 +712,7 @@
 >
   {#snippet children({ pageMenu, menuLabel }: { pageMenu: MenuItem[]; menuLabel: string })}
   <!-- Pas d'en-tête de page : le menu du module (désactiver…) rejoint la barre des onglets. -->
-  <div class="mb-6 flex items-center gap-2">
+  <div class="mb-6 flex items-center gap-2" class:hidden={immersive}>
     <Tabs
       label={m.e1_tickets_page_title()}
       class="min-w-0 flex-1"
@@ -727,7 +734,7 @@
          quand il y a la place, deux quand le panneau de droite devient le bouton « Infos »,
          une seule (liste → conversation → infos) sur téléphone. Les colonnes ont une largeur
          fixe : changer de ticket ne déplace rien. -->
-    <div class="tk-shell" data-pane={pane} bind:clientWidth={shellWidth}>
+    <div class="tk-shell" data-pane={pane} data-immersive={immersive} bind:clientWidth={shellWidth} bind:this={shellEl}>
       <div class="tk-grid">
 
         <!-- Colonne de gauche : la boîte de réception -->
@@ -1150,6 +1157,8 @@
   /* ── Mise en page : suit la largeur de la zone, pas celle de la fenêtre ── */
   .tk-shell {
     container-type: inline-size;
+    /* La barre du haut ne doit pas masquer le début de la boîte quand on y revient. */
+    scroll-margin-top: calc(3.25rem + env(safe-area-inset-top, 0px));
   }
   .tk-grid {
     display: grid;
@@ -1189,6 +1198,13 @@
     }
     .tk-shell .tk-pane {
       display: flex;
+      /* Opaque : les feuilles se recouvrent, la liste ne doit pas transparaître dessous. */
+      background: var(--surface-container-low);
+    }
+    .tk-shell[data-immersive='true'] .tk-grid {
+      /* Sans la barre d'onglets : sa hauteur et sa marge reviennent à la conversation. */
+      height: calc(100dvh - calc(3.25rem + env(safe-area-inset-top, 0px)) - var(--mobile-tabbar-clearance, 3.8125rem));
+      min-height: 0;
     }
     .tk-shell .tk-list {
       transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), filter 300ms cubic-bezier(0.32, 0.72, 0, 1);
