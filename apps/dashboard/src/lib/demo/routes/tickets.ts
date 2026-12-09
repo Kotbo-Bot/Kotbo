@@ -26,6 +26,7 @@ function ticketsSeed() {
       claimedBy: null,
       claimedByAvatar: null,
       subject: 'Signalement de spam en MP',
+      description: "Un compte se faisant passer pour un bot Discord m'a envoyé un MP proposant du nitro gratuit avec un lien. Je n'ai pas cliqué, mais d'autres membres ont peut-être reçu le même message.",
       createdAt: ago(45),
       closedAt: null,
       type: 'report',
@@ -57,6 +58,7 @@ function ticketsSeed() {
       claimedBy: 'Lena',
       claimedByAvatar: null,
       subject: 'Question sur les rôles de niveau',
+      description: "Je suis niveau 12 depuis une semaine mais je n'ai toujours pas reçu le rôle « Habitué ». Est-ce qu'il y a une condition en plus du niveau ?",
       createdAt: ago(6 * HOUR),
       closedAt: null,
       type: 'question',
@@ -108,6 +110,7 @@ function ticketsSeed() {
       claimedBy: 'Zenox',
       claimedByAvatar: null,
       subject: 'Problème de rôle après validation du règlement',
+      description: "J'ai accepté le règlement hier mais je n'ai toujours pas accès aux salons de la communauté.",
       createdAt: ago(2 * DAY),
       closedAt: ago(2 * DAY - 20),
       type: 'support',
@@ -331,8 +334,9 @@ export function registerTicketsRoutes(): void {
     const list = demoDb.get('tickets-list', ticketsSeed);
     const ticket = list.find((t) => t.id === params.ticketId);
     if (!ticket) return new Response(JSON.stringify({ error: 'Ticket introuvable' }), { status: 404 });
+    const typeLabels: Record<string, string> = { support: 'Support & Questions', report: 'Signalement', question: 'Question' };
     return {
-      ticket,
+      ticket: { ...ticket, reason: ticket.subject, username: ticket.userName, mode: 'CHANNEL', ticketTypeLabel: typeLabels[ticket.type] ?? null },
       channelName: ticket.channelName,
       ...demoConversation(ticket.messages || []),
     };
@@ -479,6 +483,75 @@ export function registerTicketsRoutes(): void {
         recentComments: [],
       })),
     };
+  });
+
+  // GET /api/dashboard/guilds/:id/tickets/agents : les membres du staff à qui attribuer un ticket.
+  route('GET', '/api/dashboard/guilds/:id/tickets/agents', () => ({
+    agents: [ME, MEMBERS[1], MEMBERS[2]].filter(Boolean).map((person, i) => ({
+      id: person.id,
+      name: person.displayName,
+      avatar: '',
+      openTickets: 2 - (i % 2),
+    })),
+  }));
+
+  // GET /api/dashboard/guilds/:id/satisfaction/trend?days=
+  route('GET', '/api/dashboard/guilds/:id/satisfaction/trend', ({ query }) => {
+    const days = Math.min(90, Math.max(7, Number(query.get('days')) || 30));
+    const series = (offset: number) =>
+      Array.from({ length: days }, (_, i) => {
+        const count = (i * 7 + offset * 3) % 5;
+        return {
+          date: new Date(Date.now() - (days - i + offset * days) * 86_400_000).toISOString().slice(0, 10),
+          count,
+          average: count ? 3.6 + ((i + offset) % 5) * 0.3 : null,
+          comments: count > 1 ? 1 : 0,
+        };
+      });
+    const sum = (list: ReturnType<typeof series>) => {
+      const rated = list.filter((d) => d.average !== null);
+      return {
+        count: list.reduce((n, d) => n + d.count, 0),
+        average: rated.length ? Math.round((rated.reduce((n, d) => n + (d.average ?? 0), 0) / rated.length) * 10) / 10 : null,
+        comments: list.reduce((n, d) => n + d.comments, 0),
+      };
+    };
+    const current = series(0);
+    const previous = series(1);
+    return { current, previous, summary: { current: sum(current), previous: sum(previous) } };
+  });
+
+  // GET /api/dashboard/guilds/:id/satisfaction/reviews
+  route('GET', '/api/dashboard/guilds/:id/satisfaction/reviews', ({ query }) => {
+    const staff = [MEMBERS[1], MEMBERS[2], ME].filter(Boolean);
+    const comments = ['Réponse rapide, merci !', null, 'Très clair, problème réglé.', null, 'Un peu long mais efficace.', 'Parfait, rien à redire.', null, 'Pas vraiment résolu, je reviendrai.'];
+    const all = Array.from({ length: 24 }, (_, i) => {
+      const user = MEMBERS[(i + 3) % MEMBERS.length];
+      const by = staff[i % staff.length];
+      return {
+        rating: [5, 5, 4, 5, 3, 4, 2, 5][i % 8],
+        staffId: by.id,
+        userId: user.id,
+        comment: comments[i % comments.length],
+        createdAt: ago((i + 1) * 380),
+        ticketId: `ticket-${140 - i}`,
+        user,
+        staff: by,
+      };
+    });
+    const q = (query.get('q') ?? '').toLowerCase();
+    const rating = Number(query.get('rating')) || null;
+    const staffId = query.get('staffId');
+    const list = all.filter(
+      (r) =>
+        (!rating || r.rating === rating) &&
+        (!staffId || r.staffId === staffId) &&
+        (query.get('commentsOnly') !== 'true' || r.comment) &&
+        (!q || (r.comment ?? '').toLowerCase().includes(q)),
+    );
+    const limit = Number(query.get('limit')) || 20;
+    const offset = Number(query.get('offset')) || 0;
+    return { reviews: list.slice(offset, offset + limit), total: list.length, hasMore: offset + limit < list.length };
   });
 
   // GET /api/dashboard/guilds/:id/satisfaction/staff/:staffId/reviews
