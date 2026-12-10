@@ -107,7 +107,8 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   tutoring: 'tutoring',
   'mentor-reports': 'tutoring',
   'testing-periods': 'tutoring',
-  satisfaction: 'tickets',
+  // `ticket_reviews` : droit de voir le salon des avis, sans la section Tickets.
+  satisfaction: ['tickets', 'ticket_reviews'],
 };
 
 /**

@@ -1,16 +1,40 @@
 import { Hono } from 'hono';
 import type { Client } from 'discord.js';
 import { logger } from '../../../utils/logger.js';
-import { getSatisfactionDashboardData, getSatisfactionReviews, getSatisfactionTrend, getStaffSatisfactionReviews, type SatisfactionReviewSort } from '../../../services/features/ticketSatisfactionService.js';
+import { getSatisfactionDashboardData, getSatisfactionLogConfig, getSatisfactionReviews, getSatisfactionTrend, getStaffSatisfactionReviews, type SatisfactionReviewSort } from '../../../services/features/ticketSatisfactionService.js';
 import { fail, guildRoute, send } from '../../hono/dashboard/kit.js';
+import { getCachedFeatureAccess } from './featureGate.js';
+
+// Retire l'auteur (`user` + `userId`) de chaque avis dans une réponse.
+function stripAuthors(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripAuthors);
+  if (!value || typeof value !== 'object') return value;
+  const obj = value as Record<string, unknown>;
+  const hide = 'user' in obj && 'userId' in obj;
+  return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, hide && (k === 'user' || k === 'userId') ? null : stripAuthors(v)]));
+}
 
 export function createSatisfactionRouter(client: Client) {
   const router = new Hono();
   const base = '/api/dashboard/guilds/:guildId/satisfaction';
 
+  // Lecteur du salon des avis sans la section Tickets : il voit ce que le salon
+  // montre, donc pas l'auteur quand « Masquer l'auteur » est coché.
+  const sendReviews = async (c: any, data: unknown) => {
+    const guildId = c.req.param('guildId');
+    const access = c.var.effectiveAccess;
+    if (!access.canManageSettings) {
+      const features = await getCachedFeatureAccess(client, guildId, access, c.var.dashboardUser.userId);
+      if (features.tickets?.canView === false && (await getSatisfactionLogConfig(guildId)).anonymous) {
+        return send(c, stripAuthors(data));
+      }
+    }
+    return send(c, data);
+  };
+
   router.get(base, ...guildRoute(client), async (c) => {
     try {
-      return send(c, await getSatisfactionDashboardData(c.req.param('guildId'), client));
+      return await sendReviews(c, await getSatisfactionDashboardData(c.req.param('guildId'), client));
     } catch (err) {
       logger.error('SatisfactionAPI', 'Error fetching satisfaction data:', err);
       return fail(c, err, 'Erreur lors de la récupération des données', 'SatisfactionAPI');
@@ -31,7 +55,7 @@ export function createSatisfactionRouter(client: Client) {
         },
         client,
       );
-      return send(c, data);
+      return await sendReviews(c, data);
     } catch (err) {
       logger.error('SatisfactionAPI', 'Error fetching staff reviews:', err);
       return fail(c, err, 'Erreur lors de la récupération des avis', 'SatisfactionAPI');
@@ -66,7 +90,7 @@ export function createSatisfactionRouter(client: Client) {
         },
         client,
       );
-      return send(c, data);
+      return await sendReviews(c, data);
     } catch (err) {
       logger.error('SatisfactionAPI', 'Error fetching satisfaction reviews:', err);
       return fail(c, err, 'Erreur lors de la récupération des avis', 'SatisfactionAPI');
