@@ -41,6 +41,9 @@ model Tournament {
   cancelledAt DateTime?
   /// Administrateur qui l'a créé, pour le journal.
   createdBy   String?
+  /// Place (TournamentEntrant.id) du dernier champion annoncé aux automatisations : une
+  /// correction qui rouvre puis referme le tournoi avec le même champion ne l'annonce pas.
+  announcedChampionId String?
 
   guild    Guild               @relation(fields: [guildId], references: [id], onDelete: Cascade)
   entrants TournamentEntrant[]
@@ -105,3 +108,4 @@ model TournamentResult {
   @@unique([tournamentId, phase, stage, round, position])
   @@map("tournament_results")
 }
+

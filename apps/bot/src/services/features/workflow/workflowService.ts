@@ -717,6 +717,38 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnTournamentStarted':
+      return {
+        tournament: String(payload.title ?? ''),
+        participants: Number(payload.participantCount ?? 0),
+        link: String(payload.url ?? ''),
+      };
+
+    // Vainqueur ou champion inscrit sous un nom libre : personne à nommer, rien ne part.
+    case 'OnTournamentMatchPlayed': {
+      const member = await memberOf(payload.winnerUserId);
+      if (!member) return null;
+      return {
+        member,
+        tournament: String(payload.title ?? ''),
+        match: Number(payload.matchNumber ?? 0),
+        opponents: Array.isArray(payload.opponentNames) ? payload.opponentNames.map(String).join(', ') : '',
+        score: String(payload.score ?? ''),
+        link: String(payload.url ?? ''),
+      };
+    }
+
+    case 'OnTournamentFinished': {
+      const member = await memberOf(payload.championUserId);
+      if (!member) return null;
+      return {
+        member,
+        tournament: String(payload.title ?? ''),
+        participants: Number(payload.participantCount ?? 0),
+        link: String(payload.url ?? ''),
+      };
+    }
+
     case 'OnMemberBirthday': {
       const member = await memberOf(payload.userId);
       return member ? { member } : null;

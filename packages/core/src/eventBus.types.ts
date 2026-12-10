@@ -587,6 +587,50 @@ export interface SeasonEndedEvent {
   timestamp: number;
 }
 
+/** Un tournoi du module Tournois est lancé : têtes de série figées, inscriptions closes. */
+export interface TournamentStartedEvent {
+  guildId: string;
+  tournamentId: string;
+  title: string;
+  participantCount: number;
+  /** Page publique du tableau. */
+  url: string;
+  timestamp: number;
+}
+
+/**
+ * Premier résultat saisi pour un match d'un tournoi (une correction ne le republie pas).
+ * Le vainqueur est le gagnant du duel ou la 1re place de la manche à points.
+ */
+export interface TournamentMatchPlayedEvent {
+  guildId: string;
+  tournamentId: string;
+  title: string;
+  matchNumber: number;
+  /** null pour un nom libre (équipe, invité). */
+  winnerUserId: string | null;
+  winnerName: string;
+  /** Les autres joueurs du match, dans son ordre. */
+  opponentNames: string[];
+  /** « 2-1 » pour un duel, vide pour une manche à points. */
+  score: string;
+  url: string;
+  timestamp: number;
+}
+
+/** Un tournoi se termine avec un nouveau champion (une correction qui garde le même ne le republie pas). */
+export interface TournamentFinishedEvent {
+  guildId: string;
+  tournamentId: string;
+  title: string;
+  /** null pour un nom libre (équipe, invité). */
+  championUserId: string | null;
+  championName: string;
+  participantCount: number;
+  url: string;
+  timestamp: number;
+}
+
 /** Un membre vient d'être payé pour une quête personnelle. */
 export interface QuestCompletedEvent {
   guildId: string;
@@ -657,6 +701,9 @@ export interface KotboEventMap {
   'season:started': SeasonStartedEvent;
   'season:ended': SeasonEndedEvent;
   'quest:completed': QuestCompletedEvent;
+  'tournament:started': TournamentStartedEvent;
+  'tournament:match-played': TournamentMatchPlayedEvent;
+  'tournament:finished': TournamentFinishedEvent;
 }
 
 export type KotboEventName = keyof KotboEventMap;

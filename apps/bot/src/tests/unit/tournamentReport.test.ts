@@ -6,6 +6,7 @@ import {
   encodeTournamentMatchRef,
   encodeTournamentOrder,
   heatPlacesFromOrder,
+  tournamentResultOutcome,
 } from '@kotbo/shared';
 
 describe('référence de match dans un identifiant Discord', () => {
@@ -50,3 +51,13 @@ describe('ordre d arrivée d une manche à points', () => {
   });
 });
 
+describe('issue d un résultat, pour les déclencheurs', () => {
+  test('duel : le vainqueur est celui qui a le plus de manches, score lu dans l ordre du match', () => {
+    expect(tournamentResultOutcome('duel', [1, 2])).toEqual({ winner: 1, score: '1-2' });
+    expect(tournamentResultOutcome('duel', [1, 0])).toEqual({ winner: 0, score: '1-0' });
+  });
+
+  test('manche à points : le vainqueur est la première place, sans score', () => {
+    expect(tournamentResultOutcome('heat', [3, 1, 2])).toEqual({ winner: 1, score: '' });
+  });
+});

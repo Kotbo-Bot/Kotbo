@@ -319,6 +319,19 @@ describe('déclencheurs d\'invitation, d\'édition, de vocal, de fil, de surnom 
     expect(contextTokens('OnMemberBirthday').map((token) => token.path)).toEqual(expect.arrayContaining(['member.displayName']));
   });
 
+  test('les tournois exposent leurs valeurs et dépendent du module Tournois', () => {
+    const tokens = (type: string) => contextTokens(type).map((token) => token.path);
+    expect(getNodeDef('OnTournamentStarted')?.event).toBe('tournament:started');
+    expect(getNodeDef('OnTournamentMatchPlayed')?.event).toBe('tournament:match-played');
+    expect(getNodeDef('OnTournamentFinished')?.event).toBe('tournament:finished');
+    for (const type of ['OnTournamentStarted', 'OnTournamentMatchPlayed', 'OnTournamentFinished']) {
+      expect(getNodeDef(type)?.module).toBe('tournaments');
+      expect(tokens(type)).toEqual(expect.arrayContaining(['tournament', 'link']));
+    }
+    expect(tokens('OnTournamentMatchPlayed')).toEqual(expect.arrayContaining(['member.displayName', 'match', 'opponents', 'score']));
+    expect(tokens('OnTournamentFinished')).toEqual(expect.arrayContaining(['member.displayName', 'participants']));
+  });
+
   test('le code d\'invitation n\'est proposé qu\'au déclencheur qui le fournit', () => {
     expect(availableConditions('OnMemberInvited').map((condition) => condition.key)).toContain('invite.code');
     expect(availableConditions('OnMemberJoin').map((condition) => condition.key)).not.toContain('invite.code');

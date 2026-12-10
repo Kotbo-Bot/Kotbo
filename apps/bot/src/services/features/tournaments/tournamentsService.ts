@@ -22,6 +22,7 @@ import {
   orderTournamentEntrants,
   readTournamentPhases,
   tournamentRegistrationBlocker,
+  tournamentResultOutcome,
   tournamentStartBlocker,
   tournamentStatusAfterResult,
   type TournamentBoard,
@@ -29,6 +30,7 @@ import {
   type TournamentResultError,
   type TournamentStartBlocker,
 } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
@@ -379,10 +381,23 @@ export async function startTournament(client: Client, tournamentId: string, guil
   });
   if (blocker) return { ok: false, reason: blocker };
   changed(client, guildId, tournamentId);
+  const started = await prisma.tournament.findUnique({ where: { id: tournamentId }, select: { title: true, _count: { select: { entrants: true } } } });
+  if (started) {
+    kotboEventBus.publish('tournament:started', {
+      guildId,
+      tournamentId,
+      title: started.title,
+      participantCount: started._count.entrants,
+      url: bracketPublicUrl(guildId, tournamentId),
+      timestamp: Date.now(),
+    });
+  }
   return { ok: true };
 }
 
 export type ResultRef = { phase: number; stage: string; round: number; position: number };
+/** Ce que publie le premier résultat d'un match, hors identifiants et lien. */
+type MatchPlayed = { title: string; matchNumber: number; winnerUserId: string | null; winnerName: string; opponentNames: string[]; score: string };
 export type ResultRefusal = TournamentResultError | 'tournament_not_running' | 'tournament_match_not_found';
 
 /**
@@ -397,29 +412,45 @@ export async function setTournamentResult(
   input: { scores?: unknown; places?: unknown } | null,
   staffId: string,
 ): Promise<{ ok: true; board: TournamentBoard } | { ok: false; reason: ResultRefusal }> {
-  const refusal = await prisma.$transaction(async (tx): Promise<ResultRefusal | null> => {
-    if (!(await lockTournament(tx, tournamentId, ['RUNNING', 'FINISHED']))) return 'tournament_not_running';
+  const written = await prisma.$transaction(async (tx): Promise<{ refusal: ResultRefusal } | { played: MatchPlayed | null }> => {
+    if (!(await lockTournament(tx, tournamentId, ['RUNNING', 'FINISHED']))) return { refusal: 'tournament_not_running' };
     const loaded = await loadTournament(tournamentId, guildId);
-    if (!loaded) return 'tournament_not_running';
+    if (!loaded) return { refusal: 'tournament_not_running' };
     const key = { tournamentId_phase_stage_round_position: { tournamentId, ...ref } };
 
     if (input === null) {
       await tx.tournamentResult.deleteMany({ where: { tournamentId, ...ref } });
-    } else {
-      const match = findTournamentMatch(loaded.board, ref.phase, ref.stage, ref.round, ref.position);
-      if (!match) return 'tournament_match_not_found';
-      const normalized = normalizeTournamentResult(match, input);
-      if ('error' in normalized) return normalized.error;
-      const entrantIds = match.slots.map((slot) => slot!.id);
-      await tx.tournamentResult.upsert({
-        where: key,
-        create: { tournamentId, guildId, ...ref, entrantIds, scores: normalized.scores, reportedBy: staffId },
-        update: { entrantIds, scores: normalized.scores, reportedBy: staffId },
-      });
+      return { played: null };
     }
-    return null;
+    const match = findTournamentMatch(loaded.board, ref.phase, ref.stage, ref.round, ref.position);
+    if (!match) return { refusal: 'tournament_match_not_found' };
+    const normalized = normalizeTournamentResult(match, input);
+    if ('error' in normalized) return { refusal: normalized.error };
+    const entrantIds = match.slots.map((slot) => slot!.id);
+    await tx.tournamentResult.upsert({
+      where: key,
+      create: { tournamentId, guildId, ...ref, entrantIds, scores: normalized.scores, reportedBy: staffId },
+      update: { entrantIds, scores: normalized.scores, reportedBy: staffId },
+    });
+    // Seul le premier résultat d'un match compte comme joué : une correction ne redonne rien.
+    if (match.status !== 'ready') return { played: null };
+    const { winner, score } = tournamentResultOutcome(match.kind, normalized.scores);
+    const names = match.slots.map((slot) => slot!.name);
+    return {
+      played: {
+        title: loaded.tournament.title,
+        matchNumber: match.number,
+        winnerUserId: loaded.entrants.find((entrant) => entrant.id === entrantIds[winner])?.userId ?? null,
+        winnerName: names[winner],
+        opponentNames: names.filter((_, i) => i !== winner),
+        score,
+      },
+    };
   });
-  if (refusal) return { ok: false, reason: refusal };
+  if ('refusal' in written) return { ok: false, reason: written.refusal };
+  if (written.played) {
+    kotboEventBus.publish('tournament:match-played', { guildId, tournamentId, ...written.played, url: bracketPublicUrl(guildId, tournamentId), timestamp: Date.now() });
+  }
 
   // Le tableau se relit après l'écriture : c'est lui qui dit si le tournoi est fini.
   const loaded = (await loadTournament(tournamentId, guildId))!;
@@ -430,9 +461,36 @@ export async function setTournamentResult(
       data: { status, finishedAt: status === 'FINISHED' ? new Date() : null },
     });
   }
+  if (status === 'FINISHED') await announceChampion(loaded);
   // Saisie, correction ou effacement, et la fin qui en découle : une série de résultats ne réécrit le message qu'une fois.
   changed(client, guildId, tournamentId, true);
   return { ok: true, board: loaded.board };
+}
+
+/**
+ * Publie la fin du tournoi pour un champion pas encore annoncé. Le champ est réservé par
+ * une écriture conditionnelle : deux saisies simultanées n'annoncent qu'une fois, et une
+ * correction qui garde le même champion n'annonce rien.
+ */
+async function announceChampion(loaded: LoadedTournament): Promise<void> {
+  const { tournament, board, entrants } = loaded;
+  const champion = board.champion;
+  if (!champion) return;
+  const claimed = await prisma.tournament.updateMany({
+    where: { id: tournament.id, OR: [{ announcedChampionId: null }, { announcedChampionId: { not: champion.id } }] },
+    data: { announcedChampionId: champion.id },
+  });
+  if (!claimed.count) return;
+  kotboEventBus.publish('tournament:finished', {
+    guildId: tournament.guildId,
+    tournamentId: tournament.id,
+    title: tournament.title,
+    championUserId: entrants.find((entrant) => entrant.id === champion.id)?.userId ?? null,
+    championName: champion.name,
+    participantCount: entrants.length,
+    url: bracketPublicUrl(tournament.guildId, tournament.id),
+    timestamp: Date.now(),
+  });
 }
 
 /** Efface tous les résultats et rouvre les inscriptions (ou le brouillon sans message). */

@@ -47,3 +47,11 @@ export function heatPlacesFromOrder(order: number[], size: number): number[] | n
   return places;
 }
 
+/**
+ * Vainqueur d'un résultat déjà validé (index dans l'ordre du match) et son score lisible :
+ * « 2-1 » pour un duel, rien pour une manche à points, dont le vainqueur est la 1re place.
+ */
+export function tournamentResultOutcome(kind: 'duel' | 'heat', scores: number[]): { winner: number; score: string } {
+  if (kind === 'heat') return { winner: scores.indexOf(1), score: '' };
+  return { winner: scores[0] > scores[1] ? 0 : 1, score: `${scores[0]}-${scores[1]}` };
+}
