@@ -22794,5 +22794,11 @@
   "trn_sentence_top": "The top players of {source}",
   "trn_sentence_places": "Places from {source}",
   "trn_studio_preview_pick": "Phase shown",
-  "trn_summary_line": "With {players} players: {matches} matches, at most {rounds} rounds for one player."
+  "trn_summary_line": "With {players} players: {matches} matches, at most {rounds} rounds for one player.",
+  "me_trn_title": "My tournaments on {server}",
+  "me_trn_totals": "{played} tournament(s) played, {titles} title(s), {podiums} podium(s) · {wins} win(s), {losses} loss(es).",
+  "me_trn_registered": "Registered, not started yet",
+  "me_trn_in_play": "Still in",
+  "me_trn_placement": "Place {place}",
+  "me_trn_record": "{wins} W · {losses} L"
 }

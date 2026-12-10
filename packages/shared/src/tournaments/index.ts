@@ -9,4 +9,5 @@ export * from './publicView.js';
 export * from './presets.js';
 export * from './result.js';
 export * from './report.js';
+export * from './memberRecord.js';
 export * from './policy.js';

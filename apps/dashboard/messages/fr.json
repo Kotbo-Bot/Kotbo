@@ -22798,5 +22798,11 @@
   "trn_sentence_top": "Les premiers de {source}",
   "trn_sentence_places": "Places de {source}",
   "trn_studio_preview_pick": "Phase affichée",
-  "trn_summary_line": "Avec {players} joueurs : {matches} matchs, {rounds} tours au plus pour un joueur."
+  "trn_summary_line": "Avec {players} joueurs : {matches} matchs, {rounds} tours au plus pour un joueur.",
+  "me_trn_title": "Mes tournois sur {server}",
+  "me_trn_totals": "{played} tournoi(s) joué(s), {titles} titre(s), {podiums} podium(s) · {wins} victoire(s), {losses} défaite(s).",
+  "me_trn_registered": "Inscrit, pas encore commencé",
+  "me_trn_in_play": "En lice",
+  "me_trn_placement": "Place {place}",
+  "me_trn_record": "{wins} V · {losses} D"
 }

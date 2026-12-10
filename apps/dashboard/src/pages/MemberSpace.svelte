@@ -18,6 +18,7 @@
   import ServerSwitcherModal from '../lib/components/ServerSwitcherModal.svelte';
   import RankCardCustomizer from '../lib/components/RankCardCustomizer.svelte';
   import MemberBirthdays from '../lib/components/MemberBirthdays.svelte';
+  import MemberTournaments from '../lib/components/MemberTournaments.svelte';
   import SiteEditorSpace from '../lib/components/site/SiteEditorSpace.svelte';
 
   const BIO_MAX = 500;
@@ -252,6 +253,8 @@
     {/if}
 
     <MemberBirthdays />
+
+    <MemberTournaments />
 
     <SectionCard title="Mes tickets" description="Suivez vos demandes et répondez au staff depuis le web" icon="life-buoy" flush>
       <div class="p-4 space-y-4">
