@@ -119,7 +119,7 @@ export function createAbsencesRouter(client: Client) {
     }
   });
 
-  // Evenements du serveur, fins de giveaways et taches planifiees, chacun
+  // Evenements du serveur, fins de giveaways, tournois, loteries et taches planifiees, chacun
   // seulement si le role peut deja voir la section qui les gere.
   router.get(`${base}/absences/planning-extras`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
@@ -131,11 +131,11 @@ export function createAbsencesRouter(client: Client) {
       return send(c, { error: 'La période du calendrier est invalide' }, 400);
     }
     try {
-      const [events, giveaways, tutoring, sanctions] = await Promise.all(
-        ['events', 'giveaways', 'tutoring', 'sanctions'].map((key) => canViewFeatureSection(client, guildId, access, user.userId, key)),
+      const [events, giveaways, tournaments, lotteries, tutoring, sanctions] = await Promise.all(
+        ['events', 'giveaways', 'tournaments', 'lottery', 'tutoring', 'sanctions'].map((key) => canViewFeatureSection(client, guildId, access, user.userId, key)),
       );
       const extras = await getPlanningExtras(guildId, start, end, {
-        events, giveaways, tutoring, sanctions, schedules: access.canManageSettings,
+        events, giveaways, tournaments, lotteries, tutoring, sanctions, schedules: access.canManageSettings,
       }, user.userId);
       return send(c, extras);
     } catch (err) {

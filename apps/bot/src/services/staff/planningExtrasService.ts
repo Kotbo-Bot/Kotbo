@@ -1,15 +1,17 @@
 /**
  * Ce que le serveur a deja de date, montre dans le Planning a cote des
- * reunions et absences : evenements Discord, fins de giveaways, publications
- * et taches planifiees. Lecture seule ; chaque element renvoie vers sa page.
+ * reunions et absences : evenements Discord, fins de giveaways, tournois,
+ * tirages de loteries, publications et taches planifiees. Lecture seule ;
+ * chaque element renvoie vers sa page.
  */
 import { GuildScheduledEventStatus } from 'discord.js';
 import { cronOccurrences } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { getClient } from '../../utils/client.js';
+import { lotteryPlanningItem, tournamentPlanningItem } from './planningServerItems.js';
 
-export type PlanningExtraKind = 'server_event' | 'giveaway' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
+export type PlanningExtraKind = 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
 
 /** Absence de l'equipe entiere, pour l'alerte de couverture : le calendrier n'a que les personnes cochees. */
 export interface TeamAbsence {
@@ -77,7 +79,7 @@ export async function getPlanningExtras(
   guildId: string,
   start: Date,
   end: Date,
-  scope: { events: boolean; giveaways: boolean; schedules: boolean; tutoring: boolean; sanctions: boolean },
+  scope: { events: boolean; giveaways: boolean; tournaments: boolean; lotteries: boolean; schedules: boolean; tutoring: boolean; sanctions: boolean },
   /** Rappels personnels de cette personne seule, jamais ceux des autres. */
   viewerId?: string,
 ): Promise<{ items: PlanningExtra[]; teamAbsences: TeamAbsence[] }> {
@@ -182,6 +184,43 @@ export async function getPlanningExtras(
         externalUrl: null,
         meta: { ended: g.ended, participants: g.participants.length, winnerCount: g.winnerCount, channelId: g.channelId },
       });
+    }
+  }
+
+  if (scope.tournaments) {
+    // Prévu dans la période, ou lancé avant sa fin et pas terminé avant son début.
+    const tournaments = await prisma.tournament.findMany({
+      where: {
+        guildId,
+        status: { not: 'CANCELLED' },
+        OR: [
+          { startedAt: null, scheduledAt: { gte: start, lte: end } },
+          { startedAt: { lte: end }, OR: [{ finishedAt: null }, { finishedAt: { gte: start } }] },
+        ],
+      },
+      select: {
+        id: true, title: true, description: true, status: true, scheduledAt: true, startedAt: true, finishedAt: true,
+        _count: { select: { entrants: true } },
+      },
+    });
+    for (const { _count, ...t } of tournaments) {
+      const item = tournamentPlanningItem({ ...t, entrantCount: _count.entrants }, { start, end });
+      if (item) items.push(item);
+    }
+  }
+
+  if (scope.lotteries) {
+    const lotteries = await prisma.lottery.findMany({
+      where: {
+        guildId,
+        status: { not: 'CANCELLED' },
+        OR: [{ drawnAt: null, endsAt: { gte: start, lte: end } }, { drawnAt: { gte: start, lte: end } }],
+      },
+      select: { id: true, title: true, description: true, status: true, endsAt: true, drawnAt: true, ticketCount: true },
+    });
+    for (const l of lotteries) {
+      const item = lotteryPlanningItem(l, { start, end });
+      if (item) items.push(item);
     }
   }
 

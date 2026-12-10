@@ -29,6 +29,7 @@
     type TournamentPresetId,
   } from '@kotbo/shared';
   import { createTournament, updateTournament, type TournamentEntrantRow, type TournamentSummary } from '../../api/tournamentsModule';
+  import { toLocalInputValue } from '../../datetimeLocal';
   import { m } from '../../i18n';
   import SearchableSelect from '../SearchableSelect.svelte';
   import MultiSelect from '../MultiSelect.svelte';
@@ -67,6 +68,8 @@
   let description = $state(initial?.description ?? '');
   let channelId = $state<string | null>(initial?.channelId ?? null);
   let maxEntrants = $state(initial?.maxEntrants ?? 0);
+  /** Début prévu, en heure locale pour le champ ; vide = aucun. */
+  let scheduledLocal = $state(initial?.scheduledAt ? toLocalInputValue(new Date(initial.scheduledAt)) : '');
   let requiredRoleIds = $state<string[]>([...(initial?.requiredRoleIds ?? [])]);
   let phases = $state<PhaseRow[]>(toRows(readTournamentPhases(initial?.phases ?? [])));
   /** Phase ouverte dans les réglages ; la première à l'ouverture. */
@@ -184,6 +187,7 @@
         channelId,
         maxEntrants,
         requiredRoleIds,
+        scheduledAt: scheduledLocal ? new Date(scheduledLocal).toISOString() : null,
         phases: parsed,
       };
       const ok = initial ? await updateTournament(initial.id, payload) : await createTournament(payload);
@@ -265,6 +269,12 @@
       <Field id="trn-max" label={m.trn_field_max_entrants()} hint={m.trn_max_entrants_hint()}>
         {#snippet children(id, describedBy)}
           <input {id} type="number" class="input" min="0" max="1024" bind:value={maxEntrants} disabled={started} aria-describedby={describedBy} />
+        {/snippet}
+      </Field>
+
+      <Field id="trn-scheduled" label={m.trn_field_scheduled_at()} hint={m.trn_scheduled_at_hint()}>
+        {#snippet children(id, describedBy)}
+          <input {id} type="datetime-local" class="input" bind:value={scheduledLocal} disabled={started} aria-describedby={describedBy} />
         {/snippet}
       </Field>
 

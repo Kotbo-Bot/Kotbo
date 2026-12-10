@@ -71,6 +71,8 @@ interface TournamentBody {
   phases?: unknown;
   maxEntrants?: unknown;
   requiredRoleIds?: unknown;
+  /** Début prévu (ISO) ; null l'efface. */
+  scheduledAt?: unknown;
 }
 
 function refuse(c: Context, status: number, code: string, message: string): Response {
@@ -210,6 +212,7 @@ export function createTournamentsRouter(client: Client) {
       description: body.description ?? current.description,
       maxEntrants: body.maxEntrants ?? current.maxEntrants,
       requiredRoleIds: body.requiredRoleIds ?? current.requiredRoleIds,
+      scheduledAt: body.scheduledAt !== undefined ? body.scheduledAt : current.scheduledAt,
     });
     if ('error' in details) return refuse(c, 400, 'tournament_bad_details', DETAILS_REFUSALS[details.error]);
 
