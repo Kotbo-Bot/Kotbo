@@ -244,7 +244,7 @@ describe('rôles par réaction emoji', () => {
   });
 });
 
-describe('modèles accueil, engagement, modération et sécurité', () => {
+describe('modèles de la galerie', () => {
   /**
    * Forme d'une étape : une action par son type, une attente par sa durée en
    * secondes, une condition par ses tests suivis de sa branche « alors ».
@@ -259,7 +259,7 @@ describe('modèles accueil, engagement, modération et sécurité', () => {
     return step.kind;
   };
 
-  const EXPECTED: Record<string, { trigger: string; days?: number; steps: Shape[] }> = {
+  const EXPECTED: Record<string, { trigger: string; days?: number; cron?: string; steps: Shape[] }> = {
     'welcome-followup': { trigger: 'OnMemberJoin', steps: ['SendMessage', 86_400, 'SendDM'] },
     'newcomer-role': { trigger: 'OnMemberJoin', steps: ['AddTemporaryRole'] },
     'boost-thanks': { trigger: 'OnMemberBoost', steps: ['SendMessage', 'AddRole', 'GiveCoins'] },
@@ -288,6 +288,19 @@ describe('modèles accueil, engagement, modération et sécurité', () => {
       trigger: 'OnAegisAlert',
       steps: [{ if: ['aegis.isConflict'], then: ['SetSlowmode', 900, 'SetSlowmode'] }],
     },
+    'auto-thread': { trigger: 'OnMessageSend', steps: ['CreateThread'] },
+    'introductions': { trigger: 'OnMessageSend', steps: ['AddReaction', 'AddRole'] },
+    'weekly-reminder': { trigger: 'OnSchedule', cron: '0 9 * * 1', steps: ['SendMessage'] },
+    'night-lock': { trigger: 'OnSchedule', cron: '0 23 * * *', steps: ['LockChannel'] },
+    'morning-unlock': { trigger: 'OnSchedule', cron: '0 8 * * *', steps: ['UnlockChannel'] },
+    'ticket-low-rating': {
+      trigger: 'OnTicketRated',
+      steps: [{ if: ['ticket.rating'], then: ['SendLogMessage'] }],
+    },
+    'suggestion-approved': {
+      trigger: 'OnSuggestionResolved',
+      steps: [{ if: ['suggestion.isApproved'], then: ['SendDM', 'GiveCoins'] }],
+    },
   };
 
   for (const [id, expected] of Object.entries(EXPECTED)) {
@@ -297,6 +310,7 @@ describe('modèles accueil, engagement, modération et sécurité', () => {
 
       expect(recipe?.trigger.type).toBe(expected.trigger);
       expect(recipe?.trigger.config?.days).toBe(expected.days);
+      expect(recipe?.trigger.config?.cron).toBe(expected.cron);
       expect(recipe?.steps.map(shape)).toEqual(expected.steps);
     });
   }
@@ -313,6 +327,19 @@ describe('modèles accueil, engagement, modération et sécurité', () => {
     expect(threshold.tests[0]).toMatchObject({ name: 'avertissements', operator: 'gte', value: { from: 'number', value: 3 } });
     expect(timeout.kind === 'action' && timeout.values.minutes).toEqual({ from: 'number', value: 1440 });
     expect(reset.kind === 'action' && reset.values.amount).toEqual({ from: 'number', value: 0 });
+  });
+
+  test('le fil automatique s accroche au message posté', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [thread] = RECIPE_TEMPLATES.find((template) => template.id === 'auto-thread')!.build().steps;
+    expect(thread.kind === 'action' && thread.values.message).toEqual({ from: 'context', path: 'message' });
+    expect(thread.kind === 'action' && thread.values.channel).toEqual({ from: 'context', path: 'channel' });
+  });
+
+  test('l avis signalé est de 2 étoiles ou moins', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [low] = RECIPE_TEMPLATES.find((template) => template.id === 'ticket-low-rating')!.build().steps;
+    expect(low.kind === 'condition' && low.tests[0]).toMatchObject({ operator: 'lte', value: { from: 'number', value: 2 } });
   });
 
   test('le mode lent vise le salon de l alerte puis se retire', async () => {

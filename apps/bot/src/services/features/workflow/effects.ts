@@ -713,6 +713,12 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const channel = await resolveTextChannel(guild, inputs.channel);
           const name = coerceToString(inputs.name).trim().slice(0, 100);
           if (!name) throw new WorkflowActionError('Ouvrir un fil', 'le nom du fil est vide');
+          // Sous un message : les réponses restent rattachées à ce qu'elles commentent.
+          if (inputs.message !== undefined && inputs.message !== null) {
+            const message = await resolveMessage(guild, inputs.message, 'Ouvrir un fil');
+            const thread = await message.startThread({ name, autoArchiveDuration: 1440, reason: 'Automatisation' });
+            return { thread: toChannelValue(thread) };
+          }
           if (typeof channel.threads?.create !== 'function') {
             throw new WorkflowActionError('Ouvrir un fil', `${channel.name} n'accepte pas de fil`);
           }

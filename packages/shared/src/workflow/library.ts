@@ -825,12 +825,13 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
   {
     type: 'CreateThread',
     label: 'Ouvrir un fil',
-    sentence: 'Ouvrir un fil {name} dans {channel}',
+    sentence: 'Ouvrir un fil {name} dans {channel} sous {message}',
     group: 'communication',
     icon: 'MessageSquare',
     fields: [
       { key: 'name', label: 'Nom du fil', kind: 'richtext', placeholder: 'Discussion du jour' },
       { key: 'channel', label: 'Salon', kind: 'channel' },
+      { key: 'message', label: 'Sous le message', kind: 'message', optional: true },
     ],
   },
   {

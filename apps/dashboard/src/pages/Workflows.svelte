@@ -581,6 +581,13 @@
     'warn-escalation': { name: m.wf_tpl_escalation, description: m.wf_tpl_escalation_desc },
     'distress-ticket': { name: m.wf_tpl_distress, description: m.wf_tpl_distress_desc },
     'conflict-slowmode': { name: m.wf_tpl_conflict, description: m.wf_tpl_conflict_desc },
+    'auto-thread': { name: m.wf_tpl_auto_thread, description: m.wf_tpl_auto_thread_desc },
+    introductions: { name: m.wf_tpl_intro, description: m.wf_tpl_intro_desc },
+    'weekly-reminder': { name: m.wf_tpl_weekly, description: m.wf_tpl_weekly_desc },
+    'night-lock': { name: m.wf_tpl_night_lock, description: m.wf_tpl_night_lock_desc },
+    'morning-unlock': { name: m.wf_tpl_morning_unlock, description: m.wf_tpl_morning_unlock_desc },
+    'ticket-low-rating': { name: m.wf_tpl_low_rating, description: m.wf_tpl_low_rating_desc },
+    'suggestion-approved': { name: m.wf_tpl_suggestion_ok, description: m.wf_tpl_suggestion_ok_desc },
   };
 
   const STATUS_META: Record<string, { label: () => string; color: string }> = {

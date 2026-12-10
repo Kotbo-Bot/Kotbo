@@ -577,6 +577,156 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       ],
     }),
   },
+  // ── Salons et contenu ─────────────────────────────────────────────────────
+  {
+    id: 'auto-thread',
+    icon: 'MessageSquare',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMessageSend' },
+      steps: [
+        {
+          id: 'auto-thread-open',
+          kind: 'action',
+          action: 'CreateThread',
+          values: {
+            name: { from: 'text', template: 'Réponses à {member.displayName}' },
+            channel: { from: 'context', path: 'channel' },
+            message: { from: 'context', path: 'message' },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    // L'émoji est laissé à choisir, comme le salon et le rôle.
+    id: 'introductions',
+    icon: 'User',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMessageSend' },
+      steps: [
+        {
+          id: 'introductions-react',
+          kind: 'action',
+          action: 'AddReaction',
+          values: { message: { from: 'context', path: 'message' } },
+        },
+        {
+          id: 'introductions-role',
+          kind: 'action',
+          action: 'AddRole',
+          values: {
+            role: { from: 'role', roleId: '' },
+            member: { from: 'context', path: 'member' },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    id: 'weekly-reminder',
+    icon: 'Calendar',
+    build: (): Recipe => ({
+      trigger: { type: 'OnSchedule', config: { cron: '0 9 * * 1' } },
+      steps: [
+        {
+          id: 'weekly-message',
+          kind: 'action',
+          action: 'SendMessage',
+          values: {
+            text: { from: 'text', template: 'Bonne semaine sur {guild.name} ! Pensez à relire les règles et à consulter les annonces.' },
+            channel: { from: 'channel', channelId: '' },
+          },
+        },
+      ],
+    }),
+  },
+  // Un workflow n'a qu'un déclencheur : la fermeture et la réouverture sont
+  // deux modèles, à régler sur le même salon.
+  {
+    id: 'night-lock',
+    icon: 'Lock',
+    build: (): Recipe => ({
+      trigger: { type: 'OnSchedule', config: { cron: '0 23 * * *' } },
+      steps: [
+        { id: 'night-lock-channel', kind: 'action', action: 'LockChannel', values: { channel: { from: 'channel', channelId: '' } } },
+      ],
+    }),
+  },
+  {
+    id: 'morning-unlock',
+    icon: 'Lock',
+    build: (): Recipe => ({
+      trigger: { type: 'OnSchedule', config: { cron: '0 8 * * *' } },
+      steps: [
+        { id: 'morning-unlock-channel', kind: 'action', action: 'UnlockChannel', values: { channel: { from: 'channel', channelId: '' } } },
+      ],
+    }),
+  },
+  // ── Tickets et suggestions ────────────────────────────────────────────────
+  {
+    id: 'ticket-low-rating',
+    icon: 'AlertTriangle',
+    build: (): Recipe => ({
+      trigger: { type: 'OnTicketRated' },
+      steps: [
+        {
+          id: 'low-rating-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [
+            { id: 'low-rating-test', condition: 'ticket.rating', operator: 'lte', value: { from: 'number', value: 2 } },
+          ],
+          then: [
+            {
+              id: 'low-rating-log',
+              kind: 'action',
+              action: 'SendLogMessage',
+              values: {
+                text: { from: 'text', template: '{member.tag} a noté {rating}/5 son ticket « {subject} ». À reprendre avec lui.' },
+              },
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
+  {
+    id: 'suggestion-approved',
+    icon: 'Star',
+    build: (): Recipe => ({
+      trigger: { type: 'OnSuggestionResolved' },
+      steps: [
+        {
+          id: 'approved-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [{ id: 'approved-test', condition: 'suggestion.isApproved' }],
+          then: [
+            {
+              id: 'approved-dm',
+              kind: 'action',
+              action: 'SendDM',
+              values: {
+                member: { from: 'context', path: 'member' },
+                text: { from: 'text', template: 'Bonne nouvelle {member.displayName} : ta suggestion « {title} » a été approuvée sur {guild.name}. Merci !' },
+              },
+            },
+            {
+              id: 'approved-coins',
+              kind: 'action',
+              action: 'GiveCoins',
+              values: {
+                amount: { from: 'number', value: 100 },
+                member: { from: 'context', path: 'member' },
+              },
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
   {
     // Le salon se choisit sur le déclencheur : laissé vide, la validation
     // prévient que tout le serveur serait concerné.
