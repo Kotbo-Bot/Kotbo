@@ -1455,6 +1455,21 @@ async function releaseBet(betId: string, status: BetStatus): Promise<FullBet | n
   return released;
 }
 
+/**
+ * Clôt les inscriptions d'un pari verrouillé et le passe en cours. Les places restées
+ * vides ne sont plus attendues : sans ce nettoyage, une invitation non honorée
+ * continuerait de s'afficher comme en attente sur un pari déjà lancé.
+ */
+async function activateClaimedBet(client: Client, betId: string): Promise<FullBet | null> {
+  await prisma.clanBetParticipant.updateMany({
+    where: { betId, status: 'INVITED' },
+    data: { status: 'DECLINED' },
+  });
+  const active = await releaseBet(betId, 'ACTIVE');
+  if (active) await refreshBetMessage(client, active);
+  return active;
+}
+
 export async function handleBetButton(interaction: ButtonInteraction): Promise<void> {
   const [, action, betId, extra] = interaction.customId.split(':');
   if (!action || !betId || !interaction.guildId) return;
@@ -1769,16 +1784,7 @@ async function startBetManually(interaction: ButtonInteraction, bet: FullBet): P
     return;
   }
 
-  // Les places restées vides ne sont plus attendues : sans ce nettoyage, une
-  // invitation non honorée continuerait de s'afficher comme en attente sur un
-  // pari déjà lancé.
-  await prisma.clanBetParticipant.updateMany({
-    where: { betId: bet.id, status: 'INVITED' },
-    data: { status: 'DECLINED' },
-  });
-
-  const active = await releaseBet(bet.id, 'ACTIVE');
-  if (active) await refreshBetMessage(interaction.client, active);
+  await activateClaimedBet(interaction.client, bet.id);
   await replyEphemeral(interaction, '▶️ Pari lancé : les inscriptions sont closes.');
 }
 
@@ -2029,6 +2035,101 @@ export async function settleBetBySide(params: {
   );
 
   return { ok: true, bet: settled };
+}
+
+// ─── Paris sur l'issue d'un autre module (pronostics) ───────────────────────
+
+/** Les paris tournent : interrupteur ouvert, module de clans actif et au moins un clan. */
+export async function areBetsAvailable(guildId: string): Promise<boolean> {
+  return (await isBettingOpen(guildId, await getClanBetSettings(guildId))) && (await loadBetContext(guildId)) !== null;
+}
+
+export type OutcomeBetRefusal = 'disabled' | 'sides' | 'no-channel' | 'publish-failed';
+
+/**
+ * Ouvre un pari libre sur l'issue d'un événement qu'un autre module tranchera (un match
+ * de tournoi) : un camp par issue, sans limite de places, ouvert à tous, à la mise
+ * minimale du serveur. Celui qui l'ouvre n'y mise rien ; il en est l'auteur, donc peut
+ * clore les inscriptions plus tôt. Le verdict vient de `settleOutcomeBet`.
+ */
+export async function openOutcomeBet(params: {
+  client: Client;
+  guildId: string;
+  /** Salon de repli quand aucun salon de paris n'est réglé. */
+  channelId: string | null;
+  openedBy: string;
+  subject: string;
+  sides: string[];
+}): Promise<{ ok: true; betId: string; channelId: string } | { ok: false; reason: OutcomeBetRefusal }> {
+  const { client, guildId, openedBy } = params;
+  const settings = await getClanBetSettings(guildId);
+  const context = (await isBettingOpen(guildId, settings)) ? await loadBetContext(guildId) : null;
+  if (!context) return { ok: false, reason: 'disabled' };
+  if (params.sides.length < 2 || params.sides.length > settings.betMaxSides) return { ok: false, reason: 'sides' };
+
+  const guild = client.guilds.cache.get(guildId);
+  const channel = guild ? (await resolveBetChannel(guild, settings)) ?? (await resolveConfiguredChannel(guild, params.channelId)) : null;
+  if (!channel) return { ok: false, reason: 'no-channel' };
+
+  const subject = params.subject.slice(0, BET_SUBJECT_MAX_LENGTH);
+  const bet = await prisma.clanBet.create({
+    data: {
+      guildId,
+      channelId: channel.id,
+      authorId: openedBy,
+      shape: 'TEAMS',
+      access: 'OPEN',
+      // Des camps sans limite de places : la mise par camp n'y serait pas calculable.
+      stakeMode: 'PER_MEMBER',
+      subject,
+      stake: settings.betMinStake,
+      season: context.season,
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + settings.betAcceptWindowHours * 3_600_000),
+      sides: { create: params.sides.map((label, position) => ({ position, label: label.slice(0, BET_SIDE_LABEL_MAX_LENGTH), capacity: null })) },
+    },
+    include: BET_INCLUDE,
+  });
+
+  try {
+    const message = await channel.send({
+      content: `${userMention(openedBy)} ouvre les pronostics : qui le rejoint ?`,
+      embeds: [buildBetEmbed(bet, await clanNamesFor(bet))],
+      components: buildBetComponents(bet),
+      allowedMentions: { parse: [] },
+    });
+    const thread = await message.startThread({ name: buildBetThreadName(subject), autoArchiveDuration: 1440, reason: 'Fil de discussion du pari.' }).catch(() => null);
+    await prisma.clanBet.update({ where: { id: bet.id }, data: { messageId: message.id, threadId: thread?.id ?? null } });
+  } catch (err) {
+    // Personne n'a encore misé : il suffit d'effacer le pari.
+    await prisma.clanBet.delete({ where: { id: bet.id } }).catch(() => undefined);
+    logger.error('ClanBet', `Publication des pronostics ${bet.id} impossible :`, err);
+    return { ok: false, reason: 'publish-failed' };
+  }
+  notifyBetsChanged(guildId);
+  return { ok: true, betId: bet.id, channelId: channel.id };
+}
+
+/**
+ * Tranche un pari ouvert par `openOutcomeBet` une fois l'issue connue. Des inscriptions
+ * encore ouvertes sont closes d'abord. Sans adversaire, ou si personne n'a misé sur
+ * l'issue gagnante, les mises sont rendues : il n'y a pas de perdant à faire payer.
+ */
+export async function settleOutcomeBet(params: { client: Client; guildId: string; betId: string; side: number }): Promise<void> {
+  const { client, guildId, betId } = params;
+  const bet = await loadBet(betId);
+  if (!bet || bet.guildId !== guildId || (bet.status !== 'PENDING' && bet.status !== 'ACTIVE')) return;
+
+  const winningSide = bet.sides.find((entry) => entry.position === params.side);
+  if (!hasOpposition(bet) || !winningSide || joinedOf(winningSide).length === 0) {
+    await voidBetById({ client, guildId, betId, resolvedById: null });
+    return;
+  }
+  if (bet.status === 'PENDING') {
+    const claimed = await claimBet(betId, 'PENDING');
+    if (!claimed || !(await activateClaimedBet(client, betId))) return;
+  }
+  await settleBetBySide({ client, guildId, betId, side: params.side, resolvedById: null });
 }
 
 /** Annule un pari et rend les mises, quel que soit son avancement. */
@@ -2343,12 +2444,7 @@ export async function expireStaleBets(client: Client): Promise<void> {
     }
 
     if (hasOpposition(claimed)) {
-      await prisma.clanBetParticipant.updateMany({
-        where: { betId: claimed.id, status: 'INVITED' },
-        data: { status: 'DECLINED' },
-      });
-      const active = await releaseBet(claimed.id, 'ACTIVE');
-      if (active) await refreshBetMessage(client, active);
+      await activateClaimedBet(client, claimed.id);
       continue;
     }
 

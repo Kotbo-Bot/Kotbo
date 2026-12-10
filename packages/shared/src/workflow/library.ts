@@ -117,7 +117,7 @@ export function tokensOfType(triggerType: string, type: PortDataType): ContextTo
 // DÉCLENCHEURS
 // ============================================================================
 
-export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'fun' | 'server';
+export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'tournaments' | 'fun' | 'server';
 
 export interface TriggerPresentation {
   type: string;
@@ -141,6 +141,7 @@ export const TRIGGER_GROUP_LABELS: Record<TriggerGroup, string> = {
   schedule: 'Planification',
   community: 'Clans et paris',
   giveaways: 'Concours',
+  tournaments: 'Tournois',
   fun: 'Mini-jeux',
   server: 'Structure du serveur',
 };
@@ -481,6 +482,30 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'community',
     icon: 'Flag',
     example: 'Prévenir les membres dans le salon général et épingler le règlement de la saison.',
+  },
+  {
+    type: 'OnTournamentStarted',
+    sentence: 'Quand un tournoi est lancé',
+    short: 'Tournoi lancé',
+    group: 'tournaments',
+    icon: 'Flag',
+    example: 'Annoncer le début dans le salon général avec le lien du tableau.',
+  },
+  {
+    type: 'OnTournamentMatchPlayed',
+    sentence: 'Quand un match de tournoi est joué',
+    short: 'Match joué',
+    group: 'tournaments',
+    icon: 'Trophy',
+    example: 'Donner quelques pièces ou un peu d\'XP au vainqueur de chaque match.',
+  },
+  {
+    type: 'OnTournamentFinished',
+    sentence: 'Quand un tournoi se termine',
+    short: 'Tournoi terminé',
+    group: 'tournaments',
+    icon: 'Trophy',
+    example: 'Donner le rôle Champion au vainqueur et le féliciter dans le salon général.',
   },
   {
     type: 'OnSeasonEnded',

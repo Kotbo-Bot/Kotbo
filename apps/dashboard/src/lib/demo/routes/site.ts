@@ -199,6 +199,7 @@ export function registerSiteRoutes(): void {
     blocks: SITE_MODULE_KEYS.map((key) => ({ key, category: SITE_MODULES[key].category, available: true, dependency: SITE_MODULES[key].botModule })),
     forms: [{ id: 'form-recrutement', name: 'Candidature modérateur', isRecruitment: true }, { id: 'form-tournoi', name: 'Inscription au tournoi', isRecruitment: false }],
     hierarchies: [{ id: 'hier-direction', name: 'Direction', icon: '👑' }, { id: 'hier-moderation', name: 'Modération', icon: '🛡️' }, { id: 'hier-support', name: 'Support', icon: '💬' }],
+    tournaments: [{ id: 'trn-coupe-hiver', title: 'Coupe d\'hiver', status: 'RUNNING' }],
     channels: CHANNELS.filter((c) => c.type !== 'voice').map((c) => ({ id: c.id, name: c.name, public: !['staff', 'logs'].includes(c.name), botCanSend: true })),
     roles: ROLES.filter((r) => !r.managed).map((r) => ({ id: r.id, name: r.name, color: r.color })),
   }));

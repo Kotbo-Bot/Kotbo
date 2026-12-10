@@ -5,6 +5,8 @@ import {
   readTournamentPhases,
   tournamentMatchesToPlay,
   bracketPublicPath,
+  memberTournamentLine,
+  memberTournamentTotals,
   type TournamentEntrant,
 } from '@kotbo/shared';
 
@@ -105,5 +107,31 @@ describe('matchs à jouer', () => {
     }]);
     expect(done.complete).toBe(true);
     expect(tournamentMatchesToPlay(done)).toEqual([]);
+  });
+});
+
+describe('parcours d un membre', () => {
+  const duo = readTournamentPhases([{ kind: 'SINGLE', layout: [['e1', 'e2']] }]);
+
+  test('en cours : pas encore de place, bilan des matchs joués', () => {
+    const running = buildTournament(duo, players(2), []);
+    expect(memberTournamentLine(running, 'e1')).toEqual({ placement: null, wins: 0, losses: 0 });
+  });
+
+  test('fini : place et bilan, inconnu absent', () => {
+    const done = buildTournament(duo, players(2), [{ phase: 0, stage: 'W', round: 1, position: 0, entrantIds: ['e1', 'e2'], scores: [1, 0] }]);
+    expect(memberTournamentLine(done, 'e1')).toEqual({ placement: 1, wins: 1, losses: 0 });
+    expect(memberTournamentLine(done, 'e2')).toEqual({ placement: 2, wins: 0, losses: 1 });
+    expect(memberTournamentLine(done, 'zz')).toBeNull();
+  });
+
+  test('totaux : tournois joués, titres, podiums, victoires et défaites', () => {
+    const totals = memberTournamentTotals([
+      { placement: 1, wins: 3, losses: 0 },
+      { placement: 3, wins: 1, losses: 1 },
+      { placement: 5, wins: 0, losses: 1 },
+      { placement: null, wins: 1, losses: 0 },
+    ]);
+    expect(totals).toEqual({ played: 4, titles: 1, podiums: 2, wins: 5, losses: 2 });
   });
 });

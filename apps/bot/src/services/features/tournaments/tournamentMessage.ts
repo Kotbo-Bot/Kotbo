@@ -12,6 +12,10 @@ import * as m from '../../../lib/paraglide/messages.js';
 export const TOURNEY_PREFIX = 'tourney:';
 export const JOIN_ACTION = 'join';
 export const LEAVE_ACTION = 'leave';
+/** Saisie d'un résultat par le staff, traitée par `tournamentReport.ts`. */
+export const REPORT_ACTION = 'report';
+/** Ouverture de pronostics (module Paris) par le staff, traitée par `tournamentReport.ts`. */
+export const BETS_ACTION = 'bets';
 
 /** Noms listés dans le message ; au-delà, un compte. Un champ d'embed tient 1024 caractères. */
 const LISTED_ENTRANTS = 30;
@@ -110,6 +114,8 @@ export function buildTournamentMessage(
   locale: BotLocale,
   /** Page publique du tableau. */
   publicUrl: string,
+  /** Le module Paris tourne : le staff peut ouvrir des pronostics sur les matchs. */
+  betsAvailable = false,
 ) {
   const color = tournament.status === 'CANCELLED' ? COLORS.dark : tournament.status === 'FINISHED' ? COLORS.success : COLORS.primary;
   const count = tournament.maxEntrants > 0 ? `${entrants.length} / ${tournament.maxEntrants}` : String(entrants.length);
@@ -140,6 +146,13 @@ export function buildTournamentMessage(
       new ButtonBuilder().setCustomId(actionId(JOIN_ACTION, tournament.id)).setLabel(m.tourney_button_join({}, { locale })).setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(actionId(LEAVE_ACTION, tournament.id)).setLabel(m.tourney_button_leave({}, { locale })).setStyle(ButtonStyle.Secondary),
     );
+  }
+  if (tournament.status === 'RUNNING') {
+    // Visible de tous, mais seul le staff passe : le clic vérifie le droit de gérer le serveur.
+    row.addComponents(new ButtonBuilder().setCustomId(actionId(REPORT_ACTION, tournament.id)).setLabel(m.tourney_button_report({}, { locale })).setStyle(ButtonStyle.Secondary));
+    if (betsAvailable) {
+      row.addComponents(new ButtonBuilder().setCustomId(actionId(BETS_ACTION, tournament.id)).setLabel(m.tourney_button_bets({}, { locale })).setStyle(ButtonStyle.Secondary));
+    }
   }
   row.addComponents(new ButtonBuilder().setURL(publicUrl).setLabel(m.tourney_button_bracket({}, { locale })).setStyle(ButtonStyle.Link));
   return { embeds: [embed], components: [row] };

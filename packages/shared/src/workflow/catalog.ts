@@ -684,6 +684,61 @@ const TRIGGERS: NodeDef[] = [
     ],
   },
   {
+    type: 'OnTournamentStarted',
+    label: 'Tournoi lancé',
+    category: 'trigger',
+    description: "Se déclenche quand le staff lance un tournoi du module Tournois : les inscriptions sont closes et le tableau est tiré.",
+    event: 'tournament:started',
+    module: 'tournaments',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'tournament', label: 'Tournoi', type: 'String' },
+      { id: 'participants', label: 'Participants', type: 'Number' },
+      { id: 'link', label: 'Lien du tableau', type: 'String' },
+    ],
+  },
+  {
+    /**
+     * Le membre est le vainqueur : sans lui (nom libre d'une équipe ou d'un invité),
+     * rien ne part, les actions n'auraient personne à nommer.
+     */
+    type: 'OnTournamentMatchPlayed',
+    label: 'Match de tournoi joué',
+    category: 'trigger',
+    description:
+      "Se déclenche au premier résultat saisi pour un match d'un tournoi (dashboard ou Discord). « Vainqueur » est le gagnant du duel ou la 1re place de la manche ; une correction ne le relance pas, et un vainqueur inscrit sous un nom libre ne déclenche rien.",
+    event: 'tournament:match-played',
+    module: 'tournaments',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Vainqueur', type: 'Member' },
+      { id: 'tournament', label: 'Tournoi', type: 'String' },
+      { id: 'match', label: 'Numéro du match', type: 'Number' },
+      { id: 'opponents', label: 'Adversaires', type: 'String' },
+      { id: 'score', label: 'Score', type: 'String' },
+      { id: 'link', label: 'Lien du tableau', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnTournamentFinished',
+    label: 'Tournoi terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le dernier match d'un tournoi est saisi. « Champion » est le vainqueur ; une correction qui garde le même champion ne le relance pas, et un champion inscrit sous un nom libre ne déclenche rien.",
+    event: 'tournament:finished',
+    module: 'tournaments',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Champion', type: 'Member' },
+      { id: 'tournament', label: 'Tournoi', type: 'String' },
+      { id: 'participants', label: 'Participants', type: 'Number' },
+      { id: 'link', label: 'Lien du tableau', type: 'String' },
+    ],
+  },
+  {
     type: 'OnQuestCompleted',
     label: 'Quête terminée',
     category: 'trigger',

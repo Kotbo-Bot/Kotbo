@@ -23,6 +23,7 @@ import { dashboardAuth, fail, readBody, send } from '../hono/dashboard/kit.js';
 import { isDomainOnlyElsewhere, isOutOfDomainScope } from '../../services/system/customDomain.js';
 import { listMemberBirthdays, resolveBirthdayGuild } from '../../services/features/birthdayMemberSpace.js';
 import { InvalidBirthdayError, removeBirthday, setBirthday } from '../../services/features/birthdayService.js';
+import { listMemberTournaments } from '../../services/features/tournaments/tournamentMemberSpace.js';
 // Repli de l'aperçu quand aucune progression réelle n'est disponible : la
 // personnalisation est globale, la progression dépend du serveur.
 const PREVIEW_LEVEL = 12;
@@ -650,6 +651,17 @@ export function createUserRouter(client: Client) {
     } catch (err) {
       logger.error('API', 'Error deleting member birthday:', err);
       return fail(c, err, "Impossible d'effacer votre anniversaire", 'API');
+    }
+  });
+
+  // Parcours du membre dans les tournois, serveur par serveur.
+  router.get('/api/user/me/tournaments', async (c) => {
+    const user = c.var.dashboardUser;
+    try {
+      return send(c, { guilds: await listMemberTournaments(client, user.userId) });
+    } catch (err) {
+      logger.error('API', 'Error fetching member tournaments:', err);
+      return fail(c, err, 'Impossible de charger vos tournois', 'API');
     }
   });
 
