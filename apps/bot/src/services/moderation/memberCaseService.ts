@@ -11,6 +11,9 @@ import { getCrossServerSanctionSummary, type CrossServerSanctionSummary } from '
 import { extractPrimaryGuildTag } from '../core/serverTagService.js';
 import { generateMemberStatsImage } from '../core/imageService.js';
 import { compareAndRecordIdentityChanges } from './memberHistoryService.js';
+import { getAuthorDeletedSnipes } from './messageSnipeCache.js';
+import type { BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 export type MemberCaseSection = 'resume' | 'sanctions' | 'identite' | 'activite';
 
@@ -1105,4 +1108,95 @@ export async function getMemberCaseFooterLabel(guild: Guild, userId: string): Pr
   });
 
   return profile?.userTag ?? `Utilisateur ${userId}`;
+}
+
+type DeletedLine = { id: string; channelId: string; content: string; at: number; attachmentCount: number };
+
+/** Cache /snipe (30 min) puis journal des messages s'il est actif, dédoublonnés. */
+async function getRecentDeletedMessages(guildId: string, userId: string, limit = 3): Promise<DeletedLine[]> {
+  const cached: DeletedLine[] = getAuthorDeletedSnipes(guildId, userId, limit).map((e) => ({
+    id: e.messageId, channelId: e.channelId, content: e.content, at: e.at, attachmentCount: e.attachmentCount,
+  }));
+  const logged = await prisma.messageLog.findMany({
+    where: { guildId, authorId: userId, deletedAt: { not: null } },
+    orderBy: { deletedAt: 'desc' },
+    take: limit,
+    select: { messageId: true, channelId: true, content: true, deletedAt: true, hasAttachment: true },
+  }).catch(() => []);
+  const byId = new Map(cached.map((line) => [line.id, line]));
+  for (const row of logged) {
+    if (!byId.has(row.messageId)) {
+      byId.set(row.messageId, { id: row.messageId, channelId: row.channelId, content: row.content, at: row.deletedAt?.getTime() ?? 0, attachmentCount: row.hasAttachment ? 1 : 0 });
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+/**
+ * Fiche modération compacte de `/casier fiche` : sanctions, note, comptes liés,
+ * derniers messages supprimés et âge du compte. Sans onglets ni boutons de
+ * sanction, pour pouvoir être rendue publique telle quelle.
+ */
+export async function buildMemberSheet(guild: Guild, userId: string, locale: BotLocale, opts: { public: boolean }): Promise<ContainerBuilder> {
+  const [context, deleted] = await Promise.all([
+    fetchGuildUserContext(guild, userId, 0),
+    getRecentDeletedMessages(guild.id, userId),
+  ]);
+  const identity = getCaseIdentity(context);
+  const { profile, user, member } = context;
+  const when = (ms: number | null | undefined) => (ms
+    ? `<t:${Math.floor(ms / 1000)}:d> (<t:${Math.floor(ms / 1000)}:R>)`
+    : m.mt_sheet_unknown({}, { locale }));
+
+  const status = member
+    ? m.mt_sheet_status_member({}, { locale })
+    : context.banned ? m.mt_sheet_status_banned({}, { locale }) : m.mt_sheet_status_left({}, { locale });
+  const container = new ContainerBuilder().setAccentColor(context.banned ? 0xd62828 : 0x6366f1);
+  const header = `### ${identity.displayName}\n<@${identity.userId}> (\`${identity.username}\`) · ${status}\n`
+    + `${E.calendar} **${m.mt_sheet_account_created({}, { locale })}** ${when(user?.createdTimestamp ?? profile?.accountCreatedAt?.getTime())}\n`
+    + `${E.clock} **${m.mt_sheet_joined({}, { locale })}** ${when(member?.joinedTimestamp ?? profile?.guildJoinedAt?.getTime())}`;
+  if (identity.avatarUrl) container.addSectionComponents(sectionOld(header, thumbnailOld(identity.avatarUrl)));
+  else container.addTextDisplayComponents(text(header));
+  container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
+
+  const breakdown = Object.entries(context.sanctionsBreakdown)
+    .filter(([, count]) => count > 0)
+    .map(([type, count]) => `${CROSS_SERVER_TYPE_LABELS[type as SanctionType]} ×${count}`)
+    .join(' · ');
+  const recent = context.sanctions.slice(0, 3).map((s) => (
+    `${E[SANCTION_TYPE_EMOJI_KEY[s.type]] ?? E.moderation} **${CROSS_SERVER_TYPE_LABELS[s.type]}** · ${truncate(s.reason, 60)} · <t:${Math.floor(s.createdAt.getTime() / 1000)}:R>`
+  ));
+  container.addTextDisplayComponents(text([
+    `**${E.moderation} ${m.mt_sheet_sanctions({ count: String(context.sanctionsTotal) }, { locale })}**${breakdown ? ` \`${breakdown}\`` : ''}`,
+    recent.length > 0 ? recent.join('\n') : `*${m.mt_sheet_no_sanctions({}, { locale })}*`,
+  ].join('\n')));
+
+  container.addTextDisplayComponents(text(
+    `**📝 ${m.mt_sheet_note({}, { locale })}**\n${profile?.moderatorNote ? `> ${truncate(profile.moderatorNote, 400).replace(/\n/g, '\n> ')}` : `*${m.mt_sheet_no_note({}, { locale })}*`}`,
+  ));
+
+  if (context.linkedUserIds.length > 0) {
+    const linked = context.linkedUserIds.slice(0, 5).map((id) => `<@${id}>`).join(' · ');
+    container.addTextDisplayComponents(text(`**${E.link} ${m.mt_sheet_linked({ count: String(context.linkedUserIds.length) }, { locale })}**\n${linked}`));
+  }
+
+  const deletedLines = deleted.map((line) => {
+    const body = line.content.trim() ? truncate(line.content.replace(/\s+/g, ' '), 120) : '';
+    const files = line.attachmentCount > 0 ? ` 📎${line.attachmentCount}` : '';
+    return `<#${line.channelId}> · <t:${Math.floor(line.at / 1000)}:R>${files}\n> ${body || '-'}`;
+  });
+  container.addTextDisplayComponents(text(
+    `**🗑️ ${m.mt_sheet_deleted({}, { locale })}**\n${deletedLines.length > 0 ? deletedLines.join('\n') : `*${m.mt_sheet_no_deleted({}, { locale })}*`}`,
+  ));
+
+  container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
+  container.addTextDisplayComponents(text(`-# \`ID\` \`${identity.userId}\``));
+
+  if (!opts.public) {
+    container.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`modtools:sheet:public:${identity.userId}`).setLabel(m.mt_sheet_make_public({}, { locale })).setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`case:open:${identity.userId}`).setLabel(m.mt_sheet_open_case({}, { locale })).setEmoji(E.moderation).setStyle(ButtonStyle.Secondary),
+    ));
+  }
+  return container;
 }
