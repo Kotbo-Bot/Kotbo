@@ -181,12 +181,13 @@
         chip.appendChild(el('span', null, viewer.displayName));
         slot.appendChild(chip);
       } else {
-        var login = el('a', { class: 'viewer-login', href: loginUrl(), title: T.login || 'Login', 'aria-label': T.login || 'Login' });
+        var login = el('a', { class: 'viewer-login', rel: 'nofollow', href: loginUrl(), title: T.login || 'Login', 'aria-label': T.login || 'Login' });
         slot.appendChild(login);
       }
     });
     document.querySelectorAll('[data-login]').forEach(function (a) {
       a.setAttribute('href', loginUrl());
+      a.setAttribute('rel', 'nofollow');
     });
     document.querySelectorAll('[data-login-hint]').forEach(function (hint) {
       hint.hidden = Boolean(viewer);
