@@ -14,7 +14,14 @@ export type TournamentStatus = (typeof TOURNAMENT_STATUSES)[number];
 
 const DISCORD_ID = /^\d{17,20}$/;
 
-export type TournamentDetails = { title: string; description: string; maxEntrants: number; requiredRoleIds: string[] };
+export type TournamentDetails = {
+  title: string;
+  description: string;
+  maxEntrants: number;
+  requiredRoleIds: string[];
+  /** Début prévu, pour le planning ; facultatif. */
+  scheduledAt: Date | null;
+};
 export type TournamentDetailsError = 'TITLE_REQUIRED' | 'TITLE_TOO_LONG' | 'DESCRIPTION_TOO_LONG';
 
 export function validateTournamentDetails(input: {
@@ -22,6 +29,7 @@ export function validateTournamentDetails(input: {
   description?: unknown;
   maxEntrants?: unknown;
   requiredRoleIds?: unknown;
+  scheduledAt?: unknown;
 }): { details: TournamentDetails } | { error: TournamentDetailsError } {
   const title = typeof input.title === 'string' ? input.title.trim() : '';
   if (!title) return { error: 'TITLE_REQUIRED' };
@@ -38,8 +46,16 @@ export function validateTournamentDetails(input: {
       description,
       maxEntrants: Number.isInteger(max) && max > 0 ? Math.min(max, 1024) : 0,
       requiredRoleIds,
+      scheduledAt: readDate(input.scheduledAt),
     },
   };
+}
+
+/** Une date (ou sa forme ISO) lisible, sinon null. */
+function readDate(value: unknown): Date | null {
+  if (!(value instanceof Date) && (typeof value !== 'string' || !value)) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 /** Nom libre d'un participant (équipe, invité), ou null s'il est vide. */

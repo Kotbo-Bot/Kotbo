@@ -70,6 +70,7 @@
   } from "@kotbo/contracts";
   import TimezoneHint from "../lib/components/TimezoneHint.svelte";
   import EventPosterModal from "../lib/components/planning/EventPosterModal.svelte";
+  import { STATUS as TOURNAMENT_STATUS } from "../lib/components/tournaments/tournamentLabels";
   import Papicon from "../lib/components/Papicon.svelte";
   import Calendar, {
     EVENT_TYPE_COLOR,
@@ -160,6 +161,8 @@
   const SERVER_TYPES: ServerKind[] = [
     "server_event",
     "giveaway",
+    "tournament",
+    "lottery",
     "schedule",
     "testing_end",
     "sanction_end",
@@ -214,6 +217,16 @@
       calendar: m.planning_cal_giveaways,
       icon: "gift",
     },
+    tournament: {
+      label: m.planning_type_tournament,
+      calendar: m.planning_cal_tournaments,
+      icon: "trophy",
+    },
+    lottery: {
+      label: m.planning_type_lottery,
+      calendar: m.planning_cal_lotteries,
+      icon: "ticket",
+    },
     schedule: {
       label: m.planning_type_schedule,
       calendar: m.planning_cal_schedules,
@@ -233,6 +246,8 @@
   const SERVER_LINK_LABEL: Record<ServerKind, () => string> = {
     server_event: m.planning_extra_open_events,
     giveaway: m.planning_extra_open_giveaways,
+    tournament: m.planning_extra_open_tournaments,
+    lottery: m.planning_extra_open_lotteries,
     schedule: m.planning_extra_open_schedules,
     testing_end: m.planning_extra_open_tutoring,
     sanction_end: m.planning_extra_open_sanctions,
@@ -584,13 +599,16 @@
     };
   }
 
-  /** Un element du serveur : une fin de giveaway ou une publication tient sur une demi-heure. */
+  /** Un element du serveur : une fin de giveaway ou une publication tient sur une demi-heure, un evenement ou un tournoi sur une heure. */
   function extraToEvent(x: PlanningExtra): CalendarEvent {
     const start = new Date(x.start);
     const end = x.end
       ? new Date(x.end)
       : new Date(
-          start.getTime() + (x.kind === "server_event" ? 3600000 : 1800000),
+          start.getTime() +
+            (x.kind === "server_event" || x.kind === "tournament"
+              ? 3600000
+              : 1800000),
         );
     return {
       id: x.id,
@@ -708,6 +726,8 @@
   const SERVER_FEATURE: Record<Exclude<ServerKind, "reminder">, string> = {
     server_event: "events",
     giveaway: "giveaways",
+    tournament: "tournaments",
+    lottery: "lottery",
     schedule: "settings",
     testing_end: "tutoring",
     sanction_end: "sanctions",
@@ -787,6 +807,7 @@
   const INSTANT_TYPES = [
     "task",
     "giveaway",
+    "lottery",
     "schedule",
     "testing_end",
     "sanction_end",
@@ -3724,6 +3745,42 @@
               >{m.planning_giveaway_participants({
                 count: Number(raw.meta.participants),
                 winners: Number(raw.meta.winnerCount),
+              })}</span
+            >
+          </div>
+        {:else if type === "tournament"}
+          {@const status = TOURNAMENT_STATUS[String(raw.meta.status) as keyof typeof TOURNAMENT_STATUS]}
+          <div
+            class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"
+          >
+            {#if status}<span class="badge border {status.cls}"
+                >{status.label()}</span
+              >{/if}
+            <span
+              >{m.planning_tournament_entrants({
+                count: Number(raw.meta.entrants),
+              })}</span
+            >
+          </div>
+        {:else if type === "lottery"}
+          <div
+            class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"
+          >
+            <span
+              class="badge {raw.meta.status === 'DRAWN'
+                ? 'badge-success'
+                : raw.meta.status === 'DRAFT'
+                  ? 'badge-neutral'
+                  : 'badge-info'}"
+              >{raw.meta.status === "DRAWN"
+                ? m.lot_status_drawn()
+                : raw.meta.status === "DRAFT"
+                  ? m.lot_status_draft()
+                  : m.planning_giveaway_ends()}</span
+            >
+            <span
+              >{m.planning_lottery_tickets({
+                count: Number(raw.meta.tickets),
               })}</span
             >
           </div>

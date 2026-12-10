@@ -33,6 +33,8 @@ model Tournament {
   /// Rôles dont l'un est demandé pour s'inscrire ; vide = ouvert à tous.
   requiredRoleIds String[] @default([])
 
+  /// Début prévu, facultatif : place le tournoi dans le planning avant son lancement.
+  scheduledAt DateTime?
   publishedAt DateTime?
   startedAt   DateTime?
   finishedAt  DateTime?

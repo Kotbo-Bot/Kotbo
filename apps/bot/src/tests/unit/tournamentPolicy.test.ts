@@ -15,8 +15,21 @@ describe('détails d un tournoi', () => {
     expect(validateTournamentDetails({ title: '  ' })).toEqual({ error: 'TITLE_REQUIRED' });
     expect(validateTournamentDetails({ title: 'x'.repeat(TOURNAMENT_TITLE_MAX + 1) })).toEqual({ error: 'TITLE_TOO_LONG' });
     expect(validateTournamentDetails({ title: ' Coupe ', description: 7, maxEntrants: -3, requiredRoleIds: ['123456789012345678', 'nope'] })).toEqual({
-      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'] },
+      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'], scheduledAt: null },
     });
+  });
+
+  test('début prévu facultatif : une date lisible, sinon aucune', () => {
+    const at = (scheduledAt: unknown) => {
+      const read = validateTournamentDetails({ title: 'Coupe', scheduledAt });
+      return 'details' in read ? read.details.scheduledAt : undefined;
+    };
+    expect(at('2027-03-01T18:00:00.000Z')).toEqual(new Date('2027-03-01T18:00:00.000Z'));
+    expect(at(new Date('2027-03-01T18:00:00.000Z'))).toEqual(new Date('2027-03-01T18:00:00.000Z'));
+    expect(at('pas une date')).toBeNull();
+    expect(at('')).toBeNull();
+    expect(at(null)).toBeNull();
+    expect(at(undefined)).toBeNull();
   });
 });
 
