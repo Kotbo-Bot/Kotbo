@@ -235,4 +235,157 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       ],
     }),
   },
+  // ── Accueil et engagement ─────────────────────────────────────────────────
+  {
+    id: 'welcome-followup',
+    icon: 'Send',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMemberJoin' },
+      steps: [
+        {
+          id: 'followup-welcome',
+          kind: 'action',
+          action: 'SendMessage',
+          values: {
+            text: { from: 'text', template: 'Bienvenue {member.displayName} sur {guild.name} !' },
+            channel: { from: 'channel', channelId: '' },
+          },
+        },
+        { id: 'followup-wait', kind: 'wait', seconds: 86_400 },
+        {
+          id: 'followup-dm',
+          kind: 'action',
+          action: 'SendDM',
+          values: {
+            member: { from: 'context', path: 'member' },
+            text: {
+              from: 'text',
+              template: 'Salut {member.displayName}, ça fait un jour que tu es sur {guild.name}. Pense à lire les règles et à te présenter, on a hâte de te connaître !',
+            },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    id: 'newcomer-role',
+    icon: 'Clock',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMemberJoin' },
+      steps: [
+        {
+          id: 'newcomer-role-add',
+          kind: 'action',
+          action: 'AddTemporaryRole',
+          values: {
+            role: { from: 'role', roleId: '' },
+            member: { from: 'context', path: 'member' },
+            minutes: { from: 'number', value: 10_080 },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    id: 'boost-thanks',
+    icon: 'Gift',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMemberBoost' },
+      steps: [
+        {
+          id: 'boost-message',
+          kind: 'action',
+          action: 'SendMessage',
+          values: {
+            text: { from: 'text', template: 'Merci {member.displayName} pour ton boost, tu fais vivre {guild.name} !' },
+            channel: { from: 'channel', channelId: '' },
+          },
+        },
+        {
+          id: 'boost-role',
+          kind: 'action',
+          action: 'AddRole',
+          values: {
+            role: { from: 'role', roleId: '' },
+            member: { from: 'context', path: 'member' },
+          },
+        },
+        {
+          id: 'boost-coins',
+          kind: 'action',
+          action: 'GiveCoins',
+          values: {
+            amount: { from: 'number', value: 500 },
+            member: { from: 'context', path: 'member' },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    id: 'inactive-reminder',
+    icon: 'Bell',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMemberInactive', config: { days: 30 } },
+      steps: [
+        {
+          id: 'inactive-dm',
+          kind: 'action',
+          action: 'SendDM',
+          values: {
+            member: { from: 'context', path: 'member' },
+            text: {
+              from: 'text',
+              template: 'Salut {member.displayName}, on ne t\'a pas vu sur {guild.name} depuis {days} jours. Passe nous dire bonjour quand tu veux !',
+            },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    id: 'tenure-anniversary',
+    icon: 'Calendar',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMemberTenure', config: { days: 365 } },
+      steps: [
+        {
+          id: 'tenure-message',
+          kind: 'action',
+          action: 'SendMessage',
+          values: {
+            text: { from: 'text', template: 'Cela fait un an que {member.displayName} est parmi nous, merci de faire vivre {guild.name} !' },
+            channel: { from: 'channel', channelId: '' },
+          },
+        },
+        {
+          id: 'tenure-role',
+          kind: 'action',
+          action: 'AddRole',
+          values: {
+            role: { from: 'role', roleId: '' },
+            member: { from: 'context', path: 'member' },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    // Le salon se choisit sur le déclencheur : laissé vide, la validation
+    // prévient que tout le serveur serait concerné.
+    id: 'ephemeral-messages',
+    icon: 'Trash',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMessageSend' },
+      steps: [
+        { id: 'ephemeral-wait', kind: 'wait', seconds: 3600 },
+        {
+          id: 'ephemeral-delete',
+          kind: 'action',
+          action: 'DeleteMessage',
+          values: { message: { from: 'context', path: 'message' } },
+        },
+      ],
+    }),
+  },
 ];

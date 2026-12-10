@@ -8,6 +8,7 @@ import {
   MAX_MEMBER_DAYS,
   normalizeVariableName,
   readMemberDays,
+  readTriggerChannelFilter,
   resolveNodeInputs,
   resolveNodeOutputs,
 } from './catalog.js';
@@ -302,6 +303,26 @@ export function validateGraph(
       message: `Le déclencheur ne précise aucun ${scope === 'member' ? 'membre' : 'salon'} : le délai prévu pour ${COOLDOWN_SCOPE_LABELS[scope]} vaudra pour tout le serveur.`,
       nodeId: node.id,
     });
+  }
+
+  // ── Suppression sans borne ───────────────────────────────────────────────
+  // Sans salon retenu ni condition, « Message envoyé » suivi de « Supprimer un
+  // message » efface tout ce qui se poste sur le serveur. Permis, mais rarement
+  // voulu : c'est l'oubli typique du modèle « Messages éphémères ».
+  if (
+    triggerNode?.type === 'OnMessageSend'
+    && readTriggerChannelFilter({ nodes, edges: [] }).length === 0
+    && !nodes.some((node) => node.type === 'If' || node.type === 'Switch')
+  ) {
+    for (const node of nodes) {
+      if (node.type !== 'DeleteMessage') continue;
+      issues.push({
+        severity: 'warning',
+        code: 'SERVER_WIDE_DELETE',
+        message: 'Aucun salon n\'est choisi sur le déclencheur : chaque message posté sur le serveur sera supprimé.',
+        nodeId: node.id,
+      });
+    }
   }
 
   // ── Variables ────────────────────────────────────────────────────────────

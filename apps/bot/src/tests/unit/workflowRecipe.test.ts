@@ -8,6 +8,7 @@ import {
   decompileGraph,
   hasBlockingIssue,
   isEmptyValue,
+  TRIGGER_CHANNEL_FILTER_KEY,
   validateGraph,
   type Recipe,
 } from '@kotbo/shared';
@@ -239,6 +240,89 @@ describe('rôles par réaction emoji', () => {
     expect(add?.steps.map((step) => step.kind === 'action' && step.action)).toEqual(['AddRole']);
     expect(remove?.trigger.type).toBe('OnReactionRemove');
     expect(remove?.steps.map((step) => step.kind === 'action' && step.action)).toEqual(['RemoveRole']);
+  });
+});
+
+describe('modèles accueil et engagement', () => {
+  // Déclencheur puis suite d'étapes attendues : une action par son type, une
+  // attente par sa durée en secondes.
+  const EXPECTED: Record<string, { trigger: string; days?: number; steps: (string | number)[] }> = {
+    'welcome-followup': { trigger: 'OnMemberJoin', steps: ['SendMessage', 86_400, 'SendDM'] },
+    'newcomer-role': { trigger: 'OnMemberJoin', steps: ['AddTemporaryRole'] },
+    'boost-thanks': { trigger: 'OnMemberBoost', steps: ['SendMessage', 'AddRole', 'GiveCoins'] },
+    'inactive-reminder': { trigger: 'OnMemberInactive', days: 30, steps: ['SendDM'] },
+    'tenure-anniversary': { trigger: 'OnMemberTenure', days: 365, steps: ['SendMessage', 'AddRole'] },
+  };
+
+  for (const [id, expected] of Object.entries(EXPECTED)) {
+    test(`« ${id} » enchaîne les étapes prévues`, async () => {
+      const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+      const recipe = RECIPE_TEMPLATES.find((template) => template.id === id)?.build();
+
+      expect(recipe?.trigger.type).toBe(expected.trigger);
+      expect(recipe?.trigger.config?.days).toBe(expected.days);
+      expect(recipe?.steps.map((step) => (
+        step.kind === 'wait' ? step.seconds : step.kind === 'action' ? step.action : step.kind
+      ))).toEqual(expected.steps);
+    });
+  }
+
+  test('le rôle de nouveau dure une semaine', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [step] = RECIPE_TEMPLATES.find((template) => template.id === 'newcomer-role')!.build().steps;
+    expect(step.kind === 'action' && step.values.minutes).toEqual({ from: 'number', value: 10_080 });
+  });
+});
+
+describe('messages éphémères', () => {
+  // Demande d'un serveur : effacer chaque message d'un salon après un délai.
+  test('le modèle attend puis supprime le message posté', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const recipe = RECIPE_TEMPLATES.find((template) => template.id === 'ephemeral-messages')?.build();
+
+    expect(recipe?.trigger.type).toBe('OnMessageSend');
+    expect(recipe?.steps.map((step) => step.kind)).toEqual(['wait', 'action']);
+    const [wait, remove] = recipe!.steps;
+    expect(wait.kind === 'wait' && wait.seconds).toBe(3600);
+    expect(remove.kind === 'action' && remove.action).toBe('DeleteMessage');
+    expect(remove.kind === 'action' && remove.values.message).toEqual({ from: 'context', path: 'message' });
+  });
+
+  // Sans salon choisi, le déclencheur écoute tout le serveur : le modèle tel
+  // quel effacerait chaque message. On le signale tant que rien ne le borne.
+  const wideDelete = (graph: ReturnType<typeof compileRecipe>) =>
+    validateGraph(graph).find((issue) => issue.code === 'SERVER_WIDE_DELETE');
+
+  const ephemeral = (config?: Record<string, unknown>): Recipe => ({
+    trigger: { type: 'OnMessageSend', config },
+    steps: [
+      { id: 'wait', kind: 'wait', seconds: 60 },
+      { id: 'drop', kind: 'action', action: 'DeleteMessage', values: { message: { from: 'context', path: 'message' } } },
+    ],
+  });
+
+  test('prévient quand la suppression vise tous les salons sans condition', () => {
+    const issue = wideDelete(compileRecipe(ephemeral()));
+    expect(issue?.severity).toBe('warning');
+  });
+
+  test('se tait dès qu un salon est choisi', () => {
+    expect(wideDelete(compileRecipe(ephemeral({ [TRIGGER_CHANNEL_FILTER_KEY]: ['123'] })))).toBeUndefined();
+  });
+
+  test('se tait quand une condition trie les messages', () => {
+    const filtered: Recipe = {
+      trigger: { type: 'OnMessageSend' },
+      steps: [{
+        id: 'check',
+        kind: 'condition',
+        match: 'all',
+        tests: [{ id: 't', condition: 'message.contains', value: { from: 'text', template: 'discord.gg' } }],
+        then: ephemeral().steps,
+        otherwise: [],
+      }],
+    };
+    expect(wideDelete(compileRecipe(filtered))).toBeUndefined();
   });
 });
 
