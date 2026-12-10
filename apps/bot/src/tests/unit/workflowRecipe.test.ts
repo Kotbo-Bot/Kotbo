@@ -11,6 +11,7 @@ import {
   TRIGGER_CHANNEL_FILTER_KEY,
   validateGraph,
   type Recipe,
+  type RecipeStep,
 } from '@kotbo/shared';
 
 /**
@@ -243,15 +244,50 @@ describe('rôles par réaction emoji', () => {
   });
 });
 
-describe('modèles accueil et engagement', () => {
-  // Déclencheur puis suite d'étapes attendues : une action par son type, une
-  // attente par sa durée en secondes.
-  const EXPECTED: Record<string, { trigger: string; days?: number; steps: (string | number)[] }> = {
+describe('modèles accueil, engagement, modération et sécurité', () => {
+  /**
+   * Forme d'une étape : une action par son type, une attente par sa durée en
+   * secondes, une condition par ses tests suivis de sa branche « alors ».
+   */
+  type Shape = string | number | { if: string[]; then: Shape[] };
+  const shape = (step: RecipeStep): Shape => {
+    if (step.kind === 'wait') return step.seconds;
+    if (step.kind === 'action') return step.action;
+    if (step.kind === 'condition') {
+      return { if: step.tests.map((test) => test.condition), then: step.then.map(shape) };
+    }
+    return step.kind;
+  };
+
+  const EXPECTED: Record<string, { trigger: string; days?: number; steps: Shape[] }> = {
     'welcome-followup': { trigger: 'OnMemberJoin', steps: ['SendMessage', 86_400, 'SendDM'] },
     'newcomer-role': { trigger: 'OnMemberJoin', steps: ['AddTemporaryRole'] },
     'boost-thanks': { trigger: 'OnMemberBoost', steps: ['SendMessage', 'AddRole', 'GiveCoins'] },
     'inactive-reminder': { trigger: 'OnMemberInactive', days: 30, steps: ['SendDM'] },
     'tenure-anniversary': { trigger: 'OnMemberTenure', days: 365, steps: ['SendMessage', 'AddRole'] },
+    'anti-flood': {
+      trigger: 'OnMessageSend',
+      steps: [{ if: ['member.runsThisHour'], then: ['TimeoutMember', 'SendLogMessage'] }],
+    },
+    'suspicious-account': {
+      trigger: 'OnVerificationPassed',
+      steps: [{ if: ['member.riskScore'], then: ['AddMemberNote', 'SendLogMessage'] }],
+    },
+    'warn-escalation': {
+      trigger: 'OnSanctionApplied',
+      steps: [{
+        if: ['sanction.isWarn'],
+        then: ['AddToVariable', { if: ['variable.member'], then: ['TimeoutMember', 'SetVariable'] }],
+      }],
+    },
+    'distress-ticket': {
+      trigger: 'OnAegisAlert',
+      steps: [{ if: ['aegis.isDistress'], then: ['CreateTicket'] }],
+    },
+    'conflict-slowmode': {
+      trigger: 'OnAegisAlert',
+      steps: [{ if: ['aegis.isConflict'], then: ['SetSlowmode', 900, 'SetSlowmode'] }],
+    },
   };
 
   for (const [id, expected] of Object.entries(EXPECTED)) {
@@ -261,11 +297,36 @@ describe('modèles accueil et engagement', () => {
 
       expect(recipe?.trigger.type).toBe(expected.trigger);
       expect(recipe?.trigger.config?.days).toBe(expected.days);
-      expect(recipe?.steps.map((step) => (
-        step.kind === 'wait' ? step.seconds : step.kind === 'action' ? step.action : step.kind
-      ))).toEqual(expected.steps);
+      expect(recipe?.steps.map(shape)).toEqual(expected.steps);
     });
   }
+
+  test('l escalade compte les avertissements et repart de zéro après l exclusion', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [warn] = RECIPE_TEMPLATES.find((template) => template.id === 'warn-escalation')!.build().steps;
+    if (warn.kind !== 'condition') throw new Error('condition attendue');
+    const [add, threshold] = warn.then;
+    if (add.kind !== 'action' || threshold.kind !== 'condition') throw new Error('forme inattendue');
+    const [timeout, reset] = threshold.then;
+
+    expect(add.values.name).toEqual({ from: 'text', template: 'avertissements' });
+    expect(threshold.tests[0]).toMatchObject({ name: 'avertissements', operator: 'gte', value: { from: 'number', value: 3 } });
+    expect(timeout.kind === 'action' && timeout.values.minutes).toEqual({ from: 'number', value: 1440 });
+    expect(reset.kind === 'action' && reset.values.amount).toEqual({ from: 'number', value: 0 });
+  });
+
+  test('le mode lent vise le salon de l alerte puis se retire', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [conflict] = RECIPE_TEMPLATES.find((template) => template.id === 'conflict-slowmode')!.build().steps;
+    if (conflict.kind !== 'condition') throw new Error('condition attendue');
+    const [slow, , restore] = conflict.then;
+
+    for (const step of [slow, restore]) {
+      expect(step.kind === 'action' && step.values.channel).toEqual({ from: 'context', path: 'channel' });
+    }
+    expect(slow.kind === 'action' && slow.values.seconds).toEqual({ from: 'number', value: 30 });
+    expect(restore.kind === 'action' && restore.values.seconds).toEqual({ from: 'number', value: 0 });
+  });
 
   test('le rôle de nouveau dure une semaine', async () => {
     const { RECIPE_TEMPLATES } = await import('@kotbo/shared');

@@ -576,6 +576,11 @@
     'boost-thanks': { name: m.wf_tpl_boost, description: m.wf_tpl_boost_desc },
     'inactive-reminder': { name: m.wf_tpl_inactive, description: m.wf_tpl_inactive_desc },
     'tenure-anniversary': { name: m.wf_tpl_tenure, description: m.wf_tpl_tenure_desc },
+    'anti-flood': { name: m.wf_tpl_flood, description: m.wf_tpl_flood_desc },
+    'suspicious-account': { name: m.wf_tpl_suspicious, description: m.wf_tpl_suspicious_desc },
+    'warn-escalation': { name: m.wf_tpl_escalation, description: m.wf_tpl_escalation_desc },
+    'distress-ticket': { name: m.wf_tpl_distress, description: m.wf_tpl_distress_desc },
+    'conflict-slowmode': { name: m.wf_tpl_conflict, description: m.wf_tpl_conflict_desc },
   };
 
   const STATUS_META: Record<string, { label: () => string; color: string }> = {
