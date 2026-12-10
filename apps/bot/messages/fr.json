@@ -4279,6 +4279,8 @@
   "site_birthdays_empty": "Aucun anniversaire à venir.",
   "site_birthdays_today": "Aujourd'hui",
   "site_birthdays_in_days": "Dans {days} j",
+  "site_tournament_none": "Aucun tournoi à afficher pour l'instant.",
+  "site_tournament_entrants": "{count} participant(s)",
   "site_open_in_discord": "Ouvrir sur Discord",
   "site_profile_login": "Connecte-toi pour voir ton espace.",
   "site_profile_private": "Ce profil est privé.",

@@ -26,6 +26,7 @@ import { emptyState, type BlockContext, type BlockRef, type BlockRegistry } from
 import { vitrineBlocks } from './vitrineBlocks.js';
 import { discordBlocks } from './discordBlocks.js';
 import { engagementBlocks } from './engagementBlocks.js';
+import { tournamentBlocks } from './tournamentBlocks.js';
 import { demarchesBlocks } from './demarchesBlocks.js';
 import { contentBlocks } from './contentBlocks.js';
 import { memberBlocks } from './memberBlocks.js';
@@ -40,6 +41,7 @@ const REGISTRY: BlockRegistry = {
   ...vitrineBlocks,
   ...discordBlocks,
   ...engagementBlocks,
+  ...tournamentBlocks,
   ...demarchesBlocks,
   ...contentBlocks,
   ...memberBlocks,

@@ -85,7 +85,7 @@ export async function withEntrantAvatars<T extends { userId: string | null }>(cl
 }
 
 /** Page publique du tableau, ouverte à tous sans connexion. */
-const bracketPublicUrl = (guildId: string, tournamentId: string) =>
+export const bracketPublicUrl = (guildId: string, tournamentId: string) =>
   `${getDashboardUrl().replace(/\/$/, '')}${bracketPublicPath(guildId, tournamentId)}`;
 
 async function messageFor(loaded: LoadedTournament) {

@@ -107,6 +107,7 @@ export interface SiteCatalog {
   blocks: Array<{ key: string; category: string; available: boolean; dependency: string | null }>;
   forms: Array<{ id: string; name: string; isRecruitment: boolean }>;
   hierarchies: Array<{ id: string; name: string; icon: string | null }>;
+  tournaments: Array<{ id: string; title: string; status: string }>;
   channels: Array<{ id: string; name: string; public: boolean; botCanSend: boolean }>;
   roles: Array<{ id: string; name: string; color: string }>;
 }

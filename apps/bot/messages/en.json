@@ -4279,6 +4279,8 @@
   "site_birthdays_empty": "No upcoming birthdays.",
   "site_birthdays_today": "Today",
   "site_birthdays_in_days": "In {days} d",
+  "site_tournament_none": "No tournament to show yet.",
+  "site_tournament_entrants": "{count} participant(s)",
   "site_open_in_discord": "Open in Discord",
   "site_profile_login": "Log in to see your space.",
   "site_profile_private": "This profile is private.",
