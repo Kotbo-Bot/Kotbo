@@ -1370,11 +1370,12 @@ const ACTIONS: NodeDef[] = [
     type: 'CreateThread',
     label: 'Ouvrir un fil',
     category: 'action',
-    description: 'Ouvre un fil de discussion dans un salon.',
+    description: 'Ouvre un fil de discussion dans un salon, ou sous un message de ce salon quand il est indiqué.',
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },
       { id: 'name', label: 'Nom du fil', type: 'String' },
+      { id: 'message', label: 'Sous le message', type: 'Message', optional: true },
     ],
     outputs: [EXEC_OUT, { id: 'thread', label: 'Fil créé', type: 'Channel' }],
   },
