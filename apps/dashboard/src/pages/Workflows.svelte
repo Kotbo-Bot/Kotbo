@@ -570,6 +570,7 @@
     'reputation-milestone': { name: m.wf_tpl_rep_milestone, description: m.wf_tpl_rep_milestone_desc },
     'reaction-role': { name: m.wf_tpl_reaction_role, description: m.wf_tpl_reaction_role_desc },
     'reaction-role-remove': { name: m.wf_tpl_reaction_role_remove, description: m.wf_tpl_reaction_role_remove_desc },
+    'ephemeral-messages': { name: m.wf_tpl_ephemeral, description: m.wf_tpl_ephemeral_desc },
   };
 
   const STATUS_META: Record<string, { label: () => string; color: string }> = {

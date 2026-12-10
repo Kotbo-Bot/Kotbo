@@ -10731,6 +10731,8 @@
   "wf_tpl_reaction_role_desc": "Donner un rôle à qui réagit à un message précis. Indique le message sur le déclencheur, et ajoute le modèle « Retrait du rôle par réaction » pour reprendre le rôle.",
   "wf_tpl_reaction_role_remove": "Retrait du rôle par réaction",
   "wf_tpl_reaction_role_remove_desc": "Retirer le rôle quand le membre enlève sa réaction. À régler sur le même message et le même rôle que la prise.",
+  "wf_tpl_ephemeral": "Messages éphémères",
+  "wf_tpl_ephemeral_desc": "Supprimer chaque message d’un salon une heure après son envoi. Choisis le salon sur le déclencheur et ajuste la durée d’attente.",
   "sm_page_title": "Simulateur de modération",
   "sm_page_desc": "Forme et évalue tes modérateurs sur des incidents simulés, sans aucun impact sur la communauté.",
   "sm_tab_scenarios": "Scénarios",

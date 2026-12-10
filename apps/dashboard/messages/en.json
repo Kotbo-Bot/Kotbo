@@ -10731,6 +10731,8 @@
   "wf_tpl_reaction_role_desc": "Give a role to whoever reacts to a specific message. Set the message on the trigger, and add the \"Reaction role removal\" template to take the role back.",
   "wf_tpl_reaction_role_remove": "Reaction role removal",
   "wf_tpl_reaction_role_remove_desc": "Remove the role when the member takes their reaction off. Use the same message and role as the one that gives it.",
+  "wf_tpl_ephemeral": "Ephemeral messages",
+  "wf_tpl_ephemeral_desc": "Delete every message in a channel one hour after it is posted. Pick the channel on the trigger and adjust the waiting time.",
   "sm_page_title": "Moderation simulator",
   "sm_page_desc": "Train and assess your moderators on simulated incidents, with no impact on the community.",
   "sm_tab_scenarios": "Scenarios",

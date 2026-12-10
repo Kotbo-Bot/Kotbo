@@ -235,4 +235,22 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       ],
     }),
   },
+  {
+    // Le salon se choisit sur le déclencheur : laissé vide, la validation
+    // prévient que tout le serveur serait concerné.
+    id: 'ephemeral-messages',
+    icon: 'Trash',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMessageSend' },
+      steps: [
+        { id: 'ephemeral-wait', kind: 'wait', seconds: 3600 },
+        {
+          id: 'ephemeral-delete',
+          kind: 'action',
+          action: 'DeleteMessage',
+          values: { message: { from: 'context', path: 'message' } },
+        },
+      ],
+    }),
+  },
 ];
