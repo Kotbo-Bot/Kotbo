@@ -454,7 +454,7 @@ describe('conditions membre et salon', () => {
   test.each([
     'member.hasServerTag', 'member.serverTag', 'member.isBooster', 'member.isAdmin', 'member.roleCount',
     'member.level', 'member.nameContains', 'member.usernameContains', 'channel.nameContains', 'channel.category',
-    'member.hasAnyRole', 'message.startsWith', 'message.hasLink', 'message.hasAttachment', 'message.hasMention',
+    'member.hasAnyRole', 'message.is', 'message.startsWith', 'message.hasLink', 'message.hasAttachment', 'message.hasMention',
     'guild.hour', 'guild.weekday', 'guild.isWeekend',
   ])('%s se compile puis se relit en phrase', (condition) => {
     const def = availableConditions('OnMessageSend').find((c) => c.key === condition)!;
@@ -470,6 +470,29 @@ describe('conditions membre et salon', () => {
     });
     const step = decompileGraph(graph)?.steps[0];
     expect(step?.kind === 'condition' ? step.tests[0] : null).toMatchObject({ condition, negate: true });
+  });
+});
+
+describe('message exactement égal', () => {
+  // « !regles » seul doit répondre, « lis les !regles » non : « contient » ne
+  // suffit pas, il faut comparer tout le message.
+  test('compare tout le contenu du message au texte saisi', () => {
+    const graph = compileRecipe({
+      trigger: { type: 'OnMessageSend' },
+      steps: [{
+        id: 'c', kind: 'condition', match: 'all', otherwise: [], then: [],
+        tests: [{ id: 't', condition: 'message.is', value: { from: 'text', template: '!regles' } }],
+      }],
+    });
+
+    expect(graph.nodes.some((node) => node.type === 'TextEquals')).toBeTrue();
+    expect(graph.nodes.some((node) => node.type === 'TextContains')).toBeFalse();
+  });
+
+  test('ignore les majuscules, comme les autres conditions de texte', async () => {
+    const run = (a: string, b: string) => evaluatePureNode('TextEquals', { a, b }, {}, {} as never, 0);
+    expect(await run('!Regles', '!regles')).toEqual({ result: true });
+    expect(await run('lis les !regles', '!regles')).toEqual({ result: false });
   });
 });
 
