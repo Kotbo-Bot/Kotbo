@@ -81,6 +81,13 @@ describe('salons éliminatoires', () => {
     expect(stage.rounds[1].every((heat) => heat.status === 'waiting' && heat.slots.length === 4)).toBe(true);
   });
 
+  test('les places réservées des tours suivants portent leur rang de qualification', () => {
+    const stage = buildTournament(phases, players(16), []).phases[0].stages[0];
+    const seeds = (round: number) => stage.rounds[round].map((heat) => heat.slots.map((slot) => slot?.seed));
+    expect(seeds(1)).toEqual([[1, 4, 5, 8], [2, 3, 6, 7]]);
+    expect(seeds(2)).toEqual([[1, 2, 3, 4]]);
+  });
+
   test('les premiers de chaque salon passent, les places suivent le tour atteint', () => {
     const { board } = playAll(phases, players(16));
     const stage = board.phases[0].stages[0];
