@@ -5808,5 +5808,12 @@
   "tourney_report_place_placeholder": "Choisir un joueur",
   "tourney_report_too_many": "Le match {number} a trop de joueurs pour être classé ici : passe par le dashboard.",
   "tourney_report_done": "Résultat du match {number} enregistré, le tableau est à jour.",
-  "tourney_report_gone": "Ce match n'est plus à saisir : il a déjà un résultat ou le tableau a changé."
+  "tourney_report_gone": "Ce match n'est plus à saisir : il a déjà un résultat ou le tableau a changé.",
+  "tourney_button_bets": "Ouvrir des pronostics",
+  "tourney_bets_subject": "{title}, match {number} : qui gagne ?",
+  "tourney_bets_opened": "Pronostics du match {number} ouverts dans {channel}. Ils se tranchent tout seuls à la saisie du résultat.",
+  "tourney_bets_disabled": "Les paris ne sont pas disponibles : il faut le module Clans, au moins un clan et les paris activés.",
+  "tourney_bets_sides": "Ce match a trop de joueurs pour le nombre de camps permis par les réglages des paris.",
+  "tourney_bets_no_channel": "Impossible de publier les pronostics : vérifie le salon des paris ou celui du tournoi.",
+  "tourney_bets_already": "Ce match a déjà ses pronostics."
 }

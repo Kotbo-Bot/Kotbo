@@ -1,11 +1,13 @@
 /**
- * Saisie d'un résultat depuis Discord, réservée à qui peut gérer le serveur.
+ * Actions du staff depuis Discord, réservées à qui peut gérer le serveur : saisie d'un
+ * résultat, et ouverture des pronostics d'un match (module Paris).
  *
  * Le bouton « Saisir un résultat » du message ouvre, pour le seul staff qui clique, la
  * liste des matchs à jouer. Un duel se règle d'un bouton par score possible ; une manche
  * à points se classe pas à pas (« qui finit 1er ? », puis 2e…), l'ordre déjà choisi
  * voyageant dans l'identifiant du menu. L'écriture passe par `setTournamentResult`, comme
- * depuis le dashboard.
+ * depuis le dashboard. Les pronostics reprennent le même menu des matchs, puis ouvrent un
+ * pari libre par `openTournamentBet`.
  */
 import {
   ActionRowBuilder,
@@ -32,13 +34,17 @@ import {
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import * as m from '../../../lib/paraglide/messages.js';
-import { REPORT_ACTION, TOURNEY_PREFIX } from './tournamentMessage.js';
+import { BETS_ACTION, REPORT_ACTION, TOURNEY_PREFIX } from './tournamentMessage.js';
+import { openTournamentBet, tournamentBetRefs, type TournamentBetRefusal } from './tournamentBets.js';
 import { TOURNAMENTS_MODULE, loadTournament, setTournamentResult, type ResultRefusal } from './tournamentsService.js';
 
 const PICK_ACTION = 'pick';
 const SCORE_ACTION = 'score';
 const PLACE_ACTION = 'place';
-const REPORT_ACTIONS = new Set([REPORT_ACTION, PICK_ACTION, SCORE_ACTION, PLACE_ACTION]);
+const BET_PICK_ACTION = 'betpick';
+const REPORT_ACTIONS = new Set([REPORT_ACTION, PICK_ACTION, SCORE_ACTION, PLACE_ACTION, BETS_ACTION, BET_PICK_ACTION]);
+/** Boutons qui ouvrent une réponse privée ; les autres remplacent celle déjà ouverte. */
+const FIRST_ACTIONS = new Set([REPORT_ACTION, BETS_ACTION]);
 
 /** Limites de Discord : 25 options par menu, 100 caractères par identifiant, 80 par libellé. */
 const MAX_OPTIONS = 25;
@@ -59,8 +65,8 @@ type View = { content: string; components: ActionRowBuilder<ButtonBuilder | Stri
 const textView = (content: string): View => ({ content, components: [] });
 
 /**
- * Accusé de réception immédiat : l'enregistrement d'un résultat et la mise à jour du
- * tableau peuvent dépasser les trois secondes que Discord accorde. Le premier clic ouvre
+ * Accusé de réception immédiat : l'enregistrement d'un résultat (et le règlement de ses
+ * pronostics) peut dépasser les trois secondes que Discord accorde. Le premier clic ouvre
  * une réponse privée ; les suivants remplacent celle déjà ouverte.
  */
 async function acknowledge(interaction: ReportInteraction, first: boolean): Promise<void> {
@@ -74,10 +80,10 @@ async function show(interaction: ReportInteraction, view: View): Promise<void> {
 
 const slotName = (match: TournamentMatch, index: number) => match.slots[index]?.name ?? '?';
 
-function pickView(tournamentId: string, matches: TournamentMatch[], locale: BotLocale): View {
+function pickView(tournamentId: string, matches: TournamentMatch[], locale: BotLocale, action = PICK_ACTION): View {
   if (!matches.length) return textView(m.tourney_report_none({}, { locale }));
   const menu = new StringSelectMenuBuilder()
-    .setCustomId(customId(PICK_ACTION, tournamentId))
+    .setCustomId(customId(action, tournamentId))
     .setPlaceholder(m.tourney_report_pick_placeholder({}, { locale }))
     .addOptions(
       matches.slice(0, MAX_OPTIONS).map((match) => ({
@@ -121,6 +127,14 @@ function placeView(tournamentId: string, match: TournamentMatch, order: number[]
   return { content: already ? `${already}\n\n${question}` : question, components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)] };
 }
 
+const BET_REFUSALS: Record<TournamentBetRefusal, (locale: BotLocale) => string> = {
+  disabled: (locale) => m.tourney_bets_disabled({}, { locale }),
+  sides: (locale) => m.tourney_bets_sides({}, { locale }),
+  'no-channel': (locale) => m.tourney_bets_no_channel({}, { locale }),
+  'publish-failed': (locale) => m.tourney_bets_no_channel({}, { locale }),
+  already: (locale) => m.tourney_bets_already({}, { locale }),
+};
+
 function refusalText(reason: ResultRefusal, locale: BotLocale): string {
   if (reason === 'tournament_not_running') return m.tourney_report_not_running({}, { locale });
   return m.tourney_report_gone({}, { locale });
@@ -142,7 +156,7 @@ async function save(
 
 export async function handleTourneyReport(interaction: ReportInteraction): Promise<void> {
   const [action, tournamentId, refText, extra] = interaction.customId.slice(TOURNEY_PREFIX.length).split(':');
-  await acknowledge(interaction, action === REPORT_ACTION);
+  await acknowledge(interaction, FIRST_ACTIONS.has(action));
   const guildId = interaction.guildId;
   const locale = await resolveGuildLocale(guildId ?? '');
 
@@ -165,9 +179,17 @@ export async function handleTourneyReport(interaction: ReportInteraction): Promi
     await show(interaction, pickView(tournamentId, tournamentMatchesToPlay(board), locale));
     return;
   }
+  if (action === BETS_ACTION) {
+    // Un seul pari par match : ceux qui ont déjà leurs pronostics ne sont pas proposés.
+    const taken = await tournamentBetRefs(tournamentId);
+    const open = tournamentMatchesToPlay(board).filter((match) => !taken.has(encodeTournamentMatchRef(match)));
+    await show(interaction, pickView(tournamentId, open, locale, BET_PICK_ACTION));
+    return;
+  }
 
   // Le menu des matchs porte la référence dans sa valeur ; les étapes suivantes, dans leur identifiant.
-  const ref = decodeTournamentMatchRef(action === PICK_ACTION && interaction.isStringSelectMenu() ? interaction.values[0] ?? '' : refText ?? '');
+  const picked = (action === PICK_ACTION || action === BET_PICK_ACTION) && interaction.isStringSelectMenu();
+  const ref = decodeTournamentMatchRef(picked ? interaction.values[0] ?? '' : refText ?? '');
   const match = ref ? findTournamentMatch(board, ref.phase, ref.stage, ref.round, ref.position) : null;
   // Déjà saisi entre-temps (autre staff, dashboard) ou plus jouable : on ne réécrit pas par-dessus.
   if (!match || match.status !== 'ready') {
@@ -177,6 +199,18 @@ export async function handleTourneyReport(interaction: ReportInteraction): Promi
 
   if (action === PICK_ACTION) {
     await show(interaction, match.kind === 'duel' ? duelView(tournamentId, match, locale) : placeView(tournamentId, match, [], locale));
+    return;
+  }
+  if (action === BET_PICK_ACTION) {
+    const opened = await openTournamentBet({
+      client: interaction.client,
+      tournament: loaded.tournament,
+      match,
+      subject: m.tourney_bets_subject({ title: loaded.tournament.title, number: match.number }, { locale }),
+      openedBy: interaction.user.id,
+    });
+    const text = opened.ok ? m.tourney_bets_opened({ number: match.number, channel: `<#${opened.channelId}>` }, { locale }) : BET_REFUSALS[opened.reason](locale);
+    await show(interaction, textView(text));
     return;
   }
   if (action === SCORE_ACTION) {

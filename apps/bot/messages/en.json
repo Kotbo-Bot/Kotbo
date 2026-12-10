@@ -5808,5 +5808,12 @@
   "tourney_report_place_placeholder": "Pick a player",
   "tourney_report_too_many": "Match {number} has too many players to rank here: use the dashboard.",
   "tourney_report_done": "Match {number} result saved, the bracket is up to date.",
-  "tourney_report_gone": "This match can no longer be reported: it already has a result or the bracket changed."
+  "tourney_report_gone": "This match can no longer be reported: it already has a result or the bracket changed.",
+  "tourney_button_bets": "Open predictions",
+  "tourney_bets_subject": "{title}, match {number}: who wins?",
+  "tourney_bets_opened": "Predictions for match {number} are open in {channel}. They settle on their own when the result is reported.",
+  "tourney_bets_disabled": "Bets are not available: the Clans module, at least one clan and bets turned on are needed.",
+  "tourney_bets_sides": "This match has too many players for the number of sides allowed by the bet settings.",
+  "tourney_bets_no_channel": "Unable to post the predictions: check the bets channel or the tournament channel.",
+  "tourney_bets_already": "This match already has its predictions."
 }

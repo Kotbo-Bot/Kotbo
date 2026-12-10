@@ -41,6 +41,8 @@ import { broadcastDashboardStateChange } from '../../../api/shared/sharding.js';
 import { getDashboardUrl } from '../../../api/shared.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { JOIN_ACTION, LEAVE_ACTION, TOURNEY_PREFIX, buildTournamentMessage } from './tournamentMessage.js';
+import { settleTournamentBet, voidTournamentBets } from './tournamentBets.js';
+import { areBetsAvailable } from '../../community/clanBetService.js';
 
 export { TOURNEY_PREFIX };
 export const TOURNAMENTS_MODULE = 'tournaments';
@@ -91,7 +93,8 @@ export const bracketPublicUrl = (guildId: string, tournamentId: string) =>
 async function messageFor(loaded: LoadedTournament) {
   const { tournament } = loaded;
   const locale = await resolveGuildLocale(tournament.guildId);
-  return buildTournamentMessage(tournament, readTournamentPhases(tournament.phases), loaded.entrants, loaded.board, locale, bracketPublicUrl(tournament.guildId, tournament.id));
+  const betsAvailable = tournament.status === 'RUNNING' && (await areBetsAvailable(tournament.guildId));
+  return buildTournamentMessage(tournament, readTournamentPhases(tournament.phases), loaded.entrants, loaded.board, locale, bracketPublicUrl(tournament.guildId, tournament.id), betsAvailable);
 }
 
 /** Remet le message du tournoi à son état en base. */
@@ -398,6 +401,7 @@ export async function startTournament(client: Client, tournamentId: string, guil
 export type ResultRef = { phase: number; stage: string; round: number; position: number };
 /** Ce que publie le premier résultat d'un match, hors identifiants et lien. */
 type MatchPlayed = { title: string; matchNumber: number; winnerUserId: string | null; winnerName: string; opponentNames: string[]; score: string };
+type FirstResult = { event: MatchPlayed; winnerEntrantId: string };
 export type ResultRefusal = TournamentResultError | 'tournament_not_running' | 'tournament_match_not_found';
 
 /**
@@ -412,7 +416,7 @@ export async function setTournamentResult(
   input: { scores?: unknown; places?: unknown } | null,
   staffId: string,
 ): Promise<{ ok: true; board: TournamentBoard } | { ok: false; reason: ResultRefusal }> {
-  const written = await prisma.$transaction(async (tx): Promise<{ refusal: ResultRefusal } | { played: MatchPlayed | null }> => {
+  const written = await prisma.$transaction(async (tx): Promise<{ refusal: ResultRefusal } | { played: FirstResult | null }> => {
     if (!(await lockTournament(tx, tournamentId, ['RUNNING', 'FINISHED']))) return { refusal: 'tournament_not_running' };
     const loaded = await loadTournament(tournamentId, guildId);
     if (!loaded) return { refusal: 'tournament_not_running' };
@@ -438,18 +442,24 @@ export async function setTournamentResult(
     const names = match.slots.map((slot) => slot!.name);
     return {
       played: {
-        title: loaded.tournament.title,
-        matchNumber: match.number,
-        winnerUserId: loaded.entrants.find((entrant) => entrant.id === entrantIds[winner])?.userId ?? null,
-        winnerName: names[winner],
-        opponentNames: names.filter((_, i) => i !== winner),
-        score,
+        winnerEntrantId: entrantIds[winner],
+        event: {
+          title: loaded.tournament.title,
+          matchNumber: match.number,
+          winnerUserId: loaded.entrants.find((entrant) => entrant.id === entrantIds[winner])?.userId ?? null,
+          winnerName: names[winner],
+          opponentNames: names.filter((_, i) => i !== winner),
+          score,
+        },
       },
     };
   });
   if ('refusal' in written) return { ok: false, reason: written.refusal };
   if (written.played) {
-    kotboEventBus.publish('tournament:match-played', { guildId, tournamentId, ...written.played, url: bracketPublicUrl(guildId, tournamentId), timestamp: Date.now() });
+    kotboEventBus.publish('tournament:match-played', { guildId, tournamentId, ...written.played.event, url: bracketPublicUrl(guildId, tournamentId), timestamp: Date.now() });
+    await settleTournamentBet(client, tournamentId, guildId, ref, written.played.winnerEntrantId).catch((error: unknown) => {
+      logger.warn('Tournament', `Pronostics du tournoi ${tournamentId} non tranchés:`, error);
+    });
   }
 
   // Le tableau se relit après l'écriture : c'est lui qui dit si le tournoi est fini.
@@ -502,7 +512,11 @@ export async function reopenTournament(client: Client, tournamentId: string, gui
     await tx.tournament.update({ where: { id: tournamentId }, data: { status: messageId ? 'REGISTRATION' : 'DRAFT', startedAt: null, finishedAt: null } });
     return true;
   });
-  if (done) changed(client, guildId, tournamentId);
+  if (done) {
+    // Les matchs pronostiqués ne se joueront pas tels quels : les mises sont rendues.
+    await voidTournamentBets(client, tournamentId, guildId);
+    changed(client, guildId, tournamentId);
+  }
   return done;
 }
 
@@ -511,7 +525,10 @@ export async function cancelTournament(client: Client, tournamentId: string, gui
     where: { id: tournamentId, guildId, status: { in: ['DRAFT', 'REGISTRATION', 'RUNNING'] } },
     data: { status: 'CANCELLED', cancelledAt: new Date() },
   });
-  if (cancelled.count) changed(client, guildId, tournamentId);
+  if (cancelled.count) {
+    await voidTournamentBets(client, tournamentId, guildId);
+    changed(client, guildId, tournamentId);
+  }
   return cancelled.count > 0;
 }
 
@@ -519,6 +536,8 @@ export async function cancelTournament(client: Client, tournamentId: string, gui
 export async function deleteTournament(client: Client, tournamentId: string, guildId: string): Promise<boolean> {
   const tournament = await prisma.tournament.findFirst({ where: { id: tournamentId, guildId } });
   if (!tournament) return false;
+  // Avant la suppression, qui emporte les liens vers les paris.
+  await voidTournamentBets(client, tournamentId, guildId);
   if (tournament.messageId) {
     const channel = await fetchGuildChannel(client, guildId, tournament.channelId);
     if (channel?.isTextBased()) await channel.messages.delete(tournament.messageId).catch(() => null);

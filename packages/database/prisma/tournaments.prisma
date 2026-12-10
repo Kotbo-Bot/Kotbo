@@ -48,6 +48,7 @@ model Tournament {
   guild    Guild               @relation(fields: [guildId], references: [id], onDelete: Cascade)
   entrants TournamentEntrant[]
   results  TournamentResult[]
+  bets     TournamentBet[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -109,3 +110,30 @@ model TournamentResult {
   @@map("tournament_results")
 }
 
+/// Pronostics d'un match : le pari libre (module Paris) ouvert par le staff sur son issue.
+/// Tranché au premier résultat saisi, remboursé si le tournoi est annulé, rouvert ou supprimé.
+///
+/// Pas de relation vers `ClanBet` : le pari vit dans son module, et un pari disparu
+/// laisse simplement ce lien sans effet.
+model TournamentBet {
+  id           String   @id @default(cuid())
+  tournamentId String
+  guildId      String
+  phase        Int
+  stage        String
+  round        Int
+  position     Int
+  /// Places du match dans l'ordre des camps du pari : le camp n est `entrantIds[n]`.
+  entrantIds   String[]
+  betId        String   @unique
+  /// Tranché ou remboursé : plus rien à faire.
+  closedAt     DateTime?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  /// Un seul pari par match.
+  @@unique([tournamentId, phase, stage, round, position])
+  @@map("tournament_bets")
+}
