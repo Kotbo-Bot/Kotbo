@@ -243,6 +243,37 @@ describe('rôles par réaction emoji', () => {
   });
 });
 
+describe('modèles accueil et engagement', () => {
+  // Déclencheur puis suite d'étapes attendues : une action par son type, une
+  // attente par sa durée en secondes.
+  const EXPECTED: Record<string, { trigger: string; days?: number; steps: (string | number)[] }> = {
+    'welcome-followup': { trigger: 'OnMemberJoin', steps: ['SendMessage', 86_400, 'SendDM'] },
+    'newcomer-role': { trigger: 'OnMemberJoin', steps: ['AddTemporaryRole'] },
+    'boost-thanks': { trigger: 'OnMemberBoost', steps: ['SendMessage', 'AddRole', 'GiveCoins'] },
+    'inactive-reminder': { trigger: 'OnMemberInactive', days: 30, steps: ['SendDM'] },
+    'tenure-anniversary': { trigger: 'OnMemberTenure', days: 365, steps: ['SendMessage', 'AddRole'] },
+  };
+
+  for (const [id, expected] of Object.entries(EXPECTED)) {
+    test(`« ${id} » enchaîne les étapes prévues`, async () => {
+      const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+      const recipe = RECIPE_TEMPLATES.find((template) => template.id === id)?.build();
+
+      expect(recipe?.trigger.type).toBe(expected.trigger);
+      expect(recipe?.trigger.config?.days).toBe(expected.days);
+      expect(recipe?.steps.map((step) => (
+        step.kind === 'wait' ? step.seconds : step.kind === 'action' ? step.action : step.kind
+      ))).toEqual(expected.steps);
+    });
+  }
+
+  test('le rôle de nouveau dure une semaine', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [step] = RECIPE_TEMPLATES.find((template) => template.id === 'newcomer-role')!.build().steps;
+    expect(step.kind === 'action' && step.values.minutes).toEqual({ from: 'number', value: 10_080 });
+  });
+});
+
 describe('messages éphémères', () => {
   // Demande d'un serveur : effacer chaque message d'un salon après un délai.
   test('le modèle attend puis supprime le message posté', async () => {
