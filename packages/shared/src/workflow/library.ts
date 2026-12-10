@@ -1229,6 +1229,17 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     }),
   },
   {
+    // Un mot-clé envoyé seul (« !regles ») : « contient » répondrait aussi
+    // quand il apparaît au milieu d'une phrase.
+    key: 'message.is',
+    sentence: 'le message est exactement {value}',
+    negativeSentence: 'le message n\'est pas exactement {value}',
+    group: 'message',
+    requires: ['message.content'],
+    valueKind: 'richtext',
+    build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('message.content'), b: userValue(test) } }),
+  },
+  {
     key: 'message.length',
     sentence: 'le message fait {operator} {value} caractères',
     negativeSentence: 'le message ne fait pas {operator} {value} caractères',
