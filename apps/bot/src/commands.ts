@@ -96,6 +96,10 @@ import { auditCommand } from './commands/admin/audit.js';
 import { reportCommand, reportMessageContextCommand } from './commands/moderation/report.js';
 import { wikiCommand } from './commands/community/wiki.js';
 import { regleCommand } from './commands/community/regle.js';
+import { snipeCommand } from './commands/moderation/snipe.js';
+import { nickCommand } from './commands/moderation/nick.js';
+import { dutyCommand } from './commands/moderation/duty.js';
+import { staffPanelCommand } from './commands/moderation/staffPanel.js';
 
 export type SlashCommandDefinition = {
   data: { name: string; description: string; toJSON: () => unknown };
@@ -211,6 +215,10 @@ export const commands: SlashCommandDefinition[] = [
   wikiCommand,
   regleCommand,
   confessionCommand,
+  snipeCommand,
+  nickCommand,
+  dutyCommand,
+  staffPanelCommand,
 ];
 
 /**
@@ -277,6 +285,8 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [sanctionContextCommand, 'sanctions'],
   [casierCommand, 'sanctions'],
   [casierContextCommand, 'sanctions'],
+  [snipeCommand, 'sanctions'],
+  [nickCommand, 'sanctions'],
   [noteCommand, 'sanctions'],
   [noteContextCommand, 'sanctions'],
   [convoquerCommand, 'sanctions'],

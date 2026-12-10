@@ -164,6 +164,26 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Outils de modération : fiche publique, mise en cache, service, rôles du staff
+  if (customId.startsWith('modtools:')) {
+    if (!interaction.inCachedGuild()) return;
+    const [, tool, arg, extra] = customId.split(':');
+    if (tool === 'sheet' && arg === 'public' && /^\d{15,25}$/.test(extra ?? '')) {
+      const { handleSheetPublicButton } = await import('../commands/moderation/casier.js');
+      await handleSheetPublicButton(interaction, extra);
+    } else if (tool === 'cache' && arg === 'enable') {
+      const { handleEnableCacheButton } = await import('../commands/moderation/snipe.js');
+      await handleEnableCacheButton(interaction);
+    } else if (tool === 'duty' && (arg === 'on' || arg === 'off')) {
+      const { handleDutyButton } = await import('../commands/moderation/duty.js');
+      await handleDutyButton(interaction, arg === 'on');
+    } else if (tool === 'role' && /^\d{15,25}$/.test(arg ?? '')) {
+      const { handleRolePanelButton } = await import('../commands/moderation/staffPanel.js');
+      await handleRolePanelButton(interaction, arg);
+    }
+    return;
+  }
+
   // ── Simulateur de modération : sim:<sessionId>:<stepIndex>:<action>[:<minutes>]
   if (customId.startsWith('sim:')) {
     const [, sessionId, stepIndexRaw, action, minutesRaw] = customId.split(':');
