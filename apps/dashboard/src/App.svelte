@@ -1241,6 +1241,10 @@
               path="/tickets/*"
               load={() => import("./pages/Tickets.svelte")}
             />
+            <LazyRoute
+              path="/ticket-reviews"
+              load={() => import("./pages/TicketReviews.svelte")}
+            />
             <!-- Fondue dans l'onglet Transcriptions des Tickets. -->
             <Route path="/transcripts-list">
               <div use:navigate={"/tickets/transcripts"}></div>

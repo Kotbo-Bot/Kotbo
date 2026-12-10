@@ -63,6 +63,8 @@ export const generalItems: PageConfig[] = [
   { get name() { return m.nav_inbox(); },             icon: "inbox",     href: "/notifications", beta: false, wip: false },
   { get name() { return m.nav_updates(); },           icon: "megaphone", href: "/updates",       beta: false, wip: false },
   { get name() { return m.nav_analytics(); },         icon: "pie-chart", href: "/analytics", featureKey: "analytics", beta: false, wip: false, plan: "freemium" },
+  // Avis pour qui voit le salon des avis sans avoir Tickets (masqué sinon, voir navigation).
+  { get name() { return m.nav_ticket_reviews(); },     icon: "star",      href: "/ticket-reviews", featureKey: "ticket_reviews", beta: false, wip: false },
 ];
 
 export const moderationItems: PageConfig[] = [

@@ -161,6 +161,8 @@ class NavigationStore {
     generalItems.filter(
       (item) =>
         this.#isReachable(item)
+        // Les gens qui ont Tickets lisent déjà les avis dans son onglet.
+        && !(item.href === '/ticket-reviews' && (!this.#featureAccess.ticket_reviews?.canView || this.#featureAccess.tickets?.canView !== false))
         && !(item.href === '/setup' && this.#setupDoneGuildId === authStore.selectedGuildId),
     ),
   );
