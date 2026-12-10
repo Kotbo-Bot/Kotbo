@@ -5793,5 +5793,18 @@
   "tourney_phase_from": "(places {first} à {last} de {phase})",
   "tourney_phase_from_entrants": "(inscrits {first} à {last})",
   "tourney_phase_legs": "aller-retour",
-  "tourney_phase_heats": "Salons éliminatoires (salons de {size}, {keep} passent)"
+  "tourney_phase_heats": "Salons éliminatoires (salons de {size}, {keep} passent)",
+  "tourney_button_report": "Saisir un résultat",
+  "tourney_report_forbidden": "Seul le staff qui peut gérer le serveur saisit les résultats.",
+  "tourney_report_not_running": "Ce tournoi n'est pas en cours.",
+  "tourney_report_none": "Aucun match à jouer pour l'instant.",
+  "tourney_report_pick": "Quel match veux-tu saisir ?",
+  "tourney_report_pick_placeholder": "Choisir un match",
+  "tourney_report_more": "{count} autre(s) match(s) à saisir ensuite, ou depuis le dashboard.",
+  "tourney_report_duel": "Match {number} : qui gagne, et sur quel score ?",
+  "tourney_report_place": "Match {number} : qui finit à la place {place} ?",
+  "tourney_report_place_placeholder": "Choisir un joueur",
+  "tourney_report_too_many": "Le match {number} a trop de joueurs pour être classé ici : passe par le dashboard.",
+  "tourney_report_done": "Résultat du match {number} enregistré, le tableau est à jour.",
+  "tourney_report_gone": "Ce match n'est plus à saisir : il a déjà un résultat ou le tableau a changé."
 }

@@ -5793,5 +5793,18 @@
   "tourney_phase_from": "(places {first} to {last} of {phase})",
   "tourney_phase_from_entrants": "(sign-ups {first} to {last})",
   "tourney_phase_legs": "home and away",
-  "tourney_phase_heats": "Elimination lobbies (lobbies of {size}, {keep} advance)"
+  "tourney_phase_heats": "Elimination lobbies (lobbies of {size}, {keep} advance)",
+  "tourney_button_report": "Report a result",
+  "tourney_report_forbidden": "Only staff who can manage the server report results.",
+  "tourney_report_not_running": "This tournament is not running.",
+  "tourney_report_none": "No match to play right now.",
+  "tourney_report_pick": "Which match do you want to report?",
+  "tourney_report_pick_placeholder": "Pick a match",
+  "tourney_report_more": "{count} more match(es) to report next, or from the dashboard.",
+  "tourney_report_duel": "Match {number}: who wins, and with what score?",
+  "tourney_report_place": "Match {number}: who finishes in place {place}?",
+  "tourney_report_place_placeholder": "Pick a player",
+  "tourney_report_too_many": "Match {number} has too many players to rank here: use the dashboard.",
+  "tourney_report_done": "Match {number} result saved, the bracket is up to date.",
+  "tourney_report_gone": "This match can no longer be reported: it already has a result or the bracket changed."
 }

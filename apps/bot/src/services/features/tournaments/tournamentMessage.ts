@@ -12,6 +12,8 @@ import * as m from '../../../lib/paraglide/messages.js';
 export const TOURNEY_PREFIX = 'tourney:';
 export const JOIN_ACTION = 'join';
 export const LEAVE_ACTION = 'leave';
+/** Saisie d'un résultat par le staff, traitée par `tournamentReport.ts`. */
+export const REPORT_ACTION = 'report';
 
 /** Noms listés dans le message ; au-delà, un compte. Un champ d'embed tient 1024 caractères. */
 const LISTED_ENTRANTS = 30;
@@ -140,6 +142,10 @@ export function buildTournamentMessage(
       new ButtonBuilder().setCustomId(actionId(JOIN_ACTION, tournament.id)).setLabel(m.tourney_button_join({}, { locale })).setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(actionId(LEAVE_ACTION, tournament.id)).setLabel(m.tourney_button_leave({}, { locale })).setStyle(ButtonStyle.Secondary),
     );
+  }
+  if (tournament.status === 'RUNNING') {
+    // Visible de tous, mais seul le staff passe : le clic vérifie le droit de gérer le serveur.
+    row.addComponents(new ButtonBuilder().setCustomId(actionId(REPORT_ACTION, tournament.id)).setLabel(m.tourney_button_report({}, { locale })).setStyle(ButtonStyle.Secondary));
   }
   row.addComponents(new ButtonBuilder().setURL(publicUrl).setLabel(m.tourney_button_bracket({}, { locale })).setStyle(ButtonStyle.Link));
   return { embeds: [embed], components: [row] };

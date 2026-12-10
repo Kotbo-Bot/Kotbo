@@ -8,4 +8,5 @@ export { buildTournament, findTournamentMatch, tournamentMatchesToPlay } from '.
 export * from './publicView.js';
 export * from './presets.js';
 export * from './result.js';
+export * from './report.js';
 export * from './policy.js';
