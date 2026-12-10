@@ -124,6 +124,9 @@ model RaidProtectionConfig {
   inviteAlertChannelId    String?
   // Rôles exemptés de toutes les règles d'invitation (le staff configuré l'est d'office)
   inviteBypassRoleIds     String[] @default([])
+  // Plafond automatique (999, 990 ou 950) : au-delà, les invitations les plus
+  // anciennes et les moins utilisées sont supprimées. Null = désactivé.
+  inviteAutoLimit         Int?
 
   // ── Rôles rendus au retour d'un membre ─────────────────────────────────────
   rolePersistEnabled Boolean  @default(false)

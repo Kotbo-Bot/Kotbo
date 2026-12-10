@@ -279,12 +279,18 @@ model GuildInvite {
   isDeleted   Boolean @default(false)
   isSuspended Boolean @default(false)
 
+  // Création avancée : rôles posés à l'arrivée (jamais de rôle à permissions
+  // sensibles, revérifié à l'application) et comptes autorisés (vide = ouverte).
+  joinRoleIds    String[] @default([])
+  allowedUserIds String[] @default([])
+
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
   @@index([guildId, inviterId])
+  @@index([guildId, createdAt])
   @@map("guild_invites")
 }
 
