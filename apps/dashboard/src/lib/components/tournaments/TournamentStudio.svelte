@@ -115,11 +115,14 @@
     }
     return steps.join(' → ');
   });
-  /** Où finit chacun : une ligne par tranche de places, dans l'ordre du classement final. */
+  /**
+   * Où finit chacun : une ligne par tranche de places, dans l'ordre du classement final.
+   * Deux briques qui se chevauchent peuvent finir sur la même place : la clé dit aussi d'où vient la tranche.
+   */
   const finalRanges = $derived(
     [
-      ...flow.entrants.stops.map((range) => ({ ...range, label: m.trn_studio_source_entrants() })),
-      ...flow.phases.flatMap((node, i) => node.stops.map((range) => ({ ...range, label: phaseName(phases[i], i) }))),
+      ...flow.entrants.stops.map((range) => ({ ...range, key: `entrants-${range.first}`, label: m.trn_studio_source_entrants() })),
+      ...flow.phases.flatMap((node, i) => node.stops.map((range) => ({ ...range, key: `${i}-${range.first}`, label: phaseName(phases[i], i) }))),
     ].sort((a, b) => a.first - b.first),
   );
   const avatars = $derived(new Map(entrants.map((entrant) => [entrant.id, entrant.avatarUrl])));
@@ -329,7 +332,7 @@
         <div class="rounded-xl border border-outline-variant bg-surface-container-low p-3">
           <h4 class="flex items-center gap-2 text-xs font-semibold"><Papicon icon="List" size={14} /> {m.trn_studio_final_heading({ count: previewEntrants.length })}</h4>
           <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            {#each finalRanges as range (range.first)}
+            {#each finalRanges as range (range.key)}
               <li><span class="font-semibold">{range.first === range.last ? m.trn_studio_place({ n: range.first }) : m.trn_studio_places({ first: range.first, last: range.last })}</span> <span class="text-on-surface-variant">{range.label}</span></li>
             {/each}
           </ul>
