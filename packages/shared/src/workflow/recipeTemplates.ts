@@ -370,6 +370,213 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       ],
     }),
   },
+  // ── Modération et sécurité ────────────────────────────────────────────────
+  {
+    // « Exactement » 50 : l'exclusion et le log ne partent qu'une fois par
+    // heure, pas à chaque message suivant.
+    id: 'anti-flood',
+    icon: 'AlertTriangle',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMessageSend' },
+      steps: [
+        {
+          id: 'flood-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [
+            { id: 'flood-test', condition: 'member.runsThisHour', operator: 'eq', value: { from: 'number', value: 50 } },
+          ],
+          then: [
+            {
+              id: 'flood-timeout',
+              kind: 'action',
+              action: 'TimeoutMember',
+              values: {
+                member: { from: 'context', path: 'member' },
+                minutes: { from: 'number', value: 10 },
+                reason: { from: 'text', template: 'Trop de messages en une heure' },
+              },
+            },
+            {
+              id: 'flood-log',
+              kind: 'action',
+              action: 'SendLogMessage',
+              values: {
+                text: { from: 'text', template: '{member.tag} a posté 50 messages en une heure : exclu 10 minutes.' },
+              },
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
+  {
+    // Le score de risque compte aussi les sanctions des comptes liés : un
+    // nouveau venu n'en a que s'il ressemble à un compte déjà sanctionné.
+    id: 'suspicious-account',
+    icon: 'Shield',
+    build: (): Recipe => ({
+      trigger: { type: 'OnVerificationPassed' },
+      steps: [
+        {
+          id: 'suspicious-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [
+            { id: 'suspicious-test', condition: 'member.riskScore', operator: 'gte', value: { from: 'number', value: 50 } },
+          ],
+          then: [
+            {
+              id: 'suspicious-note',
+              kind: 'action',
+              action: 'AddMemberNote',
+              values: {
+                text: { from: 'text', template: 'Score de risque élevé à la vérification ({member.riskScore}).' },
+                member: { from: 'context', path: 'member' },
+              },
+            },
+            {
+              id: 'suspicious-log',
+              kind: 'action',
+              action: 'SendLogMessage',
+              values: {
+                text: { from: 'text', template: '{member.tag} vient d\'être vérifié avec un score de risque de {member.riskScore}.' },
+              },
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
+  {
+    id: 'warn-escalation',
+    icon: 'AlertTriangle',
+    build: (): Recipe => ({
+      trigger: { type: 'OnSanctionApplied' },
+      steps: [
+        {
+          id: 'escalation-warn',
+          kind: 'condition',
+          match: 'all',
+          tests: [{ id: 'escalation-warn-test', condition: 'sanction.isWarn' }],
+          then: [
+            {
+              id: 'escalation-count',
+              kind: 'action',
+              action: 'AddToVariable',
+              values: {
+                amount: { from: 'number', value: 1 },
+                name: { from: 'text', template: 'avertissements' },
+                member: { from: 'context', path: 'member' },
+              },
+            },
+            {
+              id: 'escalation-threshold',
+              kind: 'condition',
+              match: 'all',
+              tests: [{
+                id: 'escalation-threshold-test',
+                condition: 'variable.member',
+                name: 'avertissements',
+                operator: 'gte',
+                value: { from: 'number', value: 3 },
+              }],
+              then: [
+                {
+                  id: 'escalation-timeout',
+                  kind: 'action',
+                  action: 'TimeoutMember',
+                  values: {
+                    member: { from: 'context', path: 'member' },
+                    minutes: { from: 'number', value: 1440 },
+                    reason: { from: 'text', template: 'Troisième avertissement' },
+                  },
+                },
+                {
+                  id: 'escalation-reset',
+                  kind: 'action',
+                  action: 'SetVariable',
+                  values: {
+                    name: { from: 'text', template: 'avertissements' },
+                    member: { from: 'context', path: 'member' },
+                    amount: { from: 'number', value: 0 },
+                  },
+                },
+              ],
+              otherwise: [],
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
+  {
+    id: 'distress-ticket',
+    icon: 'Heart',
+    build: (): Recipe => ({
+      trigger: { type: 'OnAegisAlert' },
+      steps: [
+        {
+          id: 'distress-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [{ id: 'distress-test', condition: 'aegis.isDistress' }],
+          then: [
+            {
+              id: 'distress-ticket-open',
+              kind: 'action',
+              action: 'CreateTicket',
+              values: {
+                subject: { from: 'text', template: 'Soutien' },
+                member: { from: 'context', path: 'member' },
+              },
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
+  {
+    id: 'conflict-slowmode',
+    icon: 'Clock',
+    build: (): Recipe => ({
+      trigger: { type: 'OnAegisAlert' },
+      steps: [
+        {
+          id: 'conflict-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [{ id: 'conflict-test', condition: 'aegis.isConflict' }],
+          then: [
+            {
+              id: 'conflict-slow',
+              kind: 'action',
+              action: 'SetSlowmode',
+              values: {
+                channel: { from: 'context', path: 'channel' },
+                seconds: { from: 'number', value: 30 },
+              },
+            },
+            { id: 'conflict-wait', kind: 'wait', seconds: 900 },
+            {
+              id: 'conflict-restore',
+              kind: 'action',
+              action: 'SetSlowmode',
+              values: {
+                channel: { from: 'context', path: 'channel' },
+                seconds: { from: 'number', value: 0 },
+              },
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
   {
     // Le salon se choisit sur le déclencheur : laissé vide, la validation
     // prévient que tout le serveur serait concerné.
