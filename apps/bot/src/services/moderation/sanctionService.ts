@@ -13,6 +13,8 @@ import * as altAccountService from './altAccountService.js';
 import { getMissingReportReminderActions, type MissingReportReminderState } from './sanctionReportReminderPolicy.js';
 import { archiveScoreFilter } from './sanctionArchiveService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { attachSanctionToJail, imprison, processJailReleases, type JailSource } from './jailService.js';
 import { REMINDER_WEIGHT, normalizeWarnWeight } from './warnWeight.js';
 
@@ -973,6 +975,8 @@ export async function registerTimeoutSanction(params: {
   });
 
   if (existing) return existing;
+  // Permission Exclure temporairement et hiérarchie vérifiées avant l'appel à Discord.
+  if (!params.member.moderatable) throw new LocalizedError((locale) => m.b1_cannot_timeout_member({}, { locale }));
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + params.durationMs);

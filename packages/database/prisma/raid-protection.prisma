@@ -172,6 +172,17 @@ model RaidProtectionConfig {
   // tag bloqué), Kotbo synchronise avec sa quarantaine Jail et la lève dès que
   // le membre corrige son profil.
   discordQuarantineSyncEnabled Boolean @default(false)
+  // Cadenas 🔒 devant le pseudo d'un membre en quarantaine, retiré à la levée.
+  jailNicknameLock Boolean @default(false)
+
+  // ── Nettoyage après sanction ───────────────────────────────────────────────
+  // Sanctions suivies d'un nettoyage automatique, y compris celles faites
+  // depuis Discord : BAN | TEMP_BAN | SOFTBAN | KICK | JAIL | TIMEOUT.
+  sanctionCleanupTypes    String[] @default([])
+  // Messages des dernières 24 h du membre.
+  sanctionCleanupMessages Boolean  @default(true)
+  // Invitations créées par le membre.
+  sanctionCleanupInvites  Boolean  @default(true)
 
   // ── Kotbo Vision (filtre d'images d'arnaque) ───────────────────────────────────
   // Indépendant du filtre de liens : actif par défaut, comme le catalogue
@@ -228,6 +239,9 @@ model MemberJail {
   // null = jusqu'à levée manuelle (ou disparition de la cause pour SERVER_TAG
   // et DISCORD_QUARANTINE).
   releaseAt  DateTime?
+  // Cadenas posé par Kotbo dans le pseudo, et surnom d'avant (null = aucun).
+  nickLocked Boolean  @default(false)
+  nickBefore String?
   createdAt  DateTime @default(now())
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
