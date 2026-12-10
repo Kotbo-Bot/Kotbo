@@ -17,6 +17,8 @@ export interface TournamentSummary {
   phases: TournamentPhase[];
   maxEntrants: number;
   requiredRoleIds: string[];
+  /** Début prévu, pour le planning. */
+  scheduledAt: string | null;
   publishedAt: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -48,6 +50,8 @@ export interface TournamentPayload {
   phases: TournamentPhase[];
   maxEntrants: number;
   requiredRoleIds: string[];
+  /** Début prévu (ISO) ; null pour aucun. */
+  scheduledAt: string | null;
 }
 
 export type TournamentMatchRef = { phase: number; stage: string; round: number; position: number };

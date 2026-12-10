@@ -286,6 +286,14 @@
               <input id="tn-max" class="input w-24" type="number" min="0" max="256" bind:value={tournament.maxEntries} />
             </SettingsRow>
           </div>
+          <div class="p-4">
+            <Callout variant="info" icon="Trophy" title={m.tn_upsell_title()}>
+              {m.tn_upsell_desc()}
+              {#snippet actions()}
+                <Button variant="secondary" size="sm" icon="ArrowRight" href="/tournaments">{m.tn_upsell_cta()}</Button>
+              {/snippet}
+            </Callout>
+          </div>
         </SectionCard>
       {/if}
 

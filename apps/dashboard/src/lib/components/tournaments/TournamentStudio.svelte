@@ -29,6 +29,7 @@
     type TournamentPresetId,
   } from '@kotbo/shared';
   import { createTournament, updateTournament, type TournamentEntrantRow, type TournamentSummary } from '../../api/tournamentsModule';
+  import { toLocalInputValue } from '../../datetimeLocal';
   import { m } from '../../i18n';
   import SearchableSelect from '../SearchableSelect.svelte';
   import MultiSelect from '../MultiSelect.svelte';
@@ -67,6 +68,8 @@
   let description = $state(initial?.description ?? '');
   let channelId = $state<string | null>(initial?.channelId ?? null);
   let maxEntrants = $state(initial?.maxEntrants ?? 0);
+  /** Début prévu, en heure locale pour le champ ; vide = aucun. */
+  let scheduledLocal = $state(initial?.scheduledAt ? toLocalInputValue(new Date(initial.scheduledAt)) : '');
   let requiredRoleIds = $state<string[]>([...(initial?.requiredRoleIds ?? [])]);
   let phases = $state<PhaseRow[]>(toRows(readTournamentPhases(initial?.phases ?? [])));
   /** Phase ouverte dans les réglages ; la première à l'ouverture. */
@@ -115,11 +118,14 @@
     }
     return steps.join(' → ');
   });
-  /** Où finit chacun : une ligne par tranche de places, dans l'ordre du classement final. */
+  /**
+   * Où finit chacun : une ligne par tranche de places, dans l'ordre du classement final.
+   * Deux briques qui se chevauchent peuvent finir sur la même place : la clé dit aussi d'où vient la tranche.
+   */
   const finalRanges = $derived(
     [
-      ...flow.entrants.stops.map((range) => ({ ...range, label: m.trn_studio_source_entrants() })),
-      ...flow.phases.flatMap((node, i) => node.stops.map((range) => ({ ...range, label: phaseName(phases[i], i) }))),
+      ...flow.entrants.stops.map((range) => ({ ...range, key: `entrants-${range.first}`, label: m.trn_studio_source_entrants() })),
+      ...flow.phases.flatMap((node, i) => node.stops.map((range) => ({ ...range, key: `${i}-${range.first}`, label: phaseName(phases[i], i) }))),
     ].sort((a, b) => a.first - b.first),
   );
   const avatars = $derived(new Map(entrants.map((entrant) => [entrant.id, entrant.avatarUrl])));
@@ -181,6 +187,7 @@
         channelId,
         maxEntrants,
         requiredRoleIds,
+        scheduledAt: scheduledLocal ? new Date(scheduledLocal).toISOString() : null,
         phases: parsed,
       };
       const ok = initial ? await updateTournament(initial.id, payload) : await createTournament(payload);
@@ -265,6 +272,12 @@
         {/snippet}
       </Field>
 
+      <Field id="trn-scheduled" label={m.trn_field_scheduled_at()} hint={m.trn_scheduled_at_hint()}>
+        {#snippet children(id, describedBy)}
+          <input {id} type="datetime-local" class="input" bind:value={scheduledLocal} disabled={started} aria-describedby={describedBy} />
+        {/snippet}
+      </Field>
+
       <Field id="trn-roles" label={m.trn_field_roles()} hint={m.trn_roles_hint()}>
         {#snippet children(id, describedBy)}
           <MultiSelect {id} {describedBy} bind:values={requiredRoleIds} options={roleOptions} placeholder={m.trn_roles_ph()} disabled={started} />
@@ -329,7 +342,7 @@
         <div class="rounded-xl border border-outline-variant bg-surface-container-low p-3">
           <h4 class="flex items-center gap-2 text-xs font-semibold"><Papicon icon="List" size={14} /> {m.trn_studio_final_heading({ count: previewEntrants.length })}</h4>
           <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            {#each finalRanges as range (range.first)}
+            {#each finalRanges as range (range.key)}
               <li><span class="font-semibold">{range.first === range.last ? m.trn_studio_place({ n: range.first }) : m.trn_studio_places({ first: range.first, last: range.last })}</span> <span class="text-on-surface-variant">{range.label}</span></li>
             {/each}
           </ul>

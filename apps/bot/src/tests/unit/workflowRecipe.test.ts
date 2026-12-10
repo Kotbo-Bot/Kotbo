@@ -8,8 +8,10 @@ import {
   decompileGraph,
   hasBlockingIssue,
   isEmptyValue,
+  TRIGGER_CHANNEL_FILTER_KEY,
   validateGraph,
   type Recipe,
+  type RecipeStep,
 } from '@kotbo/shared';
 
 /**
@@ -242,6 +244,176 @@ describe('rôles par réaction emoji', () => {
   });
 });
 
+describe('modèles de la galerie', () => {
+  /**
+   * Forme d'une étape : une action par son type, une attente par sa durée en
+   * secondes, une condition par ses tests suivis de sa branche « alors ».
+   */
+  type Shape = string | number | { if: string[]; then: Shape[] };
+  const shape = (step: RecipeStep): Shape => {
+    if (step.kind === 'wait') return step.seconds;
+    if (step.kind === 'action') return step.action;
+    if (step.kind === 'condition') {
+      return { if: step.tests.map((test) => test.condition), then: step.then.map(shape) };
+    }
+    return step.kind;
+  };
+
+  const EXPECTED: Record<string, { trigger: string; days?: number; cron?: string; steps: Shape[] }> = {
+    'welcome-followup': { trigger: 'OnMemberJoin', steps: ['SendMessage', 86_400, 'SendDM'] },
+    'newcomer-role': { trigger: 'OnMemberJoin', steps: ['AddTemporaryRole'] },
+    'boost-thanks': { trigger: 'OnMemberBoost', steps: ['SendMessage', 'AddRole', 'GiveCoins'] },
+    'inactive-reminder': { trigger: 'OnMemberInactive', days: 30, steps: ['SendDM'] },
+    'tenure-anniversary': { trigger: 'OnMemberTenure', days: 365, steps: ['SendMessage', 'AddRole'] },
+    'anti-flood': {
+      trigger: 'OnMessageSend',
+      steps: [{ if: ['member.runsThisHour'], then: ['TimeoutMember', 'SendLogMessage'] }],
+    },
+    'suspicious-account': {
+      trigger: 'OnVerificationPassed',
+      steps: [{ if: ['member.riskScore'], then: ['AddMemberNote', 'SendLogMessage'] }],
+    },
+    'warn-escalation': {
+      trigger: 'OnSanctionApplied',
+      steps: [{
+        if: ['sanction.isWarn'],
+        then: ['AddToVariable', { if: ['variable.member'], then: ['TimeoutMember', 'SetVariable'] }],
+      }],
+    },
+    'distress-ticket': {
+      trigger: 'OnAegisAlert',
+      steps: [{ if: ['aegis.isDistress'], then: ['CreateTicket'] }],
+    },
+    'conflict-slowmode': {
+      trigger: 'OnAegisAlert',
+      steps: [{ if: ['aegis.isConflict'], then: ['SetSlowmode', 900, 'SetSlowmode'] }],
+    },
+    'auto-thread': { trigger: 'OnMessageSend', steps: ['CreateThread'] },
+    'introductions': { trigger: 'OnMessageSend', steps: ['AddReaction', 'AddRole'] },
+    'weekly-reminder': { trigger: 'OnSchedule', cron: '0 9 * * 1', steps: ['SendMessage'] },
+    'night-lock': { trigger: 'OnSchedule', cron: '0 23 * * *', steps: ['LockChannel'] },
+    'morning-unlock': { trigger: 'OnSchedule', cron: '0 8 * * *', steps: ['UnlockChannel'] },
+    'ticket-low-rating': {
+      trigger: 'OnTicketRated',
+      steps: [{ if: ['ticket.rating'], then: ['SendLogMessage'] }],
+    },
+    'suggestion-approved': {
+      trigger: 'OnSuggestionResolved',
+      steps: [{ if: ['suggestion.isApproved'], then: ['SendDM', 'GiveCoins'] }],
+    },
+  };
+
+  for (const [id, expected] of Object.entries(EXPECTED)) {
+    test(`« ${id} » enchaîne les étapes prévues`, async () => {
+      const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+      const recipe = RECIPE_TEMPLATES.find((template) => template.id === id)?.build();
+
+      expect(recipe?.trigger.type).toBe(expected.trigger);
+      expect(recipe?.trigger.config?.days).toBe(expected.days);
+      expect(recipe?.trigger.config?.cron).toBe(expected.cron);
+      expect(recipe?.steps.map(shape)).toEqual(expected.steps);
+    });
+  }
+
+  test('l escalade compte les avertissements et repart de zéro après l exclusion', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [warn] = RECIPE_TEMPLATES.find((template) => template.id === 'warn-escalation')!.build().steps;
+    if (warn.kind !== 'condition') throw new Error('condition attendue');
+    const [add, threshold] = warn.then;
+    if (add.kind !== 'action' || threshold.kind !== 'condition') throw new Error('forme inattendue');
+    const [timeout, reset] = threshold.then;
+
+    expect(add.values.name).toEqual({ from: 'text', template: 'avertissements' });
+    expect(threshold.tests[0]).toMatchObject({ name: 'avertissements', operator: 'gte', value: { from: 'number', value: 3 } });
+    expect(timeout.kind === 'action' && timeout.values.minutes).toEqual({ from: 'number', value: 1440 });
+    expect(reset.kind === 'action' && reset.values.amount).toEqual({ from: 'number', value: 0 });
+  });
+
+  test('le fil automatique s accroche au message posté', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [thread] = RECIPE_TEMPLATES.find((template) => template.id === 'auto-thread')!.build().steps;
+    expect(thread.kind === 'action' && thread.values.message).toEqual({ from: 'context', path: 'message' });
+    expect(thread.kind === 'action' && thread.values.channel).toEqual({ from: 'context', path: 'channel' });
+  });
+
+  test('l avis signalé est de 2 étoiles ou moins', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [low] = RECIPE_TEMPLATES.find((template) => template.id === 'ticket-low-rating')!.build().steps;
+    expect(low.kind === 'condition' && low.tests[0]).toMatchObject({ operator: 'lte', value: { from: 'number', value: 2 } });
+  });
+
+  test('le mode lent vise le salon de l alerte puis se retire', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [conflict] = RECIPE_TEMPLATES.find((template) => template.id === 'conflict-slowmode')!.build().steps;
+    if (conflict.kind !== 'condition') throw new Error('condition attendue');
+    const [slow, , restore] = conflict.then;
+
+    for (const step of [slow, restore]) {
+      expect(step.kind === 'action' && step.values.channel).toEqual({ from: 'context', path: 'channel' });
+    }
+    expect(slow.kind === 'action' && slow.values.seconds).toEqual({ from: 'number', value: 30 });
+    expect(restore.kind === 'action' && restore.values.seconds).toEqual({ from: 'number', value: 0 });
+  });
+
+  test('le rôle de nouveau dure une semaine', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const [step] = RECIPE_TEMPLATES.find((template) => template.id === 'newcomer-role')!.build().steps;
+    expect(step.kind === 'action' && step.values.minutes).toEqual({ from: 'number', value: 10_080 });
+  });
+});
+
+describe('messages éphémères', () => {
+  // Demande d'un serveur : effacer chaque message d'un salon après un délai.
+  test('le modèle attend puis supprime le message posté', async () => {
+    const { RECIPE_TEMPLATES } = await import('@kotbo/shared');
+    const recipe = RECIPE_TEMPLATES.find((template) => template.id === 'ephemeral-messages')?.build();
+
+    expect(recipe?.trigger.type).toBe('OnMessageSend');
+    expect(recipe?.steps.map((step) => step.kind)).toEqual(['wait', 'action']);
+    const [wait, remove] = recipe!.steps;
+    expect(wait.kind === 'wait' && wait.seconds).toBe(3600);
+    expect(remove.kind === 'action' && remove.action).toBe('DeleteMessage');
+    expect(remove.kind === 'action' && remove.values.message).toEqual({ from: 'context', path: 'message' });
+  });
+
+  // Sans salon choisi, le déclencheur écoute tout le serveur : le modèle tel
+  // quel effacerait chaque message. On le signale tant que rien ne le borne.
+  const wideDelete = (graph: ReturnType<typeof compileRecipe>) =>
+    validateGraph(graph).find((issue) => issue.code === 'SERVER_WIDE_DELETE');
+
+  const ephemeral = (config?: Record<string, unknown>): Recipe => ({
+    trigger: { type: 'OnMessageSend', config },
+    steps: [
+      { id: 'wait', kind: 'wait', seconds: 60 },
+      { id: 'drop', kind: 'action', action: 'DeleteMessage', values: { message: { from: 'context', path: 'message' } } },
+    ],
+  });
+
+  test('prévient quand la suppression vise tous les salons sans condition', () => {
+    const issue = wideDelete(compileRecipe(ephemeral()));
+    expect(issue?.severity).toBe('warning');
+  });
+
+  test('se tait dès qu un salon est choisi', () => {
+    expect(wideDelete(compileRecipe(ephemeral({ [TRIGGER_CHANNEL_FILTER_KEY]: ['123'] })))).toBeUndefined();
+  });
+
+  test('se tait quand une condition trie les messages', () => {
+    const filtered: Recipe = {
+      trigger: { type: 'OnMessageSend' },
+      steps: [{
+        id: 'check',
+        kind: 'condition',
+        match: 'all',
+        tests: [{ id: 't', condition: 'message.contains', value: { from: 'text', template: 'discord.gg' } }],
+        then: ephemeral().steps,
+        otherwise: [],
+      }],
+    };
+    expect(wideDelete(compileRecipe(filtered))).toBeUndefined();
+  });
+});
+
 describe('bibliothèque humaine', () => {
   test('n\'expose que les actions réalisables avec le contexte du déclencheur', () => {
     const types = availableActions('OnMemberJoin').map((action) => action.type);
@@ -282,7 +454,7 @@ describe('conditions membre et salon', () => {
   test.each([
     'member.hasServerTag', 'member.serverTag', 'member.isBooster', 'member.isAdmin', 'member.roleCount',
     'member.level', 'member.nameContains', 'member.usernameContains', 'channel.nameContains', 'channel.category',
-    'member.hasAnyRole', 'message.startsWith', 'message.hasLink', 'message.hasAttachment', 'message.hasMention',
+    'member.hasAnyRole', 'message.is', 'message.startsWith', 'message.hasLink', 'message.hasAttachment', 'message.hasMention',
     'guild.hour', 'guild.weekday', 'guild.isWeekend',
   ])('%s se compile puis se relit en phrase', (condition) => {
     const def = availableConditions('OnMessageSend').find((c) => c.key === condition)!;
@@ -298,6 +470,29 @@ describe('conditions membre et salon', () => {
     });
     const step = decompileGraph(graph)?.steps[0];
     expect(step?.kind === 'condition' ? step.tests[0] : null).toMatchObject({ condition, negate: true });
+  });
+});
+
+describe('message exactement égal', () => {
+  // « !regles » seul doit répondre, « lis les !regles » non : « contient » ne
+  // suffit pas, il faut comparer tout le message.
+  test('compare tout le contenu du message au texte saisi', () => {
+    const graph = compileRecipe({
+      trigger: { type: 'OnMessageSend' },
+      steps: [{
+        id: 'c', kind: 'condition', match: 'all', otherwise: [], then: [],
+        tests: [{ id: 't', condition: 'message.is', value: { from: 'text', template: '!regles' } }],
+      }],
+    });
+
+    expect(graph.nodes.some((node) => node.type === 'TextEquals')).toBeTrue();
+    expect(graph.nodes.some((node) => node.type === 'TextContains')).toBeFalse();
+  });
+
+  test('ignore les majuscules, comme les autres conditions de texte', async () => {
+    const run = (a: string, b: string) => evaluatePureNode('TextEquals', { a, b }, {}, {} as never, 0);
+    expect(await run('!Regles', '!regles')).toEqual({ result: true });
+    expect(await run('lis les !regles', '!regles')).toEqual({ result: false });
   });
 });
 

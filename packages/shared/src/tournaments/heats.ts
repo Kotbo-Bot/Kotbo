@@ -50,7 +50,10 @@ export function heatsStage({ ctx, index, phase, entrants }: PhaseInput<Extract<T
     rounds.push(heats);
     if (final) break;
     // Les premiers de salon d'abord, puis les deuxièmes…, à rang égal par tête de série.
-    const next = survivors.sort((a, b) => a.place - b.place || a.entrant.seed - b.entrant.seed).map((s) => s.entrant);
+    // Une place réservée prend son rang parmi les qualifiés : « 3e qualifié ».
+    const next = survivors
+      .sort((a, b) => a.place - b.place || a.entrant.seed - b.entrant.seed)
+      .map(({ entrant }, rank) => (entrant.placeholder ? { ...entrant, seed: rank + 1 } : entrant));
     lobbies = split(next, phase.lobbySize);
   }
 

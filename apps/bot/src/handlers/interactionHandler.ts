@@ -21,6 +21,7 @@ import { handleRpgButton, handleRpgModalSubmit, handleRpgSelectMenu } from '../s
 import { DROP_CLAIM_PREFIX, handleDropClaim } from '../services/features/dropService.js';
 import { LOTTERY_PREFIX, handleLotteryInteraction } from '../services/features/lotteryService.js';
 import { TOURNEY_PREFIX, handleTourneyInteraction } from '../services/features/tournaments/tournamentsService.js';
+import { handleTourneyReport, isTourneyReportId } from '../services/features/tournaments/tournamentReport.js';
 import { ADVENT_OPEN_PREFIX, EGG_CLAIM_PREFIX, handleAdventOpen, handleEggClaim } from '../services/features/seasonalEventService.js';
 import { checkInMeeting } from '../services/staff/staffLeadershipService.js';
 import { notifyMany } from '../services/notifications/notifyService.js';
@@ -292,7 +293,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Tournois : inscription et désinscription ─────────────────────────
+  // ── Tournois : inscription, désinscription, saisie d'un résultat par le staff ──
+  if (isTourneyReportId(customId)) {
+    await handleTourneyReport(interaction);
+    return;
+  }
   if (customId.startsWith(TOURNEY_PREFIX)) {
     await handleTourneyInteraction(interaction);
     return;
@@ -1431,6 +1436,12 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
   }
 
   if (!guildId) return;
+
+  // Tournois : choix du match et des places lors d'une saisie par le staff
+  if (isTourneyReportId(customId) && interaction.isStringSelectMenu()) {
+    await handleTourneyReport(interaction);
+    return;
+  }
 
   // Hub des menus contextuels (clic droit → « ⚡ Actions Kotbo »)
   if (customId.startsWith('ctxhub:') && interaction.isStringSelectMenu()) {

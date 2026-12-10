@@ -282,6 +282,19 @@
         </Field>
       {/if}
 
+      {#if moduleKey === 'tournament'}
+        <Field label={m.ste_cfg_tournament()} hint={m.ste_cfg_tournament_hint()}>
+          {#snippet children(id)}
+            <select {id} class="input w-full" bind:value={config.tournamentId}>
+              <option value="">{m.ste_sum_tournament_latest()}</option>
+              {#each catalog?.tournaments ?? [] as tournament (tournament.id)}
+                <option value={tournament.id}>{tournament.title}</option>
+              {/each}
+            </select>
+          {/snippet}
+        </Field>
+      {/if}
+
       {#if moduleKey === 'recruitment'}
         <fieldset class="space-y-2">
           <legend class="text-body-sm font-medium text-on-surface">{m.ste_cfg_recruitment_forms()}</legend>

@@ -234,10 +234,15 @@ async function resolveLogChannel(guild: Guild, action: string): Promise<TextChan
  * aboutir et le dit.
  */
 async function resolveMessage(guild: Guild, value: unknown, action: string): Promise<Message> {
-  const channel = await resolveMessageChannel(guild, value, action);
-  const message = await channel.messages.fetch((value as MessageValue).id).catch(() => null);
+  const message = await findMessage(guild, value, action);
   if (!message) throw new WorkflowActionError(action, 'le message n\'existe plus');
   return message;
+}
+
+/** Comme `resolveMessage`, mais un message effacé entre-temps donne `null`. */
+async function findMessage(guild: Guild, value: unknown, action: string): Promise<Message | null> {
+  const channel = await resolveMessageChannel(guild, value, action);
+  return channel.messages.fetch((value as MessageValue).id).catch(() => null);
 }
 
 /**
@@ -641,7 +646,10 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
         }
 
         case 'DeleteMessage': {
-          const message = await resolveMessage(guild, inputs.message, 'Supprimer un message');
+          // Déjà effacé (souvent par son auteur, pendant une attente) : le but
+          // est atteint, ce n'est pas un échec.
+          const message = await findMessage(guild, inputs.message, 'Supprimer un message');
+          if (!message) return {};
           if (!message.deletable) {
             throw new WorkflowActionError('Supprimer un message', 'le bot n\'a pas le droit de le supprimer');
           }
@@ -705,6 +713,12 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const channel = await resolveTextChannel(guild, inputs.channel);
           const name = coerceToString(inputs.name).trim().slice(0, 100);
           if (!name) throw new WorkflowActionError('Ouvrir un fil', 'le nom du fil est vide');
+          // Sous un message : les réponses restent rattachées à ce qu'elles commentent.
+          if (inputs.message !== undefined && inputs.message !== null) {
+            const message = await resolveMessage(guild, inputs.message, 'Ouvrir un fil');
+            const thread = await message.startThread({ name, autoArchiveDuration: 1440, reason: 'Automatisation' });
+            return { thread: toChannelValue(thread) };
+          }
           if (typeof channel.threads?.create !== 'function') {
             throw new WorkflowActionError('Ouvrir un fil', `${channel.name} n'accepte pas de fil`);
           }

@@ -117,7 +117,7 @@ export function tokensOfType(triggerType: string, type: PortDataType): ContextTo
 // DÉCLENCHEURS
 // ============================================================================
 
-export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'fun' | 'server';
+export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'tournaments' | 'fun' | 'server';
 
 export interface TriggerPresentation {
   type: string;
@@ -141,6 +141,7 @@ export const TRIGGER_GROUP_LABELS: Record<TriggerGroup, string> = {
   schedule: 'Planification',
   community: 'Clans et paris',
   giveaways: 'Concours',
+  tournaments: 'Tournois',
   fun: 'Mini-jeux',
   server: 'Structure du serveur',
 };
@@ -483,6 +484,30 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Prévenir les membres dans le salon général et épingler le règlement de la saison.',
   },
   {
+    type: 'OnTournamentStarted',
+    sentence: 'Quand un tournoi est lancé',
+    short: 'Tournoi lancé',
+    group: 'tournaments',
+    icon: 'Flag',
+    example: 'Annoncer le début dans le salon général avec le lien du tableau.',
+  },
+  {
+    type: 'OnTournamentMatchPlayed',
+    sentence: 'Quand un match de tournoi est joué',
+    short: 'Match joué',
+    group: 'tournaments',
+    icon: 'Trophy',
+    example: 'Donner quelques pièces ou un peu d\'XP au vainqueur de chaque match.',
+  },
+  {
+    type: 'OnTournamentFinished',
+    sentence: 'Quand un tournoi se termine',
+    short: 'Tournoi terminé',
+    group: 'tournaments',
+    icon: 'Trophy',
+    example: 'Donner le rôle Champion au vainqueur et le féliciter dans le salon général.',
+  },
+  {
     type: 'OnSeasonEnded',
     sentence: 'Quand une saison se termine',
     short: 'Saison clôturée',
@@ -800,12 +825,13 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
   {
     type: 'CreateThread',
     label: 'Ouvrir un fil',
-    sentence: 'Ouvrir un fil {name} dans {channel}',
+    sentence: 'Ouvrir un fil {name} dans {channel} sous {message}',
     group: 'communication',
     icon: 'MessageSquare',
     fields: [
       { key: 'name', label: 'Nom du fil', kind: 'richtext', placeholder: 'Discussion du jour' },
       { key: 'channel', label: 'Salon', kind: 'channel' },
+      { key: 'message', label: 'Sous le message', kind: 'message', optional: true },
     ],
   },
   {
@@ -1201,6 +1227,17 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
       node: 'TextContains',
       inputs: { text: ctx('message.content'), search: userValue(test) },
     }),
+  },
+  {
+    // Un mot-clé envoyé seul (« !regles ») : « contient » répondrait aussi
+    // quand il apparaît au milieu d'une phrase.
+    key: 'message.is',
+    sentence: 'le message est exactement {value}',
+    negativeSentence: 'le message n\'est pas exactement {value}',
+    group: 'message',
+    requires: ['message.content'],
+    valueKind: 'richtext',
+    build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('message.content'), b: userValue(test) } }),
   },
   {
     key: 'message.length',
