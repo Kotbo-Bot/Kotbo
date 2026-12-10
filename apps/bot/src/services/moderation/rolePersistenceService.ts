@@ -25,7 +25,8 @@ const PRIVILEGED_PERMISSIONS = [
   PermissionFlagsBits.MentionEveryone,
 ];
 
-function isPrivileged(role: Role): boolean {
+/** Rôle à permissions sensibles (admin, gestion, modération) : jamais posé sans humain. */
+export function isPrivileged(role: Pick<Role, 'permissions'>): boolean {
   return PRIVILEGED_PERMISSIONS.some((perm) => role.permissions.has(perm, false));
 }
 
