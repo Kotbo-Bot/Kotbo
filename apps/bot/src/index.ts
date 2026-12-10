@@ -64,6 +64,7 @@ import { registerTempVoiceListener } from './events/tempVoice.js';
 import { registerThreadPanelListener } from './events/threadPanel.js';
 import { registerHoneypotListener } from './events/honeypot.js';
 import { registerMessageLoggingListener } from './events/messageLogging.js';
+import { registerMessageSnipeListener } from './events/messageSnipe.js';
 import { registerAuditEventsListener } from './events/auditEvents.js';
 import { registerAnalyticsTrackers } from './events/analyticsTrackers.js';
 import { registerStatsChannelListener } from './events/stats.js';
@@ -542,6 +543,7 @@ client.once(Events.ClientReady, async (c) => {
   registerConvocationListener(scopeClientToModule(client, 'sanctions'));
   registerHoneypotListener(scopeClientToModule(client, 'automod'));
   registerMessageLoggingListener(scopeClientToModule(client, 'logs'));
+  registerMessageSnipeListener(scopeClientToModule(client, 'sanctions'));
   registerAuditEventsListener(scopeClientToModule(client, 'logs'));
   registerAnalyticsTrackers(scopeClientToModule(client, 'analytics'));
   registerStatsChannelListener(scopeClientToModule(client, 'analytics'));

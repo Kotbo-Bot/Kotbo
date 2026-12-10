@@ -45,6 +45,7 @@ model Guild {
   baseStaffRoleId   String?
   testStaffRoleId   String?
   formerStaffRoleId String? // Donné à la sortie du staff, retiré au retour
+  onDutyRoleId      String? // Rôle « En service » posé par /duty et le panneau de service
 
   recruitmentCategoryId  String?
   recruitmentLogChannelId String?
@@ -653,6 +654,8 @@ model Guild {
   messageLoggingIgnoredChannels String[] @default([])
   messageLoggingStatus        Json?
   messageLogs             MessageLog[]
+  // Messages supprimés/modifiés gardés 30 min en mémoire pour /snipe et la fiche membre (opt-in).
+  messageCacheEnabled         Boolean  @default(false)
 
   // Mise en place guidée du serveur : une seule fois par serveur, l'horodatage
   // faisant foi. Un administrateur du bot peut le remettre à null pour rouvrir
