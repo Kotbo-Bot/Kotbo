@@ -10,9 +10,12 @@ import {
   getCustomForms,
   getCustomForm,
   deleteCustomForm,
+  duplicateCustomForm,
   getCustomFormSubmissions,
+  syncFormClosure,
   type CustomFormStructure,
 } from '../../../services/features/customFormService.js';
+import { formClosure, parseClosesAt } from '../../../services/features/formClosure.js';
 import { sanitizeCustomCss, sanitizeFormTheme } from '../../../utils/formCustomization.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { refreshRecruitmentPanels, syncRecruitmentFormAvailability } from '../../../services/staff/recruitmentPanelService.js';
@@ -42,6 +45,9 @@ interface CustomFormUpdateBody {
   hierarchyId?: string | null;
   maxPendingCandidatures?: number | null;
   maxSubmissionsPerUser?: number | null;
+  /** Date ISO ; vide = pas de fermeture à une date. */
+  closesAt?: string | null;
+  maxSubmissions?: number | null;
   maxAcceptedCandidatures?: number | null;
   acceptedCapMode?: string;
   recruitmentFlow?: unknown;
@@ -110,6 +116,23 @@ export function createCustomFormsRouter(client: Client) {
     }
   });
 
+  router.post(`${base}/custom-forms/:formId/duplicate`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const formId = c.req.param('formId');
+    try {
+      const name = (await readBody<{ name?: unknown }>(c))?.name;
+      if (typeof name !== 'string' || !name.trim()) {
+        return send(c, { error: 'Le nom du formulaire est requis' }, 400);
+      }
+      const form = await duplicateCustomForm(formId, guildId, name.trim());
+      if (!form) return send(c, { error: 'Formulaire introuvable' }, 404);
+      return send(c, { form }, 201);
+    } catch (err) {
+      logger.error('CustomFormsAPI', 'Error duplicating custom form:', err);
+      return fail(c, err, 'Erreur lors de la duplication du formulaire', 'CustomFormsAPI');
+    }
+  });
+
   router.get(`${base}/custom-forms/:formId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const formId = c.req.param('formId');
@@ -145,16 +168,23 @@ export function createCustomFormsRouter(client: Client) {
       const maxPending = parseCap(body.maxPendingCandidatures);
       const maxAccepted = parseCap(body.maxAcceptedCandidatures);
       const maxPerUser = parseCap(body.maxSubmissionsPerUser);
-      if (maxPending === 'invalid' || maxAccepted === 'invalid' || maxPerUser === 'invalid') {
+      const maxTotal = parseCap(body.maxSubmissions);
+      if (maxPending === 'invalid' || maxAccepted === 'invalid' || maxPerUser === 'invalid' || maxTotal === 'invalid') {
         return send(c, { error: 'Un plafond doit être un entier entre 1 et 10 000.' }, 400);
       }
+      const parsedClosesAt = parseClosesAt(body.closesAt);
+      if (parsedClosesAt === 'invalid') return send(c, { error: 'Date de fermeture invalide.' }, 400);
+      if (parsedClosesAt && parsedClosesAt <= new Date()) {
+        return send(c, { error: 'La date de fermeture doit être à venir.' }, 400);
+      }
+      let closesAt = parsedClosesAt;
       if (body.acceptedCapMode !== undefined && body.acceptedCapMode !== 'RESET' && body.acceptedCapMode !== 'TOTAL') {
         return send(c, { error: 'Mode de plafond inconnu.' }, 400);
       }
 
       const current = await prisma.customForm.findFirst({
         where: { id: formId, guildId },
-        select: { isActive: true, acceptedCapMode: true, isRecruitment: true },
+        select: { isActive: true, acceptedCapMode: true, isRecruitment: true, closesAt: true, maxSubmissions: true },
       });
       // Passer un formulaire en recrutement en crée un de plus pour le plafond gratuit.
       if (current && body.isRecruitment === true && !current.isRecruitment) {
@@ -167,6 +197,18 @@ export function createCustomFormsRouter(client: Client) {
       // automatique est oubliee, et en mode RESET une reouverture relance une
       // vague de recrutement avec un compteur d'acceptes a zero.
       const manualToggle = current !== null && body.isActive !== undefined && body.isActive !== current.isActive;
+      if (current && manualToggle && body.isActive) {
+        const limits = {
+          closesAt: closesAt === undefined ? current.closesAt : closesAt,
+          maxSubmissions: maxTotal === undefined ? current.maxSubmissions : maxTotal,
+        };
+        const submissions = limits.maxSubmissions === null ? 0 : await prisma.customFormSubmission.count({ where: { formId, guildId } });
+        // Rouvrir après la date l'efface ; sinon la minute suivante refermerait tout.
+        if (formClosure(limits, submissions, new Date()) === 'DATE') closesAt = limits.closesAt = null;
+        if (formClosure(limits, submissions, new Date()) === 'FULL') {
+          return send(c, { error: 'Le nombre maximum de réponses est atteint : augmente-le ou vide-le pour rouvrir le formulaire.' }, 400);
+        }
+      }
       const capMode = body.acceptedCapMode ?? current?.acceptedCapMode;
 
       // Clean database update
@@ -177,6 +219,8 @@ export function createCustomFormsRouter(client: Client) {
           maxPendingCandidatures: maxPending,
           maxAcceptedCandidatures: maxAccepted,
           maxSubmissionsPerUser: maxPerUser,
+          maxSubmissions: maxTotal,
+          closesAt,
           acceptedCapMode: body.acceptedCapMode,
           name: body.name,
           description: body.description,
@@ -195,6 +239,9 @@ export function createCustomFormsRouter(client: Client) {
             : undefined,
         },
       });
+
+      // Une limite posee, levee ou repoussee ferme ou rouvre le formulaire tout de suite.
+      if (current) await syncFormClosure(formId);
 
       // Un plafond baisse peut fermer le poste tout de suite ; une reouverture
       // manuelle, elle, n'est pas recalculee (sinon elle se refermerait aussitot).

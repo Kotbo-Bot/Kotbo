@@ -18,14 +18,18 @@ function triggerDownload(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function formatCsvCell(value: unknown): string {
+/** Un texte qui commence comme une formule est neutralisé : une réponse ou un pseudo ne doit rien exécuter dans un tableur. */
+const isFormula = (text: string) => /^[=+\-@]/.test(text) && Number.isNaN(Number(text));
+
+export function formatCsvCell(value: unknown): string {
   if (value === null || value === undefined) return '""';
   const raw = Array.isArray(value)
     ? value.join(', ')
     : typeof value === 'object'
       ? JSON.stringify(value)
       : String(value);
-  return `"${raw.replace(/"/g, '""')}"`;
+  const safe = isFormula(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 export function downloadJson(filename: string, data: unknown) {
