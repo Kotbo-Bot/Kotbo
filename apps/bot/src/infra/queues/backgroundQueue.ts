@@ -90,6 +90,7 @@ export type BackgroundJobName =
   | 'black-market-cycle'
   | 'drop-cycle'
   | 'lottery-cycle'
+  | 'form-closure-cycle'
   | 'tournament-events-extend'
   | 'tournament-votes-cycle'
   | 'seasonal-events-cycle'

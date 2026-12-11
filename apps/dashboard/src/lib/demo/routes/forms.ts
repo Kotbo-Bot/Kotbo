@@ -77,6 +77,13 @@ export function registerFormRoutes(): void {
     demoDb.set('custom-forms', [form, ...forms()]);
     return { form };
   });
+  route('POST', `${base}/:formId/duplicate`, ({ params, body }) => {
+    const source = forms().find((f) => f.id === params.formId);
+    if (!source) return new Response(JSON.stringify({ error: 'Formulaire introuvable' }), { status: 404 });
+    const form = { ...source, id: demoId(), name: String(body?.name ?? source.name), isActive: false, closesAt: null, autoClosedReason: null, createdAt: new Date().toISOString(), _count: { submissions: 0, events: 0 } };
+    demoDb.set('custom-forms', [form, ...forms()]);
+    return { form };
+  });
   route('GET', `${base}/:formId`, ({ params }) => ({ form: forms().find((f) => f.id === params.formId) ?? null }));
   route('PATCH', `${base}/:formId`, ({ params, body }) => {
     demoDb.set('custom-forms', forms().map((f) => (f.id === params.formId ? { ...f, ...(body ?? {}), updatedAt: new Date().toISOString() } : f)));

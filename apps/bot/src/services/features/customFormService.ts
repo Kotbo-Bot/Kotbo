@@ -1,11 +1,12 @@
 import { ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, type Client, type ButtonInteraction, type ModalSubmitInteraction } from 'discord.js';
 import prisma from '../../utils/db.js';
-import { Prisma } from '@prisma/client';
+import { Prisma, type CustomForm } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import { logger } from '../../utils/logger.js';
 import { handleFormTrigger } from './autoResponseService.js';
 import { labelFormAnswers } from './customFormAnswers.js';
-import { syncRecruitmentFormAvailability } from '../staff/recruitmentPanelService.js';
+import { refreshRecruitmentPanels, syncRecruitmentFormAvailability } from '../staff/recruitmentPanelService.js';
+import { decideFormClosure, FORM_CLOSURE_MESSAGES, formClosure, isFormClosure } from './formClosure.js';
 import { assertFreeQuota } from '../system/freeQuota.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
@@ -42,6 +43,21 @@ export async function countRecruitmentForms(guildId: string): Promise<number> {
   return custom + legacy;
 }
 
+/** Refuse un formulaire de plus quand le serveur a atteint le plafond de l'offre gratuite. */
+async function assertFormQuota(guildId: string, isRecruitment: boolean): Promise<void> {
+  if (isRecruitment) {
+    await assertFreeQuota(guildId, 'recruitmentForms', () => countRecruitmentForms(guildId));
+    return;
+  }
+  await assertFreeQuota(guildId, 'customForms', async () => {
+    // Le formulaire d'appel par défaut est posé par Kotbo : il ne compte pas.
+    const appeal = await prisma.banAppealConfig.findUnique({ where: { guildId }, select: { formId: true } });
+    return prisma.customForm.count({
+      where: { guildId, isRecruitment: false, ...(appeal?.formId ? { id: { not: appeal.formId } } : {}) },
+    });
+  });
+}
+
 export async function createCustomForm(
   guildId: string,
   data: {
@@ -55,17 +71,7 @@ export async function createCustomForm(
     hierarchyId?: string | null;
   }
 ) {
-  if (data.isRecruitment) {
-    await assertFreeQuota(guildId, 'recruitmentForms', () => countRecruitmentForms(guildId));
-  } else {
-    await assertFreeQuota(guildId, 'customForms', async () => {
-      // Le formulaire d'appel par défaut est posé par Kotbo : il ne compte pas.
-      const appeal = await prisma.banAppealConfig.findUnique({ where: { guildId }, select: { formId: true } });
-      return prisma.customForm.count({
-        where: { guildId, isRecruitment: false, ...(appeal?.formId ? { id: { not: appeal.formId } } : {}) },
-      });
-    });
-  }
+  await assertFormQuota(guildId, data.isRecruitment ?? false);
   return prisma.customForm.create({
     data: {
       guildId,
@@ -80,6 +86,38 @@ export async function createCustomForm(
       hierarchyId: data.hierarchyId ?? undefined,
     },
   });
+}
+
+/**
+ * Ce qu'une copie reprend : questions, apparence et réglages, sans les réponses.
+ * Elle naît désactivée, pour être relue avant d'être partagée, et sans date de
+ * fermeture : celle de l'original est souvent déjà passée.
+ */
+export function copiedFormSettings(source: CustomForm) {
+  return {
+    description: source.description,
+    structure: source.structure as Prisma.InputJsonValue,
+    isActive: false,
+    isRecruitment: source.isRecruitment,
+    requiresDiscordAuth: source.requiresDiscordAuth,
+    maxSubmissionsPerUser: source.maxSubmissionsPerUser,
+    maxSubmissions: source.maxSubmissions,
+    theme: (source.theme ?? undefined) as Prisma.InputJsonValue | undefined,
+    customCss: source.customCss,
+    hierarchyId: source.hierarchyId,
+    recruitmentFlow: (source.recruitmentFlow ?? undefined) as Prisma.InputJsonValue | undefined,
+    maxPendingCandidatures: source.maxPendingCandidatures,
+    maxAcceptedCandidatures: source.maxAcceptedCandidatures,
+    acceptedCapMode: source.acceptedCapMode,
+  };
+}
+
+/** Copie un formulaire du serveur sous un autre nom ; `null` s'il n'existe pas. */
+export async function duplicateCustomForm(formId: string, guildId: string, name: string) {
+  const source = await prisma.customForm.findFirst({ where: { id: formId, guildId } });
+  if (!source) return null;
+  await assertFormQuota(guildId, source.isRecruitment);
+  return prisma.customForm.create({ data: { guildId, name, ...copiedFormSettings(source) } });
 }
 
 export async function getCustomForms(guildId: string, includeStructure = false) {
@@ -97,6 +135,13 @@ export async function getCustomForms(guildId: string, includeStructure = false) 
         requiresDiscordAuth: true,
         hierarchyId: true,
         recruitmentFlow: true,
+        maxSubmissionsPerUser: true,
+        closesAt: true,
+        maxSubmissions: true,
+        maxPendingCandidatures: true,
+        maxAcceptedCandidatures: true,
+        acceptedCapMode: true,
+        autoClosedReason: true,
         createdAt: true,
         updatedAt: true,
         _count: { select: { submissions: true, events: true } },
@@ -159,6 +204,56 @@ export async function deleteCustomForm(formId: string, guildId: string) {
 // SOUMISSIONS
 // ============================================================================
 
+const FORM_LIMITS = { maxSubmissionsPerUser: true, closesAt: true, maxSubmissions: true } as const;
+
+/** Motif à afficher si la date ou le nombre de réponses a fermé le formulaire, sinon `null`. */
+export async function formClosedMessage(
+  form: { id: string; closesAt: Date | null; maxSubmissions: number | null },
+  db: Prisma.TransactionClient = prisma,
+): Promise<string | null> {
+  const submissions = form.maxSubmissions === null ? 0 : await db.customFormSubmission.count({ where: { formId: form.id } });
+  const closure = formClosure(form, submissions, new Date());
+  return closure && FORM_CLOSURE_MESSAGES[closure];
+}
+
+/**
+ * Ferme ou rouvre le formulaire d'après sa date et son nombre de réponses. Ne
+ * lève jamais : `submitCustomForm` revérifie les limites à chaque réponse, cet
+ * état ne sert qu'à l'affichage et aux liens publics.
+ */
+export async function syncFormClosure(formId: string): Promise<void> {
+  try {
+    const form = await prisma.customForm.findUnique({
+      where: { id: formId },
+      select: { guildId: true, isActive: true, isRecruitment: true, autoClosedReason: true, closesAt: true, maxSubmissions: true },
+    });
+    if (!form) return;
+    if (!form.closesAt && form.maxSubmissions === null && !isFormClosure(form.autoClosedReason)) return;
+
+    const submissions = form.maxSubmissions === null ? 0 : await prisma.customFormSubmission.count({ where: { formId } });
+    const next = decideFormClosure(form, submissions, new Date());
+    if (next.isActive === form.isActive && next.autoClosedReason === form.autoClosedReason) return;
+
+    // Condition sur l'état lu : un staff qui change l'interrupteur entre-temps garde la main.
+    const { count } = await prisma.customForm.updateMany({
+      where: { id: formId, isActive: form.isActive, autoClosedReason: form.autoClosedReason },
+      data: next,
+    });
+    if (count > 0 && form.isRecruitment) await refreshRecruitmentPanels(form.guildId, formId);
+  } catch (err) {
+    logger.error('CustomFormService', `Fermeture automatique du formulaire ${formId} non appliquée :`, err);
+  }
+}
+
+/** Ferme les formulaires dont la date limite vient de passer. */
+export async function closeExpiredForms(): Promise<void> {
+  const expired = await prisma.customForm.findMany({
+    where: { isActive: true, closesAt: { lte: new Date() } },
+    select: { id: true },
+  });
+  for (const { id } of expired) await syncFormClosure(id);
+}
+
 export async function submitCustomForm(
   formId: string,
   guildId: string,
@@ -170,17 +265,8 @@ export async function submitCustomForm(
   /** Vrai quand Discord garantit que `userId` est bien l'auteur (fenêtre Discord, page connectée). */
   identityVerified = false,
 ) {
-  // shortcut: compte puis écrit sans verrou, deux envois simultanés peuvent dépasser d'une réponse ; à passer en transaction sérialisable si ça gêne.
-  const form = await prisma.customForm.findUnique({ where: { id: formId }, select: { maxSubmissionsPerUser: true } });
-  if (form?.maxSubmissionsPerUser) {
-    if (!userId || !identityVerified) throw new UserFacingError('Connectez-vous avec Discord pour répondre à ce formulaire.');
-    const count = await prisma.customFormSubmission.count({ where: { formId, userId } });
-    if (count >= form.maxSubmissionsPerUser) {
-      throw new UserFacingError(`Vous avez déjà répondu ${count} fois à ce formulaire : c'est le maximum autorisé.`);
-    }
-  }
-
-  const submission = await prisma.customFormSubmission.create({
+  const limits = await prisma.customForm.findUnique({ where: { id: formId }, select: FORM_LIMITS });
+  const save = (db: Prisma.TransactionClient) => db.customFormSubmission.create({
     data: {
       formId,
       guildId,
@@ -191,10 +277,38 @@ export async function submitCustomForm(
     },
   });
 
+  // Compter puis écrire sous un verrou du formulaire : deux envois simultanés ne
+  // dépassent pas la limite. Sans limite de nombre, rien à verrouiller.
+  const counted = limits !== null && (limits.maxSubmissions !== null || limits.maxSubmissionsPerUser !== null);
+  const check = async (db: Prisma.TransactionClient) => {
+    if (!limits) return;
+    const closed = await formClosedMessage({ id: formId, ...limits }, db);
+    if (closed) throw new UserFacingError(closed);
+    if (!limits.maxSubmissionsPerUser) return;
+    if (!userId || !identityVerified) throw new UserFacingError('Connectez-vous avec Discord pour répondre à ce formulaire.');
+    const count = await db.customFormSubmission.count({ where: { formId, userId } });
+    if (count >= limits.maxSubmissionsPerUser) {
+      throw new UserFacingError(`Vous avez déjà répondu ${count} fois à ce formulaire : c'est le maximum autorisé.`);
+    }
+  };
+
+  const checkAndSave = async (db: Prisma.TransactionClient) => {
+    await check(db);
+    return save(db);
+  };
+  const submission = counted
+    ? await prisma.$transaction(async (tx) => {
+      // `$executeRaw` et non `$queryRaw` : l'adaptateur pg refuse de lire une colonne `void`.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`custom-form:${formId}`}))`;
+      return checkAndSave(tx);
+    })
+    : await checkAndSave(prisma);
+
   // Les notifications Discord, la candidature liée et les triggers peuvent
   // nécessiter plusieurs appels DB/réseau. La réponse HTTP ne doit pas attendre
   // ces traitements une fois la soumission durablement enregistrée.
   queueMicrotask(() => {
+    if (limits?.maxSubmissions) void syncFormClosure(formId);
     void processCustomFormSubmissionSideEffects(formId, guildId, userId, username, data, client, identityVerified);
     void publishFormSubmitted(formId, guildId, submission.id, identityVerified ? userId : null, username ?? userTag ?? '', data);
   });

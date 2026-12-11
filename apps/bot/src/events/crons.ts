@@ -269,6 +269,10 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runLotteryCycle } = await import('../services/features/lotteryService.js');
       await runLotteryCycle(client);
     },
+    'form-closure-cycle': async () => {
+      const { closeExpiredForms } = await import('../services/features/customFormService.js');
+      await closeExpiredForms();
+    },
     'tournament-events-extend': async () => {
       const { extendRunningTournamentEvents } = await import('../services/features/tournaments/tournamentsService.js');
       await extendRunningTournamentEvents(client);
@@ -684,6 +688,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('lottery-cycle', async () => {
       const { runLotteryCycle } = await import('../services/features/lotteryService.js');
       await runLotteryCycle(client);
+    });
+  });
+
+  // Formulaires : toutes les minutes (fermeture de ceux dont la date limite est passée)
+  cron.schedule('* * * * *', async () => {
+    await runCronJob('form-closure-cycle', async () => {
+      const { closeExpiredForms } = await import('../services/features/customFormService.js');
+      await closeExpiredForms();
     });
   });
 

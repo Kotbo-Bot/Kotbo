@@ -2962,6 +2962,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "isRecruitment": false,
     "requiresDiscordAuth": false,
     "maxSubmissionsPerUser": null,
+    "closesAt": null,
+    "maxSubmissions": null,
     "structure": {},
     "theme": null,
     "customCss": null,
