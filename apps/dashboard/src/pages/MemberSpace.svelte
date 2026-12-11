@@ -11,7 +11,7 @@
   import { authStore } from '../lib/stores/auth.svelte';
   import { API_BASE_URL, authorizedFetch } from '../lib/api/client';
   import { toast } from '../lib/stores/toast.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { Button, Callout, SectionCard, ToggleSwitch, ListGroup, ListRow } from '../lib/components/ui';
   import { resolveUserAvatarSrc } from '../lib/discordMedia';
   import Navbar from '../lib/components/Navbar.svelte';
@@ -256,12 +256,12 @@
 
     <MemberTournaments />
 
-    <SectionCard title="Mes tickets" description="Suivez vos demandes et répondez au staff depuis le web" icon="life-buoy" flush>
+    <SectionCard title={m.me_tickets_title()} description={m.me_tickets_desc()} icon="life-buoy" flush>
       <div class="p-4 space-y-4">
         {#if ticketsLoading}
-          <p class="text-sm text-on-surface-variant">Chargement de vos tickets…</p>
+          <p class="text-sm text-on-surface-variant">{m.me_tickets_loading()}</p>
         {:else if myTickets.length === 0}
-          <p class="text-sm text-on-surface-variant">Vous n'avez aucun ticket pour le moment.</p>
+          <p class="text-sm text-on-surface-variant">{m.me_tickets_empty()}</p>
         {:else}
           <div class="divide-y divide-outline-variant rounded-lg border border-outline-variant overflow-hidden">
             {#each myTickets as tk (tk.id)}
@@ -272,7 +272,7 @@
               >
                 <div class="min-w-0">
                   <p class="text-sm font-medium text-on-surface truncate">{tk.reason}</p>
-                  <p class="text-xs text-on-surface-variant">{tk.guildName} · {new Date(tk.createdAt).toLocaleDateString('fr-FR')}</p>
+                  <p class="text-xs text-on-surface-variant">{tk.guildName} · {new Date(tk.createdAt).toLocaleDateString(dateLocale())}</p>
                 </div>
                 <span class="shrink-0 px-2 py-0.5 rounded-full text-2xs font-semibold bg-surface-container-high text-on-surface-variant">
                   {TICKET_STATUS[tk.status]?.() ?? tk.status}
@@ -286,22 +286,22 @@
           <div class="rounded-xl border border-outline-variant bg-surface-container-low p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <h3 class="text-sm font-semibold text-on-surface">{selectedTicket.reason}</h3>
-              <button type="button" class="text-xs text-on-surface-variant hover:text-on-surface" onclick={() => (selectedTicket = null)}>Fermer</button>
+              <button type="button" class="text-xs text-on-surface-variant hover:text-on-surface" onclick={() => (selectedTicket = null)}>{m.common_close()}</button>
             </div>
             <div class="space-y-2 max-h-64 overflow-y-auto">
               {#each selectedTicket.messages ?? [] as msg (msg.id)}
                 <div class="rounded-lg border border-outline-variant p-2.5 text-xs {msg.isStaff ? 'bg-primary/5 border-primary/25' : 'bg-surface-container-lowest'}">
                   <div class="flex justify-between text-on-surface-variant mb-1">
                     <span class="font-semibold text-on-surface">{msg.authorName}</span>
-                    <span>{new Date(msg.createdAt).toLocaleString('fr-FR')}</span>
+                    <span>{new Date(msg.createdAt).toLocaleString(dateLocale())}</span>
                   </div>
                   <p class="whitespace-pre-wrap text-on-surface">{msg.content}</p>
                 </div>
               {/each}
             </div>
             <form onsubmit={sendTicketReply} class="flex gap-2">
-              <input bind:value={ticketReply} aria-label={m.a11y_ticket_reply()} placeholder="Répondre à ce ticket…" class="input flex-1 text-sm" required />
-              <Button type="submit" size="sm" variant="primary" loading={ticketReplying}>Envoyer</Button>
+              <input bind:value={ticketReply} aria-label={m.a11y_ticket_reply()} placeholder={m.me_tickets_reply_ph()} class="input flex-1 text-sm" required />
+              <Button type="submit" size="sm" variant="primary" loading={ticketReplying}>{m.tkt2_send()}</Button>
             </form>
           </div>
         {/if}

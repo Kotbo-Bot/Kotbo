@@ -11,7 +11,7 @@
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
 
   type MarketEntry = {
     id: string;
@@ -261,7 +261,7 @@
                 <Papicon icon="dollar-sign" size={13} />
                 {m.mar_price_coins({ price: tx.price.toLocaleString() })}
               </span>
-              <span class="text-2xs text-on-surface-variant">{new Date(tx.createdAt).toLocaleDateString('fr-FR')}</span>
+              <span class="text-2xs text-on-surface-variant">{new Date(tx.createdAt).toLocaleDateString(dateLocale())}</span>
             </div>
           </div>
         {/each}

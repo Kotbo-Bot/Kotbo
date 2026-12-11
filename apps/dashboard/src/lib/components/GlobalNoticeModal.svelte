@@ -1,6 +1,7 @@
 <script lang="ts">
   import { dialogFocus } from '../actions/dialogFocus';
   import Papicon from './Papicon.svelte';
+  import { m } from '../i18n';
   import { portal } from '../actions/portal';
   import { globalNotice } from '../stores/globalNotice.svelte';
 
@@ -51,7 +52,7 @@
           onclick={close}
           class="btn btn-primary"
         >
-          Compris
+          {m.guide_got_it()}
         </button>
       </div>
     </div>

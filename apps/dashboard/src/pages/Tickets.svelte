@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { MemberCaseState } from '../lib/memberCase.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { router } from 'tinro';
@@ -802,7 +802,7 @@
                     {#if deletionLock}
                       <p class="mt-0.5 text-2xs text-on-warning-container">
                         {m.e1_tickets_lock_banner()}
-                        · {deletionLock.until ? m.e1_tickets_lock_until({ date: new Date(deletionLock.until).toLocaleDateString() }) : m.e1_tickets_lock_permanent()}
+                        · {deletionLock.until ? m.e1_tickets_lock_until({ date: new Date(deletionLock.until).toLocaleDateString(dateLocale()) }) : m.e1_tickets_lock_permanent()}
                         {#if deletionLock.byName}· {m.e1_tickets_lock_by({ name: deletionLock.byName })}{/if}
                       </p>
                     {/if}

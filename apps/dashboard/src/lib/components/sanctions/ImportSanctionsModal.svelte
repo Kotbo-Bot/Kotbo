@@ -7,7 +7,7 @@
   import { importSanctions, type SanctionImportRow } from '../../api';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { toast } from '../../stores/toast.svelte';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import { bot } from '../../stores/botLocale.svelte';
   import {
     guessColumnMapping,
@@ -219,7 +219,7 @@
                     <td class="px-3 py-2 text-on-surface-variant">{row.targetTag || row.targetUserId}</td>
                     <td class="px-3 py-2 text-on-surface-variant">{row.moderatorTag || row.moderatorUserId || '-'}</td>
                     <td class="px-3 py-2 text-on-surface-variant max-w-[200px] truncate">{row.reason || '-'}</td>
-                    <td class="px-3 py-2 text-on-surface-variant">{new Date(row.createdAt!).toLocaleString('fr-FR')}</td>
+                    <td class="px-3 py-2 text-on-surface-variant">{new Date(row.createdAt!).toLocaleString(dateLocale())}</td>
                     <td class="px-3 py-2 text-on-surface-variant">{row.durationSeconds ? `${row.durationSeconds}s` : '-'}</td>
                   </tr>
                 {/each}

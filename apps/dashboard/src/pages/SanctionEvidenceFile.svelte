@@ -22,7 +22,7 @@
           mimeType = res.headers.get('content-type') || '';
           const disposition = res.headers.get('content-disposition') || '';
           const match = disposition.match(/filename="([^"]+)"/);
-          fileName = match ? match[1] : 'Fichier de preuve';
+          fileName = match ? match[1] : m.sef_default_name();
         } else {
           error = m.sef_err_details();
         }

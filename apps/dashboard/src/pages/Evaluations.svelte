@@ -202,7 +202,7 @@
             <span class="font-mono text-xs text-on-surface-variant shrink-0">{ev.staffUserId}</span>
             <span class="text-sm font-bold shrink-0" style="color: {getScoreColor(ev.overallScore)}">{ev.overallScore}/100</span>
             <span class="flex-1 min-w-0 text-xs text-on-surface-variant truncate">
-              {ev.totalMessages} msg, {Math.round(ev.totalVoiceMinutes / 60)}h vocal, {ev.sanctionsHandled} sanctions, {ev.ticketsResolved} tickets
+              {m.evx_history_line({ messages: ev.totalMessages, hours: Math.round(ev.totalVoiceMinutes / 60), sanctions: ev.sanctionsHandled, tickets: ev.ticketsResolved })}
             </span>
             <span class="text-xs text-on-surface-variant shrink-0">{new Date(ev.createdAt).toLocaleDateString(dateLocale())}</span>
           </div>

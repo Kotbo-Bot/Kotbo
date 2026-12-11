@@ -59,7 +59,7 @@
   import SimpleModeNotice from '../lib/components/SimpleModeNotice.svelte';
   import RankedPresetPicker from '../lib/components/RankedPresetPicker.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import {
     DECAY_STEPS,
     DEFAULT_LADDER_CURVE,
@@ -2274,7 +2274,7 @@
                   <div class="min-w-0 flex-1">
                     <p class="text-body-sm font-semibold text-on-surface truncate">{event.name} · ×{event.multiplier}</p>
                     <p class="text-2xs text-on-surface-variant">
-                      {new Date(event.startsAt).toLocaleString()} → {new Date(event.endsAt).toLocaleString()}
+                      {new Date(event.startsAt).toLocaleString(dateLocale())} → {new Date(event.endsAt).toLocaleString(dateLocale())}
                     </p>
                   </div>
                   <span class="text-2xs text-on-surface-variant hidden sm:block">
@@ -2534,7 +2534,7 @@
                           {entry.delta >= 0 ? '+' : ''}{entry.delta.toLocaleString()}
                         </span>
                         <span class="flex-1 text-on-surface-variant">{(RP_SOURCE_LABELS[entry.source] ?? (() => entry.source))()}</span>
-                        <span class="text-on-surface-variant">{new Date(entry.createdAt).toLocaleDateString()}</span>
+                        <span class="text-on-surface-variant">{new Date(entry.createdAt).toLocaleDateString(dateLocale())}</span>
                         <span class="font-mono tabular-nums text-on-surface-variant w-16 text-right">{entry.rpAfter.toLocaleString()}</span>
                       </div>
                     {/each}

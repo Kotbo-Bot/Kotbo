@@ -13,7 +13,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';
   import IdentityVerificationPanel from '../lib/components/security/IdentityVerificationPanel.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
@@ -378,16 +378,16 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   }
 
   function formatRelative(value: string | null) {
-    if (!value) return 'Inconnue';
+    if (!value) return m.mcm_unknown_f();
     const diffMs = Date.now() - new Date(value).getTime();
-    if (Number.isNaN(diffMs)) return 'Inconnue';
+    if (Number.isNaN(diffMs)) return m.mcm_unknown_f();
     const minutes = Math.max(1, Math.floor(diffMs / 60000));
-    if (minutes < 60) return `il y a ${minutes} min`;
+    if (minutes < 60) return m.iv_ago_min({ n: minutes });
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `il y a ${hours}h`;
+    if (hours < 24) return m.iv_ago_hours({ n: hours });
     const days = Math.floor(hours / 24);
-    if (days < 30) return `il y a ${days}j`;
-    return new Date(value).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+    if (days < 30) return m.iv_ago_days({ n: days });
+    return new Date(value).toLocaleDateString(dateLocale(), { day: '2-digit', month: 'short', year: 'numeric' });
   }
 
   // ── Config ──
@@ -735,7 +735,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
  {link.status === 'VALIDATED' ? 'bg-success/10 text-on-success-container' : link.status === 'PENDING' ? 'bg-warning/10 text-on-warning-container' : 'bg-error/10 text-on-error-container'}">
                 {link.status === 'VALIDATED' ? m.da_link_validated() : link.status === 'PENDING' ? m.da_link_pending() : m.da_link_rejected()}
               </span>
-              <span class="text-2xs text-on-surface-variant/30">{new Date(link.createdAt).toLocaleDateString('fr-FR')}</span>
+              <span class="text-2xs text-on-surface-variant/30">{new Date(link.createdAt).toLocaleDateString(dateLocale())}</span>
             </div>
 
             <!-- Users link -->
