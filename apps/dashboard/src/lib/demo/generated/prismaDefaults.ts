@@ -3606,6 +3606,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "drawnAt": null,
     "cancelledAt": null,
     "createdBy": null,
+    "discordEventId": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -5758,6 +5759,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "finishedAt": null,
     "cancelledAt": null,
     "createdBy": null,
+    "discordEventId": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },

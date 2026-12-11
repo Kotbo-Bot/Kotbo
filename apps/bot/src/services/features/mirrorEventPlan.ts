@@ -1,0 +1,73 @@
+/**
+ * Événement planifié Discord voulu par un tournoi ou une loterie, et ce qu'il faut faire
+ * pour que Discord s'y accorde. Sans accès à Discord ni à la base, pour se tester seul.
+ */
+
+const MAX_NAME = 100;
+const MAX_LOCATION = 100;
+const MAX_DESCRIPTION = 1000;
+/** Discord refuse un début dans le passé : marge pour la latence de l'appel. */
+export const START_MARGIN_MS = 60_000;
+const HOUR_MS = 60 * 60_000;
+/** Un événement externe exige une fin ; celui d'un tournoi ou d'une loterie est retiré avant s'il finit plus tôt. */
+const LOTTERY_DURATION_MS = HOUR_MS;
+const TOURNAMENT_DURATION_MS = 4 * HOUR_MS;
+
+export interface MirrorEvent {
+  name: string;
+  description: string;
+  location: string;
+  startsAt: Date;
+  endsAt: Date;
+  /** Déjà commencé, même avant l'heure prévue. */
+  live: boolean;
+}
+
+interface MirrorSource {
+  title: string;
+  description: string | null;
+  guildId: string;
+  channelId: string | null;
+  messageId: string | null;
+}
+
+/** Textes de l'événement, bornés aux limites de Discord ; le lien du message n'est jamais coupé. */
+export function mirrorEventText(source: MirrorSource, channelName: string): Pick<MirrorEvent, 'name' | 'description' | 'location'> {
+  const link = `https://discord.com/channels/${[source.guildId, source.channelId, source.messageId].filter(Boolean).join('/')}`;
+  const text = source.description?.trim().slice(0, MAX_DESCRIPTION - link.length - 2);
+  return {
+    name: source.title.trim().slice(0, MAX_NAME),
+    description: text ? `${text}\n\n${link}` : link,
+    location: `#${channelName}`.slice(0, MAX_LOCATION),
+  };
+}
+
+const span = (startsAt: Date, durationMs: number) => ({ startsAt, endsAt: new Date(startsAt.getTime() + durationMs) });
+
+/** Une loterie ouverte : l'événement commence au tirage. */
+export function lotteryMirrorEvent(lottery: MirrorSource & { status: string; endsAt: Date }, channelName: string): MirrorEvent | null {
+  if (lottery.status !== 'OPEN') return null;
+  return { ...mirrorEventText(lottery, channelName), ...span(lottery.endsAt, LOTTERY_DURATION_MS), live: false };
+}
+
+/** Un tournoi publié qui a un début prévu, jusqu'à sa fin. */
+export function tournamentMirrorEvent(tournament: MirrorSource & { status: string; scheduledAt: Date | null }, channelName: string): MirrorEvent | null {
+  const live = tournament.status === 'RUNNING';
+  if (!tournament.scheduledAt || !(live || tournament.status === 'REGISTRATION')) return null;
+  return { ...mirrorEventText(tournament, channelName), ...span(tournament.scheduledAt, TOURNAMENT_DURATION_MS), live };
+}
+
+/**
+ * `retext` ne touche qu'au texte, `reschedule` aussi aux dates, `start` passe en direct,
+ * `replace` supprime puis recrée (un événement en direct ne revient pas en arrière).
+ */
+export type MirrorEventAction = 'none' | 'create' | 'retext' | 'reschedule' | 'start' | 'replace' | 'delete';
+
+export function planMirrorEvent(current: 'scheduled' | 'active' | null, wanted: MirrorEvent | null, now: Date): MirrorEventAction {
+  if (!wanted) return current ? 'delete' : 'none';
+  const upcoming = !wanted.live && wanted.startsAt.getTime() > now.getTime() + START_MARGIN_MS;
+  if (!current) return upcoming ? 'create' : 'none';
+  if (current === 'active') return upcoming ? 'replace' : 'retext';
+  if (wanted.live) return 'start';
+  return upcoming ? 'reschedule' : 'retext';
+}

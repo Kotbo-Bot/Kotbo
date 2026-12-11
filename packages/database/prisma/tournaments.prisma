@@ -44,6 +44,8 @@ model Tournament {
   /// Place (TournamentEntrant.id) du dernier champion annoncé aux automatisations : une
   /// correction qui rouvre puis referme le tournoi avec le même champion ne l'annonce pas.
   announcedChampionId String?
+  /// Événement planifié Discord, tenu à jour par le bot jusqu'à la fin du tournoi.
+  discordEventId String?
 
   guild    Guild               @relation(fields: [guildId], references: [id], onDelete: Cascade)
   entrants TournamentEntrant[]

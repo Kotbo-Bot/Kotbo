@@ -26,6 +26,7 @@ import {
   deleteTournament,
   loadTournament,
   publishTournament,
+  queueTournamentEventSync,
   refreshTournamentMessage,
   removeTournamentEntrant,
   reopenTournament,
@@ -237,6 +238,7 @@ export function createTournamentsRouter(client: Client) {
       data: { ...details.details, channelId, ...(phases !== undefined ? { phases } : {}) },
     });
     if (updated.count === 0) return refuse(c, 409, 'tournament_changed', 'Le tournoi vient de changer d\'état : recharge la page.');
+    queueTournamentEventSync(client, current.id);
     await refreshTournamentMessage(client, current.id);
     await audit(c, guildId, 'Modification d\'un tournoi', `« ${details.details.title} » (${current.status})`);
     broadcastDashboardStateChange(guildId, TOURNAMENT_UPDATED);

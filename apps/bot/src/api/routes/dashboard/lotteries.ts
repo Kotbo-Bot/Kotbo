@@ -46,6 +46,7 @@ import {
   decideLotteryRequest,
   drawLottery,
   publishLottery,
+  queueLotteryEventSync,
   refreshLotteryMessage,
   rerollLotteryWinner,
   retryLotteryPrizes,
@@ -537,6 +538,7 @@ export function createLotteriesRouter(client: Client) {
           data: { ...text.text, endsAt, requestChannelId, wheelAnimation: readFlag(body.wheelAnimation, current.wheelAnimation), ...look.data },
         });
         if (updated.count === 0) return refuse(c, 409, 'lot_not_editable', 'Cette loterie ne peut plus être modifiée.');
+        queueLotteryEventSync(client, current.id);
         await refreshLotteryMessage(client, current.id);
       } else {
         return refuse(c, 409, 'lot_not_editable', 'Cette loterie ne peut plus être modifiée.');

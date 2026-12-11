@@ -108,21 +108,23 @@ export async function getPlanningExtras(
   }
 
   if (scope.events) {
-    const [discordEvents, kotboEvents, meetings] = await Promise.all([
+    const [discordEvents, kotboEvents, ...ownLayers] = await Promise.all([
       fetchDiscordEvents(guildId),
       prisma.event.findMany({
         where: { guildId, type: { in: ['CUSTOM', 'TOURNAMENT'] }, status: { not: 'CANCELLED' } },
         select: { id: true, title: true, description: true, discordEventId: true, triggerType: true, triggerValue: true, status: true },
       }),
       prisma.staffMeeting.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }),
+      scope.tournaments ? prisma.tournament.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }) : [],
+      scope.lotteries ? prisma.lottery.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }) : [],
     ]);
-    // Les reunions du staff ont deja leur calque : leur evenement Discord n'est pas repete.
-    const meetingEventIds = new Set(meetings.map((mtg) => mtg.discordEventId));
+    // Reunions, tournois et loteries ont deja leur calque : leur evenement Discord n'est pas repete.
+    const ownLayerEventIds = new Set(ownLayers.flat().map((row) => row.discordEventId));
     const kotboByDiscordId = new Map(kotboEvents.filter((e) => e.discordEventId).map((e) => [e.discordEventId!, e]));
     const seenDiscordIds = new Set<string>();
 
     for (const e of discordEvents) {
-      if (!e.start || meetingEventIds.has(e.id) || e.status === GuildScheduledEventStatus.Canceled) continue;
+      if (!e.start || ownLayerEventIds.has(e.id) || e.status === GuildScheduledEventStatus.Canceled) continue;
       seenDiscordIds.add(e.id);
       const from = new Date(e.start);
       const to = e.end ? new Date(e.end) : null;
