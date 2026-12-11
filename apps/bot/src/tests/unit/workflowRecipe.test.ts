@@ -289,6 +289,10 @@ describe('modèles de la galerie', () => {
       steps: [{ if: ['aegis.isConflict'], then: ['SetSlowmode', 900, 'SetSlowmode'] }],
     },
     'auto-thread': { trigger: 'OnMessageSend', steps: ['CreateThread'] },
+    'keyword-reply': {
+      trigger: 'OnMessageSend',
+      steps: [{ if: ['message.contains'], then: ['cooldown', 'ReplyToMessage'] }],
+    },
     'introductions': { trigger: 'OnMessageSend', steps: ['AddReaction', 'AddRole'] },
     'weekly-reminder': { trigger: 'OnSchedule', cron: '0 9 * * 1', steps: ['SendMessage'] },
     'night-lock': { trigger: 'OnSchedule', cron: '0 23 * * *', steps: ['LockChannel'] },

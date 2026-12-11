@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { router } from 'tinro';
+  import { readCustomEventSettings } from '@kotbo/shared';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import MetricCard from '../lib/components/MetricCard.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -24,6 +25,7 @@
     type: string;
     status: string;
     formId?: string | null;
+    config?: unknown;
     customForm?: { name?: string } | null;
     questions?: Array<{ id: string; options: unknown; correctOptionIndex: number }>;
     ctfChallenges?: unknown[];
@@ -75,6 +77,7 @@
 
   const meta = $derived(event ? eventTypeMeta(event.type) : null);
   const withRegistrations = $derived(event ? hasRegistrations(event.type) : false);
+  const maxEntries = $derived(event?.type === 'CUSTOM' ? readCustomEventSettings(event.config).maxEntries : 0);
   const isQuiz = $derived(event?.type === 'QUIZ');
   const seasonal = $derived(isSeasonal(event?.type));
   // Un saisonnier n'a que son classement : pas d'onglet de questions ou de défis.
@@ -255,7 +258,7 @@
         <MetricCard label={m.evc_col_status()} value={statusLabel(event.status)} icon="Zap" />
         {#if withRegistrations}
           <MetricCard label={m.evc_col_form()} value={event.customForm?.name || m.evc_direct_registration()} icon="FileText" toneClass="bg-tertiary/10 text-tertiary" />
-          <MetricCard label={m.evc_registered_count()} value={registrations.length} icon="Users" toneClass="bg-success/10 text-on-success-container" />
+          <MetricCard label={m.evc_registered_count()} value={maxEntries ? `${registrations.length} / ${maxEntries}` : registrations.length} icon="Users" toneClass="bg-success/10 text-on-success-container" />
         {:else if seasonal}
           <MetricCard label={m.evc_participants_count()} value={event.participants?.length || 0} icon="Users" toneClass="bg-tertiary/10 text-tertiary" />
           <MetricCard

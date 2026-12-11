@@ -177,6 +177,8 @@ interface AutoResponse {
   responseDestination: string | null;
   responseChannelId: string | null;
   relayToStaffServer: boolean;
+  cooldownSeconds: number;
+  cooldownScope: string;
 }
 
 // Cache for triggers: key is guildId, value is list of auto responses
@@ -195,6 +197,41 @@ async function addAutoResponseRole(member: GuildMember, roleId: string): Promise
   const problem = firstKillRoleProblem(member.guild, role);
   if (problem) throw new Error(`Rôle refusé pour une réponse automatique : ${problem}`);
   await member.roles.add(roleId);
+}
+
+/** Plafond du délai entre deux déclenchements : une semaine. */
+export const AUTO_RESPONSE_MAX_COOLDOWN_SECONDS = 7 * 24 * 3600;
+/** Au-delà de ce nombre de délais en mémoire, ceux qui sont échus sont retirés. */
+const COOLDOWN_SWEEP_SIZE = 5000;
+/**
+ * Fin du délai en cours, par réponse et par salon ou membre.
+ * shortcut: en mémoire, donc oublié au redémarrage ; un serveur ne vit que sur un shard.
+ */
+const cooldownUntil = new Map<string, number>();
+
+/**
+ * Prend le tour d'une réponse automatique : `false` tant que son délai court
+ * pour ce salon ou ce membre, sinon `true` et le délai repart.
+ */
+export function claimAutoResponseCooldown(
+  item: Pick<AutoResponse, 'id' | 'cooldownSeconds' | 'cooldownScope'>,
+  context: { channelId: string; userId: string },
+  now = Date.now(),
+): boolean {
+  if (!(item.cooldownSeconds > 0)) return true;
+  const key = `${item.id}:${item.cooldownScope === 'MEMBER' ? context.userId : context.channelId}`;
+  if ((cooldownUntil.get(key) ?? 0) > now) return false;
+  if (cooldownUntil.size >= COOLDOWN_SWEEP_SIZE) {
+    for (const [other, until] of cooldownUntil) if (until <= now) cooldownUntil.delete(other);
+  }
+  cooldownUntil.set(key, now + item.cooldownSeconds * 1000);
+  return true;
+}
+
+/** Compte une utilisation, sans retarder ni faire échouer la réponse. */
+function recordAutoResponseUse(id: string): void {
+  prisma.autoResponse.updateMany({ where: { id }, data: { usageCount: { increment: 1 }, lastUsedAt: new Date() } })
+    .catch((err: unknown) => logger.warn('AutoResponseService', `Utilisation de ${id} non comptée :`, err));
 }
 
 export function invalidateAutoResponseCache(guildId: string) {
@@ -269,6 +306,10 @@ export async function handleAutoResponse(message: Message) {
         const member = message.member || await message.guild?.members.fetch(message.author.id).catch(() => null);
         if (item.bannedRoleIds?.length && member?.roles.cache.some((r) => item.bannedRoleIds.includes(r.id))) continue;
         if (item.allowedRoleIds?.length && !member?.roles.cache.some((r) => item.allowedRoleIds.includes(r.id))) continue;
+
+        // Délai en cours : la règle est ignorée, les suivantes gardent leur chance.
+        if (!claimAutoResponseCooldown(item, { channelId, userId: message.author.id })) continue;
+        recordAutoResponseUse(item.id);
 
         // 1. Actions sur les rôles
         if (member) {
@@ -520,6 +561,7 @@ export async function handleFormTrigger(
       }
 
       if (isMatch) {
+        recordAutoResponseUse(item.id);
         // Exécuter les actions
         if (member) {
           if (item.roleIdToAdd) {
@@ -627,6 +669,7 @@ export async function handleTicketTrigger(
       }
 
       if (isMatch) {
+        recordAutoResponseUse(item.id);
         // Exécuter les actions
         if (member) {
           if (item.roleIdToAdd) {

@@ -70,6 +70,14 @@ model AutoResponse {
   responseChannelId    String? // salon cible si responseDestination == SPECIFIC_CHANNEL
   relayToStaffServer   Boolean @default(false) // relaie aussi la réponse sur le serveur staff lié (si disponible)
 
+  // Délai entre deux déclenchements sur un message (0 = aucun), par salon ou par membre
+  cooldownSeconds Int    @default(0)
+  cooldownScope   String @default("CHANNEL") // CHANNEL, MEMBER
+
+  // Pour repérer les réponses qui ne servent plus
+  usageCount Int       @default(0)
+  lastUsedAt DateTime?
+
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())

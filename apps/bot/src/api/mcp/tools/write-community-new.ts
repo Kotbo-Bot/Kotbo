@@ -6,7 +6,7 @@ import { RPG_QUEST_OBJECTIVES, type RpgQuestInput } from '../../../services/feat
 import { QUEST_REWARD_TYPES, readQuestRewards } from '../../../services/features/rpg/rpgQuestRules.js';
 import { createGiveaway, deleteGiveaway, endGiveaway, refreshActiveGiveaways, rerollGiveaway } from '../../../services/features/giveawayService.js';
 import { normalizeConditions, type GiveawayCondition } from '../../../services/features/giveawayConditions.js';
-import { invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
+import { AUTO_RESPONSE_MAX_COOLDOWN_SECONDS, invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
 import prisma from '../../../utils/db.js';
 import { sanitizeCustomCss, sanitizeFormTheme } from '../../../utils/formCustomization.js';
 import { Prisma } from '@prisma/client';
@@ -26,6 +26,13 @@ const questRewardsSchema = z.array(z.record(z.string(), z.unknown())).optional()
   `Récompenses libres, types ${QUEST_REWARD_TYPES.join('/')} : {type:"LEVEL_XP",amount} {type:"ROLE",roleId,durationHours?} {type:"ITEM",itemId,quantity} {type:"GIVEAWAY_ENTRY",giveawayId} {type:"MESSAGE",content,channelId?} (variables {user} {quest} {target})`,
 );
 
+
+/** Délai d'une réponse automatique, commun à la création et à la mise à jour. */
+const autoResponseCooldownSchema = {
+  cooldown_seconds: z.number().int().min(0).max(AUTO_RESPONSE_MAX_COOLDOWN_SECONDS).optional()
+    .describe('Délai minimum entre deux déclenchements sur un message, en secondes (0 = aucun). Conseillé pour un mot courant.'),
+  cooldown_scope: z.enum(['CHANNEL', 'MEMBER']).optional().describe('Délai compté par salon (CHANNEL, par défaut) ou par membre (MEMBER)'),
+};
 
 type QuestionInput = { id?: string; label: string; type: string; required?: boolean; placeholder?: string; options?: string[] };
 
@@ -430,11 +437,12 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           form_question_label: z.string().optional().describe('Label ou question du formulaire (si FORM)'),
           ticket_type_id: z.string().optional().describe('ID du type de ticket (si TICKET)'),
           ticket_question_label: z.string().optional().describe('Label ou question du ticket (si TICKET)'),
+          ...autoResponseCooldownSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, cooldown_seconds, cooldown_scope, key_name }) => {
         try {
           if (match_type === 'REGEX') {
             const problem = regexProblem(trigger);
@@ -479,6 +487,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
               formQuestionLabel: form_question_label || null,
               ticketTypeId: ticket_type_id || null,
               ticketQuestionLabel: ticket_question_label || null,
+              cooldownSeconds: cooldown_seconds,
+              cooldownScope: cooldown_scope,
               enabled: true,
             }
           });
@@ -914,11 +924,12 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           form_question_label: z.string().optional().describe('Label ou question du formulaire (si FORM)'),
           ticket_type_id: z.string().optional().describe('ID du type de ticket (si TICKET)'),
           ticket_question_label: z.string().optional().describe('Label ou question du ticket (si TICKET)'),
+          ...autoResponseCooldownSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ auto_response_id, trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, enabled, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ auto_response_id, trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, enabled, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, cooldown_seconds, cooldown_scope, key_name }) => {
         try {
           const existing = await prisma.autoResponse.findFirst({ where: { id: auto_response_id, guildId } });
           if (!existing) return err('Réponse automatique introuvable');
@@ -956,6 +967,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           if (form_question_label !== undefined) updateData.formQuestionLabel = form_question_label || null;
           if (ticket_type_id !== undefined) updateData.ticketTypeId = ticket_type_id || null;
           if (ticket_question_label !== undefined) updateData.ticketQuestionLabel = ticket_question_label || null;
+          if (cooldown_seconds !== undefined) updateData.cooldownSeconds = cooldown_seconds;
+          if (cooldown_scope !== undefined) updateData.cooldownScope = cooldown_scope;
           if (actions !== undefined) {
             if (actions === '') {
               updateData.actions = Prisma.DbNull;

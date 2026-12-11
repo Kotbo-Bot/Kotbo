@@ -1,6 +1,6 @@
 import { type Client } from 'discord.js';
 import prisma from '../../utils/db.js';
-import { buildTwitchEmbed } from '../../utils/embeds.js';
+import { buildTwitchEmbed, buildTwitchEndedEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { allowedMentionsFor } from '../../utils/mentions.js';
 import { resolveFollowMessage, templateHasVariable } from './socialTemplates.js';
@@ -90,6 +90,30 @@ export function shouldAnnounceStream(
   streamId: string,
 ): boolean {
   return state.lastStreamId !== streamId;
+}
+
+/**
+ * Attente avant d'annoncer la fin d'un live : une coupure de connexion ou une
+ * reponse Helix incomplete le font passer hors ligne quelques minutes.
+ */
+export const TWITCH_END_CONFIRM_MS = 5 * 60_000;
+
+/** Vrai quand l'annonce du dernier live peut passer en « Live terminé ». */
+export function isLiveEndConfirmed(
+  state: Pick<TwitchChannelFollow, 'isLive' | 'liveMessageId' | 'offlineAt'>,
+  now: Date,
+): boolean {
+  if (state.isLive || !state.liveMessageId || !state.offlineAt) return false;
+  return now.getTime() - state.offlineAt.getTime() >= TWITCH_END_CONFIRM_MS;
+}
+
+/** « 2 h 05 » ou « 45 min » ; `null` si le debut est inconnu. */
+export function formatLiveDuration(startedAt: Date | null, endedAt: Date | null): string | null {
+  if (!startedAt || !endedAt) return null;
+  const minutes = Math.round((endedAt.getTime() - startedAt.getTime()) / 60_000);
+  if (minutes < 1) return null;
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} h ${String(minutes % 60).padStart(2, '0')}` : `${minutes} min`;
 }
 
 /** Contenu du message et titre de l'embed d'une alerte live. */
@@ -296,17 +320,60 @@ export async function checkTwitchFollows(client: Client, fetchImpl: FetchLike = 
   }
 }
 
+async function resolveFollowChannel(client: Client, guildId: string, channelId: string) {
+  const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
+  if (!guild) return null;
+  return guild.channels.cache.get(channelId) ?? await guild.channels.fetch(channelId).catch(() => null);
+}
+
+/** Debut du live annonce par Twitch, ou `null` si la date est absente ou illisible. */
+function streamStart(stream: TwitchStream): Date | null {
+  const date = new Date(stream.started_at ?? '');
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Reecrit l'annonce du dernier live en « Live terminé ». Un echec (message
+ * supprime, salon disparu) n'est pas retente : il n'y a plus rien a reecrire.
+ */
+async function closeLiveAnnouncement(client: Client, follow: TwitchFollowWithGuild): Promise<void> {
+  if (!follow.liveMessageId || !follow.liveChannelId) return;
+  try {
+    const channel = await resolveFollowChannel(client, follow.guildId, follow.liveChannelId);
+    if (!channel?.isTextBased()) return;
+    const message = await channel.messages.fetch(follow.liveMessageId);
+    await message.edit({
+      content: `Le live de **${follow.streamerName}** est terminé. Sa chaîne : <https://twitch.tv/${follow.streamerName}>`,
+      embeds: [buildTwitchEndedEmbed({
+        title: follow.liveTitle ?? follow.streamerName,
+        streamerName: follow.streamerName,
+        duration: formatLiveDuration(follow.liveStartedAt, follow.offlineAt),
+      })],
+      allowedMentions: { parse: [] },
+    });
+  } catch (error) {
+    logger.warn('TwitchService', `Annonce de fin de live impossible (${follow.streamerName}, guilde ${follow.guildId}):`, error);
+  }
+}
+
 async function processFollow(
   client: Client,
   follow: TwitchFollowWithGuild,
   stream: TwitchStream | undefined,
 ): Promise<void> {
   if (!stream) {
-    // Fin de live : on remet l'etat a plat, sans notification (suivi simplifie).
+    // Fin de live : aucune nouvelle notification, l'annonce est reecrite une fois
+    // la coupure confirmee par un passage ulterieur.
     if (follow.isLive) {
       await prisma.twitchChannelFollow.update({
         where: { id: follow.id },
-        data: { isLive: false },
+        data: { isLive: false, offlineAt: new Date() },
+      }).catch((e: Error) => logger.error('TwitchService', "Mise a jour de l'abonnement impossible:", e));
+    } else if (isLiveEndConfirmed(follow, new Date())) {
+      await closeLiveAnnouncement(client, follow);
+      await prisma.twitchChannelFollow.update({
+        where: { id: follow.id },
+        data: { liveMessageId: null, liveChannelId: null },
       }).catch((e: Error) => logger.error('TwitchService', "Mise a jour de l'abonnement impossible:", e));
     }
     return;
@@ -318,21 +385,19 @@ async function processFollow(
     if (!follow.isLive) {
       await prisma.twitchChannelFollow.update({
         where: { id: follow.id },
-        data: { isLive: true },
+        data: { isLive: true, offlineAt: null },
       }).catch((e: Error) => logger.error('TwitchService', "Mise a jour de l'abonnement impossible:", e));
     }
     return;
   }
 
+  // Nouveau live avant la confirmation de fin du precedent : on clot l'ancienne annonce.
+  if (follow.liveMessageId) await closeLiveAnnouncement(client, { ...follow, offlineAt: follow.offlineAt ?? new Date() });
+
+  let announcement: { liveMessageId: string; liveChannelId: string; liveTitle: string } | null = null;
   const targetChannelId = follow.discordChannelId || follow.guild.publicChannelId;
   if (targetChannelId) {
-    const discordGuild = client.guilds.cache.get(follow.guildId)
-      ?? await client.guilds.fetch(follow.guildId).catch(() => null);
-
-    const channel = discordGuild
-      ? discordGuild.channels.cache.get(targetChannelId)
-        ?? await discordGuild.channels.fetch(targetChannelId).catch(() => null)
-      : null;
+    const channel = await resolveFollowChannel(client, follow.guildId, targetChannelId);
 
     if (channel?.isTextBased()) {
       const { content, embedTitle } = buildTwitchNotification(follow, stream);
@@ -344,13 +409,17 @@ async function processFollow(
         thumbnailUrl: stream.thumbnail_url,
       });
 
-      await channel.send({
+      const message = await channel.send({
         content: follow.mention ? `${follow.mention} ${content}` : content,
         embeds: [embed],
         // Sans consigne explicite, la conversion V2 des embeds neutralise tous
         // les pings : la mention configuree doit etre autorisee nommement.
         allowedMentions: allowedMentionsFor(follow.mention),
-      }).catch((e: Error) => logger.error('TwitchService', "Envoi de l'alerte live impossible:", e));
+      }).catch((e: Error) => {
+        logger.error('TwitchService', "Envoi de l'alerte live impossible:", e);
+        return null;
+      });
+      if (message) announcement = { liveMessageId: message.id, liveChannelId: targetChannelId, liveTitle: embedTitle };
     } else {
       logger.warn('TwitchService', `Salon ${targetChannelId} introuvable ou non textuel (guilde ${follow.guildId}).`);
     }
@@ -361,6 +430,11 @@ async function processFollow(
     data: {
       isLive: true,
       lastStreamId: stream.id,
+      liveMessageId: announcement?.liveMessageId ?? null,
+      liveChannelId: announcement?.liveChannelId ?? null,
+      liveTitle: announcement?.liveTitle ?? null,
+      liveStartedAt: streamStart(stream),
+      offlineAt: null,
       // L'identifiant numerique n'est connu qu'a partir d'un stream observe.
       ...(stream.user_id ? { streamerId: stream.user_id } : {}),
     },

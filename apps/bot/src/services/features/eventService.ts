@@ -22,8 +22,9 @@ import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { resolveTextMentions } from '../../utils/mentions.js';
 
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
-import { isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
+import { customEventBlocker, isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig, readCustomEventSettings } from '@kotbo/shared';
 import type { Prisma } from '@prisma/client';
+import { remindUpcomingCustomEvents, replyRegistrationOutcome } from './customEventRegistration.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
 export type EventQuizConfig = {
   themeColor?: string;
@@ -1063,6 +1064,8 @@ export async function checkScheduledEvents(client: Client) {
       }
     }
   }
+
+  await remindUpcomingCustomEvents(client, now);
 }
 
 
@@ -1198,6 +1201,11 @@ export async function publishCustomEventAnnouncement(client: Client, eventId: st
       embed.addFields({ name: '🕒 Date', value: `<t:${Math.floor(date.getTime() / 1000)}:F>`, inline: true });
     }
 
+    const { maxEntries } = readCustomEventSettings(event.config);
+    if (event.type === 'CUSTOM' && maxEntries) {
+      embed.addFields({ name: 'Places', value: String(maxEntries), inline: true });
+    }
+
     if (event.formId) {
       embed.addFields({ name: '📝 Inscription', value: "Cliquez sur S'inscrire pour remplir le formulaire.", inline: false });
     } else {
@@ -1264,9 +1272,11 @@ export async function handleCustomEventRegisterButton(interaction: ButtonInterac
   if (!event || event.type !== 'CUSTOM') {
     return interaction.reply({ content: '❌ Evenement introuvable.', ephemeral: true });
   }
-  if (event.status === 'COMPLETED' || event.status === 'CANCELLED') {
-    return interaction.reply({ content: '❌ Les inscriptions sont fermees pour cet evenement.', ephemeral: true });
-  }
+  // Dit avant d'ouvrir le formulaire ; la place est revérifiée sous verrou à l'inscription.
+  const existing = await prisma.customEventRegistration.findUnique({ where: { eventId_userId: { eventId, userId: interaction.user.id } } });
+  const blocker = customEventBlocker(event, existing ? 0 : await prisma.customEventRegistration.count({ where: { eventId } }));
+  if (blocker) return replyRegistrationOutcome(interaction, eventId, { status: 'closed', message: blocker });
+  if (existing) return replyRegistrationOutcome(interaction, eventId, { status: 'already' });
 
   if (event.formId && event.customForm) {
     const { buildFormModal, formClosedMessage } = await import('./customFormService.js');

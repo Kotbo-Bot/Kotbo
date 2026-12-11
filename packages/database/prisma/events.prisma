@@ -39,6 +39,8 @@ model Event {
   triggerType   String?   // "MEMBER_COUNT", "SCHEDULED"
   triggerValue  String?   // "1000", "2026-06-05T20:00:00Z"
   triggerStatus String    @default("PENDING") // "PENDING", "TRIGGERED", "FAILED"
+  /// Événement personnalisé : rappel envoyé aux inscrits. Remis à null quand la date change.
+  reminderSentAt DateTime?
 
   config Json? // { themeColor, etc. }
 
