@@ -1,6 +1,6 @@
 /**
  * Événements planifiés Discord tenus par le bot : l'onglet « Événements » du serveur
- * affiche le giveaway, la loterie ou le tournoi avec son compte à rebours, et Discord
+ * affiche le giveaway, la loterie, le tournoi ou l'événement personnalisé avec son compte à rebours, et Discord
  * prévient les membres intéressés. Ils sont externes (pas de vocal).
  *
  * Rien ici ne lève : sans « Créer des événements », le module vit sans son événement.
@@ -46,6 +46,11 @@ async function fetchEvent(guild: Guild, eventId: string | null | undefined): Pro
 }
 
 const textOf = (wanted: MirrorEvent) => ({ name: wanted.name, description: wanted.description, image: wanted.image });
+/** Le lieu n'est envoyé que s'il a changé. */
+const changedTextOf = (found: GuildScheduledEvent | null, wanted: MirrorEvent) => ({
+  ...textOf(wanted),
+  ...(found?.entityMetadata?.location === wanted.location ? {} : { entityMetadata: { location: wanted.location } }),
+});
 const datesOf = (wanted: MirrorEvent) => ({ scheduledStartTime: wanted.startsAt, scheduledEndTime: wanted.endsAt });
 
 /** Rend l'événement créé, ou `null` si Discord l'a refusé. */
@@ -96,18 +101,19 @@ export async function syncMirrorEvent(
     if (action === 'delete' || action === 'replace') await found?.delete();
     if (action === 'delete') await save(null);
     if (!wanted) return;
+    const text = changedTextOf(found, wanted);
 
     if (action === 'create' || action === 'replace') {
       const created = await createMirrorEvent(guild, wanted);
       if (created && !(await save(created.id))) await created.delete();
     } else if (action === 'retext') {
-      await found?.edit(textOf(wanted));
+      await found?.edit(text);
     } else if (action === 'reschedule') {
-      await found?.edit({ ...textOf(wanted), ...datesOf(wanted) });
+      await found?.edit({ ...text, ...datesOf(wanted) });
     } else if (action === 'start') {
-      await found?.edit({ ...textOf(wanted), scheduledEndTime: wanted.endsAt, status: GuildScheduledEventStatus.Active });
+      await found?.edit({ ...text, scheduledEndTime: wanted.endsAt, status: GuildScheduledEventStatus.Active });
     } else if (action === 'extend') {
-      await found?.edit({ ...textOf(wanted), scheduledEndTime: wanted.endsAt });
+      await found?.edit({ ...text, scheduledEndTime: wanted.endsAt });
     }
   } catch (error) {
     warn('mis à jour', error);

@@ -3,6 +3,7 @@ import { archiveChannel, createSplitChannel, resolveHealthAlert, upsertChannelHe
 import { createSeason, deleteSeason, endSeason, parseSeasonInput, retrySeasonRewards, startSeason, updateSeason } from '../../../services/progression/seasonService.js';
 import { resolveSuggestion } from '../../../services/features/suggestionService.js';
 import { adjustRep } from '../../../services/community/reputationActions.js';
+import { queueCustomDiscordEventSync } from '../../../services/features/customEventDiscord.js';
 import { blockStarboardEntry, unblockStarboardEntry } from '../../../services/features/starboardService.js';
 import { REPUTATION_ADJUSTMENT, SUGGESTION_RESPONSE_MAX } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
@@ -135,6 +136,7 @@ export function registerWriteCommunityTools(ctx: McpToolContext) {
         if (!event) return err('Événement introuvable');
 
         await prisma.event.update({ where: { id: event.id }, data: { status } });
+        queueCustomDiscordEventSync(client, event.id);
 
         await audit(key_name, 'Modification événement MCP', `Événement: ${event.title}`, `Statut: ${status}`);
 

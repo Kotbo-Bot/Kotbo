@@ -1,6 +1,7 @@
 /** Outils MCP - write community new (permission WRITE_COMMUNITY). */
 import { createCustomForm, deleteCustomForm } from '../../../services/features/customFormService.js';
-import { createCustomEvent } from '../../../services/features/eventService.js';
+import { createCustomEvent, deleteEvent } from '../../../services/features/eventService.js';
+import { followCustomEventUpdate, publishCustomEventAnnouncement } from '../../../services/features/customEventDiscord.js';
 import { buildEventUpdate } from '../../../services/features/customEventUpdate.js';
 import { deleteGuildQuest, saveGuildQuest } from '../../../services/features/rpg/rpgQuestService.js';
 import { RPG_QUEST_OBJECTIVES, type RpgQuestInput } from '../../../services/features/rpg/rpgQuestPolicy.js';
@@ -94,7 +95,6 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
 
           // Publier l'annonce s'il y a un salon
           if (event && announceChId) {
-            const { publishCustomEventAnnouncement } = await import('../../../services/features/eventService.js');
             await publishCustomEventAnnouncement(client, event.id).catch(() => null);
           }
 
@@ -669,7 +669,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
     server.registerTool(
       'update_custom_event',
       {
-        description: "Met à jour un événement existant. L'annonce et l'événement Discord déjà publiés ne sont pas réécrits. Requiert WRITE_COMMUNITY.",
+        description: "Met à jour un événement existant. L'annonce et l'événement Discord déjà publiés sont mis à jour. Requiert WRITE_COMMUNITY.",
         inputSchema: {
           event_id: z.string().describe('ID de l\'événement à modifier'),
           title: z.string().optional().describe('Nouveau titre'),
@@ -705,10 +705,11 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           }
           if (form_id !== undefined) updateData.formId = form_id || null;
 
-          await prisma.event.update({
+          const updated = await prisma.event.update({
             where: { id: event_id },
             data: updateData,
           });
+          await followCustomEventUpdate(client, existing, updated);
 
           await audit(key_name, 'Mise à jour événement MCP', title || existing.title, `ID: ${event_id}`);
           return ok({ ok: true, eventId: event_id });
@@ -721,7 +722,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
     server.registerTool(
       'delete_event',
       {
-        description: 'Supprime un événement du serveur. Requiert WRITE_COMMUNITY.',
+        description: 'Supprime un événement du serveur, son annonce et son événement Discord. Requiert WRITE_COMMUNITY.',
         inputSchema: {
           event_id: z.string().describe('ID de l\'événement à supprimer'),
           key_name: z.string().optional(),
@@ -733,7 +734,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           const existing = await prisma.event.findFirst({ where: { id: event_id, guildId } });
           if (!existing) return err('Événement introuvable');
 
-          await prisma.event.delete({ where: { id: event_id } });
+          await deleteEvent(client, event_id);
           await audit(key_name, 'Suppression événement MCP', existing.title, `ID: ${event_id}`);
           return ok({ ok: true });
         } catch (e) {

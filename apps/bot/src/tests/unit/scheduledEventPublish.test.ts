@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
-import type { Client } from 'discord.js';
+import type { Client, Guild } from 'discord.js';
 
 const debut = new Date('2026-12-11T12:00:00Z');
 const plusTard = new Date(debut.getTime() + 10 * 60_000);
@@ -23,6 +23,7 @@ for (const ext of ['ts', 'js']) {
 }
 
 const { checkScheduledEvents } = await import('../../services/features/eventService.js');
+const { checkMemberCountTriggers, retryMemberCountTriggers } = await import('../../services/core/ctfTriggerService.js');
 
 const serveur = (send: () => Promise<unknown>) => {
   const guild = { channels: { fetch: async () => ({ isSendable: () => true, isTextBased: () => true, guild: {}, send }) } };
@@ -58,5 +59,43 @@ describe('checkScheduledEvents', () => {
     const send = mock(async () => ({ id: 'm1' }));
     await checkScheduledEvents(serveur(send), new Date(debut.getTime() - 1000));
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('déclencheur « nombre de membres »', () => {
+  const avec = (memberCount: number, client: Client) => {
+    const guild = Object.assign(client.guilds.cache.get('g1')!, { id: 'g1', memberCount });
+    return guild as unknown as Guild;
+  };
+  const enPanne = () => serveur(async () => { throw new Error('Discord indisponible'); });
+
+  beforeEach(() => Object.assign(event, { triggerType: 'MEMBER_COUNT', triggerValue: '100' }));
+
+  test('rien avant le nombre voulu', async () => {
+    const send = mock(async () => ({ id: 'm1' }));
+    const client = serveur(send);
+    await checkMemberCountTriggers(avec(99, client), client, debut);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test('un échec est repris à la minute suivante, sans attendre une arrivée', async () => {
+    const panne = enPanne();
+    await checkMemberCountTriggers(avec(100, panne), panne, debut);
+    expect(event.triggerStatus).toBe('PENDING');
+
+    const send = mock(async () => ({ id: 'm1' }));
+    const client = serveur(send);
+    avec(100, client);
+    await retryMemberCountTriggers(client, debut);
+    await retryMemberCountTriggers(client, debut);
+    expect(event).toMatchObject({ status: 'ONGOING', triggerStatus: 'TRIGGERED', messageId: 'm1' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test('un échec qui dure finit marqué en échec', async () => {
+    const panne = enPanne();
+    await checkMemberCountTriggers(avec(100, panne), panne, debut);
+    await retryMemberCountTriggers(panne, plusTard);
+    expect(event.triggerStatus).toBe('FAILED');
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Événement planifié Discord voulu par un tournoi ou une loterie, et ce qu'il faut faire
+ * Événement planifié Discord voulu par un tournoi, une loterie ou un événement personnalisé, et ce qu'il faut faire
  * pour que Discord s'y accorde. Sans accès à Discord ni à la base, pour se tester seul.
  */
 
@@ -12,6 +12,8 @@ const HOUR_MS = 60 * 60_000;
 /** Un événement externe exige une fin ; celui d'un tournoi ou d'une loterie est retiré avant s'il finit plus tôt. */
 const LOTTERY_DURATION_MS = HOUR_MS;
 const TOURNAMENT_DURATION_MS = 4 * HOUR_MS;
+/** Durée d'un événement personnalisé dont la fin n'est pas précisée. */
+const CUSTOM_DURATION_MS = 2 * HOUR_MS;
 
 export interface MirrorEvent {
   name: string;
@@ -62,6 +64,36 @@ export function tournamentMirrorEvent(tournament: MirrorSource & { status: strin
   const { startsAt, endsAt } = span(tournament.scheduledAt, TOURNAMENT_DURATION_MS);
   const lastsUntil = live ? new Date(Math.max(endsAt.getTime(), now.getTime() + TOURNAMENT_DURATION_MS)) : endsAt;
   return { ...mirrorEventText(tournament, channelName), startsAt, endsAt: lastsUntil, live };
+}
+
+const readDate = (value: unknown): Date | null => {
+  const date = typeof value === 'string' && value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+/** Début d'un événement personnalisé. `triggerValue` n'est une date que pour un déclencheur planifié. */
+export function customEventStart(event: { triggerType: string | null; triggerValue: string | null }): Date | null {
+  return event.triggerType === 'SCHEDULED' ? readDate(event.triggerValue) : null;
+}
+
+/** Un événement personnalisé ou un tournoi rapide daté, jusqu'à sa fin, sauf si le staff n'en veut pas sur Discord. */
+export function customMirrorEvent(
+  event: { title: string; description: string | null; status: string; triggerType: string | null; triggerValue: string | null; config: unknown },
+  now: Date,
+): MirrorEvent | null {
+  const config = (event.config ?? {}) as { createDiscordEvent?: boolean; location?: string; endTime?: string | null };
+  const startsAt = customEventStart(event);
+  if (!startsAt || config.createDiscordEvent === false || event.status === 'COMPLETED' || event.status === 'CANCELLED') return null;
+  const chosenEnd = readDate(config.endTime);
+  const endsAt = chosenEnd && chosenEnd > startsAt ? chosenEnd : span(startsAt, CUSTOM_DURATION_MS).endsAt;
+  return {
+    name: event.title.trim().slice(0, MAX_NAME),
+    description: (event.description ?? '').slice(0, MAX_DESCRIPTION),
+    location: (config.location || 'Discord').slice(0, MAX_LOCATION),
+    startsAt,
+    endsAt,
+    live: startsAt <= now && now < endsAt,
+  };
 }
 
 /**
