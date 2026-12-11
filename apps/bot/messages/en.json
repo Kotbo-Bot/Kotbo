@@ -5797,6 +5797,8 @@
   "tourney_phase_heats": "Elimination lobbies (lobbies of {size}, {keep} advance)",
   "tourney_button_report": "Report a result",
   "tourney_report_forbidden": "Only staff who can manage the server report results.",
+  "tourney_report_forbidden_roles": "Only staff who can manage the server and the roles {roles} report results.",
+  "tourney_bets_forbidden": "Only staff who can manage the server open predictions.",
   "tourney_report_not_running": "This tournament is not running.",
   "tourney_report_none": "No match to play right now.",
   "tourney_report_pick": "Which match do you want to report?",

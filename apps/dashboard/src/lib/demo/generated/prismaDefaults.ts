@@ -5754,6 +5754,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "phases": [],
     "maxEntrants": 0,
     "requiredRoleIds": [],
+    "resultRoleIds": [],
     "voteMinutes": 0,
     "votesAtOnce": 4,
     "teamSize": 1,

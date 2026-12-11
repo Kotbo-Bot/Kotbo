@@ -79,6 +79,7 @@
   /** Joueurs par équipe ; 1 = tournoi individuel. */
   let teamSize = $state(initial?.teamSize ?? 1);
   let requiredRoleIds = $state<string[]>([...(initial?.requiredRoleIds ?? [])]);
+  let resultRoleIds = $state<string[]>([...(initial?.resultRoleIds ?? [])]);
   /** 0 : le staff saisit les résultats. */
   let voteMinutes = $state(initial?.voteMinutes ?? 0);
   let votesAtOnce = $state(initial?.votesAtOnce ?? TOURNAMENT_VOTES_AT_ONCE_DEFAULT);
@@ -211,6 +212,7 @@
         channelId,
         maxEntrants,
         requiredRoleIds,
+        resultRoleIds,
         scheduledAt: scheduledLocal ? new Date(scheduledLocal).toISOString() : null,
         voteMinutes,
         votesAtOnce,
@@ -318,6 +320,12 @@
       <Field id="trn-roles" label={m.trn_field_roles()} hint={m.trn_roles_hint()}>
         {#snippet children(id, describedBy)}
           <MultiSelect {id} {describedBy} bind:values={requiredRoleIds} options={roleOptions} placeholder={m.trn_roles_ph()} disabled={started} />
+        {/snippet}
+      </Field>
+
+      <Field id="trn-result-roles" label={m.trn_field_result_roles()} hint={m.trn_result_roles_hint()}>
+        {#snippet children(id, describedBy)}
+          <MultiSelect {id} {describedBy} bind:values={resultRoleIds} options={roleOptions} placeholder={m.trn_result_roles_ph()} />
         {/snippet}
       </Field>
 

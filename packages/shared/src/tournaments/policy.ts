@@ -10,7 +10,8 @@ import { readTournamentVoteMinutes, readTournamentVotesAtOnce } from './votes.js
 export const TOURNAMENT_TITLE_MAX = 100;
 export const TOURNAMENT_DESCRIPTION_MAX = 2000;
 export const TOURNAMENT_ENTRANT_NAME_MAX = 64;
-export const TOURNAMENT_REQUIRED_ROLES_MAX = 10;
+/** Rôles au plus par réglage : pour s'inscrire, pour saisir les résultats. */
+export const TOURNAMENT_ROLES_MAX = 10;
 
 export const TOURNAMENT_STATUSES = ['DRAFT', 'REGISTRATION', 'RUNNING', 'FINISHED', 'CANCELLED'] as const;
 export type TournamentStatus = (typeof TOURNAMENT_STATUSES)[number];
@@ -22,6 +23,8 @@ export type TournamentDetails = {
   description: string;
   maxEntrants: number;
   requiredRoleIds: string[];
+  /** Rôles qui saisissent les résultats depuis Discord, en plus de qui gère le serveur. */
+  resultRoleIds: string[];
   /** Début prévu, pour le planning ; facultatif. */
   scheduledAt: Date | null;
   /** Durée du vote de chaque match ; 0 = le staff saisit les résultats. */
@@ -33,11 +36,17 @@ export type TournamentDetails = {
 };
 export type TournamentDetailsError = 'TITLE_REQUIRED' | 'TITLE_TOO_LONG' | 'DESCRIPTION_TOO_LONG';
 
+const readRoleIds = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? [...new Set(value.filter((id): id is string => typeof id === 'string' && DISCORD_ID.test(id)))].slice(0, TOURNAMENT_ROLES_MAX)
+    : [];
+
 export function validateTournamentDetails(input: {
   title?: unknown;
   description?: unknown;
   maxEntrants?: unknown;
   requiredRoleIds?: unknown;
+  resultRoleIds?: unknown;
   scheduledAt?: unknown;
   voteMinutes?: unknown;
   votesAtOnce?: unknown;
@@ -49,15 +58,13 @@ export function validateTournamentDetails(input: {
   const description = typeof input.description === 'string' ? input.description.trim() : '';
   if (description.length > TOURNAMENT_DESCRIPTION_MAX) return { error: 'DESCRIPTION_TOO_LONG' };
   const max = Number(input.maxEntrants);
-  const requiredRoleIds = Array.isArray(input.requiredRoleIds)
-    ? [...new Set(input.requiredRoleIds.filter((id): id is string => typeof id === 'string' && DISCORD_ID.test(id)))].slice(0, TOURNAMENT_REQUIRED_ROLES_MAX)
-    : [];
   return {
     details: {
       title,
       description,
       maxEntrants: Number.isInteger(max) && max > 0 ? Math.min(max, 1024) : 0,
-      requiredRoleIds,
+      requiredRoleIds: readRoleIds(input.requiredRoleIds),
+      resultRoleIds: readRoleIds(input.resultRoleIds),
       scheduledAt: readTournamentDate(input.scheduledAt),
       voteMinutes: readTournamentVoteMinutes(input.voteMinutes),
       votesAtOnce: readTournamentVotesAtOnce(input.votesAtOnce),
@@ -98,6 +105,10 @@ export function tournamentRegistrationBlocker(state: {
 /** Places encore libres pour le bouton et la liste d'attente ; le staff peut aller au-delà. */
 export const tournamentPlacesLeft = (maxEntrants: number, entrantCount: number): number =>
   maxEntrants > 0 ? Math.max(0, maxEntrants - entrantCount) : Infinity;
+
+/** Saisir un résultat depuis Discord : qui gère le serveur, ou qui a l'un des rôles choisis pour ce tournoi. */
+export const canReportTournament = (member: { managesGuild: boolean; roleIds: readonly string[] }, resultRoleIds: readonly string[]): boolean =>
+  member.managesGuild || resultRoleIds.some((id) => member.roleIds.includes(id));
 
 export type TournamentStartBlocker = 'ALREADY_STARTED' | 'NOT_ENOUGH_ENTRANTS' | 'NO_VOTE_CHANNEL' | 'DRAW_WITH_LAYOUT';
 
@@ -157,6 +168,7 @@ export function tournamentCopy(source: CopiedSettings, title: string): CopiedSet
     phases: source.phases.map((phase) => ({ ...phase, layout: null })),
     maxEntrants: source.maxEntrants,
     requiredRoleIds: [...source.requiredRoleIds],
+    resultRoleIds: [...source.resultRoleIds],
     scheduledAt: null,
     voteMinutes: source.voteMinutes,
     votesAtOnce: source.votesAtOnce,

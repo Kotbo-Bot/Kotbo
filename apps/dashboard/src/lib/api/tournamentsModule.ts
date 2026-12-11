@@ -17,6 +17,8 @@ export interface TournamentSummary {
   phases: TournamentPhase[];
   maxEntrants: number;
   requiredRoleIds: string[];
+  /** Rôles qui saisissent les résultats depuis Discord. */
+  resultRoleIds: string[];
   /** Durée du vote de chaque match, en minutes ; 0 = le staff saisit les résultats. */
   voteMinutes: number;
   votesAtOnce: number;
@@ -87,6 +89,8 @@ export interface TournamentPayload {
   phases: TournamentPhase[];
   maxEntrants: number;
   requiredRoleIds: string[];
+  /** Rôles qui saisissent les résultats depuis Discord. */
+  resultRoleIds: string[];
   /** Début prévu (ISO) ; null pour aucun. */
   scheduledAt: string | null;
   voteMinutes: number;

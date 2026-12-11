@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   TOURNAMENT_TITLE_MAX,
+  canReportTournament,
   orderTournamentEntrants,
   readTournamentPhases,
   sameTournamentRules,
@@ -16,8 +17,8 @@ describe('détails d un tournoi', () => {
   test('titre requis et borné, description et places nettoyées', () => {
     expect(validateTournamentDetails({ title: '  ' })).toEqual({ error: 'TITLE_REQUIRED' });
     expect(validateTournamentDetails({ title: 'x'.repeat(TOURNAMENT_TITLE_MAX + 1) })).toEqual({ error: 'TITLE_TOO_LONG' });
-    expect(validateTournamentDetails({ title: ' Coupe ', description: 7, maxEntrants: -3, requiredRoleIds: ['123456789012345678', 'nope'] })).toEqual({
-      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'], scheduledAt: null, voteMinutes: 0, votesAtOnce: 4, teamSize: 1 },
+    expect(validateTournamentDetails({ title: ' Coupe ', description: 7, maxEntrants: -3, requiredRoleIds: ['123456789012345678', 'nope'], resultRoleIds: ['223456789012345678', '223456789012345678', 4] })).toEqual({
+      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'], resultRoleIds: ['223456789012345678'], scheduledAt: null, voteMinutes: 0, votesAtOnce: 4, teamSize: 1 },
     });
   });
 
@@ -48,6 +49,22 @@ describe('inscription par le bouton', () => {
     expect(tournamentRegistrationBlocker({ ...open, entrantCount: 4 })).toBe('full');
     expect(tournamentRegistrationBlocker({ ...open, entrantCount: 400, maxEntrants: 0 })).toBeNull();
     expect(tournamentRegistrationBlocker({ ...open, hasRequiredRole: false })).toBe('role');
+  });
+});
+
+describe('saisie des résultats depuis Discord', () => {
+  test('qui gère le serveur saisit toujours', () => {
+    expect(canReportTournament({ managesGuild: true, roleIds: [] }, [])).toBe(true);
+    expect(canReportTournament({ managesGuild: true, roleIds: [] }, ['arbitre'])).toBe(true);
+  });
+
+  test('sans rôle choisi, personne d autre', () => {
+    expect(canReportTournament({ managesGuild: false, roleIds: ['arbitre'] }, [])).toBe(false);
+  });
+
+  test('un seul des rôles choisis suffit', () => {
+    expect(canReportTournament({ managesGuild: false, roleIds: ['membre', 'arbitre'] }, ['animateur', 'arbitre'])).toBe(true);
+    expect(canReportTournament({ managesGuild: false, roleIds: ['membre'] }, ['animateur', 'arbitre'])).toBe(false);
   });
 });
 
@@ -114,6 +131,7 @@ describe('copie d un tournoi', () => {
     phases: readTournamentPhases([{ kind: 'SINGLE', layout: [['a', 'b']] }]),
     maxEntrants: 8,
     requiredRoleIds: ['123456789012345678'],
+    resultRoleIds: ['223456789012345678'],
     voteMinutes: 60,
     votesAtOnce: 2,
     teamSize: 3,
