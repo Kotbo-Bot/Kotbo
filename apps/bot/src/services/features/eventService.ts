@@ -6,8 +6,6 @@ import {
   ButtonStyle,
   EmbedBuilder,
   StringSelectMenuBuilder,
-  GuildScheduledEventEntityType,
-  GuildScheduledEventPrivacyLevel,
   type Client,
   type TextChannel,
   type ButtonInteraction,
@@ -22,9 +20,10 @@ import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { resolveTextMentions } from '../../utils/mentions.js';
 
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
-import { customEventBlocker, isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig, readCustomEventSettings } from '@kotbo/shared';
+import { customEventBlocker, isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
 import type { Prisma } from '@prisma/client';
-import { deliverOnce } from '../../utils/deliverOnce.js';
+import { deliverOnce, type DeliveryStatus } from '../../utils/deliverOnce.js';
+import { publishCustomEventAnnouncement, queueCustomDiscordEventSync, removeCustomEventFromDiscord, syncCustomDiscordEvent } from './customEventDiscord.js';
 import { replyRegistrationOutcome } from './customEventRegistration.js';
 import { mergeEventConfig } from './customEventUpdate.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
@@ -574,11 +573,14 @@ export async function finishEvent(client: Client, eventId: string) {
   if (isSeasonalEventType(event?.type)) return finishSeasonalEvent(client, eventId);
   if (event?.type === 'TOURNAMENT') {
     const { finishTournament } = await import('./tournament/tournamentService.js');
-    return finishTournament(client, eventId);
+    const finished = await finishTournament(client, eventId);
+    queueCustomDiscordEventSync(client, eventId);
+    return finished;
   }
   // Un événement personnalisé n'a pas de message de jeu à clore : seul son statut change.
   if (event?.type === 'CUSTOM') {
     await prisma.event.update({ where: { id: eventId }, data: { status: 'COMPLETED' } });
+    queueCustomDiscordEventSync(client, eventId);
     return { status: 'completed' };
   }
 
@@ -827,9 +829,9 @@ export async function deleteEvent(client: Client, eventId: string) {
     }
   }
 
-  return prisma.event.delete({
-    where: { id: eventId },
-  });
+  const deleted = await prisma.event.delete({ where: { id: eventId } });
+  await removeCustomEventFromDiscord(client, deleted);
+  return deleted;
 }
 
 export async function handleCtfFlagSubmission(interaction: RepliableInteraction, eventId: string, flag: string) {
@@ -1037,10 +1039,25 @@ export async function buildCtfParticipantProgress(interaction: RepliableInteract
 }
 
 /**
- * Publie les événements dont l'heure est arrivée, pour les serveurs que ce
- * processus voit. Un échec (Discord indisponible, salon fermé) est réessayé
- * chaque minute avant que l'événement soit marqué en échec.
+ * Publie un brouillon dont le déclencheur est atteint depuis `dueAt`. Un échec (Discord
+ * indisponible, salon fermé) est à réessayer avant que l'événement soit marqué en échec.
  */
+export async function publishDueEvent(client: Client, id: string, dueAt: Date, now: Date): Promise<DeliveryStatus> {
+  const setTriggerStatus = (from: string, to: string) =>
+    prisma.event.updateMany({ where: { id, status: 'DRAFT', triggerStatus: from }, data: { triggerStatus: to } });
+  const status = await deliverOnce({
+    source: 'EventService',
+    label: `Publication de l'événement ${id}`,
+    dueAt,
+    claim: () => setTriggerStatus('PENDING', 'TRIGGERED'),
+    release: () => setTriggerStatus('TRIGGERED', 'PENDING'),
+    send: () => publishEvent(client, id),
+  }, now);
+  if (status === 'dropped') await setTriggerStatus('TRIGGERED', 'FAILED').catch(() => null);
+  return status;
+}
+
+/** Publie chaque minute les événements dont l'heure est arrivée, pour les serveurs que ce processus voit. */
 export async function checkScheduledEvents(client: Client, now = new Date()) {
   const events = await prisma.event.findMany({
     where: {
@@ -1057,18 +1074,8 @@ export async function checkScheduledEvents(client: Client, now = new Date()) {
     const dueAt = new Date(triggerValue);
     if (!(dueAt <= now)) continue;
 
-    const setTriggerStatus = (from: string, to: string) =>
-      prisma.event.updateMany({ where: { id, status: 'DRAFT', triggerStatus: from }, data: { triggerStatus: to } });
-    const status = await deliverOnce({
-      source: 'EventService',
-      label: `Publication de l'événement planifié ${id}`,
-      dueAt,
-      claim: () => setTriggerStatus('PENDING', 'TRIGGERED'),
-      release: () => setTriggerStatus('TRIGGERED', 'PENDING'),
-      send: () => publishEvent(client, id),
-    }, now);
+    const status = await publishDueEvent(client, id, dueAt, now);
     if (status === 'sent') logger.info('EventService', `Événement ${id} planifié démarré.`);
-    if (status === 'dropped') await setTriggerStatus('TRIGGERED', 'FAILED').catch(() => null);
   }
 }
 
@@ -1111,160 +1118,9 @@ export async function createCustomEvent(
     },
   });
 
-  if (data.createDiscordEvent && data.startTime) {
-    try {
-      const discordGuild = await client.guilds.fetch(guildId).catch(() => null);
-      if (discordGuild) {
-        const startTime = new Date(data.startTime);
-        const endTime = data.endTime ? new Date(data.endTime) : new Date(startTime.getTime() + 2 * 60 * 60 * 1000);
-        const scheduledEvent = await discordGuild.scheduledEvents.create({
-          name: data.title,
-          description: data.description,
-          scheduledStartTime: startTime,
-          scheduledEndTime: endTime,
-          privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
-          entityType: GuildScheduledEventEntityType.External,
-          entityMetadata: { location: data.location || 'Discord' },
-        });
-        await prisma.event.update({ where: { id: event.id }, data: { discordEventId: scheduledEvent.id } });
-        logger.info('EventService', `GuildScheduledEvent cree: ${scheduledEvent.id} pour l evenement ${event.id}`);
-      }
-    } catch (err) {
-      logger.warn('EventService', `Impossible de creer le GuildScheduledEvent: ${err}`);
-    }
-  }
+  if (data.createDiscordEvent && data.startTime) await syncCustomDiscordEvent(client, event.id, { create: true });
 
   return prisma.event.findUnique({ where: { id: event.id } });
-}
-
-export async function publishCustomEventAnnouncement(client: Client, eventId: string) {
-  const event = await prisma.event.findUnique({
-    where: { id: eventId },
-    include: { customForm: true },
-  });
-
-  if (!event) throw new Error('Evenement introuvable');
-  if (event.type !== 'CUSTOM' && event.type !== 'TOURNAMENT') throw new Error("Cet evenement n'est pas de type CUSTOM");
-
-  // `Event.config` est une colonne JSON : Prisma la type en JsonValue. On decrit
-  // ici les seuls champs lus par cette fonction plutot que de neutraliser le
-  // typage avec un cast.
-  const config = (event.config ?? {}) as {
-    createDiscordEvent?: boolean;
-    sendEmbed?: boolean;
-    location?: string;
-    endTime?: string | null;
-  };
-  const createDiscordEvent = config.createDiscordEvent !== false;
-  const sendEmbed = config.sendEmbed !== false;
-  const location = config.location || 'Discord';
-  const endTime = config.endTime;
-
-  let discordEventId = event.discordEventId;
-
-  // 1. Create scheduled event on Discord if enabled
-  if (createDiscordEvent && event.triggerValue && !discordEventId) {
-    try {
-      const discordGuild = await client.guilds.fetch(event.guildId).catch(() => null);
-      if (discordGuild) {
-        const startTime = new Date(event.triggerValue);
-        const end = endTime ? new Date(endTime) : new Date(startTime.getTime() + 2 * 60 * 60 * 1000);
-        const scheduledEvent = await discordGuild.scheduledEvents.create({
-          name: event.title,
-          description: event.description || '',
-          scheduledStartTime: startTime,
-          scheduledEndTime: end,
-          privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
-          entityType: GuildScheduledEventEntityType.External,
-          entityMetadata: { location },
-        });
-        discordEventId = scheduledEvent.id;
-        await prisma.event.update({ where: { id: event.id }, data: { discordEventId } });
-        logger.info('EventService', `GuildScheduledEvent cree lors de la publication: ${scheduledEvent.id}`);
-      }
-    } catch (err) {
-      logger.warn('EventService', `Impossible de creer le GuildScheduledEvent lors de la publication: ${err}`);
-    }
-  }
-
-  let announcementMessageId = null;
-
-  // 2. Send announcement embed if enabled
-  if (sendEmbed) {
-    const channelId = event.announcementChannelId;
-    if (!channelId) throw new Error("Aucun salon d'annonce configure pour cet evenement");
-
-    const channel = await fetchGuildChannel(client, event.guildId, channelId);
-    if (!channel) throw new Error('Salon Discord introuvable');
-
-    const embed = new EmbedBuilder()
-      .setTitle(resolveEmojiShortcodes(`📅 ${event.title}`))
-      .setColor(COLORS.info)
-      .setTimestamp();
-
-    if (event.description) embed.setDescription(resolveEmojiShortcodes(resolveTextMentions((channel as TextChannel).guild, event.description)));
-
-    if (event.triggerValue) {
-      const date = new Date(event.triggerValue);
-      embed.addFields({ name: '🕒 Date', value: `<t:${Math.floor(date.getTime() / 1000)}:F>`, inline: true });
-    }
-
-    const { maxEntries } = readCustomEventSettings(event.config);
-    if (event.type === 'CUSTOM' && maxEntries) {
-      embed.addFields({ name: 'Places', value: String(maxEntries), inline: true });
-    }
-
-    if (event.formId) {
-      embed.addFields({ name: '📝 Inscription', value: "Cliquez sur S'inscrire pour remplir le formulaire.", inline: false });
-    } else {
-      embed.addFields({ name: '📝 Inscription', value: "Cliquez sur S'inscrire pour vous enregistrer.", inline: false });
-    }
-
-    const registerBtn = new ButtonBuilder()
-      .setCustomId(`event-custom-register:${eventId}`)
-      .setLabel("📝 S'inscrire")
-      .setStyle(ButtonStyle.Primary);
-
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(registerBtn);
-
-    if (event.type === 'TOURNAMENT') {
-      const { tournamentPublicUrl } = await import('./tournament/tournamentService.js');
-      row.addComponents(new ButtonBuilder()
-        .setLabel('🏆 Suivre le tournoi')
-        .setStyle(ButtonStyle.Link)
-        .setURL(tournamentPublicUrl(event.guildId, eventId)));
-    }
-
-    if (discordEventId) {
-      try {
-        const discordGuild = (channel as TextChannel).guild;
-        const discordEvent = await discordGuild.scheduledEvents.fetch(discordEventId).catch(() => null);
-        if (discordEvent) {
-          const eventLinkBtn = new ButtonBuilder()
-            .setLabel("📅 Voir l'evenement Discord")
-            .setStyle(ButtonStyle.Link)
-            .setURL(`https://discord.com/events/${discordGuild.id}/${discordEvent.id}`);
-          row.addComponents(eventLinkBtn);
-          embed.addFields({ name: '📅 Evenement Discord', value: `[Cliquez ici](https://discord.com/events/${discordGuild.id}/${discordEvent.id})`, inline: true });
-        }
-      } catch { /* ignored */ }
-    }
-
-    const message = await (channel as TextChannel).send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } });
-    announcementMessageId = message.id;
-  }
-
-  // Update event status
-  await prisma.event.update({
-    where: { id: eventId },
-    data: {
-      status: 'PUBLISHED',
-      announcementMessageId
-    }
-  });
-
-  logger.info('EventService', `Annonce publiee pour l evenement CUSTOM ${eventId}`);
-  return { event: await prisma.event.findUnique({ where: { id: eventId } }), messageId: announcementMessageId };
 }
 
 export async function handleCustomEventRegisterButton(interaction: ButtonInteraction, eventId: string) {
@@ -1298,18 +1154,4 @@ export async function handleCustomEventRegisterButton(interaction: ButtonInterac
 
   const { handleDirectRegistration } = await import('./customFormService.js');
   return handleDirectRegistration(interaction, eventId);
-}
-
-export async function deleteCustomEventDiscordEvent(client: Client, eventId: string) {
-  const event = await prisma.event.findUnique({ where: { id: eventId } });
-  if (!event?.discordEventId || !event.guildId) return;
-  try {
-    const discordGuild = await client.guilds.fetch(event.guildId).catch(() => null);
-    if (!discordGuild) return;
-    const scheduledEvent = await discordGuild.scheduledEvents.fetch(event.discordEventId).catch(() => null);
-    if (scheduledEvent) await scheduledEvent.delete();
-    logger.info('EventService', `GuildScheduledEvent ${event.discordEventId} supprime`);
-  } catch (err) {
-    logger.warn('EventService', `Impossible de supprimer le GuildScheduledEvent: ${err}`);
-  }
 }

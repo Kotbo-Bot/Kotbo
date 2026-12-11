@@ -645,6 +645,8 @@ export async function registerCrons(client: Client): Promise<void> {
     await runLocalSweep('scheduled-events', async () => {
       const { checkScheduledEvents } = await import('../services/features/eventService.js');
       await checkScheduledEvents(client);
+      const { retryMemberCountTriggers } = await import('../services/core/ctfTriggerService.js');
+      await retryMemberCountTriggers(client);
     });
   });
 

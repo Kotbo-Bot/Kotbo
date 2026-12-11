@@ -17,6 +17,7 @@ import {
   deleteEvent,
   createCustomEvent,
 } from '../../../services/features/eventService.js';
+import { followCustomEventUpdate } from '../../../services/features/customEventDiscord.js';
 import {
   getEventRegistrations,
   removeEventRegistration,
@@ -320,6 +321,8 @@ export function createEventsRouter(client: Client) {
         } as Prisma.EventUpdateInput,
         include: { questions: true, ctfChallenges: true },
       });
+
+      if (currentEvent) await followCustomEventUpdate(client, currentEvent, event);
 
       if (isLive && quizQuestions && currentEvent?.type === 'QUIZ') {
         const existingQuestions = await prisma.eventQuizQuestion.findMany({

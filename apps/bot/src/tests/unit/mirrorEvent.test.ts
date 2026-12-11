@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { DiscordAPIError, GuildScheduledEventStatus, PermissionFlagsBits, RESTJSONErrorCodes, type Guild } from 'discord.js';
 import { canCreateEvents, syncMirrorEvent } from '../../services/features/mirrorEvent.js';
 import {
+  customMirrorEvent,
   lotteryMirrorEvent,
   planMirrorEvent,
   tournamentMirrorEvent,
@@ -79,6 +80,40 @@ describe('événement voulu par un tournoi', () => {
   });
 });
 
+describe('événement voulu par un événement personnalisé', () => {
+  const soiree = {
+    title: 'Soirée', description: 'Venez', status: 'PUBLISHED', triggerType: 'SCHEDULED',
+    triggerValue: at(24).toISOString() as string | null,
+    config: { location: 'Vocal', endTime: at(27).toISOString() } as Record<string, unknown> | null,
+  };
+
+  test('publié : dates, texte et lieu de l\'événement', () => {
+    expect(customMirrorEvent(soiree, NOW)).toEqual({ name: 'Soirée', description: 'Venez', location: 'Vocal', startsAt: at(24), endsAt: at(27), live: false });
+  });
+
+  test('sans fin, ou avec une fin restée avant le nouveau début : deux heures', () => {
+    expect(customMirrorEvent({ ...soiree, config: null }, NOW)).toMatchObject({ location: 'Discord', endsAt: at(26) });
+    expect(customMirrorEvent({ ...soiree, config: { endTime: at(20).toISOString() } }, NOW)?.endsAt).toEqual(at(26));
+  });
+
+  test('commencé : en direct jusqu\'à sa fin', () => {
+    const commence = { ...soiree, triggerValue: at(-1).toISOString() };
+    expect(customMirrorEvent({ ...commence, config: { endTime: at(1).toISOString() } }, NOW)?.live).toBe(true);
+    expect(customMirrorEvent({ ...commence, triggerValue: at(-5).toISOString(), config: null }, NOW)?.live).toBe(false);
+  });
+
+  test('refusé, sans date, terminé ou annulé : aucun', () => {
+    expect(customMirrorEvent({ ...soiree, config: { createDiscordEvent: false } }, NOW)).toBeNull();
+    expect(customMirrorEvent({ ...soiree, triggerValue: null }, NOW)).toBeNull();
+    expect(customMirrorEvent({ ...soiree, triggerValue: 'bientôt' }, NOW)).toBeNull();
+    for (const status of ['COMPLETED', 'CANCELLED']) expect(customMirrorEvent({ ...soiree, status }, NOW)).toBeNull();
+  });
+
+  test('un nombre de membres à atteindre n\'est pas une date', () => {
+    expect(customMirrorEvent({ ...soiree, triggerType: 'MEMBER_COUNT', triggerValue: '1000' }, NOW)).toBeNull();
+  });
+});
+
 describe('action à mener sur Discord', () => {
   test('plus rien de voulu : supprime ce qui existe', () => {
     expect(planMirrorEvent('scheduled', null, NOW)).toBe('delete');
@@ -109,7 +144,7 @@ describe('synchronisation avec Discord', () => {
     Object.assign(Object.create(DiscordAPIError.prototype) as DiscordAPIError, { code: RESTJSONErrorCodes.UnknownGuildScheduledEvent });
 
   /** Serveur réduit à ses événements ; `calls` garde ce qui a été demandé à Discord. */
-  function fakeGuild(status: GuildScheduledEventStatus | null, fetchError: unknown = unknownEvent()) {
+  function fakeGuild(status: GuildScheduledEventStatus | null, fetchError: unknown = unknownEvent(), location = '#tournois') {
     const calls: string[] = [];
     const guild = {
       scheduledEvents: {
@@ -117,8 +152,9 @@ describe('synchronisation avec Discord', () => {
           if (status === null) throw fetchError;
           return {
             status,
-            edit: async (options: { status?: number; scheduledStartTime?: Date; scheduledEndTime?: Date }) =>
-              void calls.push(['edit', options.status && 'status', options.scheduledStartTime && 'start', options.scheduledEndTime && 'end'].filter(Boolean).join(':')),
+            entityMetadata: { location },
+            edit: async (options: { status?: number; scheduledStartTime?: Date; scheduledEndTime?: Date; entityMetadata?: { location?: string } }) =>
+              void calls.push(['edit', options.status && 'status', options.scheduledStartTime && 'start', options.scheduledEndTime && 'end', options.entityMetadata?.location].filter(Boolean).join(':')),
             delete: async () => void calls.push('delete'),
           };
         },
@@ -189,6 +225,12 @@ describe('synchronisation avec Discord', () => {
     const { guild, calls } = fakeGuild(GuildScheduledEventStatus.Active);
     await syncMirrorEvent(guild, 'old', future(true), recorder().save);
     expect(calls).toEqual(['edit:end']);
+  });
+
+  test('le lieu n\'est envoyé que s\'il a changé', async () => {
+    const { guild, calls } = fakeGuild(GuildScheduledEventStatus.Scheduled, undefined, 'Vocal');
+    await syncMirrorEvent(guild, 'old', future(), recorder().save);
+    expect(calls).toEqual(['edit:start:end:#tournois']);
   });
 
   test('créer demande « Créer des événements » : « Gérer les événements » ne suffit pas', async () => {
