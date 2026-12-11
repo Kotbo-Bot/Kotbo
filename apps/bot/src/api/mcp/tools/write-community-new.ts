@@ -1,6 +1,7 @@
 /** Outils MCP - write community new (permission WRITE_COMMUNITY). */
 import { createCustomForm, deleteCustomForm } from '../../../services/features/customFormService.js';
 import { createCustomEvent } from '../../../services/features/eventService.js';
+import { buildEventUpdate } from '../../../services/features/customEventUpdate.js';
 import { deleteGuildQuest, saveGuildQuest } from '../../../services/features/rpg/rpgQuestService.js';
 import { RPG_QUEST_OBJECTIVES, type RpgQuestInput } from '../../../services/features/rpg/rpgQuestPolicy.js';
 import { QUEST_REWARD_TYPES, readQuestRewards } from '../../../services/features/rpg/rpgQuestRules.js';
@@ -12,6 +13,7 @@ import { sanitizeCustomCss, sanitizeFormTheme } from '../../../utils/formCustomi
 import { Prisma } from '@prisma/client';
 import { ChannelType, EmbedBuilder } from 'discord.js';
 import { z } from 'zod';
+import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES } from '@kotbo/shared';
 import { type McpToolContext, err, ok, resolveChannel, toolError } from '../toolkit.js';
 
 import { assertFirstKillRole } from '../../../services/features/rpg/rpgFirstKillService.js';
@@ -32,6 +34,15 @@ const autoResponseCooldownSchema = {
   cooldown_seconds: z.number().int().min(0).max(AUTO_RESPONSE_MAX_COOLDOWN_SECONDS).optional()
     .describe('Délai minimum entre deux déclenchements sur un message, en secondes (0 = aucun). Conseillé pour un mot courant.'),
   cooldown_scope: z.enum(['CHANNEL', 'MEMBER']).optional().describe('Délai compté par salon (CHANNEL, par défaut) ou par membre (MEMBER)'),
+};
+
+/** Places et rappel d'un événement personnalisé, communs à la création et à la mise à jour. */
+const customEventSettingsSchema = {
+  max_entries: z.number().int().min(0).max(CUSTOM_EVENT_MAX_ENTRIES).optional().describe('Nombre de places (0 = pas de limite)'),
+  reminder_minutes: z.number().int()
+    .refine((minutes) => minutes === 0 || (CUSTOM_EVENT_REMINDER_MINUTES as readonly number[]).includes(minutes), 'Délai de rappel non proposé')
+    .optional()
+    .describe(`Rappel aux inscrits dans le salon d'annonce, en minutes avant le début : ${CUSTOM_EVENT_REMINDER_MINUTES.join(', ')}, ou 0 pour aucun`),
 };
 
 type QuestionInput = { id?: string; label: string; type: string; required?: boolean; placeholder?: string; options?: string[] };
@@ -55,11 +66,12 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           announcement_channel: z.string().optional().describe("Nom ou ID du salon d'annonce"),
           form_id: z.string().optional().describe("ID du formulaire d'inscription lié"),
           create_discord_event: z.boolean().default(true).describe("Créer un événement Discord officiel natif"),
+          ...customEventSettingsSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ title, description, start_time, end_time, location, announcement_channel, form_id, create_discord_event, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ title, description, start_time, end_time, location, announcement_channel, form_id, create_discord_event, max_entries, reminder_minutes, key_name }) => {
         let announceChId: string | undefined;
         if (announcement_channel) {
           const resolved = resolveChannel(guildId, client, announcement_channel);
@@ -76,6 +88,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             endTime: end_time,
             createDiscordEvent: create_discord_event,
             location,
+            maxEntries: max_entries,
+            reminderMinutes: reminder_minutes,
           });
 
           // Publier l'annonce s'il y a un salon
@@ -655,7 +669,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
     server.registerTool(
       'update_custom_event',
       {
-        description: 'Met à jour un événement existant. Requiert WRITE_COMMUNITY.',
+        description: "Met à jour un événement existant. L'annonce et l'événement Discord déjà publiés ne sont pas réécrits. Requiert WRITE_COMMUNITY.",
         inputSchema: {
           event_id: z.string().describe('ID de l\'événement à modifier'),
           title: z.string().optional().describe('Nouveau titre'),
@@ -665,27 +679,29 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           location: z.string().optional().describe('Nouveau lieu ou lien de l\'événement'),
           announcement_channel: z.string().optional().describe('Nouveau salon d\'annonce'),
           form_id: z.string().optional().describe('Nouveau formulaire lié'),
+          ...customEventSettingsSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ event_id, title, description, start_time, end_time, location, announcement_channel, form_id, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ event_id, title, description, start_time, end_time, location, announcement_channel, form_id, max_entries, reminder_minutes, key_name }) => {
         try {
           const existing = await prisma.event.findFirst({ where: { id: event_id, guildId } });
           if (!existing) return err('Événement introuvable');
 
-          // Bug connu : `startDate`, `endDate` et `location` n'existent pas sur `Event`, Prisma refuse l'écriture.
-          const updateData: Prisma.EventUncheckedUpdateInput & { startDate?: Date; endDate?: Date; location?: string } = {};
+          const updateData = buildEventUpdate(existing, {
+            startTime: start_time,
+            endTime: end_time,
+            location,
+            maxEntries: max_entries,
+            reminderMinutes: reminder_minutes,
+          });
           if (title !== undefined) updateData.title = title;
           if (description !== undefined) updateData.description = description;
-          if (start_time !== undefined) updateData.startDate = new Date(start_time);
-          if (end_time !== undefined) updateData.endDate = new Date(end_time);
-          if (location !== undefined) updateData.location = location;
           if (announcement_channel !== undefined) {
             const resolvedAnn = resolveChannel(guildId, client, announcement_channel);
-            if (resolvedAnn.ok) {
-              updateData.announcementChannelId = resolvedAnn.channel.id;
-            }
+            if (!resolvedAnn.ok) return resolvedAnn.response;
+            updateData.announcementChannelId = resolvedAnn.channel.id;
           }
           if (form_id !== undefined) updateData.formId = form_id || null;
 

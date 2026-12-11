@@ -30,9 +30,9 @@ import { MessageFlags, type Client, type Message } from 'discord.js';
 import type { BumpState, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { deliverOnce } from '../../utils/deliverOnce.js';
 import { richContainer, text } from '../../utils/embeds.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
-import { deliverReminder } from '../../utils/reminderDelivery.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 
 /** Posé sous le rappel, qu'il y ait eu ping ou non : chacun doit savoir qu'il peut le couper. */
@@ -180,21 +180,16 @@ export async function processDueBumpReminders(client: Client, now = new Date()):
   });
 
   for (const state of due) {
-    try {
-      // `nextBumpAt` dans la clé : un nouveau bump arrivé entre-temps garde son propre rappel.
-      const window = { guildId: state.guildId, provider: state.provider, nextBumpAt: state.nextBumpAt };
-      const result = await deliverReminder({
-        dueAt: state.nextBumpAt,
-        claim: () => prisma.bumpState.updateMany({ where: { ...window, reminded: false }, data: { reminded: true } }),
-        release: () => prisma.bumpState.updateMany({ where: window, data: { reminded: false } }),
-        send: () => sendBumpReminder(client, state),
-      }, now);
-      if (result.status === 'retry' || result.status === 'dropped') {
-        logger.warn('BumpReminder', `Rappel ${state.providerLabel} non envoyé pour ${state.guildId} (${result.status === 'retry' ? 'nouvel essai' : 'abandonné'}) :`, result.error);
-      }
-    } catch (err) {
-      logger.error('BumpReminder', `Rappel ${state.providerLabel} de ${state.guildId} en échec :`, err);
-    }
+    // `nextBumpAt` dans la clé : un nouveau bump arrivé entre-temps garde son propre rappel.
+    const window = { guildId: state.guildId, provider: state.provider, nextBumpAt: state.nextBumpAt };
+    await deliverOnce({
+      source: 'BumpReminder',
+      label: `Rappel ${state.providerLabel} de ${state.guildId}`,
+      dueAt: state.nextBumpAt,
+      claim: () => prisma.bumpState.updateMany({ where: { ...window, reminded: false }, data: { reminded: true } }),
+      release: () => prisma.bumpState.updateMany({ where: window, data: { reminded: false } }),
+      send: () => sendBumpReminder(client, state),
+    }, now);
   }
 }
 

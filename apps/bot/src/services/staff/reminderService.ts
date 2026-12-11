@@ -2,10 +2,10 @@ import { EmbedBuilder, type Client } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { deliverOnce } from '../../utils/deliverOnce.js';
 import { COLORS } from '../../utils/embeds.js';
 import { notify } from '../notifications/notifyService.js';
 import { fetchGuildChannel, isGuildChannel } from '../../utils/panelMessage.js';
-import { deliverReminder } from '../../utils/reminderDelivery.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
 const LINKED_ITEMS = { task: true, call: true, meeting: true } as const;
@@ -19,19 +19,14 @@ export async function processDueReminders(client: Client, now = new Date()) {
   });
 
   for (const reminder of reminders) {
-    try {
-      const result = await deliverReminder({
-        dueAt: reminder.targetTime,
-        claim: () => prisma.staffReminder.updateMany({ where: { id: reminder.id, fired: false }, data: { fired: true } }),
-        release: () => prisma.staffReminder.updateMany({ where: { id: reminder.id }, data: { fired: false } }),
-        send: () => sendReminder(client, reminder),
-      }, now);
-      if (result.status === 'retry' || result.status === 'dropped') {
-        logger.warn('Reminders', `Rappel ${reminder.id} non envoyé (${result.status === 'retry' ? 'nouvel essai' : 'abandonné'}) :`, result.error);
-      }
-    } catch (err) {
-      logger.error('Reminders', `Rappel ${reminder.id} en échec :`, err);
-    }
+    await deliverOnce({
+      source: 'Reminders',
+      label: `Rappel ${reminder.id}`,
+      dueAt: reminder.targetTime,
+      claim: () => prisma.staffReminder.updateMany({ where: { id: reminder.id, fired: false }, data: { fired: true } }),
+      release: () => prisma.staffReminder.updateMany({ where: { id: reminder.id }, data: { fired: false } }),
+      send: () => sendReminder(client, reminder),
+    }, now);
   }
 }
 

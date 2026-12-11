@@ -27,7 +27,6 @@ export type BackgroundJobName =
   | 'dc-scan'
   | 'ticket-inactivity'
   | 'satisfaction-prompt-expiry'
-  | 'scheduled-events'
   | 'leaderboard-refresh'
   | 'history-scrape'
   | 'data-retention'

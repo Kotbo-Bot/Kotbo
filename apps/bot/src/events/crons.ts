@@ -199,11 +199,6 @@ export async function registerCrons(client: Client): Promise<void> {
   }
 
   registerBackgroundJobHandlers({
-    'scheduled-events': async () => {
-      logger.debug('Cron', 'Vérification des événements planifiés...');
-      const { checkScheduledEvents } = await import('../services/features/eventService.js');
-      await checkScheduledEvents(client);
-    },
     sanctions: async () => {
       logger.debug('Cron', 'Traitement des sanctions planifiées...');
       await processScheduledSanctions(client);
@@ -644,9 +639,10 @@ export async function registerCrons(client: Client): Promise<void> {
     });
   });
 
-  // 🎯 Événements planifiés: Toutes les minutes (CTF & Quiz planifiés)
+  // 🎯 Événements planifiés: Toutes les minutes. Sur chaque shard : il faut voir
+  // le serveur pour y publier.
   cron.schedule('* * * * *', async () => {
-    await runCronJob('scheduled-events', async () => {
+    await runLocalSweep('scheduled-events', async () => {
       const { checkScheduledEvents } = await import('../services/features/eventService.js');
       await checkScheduledEvents(client);
     });
