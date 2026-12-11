@@ -58,6 +58,8 @@ export interface Lottery {
   messageUrl: string | null;
   ticketCount: number;
   participants: number;
+  /** Membres « intéressés » par l'événement Discord ; `null` sans événement. */
+  interested?: number | null;
   /** Achats d'une loterie annulée que le remboursement n'a pas pu rendre. */
   unrefundedPurchases: number;
   endsAt: string;
@@ -87,6 +89,8 @@ export interface LotteriesData {
   /** Monnaie de l'économie du serveur, renommable. */
   currency: { name: string; emoji: string };
   botRoleAccess: BotRoleAccess | null;
+  /** Le bot peut créer des événements Discord ; `null` si on ne sait pas. */
+  canCreateEvents?: boolean | null;
 }
 
 export interface LotteryPayload {

@@ -21,6 +21,8 @@ export interface MirrorEvent {
   endsAt: Date;
   /** Déjà commencé, même avant l'heure prévue. */
   live: boolean;
+  /** Image de couverture ; absente, celle en place ne change pas. */
+  image?: Buffer;
 }
 
 interface MirrorSource {
@@ -50,24 +52,30 @@ export function lotteryMirrorEvent(lottery: MirrorSource & { status: string; end
   return { ...mirrorEventText(lottery, channelName), ...span(lottery.endsAt, LOTTERY_DURATION_MS), live: false };
 }
 
-/** Un tournoi publié qui a un début prévu, jusqu'à sa fin. */
-export function tournamentMirrorEvent(tournament: MirrorSource & { status: string; scheduledAt: Date | null }, channelName: string): MirrorEvent | null {
+/**
+ * Un tournoi publié qui a un début prévu, jusqu'à sa fin. Une fois lancé, la fin reste
+ * toujours quelques heures devant `now` : Discord clôt l'événement quand elle arrive.
+ */
+export function tournamentMirrorEvent(tournament: MirrorSource & { status: string; scheduledAt: Date | null }, channelName: string, now: Date): MirrorEvent | null {
   const live = tournament.status === 'RUNNING';
   if (!tournament.scheduledAt || !(live || tournament.status === 'REGISTRATION')) return null;
-  return { ...mirrorEventText(tournament, channelName), ...span(tournament.scheduledAt, TOURNAMENT_DURATION_MS), live };
+  const { startsAt, endsAt } = span(tournament.scheduledAt, TOURNAMENT_DURATION_MS);
+  const lastsUntil = live ? new Date(Math.max(endsAt.getTime(), now.getTime() + TOURNAMENT_DURATION_MS)) : endsAt;
+  return { ...mirrorEventText(tournament, channelName), startsAt, endsAt: lastsUntil, live };
 }
 
 /**
  * `retext` ne touche qu'au texte, `reschedule` aussi aux dates, `start` passe en direct,
+ * `extend` repousse la fin d'un événement en direct,
  * `replace` supprime puis recrée (un événement en direct ne revient pas en arrière).
  */
-export type MirrorEventAction = 'none' | 'create' | 'retext' | 'reschedule' | 'start' | 'replace' | 'delete';
+export type MirrorEventAction = 'none' | 'create' | 'retext' | 'reschedule' | 'start' | 'extend' | 'replace' | 'delete';
 
 export function planMirrorEvent(current: 'scheduled' | 'active' | null, wanted: MirrorEvent | null, now: Date): MirrorEventAction {
   if (!wanted) return current ? 'delete' : 'none';
   const upcoming = !wanted.live && wanted.startsAt.getTime() > now.getTime() + START_MARGIN_MS;
   if (!current) return upcoming ? 'create' : 'none';
+  if (wanted.live) return current === 'active' ? 'extend' : 'start';
   if (current === 'active') return upcoming ? 'replace' : 'retext';
-  if (wanted.live) return 'start';
   return upcoming ? 'reschedule' : 'retext';
 }

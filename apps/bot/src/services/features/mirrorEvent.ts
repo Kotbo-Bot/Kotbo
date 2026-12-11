@@ -3,22 +3,34 @@
  * affiche le giveaway, la loterie ou le tournoi avec son compte à rebours, et Discord
  * prévient les membres intéressés. Ils sont externes (pas de vocal).
  *
- * Rien ici ne lève : sans « Gérer les événements », le module vit sans son événement.
+ * Rien ici ne lève : sans « Créer des événements », le module vit sans son événement.
  */
 import {
   DiscordAPIError,
   GuildScheduledEventEntityType,
   GuildScheduledEventPrivacyLevel,
   GuildScheduledEventStatus,
+  PermissionFlagsBits,
   RESTJSONErrorCodes,
   type Guild,
   type GuildScheduledEvent,
 } from 'discord.js';
+import { botMember } from '../../utils/botRoleAccess.js';
 import { logger } from '../../utils/logger.js';
 import { planMirrorEvent, type MirrorEvent } from './mirrorEventPlan.js';
 
 function warn(action: string, error: unknown): void {
   logger.warn('MirrorEvent', `Événement planifié non ${action} : ${error instanceof Error ? error.message : error}`);
+}
+
+/**
+ * Le bot peut-il créer un événement ici ? `null` si le serveur ou le bot n'y est pas lisible.
+ * Depuis février 2026, Discord exige « Créer des événements » : « Gérer les événements » ne
+ * suffit plus. Le bot modifie et supprime ensuite les siens avec la même permission.
+ */
+export async function canCreateEvents(guild: Guild | null | undefined): Promise<boolean | null> {
+  const me = guild ? await botMember(guild) : null;
+  return me ? me.permissions.has(PermissionFlagsBits.CreateEvents) : null;
 }
 
 /** L'événement tel que Discord le connaît, ou `null` s'il n'existe plus. Toute autre erreur remonte. */
@@ -33,7 +45,7 @@ async function fetchEvent(guild: Guild, eventId: string | null | undefined): Pro
   }
 }
 
-const textOf = (wanted: MirrorEvent) => ({ name: wanted.name, description: wanted.description });
+const textOf = (wanted: MirrorEvent) => ({ name: wanted.name, description: wanted.description, image: wanted.image });
 const datesOf = (wanted: MirrorEvent) => ({ scheduledStartTime: wanted.startsAt, scheduledEndTime: wanted.endsAt });
 
 /** Rend l'événement créé, ou `null` si Discord l'a refusé. */
@@ -47,7 +59,7 @@ export async function createMirrorEvent(guild: Guild, wanted: MirrorEvent): Prom
       entityMetadata: { location: wanted.location },
     });
   } catch (error) {
-    // Le plus souvent : le bot n'a pas « Gérer les événements ».
+    // Le plus souvent : le bot n'a pas « Créer des événements ».
     warn('créé', error);
     return null;
   }
@@ -93,7 +105,9 @@ export async function syncMirrorEvent(
     } else if (action === 'reschedule') {
       await found?.edit({ ...textOf(wanted), ...datesOf(wanted) });
     } else if (action === 'start') {
-      await found?.edit({ ...textOf(wanted), status: GuildScheduledEventStatus.Active });
+      await found?.edit({ ...textOf(wanted), scheduledEndTime: wanted.endsAt, status: GuildScheduledEventStatus.Active });
+    } else if (action === 'extend') {
+      await found?.edit({ ...textOf(wanted), scheduledEndTime: wanted.endsAt });
     }
   } catch (error) {
     warn('mis à jour', error);

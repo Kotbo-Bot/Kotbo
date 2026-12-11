@@ -38,6 +38,8 @@ import {
   type EntrantRefusal,
   type ResultRefusal,
 } from '../../../services/features/tournaments/tournamentsService.js';
+import { interestedCounts } from '../../../services/features/discordEvents.js';
+import { canCreateEvents } from '../../../services/features/mirrorEvent.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 
 const DISCORD_ID = /^\d{17,20}$/;
@@ -144,11 +146,14 @@ export function createTournamentsRouter(client: Client) {
         take: LIST_LIMIT,
         include: { _count: { select: { entrants: true } } },
       });
+      const interested = await interestedCounts(guildId, tournaments.map((tournament) => tournament.discordEventId));
       return send(c, {
+        canCreateEvents: await canCreateEvents(client.guilds.cache.get(guildId)),
         tournaments: tournaments.map(({ _count, phases, ...tournament }) => ({
           ...tournament,
           phases: readTournamentPhases(phases),
           entrantCount: _count.entrants,
+          interested: interested.get(tournament.discordEventId ?? '') ?? null,
         })),
       });
     } catch (err) {

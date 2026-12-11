@@ -52,6 +52,7 @@ import { toDiscordButtonStyle } from '../../utils/discordButtonStyle.js';
 import { botMember, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { memberRoleIds } from '../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { loadEventCover } from './eventCover.js';
 import { syncMirrorEvent } from './mirrorEvent.js';
 import { lotteryMirrorEvent } from './mirrorEventPlan.js';
 import { presentAmong } from '../analytics/memberPresenceService.js';
@@ -325,13 +326,27 @@ export async function refreshLotteryMessage(client: Client, lotteryId: string): 
   });
 }
 
+/**
+ * Image choisie par le staff, reprise de l'annonce : Discord l'y sert depuis son propre
+ * CDN, le bot n'a donc jamais à contacter l'adresse saisie.
+ */
+async function lotteryEventCover(client: Client, lottery: LotteryRow): Promise<Buffer | undefined> {
+  if (!lottery.messageId || !readStoredLotteryAppearance(lottery.appearance).imageUrl) return undefined;
+  const channel = await fetchGuildChannel(client, lottery.guildId, lottery.channelId);
+  if (!channel?.isTextBased()) return undefined;
+  const message = await channel.messages.fetch(lottery.messageId).catch(() => null);
+  return loadEventCover(message?.embeds[0]?.image?.proxyURL);
+}
+
 /** Accorde l'événement Discord de la loterie à son état en base : créé, déplacé ou retiré. */
 export async function syncLotteryEvent(client: Client, lotteryId: string): Promise<void> {
   const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId } });
   const guild = lottery && client.guilds.cache.get(lottery.guildId);
   if (!lottery || !guild) return;
   const channel = await fetchGuildChannel(client, lottery.guildId, lottery.channelId);
-  await syncMirrorEvent(guild, lottery.discordEventId, lotteryMirrorEvent(lottery, channel?.name ?? ''), async (discordEventId) => {
+  const wanted = lotteryMirrorEvent(lottery, channel?.name ?? '');
+  if (wanted) wanted.image = await lotteryEventCover(client, lottery);
+  await syncMirrorEvent(guild, lottery.discordEventId, wanted, async (discordEventId) => {
     const saved = await prisma.lottery.updateMany({
       where: { id: lotteryId, status: lottery.status, discordEventId: lottery.discordEventId },
       data: { discordEventId },

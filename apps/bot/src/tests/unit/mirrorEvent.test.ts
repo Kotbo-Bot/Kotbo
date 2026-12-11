@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { DiscordAPIError, GuildScheduledEventStatus, RESTJSONErrorCodes, type Guild } from 'discord.js';
-import { syncMirrorEvent } from '../../services/features/mirrorEvent.js';
+import { DiscordAPIError, GuildScheduledEventStatus, PermissionFlagsBits, RESTJSONErrorCodes, type Guild } from 'discord.js';
+import { canCreateEvents, syncMirrorEvent } from '../../services/features/mirrorEvent.js';
 import {
   lotteryMirrorEvent,
   planMirrorEvent,
@@ -54,20 +54,27 @@ describe('événement voulu par un tournoi', () => {
   const tournament = { guildId: 'g', channelId: 'c', messageId: 'm', title: 'Coupe', description: '', status: 'REGISTRATION', scheduledAt: at(24) as Date | null };
 
   test('inscriptions ouvertes : au début prévu', () => {
-    const wanted = tournamentMirrorEvent(tournament, 'tournois')!;
+    const wanted = tournamentMirrorEvent(tournament, 'tournois', NOW)!;
     expect(wanted.startsAt).toEqual(at(24));
     expect(wanted.description).toBe(LINK);
     expect(wanted.live).toBe(false);
   });
 
   test('lancé : en direct', () => {
-    expect(tournamentMirrorEvent({ ...tournament, status: 'RUNNING' }, 'tournois')!.live).toBe(true);
+    const wanted = tournamentMirrorEvent({ ...tournament, status: 'RUNNING' }, 'tournois', NOW)!;
+    expect(wanted.live).toBe(true);
+    expect(wanted.endsAt).toEqual(at(28));
+  });
+
+  test('lancé et toujours en cours : la fin recule avec l\'heure', () => {
+    const wanted = tournamentMirrorEvent({ ...tournament, status: 'RUNNING', scheduledAt: at(-30) }, 'tournois', NOW)!;
+    expect(wanted.endsAt).toEqual(at(4));
   });
 
   test('sans début prévu, brouillon, terminé ou annulé : aucun', () => {
-    expect(tournamentMirrorEvent({ ...tournament, scheduledAt: null }, 'tournois')).toBeNull();
+    expect(tournamentMirrorEvent({ ...tournament, scheduledAt: null }, 'tournois', NOW)).toBeNull();
     for (const status of ['DRAFT', 'FINISHED', 'CANCELLED']) {
-      expect(tournamentMirrorEvent({ ...tournament, status }, 'tournois')).toBeNull();
+      expect(tournamentMirrorEvent({ ...tournament, status }, 'tournois', NOW)).toBeNull();
     }
   });
 });
@@ -91,7 +98,7 @@ describe('action à mener sur Discord', () => {
   });
 
   test('déjà en direct : Discord ne sait plus le déplacer, il faut le remplacer', () => {
-    expect(planMirrorEvent('active', event({ live: true }), NOW)).toBe('retext');
+    expect(planMirrorEvent('active', event({ live: true }), NOW)).toBe('extend');
     expect(planMirrorEvent('active', event({ startsAt: at(-1) }), NOW)).toBe('retext');
     expect(planMirrorEvent('active', event(), NOW)).toBe('replace');
   });
@@ -110,7 +117,8 @@ describe('synchronisation avec Discord', () => {
           if (status === null) throw fetchError;
           return {
             status,
-            edit: async (options: { status?: number }) => void calls.push(options.status ? 'edit:start' : 'edit'),
+            edit: async (options: { status?: number; scheduledStartTime?: Date; scheduledEndTime?: Date }) =>
+              void calls.push(['edit', options.status && 'status', options.scheduledStartTime && 'start', options.scheduledEndTime && 'end'].filter(Boolean).join(':')),
             delete: async () => void calls.push('delete'),
           };
         },
@@ -174,6 +182,19 @@ describe('synchronisation avec Discord', () => {
   test('démarre l\'événement quand le tournoi est lancé', async () => {
     const { guild, calls } = fakeGuild(GuildScheduledEventStatus.Scheduled);
     await syncMirrorEvent(guild, 'old', future(true), recorder().save);
-    expect(calls).toEqual(['edit:start']);
+    expect(calls).toEqual(['edit:status:end']);
+  });
+
+  test('prolonge l\'événement d\'un tournoi en cours sans toucher à son début', async () => {
+    const { guild, calls } = fakeGuild(GuildScheduledEventStatus.Active);
+    await syncMirrorEvent(guild, 'old', future(true), recorder().save);
+    expect(calls).toEqual(['edit:end']);
+  });
+
+  test('créer demande « Créer des événements » : « Gérer les événements » ne suffit pas', async () => {
+    const guildWith = (flag: bigint) => ({ members: { me: { permissions: { has: (asked: bigint) => asked === flag } } } }) as unknown as Guild;
+    expect(await canCreateEvents(guildWith(PermissionFlagsBits.CreateEvents))).toBe(true);
+    expect(await canCreateEvents(guildWith(PermissionFlagsBits.ManageEvents))).toBe(false);
+    expect(await canCreateEvents(undefined)).toBeNull();
   });
 });

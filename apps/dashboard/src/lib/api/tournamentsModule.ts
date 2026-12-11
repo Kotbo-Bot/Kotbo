@@ -25,6 +25,8 @@ export interface TournamentSummary {
   cancelledAt: string | null;
   createdAt: string;
   entrantCount: number;
+  /** Membres « intéressés » par l'événement Discord ; `null` sans événement. */
+  interested?: number | null;
 }
 
 export interface TournamentEntrantRow {
@@ -38,7 +40,7 @@ export interface TournamentEntrantRow {
 }
 
 export interface TournamentDetail {
-  tournament: Omit<TournamentSummary, 'entrantCount'>;
+  tournament: Omit<TournamentSummary, 'entrantCount' | 'interested'>;
   entrants: TournamentEntrantRow[];
   board: TournamentBoard;
 }
@@ -60,7 +62,7 @@ const guild = () => authStore.selectedGuildId;
 const one = (id: string) => `/tournaments/${id}`;
 const resultPath = (id: string, ref: TournamentMatchRef) => `${one(id)}/results/${ref.phase}/${ref.stage}/${ref.round}/${ref.position}`;
 
-export async function fetchTournaments(guildId = guild()): Promise<{ tournaments: TournamentSummary[] } | null> {
+export async function fetchTournaments(guildId = guild()): Promise<{ tournaments: TournamentSummary[]; canCreateEvents?: boolean | null } | null> {
   return dashboardRequest('/tournaments', { method: 'GET', guildId, errorContext: 'API Error (Tournaments):', silent: true });
 }
 

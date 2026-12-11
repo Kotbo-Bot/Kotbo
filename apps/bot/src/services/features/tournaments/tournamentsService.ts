@@ -49,6 +49,12 @@ import { tournamentMirrorEvent } from '../mirrorEventPlan.js';
 export { TOURNEY_PREFIX };
 export const TOURNAMENTS_MODULE = 'tournaments';
 
+/**
+ * Sans saisie depuis ce délai, un tournoi en cours n'est plus prolongé : son événement se
+ * termine de lui-même au lieu de rester « en direct » pour un tournoi oublié.
+ */
+const EVENT_IDLE_MS = 48 * 60 * 60 * 1000;
+
 /** Les inscriptions et les résultats rapprochés ne remettent le message à jour qu'une fois. */
 const REFRESH_DELAY_MS = 5_000;
 
@@ -119,7 +125,7 @@ export async function syncTournamentEvent(client: Client, tournamentId: string):
   const guild = tournament && client.guilds.cache.get(tournament.guildId);
   if (!tournament || !guild) return;
   const channel = await fetchGuildChannel(client, tournament.guildId, tournament.channelId);
-  await syncMirrorEvent(guild, tournament.discordEventId, tournamentMirrorEvent(tournament, channel?.name ?? ''), async (discordEventId) => {
+  await syncMirrorEvent(guild, tournament.discordEventId, tournamentMirrorEvent(tournament, channel?.name ?? '', new Date()), async (discordEventId) => {
     const saved = await prisma.tournament.updateMany({
       where: { id: tournamentId, status: tournament.status, discordEventId: tournament.discordEventId },
       data: { discordEventId },
@@ -133,6 +139,19 @@ export function queueTournamentEventSync(client: Client, tournamentId: string): 
   syncTournamentEvent(client, tournamentId).catch((error: unknown) => {
     logger.warn('Tournament', `Événement Discord du tournoi ${tournamentId} non mis à jour:`, error);
   });
+}
+
+/** Repousse la fin des événements des tournois toujours en cours. Appelé chaque heure. */
+export async function extendRunningTournamentEvents(client: Client): Promise<void> {
+  const running = await prisma.tournament.findMany({
+    where: { status: 'RUNNING', discordEventId: { not: null }, updatedAt: { gte: new Date(Date.now() - EVENT_IDLE_MS) } },
+    select: { id: true },
+  });
+  for (const { id } of running) {
+    await syncTournamentEvent(client, id).catch((error: unknown) => {
+      logger.warn('Tournament', `Événement Discord du tournoi ${id} non prolongé:`, error);
+    });
+  }
 }
 
 const scheduledRefreshes = new Map<string, NodeJS.Timeout>();

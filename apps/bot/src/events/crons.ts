@@ -269,6 +269,10 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runLotteryCycle } = await import('../services/features/lotteryService.js');
       await runLotteryCycle(client);
     },
+    'tournament-events-extend': async () => {
+      const { extendRunningTournamentEvents } = await import('../services/features/tournaments/tournamentsService.js');
+      await extendRunningTournamentEvents(client);
+    },
     'seasonal-events-cycle': async () => {
       logger.debug('Cron', 'Cycle des événements saisonniers (œufs, clôtures)...');
       const { runSeasonalCycle } = await import('../services/features/seasonalEventService.js');
@@ -676,6 +680,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('lottery-cycle', async () => {
       const { runLotteryCycle } = await import('../services/features/lotteryService.js');
       await runLotteryCycle(client);
+    });
+  });
+
+  // Tournois : toutes les heures, l'événement Discord d'un tournoi en cours est prolongé.
+  cron.schedule('35 * * * *', async () => {
+    await runCronJob('tournament-events-extend', async () => {
+      const { extendRunningTournamentEvents } = await import('../services/features/tournaments/tournamentsService.js');
+      await extendRunningTournamentEvents(client);
     });
   });
 
