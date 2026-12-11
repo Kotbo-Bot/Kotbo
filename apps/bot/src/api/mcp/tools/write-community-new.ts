@@ -242,7 +242,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
       need_validation: z.boolean().default(false).describe('Exiger la validation du staff avant de remettre le lot'),
       ignore_bonuses: z.boolean().default(false).describe('Tirage strictement egalitaire : ignore les roles avantages et le bonus de clan'),
       conditions: conditionsField,
-      create_discord_event: z.boolean().default(false).describe('Créer aussi un événement planifié Discord qui démarre à l\'heure du tirage (le bot doit avoir « Gérer les événements »)'),
+      create_discord_event: z.boolean().default(false).describe('Créer aussi un événement planifié Discord qui démarre à l\'heure du tirage (le bot doit avoir « Créer des événements »)'),
       key_name: z.string().optional(),
     };
 

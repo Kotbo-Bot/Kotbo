@@ -38,7 +38,8 @@ import {
   type GiveawayTextContext,
 } from './giveawayAppearance.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
-import { createGiveawayEvent, deleteGiveawayEvent } from './giveawayEvent.js';
+import { createGiveawayEvent } from './giveawayEvent.js';
+import { deleteMirrorEvent } from './mirrorEvent.js';
 import { evaluateConditions, normalizeConditions, type GiveawayCondition } from './giveawayConditions.js';
 import { conditionsBlock, failuresMessage } from './giveawayConditionLabels.js';
 import { buildConditionResolvers, buildConditionSubject } from './giveawayConditionData.js';
@@ -963,7 +964,7 @@ export async function endGiveaway(client: Client, giveawayId: string, expectedGu
   });
   if (closed.count === 0) return;
 
-  await deleteGiveawayEvent(discordGuild, giveaway.discordEventId);
+  await deleteMirrorEvent(discordGuild, giveaway.discordEventId);
 
   const winnersMentions = winners.length > 0
     ? winners.map(w => `<@${w}>`).join(', ')
@@ -1094,7 +1095,7 @@ export async function deleteGiveaway(
 
   if (giveaway.discordEventId) {
     const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
-    if (guild) await deleteGiveawayEvent(guild, giveaway.discordEventId);
+    if (guild) await deleteMirrorEvent(guild, giveaway.discordEventId);
   }
 
   if (giveaway.messageId) {

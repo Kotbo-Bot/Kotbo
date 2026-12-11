@@ -43,9 +43,17 @@ import * as m from '../../../lib/paraglide/messages.js';
 import { JOIN_ACTION, LEAVE_ACTION, TOURNEY_PREFIX, buildTournamentMessage } from './tournamentMessage.js';
 import { settleTournamentBet, voidTournamentBets } from './tournamentBets.js';
 import { areBetsAvailable } from '../../community/clanBetService.js';
+import { deleteMirrorEvent, syncMirrorEvent } from '../mirrorEvent.js';
+import { tournamentMirrorEvent } from '../mirrorEventPlan.js';
 
 export { TOURNEY_PREFIX };
 export const TOURNAMENTS_MODULE = 'tournaments';
+
+/**
+ * Sans saisie depuis ce délai, un tournoi en cours n'est plus prolongé : son événement se
+ * termine de lui-même au lieu de rester « en direct » pour un tournoi oublié.
+ */
+const EVENT_IDLE_MS = 48 * 60 * 60 * 1000;
 
 /** Les inscriptions et les résultats rapprochés ne remettent le message à jour qu'une fois. */
 const REFRESH_DELAY_MS = 5_000;
@@ -111,6 +119,41 @@ export async function refreshTournamentMessage(client: Client, tournamentId: str
   });
 }
 
+/** Accorde l'événement Discord du tournoi à son état en base : créé, déplacé, démarré ou retiré. */
+export async function syncTournamentEvent(client: Client, tournamentId: string): Promise<void> {
+  const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId } });
+  const guild = tournament && client.guilds.cache.get(tournament.guildId);
+  if (!tournament || !guild) return;
+  const channel = await fetchGuildChannel(client, tournament.guildId, tournament.channelId);
+  await syncMirrorEvent(guild, tournament.discordEventId, tournamentMirrorEvent(tournament, channel?.name ?? '', new Date()), async (discordEventId) => {
+    const saved = await prisma.tournament.updateMany({
+      where: { id: tournamentId, status: tournament.status, discordEventId: tournament.discordEventId },
+      data: { discordEventId },
+    });
+    return saved.count > 0;
+  });
+}
+
+/** Sans attendre : Discord limite fort les événements, l'action du staff n'a pas à patienter. */
+export function queueTournamentEventSync(client: Client, tournamentId: string): void {
+  syncTournamentEvent(client, tournamentId).catch((error: unknown) => {
+    logger.warn('Tournament', `Événement Discord du tournoi ${tournamentId} non mis à jour:`, error);
+  });
+}
+
+/** Repousse la fin des événements des tournois toujours en cours. Appelé chaque heure. */
+export async function extendRunningTournamentEvents(client: Client): Promise<void> {
+  const running = await prisma.tournament.findMany({
+    where: { status: 'RUNNING', discordEventId: { not: null }, updatedAt: { gte: new Date(Date.now() - EVENT_IDLE_MS) } },
+    select: { id: true },
+  });
+  for (const { id } of running) {
+    await syncTournamentEvent(client, id).catch((error: unknown) => {
+      logger.warn('Tournament', `Événement Discord du tournoi ${id} non prolongé:`, error);
+    });
+  }
+}
+
 const scheduledRefreshes = new Map<string, NodeJS.Timeout>();
 
 function scheduleTournamentRefresh(client: Client, tournamentId: string): void {
@@ -164,6 +207,7 @@ export async function publishTournament(client: Client, tournamentId: string): P
     await message.delete().catch(() => null);
     return { ok: false, reason: 'NOT_DRAFT' };
   }
+  queueTournamentEventSync(client, tournament.id);
   return { ok: true };
 }
 
@@ -383,6 +427,7 @@ export async function startTournament(client: Client, tournamentId: string, guil
     return null;
   });
   if (blocker) return { ok: false, reason: blocker };
+  queueTournamentEventSync(client, tournamentId);
   changed(client, guildId, tournamentId);
   const started = await prisma.tournament.findUnique({ where: { id: tournamentId }, select: { title: true, _count: { select: { entrants: true } } } });
   if (started) {
@@ -470,6 +515,7 @@ export async function setTournamentResult(
       where: { id: tournamentId, status: loaded.tournament.status },
       data: { status, finishedAt: status === 'FINISHED' ? new Date() : null },
     });
+    queueTournamentEventSync(client, tournamentId);
   }
   if (status === 'FINISHED') await announceChampion(loaded);
   // Saisie, correction ou effacement, et la fin qui en découle : une série de résultats ne réécrit le message qu'une fois.
@@ -513,6 +559,7 @@ export async function reopenTournament(client: Client, tournamentId: string, gui
     return true;
   });
   if (done) {
+    queueTournamentEventSync(client, tournamentId);
     // Les matchs pronostiqués ne se joueront pas tels quels : les mises sont rendues.
     await voidTournamentBets(client, tournamentId, guildId);
     changed(client, guildId, tournamentId);
@@ -526,13 +573,14 @@ export async function cancelTournament(client: Client, tournamentId: string, gui
     data: { status: 'CANCELLED', cancelledAt: new Date() },
   });
   if (cancelled.count) {
+    queueTournamentEventSync(client, tournamentId);
     await voidTournamentBets(client, tournamentId, guildId);
     changed(client, guildId, tournamentId);
   }
   return cancelled.count > 0;
 }
 
-/** Supprime le tournoi, et son message s'il en a un. */
+/** Supprime le tournoi, avec son message et son événement Discord s'il en a. */
 export async function deleteTournament(client: Client, tournamentId: string, guildId: string): Promise<boolean> {
   const tournament = await prisma.tournament.findFirst({ where: { id: tournamentId, guildId } });
   if (!tournament) return false;
@@ -542,7 +590,9 @@ export async function deleteTournament(client: Client, tournamentId: string, gui
     const channel = await fetchGuildChannel(client, guildId, tournament.channelId);
     if (channel?.isTextBased()) await channel.messages.delete(tournament.messageId).catch(() => null);
   }
-  await prisma.tournament.delete({ where: { id: tournamentId } });
+  const { discordEventId } = await prisma.tournament.delete({ where: { id: tournamentId } });
+  const guild = client.guilds.cache.get(guildId);
+  if (guild) void deleteMirrorEvent(guild, discordEventId);
   broadcastDashboardStateChange(guildId, TOURNAMENT_UPDATED);
   return true;
 }

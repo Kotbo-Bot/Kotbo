@@ -30,6 +30,7 @@
   import Papicon from '../lib/components/Papicon.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
+  import DiscordEventsCallout from '../lib/components/DiscordEventsCallout.svelte';
   import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import TournamentStudio from '../lib/components/tournaments/TournamentStudio.svelte';
   import TournamentEntrantsPanel from '../lib/components/tournaments/TournamentEntrantsPanel.svelte';
@@ -44,6 +45,7 @@
   type Tab = 'board' | 'entrants' | 'standings';
 
   let list = $state<TournamentSummary[]>([]);
+  let canCreateEvents = $state<boolean | null>(null);
   let loading = $state(true);
   let selectedId = $state<string | null>(null);
   let detail = $state<TournamentDetail | null>(null);
@@ -69,6 +71,7 @@
 
   const tournament = $derived(detail?.tournament ?? null);
   const status = $derived(tournament?.status ?? 'DRAFT');
+  const interested = $derived(list.find((item) => item.id === selectedId)?.interested ?? null);
   const open = $derived(status === 'DRAFT' || status === 'REGISTRATION');
   const running = $derived(status === 'RUNNING');
   const started = $derived(status === 'RUNNING' || status === 'FINISHED');
@@ -96,6 +99,7 @@
   async function loadList() {
     const result = await fetchTournaments().catch(() => null);
     list = result?.tournaments ?? [];
+    canCreateEvents = result?.canCreateEvents ?? null;
     loading = false;
   }
 
@@ -226,6 +230,10 @@
   onDestroy(() => unsubscribeRealtime?.());
 </script>
 
+{#snippet interestedLine(count: number)}
+  <span class="flex items-center gap-1.5"><Papicon icon="Bell" size={14} /> {m.discord_events_interested({ count })}</span>
+{/snippet}
+
 {#snippet statusChip(value: TournamentSummary['status'])}
   <span class="text-2xs font-semibold px-2 py-0.5 rounded-full border {STATUS[value].cls}">{STATUS[value].label()}</span>
 {/snippet}
@@ -247,6 +255,8 @@
         <Button variant="primary" icon="Plus" onclick={() => openEditor(null)}>{m.trn_btn_new()}</Button>
       {/if}
     </div>
+
+    {#if canManage}<DiscordEventsCallout {canCreateEvents} class="mb-4" />{/if}
 
     {#if loading}
       <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -275,9 +285,12 @@
                   <span class="block truncate">{index + 1}. {phaseSummary(phase)}</span>
                 {/each}
               </span>
-              <span class="mt-3 flex items-center gap-1.5 text-sm tabular-nums">
-                <Papicon icon="Users" size={14} />
-                {item.maxEntrants > 0 ? m.trn_entrants_of_max({ count: item.entrantCount, max: item.maxEntrants }) : m.trn_entrants_count({ count: item.entrantCount })}
+              <span class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
+                <span class="flex items-center gap-1.5">
+                  <Papicon icon="Users" size={14} />
+                  {item.maxEntrants > 0 ? m.trn_entrants_of_max({ count: item.entrantCount, max: item.maxEntrants }) : m.trn_entrants_count({ count: item.entrantCount })}
+                </span>
+                {#if typeof item.interested === 'number'}{@render interestedLine(item.interested)}{/if}
               </span>
             </button>
           </li>
@@ -299,6 +312,7 @@
             </div>
             {#if tournament.description}<p class="whitespace-pre-line text-sm text-on-surface-variant">{tournament.description}</p>{/if}
             <p class="text-xs text-on-surface-variant">{tournament.phases.map((phase, index) => `${phaseName(phase, index)}: ${phaseSummary(phase)}`).join(' → ')}</p>
+            {#if interested !== null}<p class="text-sm tabular-nums">{@render interestedLine(interested)}</p>{/if}
           </div>
           <div class="flex flex-wrap gap-2">
             {#if publicUrl}

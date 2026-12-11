@@ -62,6 +62,7 @@ const service = {
   publishLottery: mock(async (_client: unknown, _id: string): Promise<{ ok: boolean; reason?: string }> => ({ ok: true })),
   drawLottery: mock(async (_client: unknown, _id: string) => true),
   cancelLottery: mock(async (_client: unknown, _id: string) => ({ cancelled: true, refunded: 2, failed: 0 })),
+  queueLotteryEventSync: mock((_client: unknown, _id: string) => {}),
   refreshLotteryMessage: mock(async (_client: unknown, _id: string) => {}),
   retryLotteryPrizes: mock(async (_client: unknown, _id: string) => 0),
   rerollLotteryWinner: mock(async (_client: unknown, _lotteryId: string, _winnerId: string): Promise<string> => 'rerolled'),
@@ -218,6 +219,7 @@ describe('routes des loteries', () => {
     expect(data.title).toBe('Nouveau titre');
     expect(data).not.toHaveProperty('offers');
     expect(service.refreshLotteryMessage).toHaveBeenCalled();
+    expect(service.queueLotteryEventSync).toHaveBeenCalled();
   });
 
   test('une loterie ouverte refuse de changer les conditions de ses offres', async () => {

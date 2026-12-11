@@ -46,10 +46,13 @@ import {
   decideLotteryRequest,
   drawLottery,
   publishLottery,
+  queueLotteryEventSync,
   refreshLotteryMessage,
   rerollLotteryWinner,
   retryLotteryPrizes,
 } from '../../../services/features/lotteryService.js';
+import { interestedCounts } from '../../../services/features/discordEvents.js';
+import { canCreateEvents } from '../../../services/features/mirrorEvent.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 
 /** Identifiant Discord d'un membre. */
@@ -236,7 +239,7 @@ async function listLotteries(client: Client, guildId: string) {
     include: { winners: { orderBy: { rank: 'asc' } } },
   });
   const ids = lotteries.map((lottery) => lottery.id);
-  const [participants, unrefunded, requests] = await Promise.all([
+  const [participants, unrefunded, requests, interested] = await Promise.all([
     prisma.lotteryEntry.groupBy({ by: ['lotteryId'], where: { lotteryId: { in: ids }, tickets: { gt: 0 } }, _count: { _all: true } }),
     prisma.lotteryPurchase.groupBy({
       by: ['lotteryId'],
@@ -249,6 +252,7 @@ async function listLotteries(client: Client, guildId: string) {
       orderBy: { createdAt: 'asc' },
       select: { id: true, lotteryId: true, userId: true, tickets: true, offer: true, createdAt: true },
     }),
+    interestedCounts(guildId, lotteries.map((lottery) => lottery.discordEventId)),
   ]);
   const countOf = (rows: Array<{ lotteryId: string; _count: { _all: number } }>, id: string) =>
     rows.find((row) => row.lotteryId === id)?._count._all ?? 0;
@@ -267,6 +271,7 @@ async function listLotteries(client: Client, guildId: string) {
     createdAt: lottery.createdAt.toISOString(),
     updatedAt: lottery.updatedAt.toISOString(),
     participants: countOf(participants, lottery.id),
+    interested: interested.get(lottery.discordEventId ?? '') ?? null,
     unrefundedPurchases: countOf(unrefunded, lottery.id),
     winners: winners.map((winner) => ({
       id: winner.id,
@@ -349,6 +354,7 @@ export function createLotteriesRouter(client: Client) {
         currency: { name: economy?.currencyName ?? 'KotboCoins', emoji: economy?.currencyEmoji ?? '' },
         // Ce que le bot peut attribuer : la page signale un rôle de lot qu'il ne pourra pas donner.
         botRoleAccess: discordGuild ? await getBotRoleAccess(discordGuild) : null,
+        canCreateEvents: await canCreateEvents(discordGuild),
       });
     } catch (err) {
       logger.error('LotteryAPI', 'Error fetching lotteries:', err);
@@ -538,6 +544,8 @@ export function createLotteriesRouter(client: Client) {
         });
         if (updated.count === 0) return refuse(c, 409, 'lot_not_editable', 'Cette loterie ne peut plus être modifiée.');
         await refreshLotteryMessage(client, current.id);
+        // Après l'annonce : l'événement y reprend son image.
+        queueLotteryEventSync(client, current.id);
       } else {
         return refuse(c, 409, 'lot_not_editable', 'Cette loterie ne peut plus être modifiée.');
       }
