@@ -1073,6 +1073,12 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
   min-width: 0;
 }
 
+/* La regle ci-dessus permet aussi d'ecraser cases et boutons radio : a cote
+   d'un long texte, Firefox les reduisait a un petit rond vide. */
+.app-main :where(input[type="checkbox"], input[type="radio"]) {
+  flex-shrink: 0;
+}
+
 .app-main :where(pre, code) {
   max-width: 100%;
 }
