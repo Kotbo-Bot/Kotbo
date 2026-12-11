@@ -5,11 +5,12 @@
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { bracketPublicPath, lotteryMessageUrl, type TournamentLayout, type TournamentMatch } from '@kotbo/shared';
+  import { bracketPublicPath, errorMessage, lotteryMessageUrl, type TournamentLayout, type TournamentMatch } from '@kotbo/shared';
   import { fetchDiscordChannels } from '../lib/api';
   import {
     cancelTournament,
     deleteTournament,
+    duplicateTournament,
     fetchTournamentDetail,
     fetchTournaments,
     publishTournament,
@@ -22,6 +23,7 @@
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
+  import { toast } from '../lib/stores/toast.svelte';
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
@@ -39,7 +41,7 @@
   import TournamentResultModal from '../lib/components/tournaments/TournamentResultModal.svelte';
   import TournamentFinalStandings from '../lib/components/tournaments/TournamentFinalStandings.svelte';
   import TournamentChampion from '../lib/components/tournaments/TournamentChampion.svelte';
-  import { STATUS, phaseName, phaseSummary } from '../lib/components/tournaments/tournamentLabels';
+  import { STATUS, phaseName, phaseSummary, voteDuration } from '../lib/components/tournaments/tournamentLabels';
   import { m } from '../lib/i18n';
 
   type Tab = 'board' | 'entrants' | 'standings';
@@ -74,6 +76,9 @@
   const interested = $derived(list.find((item) => item.id === selectedId)?.interested ?? null);
   const open = $derived(status === 'DRAFT' || status === 'REGISTRATION');
   const running = $derived(status === 'RUNNING');
+  const startBlocked = $derived(
+    (detail?.entrants.length ?? 0) < 2 ? m.trn_start_needs_two() : tournament?.voteMinutes && !tournament.channelId ? m.trn_votes_needs_channel() : undefined,
+  );
   const started = $derived(status === 'RUNNING' || status === 'FINISHED');
   const board = $derived(detail?.board ?? null);
   const phaseView = $derived(board?.phases[activePhase] ?? null);
@@ -179,6 +184,22 @@
       variant: 'danger',
     });
     if (ok) await run('cancel', () => cancelTournament(tournament.id));
+  }
+
+  /** La copie s'ouvre aussitôt, prête à être renommée et datée. */
+  async function duplicate() {
+    if (!tournament) return;
+    busy = 'duplicate';
+    try {
+      const id = await duplicateTournament(tournament);
+      if (!id) return;
+      select(id);
+      await loadList();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      busy = null;
+    }
   }
 
   async function remove() {
@@ -312,6 +333,7 @@
             </div>
             {#if tournament.description}<p class="whitespace-pre-line text-sm text-on-surface-variant">{tournament.description}</p>{/if}
             <p class="text-xs text-on-surface-variant">{tournament.phases.map((phase, index) => `${phaseName(phase, index)}: ${phaseSummary(phase)}`).join(' → ')}</p>
+            {#if tournament.voteMinutes > 0}<p class="text-xs text-on-surface-variant">{m.trn_votes_line({ duration: voteDuration(tournament.voteMinutes) })}</p>{/if}
             {#if interested !== null}<p class="text-sm tabular-nums">{@render interestedLine(interested)}</p>{/if}
           </div>
           <div class="flex flex-wrap gap-2">
@@ -325,11 +347,12 @@
               {#if status !== 'CANCELLED'}
                 <Button size="sm" icon="Pencil" onclick={() => openEditor({ ...tournament, entrantCount: detail?.entrants.length ?? 0 })}>{m.trn_btn_edit()}</Button>
               {/if}
+              <Button size="sm" variant="ghost" icon="Copy" loading={busy === 'duplicate'} onclick={duplicate}>{m.trn_btn_duplicate()}</Button>
               {#if status === 'DRAFT'}
                 <Button size="sm" icon="Send" loading={busy === 'publish'} disabled={!tournament.channelId} disabledReason={m.trn_publish_needs_channel()} onclick={publish}>{m.trn_btn_publish()}</Button>
               {/if}
               {#if open}
-                <Button size="sm" variant="primary" icon="Play" loading={busy === 'start'} disabled={detail.entrants.length < 2} disabledReason={m.trn_start_needs_two()} onclick={() => startOpen = true}>{m.trn_btn_start()}</Button>
+                <Button size="sm" variant="primary" icon="Play" loading={busy === 'start'} disabled={!!startBlocked} disabledReason={startBlocked} onclick={() => startOpen = true}>{m.trn_btn_start()}</Button>
               {/if}
               {#if started}
                 <Button size="sm" variant="ghost" icon="RotateCcw" loading={busy === 'reopen'} onclick={reopen}>{m.trn_btn_reopen()}</Button>
@@ -376,12 +399,12 @@
             {/if}
           {/if}
           {#if running && canManage}
-            <p class="text-xs text-on-surface-variant">{m.trn_board_hint()}</p>
+            <p class="text-xs text-on-surface-variant">{tournament.voteMinutes > 0 ? m.trn_votes_board_hint() : m.trn_board_hint()}</p>
           {/if}
         </section>
       {:else if activeTab === 'entrants'}
         <section class="section-card p-5">
-          <TournamentEntrantsPanel tournamentId={tournament.id} entrants={detail.entrants} editable={canManage && status !== 'CANCELLED' && status !== 'FINISHED'} {open} onChange={reload} />
+          <TournamentEntrantsPanel tournamentId={tournament.id} entrants={detail.entrants} waiters={detail.waiters} editable={canManage && status !== 'CANCELLED' && status !== 'FINISHED'} {open} onChange={reload} />
         </section>
       {:else}
         <section class="section-card p-5">

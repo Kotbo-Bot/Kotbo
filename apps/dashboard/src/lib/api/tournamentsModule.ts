@@ -2,7 +2,7 @@
  * Module Tournois (payant). À ne pas confondre avec `./tournaments`, le tournoi
  * simple rattaché à un événement.
  */
-import type { PublicTournamentView, TournamentBoard, TournamentPhase, TournamentStatus } from '@kotbo/shared';
+import { tournamentCopy, type PublicTournamentView, type TournamentBoard, type TournamentPhase, type TournamentStatus } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 import { m } from '../i18n';
@@ -17,6 +17,9 @@ export interface TournamentSummary {
   phases: TournamentPhase[];
   maxEntrants: number;
   requiredRoleIds: string[];
+  /** Durée du vote de chaque match, en minutes ; 0 = le staff saisit les résultats. */
+  voteMinutes: number;
+  votesAtOnce: number;
   /** Début prévu, pour le planning. */
   scheduledAt: string | null;
   publishedAt: string | null;
@@ -42,6 +45,8 @@ export interface TournamentEntrantRow {
 export interface TournamentDetail {
   tournament: Omit<TournamentSummary, 'entrantCount' | 'interested'>;
   entrants: TournamentEntrantRow[];
+  /** Liste d'attente, du premier au dernier. */
+  waiters: Array<{ userId: string; name: string }>;
   board: TournamentBoard;
 }
 
@@ -54,6 +59,8 @@ export interface TournamentPayload {
   requiredRoleIds: string[];
   /** Début prévu (ISO) ; null pour aucun. */
   scheduledAt: string | null;
+  voteMinutes: number;
+  votesAtOnce: number;
 }
 
 export type TournamentMatchRef = { phase: number; stage: string; round: number; position: number };
@@ -72,6 +79,18 @@ export async function fetchTournamentDetail(id: string, guildId = guild()): Prom
 
 export async function createTournament(payload: TournamentPayload, guildId = guild()): Promise<boolean> {
   return dashboardMutation('/tournaments', { method: 'POST', payload, guildId, successMessage: m.api_ok_tournament_create(), errorContext: 'API Error (Create Tournament):' });
+}
+
+/** Nouveau brouillon avec les réglages d'un tournoi, sans ses participants ; rend son id. */
+export async function duplicateTournament(source: TournamentDetail['tournament'], guildId = guild()): Promise<string | null> {
+  const created = await dashboardRequest<{ id: string }>('/tournaments', {
+    method: 'POST',
+    payload: tournamentCopy(source, m.trn_copy_title({ title: source.title })),
+    guildId,
+    successMessage: m.api_ok_tournament_duplicate(),
+    errorContext: 'API Error (Duplicate Tournament):',
+  });
+  return created?.id ?? null;
 }
 
 /** Une fois lancé, seuls le texte, le nom des phases et leurs affiches changent : l'API refuse le reste. */

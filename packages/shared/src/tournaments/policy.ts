@@ -2,7 +2,9 @@
  * Règles du module Tournois hors du tableau lui-même : détails saisis par le staff,
  * inscription par le bouton, lancement, modifications permises une fois lancé.
  */
+import { drawOrder } from './seeding.js';
 import type { TournamentPhase } from './types.js';
+import { readTournamentVoteMinutes, readTournamentVotesAtOnce } from './votes.js';
 
 export const TOURNAMENT_TITLE_MAX = 100;
 export const TOURNAMENT_DESCRIPTION_MAX = 2000;
@@ -21,6 +23,10 @@ export type TournamentDetails = {
   requiredRoleIds: string[];
   /** Début prévu, pour le planning ; facultatif. */
   scheduledAt: Date | null;
+  /** Durée du vote de chaque match ; 0 = le staff saisit les résultats. */
+  voteMinutes: number;
+  /** Votes ouverts en même temps. */
+  votesAtOnce: number;
 };
 export type TournamentDetailsError = 'TITLE_REQUIRED' | 'TITLE_TOO_LONG' | 'DESCRIPTION_TOO_LONG';
 
@@ -30,6 +36,8 @@ export function validateTournamentDetails(input: {
   maxEntrants?: unknown;
   requiredRoleIds?: unknown;
   scheduledAt?: unknown;
+  voteMinutes?: unknown;
+  votesAtOnce?: unknown;
 }): { details: TournamentDetails } | { error: TournamentDetailsError } {
   const title = typeof input.title === 'string' ? input.title.trim() : '';
   if (!title) return { error: 'TITLE_REQUIRED' };
@@ -47,6 +55,8 @@ export function validateTournamentDetails(input: {
       maxEntrants: Number.isInteger(max) && max > 0 ? Math.min(max, 1024) : 0,
       requiredRoleIds,
       scheduledAt: readDate(input.scheduledAt),
+      voteMinutes: readTournamentVoteMinutes(input.voteMinutes),
+      votesAtOnce: readTournamentVotesAtOnce(input.votesAtOnce),
     },
   };
 }
@@ -76,16 +86,24 @@ export function tournamentRegistrationBlocker(state: {
   if (state.status !== 'REGISTRATION') return 'closed';
   if (state.alreadyIn) return 'already';
   if (!state.hasRequiredRole) return 'role';
-  if (state.maxEntrants > 0 && state.entrantCount >= state.maxEntrants) return 'full';
+  if (tournamentPlacesLeft(state.maxEntrants, state.entrantCount) === 0) return 'full';
   return null;
 }
 
-export type TournamentStartBlocker = 'ALREADY_STARTED' | 'NOT_ENOUGH_ENTRANTS';
+/** Places encore libres pour le bouton et la liste d'attente ; le staff peut aller au-delà. */
+export const tournamentPlacesLeft = (maxEntrants: number, entrantCount: number): number =>
+  maxEntrants > 0 ? Math.max(0, maxEntrants - entrantCount) : Infinity;
 
-/** Un brouillon se lance aussi : le staff peut tout gérer sans message d'inscription. */
-export function tournamentStartBlocker(state: { status: string; entrantCount: number }): TournamentStartBlocker | null {
+export type TournamentStartBlocker = 'ALREADY_STARTED' | 'NOT_ENOUGH_ENTRANTS' | 'NO_VOTE_CHANNEL';
+
+/**
+ * Un brouillon se lance aussi : le staff peut tout gérer sans message d'inscription. Un
+ * tournoi de votes a en plus besoin du salon où poster ses votes.
+ */
+export function tournamentStartBlocker(state: { status: string; entrantCount: number; voteMinutes?: number; channelId?: string | null }): TournamentStartBlocker | null {
   if (state.status !== 'DRAFT' && state.status !== 'REGISTRATION') return 'ALREADY_STARTED';
   if (state.entrantCount < 2) return 'NOT_ENOUGH_ENTRANTS';
+  if (state.voteMinutes && !state.channelId) return 'NO_VOTE_CHANNEL';
   return null;
 }
 
@@ -98,10 +116,7 @@ export function orderTournamentEntrants<T extends { id: string; seed: number; cr
   randomIndex?: (max: number) => number,
 ): T[] {
   const ordered = [...entrants].sort((a, b) => a.seed - b.seed || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  if (!randomIndex) return ordered;
-  const drawn: T[] = [];
-  while (ordered.length) drawn.push(ordered.splice(randomIndex(ordered.length), 1)[0]);
-  return drawn;
+  return randomIndex ? drawOrder(ordered, randomIndex) : ordered;
 }
 
 /** Ce qui fait les règles d'une phase : tout sauf son nom et ses affiches. */
@@ -119,4 +134,24 @@ export function sameTournamentRules(before: TournamentPhase[], after: Tournament
 export function tournamentStatusAfterResult(status: string, complete: boolean): string {
   if (status !== 'RUNNING' && status !== 'FINISHED') return status;
   return complete ? 'FINISHED' : 'RUNNING';
+}
+
+type CopiedSettings = Omit<TournamentDetails, 'scheduledAt'> & { channelId: string | null; phases: TournamentPhase[] };
+
+/**
+ * Réglages d'un nouveau brouillon copié sur un tournoi. Les participants, les résultats et
+ * la date ne suivent pas, ni les affiches à la main, qui désignent les anciens participants.
+ */
+export function tournamentCopy(source: CopiedSettings, title: string): CopiedSettings & { scheduledAt: null } {
+  return {
+    title: title.slice(0, TOURNAMENT_TITLE_MAX),
+    description: source.description,
+    channelId: source.channelId,
+    phases: source.phases.map((phase) => ({ ...phase, layout: null })),
+    maxEntrants: source.maxEntrants,
+    requiredRoleIds: [...source.requiredRoleIds],
+    scheduledAt: null,
+    voteMinutes: source.voteMinutes,
+    votesAtOnce: source.votesAtOnce,
+  };
 }

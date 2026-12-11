@@ -91,6 +91,7 @@ export type BackgroundJobName =
   | 'drop-cycle'
   | 'lottery-cycle'
   | 'tournament-events-extend'
+  | 'tournament-votes-cycle'
   | 'seasonal-events-cycle'
   // Ces trois-la etaient enregistres par `crons.ts` sans figurer ici :
   // le typecheck echouait sur leur handler.

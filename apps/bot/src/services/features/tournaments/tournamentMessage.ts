@@ -4,7 +4,7 @@
  * bouton lien mène toujours à la page publique du tableau.
  */
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
-import { TOURNAMENT_MAX_ENTRANTS, swissRoundCount, tournamentMatchesToPlay, type TournamentBoard, type TournamentMatch, type TournamentPhase } from '@kotbo/shared';
+import { TOURNAMENT_MAX_ENTRANTS, swissRoundCount, tournamentMatchesToPlay, tournamentPlacesLeft, type TournamentBoard, type TournamentMatch, type TournamentPhase } from '@kotbo/shared';
 import { COLORS } from '../../../utils/embeds.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -16,11 +16,18 @@ export const LEAVE_ACTION = 'leave';
 export const REPORT_ACTION = 'report';
 /** Ouverture de pronostics (module Paris) par le staff, traitée par `tournamentReport.ts`. */
 export const BETS_ACTION = 'bets';
+/** Match et adversaire de qui clique, en réponse privée. */
+export const MY_MATCH_ACTION = 'mymatch';
+/** Voix d'un membre dans un tournoi de votes. */
+export const VOTE_ACTION = 'vote';
+
+export const BOARD_IMAGE_NAME = 'tableau.png';
 
 /** Noms listés dans le message ; au-delà, un compte. Un champ d'embed tient 1024 caractères. */
 const LISTED_ENTRANTS = 30;
 /** Matchs à jouer listés ; au-delà, un compte. */
 const LISTED_MATCHES = 10;
+const LISTED_WAITERS = 15;
 const FIELD_MAX = 1024;
 const PODIUM_SIZE = 3;
 
@@ -31,6 +38,7 @@ export type MessageTournament = {
   status: string;
   maxEntrants: number;
   requiredRoleIds: string[];
+  voteMinutes: number;
 };
 export type MessageEntrant = { id: string; userId: string | null; name: string };
 
@@ -78,10 +86,17 @@ function entrantList(entrants: MessageEntrant[], locale: BotLocale): string {
 }
 
 /** Duel : « A contre B » ; manche à points : les joueurs du salon. */
-function matchLine(match: TournamentMatch, labelOf: (id: string, name: string) => string, locale: BotLocale): string {
+export function matchPlayers(match: TournamentMatch, labelOf: (id: string, name: string) => string, locale: BotLocale): string {
   const players = match.slots.map((slot) => (slot ? labelOf(slot.id, slot.name) : ''));
-  const text = match.kind === 'duel' ? m.tourney_embed_versus({ a: players[0], b: players[1] }, { locale }) : players.join(', ');
-  return m.tourney_embed_match({ number: match.number, players: text }, { locale });
+  return match.kind === 'duel' ? m.tourney_embed_versus({ a: players[0], b: players[1] }, { locale }) : players.join(', ');
+}
+
+const matchLine = (match: TournamentMatch, labelOf: (id: string, name: string) => string, locale: BotLocale) =>
+  m.tourney_embed_match({ number: match.number, players: matchPlayers(match, labelOf, locale) }, { locale });
+
+/** Durée d'un vote, dans l'unité la plus lisible. */
+function voteDuration(minutes: number, locale: BotLocale): string {
+  return minutes >= 60 ? m.tourney_vote_hours({ count: minutes / 60 }, { locale }) : m.tourney_vote_minutes({ count: minutes }, { locale });
 }
 
 function statusLine(tournament: MessageTournament, phases: TournamentPhase[], board: TournamentBoard, locale: BotLocale): string {
@@ -94,7 +109,7 @@ function statusLine(tournament: MessageTournament, phases: TournamentPhase[], bo
 }
 
 /** Mention du membre derrière une place du tableau, ou son nom pour une place libre. */
-function boardLabeler(entrants: MessageEntrant[]) {
+export function boardLabeler(entrants: MessageEntrant[]) {
   const byId = new Map(entrants.map((e) => [e.id, e]));
   return (id: string, name: string) => entrantLabel(byId.get(id) ?? { id, userId: null, name });
 }
@@ -114,8 +129,18 @@ export function buildTournamentMessage(
   locale: BotLocale,
   /** Page publique du tableau. */
   publicUrl: string,
-  /** Le module Paris tourne : le staff peut ouvrir des pronostics sur les matchs. */
-  betsAvailable = false,
+  {
+    betsAvailable = false,
+    waiters = [],
+    hasImage = false,
+  }: {
+    /** Le module Paris tourne : le staff peut ouvrir des pronostics sur les matchs. */
+    betsAvailable?: boolean;
+    /** Liste d'attente, dans l'ordre. */
+    waiters?: Array<{ userId: string }>;
+    /** L'image du tableau est jointe sous `BOARD_IMAGE_NAME`. */
+    hasImage?: boolean;
+  } = {},
 ) {
   const color = tournament.status === 'CANCELLED' ? COLORS.dark : tournament.status === 'FINISHED' ? COLORS.success : COLORS.primary;
   const count = tournament.maxEntrants > 0 ? `${entrants.length} / ${tournament.maxEntrants}` : String(entrants.length);
@@ -128,6 +153,13 @@ export function buildTournamentMessage(
       { name: m.tourney_embed_entrants({ count }, { locale }), value: entrantList(entrants, locale) },
     );
   if (tournament.description) embed.setDescription(tournament.description);
+  if (tournament.voteMinutes > 0) {
+    embed.addFields({ name: m.tourney_embed_votes({}, { locale }), value: m.tourney_embed_votes_value({ duration: voteDuration(tournament.voteMinutes, locale) }, { locale }) });
+  }
+  if (tournament.status === 'REGISTRATION' && waiters.length) {
+    embed.addFields({ name: m.tourney_embed_waiters({ count: waiters.length }, { locale }), value: cappedList(waiters.map((waiter) => `<@${waiter.userId}>`), LISTED_WAITERS, ', ', locale) });
+  }
+  if (hasImage) embed.setImage(`attachment://${BOARD_IMAGE_NAME}`);
   if (tournament.requiredRoleIds.length && tournament.status === 'REGISTRATION') {
     embed.addFields({ name: m.tourney_embed_roles({}, { locale }), value: tournament.requiredRoleIds.map((id) => `<@&${id}>`).join(' '), inline: true });
   }
@@ -142,12 +174,17 @@ export function buildTournamentMessage(
 
   const row = new ActionRowBuilder<ButtonBuilder>();
   if (tournament.status === 'REGISTRATION') {
+    const full = tournamentPlacesLeft(tournament.maxEntrants, entrants.length) === 0;
     row.addComponents(
-      new ButtonBuilder().setCustomId(actionId(JOIN_ACTION, tournament.id)).setLabel(m.tourney_button_join({}, { locale })).setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(actionId(JOIN_ACTION, tournament.id)).setLabel(full ? m.tourney_button_wait({}, { locale }) : m.tourney_button_join({}, { locale })).setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(actionId(LEAVE_ACTION, tournament.id)).setLabel(m.tourney_button_leave({}, { locale })).setStyle(ButtonStyle.Secondary),
     );
   }
   if (tournament.status === 'RUNNING') {
+    // Sans aucun membre inscrit (films, équipes…), personne n'a de match à chercher.
+    if (entrants.some((entrant) => entrant.userId)) {
+      row.addComponents(new ButtonBuilder().setCustomId(actionId(MY_MATCH_ACTION, tournament.id)).setLabel(m.tourney_button_mymatch({}, { locale })).setStyle(ButtonStyle.Primary));
+    }
     // Visible de tous, mais seul le staff passe : le clic vérifie le droit de gérer le serveur.
     row.addComponents(new ButtonBuilder().setCustomId(actionId(REPORT_ACTION, tournament.id)).setLabel(m.tourney_button_report({}, { locale })).setStyle(ButtonStyle.Secondary));
     if (betsAvailable) {

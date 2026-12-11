@@ -273,6 +273,10 @@ export async function registerCrons(client: Client): Promise<void> {
       const { extendRunningTournamentEvents } = await import('../services/features/tournaments/tournamentsService.js');
       await extendRunningTournamentEvents(client);
     },
+    'tournament-votes-cycle': async () => {
+      const { runTournamentVotesCycle } = await import('../services/features/tournaments/tournamentVotesCycle.js');
+      await runTournamentVotesCycle(client);
+    },
     'seasonal-events-cycle': async () => {
       logger.debug('Cron', 'Cycle des événements saisonniers (œufs, clôtures)...');
       const { runSeasonalCycle } = await import('../services/features/seasonalEventService.js');
@@ -688,6 +692,14 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('tournament-events-extend', async () => {
       const { extendRunningTournamentEvents } = await import('../services/features/tournaments/tournamentsService.js');
       await extendRunningTournamentEvents(client);
+    });
+  });
+
+  // Tournois de votes : toutes les minutes (votes échus dépouillés, matchs suivants ouverts)
+  cron.schedule('* * * * *', async () => {
+    await runCronJob('tournament-votes-cycle', async () => {
+      const { runTournamentVotesCycle } = await import('../services/features/tournaments/tournamentVotesCycle.js');
+      await runTournamentVotesCycle(client);
     });
   });
 

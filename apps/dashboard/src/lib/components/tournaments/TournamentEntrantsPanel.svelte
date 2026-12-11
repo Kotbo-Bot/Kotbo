@@ -22,6 +22,7 @@
   let {
     tournamentId,
     entrants,
+    waiters,
     editable,
     /** Ajout, retrait et ordre : seulement avant le lancement. */
     open,
@@ -29,6 +30,7 @@
   }: {
     tournamentId: string;
     entrants: TournamentEntrantRow[];
+    waiters: Array<{ userId: string; name: string }>;
     editable: boolean;
     open: boolean;
     onChange: () => void;
@@ -154,5 +156,23 @@
         </li>
       {/each}
     </ol>
+  {/if}
+
+  {#if waiters.length}
+    <section class="space-y-2" aria-labelledby="trn-waiters">
+      <h3 id="trn-waiters" class="text-sm font-semibold">{m.trn_waiters_heading({ count: waiters.length })}</h3>
+      <p class="text-xs text-on-surface-variant">{open ? m.trn_waiters_hint() : m.trn_waiters_hint_started()}</p>
+      <ol class="divide-y divide-outline-variant rounded-xl border border-outline-variant">
+        {#each waiters as waiter, index (waiter.userId)}
+          <li class="flex items-center gap-3 px-3 py-2">
+            <span class="w-6 shrink-0 text-right text-xs tabular-nums text-on-surface-variant">{index + 1}</span>
+            <span class="min-w-0 flex-1 truncate text-sm font-medium">{waiter.name}</span>
+            {#if editable && open}
+              <Button size="sm" variant="ghost" icon="UserPlus" loading={busy === waiter.userId} aria-label={m.trn_waiter_admit({ name: waiter.name })} onclick={() => run(waiter.userId, () => addTournamentEntrant(tournamentId, { userId: waiter.userId }))} />
+            {/if}
+          </li>
+        {/each}
+      </ol>
+    </section>
   {/if}
 </div>
