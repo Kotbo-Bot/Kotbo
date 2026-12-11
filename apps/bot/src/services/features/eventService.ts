@@ -24,7 +24,7 @@ import { resolveTextMentions } from '../../utils/mentions.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
 import { customEventBlocker, isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig, readCustomEventSettings } from '@kotbo/shared';
 import type { Prisma } from '@prisma/client';
-import { remindUpcomingCustomEvents, replyRegistrationOutcome } from './customEventRegistration.js';
+import { replyRegistrationOutcome } from './customEventRegistration.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
 export type EventQuizConfig = {
   themeColor?: string;
@@ -1064,8 +1064,6 @@ export async function checkScheduledEvents(client: Client) {
       }
     }
   }
-
-  await remindUpcomingCustomEvents(client, now);
 }
 
 

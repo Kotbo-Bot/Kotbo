@@ -101,6 +101,8 @@ export async function handleCustomEventUnregisterButton(interaction: ButtonInter
 export async function remindUpcomingCustomEvents(client: Client, now = new Date()): Promise<void> {
   const events = await prisma.event.findMany({
     where: {
+      // Chaque shard prévient ses propres serveurs.
+      guildId: { in: [...client.guilds.cache.keys()] },
       type: 'CUSTOM',
       status: 'PUBLISHED',
       triggerType: 'SCHEDULED',
@@ -113,8 +115,6 @@ export async function remindUpcomingCustomEvents(client: Client, now = new Date(
   });
 
   for (const event of events) {
-    // Serveur tenu par un autre shard : c'est lui qui enverra.
-    if (!client.guilds.cache.has(event.guildId)) continue;
     const startsAt = new Date(event.triggerValue!);
     if (!isCustomEventReminderDue(event.config, startsAt, now)) continue;
 

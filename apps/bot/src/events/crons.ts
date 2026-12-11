@@ -539,14 +539,6 @@ export async function registerCrons(client: Client): Promise<void> {
       const archived = await runWarnAutoArchive();
       if (archived > 0) logger.info('Cron', `${archived} warn(s) archivé(s) automatiquement`);
     },
-    'staff-reminders': async () => {
-      const { processDueReminders } = await import('../services/staff/reminderService.js');
-      await processDueReminders(client);
-    },
-    'bump-reminder-tick': async () => {
-      const { processDueBumpReminders } = await import('../services/integrations/bumpDetectionService.js');
-      await processDueBumpReminders(client);
-    },
     'raid-protection-tick': async () => {
       const { expireOverdueCaptchaSessions, recoverStrandedVoiceSessions } = await import('../services/moderation/captchaService.js');
       const { autoDisableExpiredRaidModes } = await import('../services/moderation/raidProtectionService.js');
@@ -1095,9 +1087,10 @@ export async function registerCrons(client: Client): Promise<void> {
     });
   });
 
-  // ⏰ Rappels Staff: Toutes les minutes
+  // ⏰ Rappels personnels (/rappel): Toutes les minutes. Comme les deux suivants,
+  // sur chaque shard : il faut voir le serveur pour écrire dans son salon.
   cron.schedule('* * * * *', async () => {
-    await runCronJob('staff-reminders', async () => {
+    await runLocalSweep('staff-reminders', async () => {
       const { processDueReminders } = await import('../services/staff/reminderService.js');
       await processDueReminders(client);
     });
@@ -1105,9 +1098,17 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // 📈 Rappel de bump: envoi dès que la fenêtre est ouverte (toutes les minutes)
   cron.schedule('* * * * *', async () => {
-    await runCronJob('bump-reminder-tick', async () => {
+    await runLocalSweep('bump-reminders', async () => {
       const { processDueBumpReminders } = await import('../services/integrations/bumpDetectionService.js');
       await processDueBumpReminders(client);
+    });
+  });
+
+  // Événements personnalisés : rappel aux inscrits avant le début (toutes les minutes)
+  cron.schedule('* * * * *', async () => {
+    await runLocalSweep('custom-event-reminders', async () => {
+      const { remindUpcomingCustomEvents } = await import('../services/features/customEventRegistration.js');
+      await remindUpcomingCustomEvents(client);
     });
   });
 
