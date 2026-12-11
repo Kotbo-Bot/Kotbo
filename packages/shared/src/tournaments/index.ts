@@ -10,4 +10,6 @@ export * from './presets.js';
 export * from './result.js';
 export * from './report.js';
 export * from './memberRecord.js';
+export * from './nextMatch.js';
+export * from './votes.js';
 export * from './policy.js';

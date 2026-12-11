@@ -28,6 +28,10 @@ export function phaseSummary(phase: TournamentPhase): string {
   return parts.join(' · ');
 }
 
+/** Durée d'un vote, dans l'unité la plus lisible. */
+export const voteDuration = (minutes: number): string =>
+  minutes >= 60 ? m.trn_vote_hours({ count: minutes / 60 }) : m.trn_vote_minutes({ count: minutes });
+
 export const STATUS: Record<TournamentStatus, { label: () => string; cls: string }> = {
   DRAFT: { label: () => m.trn_status_draft(), cls: 'bg-surface-container-high border-outline-variant text-on-surface' },
   REGISTRATION: { label: () => m.trn_status_registration(), cls: 'bg-success/10 text-on-success-container border-success/20' },

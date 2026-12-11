@@ -49,6 +49,19 @@ export function projectListMembership(flags: Record<string, string>): GdprProjec
   };
 }
 
+const projectReplacedWinners = projectListMembership({ replacedUserIds: 'replaced' });
+
+/**
+ * Lot de loterie. Un nouveau tirage réécrit la ligne au nom du nouveau gagnant :
+ * le gagnant remplacé n'en reçoit que le lot qu'il avait tiré, le versement et ses
+ * échecs étant désormais ceux d'un autre.
+ */
+export const projectLotteryWinner: GdprProjection = (record, ids) => {
+  if (record.userId === ids.discordId) return projectReplacedWinners(record, ids);
+  const { id, lotteryId, guildId, rank, prize, prizeKind, createdAt } = record;
+  return { id, lotteryId, guildId, rank, prize, prizeKind, createdAt, replaced: true };
+};
+
 /** Signalement visant la personne : l'auteur reste anonyme, comme il l'était pour elle. */
 export const projectMemberReport: GdprProjection = (record, { discordId }) =>
   (record.reporterId === discordId ? record : { ...record, reporterId: null });
@@ -84,7 +97,7 @@ export const ACTOR_FIELDS: readonly string[] = [
   'dismissedByUserId', 'dissolutionById', 'doneById', 'endedById', 'endedByUserId', 'evaluatorId', 'executedById', 'executorId', 'extendedById', 'foundById', 'grantedBy',
   'grantedById', 'handledBy', 'handledById', 'ingestedBy', 'issuedByUserId', 'lastEditedById',
   'lastPostBy', 'linkedByUserId', 'lockedById', 'manualByUserId', 'mentorId', 'moderatorUserId',
-  'processedByUserId', 'proposedByUserId', 'purgeRequestedById', 'recordedByUserId', 'reportedByUserId', 'requestedByUserId',
+  'processedByUserId', 'proposedByUserId', 'purgeRequestedById', 'recordedByUserId', 'reportedBy', 'reportedByUserId', 'requestedByUserId',
   'resolvedBy', 'resolvedById', 'respondedById', 'revealedBy', 'reviewedById', 'revokedBy', 'secondApprovedByUserId',
   'sentBy', 'sentByUserId', 'serverTemplateAppliedBy', 'shieldChangedBy', 'superiorUserId',
   'suspendedById', 'trainingConsentById', 'unbannedBy', 'updatedBy', 'uploadedBy', 'uploadedById',

@@ -4,6 +4,8 @@ import {
   orderTournamentEntrants,
   readTournamentPhases,
   sameTournamentRules,
+  tournamentCopy,
+  tournamentPlacesLeft,
   tournamentRegistrationBlocker,
   tournamentStartBlocker,
   tournamentStatusAfterResult,
@@ -15,7 +17,7 @@ describe('détails d un tournoi', () => {
     expect(validateTournamentDetails({ title: '  ' })).toEqual({ error: 'TITLE_REQUIRED' });
     expect(validateTournamentDetails({ title: 'x'.repeat(TOURNAMENT_TITLE_MAX + 1) })).toEqual({ error: 'TITLE_TOO_LONG' });
     expect(validateTournamentDetails({ title: ' Coupe ', description: 7, maxEntrants: -3, requiredRoleIds: ['123456789012345678', 'nope'] })).toEqual({
-      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'], scheduledAt: null },
+      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'], scheduledAt: null, voteMinutes: 0, votesAtOnce: 4 },
     });
   });
 
@@ -54,6 +56,9 @@ describe('lancement', () => {
     expect(tournamentStartBlocker({ status: 'REGISTRATION', entrantCount: 1 })).toBe('NOT_ENOUGH_ENTRANTS');
     expect(tournamentStartBlocker({ status: 'RUNNING', entrantCount: 8 })).toBe('ALREADY_STARTED');
     expect(tournamentStartBlocker({ status: 'DRAFT', entrantCount: 2 })).toBeNull();
+    expect(tournamentStartBlocker({ status: 'DRAFT', entrantCount: 2, voteMinutes: 60, channelId: null })).toBe('NO_VOTE_CHANNEL');
+    expect(tournamentStartBlocker({ status: 'DRAFT', entrantCount: 2, voteMinutes: 0, channelId: null })).toBeNull();
+    expect(tournamentStartBlocker({ status: 'DRAFT', entrantCount: 2, voteMinutes: 60, channelId: '1' })).toBeNull();
   });
 
   test('ordre des têtes de série : valeur, puis date d inscription, puis tirage', () => {
@@ -89,5 +94,37 @@ describe('état après un résultat', () => {
     expect(tournamentStatusAfterResult('RUNNING', true)).toBe('FINISHED');
     expect(tournamentStatusAfterResult('FINISHED', false)).toBe('RUNNING');
     expect(tournamentStatusAfterResult('CANCELLED', true)).toBe('CANCELLED');
+  });
+});
+
+describe('liste d attente', () => {
+  test('places libres : sans limite, restantes, ou aucune si le staff a dépassé', () => {
+    expect(tournamentPlacesLeft(0, 400)).toBe(Infinity);
+    expect(tournamentPlacesLeft(8, 6)).toBe(2);
+    expect(tournamentPlacesLeft(8, 8)).toBe(0);
+    expect(tournamentPlacesLeft(8, 10)).toBe(0);
+  });
+});
+
+describe('copie d un tournoi', () => {
+  const source = {
+    title: 'Coupe',
+    description: 'Règles',
+    channelId: '123456789012345678',
+    phases: readTournamentPhases([{ kind: 'SINGLE', layout: [['a', 'b']] }]),
+    maxEntrants: 8,
+    requiredRoleIds: ['123456789012345678'],
+    voteMinutes: 60,
+    votesAtOnce: 2,
+  };
+
+  test('les réglages suivent, pas les affiches ni la date', () => {
+    const finished = { ...source, status: 'FINISHED' };
+    const copy = tournamentCopy(finished, 'Coupe (copie)');
+    expect(copy).toEqual({ ...source, title: 'Coupe (copie)', scheduledAt: null, phases: source.phases.map((phase) => ({ ...phase, layout: null })) });
+  });
+
+  test('un titre trop long est raccourci', () => {
+    expect(tournamentCopy(source, 'x'.repeat(TOURNAMENT_TITLE_MAX + 20)).title).toHaveLength(TOURNAMENT_TITLE_MAX);
   });
 });

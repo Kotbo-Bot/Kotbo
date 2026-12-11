@@ -12,8 +12,12 @@ import type { Prisma } from '@prisma/client';
 import {
   readTournamentPhases,
   sameTournamentRules,
+  tournamentVoteLobbyTooBig,
   validateTournamentDetails,
+  TOURNAMENT_VOTE_CHOICES_MAX,
   type TournamentDetailsError,
+  type TournamentPhase,
+  type TournamentStartBlocker,
 } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -24,6 +28,7 @@ import {
   addTournamentEntrant,
   cancelTournament,
   deleteTournament,
+  fillFromWaitlist,
   loadTournament,
   publishTournament,
   queueTournamentEventSync,
@@ -67,6 +72,12 @@ const RESULT_REFUSALS: Record<ResultRefusal, [number, string]> = {
   tournament_invalid_places: [400, 'Donne une place différente à chaque participant.'],
 };
 
+const START_REFUSALS: Record<TournamentStartBlocker, [number, string, string]> = {
+  ALREADY_STARTED: [409, 'tournament_already_started', 'Ce tournoi est déjà lancé.'],
+  NOT_ENOUGH_ENTRANTS: [400, 'tournament_not_enough_entrants', 'Il faut au moins 2 participants.'],
+  NO_VOTE_CHANNEL: [400, 'tournament_no_vote_channel', 'Choisis un salon : c\'est là que le bot poste les votes.'],
+};
+
 interface TournamentBody {
   title?: unknown;
   description?: unknown;
@@ -76,11 +87,20 @@ interface TournamentBody {
   requiredRoleIds?: unknown;
   /** Début prévu (ISO) ; null l'efface. */
   scheduledAt?: unknown;
+  /** Durée du vote de chaque match ; 0 = saisie par le staff. */
+  voteMinutes?: unknown;
+  votesAtOnce?: unknown;
 }
 
 function refuse(c: Context, status: number, code: string, message: string): Response {
   return send(c, { error: message, code }, status);
 }
+
+/** Un vote a un bouton par participant : un salon trop grand ne tient pas dans un message. */
+const refuseVoteLobby = (c: Context, voteMinutes: number, phases: TournamentPhase[]): Response | null =>
+  voteMinutes > 0 && tournamentVoteLobbyTooBig(phases)
+    ? refuse(c, 400, 'tournament_vote_lobby_too_big', `Avec des votes, un salon compte ${TOURNAMENT_VOTE_CHOICES_MAX} participants au plus.`)
+    : null;
 
 /** Membre visé : un id Discord, null pour le retirer, undefined pour ne rien changer. */
 function readUserId(value: unknown): string | null | undefined {
@@ -177,6 +197,8 @@ export function createTournamentsRouter(client: Client) {
           seed: i + 1,
           avatarUrl: entrant.avatarUrl,
         })),
+        // Le rang suffit : l'ordre de la liste est celui des places à venir.
+        waiters: loaded.waiters.map(({ userId, name }) => ({ userId, name })),
         board: loaded.board,
       });
     } catch (err) {
@@ -191,12 +213,15 @@ export function createTournamentsRouter(client: Client) {
     if ('error' in details) return refuse(c, 400, 'tournament_bad_details', DETAILS_REFUSALS[details.error]);
     const channelId = readChannel(body.channelId, null);
     if (channelId && !(await isGuildChannel(guildId, channelId))) return refuse(c, 400, 'tournament_bad_channel', 'Salon invalide.');
+    const phases = readTournamentPhases(body.phases);
+    const tooBig = refuseVoteLobby(c, details.details.voteMinutes, phases);
+    if (tooBig) return tooBig;
     const tournament = await prisma.tournament.create({
       data: {
         guildId,
         ...details.details,
         channelId,
-        phases: readTournamentPhases(body.phases) as unknown as Prisma.InputJsonValue,
+        phases: phases as unknown as Prisma.InputJsonValue,
         createdBy: c.var.dashboardUser.userId,
       },
     });
@@ -213,16 +238,19 @@ export function createTournamentsRouter(client: Client) {
     if (current.status === 'CANCELLED') return refuse(c, 409, 'tournament_not_editable', 'Ce tournoi est annulé.');
     const body = (await readBody<TournamentBody>(c)) ?? {};
 
+    const started = current.status === 'RUNNING' || current.status === 'FINISHED';
     const details = validateTournamentDetails({
       title: body.title ?? current.title,
       description: body.description ?? current.description,
       maxEntrants: body.maxEntrants ?? current.maxEntrants,
       requiredRoleIds: body.requiredRoleIds ?? current.requiredRoleIds,
       scheduledAt: body.scheduledAt !== undefined ? body.scheduledAt : current.scheduledAt,
+      // Figés au lancement : des votes sont ouverts avec ces réglages.
+      voteMinutes: started ? current.voteMinutes : body.voteMinutes ?? current.voteMinutes,
+      votesAtOnce: started ? current.votesAtOnce : body.votesAtOnce ?? current.votesAtOnce,
     });
     if ('error' in details) return refuse(c, 400, 'tournament_bad_details', DETAILS_REFUSALS[details.error]);
 
-    const started = current.status === 'RUNNING' || current.status === 'FINISHED';
     let phases: Prisma.InputJsonValue | undefined;
     if (body.phases !== undefined) {
       const next = readTournamentPhases(body.phases);
@@ -231,6 +259,9 @@ export function createTournamentsRouter(client: Client) {
       }
       phases = next as unknown as Prisma.InputJsonValue;
     }
+
+    const tooBig = refuseVoteLobby(c, details.details.voteMinutes, readTournamentPhases(phases ?? current.phases));
+    if (tooBig && !started) return tooBig;
 
     // Le salon ne bouge plus une fois le message posé.
     const channelId = current.messageId ? current.channelId : readChannel(body.channelId, current.channelId);
@@ -244,6 +275,7 @@ export function createTournamentsRouter(client: Client) {
     });
     if (updated.count === 0) return refuse(c, 409, 'tournament_changed', 'Le tournoi vient de changer d\'état : recharge la page.');
     queueTournamentEventSync(client, current.id);
+    if (current.status === 'REGISTRATION') await fillFromWaitlist(client, current.id);
     await refreshTournamentMessage(client, current.id);
     await audit(c, guildId, 'Modification d\'un tournoi', `« ${details.details.title} » (${current.status})`);
     broadcastDashboardStateChange(guildId, TOURNAMENT_UPDATED);
@@ -281,9 +313,8 @@ export function createTournamentsRouter(client: Client) {
     const body = (await readBody<{ random?: unknown }>(c)) ?? {};
     const result = await startTournament(client, current.id, guildId, body.random === true);
     if (!result.ok) {
-      return result.reason === 'NOT_ENOUGH_ENTRANTS'
-        ? refuse(c, 400, 'tournament_not_enough_entrants', 'Il faut au moins 2 participants.')
-        : refuse(c, 409, 'tournament_already_started', 'Ce tournoi est déjà lancé.');
+      const [status, code, message] = START_REFUSALS[result.reason];
+      return refuse(c, status, code, message);
     }
     await audit(c, guildId, 'Lancement d\'un tournoi', `« ${current.title} »${body.random === true ? ', têtes de série tirées au sort' : ''}`);
     return send(c, { ok: true });
