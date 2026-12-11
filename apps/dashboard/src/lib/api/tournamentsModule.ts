@@ -2,7 +2,7 @@
  * Module Tournois (payant). À ne pas confondre avec `./tournaments`, le tournoi
  * simple rattaché à un événement.
  */
-import { tournamentCopy, type PublicTournamentView, type TournamentBoard, type TournamentPhase, type TournamentStatus } from '@kotbo/shared';
+import { tournamentCopy, type PublicTournamentView, type TournamentBoard, type TournamentDrawState, type TournamentMatch, type TournamentPhase, type TournamentStatus } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 import { m } from '../i18n';
@@ -20,6 +20,8 @@ export interface TournamentSummary {
   /** Durée du vote de chaque match, en minutes ; 0 = le staff saisit les résultats. */
   voteMinutes: number;
   votesAtOnce: number;
+  /** Joueurs par équipe ; 1 = tournoi individuel. */
+  teamSize: number;
   /** Début prévu, pour le planning. */
   scheduledAt: string | null;
   publishedAt: string | null;
@@ -28,6 +30,10 @@ export interface TournamentSummary {
   cancelledAt: string | null;
   createdAt: string;
   entrantCount: number;
+  /** Matchs joués d'un tournoi en cours. */
+  progress?: { played: number; total: number } | null;
+  /** Nom du vainqueur d'un tournoi terminé. */
+  champion?: string | null;
   /** Membres « intéressés » par l'événement Discord ; `null` sans événement. */
   interested?: number | null;
 }
@@ -37,17 +43,41 @@ export interface TournamentEntrantRow {
   /** Membre Discord ; `null` pour un nom libre (équipe, invité). */
   userId: string | null;
   name: string;
-  /** Tête de série actuelle, de 1 à n. */
+  /** Tête de série actuelle, de 1 à n ; 0 pour un nom pas encore tiré au sort. */
   seed: number;
   avatarUrl: string | null;
+  /** Déclaré forfait par le staff. */
+  withdrawn: boolean;
+  /** Joueurs de l'équipe, capitaine en tête. */
+  members: Array<{ userId: string; name: string }>;
+  /** Code pour rejoindre l'équipe ; `null` hors équipe ou sans le droit de gérer. */
+  teamCode: string | null;
 }
 
 export interface TournamentDetail {
-  tournament: Omit<TournamentSummary, 'entrantCount' | 'interested'>;
+  tournament: Omit<TournamentSummary, 'entrantCount' | 'interested' | 'progress' | 'champion'>;
   entrants: TournamentEntrantRow[];
   /** Liste d'attente, du premier au dernier. */
   waiters: Array<{ userId: string; name: string }>;
   board: TournamentBoard;
+  /** Tirage au sort en direct, tant qu'il dure. */
+  draw: TournamentDrawState | null;
+}
+
+/** Saisie, correction ou effacement d'un résultat. */
+export interface TournamentHistoryRow {
+  id: string;
+  matchNumber: number;
+  /** Duel : `scores` sont des manches ; salon : des places. */
+  kind: TournamentMatch['kind'];
+  entrantIds: string[];
+  /** Vide pour un effacement. */
+  scores: number[];
+  previousScores: number[];
+  /** Pseudo du staff ; `null` pour un vote des membres, vide pour quelqu'un qui n'est plus là. */
+  changedBy: string | null;
+  createdAt: string;
+  undone: boolean;
 }
 
 export interface TournamentPayload {
@@ -61,7 +91,10 @@ export interface TournamentPayload {
   scheduledAt: string | null;
   voteMinutes: number;
   votesAtOnce: number;
+  teamSize: number;
 }
+
+export type TournamentSeeding = 'order' | 'random' | 'live';
 
 export type TournamentMatchRef = { phase: number; stage: string; round: number; position: number };
 
@@ -106,9 +139,9 @@ export async function publishTournament(id: string, guildId = guild()): Promise<
   return dashboardMutation(`${one(id)}/publish`, { method: 'POST', guildId, successMessage: m.api_ok_tournament_publish(), errorContext: 'API Error (Publish Tournament):' });
 }
 
-/** Fige les têtes de série, dans l'ordre de la liste ou tirées au sort. */
-export async function startTournament(id: string, random: boolean, guildId = guild()): Promise<boolean> {
-  return dashboardMutation(`${one(id)}/start`, { method: 'POST', payload: { random }, guildId, successMessage: m.api_ok_tournament_start(), errorContext: 'API Error (Start Tournament):' });
+/** Fige les têtes de série : ordre de la liste, tirage au sort, ou tirage révélé nom par nom. */
+export async function startTournament(id: string, seeding: TournamentSeeding, guildId = guild()): Promise<boolean> {
+  return dashboardMutation(`${one(id)}/start`, { method: 'POST', payload: { seeding }, guildId, successMessage: m.api_ok_tournament_start(), errorContext: 'API Error (Start Tournament):' });
 }
 
 /** Efface tous les résultats et rouvre les inscriptions. */
@@ -123,6 +156,25 @@ export async function cancelTournament(id: string, guildId = guild()): Promise<b
 /** Un membre (son pseudo devient le nom) ou un nom libre. */
 export async function addTournamentEntrant(id: string, entrant: { userId: string } | { name: string }, guildId = guild()): Promise<boolean> {
   return dashboardMutation(`${one(id)}/entrants`, { method: 'POST', payload: entrant, guildId, successMessage: m.api_ok_tournament_entrant_add(), errorContext: 'API Error (Add Entrant):' });
+}
+
+/** Une liste de noms d'un coup ; rend combien ont été ajoutés, ou null en cas de refus. */
+export async function addTournamentEntrants(id: string, names: string[], guildId = guild()): Promise<number | null> {
+  const result = await dashboardRequest<{ added: number }>(`${one(id)}/entrants/bulk`, { method: 'POST', payload: { names }, guildId, successMessage: m.api_ok_tournament_entrants_added(), errorContext: 'API Error (Add Entrants):' });
+  return result?.added ?? null;
+}
+
+/** Déclare un participant forfait, ou annule son forfait. */
+export async function setEntrantWithdrawn(id: string, entrantId: string, withdrawn: boolean, guildId = guild()): Promise<boolean> {
+  return dashboardMutation(`${one(id)}/entrants/${entrantId}/withdrawn`, { method: 'PUT', payload: { withdrawn }, guildId, successMessage: withdrawn ? m.api_ok_tournament_withdrawn() : m.api_ok_tournament_reinstated(), errorContext: 'API Error (Withdraw Entrant):' });
+}
+
+export async function addTeamPlayer(id: string, entrantId: string, userId: string, guildId = guild()): Promise<boolean> {
+  return dashboardMutation(`${one(id)}/entrants/${entrantId}/members`, { method: 'POST', payload: { userId }, guildId, successMessage: m.api_ok_tournament_entrant_update(), errorContext: 'API Error (Add Team Player):' });
+}
+
+export async function removeTeamPlayer(id: string, entrantId: string, userId: string, guildId = guild()): Promise<boolean> {
+  return dashboardMutation(`${one(id)}/entrants/${entrantId}/members/${userId}`, { method: 'DELETE', guildId, successMessage: m.api_ok_tournament_entrant_update(), errorContext: 'API Error (Remove Team Player):' });
 }
 
 /** Renomme une place ou change la personne derrière (remplaçant) : ses résultats restent. */
@@ -145,6 +197,22 @@ export async function saveTournamentResult(id: string, ref: TournamentMatchRef, 
 
 export async function clearTournamentResult(id: string, ref: TournamentMatchRef, guildId = guild()): Promise<boolean> {
   return dashboardMutation(resultPath(id, ref), { method: 'DELETE', guildId, successMessage: m.api_ok_tournament_result_cleared(), errorContext: 'API Error (Clear Tournament Result):' });
+}
+
+/** Heure (ISO) et lieu d'un match ; les deux vides les retirent. */
+export async function saveMatchSchedule(id: string, ref: TournamentMatchRef, schedule: { startsAt: string | null; place: string }, guildId = guild()): Promise<boolean> {
+  return dashboardMutation(`${one(id)}/schedule/${ref.phase}/${ref.stage}/${ref.round}/${ref.position}`, { method: 'PUT', payload: schedule, guildId, successMessage: m.api_ok_tournament_schedule(), errorContext: 'API Error (Match Schedule):' });
+}
+
+/** Dernières saisies, de la plus récente à la plus ancienne. */
+export async function fetchTournamentHistory(id: string, guildId = guild()): Promise<TournamentHistoryRow[] | null> {
+  const result = await dashboardRequest<{ changes: TournamentHistoryRow[] }>(`${one(id)}/history`, { method: 'GET', guildId, errorContext: 'API Error (Tournament History):', silent: true });
+  return result?.changes ?? null;
+}
+
+/** Annule la dernière saisie ; refusé si une autre a été faite entre-temps. */
+export async function undoTournamentResult(id: string, changeId: string, guildId = guild()): Promise<boolean> {
+  return dashboardMutation(`${one(id)}/history/${changeId}/undo`, { method: 'POST', guildId, successMessage: m.api_ok_tournament_undo(), errorContext: 'API Error (Undo Tournament Result):' });
 }
 
 /** Page publique : module éteint (`enabled: false`) ou tableau visible de tous. */

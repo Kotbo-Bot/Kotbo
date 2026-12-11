@@ -1,7 +1,8 @@
 /**
  * Parcours du membre connecté dans les tournois, serveur par serveur (espace `/me`) :
  * ses derniers tournois avec sa place et son bilan, et le total de ceux qui ont commencé.
- * Les noms libres (équipes, invités) n'y figurent pas : rien ne les rattache à un compte.
+ * Les joueurs d'une équipe y ont son parcours. Les noms libres n'y figurent pas : rien ne
+ * les rattache à un compte.
  */
 import type { Client } from 'discord.js';
 import { bracketPublicPath, memberTournamentLine, memberTournamentTotals, type MemberTournamentLine, type MemberTournamentTotals } from '@kotbo/shared';
@@ -34,7 +35,7 @@ export interface MemberTournamentGuild extends MemberSpaceGuild {
 
 export async function listMemberTournaments(client: Client, userId: string): Promise<MemberTournamentGuild[]> {
   const rows = await prisma.tournamentEntrant.findMany({
-    where: { userId, tournament: { status: { in: SHOWN_STATUSES } } },
+    where: { OR: [{ userId }, { team: { members: { some: { userId } } } }], tournament: { status: { in: SHOWN_STATUSES } } },
     select: { id: true, guildId: true, tournamentId: true },
     orderBy: { tournament: { createdAt: 'desc' } },
     take: MAX_ROWS,

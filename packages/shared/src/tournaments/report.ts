@@ -2,7 +2,10 @@
  * Saisie d'un résultat depuis Discord : ce que les boutons et menus du bot transportent
  * dans leur identifiant (100 caractères au plus), et les scores qu'ils proposent.
  */
+import { HEATS_STAGE_ID } from './heats.js';
+import { POINTS_STAGE_ID } from './points.js';
 import { winsNeeded } from './seeding.js';
+import type { TournamentMatch } from './types.js';
 
 export type TournamentMatchRef = { phase: number; stage: string; round: number; position: number };
 
@@ -45,6 +48,21 @@ export function heatPlacesFromOrder(order: number[], size: number): number[] | n
     places[slot] = rank + 1;
   });
   return places;
+}
+
+/** Salons (points, éliminatoires) : leurs résultats sont des places ; partout ailleurs, des manches. */
+export const tournamentStageMatchKind = (stage: string): TournamentMatch['kind'] => (stage === POINTS_STAGE_ID || stage === HEATS_STAGE_ID ? 'heat' : 'duel');
+
+/**
+ * Places d'un salon d'après l'ordre saisi jusqu'ici, dès qu'un seul joueur présent reste à
+ * classer : il prend la suite, puis viennent les forfaits. Null s'il en reste plusieurs.
+ */
+export function heatPlacesForMatch(match: Pick<TournamentMatch, 'slots'>, order: number[]): number[] | null {
+  const rest = match.slots.map((_, i) => i).filter((i) => !order.includes(i));
+  const present = rest.filter((i) => !match.slots[i]?.withdrawn);
+  if (present.length > 1) return null;
+  const complete = [...order, ...present, ...rest.filter((i) => match.slots[i]?.withdrawn)];
+  return heatPlacesFromOrder(complete.slice(0, -1), match.slots.length);
 }
 
 /**

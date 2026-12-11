@@ -14,6 +14,7 @@ export type BoardLayout = { width: number; height: number; sections: BoardSectio
 
 export type BoardLabels = {
   tbd: string;
+  forfeit: string;
   qualifier: (seed: number) => string;
   stage: (stageId: string) => string;
   match: (number: number) => string;
@@ -48,10 +49,16 @@ type Placed = { cards: BoardCard[]; links: BoardLink[] };
 const cardHeight = (rows: number) => CARD_HEAD_HEIGHT + rows * CARD_ROW_HEIGHT;
 const columnX = (column: number) => PADDING + column * (CARD_WIDTH + GAP_X);
 
+/** Place dans un salon, manches gagnées d'un duel, ou « Forfait » pour qui a laissé passer son adversaire. */
+function slotValue(match: TournamentMatch, i: number, labels: BoardLabels): string {
+  if (match.scores) return match.kind === 'heat' ? `#${match.scores[i]}` : String(match.scores[i]);
+  return match.forfeit && match.winner !== i ? labels.forfeit : '';
+}
+
 function matchRows(match: TournamentMatch, labels: BoardLabels): BoardRow[] {
   return match.slots.map((slot, i) => ({
     text: !slot ? labels.tbd : slot.placeholder ? labels.qualifier(slot.seed) : slot.name,
-    value: match.scores ? (match.kind === 'heat' ? `#${match.scores[i]}` : String(match.scores[i])) : '',
+    value: slotValue(match, i, labels),
     tone: match.winner === null ? (slot && !slot.placeholder ? 'normal' : 'dim') : match.winner === i ? 'strong' : 'dim',
   }));
 }

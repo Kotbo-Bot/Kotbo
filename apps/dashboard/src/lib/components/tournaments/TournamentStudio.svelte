@@ -13,6 +13,7 @@
     TOURNAMENT_MAX_PHASES,
     TOURNAMENT_PHASE_NAME_MAX,
     TOURNAMENT_PREVIEW_MAX,
+    TOURNAMENT_TEAM_SIZE_MAX,
     TOURNAMENT_TITLE_MAX,
     TOURNAMENT_VOTES_AT_ONCE_DEFAULT,
     TOURNAMENT_VOTES_AT_ONCE_MAX,
@@ -75,6 +76,8 @@
   let maxEntrants = $state(initial?.maxEntrants ?? 0);
   /** Début prévu, en heure locale pour le champ ; vide = aucun. */
   let scheduledLocal = $state(initial?.scheduledAt ? toLocalInputValue(new Date(initial.scheduledAt)) : '');
+  /** Joueurs par équipe ; 1 = tournoi individuel. */
+  let teamSize = $state(initial?.teamSize ?? 1);
   let requiredRoleIds = $state<string[]>([...(initial?.requiredRoleIds ?? [])]);
   /** 0 : le staff saisit les résultats. */
   let voteMinutes = $state(initial?.voteMinutes ?? 0);
@@ -89,6 +92,8 @@
 
   /** Durée proposée en passant aux votes : une journée, pour que chacun ait le temps de passer. */
   const DEFAULT_VOTE_MINUTES = 1440;
+  /** Taille proposée en passant aux équipes. */
+  const DEFAULT_TEAM_SIZE = 2;
 
   const ERRORS = {
     TITLE_REQUIRED: () => m.trn_error_title_required(),
@@ -209,6 +214,7 @@
         scheduledAt: scheduledLocal ? new Date(scheduledLocal).toISOString() : null,
         voteMinutes,
         votesAtOnce,
+        teamSize,
         phases: parsed,
       };
       const ok = initial ? await updateTournament(initial.id, payload) : await createTournament(payload);
@@ -233,9 +239,9 @@
   </label>
 {/snippet}
 
-{#snippet winnerChoice(checked: boolean, label: string, hint: string, onPick: () => void)}
+{#snippet choice(name: string, checked: boolean, label: string, hint: string, onPick: () => void)}
   <label class="flex cursor-pointer items-start gap-3">
-    <input type="radio" name="trn-winner" class="mt-1 accent-primary" {checked} onchange={onPick} />
+    <input type="radio" {name} class="mt-1 accent-primary" {checked} onchange={onPick} />
     <span><span class="block text-sm font-medium">{label}</span><span class="block text-xs text-on-surface-variant">{hint}</span></span>
   </label>
 {/snippet}
@@ -294,6 +300,15 @@
         {/snippet}
       </Field>
 
+      <fieldset class="space-y-3 rounded-xl border border-outline-variant p-3" disabled={started}>
+        <legend class="px-1 text-xs font-semibold">{m.trn_field_team()}</legend>
+        {@render choice('trn-team', teamSize === 1, m.trn_team_solo(), m.trn_team_solo_hint(), () => teamSize = 1)}
+        {@render choice('trn-team', teamSize > 1, m.trn_team_teams(), m.trn_team_teams_hint(), () => teamSize = DEFAULT_TEAM_SIZE)}
+        {#if teamSize > 1}
+          {@render numberField('trn-team-size', m.trn_field_team_size(), '', teamSize, 2, TOURNAMENT_TEAM_SIZE_MAX, (value) => { if (value >= 2) teamSize = value; })}
+        {/if}
+      </fieldset>
+
       <Field id="trn-scheduled" label={m.trn_field_scheduled_at()} hint={m.trn_scheduled_at_hint()}>
         {#snippet children(id, describedBy)}
           <input {id} type="datetime-local" class="input" bind:value={scheduledLocal} disabled={started} aria-describedby={describedBy} />
@@ -308,8 +323,8 @@
 
       <fieldset class="space-y-3 rounded-xl border border-outline-variant p-3" disabled={started}>
         <legend class="px-1 text-xs font-semibold">{m.trn_field_winner()}</legend>
-        {@render winnerChoice(voteMinutes === 0, m.trn_winner_staff(), m.trn_winner_staff_hint(), () => voteMinutes = 0)}
-        {@render winnerChoice(voteMinutes > 0, m.trn_winner_votes(), m.trn_winner_votes_hint(), () => voteMinutes = DEFAULT_VOTE_MINUTES)}
+        {@render choice('trn-winner', voteMinutes === 0, m.trn_winner_staff(), m.trn_winner_staff_hint(), () => voteMinutes = 0)}
+        {@render choice('trn-winner', voteMinutes > 0, m.trn_winner_votes(), m.trn_winner_votes_hint(), () => voteMinutes = DEFAULT_VOTE_MINUTES)}
         {#if voteMinutes > 0}
           <div class="grid grid-cols-2 gap-3">
             <Field id="trn-vote-duration" label={m.trn_field_vote_duration()}>

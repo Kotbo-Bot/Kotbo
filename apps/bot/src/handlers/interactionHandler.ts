@@ -22,6 +22,7 @@ import { DROP_CLAIM_PREFIX, handleDropClaim } from '../services/features/dropSer
 import { LOTTERY_PREFIX, handleLotteryInteraction } from '../services/features/lotteryService.js';
 import { TOURNEY_PREFIX, handleTourneyInteraction } from '../services/features/tournaments/tournamentsService.js';
 import { handleTourneyReport, isTourneyReportId } from '../services/features/tournaments/tournamentReport.js';
+import { handleTourneyTeam, isTourneyTeamId } from '../services/features/tournaments/tournamentTeams.js';
 import { ADVENT_OPEN_PREFIX, EGG_CLAIM_PREFIX, handleAdventOpen, handleEggClaim } from '../services/features/seasonalEventService.js';
 import { checkInMeeting } from '../services/staff/staffLeadershipService.js';
 import { notifyMany } from '../services/notifications/notifyService.js';
@@ -293,9 +294,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Tournois : inscription, désinscription, saisie d'un résultat par le staff ──
+  // ── Tournois : inscription, équipes, saisie d'un résultat par le staff ──
   if (isTourneyReportId(customId)) {
     await handleTourneyReport(interaction);
+    return;
+  }
+  if (isTourneyTeamId(customId)) {
+    await handleTourneyTeam(interaction);
     return;
   }
   if (customId.startsWith(TOURNEY_PREFIX)) {
@@ -1646,6 +1651,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
   // Hub RPG (/rpg) - création/rejoindre guilde, dépôt, payer, vendre, admin
   if (customId.startsWith('rpg:')) {
     await handleRpgModalSubmit(client, customId, interaction);
+    return;
+  }
+
+  // Tournois : créer une équipe, en rejoindre une avec son code
+  if (isTourneyTeamId(customId)) {
+    await handleTourneyTeam(interaction);
     return;
   }
 

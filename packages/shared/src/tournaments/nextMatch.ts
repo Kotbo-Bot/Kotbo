@@ -58,6 +58,7 @@ export type MemberMatchState =
   | { status: 'ready'; matches: TournamentMatch[]; next: MemberNextMatch | null }
   | { status: 'waiting'; next: MemberNextMatch }
   | { status: 'out'; placement: number }
+  | { status: 'withdrawn' }
   /** Encore en lice, mais la suite n'est pas connue (fin de poule, ronde suivante…). */
   | { status: 'idle' };
 
@@ -76,6 +77,8 @@ function opponentAt(view: TournamentPhaseView, match: TournamentMatch, slot: num
 }
 
 export function memberMatchState(board: TournamentBoard, entrantId: string): MemberMatchState {
+  const standing = board.standings.find((row) => row.entrant.id === entrantId);
+  if (standing?.entrant.withdrawn) return { status: 'withdrawn' };
   const seatOf = (match: TournamentMatch) => match.slots.findIndex((slot) => slot?.id === entrantId);
   const ready = tournamentMatchesToPlay(board).filter((match) => seatOf(match) >= 0);
   if (ready.length) {
@@ -89,6 +92,6 @@ export function memberMatchState(board: TournamentBoard, entrantId: string): Mem
       if (slot >= 0) return { status: 'waiting', next: { match, opponent: opponentAt(view, match, 1 - slot) } };
     }
   }
-  const placement = board.standings.find((row) => row.entrant.id === entrantId)?.placement ?? null;
+  const placement = standing?.placement ?? null;
   return placement === null ? { status: 'idle' } : { status: 'out', placement };
 }

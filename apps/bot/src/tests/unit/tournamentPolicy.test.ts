@@ -17,7 +17,7 @@ describe('détails d un tournoi', () => {
     expect(validateTournamentDetails({ title: '  ' })).toEqual({ error: 'TITLE_REQUIRED' });
     expect(validateTournamentDetails({ title: 'x'.repeat(TOURNAMENT_TITLE_MAX + 1) })).toEqual({ error: 'TITLE_TOO_LONG' });
     expect(validateTournamentDetails({ title: ' Coupe ', description: 7, maxEntrants: -3, requiredRoleIds: ['123456789012345678', 'nope'] })).toEqual({
-      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'], scheduledAt: null, voteMinutes: 0, votesAtOnce: 4 },
+      details: { title: 'Coupe', description: '', maxEntrants: 0, requiredRoleIds: ['123456789012345678'], scheduledAt: null, voteMinutes: 0, votesAtOnce: 4, teamSize: 1 },
     });
   });
 
@@ -116,6 +116,7 @@ describe('copie d un tournoi', () => {
     requiredRoleIds: ['123456789012345678'],
     voteMinutes: 60,
     votesAtOnce: 2,
+    teamSize: 3,
   };
 
   test('les réglages suivent, pas les affiches ni la date', () => {

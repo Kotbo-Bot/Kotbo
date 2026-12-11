@@ -1,6 +1,7 @@
 /**
- * Passage de chaque minute sur les tournois de votes : dépouille les votes échus, puis
- * ouvre les suivants. Il rattrape aussi un envoi raté ou un redémarrage du bot.
+ * Passage de chaque minute sur les tournois : dépouille les votes échus, puis ouvre les
+ * suivants. Il rattrape aussi un envoi raté ou un redémarrage du bot, y compris au milieu
+ * d'un tirage au sort en direct.
  */
 import { randomInt } from 'node:crypto';
 import type { Client } from 'discord.js';
@@ -11,7 +12,7 @@ import { logger } from '../../../utils/logger.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import { loadTournament } from './tournamentLoad.js';
 import { finishVote, syncTournamentVotes } from './tournamentVotes.js';
-import { TOURNAMENTS_MODULE, setTournamentResult } from './tournamentsService.js';
+import { TOURNAMENTS_MODULE, resumeTournamentDraw, setTournamentResult } from './tournamentsService.js';
 
 /** Enregistre le choix des membres. Un match déjà joué ou changé est laissé à `syncTournamentVotes`. */
 async function closeVote(client: Client, vote: TournamentVote): Promise<void> {
@@ -29,6 +30,9 @@ async function closeVote(client: Client, vote: TournamentVote): Promise<void> {
 }
 
 export async function runTournamentVotesCycle(client: Client): Promise<void> {
+  const drawing = await prisma.tournament.findMany({ where: { status: 'RUNNING', drawStartsAt: { not: null } }, select: { id: true, guildId: true } });
+  for (const { id, guildId } of drawing) if (client.guilds.cache.has(guildId)) resumeTournamentDraw(client, id);
+
   const due = await prisma.tournamentVote.findMany({ where: { endsAt: { lte: new Date() }, messageId: { not: null } }, orderBy: { endsAt: 'asc' } });
   for (const vote of due) {
     // Module éteint : les votes attendent son retour, comme le reste du tournoi.

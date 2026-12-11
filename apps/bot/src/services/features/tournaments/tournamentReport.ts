@@ -26,8 +26,8 @@ import {
   encodeTournamentMatchRef,
   encodeTournamentOrder,
   findTournamentMatch,
-  heatPlacesFromOrder,
-  tournamentMatchesToPlay,
+  heatPlacesForMatch,
+  tournamentAgenda,
   type TournamentMatch,
   type TournamentMatchRef,
 } from '@kotbo/shared';
@@ -120,7 +120,7 @@ function placeView(tournamentId: string, match: TournamentMatch, order: number[]
     .setCustomId(id)
     .setPlaceholder(m.tourney_report_place_placeholder({}, { locale }))
     .addOptions(
-      match.slots.flatMap((_, index) => (chosen.has(index) ? [] : [{ label: clip(slotName(match, index)), value: String(index) }])),
+      match.slots.flatMap((slot, index) => (chosen.has(index) || slot?.withdrawn ? [] : [{ label: clip(slotName(match, index)), value: String(index) }])),
     );
   const already = order.map((slot, rank) => `${rank + 1}. ${slotName(match, slot)}`).join('\n');
   const question = m.tourney_report_place({ number: match.number, place: order.length + 1 }, { locale });
@@ -136,6 +136,7 @@ const BET_REFUSALS: Record<TournamentBetRefusal, (locale: BotLocale) => string> 
 };
 
 function refusalText(reason: ResultRefusal, locale: BotLocale): string {
+  if (reason === 'tournament_drawing') return m.tourney_report_drawing({}, { locale });
   if (reason === 'tournament_not_running') return m.tourney_report_not_running({}, { locale });
   return m.tourney_report_gone({}, { locale });
 }
@@ -173,16 +174,20 @@ export async function handleTourneyReport(interaction: ReportInteraction): Promi
     await show(interaction, textView(m.tourney_report_not_running({}, { locale })));
     return;
   }
+  if (loaded.draw) {
+    await show(interaction, textView(m.tourney_report_drawing({}, { locale })));
+    return;
+  }
   const { board } = loaded;
 
   if (action === REPORT_ACTION) {
-    await show(interaction, pickView(tournamentId, tournamentMatchesToPlay(board), locale));
+    await show(interaction, pickView(tournamentId, tournamentAgenda(board), locale));
     return;
   }
   if (action === BETS_ACTION) {
     // Un seul pari par match : ceux qui ont déjà leurs pronostics ne sont pas proposés.
     const taken = await tournamentBetRefs(tournamentId);
-    const open = tournamentMatchesToPlay(board).filter((match) => !taken.has(encodeTournamentMatchRef(match)));
+    const open = tournamentAgenda(board).filter((match) => !taken.has(encodeTournamentMatchRef(match)));
     await show(interaction, pickView(tournamentId, open, locale, BET_PICK_ACTION));
     return;
   }
@@ -225,9 +230,10 @@ export async function handleTourneyReport(interaction: ReportInteraction): Promi
       await show(interaction, textView(m.tourney_report_gone({}, { locale })));
       return;
     }
-    const places = heatPlacesFromOrder(order, match.slots.length);
+    const places = heatPlacesForMatch(match, order);
+    const left = match.slots.filter((slot, index) => !slot?.withdrawn && !order.includes(index)).length;
     if (places) await save(interaction, tournamentId, guildId, match, { places }, locale);
-    else if (order.length < match.slots.length - 1) await show(interaction, placeView(tournamentId, match, order, locale));
+    else if (left > 1) await show(interaction, placeView(tournamentId, match, order, locale));
     else await show(interaction, textView(m.tourney_report_gone({}, { locale })));
   }
 }

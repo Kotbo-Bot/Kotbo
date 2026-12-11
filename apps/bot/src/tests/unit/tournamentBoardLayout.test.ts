@@ -7,6 +7,7 @@ const players = (n: number): TournamentEntrant[] =>
 
 const labels: BoardLabels = {
   tbd: 'À venir',
+  forfeit: 'Forfait',
   qualifier: (seed) => `Q${seed}`,
   stage: (id) => id,
   match: (n) => `Match ${n}`,
@@ -36,6 +37,13 @@ describe('image du tableau', () => {
     expectTidy(laid);
     expect(cards(laid)).toHaveLength(7);
     expect(laid.sections[0].links).toHaveLength(6);
+  });
+
+  test('un forfait s écrit à la place du score', () => {
+    const entrants = players(2).map((player) => (player.seed === 2 ? { ...player, withdrawn: true } : player));
+    const board = buildTournament(readTournamentPhases([{ kind: 'SINGLE' }]), entrants, []);
+    const [card] = layoutTournamentPhase(board.phases[0], labels).sections[0].cards;
+    expect(card.rows.map((row) => row.value)).toEqual(['', 'Forfait']);
   });
 
   test('les exemptions ne laissent ni carte ni trou', () => {

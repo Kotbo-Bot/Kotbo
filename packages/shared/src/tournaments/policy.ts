@@ -4,6 +4,7 @@
  */
 import { drawOrder } from './seeding.js';
 import type { TournamentPhase } from './types.js';
+import { readTournamentTeamSize } from './teams.js';
 import { readTournamentVoteMinutes, readTournamentVotesAtOnce } from './votes.js';
 
 export const TOURNAMENT_TITLE_MAX = 100;
@@ -27,6 +28,8 @@ export type TournamentDetails = {
   voteMinutes: number;
   /** Votes ouverts en même temps. */
   votesAtOnce: number;
+  /** Joueurs par équipe ; 1 = tournoi individuel. */
+  teamSize: number;
 };
 export type TournamentDetailsError = 'TITLE_REQUIRED' | 'TITLE_TOO_LONG' | 'DESCRIPTION_TOO_LONG';
 
@@ -38,6 +41,7 @@ export function validateTournamentDetails(input: {
   scheduledAt?: unknown;
   voteMinutes?: unknown;
   votesAtOnce?: unknown;
+  teamSize?: unknown;
 }): { details: TournamentDetails } | { error: TournamentDetailsError } {
   const title = typeof input.title === 'string' ? input.title.trim() : '';
   if (!title) return { error: 'TITLE_REQUIRED' };
@@ -54,15 +58,16 @@ export function validateTournamentDetails(input: {
       description,
       maxEntrants: Number.isInteger(max) && max > 0 ? Math.min(max, 1024) : 0,
       requiredRoleIds,
-      scheduledAt: readDate(input.scheduledAt),
+      scheduledAt: readTournamentDate(input.scheduledAt),
       voteMinutes: readTournamentVoteMinutes(input.voteMinutes),
       votesAtOnce: readTournamentVotesAtOnce(input.votesAtOnce),
+      teamSize: readTournamentTeamSize(input.teamSize),
     },
   };
 }
 
 /** Une date (ou sa forme ISO) lisible, sinon null. */
-function readDate(value: unknown): Date | null {
+export function readTournamentDate(value: unknown): Date | null {
   if (!(value instanceof Date) && (typeof value !== 'string' || !value)) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -94,16 +99,18 @@ export function tournamentRegistrationBlocker(state: {
 export const tournamentPlacesLeft = (maxEntrants: number, entrantCount: number): number =>
   maxEntrants > 0 ? Math.max(0, maxEntrants - entrantCount) : Infinity;
 
-export type TournamentStartBlocker = 'ALREADY_STARTED' | 'NOT_ENOUGH_ENTRANTS' | 'NO_VOTE_CHANNEL';
+export type TournamentStartBlocker = 'ALREADY_STARTED' | 'NOT_ENOUGH_ENTRANTS' | 'NO_VOTE_CHANNEL' | 'DRAW_WITH_LAYOUT';
 
 /**
  * Un brouillon se lance aussi : le staff peut tout gérer sans message d'inscription. Un
- * tournoi de votes a en plus besoin du salon où poster ses votes.
+ * tournoi de votes a en plus besoin du salon où poster ses votes, et un tirage en direct
+ * n'a pas de sens quand les affiches sont déjà choisies à la main.
  */
-export function tournamentStartBlocker(state: { status: string; entrantCount: number; voteMinutes?: number; channelId?: string | null }): TournamentStartBlocker | null {
+export function tournamentStartBlocker(state: { status: string; entrantCount: number; voteMinutes?: number; channelId?: string | null; liveDraw?: boolean; manualDraw?: boolean }): TournamentStartBlocker | null {
   if (state.status !== 'DRAFT' && state.status !== 'REGISTRATION') return 'ALREADY_STARTED';
   if (state.entrantCount < 2) return 'NOT_ENOUGH_ENTRANTS';
   if (state.voteMinutes && !state.channelId) return 'NO_VOTE_CHANNEL';
+  if (state.liveDraw && state.manualDraw) return 'DRAW_WITH_LAYOUT';
   return null;
 }
 
@@ -153,5 +160,6 @@ export function tournamentCopy(source: CopiedSettings, title: string): CopiedSet
     scheduledAt: null,
     voteMinutes: source.voteMinutes,
     votesAtOnce: source.votesAtOnce,
+    teamSize: source.teamSize,
   };
 }

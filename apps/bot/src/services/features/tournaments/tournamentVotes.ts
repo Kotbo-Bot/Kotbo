@@ -135,7 +135,7 @@ export async function syncTournamentVotes(client: Client, tournamentId: string):
   const { status, voteMinutes, votesAtOnce } = loaded.tournament;
   // Terminé compte aussi : la finale saisie par le staff doit donner son gagnant au vote resté ouvert.
   const plan = voteMinutes > 0 && (status === 'RUNNING' || status === 'FINISHED')
-    ? planTournamentVotes(loaded.board, open, status === 'RUNNING' ? votesAtOnce : 0)
+    ? planTournamentVotes(loaded.board, open, status === 'RUNNING' && !loaded.draw ? votesAtOnce : 0)
     : { stale: open.map((vote) => ({ vote, match: null })), toOpen: [] };
   for (const { vote, match } of plan.stale) await withdrawVote(client, vote, loaded, match);
   for (const match of plan.toOpen) if (!(await openVote(client, loaded, match))) break;

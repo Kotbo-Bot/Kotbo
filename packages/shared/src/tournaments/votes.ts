@@ -46,7 +46,8 @@ export function tournamentVoteResult(
   counts: number[],
   randomIndex: (max: number) => number,
 ): { input: { scores: number[] } | { places: number[] }; drawn: boolean } {
-  const order = drawOrder(counts.map((_, i) => i), randomIndex).sort((a, b) => counts[b] - counts[a]);
+  const out = (i: number) => Number(!!match.slots[i]?.withdrawn);
+  const order = drawOrder(counts.map((_, i) => i), randomIndex).sort((a, b) => out(a) - out(b) || counts[b] - counts[a]);
   const drawn = new Set(counts).size < counts.length;
   if (match.kind === 'heat') return { input: { places: heatPlacesFromOrder(order.slice(0, -1), counts.length)! }, drawn };
   const need = winsNeeded(match.bestOf);

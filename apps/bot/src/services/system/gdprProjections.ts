@@ -91,7 +91,7 @@ export const projectMcpApiKey: GdprProjection = (record) => {
  */
 export const ACTOR_FIELDS: readonly string[] = [
   'acceptedByUsUserId', 'actorId', 'actorUserId', 'addedBy', 'addedById', 'addedByUserId', 'appealLockedByUserId',
-  'approvedById', 'approvedByUserId', 'archivedById', 'archivedByUserId', 'authorUserId', 'authorizedBy', 'bannedBy', 'blockedById', 'cancelledBy',
+  'approvedById', 'approvedByUserId', 'archivedById', 'archivedByUserId', 'authorUserId', 'authorizedBy', 'bannedBy', 'blockedById', 'cancelledBy', 'changedBy',
   'claimedById', 'closedById', 'completedByUserId', 'createdBy', 'createdById', 'createdByUserId',
   'decidedBy', 'decidedByUserId', 'decisionByUserId', 'deletedBy', 'deletedById', 'deletedByUserId', 'deletionLockedById',
   'dismissedByUserId', 'dissolutionById', 'doneById', 'endedById', 'endedByUserId', 'evaluatorId', 'executedById', 'executorId', 'extendedById', 'foundById', 'grantedBy',
@@ -100,7 +100,7 @@ export const ACTOR_FIELDS: readonly string[] = [
   'processedByUserId', 'proposedByUserId', 'purgeRequestedById', 'recordedByUserId', 'reportedBy', 'reportedByUserId', 'requestedByUserId',
   'resolvedBy', 'resolvedById', 'respondedById', 'revealedBy', 'reviewedById', 'revokedBy', 'secondApprovedByUserId',
   'sentBy', 'sentByUserId', 'serverTemplateAppliedBy', 'shieldChangedBy', 'superiorUserId',
-  'suspendedById', 'trainingConsentById', 'unbannedBy', 'updatedBy', 'uploadedBy', 'uploadedById',
+  'suspendedById', 'trainingConsentById', 'unbannedBy', 'undoneBy', 'updatedBy', 'uploadedBy', 'uploadedById',
   'uploadedByUserId', 'validatedById',
 ];
 
