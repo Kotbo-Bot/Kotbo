@@ -106,6 +106,7 @@ interface TournamentBody {
   phases?: unknown;
   maxEntrants?: unknown;
   requiredRoleIds?: unknown;
+  resultRoleIds?: unknown;
   /** Début prévu (ISO) ; null l'efface. */
   scheduledAt?: unknown;
   /** Durée du vote de chaque match ; 0 = saisie par le staff. */
@@ -288,6 +289,7 @@ export function createTournamentsRouter(client: Client) {
       description: body.description ?? current.description,
       maxEntrants: body.maxEntrants ?? current.maxEntrants,
       requiredRoleIds: body.requiredRoleIds ?? current.requiredRoleIds,
+      resultRoleIds: body.resultRoleIds ?? current.resultRoleIds,
       scheduledAt: body.scheduledAt !== undefined ? body.scheduledAt : current.scheduledAt,
       // Figés au lancement : des votes sont ouverts avec ces réglages.
       voteMinutes: started ? current.voteMinutes : body.voteMinutes ?? current.voteMinutes,

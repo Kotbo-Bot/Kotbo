@@ -26,6 +26,7 @@ function row(overrides: Record<string, unknown> = {}) {
     channelId: '222222222222222222',
     messageId: '333333333333333333',
     requiredRoleIds: ['444444444444444444'],
+    resultRoleIds: ['999999999999999999'],
     createdBy: '555555555555555555',
     phases,
     teamSize: 1,

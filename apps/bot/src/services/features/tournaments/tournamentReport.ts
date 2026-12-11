@@ -1,6 +1,7 @@
 /**
- * Actions du staff depuis Discord, réservées à qui peut gérer le serveur : saisie d'un
- * résultat, et ouverture des pronostics d'un match (module Paris).
+ * Actions du staff depuis Discord : saisie d'un résultat, pour qui peut gérer le serveur ou
+ * a l'un des rôles choisis pour le tournoi, et ouverture des pronostics d'un match (module
+ * Paris), pour qui peut gérer le serveur.
  *
  * Le bouton « Saisir un résultat » du message ouvre, pour le seul staff qui clique, la
  * liste des matchs à jouer. Un duel se règle d'un bouton par score possible ; une manche
@@ -20,6 +21,7 @@ import {
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import {
+  canReportTournament,
   decodeTournamentMatchRef,
   decodeTournamentOrder,
   duelScoreChoices,
@@ -32,6 +34,7 @@ import {
   type TournamentMatchRef,
 } from '@kotbo/shared';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
+import { memberRoleIds } from '../../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { BETS_ACTION, REPORT_ACTION, TOURNEY_PREFIX } from './tournamentMessage.js';
@@ -45,6 +48,7 @@ const BET_PICK_ACTION = 'betpick';
 const REPORT_ACTIONS = new Set([REPORT_ACTION, PICK_ACTION, SCORE_ACTION, PLACE_ACTION, BETS_ACTION, BET_PICK_ACTION]);
 /** Boutons qui ouvrent une réponse privée ; les autres remplacent celle déjà ouverte. */
 const FIRST_ACTIONS = new Set([REPORT_ACTION, BETS_ACTION]);
+const BET_ACTIONS = new Set([BETS_ACTION, BET_PICK_ACTION]);
 
 /** Limites de Discord : 25 options par menu, 100 caractères par identifiant, 80 par libellé. */
 const MAX_OPTIONS = 25;
@@ -141,6 +145,16 @@ function refusalText(reason: ResultRefusal, locale: BotLocale): string {
   return m.tourney_report_gone({}, { locale });
 }
 
+/** Pourquoi ce membre ne peut pas faire cette action, ou null s'il le peut. */
+function forbiddenText(interaction: ReportInteraction, action: string, resultRoleIds: string[], locale: BotLocale): string | null {
+  const managesGuild = interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ?? false;
+  if (BET_ACTIONS.has(action)) return managesGuild ? null : m.tourney_bets_forbidden({}, { locale });
+  if (canReportTournament({ managesGuild, roleIds: memberRoleIds(interaction) }, resultRoleIds)) return null;
+  return resultRoleIds.length
+    ? m.tourney_report_forbidden_roles({ roles: resultRoleIds.map((id) => `<@&${id}>`).join(' ') }, { locale })
+    : m.tourney_report_forbidden({}, { locale });
+}
+
 /** Enregistre le résultat et remplace la réponse privée par le bilan, ou par le refus. */
 async function save(
   interaction: ReportInteraction,
@@ -165,11 +179,12 @@ export async function handleTourneyReport(interaction: ReportInteraction): Promi
     await show(interaction, textView(m.tourney_module_off({}, { locale })));
     return;
   }
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-    await show(interaction, textView(m.tourney_report_forbidden({}, { locale })));
+  const loaded = tournamentId ? await loadTournament(tournamentId, guildId) : null;
+  const forbidden = forbiddenText(interaction, action, loaded?.tournament.resultRoleIds ?? [], locale);
+  if (forbidden) {
+    await show(interaction, textView(forbidden));
     return;
   }
-  const loaded = tournamentId ? await loadTournament(tournamentId, guildId) : null;
   if (!loaded || loaded.tournament.status !== 'RUNNING') {
     await show(interaction, textView(m.tourney_report_not_running({}, { locale })));
     return;

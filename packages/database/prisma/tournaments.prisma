@@ -32,6 +32,9 @@ model Tournament {
   maxEntrants     Int      @default(0)
   /// Rôles dont l'un est demandé pour s'inscrire ; vide = ouvert à tous.
   requiredRoleIds String[] @default([])
+  /// Rôles dont l'un suffit pour saisir les résultats depuis Discord, en plus de qui gère le
+  /// serveur ; vide = personne d'autre. Se change aussi pendant le tournoi.
+  resultRoleIds   String[] @default([])
 
   /// Tournoi de votes : durée du vote de chaque match, en minutes ; 0 = le staff saisit les
   /// résultats. Figé au lancement, comme le format.

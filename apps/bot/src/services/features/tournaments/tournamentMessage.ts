@@ -215,7 +215,7 @@ export function buildTournamentMessage(
     if (entrants.some((entrant) => entrant.userId || entrant.members?.length)) {
       row.addComponents(button(MY_MATCH_ACTION, m.tourney_button_mymatch({}, { locale }), ButtonStyle.Primary));
     }
-    // Visible de tous, mais seul le staff passe : le clic vérifie le droit de gérer le serveur.
+    // Visibles de tous : c'est le clic qui vérifie les droits.
     row.addComponents(button(REPORT_ACTION, m.tourney_button_report({}, { locale }), ButtonStyle.Secondary));
     if (betsAvailable) {
       row.addComponents(button(BETS_ACTION, m.tourney_button_bets({}, { locale }), ButtonStyle.Secondary));

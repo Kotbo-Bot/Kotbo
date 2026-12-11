@@ -5797,6 +5797,8 @@
   "tourney_phase_heats": "Salons éliminatoires (salons de {size}, {keep} passent)",
   "tourney_button_report": "Saisir un résultat",
   "tourney_report_forbidden": "Seul le staff qui peut gérer le serveur saisit les résultats.",
+  "tourney_report_forbidden_roles": "Seuls le staff qui peut gérer le serveur et les rôles {roles} saisissent les résultats.",
+  "tourney_bets_forbidden": "Seul le staff qui peut gérer le serveur ouvre les pronostics.",
   "tourney_report_not_running": "Ce tournoi n'est pas en cours.",
   "tourney_report_none": "Aucun match à jouer pour l'instant.",
   "tourney_report_pick": "Quel match veux-tu saisir ?",
