@@ -22275,6 +22275,8 @@
   "lot_public_empty_desc": "Les loteries ouvertes et leurs résultats apparaîtront ici.",
   "lot_public_section_open": "En cours ({count})",
   "lot_public_section_drawn": "Résultats ({count})",
+  "lot_btn_duplicate": "Dupliquer",
+  "lot_copy_title": "{title} (copie)",
   "lot_btn_view_discord": "Voir sur Discord",
   "lot_history_collapse": "Replier",
   "lot_status_panel_requests_jump": "Voir les {count} demande(s) en attente",

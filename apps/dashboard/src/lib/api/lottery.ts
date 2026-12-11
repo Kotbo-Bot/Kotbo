@@ -1,5 +1,5 @@
 /** Loteries organisées par le staff. */
-import type { LotteryAppearance, LotteryOffer, LotteryOverview, LotteryPrize, LotterySalesStats, LotteryStatus, PublicLottery } from '@kotbo/shared';
+import type { LotteryAppearance, LotteryOffer, LotteryOverview, LotteryPrize, LotterySalesStats, LotterySettings, LotteryStatus, PublicLottery } from '@kotbo/shared';
 import type { BotRoleAccess } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
@@ -93,26 +93,11 @@ export interface LotteriesData {
   canCreateEvents?: boolean | null;
 }
 
-export interface LotteryPayload {
-  title: string;
-  description: string;
-  channelId: string | null;
-  endsAt: string;
-  maxTicketsPerMember: number;
-  maxTickets: number | null;
-  requestChannelId: string | null;
-  wheelAnimation: boolean;
-  requiredRoleIds: string[];
-  offers: LotteryOffer[];
-  prizes: LotteryPrize[];
-  appearance: LotteryAppearance;
-}
-
 export async function fetchLotteries(guildId = authStore.selectedGuildId): Promise<LotteriesData | null> {
   return dashboardRequest<LotteriesData>('/lotteries', { method: 'GET', guildId, errorContext: 'API Error (Lotteries):', silent: true });
 }
 
-export async function createLottery(payload: LotteryPayload, guildId = authStore.selectedGuildId): Promise<boolean> {
+export async function createLottery(payload: LotterySettings, guildId = authStore.selectedGuildId): Promise<boolean> {
   return dashboardMutation('/lotteries', { method: 'POST', successMessage: m.api_ok_create_lottery(), payload, guildId, errorContext: 'API Error (Create Lottery):' });
 }
 
@@ -120,7 +105,7 @@ export async function createLottery(payload: LotteryPayload, guildId = authStore
  * Une loterie ouverte ne garde que le titre, la description, l'échéance, le salon des
  * demandes, la roue et l'apparence envoyés ; ses offres ne changent que d'apparence.
  */
-export async function updateLottery(lotteryId: string, payload: Partial<LotteryPayload>, guildId = authStore.selectedGuildId): Promise<boolean> {
+export async function updateLottery(lotteryId: string, payload: Partial<LotterySettings>, guildId = authStore.selectedGuildId): Promise<boolean> {
   return dashboardMutation(`/lotteries/${lotteryId}`, { method: 'PUT', successMessage: m.api_ok_update_lottery(), payload, guildId, errorContext: 'API Error (Update Lottery):' });
 }
 

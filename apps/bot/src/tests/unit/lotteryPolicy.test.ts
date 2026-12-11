@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { getModuleDefinition } from '@kotbo/contracts';
 import {
+  LOTTERY_DEFAULT_DURATION_MINUTES,
   LOTTERY_DURATION_MINUTES,
   LOTTERY_MAX_TICKETS_PER_MEMBER,
   LOTTERY_MAX_TICKETS_TOTAL,
@@ -14,6 +15,7 @@ import {
   LOTTERY_TITLE_MAX,
   drawLotteryReplacement,
   drawLotteryWinners,
+  lotteryCopy,
   lotteryMemberLimitReached,
   lotteryMessageUrl,
   lotteryRerollExcluded,
@@ -459,5 +461,51 @@ describe('lotteryMessageUrl', () => {
   test('pas de lien sans annonce', () => {
     expect(lotteryMessageUrl('1', { channelId: '2', messageId: null })).toBeNull();
     expect(lotteryMessageUrl('1', { channelId: null, messageId: '3' })).toBeNull();
+  });
+});
+
+describe('lotteryCopy', () => {
+  const settings = {
+    description: 'Règles',
+    channelId: '123456789012345678',
+    requestChannelId: '223456789012345678',
+    wheelAnimation: false,
+    maxTicketsPerMember: 5,
+    maxTickets: 200,
+    requiredRoleIds: ['323456789012345678'],
+    offers: [{ kind: 'COINS' as const, coins: 100, tickets: 1, button: { label: 'Jouer' } }],
+    prizes: [{ kind: 'CUSTOM' as const, label: 'Un jeu' }],
+    appearance: { embedColor: '#FF0000' },
+  };
+  const DAY_MINUTES = 24 * 60;
+  const source = {
+    ...settings,
+    title: 'Noël',
+    createdAt: inMinutes(-10 * DAY_MINUTES),
+    openedAt: inMinutes(-4 * DAY_MINUTES),
+    endsAt: inMinutes(-1 * DAY_MINUTES),
+  };
+
+  test('les reglages suivent, pas l etat de l ancienne loterie', () => {
+    const drawn = { ...source, id: 'l1', status: 'DRAWN', ticketCount: 42, winners: [{ rank: 1 }] };
+    expect(lotteryCopy(drawn, 'Noël (copie)', now)).toEqual({ ...settings, title: 'Noël (copie)', endsAt: inMinutes(3 * DAY_MINUTES) });
+  });
+
+  test('un brouillon jamais ouvert compte sa duree depuis sa creation', () => {
+    expect(lotteryCopy({ ...source, openedAt: null }, 'x', now).endsAt).toBe(inMinutes(9 * DAY_MINUTES));
+  });
+
+  test('une duree que l API refuserait laisse place a la duree par defaut', () => {
+    const byDefault = inMinutes(LOTTERY_DEFAULT_DURATION_MINUTES);
+    expect(lotteryCopy({ ...source, endsAt: source.openedAt }, 'x', now).endsAt).toBe(byDefault);
+    expect(lotteryCopy({ ...source, openedAt: inMinutes(-100 * DAY_MINUTES) }, 'x', now).endsAt).toBe(byDefault);
+  });
+
+  test('un titre trop long est raccourci', () => {
+    expect(lotteryCopy(source, 'x'.repeat(LOTTERY_TITLE_MAX + 20), now).title).toHaveLength(LOTTERY_TITLE_MAX);
+  });
+
+  test('une loterie sans apparence garde celle par defaut', () => {
+    expect(lotteryCopy({ ...source, appearance: undefined }, 'x', now).appearance).toEqual({});
   });
 });

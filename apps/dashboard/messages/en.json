@@ -22271,6 +22271,8 @@
   "lot_public_empty_desc": "Running lotteries and their results will show up here.",
   "lot_public_section_open": "Running ({count})",
   "lot_public_section_drawn": "Results ({count})",
+  "lot_btn_duplicate": "Duplicate",
+  "lot_copy_title": "{title} (copy)",
   "lot_btn_view_discord": "View on Discord",
   "lot_history_collapse": "Collapse",
   "lot_status_panel_requests_jump": "Show the {count} pending request(s)",
