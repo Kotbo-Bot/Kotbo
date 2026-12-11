@@ -414,6 +414,12 @@
   max-width: 72rem;
 }
 
+/* Croix ronde dans le Modal de @kotbo/ui. Le `button` du sélecteur passe devant le
+   style scopé du composant (deux classes), quel que soit l'ordre de chargement. */
+.kotbo-modal__header button.kotbo-modal__close {
+  border-radius: 9999px;
+}
+
 .tafac-panel {
   background: var(--surface-container-lowest);
   border: 1px solid;
