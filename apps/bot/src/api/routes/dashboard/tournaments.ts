@@ -12,6 +12,8 @@ import type { Prisma } from '@prisma/client';
 import {
   readTournamentPhases,
   sameTournamentRules,
+  tournamentProgress,
+  tournamentSeeds,
   tournamentVoteLobbyTooBig,
   validateTournamentDetails,
   TOURNAMENT_VOTE_CHOICES_MAX,
@@ -25,7 +27,9 @@ import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../sh
 import { isGuildChannel } from '../../../utils/panelMessage.js';
 import {
   TOURNAMENT_UPDATED,
+  addTeamPlayer,
   addTournamentEntrant,
+  addTournamentEntrants,
   cancelTournament,
   deleteTournament,
   fillFromWaitlist,
@@ -33,16 +37,24 @@ import {
   publishTournament,
   queueTournamentEventSync,
   refreshTournamentMessage,
+  removeTeamPlayer,
   removeTournamentEntrant,
   reopenTournament,
   reorderTournamentEntrants,
+  setEntrantWithdrawn,
+  setMatchSchedule,
   setTournamentResult,
   startTournament,
+  undoTournamentResult,
   updateTournamentEntrant,
   withEntrantAvatars,
   type EntrantRefusal,
+  type EntrantResult,
   type ResultRefusal,
+  type TournamentSeeding,
 } from '../../../services/features/tournaments/tournamentsService.js';
+import { teamSizeLocked } from '../../../services/features/tournaments/tournamentRegistration.js';
+import { tournamentHistory } from '../../../services/features/tournaments/tournamentHistory.js';
 import { interestedCounts } from '../../../services/features/discordEvents.js';
 import { canCreateEvents } from '../../../services/features/mirrorEvent.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
@@ -62,12 +74,16 @@ const ENTRANT_REFUSALS: Record<EntrantRefusal, [number, string]> = {
   bad_name: [400, 'Donne un nom au participant.'],
   already: [409, 'Ce membre a déjà une place dans le tournoi.'],
   not_member: [400, 'Ce membre n\'est pas sur le serveur.'],
+  team_only: [400, 'Ce tournoi se joue par équipes : ajoute le membre dans une équipe.'],
+  team_full: [409, 'Cette équipe est complète.'],
+  not_started: [409, 'Un forfait se déclare une fois le tournoi lancé.'],
 };
 
 const RESULT_REFUSALS: Record<ResultRefusal, [number, string]> = {
   tournament_not_running: [409, 'Le tournoi n\'est pas en cours.'],
   tournament_match_not_found: [404, 'Match introuvable.'],
   tournament_match_not_playable: [409, 'Ce match ne peut pas encore être joué.'],
+  tournament_drawing: [409, 'Le tirage au sort est en cours : les matchs commencent ensuite.'],
   tournament_invalid_score: [400, 'Score invalide : le vainqueur doit atteindre le nombre de manches du BO.'],
   tournament_invalid_places: [400, 'Donne une place différente à chaque participant.'],
 };
@@ -76,7 +92,12 @@ const START_REFUSALS: Record<TournamentStartBlocker, [number, string, string]> =
   ALREADY_STARTED: [409, 'tournament_already_started', 'Ce tournoi est déjà lancé.'],
   NOT_ENOUGH_ENTRANTS: [400, 'tournament_not_enough_entrants', 'Il faut au moins 2 participants.'],
   NO_VOTE_CHANNEL: [400, 'tournament_no_vote_channel', 'Choisis un salon : c\'est là que le bot poste les votes.'],
+  DRAW_WITH_LAYOUT: [400, 'tournament_draw_with_layout', 'Les affiches sont déjà choisies à la main : retire-les pour faire un tirage au sort en direct.'],
 };
+
+const SEEDING_AUDIT: Record<TournamentSeeding, string> = { order: '', random: ', têtes de série tirées au sort', live: ', tirage au sort en direct' };
+
+const isSeeding = (value: unknown): value is TournamentSeeding => typeof value === 'string' && Object.hasOwn(SEEDING_AUDIT, value);
 
 interface TournamentBody {
   title?: unknown;
@@ -90,6 +111,8 @@ interface TournamentBody {
   /** Durée du vote de chaque match ; 0 = saisie par le staff. */
   voteMinutes?: unknown;
   votesAtOnce?: unknown;
+  /** Joueurs par équipe ; 1 = tournoi individuel. */
+  teamSize?: unknown;
 }
 
 function refuse(c: Context, status: number, code: string, message: string): Response {
@@ -166,15 +189,29 @@ export function createTournamentsRouter(client: Client) {
         take: LIST_LIMIT,
         include: { _count: { select: { entrants: true } } },
       });
+      // Un tournoi fini sans champion annoncé (égalité, tournoi ancien) se relit aussi.
+      const boards = new Map(await Promise.all(tournaments
+        .filter(({ status, announcedChampionId }) => status === 'RUNNING' || (status === 'FINISHED' && !announcedChampionId))
+        .map(async ({ id }) => [id, (await loadTournament(id, guildId))?.board] as const)));
+      const champions = await prisma.tournamentEntrant.findMany({
+        where: { id: { in: tournaments.flatMap(({ status, announcedChampionId }) => (status === 'FINISHED' && announcedChampionId ? [announcedChampionId] : [])) } },
+        select: { tournamentId: true, name: true },
+      });
+      const championNames = new Map(champions.map(({ tournamentId, name }) => [tournamentId, name]));
       const interested = await interestedCounts(guildId, tournaments.map((tournament) => tournament.discordEventId));
       return send(c, {
         canCreateEvents: await canCreateEvents(client.guilds.cache.get(guildId)),
-        tournaments: tournaments.map(({ _count, phases, ...tournament }) => ({
-          ...tournament,
-          phases: readTournamentPhases(phases),
-          entrantCount: _count.entrants,
-          interested: interested.get(tournament.discordEventId ?? '') ?? null,
-        })),
+        tournaments: tournaments.map(({ _count, phases, ...tournament }) => {
+          const board = boards.get(tournament.id);
+          return {
+            ...tournament,
+            phases: readTournamentPhases(phases),
+            entrantCount: _count.entrants,
+            progress: tournament.status === 'RUNNING' && board ? tournamentProgress(board) : null,
+            champion: tournament.status === 'FINISHED' ? championNames.get(tournament.id) ?? board?.champion?.name ?? null : null,
+            interested: interested.get(tournament.discordEventId ?? '') ?? null,
+          };
+        }),
       });
     } catch (err) {
       logger.error('TournamentAPI', 'Error listing tournaments:', err);
@@ -188,18 +225,25 @@ export function createTournamentsRouter(client: Client) {
       const loaded = await loadTournament(c.req.param('tournamentId'), guildId);
       if (!loaded) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
       const entrants = await withEntrantAvatars(client, guildId, loaded.entrants);
+      const seeds = tournamentSeeds(loaded.board);
       return send(c, {
         tournament: { ...loaded.tournament, phases: readTournamentPhases(loaded.tournament.phases) },
-        entrants: entrants.map((entrant, i) => ({
+        entrants: entrants.map((entrant) => ({
           id: entrant.id,
           userId: entrant.userId,
           name: entrant.name,
-          seed: i + 1,
+          // 0 pour un nom pas encore tiré au sort.
+          seed: seeds.get(entrant.id) ?? 0,
           avatarUrl: entrant.avatarUrl,
+          withdrawn: entrant.withdrawnAt !== null,
+          members: entrant.members,
+          // Qui a le code entre dans l'équipe : seul le staff qui gère le voit.
+          teamCode: c.var.effectiveAccess.canManageSettings ? entrant.teamCode : null,
         })),
         // Le rang suffit : l'ordre de la liste est celui des places à venir.
         waiters: loaded.waiters.map(({ userId, name }) => ({ userId, name })),
         board: loaded.board,
+        draw: loaded.draw,
       });
     } catch (err) {
       logger.error('TournamentAPI', 'Error fetching tournament:', err);
@@ -248,8 +292,13 @@ export function createTournamentsRouter(client: Client) {
       // Figés au lancement : des votes sont ouverts avec ces réglages.
       voteMinutes: started ? current.voteMinutes : body.voteMinutes ?? current.voteMinutes,
       votesAtOnce: started ? current.votesAtOnce : body.votesAtOnce ?? current.votesAtOnce,
+      teamSize: started ? current.teamSize : body.teamSize ?? current.teamSize,
     });
     if ('error' in details) return refuse(c, 400, 'tournament_bad_details', DETAILS_REFUSALS[details.error]);
+
+    if (await teamSizeLocked(current.id, current.teamSize, details.details.teamSize)) {
+      return refuse(c, 409, 'tournament_team_size_locked', 'La taille des équipes ne peut pas changer ainsi avec les inscrits actuels.');
+    }
 
     let phases: Prisma.InputJsonValue | undefined;
     if (body.phases !== undefined) {
@@ -310,13 +359,14 @@ export function createTournamentsRouter(client: Client) {
   router.post(`${one}/start`, ...gate, write('Error starting tournament', async (c, guildId) => {
     const current = await findTournament(guildId, c.req.param('tournamentId'));
     if (!current) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
-    const body = (await readBody<{ random?: unknown }>(c)) ?? {};
-    const result = await startTournament(client, current.id, guildId, body.random === true);
+    const body = (await readBody<{ seeding?: unknown }>(c)) ?? {};
+    const seeding = isSeeding(body.seeding) ? body.seeding : 'order';
+    const result = await startTournament(client, current.id, guildId, seeding);
     if (!result.ok) {
       const [status, code, message] = START_REFUSALS[result.reason];
       return refuse(c, status, code, message);
     }
-    await audit(c, guildId, 'Lancement d\'un tournoi', `« ${current.title} »${body.random === true ? ', têtes de série tirées au sort' : ''}`);
+    await audit(c, guildId, 'Lancement d\'un tournoi', `« ${current.title} »${SEEDING_AUDIT[seeding]}`);
     return send(c, { ok: true });
   }));
 
@@ -338,7 +388,7 @@ export function createTournamentsRouter(client: Client) {
 
   // ── Participants ───────────────────────────────────────────────────────
 
-  const entrantResponse = (c: Context, result: { ok: true } | { ok: false; reason: EntrantRefusal }) => {
+  const entrantResponse = (c: Context, result: EntrantResult) => {
     if (result.ok) return send(c, { ok: true });
     const [status, message] = ENTRANT_REFUSALS[result.reason];
     return refuse(c, status, `tournament_entrant_${result.reason}`, message);
@@ -349,6 +399,37 @@ export function createTournamentsRouter(client: Client) {
     const userId = readUserId(body.userId);
     const result = await addTournamentEntrant(client, c.req.param('tournamentId'), guildId, { userId: userId ?? null, name: body.name });
     if (result.ok) await audit(c, guildId, 'Ajout d\'un participant', userId ?? String(body.name ?? ''));
+    return entrantResponse(c, result);
+  }));
+
+  router.post(`${one}/entrants/bulk`, ...gate, write('Error adding entrants', async (c, guildId) => {
+    const body = (await readBody<{ names?: unknown }>(c)) ?? {};
+    const names = Array.isArray(body.names) ? body.names.filter((name): name is string => typeof name === 'string') : [];
+    const result = await addTournamentEntrants(client, c.req.param('tournamentId'), guildId, names);
+    if (!result.ok) return entrantResponse(c, result);
+    await audit(c, guildId, 'Ajout de participants', `${result.added} noms`);
+    return send(c, { added: result.added });
+  }));
+
+  router.put(`${one}/entrants/:entrantId/withdrawn`, ...gate, write('Error withdrawing entrant', async (c, guildId) => {
+    const withdrawn = (await readBody<{ withdrawn?: unknown }>(c))?.withdrawn === true;
+    const result = await setEntrantWithdrawn(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'), withdrawn);
+    if (result.ok) await audit(c, guildId, withdrawn ? 'Forfait d\'un participant' : 'Forfait annulé', c.req.param('entrantId'));
+    return entrantResponse(c, result);
+  }));
+
+  router.post(`${one}/entrants/:entrantId/members`, ...gate, write('Error adding team player', async (c, guildId) => {
+    const userId = readUserId((await readBody<{ userId?: unknown }>(c))?.userId);
+    if (!userId) return entrantResponse(c, { ok: false, reason: 'not_member' });
+    const result = await addTeamPlayer(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'), userId);
+    if (result.ok) await audit(c, guildId, 'Ajout d\'un joueur dans une équipe', userId);
+    return entrantResponse(c, result);
+  }));
+
+  router.delete(`${one}/entrants/:entrantId/members/:userId`, ...gate, write('Error removing team player', async (c, guildId) => {
+    const userId = c.req.param('userId');
+    const result = await removeTeamPlayer(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'), userId);
+    if (result.ok) await audit(c, guildId, 'Retrait d\'un joueur d\'une équipe', userId);
     return entrantResponse(c, result);
   }));
 
@@ -406,6 +487,33 @@ export function createTournamentsRouter(client: Client) {
   }));
 
   router.delete(matchPath, ...gate, write('Error clearing result', async (c, guildId) => resultResponse(c, guildId, null)));
+
+  router.put(`${one}/schedule/:phase/:stage/:round/:position`, ...gate, write('Error scheduling match', async (c, guildId) => {
+    const ref = readRef(c);
+    const body = (await readBody<{ startsAt?: unknown; place?: unknown }>(c)) ?? {};
+    const outcome = validRef(ref) ? await setMatchSchedule(client, c.req.param('tournamentId'), guildId, ref, body) : 'not_found';
+    if (outcome === 'done') return send(c, { ok: true });
+    const reason = outcome === 'not_running' ? 'tournament_not_running' : 'tournament_match_not_found';
+    return refuse(c, RESULT_REFUSALS[reason][0], reason, RESULT_REFUSALS[reason][1]);
+  }));
+
+  router.get(`${one}/history`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      return send(c, { changes: await tournamentHistory(client, c.req.param('tournamentId'), guildId) });
+    } catch (err) {
+      logger.error('TournamentAPI', 'Error fetching history:', err);
+      return fail(c, err, 'Erreur lors de la récupération de l\'historique.', 'TournamentAPI');
+    }
+  });
+
+  router.post(`${one}/history/:changeId/undo`, ...gate, write('Error undoing result', async (c, guildId) => {
+    const outcome = await undoTournamentResult(client, c.req.param('tournamentId'), guildId, c.req.param('changeId'), c.var.dashboardUser.userId);
+    if (outcome === 'not_running') return refuse(c, 409, 'tournament_not_running', 'Le tournoi n\'est pas en cours.');
+    if (outcome === 'stale') return refuse(c, 409, 'tournament_undo_stale', 'Un autre résultat a été saisi entre-temps : recharge la page.');
+    await audit(c, guildId, 'Annulation d\'une saisie', c.req.param('changeId'));
+    return send(c, { ok: true });
+  }));
 
   return router;
 }

@@ -1,6 +1,6 @@
 /** Libellés communs du module Tournois : formats, phases, tableaux et tours. */
-import type { TournamentPhase, TournamentPhaseKind, TournamentPresetId, TournamentStage, TournamentStatus } from '@kotbo/shared';
-import { m } from '../../i18n';
+import type { TournamentGroupId, TournamentMatch, TournamentMatchSchedule, TournamentOpponent, TournamentPhase, TournamentPhaseKind, TournamentPresetId, TournamentStage, TournamentStatus } from '@kotbo/shared';
+import { dateLocale, m } from '../../i18n';
 
 export const PHASE_KINDS: Array<{ id: TournamentPhaseKind; label: () => string; hint: () => string; icon: string }> = [
   { id: 'SINGLE', label: () => m.trn_kind_single(), hint: () => m.trn_kind_single_hint(), icon: 'GitBranch' },
@@ -39,6 +39,32 @@ export const STATUS: Record<TournamentStatus, { label: () => string; cls: string
   FINISHED: { label: () => m.trn_status_finished(), cls: 'bg-warning/10 text-on-warning-container border-warning/30' },
   CANCELLED: { label: () => m.trn_status_cancelled(), cls: 'bg-error/10 text-error border-error/20' },
 };
+
+export const GROUPS: Record<TournamentGroupId, () => string> = {
+  running: () => m.trn_group_running(),
+  upcoming: () => m.trn_group_upcoming(),
+  over: () => m.trn_group_over(),
+};
+
+export const shortDateTime = (iso: string): string =>
+  new Date(iso).toLocaleString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Heure et lieu d'un match sur une ligne ; vide sans l'un ni l'autre. */
+export const scheduleText = (schedule: TournamentMatchSchedule | undefined): string =>
+  schedule ? [schedule.startsAt ? shortDateTime(schedule.startsAt) : '', schedule.place].filter(Boolean).join(' · ') : '';
+
+/** Ce qui s'écrit à côté d'un joueur de duel : ses manches, ou son forfait. */
+export const duelMark = (match: TournamentMatch, slot: number): string =>
+  match.scores ? String(match.scores[slot]) : match.forfeit && match.winner !== slot ? m.trn_forfeit() : '';
+
+export function opponentName(opponent: TournamentOpponent): string {
+  switch (opponent.kind) {
+    case 'known': return opponent.entrant.name;
+    case 'winner': return m.trn_opponent_winner({ number: opponent.matchNumber });
+    case 'loser': return m.trn_opponent_loser({ number: opponent.matchNumber });
+    case 'unknown': return m.trn_opponent_unknown();
+  }
+}
 
 const groupLetter = (stageId: string) => String.fromCharCode(65 + Number(stageId.slice(1)));
 

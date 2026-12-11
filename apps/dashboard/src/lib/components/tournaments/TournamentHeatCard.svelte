@@ -1,10 +1,13 @@
 <!--
-  Une manche d'un salon aux points : ses joueurs, rangés par place une fois jouée.
+  Une manche d'un salon aux points : ses joueurs, rangés par place une fois jouée, puis
+  l'heure et le lieu s'ils sont fixés.
 -->
 <script lang="ts">
   import type { TournamentMatch } from '@kotbo/shared';
   import { m } from '../../i18n';
+  import Papicon from '../Papicon.svelte';
   import TournamentEntrantLabel from './TournamentEntrantLabel.svelte';
+  import { scheduleText } from './tournamentLabels';
 
   let {
     match,
@@ -21,7 +24,8 @@
     onOpen?: (match: TournamentMatch) => void;
   } = $props();
 
-  const playable = $derived(!!onOpen && (match.status === 'ready' || match.status === 'done'));
+  const playable = $derived(!!onOpen && match.status !== 'bye');
+  const schedule = $derived(scheduleText(match.schedule));
   /** Joueurs dans l'ordre d'arrivée quand la manche est jouée, sinon dans l'ordre du salon. */
   const rows = $derived(
     match.slots
@@ -54,4 +58,9 @@
       <span class="min-w-0 flex-1"><TournamentEntrantLabel entrant={row.slot} avatarUrl={row.slot ? avatarOf(row.slot.id) : null} empty={m.trn_tbd()} /></span>
     </span>
   {/each}
+  {#if schedule}
+    <span class="flex items-center gap-1 border-t border-outline-variant px-2 py-1 text-2xs text-on-surface-variant" title={schedule}>
+      <Papicon icon="Clock" size={10} /><span class="truncate">{schedule}</span>
+    </span>
+  {/if}
 </svelte:element>

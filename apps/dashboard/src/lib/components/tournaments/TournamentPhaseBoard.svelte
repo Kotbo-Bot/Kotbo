@@ -16,16 +16,20 @@
     view,
     avatarOf,
     onOpen,
+    followed = null,
   }: {
     view: TournamentPhaseView;
     avatarOf: (id: string) => string | null;
     onOpen?: (match: TournamentMatch) => void;
+    /** Participant suivi : ses matchs restent allumés tant qu'on n'en survole pas un autre. */
+    followed?: string | null;
   } = $props();
 
-  let highlight = $state<string | null>(null);
+  let hovered = $state<string | null>(null);
+  const lit = () => hovered ?? followed;
+  const hover = (id: string | null) => { hovered = id; };
 
   const groupCount = $derived(view.stages.filter((stage) => stage.kind === 'group').length);
-  /** Qualifiés par poule quand le compte tombe juste ; sinon aucune marque, plutôt qu'une fausse. */
   /** Lignes là où le classement change de destination (tranches vers d'autres phases). */
   const cuts = $derived(tournamentCuts(view.flow, view.kind === 'GROUPS' ? groupCount : 1));
 </script>
@@ -41,13 +45,13 @@
         <section class="space-y-3" aria-label={stageTitle(stage, view.kind)}>
           <h4 class="text-sm font-semibold">{stageTitle(stage, view.kind)}</h4>
           {#if stage.table}
-            <TournamentTable rows={stage.table} kind="group" {cuts} {avatarOf} bind:highlight />
+            <TournamentTable rows={stage.table} kind="group" {cuts} {avatarOf} bind:highlight={lit, hover} />
           {/if}
           {#each stage.rounds as round, r (r)}
             <div class="space-y-1.5">
               <p class="text-xs font-semibold uppercase tracking-wide text-on-surface-variant">{roundTitle(stage, r)}</p>
               <div class="flex flex-wrap gap-2">
-                {#each round as match (match.number)}<TournamentMatchCard {match} {avatarOf} bind:highlight {onOpen} />{/each}
+                {#each round as match (match.number)}<TournamentMatchCard {match} {avatarOf} bind:highlight={lit, hover} {onOpen} />{/each}
               </div>
             </div>
           {/each}
@@ -61,12 +65,12 @@
           <h4 class="text-sm font-semibold">{stageTitle(stage, view.kind)}</h4>
         {/if}
         {#if stage.kind === 'bracket'}
-          <TournamentBracket {stage} {avatarOf} bind:highlight {onOpen} />
+          <TournamentBracket {stage} {avatarOf} bind:highlight={lit, hover} {onOpen} />
         {:else}
           <div class="grid gap-6 xl:grid-cols-[minmax(18rem,24rem)_1fr]">
             {#if stage.table}
               <div class="min-w-0">
-                <TournamentTable rows={stage.table} kind={stage.kind === 'swiss' ? 'swiss' : 'points'} {cuts} {avatarOf} bind:highlight />
+                <TournamentTable rows={stage.table} kind={stage.kind === 'swiss' ? 'swiss' : 'points'} {cuts} {avatarOf} bind:highlight={lit, hover} />
               </div>
             {/if}
             <div class="min-w-0 space-y-4 overflow-x-auto pb-2">
@@ -76,9 +80,9 @@
                   <div class="flex flex-wrap gap-2">
                     {#each round as match, lobby (match.number)}
                       {#if match.kind === 'heat'}
-                        <TournamentHeatCard {match} lobby={lobby + 1} {avatarOf} bind:highlight {onOpen} />
+                        <TournamentHeatCard {match} lobby={lobby + 1} {avatarOf} bind:highlight={lit, hover} {onOpen} />
                       {:else}
-                        <TournamentMatchCard {match} {avatarOf} bind:highlight {onOpen} />
+                        <TournamentMatchCard {match} {avatarOf} bind:highlight={lit, hover} {onOpen} />
                       {/if}
                     {/each}
                   </div>

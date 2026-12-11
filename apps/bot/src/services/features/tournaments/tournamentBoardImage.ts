@@ -45,6 +45,7 @@ const stageLabel = (stageId: string, locale: BotLocale): string => {
 
 const labelsFor = (locale: BotLocale): BoardLabels => ({
   tbd: m.tourney_image_tbd({}, { locale }),
+  forfeit: m.tourney_image_forfeit({}, { locale }),
   qualifier: (seed) => m.tourney_image_qualifier({ seed }, { locale }),
   stage: (stageId) => stageLabel(stageId, locale),
   match: (number) => m.tourney_image_match({ number }, { locale }),
