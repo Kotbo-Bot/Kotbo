@@ -258,7 +258,7 @@
       <div class="flex-1"></div>
       {#if form}
         <span class="text-xs font-semibold text-on-surface-variant bg-surface-container px-3 py-1.5 rounded-full">
-          {responseTotal} soumission{responseTotal !== 1 ? 's' : ''}
+          {responseTotal > 1 ? m.cfr_total_other({ count: responseTotal }) : m.cfr_total_one({ count: responseTotal })}
         </span>
       {/if}
       {#if responses.length < responseTotal}

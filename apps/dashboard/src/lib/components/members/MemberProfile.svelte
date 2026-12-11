@@ -299,6 +299,14 @@
       default: return 'edit';
     }
   }
+
+  /** Niveau de risque : le bot le renvoie en français. */
+  const RISK_LABELS: Record<string, () => string> = {
+    faible: m.mp_risk_level_low,
+    'modéré': m.mp_risk_level_moderate,
+    'élevé': m.mp_risk_level_high,
+    critique: m.mp_risk_level_critical,
+  };
 </script>
 
 {#if caseLoading && !caseData}
@@ -346,7 +354,7 @@
           <div class="px-5 pb-5 pt-3 space-y-2">
             <div class="flex items-baseline justify-between">
               <span class="text-xl font-semibold text-on-surface tabular-nums">{stats.risk.riskLevel}/100</span>
-              <span class="mp-chip {stats.risk.riskLevel >= 60 ? 'bg-error/10 text-error' : stats.risk.riskLevel >= 30 ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}">{stats.risk.riskLabel}</span>
+              <span class="mp-chip {stats.risk.riskLevel >= 60 ? 'bg-error/10 text-error' : stats.risk.riskLevel >= 30 ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}">{RISK_LABELS[stats.risk.riskLabel]?.() ?? stats.risk.riskLabel}</span>
             </div>
             <div class="mp-meter" aria-hidden="true"><span style="width: {stats.risk.riskLevel}%"></span></div>
             <p class="text-2xs text-on-surface-variant">

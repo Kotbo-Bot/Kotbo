@@ -1,7 +1,7 @@
 <script lang="ts">
   import { dialogFocus } from '../lib/actions/dialogFocus';
   import { explainDisabled } from '../lib/actions/explainDisabled';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { onMount, onDestroy, untrack, type ComponentProps } from 'svelte';
   import type { SanctionReportItem, SanctionTable } from '@kotbo/contracts';
   import { router } from 'tinro';
@@ -443,14 +443,14 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     const rows = filteredAndSortedSanctions ?? [];
     exportRows(format, 'kotbo_sanctions', rows, [
       { label: 'ID', value: (s) => s.id },
-      { label: 'Date', value: (s) => s.createdAt },
-      { label: 'Type', value: (s) => typeLabel(s.type, s.weight) },
-      { label: 'Statut', value: (s) => statusLabel(s.status) },
-      { label: 'Cible', value: (s) => s.targetTag ?? s.targetUserId ?? '' },
-      { label: 'ID Cible', value: (s) => s.targetUserId ?? '' },
-      { label: 'Modérateur', value: (s) => s.moderatorTag ?? s.moderatorUserId ?? '' },
-      { label: 'Raison', value: (s) => s.reason ?? '' },
-      { label: 'Durée', value: (s) => durationLabel(s.durationSeconds) },
+      { label: m.sc_col_date(), value: (s) => s.createdAt },
+      { label: m.sc_col_type(), value: (s) => typeLabel(s.type, s.weight) },
+      { label: m.sc_col_status(), value: (s) => statusLabel(s.status) },
+      { label: m.sc_col_target(), value: (s) => s.targetTag ?? s.targetUserId ?? '' },
+      { label: m.export_col_target_id(), value: (s) => s.targetUserId ?? '' },
+      { label: m.sc_import_row_moderator(), value: (s) => s.moderatorTag ?? s.moderatorUserId ?? '' },
+      { label: m.sc_import_row_reason(), value: (s) => s.reason ?? '' },
+      { label: m.sc_col_duration(), value: (s) => durationLabel(s.durationSeconds) },
     ]);
   }
 
@@ -1328,7 +1328,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 <input type="checkbox" checked={selectedIds.includes(entry.id)} onchange={() => toggleSelection(entry.id)}
                   aria-label={m.sc_bulk_select_row()} class="accent-primary w-4 h-4" />
               </td>
-              <td class="px-4 py-4 text-xs font-medium">{new Date(entry.createdAt).toLocaleString('fr-FR')}</td>
+              <td class="px-4 py-4 text-xs font-medium">{new Date(entry.createdAt).toLocaleString(dateLocale())}</td>
               <td class="px-4 py-4 text-xs font-bold text-primary">
                 {typeLabel(entry.type, entry.weight)}
                 {#if entry.archivedAt}

@@ -48,7 +48,7 @@
 <script lang="ts">
   import { explainDisabled } from '../../actions/explainDisabled';
   /** La Tour de clan par section ; ses réglages sont chargés et enregistrés par RpgTowerPanel. */
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import { saveRpgClanTowerLayout } from '../../api';
   import Papicon from '../Papicon.svelte';
   import SearchableSelect from '../SearchableSelect.svelte';
@@ -110,7 +110,7 @@
   const choiceClass = 'text-left p-3.5 rounded-xl border transition-colors disabled:cursor-not-allowed';
 
   function when(value: string | null | undefined): string {
-    return value ? new Date(value).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '–';
+    return value ? new Date(value).toLocaleString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '–';
   }
 </script>
 

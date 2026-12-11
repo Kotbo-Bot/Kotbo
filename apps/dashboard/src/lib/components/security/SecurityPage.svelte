@@ -72,7 +72,7 @@
           title={m.spx_admin_only()}
         >
           <Papicon icon="Eye" size={13} />
-          Lecture seule
+          {m.eco_readonly()}
         </span>
       {/if}
       {#if actions}{@render actions()}{/if}

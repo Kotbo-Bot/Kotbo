@@ -328,7 +328,7 @@
   function addSection(preset: SectionPreset) {
     if (!editor) return;
     const name = siteState?.site && 'name' in siteState.site ? (siteState.site.name ?? '') : '';
-    insertSection(editor, preset.build({ siteName: name || siteState?.guild?.name || 'notre serveur' }), activeSection?.pos ?? null);
+    insertSection(editor, preset.build({ siteName: name || siteState?.guild?.name || m.ste_default_server_name() }), activeSection?.pos ?? null);
     if (narrow) addOpen = false;
     // Une section à fond d'image s'ouvre sur ses réglages, pour choisir l'image.
     if (preset.id === 'hero-image') {

@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 /**
  * Garde-fou des pages traduites : un texte francais ecrit en dur reste en
@@ -184,6 +184,46 @@ const TRANSLATED = [
   'pages/Tickets.svelte',
   'pages/Tournaments.svelte',
   'pages/Verify.svelte',
+  'lib/api/errors.ts',
+  'lib/components/GlobalNoticeModal.svelte',
+  'lib/components/MemberCaseModal.svelte',
+  'lib/components/MyFeedbacks.svelte',
+  'lib/components/ServerTagPill.svelte',
+  'lib/components/economy/RpgClanTowerPanel.svelte',
+  'lib/components/economy/ShopPanel.svelte',
+  'lib/components/logs/AuditDiffViewer.svelte',
+  'lib/components/sanctions/ColumnSortFilter.svelte',
+  'lib/components/site/SiteForum.svelte',
+  'lib/components/tickets/TicketInboxList.svelte',
+  'lib/components/tickets/TicketProperties.svelte',
+  'lib/components/tutoring/TutoringPrograms.svelte',
+  'lib/stores/confirmDialog.svelte.ts',
+  'lib/wrapped/recap.ts',
+  'pages/ActivityLog.svelte',
+  'pages/AdminLockRequests.svelte',
+  'pages/ChannelHealth.svelte',
+  'pages/DoubleAccounts.svelte',
+  'pages/EmbedBuilder.svelte',
+  'pages/Giveaways.svelte',
+  'pages/Home.svelte',
+  'pages/Invitations.svelte',
+  'pages/Logs.svelte',
+  'pages/MCPSettings.svelte',
+  'pages/Marketplace.svelte',
+  'pages/MemberSpace.svelte',
+  'pages/Members.svelte',
+  'pages/Network.svelte',
+  'pages/News.svelte',
+  'pages/OutgoingWebhooks.svelte',
+  'pages/Planning.svelte',
+  'pages/Prestige.svelte',
+  'pages/PublicShop.svelte',
+  'pages/PublicTicketForm.svelte',
+  'pages/Pulse.svelte',
+  'pages/Recruitment.svelte',
+  'pages/Sanctions.svelte',
+  'pages/SitePageEditor.svelte',
+  'pages/StaffServerLinks.svelte',
 ];
 
 /**
@@ -219,6 +259,38 @@ export function hardcodedFrench(code: string): string[] {
   }
   return found;
 }
+
+/** Back-office et donnees de demonstration : hors du perimetre traduit. */
+const OUT_OF_SCOPE = /^(?:pages\/admin|lib\/components\/admin|lib\/demo|paraglide|lib\/paraglide)\//;
+
+/**
+ * Date ou nombre formate en francais quelle que soit la langue, ou date laissee
+ * a la langue du navigateur : il faut `dateLocale()`.
+ */
+const FROZEN_LOCALE = /toLocale(?:Date|Time)?String\(\s*['"]fr(?:-FR)?['"]|toLocale(?:Date|Time)String\(\s*(?:\)|undefined|\[\])|new Date\([^()]*\)\.toLocaleString\(\s*(?:\)|undefined|\[\])/;
+
+function clientFiles(dir = SRC): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return clientFiles(path);
+    const file = relative(SRC, path);
+    return /\.(?:svelte|ts)$/.test(name) && !name.endsWith('.test.ts') && !OUT_OF_SCOPE.test(file) ? [file] : [];
+  });
+}
+
+describe('dates et nombres dans la langue du dashboard', () => {
+  test('le reperage distingue une langue figee de `dateLocale()`', () => {
+    expect(FROZEN_LOCALE.test("d.toLocaleDateString('fr-FR')")).toBe(true);
+    expect(FROZEN_LOCALE.test('d.toLocaleTimeString([], {})')).toBe(true);
+    expect(FROZEN_LOCALE.test('new Date(iso).toLocaleString()')).toBe(true);
+    expect(FROZEN_LOCALE.test('d.toLocaleDateString(dateLocale())')).toBe(false);
+    expect(FROZEN_LOCALE.test('count.toLocaleString()')).toBe(false);
+  });
+
+  test('aucune page ne fige la langue de ses dates', () => {
+    expect(clientFiles().filter((file) => FROZEN_LOCALE.test(readFileSync(join(SRC, file), 'utf-8')))).toEqual([]);
+  });
+});
 
 describe('garde-fou des textes francais ecrits en dur', () => {
   test('le reperage trouve attributs, textes et chaines, et ignore les commentaires', () => {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Tabs } from '../lib/components/ui';
   import { onMount } from 'svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import Papicon from '../lib/components/Papicon.svelte';
   import { fetchAdminLockRequests, decideAdminLockRequest as decideRequestApi } from '../lib/api';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
@@ -76,7 +76,7 @@
   }
 
   function formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return new Date(iso).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
   function requesterLabel(r: AdminLockRequest): string {

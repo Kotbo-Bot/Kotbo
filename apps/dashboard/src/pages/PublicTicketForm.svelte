@@ -1,9 +1,10 @@
 <script lang="ts">
   import { errorMessage } from '@kotbo/shared';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale, getLocale } from '../lib/i18n';
   import { onMount } from 'svelte';
   import { router } from 'tinro';
   import { API_BASE_URL } from '../lib/api/client';
+  import { publicErrorText } from '../lib/api/errors';
   import { Button, Callout, SectionCard } from '../lib/components/ui';
   import Papicon from '../lib/components/Papicon.svelte';
   import PublicShell from '../lib/components/public/PublicShell.svelte';
@@ -37,13 +38,13 @@
   let createdToken = $state('');
   let createdTicketId = $state('');
 
-  const STATUS_LABEL: Record<string, string> = {
-    PENDING: 'En attente de validation',
-    OPEN: 'Ouvert',
-    CLAIMED: 'Pris en charge',
-    CLOSED: 'Fermé',
-    ARCHIVED: 'Archivé',
-    REJECTED: 'Refusé',
+  const STATUS_LABEL: Record<string, () => string> = {
+    PENDING: m.e1_tickets_status_pending,
+    OPEN: m.e1_tickets_status_open,
+    CLAIMED: m.e1_tickets_status_claimed,
+    CLOSED: m.e1_tickets_status_closed,
+    ARCHIVED: m.e1_tickets_status_archived,
+    REJECTED: m.e1_tickets_status_rejected,
   };
   let copied = $state(false);
   const trackUrl = $derived(createdToken ? `${window.location.origin}/support/track/${createdToken}` : '');
@@ -78,19 +79,19 @@
       if (isTrackMode && trackToken) {
         const res = await fetch(`${API_BASE_URL}/api/public/tickets/track/${encodeURIComponent(trackToken)}`);
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Ticket introuvable');
+        if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_load_failed()));
         trackedTicket = data.ticket;
       } else if (guildId) {
         const res = await fetch(`${API_BASE_URL}/api/public/tickets/${encodeURIComponent(guildId)}/info`);
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Serveur introuvable');
+        if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_load_failed()));
         info = data;
         if (data.ticketTypes?.length && !ticketTypeId) {
           ticketTypeId = data.ticketTypes[0].id;
         }
       }
     } catch (err) {
-      error = errorMessage(err) || 'Impossible de charger la page.';
+      error = errorMessage(err) || m.pub_ticket_load_failed();
     } finally {
       loading = false;
     }
@@ -119,11 +120,11 @@
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Impossible de créer le ticket.');
+      if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_create_failed()));
       createdToken = data.trackingToken;
       createdTicketId = data.ticketId;
     } catch (err) {
-      error = errorMessage(err) || 'Erreur lors de la création du ticket.';
+      error = errorMessage(err) || m.pub_ticket_create_failed();
     } finally {
       submitting = false;
     }
@@ -141,14 +142,14 @@
         body: JSON.stringify({ content: replyContent.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Impossible d'envoyer la réponse.");
+      if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_reply_failed()));
       trackedTicket = {
         ...trackedTicket!,
         messages: [...(trackedTicket?.messages ?? []), data.message],
       };
       replyContent = '';
     } catch (err) {
-      error = errorMessage(err) || "Erreur lors de l'envoi.";
+      error = errorMessage(err) || m.pub_ticket_reply_failed();
     } finally {
       replying = false;
     }
@@ -160,7 +161,7 @@
     <div class="flex items-center justify-between gap-4">
       <h2 class="min-w-0 break-words text-xl font-semibold text-on-surface">{trackedTicket.reason}</h2>
       <span class="shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
-        {STATUS_LABEL[trackedTicket.status] ?? trackedTicket.status}
+        {STATUS_LABEL[trackedTicket.status]?.() ?? trackedTicket.status}
       </span>
     </div>
 
@@ -168,13 +169,13 @@
       <Callout variant="danger">{error}</Callout>
     {/if}
 
-    <SectionCard title="Échanges" icon="message-square">
+    <SectionCard title={m.pub_ticket_messages()} icon="message-square">
       <div class="space-y-3 p-4">
         {#each trackedTicket.messages as msg (msg.id)}
           <div class="rounded-lg border border-outline-variant p-3 {msg.isStaff ? 'bg-primary/5 border-primary/25' : 'bg-surface-container-low'}">
             <div class="flex items-center justify-between gap-2 text-xs text-on-surface-variant mb-1">
               <span class="font-semibold text-on-surface">{msg.authorName} {msg.isStaff ? '· Staff' : ''}</span>
-              <span>{new Date(msg.createdAt).toLocaleString('fr-FR')}</span>
+              <span>{new Date(msg.createdAt).toLocaleString(dateLocale())}</span>
             </div>
             <p class="text-sm whitespace-pre-wrap text-on-surface">{msg.content}</p>
           </div>
@@ -186,30 +187,30 @@
             aria-label={m.a11y_public_reply()}
             rows={3}
             required
-            placeholder="Ajouter une réponse…"
+            placeholder={m.pub_ticket_reply_ph()}
             class="w-full rounded-lg border border-field-border bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary resize-y"
           ></textarea>
           <div class="flex justify-end">
-            <Button type="submit" variant="primary" loading={replying}>Envoyer</Button>
+            <Button type="submit" variant="primary" loading={replying}>{m.tkt2_send()}</Button>
           </div>
         </form>
       </div>
     </SectionCard>
   {:else if createdToken}
-    <SectionCard title="Demande enregistrée" icon="check-circle">
+    <SectionCard title={m.pub_ticket_saved()} icon="check-circle">
       <div class="p-5 space-y-4">
-        <Callout variant="success" title="Ticket créé (#{createdTicketId.slice(-6)})">
-          Conservez le lien ci-dessous pour suivre l'avancement de votre demande et répondre au staff.
+        <Callout variant="success" title={m.pub_ticket_created({ id: createdTicketId.slice(-6) })}>
+          {m.pub_ticket_keep_link()}
         </Callout>
         <div class="flex flex-wrap items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-xs font-mono">
           <span class="truncate flex-1 min-w-0 select-all">{trackUrl}</span>
-          <Button size="sm" variant="ghost" onclick={copyTrackUrl}>{copied ? 'Copié' : 'Copier'}</Button>
+          <Button size="sm" variant="ghost" onclick={copyTrackUrl}>{copied ? m.pwp_copied() : m.common_copy()}</Button>
           <Button size="sm" variant="primary" onclick={() => router.goto(`/support/track/${createdToken}`)}>
-            Suivre mon ticket
+            {m.pub_ticket_track()}
           </Button>
         </div>
         {#if !email.trim()}
-          <p class="text-xs text-on-surface-variant">Sans e-mail, ce lien est le seul moyen de retrouver votre demande : enregistrez-le maintenant.</p>
+          <p class="text-xs text-on-surface-variant">{m.pub_ticket_no_email()}</p>
         {/if}
       </div>
     </SectionCard>
@@ -220,32 +221,32 @@
     {/if}
 
     {#if !info.enabled}
-      <Callout variant="warning">Le formulaire web de support est actuellement fermé sur ce serveur.</Callout>
+      <Callout variant="warning">{m.pub_ticket_disabled()}</Callout>
     {:else}
       {#if error}
         <Callout variant="danger">{error}</Callout>
       {/if}
-      <SectionCard title="Nouveau ticket" description="Décrivez votre demande sans passer par Discord." icon="life-buoy">
+      <SectionCard title={m.pub_ticket_new()} description={m.pub_ticket_new_desc()} icon="life-buoy">
         <form onsubmit={submitTicket} class="p-5 space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label for="sup-name" class="field-label">Nom ou pseudo *</label>
-              <input id="sup-name" bind:value={name} required maxlength={80} class="input w-full" placeholder="Votre nom" />
+              <label for="sup-name" class="field-label">{m.pub_ticket_name()}</label>
+              <input id="sup-name" bind:value={name} required maxlength={80} class="input w-full" placeholder={m.pub_ticket_name_ph()} />
             </div>
             <div>
-              <label for="sup-email" class="field-label">E-mail de suivi</label>
-              <input id="sup-email" type="email" bind:value={email} maxlength={160} class="input w-full" placeholder="vous@exemple.fr" />
+              <label for="sup-email" class="field-label">{m.pub_ticket_email()}</label>
+              <input id="sup-email" type="email" bind:value={email} maxlength={160} class="input w-full" placeholder={m.pub_ticket_email_ph()} />
             </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label for="sup-discord" class="field-label">ID Discord (optionnel, indicatif)</label>
-              <input id="sup-discord" bind:value={discordId} maxlength={20} class="input w-full font-mono" placeholder="Ex. 123456789012345678" />
+              <label for="sup-discord" class="field-label">{m.pub_ticket_discord_id()}</label>
+              <input id="sup-discord" bind:value={discordId} maxlength={20} class="input w-full font-mono" placeholder={m.pub_ticket_discord_id_ph()} />
             </div>
             {#if info.ticketTypes.length > 0}
               <div>
-                <label for="sup-type" class="field-label">Catégorie</label>
+                <label for="sup-type" class="field-label">{m.lg_col_category()}</label>
                 <select id="sup-type" bind:value={ticketTypeId} class="input w-full">
                   {#each info.ticketTypes as t (t.id)}
                     <option value={t.id}>{t.name}</option>
@@ -256,12 +257,12 @@
           </div>
 
           <div>
-            <label for="sup-subject" class="field-label">Objet *</label>
-            <input id="sup-subject" bind:value={subject} required maxlength={200} class="input w-full" placeholder="Résumé de votre demande" />
+            <label for="sup-subject" class="field-label">{m.pub_ticket_subject()}</label>
+            <input id="sup-subject" bind:value={subject} required maxlength={200} class="input w-full" placeholder={m.pub_ticket_subject_ph()} />
           </div>
 
           <div>
-            <label for="sup-desc" class="field-label">Description *</label>
+            <label for="sup-desc" class="field-label">{m.pub_ticket_description()}</label>
             <textarea
               id="sup-desc"
               bind:value={description}
@@ -269,12 +270,12 @@
               rows={5}
               maxlength={4000}
               class="w-full rounded-lg border border-field-border bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary resize-y"
-              placeholder="Détaillez votre situation…"
+              placeholder={m.pub_ticket_description_ph()}
             ></textarea>
           </div>
 
           <div class="flex justify-end">
-            <Button type="submit" variant="primary" loading={submitting}>Envoyer la demande</Button>
+            <Button type="submit" variant="primary" loading={submitting}>{m.pub_ticket_submit()}</Button>
           </div>
         </form>
       </SectionCard>
@@ -285,7 +286,7 @@
 {#if shellGuildId}
   <PublicShell
     serverId={shellGuildId}
-    subtitle={info?.title ?? 'Suivi de ticket'}
+    subtitle={info?.title ?? m.pub_ticket_track_title()}
     icon="life-buoy"
     guildName={info?.guildName ?? trackedTicket?.guildName}
     guildIcon={info?.iconUrl}
@@ -299,10 +300,10 @@
       {#if loading}
         <div class="flex items-center justify-center py-20 text-sm text-on-surface-variant">
           <Papicon icon="loader-2" size={18} class="mr-2 animate-spin" />
-          Chargement…
+          {m.common_loading()}
         </div>
       {:else}
-        <Callout variant="danger">{error || 'Page introuvable.'}</Callout>
+        <Callout variant="danger">{error || m.pub_ticket_not_found()}</Callout>
       {/if}
     </div>
   </main>

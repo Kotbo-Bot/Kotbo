@@ -17,6 +17,7 @@
   import { toLocalInputValue } from '../lib/datetimeLocal';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { m } from '../lib/i18n';
+  import { bot } from '../lib/stores/botLocale.svelte';
 
   import { errorMessage } from '@kotbo/shared';
   type CustomForm = {
@@ -93,7 +94,7 @@
               {
                 id: 'field_name',
                 type: 'short_text',
-                label: 'Nom / Pseudo',
+                label: m.bot_form_name_field({}, bot()),
                 required: true
               }
             ]

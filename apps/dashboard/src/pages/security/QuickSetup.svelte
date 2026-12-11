@@ -14,7 +14,7 @@
 </script>
 
 <ModulePage
-  title="Configuration rapide"
+  title={m.nav_security_quick_setup()}
   description={m.qsx_desc()}
   icon="Sparkles"
   featureKey="automod"
