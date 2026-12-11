@@ -1,6 +1,6 @@
 import { describe, expect, test, mock, beforeEach } from 'bun:test';
 import path from 'node:path';
-import type { ChatInputCommandInteraction, Client } from 'discord.js';
+import type { ChatInputCommandInteraction, Client, Message } from 'discord.js';
 
 /**
  * Refus individuel du ping du rappel de bump (`/bump-ping`).
@@ -15,6 +15,7 @@ const BUMPER = 'user-bumper';
 
 type BumpRow = {
   guildId: string;
+  provider: string;
   providerLabel: string;
   lastBumpUserId: string | null;
   lastChannelId: string;
@@ -30,12 +31,14 @@ const findUnique = mock((_args?: unknown) => {
   return Promise.resolve(profileRow);
 });
 const profileUpsert = mock((_args?: unknown) => Promise.resolve({ id: 'row' }));
-const bumpUpdate = mock((_args?: unknown) => Promise.resolve({}));
+const bumpUpdate = mock((_args?: unknown) => Promise.resolve({ count: 1 }));
+const bumpUpsert = mock((_args?: unknown) => Promise.resolve({}));
 
 const mockDb = {
   bumpState: {
     findMany: mock((_args?: unknown) => Promise.resolve(dueStates)),
-    update: bumpUpdate,
+    updateMany: bumpUpdate,
+    upsert: bumpUpsert,
   },
   memberProfile: { findUnique, upsert: profileUpsert },
   guild: {
@@ -54,6 +57,7 @@ for (const file of ['../../utils/db.ts', '../../utils/db.js']) {
 }
 
 const {
+  handlePotentialBumpMessage,
   processDueBumpReminders,
   acceptsBumpReminderPing,
   setBumpReminderPingOptOut,
@@ -66,22 +70,25 @@ type SentPayload = {
   allowedMentions: { parse?: string[]; users?: string[] };
 };
 
-function fakeClient() {
+function fakeClient(sendError?: Error) {
   const sent: SentPayload[] = [];
   const channel = {
-    isTextBased: () => true,
+    isSendable: () => true,
     send: mock(async (payload: SentPayload) => {
+      if (sendError) throw sendError;
       sent.push(payload);
       return {};
     }),
   };
-  const client = { channels: { fetch: mock(async () => channel) } } as unknown as Client;
+  const guild = { channels: { fetch: mock(async () => channel) } };
+  const client = { guilds: { cache: new Map([[GUILD, guild]]) } } as unknown as Client;
   return { client, sent };
 }
 
 function dueState(overrides: Partial<BumpRow> = {}): BumpRow {
   return {
     guildId: GUILD,
+    provider: 'disboard',
     providerLabel: 'Disboard',
     lastBumpUserId: BUMPER,
     lastChannelId: 'channel-bump',
@@ -102,6 +109,7 @@ beforeEach(() => {
   findUnique.mockClear();
   profileUpsert.mockClear();
   bumpUpdate.mockClear();
+  bumpUpsert.mockClear();
 });
 
 describe('acceptsBumpReminderPing', () => {
@@ -142,7 +150,7 @@ describe('processDueBumpReminders', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].allowedMentions).toEqual({ parse: [], users: [] });
     expect(renderedText(sent[0])).toContain(`<@${BUMPER}>`);
-    expect(bumpUpdate).toHaveBeenCalledWith({ where: { guildId: GUILD }, data: { reminded: true } });
+    expect(bumpUpdate.mock.calls.map(([args]) => (args as { data: unknown }).data)).toEqual([{ reminded: true }]);
   });
 
   test('envoie le rappel sans ping quand la préférence est illisible', async () => {
@@ -154,6 +162,20 @@ describe('processDueBumpReminders', () => {
 
     expect(sent).toHaveLength(1);
     expect(sent[0].allowedMentions.users).toEqual([]);
+  });
+
+  test('envoi refusé : le rappel est rendu pour le passage suivant, puis abandonné', async () => {
+    const { client } = fakeClient(new Error('permission'));
+    const suite = () => bumpUpdate.mock.calls.map(([args]) => (args as { data: { reminded: boolean } }).data.reminded);
+
+    dueStates = [dueState()];
+    await processDueBumpReminders(client);
+    expect(suite()).toEqual([true, false]);
+
+    bumpUpdate.mockClear();
+    dueStates = [dueState({ nextBumpAt: new Date(Date.now() - 3600_000) })];
+    await processDueBumpReminders(client);
+    expect(suite()).toEqual([true]);
   });
 
   test('ne lit aucune préférence sans bumpeur connu', async () => {
@@ -178,6 +200,24 @@ describe('processDueBumpReminders', () => {
       expect(sent[0].components[1].toJSON()).toMatchObject({ content: BUMP_PING_OPT_OUT_HINT });
     }
     expect(BUMP_PING_OPT_OUT_HINT).toBe('-# 🔕 Pour ne plus être ping : /bump-ping desactiver');
+  });
+});
+
+describe('handlePotentialBumpMessage', () => {
+  test('chaque fournisseur garde sa propre échéance', async () => {
+    for (const username of ['DISBOARD', 'Discadia']) {
+      await handlePotentialBumpMessage({
+        guildId: GUILD,
+        channelId: 'channel-bump',
+        author: { bot: true, username },
+        interaction: { commandName: 'bump', user: { id: BUMPER } },
+      } as unknown as Message);
+    }
+
+    expect(bumpUpsert.mock.calls.map(([args]) => (args as { where: unknown }).where)).toEqual([
+      { guildId_provider: { guildId: GUILD, provider: 'disboard' } },
+      { guildId_provider: { guildId: GUILD, provider: 'discadia' } },
+    ]);
   });
 });
 

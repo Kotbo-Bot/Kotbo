@@ -570,6 +570,7 @@
     'reputation-milestone': { name: m.wf_tpl_rep_milestone, description: m.wf_tpl_rep_milestone_desc },
     'reaction-role': { name: m.wf_tpl_reaction_role, description: m.wf_tpl_reaction_role_desc },
     'reaction-role-remove': { name: m.wf_tpl_reaction_role_remove, description: m.wf_tpl_reaction_role_remove_desc },
+    'keyword-reply': { name: m.wf_tpl_keyword_reply, description: m.wf_tpl_keyword_reply_desc },
     'ephemeral-messages': { name: m.wf_tpl_ephemeral, description: m.wf_tpl_ephemeral_desc },
     'welcome-followup': { name: m.wf_tpl_followup, description: m.wf_tpl_followup_desc },
     'newcomer-role': { name: m.wf_tpl_newcomer, description: m.wf_tpl_newcomer_desc },

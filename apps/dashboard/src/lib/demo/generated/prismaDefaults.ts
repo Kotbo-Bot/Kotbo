@@ -788,6 +788,10 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "responseDestination": "DM",
     "responseChannelId": null,
     "relayToStaffServer": false,
+    "cooldownSeconds": 0,
+    "cooldownScope": "CHANNEL",
+    "usageCount": 0,
+    "lastUsedAt": null,
     "createdAt": "__NOW__"
   },
   "BannedWord": {
@@ -1813,6 +1817,11 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "liveMessage": null,
     "isLive": false,
     "lastStreamId": null,
+    "liveMessageId": null,
+    "liveChannelId": null,
+    "liveTitle": null,
+    "liveStartedAt": null,
+    "offlineAt": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -2833,6 +2842,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "triggerType": null,
     "triggerValue": null,
     "triggerStatus": "PENDING",
+    "reminderSentAt": null,
     "config": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"

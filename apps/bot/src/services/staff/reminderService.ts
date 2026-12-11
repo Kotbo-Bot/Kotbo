@@ -1,107 +1,81 @@
-import { Client, EmbedBuilder, type TextChannel } from 'discord.js';
+import { EmbedBuilder, type Client } from 'discord.js';
+import type { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { deliverOnce } from '../../utils/deliverOnce.js';
 import { COLORS } from '../../utils/embeds.js';
 import { notify } from '../notifications/notifyService.js';
 import { fetchGuildChannel, isGuildChannel } from '../../utils/panelMessage.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
-export async function processDueReminders(client: Client) {
-  const now = new Date();
-  
+const LINKED_ITEMS = { task: true, call: true, meeting: true } as const;
+type DueReminder = Prisma.StaffReminderGetPayload<{ include: typeof LINKED_ITEMS }>;
+
+/** Envoie les rappels arrivés à échéance, pour les serveurs que ce processus voit. Appelé chaque minute. */
+export async function processDueReminders(client: Client, now = new Date()) {
+  const reminders = await prisma.staffReminder.findMany({
+    where: { guildId: { in: [...client.guilds.cache.keys()] }, fired: false, targetTime: { lte: now } },
+    include: LINKED_ITEMS,
+  });
+
+  for (const reminder of reminders) {
+    await deliverOnce({
+      source: 'Reminders',
+      label: `Rappel ${reminder.id}`,
+      dueAt: reminder.targetTime,
+      claim: () => prisma.staffReminder.updateMany({ where: { id: reminder.id, fired: false }, data: { fired: true } }),
+      release: () => prisma.staffReminder.updateMany({ where: { id: reminder.id }, data: { fired: false } }),
+      send: () => sendReminder(client, reminder),
+    }, now);
+  }
+}
+
+/** Publie dans le salon choisi ou, à défaut, en message privé. Lève si la personne n'a rien reçu. */
+async function sendReminder(client: Client, reminder: DueReminder): Promise<void> {
+  const embed = new EmbedBuilder()
+    .setColor(COLORS?.warning || 0xF5A623)
+    .setTitle('⏰ Kotbo - Rappel !')
+    .setDescription(reminder.message)
+    .setTimestamp(reminder.targetTime);
+
+  if (reminder.task) {
+    embed.addFields({ name: '📋 Tâche liée', value: `**${reminder.task.title}**\n${reminder.task.description || 'Pas de description'}` });
+  } else if (reminder.call) {
+    embed.addFields({ name: '📞 Appel lié', value: `**${reminder.call.title}**\n${reminder.call.description || 'Pas de description'}` });
+  } else if (reminder.meeting) {
+    embed.addFields({ name: '📅 Réunion liée', value: `**${reminder.meeting.title}**\n${reminder.meeting.description || 'Pas de description'}` });
+  }
+
+  if (reminder.channelId && await postInChannel(client, reminder, embed)) return;
+
+  const linked = (embed.data.fields ?? []).map((f) => `**${f.name}**\n${f.value}`);
+  const { dm, notification } = await notify({
+    guildId: reminder.guildId,
+    userId: reminder.userId,
+    kind: 'planning.reminder',
+    title: 'Rappel',
+    message: [reminder.message, ...linked].join('\n\n'),
+    severity: 'WARNING',
+  });
+  // Un membre du staff le retrouve dans ses notifications du dashboard même si ses MP sont fermés.
+  if (dm === 'failed' && !notification) throw new Error('message privé refusé');
+}
+
+/** `false` si le salon a disparu ou refuse le message : le rappel part alors en message privé. */
+async function postInChannel(client: Client, reminder: DueReminder, embed: EmbedBuilder): Promise<boolean> {
+  const channel = await fetchGuildChannel(client, reminder.guildId, reminder.channelId);
+  if (!channel?.isSendable()) return false;
   try {
-    // 1. Fetch due reminders that have not been fired yet
-    const reminders = await prisma.staffReminder.findMany({
-      where: {
-        fired: false,
-        targetTime: { lte: now }
-      },
-      include: {
-        task: true,
-        call: true,
-        meeting: true
-      }
+    await channel.send({
+      content: `🔔 <@${reminder.userId}>`,
+      embeds: [embed],
+      // Sans consigne explicite, la conversion V2 des embeds neutralise la mention.
+      allowedMentions: { parse: [], users: [reminder.userId] },
     });
-
-    if (reminders.length === 0) return;
-
-    logger.info('Reminders', `Traitement de ${reminders.length} rappel(s) dû(s)...`);
-
-    for (const reminder of reminders) {
-      try {
-        // Fetch user
-        const user = await client.users.fetch(reminder.userId).catch(() => null);
-        if (!user) {
-          logger.warn('Reminders', `Utilisateur Discord ${reminder.userId} introuvable pour le rappel ${reminder.id}`);
-          await prisma.staffReminder.update({
-            where: { id: reminder.id },
-            data: { fired: true }
-          });
-          continue;
-        }
-
-        // Build embed
-        const embed = new EmbedBuilder()
-          .setColor(COLORS?.warning || 0xF5A623)
-          .setTitle('⏰ Kotbo - Rappel !')
-          .setDescription(reminder.message)
-          .setTimestamp(reminder.targetTime);
-
-        // Add linked item details if any
-        if (reminder.task) {
-          embed.addFields({ name: '📋 Tâche liée', value: `**${reminder.task.title}**\n${reminder.task.description || 'Pas de description'}` });
-        } else if (reminder.call) {
-          embed.addFields({ name: '📞 Appel lié', value: `**${reminder.call.title}**\n${reminder.call.description || 'Pas de description'}` });
-        } else if (reminder.meeting) {
-          embed.addFields({ name: '📅 Réunion liée', value: `**${reminder.meeting.title}**\n${reminder.meeting.description || 'Pas de description'}` });
-        }
-
-        let sent = false;
-
-        // Try to send to channel if specified
-        if (reminder.channelId) {
-          const channel = await fetchGuildChannel(client, reminder.guildId, reminder.channelId);
-          if (channel && channel.isTextBased()) {
-            await (channel as TextChannel).send({
-              content: `🔔 <@${reminder.userId}>`,
-              embeds: [embed]
-            });
-            sent = true;
-          }
-        }
-
-        // Fallback or default to DM
-        if (!sent) {
-          const linked = (embed.data.fields ?? []).map((f) => `**${f.name}**\n${f.value}`);
-          await notify({
-            guildId: reminder.guildId,
-            userId: reminder.userId,
-            kind: 'planning.reminder',
-            title: 'Rappel',
-            message: [reminder.message, ...linked].join('\n\n'),
-            severity: 'WARNING',
-          });
-          sent = true;
-        }
-
-        // Mark as fired
-        await prisma.staffReminder.update({
-          where: { id: reminder.id },
-          data: { fired: true }
-        });
-        
-        logger.info('Reminders', `Rappel ${reminder.id} envoyé avec succès à ${user.tag}`);
-      } catch (err) {
-        logger.error('Reminders', `Erreur lors de l'envoi du rappel ${reminder.id}:`, err);
-        // Mark as fired anyway to avoid locking the loop on errors (e.g., closed DMs)
-        await prisma.staffReminder.update({
-          where: { id: reminder.id },
-          data: { fired: true }
-        });
-      }
-    }
+    return true;
   } catch (err) {
-    logger.error('Reminders', 'Erreur lors du traitement des rappels:', err);
+    logger.warn('Reminders', `Salon ${reminder.channelId} fermé au rappel ${reminder.id}, envoi en message privé :`, err);
+    return false;
   }
 }
 

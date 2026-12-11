@@ -4,7 +4,7 @@ import { getSeasonLeaderboard, getSeasonsDashboardData } from '../../../services
 import { getMemberReputationSummary } from '../../../services/community/reputationService.js';
 import { getStarboardAuthorLeaderboard, getStarboardOverview } from '../../../services/features/starboardDashboard.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
-import { STARBOARD_PERIODS, STARBOARD_STATS_DAYS } from '@kotbo/shared';
+import { STARBOARD_PERIODS, STARBOARD_STATS_DAYS, readCustomEventSettings } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
 import { z } from 'zod';
 import { type McpToolContext, err, ok, resolveMember, toolError } from '../toolkit.js';
@@ -148,7 +148,7 @@ export function registerReadCommunityTools(ctx: McpToolContext) {
           where: { guildId, ...(status ? { status: status as never } : {}) },
           orderBy: { createdAt: 'desc' },
           take: limit,
-          include: { _count: { select: { participants: true } } },
+          include: { _count: { select: { participants: true, registrations: true } } },
         });
         return ok(
           events.map((e) => ({
@@ -160,6 +160,8 @@ export function registerReadCommunityTools(ctx: McpToolContext) {
             triggerType: e.triggerType,
             triggerValue: e.triggerValue,
             participants: e._count.participants,
+            registrations: e._count.registrations,
+            ...(e.type === 'CUSTOM' ? readCustomEventSettings(e.config) : {}),
             createdAt: e.createdAt.toISOString(),
           }))
         );

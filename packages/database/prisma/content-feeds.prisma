@@ -98,6 +98,13 @@ model TwitchChannelFollow {
   isLive Boolean @default(false)
   lastStreamId String?
 
+  // Annonce du live en cours, réécrite en « Live terminé » une fois la coupure confirmée.
+  liveMessageId String?
+  liveChannelId String?
+  liveTitle     String?
+  liveStartedAt DateTime?
+  offlineAt     DateTime?
+
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

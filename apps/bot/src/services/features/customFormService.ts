@@ -7,6 +7,7 @@ import { handleFormTrigger } from './autoResponseService.js';
 import { labelFormAnswers } from './customFormAnswers.js';
 import { refreshRecruitmentPanels, syncRecruitmentFormAvailability } from '../staff/recruitmentPanelService.js';
 import { decideFormClosure, FORM_CLOSURE_MESSAGES, formClosure, isFormClosure } from './formClosure.js';
+import { registerParticipant, replyRegistrationOutcome, type RegistrationOutcome } from './customEventRegistration.js';
 import { assertFreeQuota } from '../system/freeQuota.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
@@ -480,27 +481,30 @@ export async function handleFormModalSubmit(
   const guildId = interaction.guildId!;
   const userId = interaction.user.id;
 
-  // Vérifier si déjà inscrit à l'événement
-  if (eventId) {
-    const existing = await prisma.customEventRegistration.findUnique({
-      where: { eventId_userId: { eventId, userId } },
-    });
-    if (existing) {
-      return interaction.reply({
-        content: '⚠️ Vous êtes déjà inscrit à cet événement.',
-        ephemeral: true,
-      });
-    }
-  }
-
   // Collecter les réponses du modal
   const formData: Record<string, string> = {};
   for (const fieldId of interaction.fields.fields.keys()) {
     formData[fieldId] = interaction.fields.getTextInputValue(fieldId);
   }
+  const withForm = formId !== 'none';
+  const withEvent = Boolean(eventId) && eventId !== 'none';
 
-  // Enregistrer la soumission du formulaire
-  if (formId !== 'none') {
+  // La place est prise avant d'enregistrer les réponses : un événement complet
+  // ne laisse pas de formulaire rempli pour rien.
+  let outcome: RegistrationOutcome | null = null;
+  if (withEvent) {
+    outcome = await registerParticipant({
+      eventId,
+      guildId,
+      userId,
+      username: interaction.user.username,
+      userTag: interaction.user.tag,
+      formData: withForm ? formData : undefined,
+    });
+    if (outcome.status !== 'registered') return replyRegistrationOutcome(interaction, eventId, outcome);
+  }
+
+  if (withForm) {
     try {
       await submitCustomForm(
         formId,
@@ -513,26 +517,15 @@ export async function handleFormModalSubmit(
         true,
       );
     } catch (err) {
+      // Réponses refusées : la place est rendue.
+      if (withEvent) await removeEventRegistration(eventId, userId);
       // Limite de réponses atteinte : on le dit au membre, sans l'inscrire.
       if (err instanceof UserFacingError) return interaction.reply({ content: `⚠️ ${err.message}`, ephemeral: true });
       throw err;
     }
   }
 
-  // Enregistrer l'inscription à l'événement
-  if (eventId && eventId !== 'none') {
-    await prisma.customEventRegistration.create({
-      data: {
-        eventId,
-        guildId,
-        userId,
-        username: interaction.user.username,
-        userTag: interaction.user.tag,
-        formData: formId !== 'none' ? (formData as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
-      },
-    });
-  }
-
+  if (outcome) return replyRegistrationOutcome(interaction, eventId, outcome);
   return interaction.reply({
     content: '✅ Votre inscription a bien été enregistrée ! Merci.',
     ephemeral: true,
@@ -547,35 +540,15 @@ export async function handleDirectRegistration(
   interaction: ButtonInteraction,
   eventId: string
 ) {
-  const guildId = interaction.guildId!;
-  const userId = interaction.user.id;
-
   try {
-    const existing = await prisma.customEventRegistration.findUnique({
-      where: { eventId_userId: { eventId, userId } },
+    const outcome = await registerParticipant({
+      eventId,
+      guildId: interaction.guildId!,
+      userId: interaction.user.id,
+      username: interaction.user.username,
+      userTag: interaction.user.tag,
     });
-
-    if (existing) {
-      return interaction.reply({
-        content: '⚠️ Vous êtes déjà inscrit à cet événement.',
-        ephemeral: true,
-      });
-    }
-
-    await prisma.customEventRegistration.create({
-      data: {
-        eventId,
-        guildId,
-        userId,
-        username: interaction.user.username,
-        userTag: interaction.user.tag,
-      },
-    });
-
-    return interaction.reply({
-      content: '✅ Vous êtes désormais inscrit à cet événement !',
-      ephemeral: true,
-    });
+    return await replyRegistrationOutcome(interaction, eventId, outcome);
   } catch (err) {
     logger.error('CustomFormService', 'Error registering participant:', err);
     return interaction.reply({

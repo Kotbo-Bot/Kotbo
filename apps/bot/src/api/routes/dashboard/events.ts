@@ -42,6 +42,11 @@ async function hasForeignChannel(guildId: string, ...ids: unknown[]): Promise<bo
   return false;
 }
 
+/** Même instant, quelle que soit l'écriture de la date (`Z`, décalage, millisecondes). */
+function sameDate(a: unknown, b: string | null | undefined): boolean {
+  return new Date(String(a ?? '')).getTime() === new Date(b ?? '').getTime() || (a || null) === (b || null);
+}
+
 // Une étape de quiz par événement à la fois : l'édition du message Discord peut traîner,
 // et un second clic pendant ce temps faisait sauter une question de plus.
 // shortcut: verrou en mémoire, valable tant que seul le shard 0 sert l'API.
@@ -287,6 +292,8 @@ export function createEventsRouter(client: Client) {
           triggerValue: body.triggerValue,
           config: body.config,
           triggerStatus: (body.triggerType !== currentEvent?.triggerType || body.triggerValue !== currentEvent?.triggerValue) ? 'PENDING' : undefined,
+          // Date déplacée : les inscrits sont prévenus pour la nouvelle.
+          reminderSentAt: body.triggerValue !== undefined && !sameDate(body.triggerValue, currentEvent?.triggerValue) ? null : undefined,
           questions: (quizQuestions && !isLive && currentEvent?.type === 'QUIZ') ? {
             deleteMany: {},
             create: quizQuestions.map((q, i) => ({

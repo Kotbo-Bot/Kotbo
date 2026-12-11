@@ -30,6 +30,7 @@ export * from './lottery/stats.js';
 export * from './lottery/publicView.js';
 export * from './tournaments/index.js';
 export * from './seasonalEvents/policy.js';
+export * from './customEvents/policy.js';
 export * from './economy/rewards.js';
 export * from './pagination/timeCursor.js';
 export * from './birthdays/config.js';

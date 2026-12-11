@@ -22,8 +22,11 @@ import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { resolveTextMentions } from '../../utils/mentions.js';
 
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
-import { isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
+import { customEventBlocker, isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig, readCustomEventSettings } from '@kotbo/shared';
 import type { Prisma } from '@prisma/client';
+import { deliverOnce } from '../../utils/deliverOnce.js';
+import { replyRegistrationOutcome } from './customEventRegistration.js';
+import { mergeEventConfig } from './customEventUpdate.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
 export type EventQuizConfig = {
   themeColor?: string;
@@ -1033,35 +1036,39 @@ export async function buildCtfParticipantProgress(interaction: RepliableInteract
   return interaction.reply({ embeds: [embed], ephemeral: true });
 }
 
-export async function checkScheduledEvents(client: Client) {
-  const now = new Date();
+/**
+ * Publie les événements dont l'heure est arrivée, pour les serveurs que ce
+ * processus voit. Un échec (Discord indisponible, salon fermé) est réessayé
+ * chaque minute avant que l'événement soit marqué en échec.
+ */
+export async function checkScheduledEvents(client: Client, now = new Date()) {
   const events = await prisma.event.findMany({
     where: {
+      guildId: { in: [...client.guilds.cache.keys()] },
       status: 'DRAFT',
       triggerType: 'SCHEDULED',
       triggerStatus: 'PENDING',
     },
+    select: { id: true, triggerValue: true },
   });
 
-  for (const event of events) {
-    if (!event.triggerValue) continue;
-    const triggerDate = new Date(event.triggerValue);
-    if (triggerDate <= now) {
-      try {
-        await prisma.event.update({
-          where: { id: event.id },
-          data: { triggerStatus: 'TRIGGERED' },
-        });
-        await publishEvent(client, event.id);
-        logger.info('EventService', `Événement ${event.id} planifié démarré.`);
-      } catch (err) {
-        logger.error('EventService', `Erreur démarrage événement planifié ${event.id}:`, err);
-        await prisma.event.update({
-          where: { id: event.id },
-          data: { triggerStatus: 'FAILED' },
-        }).catch(() => null);
-      }
-    }
+  for (const { id, triggerValue } of events) {
+    if (!triggerValue) continue;
+    const dueAt = new Date(triggerValue);
+    if (!(dueAt <= now)) continue;
+
+    const setTriggerStatus = (from: string, to: string) =>
+      prisma.event.updateMany({ where: { id, status: 'DRAFT', triggerStatus: from }, data: { triggerStatus: to } });
+    const status = await deliverOnce({
+      source: 'EventService',
+      label: `Publication de l'événement planifié ${id}`,
+      dueAt,
+      claim: () => setTriggerStatus('PENDING', 'TRIGGERED'),
+      release: () => setTriggerStatus('TRIGGERED', 'PENDING'),
+      send: () => publishEvent(client, id),
+    }, now);
+    if (status === 'sent') logger.info('EventService', `Événement ${id} planifié démarré.`);
+    if (status === 'dropped') await setTriggerStatus('TRIGGERED', 'FAILED').catch(() => null);
   }
 }
 
@@ -1082,6 +1089,8 @@ export async function createCustomEvent(
     endTime?: string;
     createDiscordEvent?: boolean;
     location?: string;
+    maxEntries?: number;
+    reminderMinutes?: number;
     type?: 'CUSTOM' | 'TOURNAMENT';
   }
 ) {
@@ -1097,6 +1106,8 @@ export async function createCustomEvent(
       triggerType: data.startTime ? 'SCHEDULED' : null,
       triggerValue: data.startTime || null,
       triggerStatus: data.startTime ? 'PENDING' : 'TRIGGERED',
+      // Relus à la publication : sans eux, l'annonce recréait un événement Discord refusé à la création.
+      config: mergeEventConfig(null, data),
     },
   });
 
@@ -1198,6 +1209,11 @@ export async function publishCustomEventAnnouncement(client: Client, eventId: st
       embed.addFields({ name: '🕒 Date', value: `<t:${Math.floor(date.getTime() / 1000)}:F>`, inline: true });
     }
 
+    const { maxEntries } = readCustomEventSettings(event.config);
+    if (event.type === 'CUSTOM' && maxEntries) {
+      embed.addFields({ name: 'Places', value: String(maxEntries), inline: true });
+    }
+
     if (event.formId) {
       embed.addFields({ name: '📝 Inscription', value: "Cliquez sur S'inscrire pour remplir le formulaire.", inline: false });
     } else {
@@ -1264,9 +1280,11 @@ export async function handleCustomEventRegisterButton(interaction: ButtonInterac
   if (!event || event.type !== 'CUSTOM') {
     return interaction.reply({ content: '❌ Evenement introuvable.', ephemeral: true });
   }
-  if (event.status === 'COMPLETED' || event.status === 'CANCELLED') {
-    return interaction.reply({ content: '❌ Les inscriptions sont fermees pour cet evenement.', ephemeral: true });
-  }
+  // Dit avant d'ouvrir le formulaire ; la place est revérifiée sous verrou à l'inscription.
+  const existing = await prisma.customEventRegistration.findUnique({ where: { eventId_userId: { eventId, userId: interaction.user.id } } });
+  const blocker = customEventBlocker(event, existing ? 0 : await prisma.customEventRegistration.count({ where: { eventId } }));
+  if (blocker) return replyRegistrationOutcome(interaction, eventId, { status: 'closed', message: blocker });
+  if (existing) return replyRegistrationOutcome(interaction, eventId, { status: 'already' });
 
   if (event.formId && event.customForm) {
     const { buildFormModal, formClosedMessage } = await import('./customFormService.js');

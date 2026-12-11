@@ -1256,6 +1256,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  if (customId.startsWith('event-custom-unregister:')) {
+    const eventId = customId.split(':')[1];
+    if (eventId) {
+      const { handleCustomEventUnregisterButton } = await import('../services/features/customEventRegistration.js');
+      await handleCustomEventUnregisterButton(interaction, eventId);
+    }
+    return;
+  }
+
   if (customId.startsWith('event-ctf-submit-flag-btn:')) {
     const eventId = customId.split(':')[1];
     if (!eventId) return;

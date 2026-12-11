@@ -4,7 +4,7 @@
  * Kotbo n'a rien à configurer pour savoir qu'un bump a eu lieu : il écoute les
  * réponses publiques des bots de bump connus déclenchées par la commande
  * `/bump`, et en tient l'état à jour tout seul (`BumpState`, une ligne par
- * serveur). Le reste (rappel envoyé au bon moment, badge Pulse, lecture par
+ * serveur et par fournisseur). Le reste (rappel envoyé au bon moment, badge Pulse, lecture par
  * l'IA) se branche sur cet état sans logique de détection dupliquée ailleurs.
  *
  * Reconnaissance à deux niveaux, volontairement redondants :
@@ -26,11 +26,13 @@
  * fournisseur change sa politique, corriger `cooldownMinutes` dans
  * `BUMP_PROVIDERS` suffit - aucune autre logique n'en dépend.
  */
-import { MessageFlags, type Client, type Message, type TextChannel } from 'discord.js';
-import type { Prisma } from '@prisma/client';
+import { MessageFlags, type Client, type Message } from 'discord.js';
+import type { BumpState, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { deliverOnce } from '../../utils/deliverOnce.js';
 import { richContainer, text } from '../../utils/embeds.js';
+import { fetchGuildChannel } from '../../utils/panelMessage.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 
 /** Posé sous le rappel, qu'il y ait eu ping ou non : chacun doit savoir qu'il peut le couper. */
@@ -74,7 +76,7 @@ function matchBumpProvider(username: string): BumpProvider | null {
 /**
  * Traite un message potentiel de bot de bump. Ne fait rien si le message ne
  * correspond pas aux deux critères de reconnaissance ; sinon, met à jour
- * `BumpState` pour ce serveur.
+ * `BumpState` pour ce serveur et ce fournisseur.
  */
 export async function handlePotentialBumpMessage(message: Message): Promise<void> {
   if (!message.guildId || !message.author.bot) return;
@@ -105,39 +107,24 @@ async function recordBump(params: {
   bumperUserId: string;
 }): Promise<void> {
   const now = new Date();
-  const candidateNextBumpAt = new Date(now.getTime() + params.provider.cooldownMinutes * 60_000);
-
-  const existing = await prisma.bumpState.findUnique({ where: { guildId: params.guildId } });
-
-  // Une réponse ambiguë d'un bot tiers ne fait jamais reculer l'échéance déjà
-  // connue : au pire elle la retarde, jamais elle ne fait sonner le rappel
-  // trop tôt.
-  if (existing && existing.nextBumpAt.getTime() >= candidateNextBumpAt.getTime()) return;
+  const nextBumpAt = new Date(now.getTime() + params.provider.cooldownMinutes * 60_000);
+  const state = {
+    providerLabel: params.provider.label,
+    lastBumpAt: now,
+    lastBumpUserId: params.bumperUserId,
+    lastChannelId: params.channelId,
+    nextBumpAt,
+    reminded: false,
+  };
+  const key = { guildId: params.guildId, provider: params.provider.key };
 
   await prisma.bumpState.upsert({
-    where: { guildId: params.guildId },
-    create: {
-      guildId: params.guildId,
-      provider: params.provider.key,
-      providerLabel: params.provider.label,
-      lastBumpAt: now,
-      lastBumpUserId: params.bumperUserId,
-      lastChannelId: params.channelId,
-      nextBumpAt: candidateNextBumpAt,
-      reminded: false,
-    },
-    update: {
-      provider: params.provider.key,
-      providerLabel: params.provider.label,
-      lastBumpAt: now,
-      lastBumpUserId: params.bumperUserId,
-      lastChannelId: params.channelId,
-      nextBumpAt: candidateNextBumpAt,
-      reminded: false,
-    },
+    where: { guildId_provider: key },
+    create: { ...key, ...state },
+    update: state,
   });
 
-  logger.info('BumpReminder', `Bump ${params.provider.label} détecté sur ${params.guildId}, prochain rappel ${candidateNextBumpAt.toISOString()}`);
+  logger.info('BumpReminder', `Bump ${params.provider.label} détecté sur ${params.guildId}, prochain rappel ${nextBumpAt.toISOString()}`);
 }
 
 /**
@@ -184,48 +171,52 @@ export async function setBumpReminderPingOptOut(
 }
 
 /**
- * Envoie le rappel pour chaque serveur dont la fenêtre de bump est ouverte.
- * Appelé chaque minute par le cron `bump-reminder-tick`, sur le même modèle
- * que `processDueReminders` (rappels staff) : une ligne = un rappel, marquée
- * `reminded` même en cas d'échec d'envoi pour ne pas boucler dessus.
+ * Envoie le rappel de chaque fenêtre de bump ouverte, pour les serveurs que ce
+ * processus voit. Appelé chaque minute par le balayage `bump-reminders`.
  */
-export async function processDueBumpReminders(client: Client): Promise<void> {
+export async function processDueBumpReminders(client: Client, now = new Date()): Promise<void> {
   const due = await prisma.bumpState.findMany({
-    where: { reminded: false, nextBumpAt: { lte: new Date() } },
+    where: { guildId: { in: [...client.guilds.cache.keys()] }, reminded: false, nextBumpAt: { lte: now } },
   });
-  if (due.length === 0) return;
 
   for (const state of due) {
-    try {
-      const channel = await client.channels.fetch(state.lastChannelId).catch(() => null);
-      if (channel?.isTextBased()) {
-        // Lu à l'envoi et non au bump : un retrait fait entre les deux compte déjà.
-        const ping = state.lastBumpUserId
-          ? await acceptsBumpReminderPing(state.guildId, state.lastBumpUserId)
-          : false;
-
-        // Le texte garde la mention dans tous les cas, pour afficher le nom du
-        // membre ; seule `allowedMentions` décide si elle notifie.
-        const container = richContainer({
-          title: '📈 Rappel de bump',
-          description:
-            `Le serveur peut à nouveau être bump sur **${state.providerLabel}** !`
-            + (state.lastBumpUserId ? `\nDernier bump par <@${state.lastBumpUserId}>.` : ''),
-          footer: `Disponible depuis <t:${Math.floor(state.nextBumpAt.getTime() / 1000)}:R>`,
-        });
-
-        await (channel as TextChannel).send({
-          components: [container, text(BUMP_PING_OPT_OUT_HINT)],
-          flags: MessageFlags.IsComponentsV2,
-          allowedMentions: { parse: [], users: ping && state.lastBumpUserId ? [state.lastBumpUserId] : [] },
-        });
-      }
-    } catch (err) {
-      logger.error('BumpReminder', `Échec d'envoi du rappel pour ${state.guildId} :`, err);
-    } finally {
-      await prisma.bumpState.update({ where: { guildId: state.guildId }, data: { reminded: true } });
-    }
+    // `nextBumpAt` dans la clé : un nouveau bump arrivé entre-temps garde son propre rappel.
+    const window = { guildId: state.guildId, provider: state.provider, nextBumpAt: state.nextBumpAt };
+    await deliverOnce({
+      source: 'BumpReminder',
+      label: `Rappel ${state.providerLabel} de ${state.guildId}`,
+      dueAt: state.nextBumpAt,
+      claim: () => prisma.bumpState.updateMany({ where: { ...window, reminded: false }, data: { reminded: true } }),
+      release: () => prisma.bumpState.updateMany({ where: window, data: { reminded: false } }),
+      send: () => sendBumpReminder(client, state),
+    }, now);
   }
+}
+
+async function sendBumpReminder(client: Client, state: BumpState): Promise<void> {
+  const channel = await fetchGuildChannel(client, state.guildId, state.lastChannelId);
+  if (!channel?.isSendable()) throw new Error('salon du dernier bump introuvable ou fermé au bot');
+
+  // Lu à l'envoi et non au bump : un retrait fait entre les deux compte déjà.
+  const ping = state.lastBumpUserId
+    ? await acceptsBumpReminderPing(state.guildId, state.lastBumpUserId)
+    : false;
+
+  // Le texte garde la mention dans tous les cas, pour afficher le nom du
+  // membre ; seule `allowedMentions` décide si elle notifie.
+  const container = richContainer({
+    title: '📈 Rappel de bump',
+    description:
+      `Le serveur peut à nouveau être bump sur **${state.providerLabel}** !`
+      + (state.lastBumpUserId ? `\nDernier bump par <@${state.lastBumpUserId}>.` : ''),
+    footer: `Disponible depuis <t:${Math.floor(state.nextBumpAt.getTime() / 1000)}:R>`,
+  });
+
+  await channel.send({
+    components: [container, text(BUMP_PING_OPT_OUT_HINT)],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [], users: ping && state.lastBumpUserId ? [state.lastBumpUserId] : [] },
+  });
 }
 
 export interface BumpStatus {
@@ -242,7 +233,8 @@ export interface BumpStatus {
 
 /** Lecture seule, utilisée par le badge Pulse et les outils MCP lus par l'IA. */
 export async function getBumpStatus(guildId: string): Promise<BumpStatus | null> {
-  const state = await prisma.bumpState.findUnique({ where: { guildId } });
+  // Plusieurs fournisseurs possibles : on montre celui du dernier bump.
+  const state = await prisma.bumpState.findFirst({ where: { guildId }, orderBy: { lastBumpAt: 'desc' } });
   if (!state) return null;
 
   const now = Date.now();
