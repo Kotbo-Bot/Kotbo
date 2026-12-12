@@ -1555,7 +1555,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       `Type: ${CHANNEL_TYPE_LABELS[channel.type] ?? channel.type}`,
     );
     const executor = await resolveAuditExecutorName(channel.guild, AuditLogEvent.ChannelCreate, channel.id);
-    await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', undefined, executor);
+    await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: channel.id })), executor);
   });
 
   client.on(Events.ChannelDelete, async (channel) => {
@@ -1620,13 +1620,13 @@ export function registerAdvancedLogsListener(client: Client): void {
     );
 
     const executor = await resolveAuditExecutorName(newChannel.guild, AuditLogEvent.ChannelUpdate, newChannel.id);
-    await sendLogEmbed(newChannel.guild, embed, 'channel_lifecycle', undefined, executor);
+    await sendLogEmbed(newChannel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: newChannel.id })), executor);
   });
 
   client.on(Events.GuildRoleCreate, async (role) => {
     const embed = buildRoleEventEmbed('🆕 Rôle créé', 0x2a9d8f, role, `Couleur: #${role.color.toString(16).padStart(6, '0')}`);
     const executor = await resolveAuditExecutorName(role.guild, AuditLogEvent.RoleCreate, role.id);
-    await sendLogEmbed(role.guild, embed, 'role_lifecycle', undefined, executor);
+    await sendLogEmbed(role.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: role.id })), executor);
   });
 
   client.on(Events.GuildRoleDelete, async (role) => {
@@ -1657,7 +1657,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     const embed = buildRoleEventEmbed('🛠️ Rôle modifié', 0xf4a261, newRole, changes.join('\n'));
     const executor = await resolveAuditExecutorName(newRole.guild, AuditLogEvent.RoleUpdate, newRole.id);
-    await sendLogEmbed(newRole.guild, embed, 'role_lifecycle', undefined, executor);
+    await sendLogEmbed(newRole.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: newRole.id })), executor);
   });
 
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
