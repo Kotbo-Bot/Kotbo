@@ -1,6 +1,6 @@
 /** Sanctions de groupe (comptes liés) : une copie porte `groupId` = id de la sanction d'origine. */
 
-type GroupableSanction = { id: string; groupId: string | null; targetUserId: string; targetTag: string | null };
+type GroupableSanction = { id: string; groupId?: string | null; targetUserId: string; targetTag: string | null };
 export type SanctionGroupTarget = { userId: string; tag: string | null; sanctionId: string };
 
 /**
