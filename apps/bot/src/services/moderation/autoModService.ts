@@ -974,6 +974,12 @@ function censorRangesForRule(
  * Une règle qui bloque ET alerte déclenche deux exécutions : seule l'action
  * principale est retenue, pour ne compter qu'un événement par message.
  */
+/** Raison d'un avertissement AutoMod Discord : la règle déclenchée et le passage bloqué entre guillemets. */
+export function discordAutoModReason(ruleName: string, matched: string | null | undefined): string {
+  const passage = matched?.replace(/\s+/g, ' ').trim().slice(0, 80);
+  return passage ? `[AutoMod Discord] ${ruleName} : « ${passage} »` : `[AutoMod Discord] ${ruleName}`;
+}
+
 async function recordDiscordAutoModEvent(
   execution: AutoModerationActionExecution,
   rule: { name: string; actions: Array<{ type: AutoModerationActionType }>; triggerType: number },
@@ -1010,7 +1016,7 @@ async function recordDiscordAutoModEvent(
     guildId: execution.guild.id,
     target: { id: execution.userId, tag: execution.user?.tag ?? execution.userId },
     moderator: { id: client.user!.id, tag: client.user!.tag },
-    reason: `[AutoMod Discord] ${rule.name}`,
+    reason: discordAutoModReason(rule.name, execution.matchedContent ?? execution.matchedKeyword),
     client,
     weight: await getAutomodWarnWeight(execution.guild.id),
   }).catch((err) => logger.warn('AutoModService', 'Warn AutoMod Discord impossible :', err));
