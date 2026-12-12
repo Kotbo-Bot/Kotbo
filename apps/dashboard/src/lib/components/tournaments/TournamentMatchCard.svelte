@@ -37,6 +37,7 @@
   }));
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <svelte:element
   this={playable ? 'button' : 'div'}
   title={m.trn_match_number({ number: match.number })}

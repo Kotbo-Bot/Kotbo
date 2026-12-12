@@ -41,7 +41,6 @@
   </thead>
   <tbody>
     {#each rows as row (row.entrant.id)}
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <tr
         class="border-t border-outline-variant {highlight === row.entrant.id ? 'bg-primary/10' : ''} {cuts.includes(row.rank) ? 'border-b-2 border-b-primary/40' : ''}"
         onmouseenter={() => highlight = row.entrant.placeholder ? null : row.entrant.id}
