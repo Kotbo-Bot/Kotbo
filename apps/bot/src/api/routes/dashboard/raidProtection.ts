@@ -29,6 +29,7 @@ import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { MAX_OTHER_SERVERS, resolveInvite } from '../../../services/moderation/otherServersFilter.js';
 import { FILE_GROUPS, MAX_FILE_RULES, invalidateFileRules, normalizeExtensions } from '../../../services/moderation/fileExtensionFilter.js';
 import { MAX_AUTO_SANCTION_DURATION_MIN, normalizeAutoSanction } from '../../../services/moderation/autoSanction.js';
+import { ABUSE_ACTIONS, GROUPING_MODES, NOTIFY_LEVELS, pickOne } from '../../../services/moderation/reportIncidentPolicy.js';
 import {
   createShieldPanelChannel,
   createShieldStatusChannel,

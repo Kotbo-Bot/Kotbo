@@ -645,6 +645,11 @@ async function resolveAuditEntry(
   return auditExecutor(await awaitAuditEntry(guild, type, { targetId, where }));
 }
 
+/** Auteur d'une action de salon, de rôle ou de membre, sans la raison. */
+function resolveAuditExecutorName(guild: Guild, type: AuditLogEvent, targetId?: string | null) {
+  return resolveAuditEntry(guild, type, targetId);
+}
+
 type TypeAuditVocal = AuditLogEvent.MemberMove | AuditLogEvent.MemberDisconnect;
 type DemandeAuditVocale = { guild: Guild; type: TypeAuditVocal; salonId: string | null; botId: string | undefined };
 
@@ -1058,8 +1063,6 @@ export function registerAdvancedLogsListener(client: Client): void {
     void recordStaffActivity(snapshot.guildId, message.author.id, new Date(), 1, 0).catch((error) => {
       logger.debug('StaffManagement', `Staff activity tracking: ${String(error)}`);
     });
-
-    cleanupMessageSnapshots();
   });
 
   client.on(Events.MessageDelete, async (message) => {
@@ -1676,8 +1679,8 @@ export function registerAdvancedLogsListener(client: Client): void {
       // La raison d'audit dit d'où vient le changement : menu de rôles par réaction,
       // sanction, ou motif saisi par le staff dans Discord.
       const roleAudit = await resolveAuditEntry(newMember.guild, AuditLogEvent.MemberRoleUpdate, newMember.id);
-      if (roleAudit.reason) embed.addFields({ name: 'Raison', value: roleAudit.reason.slice(0, 1024), inline: false });
-      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id)], roleAudit.executor);
+      if (roleAudit?.reason) embed.addFields({ name: 'Raison', value: roleAudit.reason.slice(0, 1024), inline: false });
+      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id)], roleAudit);
     }
 
     const oldTimeout = oldMember.communicationDisabledUntilTimestamp ?? null;
