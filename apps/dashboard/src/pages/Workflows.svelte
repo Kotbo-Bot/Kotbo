@@ -19,6 +19,8 @@
   import { m, dateLocale } from '../lib/i18n';
   import {
     compileRecipe,
+    decodeWorkflowShare,
+    encodeWorkflowShare,
     getAction,
     getNodeDef,
     getTrigger,
@@ -282,9 +284,9 @@
 
   // ── Création ──────────────────────────────────────────────────────────────
 
-  function openEditor(name: string, next: WorkflowGraph): void {
+  function openEditor(name: string, next: WorkflowGraph, description = ''): void {
     editingId = null;
-    form = { name, description: '', enabled: false };
+    form = { name, description, enabled: false };
     graph = next;
     issues = [];
     advancedOnly = false;
@@ -298,6 +300,24 @@
 
   function startFromTemplate(template: RecipeTemplate): void {
     openEditor(TEMPLATE_LABELS[template.id]?.name() ?? '', compileRecipe(template.build()));
+  }
+
+  let importCode = $state('');
+
+  /**
+   * Le code ne contient ni salon ni rôle : l'automatisation s'ouvre dans
+   * l'éditeur, désactivée, et celui-ci réclame ce qu'il reste à choisir avant
+   * d'accepter l'enregistrement.
+   */
+  function importFromCode(): void {
+    const result = decodeWorkflowShare(importCode);
+    if (!result.ok) {
+      toast.error(result.error === 'version' ? m.wf_import_version() : m.wf_import_invalid());
+      return;
+    }
+    importCode = '';
+    openEditor(result.workflow.name, result.workflow.graph, result.workflow.description ?? '');
+    toast.success(m.wf_imported());
   }
 
   async function edit(id: string, focus: string | null = null): Promise<void> {
@@ -519,6 +539,22 @@
     }
   }
 
+  async function share(workflow: WorkflowSummary): Promise<void> {
+    try {
+      const full = await fetchWorkflow(workflow.id);
+      if (!full?.workflow) return;
+
+      await navigator.clipboard.writeText(encodeWorkflowShare({
+        name: full.workflow.name,
+        description: full.workflow.description,
+        graph: full.workflow.graph,
+      }));
+      toast.success(m.wf_share_copied());
+    } catch (e) {
+      toast.error(errorMessage(e) || m.wf_error());
+    }
+  }
+
   async function remove(id: string): Promise<void> {
     if (!(await confirmDialog.danger(m.wf_delete_confirm()))) return;
     try {
@@ -635,6 +671,30 @@
       </span>
     </button>
   </div>
+
+  <form
+    onsubmit={(event) => { event.preventDefault(); importFromCode(); }}
+    class="mt-3 p-4 rounded-2xl border border-dashed border-outline-variant/30 space-y-2 text-left"
+  >
+    <label for="wf-import-code" class="block text-sm font-semibold text-on-surface">{m.wf_import_title()}</label>
+    <p class="text-xs text-on-surface-variant leading-snug">{m.wf_import_desc()}</p>
+    <div class="flex flex-wrap gap-2">
+      <input
+        id="wf-import-code"
+        bind:value={importCode}
+        placeholder={m.wf_import_placeholder()}
+        autocomplete="off"
+        spellcheck="false"
+        class="flex-1 min-w-56 px-3 py-2 rounded-xl bg-surface-container-highest border border-field-border text-sm text-on-surface font-mono focus:border-primary/50 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={!importCode.trim()}
+        use:explainDisabled={!importCode.trim() ? m.common_reason_fill_field() : ''}
+        class="btn btn-primary btn-sm"
+      >{m.wf_import()}</button>
+    </div>
+  </form>
 {/snippet}
 
 <ModulePage title={m.wf_page_title()} description={m.wf_page_desc()} icon="Workflow" featureKey="workflows">
@@ -1048,6 +1108,11 @@
                       onclick={() => duplicate(workflow)}
                       class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant/80 hover:text-on-surface transition-all"
                     >{m.wf_duplicate()}</button>
+                    <button
+                      onclick={() => share(workflow)}
+                      title={m.wf_share_hint()}
+                      class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant/80 hover:text-on-surface transition-all"
+                    >{m.wf_share()}</button>
                     <button
                       onclick={() => toggle(workflow)}
                       class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-all"

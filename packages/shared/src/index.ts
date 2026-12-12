@@ -19,6 +19,7 @@ export * from './workflow/recipeTemplates.js';
 export * from './workflow/library.js';
 export * from './workflow/compile.js';
 export * from './workflow/decompile.js';
+export * from './workflow/share.js';
 export * from './simulation/types.js';
 export * from './leveling/curve.js';
 export * from './leveling/clanPoints.js';

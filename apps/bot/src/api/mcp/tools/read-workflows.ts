@@ -4,6 +4,7 @@ import {
   CONDITION_LIBRARY,
   TRIGGER_LIBRARY,
   decompileGraph,
+  encodeWorkflowShare,
   isNodeAvailable,
   type WorkflowGraph,
 } from '@kotbo/shared';
@@ -126,6 +127,31 @@ export function registerReadWorkflowsTools(ctx: McpToolContext) {
         // `null` quand le graphe ne se lit pas comme une suite d'étapes : il a
         // été écrit dans la vue graphe et sort du modèle linéaire.
         recipe: decompileGraph(graph),
+      });
+    }),
+  );
+
+  server.registerTool(
+    'export_workflow',
+    {
+      description:
+        "Génère un code de partage pour une automatisation, à importer sur un autre serveur avec import_workflow. "
+        + 'Les salons, rôles et messages choisis sont retirés du code : ils seront à choisir de nouveau à l\'import.',
+      inputSchema: {
+        workflow_id: z.string().describe("Identifiant de l'automatisation"),
+      },
+      _meta: toolMeta,
+    },
+    guard('READ_WORKFLOWS', async ({ workflow_id }) => {
+      const workflow = await getWorkflow(guildId, workflow_id);
+      if (!workflow) return err('Automatisation introuvable');
+
+      return ok({
+        code: encodeWorkflowShare({
+          name: workflow.name,
+          description: workflow.description,
+          graph: workflow.graph as unknown as WorkflowGraph,
+        }),
       });
     }),
   );
