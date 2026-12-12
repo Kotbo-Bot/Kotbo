@@ -87,6 +87,7 @@ import {
 } from '../../services/system/botErrorLogService.js';
 import { listLinkedGroups } from '../../services/moderation/adminLinkedAccountsService.js';
 import { MIN_TEXT_LENGTH, parseMessageQuery, searchMessagesEverywhere } from '../../services/analytics/adminMessageSearchService.js';
+import { MIN_USER_QUERY_LENGTH, searchUsersEverywhere } from '../../services/analytics/adminUserSearchService.js';
 import { handleAdminAnalyticsRoutes } from './admin/analytics.js';
 import { handleAdminInsightRoutes } from './admin/insights.js';
 import { handleAdminAchievementRoutes } from './admin/achievements.js';
@@ -281,6 +282,22 @@ export async function handleAdminRoutes(
       return fail(c, err, 'Erreur lors du chargement des doubles comptes', 'AdminAPI');
     }
 
+  }
+
+  // GET /api/admin/users/search - Sur quels serveurs une personne se retrouve
+  if (parts[2] === 'users' && parts[3] === 'search' && parts.length === 4 && method === 'GET') {
+    const q = url.searchParams.get('q') ?? '';
+    try {
+      const result = await searchUsersEverywhere(client, q);
+      if (!result) {
+        return reply(c, 400, { error: `Saisis au moins ${MIN_USER_QUERY_LENGTH} caractères ou un identifiant Discord.` });
+      }
+      await audit({ action: 'user.search', summary: `Recherche d'une personne sur tous les serveurs : ${q.trim()}` });
+      return reply(c, 200, result);
+    } catch (err) {
+      logger.error('AdminAPI', 'GET admin user search error:', err);
+      return fail(c, err, 'Impossible de chercher cette personne. Réessaie.', 'AdminAPI');
+    }
   }
 
   // GET /api/admin/messages/search - D'ou vient un message, tous serveurs confondus
