@@ -7,6 +7,7 @@ import {
   decodeWorkflowShare,
   decompileGraph,
   isCooldownScope,
+  moderationActions,
   hasBlockingIssue,
   newStepId,
   validateGraph,
@@ -271,7 +272,8 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
       description:
         "Importe une automatisation depuis un code de partage (export_workflow), toujours désactivée. "
         + "Si elle demande des salons ou des rôles, rien n'est créé (created: false) : la recette est "
-        + 'renvoyée pour être complétée puis passée à create_workflow.',
+        + 'renvoyée pour être complétée puis passée à create_workflow. moderationActions liste les sanctions '
+        + 'et suppressions présentes : à signaler à l\'utilisateur avant de l\'activer.',
       inputSchema: {
         code: z.string().min(1),
         name: z.string().min(1).max(100).optional().describe('Remplace le nom contenu dans le code'),
@@ -288,6 +290,8 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
       }
 
       const shared = decoded.workflow;
+      // À relayer à l'humain avant toute activation : le code peut venir d'un inconnu.
+      const moderation = moderationActions(shared.graph);
       try {
         const workflow = await createWorkflow(
           guildId,
@@ -296,13 +300,21 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
         );
 
         await audit(key_name, 'Import automatisation MCP', `« ${workflow.name} » sur ${workflow.triggerType}`, 'Active: false');
-        return ok({ created: true, id: workflow.id, name: workflow.name, enabled: false, triggerType: workflow.triggerType });
+        return ok({
+          created: true,
+          id: workflow.id,
+          name: workflow.name,
+          enabled: false,
+          triggerType: workflow.triggerType,
+          moderationActions: moderation,
+        });
       } catch (error) {
         if (!(error instanceof WorkflowValidationError)) return toolError(error);
         // Un `ok` et non un `err` : les données d'un `err` partent en `_meta`,
         // que l'agent ne lit pas, alors qu'il a besoin de la recette.
         return ok({
           created: false,
+          moderationActions: moderation,
           issues: error.issues.map((issue) => issue.message),
           name: name ?? shared.name,
           description: shared.description,

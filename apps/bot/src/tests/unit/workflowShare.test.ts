@@ -11,6 +11,7 @@ import {
   decompileGraph,
   encodeWorkflowShare,
   hasBlockingIssue,
+  moderationActions,
   stripGuildReferences,
   validateGraph,
   type Recipe,
@@ -160,6 +161,19 @@ describe('code de partage d\'une automatisation', () => {
 
   test('un code d\'une version future est signalé comme tel', () => {
     expect(decodeWorkflowShare(craft({ name: 'X', graph: { nodes: [], edges: [] } }, 'KWF2.'))).toEqual({ ok: false, error: 'version' });
+  });
+
+  // Un code reçu d'inconnus peut cacher une sanction : l'import doit la montrer
+  // avant que le déclencheur soit activé.
+  test('les actions de modération sont repérées, une fois chacune', () => {
+    const graph: WorkflowGraph = {
+      nodes: ['OnMemberJoin', 'BanMember', 'SendMessage', 'KickMember', 'BanMember', 'TimeoutMember', 'DeleteMessage']
+        .map((type, index) => ({ id: `n${index}`, type, position: { x: 0, y: 0 } })),
+      edges: [],
+    };
+
+    expect(moderationActions(graph)).toEqual(['BanMember', 'KickMember', 'TimeoutMember', 'DeleteMessage']);
+    expect(moderationActions(compileRecipe(welcome()))).toEqual([]);
   });
 
   test('un graphe plus gros que ce que le moteur accepte est refusé', () => {
