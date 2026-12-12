@@ -158,6 +158,8 @@ const STATIC_SOURCES: GdprSource[] = [
 
   // ── Modération & sécurité ──────────────────────────────────────
   { category: 'moderation', key: 'sanction', label: 'Sanctions', model: 'sanction', where: ({ discordId }) => ({ targetUserId: discordId }) },
+  { category: 'moderation', key: 'linkedAccountPrimary', label: 'Compte principal d\'un groupe de comptes liés', model: 'linkedAccountPrimary', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'moderation', key: 'reportReporterFlag', label: 'Marquage en tant que signalant', model: 'reportReporterFlag', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'linkedAccount', label: 'Comptes liés', model: 'linkedAccount', where: ({ discordId }) => ({ OR: [{ user1Id: discordId }, { user2Id: discordId }] }) },
   { category: 'moderation', key: 'globalBlacklist', label: 'Liste noire globale', model: 'globalBlacklist', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'banAppeal', label: 'Appels de bannissement', model: 'banAppeal', where: ({ discordId }) => ({ userId: discordId }) },
