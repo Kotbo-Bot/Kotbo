@@ -5042,6 +5042,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "timeoutThreshold": 75,
     "banThreshold": 95,
     "timeoutMinutes": 60,
+    "publicMessageEnabled": false,
+    "publicMessage": null,
     "alertChannelId": null,
     "bypassRoleIds": [],
     "bypassChannelIds": [],

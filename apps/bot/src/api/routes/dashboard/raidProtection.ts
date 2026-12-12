@@ -23,6 +23,7 @@ import {
   getCalibrationStats,
   recordSpamDecision,
 } from '../../../services/moderation/spam/index.js';
+import { SPAM_PUBLIC_MESSAGE_MAX } from '../../../services/moderation/spam/publicMessage.js';
 import { getLineageReport, quarantineLineage } from '../../../services/moderation/inviteLineageService.js';
 
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
@@ -47,6 +48,7 @@ const SPAM_PATCHABLE_FIELDS = [
   'enabled', 'shadowMode',
   'logThreshold', 'deleteThreshold', 'timeoutThreshold', 'banThreshold',
   'timeoutMinutes', 'alertChannelId',
+  'publicMessageEnabled', 'publicMessage',
   'bypassRoleIds', 'bypassChannelIds',
   'typingSignalEnabled', 'pasteSignalEnabled', 'crossChannelEnabled', 'duplicateEnabled',
   'cadenceEnabled', 'contentEnabled', 'trustEnabled',
@@ -633,6 +635,20 @@ export function createRaidProtectionRouter(client: Client) {
       const data: Record<string, unknown> = {};
       for (const field of SPAM_PATCHABLE_FIELDS) {
         if (field in body) data[field] = body[field];
+      }
+
+      if ('publicMessage' in data) {
+        const text = typeof data.publicMessage === 'string' ? data.publicMessage.trim() : '';
+        if (text.length > SPAM_PUBLIC_MESSAGE_MAX) {
+          return send(c, { error: `Le message public est limité à ${SPAM_PUBLIC_MESSAGE_MAX} caractères.` }, 400);
+        }
+        data.publicMessage = text || null;
+      }
+      if ('timeoutMinutes' in data) {
+        const minutes = Number(data.timeoutMinutes);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 40320) {
+          return send(c, { error: 'La durée d\'exclusion doit être comprise entre 1 minute et 28 jours.' }, 400);
+        }
       }
 
       // Des paliers désordonnés rendraient le moteur incohérent (une action

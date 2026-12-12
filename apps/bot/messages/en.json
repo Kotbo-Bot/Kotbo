@@ -6320,5 +6320,11 @@
   "tourney_team_full": "This team is full.",
   "tourney_team_bad_code": "No team in this tournament has that code.",
   "tourney_team_bad_name": "Give your team a name.",
-  "tourney_team_name_taken": "A team in this tournament already has that name."
+  "tourney_team_name_taken": "A team in this tournament already has that name.",
+  "spam_pub_default": "{user}, your message was removed by the anti-spam. Sanction applied: {sanction}.",
+  "spam_pub_sanction_delete": "message deleted and warning",
+  "spam_pub_sanction_timeout": "temporary timeout ({duree})",
+  "spam_pub_sanction_ban": "ban",
+  "spam_pub_duration_minutes": "{count} min",
+  "spam_pub_duration_hours": "{count} h"
 }

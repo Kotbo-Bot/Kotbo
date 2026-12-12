@@ -31,6 +31,11 @@ model SpamDetectionConfig {
 
   timeoutMinutes Int @default(60)
 
+  /// Message public posté dans le salon quand le moteur sanctionne (hors mode observation).
+  /// Variables : {user}, {sanction}, {raison}, {duree}. null = texte par défaut du bot.
+  publicMessageEnabled Boolean @default(false)
+  publicMessage        String?
+
   /// Salon recevant les alertes du moteur (fallback : salon de logs).
   alertChannelId String?
 
