@@ -650,7 +650,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       if (sanction && sanction.status === SanctionStatus.ACTIVE) {
         const motif = `Sanction révoquée via le casier par ${user.tag}`;
 
-        if (sanction.type === SanctionType.BAN || sanction.type === SanctionType.TEMP_BAN || sanction.type === SanctionType.SOFTBAN) {
+        if (sanction.groupId) {
+          // Sanction de groupe (comptes liés) : la révoquer lève toutes celles du groupe.
+          const { liftSanctionGroup } = await import('../services/moderation/linkedSanctionService.js');
+          await liftSanctionGroup(interaction.client, guildId, sanction.groupId, motif);
+        } else if (sanction.type === SanctionType.BAN || sanction.type === SanctionType.TEMP_BAN || sanction.type === SanctionType.SOFTBAN) {
           await interaction.guild!.members.unban(sanction.targetUserId, motif).catch(() => null);
         } else if (sanction.type === SanctionType.TIMEOUT) {
           const target = await interaction.guild!.members.fetch(sanction.targetUserId).catch(() => null);

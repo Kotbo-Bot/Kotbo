@@ -7,6 +7,7 @@ import { E, buildProgressBar } from '../../utils/emojis.js';
 import { getCurrentInstance } from '../../utils/instanceContext.js';
 import { formatDurationFr, getSanctionTypeBreakdown, listSanctionsByMember, type ListedSanction } from './sanctionService.js';
 import * as altAccountService from './altAccountService.js';
+import { collapseSanctionGroups } from './linkedSanctionSettings.js';
 import { getCrossServerSanctionSummary, type CrossServerSanctionSummary } from './crossServerSanctionService.js';
 import { extractPrimaryGuildTag } from '../core/serverTagService.js';
 import { generateMemberStatsImage } from '../core/imageService.js';
@@ -35,7 +36,8 @@ type MemberCaseContext = {
   member: GuildMember | null;
   profile: MemberProfile | null;
   banned: boolean;
-  sanctions: ListedSanction[];
+  /** Page de sanctions, les copies d'une sanction de groupe repliées sur une seule ligne. */
+  sanctions: Array<ListedSanction & { groupTargets: Array<{ userId: string }> }>;
   sanctionsTotal: number;
   sanctionsBreakdown: Record<SanctionType, number>;
   crossServer: CrossServerSanctionSummary;
@@ -252,7 +254,7 @@ async function fetchGuildUserContext(guild: Guild, userId: string, pageIndex = 0
     member,
     profile,
     banned: Boolean(bans),
-    sanctions: pageSanctions,
+    sanctions: collapseSanctionGroups(pageSanctions),
     sanctionsTotal: sanctions.total,
     sanctionsBreakdown,
     crossServer,
@@ -726,6 +728,12 @@ function sanctionStatusLabel(status: string): string {
   return status;
 }
 
+/** Sanction de groupe : une seule ligne pour tous les comptes liés touchés, levée d'un coup par « Révoquer ». */
+function groupMarker(sanction: { groupId: string | null; groupTargets: unknown[] }): string {
+  if (!sanction.groupId) return '';
+  return sanction.groupTargets.length > 0 ? ` · Sanction de groupe (+${sanction.groupTargets.length} compte(s) lié(s))` : ' · Sanction de groupe';
+}
+
 function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
   const container = new ContainerBuilder().setAccentColor(0xef476f);
   const identity = addCaseHeader(container, context, 'sanctions');
@@ -744,7 +752,7 @@ function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
     const cardText = [
       `${emoji} **${sanction.type}**${duration} · ${statusLabel} · <t:${Math.floor(sanction.createdAt.getTime() / 1000)}:R>`,
       `> ${truncate(sanction.reason, 140)}`,
-      `-# Par ${moderator}`,
+      `-# Par ${moderator}${groupMarker(sanction)}`,
     ].join('\n');
 
     if (sanction.status === 'ACTIVE' && sanction.type !== 'KICK') {
