@@ -73,6 +73,7 @@ import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { cache } from '../../../utils/cache.js';
 import { publicErrorMessage } from '../../../utils/publicError.js';
 import { regexProblem } from '../../../utils/safeRegex.js';
+import { MAX_WELCOME_BUTTONS, MAX_WELCOME_TEXTS, CARD_BACKGROUNDS, WELCOME_LAYOUTS, normalizeHexColor, parseWelcomeButtons } from '../../../services/features/welcomeAppearance.js';
 const LEADERBOARD_PAGE_SIZE = 25;
 /** Plafond des profils retenus par une recherche, avant pagination. */
 const LEADERBOARD_SEARCH_LIMIT = 500;
@@ -1598,6 +1599,12 @@ export function createGeneralistModulesRouter(client: Client) {
         welcomeMessage?: string;
         welcomeImageEnabled?: boolean;
         welcomeImageUrl?: string | null;
+        welcomeLayout?: string;
+        welcomeCardBackground?: string;
+        welcomeCardColor?: string | null;
+        welcomeExtraMessages?: string[];
+        welcomePingMember?: boolean;
+        welcomeButtons?: unknown;
         leaveEnabled?: boolean;
         leaveChannelId?: string | null;
         leaveMessage?: string;
@@ -1639,6 +1646,14 @@ export function createGeneralistModulesRouter(client: Client) {
           welcomeMessage: body.welcomeMessage,
           welcomeImageEnabled: body.welcomeImageEnabled,
           welcomeImageUrl: body.welcomeImageUrl,
+          welcomeLayout: WELCOME_LAYOUTS.find((v) => v === body.welcomeLayout),
+          welcomeCardBackground: CARD_BACKGROUNDS.find((v) => v === body.welcomeCardBackground),
+          welcomeCardColor: body.welcomeCardColor === undefined ? undefined : normalizeHexColor(body.welcomeCardColor),
+          welcomeExtraMessages: Array.isArray(body.welcomeExtraMessages)
+            ? body.welcomeExtraMessages.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.slice(0, 2000)).slice(0, MAX_WELCOME_TEXTS - 1)
+            : undefined,
+          welcomePingMember: typeof body.welcomePingMember === 'boolean' ? body.welcomePingMember : undefined,
+          welcomeButtons: body.welcomeButtons === undefined ? undefined : parseWelcomeButtons(body.welcomeButtons).slice(0, MAX_WELCOME_BUTTONS),
           leaveEnabled: body.leaveEnabled,
           leaveChannelId: body.leaveChannelId,
           leaveMessage: body.leaveMessage,

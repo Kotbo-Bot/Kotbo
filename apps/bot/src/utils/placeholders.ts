@@ -59,6 +59,11 @@ const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
   // dedans ne doit pas notifier tout le serveur quand le gabarit est envoyé.
   '{username}': (ctx) => neutralizeMassMentions(ctx.member?.user.username ?? ''),
   '{pseudo}': (ctx) => neutralizeMassMentions(ctx.member?.user.username ?? ''),
+  // Date de création du compte, rendue dans le fuseau de chaque lecteur.
+  '{user.created}': (ctx) => {
+    const created = (ctx.member?.user as { createdTimestamp?: number } | undefined)?.createdTimestamp;
+    return created ? `<t:${Math.floor(created / 1000)}:D>` : '';
+  },
   '{displayName}': (ctx) => neutralizeMassMentions(ctx.member?.displayName ?? ''),
   '{nom}': (ctx) => neutralizeMassMentions(ctx.member?.displayName ?? ''),
 };

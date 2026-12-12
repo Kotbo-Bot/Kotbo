@@ -1091,6 +1091,17 @@ model WelcomeConfig {
   welcomeMessage String  @default("Bienvenue {user} sur notre serveur ! 🎉")
   welcomeImageEnabled Boolean @default(false)
   welcomeImageUrl String?
+  /// TEXT = message simple | EMBED = embed | V2 = mise en page Components V2
+  welcomeLayout          String   @default("TEXT")
+  /// KOTBO = dégradé Kotbo | LIGHT | DARK | CUSTOM (welcomeCardColor)
+  welcomeCardBackground  String   @default("KOTBO")
+  welcomeCardColor       String?
+  /// Textes de bienvenue supplémentaires : un est tiré au hasard avec welcomeMessage.
+  welcomeExtraMessages   String[] @default([])
+  /// false : le membre est cité sans être notifié.
+  welcomePingMember      Boolean  @default(true)
+  /// Boutons lien : [{ label, url, emoji }], 5 au plus.
+  welcomeButtons         Json     @default("[]")
 
   leaveEnabled   Boolean @default(false)
   leaveChannelId String?
