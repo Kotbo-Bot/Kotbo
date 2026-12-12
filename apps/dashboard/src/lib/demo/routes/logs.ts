@@ -4,7 +4,7 @@
  * Les types viennent du catalogue partagé, comme côté bot : la démo affiche
  * donc exactement la page réelle, sans liste à tenir à jour ici.
  */
-import { LOG_EVENT_TYPES, isLogEventType } from '@kotbo/shared';
+import { LOG_EVENT_TYPES, isLogEventType, normalizeLogSettings } from '@kotbo/shared';
 import { route } from '../backend';
 import { demoDb } from '../db';
 
@@ -36,6 +36,20 @@ export function registerLogsRoutes(): void {
     const configs = incoming.filter((cfg: { eventType?: unknown }) => isLogEventType(cfg?.eventType));
     demoDb.set('log-event-configs-v2', configs);
     return { ok: true, changed: configs.length };
+  });
+
+  // GET / PUT /api/dashboard/guilds/:id/logs/settings
+  const demoLogSettings = () => demoDb.get('log-settings-v1', () => normalizeLogSettings(null));
+  route('GET', '/api/dashboard/guilds/:id/logs/settings', () => demoLogSettings());
+  route('PUT', '/api/dashboard/guilds/:id/logs/settings', ({ body }) => {
+    const settings = normalizeLogSettings({
+      logFormat: body?.format ?? demoLogSettings().format,
+      logCategoryChannels: body?.categoryChannels ?? demoLogSettings().categoryChannels,
+      logAttachmentCopy: body?.attachmentCopy ?? demoLogSettings().attachmentCopy,
+      logMessageCacheHours: body?.messageCacheHours ?? demoLogSettings().messageCacheHours,
+    });
+    demoDb.set('log-settings-v1', settings);
+    return { ok: true, changed: 1, settings };
   });
 
   // POST /api/dashboard/guilds/:id/logs/event-configs/:eventType/test

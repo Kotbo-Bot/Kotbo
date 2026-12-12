@@ -22915,5 +22915,22 @@
   "lg_cat_channels": "Salons",
   "lg_cat_roles": "Rôles",
   "lg_cat_server": "Serveur",
-  "lg_cat_emojis": "Emojis et réactions"
+  "lg_cat_emojis": "Emojis et réactions",
+  "lg_display_title": "Affichage et mémoire",
+  "lg_display_saved": "Réglages des journaux enregistrés",
+  "lg_display_load_failed": "Impossible de lire les réglages d'affichage des journaux.",
+  "lg_format_label": "Format des journaux",
+  "lg_format_desc": "La façon dont chaque journal s'affiche dans Discord.",
+  "lg_format_default": "Standard",
+  "lg_format_framed": "Encadré",
+  "lg_format_compact": "Compact",
+  "lg_attachment_copy_label": "Copier les pièces jointes supprimées",
+  "lg_attachment_copy_desc": "Quand un message est supprimé, ses fichiers sont recopiés sous le journal (jusqu'à 4 fichiers, 10 Mo au total).",
+  "lg_message_cache_label": "Mémoire des messages",
+  "lg_message_cache_desc": "Combien de temps Kotbo garde le contenu des messages en mémoire pour pouvoir le montrer quand ils sont supprimés ou modifiés.",
+  "lg_message_cache_hours": "{hours} h",
+  "lg_category_channels_title": "Un salon par famille",
+  "lg_category_channels_desc": "Laisse vide pour utiliser le salon de logs du serveur ({channel}).",
+  "lg_category_channels_desc_none": "Laisse vide pour utiliser le salon de logs du serveur, à choisir plus haut.",
+  "lg_category_channel_ph": "Salon de logs du serveur"
 }

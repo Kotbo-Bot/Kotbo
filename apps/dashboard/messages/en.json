@@ -22911,5 +22911,22 @@
   "lg_cat_channels": "Channels",
   "lg_cat_roles": "Roles",
   "lg_cat_server": "Server",
-  "lg_cat_emojis": "Emojis & reactions"
+  "lg_cat_emojis": "Emojis & reactions",
+  "lg_display_title": "Display and memory",
+  "lg_display_saved": "Log settings saved",
+  "lg_display_load_failed": "Could not read the log display settings.",
+  "lg_format_label": "Log format",
+  "lg_format_desc": "How each log is shown in Discord.",
+  "lg_format_default": "Standard",
+  "lg_format_framed": "Framed",
+  "lg_format_compact": "Compact",
+  "lg_attachment_copy_label": "Copy deleted attachments",
+  "lg_attachment_copy_desc": "When a message is deleted, its files are re-uploaded under the log (up to 4 files, 10 MB in total).",
+  "lg_message_cache_label": "Message memory",
+  "lg_message_cache_desc": "How long Kotbo keeps message content in memory so it can show it when messages are deleted or edited.",
+  "lg_message_cache_hours": "{hours} h",
+  "lg_category_channels_title": "One channel per family",
+  "lg_category_channels_desc": "Leave empty to use the server's log channel ({channel}).",
+  "lg_category_channels_desc_none": "Leave empty to use the server's log channel, chosen above.",
+  "lg_category_channel_ph": "Server log channel"
 }
