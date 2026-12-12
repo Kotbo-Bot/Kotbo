@@ -23,6 +23,7 @@ import { resolveViewTimezone } from '../../../utils/timezone.js';
 import { resolveOnlineMembersCount } from '../../../services/core/presenceDetectionService.js';
 import { canViewFeatureSection } from './featureGate.js';
 import { applyFreeAnalyticsLimits } from './analyticsFreeTier.js';
+import { FREE_ANALYTICS_ASKS_PER_MONTH } from '@kotbo/contracts';
 import { getGuildPlan } from '../../../services/system/planService.js';
 
 export type LiveGuildCounts = {
@@ -119,6 +120,23 @@ export function createAnalyticsRouter(client: Client) {
     await next();
   });
   const gate = [...guildRoute(client), analyticsPlan] as const;
+
+  // POST /api/dashboard/guilds/:guildId/analytics/ask : une question Ctrl J. Gratuit : 3 par mois et par serveur.
+  router.post(`${base}/analytics/ask`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    if ((await getGuildPlan(guildId)) !== 'FREE') return send(c, { used: null, limit: null });
+    const monthKey = new Date().toISOString().slice(0, 7);
+    const { count } = await prisma.analyticsAskUsage.upsert({
+      where: { guildId_monthKey: { guildId, monthKey } },
+      create: { guildId, monthKey, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+    const limit = FREE_ANALYTICS_ASKS_PER_MONTH;
+    if (count > limit) {
+      return send(c, { error: 'plan_required', message: `Le plan Gratuit permet ${limit} questions par mois : passe à Plus pour en poser sans limite.` }, 402);
+    }
+    return send(c, { used: count, limit });
+  });
 
   // POST /api/dashboard/guilds/:guildId/analytics/rescan-members
   router.post(`${base}/analytics/rescan-members`, ...gate, async (c) => {
