@@ -6104,5 +6104,16 @@
   "mt_sheet_make_public": "Rendre public",
   "mt_sheet_open_case": "Casier complet",
   "mt_sheet_made_public": "Fiche publiée dans le salon.",
-  "mt_sheet_error": "Impossible de charger la fiche."
+  "mt_sheet_error": "Impossible de charger la fiche.",
+  "captcha_kp_title": "🔐 Vérification requise",
+  "captcha_kp_desc": "Bienvenue {member} !\n\nPour accéder au serveur, recopiez les **{length} caractères** de l'image à l'aide du pavé ci-dessous. Les touches changent de place à chaque essai.\n\n⏱️ Vous avez **{minutes} minutes** et **{attempts} essai(s)**.",
+  "captcha_kp_progress": "Saisie : {progress}",
+  "captcha_kp_wrong": "❌ Code incorrect. Il vous reste **{left}** essai(s), les touches ont été mélangées.",
+  "captcha_kp_erase": "Effacer",
+  "captcha_kp_footer": "Ce défi vérifie que vous n'êtes pas un robot.",
+  "captcha_kp_not_yours": "Ce captcha ne vous est pas destiné : attendez le vôtre, il arrive à votre arrivée sur le serveur.",
+  "captcha_kp_stale": "Ce captcha n'est plus valide.",
+  "captcha_kp_busy": "Une touche était déjà en cours de traitement, appuyez de nouveau.",
+  "captcha_kp_success": "✅ Vérification réussie, bienvenue sur le serveur !",
+  "captcha_kp_success_norole": "⚠️ Votre code est bon, mais Kotbo n'a pas pu vous donner votre rôle d'accès. Le staff a été prévenu, votre accès arrivera sous peu."
 }

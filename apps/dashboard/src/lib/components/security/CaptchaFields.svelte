@@ -75,6 +75,7 @@
       class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
     >
       <option value="IMAGE">{m.cap_mode_image()}</option>
+      <option value="KEYPAD">{m.cap_mode_keypad()}</option>
       <option value="VOICE">{m.cap_mode_voice()}</option>
     </select>
     <p class="text-2xs text-on-surface-variant mt-1">

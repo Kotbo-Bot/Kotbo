@@ -13,7 +13,7 @@ model RaidProtectionConfig {
   captchaMaxAttempts      Int     @default(3)
   captchaFailAction       String  @default("KICK") // KICK | BAN
   captchaLogChannelId     String?
-  captchaMode             String  @default("IMAGE") // IMAGE | VOICE
+  captchaMode             String  @default("IMAGE") // IMAGE | KEYPAD | VOICE
   captchaVoiceChannelId   String? // Salon vocal où le bot énonce le code
   // Langue d'énonciation. Un code est toujours énoncé entièrement dans une
   // seule langue : mélanger les prononciations le rendrait inintelligible.
@@ -351,9 +351,14 @@ model CaptchaSession {
   code     String
   attempts Int    @default(0)
   status   String @default("PENDING") // PENDING | VERIFIED | FAILED | EXPIRED
-  mode     String @default("IMAGE") // IMAGE | VOICE
+  mode     String @default("IMAGE") // IMAGE | KEYPAD | VOICE
 
   messageId String? // Message du bot contenant l'image captcha (nettoyé après vérif)
+
+  // Captcha à pavé : symboles du pavé dans l'ordre des boutons (re-mélangé à
+  // chaque essai) et saisie en cours. Les boutons ne portent que leur position.
+  keypad String?
+  input  String  @default("")
 
   // Le membre attend son tour dans la file vocale : son chrono n'a pas démarré
   // et le cron d'expiration doit l'ignorer, sinon la file expulse les légitimes.

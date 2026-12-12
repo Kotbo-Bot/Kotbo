@@ -22870,5 +22870,6 @@
   "rhx_reason_bot_managed": "a bot's role",
   "rhx_reason_booster": "booster role",
   "rhx_reason_integration": "an integration's role",
-  "rhx_fix_hint": "To let it manage them, move Kotbo's role above them in Server Settings > Roles. Roles managed by Discord (bots, boosters, integrations) can never be assigned by hand."
+  "rhx_fix_hint": "To let it manage them, move Kotbo's role above them in Server Settings > Roles. Roles managed by Discord (bots, boosters, integrations) can never be assigned by hand.",
+  "cap_mode_keypad": "Keypad: the code from the image is typed on shuffled buttons"
 }

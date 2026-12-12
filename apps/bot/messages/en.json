@@ -6104,5 +6104,16 @@
   "mt_sheet_make_public": "Make public",
   "mt_sheet_open_case": "Full case file",
   "mt_sheet_made_public": "Sheet posted in the channel.",
-  "mt_sheet_error": "Couldn't load the sheet."
+  "mt_sheet_error": "Couldn't load the sheet.",
+  "captcha_kp_title": "🔐 Verification required",
+  "captcha_kp_desc": "Welcome {member}!\n\nTo access the server, copy the **{length} characters** shown in the image using the keypad below. The keys move around after each try.\n\n⏱️ You have **{minutes} minutes** and **{attempts} tries**.",
+  "captcha_kp_progress": "Input: {progress}",
+  "captcha_kp_wrong": "❌ Wrong code. You have **{left}** tries left, the keys have been shuffled.",
+  "captcha_kp_erase": "Erase",
+  "captcha_kp_footer": "This challenge checks that you are not a robot.",
+  "captcha_kp_not_yours": "This captcha is not for you: yours is posted when you join the server.",
+  "captcha_kp_stale": "This captcha is no longer valid.",
+  "captcha_kp_busy": "A key was still being processed, please press again.",
+  "captcha_kp_success": "✅ Verification passed, welcome to the server!",
+  "captcha_kp_success_norole": "⚠️ Your code is correct, but Kotbo could not give you your access role. The staff has been notified, your access will arrive shortly."
 }

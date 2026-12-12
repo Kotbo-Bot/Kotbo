@@ -22874,5 +22874,6 @@
   "rhx_reason_bot_managed": "rôle d'un bot",
   "rhx_reason_booster": "rôle des boosters",
   "rhx_reason_integration": "rôle d'une intégration",
-  "rhx_fix_hint": "Pour qu'il les gère, remonte le rôle de Kotbo au-dessus d'eux dans Paramètres du serveur > Rôles. Les rôles gérés par Discord (bots, boosters, intégrations) ne s'attribuent jamais à la main."
+  "rhx_fix_hint": "Pour qu'il les gère, remonte le rôle de Kotbo au-dessus d'eux dans Paramètres du serveur > Rôles. Les rôles gérés par Discord (bots, boosters, intégrations) ne s'attribuent jamais à la main.",
+  "cap_mode_keypad": "Pavé - le code de l'image se recopie sur des boutons mélangés"
 }

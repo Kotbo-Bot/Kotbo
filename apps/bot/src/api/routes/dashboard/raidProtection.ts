@@ -260,7 +260,8 @@ export function createRaidProtectionRouter(client: Client) {
           data[field] = minutes && minutes > 0 ? Math.min(minutes, MAX_AUTO_SANCTION_DURATION_MIN) : null;
         }
       }
-      if ('captchaTrigger' in data && !['ALWAYS', 'AUTO', 'SMART'].includes(String(data.captchaTrigger))) data.captchaTrigger = 'ALWAYS';
+      if ('captchaMode' in data && !['IMAGE', 'KEYPAD', 'VOICE'].includes(String(data.captchaMode))) data.captchaMode = 'IMAGE';
+      if ('captchaTrigger' in data &&!['ALWAYS', 'AUTO', 'SMART'].includes(String(data.captchaTrigger))) data.captchaTrigger = 'ALWAYS';
       if ('visionSanction' in data && !['DELETE', 'WARN', 'TIMEOUT', 'KICK', 'SOFTBAN', 'BAN', 'JAIL'].includes(String(data.visionSanction))) data.visionSanction = 'TIMEOUT';
       if ('visionDurationMin' in data) {
         const minutes = data.visionDurationMin === null || data.visionDurationMin === '' ? null : Math.floor(Number(data.visionDurationMin));

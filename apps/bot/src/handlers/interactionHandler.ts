@@ -850,6 +850,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
 
 
+  // ── Captcha à pavé (touches réservées au membre visé) ────────────────
+  if (customId.startsWith('kpcaptcha:')) {
+    const { handleKeypadButton } = await import('../services/moderation/captchaService.js');
+    await handleKeypadButton(interaction);
+    return;
+  }
+
   // ── Captcha vocal (boutons destinés aux arrivants, pas au staff) ─────
   if (customId.startsWith('vcaptcha:')) {
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });

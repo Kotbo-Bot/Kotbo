@@ -2,7 +2,7 @@ import { type Client, Events, type GuildBasedChannel, type GuildMember, type Inv
 import { logger } from '../utils/logger.js';
 import { getRaidProtectionConfig } from '../services/moderation/raidProtectionService.js';
 import { admitJoiningMember } from '../services/moderation/joinAdmissionService.js';
-import { startCaptchaChallenge, handleCaptchaMessage, hasPendingCaptchaSession } from '../services/moderation/captchaService.js';
+import { startCaptchaChallenge, handleCaptchaMessage, hasPendingCaptchaSession, republishDeletedCaptchas } from '../services/moderation/captchaService.js';
 import { restorePersistedRoles, snapshotDepartingMemberRoles } from '../services/moderation/rolePersistenceService.js';
 import { handleScamMessage } from '../services/moderation/scamFilterService.js';
 import { handleVision } from '../services/moderation/visionService.js';
@@ -94,6 +94,24 @@ export function registerRaidProtectionListener(client: Client): void {
       await handleSpamMessage(message);
     } catch (err) {
       logger.error('RaidProtection', `Erreur MessageCreate`, err);
+    }
+  });
+
+  // ── Défi de captcha supprimé : republié tant que la session court ───────────
+  client.on(Events.MessageDelete, async (message) => {
+    if (!message.guild) return;
+    try {
+      await republishDeletedCaptchas(message.guild, message.channelId, [message.id]);
+    } catch (err) {
+      logger.error('RaidProtection', 'Erreur MessageDelete (captcha)', err);
+    }
+  });
+  client.on(Events.MessageBulkDelete, async (messages, channel) => {
+    if (!channel.guild) return;
+    try {
+      await republishDeletedCaptchas(channel.guild, channel.id, [...messages.keys()]);
+    } catch (err) {
+      logger.error('RaidProtection', 'Erreur MessageBulkDelete (captcha)', err);
     }
   });
 
