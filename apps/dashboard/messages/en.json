@@ -23454,11 +23454,7 @@
   "studio_label_prefix": "Emoji prefix",
   "studio_hint_prefix": "Emojis will be named prefix_0, prefix_1…",
   "studio_label_color": "Text color",
-  "studio_label_background": "Background color",
-  "studio_label_shape": "Shape",
-  "studio_shape_pill": "Pill",
-  "studio_shape_rounded": "Rounded",
-  "studio_shape_square": "Square",
+  "studio_label_background": "Background color",
   "studio_label_font": "Font",
   "studio_slots": "{count} emoji(s) to create · {free} free slot(s)",
   "studio_no_room": "This server doesn't have enough free emoji slots.",
@@ -23467,5 +23463,6 @@
   "studio_created": "{count} emoji(s) created.",
   "studio_failed": "Creation failed. Emojis already created stay on the server.",
   "studio_copy": "Copy block",
+  "studio_label_radius": "Border radius: {value}%",
   "studio_copied": "Block copied."
 }
