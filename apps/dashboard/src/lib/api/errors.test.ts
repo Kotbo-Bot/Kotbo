@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DashboardApiError, messageForApiCode, messageForNotice, publicErrorText, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES, usableServerMessage } from './errors';
 import { m } from '../i18n';
 import {
+  LOTTERY_APPEARANCE_ERRORS,
   LOTTERY_DETAILS_ERRORS,
   LOTTERY_OFFER_ERRORS,
   LOTTERY_PRIZE_ERRORS,
@@ -137,7 +138,7 @@ describe('codes d\'erreur de la route des loteries', () => {
   const lotteriesRoute = readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'bot', 'src', 'api', 'routes', 'dashboard', 'lotteries.ts'), 'utf-8');
   const emittedLottery = [...new Set([
     ...[...lotteriesRoute.matchAll(/'(lot_[a-z_]+)'/g)].map((x) => x[1]),
-    ...[...LOTTERY_DETAILS_ERRORS, ...LOTTERY_OFFER_ERRORS, ...LOTTERY_PRIZE_ERRORS, ...LOTTERY_PUBLISH_BLOCKERS, 'NOT_DRAFT', 'CHANNEL_UNAVAILABLE']
+    ...[...LOTTERY_APPEARANCE_ERRORS, ...LOTTERY_DETAILS_ERRORS, ...LOTTERY_OFFER_ERRORS, ...LOTTERY_PRIZE_ERRORS, ...LOTTERY_PUBLISH_BLOCKERS, 'NOT_DRAFT', 'CHANNEL_UNAVAILABLE']
       .map((error) => lotteryErrorCode(error)),
   ])];
 

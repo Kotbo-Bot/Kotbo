@@ -23,7 +23,7 @@
   } = $props();
 </script>
 
-<table class="w-full text-sm tabular-nums">
+<table aria-label={m.trn_tab_standings()} class="w-full text-sm tabular-nums">
   <thead>
     <tr class="text-left text-xs text-on-surface-variant">
       <th scope="col" class="w-8 py-1.5 pr-2 font-medium">#</th>
@@ -41,7 +41,6 @@
   </thead>
   <tbody>
     {#each rows as row (row.entrant.id)}
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <tr
         class="border-t border-outline-variant {highlight === row.entrant.id ? 'bg-primary/10' : ''} {cuts.includes(row.rank) ? 'border-b-2 border-b-primary/40' : ''}"
         onmouseenter={() => highlight = row.entrant.placeholder ? null : row.entrant.id}

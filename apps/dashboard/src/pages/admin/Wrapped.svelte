@@ -210,7 +210,7 @@
       <p class="text-sm text-on-surface-variant">Aucun snapshot pour ce serveur. Génère-le ci-dessus.</p>
     {:else}
       <div class="overflow-x-auto">
-        <table class="w-full text-sm">
+        <table aria-label="Snapshots Wrapped" class="w-full text-sm">
           <thead><tr class="text-left text-on-surface-variant"><th class="py-2 pr-4 font-semibold">Type</th><th class="pr-4 font-semibold">Parcours</th><th class="pr-4 font-semibold">Dernier calcul</th><th class="pr-4 font-semibold">Durée</th><th class="pr-4 font-semibold">Taille</th><th class="font-semibold">Gel</th></tr></thead>
           <tbody>
             {#each status.generations as g (`${g.kind}-${g.userId}-${g.guildId}`)}
@@ -242,6 +242,7 @@
         {:else}<p class="text-on-surface-variant">Aucune : toutes les données couvrent l’année entière.</p>{/if}
         {#if dropped.length}<p class="text-on-surface-variant">Slides écartées par le plafond : <span class="font-mono">{dropped.join(', ')}</span></p>{/if}
       </div>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre class="max-h-[420px] overflow-auto rounded-xl bg-surface-container p-4 font-mono text-xs leading-relaxed" role="region" tabindex="0" aria-label="JSON du snapshot">{json}</pre>
     </AdminCard>
   {/if}

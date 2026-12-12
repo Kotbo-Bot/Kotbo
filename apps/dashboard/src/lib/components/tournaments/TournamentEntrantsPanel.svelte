@@ -183,7 +183,6 @@
     {#if editable && open}<p class="text-xs text-on-surface-variant">{m.trn_entrants_order_hint()}</p>{/if}
     <ol class="divide-y divide-outline-variant rounded-xl border border-outline-variant">
       {#each entrants as entrant, index (entrant.id)}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <li
           class="flex flex-wrap items-center gap-3 px-3 py-2 {dragIndex !== null && dropIndex === index && dragIndex !== index ? 'ring-2 ring-inset ring-primary' : ''} {dragIndex === index ? 'opacity-50' : ''}"
           ondragover={(event) => { if (dragIndex === null) return; event.preventDefault(); dropIndex = index; }}
@@ -191,7 +190,6 @@
         >
           {#if editable && open && entrants.length > 1}
             <!-- À la souris seulement : les flèches de la ligne font le même déplacement au clavier et au doigt. -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <span
               draggable="true"
               ondragstart={(event) => {

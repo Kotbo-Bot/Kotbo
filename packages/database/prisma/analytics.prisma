@@ -627,6 +627,17 @@ model AnalyticsSavedView {
   @@map("analytics_saved_views")
 }
 
+// Questions Ctrl J posées par un serveur, par mois (quota du gratuit).
+// shortcut: pas de relation Guild, une ligne orpheline par mois de serveur supprimé.
+model AnalyticsAskUsage {
+  guildId  String
+  monthKey String // YYYY-MM
+  count    Int    @default(0)
+
+  @@id([guildId, monthKey])
+  @@map("analytics_ask_usages")
+}
+
 // Usage des commandes slash, par jour, commande (avec sous-commande) et membre.
 // Suit Guild.analyticsEnabled. Remplace, pour Analytics, le cumul sans date de
 // dashboard_command_usages.

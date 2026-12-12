@@ -83,9 +83,11 @@
   const halted = $derived(paused || externalPause);
 
   // ---- son ----
+  // svelte-ignore state_referenced_locally
   const plan = listeningPlan(route, items.map((item) => item.mood));
   const played = new Set<string>();
   let segment = -1;
+  // svelte-ignore state_referenced_locally
   audio.onEnded = () => {
     const next = plan.spare.find((slug) => !played.has(slug) && !plan.tracks.includes(slug));
     if (!next) return null;

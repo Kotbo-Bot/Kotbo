@@ -36,8 +36,8 @@
 
   const STATUS: Record<LotteryMemberSheet['purchases'][number]['status'], { label: () => string; cls: string }> = {
     PAID: { label: () => m.lot_member_status_paid(), cls: 'bg-success/10 text-on-success-container border-success/20' },
-    PENDING: { label: () => m.lot_member_status_pending(), cls: 'bg-warning/10 text-warning border-warning/30' },
-    REJECTED: { label: () => m.lot_member_status_rejected(), cls: 'bg-error/10 text-error border-error/20' },
+    PENDING: { label: () => m.lot_member_status_pending(), cls: 'bg-warning/10 text-on-warning-container border-warning/30' },
+    REJECTED: { label: () => m.lot_member_status_rejected(), cls: 'bg-error/10 text-on-error-container border-error/20' },
   };
 
   const formatNumber = (value: number) => value.toLocaleString(dateLocale());

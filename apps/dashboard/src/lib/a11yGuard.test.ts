@@ -306,7 +306,7 @@ describe("garde-fou d'accessibilite", () => {
 
   test('les tableaux de donnees ont un titre (RGAA 5.4) : cliquet', () => {
     // Plafond : il ne remonte jamais, le baisser quand un tableau recoit son titre.
-    const CEILING = 64;
+    const CEILING = 63;
     const untitled = sources.flatMap(({ file, text }) => {
       let from = 0;
       return openingTags(text, 'table').flatMap((tag) => {

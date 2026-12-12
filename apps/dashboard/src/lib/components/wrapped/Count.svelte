@@ -7,6 +7,7 @@
   const { value, delay = 300, duration = 1300 }: { value: number; delay?: number; duration?: number } = $props();
 
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // svelte-ignore state_referenced_locally
   let shown = $state(reduced ? value : 0);
   const text = $derived(compact(shown, dateLocale()));
 

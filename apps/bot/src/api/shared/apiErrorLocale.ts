@@ -14,7 +14,7 @@ import { API_ERROR_PATTERNS_EN, API_ERRORS_EN } from './apiErrorCatalogEn.js';
 
 /** Même clé pour les variantes typographiques d'un même texte. */
 const normalize = (text: string): string =>
-  text.trim().replace(/’/g, "'").replace(/[  ]/g, ' ').replace(/\.$/, '');
+  text.trim().replace(/’/g, "'").replace(/[\u00a0\u202f]/g, ' ').replace(/\.$/, '');
 
 /** Symbole placé en tête par les messages écrits aussi pour Discord. */
 const LEADING_SYMBOL = /^\p{Extended_Pictographic}\uFE0F?\s*/u;

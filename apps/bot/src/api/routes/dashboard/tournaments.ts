@@ -172,7 +172,7 @@ export function createTournamentsRouter(client: Client) {
 
   /** Exécute une écriture et renvoie la réponse, avec le journal d'erreur commun. */
   const write = (label: string, handler: (c: Context, guildId: string) => Promise<Response>) => async (c: Context) => {
-    const guildId = c.req.param('guildId');
+    const guildId = c.req.param('guildId')!;
     try {
       return await handler(c, guildId);
     } catch (err) {
@@ -182,7 +182,7 @@ export function createTournamentsRouter(client: Client) {
   };
 
   router.get(base, ...gate, async (c) => {
-    const guildId = c.req.param('guildId');
+    const guildId = c.req.param('guildId')!;
     try {
       const tournaments = await prisma.tournament.findMany({
         where: { guildId },
@@ -221,9 +221,9 @@ export function createTournamentsRouter(client: Client) {
   });
 
   router.get(one, ...gate, async (c) => {
-    const guildId = c.req.param('guildId');
+    const guildId = c.req.param('guildId')!;
     try {
-      const loaded = await loadTournament(c.req.param('tournamentId'), guildId);
+      const loaded = await loadTournament(c.req.param('tournamentId')!, guildId);
       if (!loaded) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
       const entrants = await withEntrantAvatars(client, guildId, loaded.entrants);
       const seeds = tournamentSeeds(loaded.board);
@@ -278,7 +278,7 @@ export function createTournamentsRouter(client: Client) {
   // Avant le lancement, tout bouge. Ensuite, les phases ne changent que de nom et
   // d'affiches : un autre format effacerait le sens des résultats déjà saisis.
   router.patch(one, ...gate, write('Error updating tournament', async (c, guildId) => {
-    const current = await findTournament(guildId, c.req.param('tournamentId'));
+    const current = await findTournament(guildId, c.req.param('tournamentId')!);
     if (!current) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
     if (current.status === 'CANCELLED') return refuse(c, 409, 'tournament_not_editable', 'Ce tournoi est annulé.');
     const body = (await readBody<TournamentBody>(c)) ?? {};
@@ -334,14 +334,14 @@ export function createTournamentsRouter(client: Client) {
   }));
 
   router.delete(one, ...gate, write('Error deleting tournament', async (c, guildId) => {
-    const current = await findTournament(guildId, c.req.param('tournamentId'));
+    const current = await findTournament(guildId, c.req.param('tournamentId')!);
     if (!current || !(await deleteTournament(client, current.id, guildId))) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
     await audit(c, guildId, 'Suppression d\'un tournoi', `« ${current.title} »`);
     return send(c, { ok: true });
   }));
 
   router.post(`${one}/publish`, ...gate, write('Error publishing tournament', async (c, guildId) => {
-    const current = await findTournament(guildId, c.req.param('tournamentId'));
+    const current = await findTournament(guildId, c.req.param('tournamentId')!);
     if (!current) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
     const result = await publishTournament(client, current.id);
     if (!result.ok) {
@@ -359,7 +359,7 @@ export function createTournamentsRouter(client: Client) {
   }));
 
   router.post(`${one}/start`, ...gate, write('Error starting tournament', async (c, guildId) => {
-    const current = await findTournament(guildId, c.req.param('tournamentId'));
+    const current = await findTournament(guildId, c.req.param('tournamentId')!);
     if (!current) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
     const body = (await readBody<{ seeding?: unknown }>(c)) ?? {};
     const seeding = isSeeding(body.seeding) ? body.seeding : 'order';
@@ -373,7 +373,7 @@ export function createTournamentsRouter(client: Client) {
   }));
 
   router.post(`${one}/reopen`, ...gate, write('Error reopening tournament', async (c, guildId) => {
-    const current = await findTournament(guildId, c.req.param('tournamentId'));
+    const current = await findTournament(guildId, c.req.param('tournamentId')!);
     if (!current) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
     if (!(await reopenTournament(client, current.id, guildId))) return refuse(c, 409, 'tournament_not_running', 'Le tournoi n\'est pas en cours.');
     await audit(c, guildId, 'Réouverture d\'un tournoi', `« ${current.title} », résultats effacés`);
@@ -381,7 +381,7 @@ export function createTournamentsRouter(client: Client) {
   }));
 
   router.post(`${one}/cancel`, ...gate, write('Error cancelling tournament', async (c, guildId) => {
-    const current = await findTournament(guildId, c.req.param('tournamentId'));
+    const current = await findTournament(guildId, c.req.param('tournamentId')!);
     if (!current) return refuse(c, 404, 'tournament_not_found', 'Tournoi introuvable.');
     if (!(await cancelTournament(client, current.id, guildId))) return refuse(c, 409, 'tournament_not_cancellable', 'Ce tournoi est déjà terminé ou annulé.');
     await audit(c, guildId, 'Annulation d\'un tournoi', `« ${current.title} »`);
@@ -399,7 +399,7 @@ export function createTournamentsRouter(client: Client) {
   router.post(`${one}/entrants`, ...gate, write('Error adding entrant', async (c, guildId) => {
     const body = (await readBody<{ userId?: unknown; name?: unknown }>(c)) ?? {};
     const userId = readUserId(body.userId);
-    const result = await addTournamentEntrant(client, c.req.param('tournamentId'), guildId, { userId: userId ?? null, name: body.name });
+    const result = await addTournamentEntrant(client, c.req.param('tournamentId')!, guildId, { userId: userId ?? null, name: body.name });
     if (result.ok) await audit(c, guildId, 'Ajout d\'un participant', userId ?? String(body.name ?? ''));
     return entrantResponse(c, result);
   }));
@@ -407,7 +407,7 @@ export function createTournamentsRouter(client: Client) {
   router.post(`${one}/entrants/bulk`, ...gate, write('Error adding entrants', async (c, guildId) => {
     const body = (await readBody<{ names?: unknown }>(c)) ?? {};
     const names = Array.isArray(body.names) ? body.names.filter((name): name is string => typeof name === 'string') : [];
-    const result = await addTournamentEntrants(client, c.req.param('tournamentId'), guildId, names);
+    const result = await addTournamentEntrants(client, c.req.param('tournamentId')!, guildId, names);
     if (!result.ok) return entrantResponse(c, result);
     await audit(c, guildId, 'Ajout de participants', `${result.added} noms`);
     return send(c, { added: result.added });
@@ -415,22 +415,22 @@ export function createTournamentsRouter(client: Client) {
 
   router.put(`${one}/entrants/:entrantId/withdrawn`, ...gate, write('Error withdrawing entrant', async (c, guildId) => {
     const withdrawn = (await readBody<{ withdrawn?: unknown }>(c))?.withdrawn === true;
-    const result = await setEntrantWithdrawn(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'), withdrawn);
-    if (result.ok) await audit(c, guildId, withdrawn ? 'Forfait d\'un participant' : 'Forfait annulé', c.req.param('entrantId'));
+    const result = await setEntrantWithdrawn(client, c.req.param('tournamentId')!, guildId, c.req.param('entrantId')!, withdrawn);
+    if (result.ok) await audit(c, guildId, withdrawn ? 'Forfait d\'un participant' : 'Forfait annulé', c.req.param('entrantId')!);
     return entrantResponse(c, result);
   }));
 
   router.post(`${one}/entrants/:entrantId/members`, ...gate, write('Error adding team player', async (c, guildId) => {
     const userId = readUserId((await readBody<{ userId?: unknown }>(c))?.userId);
     if (!userId) return entrantResponse(c, { ok: false, reason: 'not_member' });
-    const result = await addTeamPlayer(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'), userId);
+    const result = await addTeamPlayer(client, c.req.param('tournamentId')!, guildId, c.req.param('entrantId')!, userId);
     if (result.ok) await audit(c, guildId, 'Ajout d\'un joueur dans une équipe', userId);
     return entrantResponse(c, result);
   }));
 
   router.delete(`${one}/entrants/:entrantId/members/:userId`, ...gate, write('Error removing team player', async (c, guildId) => {
-    const userId = c.req.param('userId');
-    const result = await removeTeamPlayer(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'), userId);
+    const userId = c.req.param('userId')!;
+    const result = await removeTeamPlayer(client, c.req.param('tournamentId')!, guildId, c.req.param('entrantId')!, userId);
     if (result.ok) await audit(c, guildId, 'Retrait d\'un joueur d\'une équipe', userId);
     return entrantResponse(c, result);
   }));
@@ -438,7 +438,7 @@ export function createTournamentsRouter(client: Client) {
   router.put(`${one}/entrants/order`, ...gate, write('Error reordering entrants', async (c, guildId) => {
     const body = (await readBody<{ entrantIds?: unknown }>(c)) ?? {};
     const ids = Array.isArray(body.entrantIds) ? body.entrantIds.filter((id): id is string => typeof id === 'string') : [];
-    if (!(await reorderTournamentEntrants(client, c.req.param('tournamentId'), guildId, ids))) {
+    if (!(await reorderTournamentEntrants(client, c.req.param('tournamentId')!, guildId, ids))) {
       return refuse(c, 409, 'tournament_entrant_locked', 'Les têtes de série sont figées une fois le tournoi lancé.');
     }
     return send(c, { ok: true });
@@ -446,17 +446,17 @@ export function createTournamentsRouter(client: Client) {
 
   router.patch(`${one}/entrants/:entrantId`, ...gate, write('Error updating entrant', async (c, guildId) => {
     const body = (await readBody<{ userId?: unknown; name?: unknown }>(c)) ?? {};
-    const result = await updateTournamentEntrant(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'), {
+    const result = await updateTournamentEntrant(client, c.req.param('tournamentId')!, guildId, c.req.param('entrantId')!, {
       userId: readUserId(body.userId),
       name: body.name,
     });
-    if (result.ok) await audit(c, guildId, 'Modification d\'un participant', c.req.param('entrantId'));
+    if (result.ok) await audit(c, guildId, 'Modification d\'un participant', c.req.param('entrantId')!);
     return entrantResponse(c, result);
   }));
 
   router.delete(`${one}/entrants/:entrantId`, ...gate, write('Error removing entrant', async (c, guildId) => {
-    const result = await removeTournamentEntrant(client, c.req.param('tournamentId'), guildId, c.req.param('entrantId'));
-    if (result.ok) await audit(c, guildId, 'Retrait d\'un participant', c.req.param('entrantId'));
+    const result = await removeTournamentEntrant(client, c.req.param('tournamentId')!, guildId, c.req.param('entrantId')!);
+    if (result.ok) await audit(c, guildId, 'Retrait d\'un participant', c.req.param('entrantId')!);
     return entrantResponse(c, result);
   }));
 
@@ -464,10 +464,10 @@ export function createTournamentsRouter(client: Client) {
 
   const matchPath = `${one}/results/:phase/:stage/:round/:position`;
   const readRef = (c: Context) => ({
-    phase: Number(c.req.param('phase')),
-    stage: c.req.param('stage'),
-    round: Number(c.req.param('round')),
-    position: Number(c.req.param('position')),
+    phase: Number(c.req.param('phase')!),
+    stage: c.req.param('stage')!,
+    round: Number(c.req.param('round')!),
+    position: Number(c.req.param('position')!),
   });
   const validRef = (ref: ReturnType<typeof readRef>) =>
     [ref.phase, ref.round, ref.position].every((n) => Number.isInteger(n) && n >= 0) && /^[A-Z0-9]{1,4}$/.test(ref.stage);
@@ -475,7 +475,7 @@ export function createTournamentsRouter(client: Client) {
   const resultResponse = async (c: Context, guildId: string, input: { scores?: unknown; places?: unknown } | null) => {
     const ref = readRef(c);
     if (!validRef(ref)) return refuse(c, 404, 'tournament_match_not_found', 'Match introuvable.');
-    const result = await setTournamentResult(client, c.req.param('tournamentId'), guildId, ref, input, c.var.dashboardUser.userId);
+    const result = await setTournamentResult(client, c.req.param('tournamentId')!, guildId, ref, input, c.var.dashboardUser.userId);
     if (!result.ok) {
       const [status, message] = RESULT_REFUSALS[result.reason];
       return refuse(c, status, result.reason, message);
@@ -493,16 +493,16 @@ export function createTournamentsRouter(client: Client) {
   router.put(`${one}/schedule/:phase/:stage/:round/:position`, ...gate, write('Error scheduling match', async (c, guildId) => {
     const ref = readRef(c);
     const body = (await readBody<{ startsAt?: unknown; place?: unknown }>(c)) ?? {};
-    const outcome = validRef(ref) ? await setMatchSchedule(client, c.req.param('tournamentId'), guildId, ref, body) : 'not_found';
+    const outcome = validRef(ref) ? await setMatchSchedule(client, c.req.param('tournamentId')!, guildId, ref, body) : 'not_found';
     if (outcome === 'done') return send(c, { ok: true });
     const reason = outcome === 'not_running' ? 'tournament_not_running' : 'tournament_match_not_found';
     return refuse(c, RESULT_REFUSALS[reason][0], reason, RESULT_REFUSALS[reason][1]);
   }));
 
   router.get(`${one}/history`, ...gate, async (c) => {
-    const guildId = c.req.param('guildId');
+    const guildId = c.req.param('guildId')!;
     try {
-      return send(c, { changes: await tournamentHistory(client, c.req.param('tournamentId'), guildId) });
+      return send(c, { changes: await tournamentHistory(client, c.req.param('tournamentId')!, guildId) });
     } catch (err) {
       logger.error('TournamentAPI', 'Error fetching history:', err);
       return fail(c, err, 'Erreur lors de la récupération de l\'historique.', 'TournamentAPI');
@@ -510,10 +510,10 @@ export function createTournamentsRouter(client: Client) {
   });
 
   router.post(`${one}/history/:changeId/undo`, ...gate, write('Error undoing result', async (c, guildId) => {
-    const outcome = await undoTournamentResult(client, c.req.param('tournamentId'), guildId, c.req.param('changeId'), c.var.dashboardUser.userId);
+    const outcome = await undoTournamentResult(client, c.req.param('tournamentId')!, guildId, c.req.param('changeId')!, c.var.dashboardUser.userId);
     if (outcome === 'not_running') return refuse(c, 409, 'tournament_not_running', 'Le tournoi n\'est pas en cours.');
     if (outcome === 'stale') return refuse(c, 409, 'tournament_undo_stale', 'Un autre résultat a été saisi entre-temps : recharge la page.');
-    await audit(c, guildId, 'Annulation d\'une saisie', c.req.param('changeId'));
+    await audit(c, guildId, 'Annulation d\'une saisie', c.req.param('changeId')!);
     return send(c, { ok: true });
   }));
 

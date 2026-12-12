@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import { logger } from '../../../utils/logger.js';
 import { getSatisfactionDashboardData, getSatisfactionLogConfig, getSatisfactionReviews, getSatisfactionTrend, getStaffSatisfactionReviews, type SatisfactionReviewSort } from '../../../services/features/ticketSatisfactionService.js';
@@ -20,8 +20,8 @@ export function createSatisfactionRouter(client: Client) {
 
   // Lecteur du salon des avis sans la section Tickets : il voit ce que le salon
   // montre, donc pas l'auteur quand « Masquer l'auteur » est coché.
-  const sendReviews = async (c: any, data: unknown) => {
-    const guildId = c.req.param('guildId');
+  const sendReviews = async (c: Context, data: unknown) => {
+    const guildId = c.req.param('guildId')!;
     const access = c.var.effectiveAccess;
     if (!access.canManageSettings) {
       const features = await getCachedFeatureAccess(client, guildId, access, c.var.dashboardUser.userId);

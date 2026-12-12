@@ -5,7 +5,9 @@
 
   const { audio }: { audio: WrappedAudio } = $props();
 
+  // svelte-ignore state_referenced_locally
   let on = $state(audio.isEnabled);
+  // svelte-ignore state_referenced_locally
   let level = $state(audio.volume);
   const quiet = $derived(!on || level === 0);
 

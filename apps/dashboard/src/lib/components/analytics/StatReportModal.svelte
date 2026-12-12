@@ -8,8 +8,10 @@
   import { Button, Callout, Modal, Segmented } from '../ui';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
   import { toast } from '../../stores/toast.svelte';
+  import { alertDraft } from '../../stores/alertDraft.svelte';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
-  import { m } from '../../i18n';
+  import { dateLocale, m } from '../../i18n';
   import AnalyticsSkeleton from './AnalyticsSkeleton.svelte';
   import TrendChart from './TrendChart.svelte';
   import { analyticsFilters as filters, type PeriodPreset } from './analyticsFilters.svelte';
@@ -22,7 +24,10 @@
     parsed,
     recognized,
     views,
+    channel = null,
+    member = null,
     onask,
+    onalert,
     pinned,
     onpin,
     onclose,
@@ -34,7 +39,12 @@
     recognized: boolean;
     views: StatView[];
     /** Ouvre le rapport d'une vue qui prolonge la question. */
+    /** Le salon et le membre que la phrase nomme : ils restreignent le rapport sans toucher aux filtres de la page. */
+    channel?: { id: string; name: string } | null;
+    member?: { id: string; name: string } | null;
     onask: (viewId: string) => void;
+    /** Mène au formulaire des alertes, déjà prérempli. */
+    onalert: () => void;
     pinned: boolean;
     onpin: () => void;
     onclose: () => void;
@@ -49,6 +59,14 @@
 
   // La période demandée règle la page, dans les limites de l'offre : fermer suffit pour la retrouver.
   untrack(() => {
+    // Une période précise (« en janvier ») passe par la période libre, que l'offre gratuite n'a pas.
+    if (parsed.range && !filters.limitDays) {
+      filters.customStart = parsed.range.start;
+      filters.customEnd = parsed.range.end;
+      filters.applyCustom();
+      filters.setPeriod('custom');
+      return;
+    }
     const wanted = parsed.period;
     if (!wanted) return;
     filters.setPeriod(filters.limitDays && Number(wanted) > filters.limitDays ? (String(filters.limitDays) as PeriodPreset) : wanted);
@@ -61,7 +79,7 @@
   );
 
   $effect(() => {
-    const request = { view: view.id, parsed, query: filters.query, days: filters.days };
+    const request = { view: view.id, parsed, query: { ...filters.query, ...(channel ? { channel: channel.id } : {}), ...(member ? { userId: member.id } : {}) }, days: filters.days };
     let stale = false;
     report = null;
     error = '';
@@ -101,6 +119,32 @@
     }
   }
 
+  const when = (stamp: string) => new Date(stamp).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+
+  const ALERT_METRIC = () => ({ messages: m.anx_metric_messages(), activeMembers: m.anx_alert_m_active(), voiceMinutes: m.anx_alert_m_voice(), joins: m.anx_live_joins(), leaves: m.anx_growth_left(), netJoins: m.anx_metric_net_joins(), sanctions: m.anx_fact_sanctions(), unansweredRate: m.anx_resp_unanswered() } as Record<string, string>);
+  const ALERT_CONDITION = () => ({ drop_pct: m.anx_alert_c_drop(), rise_pct: m.anx_alert_c_rise(), above: m.anx_alert_c_above(), below: m.anx_alert_c_below() } as Record<string, string>);
+  const ALERT_WINDOW = () => ({ hour: m.anx_alert_w_hour(), day: m.anx_alert_w_day(), week: m.anx_alert_w_week() } as Record<string, string>);
+
+  /** La règle que la question décrit, si l'offre et les droits permettent d'en créer. */
+  const alertRule = $derived(parsed.alert && dashboardStore.state.access?.canManageSettings && views.some((v) => v.id === 'alerts') ? parsed.alert : null);
+  const alertSentence = $derived(
+    alertRule
+      ? m.anx_alert_sentence({
+          metric: (ALERT_METRIC()[alertRule.metric] ?? alertRule.metric).toLowerCase(),
+          where: channel ? ` ${m.anx_alert_in({ channel: `#${channel.name}` })}` : '',
+          condition: (ALERT_CONDITION()[alertRule.condition] ?? alertRule.condition).toLowerCase(),
+          threshold: `${alertRule.threshold}${alertRule.condition === 'drop_pct' || alertRule.condition === 'rise_pct' ? ' %' : ''}`,
+          window: (ALERT_WINDOW()[alertRule.window] ?? alertRule.window).toLowerCase(),
+        })
+      : '',
+  );
+
+  function prepareAlert() {
+    if (!alertRule) return;
+    alertDraft.draft = { name: question.slice(0, 60), metric: alertRule.metric, condition: alertRule.condition, threshold: alertRule.threshold, window: alertRule.window, channelId: channel?.id ?? null };
+    onalert();
+  }
+
   const clickable = (it: ReportItem) => it.open && (it.open.kind === 'channel' || memberCaseModal.canOpen);
 </script>
 
@@ -108,6 +152,23 @@
   <div class="rep" aria-live="polite" aria-busy={!report && !error}>
     {#if !recognized}
       <p class="text-sm text-on-surface-variant">{m.anx_ask_none({ query: question })}</p>
+    {/if}
+    {#if channel || member || (parsed.range && filters.isCustom)}
+      <div class="flex flex-wrap gap-2">
+        {#if channel}<span class="badge badge-info">{m.anx_ask_scope_channel({ name: channel.name })}</span>{/if}
+        {#if member}<span class="badge badge-info">{m.anx_ask_scope_member({ name: member.name })}</span>{/if}
+        {#if parsed.range && filters.isCustom}<span class="badge badge-info">{m.anx_ask_range({ from: when(filters.appliedStart), to: when(filters.appliedEnd) })}</span>{/if}
+      </div>
+    {/if}
+    {#if alertRule}
+      <div class="rep__alert">
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-semibold text-on-surface">{m.anx_ask_alert_title()}</p>
+          <p class="text-sm text-on-surface">{alertSentence}</p>
+          <p class="text-xs text-on-surface-variant">{m.anx_ask_alert_hint()}</p>
+        </div>
+        <Button variant="primary" icon="bell" onclick={prepareAlert}>{m.anx_ask_alert_go()}</Button>
+      </div>
     {/if}
     {#if !FIXED.includes(view.id) && !filters.isCustom && periods.length > 1}
       <div class="max-w-full overflow-x-auto">
@@ -204,6 +265,15 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
+  }
+
+  .rep__alert {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border-radius: 0.875rem;
+    background: var(--surface-container);
   }
 
   .rep__insights {

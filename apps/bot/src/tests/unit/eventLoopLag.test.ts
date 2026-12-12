@@ -30,7 +30,10 @@ describe('startEventLoopLagMonitor', () => {
 
     const blockedUntil = performance.now() + 1300; // > seuil + intervalle, quel que soit le moment du tick
     while (performance.now() < blockedUntil) { /* blocage volontaire */ }
-    await wait(700);
+    // On s'arrête dès la première alerte : une attente fixe laissait un second
+    // tick (500 ms plus tard) tomber dans la fenêtre sur un runner chargé.
+    const deadline = performance.now() + 3000;
+    while (warnings.length === 0 && performance.now() < deadline) await wait(10);
 
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/^EventLoop: Boucle d'événements bloquée \d+ms/);

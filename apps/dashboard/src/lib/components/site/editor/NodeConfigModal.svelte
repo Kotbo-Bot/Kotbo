@@ -284,8 +284,8 @@
 
       {#if moduleKey === 'tournament'}
         <Field label={m.ste_cfg_tournament()} hint={m.ste_cfg_tournament_hint()}>
-          {#snippet children(id)}
-            <select {id} class="input w-full" bind:value={config.tournamentId}>
+          {#snippet children(id, describedBy)}
+            <select {id} aria-describedby={describedBy} class="input w-full" bind:value={config.tournamentId}>
               <option value="">{m.ste_sum_tournament_latest()}</option>
               {#each catalog?.tournaments ?? [] as tournament (tournament.id)}
                 <option value={tournament.id}>{tournament.title}</option>

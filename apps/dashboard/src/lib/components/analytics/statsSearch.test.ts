@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseStatQuery, searchViews, summarizeDays, targetView, type StatView } from './statsSearch';
+import { channelMention, memberMention, parseAlert, parseRange, parseStatQuery, searchViews, summarizeDays, targetView, type StatView } from './statsSearch';
 
 const views: StatView[] = [
   ['messages', 'Messages', 'Activité'],
@@ -103,6 +103,75 @@ describe('questions en anglais', () => {
     expect(targetView('new members this month', views)).toBe('growth');
     expect(targetView('support tickets', views)).toBe('tickets');
     expect(parseStatQuery('who talks the most past week')).toMatchObject({ period: '7', metric: 'messages', top: 'members' });
+  });
+});
+
+const NOW = new Date(2026, 11, 12); // samedi 12 décembre 2026
+
+describe('parseRange', () => {
+  test('un mois, avec ou sans année', () => {
+    expect(parseRange('messages en janvier', NOW)).toEqual({ start: '2026-01-01T00:00', end: '2026-01-31T23:59' });
+    expect(parseRange('activite de novembre', NOW)).toEqual({ start: '2026-11-01T00:00', end: '2026-11-30T23:59' });
+    expect(parseRange('in march 2025', NOW)).toEqual({ start: '2025-03-01T00:00', end: '2025-03-31T23:59' });
+  });
+
+  test('le mois en cours s’arrête à aujourd’hui', () => {
+    expect(parseRange('decembre', NOW)).toEqual({ start: '2026-12-01T00:00', end: '2026-12-12T23:59' });
+  });
+
+  test('des jours précis, dans le passé', () => {
+    expect(parseRange('du 3 au 10', NOW)).toEqual({ start: '2026-12-03T00:00', end: '2026-12-10T23:59' });
+    expect(parseRange('du 20 au 28', NOW)).toEqual({ start: '2026-11-20T00:00', end: '2026-11-28T23:59' });
+    expect(parseRange('from the 5th to the 9th of october', NOW)).toEqual({ start: '2026-10-05T00:00', end: '2026-10-09T23:59' });
+  });
+
+  test('semaine, mois et jour précédents', () => {
+    expect(parseRange('semaine derniere', NOW)).toEqual({ start: '2026-11-30T00:00', end: '2026-12-06T23:59' });
+    expect(parseRange('last month', NOW)).toEqual({ start: '2026-11-01T00:00', end: '2026-11-30T23:59' });
+    expect(parseRange('hier', NOW)).toEqual({ start: '2026-12-11T00:00', end: '2026-12-11T23:59' });
+  });
+
+  test('ne prend pas « may » pour un mois sans préposition', () => {
+    expect(parseRange('how many messages may be lost', NOW)).toBeNull();
+    expect(parseRange('messages cette semaine', NOW)).toBeNull();
+  });
+});
+
+describe('parseAlert', () => {
+  test('lit la mesure, la condition, le seuil et le pas', () => {
+    expect(parseAlert('previens moi si les messages baissent de 30 %')).toEqual({ metric: 'messages', condition: 'drop_pct', threshold: 30, window: 'week' });
+    expect(parseAlert('prevenez moi si les departs depassent 10 par jour')).toEqual({ metric: 'leaves', condition: 'above', threshold: 10, window: 'day' });
+    expect(parseAlert('let me know when new members exceed 20 per hour')).toEqual({ metric: 'joins', condition: 'above', threshold: 20, window: 'hour' });
+    expect(parseAlert('alerte moi quand les messages baissent')).toMatchObject({ condition: 'drop_pct', threshold: 30 });
+  });
+
+  test('sans intention ou sans seuil, rien', () => {
+    expect(parseAlert('previens moi si les messages depassent')).toBeNull();
+    expect(parseAlert('combien de messages cette semaine')).toBeNull();
+    expect(parseAlert('messages qui baissent de 30 %')).toBeNull();
+  });
+});
+
+describe('channelMention et memberMention', () => {
+  const channels = [{ id: '1', name: 'général' }, { id: '2', name: 'chat' }, { id: '3', name: 'aide-support' }];
+
+  test('un salon se nomme avec # ou après « dans », « sur », « in »', () => {
+    expect(channelMention('messages dans #général', channels)?.id).toBe('1');
+    expect(channelMention('messages dans le salon general', channels)?.id).toBe('1');
+    expect(channelMention('activité sur aide support', channels)?.id).toBe('3');
+    expect(channelMention('#aide-support', channels)?.id).toBe('3');
+  });
+
+  test('un nom de salon ordinaire ne suffit pas', () => {
+    expect(channelMention('messages chat', channels)).toBeNull();
+  });
+
+  test('un pseudo se repère après « de » ou « @ »', () => {
+    expect(memberMention('messages de lea')).toBe('lea');
+    expect(memberMention('activité de @lea_01')).toBe('lea_01');
+    expect(memberMention('messages de ce mois')).toBeNull();
+    expect(memberMention('messages par jour')).toBeNull();
+    expect(memberMention('top des salons')).toBeNull();
   });
 });
 

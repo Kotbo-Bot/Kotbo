@@ -918,6 +918,11 @@ export async function fetchCategoryDetail(categoryId: string, query: AnalyticsQu
   });
 }
 
+/** Décompte une question Ctrl J ; refusée (402) au-delà du quota gratuit. */
+export async function consumeAnalyticsAsk(guildId = authStore.selectedGuildId): Promise<{ used: number | null; limit: number | null } | null> {
+  return dashboardRequest('/analytics/ask', { method: 'POST', guildId, silent: true, errorContext: 'API Error (Analytics Ask):' });
+}
+
 export async function fetchAnalyticsFilterOptions(guildId = authStore.selectedGuildId): Promise<AnalyticsFilterOptions | null> {
   return dashboardRequest<AnalyticsFilterOptions>('/analytics/filters', {
     method: 'GET',

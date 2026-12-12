@@ -11,7 +11,7 @@ import {
 
 describe('parseDiscordButtonStyle', () => {
   test('reconnait les quatre couleurs de Discord', () => {
-    for (const style of ['secondary', 'primary', 'success', 'danger']) expect(parseDiscordButtonStyle(style)).toBe(style);
+    for (const style of ['secondary', 'primary', 'success', 'danger'] as const) expect(parseDiscordButtonStyle(style)).toBe(style);
   });
 
   test('rend null pour le reste', () => {

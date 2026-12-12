@@ -375,6 +375,9 @@ export const REFERRAL_DISCOUNT_PERCENT = 10;
  */
 export const FREE_ANALYTICS_DAYS = 7;
 
+/** Questions « Pose ta question » (Ctrl J) par mois et par serveur en gratuit ; Plus : illimité. */
+export const FREE_ANALYTICS_ASKS_PER_MONTH = 3;
+
 // ─────────────────────────────────────────────────────────────
 // Offrir Kotbo
 // ─────────────────────────────────────────────────────────────
