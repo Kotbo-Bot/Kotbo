@@ -6252,5 +6252,11 @@
   "b1_opt_public_name": "public",
   "b1_opt_public_description": "Post the answer in the channel instead of only to you",
   "b5_casier_clear_opt_member_name": "member",
-  "b5_casier_clear_opt_member_description": "Member whose history to clear (empty: the whole server)"
+  "b5_casier_clear_opt_member_description": "Member whose history to clear (empty: the whole server)",
+  "spam_pub_default": "{user}, your message was removed by the anti-spam. Sanction applied: {sanction}.",
+  "spam_pub_sanction_delete": "message deleted and warning",
+  "spam_pub_sanction_timeout": "temporary timeout ({duree})",
+  "spam_pub_sanction_ban": "ban",
+  "spam_pub_duration_minutes": "{count} min",
+  "spam_pub_duration_hours": "{count} h"
 }

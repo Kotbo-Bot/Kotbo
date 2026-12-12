@@ -6252,5 +6252,11 @@
   "b1_opt_public_name": "public",
   "b1_opt_public_description": "Publier la réponse dans le salon plutôt qu'à toi seul",
   "b5_casier_clear_opt_member_name": "membre",
-  "b5_casier_clear_opt_member_description": "Membre dont effacer l'historique (vide : tout le serveur)"
+  "b5_casier_clear_opt_member_description": "Membre dont effacer l'historique (vide : tout le serveur)",
+  "spam_pub_default": "{user}, votre message a été retiré par l'anti-spam. Sanction appliquée : {sanction}.",
+  "spam_pub_sanction_delete": "message supprimé et avertissement",
+  "spam_pub_sanction_timeout": "exclusion temporaire ({duree})",
+  "spam_pub_sanction_ban": "bannissement",
+  "spam_pub_duration_minutes": "{count} min",
+  "spam_pub_duration_hours": "{count} h"
 }
