@@ -8,7 +8,14 @@ import {
   PermissionFlagsBits,
   PermissionsBitField,
   type ChatInputCommandInteraction,
+  type EmbedBuilder,
+  type Guild,
+  type GuildBasedChannel,
+  type ThreadChannel,
+  type User,
 } from 'discord.js';
+
+type NonThreadChannel = Exclude<GuildBasedChannel, ThreadChannel>;
 import { baseEmbed, COLORS, errorEmbed } from '../../utils/embeds.js';
 import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import { DANGEROUS_PERMISSIONS, dangerousIn } from '../../services/moderation/dangerousPermissions.js';
@@ -44,7 +51,12 @@ export async function executeChannelInfo(interaction: ChatInputCommandInteractio
     return;
   }
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+  const embed = await buildChannelInfoEmbed(guild, channel, interaction.user, locale);
+  await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
+}
 
+/** Fiche d'un salon (hors fil), partagée par `/channel info` et le bouton « Salon » des journaux. */
+export async function buildChannelInfoEmbed(guild: Guild, channel: NonThreadChannel, user: User, locale: BotLocale): Promise<EmbedBuilder> {
   const more = (count: number) => m.c6_info_and_more({ count }, { locale });
   const everyone = guild.roles.everyone;
   const view = PermissionFlagsBits.ViewChannel;
@@ -88,7 +100,7 @@ export async function executeChannelInfo(interaction: ChatInputCommandInteractio
   const refs = await findKotboReferences(guild.id, 'channel', channel.id, locale);
   const everyoneDangerous = dangerousIn(channel.permissionsFor(everyone));
 
-  const embed = baseEmbed(everyoneDangerous.length ? COLORS.warning : COLORS.info, { user: interaction.user })
+  const embed = baseEmbed(everyoneDangerous.length ? COLORS.warning : COLORS.info, { user })
     .setTitle(`#${channel.name}`)
     .setDescription(summary)
     .addFields(
@@ -100,5 +112,5 @@ export async function executeChannelInfo(interaction: ChatInputCommandInteractio
     embed.addFields({ name: m.fi_alerts_title({}, { locale }), value: `⚠️ ${m.fi_channel_alert_everyone({ perms: formatDangerous(everyoneDangerous, locale) }, { locale })}` });
   }
 
-  await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
+  return embed;
 }

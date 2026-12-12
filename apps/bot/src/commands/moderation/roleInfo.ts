@@ -3,7 +3,7 @@
  * dangereuses, y compris celles que lui donnent des salons ; les modérateurs
  * voient en plus les réglages Kotbo qui l'utilisent et les alertes.
  */
-import { MessageFlags, PermissionFlagsBits, type ChatInputCommandInteraction } from 'discord.js';
+import { MessageFlags, PermissionFlagsBits, type ChatInputCommandInteraction, type EmbedBuilder, type Guild, type Role, type User } from 'discord.js';
 import { baseEmbed, COLORS, errorEmbed } from '../../utils/embeds.js';
 import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import { dangerousIn, dangerousLabel, type DangerousPermission } from '../../services/moderation/dangerousPermissions.js';
@@ -51,7 +51,12 @@ export async function executeRoleInfo(interaction: ChatInputCommandInteraction):
   }
   const isMod = interaction.memberPermissions.has(PermissionFlagsBits.ManageRoles);
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+  const embed = await buildRoleInfoEmbed(guild, role, interaction.user, locale, isMod);
+  await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
+}
 
+/** Fiche d'un rôle, partagée par `/role info` et le bouton « Rôle » des journaux. */
+export async function buildRoleInfoEmbed(guild: Guild, role: Role, user: User, locale: BotLocale, isMod: boolean): Promise<EmbedBuilder> {
   const more = (count: number) => m.c6_info_and_more({ count }, { locale });
   const yesNo = (value: boolean) => (value ? m.fi_yes({}, { locale }) : m.fi_no({}, { locale }));
   const me = guild.members.me;
@@ -77,7 +82,7 @@ export async function executeRoleInfo(interaction: ChatInputCommandInteraction):
     if (granted.length) viaChannels.push(`${channel} : ${formatDangerous(granted, locale)}`);
   }
 
-  const embed = baseEmbed(role.color || COLORS.info, { user: interaction.user })
+  const embed = baseEmbed(role.color || COLORS.info, { user })
     .setTitle(`@${role.name}`)
     .setDescription(summary)
     .addFields(
@@ -101,5 +106,5 @@ export async function executeRoleInfo(interaction: ChatInputCommandInteraction):
     );
   }
 
-  await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
+  return embed;
 }

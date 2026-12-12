@@ -1,11 +1,8 @@
 /**
  * Boutons « Rôle », « Salon », « Emoji » des logs, et la fiche qu'ils ouvrent.
  *
- * La fiche est volontairement minimale : `/roleinfo`, `/channel info` et
- * `/emojis info` en donneront une plus complète. Pour les rebrancher, il suffit
- * de remplacer le corps de `handleLogEntityButton` par un appel à leur rendu :
- * l'identifiant du bouton (`logcard:<type>:<id>`) ne change pas, les logs déjà
- * postés continueront de fonctionner.
+ * Les fiches sont celles de `/role info`, `/channel info` et `/emojis info`.
+ * Le bouton garde l'identifiant `logcard:<type>:<id>` : les logs déjà postés restent valides.
  */
 import {
   ActionRowBuilder,
@@ -13,9 +10,13 @@ import {
   ButtonStyle,
   EmbedBuilder,
   MessageFlags,
+  PermissionFlagsBits,
   type ButtonInteraction,
   type Guild,
 } from 'discord.js';
+
+import { getEffectiveLocale } from '../../utils/i18n.js';
+import { publicErrorMessage } from '../../utils/publicError.js';
 
 export const LOG_CARD_PREFIX = 'logcard:';
 
@@ -45,57 +46,31 @@ export function logRows<T>(...rows: Array<T | null | undefined>): T[] {
   return rows.filter((row): row is T => !!row);
 }
 
-function stamp(timestamp: number): string {
-  const seconds = Math.floor(timestamp / 1000);
-  return `<t:${seconds}:F> (<t:${seconds}:R>)`;
-}
-
-/** Fiche minimale, ou `null` si l'entité n'existe plus. */
-export function renderLogEntityCard(guild: Guild, kind: EntityKind, id: string): EmbedBuilder | null {
+/**
+ * Fiche d'une entité, ou `null` si elle n'existe plus (ou si c'est un fil, que
+ * `/channel info` ne détaille pas). Réutilise l'affichage des commandes
+ * `/role info`, `/channel info` et `/emojis info` : importées à l'appel pour ne
+ * pas lier les journaux au chargement des commandes.
+ */
+export async function renderLogEntityCard(interaction: ButtonInteraction, guild: Guild, kind: EntityKind, id: string): Promise<EmbedBuilder | null> {
+  const locale = await getEffectiveLocale(interaction);
   if (kind === 'role') {
     const role = guild.roles.cache.get(id);
     if (!role) return null;
-    return new EmbedBuilder()
-      .setColor(role.color || 0x6366f1)
-      .setTitle(`Rôle ${role.name}`)
-      .addFields(
-        { name: 'Identifiant', value: `\`${role.id}\``, inline: true },
-        { name: 'Membres', value: `${role.members.size}`, inline: true },
-        { name: 'Position', value: `${role.position}`, inline: true },
-        { name: 'Couleur', value: `#${role.color.toString(16).padStart(6, '0')}`, inline: true },
-        { name: 'Géré par une intégration', value: role.managed ? 'Oui' : 'Non', inline: true },
-        { name: 'Mentionnable', value: role.mentionable ? 'Oui' : 'Non', inline: true },
-        { name: 'Créé', value: stamp(role.createdTimestamp), inline: false },
-        { name: 'Permissions', value: role.permissions.toArray().join(', ').slice(0, 1024) || 'Aucune', inline: false },
-      );
+    const { buildRoleInfoEmbed } = await import('../../commands/moderation/roleInfo.js');
+    const isMod = !!interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles);
+    return buildRoleInfoEmbed(guild, role, interaction.user, locale, isMod);
   }
   if (kind === 'channel') {
     const channel = guild.channels.cache.get(id);
-    if (!channel) return null;
-    const topic = 'topic' in channel ? channel.topic : null;
-    return new EmbedBuilder()
-      .setColor(0x6366f1)
-      .setTitle(`Salon ${channel.name}`)
-      .addFields(
-        { name: 'Salon', value: `<#${channel.id}>`, inline: true },
-        { name: 'Identifiant', value: `\`${channel.id}\``, inline: true },
-        { name: 'Catégorie', value: channel.parent?.name ?? 'Aucune', inline: true },
-        { name: 'Créé', value: stamp(channel.createdTimestamp ?? Date.now()), inline: false },
-        ...(topic ? [{ name: 'Sujet', value: topic.slice(0, 1024), inline: false }] : []),
-      );
+    if (!channel || channel.isThread()) return null;
+    const { buildChannelInfoEmbed } = await import('../../commands/moderation/channelInfo.js');
+    return buildChannelInfoEmbed(guild, channel, interaction.user, locale);
   }
   const emoji = guild.emojis.cache.get(id);
   if (!emoji) return null;
-  return new EmbedBuilder()
-    .setColor(0x6366f1)
-    .setTitle(`Emoji ${emoji.name ?? id}`)
-    .setThumbnail(emoji.imageURL())
-    .addFields(
-      { name: 'Emoji', value: `${emoji}`, inline: true },
-      { name: 'Identifiant', value: `\`${emoji.id}\``, inline: true },
-      { name: 'Animé', value: emoji.animated ? 'Oui' : 'Non', inline: true },
-      { name: 'Créé', value: stamp(emoji.createdTimestamp), inline: false },
-    );
+  const { buildEmojiInfoEmbed } = await import('../../commands/moderation/emojis.js');
+  return buildEmojiInfoEmbed(guild, emoji, interaction.user, locale);
 }
 
 export async function handleLogEntityButton(interaction: ButtonInteraction): Promise<void> {
@@ -104,8 +79,13 @@ export async function handleLogEntityButton(interaction: ButtonInteraction): Pro
     await interaction.reply({ content: 'Fiche indisponible.', flags: [MessageFlags.Ephemeral] });
     return;
   }
-  const card = renderLogEntityCard(interaction.guild, kind, id);
-  await interaction.reply(card
-    ? { embeds: [card], flags: [MessageFlags.Ephemeral] }
-    : { content: 'Cet élément n’existe plus sur le serveur.', flags: [MessageFlags.Ephemeral] });
+  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+  try {
+    const card = await renderLogEntityCard(interaction, interaction.guild, kind, id);
+    await interaction.editReply(card
+      ? { embeds: [card], allowedMentions: { parse: [] } }
+      : { content: 'Cet élément n’existe plus sur le serveur.' });
+  } catch (error) {
+    await interaction.editReply({ content: publicErrorMessage(error, 'Fiche indisponible.') }).catch(() => null);
+  }
 }

@@ -11,8 +11,11 @@ import {
   RoleSelectMenuBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
+  type EmbedBuilder,
   type Guild,
+  type GuildEmoji,
   type RoleSelectMenuInteraction,
+  type User,
 } from 'discord.js';
 import { baseEmbed, COLORS, errorEmbed } from '../../utils/embeds.js';
 import { getEffectiveLocale, localized, localizedChoice, type BotLocale } from '../../utils/i18n.js';
@@ -112,11 +115,18 @@ async function executeInfo(interaction: ChatInputCommandInteraction<'cached'>, l
     return;
   }
 
+  await interaction.editReply({ embeds: [await buildEmojiInfoEmbed(guild, own, interaction.user, locale)], allowedMentions: { parse: [] } });
+}
+
+/** Fiche d'un emoji du serveur, partagée par `/emojis info` et le bouton « Emoji » des journaux. */
+export async function buildEmojiInfoEmbed(guild: Guild, own: GuildEmoji, user: User, locale: BotLocale): Promise<EmbedBuilder> {
+  const embed = baseEmbed(COLORS.info, { user });
+  const kind = own.animated ? m.fi_emojis_animated({}, { locale }) : m.fi_emojis_static({}, { locale });
   const author = await emojiAuthorMention(guild, own.id);
   const roles = [...own.roles.cache.values()].map((r) => r.toString());
   const limit = emojiSlotLimit(guild);
   const used = (isAnimated: boolean) => guild.emojis.cache.filter((e) => e.animated === isAnimated).size;
-  embed
+  return embed
     .setTitle(`:${own.name}:`)
     .setThumbnail(own.imageURL())
     .setDescription(m.fi_emojis_custom_summary({ id: own.id, kind, date: `<t:${Math.floor(own.createdTimestamp / 1000)}:D>` }, { locale }))
@@ -134,7 +144,6 @@ async function executeInfo(interaction: ChatInputCommandInteraction<'cached'>, l
         }, { locale }),
       },
     );
-  await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
 }
 
 async function executeRoles(interaction: ChatInputCommandInteraction<'cached'>, locale: BotLocale): Promise<void> {
