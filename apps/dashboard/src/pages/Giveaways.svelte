@@ -1,7 +1,7 @@
 <script lang="ts">
   import { stripCustomEmoji } from '../lib/emojiParser';
   import { explainDisabled } from '../lib/actions/explainDisabled';
-  import { m, locales } from '../lib/i18n';
+  import { m, locales, dateLocale } from '../lib/i18n';
   import type { PreviewSample } from '../lib/giveawayPreview';
   import { channelDisplayName } from '../lib/channelUtils';
   import { toLocalInputValue } from '../lib/datetimeLocal';
@@ -1264,7 +1264,7 @@
   }
 
   function formatDate(dateStr: string) {
-    return new Date(dateStr).toLocaleString('fr-FR', {
+    return new Date(dateStr).toLocaleString(dateLocale(), {
       day: 'numeric',
       month: 'short',
       hour: '2-digit',

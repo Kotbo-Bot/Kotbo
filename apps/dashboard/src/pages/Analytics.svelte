@@ -849,7 +849,7 @@
             target="_blank"
             variant="secondary"
             size="sm"
-            icon="Eye">Voir un exemple rempli</Button
+            icon="Eye">{m.mpx_demo()}</Button
           >
           <Button
             href="/billing"

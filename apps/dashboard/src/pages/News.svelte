@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { escapeHtml, safeUrl } from '../lib/emojiParser';
   import { channelDisplayName } from '../lib/channelUtils';
   import { onMount } from 'svelte';
@@ -334,7 +334,7 @@
   }
 
   function formatDate(date: string) {
-    return new Date(date).toLocaleDateString(undefined, {
+    return new Date(date).toLocaleDateString(dateLocale(), {
       day: 'numeric',
       month: 'short',
       year: 'numeric',

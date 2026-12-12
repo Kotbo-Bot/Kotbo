@@ -51,6 +51,8 @@ model Lottery {
   cancelledAt DateTime?
   /// Administrateur qui l'a créée, pour le journal.
   createdBy   String?
+  /// Événement planifié Discord, tenu à jour par le bot tant que la loterie est ouverte.
+  discordEventId String?
 
   guild     Guild             @relation(fields: [guildId], references: [id], onDelete: Cascade)
   entries   LotteryEntry[]

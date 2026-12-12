@@ -29,7 +29,7 @@ const SUBJECT_FIELDS = [
 /** Listes de membres exportées : la source les interroge avec `has`. */
 const MEMBER_LIST_FIELDS = [
   'participants', 'winners', 'pendingWinners', 'upvoters', 'downvoters', 'teamMemberIds',
-  'kickedUserIds', 'reporterIds', 'progressionBlacklistUserIds', 'userIds',
+  'kickedUserIds', 'reporterIds', 'progressionBlacklistUserIds', 'userIds', 'replacedUserIds',
 ];
 
 /** Listes de membres volontairement hors de l'export, avec leur raison. */

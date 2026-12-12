@@ -97,7 +97,7 @@
     resetEconomy,
   } from "../lib/api";
   import { isDashboardApiError } from "../lib/api/errors";
-  import { m } from "../lib/i18n";
+  import { m, dateLocale } from "../lib/i18n";
 
   type RpgItem = RpgItemPayload & { id: string; guildId: string | null; emoji: string };
   /** Objet en cours d'édition : sans identifiant tant qu'il n'est pas créé. */
@@ -2413,7 +2413,7 @@
                     >
                       <img
                         src={config.currencyIcon}
-                        alt="Icone"
+                        alt={m.eco_currency_icon_alt()}
                         class="w-full h-full object-contain"
                       />
                     </div>
@@ -3316,7 +3316,7 @@
                     {#if item.energyRestore}
                       <span
                         class="bg-purple-500/10 text-purple-400 px-2 py-0.5 rounded-lg flex items-center gap-1"
-                        ><Papicon icon="zap" size={10} /> ÉNERGIE +{item.energyRestore}</span
+                        ><Papicon icon="zap" size={10} /> {m.eco_item_energy_bonus_badge({ energy: item.energyRestore })}</span
                       >
                     {/if}
                     {#if item.levelXpReward}
@@ -3800,7 +3800,7 @@
                         title={m.eco_bestiary_first_kill_hint({
                           date: new Date(
                             monster.firstKill.at,
-                          ).toLocaleDateString(),
+                          ).toLocaleDateString(dateLocale()),
                         })}
                       >
                         <Papicon icon="award" size={11} />
@@ -4304,7 +4304,7 @@
                   {#if quest.windowEndsAt}
                     <p class="text-2xs text-on-surface-variant">
                       {m.eco_quest_window_ends({
-                        date: new Date(quest.windowEndsAt).toLocaleString(),
+                        date: new Date(quest.windowEndsAt).toLocaleString(dateLocale()),
                       })}
                     </p>
                   {/if}
@@ -4877,7 +4877,7 @@
         {:else if raidState?.nextOpensAt && config.raidAutoSchedule}
           <p class="text-2xs text-on-surface-variant">
             {m.eco_raid_next_opening({
-              date: new Date(raidState.nextOpensAt).toLocaleString(),
+              date: new Date(raidState.nextOpensAt).toLocaleString(dateLocale()),
             })}
           </p>
         {/if}
@@ -4907,7 +4907,7 @@
                   {m.eco_raid_history_line({
                     date: new Date(
                       past.resolvedAt ?? past.opensAt,
-                    ).toLocaleDateString(),
+                    ).toLocaleDateString(dateLocale()),
                     teams: past.teams.length,
                   })}
                   ·
@@ -4931,7 +4931,7 @@
               </h4>
               <p class="text-2xs text-on-surface-variant mt-0.5">
                 {m.eco_raid_recap_closed({
-                  date: new Date(raidRecap.raid.resolvedAt).toLocaleString(),
+                  date: new Date(raidRecap.raid.resolvedAt).toLocaleString(dateLocale()),
                 })}
               </p>
             </div>
@@ -6535,7 +6535,7 @@
                     editingMonster.firstKill.userId,
                   date: new Date(
                     editingMonster.firstKill.at,
-                  ).toLocaleDateString(),
+                  ).toLocaleDateString(dateLocale()),
                 })}
               </p>
             {/if}

@@ -15,6 +15,7 @@
     LOTTERY_PRIZE_COINS,
     LOTTERY_PRIZE_LABEL_MAX,
     LOTTERY_TITLE_MAX,
+    lotteryDefaultEndsAt,
     validateLotteryAppearance,
     validateLotteryDetails,
     validateLotteryEndsAt,
@@ -26,6 +27,7 @@
     type LotteryDetailsError,
     type LotteryOffer,
     type LotteryPrize,
+    type LotterySettings,
   } from '@kotbo/shared';
   import type { BotRoleAccess } from '@kotbo/contracts';
   import { createLottery, updateLottery, type Lottery, type LotteryItem } from '../../api/lottery';
@@ -49,6 +51,7 @@
   let {
     open = $bindable(false),
     lottery = null,
+    template = null,
     roles,
     channels,
     items,
@@ -61,6 +64,8 @@
     open?: boolean;
     /** Loterie à modifier ; `null` pour en créer une. */
     lottery?: Lottery | null;
+    /** Réglages qui préremplissent une nouvelle loterie, par exemple la copie d'une autre. */
+    template?: LotterySettings | null;
     roles: Array<{ id: string; name: string; position?: number }>;
     channels: Array<{ id: string; name: string }>;
     items: LotteryItem[];
@@ -162,22 +167,23 @@
 
   $effect(() => {
     if (!open) return;
+    const source = lottery ?? template;
     showLook = false;
-    title = lottery?.title ?? '';
-    description = lottery?.description ?? '';
-    channelId = lottery?.channelId ?? null;
-    endsAtLocal = toLocalInput(lottery?.endsAt ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString());
-    maxTicketsPerMember = lottery?.maxTicketsPerMember ?? 10;
-    maxTickets = lottery?.maxTickets ?? null;
-    requestChannelId = lottery?.requestChannelId ?? null;
-    wheelAnimation = lottery?.wheelAnimation ?? true;
-    requiredRoleIds = [...(lottery?.requiredRoleIds ?? [])];
-    offers = (lottery?.offers ?? [{ kind: 'COINS', coins: 100, tickets: 1 }]).map(toOfferRow);
-    prizes = (lottery?.prizes ?? []).map(toPrizeRow);
+    title = source?.title ?? '';
+    description = source?.description ?? '';
+    channelId = source?.channelId ?? null;
+    endsAtLocal = toLocalInput(source?.endsAt ?? lotteryDefaultEndsAt(new Date()).toISOString());
+    maxTicketsPerMember = source?.maxTicketsPerMember ?? 10;
+    maxTickets = source?.maxTickets ?? null;
+    requestChannelId = source?.requestChannelId ?? null;
+    wheelAnimation = source?.wheelAnimation ?? true;
+    requiredRoleIds = [...(source?.requiredRoleIds ?? [])];
+    offers = (source?.offers ?? [{ kind: 'COINS', coins: 100, tickets: 1 }]).map(toOfferRow);
+    prizes = (source?.prizes ?? []).map(toPrizeRow);
     // Absente quand le bot n'est pas encore à jour : l'annonce garde son apparence par défaut.
-    embedColor = lottery?.appearance?.embedColor ?? '';
-    imageUrl = lottery?.appearance?.imageUrl ?? '';
-    mineButton = toLookRow(lottery?.appearance?.mineButton);
+    embedColor = source?.appearance?.embedColor ?? '';
+    imageUrl = source?.appearance?.imageUrl ?? '';
+    mineButton = toLookRow(source?.appearance?.mineButton);
   });
 
   const endsAtIso = $derived.by(() => {

@@ -4,7 +4,10 @@ import {
   MAX_COOLDOWN_SECONDS,
   MAX_VARIABLE_NAME_LENGTH,
   compileRecipe,
+  decodeWorkflowShare,
+  decompileGraph,
   isCooldownScope,
+  moderationActions,
   hasBlockingIssue,
   newStepId,
   validateGraph,
@@ -254,6 +257,71 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
         return ok({ id: workflow.id, name: workflow.name, enabled: workflow.enabled, triggerType: workflow.triggerType, graph });
       } catch (error) {
         return reportFailure(error);
+      }
+    }),
+  );
+
+  /**
+   * Le code ne contient ni salon ni rôle : une automatisation qui en demande
+   * ne peut pas s'enregistrer telle quelle. L'agent reçoit alors la recette,
+   * qu'il complète puis passe à `create_workflow`.
+   */
+  server.registerTool(
+    'import_workflow',
+    {
+      description:
+        "Importe une automatisation depuis un code de partage (export_workflow), toujours désactivée. "
+        + "Si elle demande des salons ou des rôles, rien n'est créé (created: false) : la recette est "
+        + 'renvoyée pour être complétée puis passée à create_workflow. moderationActions liste les sanctions '
+        + 'et suppressions présentes : à signaler à l\'utilisateur avant de l\'activer.',
+      inputSchema: {
+        code: z.string().min(1),
+        name: z.string().min(1).max(100).optional().describe('Remplace le nom contenu dans le code'),
+        key_name: z.string().optional(),
+      },
+      _meta: toolMeta,
+    },
+    guard('WRITE_WORKFLOWS', async ({ code, name, key_name }) => {
+      const decoded = decodeWorkflowShare(code);
+      if (!decoded.ok) {
+        return err(decoded.error === 'version'
+          ? 'Code produit par une autre version de Kotbo'
+          : 'Code de partage invalide');
+      }
+
+      const shared = decoded.workflow;
+      // À relayer à l'humain avant toute activation : le code peut venir d'un inconnu.
+      const moderation = moderationActions(shared.graph);
+      try {
+        const workflow = await createWorkflow(
+          guildId,
+          { name: name ?? shared.name, description: shared.description, enabled: false, graph: shared.graph },
+          `mcp:${key_name ?? 'inconnue'}`,
+        );
+
+        await audit(key_name, 'Import automatisation MCP', `« ${workflow.name} » sur ${workflow.triggerType}`, 'Active: false');
+        return ok({
+          created: true,
+          id: workflow.id,
+          name: workflow.name,
+          enabled: false,
+          triggerType: workflow.triggerType,
+          moderationActions: moderation,
+        });
+      } catch (error) {
+        if (!(error instanceof WorkflowValidationError)) return toolError(error);
+        // Un `ok` et non un `err` : les données d'un `err` partent en `_meta`,
+        // que l'agent ne lit pas, alors qu'il a besoin de la recette.
+        return ok({
+          created: false,
+          moderationActions: moderation,
+          issues: error.issues.map((issue) => issue.message),
+          name: name ?? shared.name,
+          description: shared.description,
+          // `null` quand le graphe ne se lit pas en étapes : il ne peut alors
+          // pas être complété par create_workflow.
+          recipe: decompileGraph(shared.graph),
+        });
       }
     }),
   );

@@ -19,7 +19,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ColorResolvable, Emb
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
 import { CONTENT_SEARCH_MIN, CONTENT_SEARCH_SCAN_LIMIT, findHits, likePattern, type TranscriptHits } from '../../../../services/features/transcriptSearch.js';
 import { ticketTypeLook } from '../../../../services/features/ticketTypeLook.js';
-import { addExternalMessage, buildConversation, type DiscordConversation, type TranscriptDataV1 } from '../../../../services/features/transcriptData.js';
+import { addExternalMessage, buildConversation, type DiscordConversation } from '../../../../services/features/transcriptData.js';
 import { clampCommentTimeout } from '../../../../services/features/ticketSatisfactionService.js';
 import { INBOX_VIEWS, computeSla, normalizeView, viewWhere, waitingOn, type SlaConfig } from '../../../../services/features/ticketHelpdesk.js';
 import { noticeSeconds } from '../../../../services/features/ticketRecordingNotice.js';
@@ -239,13 +239,17 @@ export function createTicketsRouter(client: Client) {
           SELECT t."id" FROM "transcripts" t
            WHERE t."id" IN (
              SELECT "id" FROM "transcripts"
-              WHERE "guildId" = ${guildId} AND "format" = 'json'
+              WHERE "guildId" = ${guildId}
               ORDER BY "createdAt" DESC LIMIT ${CONTENT_SEARCH_SCAN_LIMIT}
-           ) AND t."data"::text ILIKE ${likePattern(q)}`;
+           ) AND (
+             (t."format" = 'json' AND t."data"::text ILIKE ${likePattern(q)})
+             OR (t."format" = 'html' AND t."html" ILIKE ${likePattern(q)})
+           )`;
         if (candidates.length > 0) {
-          const rows = await prisma.transcript.findMany({ where: { id: { in: candidates.map((r) => r.id) } }, select: { id: true, data: true } });
+          const rows = await prisma.transcript.findMany({ where: { id: { in: candidates.map((r) => r.id) } }, select: { id: true, ...STORED_TRANSCRIPT_SELECT } });
           for (const row of rows) {
-            const hits = findHits(row.data as Pick<TranscriptDataV1, 'messages' | 'authors'>, q);
+            // Les historiques (HTML) repassent par la lecture commune : mêmes extraits que le JSON.
+            const hits = findHits(transcriptConversation(row, new Date().toISOString()), q);
             if (hits) hitsById.set(row.id, hits);
           }
         }

@@ -93,4 +93,13 @@ describe('garde-fou visuel', () => {
       expect(total).toBeLessThanOrEqual(max);
     });
   }
+
+  /**
+   * `.app-main` met min-width: 0 sur les enfants flex : sans flex-shrink: 0,
+   * Firefox ecrase une case a cocher ou un bouton radio a cote d'un long texte.
+   */
+  test('les cases a cocher et boutons radio gardent leur taille', () => {
+    const css = readFileSync(join(SRC, 'app.css'), 'utf-8');
+    expect(css).toMatch(/\.app-main :where\(input\[type="checkbox"\], input\[type="radio"\]\) \{\s*flex-shrink: 0;/);
+  });
 });

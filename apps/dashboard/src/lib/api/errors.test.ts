@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DashboardApiError, messageForApiCode, messageForNotice, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES, usableServerMessage } from './errors';
+import { DashboardApiError, messageForApiCode, messageForNotice, publicErrorText, TRANSLATED_API_CODES, TRANSLATED_NOTICE_CODES, usableServerMessage } from './errors';
 import { m } from '../i18n';
 import {
   LOTTERY_DETAILS_ERRORS,
@@ -177,6 +177,12 @@ describe('codes de panne communs à toutes les routes', () => {
     expect(usableServerMessage('internal_error', 'en', 'Erreur lors de la mise à jour')).toBeUndefined();
     expect(usableServerMessage('bday_empty', 'en', 'Aucun champ')).toBe('Aucun champ');
     expect(usableServerMessage(undefined, 'en', '')).toBeUndefined();
+  });
+
+  test('une page publique ne montre le texte français du serveur qu’en français', () => {
+    expect(publicErrorText('fr', 'Adresse e-mail invalide.', 'Envoi impossible.')).toBe('Adresse e-mail invalide.');
+    expect(publicErrorText('en', 'Adresse e-mail invalide.', 'Could not send.')).toBe('Could not send.');
+    expect(publicErrorText('fr', undefined, 'Envoi impossible.')).toBe('Envoi impossible.');
   });
 });
 

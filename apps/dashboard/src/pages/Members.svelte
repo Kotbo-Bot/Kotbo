@@ -24,16 +24,16 @@
       const res = await fetchMemberProgressionExport();
       const rows = res?.members ?? [];
       exportRows(format, 'kotbo_progression_membres', rows, [
-        { label: 'ID Discord', value: (r) => r.userId },
-        { label: 'Membre', value: (r) => r.username },
-        { label: 'Niveau', value: (r) => r.level },
+        { label: m.mcm_discord_id(), value: (r) => r.userId },
+        { label: m.home_member(), value: (r) => r.username },
+        { label: m.lv_level(), value: (r) => r.level },
         { label: 'XP', value: (r) => r.xp },
-        { label: 'Monnaie', value: (r) => r.coins },
-        { label: 'Niveau RPG', value: (r) => r.rpgLevel },
-        { label: 'XP RPG', value: (r) => r.rpgXp },
-        { label: 'Série Daily', value: (r) => r.dailyStreak },
-        { label: 'Quêtes complétées', value: (r) => r.questsCompleted },
-        { label: 'Quêtes RPG complétées', value: (r) => r.rpgQuestsCompleted },
+        { label: m.export_col_currency(), value: (r) => r.coins },
+        { label: m.export_col_rpg_level(), value: (r) => r.rpgLevel },
+        { label: m.export_col_rpg_xp(), value: (r) => r.rpgXp },
+        { label: m.export_col_daily_streak(), value: (r) => r.dailyStreak },
+        { label: m.export_col_quests(), value: (r) => r.questsCompleted },
+        { label: m.export_col_rpg_quests(), value: (r) => r.rpgQuestsCompleted },
       ]);
     } catch {
       toast.error(m.common_error());

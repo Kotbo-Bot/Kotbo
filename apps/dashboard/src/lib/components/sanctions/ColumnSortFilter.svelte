@@ -96,7 +96,7 @@
         type="button"
         onclick={() => onToggleSort?.()}
         class="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-transparent text-2xs font-semibold transition hover:border-outline-variant hover:bg-surface-container {sortDirection ? 'text-primary' : 'text-on-surface-variant'}"
-        title={sortDirection ? `Tri ${sortDirection === 'asc' ? 'croissant' : 'decroissant'}` : m.csf_enable_sort()}
+        title={sortDirection ? (sortDirection === 'asc' ? m.mb_sort_asc() : m.mb_sort_desc()) : m.csf_enable_sort()}
         disabled={disabled}
       >
         {#if sortDirection === 'asc'}
@@ -114,7 +114,7 @@
         type="button"
         onclick={toggleFilterPanel}
         class="inline-flex h-6 min-w-6 items-center justify-center rounded-md border text-2xs font-semibold transition {selectedCount > 0 ? 'border-primary/35 bg-primary/10 text-primary' : 'border-outline-variant text-on-surface-variant hover:border-outline-variant hover:bg-surface-container'}"
-        title={selectedCount > 0 ? `${selectedCount} filtre(s) actif(s)` : m.csf_filter_column()}
+        title={selectedCount > 0 ? (selectedCount > 1 ? m.csf_active_other({ count: selectedCount }) : m.csf_active_one({ count: selectedCount })) : m.csf_filter_column()}
         disabled={disabled}
       >
         <Papicon icon="filter" size={12} />

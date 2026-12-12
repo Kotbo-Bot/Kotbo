@@ -3,10 +3,11 @@
  * un camp par joueur, tranché tout seul au premier résultat saisi. Le tournoi annulé,
  * rouvert ou supprimé rend les mises des pronostics pas encore tranchés.
  *
- * Ce fichier ne lit pas le tableau : on lui passe le match, il ne garde que le lien.
+ * Ce fichier ne charge pas le tableau : on le lui passe, il ne garde que le lien.
  */
 import type { Client } from 'discord.js';
-import type { TournamentMatch, TournamentMatchRef } from '@kotbo/shared';
+import { findTournamentMatch, type TournamentBoard, type TournamentMatch, type TournamentMatchRef } from '@kotbo/shared';
+import type { TournamentBet } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { openOutcomeBet, settleOutcomeBet, voidBetById, type OutcomeBetRefusal } from '../../community/clanBetService.js';
@@ -66,10 +67,9 @@ export async function settleTournamentBet(client: Client, tournamentId: string, 
   await prisma.tournamentBet.update({ where: { id: link.id }, data: { closedAt: new Date() } });
 }
 
-/** Rend les mises de tous les pronostics encore ouverts du tournoi. */
-export async function voidTournamentBets(client: Client, tournamentId: string, guildId: string): Promise<void> {
-  const open = await prisma.tournamentBet.findMany({ where: { tournamentId, closedAt: null } });
-  for (const link of open) {
+/** Rend les mises de ces pronostics et ferme leurs liens. */
+async function voidBets(client: Client, guildId: string, links: TournamentBet[]): Promise<void> {
+  for (const link of links) {
     const voided = await voidBetById({ client, guildId, betId: link.betId, resolvedById: null });
     if (!voided.ok && voided.reason === 'busy') {
       logger.warn('Tournament', `Pronostics ${link.betId} occupés, remboursement laissé au balayage des paris.`);
@@ -77,4 +77,17 @@ export async function voidTournamentBets(client: Client, tournamentId: string, g
     }
     await prisma.tournamentBet.update({ where: { id: link.id }, data: { closedAt: new Date() } });
   }
+}
+
+const openBets = (tournamentId: string) => prisma.tournamentBet.findMany({ where: { tournamentId, closedAt: null } });
+
+/** Rend les mises de tous les pronostics encore ouverts du tournoi. */
+export async function voidTournamentBets(client: Client, tournamentId: string, guildId: string): Promise<void> {
+  await voidBets(client, guildId, await openBets(tournamentId));
+}
+
+/** Rend les mises des matchs réglés par forfait : personne ne les a joués. */
+export async function voidForfeitedBets(client: Client, tournamentId: string, guildId: string, board: TournamentBoard): Promise<void> {
+  const open = await openBets(tournamentId);
+  await voidBets(client, guildId, open.filter((bet) => findTournamentMatch(board, bet.phase, bet.stage, bet.round, bet.position)?.forfeit));
 }

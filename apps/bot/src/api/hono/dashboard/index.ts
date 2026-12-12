@@ -7,6 +7,7 @@
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import type { Client } from 'discord.js';
+import { localizeApiErrors } from '../../shared/apiErrorLocale.js';
 import { createMembersRouter } from '../../routes/dashboard/members.js';
 import { createGeneralistModulesRouter } from '../../routes/dashboard/generalistModules.js';
 import { createEconomyRouter } from '../../routes/dashboard/economy.js';
@@ -111,6 +112,8 @@ export function createDashboardRouter(client: Client) {
   // L'ancien routeur compressait en gzip au-delà de 1 Ko : les listes du
   // dashboard (membres, journaux, analytics) en dépendent.
   router.use('/api/dashboard/*', compress({ threshold: 1024 }));
+  // Après la compression : elle doit recevoir le corps déjà traduit.
+  router.use('/api/dashboard/*', localizeApiErrors);
 
   router.route('/', createPredictionsRouter(client));
   router.route('/', createSatisfactionRouter(client));

@@ -1,6 +1,7 @@
 /**
- * Actions du staff depuis Discord, réservées à qui peut gérer le serveur : saisie d'un
- * résultat, et ouverture des pronostics d'un match (module Paris).
+ * Actions du staff depuis Discord : saisie d'un résultat, pour qui peut gérer le serveur ou
+ * a l'un des rôles choisis pour le tournoi, et ouverture des pronostics d'un match (module
+ * Paris), pour qui peut gérer le serveur.
  *
  * Le bouton « Saisir un résultat » du message ouvre, pour le seul staff qui clique, la
  * liste des matchs à jouer. Un duel se règle d'un bouton par score possible ; une manche
@@ -20,18 +21,20 @@ import {
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import {
+  canReportTournament,
   decodeTournamentMatchRef,
   decodeTournamentOrder,
   duelScoreChoices,
   encodeTournamentMatchRef,
   encodeTournamentOrder,
   findTournamentMatch,
-  heatPlacesFromOrder,
-  tournamentMatchesToPlay,
+  heatPlacesForMatch,
+  tournamentAgenda,
   type TournamentMatch,
   type TournamentMatchRef,
 } from '@kotbo/shared';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
+import { memberRoleIds } from '../../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { BETS_ACTION, REPORT_ACTION, TOURNEY_PREFIX } from './tournamentMessage.js';
@@ -45,6 +48,7 @@ const BET_PICK_ACTION = 'betpick';
 const REPORT_ACTIONS = new Set([REPORT_ACTION, PICK_ACTION, SCORE_ACTION, PLACE_ACTION, BETS_ACTION, BET_PICK_ACTION]);
 /** Boutons qui ouvrent une réponse privée ; les autres remplacent celle déjà ouverte. */
 const FIRST_ACTIONS = new Set([REPORT_ACTION, BETS_ACTION]);
+const BET_ACTIONS = new Set([BETS_ACTION, BET_PICK_ACTION]);
 
 /** Limites de Discord : 25 options par menu, 100 caractères par identifiant, 80 par libellé. */
 const MAX_OPTIONS = 25;
@@ -120,7 +124,7 @@ function placeView(tournamentId: string, match: TournamentMatch, order: number[]
     .setCustomId(id)
     .setPlaceholder(m.tourney_report_place_placeholder({}, { locale }))
     .addOptions(
-      match.slots.flatMap((_, index) => (chosen.has(index) ? [] : [{ label: clip(slotName(match, index)), value: String(index) }])),
+      match.slots.flatMap((slot, index) => (chosen.has(index) || slot?.withdrawn ? [] : [{ label: clip(slotName(match, index)), value: String(index) }])),
     );
   const already = order.map((slot, rank) => `${rank + 1}. ${slotName(match, slot)}`).join('\n');
   const question = m.tourney_report_place({ number: match.number, place: order.length + 1 }, { locale });
@@ -136,8 +140,19 @@ const BET_REFUSALS: Record<TournamentBetRefusal, (locale: BotLocale) => string> 
 };
 
 function refusalText(reason: ResultRefusal, locale: BotLocale): string {
+  if (reason === 'tournament_drawing') return m.tourney_report_drawing({}, { locale });
   if (reason === 'tournament_not_running') return m.tourney_report_not_running({}, { locale });
   return m.tourney_report_gone({}, { locale });
+}
+
+/** Pourquoi ce membre ne peut pas faire cette action, ou null s'il le peut. */
+function forbiddenText(interaction: ReportInteraction, action: string, resultRoleIds: string[], locale: BotLocale): string | null {
+  const managesGuild = interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ?? false;
+  if (BET_ACTIONS.has(action)) return managesGuild ? null : m.tourney_bets_forbidden({}, { locale });
+  if (canReportTournament({ managesGuild, roleIds: memberRoleIds(interaction) }, resultRoleIds)) return null;
+  return resultRoleIds.length
+    ? m.tourney_report_forbidden_roles({ roles: resultRoleIds.map((id) => `<@&${id}>`).join(' ') }, { locale })
+    : m.tourney_report_forbidden({}, { locale });
 }
 
 /** Enregistre le résultat et remplace la réponse privée par le bilan, ou par le refus. */
@@ -164,25 +179,30 @@ export async function handleTourneyReport(interaction: ReportInteraction): Promi
     await show(interaction, textView(m.tourney_module_off({}, { locale })));
     return;
   }
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-    await show(interaction, textView(m.tourney_report_forbidden({}, { locale })));
+  const loaded = tournamentId ? await loadTournament(tournamentId, guildId) : null;
+  const forbidden = forbiddenText(interaction, action, loaded?.tournament.resultRoleIds ?? [], locale);
+  if (forbidden) {
+    await show(interaction, textView(forbidden));
     return;
   }
-  const loaded = tournamentId ? await loadTournament(tournamentId, guildId) : null;
   if (!loaded || loaded.tournament.status !== 'RUNNING') {
     await show(interaction, textView(m.tourney_report_not_running({}, { locale })));
+    return;
+  }
+  if (loaded.draw) {
+    await show(interaction, textView(m.tourney_report_drawing({}, { locale })));
     return;
   }
   const { board } = loaded;
 
   if (action === REPORT_ACTION) {
-    await show(interaction, pickView(tournamentId, tournamentMatchesToPlay(board), locale));
+    await show(interaction, pickView(tournamentId, tournamentAgenda(board), locale));
     return;
   }
   if (action === BETS_ACTION) {
     // Un seul pari par match : ceux qui ont déjà leurs pronostics ne sont pas proposés.
     const taken = await tournamentBetRefs(tournamentId);
-    const open = tournamentMatchesToPlay(board).filter((match) => !taken.has(encodeTournamentMatchRef(match)));
+    const open = tournamentAgenda(board).filter((match) => !taken.has(encodeTournamentMatchRef(match)));
     await show(interaction, pickView(tournamentId, open, locale, BET_PICK_ACTION));
     return;
   }
@@ -225,9 +245,10 @@ export async function handleTourneyReport(interaction: ReportInteraction): Promi
       await show(interaction, textView(m.tourney_report_gone({}, { locale })));
       return;
     }
-    const places = heatPlacesFromOrder(order, match.slots.length);
+    const places = heatPlacesForMatch(match, order);
+    const left = match.slots.filter((slot, index) => !slot?.withdrawn && !order.includes(index)).length;
     if (places) await save(interaction, tournamentId, guildId, match, { places }, locale);
-    else if (order.length < match.slots.length - 1) await show(interaction, placeView(tournamentId, match, order, locale));
+    else if (left > 1) await show(interaction, placeView(tournamentId, match, order, locale));
     else await show(interaction, textView(m.tourney_report_gone({}, { locale })));
   }
 }

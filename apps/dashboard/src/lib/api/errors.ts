@@ -270,6 +270,14 @@ export function usableServerMessage(code: string | undefined, locale: string, se
   return code === 'internal_error' && locale !== 'fr' ? undefined : serverMessage;
 }
 
+/**
+ * Erreur d'une page publique : le texte du serveur, plus precis, n'existe qu'en
+ * francais. Dans une autre langue on montre le texte traduit de l'action.
+ */
+export function publicErrorText(locale: string, serverMessage: string | undefined, fallback: string): string {
+  return (locale === 'fr' && serverMessage) || fallback;
+}
+
 export type DashboardApiErrorInit = {
   kind: ApiErrorKind;
   /** Statut HTTP, absent quand la requete n'a jamais abouti. */

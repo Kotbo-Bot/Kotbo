@@ -252,7 +252,7 @@
     {#if pairedGuild}
       <button
         onclick={switchToPairedGuild}
-        title="Basculer vers {pairedGuild.name}"
+        title={m.nav_switch_to_paired({ name: pairedGuild.name })}
         class="app-navbar__paired flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/15 transition-colors select-none cursor-pointer"
       >
         <Papicon icon="arrow-right" size={13} />

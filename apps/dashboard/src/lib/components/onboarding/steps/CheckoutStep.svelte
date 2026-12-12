@@ -1,6 +1,6 @@
 <script lang="ts">
   import { explainDisabled } from '../../../actions/explainDisabled';
-  import { m } from '../../../i18n';
+  import { m, dateLocale } from '../../../i18n';
   /**
    * La mise en service.
    *
@@ -120,7 +120,7 @@
   const effectiveInterval =$derived<BillingInterval>(yearlyAvailable ? interval : 'month');
 
   function formatPrice(cents: number): string {
-    return (cents / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+    return (cents / 100).toLocaleString(dateLocale(), { style: 'currency', currency: 'EUR' });
   }
 
   onMount(() => {

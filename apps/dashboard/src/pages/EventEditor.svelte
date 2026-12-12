@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES, readCustomEventSettings } from '@kotbo/shared';
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { Button, Callout, Field, FilterPills, SectionCard, SettingsRow, ToggleSwitch } from '../lib/components/ui';
@@ -29,7 +30,7 @@
     triggerValue: string;
     triggerStatus: string | null;
     // Saisonniers : réglages @kotbo/shared (AdventConfig, EggHuntConfig) dans le même champ.
-    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings } & Record<string, unknown>;
+    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings; maxEntries?: number; reminderMinutes?: number } & Record<string, unknown>;
     questions?: Question[];
     ctfChallenges?: CtfChallenge[];
   };
@@ -70,6 +71,7 @@
       }
       loaded.config = { createDiscordEvent: true, sendEmbed: true, location: 'Discord', endTime: '', ...config };
       if (loaded.type === 'TOURNAMENT') loaded.config.tournament = { ...DEFAULT_TOURNAMENT_SETTINGS, ...(config.tournament ?? {}) };
+      if (loaded.type === 'CUSTOM') Object.assign(loaded.config, readCustomEventSettings(config));
       // triggerValue n'est une date que pour un déclencheur SCHEDULED (un nombre pour MEMBER_COUNT).
       if (loaded.triggerType === 'SCHEDULED') loaded.triggerValue = toLocalDateInput(loaded.triggerValue);
       loaded.config.endTime = toLocalDateInput(loaded.config.endTime);
@@ -195,6 +197,9 @@
     };
     reader.readAsText(file);
   }
+
+  const reminderLabel = (minutes: number) =>
+    minutes < 60 ? m.eve_reminder_minutes({ count: minutes }) : m.eve_reminder_hours({ count: minutes / 60 });
 
   const formatOptions = $derived<{ value: TournamentFormat; label: string }[]>([
     { value: 'SINGLE', label: m.tn_format_single() },
@@ -329,6 +334,17 @@
             <SettingsRow label={m.eve_field_location()} labelFor="ev-location">
               <input id="ev-location" class="input w-full sm:w-72" placeholder={m.eve_location_ph()} bind:value={event.config.location} />
             </SettingsRow>
+            {#if event.type === 'CUSTOM'}
+              <SettingsRow label={m.eve_field_max_entries()} description={m.eve_field_max_entries_desc()} labelFor="ev-max">
+                <input id="ev-max" class="input w-24" type="number" min="0" max={CUSTOM_EVENT_MAX_ENTRIES} bind:value={event.config.maxEntries} />
+              </SettingsRow>
+              <SettingsRow label={m.eve_field_reminder()} description={m.eve_field_reminder_desc()} labelFor="ev-reminder">
+                <select id="ev-reminder" class="input w-full sm:w-72" bind:value={event.config.reminderMinutes}>
+                  <option value={0}>{m.eve_reminder_none()}</option>
+                  {#each CUSTOM_EVENT_REMINDER_MINUTES as minutes (minutes)}<option value={minutes}>{reminderLabel(minutes)}</option>{/each}
+                </select>
+              </SettingsRow>
+            {/if}
             <SettingsRow label={m.eve_create_discord_event()} description={m.eve_create_discord_event_desc()}>
               <ToggleSwitch checked={event.config.createDiscordEvent} onToggle={(v: boolean) => (event.config.createDiscordEvent = v)} />
             </SettingsRow>

@@ -18,6 +18,14 @@ export function seedOrder(size: number): number[] {
   return order;
 }
 
+/** La liste dans un ordre tiré au sort (`randomIndex` : entier dans [0, max)). */
+export function drawOrder<T>(items: T[], randomIndex: (max: number) => number): T[] {
+  const left = [...items];
+  const drawn: T[] = [];
+  while (left.length) drawn.push(left.splice(randomIndex(left.length), 1)[0]);
+  return drawn;
+}
+
 /** Toutes les rencontres d'une poule, journée par journée (méthode du cercle). */
 export function roundRobin<T>(members: T[]): [T, T][][] {
   const list: (T | null)[] = members.length % 2 ? [...members, null] : [...members];

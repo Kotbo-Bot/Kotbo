@@ -7,12 +7,13 @@
   import { errorMessage } from '@kotbo/shared';
   import { Button, Callout, Modal, Segmented } from '../ui';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
+  import { toast } from '../../stores/toast.svelte';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { m } from '../../i18n';
   import AnalyticsSkeleton from './AnalyticsSkeleton.svelte';
   import TrendChart from './TrendChart.svelte';
   import { analyticsFilters as filters, type PeriodPreset } from './analyticsFilters.svelte';
-  import { buildReport, type ReportItem, type StatReport } from './statReport';
+  import { buildReport, reportToText, type ReportItem, type StatReport } from './statReport';
   import type { StatQuery, StatView } from './statsSearch';
 
   const {
@@ -20,6 +21,10 @@
     view,
     parsed,
     recognized,
+    views,
+    onask,
+    pinned,
+    onpin,
     onclose,
   }: {
     question: string;
@@ -27,6 +32,11 @@
     parsed: StatQuery;
     /** Faux quand la phrase n'a rien désigné : on le dit et on montre l'aperçu. */
     recognized: boolean;
+    views: StatView[];
+    /** Ouvre le rapport d'une vue qui prolonge la question. */
+    onask: (viewId: string) => void;
+    pinned: boolean;
+    onpin: () => void;
     onclose: () => void;
   } = $props();
 
@@ -79,6 +89,18 @@
     else void memberCaseModal.show(target.id, target.name ?? target.id);
   }
 
+  const next = $derived((report?.next ?? []).flatMap((id) => views.find((v) => v.id === id) ?? []));
+
+  async function copySummary() {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(reportToText(question, report));
+      toast.success(m.anx_ask_copied());
+    } catch {
+      toast.error(m.common_error());
+    }
+  }
+
   const clickable = (it: ReportItem) => it.open && (it.open.kind === 'channel' || memberCaseModal.canOpen);
 </script>
 
@@ -106,12 +128,17 @@
           {#if report.headline.sub}<p class="text-sm text-on-surface-variant">{report.headline.sub}</p>{/if}
         </div>
       {/if}
+      {#if report.insights?.length}
+        <ul class="rep__insights">
+          {#each report.insights as line (line)}<li class="text-sm text-on-surface">{line}</li>{/each}
+        </ul>
+      {/if}
       {#if report.chart}
         <TrendChart
           dates={report.chart.dates}
           values={report.chart.values}
           previous={report.chart.previous}
-          compare={Boolean(report.chart.previous) && filters.compare}
+          compare={Boolean(report.chart.previous) && (filters.compare || parsed.compare)}
           label={report.chart.label}
           previousLabel={m.anx_ask_before()}
           format={report.chart.format}
@@ -152,10 +179,22 @@
           </ul>
         </section>
       {/each}
+      {#if next.length}
+        <section>
+          <h3 class="mb-1 text-xs font-semibold text-on-surface-variant">{m.anx_ask_next()}</h3>
+          <div class="flex flex-wrap gap-2">
+            {#each next as target (target.id)}
+              <button type="button" class="btn btn-tonal" onclick={() => onask(target.id)}>{target.title}</button>
+            {/each}
+          </div>
+        </section>
+      {/if}
     {/if}
   </div>
 
   {#snippet footer()}
+    <Button variant="ghost" icon="star" onclick={onpin}>{pinned ? m.anx_ask_unpin() : m.anx_ask_pin()}</Button>
+    <Button variant="ghost" icon="copy" disabled={!report} onclick={copySummary}>{m.anx_ask_copy()}</Button>
     <Button variant="primary" iconRight="ArrowRight" onclick={close}>{m.anx_ask_go({ view: view.title })}</Button>
   {/snippet}
 </Modal>
@@ -165,6 +204,15 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
+  }
+
+  .rep__insights {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.875rem;
+    background: var(--surface-container);
   }
 
   .rep__facts {

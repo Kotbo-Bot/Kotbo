@@ -35,6 +35,8 @@ export const LOTTERY_MAX_TICKETS_PER_MEMBER = { min: 0, max: 10_000 } as const;
 export const LOTTERY_MAX_TICKETS_TOTAL = { min: 1, max: 1_000_000 } as const;
 /** Durée entre maintenant et le tirage : assez pour que les membres voient passer l'annonce. */
 export const LOTTERY_DURATION_MINUTES = { min: 5, max: 90 * 24 * 60 } as const;
+/** Durée proposée à une nouvelle loterie. */
+export const LOTTERY_DEFAULT_DURATION_MINUTES = 7 * 24 * 60;
 /** Reprises d'un lot non remis (rôle refusé par Discord, erreur passagère) avant abandon. */
 export const LOTTERY_PAYOUT_MAX_ATTEMPTS = 5;
 
@@ -324,6 +326,55 @@ export function validateLotteryEndsAt(value: unknown, now: Date):
   if (minutes < LOTTERY_DURATION_MINUTES.min) return { error: 'END_TOO_SOON' };
   if (minutes > LOTTERY_DURATION_MINUTES.max) return { error: 'END_TOO_FAR' };
   return { endsAt };
+}
+
+/** Tirage proposé à une nouvelle loterie. */
+export function lotteryDefaultEndsAt(now: Date): Date {
+  return new Date(now.getTime() + LOTTERY_DEFAULT_DURATION_MINUTES * MINUTE_MS);
+}
+
+/** Réglages du formulaire d'une loterie, tels que l'API les reçoit. */
+export interface LotterySettings {
+  title: string;
+  description: string;
+  channelId: string | null;
+  endsAt: string;
+  maxTicketsPerMember: number;
+  maxTickets: number | null;
+  requestChannelId: string | null;
+  wheelAnimation: boolean;
+  requiredRoleIds: string[];
+  offers: LotteryOffer[];
+  prizes: LotteryPrize[];
+  appearance: LotteryAppearance;
+}
+
+/**
+ * Réglages d'une nouvelle loterie copiée sur une autre. Ni les tickets ni les gagnants ne
+ * suivent. Le tirage garde la durée d'origine, comptée à partir de maintenant, ou la durée
+ * par défaut si l'API la refuserait.
+ */
+export function lotteryCopy(
+  source: Omit<LotterySettings, 'title' | 'appearance'> & { appearance?: LotteryAppearance; openedAt: string | null; createdAt: string },
+  title: string,
+  now: Date,
+): LotterySettings {
+  const duration = new Date(source.endsAt).getTime() - new Date(source.openedAt ?? source.createdAt).getTime();
+  const schedule = validateLotteryEndsAt(new Date(now.getTime() + duration), now);
+  return {
+    title: title.slice(0, LOTTERY_TITLE_MAX),
+    description: source.description,
+    channelId: source.channelId,
+    endsAt: ('endsAt' in schedule ? schedule.endsAt : lotteryDefaultEndsAt(now)).toISOString(),
+    maxTicketsPerMember: source.maxTicketsPerMember,
+    maxTickets: source.maxTickets,
+    requestChannelId: source.requestChannelId,
+    wheelAnimation: source.wheelAnimation,
+    requiredRoleIds: source.requiredRoleIds,
+    offers: source.offers,
+    prizes: source.prizes,
+    appearance: source.appearance ?? {},
+  };
 }
 
 /** Rôles demandés pour participer, sans doublon ; `null` quand la liste est invalide. */

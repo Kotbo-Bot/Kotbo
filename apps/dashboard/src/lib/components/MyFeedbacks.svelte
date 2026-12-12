@@ -14,7 +14,7 @@
     type FeedbackStatus,
     type FeedbackSummary,
   } from '../api';
-  import { m } from '../i18n';
+  import { m, dateLocale } from '../i18n';
 
   const STATUS_LABEL: Record<FeedbackStatus, () => string> = {
     NEW: m.d1_fb_status_NEW,
@@ -67,7 +67,7 @@
     }
   }
 
-  const date = (iso: string) => new Date(iso).toLocaleString(undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const date = (iso: string) => new Date(iso).toLocaleString(dateLocale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 </script>
 
 <div class="p-6 space-y-3 relative z-10 min-h-48">

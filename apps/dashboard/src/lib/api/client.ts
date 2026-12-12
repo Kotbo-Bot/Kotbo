@@ -29,7 +29,7 @@ import { instanceBlockFromBody } from '../instanceBlock';
 import { toast } from '../stores/toast.svelte';
 import { captureApiFailure } from '../sentry';
 import { trackApiResult } from '../telemetry/telemetry';
-import { m } from '../i18n';
+import { getLocale, m } from '../i18n';
 import {
   DashboardApiError,
   isDashboardApiError,
@@ -134,7 +134,6 @@ export async function authorizedFetch(
   if (!token) {
     throw new DashboardApiError({
       kind: 'unauthorized',
-      serverMessage: 'Session absente, reconnexion necessaire',
       path: url,
       method: init.method ?? 'GET',
     });
@@ -148,7 +147,9 @@ export async function authorizedFetch(
     ...(bodylessWrite ? JSON_HEADERS : undefined),
     ...init.headers,
     'Authorization': `Bearer ${token}`,
-    'Accept': 'application/json'
+    'Accept': 'application/json',
+    // Le bot rend ses erreurs dans cette langue (`localizeApiErrors`), et non dans celle du navigateur.
+    'Accept-Language': getLocale(),
   };
 
   let response: Response;

@@ -48,7 +48,7 @@ export function memberRecap(snapshot: WrappedMemberSnapshot, locale: string, isP
   const voice = get('voice');
   if (voice) out.push({ id: 'voice', span: 2, accent: 'cyan', label: m.wr_tile_voice(), value: `${fmt(Math.round(voice.hours))} h`, sub: voice.topChannel ? m.wr_sub_hours_in({ name: voice.topChannel.name }) : undefined });
   const streak = get('streak');
-  if (streak) out.push({ id: 'streak', span: 2, accent: 'orange', label: m.wr_tile_streak(), value: `${streak.longestDays} j`, sub: m.wr_sub_streak({ from: dayMonth(streak.from, locale), to: dayMonth(streak.to, locale) }) });
+  if (streak) out.push({ id: 'streak', span: 2, accent: 'orange', label: m.wr_tile_streak(), value: m.wr_days_short({ n: streak.longestDays }), sub: m.wr_sub_streak({ from: dayMonth(streak.from, locale), to: dayMonth(streak.to, locale) }) });
   if (peak) {
     out.push({ id: 'peak', span: 2, accent: 'blue', label: m.wr_tile_peak(), value: `${peak.peakHour} h`, bars: { values: peak.hourly, peak: peak.peakHour } });
     out.push({ id: 'weekday', span: 1, accent: 'green', label: m.wr_tile_weekday(), value: weekdayName(peak.strongestWeekday, locale).slice(0, 3), sub: `${peak.weekdayPercent} %` });

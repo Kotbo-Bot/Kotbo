@@ -7,7 +7,7 @@ const ZWSP = '\u200b';
 
 const rule = { id: 'rule-1', trigger: 'bonjour', matchType: 'CONTAINS', response: '@here {username} ({tag}) a dit bonjour', responseDestination: 'CHANNEL' };
 const mockDb = {
-  autoResponse: { findMany: async () => [rule] },
+  autoResponse: { findMany: async () => [rule], updateMany: async () => ({ count: 1 }) },
 };
 for (const file of ['../../utils/db.ts', '../../utils/db.js']) {
   mock.module(path.resolve(import.meta.dir, file), () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb }));

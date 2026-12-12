@@ -166,7 +166,7 @@
                   type="source"
                   position={Position.Right}
                   id={outPort.id}
-                  title="{getExecOutputLabel(outPort)} (Flux Exec)"
+                  title={m.wfn_exec_flow({ name: getExecOutputLabel(outPort) })}
                   style="right: -18px; top: 50%; transform: translateY(-50%); background: {PORT_COLORS.Exec}; width: 10px; height: 10px; border-radius: 2px; border: 1.5px solid rgba(15, 23, 42, 0.8);"
                 />
               {/if}
@@ -293,7 +293,7 @@
           {#if !connected}
             <div class="px-2 py-1.5 rounded-lg bg-surface-container-highest/30 border border-outline-variant/10 space-y-1 nodrag">
               <label for="direct-input-{id}-{inputPort.id}" class="text-xs font-semibold text-on-surface-variant block">
-                {getDataPortLabel(inputPort)} (Direct)
+                {m.wfn_direct({ name: getDataPortLabel(inputPort) })}
               </label>
 
               {#if inputPort.type === 'Channel'}
@@ -354,7 +354,7 @@
                   type="text"
                   value={String(data.config?.[inputPort.id] ?? '')}
                   oninput={(e) => data.onUpdateConfig?.(inputPort.id, e.currentTarget.value)}
-                  placeholder="Valeur..."
+                  placeholder={m.wfn_value_ph()}
                   class="nodrag w-full px-2 py-1 rounded bg-surface-container border border-field-border text-xs text-on-surface focus:ring-1 focus:ring-primary/50 outline-none"
                 />
 

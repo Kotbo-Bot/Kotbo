@@ -17,6 +17,7 @@ import {
   deleteEvent,
   createCustomEvent,
 } from '../../../services/features/eventService.js';
+import { followCustomEventUpdate } from '../../../services/features/customEventDiscord.js';
 import {
   getEventRegistrations,
   removeEventRegistration,
@@ -40,6 +41,11 @@ async function hasForeignChannel(guildId: string, ...ids: unknown[]): Promise<bo
     if (typeof id === 'string' && id && !(await isGuildChannel(guildId, id))) return true;
   }
   return false;
+}
+
+/** Même instant, quelle que soit l'écriture de la date (`Z`, décalage, millisecondes). */
+function sameDate(a: unknown, b: string | null | undefined): boolean {
+  return new Date(String(a ?? '')).getTime() === new Date(b ?? '').getTime() || (a || null) === (b || null);
 }
 
 // Une étape de quiz par événement à la fois : l'édition du message Discord peut traîner,
@@ -287,6 +293,8 @@ export function createEventsRouter(client: Client) {
           triggerValue: body.triggerValue,
           config: body.config,
           triggerStatus: (body.triggerType !== currentEvent?.triggerType || body.triggerValue !== currentEvent?.triggerValue) ? 'PENDING' : undefined,
+          // Date déplacée : les inscrits sont prévenus pour la nouvelle.
+          reminderSentAt: body.triggerValue !== undefined && !sameDate(body.triggerValue, currentEvent?.triggerValue) ? null : undefined,
           questions: (quizQuestions && !isLive && currentEvent?.type === 'QUIZ') ? {
             deleteMany: {},
             create: quizQuestions.map((q, i) => ({
@@ -313,6 +321,8 @@ export function createEventsRouter(client: Client) {
         } as Prisma.EventUpdateInput,
         include: { questions: true, ctfChallenges: true },
       });
+
+      if (currentEvent) await followCustomEventUpdate(client, currentEvent, event);
 
       if (isLive && quizQuestions && currentEvent?.type === 'QUIZ') {
         const existingQuestions = await prisma.eventQuizQuestion.findMany({

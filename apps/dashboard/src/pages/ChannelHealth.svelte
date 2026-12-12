@@ -1,5 +1,5 @@
 <script lang="ts">
-import { m } from '../lib/i18n';
+import { m, dateLocale } from '../lib/i18n';
 import EmptyState from '../lib/components/EmptyState.svelte';
 import { onMount, onDestroy, untrack } from 'svelte';
 import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
@@ -492,7 +492,7 @@ onMount(async () => {
                 {#each data.history as alert}
                   {@const statusInfo = alertStatusLabels[alert.status] ?? { label: () => alert.status, color: '#747f8d' }}
                   <tr class="border-b border-outline-variant/5 hover:bg-surface-container-high/10 transition-colors">
-                    <td class="px-3 py-2.5 text-sm">{new Date(alert.createdAt).toLocaleDateString('fr-FR')}</td>
+                    <td class="px-3 py-2.5 text-sm">{new Date(alert.createdAt).toLocaleDateString(dateLocale())}</td>
                     <td class="px-3 py-2.5 text-sm">
                       <button
                         type="button"

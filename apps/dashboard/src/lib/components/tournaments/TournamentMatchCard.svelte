@@ -1,27 +1,33 @@
 <!--
   Un duel du tableau : deux lignes (tête de série, participant, score), le vainqueur
-  en avant. Survoler un participant allume tous ses matchs ; cliquer le match ouvre
-  la saisie du résultat quand il se joue.
+  en avant, puis l'heure et le lieu s'ils sont fixés. Survoler un participant allume tous
+  ses matchs ; cliquer le match ouvre sa saisie (résultat, heure et lieu).
 -->
 <script lang="ts">
   import type { TournamentMatch } from '@kotbo/shared';
   import { m } from '../../i18n';
+  import Papicon from '../Papicon.svelte';
   import TournamentEntrantLabel from './TournamentEntrantLabel.svelte';
+  import { duelMark, scheduleText } from './tournamentLabels';
 
   let {
     match,
     avatarOf,
     highlight = $bindable(null),
     onOpen,
+    wide = false,
   }: {
     match: TournamentMatch;
     avatarOf: (id: string) => string | null;
     highlight?: string | null;
     /** Absent : lecture seule. */
     onOpen?: (match: TournamentMatch) => void;
+    /** Prend toute la largeur, pour la liste d'un tour sur téléphone. */
+    wide?: boolean;
   } = $props();
 
-  const playable = $derived(!!onOpen && (match.status === 'ready' || match.status === 'done'));
+  const playable = $derived(!!onOpen && match.status !== 'bye');
+  const schedule = $derived(scheduleText(match.schedule));
   const lit = $derived(!!highlight && match.slots.some((slot) => slot?.id === highlight));
   const empty = $derived(match.status === 'bye' ? m.trn_bye() : m.trn_tbd());
   const ariaLabel = $derived(m.trn_match_aria({
@@ -37,7 +43,7 @@
   type={playable ? 'button' : undefined}
   aria-label={playable ? ariaLabel : undefined}
   onclick={playable ? () => onOpen?.(match) : undefined}
-  class="match group relative w-52 shrink-0 overflow-hidden rounded-lg border bg-surface-card text-left text-sm transition-colors
+  class="match group relative {wide ? 'w-full' : 'w-52'} shrink-0 overflow-hidden rounded-lg border bg-surface-card text-left text-sm transition-colors
     {match.status === 'waiting' ? 'border-dashed border-outline-variant' : 'border-outline-variant'}
     {match.status === 'ready' && onOpen ? 'border-primary/50' : ''}
     {lit ? 'ring-2 ring-primary' : ''}
@@ -57,8 +63,13 @@
         <TournamentEntrantLabel entrant={slot} avatarUrl={slot ? avatarOf(slot.id) : null} {empty} />
       </span>
       <span class="flex h-6 min-w-6 items-center justify-center rounded px-1 text-xs font-semibold tabular-nums {won ? 'bg-primary text-on-primary' : 'bg-surface-container-high text-on-surface'}">
-        {match.scores ? match.scores[index] : ''}
+        {duelMark(match, index)}
       </span>
     </span>
   {/each}
+  {#if schedule}
+    <span class="flex h-5 items-center gap-1 truncate border-t border-outline-variant px-2 text-2xs text-on-surface-variant" title={schedule}>
+      <Papicon icon="Clock" size={10} /><span class="truncate">{schedule}</span>
+    </span>
+  {/if}
 </svelte:element>

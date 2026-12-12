@@ -11,7 +11,7 @@
 import { createCanvas, Path2D, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { WRAPPED_FLAT, WRAPPED_INK, WRAPPED_YEAR, drawHoloFlat, drawPearl, drawWrappedLogo } from '@kotbo/contracts';
 import { logger } from '../../../utils/logger.js';
-import { loadRemoteImage } from '../../../utils/remoteImage.js';
+import { drawImageCover, loadRemoteImage } from '../../../utils/remoteImage.js';
 import { createRenderGate } from '../../../utils/renderGate.js';
 import {
   UI, ensureFonts, fitText, font, roundRect, wrapText, type FontRole,
@@ -48,15 +48,12 @@ const remoteImage = (url: string | null): Promise<Image | null> => loadRemoteIma
 // ---------------------------------------------------------------------------
 
 function cover(ctx: SKRSContext2D, img: Image, x: number, y: number, w: number, h: number, radius = 0) {
-  const scale = Math.max(w / img.width, h / img.height);
-  const iw = img.width * scale;
-  const ih = img.height * scale;
   ctx.save();
   ctx.beginPath();
   if (radius) roundRect(ctx, x, y, w, h, radius);
   else ctx.rect(x, y, w, h);
   ctx.clip();
-  ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+  drawImageCover(ctx, img, x, y, w, h);
   ctx.restore();
 }
 

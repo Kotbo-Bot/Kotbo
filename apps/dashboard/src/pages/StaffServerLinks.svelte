@@ -455,7 +455,7 @@
 
                   <div class="mt-4 pt-3 border-t border-outline-variant/10">
                     <p class="text-xs text-on-surface-variant">
-                      Mode : {syncModeDescriptions[link.syncMode]?.() ?? link.syncMode}
+                      {m.ssl_mode_line({ mode: syncModeDescriptions[link.syncMode]?.() ?? link.syncMode })}
                     </p>
                     <p class="text-xs text-on-surface-variant/40 mt-1">
                       ID : <code class="font-mono">{link.id}</code>

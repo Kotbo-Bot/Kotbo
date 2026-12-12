@@ -504,7 +504,7 @@
           aria-controls="form-builder-tools"
         >
           <Papicon icon="tune" size={16} />
-          <span>Outils</span>
+          <span>{m.tutoring_cat_tools()}</span>
         </button>
         {#if publicUrl}
           <button onclick={copyPublicUrl}

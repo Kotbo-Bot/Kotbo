@@ -506,6 +506,17 @@ export function buildTwitchEmbed(params: {
   return embed;
 }
 
+/** Annonce d'un live une fois termine : meme message, sans jeu ni spectateurs ni apercu perime. */
+export function buildTwitchEndedEmbed(params: { title: string; streamerName: string; duration: string | null }) {
+  const embed = baseEmbed(0x9146ff)
+    .setTitle(truncate(params.title, 256))
+    .setURL(`https://twitch.tv/${params.streamerName}`)
+    .setAuthor({ name: params.streamerName })
+    .setDescription('Live terminé');
+  if (params.duration) embed.addFields({ name: 'Durée', value: params.duration, inline: true });
+  return embed;
+}
+
 export function buildNewsEmbed(params: {
   title: string;
   url: string;

@@ -11,6 +11,7 @@
   import { searchGuildMembers } from '../../api';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { m } from '../../i18n';
+  import { normalize } from '../../utils/paletteSearch';
   import StatReportModal from './StatReportModal.svelte';
   import { parseStatQuery, searchViews, targetView, titleWords, type StatQuery, type StatView } from './statsSearch';
 
@@ -37,10 +38,40 @@
   const titles = $derived(titleWords(views));
   const examples = $derived([m.anx_ask_ex_week(), m.anx_ask_ex_daily(), m.anx_ask_ex_top(), m.anx_ask_ex_left()]);
 
+  const RECENT_KEY = 'kotbo:analytics-ask-recent';
+  const readRecent = (): string[] => {
+    try {
+      const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+      return Array.isArray(list) ? list.filter((q) => typeof q === 'string').slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  };
+  let recent = $state<string[]>(readRecent());
+
+  const PINNED_KEY = 'kotbo:analytics-ask-pinned';
+  let pinned = $state<string[]>((() => {
+    try {
+      const list = JSON.parse(localStorage.getItem(PINNED_KEY) ?? '[]');
+      return Array.isArray(list) ? list.filter((q) => typeof q === 'string').slice(0, 10) : [];
+    } catch {
+      return [];
+    }
+  })());
+  function togglePin(question: string) {
+    pinned = pinned.includes(question) ? pinned.filter((q) => q !== question) : [question, ...pinned].slice(0, 10);
+    try { localStorage.setItem(PINNED_KEY, JSON.stringify(pinned)); } catch { /* stockage refusé : les épinglées restent en mémoire */ }
+  }
+
   /** La question posée ouvre son rapport ; sans vue reconnue, celui de l'aperçu. */
-  function ask(question: string, viewId = targetView(question, views)) {
+  function ask(question: string, viewId = targetView(question, views), remember = true) {
     const view = views.find((v) => v.id === (viewId ?? 'overview')) ?? views[0];
     if (!view) return;
+    // Les questions reconnues seulement : une phrase ratée n'a rien à rejouer.
+    if (viewId !== null && remember) {
+      recent = [question, ...recent.filter((q) => q !== question)].slice(0, 5);
+      try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* stockage plein ou refusé : l'historique reste en mémoire */ }
+    }
     open = false;
     asked = { question, view, parsed: parseStatQuery(question, titles), recognized: viewId !== null };
   }
@@ -69,7 +100,10 @@
   const rows = $derived.by<Row[]>(() => {
     const text = query.trim();
     if (!text) {
-      return examples.map((example) => ({ id: `ex-${example}`, group: m.anx_ask_examples(), label: example, desc: m.anx_ask_report(), icon: 'Search', run: () => ask(example) }));
+      const pins = pinned.map((q): Row => ({ id: `pin-${q}`, group: m.anx_ask_pinned(), label: q, desc: m.anx_ask_report(), icon: 'star', run: () => ask(q) }));
+      const past = recent.filter((q) => !pinned.includes(q)).map((q): Row => ({ id: `recent-${q}`, group: m.anx_ask_recent(), label: q, desc: m.anx_ask_report(), icon: 'clock', run: () => ask(q) }));
+      const common = examples.filter((e) => !recent.includes(e) && !pinned.includes(e)).map((example): Row => ({ id: `ex-${example}`, group: m.anx_ask_examples(), label: example, desc: m.anx_ask_report(), icon: 'Search', run: () => ask(example) }));
+      return [...pins, ...past, ...common];
     }
     const target = targetView(text, views);
     const view = views.find((v) => v.id === target);
@@ -77,8 +111,14 @@
     const others = searchViews(text, views)
       .filter((v) => v.id !== target)
       .map((v) => ({ id: `view-${v.id}`, group: m.anx_ask_views(), label: v.title, desc: v.section, icon: 'trending-up', run: () => ask(text, v.id) }));
+    // Ce qu'on a déjà demandé ou épinglé complète la phrase en cours de frappe.
+    const wanted = normalize(text);
+    const completions = [...new Set([...pinned, ...recent, ...examples])]
+      .filter((q) => q !== text && normalize(q).includes(wanted))
+      .slice(0, 3)
+      .map((q): Row => ({ id: `suggest-${q}`, group: m.anx_ask_suggestions(), label: q, desc: m.anx_ask_report(), icon: 'Search', run: () => ask(q) }));
     // Phrase non reconnue : un membre trouvé passe devant l'aperçu.
-    return view ? [report, ...others] : [...people, report, ...others];
+    return view ? [report, ...completions, ...others] : [...people, report, ...completions, ...others];
   });
 
   function show() {
@@ -202,6 +242,6 @@
 
 {#if asked}
   {#key asked}
-    <StatReportModal {...asked} onclose={() => land(asked!.view.id)} />
+    <StatReportModal {...asked} {views} onask={(id) => ask(views.find((v) => v.id === id)?.title ?? id, id, false)} pinned={pinned.includes(asked.question)} onpin={() => togglePin(asked!.question)} onclose={() => land(asked!.view.id)} />
   {/key}
 {/if}

@@ -114,6 +114,29 @@ export interface MessageSearchResult {
 export const searchAdminMessages = (query: string, offset = 0) =>
   read<MessageSearchResult>(`/api/admin/messages/search?q=${encodeURIComponent(query)}&offset=${offset}`);
 
+export interface FoundUserGuild {
+  id: string;
+  name: string | null;
+  icon: string | null;
+  displayName: string | null;
+  joinedAt: string | null;
+  leftAt: string | null;
+  lastSeenAt: string;
+  present: boolean;
+}
+export interface FoundUser {
+  userId: string;
+  username: string | null;
+  globalName: string | null;
+  avatarUrl: string | null;
+  isBot: boolean;
+  guilds: FoundUserGuild[];
+}
+export interface UserSearchResult { truncated: boolean; users: FoundUser[]; }
+
+export const searchAdminUsers = (query: string) =>
+  read<UserSearchResult>(`/api/admin/users/search?q=${encodeURIComponent(query)}`);
+
 // ── Fiche d'un serveur ───────────────────────────────────────────────────────
 
 export interface GuildSheetDay {

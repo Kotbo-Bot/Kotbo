@@ -74,16 +74,23 @@
   const HOME_TEMPLATES: HomeTemplate[] = [
     {
       id: "essential",
-      name: "Essentiel",
-      description:
-        "Vue synthétique en un écran : stats live, pouls et tendances.",
+      get name() {
+        return m.home_tpl_essential();
+      },
+      get description() {
+        return m.home_tpl_essential_desc();
+      },
       icon: "sparkles",
       layout: DEFAULT_LAYOUT,
     },
     {
       id: "moderation",
-      name: "Modération & Staff",
-      description: "Bouclier, tickets, tâches d’équipe et suivi des sanctions.",
+      get name() {
+        return m.home_tpl_moderation();
+      },
+      get description() {
+        return m.home_tpl_moderation_desc();
+      },
       icon: "shield",
       layout: [
         { id: "liveStats", colSpan: 3, rowSpan: 1, visible: true },
@@ -96,9 +103,12 @@
     },
     {
       id: "community",
-      name: "Communauté & Vie",
-      description:
-        "Pouls, climat social, événements, sondages, niveaux et économie.",
+      get name() {
+        return m.home_tpl_community();
+      },
+      get description() {
+        return m.home_tpl_community_desc();
+      },
       icon: "users",
       layout: [
         { id: "pulse", colSpan: 1, rowSpan: 1, visible: true },
@@ -1647,7 +1657,7 @@
             rel="noopener noreferrer"
             class="text-2xs text-on-surface-variant hover:text-on-surface transition-colors"
           >
-            Photo : {dailyPhoto.author}
+            {m.home_photo_by({ author: dailyPhoto.author })}
           </a>
         </div>
       {/if}
@@ -3508,7 +3518,7 @@
           onclick={() => {
             showPresetsModal = true;
             void loadPresets();
-          }}>Modèles</Button
+          }}>{m.home_edit_presets()}</Button
         >
       {/if}
       <Menu items={editMenu} label={m.home_edit_more()} />
@@ -3720,8 +3730,7 @@
           <h3
             class="text-xs font-medium text-on-surface mb-2.5 flex items-center gap-2"
           >
-            <Papicon icon="layers" size={14} class="text-primary" /> Modèles prêts
-            à l’emploi
+            <Papicon icon="layers" size={14} class="text-primary" /> {m.home_tpl_heading()}
           </h3>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {#each HOME_TEMPLATES as tpl (tpl.id)}

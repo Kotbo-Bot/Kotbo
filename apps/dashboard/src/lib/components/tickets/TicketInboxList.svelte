@@ -12,7 +12,7 @@
   import { onDestroy, onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
   import SearchSheet from '../mobile/SearchSheet.svelte';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import { isPhone } from '../../stores/media.svelte';
   import type { InboxTicket, InboxView } from '../../api';
 
@@ -237,7 +237,7 @@
       <span class="min-w-0 flex-1">
         <span class="flex items-baseline justify-between gap-2">
           <span class="text-body-sm font-semibold text-on-surface truncate">@{ticket.username}</span>
-          <span class="text-2xs shrink-0 tabular-nums {isBreached(ticket) ? 'text-error font-semibold' : 'text-on-surface-variant'}" title={new Date(ticket.createdAt).toLocaleString()}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
+          <span class="text-2xs shrink-0 tabular-nums {isBreached(ticket) ? 'text-error font-semibold' : 'text-on-surface-variant'}" title={new Date(ticket.createdAt).toLocaleString(dateLocale())}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
         </span>
         <span class="block text-body-sm text-on-surface-variant truncate">{subject(ticket)}</span>
         {#if $isPhone}

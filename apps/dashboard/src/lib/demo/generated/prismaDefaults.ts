@@ -790,6 +790,10 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "responseDestination": "DM",
     "responseChannelId": null,
     "relayToStaffServer": false,
+    "cooldownSeconds": 0,
+    "cooldownScope": "CHANNEL",
+    "usageCount": 0,
+    "lastUsedAt": null,
     "createdAt": "__NOW__"
   },
   "BannedWord": {
@@ -1815,6 +1819,11 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "liveMessage": null,
     "isLive": false,
     "lastStreamId": null,
+    "liveMessageId": null,
+    "liveChannelId": null,
+    "liveTitle": null,
+    "liveStartedAt": null,
+    "offlineAt": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -2835,6 +2844,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "triggerType": null,
     "triggerValue": null,
     "triggerStatus": "PENDING",
+    "reminderSentAt": null,
     "config": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
@@ -2964,6 +2974,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "isRecruitment": false,
     "requiresDiscordAuth": false,
     "maxSubmissionsPerUser": null,
+    "closesAt": null,
+    "maxSubmissions": null,
     "structure": {},
     "theme": null,
     "customCss": null,
@@ -3620,6 +3632,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "drawnAt": null,
     "cancelledAt": null,
     "createdBy": null,
+    "discordEventId": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -5837,6 +5850,13 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "phases": [],
     "maxEntrants": 0,
     "requiredRoleIds": [],
+    "resultRoleIds": [],
+    "voteMinutes": 0,
+    "votesAtOnce": 4,
+    "teamSize": 1,
+    "drawStartsAt": null,
+    "drawStepMs": 0,
+    "drawMessageId": null,
     "scheduledAt": null,
     "publishedAt": null,
     "startedAt": null,
@@ -5844,6 +5864,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "cancelledAt": null,
     "createdBy": null,
     "announcedChampionId": null,
+    "discordEventId": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -5854,6 +5875,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "userId": null,
     "name": "",
     "seed": 0,
+    "withdrawnAt": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -5882,6 +5904,80 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "entrantIds": [],
     "betId": "",
     "closedAt": null,
+    "createdAt": "__NOW__"
+  },
+  "TournamentWaiter": {
+    "id": "",
+    "tournamentId": "",
+    "guildId": "",
+    "userId": "",
+    "name": "",
+    "createdAt": "__NOW__"
+  },
+  "TournamentVote": {
+    "id": "",
+    "tournamentId": "",
+    "guildId": "",
+    "phase": 0,
+    "stage": "",
+    "round": 0,
+    "position": 0,
+    "entrantIds": [],
+    "channelId": "",
+    "messageId": null,
+    "endsAt": "__NOW__",
+    "createdAt": "__NOW__"
+  },
+  "TournamentVoteBallot": {
+    "voteId": "",
+    "userId": "",
+    "choice": 0
+  },
+  "TournamentTeam": {
+    "id": "",
+    "tournamentId": "",
+    "guildId": "",
+    "entrantId": null,
+    "waiterId": null,
+    "code": "",
+    "createdAt": "__NOW__"
+  },
+  "TournamentTeamMember": {
+    "id": "",
+    "teamId": "",
+    "tournamentId": "",
+    "guildId": "",
+    "userId": "",
+    "name": "",
+    "createdAt": "__NOW__"
+  },
+  "TournamentMatchSlot": {
+    "id": "",
+    "tournamentId": "",
+    "guildId": "",
+    "phase": 0,
+    "stage": "",
+    "round": 0,
+    "position": 0,
+    "startsAt": null,
+    "place": ""
+  },
+  "TournamentResultChange": {
+    "id": "",
+    "tournamentId": "",
+    "guildId": "",
+    "phase": 0,
+    "stage": "",
+    "round": 0,
+    "position": 0,
+    "matchNumber": 0,
+    "entrantIds": [],
+    "scores": [],
+    "previousEntrantIds": [],
+    "previousScores": [],
+    "changedBy": null,
+    "undoneAt": null,
+    "undoneBy": null,
     "createdAt": "__NOW__"
   },
   "RpgTowerConfig": {

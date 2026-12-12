@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { PermissionFlagsBits } from 'discord.js';
 import { createPublicInviteRouter } from '../../api/hono/routes/public/invite';
 
 const REDIRECT = 'https://api.example.test/api/auth/discord/callback';
@@ -40,6 +41,8 @@ describe('invitation depuis le dashboard (?return=1)', () => {
     expect(url.searchParams.get('permissions')).not.toBe('8');
     expect(url.searchParams.get('guild_id')).toBeNull();
     expect(url.searchParams.get('disable_guild_select')).toBeNull();
+    // « Gérer les événements » ne suffit plus à Discord pour en créer.
+    expect(BigInt(url.searchParams.get('permissions')!) & PermissionFlagsBits.CreateEvents).toBe(PermissionFlagsBits.CreateEvents);
   });
 
   test('sans `perms`, jamais Administrateur par défaut', async () => {

@@ -80,6 +80,8 @@ const INVITE_PERMISSIONS = [
   PermissionFlagsBits.MuteMembers,
   PermissionFlagsBits.DeafenMembers,
   PermissionFlagsBits.ManageEvents,
+  // Depuis février 2026, « Gérer » ne suffit plus pour en créer.
+  PermissionFlagsBits.CreateEvents,
 ].reduce((acc, flag) => acc | flag, 0n).toString();
 
 /**

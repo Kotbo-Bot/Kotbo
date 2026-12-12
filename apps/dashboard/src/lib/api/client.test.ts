@@ -13,6 +13,7 @@ for (const [file, exports] of Object.entries(modules)) mock.module(path.resolve(
 
 const { authorizedFetch, dashboardFetch, isExpectedRefusal } = await import('./client');
 const { DashboardApiError } = await import('./errors');
+const { getLocale } = await import('../i18n');
 
 describe('requête annulée par l\'appelant', () => {
   test('elle n\'est pas rejouée et remonte comme une annulation', async () => {
@@ -30,6 +31,17 @@ describe('instance bloquée', () => {
   test("le refus est attendu : le bandeau l'explique, sans notification ni remontée Sentry", () => {
     const error = new DashboardApiError({ kind: 'forbidden', status: 403, code: 'instance_blocked', path: '/state', method: 'GET' });
     expect(isExpectedRefusal(error)).toBe(true);
+  });
+});
+
+describe('langue des erreurs', () => {
+  test('chaque appel annonce la langue du dashboard', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async () => new Response('{}')) as unknown as typeof fetch);
+    await authorizedFetch('https://api.test/state', { headers: { 'X-Test': '1' } });
+    const headers = new Headers(fetchSpy.mock.calls.at(-1)?.[1]?.headers);
+    expect(headers.get('accept-language')).toBe(getLocale());
+    expect(headers.get('x-test')).toBe('1');
+    fetchSpy.mockRestore();
   });
 });
 

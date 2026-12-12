@@ -3413,7 +3413,7 @@
                   <option value="SOFTBAN">{m.cm_opt_softban()}</option>
                   <option value="KICK">{m.cm_opt_kick_simple()}</option>
                   <option value="WARN">{m.cm_opt_warn_simple()}</option>
-                  <option value="JAIL">Quarantaine (Jail)</option>
+                  <option value="JAIL">{m.cm_opt_jail()}</option>
                 </select>
                 <p class="text-2xs text-on-surface-variant/40 mt-1">{m.cm_sanction_select_hint()}</p>
               </div>

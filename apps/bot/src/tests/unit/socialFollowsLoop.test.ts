@@ -46,6 +46,8 @@ interface SentMessage {
 }
 
 const sent: SentMessage[] = [];
+/** Annonces reecrites en fin de live. */
+const edited: Array<{ messageId: string; content: string; embedTitle?: string; duration?: string }> = [];
 
 /** Client Discord minimal : seules les branches empruntees par le polling existent. */
 function fakeClient(guildId: string, channelIds: string[]): Client {
@@ -54,6 +56,15 @@ function fakeClient(guildId: string, channelIds: string[]): Client {
       isTextBased: () => true,
       send: async (payload: { content: string; embeds: Array<{ data: { title?: string } }> }) => {
         sent.push({ channelId: id, content: payload.content, embedTitle: payload.embeds[0]?.data?.title });
+        return { id: `message-${sent.length}` };
+      },
+      messages: {
+        fetch: async (messageId: string) => ({
+          edit: async (payload: { content: string; embeds: Array<{ data: { title?: string; fields?: Array<{ value: string }> } }> }) => {
+            const embed = payload.embeds[0]?.data;
+            edited.push({ messageId, content: payload.content, embedTitle: embed?.title, duration: embed?.fields?.[0]?.value });
+          },
+        }),
       },
     }]),
   );
@@ -105,6 +116,11 @@ function twitchFollow(overrides: Record<string, unknown> = {}) {
     liveMessage: null,
     isLive: false,
     lastStreamId: null,
+    liveMessageId: null,
+    liveChannelId: null,
+    liveTitle: null,
+    liveStartedAt: null,
+    offlineAt: null,
     guild: { publicChannelId: PUBLIC_CHANNEL, dashboardFeatureConfigs: [] as unknown[] },
     ...overrides,
   };
@@ -126,6 +142,7 @@ function textResponse(body: string, status = 200): Response {
 
 beforeEach(() => {
   sent.length = 0;
+  edited.length = 0;
   updates.length = 0;
   youtubeFollows = [];
   twitchFollows = [];
@@ -264,8 +281,17 @@ describe('checkTwitchFollows', () => {
     title: 'Refonte du bot',
     game_name: 'Dev',
     viewer_count: 12,
+    started_at: '2026-12-11T18:00:00Z',
     ...overrides,
   });
+
+  /** Annonce deja postee pour le live en cours. */
+  const announced = {
+    liveMessageId: 'message-9',
+    liveChannelId: PUBLIC_CHANNEL,
+    liveTitle: 'Refonte du bot',
+    liveStartedAt: new Date('2026-01-10T18:00:00Z'),
+  };
 
   const twitchRoutes = (streams: unknown[]) => async (url: string) => {
     if (url.includes('oauth2/token')) {
@@ -281,7 +307,19 @@ describe('checkTwitchFollows', () => {
 
     expect(sent).toHaveLength(1);
     expect(sent[0].content).toBe('🎥 **Kotbo** est en live sur Twitch !');
-    expect(updates).toEqual([{ id: 'tw-1', data: { isLive: true, lastStreamId: 'stream-1', streamerId: '42' } }]);
+    expect(updates).toEqual([{
+      id: 'tw-1',
+      data: {
+        isLive: true,
+        lastStreamId: 'stream-1',
+        streamerId: '42',
+        liveMessageId: 'message-1',
+        liveChannelId: PUBLIC_CHANNEL,
+        liveTitle: 'Refonte du bot',
+        liveStartedAt: new Date('2026-12-11T18:00:00Z'),
+        offlineAt: null,
+      },
+    }]);
   });
 
   test('n annonce pas deux fois le meme stream', async () => {
@@ -293,13 +331,43 @@ describe('checkTwitchFollows', () => {
     expect(updates).toHaveLength(0);
   });
 
-  test('remet l etat a plat en fin de live, sans notification', async () => {
-    twitchFollows = [twitchFollow({ isLive: true, lastStreamId: 'stream-1' })];
+  test('remet l etat a plat en fin de live, sans notification ni reecriture immediate', async () => {
+    twitchFollows = [twitchFollow({ isLive: true, lastStreamId: 'stream-1', ...announced })];
 
     await checkTwitchFollows(fakeClient(GUILD_ID, [PUBLIC_CHANNEL]), twitchRoutes([]));
 
     expect(sent).toHaveLength(0);
-    expect(updates).toEqual([{ id: 'tw-1', data: { isLive: false } }]);
+    expect(edited).toHaveLength(0);
+    expect(updates).toEqual([{ id: 'tw-1', data: { isLive: false, offlineAt: expect.any(Date) } }]);
+  });
+
+  test('reecrit l annonce quand la fin est confirmee, une seule fois', async () => {
+    twitchFollows = [twitchFollow({ lastStreamId: 'stream-1', ...announced, offlineAt: new Date('2026-01-10T20:05:00Z') })];
+
+    await checkTwitchFollows(fakeClient(GUILD_ID, [PUBLIC_CHANNEL]), twitchRoutes([]));
+
+    expect(sent).toHaveLength(0);
+    expect(edited).toEqual([{ messageId: 'message-9', content: 'Le live de **kotbo** est terminé. Sa chaîne : <https://twitch.tv/kotbo>', embedTitle: 'Refonte du bot', duration: '2 h 05' }]);
+    expect(updates).toEqual([{ id: 'tw-1', data: { liveMessageId: null, liveChannelId: null } }]);
+  });
+
+  test('le meme stream revenu apres une coupure garde son annonce', async () => {
+    twitchFollows = [twitchFollow({ lastStreamId: 'stream-1', ...announced, offlineAt: new Date() })];
+
+    await checkTwitchFollows(fakeClient(GUILD_ID, [PUBLIC_CHANNEL]), twitchRoutes([stream()]));
+
+    expect(sent).toHaveLength(0);
+    expect(edited).toHaveLength(0);
+    expect(updates).toEqual([{ id: 'tw-1', data: { isLive: true, offlineAt: null } }]);
+  });
+
+  test('un nouveau live clot l annonce du precedent', async () => {
+    twitchFollows = [twitchFollow({ isLive: true, lastStreamId: 'stream-0', ...announced })];
+
+    await checkTwitchFollows(fakeClient(GUILD_ID, [PUBLIC_CHANNEL]), twitchRoutes([stream()]));
+
+    expect(edited.map((edit) => edit.messageId)).toEqual(['message-9']);
+    expect(sent).toHaveLength(1);
   });
 
   test('applique le message personnalise et la mention', async () => {
