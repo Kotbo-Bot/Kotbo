@@ -27,7 +27,7 @@
     hasBlockingIssue,
     moderationActions,
     validateGraph,
-    type ModerationAction,
+    type WorkflowModerationNode,
     type ValidationIssue,
     type WorkflowGraph,
   } from '@kotbo/shared';
@@ -306,7 +306,7 @@
 
   let importCode = $state('');
 
-  const MODERATION_LABELS: Record<ModerationAction, () => string> = {
+  const MODERATION_LABELS: Record<WorkflowModerationNode, () => string> = {
     BanMember: () => m.wf_import_moderation_ban(),
     KickMember: () => m.wf_import_moderation_kick(),
     TimeoutMember: () => m.wf_import_moderation_timeout(),
@@ -320,7 +320,7 @@
    */
   async function importFromCode(): Promise<void> {
     const result = decodeWorkflowShare(importCode);
-    if (!result.ok) {
+    if ('error' in result) {
       toast.error(result.error === 'version' ? m.wf_import_version() : m.wf_import_invalid());
       return;
     }
