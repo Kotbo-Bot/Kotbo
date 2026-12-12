@@ -1083,7 +1083,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
       const { handleReportDecision } = await import('../services/moderation/reportService.js');
       const resolved = action === 'report_resolve';
-      const report = await handleReportDecision(interaction.guildId ?? '', entityId, user.id, resolved);
+      const report = await handleReportDecision(interaction.client, interaction.guildId ?? '', entityId, { id: user.id, tag: user.tag }, resolved);
       if (!report) {
         await interaction.editReply({ content: 'ℹ️ Ce signalement a déjà été traité.' });
         return;

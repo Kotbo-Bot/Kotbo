@@ -40,6 +40,7 @@ import {
   cleanReason,
   pickIncidentToMerge,
   pickOne,
+  planLegacyDecision,
   reporterAbuseVerdict,
   type ReportCategory,
 } from './reportIncidentPolicy.js';
@@ -543,11 +544,31 @@ export async function closeIncidentsOnSanction(
   }
 }
 
-/** Ancien bouton par signalement (messages d'avant les incidents). */
-export async function handleReportDecision(guildId: string, reportId: string, handledById: string, resolved: boolean): Promise<MemberReport | null> {
+/**
+ * Ancien bouton par signalement : règle l'incident qui le contient, comme les
+ * boutons de l'incident (tous ses signalements en attente suivent). Sans incident
+ * (signalement d'avant les incidents), seul le signalement est mis à jour.
+ * Rend null si le signalement ou son incident était déjà traité.
+ */
+export async function handleReportDecision(
+  client: Client,
+  guildId: string,
+  reportId: string,
+  moderator: { id: string; tag: string },
+  resolved: boolean,
+): Promise<MemberReport | null> {
   const report = await prisma.memberReport.findFirst({ where: { id: reportId, guildId } });
-  if (!report || report.status !== 'PENDING') return null;
+  if (!report) return null;
+  const plan = planLegacyDecision(report, resolved);
+  if (plan.kind === 'SKIP') return null;
 
+  if (plan.kind === 'INCIDENT') {
+    const incident = await settleIncident({ client, guildId, incidentId: report.incidentId!, outcome: plan.outcome, moderator });
+    if (!incident) return null;
+    return prisma.memberReport.findFirst({ where: { id: reportId, guildId } });
+  }
+
+  const handledById = moderator.id;
   return prisma.memberReport.update({
     where: { id: reportId },
     data: {

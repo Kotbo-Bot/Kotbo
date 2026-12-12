@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cleanReason, pickIncidentToMerge, reporterAbuseVerdict } from '../../services/moderation/reportIncidentPolicy.js';
+import { cleanReason, pickIncidentToMerge, planLegacyDecision, reporterAbuseVerdict } from '../../services/moderation/reportIncidentPolicy.js';
 
 const now = new Date('2026-12-10T12:00:00Z');
 const hoursAgo = (h: number) => new Date(now.getTime() - h * 3600 * 1000);
@@ -57,4 +57,22 @@ describe('mauvais signalants', () => {
 test('la raison est resserrée et bornée', () => {
   expect(cleanReason('  a \n\n b  ')).toBe('a b');
   expect(cleanReason('x'.repeat(2000)).length).toBe(1000);
+});
+
+describe('ancien bouton par signalement', () => {
+  test('un signalement d’incident règle l’incident entier', () => {
+    expect(planLegacyDecision({ status: 'PENDING', incidentId: 'i1' }, true)).toEqual({ kind: 'INCIDENT', outcome: 'ACCEPTED' });
+    expect(planLegacyDecision({ status: 'PENDING', incidentId: 'i1' }, false)).toEqual({ kind: 'INCIDENT', outcome: 'REFUSED' });
+  });
+
+  test('déjà traité (second clic, ou incident réglé par le nouveau bouton) : rien', () => {
+    expect(planLegacyDecision({ status: 'RESOLVED', incidentId: 'i1' }, true)).toEqual({ kind: 'SKIP' });
+    expect(planLegacyDecision({ status: 'DISMISSED', incidentId: 'i1' }, false)).toEqual({ kind: 'SKIP' });
+    expect(planLegacyDecision({ status: 'DISMISSED', incidentId: null }, true)).toEqual({ kind: 'SKIP' });
+  });
+
+  test('sans incident : comportement d’avant, le signalement seul', () => {
+    expect(planLegacyDecision({ status: 'PENDING', incidentId: null }, true)).toEqual({ kind: 'REPORT_ONLY' });
+    expect(planLegacyDecision({ status: 'PENDING', incidentId: null }, false)).toEqual({ kind: 'REPORT_ONLY' });
+  });
 });

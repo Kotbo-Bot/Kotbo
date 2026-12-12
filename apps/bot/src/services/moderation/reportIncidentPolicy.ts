@@ -49,6 +49,19 @@ export function pickIncidentToMerge<T extends IncidentLike>(mode: GroupingMode, 
   return latest;
 }
 
+export type LegacyDecisionPlan = { kind: 'SKIP' } | { kind: 'REPORT_ONLY' } | { kind: 'INCIDENT'; outcome: 'ACCEPTED' | 'REFUSED' };
+
+/**
+ * Que fait l'ancien bouton par signalement : rien si déjà traité, la seule
+ * mise à jour du signalement s'il n'a pas d'incident (données d'avant les
+ * incidents), sinon la résolution de l'incident entier, comme ses boutons.
+ */
+export function planLegacyDecision(report: { status: string; incidentId: string | null }, resolved: boolean): LegacyDecisionPlan {
+  if (report.status !== 'PENDING') return { kind: 'SKIP' };
+  if (!report.incidentId) return { kind: 'REPORT_ONLY' };
+  return { kind: 'INCIDENT', outcome: resolved ? 'ACCEPTED' : 'REFUSED' };
+}
+
 export interface AbuseVerdict {
   /** Rien à faire, le seuil n'est pas atteint (ou la protection est coupée). */
   act: boolean;

@@ -481,7 +481,7 @@ export function createRaidProtectionRouter(client: Client) {
     const id = c.req.param('id');
     try {
       const body = await readBody<{ resolved?: boolean }>(c);
-      const report = await handleReportDecision(guildId, id, user.userId, Boolean(body?.resolved));
+      const report = await handleReportDecision(client, guildId, id, { id: user.userId, tag: user.userId }, Boolean(body?.resolved));
       if (!report) {
         return send(c, { error: 'Signalement introuvable ou déjà traité' }, 404);
       }
