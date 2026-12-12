@@ -6244,5 +6244,11 @@
   "mtr_modlog_reason": "Reason",
   "mtr_modlog_moderator": "Moderator",
   "mtr_channel_name": "mod-log",
-  "mtr_channel_topic": "Server sanctions, published by Kotbo. Read only."
+  "mtr_channel_topic": "Server sanctions, published by Kotbo. Read only.",
+  "b1_opt_delete_invites_name": "delete-invites",
+  "b1_opt_delete_invites_description": "Delete the invites this member created",
+  "b1_opt_public_name": "public",
+  "b1_opt_public_description": "Post the answer in the channel instead of only to you",
+  "b5_casier_clear_opt_member_name": "member",
+  "b5_casier_clear_opt_member_description": "Member whose history to clear (empty: the whole server)"
 }

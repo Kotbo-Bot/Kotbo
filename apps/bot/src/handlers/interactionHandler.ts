@@ -1,6 +1,6 @@
 import { staffOnly } from '../services/staff/staffScope.js';
 import { resolveTeamGuildId } from '../services/staff/teamGuild.js';
-import { type Interaction, type Client, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, StringSelectMenuBuilder } from 'discord.js';
+import { type Interaction, type Client, type Guild, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, CheckboxBuilder, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../utils/db.js';
 import { getCachedGuild } from '../utils/cache.js';
 import { logger } from '../utils/logger.js';
@@ -32,6 +32,7 @@ import { showModeratorNoteModal } from '../commands/moderation/note.js';
 import { sendReportToAdmin } from '../commands/moderation/signal.js';
 import { parseDurationToMs, recordAppliedSanction, registerBanSanction, registerKickSanction, registerTimeoutSanction, registerWarnSanction, runGuildBan } from '../services/moderation/sanctionService.js';
 import { publicErrorMessage } from '../utils/publicError.js';
+import { runSanctionCleanup, type CleanupSanctionType } from '../services/moderation/sanctionCleanupService.js';
 import { APPROVAL_PREFIX, decideApproval } from '../api/mcp/staffApproval.js';
 
 
@@ -66,8 +67,22 @@ function buildSanctionReasonModal(action: string, targetUserId: string, targetUs
   }
 
   rows.push(new LabelBuilder().setLabel(gvwMessages.sfm_reason_label({ action: actionLabel }, { locale })).setTextInputComponent(reasonInput));
+  if (action === 'kick' || action === 'ban') {
+    rows.push(new LabelBuilder()
+      .setLabel(gvwMessages.sfm_delete_invites_label({}, { locale }))
+      .setCheckboxComponent(new CheckboxBuilder().setCustomId('delete_invites').setDefault(false)));
+  }
   modal.addLabelComponents(rows);
   return modal;
+}
+
+/** Nettoyage après sanction depuis le menu contextuel : champs de compte rendu (invitations, messages). */
+async function cleanupFields(guild: Guild, userId: string, type: CleanupSanctionType, forceInvites: boolean, locale: BotLocale) {
+  const result = await runSanctionCleanup(guild, userId, type, { forceInvites });
+  const fields: { name: string; value: string; inline: boolean }[] = [];
+  if (forceInvites || result.invites) fields.push({ name: gvwMessages.b1_invites_deleted({}, { locale }), value: String(result.invites), inline: true });
+  if (result.messages) fields.push({ name: gvwMessages.b1_messages_deleted({}, { locale }), value: String(result.messages), inline: true });
+  return fields;
 }
 
 async function canModerate(member: GuildMember | null, guildId: string): Promise<boolean> {
@@ -1941,6 +1956,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
     const reason = interaction.fields.getTextInputValue('reason');
     const durationInput = action === 'timeout' ? interaction.fields.getTextInputValue('duration') : null;
+    const deleteInvites = (action === 'kick' || action === 'ban') && interaction.fields.getCheckbox('delete_invites');
 
     const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
     if (!(await canModerate(member, interaction.guildId!))) {
@@ -2041,6 +2057,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         }));
         const embed = successEmbed(gvwMessages.sfm_kick_done_title({}, { locale }), gvwMessages.sfm_kick_done_desc({}, { locale }));
         if (!recorded) embed.addFields(recordFailedField());
+        embed.addFields(...await cleanupFields(guild, targetUserId, 'KICK', deleteInvites, locale));
         await interaction.editReply({ embeds: [embed] });
       } else if (action === 'ban') {
         if (targetMember && !targetMember.bannable) {
@@ -2059,6 +2076,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         }));
         const embed = successEmbed(gvwMessages.sfm_ban_done_title({}, { locale }), gvwMessages.sfm_ban_done_desc({}, { locale }));
         if (!recorded) embed.addFields(recordFailedField());
+        embed.addFields(...await cleanupFields(guild, targetUserId, 'BAN', deleteInvites, locale));
         await interaction.editReply({ embeds: [embed] });
       }
     } catch (error) {

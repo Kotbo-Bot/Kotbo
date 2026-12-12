@@ -6244,5 +6244,11 @@
   "mtr_modlog_reason": "Raison",
   "mtr_modlog_moderator": "Modérateur",
   "mtr_channel_name": "journal-de-moderation",
-  "mtr_channel_topic": "Sanctions du serveur, publiées par Kotbo. Lecture seule."
+  "mtr_channel_topic": "Sanctions du serveur, publiées par Kotbo. Lecture seule.",
+  "b1_opt_delete_invites_name": "supprimer-invitations",
+  "b1_opt_delete_invites_description": "Supprimer les invitations créées par ce membre",
+  "b1_opt_public_name": "public",
+  "b1_opt_public_description": "Publier la réponse dans le salon plutôt qu'à toi seul",
+  "b5_casier_clear_opt_member_name": "membre",
+  "b5_casier_clear_opt_member_description": "Membre dont effacer l'historique (vide : tout le serveur)"
 }

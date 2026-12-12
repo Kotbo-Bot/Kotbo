@@ -15,6 +15,7 @@ import { applyJailOverwrite, reapplyJailOnJoin, syncDiscordQuarantine } from '..
 import { decideCaptcha } from '../services/moderation/captchaTrigger.js';
 import { handleOtherServersMessage, syncServerTagQuarantine } from '../services/moderation/otherServersFilter.js';
 import { handleFileExtensionMessage } from '../services/moderation/fileExtensionFilter.js';
+import { cleanupAfterDiscordAction } from '../services/moderation/sanctionCleanupService.js';
 import { scheduleVisionSeed } from '../services/moderation/scamDatasetService.js';
 
 export function registerRaidProtectionListener(client: Client): void {
@@ -66,12 +67,18 @@ export function registerRaidProtectionListener(client: Client): void {
     }
   });
 
+  // ── Bans et expulsions faits depuis Discord : nettoyage choisi dans les réglages ──
+  client.on(Events.GuildBanAdd, (ban) => {
+    void cleanupAfterDiscordAction(ban.guild, ban.user.id, 'BAN').catch((err) => logger.debug('RaidProtection', `Nettoyage après ban: ${String(err)}`));
+  });
+
   // ── Départs : mémorisation des rôles pour les rendre au retour ──────────────
   client.on(Events.GuildMemberRemove, async (member: GuildMember | PartialGuildMember) => {
     try {
       const config = await getRaidProtectionConfig(member.guild.id);
       if (!config) return;
       await snapshotDepartingMemberRoles(member, config);
+      void cleanupAfterDiscordAction(member.guild, member.id, 'KICK').catch(() => null);
     } catch (err) {
       logger.error('RaidProtection', `Erreur GuildMemberRemove pour ${member.id}`, err);
     }
