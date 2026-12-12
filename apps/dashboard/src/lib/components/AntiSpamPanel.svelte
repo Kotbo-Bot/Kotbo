@@ -482,6 +482,7 @@
       icon="Lock"
     >
       <div class="space-y-4">
+        <p class="text-xs text-on-surface-variant rounded-lg border border-outline-variant/30 px-3 py-2">{m.asp_staff_exempt()}</p>
         <div>
           <p class="text-xs font-medium text-on-surface-variant mb-2">
             {m.asp_exempt_roles()}

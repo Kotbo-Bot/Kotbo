@@ -12,7 +12,7 @@ export function roleGrantsAdministrator(bits: bigint): boolean {
   return new PermissionsBitField(bits).has(PermissionsBitField.Flags.Administrator);
 }
 
-type RoleWithPermissions = { permissions: { bitfield: bigint } };
+type RoleWithPermissions = { permissions: { bitfield: bigint }; id?: string; guild?: { id: string } };
 type GuildWithRoles = { roles: { cache: { get(id: string): RoleWithPermissions | undefined } } };
 
 /**
@@ -20,7 +20,10 @@ type GuildWithRoles = { roles: { cache: { get(id: string): RoleWithPermissions |
  * donner : jamais l'admin, qui passe par l'Admin Lock et son approbation humaine.
  */
 export function isAutoGrantableRole(role: RoleWithPermissions | null | undefined): boolean {
-  return !!role && !roleGrantsAdministrator(role.permissions.bitfield);
+  if (!role) return false;
+  // @everyone (même identifiant que le serveur) ne s'octroie à personne : tout le monde l'a déjà.
+  if (role.id && role.id === role.guild?.id) return false;
+  return !roleGrantsAdministrator(role.permissions.bitfield);
 }
 
 /** Variante par identifiant, résolue dans le cache des rôles du serveur. */

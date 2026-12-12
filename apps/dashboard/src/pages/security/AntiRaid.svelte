@@ -43,6 +43,7 @@
   import { toPreviewMarkdown } from '../../lib/components/discord/previewEntities.svelte';
   import { formatRelative } from '../../lib/components/staff/format';
   import { useUnsavedChanges } from '../../lib/useUnsavedChanges.svelte';
+  import DisabledFilterBanner from '../../lib/components/security/DisabledFilterBanner.svelte';
 
   /** Champs lus par la page ; les autres réglages passent par les snippets, par leur nom. */
   type Config = {
@@ -1456,6 +1457,10 @@
       </SectionCard>
 
       <VisionPanel {channels} />
+
+      {#if !config.visionEnabled}
+        <DisabledFilterBanner name={m.dfb_name_vision()} busy={saving} onactivate={async () => { config.visionEnabled = true; await save(); }} />
+      {/if}
     {/if}
 
     {#if activeTab === 'jail'}

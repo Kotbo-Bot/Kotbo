@@ -8,7 +8,7 @@
  */
 
 import type { RecentMessage, SpamEvaluationContext, SpamSignal } from './types.js';
-import { containsInvite, containsUrl, detectUnicodeObfuscation, normalizeContent, similarity } from './normalize.js';
+import { containsInvite, containsUrl, countLinks, detectUnicodeObfuscation, isGifOnlyMessage, normalizeContent, similarity } from './normalize.js';
 
 /**
  * Un message court n'a pas besoin d'être tapé longtemps : « ok » peut partir
@@ -173,6 +173,8 @@ export function signalCrossChannelBurst(ctx: SpamEvaluationContext, normalized: 
 export function signalNearDuplicate(ctx: SpamEvaluationContext, normalized: string): SpamSignal | null {
   if (!ctx.tuning.duplicateEnabled) return null;
   if (!normalized || normalized.length < 6) return null;
+  // Des GIF envoyés à la suite depuis Discord ne sont pas une répétition.
+  if (isGifOnlyMessage(ctx.content)) return null;
 
   let exact = 0;
   let near = 0;
@@ -280,11 +282,12 @@ export function signalInviteLink(ctx: SpamEvaluationContext): SpamSignal | null 
 /** Un lien dans les tout premiers messages d'un membre. */
 export function signalFirstMessageLink(ctx: SpamEvaluationContext): SpamSignal | null {
   if (ctx.trust.messageCount > 2) return null;
-  if (!containsUrl(ctx.content)) return null;
+  if (!containsUrl(ctx.content) || isGifOnlyMessage(ctx.content)) return null;
 
   return {
     type: 'first_message_link',
-    score: 34,
+    // Deux liens comptent un peu plus qu'un, jamais davantage.
+    score: countLinks(ctx.content) >= 2 ? 42 : 34,
     label: 'Lien dès les premiers messages',
     detail: `message n°${ctx.trust.messageCount + 1} du membre`,
   };
@@ -294,13 +297,13 @@ export function signalFirstMessageLink(ctx: SpamEvaluationContext): SpamSignal |
 export function signalLinkFromNewcomer(ctx: SpamEvaluationContext): SpamSignal | null {
   const { membershipMs, accountAgeMs } = ctx.trust;
   if (membershipMs === null || membershipMs > 24 * 60 * 60 * 1000) return null;
-  if (!containsUrl(ctx.content)) return null;
+  if (!containsUrl(ctx.content) || isGifOnlyMessage(ctx.content)) return null;
 
   // Un compte récent *et* fraîchement arrivé est bien plus suspect.
   const youngAccount = accountAgeMs !== null && accountAgeMs < 7 * 24 * 60 * 60 * 1000;
   return {
     type: 'link_from_newcomer',
-    score: youngAccount ? 38 : 24,
+    score: (youngAccount ? 38 : 24) + (countLinks(ctx.content) >= 2 ? 8 : 0),
     label: 'Lien posté par une arrivée récente',
     detail: youngAccount ? 'compte de moins de 7 jours, arrivé il y a moins de 24 h' : 'arrivé il y a moins de 24 h',
   };

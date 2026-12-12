@@ -7,7 +7,7 @@
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { pageTabItems } from '../lib/config/pageTabs';
-  import { Tabs } from '../lib/components/ui';
+  import { Button, Tabs } from '../lib/components/ui';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -38,6 +38,7 @@
   import ActionButton from '../lib/components/ActionButton.svelte';
   import EmojiPicker from '../lib/components/EmojiPicker.svelte';
   import WelcomeExperiments from '../lib/components/welcome/WelcomeExperiments.svelte';
+  import WelcomeAppearance from '../lib/components/welcome/WelcomeAppearance.svelte';
   import AnnouncementPreview from '../lib/components/announcements/AnnouncementPreview.svelte';
   import {
     fetchWelcomeConfig,
@@ -112,12 +113,37 @@
   const availableChannels = $derived(dashboardStore.state.discordChannels || []);
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
 
+  // Apparence du message de bienvenue (fenêtre « Apparence »).
+  const EMPTY_APPEARANCE = {
+    welcomeLayout: 'TEXT',
+    welcomeCardBackground: 'KOTBO',
+    welcomeCardColor: null as string | null,
+    welcomeExtraMessages: [] as string[],
+    welcomePingMember: true,
+    welcomeButtons: [] as { label: string; url: string; emoji: string }[],
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function appearanceFrom(c: any): typeof EMPTY_APPEARANCE {
+    return {
+      welcomeLayout: c.welcomeLayout ?? 'TEXT',
+      welcomeCardBackground: c.welcomeCardBackground ?? 'KOTBO',
+      welcomeCardColor: c.welcomeCardColor ?? null,
+      welcomeExtraMessages: [...(c.welcomeExtraMessages ?? [])],
+      welcomePingMember: c.welcomePingMember ?? true,
+      welcomeButtons: (Array.isArray(c.welcomeButtons) ? c.welcomeButtons : []).map((b: { label?: string; url?: string; emoji?: string | null }) => ({
+        label: b.label ?? '', url: b.url ?? '', emoji: b.emoji ?? '',
+      })),
+    };
+  }
+  let showAppearance = $state(false);
+
   let config = $state({
     welcomeEnabled: false,
     welcomeChannelId: null as string | null,
     welcomeMessage: m.announcements_default_welcome_msg(),
     welcomeImageEnabled: false,
     welcomeImageUrl: null as string | null,
+    ...EMPTY_APPEARANCE,
     leaveEnabled: false,
     leaveChannelId: null as string | null,
     leaveMessage: m.announcements_default_leave_msg(),
@@ -142,6 +168,7 @@
     welcomeMessage: m.announcements_default_welcome_msg(),
     welcomeImageEnabled: false,
     welcomeImageUrl: null as string | null,
+    ...EMPTY_APPEARANCE,
     leaveEnabled: false,
     leaveChannelId: null as string | null,
     leaveMessage: m.announcements_default_leave_msg(),
@@ -193,6 +220,7 @@
           welcomeMessage: res.config.welcomeMessage ?? '',
           welcomeImageEnabled: res.config.welcomeImageEnabled ?? false,
           welcomeImageUrl: res.config.welcomeImageUrl ?? null,
+          ...appearanceFrom(res.config),
           leaveEnabled: res.config.leaveEnabled ?? false,
           leaveChannelId: res.config.leaveChannelId ?? null,
           leaveMessage: res.config.leaveMessage ?? '',
@@ -245,6 +273,7 @@
         welcomeMessage: res.config.welcomeMessage ?? '',
         welcomeImageEnabled: res.config.welcomeImageEnabled ?? false,
         welcomeImageUrl: res.config.welcomeImageUrl ?? null,
+        ...appearanceFrom(res.config),
         leaveEnabled: res.config.leaveEnabled ?? false,
         leaveChannelId: res.config.leaveChannelId ?? null,
         leaveMessage: res.config.leaveMessage ?? '',
@@ -837,13 +866,17 @@
                     {/each}
                   </div>
                 {/if}
-                <textarea 
+                <textarea
                   id="wMsg"
-                  bind:value={config.welcomeMessage} 
+                  bind:value={config.welcomeMessage}
                   class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-28 resize-none"
                   placeholder={m.announcements_welcome_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
+                <p class="text-2xs text-on-surface-variant ml-2">{m.wa_created_var({ name: '{user.created}' })}</p>
+                <div class="pt-1">
+                  <Button size="sm" icon="edit" onclick={() => (showAppearance = true)}>{m.wa_open()}</Button>
+                </div>
               </div>
 
               <div class="p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 space-y-3">
@@ -875,6 +908,7 @@
               </div>
 
               <AnnouncementPreview time="12:00" text={previewText(config.welcomeMessage)} card={config.welcomeImageEnabled ? { imageUrl: config.welcomeImageUrl, title: m.announcements_preview_welcome_title(), subtitle: m.announcements_preview_welcome_sub({ count: '1,234', server: 'KOTBO SERVER' }) } : null} />
+              <WelcomeAppearance bind:open={showAppearance} bind:config disabled={!canManageSettings} />
             </div>
           {:else}
             <p class="text-xs text-on-surface-variant italic text-center py-6">{m.announcements_welcome_disabled()}</p>

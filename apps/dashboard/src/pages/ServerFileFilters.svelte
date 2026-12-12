@@ -17,6 +17,7 @@
   import Callout from '../lib/components/ui/Callout.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
+  import DisabledFilterBanner from '../lib/components/security/DisabledFilterBanner.svelte';
   import { useUnsavedChanges } from '../lib/useUnsavedChanges.svelte';
   import { m } from '../lib/i18n';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -135,6 +136,12 @@
     } finally {
       saving = false;
     }
+  }
+
+  /** Bandeau d'un filtre désactivé : applique l'activation puis enregistre, comme le fait le bouton de la barre. */
+  async function activate(patch: Config) {
+    config = { ...config, ...patch };
+    await save();
   }
 
   async function addServer() {
@@ -371,5 +378,15 @@
       </SectionCard>
     </div>
 
+    {#if config.otherInvitesMode === 'OFF' && config.otherForwardsMode === 'OFF' && config.otherTagsMode === 'OFF'}
+      <DisabledFilterBanner name={m.dfb_name_other()} busy={saving} onactivate={() => activate({ otherInvitesMode: 'WHITELIST' })} />
+    {/if}
+    {#if config.fileFilterMode === 'OFF'}
+      <DisabledFilterBanner
+        name={m.dfb_name_files()}
+        busy={saving}
+        onactivate={() => activate({ fileFilterMode: 'BLACKLIST', fileGroups: (config.fileGroups ?? []).length ? config.fileGroups : ['EXECUTABLES'] })}
+      />
+    {/if}
   {/if}
 </ModulePage>
