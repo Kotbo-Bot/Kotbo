@@ -19,6 +19,7 @@
     provisionJailRole,
     fetchJailedMembers,
     quarantineInviteLineage,
+    createAdvancedInvite,
   } from '../../lib/api';
   import { toast } from '../../lib/stores/toast.svelte';
   import { confirmDialog } from '../../lib/stores/confirmDialog.svelte';
@@ -362,6 +363,38 @@
         config[field] = fresh[field];
         original[field] = fresh[field];
       }
+    }
+  }
+
+  const CLEANUP_TYPES = [
+    { value: 'BAN', get label() { return m.arx_cleanup_t_ban(); } },
+    { value: 'TEMP_BAN', get label() { return m.arx_cleanup_t_temp_ban(); } },
+    { value: 'SOFTBAN', get label() { return m.arx_cleanup_t_softban(); } },
+    { value: 'KICK', get label() { return m.arx_cleanup_t_kick(); } },
+    { value: 'JAIL', get label() { return m.arx_cleanup_t_jail(); } },
+    { value: 'TIMEOUT', get label() { return m.arx_cleanup_t_timeout(); } },
+  ];
+  const AUTO_LIMITS = [999, 990, 950];
+  const INVITE_EXPIRES = [
+    { value: 1800, label: '30 min' },
+    { value: 3600, label: '1 h' },
+    { value: 21600, label: '6 h' },
+    { value: 43200, label: '12 h' },
+    { value: 86400, label: '1 j' },
+    { value: 604800, label: '7 j' },
+    { value: 0, get label() { return m.arx_invite_create_never(); } },
+  ];
+
+  let invForm = $state({ channelId: '', maxAgeSec: 86400, maxUses: 0, temporary: false, roleIds: [] as string[], allowedUsers: '' });
+  let invCreating = $state(false);
+
+  async function submitAdvancedInvite() {
+    invCreating = true;
+    try {
+      const res = (await createAdvancedInvite({ ...invForm, channelId: invForm.channelId || null })) as { invite?: { url: string } } | null;
+      if (res?.invite) toast.success(m.arx_invite_create_done({ url: res.invite.url }));
+    } finally {
+      invCreating = false;
     }
   }
 
@@ -878,6 +911,82 @@
               {/each}
             </div>
           </div>
+
+          <label class="block">
+            <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_autolimit()}</span>
+            <select
+              bind:value={config.inviteAutoLimit}
+              class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
+            >
+              <option value={null}>{m.arx_invite_autolimit_off()}</option>
+              {#each AUTO_LIMITS as limit (limit)}
+                <option value={limit}>{limit}</option>
+              {/each}
+            </select>
+            <p class="text-2xs text-on-surface-variant mt-1">{m.arx_invite_autolimit_help()}</p>
+          </label>
+        </div>
+      </SectionCard>
+
+      <SectionCard title={m.arx_invite_create_title()} description={m.arx_invite_create_desc()} icon="Link">
+        <div class="space-y-3">
+          <div class="grid sm:grid-cols-3 gap-3">
+            <label class="block">
+              <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_channel()}</span>
+              <select bind:value={invForm.channelId} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
+                <option value="">{m.arx_invite_create_channel_ph()}</option>
+                {#each channels as item (item.id)}
+                  <option value={item.id}>{item.name}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_expires()}</span>
+              <select bind:value={invForm.maxAgeSec} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
+                {#each INVITE_EXPIRES as option (option.value)}
+                  <option value={option.value}>{option.label}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_uses()}</span>
+              <input type="number" min="0" max="100" bind:value={invForm.maxUses} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface" />
+            </label>
+          </div>
+          <div class="flex items-start justify-between gap-4 rounded-xl border border-outline-variant/30 px-4 py-3">
+            <div class="min-w-0">
+              <p class="text-body-sm font-medium text-on-surface">{m.arx_invite_create_temporary()}</p>
+              <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">{m.arx_invite_create_temporary_help()}</p>
+            </div>
+            <ToggleSwitch checked={invForm.temporary} onToggle={(v) => (invForm.temporary = v)} />
+          </div>
+          <div>
+            <p class="text-xs font-medium text-on-surface-variant mb-2">{m.arx_invite_create_roles()}</p>
+            <div class="flex flex-wrap gap-1.5">
+              {#each roles as role (role.id)}
+                <button
+                  type="button"
+                  class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
+                  {invForm.roleIds.includes(role.id)
+                    ? 'bg-primary/15 border-primary/40 text-primary'
+                    : 'bg-surface-container-low border-outline-variant/40 text-on-surface-variant hover:text-on-surface'}"
+                  onclick={() => (invForm.roleIds = invForm.roleIds.includes(role.id) ? invForm.roleIds.filter((id) => id !== role.id) : [...invForm.roleIds, role.id])}
+                >
+                  {role.name}
+                </button>
+              {/each}
+            </div>
+          </div>
+          <label class="block">
+            <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_users()}</span>
+            <textarea
+              bind:value={invForm.allowedUsers}
+              rows="3"
+              class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
+            ></textarea>
+            <p class="text-2xs text-on-surface-variant mt-1">{m.arx_invite_create_users_help()}</p>
+          </label>
+          <Button size="sm" icon="Link" disabled={invCreating} onclick={submitAdvancedInvite}>{m.arx_invite_create_submit()}</Button>
         </div>
       </SectionCard>
     {/if}
@@ -1156,6 +1265,31 @@
           </div>
           {@render switchRow('jailStripRoles', m.arx_jail_strip(), m.arx_jail_strip_help())}
           {@render switchRow('discordQuarantineSyncEnabled', m.arx_jail_discord_sync(), m.arx_jail_discord_sync_help())}
+          {@render switchRow('jailNicknameLock', m.arx_jail_nick_lock(), m.arx_jail_nick_lock_help())}
+        </div>
+      </SectionCard>
+
+      <SectionCard title={m.arx_cleanup_title()} description={m.arx_cleanup_desc()} icon="Trash">
+        <div class="space-y-3">
+          <div>
+            <p class="text-xs font-medium text-on-surface-variant mb-2">{m.arx_cleanup_types()}</p>
+            <div class="flex flex-wrap gap-1.5">
+              {#each CLEANUP_TYPES as type (type.value)}
+                <button
+                  type="button"
+                  class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
+                  {((config.sanctionCleanupTypes as string[] | undefined) ?? []).includes(type.value)
+                    ? 'bg-primary/15 border-primary/40 text-primary'
+                    : 'bg-surface-container-low border-outline-variant/40 text-on-surface-variant hover:text-on-surface'}"
+                  onclick={() => toggleInList('sanctionCleanupTypes', type.value)}
+                >
+                  {type.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+          {@render switchRow('sanctionCleanupMessages', m.arx_cleanup_messages(), m.arx_cleanup_messages_help())}
+          {@render switchRow('sanctionCleanupInvites', m.arx_cleanup_invites(), m.arx_cleanup_invites_help())}
         </div>
       </SectionCard>
 

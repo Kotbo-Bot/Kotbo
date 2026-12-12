@@ -493,3 +493,16 @@ export async function deleteFileRule(ruleId: string, guildId = authStore.selecte
     errorContext: 'API Error (File Rule):'
   });
 }
+
+/** Création avancée d'une invitation (rôles sensibles refusés côté serveur). */
+export async function createAdvancedInvite(
+  payload: { channelId: string | null; maxAgeSec: number; maxUses: number; temporary: boolean; roleIds: string[]; allowedUsers: string },
+  guildId = authStore.selectedGuildId,
+) {
+  return dashboardRequest('/raid-protection/invites', {
+    method: 'POST',
+    payload,
+    guildId,
+    errorContext: 'API Error (Advanced Invite):',
+  });
+}

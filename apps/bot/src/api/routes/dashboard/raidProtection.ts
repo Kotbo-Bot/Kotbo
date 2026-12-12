@@ -27,6 +27,9 @@ import { getLineageReport, quarantineLineage } from '../../../services/moderatio
 
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { MAX_OTHER_SERVERS, resolveInvite } from '../../../services/moderation/otherServersFilter.js';
+import { sanitizeCleanupTypes } from '../../../services/moderation/sanctionCleanupService.js';
+import { INVITE_AUTO_LIMITS, MAX_INVITE_AGE_SEC, MAX_INVITE_USES, createAdvancedInvite, parseUserIdList } from '../../../services/moderation/inviteControlService.js';
+import { localizedErrorMessage } from '../../../utils/publicError.js';
 import { FILE_GROUPS, MAX_FILE_RULES, invalidateFileRules, normalizeExtensions } from '../../../services/moderation/fileExtensionFilter.js';
 import { MAX_AUTO_SANCTION_DURATION_MIN, normalizeAutoSanction } from '../../../services/moderation/autoSanction.js';
 import { ABUSE_ACTIONS, GROUPING_MODES, NOTIFY_LEVELS, pickOne } from '../../../services/moderation/reportIncidentPolicy.js';
@@ -68,7 +71,8 @@ const PATCHABLE_FIELDS = [
   'scamFilterWhitelist', 'scamFilterAlertChannelId', 'scamImageFilterEnabled',
   'scamQrFilterEnabled', 'scamQrTrustedMessages', 'scamOcrEnabled',
   'visionEnabled', 'visionSanction', 'visionDurationMin', 'visionReviewChannelId', 'visionNotifyMember', 'visionUncertainDelete',
-  'jailRoleId', 'jailChannelId', 'jailStripRoles', 'discordQuarantineSyncEnabled',
+  'jailRoleId', 'jailChannelId', 'jailStripRoles', 'discordQuarantineSyncEnabled', 'jailNicknameLock',
+  'sanctionCleanupTypes', 'sanctionCleanupMessages', 'sanctionCleanupInvites', 'inviteAutoLimit',
   'otherInvitesMode', 'otherFriendInvites', 'otherForwardsMode', 'otherTagsMode', 'otherServers', 'otherSanction', 'otherDurationMin',
   'fileFilterMode', 'fileGroups', 'fileExtensions', 'fileRejectCorrupted', 'fileSanction', 'fileDurationMin',
   'inviteGuardEnabled', 'inviteRequireUnitary', 'inviteValidationEnabled',
@@ -240,6 +244,11 @@ export function createRaidProtectionRouter(client: Client) {
         const list = Array.isArray(data.accountAgeWhitelist) ? data.accountAgeWhitelist : [];
         data.accountAgeWhitelist = [...new Set(list.map((id) => String(id).trim()).filter((id) => /^\d{17,20}$/.test(id)))];
       }
+      if ('sanctionCleanupTypes' in data) data.sanctionCleanupTypes = sanitizeCleanupTypes((Array.isArray(data.sanctionCleanupTypes) ? data.sanctionCleanupTypes : []).map(String));
+      if ('inviteAutoLimit' in data) {
+        const limit = Number(data.inviteAutoLimit);
+        data.inviteAutoLimit = (INVITE_AUTO_LIMITS as readonly number[]).includes(limit) ? limit : null;
+      }
       if ('rolePersistMode' in data && data.rolePersistMode !== 'LIST') data.rolePersistMode = 'ALL';
       const LIST_MODES = ['OFF', 'BLACKLIST', 'WHITELIST'];
       for (const field of ['otherInvitesMode', 'otherForwardsMode', 'otherTagsMode', 'fileFilterMode']) {
@@ -309,6 +318,33 @@ export function createRaidProtectionRouter(client: Client) {
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur PATCH config:', err);
       return fail(c, err, 'Erreur lors de la mise à jour de la configuration', 'RaidProtectionAPI');
+    }
+  });
+
+  // Création avancée d'une invitation : mêmes règles que /invites create (rôles
+  // sensibles refusés, hiérarchie de la personne qui configure respectée).
+  router.post(`${base}/raid-protection/invites`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const user = c.var.dashboardUser;
+    try {
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return send(c, { error: 'Serveur introuvable' }, 404);
+      const body = (await readBody<Record<string, unknown>>(c)) ?? {};
+      const actor = await guild.members.fetch(user.userId).catch(() => null);
+      const invite = await createAdvancedInvite(guild, {
+        channelId: typeof body.channelId === 'string' ? body.channelId : null,
+        maxAgeSec: Math.min(Math.max(Number(body.maxAgeSec) || 0, 0), MAX_INVITE_AGE_SEC),
+        maxUses: Math.min(Math.max(Math.trunc(Number(body.maxUses) || 0), 0), MAX_INVITE_USES),
+        temporary: body.temporary === true,
+        roleIds: Array.isArray(body.roleIds) ? body.roleIds.map(String) : [],
+        allowedUserIds: parseUserIdList(String(body.allowedUsers ?? '')),
+        actor,
+        reason: `[Kotbo] Dashboard par ${user.username ?? user.userId}`,
+      });
+      return send(c, { invite });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur création d\'invitation:', err);
+      return send(c, { error: localizedErrorMessage(err, 'fr', 'Impossible de créer l\'invitation.', 'RaidProtectionAPI') }, 400);
     }
   });
 
