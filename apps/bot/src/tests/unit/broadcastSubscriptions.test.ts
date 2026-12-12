@@ -3,12 +3,16 @@ import path from 'node:path';
 import { ChannelType, Collection, type Client } from 'discord.js';
 
 let storedSource: { guildId: string; channelId: string } | null = null;
+let storedSourceEn: { guildId: string; channelId: string } | null = null;
 type GuildRow = { broadcastChannelId: string | null; broadcastFollowedSourceId?: string | null };
 const guildRows = new Map<string, GuildRow>();
 
 const mockDb = {
   botGlobalConfig: {
-    findUnique: mock(async () => (storedSource ? { key: 'BROADCAST_SOURCE_CHANNEL', value: JSON.stringify(storedSource) } : null)),
+    findUnique: mock(async (args: { where: { key: string } }) => {
+      const stored = args.where.key === 'BROADCAST_SOURCE_CHANNEL_EN' ? storedSourceEn : args.where.key === 'BROADCAST_SOURCE_CHANNEL' ? storedSource : null;
+      return stored ? { key: args.where.key, value: JSON.stringify(stored) } : null;
+    }),
     upsert: mock(async ({ update }: { update: { value: string } }) => {
       storedSource = JSON.parse(update.value) as { guildId: string; channelId: string };
       return {};
@@ -49,6 +53,7 @@ for (const file of ['../../utils/db.ts', '../../utils/db.js']) {
 
 const {
   deliverBroadcastViaSource,
+  getBroadcastSourceForGuild,
   resetBroadcastSubscriptionCache,
   subscribeAllGuildsToBroadcastSource,
   subscribeGuildToBroadcastSource,
@@ -63,6 +68,7 @@ interface FakeGuildOptions {
   canManageWebhooks?: boolean;
   alreadyFollowing?: boolean;
   failSend?: boolean;
+  preferredLocale?: string;
 }
 
 function makeFakeClient(
@@ -108,6 +114,7 @@ function makeFakeClient(
       id: g.id,
       name: g.name,
       systemChannelId: g.channelId,
+      preferredLocale: g.preferredLocale,
       roles: { everyone: 'everyone-role' },
       channels: { cache: channels },
     });
@@ -129,11 +136,30 @@ function makeFakeClient(
 
 beforeEach(() => {
   storedSource = { guildId: 'source-1', channelId: 'ch-source' };
+  storedSourceEn = null;
   guildRows.clear();
   resetBroadcastSubscriptionCache();
 });
 
 describe('broadcast source subscriptions & delivery', () => {
+  test('avec un salon EN, les serveurs non FR suivent le salon EN et les FR le salon FR', async () => {
+    storedSourceEn = { guildId: 'source-1', channelId: 'ch-source-en' };
+    const followed: string[] = [];
+    const client = makeFakeClient(
+      [
+        { id: 'source-1', name: 'Source', channelId: 'ch-source', channelType: ChannelType.GuildAnnouncement },
+        { id: 'g-fr', name: 'FR', channelId: 'ch-fr', preferredLocale: 'fr' },
+        { id: 'g-en', name: 'EN', channelId: 'ch-en', preferredLocale: 'en-US' },
+      ],
+      (chId) => followed.push(chId),
+    );
+    const summary = await subscribeAllGuildsToBroadcastSource(client);
+    expect(summary.subscribed).toBe(2);
+    expect(followed).toEqual(['ch-fr', 'ch-en']);
+    expect(await getBroadcastSourceForGuild(client, 'g-fr')).toEqual({ guildId: 'source-1', channelId: 'ch-source' });
+    expect(await getBroadcastSourceForGuild(client, 'g-en')).toEqual({ guildId: 'source-1', channelId: 'ch-source-en' });
+  });
+
   test('subscribeAllGuildsToBroadcastSource ignore le serveur source et découpe avec maxImmediate', async () => {
     const followedChannels: string[] = [];
     const client = makeFakeClient(
@@ -147,10 +173,7 @@ describe('broadcast source subscriptions & delivery', () => {
       (chId) => followedChannels.push(chId),
     );
 
-    const summary = await subscribeAllGuildsToBroadcastSource(client, 'ch-source', {
-      sourceGuildId: 'source-1',
-      maxImmediate: 2,
-    });
+    const summary = await subscribeAllGuildsToBroadcastSource(client, { maxImmediate: 2 });
 
     expect(summary.total).toBe(2);
     expect(summary.subscribed).toBe(2);

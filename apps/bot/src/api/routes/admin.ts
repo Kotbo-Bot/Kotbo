@@ -55,6 +55,8 @@ import {
   deliverBroadcastViaSource,
   finalizeBroadcast,
   getBroadcastSourceConfig,
+  getBroadcastSources,
+  getBroadcastSourceForGuild,
   getPollResults,
   invalidateGuildSubscriptionCache,
   normalizeBroadcastContent,
@@ -1440,11 +1442,11 @@ export async function handleAdminRoutes(
           }));
         }
 
-        const [dbGuilds, sourceChannel] = await Promise.all([
+        const [dbGuilds, { fr: sourceChannel, en: sourceChannelEn }] = await Promise.all([
           prisma.guild.findMany({
             select: { id: true, broadcastChannelId: true },
           }),
-          getBroadcastSourceConfig(),
+          getBroadcastSources(),
         ]);
         const dbMap = new Map(dbGuilds.map((g) => [g.id, g] as const));
 
@@ -1464,7 +1466,7 @@ export async function handleAdminRoutes(
           };
         }).sort((a, b) => a.name.localeCompare(b.name));
 
-        return reply(c, 200, { guilds, sourceChannel });
+        return reply(c, 200, { guilds, sourceChannel, sourceChannelEn });
       } catch (err) {
         logger.error('AdminAPI', 'GET broadcast channels error:', err);
         return fail(c, err, 'Erreur lors de la récupération des salons', 'AdminAPI');
@@ -1475,16 +1477,17 @@ export async function handleAdminRoutes(
     // PUT /api/admin/broadcast/source - Configure le salon d'annonces source (non code en dur)
     if (method === 'PUT' && parts[3] === 'source' && parts.length === 4) {
       try {
-        const body = await readBody<{ guildId?: string | null; channelId?: string | null }>(c);
+        const body = await readBody<{ guildId?: string | null; channelId?: string | null; lang?: 'fr' | 'en' }>(c);
+        const lang = body?.lang === 'en' ? 'en' : 'fr';
         const guildId = body?.guildId?.trim() || null;
         const channelId = body?.channelId?.trim() || null;
 
         if (!guildId && !channelId) {
-          await setBroadcastSourceConfig(null);
+          await setBroadcastSourceConfig(null, lang);
           await audit({
             action: 'broadcast.source.clear',
             targetType: 'broadcast_source',
-            summary: "Salon d'annonces source retiré",
+            summary: `Salon d'annonces source ${lang.toUpperCase()} retiré`,
           });
           return reply(c, 200, { ok: true, sourceChannel: null });
         }
@@ -1499,16 +1502,13 @@ export async function handleAdminRoutes(
         }
 
         const config = { guildId, channelId };
-        await setBroadcastSourceConfig(config);
-        const subscribeSummary = await subscribeAllGuildsToBroadcastSource(client, config.channelId, {
-          sourceGuildId: config.guildId,
-          maxImmediate: 25,
-        });
+        await setBroadcastSourceConfig(config, lang);
+        const subscribeSummary = await subscribeAllGuildsToBroadcastSource(client, { maxImmediate: 25 });
         await audit({
           action: 'broadcast.source.update',
           targetType: 'broadcast_source',
           targetId: channelId,
-          summary: `Salon d'annonces source défini : #${check.channelName} (${check.guildName}) — ${subscribeSummary.subscribed} abonné(s), ${subscribeSummary.alreadySubscribed} déjà abonné(s)`,
+          summary: `Salon d'annonces source ${lang.toUpperCase()} défini : #${check.channelName} (${check.guildName}) — ${subscribeSummary.subscribed} abonné(s), ${subscribeSummary.alreadySubscribed} déjà abonné(s)`,
           metadata: {
             ...config,
             subscribed: subscribeSummary.subscribed,
@@ -1540,9 +1540,7 @@ export async function handleAdminRoutes(
           return reply(c, 400, { error: "Aucun salon d'annonces source n'est configuré." });
         }
 
-        const summary = await subscribeAllGuildsToBroadcastSource(client, source.channelId, {
-          sourceGuildId: source.guildId,
-        });
+        const summary = await subscribeAllGuildsToBroadcastSource(client);
         await audit({
           action: 'broadcast.source.subscribe_all',
           targetType: 'broadcast_source',
@@ -1568,9 +1566,9 @@ export async function handleAdminRoutes(
     if (method === 'POST' && parts[3] === 'channels' && parts[5] === 'subscribe' && parts.length === 6) {
       const guildId = parts[4];
       try {
-        const source = await getBroadcastSourceConfig();
+        const source = await getBroadcastSourceForGuild(client, guildId);
         if (!source) {
-          return reply(c, 400, { error: "Aucun salon d'annonces source n'est configuré." });
+          return reply(c, 400, { error: "Aucun salon d'annonces source n'est configuré pour ce serveur." });
         }
 
         const result = await subscribeGuildToBroadcastSource(client, guildId, source.channelId);
@@ -1628,8 +1626,8 @@ export async function handleAdminRoutes(
 
         let subscription = null;
         if (channelId) {
-          const source = await getBroadcastSourceConfig();
-          if (source && guildId !== source.guildId) {
+          const source = await getBroadcastSourceForGuild(client, guildId);
+          if (source) {
             subscription = await subscribeGuildToBroadcastSource(client, guildId, source.channelId, channelId);
           }
         }
@@ -1699,9 +1697,12 @@ export async function handleAdminRoutes(
 
         // Une seule voie d'envoi : le salon source, que Discord diffuse aux salons abonnes.
         // Plus d'envoi serveur par serveur, c'est lui qui declenchait les 429.
-        const sourceConfig = await getBroadcastSourceConfig();
+        const { fr: sourceConfig, en: sourceEn } = await getBroadcastSources();
         if (!sourceConfig) {
           return reply(c, 400, { error: NO_BROADCAST_SOURCE_MESSAGE });
+        }
+        if (!normalized.translations?.en) {
+          return reply(c, 400, { error: 'La version anglaise de l’annonce est obligatoire.', field: 'translations' });
         }
         const conflict = sourceModeConflict(normalized);
         if (conflict) {
@@ -1786,7 +1787,8 @@ export async function handleAdminRoutes(
           footerText: normalized.footerText,
           hasPoll: normalized.pollOptions.length > 0,
           feedbackLabel: normalized.feedbackLabel,
-        });
+          translations: normalized.translations,
+        }, sourceEn);
 
         const finalTotal = deliveries.length;
         const { successCount, failCount } = await finalizeBroadcast(record.id, deliveries, finalTotal);
