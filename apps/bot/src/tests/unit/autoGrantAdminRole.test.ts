@@ -93,6 +93,14 @@ const OCTROIS: Array<[string, (roleId: string) => Promise<string[]>]> = [
   ["l'action « Donner un rôle temporaire » d'un workflow", workflowAction('AddTemporaryRole', { minutes: 60 })],
 ];
 
+test("l'auto-rôle d'arrivée n'est pas tenté quand Kotbo ne peut pas le poser", async () => {
+  const { guild, member, added } = monde();
+  guild.roles.cache.set('role-haut', { ...ROLES[0]!, id: 'role-haut', editable: false });
+  joinRoleId = 'role-haut';
+  await applyJoinAutoRole(member as never);
+  expect(added).toEqual([]);
+});
+
 describe('aucun octroi automatique ne distribue un rôle Administrateur', () => {
   test.each(OCTROIS)('%s donne un rôle ordinaire, jamais un rôle Administrateur', async (_octroi, octroyer) => {
     expect(await octroyer('role-membre')).toEqual(['role-membre']);
