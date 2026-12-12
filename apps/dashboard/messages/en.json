@@ -13837,6 +13837,7 @@
   "anx_ask_period": "Report period",
   "anx_ask_go": "Open {view}",
   "anx_ask_report": "Quick report",
+  "anx_ask_quota": "You have used your 3 free questions this month. Plus has no limit.",
   "anx_ask_fallback": "Server overview",
   "anx_ask_ex_week": "How many messages this week?",
   "anx_ask_ex_daily": "How many messages per day?",

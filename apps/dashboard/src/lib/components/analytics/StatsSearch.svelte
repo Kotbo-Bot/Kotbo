@@ -8,7 +8,9 @@
   import { dialogFocus } from '../../actions/dialogFocus';
   import { portal } from '../../actions/portal';
   import Papicon from '../Papicon.svelte';
-  import { fetchAnalyticsFilterOptions, searchGuildMembers } from '../../api';
+  import { consumeAnalyticsAsk, fetchAnalyticsFilterOptions, searchGuildMembers } from '../../api';
+  import { isDashboardApiError } from '../../api/client';
+  import { toast } from '../../stores/toast.svelte';
   import { authStore } from '../../stores/auth.svelte';
   import { trackEvent } from '../../telemetry/telemetry';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
@@ -89,6 +91,17 @@
   async function ask(question: string, viewId = targetView(question, views), remember = true) {
     const view = views.find((v) => v.id === (viewId ?? 'overview')) ?? views[0];
     if (!view) return;
+    // Une nouvelle question compte sur le quota gratuit ; rouvrir un rapport déjà posé, non.
+    if (remember) {
+      try {
+        await consumeAnalyticsAsk();
+      } catch (err) {
+        if (!isDashboardApiError(err) || err.status !== 402) throw err;
+        open = false;
+        toast.error(m.anx_ask_quota());
+        return;
+      }
+    }
     // Les questions reconnues seulement : une phrase ratée n'a rien à rejouer.
     if (viewId !== null && remember) {
       recent = [question, ...recent.filter((q) => q !== question)].slice(0, 5);
