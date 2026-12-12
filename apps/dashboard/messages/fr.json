@@ -10642,7 +10642,6 @@
   "wf_share_hint": "Copie un code à coller sur un autre serveur. Les salons et rôles choisis n’y sont pas inclus.",
   "wf_share_copied": "Code de partage copié.",
   "wf_import_title": "Importer un code de partage",
-  "wf_import_desc": "Colle le code d’une automatisation partagée depuis un autre serveur. Elle s’ouvre désactivée : il te restera à choisir ses salons et rôles.",
   "wf_import_placeholder": "KWF1.…",
   "wf_import": "Importer",
   "wf_import_invalid": "Ce code de partage est invalide ou incomplet.",

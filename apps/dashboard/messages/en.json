@@ -10642,7 +10642,6 @@
   "wf_share_hint": "Copies a code to paste on another server. The chosen channels and roles are not included.",
   "wf_share_copied": "Share code copied.",
   "wf_import_title": "Import a share code",
-  "wf_import_desc": "Paste the code of an automation shared from another server. It opens disabled: you will still need to choose its channels and roles.",
   "wf_import_placeholder": "KWF1.…",
   "wf_import": "Import",
   "wf_import_invalid": "This share code is invalid or incomplete.",

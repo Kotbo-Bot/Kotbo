@@ -677,7 +677,6 @@
     class="mt-3 p-4 rounded-2xl border border-dashed border-outline-variant/30 space-y-2 text-left"
   >
     <label for="wf-import-code" class="block text-sm font-semibold text-on-surface">{m.wf_import_title()}</label>
-    <p class="text-xs text-on-surface-variant leading-snug">{m.wf_import_desc()}</p>
     <div class="flex flex-wrap gap-2">
       <input
         id="wf-import-code"
