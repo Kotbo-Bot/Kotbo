@@ -5846,5 +5846,22 @@
   "fi_reason_bot_top_role": "Kotbo's highest role",
   "fi_reason_bot_managed": "a bot's role",
   "fi_reason_booster": "booster role",
-  "fi_reason_integration": "an integration's role"
+  "fi_reason_integration": "an integration's role",
+  "fi_channel_info_name": "info",
+  "fi_channel_info_description": "Channel card: who sees it, permissions, Kotbo modules",
+  "fi_channel_info_opt_name": "channel",
+  "fi_channel_info_opt_description": "The channel to inspect (default: this one)",
+  "fi_channel_not_found": "Channel not found.",
+  "fi_channel_thread": "A thread follows its parent channel's permissions: run the command on {parent}.",
+  "fi_channel_summary": "ID `{id}` · category: {category}",
+  "fi_channel_no_category": "none",
+  "fi_channel_synced": "Permissions synced with the category: {synced}",
+  "fi_channel_viewers_title": "Who sees this channel",
+  "fi_channel_viewers_everyone": "Everyone (@everyone)",
+  "fi_channel_viewers_roles": "Roles: {roles}",
+  "fi_channel_viewers_none": "No role: only administrators and members added one by one.",
+  "fi_channel_viewers_count": "{count} member(s) in total",
+  "fi_channel_overrides_title": "Channel-specific permissions",
+  "fi_channel_overrides_none": "None: the channel follows the roles' permissions.",
+  "fi_channel_alert_everyone": "@everyone has dangerous permissions in this channel: {perms}"
 }

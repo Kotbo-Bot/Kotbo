@@ -349,7 +349,8 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [confessionCommand, 'fun'],
 
   // Contenu & intégrations
-  [channelCommand, 'auto_thread'],
+  // `/channel` reste hors module : `/channel info` est un outil de sécurité,
+  // il ne doit pas disparaître avec Auto-Thread.
   [threadCommand, 'auto_thread'],
   [channelhealthCommand, 'channel_health'],
   [serverstatsCommand, 'analytics'],

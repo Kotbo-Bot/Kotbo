@@ -16,6 +16,7 @@ import {
 import { enableInviteEmergency, disableInviteEmergency, approveInviteRequest, rejectInviteRequest } from '../../../services/moderation/inviteGuardService.js';
 import { handleReportDecision, getReportStats } from '../../../services/moderation/reportService.js';
 import { runSecurityAudit, applyAuditFix, applySafeAuditFixes } from '../../../services/moderation/securityAuditService.js';
+import { analyzeRoleHierarchy } from '../../../services/moderation/roleHierarchyService.js';
 import {
   getSpamConfig,
   upsertSpamConfig,
@@ -647,6 +648,21 @@ export function createRaidProtectionRouter(client: Client) {
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur GET audit:', err);
       return fail(c, err, 'Erreur lors de l\'audit de sécurité', 'RaidProtectionAPI');
+    }
+  });
+
+  // Rôles que Kotbo ne peut ni donner, ni retirer, ni sanctionner, et pourquoi.
+  router.get(`${base}/raid-protection/hierarchy`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
+      if (!guild) {
+        return send(c, { error: 'Serveur introuvable' }, 404);
+      }
+      return send(c, { hierarchy: analyzeRoleHierarchy(guild) });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur GET hierarchy:', err);
+      return fail(c, err, 'Erreur lors de la lecture de la hiérarchie', 'RaidProtectionAPI');
     }
   });
 

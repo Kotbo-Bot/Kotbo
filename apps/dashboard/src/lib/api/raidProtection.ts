@@ -321,6 +321,33 @@ export async function fetchSecurityAudit(deep = true, guildId = authStore.select
   });
 }
 
+export type HierarchyReason = 'above_bot' | 'bot_top_role' | 'bot_managed' | 'booster' | 'integration';
+
+export type RoleHierarchyReport = {
+  bot: { roleId: string; roleName: string; position: number } | null;
+  missing: { manageRoles: boolean; ban: boolean; kick: boolean; timeout: boolean };
+  blocked: {
+    id: string;
+    name: string;
+    color: number;
+    position: number;
+    memberCount: number;
+    reasons: HierarchyReason[];
+    blocksSanctions: boolean;
+  }[];
+  unsanctionableMembers: number;
+  membersComplete: boolean;
+};
+
+/** Rôles que Kotbo ne peut ni donner, ni retirer, ni sanctionner. */
+export async function fetchRoleHierarchy(guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ hierarchy: RoleHierarchyReport }>('/raid-protection/hierarchy', {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Role hierarchy):'
+  });
+}
+
 // ─────────────────────────────────────────────────────────────
 // Lignage des invitations
 // ─────────────────────────────────────────────────────────────

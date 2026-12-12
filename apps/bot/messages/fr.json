@@ -5846,5 +5846,22 @@
   "fi_reason_bot_top_role": "rôle le plus haut de Kotbo",
   "fi_reason_bot_managed": "rôle d'un bot",
   "fi_reason_booster": "rôle des boosters",
-  "fi_reason_integration": "rôle d'une intégration"
+  "fi_reason_integration": "rôle d'une intégration",
+  "fi_channel_info_name": "info",
+  "fi_channel_info_description": "Fiche d'un salon : qui le voit, permissions, modules Kotbo",
+  "fi_channel_info_opt_name": "salon",
+  "fi_channel_info_opt_description": "Le salon à inspecter (par défaut : celui-ci)",
+  "fi_channel_not_found": "Salon introuvable.",
+  "fi_channel_thread": "Un fil suit les permissions de son salon parent : lance la commande sur {parent}.",
+  "fi_channel_summary": "ID `{id}` · catégorie : {category}",
+  "fi_channel_no_category": "aucune",
+  "fi_channel_synced": "Permissions synchronisées avec la catégorie : {synced}",
+  "fi_channel_viewers_title": "Qui voit ce salon",
+  "fi_channel_viewers_everyone": "Tout le monde (@everyone)",
+  "fi_channel_viewers_roles": "Rôles : {roles}",
+  "fi_channel_viewers_none": "Aucun rôle : seulement les administrateurs et les membres ajoutés un par un.",
+  "fi_channel_viewers_count": "{count} membre(s) au total",
+  "fi_channel_overrides_title": "Permissions propres au salon",
+  "fi_channel_overrides_none": "Aucune : le salon suit les permissions des rôles.",
+  "fi_channel_alert_everyone": "@everyone a des permissions dangereuses dans ce salon : {perms}"
 }
