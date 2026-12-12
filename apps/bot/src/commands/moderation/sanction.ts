@@ -183,7 +183,8 @@ const data = new SlashCommandBuilder()
       .setNameLocalizations(listMeta.nameLocalizations)
       .setDescription(listMeta.description)
       .setDescriptionLocalizations(listMeta.descriptionLocalizations)
-      .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_list_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_list_opt_membre').fr }).setRequired(true)),
+      .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_list_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_list_opt_membre').fr }).setRequired(true))
+      .addBooleanOption((option) => localized(option, 'b1_opt_public')),
   )
   .addSubcommand((sub) =>
     sub
@@ -369,7 +370,7 @@ function sanitizeReason(reason: string, locale: Locale = 'fr'): string {
   return trimmed.length > 180 ? `${trimmed.slice(0, 177)}...` : trimmed;
 }
 
-async function buildSanctionListView(guildId: string, targetUserId: string, targetLabel: string, pageIndex: number, locale: Locale = 'fr') {
+async function buildSanctionListView(guildId: string, targetUserId: string, targetLabel: string, pageIndex: number, locale: Locale = 'fr', canPublish = false) {
   const linkedUserIds = await altAccountService.getAllLinkedUserIds(guildId, targetUserId);
 
   const [listResult, typeBreakdown] = await Promise.all([
@@ -438,6 +439,9 @@ async function buildSanctionListView(guildId: string, targetUserId: string, targ
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(safePageIndex >= totalPages - 1 || finalList.total === 0),
   );
+  if (canPublish) {
+    row.addComponents(new ButtonBuilder().setCustomId('sanction:list:public').setLabel(m.b1_make_public({}, { locale })).setStyle(ButtonStyle.Primary));
+  }
 
   const caseRow = buildMemberCaseActionRow(targetUserId);
 
@@ -466,7 +470,8 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
 async function executeInternal(interaction: ChatInputCommandInteraction | UserContextMenuCommandInteraction): Promise<void> {
   // Un ban enchaîne le MP d'appel, l'appel à Discord et l'écriture du dossier : bien
   // au-delà des trois secondes que Discord laisse pour répondre à une commande.
-  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+  const publicList = interaction.isChatInputCommand() && interaction.options.getSubcommand() === 'list' && (interaction.options.getBoolean('public') ?? false);
+  await interaction.deferReply(publicList ? {} : { flags: [MessageFlags.Ephemeral] });
   const locale = await getEffectiveLocale(interaction);
   if (!canModerate(interaction)) {
     await replyError(interaction, m.b1_server_required_title({}, { locale }), m.b1_server_required_desc({}, { locale }));
@@ -510,7 +515,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
   try {
     if (subcommand === 'list') {
       let currentPage = 0;
-      const view = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale);
+      const view = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale, !publicList);
       currentPage = view.pageIndex;
 
       const reply = await interaction.editReply({
@@ -532,13 +537,19 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
           return;
         }
 
+        if (buttonInteraction.customId === 'sanction:list:public') {
+          const shown = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale);
+          await buttonInteraction.reply({ embeds: [shown.embed], allowedMentions: { parse: [] } });
+          return;
+        }
+
         if (buttonInteraction.customId === 'sanction:list:prev') {
           currentPage = Math.max(0, currentPage - 1);
         } else if (buttonInteraction.customId === 'sanction:list:next') {
           currentPage += 1;
         }
 
-        const nextView = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale);
+        const nextView = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale, !publicList);
         currentPage = nextView.pageIndex;
 
         await buttonInteraction.update({ embeds: [nextView.embed], components: [nextView.row, nextView.caseRow] });

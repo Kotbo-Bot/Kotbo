@@ -193,6 +193,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     if (tool === 'sheet' && arg === 'public' && /^\d{15,25}$/.test(extra ?? '')) {
       const { handleSheetPublicButton } = await import('../commands/moderation/casier.js');
       await handleSheetPublicButton(interaction, extra);
+    } else if (tool === 'casier' && arg === 'public' && /^\d{15,25}$/.test(extra ?? '')) {
+      const { handleCasierPublicButton } = await import('../commands/moderation/casier.js');
+      await handleCasierPublicButton(interaction, extra);
     } else if (tool === 'cache' && arg === 'enable') {
       const { handleEnableCacheButton } = await import('../commands/moderation/snipe.js');
       await handleEnableCacheButton(interaction);
