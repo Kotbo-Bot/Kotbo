@@ -948,6 +948,10 @@
               load={() => import("./pages/admin/FeaturePages.svelte")}
             />
             <LazyRoute
+              path="/admin/users"
+              load={() => import("./pages/admin/UserSearch.svelte")}
+            />
+            <LazyRoute
               path="/admin/gdpr"
               load={() => import("./pages/admin/Gdpr.svelte")}
             />
