@@ -16,6 +16,13 @@ model CustomForm {
   // Fixé, il impose la connexion Discord : sans elle, on ne sait pas qui répond.
   maxSubmissionsPerUser Int?
 
+  // ── Fermeture automatique (tous les formulaires) ─────────────────────────
+  // Regles dans formClosure.ts. null = pas de limite.
+  // Plus aucune reponse acceptee a partir de cette date.
+  closesAt              DateTime?
+  // Nombre total de reponses acceptees, tous membres confondus.
+  maxSubmissions        Int?
+
   // Structure du formulaire (même format que RecruitmentForm)
   structure   Json
 
@@ -42,7 +49,8 @@ model CustomForm {
   // TOTAL : tous les acceptes du formulaire comptent, depuis toujours.
   acceptedCapMode         String  @default("RESET")
   acceptedCount           Int     @default(0)
-  // PENDING | ACCEPTED quand Kotbo a ferme le poste lui-meme. Seule une
+  // PENDING | ACCEPTED (recrutement), DATE | FULL (closesAt, maxSubmissions)
+  // quand Kotbo a ferme le formulaire lui-meme. Seule une
   // fermeture automatique se rouvre automatiquement : une fermeture a la main
   // n'est jamais annulee par le bot.
   autoClosedReason        String?

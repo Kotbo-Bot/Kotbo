@@ -26,8 +26,10 @@ function row(overrides: Record<string, unknown> = {}) {
     channelId: '222222222222222222',
     messageId: '333333333333333333',
     requiredRoleIds: ['444444444444444444'],
+    resultRoleIds: ['999999999999999999'],
     createdBy: '555555555555555555',
     phases,
+    teamSize: 1,
     startedAt: new Date('2026-12-09T18:00:00Z'),
     finishedAt: null,
     ...overrides,
@@ -36,7 +38,7 @@ function row(overrides: Record<string, unknown> = {}) {
 
 const entrants = [
   { id: 'e1', userId: '666666666666666666', name: 'Joueur 1', avatarUrl: 'https://cdn.example.com/1.png' },
-  { id: 'e2', userId: null, name: 'Joueur 2', avatarUrl: null },
+  { id: 'e2', userId: null, name: 'Joueur 2', avatarUrl: null, withdrawnAt: new Date('2026-12-09T19:00:00Z'), members: [{ userId: '777777777777777777', name: 'Ana' }, { userId: '888888888888888888', name: 'Bob' }] },
 ];
 
 describe('vue publique d un tournoi', () => {
@@ -59,6 +61,7 @@ describe('vue publique d un tournoi', () => {
       description: 'Quatre joueurs, un vainqueur',
       status: 'RUNNING',
       phases: phases.map((phase) => ({ ...phase, layout: null })),
+      teamSize: 1,
       startedAt: '2026-12-09T18:00:00.000Z',
       finishedAt: null,
     });
@@ -68,10 +71,10 @@ describe('vue publique d un tournoi', () => {
   test('les participants avec leur photo et leur tête de série, sans identifiant Discord', () => {
     const view = publicTournamentView(row(), entrants, board)!;
     expect(view.entrants).toEqual([
-      { id: 'e1', name: 'Joueur 1', seed: 1, avatarUrl: 'https://cdn.example.com/1.png' },
-      { id: 'e2', name: 'Joueur 2', seed: 2, avatarUrl: null },
+      { id: 'e1', name: 'Joueur 1', seed: 1, avatarUrl: 'https://cdn.example.com/1.png', withdrawn: false, members: [] },
+      { id: 'e2', name: 'Joueur 2', seed: 2, avatarUrl: null, withdrawn: true, members: ['Ana', 'Bob'] },
     ]);
-    expect(JSON.stringify(view)).not.toContain('666666666666666666');
+    expect(JSON.stringify(view)).not.toMatch(/666666666666666666|777777777777777777/);
   });
 });
 

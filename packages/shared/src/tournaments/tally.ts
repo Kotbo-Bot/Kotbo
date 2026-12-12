@@ -4,18 +4,19 @@ export type Tally = { played: number; wins: number; losses: number; setsWon: num
 
 export const emptyTally = (): Tally => ({ played: 0, wins: 0, losses: 0, setsWon: 0, setsLost: 0 });
 
-/** Bilan des duels terminés ; les exemptions ne comptent pas ici. */
+/** Bilan des duels terminés ; les exemptions ne comptent pas ici. Un forfait compte sans aucune manche. */
 export function tallyDuels(matches: TournamentMatch[]): Map<string, Tally> {
   const totals = new Map<string, Tally>();
   const get = (id: string) => totals.get(id) ?? totals.set(id, emptyTally()).get(id)!;
   for (const m of matches) {
-    if (m.kind !== 'duel' || m.status !== 'done' || !m.scores) continue;
+    if (m.kind !== 'duel' || m.status !== 'done') continue;
     const [a, b] = m.slots;
     const one = get(a!.id);
     const two = get(b!.id);
     one.played++; two.played++;
-    one.setsWon += m.scores[0]; one.setsLost += m.scores[1];
-    two.setsWon += m.scores[1]; two.setsLost += m.scores[0];
+    const [setsOne, setsTwo] = m.scores ?? [0, 0];
+    one.setsWon += setsOne; one.setsLost += setsTwo;
+    two.setsWon += setsTwo; two.setsLost += setsOne;
     if (m.winner === 0) { one.wins++; two.losses++; } else { two.wins++; one.losses++; }
   }
   return totals;

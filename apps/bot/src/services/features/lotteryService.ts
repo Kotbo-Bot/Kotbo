@@ -52,6 +52,9 @@ import { toDiscordButtonStyle } from '../../utils/discordButtonStyle.js';
 import { botMember, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { memberRoleIds } from '../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { loadEventCover } from './eventCover.js';
+import { syncMirrorEvent } from './mirrorEvent.js';
+import { lotteryMirrorEvent } from './mirrorEventPlan.js';
 import { presentAmong } from '../analytics/memberPresenceService.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { getOrCreateRpgProfile } from './economyService.js';
@@ -323,6 +326,42 @@ export async function refreshLotteryMessage(client: Client, lotteryId: string): 
   });
 }
 
+/**
+ * Image choisie par le staff, reprise de l'annonce : Discord l'y sert depuis son propre
+ * CDN, le bot n'a donc jamais à contacter l'adresse saisie.
+ */
+async function lotteryEventCover(client: Client, lottery: LotteryRow): Promise<Buffer | undefined> {
+  if (!lottery.messageId || !readStoredLotteryAppearance(lottery.appearance).imageUrl) return undefined;
+  const channel = await fetchGuildChannel(client, lottery.guildId, lottery.channelId);
+  if (!channel?.isTextBased()) return undefined;
+  const message = await channel.messages.fetch(lottery.messageId).catch(() => null);
+  return loadEventCover(message?.embeds[0]?.image?.proxyURL);
+}
+
+/** Accorde l'événement Discord de la loterie à son état en base : créé, déplacé ou retiré. */
+export async function syncLotteryEvent(client: Client, lotteryId: string): Promise<void> {
+  const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId } });
+  const guild = lottery && client.guilds.cache.get(lottery.guildId);
+  if (!lottery || !guild) return;
+  const channel = await fetchGuildChannel(client, lottery.guildId, lottery.channelId);
+  const wanted = lotteryMirrorEvent(lottery, channel?.name ?? '');
+  if (wanted) wanted.image = await lotteryEventCover(client, lottery);
+  await syncMirrorEvent(guild, lottery.discordEventId, wanted, async (discordEventId) => {
+    const saved = await prisma.lottery.updateMany({
+      where: { id: lotteryId, status: lottery.status, discordEventId: lottery.discordEventId },
+      data: { discordEventId },
+    });
+    return saved.count > 0;
+  });
+}
+
+/** Sans attendre : Discord limite fort les événements, l'action du staff n'a pas à patienter. */
+export function queueLotteryEventSync(client: Client, lotteryId: string): void {
+  syncLotteryEvent(client, lotteryId).catch((error: unknown) => {
+    logger.warn('Lottery', `Événement Discord de la loterie ${lotteryId} non mis à jour:`, error);
+  });
+}
+
 const scheduledRefreshes = new Map<string, NodeJS.Timeout>();
 
 /** Met à jour le message un peu plus tard ; les demandes entre-temps se fondent dans la même. */
@@ -378,6 +417,7 @@ export async function publishLottery(client: Client, lotteryId: string): Promise
     return { ok: false, reason: 'NOT_DRAFT' };
   }
 
+  queueLotteryEventSync(client, lottery.id);
   logger.info('Lottery', `Loterie ${lottery.id} publiée sur ${lottery.guildId}.`);
   return { ok: true };
 }
@@ -886,6 +926,7 @@ export async function drawLottery(client: Client, lotteryId: string, random: () 
   });
   if (!drawn) return false;
 
+  queueLotteryEventSync(client, lotteryId);
   logger.info('Lottery', `Loterie ${lotteryId} tirée.`);
   const pending = await prisma.lotteryWinner.findMany({ where: { lotteryId, paidAt: null, prizeKind: { not: 'CUSTOM' } } });
   for (const winner of pending) await settleWinner(client, winner);
@@ -1197,6 +1238,7 @@ export async function cancelLottery(client: Client, lotteryId: string): Promise<
     data: { status: 'CANCELLED', cancelledAt: new Date() },
   });
   if (cancelled.count === 0) return { cancelled: false, refunded: 0, failed: 0 };
+  queueLotteryEventSync(client, lotteryId);
   await closePendingRequests(prisma, lotteryId);
 
   const purchases = await prisma.lotteryPurchase.findMany({

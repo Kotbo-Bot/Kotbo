@@ -7,7 +7,7 @@
   import { onDestroy, onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
   import { toast } from '../../stores/toast.svelte';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import {
     assignTicket,
     fetchTicketAgents,
@@ -187,7 +187,7 @@
   {#if ticket.createdAt}
     <div class="tp-row">
       <span class="tp-label">{m.tkt2_opened()}</span>
-      <span class="text-body-sm text-on-surface tabular-nums" title={new Date(ticket.createdAt).toLocaleString()}>{m.tkt2_ago({ time: span(now - new Date(ticket.createdAt).getTime()) })}</span>
+      <span class="text-body-sm text-on-surface tabular-nums" title={new Date(ticket.createdAt).toLocaleString(dateLocale())}>{m.tkt2_ago({ time: span(now - new Date(ticket.createdAt).getTime()) })}</span>
     </div>
   {/if}
 

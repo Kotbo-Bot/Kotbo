@@ -19,7 +19,7 @@
     type ServerTemplateSection,
     type ServerTemplateState,
   } from '../api';
-  import { m } from '../i18n';
+  import { m, dateLocale } from '../i18n';
 
   /**
    * Le bloc de mise en place du serveur, tel qu'il vit dans la prise en main.
@@ -753,7 +753,7 @@
           <p class="text-body-sm text-on-surface-variant">
             {m.st_applied_by({
               user: alreadyApplied.by ?? '-',
-              date: new Date(alreadyApplied.at).toLocaleDateString(),
+              date: new Date(alreadyApplied.at).toLocaleDateString(dateLocale()),
             })}
             {m.st_applied_hint()}
           </p>
@@ -1229,9 +1229,9 @@
             class="min-w-0 flex-1 rounded-lg border border-field-border bg-surface-container-lowest/50 px-2.5 py-1.5
                    text-xs text-on-surface-variant/85 disabled:opacity-50"
           >
-            <option value="">Créer {item.kind === 'role' ? `@${item.name}` : item.name}</option>
+            <option value="">{m.stp_adopt_create({ name: item.kind === 'role' ? `@${item.name}` : item.name })}</option>
             {#each candidates as candidate (candidate.id)}
-              <option value={candidate.id}>Utiliser {candidate.name}</option>
+              <option value={candidate.id}>{m.stp_adopt_use({ name: candidate.name })}</option>
             {/each}
           </select>
           {#if isTraced(item.key)}

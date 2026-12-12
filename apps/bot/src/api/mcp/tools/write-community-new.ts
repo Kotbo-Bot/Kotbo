@@ -1,17 +1,20 @@
 /** Outils MCP - write community new (permission WRITE_COMMUNITY). */
 import { createCustomForm, deleteCustomForm } from '../../../services/features/customFormService.js';
-import { createCustomEvent } from '../../../services/features/eventService.js';
+import { createCustomEvent, deleteEvent } from '../../../services/features/eventService.js';
+import { followCustomEventUpdate, publishCustomEventAnnouncement } from '../../../services/features/customEventDiscord.js';
+import { buildEventUpdate } from '../../../services/features/customEventUpdate.js';
 import { deleteGuildQuest, saveGuildQuest } from '../../../services/features/rpg/rpgQuestService.js';
 import { RPG_QUEST_OBJECTIVES, type RpgQuestInput } from '../../../services/features/rpg/rpgQuestPolicy.js';
 import { QUEST_REWARD_TYPES, readQuestRewards } from '../../../services/features/rpg/rpgQuestRules.js';
 import { createGiveaway, deleteGiveaway, endGiveaway, refreshActiveGiveaways, rerollGiveaway } from '../../../services/features/giveawayService.js';
 import { normalizeConditions, type GiveawayCondition } from '../../../services/features/giveawayConditions.js';
-import { invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
+import { AUTO_RESPONSE_MAX_COOLDOWN_SECONDS, invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
 import prisma from '../../../utils/db.js';
 import { sanitizeCustomCss, sanitizeFormTheme } from '../../../utils/formCustomization.js';
 import { Prisma } from '@prisma/client';
 import { ChannelType, EmbedBuilder } from 'discord.js';
 import { z } from 'zod';
+import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES } from '@kotbo/shared';
 import { type McpToolContext, err, ok, resolveChannel, toolError } from '../toolkit.js';
 
 import { assertFirstKillRole } from '../../../services/features/rpg/rpgFirstKillService.js';
@@ -26,6 +29,22 @@ const questRewardsSchema = z.array(z.record(z.string(), z.unknown())).optional()
   `Récompenses libres, types ${QUEST_REWARD_TYPES.join('/')} : {type:"LEVEL_XP",amount} {type:"ROLE",roleId,durationHours?} {type:"ITEM",itemId,quantity} {type:"GIVEAWAY_ENTRY",giveawayId} {type:"MESSAGE",content,channelId?} (variables {user} {quest} {target})`,
 );
 
+
+/** Délai d'une réponse automatique, commun à la création et à la mise à jour. */
+const autoResponseCooldownSchema = {
+  cooldown_seconds: z.number().int().min(0).max(AUTO_RESPONSE_MAX_COOLDOWN_SECONDS).optional()
+    .describe('Délai minimum entre deux déclenchements sur un message, en secondes (0 = aucun). Conseillé pour un mot courant.'),
+  cooldown_scope: z.enum(['CHANNEL', 'MEMBER']).optional().describe('Délai compté par salon (CHANNEL, par défaut) ou par membre (MEMBER)'),
+};
+
+/** Places et rappel d'un événement personnalisé, communs à la création et à la mise à jour. */
+const customEventSettingsSchema = {
+  max_entries: z.number().int().min(0).max(CUSTOM_EVENT_MAX_ENTRIES).optional().describe('Nombre de places (0 = pas de limite)'),
+  reminder_minutes: z.number().int()
+    .refine((minutes) => minutes === 0 || (CUSTOM_EVENT_REMINDER_MINUTES as readonly number[]).includes(minutes), 'Délai de rappel non proposé')
+    .optional()
+    .describe(`Rappel aux inscrits dans le salon d'annonce, en minutes avant le début : ${CUSTOM_EVENT_REMINDER_MINUTES.join(', ')}, ou 0 pour aucun`),
+};
 
 type QuestionInput = { id?: string; label: string; type: string; required?: boolean; placeholder?: string; options?: string[] };
 
@@ -48,11 +67,12 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           announcement_channel: z.string().optional().describe("Nom ou ID du salon d'annonce"),
           form_id: z.string().optional().describe("ID du formulaire d'inscription lié"),
           create_discord_event: z.boolean().default(true).describe("Créer un événement Discord officiel natif"),
+          ...customEventSettingsSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ title, description, start_time, end_time, location, announcement_channel, form_id, create_discord_event, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ title, description, start_time, end_time, location, announcement_channel, form_id, create_discord_event, max_entries, reminder_minutes, key_name }) => {
         let announceChId: string | undefined;
         if (announcement_channel) {
           const resolved = resolveChannel(guildId, client, announcement_channel);
@@ -69,11 +89,12 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             endTime: end_time,
             createDiscordEvent: create_discord_event,
             location,
+            maxEntries: max_entries,
+            reminderMinutes: reminder_minutes,
           });
 
           // Publier l'annonce s'il y a un salon
           if (event && announceChId) {
-            const { publishCustomEventAnnouncement } = await import('../../../services/features/eventService.js');
             await publishCustomEventAnnouncement(client, event.id).catch(() => null);
           }
 
@@ -242,7 +263,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
       need_validation: z.boolean().default(false).describe('Exiger la validation du staff avant de remettre le lot'),
       ignore_bonuses: z.boolean().default(false).describe('Tirage strictement egalitaire : ignore les roles avantages et le bonus de clan'),
       conditions: conditionsField,
-      create_discord_event: z.boolean().default(false).describe('Créer aussi un événement planifié Discord qui démarre à l\'heure du tirage (le bot doit avoir « Gérer les événements »)'),
+      create_discord_event: z.boolean().default(false).describe('Créer aussi un événement planifié Discord qui démarre à l\'heure du tirage (le bot doit avoir « Créer des événements »)'),
       key_name: z.string().optional(),
     };
 
@@ -430,11 +451,12 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           form_question_label: z.string().optional().describe('Label ou question du formulaire (si FORM)'),
           ticket_type_id: z.string().optional().describe('ID du type de ticket (si TICKET)'),
           ticket_question_label: z.string().optional().describe('Label ou question du ticket (si TICKET)'),
+          ...autoResponseCooldownSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, cooldown_seconds, cooldown_scope, key_name }) => {
         try {
           if (match_type === 'REGEX') {
             const problem = regexProblem(trigger);
@@ -479,6 +501,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
               formQuestionLabel: form_question_label || null,
               ticketTypeId: ticket_type_id || null,
               ticketQuestionLabel: ticket_question_label || null,
+              cooldownSeconds: cooldown_seconds,
+              cooldownScope: cooldown_scope,
               enabled: true,
             }
           });
@@ -645,7 +669,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
     server.registerTool(
       'update_custom_event',
       {
-        description: 'Met à jour un événement existant. Requiert WRITE_COMMUNITY.',
+        description: "Met à jour un événement existant. L'annonce et l'événement Discord déjà publiés sont mis à jour. Requiert WRITE_COMMUNITY.",
         inputSchema: {
           event_id: z.string().describe('ID de l\'événement à modifier'),
           title: z.string().optional().describe('Nouveau titre'),
@@ -655,34 +679,37 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           location: z.string().optional().describe('Nouveau lieu ou lien de l\'événement'),
           announcement_channel: z.string().optional().describe('Nouveau salon d\'annonce'),
           form_id: z.string().optional().describe('Nouveau formulaire lié'),
+          ...customEventSettingsSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ event_id, title, description, start_time, end_time, location, announcement_channel, form_id, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ event_id, title, description, start_time, end_time, location, announcement_channel, form_id, max_entries, reminder_minutes, key_name }) => {
         try {
           const existing = await prisma.event.findFirst({ where: { id: event_id, guildId } });
           if (!existing) return err('Événement introuvable');
 
-          // Bug connu : `startDate`, `endDate` et `location` n'existent pas sur `Event`, Prisma refuse l'écriture.
-          const updateData: Prisma.EventUncheckedUpdateInput & { startDate?: Date; endDate?: Date; location?: string } = {};
+          const updateData = buildEventUpdate(existing, {
+            startTime: start_time,
+            endTime: end_time,
+            location,
+            maxEntries: max_entries,
+            reminderMinutes: reminder_minutes,
+          });
           if (title !== undefined) updateData.title = title;
           if (description !== undefined) updateData.description = description;
-          if (start_time !== undefined) updateData.startDate = new Date(start_time);
-          if (end_time !== undefined) updateData.endDate = new Date(end_time);
-          if (location !== undefined) updateData.location = location;
           if (announcement_channel !== undefined) {
             const resolvedAnn = resolveChannel(guildId, client, announcement_channel);
-            if (resolvedAnn.ok) {
-              updateData.announcementChannelId = resolvedAnn.channel.id;
-            }
+            if (!resolvedAnn.ok) return resolvedAnn.response;
+            updateData.announcementChannelId = resolvedAnn.channel.id;
           }
           if (form_id !== undefined) updateData.formId = form_id || null;
 
-          await prisma.event.update({
+          const updated = await prisma.event.update({
             where: { id: event_id },
             data: updateData,
           });
+          await followCustomEventUpdate(client, existing, updated);
 
           await audit(key_name, 'Mise à jour événement MCP', title || existing.title, `ID: ${event_id}`);
           return ok({ ok: true, eventId: event_id });
@@ -695,7 +722,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
     server.registerTool(
       'delete_event',
       {
-        description: 'Supprime un événement du serveur. Requiert WRITE_COMMUNITY.',
+        description: 'Supprime un événement du serveur, son annonce et son événement Discord. Requiert WRITE_COMMUNITY.',
         inputSchema: {
           event_id: z.string().describe('ID de l\'événement à supprimer'),
           key_name: z.string().optional(),
@@ -707,7 +734,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           const existing = await prisma.event.findFirst({ where: { id: event_id, guildId } });
           if (!existing) return err('Événement introuvable');
 
-          await prisma.event.delete({ where: { id: event_id } });
+          await deleteEvent(client, event_id);
           await audit(key_name, 'Suppression événement MCP', existing.title, `ID: ${event_id}`);
           return ok({ ok: true });
         } catch (e) {
@@ -914,11 +941,12 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           form_question_label: z.string().optional().describe('Label ou question du formulaire (si FORM)'),
           ticket_type_id: z.string().optional().describe('ID du type de ticket (si TICKET)'),
           ticket_question_label: z.string().optional().describe('Label ou question du ticket (si TICKET)'),
+          ...autoResponseCooldownSchema,
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ auto_response_id, trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, enabled, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ auto_response_id, trigger, response, trigger_type, match_type, role_to_add, role_to_remove, delete_trigger, enabled, allowed_channels, banned_channels, allowed_roles, banned_roles, reactions, actions, close_ticket, reject_form, form_id, form_question_label, ticket_type_id, ticket_question_label, cooldown_seconds, cooldown_scope, key_name }) => {
         try {
           const existing = await prisma.autoResponse.findFirst({ where: { id: auto_response_id, guildId } });
           if (!existing) return err('Réponse automatique introuvable');
@@ -956,6 +984,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           if (form_question_label !== undefined) updateData.formQuestionLabel = form_question_label || null;
           if (ticket_type_id !== undefined) updateData.ticketTypeId = ticket_type_id || null;
           if (ticket_question_label !== undefined) updateData.ticketQuestionLabel = ticket_question_label || null;
+          if (cooldown_seconds !== undefined) updateData.cooldownSeconds = cooldown_seconds;
+          if (cooldown_scope !== undefined) updateData.cooldownScope = cooldown_scope;
           if (actions !== undefined) {
             if (actions === '') {
               updateData.actions = Prisma.DbNull;

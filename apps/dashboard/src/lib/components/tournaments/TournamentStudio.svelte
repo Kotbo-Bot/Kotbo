@@ -13,7 +13,12 @@
     TOURNAMENT_MAX_PHASES,
     TOURNAMENT_PHASE_NAME_MAX,
     TOURNAMENT_PREVIEW_MAX,
+    TOURNAMENT_TEAM_SIZE_MAX,
     TOURNAMENT_TITLE_MAX,
+    TOURNAMENT_VOTES_AT_ONCE_DEFAULT,
+    TOURNAMENT_VOTES_AT_ONCE_MAX,
+    TOURNAMENT_VOTE_CHOICES_MAX,
+    TOURNAMENT_VOTE_MINUTES,
     buildTournament,
     readTournamentPhases,
     sampleTournamentEntrants,
@@ -22,6 +27,7 @@
     tournamentPresetOf,
     tournamentSuggestions,
     tournamentSummary,
+    tournamentVoteLobbyTooBig,
     tunedTournamentPreset,
     validateTournamentDetails,
     type TournamentSuggestion,
@@ -42,7 +48,7 @@
   import TournamentPhaseBoard from './TournamentPhaseBoard.svelte';
   import TournamentPresetPicker from './TournamentPresetPicker.svelte';
   import TournamentSentences from './TournamentSentences.svelte';
-  import { PHASE_KINDS, PRESETS, kindLabel, phaseName } from './tournamentLabels';
+  import { PHASE_KINDS, PRESETS, kindLabel, phaseName, voteDuration } from './tournamentLabels';
 
   let {
     tournament = null,
@@ -70,7 +76,13 @@
   let maxEntrants = $state(initial?.maxEntrants ?? 0);
   /** Début prévu, en heure locale pour le champ ; vide = aucun. */
   let scheduledLocal = $state(initial?.scheduledAt ? toLocalInputValue(new Date(initial.scheduledAt)) : '');
+  /** Joueurs par équipe ; 1 = tournoi individuel. */
+  let teamSize = $state(initial?.teamSize ?? 1);
   let requiredRoleIds = $state<string[]>([...(initial?.requiredRoleIds ?? [])]);
+  let resultRoleIds = $state<string[]>([...(initial?.resultRoleIds ?? [])]);
+  /** 0 : le staff saisit les résultats. */
+  let voteMinutes = $state(initial?.voteMinutes ?? 0);
+  let votesAtOnce = $state(initial?.votesAtOnce ?? TOURNAMENT_VOTES_AT_ONCE_DEFAULT);
   let phases = $state<PhaseRow[]>(toRows(readTournamentPhases(initial?.phases ?? [])));
   /** Phase ouverte dans les réglages ; la première à l'ouverture. */
   let selectedKey = $state(untrack(() => phases[0].key));
@@ -78,6 +90,17 @@
   let saving = $state(false);
   /** Mode simple (formats et phrases) par défaut ; le schéma en briques à la demande, ou d'emblée pour un format sur mesure. */
   let mode = $state<'simple' | 'advanced'>(untrack(() => tournamentPresetOf(readTournamentPhases(fromRows(phases)))) || !initial ? 'simple' : 'advanced');
+
+  /** Durée proposée en passant aux votes : une journée, pour que chacun ait le temps de passer. */
+  const DEFAULT_VOTE_MINUTES = 1440;
+  /** Taille proposée en passant aux équipes. */
+  const DEFAULT_TEAM_SIZE = 2;
+
+  const ERRORS = {
+    TITLE_REQUIRED: () => m.trn_error_title_required(),
+    TITLE_TOO_LONG: () => m.trn_error_title_too_long({ max: TOURNAMENT_TITLE_MAX }),
+    DESCRIPTION_TOO_LONG: () => m.trn_error_description_too_long({ max: TOURNAMENT_DESCRIPTION_MAX }),
+  };
 
   const started = initial?.status === 'RUNNING' || initial?.status === 'FINISHED';
   const published = !!initial?.messageId;
@@ -89,6 +112,8 @@
 
   /** Les phases telles que le moteur les lira, bornes appliquées. */
   const parsed = $derived(readTournamentPhases(fromRows(phases)));
+  const votesTooBig = $derived(voteMinutes > 0 && tournamentVoteLobbyTooBig(parsed));
+  const submitError = $derived(detailsError ? ERRORS[detailsError]() : votesTooBig ? m.trn_votes_lobby_too_big({ max: TOURNAMENT_VOTE_CHOICES_MAX }) : undefined);
   const activePreset = $derived(tournamentPresetOf(parsed));
   const selectedIndex = $derived(Math.max(phases.findIndex((row) => row.key === selectedKey), 0));
   const selected = $derived(phases[selectedIndex]);
@@ -178,7 +203,7 @@
   }
 
   async function submit() {
-    if (detailsError) return;
+    if (submitError) return;
     saving = true;
     try {
       const payload = {
@@ -187,7 +212,11 @@
         channelId,
         maxEntrants,
         requiredRoleIds,
+        resultRoleIds,
         scheduledAt: scheduledLocal ? new Date(scheduledLocal).toISOString() : null,
+        voteMinutes,
+        votesAtOnce,
+        teamSize,
         phases: parsed,
       };
       const ok = initial ? await updateTournament(initial.id, payload) : await createTournament(payload);
@@ -196,12 +225,6 @@
       saving = false;
     }
   }
-
-  const ERRORS = {
-    TITLE_REQUIRED: () => m.trn_error_title_required(),
-    TITLE_TOO_LONG: () => m.trn_error_title_too_long({ max: TOURNAMENT_TITLE_MAX }),
-    DESCRIPTION_TOO_LONG: () => m.trn_error_description_too_long({ max: TOURNAMENT_DESCRIPTION_MAX }),
-  };
 </script>
 
 {#snippet bestOfSelect(id: string, value: number | null, onChange: (value: number | null) => void, allowSame = false)}
@@ -215,6 +238,13 @@
   <label class="flex cursor-pointer items-center gap-2 text-sm">
     <input type="checkbox" class="h-4 w-4 accent-primary" {checked} disabled={started} onchange={(event) => onChange(event.currentTarget.checked)} />
     {label}
+  </label>
+{/snippet}
+
+{#snippet choice(name: string, checked: boolean, label: string, hint: string, onPick: () => void)}
+  <label class="flex cursor-pointer items-start gap-3">
+    <input type="radio" {name} class="mt-1 accent-primary" {checked} onchange={onPick} />
+    <span><span class="block text-sm font-medium">{label}</span><span class="block text-xs text-on-surface-variant">{hint}</span></span>
   </label>
 {/snippet}
 
@@ -235,7 +265,7 @@
         {#if initial}<p class="truncate text-xs text-on-surface-variant">{initial.title}</p>{/if}
       </div>
     </div>
-    <Button variant="primary" icon="Check" loading={saving} disabled={!!detailsError} disabledReason={detailsError ? ERRORS[detailsError]() : undefined} onclick={submit}>
+    <Button variant="primary" icon="Check" loading={saving} disabled={!!submitError} disabledReason={submitError} onclick={submit}>
       {initial ? m.trn_btn_save() : m.trn_btn_create()}
     </Button>
   </div>
@@ -272,6 +302,15 @@
         {/snippet}
       </Field>
 
+      <fieldset class="space-y-3 rounded-xl border border-outline-variant p-3" disabled={started}>
+        <legend class="px-1 text-xs font-semibold">{m.trn_field_team()}</legend>
+        {@render choice('trn-team', teamSize === 1, m.trn_team_solo(), m.trn_team_solo_hint(), () => teamSize = 1)}
+        {@render choice('trn-team', teamSize > 1, m.trn_team_teams(), m.trn_team_teams_hint(), () => teamSize = DEFAULT_TEAM_SIZE)}
+        {#if teamSize > 1}
+          {@render numberField('trn-team-size', m.trn_field_team_size(), '', teamSize, 2, TOURNAMENT_TEAM_SIZE_MAX, (value) => { if (value >= 2) teamSize = value; })}
+        {/if}
+      </fieldset>
+
       <Field id="trn-scheduled" label={m.trn_field_scheduled_at()} hint={m.trn_scheduled_at_hint()}>
         {#snippet children(id, describedBy)}
           <input {id} type="datetime-local" class="input" bind:value={scheduledLocal} disabled={started} aria-describedby={describedBy} />
@@ -283,6 +322,34 @@
           <MultiSelect {id} {describedBy} bind:values={requiredRoleIds} options={roleOptions} placeholder={m.trn_roles_ph()} disabled={started} />
         {/snippet}
       </Field>
+
+      <Field id="trn-result-roles" label={m.trn_field_result_roles()} hint={m.trn_result_roles_hint()}>
+        {#snippet children(id, describedBy)}
+          <MultiSelect {id} {describedBy} bind:values={resultRoleIds} options={roleOptions} placeholder={m.trn_result_roles_ph()} />
+        {/snippet}
+      </Field>
+
+      <fieldset class="space-y-3 rounded-xl border border-outline-variant p-3" disabled={started}>
+        <legend class="px-1 text-xs font-semibold">{m.trn_field_winner()}</legend>
+        {@render choice('trn-winner', voteMinutes === 0, m.trn_winner_staff(), m.trn_winner_staff_hint(), () => voteMinutes = 0)}
+        {@render choice('trn-winner', voteMinutes > 0, m.trn_winner_votes(), m.trn_winner_votes_hint(), () => voteMinutes = DEFAULT_VOTE_MINUTES)}
+        {#if voteMinutes > 0}
+          <div class="grid grid-cols-2 gap-3">
+            <Field id="trn-vote-duration" label={m.trn_field_vote_duration()}>
+              {#snippet children(id)}
+                <select {id} class="input" bind:value={voteMinutes}>
+                  {#each TOURNAMENT_VOTE_MINUTES as minutes (minutes)}<option value={minutes}>{voteDuration(minutes)}</option>{/each}
+                </select>
+              {/snippet}
+            </Field>
+            {@render numberField('trn-votes-at-once', m.trn_field_votes_at_once(), '', votesAtOnce, 1, TOURNAMENT_VOTES_AT_ONCE_MAX, (value) => votesAtOnce = value)}
+          </div>
+          <p class="text-xs text-on-surface-variant">{m.trn_votes_at_once_hint()} {m.trn_votes_tip()}</p>
+          {#if votesTooBig}
+            <Callout variant="warning"><p>{m.trn_votes_lobby_too_big({ max: TOURNAMENT_VOTE_CHOICES_MAX })}</p></Callout>
+          {/if}
+        {/if}
+      </fieldset>
     </section>
 
     <section class="min-w-0 space-y-5" aria-labelledby="trn-studio-format">

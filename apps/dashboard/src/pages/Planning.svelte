@@ -1551,14 +1551,14 @@
         "kotbo_absences_notes_staff",
         combined,
         [
-          { label: "Catégorie", value: (r) => r.kind },
-          { label: "Date", value: (r) => r.date },
-          { label: "Fin", value: (r) => r.endDate },
-          { label: "Membre staff", value: (r) => r.staff },
-          { label: "Auteur", value: (r) => r.author },
-          { label: "Type / Statut", value: (r) => r.typeOrStatus },
-          { label: "Motif / Contenu", value: (r) => r.content },
-          { label: "Note décision", value: (r) => r.note },
+          { label: m.lg_col_category(), value: (r) => r.kind },
+          { label: m.sc_col_date(), value: (r) => r.date },
+          { label: m.e5_absence_label_end(), value: (r) => r.endDate },
+          { label: m.sp_col_staff_member(), value: (r) => r.staff },
+          { label: m.da_col_author(), value: (r) => r.author },
+          { label: m.export_col_type_status(), value: (r) => r.typeOrStatus },
+          { label: m.export_col_reason_content(), value: (r) => r.content },
+          { label: m.export_col_decision_note(), value: (r) => r.note },
         ],
         { absences, notes },
       );
@@ -1589,12 +1589,12 @@
         ]
       : []),
     {
-      label: "Exporter absences & notes (CSV)",
+      label: m.planning_export_csv(),
       icon: "download",
       onselect: () => void exportAbsencesAndNotes("csv"),
     },
     {
-      label: "Exporter absences & notes (JSON)",
+      label: m.planning_export_json(),
       icon: "code",
       onselect: () => void exportAbsencesAndNotes("json"),
     },

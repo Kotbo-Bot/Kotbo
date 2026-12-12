@@ -160,14 +160,14 @@
   function exportCandidatures(format: 'csv' | 'json') {
     exportRows(format, 'kotbo_candidatures', visible, [
       { label: 'ID', value: (c) => c.id },
-      { label: 'Date', value: (c) => c.createdAt },
-      { label: 'Candidat', value: (c) => nameOf(c) },
-      { label: 'ID Discord', value: (c) => c.discordId ?? '' },
-      { label: 'E-mail', value: (c) => c.email ?? '' },
-      { label: 'Poste / Formulaire', value: (c) => formNames[formOf(c)] ?? formOf(c) },
-      { label: 'Statut', value: (c) => statusLabel(c.status) },
-      { label: 'Notes', value: (c) => c.notes ?? '' },
-      { label: 'Réponses', value: (c) => answersOf(c).map(([k, v]) => `${fieldLabels[k] ?? k}: ${formatValue(v)}`).join(' | ') },
+      { label: m.sc_col_date(), value: (c) => c.createdAt },
+      { label: m.export_col_candidate(), value: (c) => nameOf(c) },
+      { label: m.mcm_discord_id(), value: (c) => c.discordId ?? '' },
+      { label: m.export_col_email(), value: (c) => c.email ?? '' },
+      { label: m.export_col_position_form(), value: (c) => formNames[formOf(c)] ?? formOf(c) },
+      { label: m.sc_col_status(), value: (c) => statusLabel(c.status) },
+      { label: m.recruit_interview_notes_label(), value: (c) => c.notes ?? '' },
+      { label: m.recruit_answers_title(), value: (c) => answersOf(c).map(([k, v]) => `${fieldLabels[k] ?? k}: ${formatValue(v)}`).join(' | ') },
     ]);
   }
 

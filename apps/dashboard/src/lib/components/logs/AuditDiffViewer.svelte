@@ -181,7 +181,7 @@
 
   function displayValue(value: unknown): string {
     if (value === null || value === undefined || value === '') return m.audit_empty_value();
-    if (typeof value === 'boolean') return value ? 'Oui / Yes' : 'Non / No';
+    if (typeof value === 'boolean') return value ? m.common_yes() : m.common_no();
     return String(value);
   }
 

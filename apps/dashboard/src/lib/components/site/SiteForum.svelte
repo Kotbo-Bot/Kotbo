@@ -8,7 +8,7 @@
   import { Button, EmptyState, Field, Modal, SectionCard } from '../ui';
   import { toast } from '../../stores/toast.svelte';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import {
     createForumCategory,
     deleteForumCategory,
@@ -153,7 +153,7 @@
   }
 
   const channelName = (id: string | null) => forum?.forumChannels.find((c) => c.id === id)?.name ?? id ?? '';
-  const dateOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const dateOf = (iso: string) => new Date(iso).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 </script>
 
 <div class="space-y-4">

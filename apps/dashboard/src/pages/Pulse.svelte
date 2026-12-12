@@ -559,7 +559,7 @@
   {:else if activeTab === 'predictions' && onFreePlan}
     <Callout variant="info" icon="Lock" title={m.anx_tab_locked({ tab: m.pulse_tab_predictions() })}>
       {#snippet actions()}
-        <Button href="https://kotbo.fr/demo/pulse/predictions" target="_blank" variant="secondary" size="sm" icon="Eye">Voir un exemple rempli</Button>
+        <Button href="https://kotbo.fr/demo/pulse/predictions" target="_blank" variant="secondary" size="sm" icon="Eye">{m.mpx_demo()}</Button>
         <Button href="/billing" variant="primary" size="sm" iconRight="ArrowRight">{m.anx_unlock_plus()}</Button>
       {/snippet}
     </Callout>

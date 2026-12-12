@@ -561,13 +561,13 @@
   </SectionCard>
 
   {#if widgetEmbedUrl}
-    <SectionCard title="Widgets web intégrables" description="HTML / iframe prêt à intégrer sur un site externe" icon="code">
+    <SectionCard title={m.mcp_widget_title()} description={m.mcp_widget_desc()} icon="code">
       <div class="space-y-3 px-4 pb-4 pt-2">
         <div class="flex flex-wrap items-center gap-1.5">
           {#each [
-            { id: 'stats', label: 'Stats live' },
-            { id: 'messages', label: 'Messages / jour' },
-            { id: 'leaderboard', label: 'Classement' },
+            { id: 'stats', label: m.mcp_widget_stats() },
+            { id: 'messages', label: m.mcp_widget_messages() },
+            { id: 'leaderboard', label: m.home_leaderboard() },
           ] as opt (opt.id)}
             <button
               type="button"
@@ -582,16 +582,16 @@
             onclick={() => (widgetTheme = widgetTheme === 'dark' ? 'light' : 'dark')}
             class="ml-auto px-2.5 py-1 rounded-md text-xs font-medium border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface transition-colors"
           >
-            Thème : {widgetTheme === 'dark' ? 'Sombre' : 'Clair'}
+            {widgetTheme === 'dark' ? m.mcp_widget_theme_dark() : m.mcp_widget_theme_light()}
           </button>
         </div>
         <iframe
           src={widgetEmbedUrl}
-          title="Aperçu widget Kotbo"
+          title={m.mcp_widget_preview()}
           class="w-full h-[210px] rounded-xl border border-outline-variant bg-surface-container-low"
         ></iframe>
         <div class="space-y-1">
-          <p class="text-2xs font-medium text-on-surface-variant">Code HTML à copier</p>
+          <p class="text-2xs font-medium text-on-surface-variant">{m.mcp_widget_code()}</p>
           {@render copyRow(widgetIframeCode, 'widget-iframe')}
         </div>
       </div>

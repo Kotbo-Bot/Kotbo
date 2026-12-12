@@ -728,6 +728,35 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     }),
   },
   {
+    // Réponse automatique : le délai évite qu'un mot courant inonde le salon.
+    id: 'keyword-reply',
+    icon: 'MessageSquare',
+    build: (): Recipe => ({
+      trigger: { type: 'OnMessageSend' },
+      steps: [
+        {
+          id: 'keyword-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [{ id: 'keyword-test', condition: 'message.contains', value: { from: 'text', template: 'comment rejoindre' } }],
+          then: [
+            { id: 'keyword-cooldown', kind: 'cooldown', seconds: 60, scope: 'channel' },
+            {
+              id: 'keyword-answer',
+              kind: 'action',
+              action: 'ReplyToMessage',
+              values: {
+                message: { from: 'context', path: 'message' },
+                text: { from: 'text', template: 'Bonjour {member.displayName}, tout est expliqué dans le salon des annonces.' },
+              },
+            },
+          ],
+          otherwise: [],
+        },
+      ],
+    }),
+  },
+  {
     // Le salon se choisit sur le déclencheur : laissé vide, la validation
     // prévient que tout le serveur serait concerné.
     id: 'ephemeral-messages',

@@ -927,7 +927,7 @@
   });
 
   function formatDateTime(value: string | null | undefined) {
-    if (!value) return 'Inconnu';
+    if (!value) return m.mcm_unknown();
     return new Date(value).toLocaleString(dateLocale());
   }
 

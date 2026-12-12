@@ -869,7 +869,7 @@ model Guild {
   pulseSnapshots PulseSnapshot[]
 
   // Rappel de bump - état auto-détecté (Disboard, Discadia, DS.me, Disforge...)
-  bumpState BumpState?
+  bumpStates BumpState[]
 
   // Reputation System
   reputationVotes  ReputationVote[]

@@ -85,7 +85,7 @@
           <button
             type="button"
             onclick={close}
-            class="w-8 h-8 flex items-center justify-center rounded-md bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors cursor-pointer"
+            class="w-8 h-8 flex items-center justify-center rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors cursor-pointer"
             aria-label={m.common_close()}
           >
             <Papicon icon="Cross" size={14} />

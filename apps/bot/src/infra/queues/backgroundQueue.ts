@@ -27,7 +27,6 @@ export type BackgroundJobName =
   | 'dc-scan'
   | 'ticket-inactivity'
   | 'satisfaction-prompt-expiry'
-  | 'scheduled-events'
   | 'leaderboard-refresh'
   | 'history-scrape'
   | 'data-retention'
@@ -77,8 +76,6 @@ export type BackgroundJobName =
   | 'ban-hygiene-scan'
   | 'boost-snapshots'
   | 'warn-auto-archive'
-  | 'staff-reminders'
-  | 'bump-reminder-tick'
   | 'raid-protection-tick'
   | 'raid-protection-locks-renew'
   | 'welcome-thread-cleanup'
@@ -90,6 +87,9 @@ export type BackgroundJobName =
   | 'black-market-cycle'
   | 'drop-cycle'
   | 'lottery-cycle'
+  | 'form-closure-cycle'
+  | 'tournament-events-extend'
+  | 'tournament-votes-cycle'
   | 'seasonal-events-cycle'
   // Ces trois-la etaient enregistres par `crons.ts` sans figurer ici :
   // le typecheck echouait sur leur handler.

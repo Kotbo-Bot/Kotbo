@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { MediaQuery, SvelteSet } from 'svelte/reactivity';
-  import { lotteryPublishBlocker } from '@kotbo/shared';
+  import { lotteryCopy, lotteryPublishBlocker, type LotterySettings } from '@kotbo/shared';
   import {
     cancelLottery,
     decideLotteryRequest,
@@ -31,6 +31,7 @@
   import Modal from '../lib/components/Modal.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
+  import DiscordEventsCallout from '../lib/components/DiscordEventsCallout.svelte';
   import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import LotteryEditorModal from '../lib/components/lottery/LotteryEditorModal.svelte';
   import LotteryStatsModal from '../lib/components/lottery/LotteryStatsModal.svelte';
@@ -49,6 +50,8 @@
   let textChannels = $state<Array<{ id: string; name: string }>>([]);
   let editorOpen = $state(false);
   let editing = $state<Lottery | null>(null);
+  /** Réglages de la loterie dupliquée, qui préremplissent une nouvelle loterie. */
+  let template = $state<LotterySettings | null>(null);
   let statusOpen = $state(false);
   let statsOpen = $state(false);
   let statsLottery = $state<Lottery | null>(null);
@@ -221,9 +224,15 @@
     statsOpen = true;
   }
 
-  function openEditor(lottery: Lottery | null) {
+  function openEditor(lottery: Lottery | null, copied: LotterySettings | null = null) {
     editing = lottery;
+    template = copied;
     editorOpen = true;
+  }
+
+  /** Rien n'est enregistré avant « Créer le brouillon » : la date et les lots se revoient d'abord. */
+  function handleDuplicate(lottery: Lottery) {
+    openEditor(null, lotteryCopy(lottery, m.lot_copy_title({ title: lottery.title }), new Date()));
   }
 
   async function handlePublish(lottery: Lottery) {
@@ -482,6 +491,9 @@
           {#if maxTotal(lottery) !== null}
             <span class="flex items-center gap-1"><Papicon icon="Ticket" size={13} /> {m.lot_max_total_value({ count: formatNumber(lottery.maxTickets ?? 0) })}</span>
           {/if}
+          {#if typeof lottery.interested === 'number'}
+            <span class="flex items-center gap-1"><Papicon icon="Bell" size={13} /> {m.discord_events_interested({ count: formatNumber(lottery.interested) })}</span>
+          {/if}
           {#if lottery.requestChannelId}
             <span class="flex items-center gap-1"><Papicon icon="Send" size={13} /> {m.lot_requests_in({ channel: channelName(lottery.requestChannelId) })}</span>
           {/if}
@@ -499,6 +511,7 @@
           <Button size="sm" variant="ghost" icon="BarChart3" onclick={() => openStats(lottery)}>{m.lot_btn_stats()}</Button>
         {/if}
         {#if canManage}
+          <Button size="sm" variant="ghost" icon="Copy" onclick={() => handleDuplicate(lottery)}>{m.lot_btn_duplicate()}</Button>
           {#if lottery.status === 'DRAFT'}
             <Button size="sm" variant="primary" icon="Send" disabled={!!problem} disabledReason={problem ?? undefined} loading={busy === `${lottery.id}:publish`} onclick={() => handlePublish(lottery)}>{m.lot_btn_publish()}</Button>
             <Button size="sm" variant="ghost" icon="Pencil" aria-label={m.lot_btn_edit()} onclick={() => openEditor(lottery)} />
@@ -601,6 +614,7 @@
       {:else if !data}
         <EmptyState icon="ticket" title={m.lot_load_error()} actionLabel={m.lot_retry()} onAction={() => load()} />
       {:else if activeTab === 'current'}
+        {#if canManage}<DiscordEventsCallout canCreateEvents={data.canCreateEvents} class="mb-6" />{/if}
         {#if current.length === 0}
           <EmptyState
             icon="ticket"
@@ -665,6 +679,7 @@
 <LotteryEditorModal
   bind:open={editorOpen}
   lottery={editing}
+  {template}
   {roles}
   channels={textChannels}
   items={data?.items ?? []}

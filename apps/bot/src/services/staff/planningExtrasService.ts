@@ -7,8 +7,7 @@
 import { GuildScheduledEventStatus } from 'discord.js';
 import { cronOccurrences } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
-import { cache } from '../../utils/cache.js';
-import { getClient } from '../../utils/client.js';
+import { fetchDiscordEvents } from '../features/discordEvents.js';
 import { lotteryPlanningItem, tournamentPlanningItem } from './planningServerItems.js';
 
 export type PlanningExtraKind = 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
@@ -34,46 +33,11 @@ export interface PlanningExtra {
   meta: Record<string, string | number | boolean | null>;
 }
 
-interface DiscordEventRow {
-  id: string;
-  name: string;
-  description: string | null;
-  start: string | null;
-  end: string | null;
-  status: number;
-  location: string | null;
-  channelId: string | null;
-  userCount: number | null;
-  url: string;
-}
-
 /** Une tache qui tombe plus de deux fois par jour encombre le calendrier sans rien apprendre. */
 const MAX_SCHEDULE_RUNS_PER_DAY = 2;
 
 // Les taches tournent avec node-cron, donc dans le fuseau du process.
 const PROCESS_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-
-/** Evenements Discord du serveur, gardes une minute : la page relit a chaque changement de periode. */
-async function fetchDiscordEvents(guildId: string): Promise<DiscordEventRow[]> {
-  return cache.wrap(`guild:${guildId}:planning-discord-events`, 60, async () => {
-    const guild = getClient()?.guilds.cache.get(guildId);
-    if (!guild) return [];
-    const events = await guild.scheduledEvents.fetch({ withUserCount: true }).catch(() => null);
-    if (!events) return [];
-    return [...events.values()].map((e) => ({
-      id: e.id,
-      name: e.name,
-      description: e.description,
-      start: e.scheduledStartAt?.toISOString() ?? null,
-      end: e.scheduledEndAt?.toISOString() ?? null,
-      status: e.status,
-      location: e.entityMetadata?.location ?? null,
-      channelId: e.channelId,
-      userCount: e.userCount ?? null,
-      url: e.url,
-    }));
-  });
-}
 
 export async function getPlanningExtras(
   guildId: string,
@@ -108,21 +72,23 @@ export async function getPlanningExtras(
   }
 
   if (scope.events) {
-    const [discordEvents, kotboEvents, meetings] = await Promise.all([
+    const [discordEvents, kotboEvents, ...ownLayers] = await Promise.all([
       fetchDiscordEvents(guildId),
       prisma.event.findMany({
         where: { guildId, type: { in: ['CUSTOM', 'TOURNAMENT'] }, status: { not: 'CANCELLED' } },
         select: { id: true, title: true, description: true, discordEventId: true, triggerType: true, triggerValue: true, status: true },
       }),
       prisma.staffMeeting.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }),
+      scope.tournaments ? prisma.tournament.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }) : [],
+      scope.lotteries ? prisma.lottery.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }) : [],
     ]);
-    // Les reunions du staff ont deja leur calque : leur evenement Discord n'est pas repete.
-    const meetingEventIds = new Set(meetings.map((mtg) => mtg.discordEventId));
+    // Reunions, tournois et loteries ont deja leur calque : leur evenement Discord n'est pas repete.
+    const ownLayerEventIds = new Set(ownLayers.flat().map((row) => row.discordEventId));
     const kotboByDiscordId = new Map(kotboEvents.filter((e) => e.discordEventId).map((e) => [e.discordEventId!, e]));
     const seenDiscordIds = new Set<string>();
 
     for (const e of discordEvents) {
-      if (!e.start || meetingEventIds.has(e.id) || e.status === GuildScheduledEventStatus.Canceled) continue;
+      if (!e.start || ownLayerEventIds.has(e.id) || e.status === GuildScheduledEventStatus.Canceled) continue;
       seenDiscordIds.add(e.id);
       const from = new Date(e.start);
       const to = e.end ? new Date(e.end) : null;

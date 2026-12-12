@@ -7,6 +7,8 @@
   import { authStore } from '../lib/stores/auth.svelte';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';
   import { dashboardFetch } from '../lib/api';
+  import { exportRows } from '../lib/exportData';
+  import { answerColumns, loadAllSubmissions, SUBMISSIONS_PAGE, type FormSubmission } from '../lib/formResponses';
   import Papicon from '../lib/components/Papicon.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
@@ -14,16 +16,6 @@
   import Chart from '../lib/components/charts/Chart.svelte';
 
   const { formId }: { formId: string } = $props();
-
-  interface Submission {
-    id: string;
-    userId: string | null;
-    username: string | null;
-    userTag: string | null;
-    avatarUrl: string | null;
-    data: Record<string, unknown>;
-    createdAt: string;
-  }
 
   interface FormField { id: string; label: string; type: string; options?: string[] }
   interface FormInfo { id: string; name: string; structure?: { fields?: FormField[] }; _count?: { submissions?: number } }
@@ -39,13 +31,16 @@
     recentResponses?: string[];
   }
 
+  /** Réponses en texte listées par question : au-delà, la page deviendrait lourde. L'export a tout. */
+  const RECENT_ANSWERS = 100;
+
   let form = $state<FormInfo | null>(null);
-  let responses = $state<Submission[]>([]);
+  let responses = $state<FormSubmission[]>([]);
   let responseTotal = $state(0);
   let loadingMore = $state(false);
   let loading = $state(true);
   let error = $state('');
-  let selectedResponse = $state<Submission | null>(null);
+  let selectedResponse = $state<FormSubmission | null>(null);
   let searchQuery = $state('');
   let activeTab = $state<'list' | 'analytics'>('list');
 
@@ -112,7 +107,7 @@
           label,
           type,
           totalResponses,
-          recentResponses: textResponses
+          recentResponses: textResponses.slice(0, RECENT_ANSWERS)
         };
       }
     });
@@ -188,44 +183,55 @@
     }
   });
 
-  async function loadMore() {
-    if (!authStore.selectedGuildId || loadingMore || responses.length >= responseTotal) return;
+  async function loadPage(offset: number, limit: number) {
+    const res = await dashboardFetch(`/custom-forms/${formId}/submissions?limit=${limit}&offset=${offset}`);
+    if (!res.ok) throw new Error(m.cfr_load_more_failed());
+    const data = await res.json();
+    const submissions: FormSubmission[] = data.submissions || [];
+    return { submissions, total: Number(data.total ?? offset + submissions.length) };
+  }
+
+  /** Charge la suite ; `false` si elle n'a pas pu l'être. */
+  async function load(next: () => Promise<{ submissions: FormSubmission[]; total: number }>): Promise<boolean> {
+    if (responses.length >= responseTotal) return true;
+    if (!authStore.selectedGuildId || loadingMore) return false;
     loadingMore = true;
     try {
-      const res = await dashboardFetch(`/custom-forms/${formId}/submissions?limit=100&offset=${responses.length}`);
-      if (!res.ok) throw new Error(m.cfr_load_more_failed());
-      const data = await res.json();
-      responses = [...responses, ...(data.submissions || [])];
-      responseTotal = data.total ?? responseTotal;
+      const result = await next();
+      responses = result.submissions;
+      responseTotal = result.total;
+      return true;
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : m.d7_loading_error());
+      return false;
     } finally {
       loadingMore = false;
     }
   }
 
-  function exportCsv() {
-    if (!responses.length) return;
-    // Collect all field keys
-    const allKeys = new Set<string>();
-    responses.forEach(r => Object.keys(r.data || {}).forEach(k => allKeys.add(k)));
-    const keys = ['id', 'userId', 'username', 'userTag', 'createdAt', ...allKeys];
+  const loadMore = () => load(async () => {
+    const page = await loadPage(responses.length, 100);
+    return { ...page, submissions: [...responses, ...page.submissions] };
+  });
 
-    const header = keys.join(',');
-    const rows = filtered.map(r =>
-      keys.map(k => {
-        const val = k in r ? r[k as keyof Submission] : (r.data || {})[k];
-        const str = Array.isArray(val) ? val.join('; ') : (val ?? '');
-        return `"${String(str).replace(/"/g, '""')}"`;
-      }).join(',')
-    );
+  // L'export et les statistiques portent sur toutes les réponses, pas sur celles déjà affichées.
+  const loadAll = () => load(() => loadAllSubmissions(responses, (offset) => loadPage(offset, SUBMISSIONS_PAGE)));
 
-    const csv = [header, ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `responses-${formId}.csv`; a.click();
-    URL.revokeObjectURL(url);
+  function openTab(id: string) {
+    activeTab = id as typeof activeTab;
+    if (activeTab === 'analytics') void loadAll();
+  }
+
+  async function exportCsv() {
+    if (!responses.length || !(await loadAll())) return;
+    exportRows('csv', `responses-${formId}`, filtered, [
+      { label: 'ID', value: (r) => r.id },
+      { label: m.cfr_discord_id(), value: (r) => r.userId },
+      { label: m.cfr_col_user(), value: (r) => r.username },
+      { label: m.cfr_tag(), value: (r) => r.userTag },
+      { label: m.cfr_col_date(), value: (r) => r.createdAt },
+      ...answerColumns(form?.structure?.fields ?? [], filtered),
+    ]);
     toast.success(m.cfr_csv_exported());
   }
 
@@ -252,7 +258,7 @@
       <div class="flex-1"></div>
       {#if form}
         <span class="text-xs font-semibold text-on-surface-variant bg-surface-container px-3 py-1.5 rounded-full">
-          {responseTotal} soumission{responseTotal !== 1 ? 's' : ''}
+          {responseTotal > 1 ? m.cfr_total_other({ count: responseTotal }) : m.cfr_total_one({ count: responseTotal })}
         </span>
       {/if}
       {#if responses.length < responseTotal}
@@ -261,8 +267,8 @@
           {loadingMore ? m.cfr_loading() : m.cfr_load_more({ count: responses.length, total: responseTotal })}
         </button>
       {/if}
-      <button onclick={exportCsv}
-        class="flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-sm font-bold transition-colors">
+      <button onclick={exportCsv} disabled={loadingMore}
+        class="disabled:opacity-50 flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-sm font-bold transition-colors">
         <Papicon icon="download" size={16} />
         {m.cfr_export()}
       </button>
@@ -278,7 +284,7 @@
           { id: 'analytics', label: m.cfr_tab_stats(), icon: 'pie_chart' },
         ]}
         active={activeTab}
-        onchange={(id) => (activeTab = id as typeof activeTab)}
+        onchange={openTab}
       />
     {/if}
 
@@ -350,7 +356,14 @@
 
           <p class="text-xs text-on-surface-variant/40 text-right font-sans">{m.cfr_results({ count: filtered.length })}</p>
         {/if}
+      {:else if activeTab === 'analytics' && loadingMore}
+        <div class="flex items-center justify-center py-20" role="status" aria-label={m.cfr_loading()}>
+          <div class="w-10 h-10 border-3 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+        </div>
       {:else if activeTab === 'analytics'}
+        {#if responses.length < responseTotal}
+          <p class="text-sm text-warning mb-4">{m.cfr_stats_partial({ count: responses.length, total: responseTotal })}</p>
+        {/if}
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {#each analytics() as item}
             <div class="bg-surface-container-low/40 border border-outline-variant/10 rounded-xl p-6 space-y-4 flex flex-col justify-between">

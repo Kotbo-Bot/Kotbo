@@ -52,7 +52,7 @@
     try {
       const permissions = MCP_SCOPES.find((entry) => entry.key === scope)?.permissions ?? [];
       const key = await createMcpKey({
-        name: `Kotbo · ${selectedGuild?.name ?? 'serveur'}`,
+        name: `Kotbo · ${selectedGuild?.name ?? m.obx_mcp_default_server()}`,
         permissions,
       });
       if (!key?.id) throw new Error(m.obx_mcp_failed());

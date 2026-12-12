@@ -36,6 +36,8 @@ const PUBLIC_LOTTERIES_DRAWN_LIMIT = 20;
 
 /** Tableau du module Tournois : la page se relit toutes les 30 s, un résultat y paraît vite. */
 const PUBLIC_BRACKET_CACHE_TTL_S = 10;
+/** Pendant un tirage en direct, un nom sort toutes les quelques secondes. */
+const PUBLIC_DRAW_CACHE_TTL_S = 1;
 
 const SLUG = /^[a-zA-Z0-9_-]{1,64}$/;
 const TOO_MANY = { error: 'Trop de requêtes. Veuillez réessayer plus tard.' };
@@ -288,7 +290,8 @@ export function createPublicCommunityRouter(client: Client): Hono {
     return send(c, payload);
   };
   const cachedGiveawayReply = (c: Context, payload: unknown) => cachedReply(c, payload, PUBLIC_GIVEAWAYS_CACHE_TTL_S);
-  const bracketReply = (c: Context, payload: unknown) => cachedReply(c, payload, PUBLIC_BRACKET_CACHE_TTL_S);
+  const bracketTtl = (payload: { draw?: unknown }) => (payload.draw ? PUBLIC_DRAW_CACHE_TTL_S : PUBLIC_BRACKET_CACHE_TTL_S);
+  const bracketReply = (c: Context, payload: { draw?: unknown }) => cachedReply(c, payload, bracketTtl(payload));
 
   router.get('/api/public/guilds/:guildId/giveaways', async (c) => {
     const guildId = c.req.param('guildId');
@@ -531,7 +534,7 @@ export function createPublicCommunityRouter(client: Client): Hono {
     if (!underLimit(c, publicTournamentsRateLimiter, 60, 60_000)) return send(c, TOO_MANY, 429);
 
     const cacheKey = `guild:${guildId}:public-bracket:${tournamentId}`;
-    const cachedPayload = await cache.get<unknown>(cacheKey);
+    const cachedPayload = await cache.get<{ draw?: unknown }>(cacheKey);
     if (cachedPayload) return bracketReply(c, cachedPayload);
 
     try {
@@ -544,12 +547,12 @@ export function createPublicCommunityRouter(client: Client): Hono {
 
       // Le filtre sur `guildId` empêche de lire, depuis l'adresse d'un serveur, le tournoi d'un autre.
       const loaded = await loadTournament(tournamentId, guildId);
-      const view = loaded && publicTournamentView(loaded.tournament, await withEntrantAvatars(client, guildId, loaded.entrants), loaded.board);
+      const view = loaded && publicTournamentView(loaded.tournament, await withEntrantAvatars(client, guildId, loaded.entrants), loaded.board, loaded.draw);
       // Brouillon : introuvable, comme un tournoi qui n'existe pas.
       if (!view) return send(c, { error: 'Tournoi introuvable sur ce serveur' }, 404);
 
       const payload = { enabled: true, ...guildIdentity, ...view };
-      await cache.set(cacheKey, payload, PUBLIC_BRACKET_CACHE_TTL_S);
+      await cache.set(cacheKey, payload, bracketTtl(payload));
       return bracketReply(c, payload);
     } catch (err: unknown) {
       logger.error('PublicAPI', `Error fetching public bracket ${tournamentId} for guild ${guildId}: ${err instanceof Error ? err.message : String(err)}`);

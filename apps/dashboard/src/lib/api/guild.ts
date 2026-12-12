@@ -406,7 +406,7 @@ export async function uploadGuildEmoji(
     throw new Error(m.apx_emoji_format({ type: file.type || m.apx_unknown() }));
   }
   if (file.size > GUILD_EMOJI_MAX_BYTES) {
-    throw new Error(`Image trop lourde : ${Math.round(GUILD_EMOJI_MAX_BYTES / 1024)} Ko maximum.`);
+    throw new Error(m.d1_emoji_upload_too_big({ max: Math.round(GUILD_EMOJI_MAX_BYTES / 1024) }));
   }
 
   const cleaned = sanitizeEmojiName(name);

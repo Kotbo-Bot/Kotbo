@@ -50,8 +50,10 @@ export type TournamentEntrant = {
   name: string;
   /** Tête de série dans la phase (1 = la meilleure). */
   seed: number;
-  /** Place réservée à un futur qualifié de la phase précédente. */
+  /** Place réservée à un futur qualifié de la phase précédente, ou nom pas encore tiré au sort. */
   placeholder?: boolean;
+  /** Forfait : ses matchs pas encore joués reviennent à ses adversaires. */
+  withdrawn?: boolean;
 };
 
 /**
@@ -68,6 +70,9 @@ export type StoredTournamentResult = {
   /** Duel : manches gagnées par chacun. Manche à points : place de chacun (1 = premier). */
   scores: number[];
 };
+
+/** Heure (ISO) et lieu choisis par le staff. */
+export type TournamentMatchSchedule = { startsAt: string | null; place: string };
 
 export type TournamentMatchStatus = 'waiting' | 'ready' | 'done' | 'bye';
 
@@ -86,6 +91,9 @@ export type TournamentMatch = {
   /** Index dans slots du vainqueur du duel ou du premier de la manche. */
   winner: number | null;
   status: TournamentMatchStatus;
+  /** Réglé par forfait, sans être joué : un duel n'a alors pas de score. */
+  forfeit?: boolean;
+  schedule?: TournamentMatchSchedule;
 };
 
 export type TournamentTableRow = {

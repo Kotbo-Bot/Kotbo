@@ -1,8 +1,10 @@
 <script lang="ts">
   import { errorMessage } from '@kotbo/shared';
   import { onMount, onDestroy } from 'svelte';
+  import { m, dateLocale, getLocale } from '../lib/i18n';
   import { router } from 'tinro';
   import { API_BASE_URL } from '../lib/api/client';
+  import { publicErrorText } from '../lib/api/errors';
   import { Callout, SectionCard } from '../lib/components/ui';
   import Papicon from '../lib/components/Papicon.svelte';
 
@@ -33,12 +35,12 @@
     }>;
   } | null>(null);
 
-  const KIND_LABEL: Record<string, string> = {
-    ROLE: 'Rôle',
-    ITEM: 'Objet',
-    XP: 'XP',
-    SUBSCRIPTION: 'Abonnement',
-    CUSTOM: 'Sur demande',
+  const KIND_LABEL: Record<string, () => string> = {
+    ROLE: m.lv_role,
+    ITEM: m.ste_shop_item,
+    XP: () => 'XP',
+    SUBSCRIPTION: m.ste_shop_kind_subscription,
+    CUSTOM: m.pshop_kind_custom,
   };
 
   // Le CSS du serveur est posé comme texte d'un <style> : aucun HTML n'est interprété,
@@ -61,17 +63,17 @@
 
   onMount(async () => {
     if (!guildId) {
-      error = 'Serveur introuvable';
+      error = m.pshop_server_not_found();
       loading = false;
       return;
     }
     try {
       const res = await fetch(`${API_BASE_URL}/api/public/shop/${encodeURIComponent(guildId)}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Boutique introuvable');
+      if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pshop_load_failed()));
       shop = data;
     } catch (err) {
-      error = errorMessage(err) || 'Impossible de charger la boutique.';
+      error = errorMessage(err) || m.pshop_load_failed();
     } finally {
       loading = false;
     }
@@ -79,7 +81,7 @@
 </script>
 
 <svelte:head>
-  <title>{shop?.branding.title || 'Boutique'}</title>
+  <title>{shop?.branding.title || m.eco_tab_shop()}</title>
 </svelte:head>
 
 <main class="min-h-screen bg-surface text-on-surface px-4 py-10" style:--shop-accent={shop?.branding.accentColor ?? '#818cf8'}>
@@ -87,12 +89,12 @@
     {#if loading}
       <div class="flex items-center justify-center py-20 text-on-surface-variant text-sm">
         <Papicon icon="loader-2" size={18} class="animate-spin mr-2" />
-        Chargement de la boutique…
+        {m.pshop_loading()}
       </div>
     {:else if error}
       <Callout variant="danger">{error}</Callout>
     {:else if shop && !shop.enabled}
-      <Callout variant="warning">La boutique web publique n'est pas activée sur ce serveur.</Callout>
+      <Callout variant="warning">{m.pshop_disabled()}</Callout>
     {:else if shop}
       {#if shop.branding.bannerUrl}
         <div class="h-44 rounded-2xl overflow-hidden border border-outline-variant">
@@ -113,8 +115,8 @@
       </header>
 
       {#if shop.offers.length === 0}
-        <SectionCard title="Catalogue" icon="shopping-bag">
-          <p class="p-6 text-sm text-on-surface-variant">Aucune offre disponible pour le moment.</p>
+        <SectionCard title={m.ms_breadcrumb_catalog()} icon="shopping-bag">
+          <p class="p-6 text-sm text-on-surface-variant">{m.pshop_empty()}</p>
         </SectionCard>
       {:else}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -123,12 +125,12 @@
               <div>
                 <div class="flex items-center justify-between gap-2 mb-2">
                   <span class="text-2xs font-semibold px-2 py-0.5 rounded-full" style="background: color-mix(in srgb, var(--shop-accent) 15%, transparent); color: var(--shop-accent);">
-                    {KIND_LABEL[offer.kind] ?? offer.kind}
+                    {KIND_LABEL[offer.kind]?.() ?? offer.kind}
                   </span>
                   {#if offer.stock === 0}
-                    <span class="text-2xs font-semibold text-error">Épuisé</span>
+                    <span class="text-2xs font-semibold text-error">{m.pshop_sold_out()}</span>
                   {:else if offer.stock !== null}
-                    <span class="text-2xs text-on-surface-variant">Stock : {offer.stock}</span>
+                    <span class="text-2xs text-on-surface-variant">{m.pshop_stock({ count: offer.stock })}</span>
                   {/if}
                 </div>
                 <h2 class="text-base font-semibold text-on-surface">{offer.name}</h2>
@@ -139,12 +141,12 @@
 
               <div class="pt-3 border-t border-outline-variant flex items-center justify-between">
                 <span class="text-base font-bold text-on-surface tabular-nums">
-                  {offer.price.toLocaleString('fr-FR')} {shop.currency.emoji} {shop.currency.name}
+                  {offer.price.toLocaleString(dateLocale())} {shop.currency.emoji} {shop.currency.name}
                   {#if offer.kind === 'SUBSCRIPTION'}
-                    <span class="text-2xs font-normal text-on-surface-variant">/ {offer.durationDays ?? 30} j</span>
+                    <span class="text-2xs font-normal text-on-surface-variant">{m.pshop_per_days({ days: offer.durationDays ?? 30 })}</span>
                   {/if}
                 </span>
-                <span class="text-2xs text-on-surface-variant">À acheter sur Discord</span>
+                <span class="text-2xs text-on-surface-variant">{m.pshop_buy_on_discord()}</span>
               </div>
             </article>
           {/each}

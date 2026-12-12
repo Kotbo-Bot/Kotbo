@@ -1,10 +1,12 @@
 <!--
   Un arbre d'élimination en colonnes, reliées par des traits. Chaque match se place
   au milieu des deux qui l'alimentent ; un tour qui garde autant de matchs (tableau
-  des perdants) reste aligné sur le précédent.
+  des perdants) reste aligné sur le précédent. Sur téléphone, un seul tour à la fois.
 -->
 <script lang="ts">
   import type { TournamentMatch, TournamentStage } from '@kotbo/shared';
+  import { m } from '../../i18n';
+  import Button from '../ui/Button.svelte';
   import TournamentMatchCard from './TournamentMatchCard.svelte';
   import { roundTitle } from './tournamentLabels';
 
@@ -20,11 +22,20 @@
     onOpen?: (match: TournamentMatch) => void;
   } = $props();
 
-  /** Hauteur d'un match (deux lignes de 32 px et leurs bordures), écart vertical, largeur d'une colonne. */
-  const CARD_H = 67;
-  const UNIT = CARD_H + 16;
+  /** Hauteur d'un match (deux lignes de 32 px et leurs bordures, plus celle de l'heure), écart vertical, largeur d'une colonne. */
+  const CARD_H = $derived(stage.rounds.flat().some((match) => match.schedule) ? 87 : 67);
+  const UNIT = $derived(CARD_H + 16);
   const CARD_W = 208;
   const COL_W = CARD_W + 48;
+
+  /** Tour montré sur téléphone : celui qui se joue, jusqu'à ce que le visiteur en choisisse un autre. */
+  let picked = $state<number | null>(null);
+  const current = $derived.by(() => {
+    const playing = stage.rounds.findIndex((round) => round.some((match) => match.status === 'ready' || match.status === 'waiting'));
+    const fallback = playing < 0 ? stage.rounds.length - 1 : playing;
+    return Math.min(picked ?? fallback, stage.rounds.length - 1);
+  });
+  const shown = $derived((stage.rounds[current] ?? []).filter((match) => match.status !== 'bye'));
 
   const layout = $derived.by(() => {
     const ys: number[][] = [];
@@ -59,7 +70,24 @@
   });
 </script>
 
-<div class="overflow-x-auto pb-2">
+<div class="space-y-3 sm:hidden">
+  {#if stage.rounds.length > 1}
+    <div class="flex items-center justify-between gap-2">
+      <Button size="sm" variant="ghost" icon="ChevronLeft" aria-label={m.trn_round_previous()} disabled={current === 0} onclick={() => picked = current - 1} />
+      <p class="text-sm font-semibold" aria-live="polite">{roundTitle(stage, current)} <span class="text-xs font-normal tabular-nums text-on-surface-variant">({current + 1}/{stage.rounds.length})</span></p>
+      <Button size="sm" variant="ghost" icon="ChevronRight" aria-label={m.trn_round_next()} disabled={current >= stage.rounds.length - 1} onclick={() => picked = current + 1} />
+    </div>
+  {/if}
+  <ul class="space-y-2">
+    {#each shown as match (match.number)}
+      <li><TournamentMatchCard {match} {avatarOf} bind:highlight {onOpen} wide /></li>
+    {:else}
+      <li class="text-sm text-on-surface-variant">{m.trn_round_all_byes()}</li>
+    {/each}
+  </ul>
+</div>
+
+<div class="hidden overflow-x-auto pb-2 sm:block">
   <div class="relative" style="width: {layout.width}px">
     <div class="flex" style="gap: {COL_W - CARD_W}px">
       {#each stage.rounds as _, r (r)}
