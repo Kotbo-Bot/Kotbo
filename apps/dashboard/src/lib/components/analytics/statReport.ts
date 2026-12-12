@@ -37,6 +37,10 @@ export interface StatReport {
   chart?: { label: string; dates: string[]; values: number[]; previous?: number[]; format: (v: number) => string };
   facts: ReportFact[];
   lists: Array<{ title: string; items: ReportItem[] }>;
+  /** Constats tirés des chiffres par des règles, sans modèle de langage. */
+  insights?: string[];
+  /** Les vues qui prolongent la question. */
+  next?: string[];
   /** Rien à chiffrer : une phrase dit pourquoi. */
   note?: string;
 }
@@ -58,6 +62,13 @@ function versus(value: number, previous: number, format: (v: number) => string =
   const delta = relativeDelta(value, previous);
   const trend = delta === null ? '' : ` · ${delta > 0 ? '+' : ''}${fmtNumber(Math.round(delta))} %`;
   return `${m.anx_previous_period({ value: format(previous) })}${trend}`;
+}
+
+/** « X en hausse de 12 % » ; rien quand la période précédente est vide. */
+function trend(label: string, value: number, previous: number): string[] {
+  const delta = relativeDelta(value, previous);
+  if (delta === null) return [];
+  return [Math.abs(delta) < 3 ? m.anx_ins_trend_flat({ label }) : (delta > 0 ? m.anx_ins_trend_up : m.anx_ins_trend_down)({ label, pct: fmtNumber(Math.round(Math.abs(delta))) })];
 }
 
 const fact = (label: string, value: string | number, sub?: string): ReportFact => ({ label, value: typeof value === 'number' ? num(value) : value, sub });
@@ -98,7 +109,7 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
   // Un classement refusé (offre, droits) ne prive pas du reste du rapport.
   const [activity, ...rankings] = await Promise.all([
     fetchActivityAnalytics(query),
-    ...dimensions.map((d) => fetchActivityRankings(query, rankBy, d, preferred ? 10 : 3).catch(() => null)),
+    ...dimensions.map((d) => fetchActivityRankings(query, rankBy, d, parsed.topN ?? (preferred ? 10 : 3)).catch(() => null)),
   ]);
   const data = required<ActivityAnalytics>(activity);
   const k = data.kpis;
@@ -108,6 +119,8 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
   const dates = data.series.map((d) => d.dateKey);
   const read = (d: ActivityAnalytics['series'][number]) => (metric === 'netJoins' ? (d.joined ?? 0) - (d.left ?? 0) : (d[metric] ?? 0));
   const values = data.series.map(read);
+  const readPrevious = (d: ActivityAnalytics['series'][number]) =>
+    ({ messages: d.prevMessages, voiceMinutes: d.prevVoiceMinutes, activeMembers: d.prevActiveMembers ?? 0, joined: d.prevJoined ?? 0, left: d.prevLeft ?? 0, netJoins: (d.prevJoined ?? 0) - (d.prevLeft ?? 0) })[metric];
   const summary = summarizeDays(data.series.map((d) => ({ date: d.dateKey, value: read(d) })));
 
   let headline: ReportFact;
@@ -116,6 +129,9 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
   else headline = compared(metricLabel(metric), k[metric].value, k[metric].previous, format);
 
   const facts: ReportFact[] = [];
+  const insights: string[] = [];
+  const cmp = metric === 'messages' || metric === 'voiceMinutes' || metric === 'activeMembers' ? k[metric] : null;
+  if (cmp) insights.push(...trend(metricLabel(metric), cmp.value, cmp.previous));
   if (summary) {
     // Une petite moyenne garde sa décimale : « 1,2 départ par jour » n'est pas « 1 ».
     const small = metric !== 'voiceMinutes' && Math.abs(summary.average) < 10;
@@ -129,7 +145,22 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
       fact(m.anx_ask_best_day(), format(summary.best.value), day(summary.best.date)),
       fact(m.anx_ask_low_day(), format(summary.low.value), day(summary.low.date)),
     );
+    // Moyenne par jour de la semaine (et non somme) : une période qui finit en cours de semaine ne fausse rien.
+    if (data.series.length >= 14) {
+      const sums = Array.from({ length: 7 }, () => ({ total: 0, count: 0 }));
+      for (const d of data.series) {
+        const slot = sums[new Date(`${d.dateKey}T12:00:00`).getDay()]!;
+        slot.total += read(d);
+        slot.count++;
+      }
+      const names = [m.anx_rep_day_0(), m.anx_rep_day_1(), m.anx_rep_day_2(), m.anx_rep_day_3(), m.anx_rep_day_4(), m.anx_rep_day_5(), m.anx_rep_day_6()];
+      const means = sums.map((s, i) => ({ name: names[i]!, value: s.count ? s.total / s.count : 0 })).sort((a, b) => b.value - a.value);
+      facts.push(fact(m.anx_ask_best_weekday(), means[0]!.name, `${format(means[0]!.value)} · ${m.anx_ask_average().toLowerCase()}`));
+      insights.push(m.anx_ins_weekday({ day: means[0]!.name, value: format(means[0]!.value) }));
+    }
     for (const a of (data.anomalies ?? []).filter((a) => a.metric === metric).slice(-2)) {
+      const driver = a.driver ? m.anx_ins_driver({ name: a.driver.name ?? a.driver.channelId, share: fmtNumber(Math.round(a.driver.share)) }) : '';
+      insights.push((a.direction === 'up' ? m.anx_ins_peak : m.anx_ins_dip)({ day: day(a.dateKey), value: format(a.value), expected: format(a.expected), driver }));
       facts.push(fact(a.direction === 'up' ? m.anx_ask_unusual_up() : m.anx_ask_unusual_down(), format(a.value), `${day(a.dateKey)} · ${m.anx_ask_usual({ value: format(a.expected) })}`));
     }
   }
@@ -141,6 +172,11 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
       ranking.items.map((it) => (channels ? channel : member)(it.id, it.name, ranking.metric === 'voice' ? minutes(it.value) : num(it.value), m.anx_ask_share({ share: fmtNumber(Math.round((it.value / Math.max(1, ranking.total)) * 100)) }))),
     );
   });
+  for (const ranking of rankings) {
+    const top = ranking?.items.length && ranking.items.length >= 3 ? ranking.items[0]! : null;
+    const share = top ? Math.round((top.value / Math.max(1, ranking!.total)) * 100) : 0;
+    if (top && share >= 25) insights.push(m.anx_ins_concentration({ name: ranking!.dimension === 'channels' ? `#${top.name ?? top.id}` : (top.name ?? m.an_member_fallback()), share: fmtNumber(share) }));
+  }
   if (parsed.perDay && dates.length <= 31) {
     lists.unshift(list(m.anx_ask_by_day(), data.series.map((d) => item(d.dateKey, day(d.dateKey), format(read(d)))).reverse()));
   }
@@ -148,10 +184,22 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
     .filter((key) => key !== metric && (key !== 'voiceMinutes' || data.voiceAvailable))
     .map((key) => item(key, metricLabel(key), (key === 'voiceMinutes' ? minutes : num)(k[key].value), versus(k[key].value, k[key].previous, key === 'voiceMinutes' ? minutes : num)));
   lists.push(list(m.anx_ask_other(), [...others, item('joined', m.anx_live_joins(), k.joined), item('left', m.anx_growth_left(), k.left)]));
+  if (parsed.why) {
+    // « Pourquoi » : ce qui a le plus varié passe devant, puis les salons qui perdent de la vitesse.
+    const moved = (['messages', 'voiceMinutes', 'activeMembers'] as const)
+      .filter((key) => data.voiceAvailable || key !== 'voiceMinutes')
+      .map((key) => ({ key, delta: relativeDelta(k[key].value, k[key].previous) ?? 0 }))
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+    lists.unshift(list(m.anx_why_title(), moved.map(({ key }) => item(key, metricLabel(key), (key === 'voiceMinutes' ? minutes : num)(k[key].value), versus(k[key].value, k[key].previous, key === 'voiceMinutes' ? minutes : num)))));
+    const health = await fetchChannelHealthReport(query).catch(() => null);
+    const watch = (health?.channels ?? []).filter((r) => r.status === 'dead' || r.status === 'declining').sort((a, b) => a.score - b.score).slice(0, 5);
+    if (watch.length) lists.splice(1, 0, list(m.anx_ask_to_watch(), watch.map((r) => channel(r.channelId, r.name, r.status === 'dead' ? m.anx_ch_dead() : m.anx_ch_declining(), `${num(r.messages)} ${m.anx_kpi_messages().toLowerCase()}`))));
+  }
 
   return {
     headline,
-    chart: dates.length > 1 ? { label: metricLabel(metric), dates, values, format } : undefined,
+    chart: dates.length > 1 ? { label: metricLabel(metric), dates, values, previous: parsed.compare ? data.series.map(readPrevious) : undefined, format } : undefined,
+    insights: insights.slice(0, 4),
     facts,
     // « Qui parle le plus » : le classement passe devant le détail jour par jour.
     lists: parsed.top ? [...lists].sort((a, b) => Number(b.title !== m.anx_ask_by_day()) - Number(a.title !== m.anx_ask_by_day())) : lists,
@@ -214,6 +262,7 @@ async function moderationReport({ query }: ReportRequest): Promise<StatReport> {
   const values = data.byType.dates.map((_, i) => data.byType.series.reduce((s, t) => s + (t.values[i] ?? 0), 0));
   return {
     headline: compared(m.anx_fact_sanctions(), data.total, data.previousTotal),
+    insights: trend(m.anx_fact_sanctions(), data.total, data.previousTotal),
     chart: data.byType.dates.length > 1 ? { label: m.anx_fact_sanctions(), dates: data.byType.dates, values, format: num } : undefined,
     facts: [fact(m.anx_modt_sanctioned(), data.recidivism.sanctioned), fact(m.anx_modt_recidivism(), pctOrDash(data.recidivism.rate)), fact(m.anx_modt_delay(), fmtDuration(data.reportDelay.medianSec))],
     lists: [
@@ -228,6 +277,7 @@ async function staffReport({ query }: ReportRequest): Promise<StatReport> {
   const t = data.tickets;
   return {
     headline: compared(m.anx_staff_opened(), t.opened, t.previousOpened),
+    insights: trend(m.anx_staff_opened(), t.opened, t.previousOpened),
     facts: [fact(m.anx_staff_first(), fmtDuration(t.firstResponseMedianSec)), fact(m.anx_staff_within1h(), pctOrDash(t.within1h)), fact(m.anx_staff_resolution(), fmtDuration(t.resolutionMedianSec)), fact(m.anx_staff_unresolved(), t.unresolved)],
     lists: [list(m.anx_section_staff(), [...data.staff].sort((a, b) => b.closed - a.closed).slice(0, 5).map((s) => member(s.userId, s.name, s.closed, `${m.anx_staff_first_short()} : ${fmtDuration(s.firstResponseMedianSec)}`)))],
   };
@@ -300,6 +350,7 @@ const BUILDERS: Record<string, Builder> = {
     const data = required(await fetchCommandAnalytics(query));
     return {
       headline: compared(m.anx_cmd_uses(), data.totals.uses, data.totals.previousUses),
+      insights: trend(m.anx_cmd_uses(), data.totals.uses, data.totals.previousUses),
       chart: data.daily.length > 1 ? { label: m.anx_cmd_uses(), dates: data.daily.map((d) => d.dateKey), values: data.daily.map((d) => d.uses), previous: data.daily.map((d) => d.previous), format: num } : undefined,
       facts: [compared(m.anx_cmd_users(), data.totals.users, data.totals.previousUsers), fact(m.anx_cmd_distinct(), data.totals.commands), fact(m.anx_cmd_error_rate(), pctOrDash(data.totals.errorRate))],
       lists: [list(m.an_tab_commands(), data.commands.slice(0, 5).map((c) => item(c.name, `/${c.name}`, c.uses))), list(m.anx_cmd_top_users(), data.topUsers.slice(0, 3).map((u) => member(u.userId, u.name, u.uses)))],
@@ -312,6 +363,7 @@ const BUILDERS: Record<string, Builder> = {
     if (!last) return empty(m.anx_ask_empty());
     return {
       headline: compared(m.anx_eng_dau(), last.dau, last.prevDau),
+      insights: [...trend(m.anx_eng_dau(), last.dau, last.prevDau), ...trend(m.anx_eng_mau(), last.mau, last.prevMau)],
       chart: data.points.length > 1 ? { label: m.anx_eng_dau(), dates: data.points.map((p) => p.dateKey), values: data.points.map((p) => p.dau), previous: data.points.map((p) => p.prevDau), format: num } : undefined,
       facts: [compared(m.anx_eng_wau(), last.wau, last.prevWau), compared(m.anx_eng_mau(), last.mau, last.prevMau), fact(m.anx_eng_stickiness(), fmtPct((last.dau / Math.max(1, last.mau)) * 100))],
       lists: [],
@@ -387,6 +439,7 @@ const BUILDERS: Record<string, Builder> = {
     const data = required(await fetchReactionRoleAnalytics(query));
     return {
       headline: compared(m.anx_rr_added(), data.totals.added, data.totals.previousAdded),
+      insights: trend(m.anx_rr_added(), data.totals.added, data.totals.previousAdded),
       chart: data.daily.length > 1 ? { label: m.anx_rr_added(), dates: data.daily.map((d) => d.dateKey), values: data.daily.map((d) => d.added), previous: data.daily.map((d) => d.previousAdded), format: num } : undefined,
       facts: [compared(m.anx_rr_removed(), data.totals.removed, data.totals.previousRemoved), fact(m.anx_rr_net(), data.totals.net)],
       lists: [list(m.anx_tab_reaction_roles(), data.roles.slice(0, 5).map((r) => item(`${r.menuId}-${r.roleId}`, r.roleName ?? m.anx_rr_role_deleted(), r.added)))],
@@ -438,6 +491,7 @@ const BUILDERS: Record<string, Builder> = {
     const { report } = required(await fetchSiteAnalytics(days));
     return {
       headline: compared(m.ste_views(), report.totals.views, report.previous.views),
+      insights: [...trend(m.ste_views(), report.totals.views, report.previous.views), ...trend(m.ste_visitors(), report.totals.visitors, report.previous.visitors)],
       chart: report.daily.length > 1 ? { label: m.ste_views(), dates: report.daily.map((d) => d.date), values: report.daily.map((d) => d.views), format: num } : undefined,
       facts: [compared(m.ste_visitors(), report.totals.visitors, report.previous.visitors)],
       lists: [list(m.ste_top_pages(), report.pages.slice(0, 5).map((p) => item(p.path, p.path, p.views)))],
@@ -459,5 +513,46 @@ const BUILDERS: Record<string, Builder> = {
   },
 };
 
+/** Le rapport en texte brut, à coller dans un salon ou un message. */
+export function reportToText(title: string, report: StatReport): string {
+  const lines = [title, ''];
+  if (report.headline) lines.push(`${report.headline.label} : ${report.headline.value}${report.headline.sub ? ` (${report.headline.sub})` : ''}`);
+  for (const line of report.insights ?? []) lines.push(`- ${line}`);
+  for (const f of report.facts) lines.push(`${f.label} : ${f.value}${f.sub ? ` (${f.sub})` : ''}`);
+  for (const section of report.lists.filter((l) => l.items.length)) {
+    lines.push('', `${section.title} :`);
+    section.items.forEach((it, i) => lines.push(`${i + 1}. ${it.label} : ${it.value}`));
+  }
+  return lines.join('\n').trim();
+}
+
+const FOLLOW_UPS: Record<string, string[]> = {
+  overview: ['weekly', 'pulse', 'growth'],
+  messages: ['heatmap', 'channel-health', 'members'],
+  voice: ['heatmap', 'members', 'channels'],
+  members: ['engagement', 'lifecycle', 'concentration'],
+  channels: ['channel-health', 'responses', 'heatmap'],
+  growth: ['funnel', 'churn', 'cohorts'],
+  heatmap: ['messages', 'engagement'],
+  weekly: ['messages', 'growth', 'moderation'],
+  pulse: ['engagement', 'channel-health', 'climate'],
+  engagement: ['lifecycle', 'cohorts', 'churn'],
+  lifecycle: ['churn', 'ghosts', 'engagement'],
+  churn: ['lifecycle', 'ghosts', 'funnel'],
+  funnel: ['cohorts', 'growth', 'ghosts'],
+  cohorts: ['funnel', 'churn'],
+  'channel-health': ['channels', 'responses', 'messages'],
+  responses: ['channel-health', 'staff', 'tickets'],
+  moderation: ['mod-advanced', 'climate', 'staff'],
+  climate: ['moderation', 'channel-health'],
+  tickets: ['responses', 'staff', 'performance'],
+  staff: ['tickets', 'performance', 'moderation'],
+  content: ['emojis', 'gifs', 'sites'],
+  commands: ['members', 'engagement'],
+};
+
 /** Les vues sans recette propre (aperçu, messages, vocal, direct, comparaison, salons…) se lisent sur l'activité. */
-export const buildReport = (request: ReportRequest): Promise<StatReport> => (BUILDERS[request.view] ?? activityReport)(request);
+export async function buildReport(request: ReportRequest): Promise<StatReport> {
+  const report = await (BUILDERS[request.view] ?? activityReport)(request);
+  return { ...report, next: FOLLOW_UPS[request.view]?.filter((id) => id !== request.view) };
+}
