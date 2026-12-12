@@ -25,7 +25,9 @@
     getNodeDef,
     getTrigger,
     hasBlockingIssue,
+    moderationActions,
     validateGraph,
+    type ModerationAction,
     type ValidationIssue,
     type WorkflowGraph,
   } from '@kotbo/shared';
@@ -304,17 +306,37 @@
 
   let importCode = $state('');
 
+  const MODERATION_LABELS: Record<ModerationAction, () => string> = {
+    BanMember: () => m.wf_import_moderation_ban(),
+    KickMember: () => m.wf_import_moderation_kick(),
+    TimeoutMember: () => m.wf_import_moderation_timeout(),
+    DeleteMessage: () => m.wf_import_moderation_delete(),
+  };
+
   /**
    * Le code ne contient ni salon ni rôle : l'automatisation s'ouvre dans
    * l'éditeur, désactivée, et celui-ci réclame ce qu'il reste à choisir avant
    * d'accepter l'enregistrement.
    */
-  function importFromCode(): void {
+  async function importFromCode(): Promise<void> {
     const result = decodeWorkflowShare(importCode);
     if (!result.ok) {
       toast.error(result.error === 'version' ? m.wf_import_version() : m.wf_import_invalid());
       return;
     }
+
+    const moderation = moderationActions(result.workflow.graph);
+    if (moderation.length > 0) {
+      const confirmed = await confirmDialog.ask({
+        title: m.wf_import_moderation_title(),
+        description: m.wf_import_moderation_desc(),
+        confirmLabel: m.wf_import(),
+        variant: 'warning',
+        impacts: moderation.map((action) => MODERATION_LABELS[action]()),
+      });
+      if (!confirmed) return;
+    }
+
     importCode = '';
     openEditor(result.workflow.name, result.workflow.graph, result.workflow.description ?? '');
     toast.success(m.wf_imported());
@@ -677,7 +699,6 @@
     class="mt-3 p-4 rounded-2xl border border-dashed border-outline-variant/30 space-y-2 text-left"
   >
     <label for="wf-import-code" class="block text-sm font-semibold text-on-surface">{m.wf_import_title()}</label>
-    <p class="text-xs text-on-surface-variant leading-snug">{m.wf_import_desc()}</p>
     <div class="flex flex-wrap gap-2">
       <input
         id="wf-import-code"

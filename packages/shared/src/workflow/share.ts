@@ -61,6 +61,22 @@ export function stripGuildReferences(graph: WorkflowGraph): WorkflowGraph {
   };
 }
 
+export const MODERATION_ACTIONS = ['BanMember', 'KickMember', 'TimeoutMember', 'DeleteMessage'] as const;
+export type ModerationAction = (typeof MODERATION_ACTIONS)[number];
+
+/**
+ * Actions de modération présentes dans le graphe, sans doublon. Un code reçu
+ * d'un inconnu peut cacher une sanction : l'import la signale avant que le
+ * déclencheur soit activé.
+ */
+export function moderationActions(graph: WorkflowGraph): ModerationAction[] {
+  const found = new Set<ModerationAction>();
+  for (const node of graph.nodes) {
+    if ((MODERATION_ACTIONS as readonly string[]).includes(node.type)) found.add(node.type as ModerationAction);
+  }
+  return [...found];
+}
+
 export function encodeWorkflowShare(workflow: SharedWorkflow): string {
   const payload: SharedWorkflow = {
     name: workflow.name,
