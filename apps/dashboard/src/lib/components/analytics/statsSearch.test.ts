@@ -22,6 +22,25 @@ describe('parseStatQuery', () => {
     expect(parseStatQuery('départs ce mois-ci')).toMatchObject({ period: '30', metric: 'left' });
     expect(parseStatQuery('emojis')).toMatchObject({ period: null, metric: null, top: null });
   });
+
+  test('repère la taille du classement demandé', () => {
+    expect(parseStatQuery('top 20 des salons')).toMatchObject({ top: 'channels', topN: 20 });
+    expect(parseStatQuery('les 5 membres les plus actifs')).toMatchObject({ top: 'members', topN: 5 });
+    expect(parseStatQuery('top 100 members')).toMatchObject({ topN: 25 });
+    expect(parseStatQuery('messages les 30 derniers jours')).toMatchObject({ topN: null, period: '30' });
+  });
+
+  test('repère « pourquoi » et la comparaison', () => {
+    expect(parseStatQuery('pourquoi les messages baissent ?')).toMatchObject({ why: true, metric: 'messages' });
+    expect(parseStatQuery('messages ce mois vs le mois dernier')).toMatchObject({ compare: true, metric: 'messages' });
+    expect(parseStatQuery('messages cette semaine')).toMatchObject({ why: false, compare: false });
+  });
+
+  test('ramène « N jours / semaines / mois » à la période proposée qui les couvre', () => {
+    expect(parseStatQuery('messages sur 2 semaines')).toMatchObject({ period: '30', metric: 'messages' });
+    expect(parseStatQuery('départs sur 5 jours')).toMatchObject({ period: '7', metric: 'left' });
+    expect(parseStatQuery('messages sur 6 mois')).toMatchObject({ period: '365' });
+  });
 });
 
 describe('fautes d’orthographe', () => {
@@ -74,6 +93,16 @@ describe('targetView', () => {
   test('repère « par jour » sans le confondre avec une période', () => {
     expect(parseStatQuery('messages par jour')).toMatchObject({ perDay: true, period: null, metric: 'messages' });
     expect(parseStatQuery('messages per day this week')).toMatchObject({ perDay: true, period: '7' });
+  });
+});
+
+describe('questions en anglais', () => {
+  test('désigne la bonne vue et la bonne période', () => {
+    expect(targetView('busiest hour', views)).toBe('heatmap');
+    expect(targetView('dead channels', views)).toBe('channel-health');
+    expect(targetView('new members this month', views)).toBe('growth');
+    expect(targetView('support tickets', views)).toBe('tickets');
+    expect(parseStatQuery('who talks the most past week')).toMatchObject({ period: '7', metric: 'messages', top: 'members' });
   });
 });
 
