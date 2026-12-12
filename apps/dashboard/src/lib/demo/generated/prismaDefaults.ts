@@ -560,6 +560,11 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "shared": false,
     "createdAt": "__NOW__"
   },
+  "AnalyticsAskUsage": {
+    "guildId": "",
+    "monthKey": "",
+    "count": 0
+  },
   "CommandUsageDailyStat": {
     "guildId": "",
     "dateKey": "",
