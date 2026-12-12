@@ -506,3 +506,15 @@ export async function createAdvancedInvite(
     errorContext: 'API Error (Advanced Invite):',
   });
 }
+
+export async function fetchModTransparency(guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/raid-protection/transparency', { method: 'GET', guildId, errorContext: 'API Error (Transparency):' });
+}
+
+export async function updateModTransparency(payload: Record<string, unknown>, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/raid-protection/transparency', { method: 'PATCH', payload, guildId, errorContext: 'API Error (Transparency Update):' });
+}
+
+export async function createTransparencyChannel(target: 'recap' | 'modlog', guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/raid-protection/transparency/channel', { method: 'POST', payload: { target }, guildId, errorContext: 'API Error (Transparency Channel):' });
+}

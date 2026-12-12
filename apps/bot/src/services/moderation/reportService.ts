@@ -29,6 +29,7 @@ import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { notify } from '../notifications/notifyService.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
+import { getChannelSnipes } from './messageSnipeCache.js';
 import {
   ABUSE_ACTIONS,
   GROUPING_MODES,
@@ -306,6 +307,9 @@ async function contextLines(guild: Guild, report: MemberReport, locale: BotLocal
     const channel = await fetchTextChannel(guild, report.channelId);
     const live = channel ? await channel.messages.fetch({ limit: CONTEXT_MESSAGES }).catch(() => null) : null;
     lines = live ? [...live.values()].reverse().map((msg) => ({ author: msg.author.username, content: msg.content, at: msg.createdAt, deleted: false })) : [];
+    // Le cache en mémoire (opt-in) garde les messages supprimés des 30 dernières minutes.
+    const deleted = getChannelSnipes(report.channelId, 'deleted').map((e) => ({ author: e.authorTag, content: e.content, at: new Date(e.at), deleted: true }));
+    lines = [...lines, ...deleted].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-CONTEXT_MESSAGES);
   }
   if (lines.length === 0) return null;
 

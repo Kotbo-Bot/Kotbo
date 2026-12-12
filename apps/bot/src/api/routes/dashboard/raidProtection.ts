@@ -33,6 +33,8 @@ import { localizedErrorMessage } from '../../../utils/publicError.js';
 import { FILE_GROUPS, MAX_FILE_RULES, invalidateFileRules, normalizeExtensions } from '../../../services/moderation/fileExtensionFilter.js';
 import { MAX_AUTO_SANCTION_DURATION_MIN, normalizeAutoSanction } from '../../../services/moderation/autoSanction.js';
 import { ABUSE_ACTIONS, GROUPING_MODES, NOTIFY_LEVELS, pickOne } from '../../../services/moderation/reportIncidentPolicy.js';
+import { createReadOnlyChannel, nextRecapRun } from '../../../services/moderation/modTransparencyService.js';
+import { PUBLIC_SANCTION_TYPES, SANCTION_SOURCES } from '../../../services/moderation/modTransparencyPolicy.js';
 import {
   createShieldPanelChannel,
   createShieldStatusChannel,
@@ -483,6 +485,85 @@ export function createRaidProtectionRouter(client: Client) {
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur decision report:', err);
       return fail(c, err, 'Erreur lors du traitement du signalement', 'RaidProtectionAPI');
+    }
+  });
+
+  // Transparence : récap périodique et modlog public.
+  router.get(`${base}/raid-protection/transparency`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const config = await prisma.modTransparencyConfig.findUnique({ where: { guildId } });
+      return send(c, { config });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur GET transparency:', err);
+      return fail(c, err, 'Erreur lors de la récupération de la transparence', 'RaidProtectionAPI');
+    }
+  });
+
+  router.patch(`${base}/raid-protection/transparency`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    try {
+      const body = (await readBody<Record<string, unknown>>(c)) ?? {};
+      const snowflake = (v: unknown) => (typeof v === 'string' && /^\d{17,20}$/.test(v) ? v : null);
+      const int = (v: unknown, min: number, max: number, fallback: number) => {
+        const n = Math.floor(Number(v));
+        return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : fallback;
+      };
+      const list = (v: unknown, allowed: readonly string[]) => (Array.isArray(v) ? [...new Set(v.map(String).filter((x) => allowed.includes(x)))] : []);
+      const data: Record<string, unknown> = {};
+      for (const field of ['recapEnabled', 'modlogEnabled', 'modlogShowReason', 'modlogShowModerator']) {
+        if (field in body) data[field] = Boolean(body[field]);
+      }
+      for (const field of ['recapChannelId', 'modlogChannelId']) if (field in body) data[field] = snowflake(body[field]);
+      if ('recapFrequency' in body) data.recapFrequency = body.recapFrequency === 'monthly' ? 'monthly' : 'weekly';
+      if ('recapWeekday' in body) data.recapWeekday = int(body.recapWeekday, 0, 6, 1);
+      if ('recapMonthDay' in body) data.recapMonthDay = int(body.recapMonthDay, 1, 28, 1);
+      if ('recapHour' in body) data.recapHour = int(body.recapHour, 0, 23, 18);
+      if ('modlogTypes' in body) data.modlogTypes = list(body.modlogTypes, PUBLIC_SANCTION_TYPES);
+      if ('modlogSources' in body) data.modlogSources = list(body.modlogSources, SANCTION_SOURCES);
+
+      const current = await prisma.modTransparencyConfig.findUnique({ where: { guildId } });
+      const merged = { recapFrequency: 'weekly', recapWeekday: 1, recapMonthDay: 1, recapHour: 18, ...current, ...data } as {
+        recapFrequency: string; recapWeekday: number; recapMonthDay: number; recapHour: number;
+      };
+      // Le calendrier a changé : la prochaine échéance est recalculée (publication à l'heure locale du serveur).
+      const timingChanged = ['recapFrequency', 'recapWeekday', 'recapMonthDay', 'recapHour', 'recapEnabled'].some((f) => f in data);
+      if (timingChanged) {
+        data.recapNextRunAt = await nextRecapRun(guildId, { frequency: merged.recapFrequency, weekday: merged.recapWeekday, monthDay: merged.recapMonthDay, hour: merged.recapHour });
+      }
+
+      const config = await prisma.modTransparencyConfig.upsert({ where: { guildId }, create: { guildId, ...data }, update: data });
+      await safePushAudit(guildId, {
+        user: `${user.username ?? 'Utilisateur'} (${user.userId})`,
+        action: 'Mise à jour de la transparence de la modération',
+        context: getGuildName(client, guildId),
+        module: 'RaidProtection',
+        eventType: 'Manuel',
+        details: '',
+        channelId: null,
+      }, 'RaidProtectionAPI');
+      return send(c, { config });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur PATCH transparency:', err);
+      return fail(c, err, 'Erreur lors de la mise à jour de la transparence', 'RaidProtectionAPI');
+    }
+  });
+
+  // Création en un clic d'un salon en lecture seule pour le modlog ou le récap.
+  router.post(`${base}/raid-protection/transparency/channel`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const body = (await readBody<{ target?: string }>(c)) ?? {};
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return send(c, { error: 'Serveur introuvable' }, 404);
+      const field = body.target === 'recap' ? 'recapChannelId' : 'modlogChannelId';
+      const channelId = await createReadOnlyChannel(guild);
+      const config = await prisma.modTransparencyConfig.upsert({ where: { guildId }, create: { guildId, [field]: channelId }, update: { [field]: channelId } });
+      return send(c, { channelId, config });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur création salon transparence:', err);
+      return fail(c, err, 'Erreur lors de la création du salon', 'RaidProtectionAPI');
     }
   });
 
