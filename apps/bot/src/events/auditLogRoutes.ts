@@ -15,6 +15,7 @@ import {
   Events,
   type Client,
   type Guild,
+  type GuildMember,
   type GuildAuditLogsEntry,
   type Role,
   type User,
@@ -419,8 +420,131 @@ async function logEventInterest(
   await sendLogEmbed(guild, embed, 'scheduled_event_user', [buildMemberCaseActionRow(user.id)], { tag: user.tag ?? user.username, id: user.id });
 }
 
+
+// ── Membres : pseudo, avatar, boost ──────────────────────────────────────────
+
+const lone = (user: User | null | undefined, id: string) => `${user?.tag ?? user?.username ?? 'Membre'} (<@${id}>)`;
+
+/**
+ * Pseudo, avatar de serveur et boost se lisent tous dans `GuildMemberUpdate`.
+ * Le journal d'audit n'est lu que pour le pseudo (qui l'a changé) et seulement
+ * si le type est activé ; un changement fait par le membre lui-même n'y figure
+ * pas, d'où la mention « probablement le membre ».
+ */
+export async function logMemberUpdate(oldMember: GuildMember, newMember: GuildMember): Promise<void> {
+  const guild = newMember.guild;
+  const user = newMember.user;
+
+  if (oldMember.nickname !== newMember.nickname && await isLogEventEnabled(guild.id, 'member_nickname')) {
+    const entry = await awaitAuditEntry(guild, AuditLogEvent.MemberUpdate, {
+      targetId: newMember.id,
+      where: (e) => e.changes.some((c) => c.key === 'nick'),
+    });
+    const embed = new EmbedBuilder()
+      .setColor(COLORS.update)
+      .setTitle('🏷️ Pseudo modifié')
+      .addFields(
+        { name: 'Membre', value: lone(user, newMember.id), inline: false },
+        { name: 'Avant', value: oldMember.nickname ? short(oldMember.nickname, 100) : '_Aucun (nom d’utilisateur)_', inline: true },
+        { name: 'Après', value: newMember.nickname ? short(newMember.nickname, 100) : '_Aucun (nom d’utilisateur)_', inline: true },
+      )
+      .setTimestamp();
+    if (!entry) embed.addFields({ name: 'Auteur', value: 'Probablement le membre lui-même', inline: false });
+    await sendLogEmbed(guild, embed, 'member_nickname', [buildMemberCaseActionRow(newMember.id)], entry ? auditExecutor(entry) : { tag: user.tag ?? user.username, id: newMember.id });
+  }
+
+  if (oldMember.avatar !== newMember.avatar && await isLogEventEnabled(guild.id, 'member_avatar')) {
+    const url = newMember.avatarURL({ size: 256 });
+    const embed = new EmbedBuilder()
+      .setColor(COLORS.update)
+      .setTitle(url ? '🖼️ Avatar de serveur modifié' : '🖼️ Avatar de serveur retiré')
+      .addFields({ name: 'Membre', value: lone(user, newMember.id), inline: false })
+      .setTimestamp();
+    if (url) embed.setThumbnail(url);
+    await sendLogEmbed(guild, embed, 'member_avatar', [buildMemberCaseActionRow(newMember.id)], { tag: user.tag ?? user.username, id: newMember.id });
+  }
+
+  const wasBoosting = !!oldMember.premiumSinceTimestamp;
+  const isBoosting = !!newMember.premiumSinceTimestamp;
+  if (wasBoosting !== isBoosting && await isLogEventEnabled(guild.id, 'member_boost')) {
+    const embed = new EmbedBuilder()
+      .setColor(isBoosting ? 0xf47fff : 0x8d99ae)
+      .setTitle(isBoosting ? '🚀 Nouveau boost' : '🚀 Boost retiré')
+      .addFields(
+        { name: 'Membre', value: lone(user, newMember.id), inline: true },
+        { name: 'Boosts du serveur', value: `${guild.premiumSubscriptionCount ?? 0} (niveau ${guild.premiumTier})`, inline: true },
+      )
+      .setTimestamp();
+    await sendLogEmbed(guild, embed, 'member_boost', [buildMemberCaseActionRow(newMember.id)], { tag: user.tag ?? user.username, id: newMember.id });
+  }
+}
+
+/** Avatar global : un log par serveur où le membre est en cache et où le type est activé. */
+export async function logUserAvatar(oldUser: User, newUser: User, guilds: Iterable<Guild>): Promise<void> {
+  if (oldUser.avatar === newUser.avatar) return;
+  for (const guild of guilds) {
+    if (!guild.members.cache.has(newUser.id) || !(await isLogEventEnabled(guild.id, 'member_avatar'))) continue;
+    const url = newUser.displayAvatarURL({ size: 256 });
+    const embed = new EmbedBuilder()
+      .setColor(COLORS.update)
+      .setTitle('🖼️ Avatar modifié')
+      .addFields({ name: 'Membre', value: lone(newUser, newUser.id), inline: false })
+      .setThumbnail(url)
+      .setTimestamp();
+    await sendLogEmbed(guild, embed, 'member_avatar', [buildMemberCaseActionRow(newUser.id)], { tag: newUser.tag ?? newUser.username, id: newUser.id });
+  }
+}
+
+// ── Réactions (coupées par défaut) ───────────────────────────────────────────
+
+export async function logReaction(
+  reaction: { emoji: { id: string | null; name: string | null; toString(): string }; message: { id: string; channelId: string; guildId: string | null; guild?: Guild | null } },
+  user: User | null,
+  kind: 'add' | 'remove' | 'clear',
+): Promise<void> {
+  const guild = reaction.message.guild;
+  if (!guild || user?.bot) return;
+  if (!(await isLogEventEnabled(guild.id, 'reaction_update'))) return;
+  const link = `https://discord.com/channels/${guild.id}/${reaction.message.channelId}/${reaction.message.id}`;
+  const title = kind === 'add' ? '➕ Réaction ajoutée' : kind === 'remove' ? '➖ Réaction retirée' : '🧽 Réactions retirées';
+  const embed = new EmbedBuilder()
+    .setColor(kind === 'add' ? COLORS.create : COLORS.delete)
+    .setTitle(title)
+    .addFields(
+      { name: 'Emoji', value: reaction.emoji.toString(), inline: true },
+      { name: 'Salon', value: `<#${reaction.message.channelId}>`, inline: true },
+      { name: 'Message', value: `[Aller au message](${link})`, inline: true },
+      ...(user ? [{ name: 'Membre', value: lone(user, user.id), inline: false }] : []),
+    )
+    .setTimestamp();
+  await sendLogEmbed(
+    guild, embed, 'reaction_update',
+    logRows(buildLogEntityRow({ channelId: reaction.message.channelId, emojiId: reaction.emoji.id && guild.emojis.cache.has(reaction.emoji.id) ? reaction.emoji.id : null })),
+    user ? { tag: user.tag ?? user.username, id: user.id } : null,
+    [reaction.message.channelId],
+  );
+}
+
 export function registerAuditLogRoutes(client: Client): void {
   client.on(Events.GuildRoleUpdate, (oldRole, newRole) => queueRoleReorder(oldRole, newRole));
+  client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
+    if (oldMember.partial) return;
+    void logMemberUpdate(oldMember, newMember).catch((error) => logger.debug('Logs', `Log de membre : ${String(error)}`));
+  });
+  client.on(Events.UserUpdate, (oldUser, newUser) => {
+    if (oldUser.partial) return;
+    void logUserAvatar(oldUser, newUser, client.guilds.cache.values()).catch((error) => logger.debug('Logs', `Log d'avatar : ${String(error)}`));
+  });
+
+  client.on(Events.MessageReactionAdd, (reaction, user) => {
+    void logReaction(reaction, user.partial ? null : user, 'add').catch(() => null);
+  });
+  client.on(Events.MessageReactionRemove, (reaction, user) => {
+    void logReaction(reaction, user.partial ? null : user, 'remove').catch(() => null);
+  });
+  client.on(Events.MessageReactionRemoveAll, (message) => {
+    void logReaction({ emoji: { id: null, name: null, toString: () => 'toutes' }, message }, null, 'clear').catch(() => null);
+  });
 
   client.on(Events.VoiceStateUpdate, (oldState, newState) => {
     void logStageSpeaker(oldState, newState).catch((error) => logger.debug('Logs', `Log de conférence : ${String(error)}`));
