@@ -1,5 +1,6 @@
 import { staffOnly } from '../staff/staffScope.js';
 import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type TextChannel } from 'discord.js';
+import { markDiscordAutoMod } from './discordAutoModMarks.js';
 import type { AutoModConfig } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import { findHateSymbol } from '@kotbo/shared';
@@ -991,6 +992,10 @@ async function recordDiscordAutoModEvent(
 
   const managed = (Object.values(NATIVE_RULE_NAMES) as string[]).includes(rule.name);
   const action = type === AutoModerationActionType.BlockMessage ? 'BLOCK' : type === AutoModerationActionType.Timeout ? 'TIMEOUT' : 'ALERT';
+  if (action !== 'ALERT') {
+    const warned = action === 'BLOCK' && !managed && config.discordRulesWarn;
+    markDiscordAutoMod({ guildId: execution.guild.id, userId: execution.userId, action: action === 'TIMEOUT' ? 'TIMEOUT' : warned ? 'WARN' : 'DELETE', blocked: action === 'BLOCK', channelId: execution.channelId, messageId: execution.messageId });
+  }
   try {
     await prisma.discordAutoModEvent.create({
       data: {
