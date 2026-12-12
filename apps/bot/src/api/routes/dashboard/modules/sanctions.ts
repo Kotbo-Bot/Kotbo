@@ -18,6 +18,7 @@ import { logger } from '../../../../utils/logger.js';
 import { EVIDENCE_CHANNEL_CONCURRENCY, type FetchedEvidenceChannel, fetchDeletedUserMessages, fetchUserMessagesInChannel, loadEvidenceMessages, MAX_EVIDENCE_MESSAGES, mergeDeletedIntoChannels, parseEvidenceLinks, resolveEvidenceChannel, serializeEvidenceMessage } from '../../../evidence.js';
 import { getAuditActor, getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../../shared.js';
 import { SanctionType } from '@prisma/client';
+import { expandSanctionGroups } from '../../../../services/moderation/linkedSanctionService.js';
 import { ChannelType, PermissionFlagsBits, TextChannel } from 'discord.js';
 import pLimit from 'p-limit';
 import { type DashboardSanctionType, normalizeBrokenRulesPayload, toSanctionType, verifyMagicBytes } from './_shared.js';
@@ -232,14 +233,16 @@ export function createSanctionsRouter(client: Client) {
       }
 
       const actor = { userId: user.userId, tag: auditUser };
+      // Une sanction de groupe (comptes liés) se traite pour tous ses comptes à la fois.
+      const targetIds = await expandSanctionGroups(guildId, ids);
       const reason = typeof body?.reason === 'string' ? body.reason : null;
 
       const result =
-        action === 'archive' ? await archiveSanctions(guildId, ids, actor, reason)
-        : action === 'unarchive' ? await unarchiveSanctions(guildId, ids, actor)
-        : action === 'lock' ? await setSanctionAppealLock(guildId, ids, true, actor, reason)
-        : action === 'unlock' ? await setSanctionAppealLock(guildId, ids, false, actor)
-        : await deleteSanctions(guildId, ids, actor);
+        action === 'archive' ? await archiveSanctions(guildId, targetIds, actor, reason)
+        : action === 'unarchive' ? await unarchiveSanctions(guildId, targetIds, actor)
+        : action === 'lock' ? await setSanctionAppealLock(guildId, targetIds, true, actor, reason)
+        : action === 'unlock' ? await setSanctionAppealLock(guildId, targetIds, false, actor)
+        : await deleteSanctions(guildId, targetIds, actor);
 
       const labels: Record<string, string> = {
         archive: 'Archivage infractions',
@@ -290,7 +293,7 @@ export function createSanctionsRouter(client: Client) {
         return send(c, { error: 'Infraction introuvable sur ce serveur.' }, 404);
       }
 
-      await deleteSanctions(guildId, [sanction.id], { userId: c.var.dashboardUser.userId, tag: auditUser });
+      await deleteSanctions(guildId, await expandSanctionGroups(guildId, [sanction.id]), { userId: c.var.dashboardUser.userId, tag: auditUser });
 
       await pushAudit(guildId, {
         user: auditUser,
