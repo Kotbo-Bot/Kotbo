@@ -1049,7 +1049,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     void recordMessageAudit(message);
 
-    messageSnapshotStore.set(message.id, snapshot);
+    rememberMessage(message.id, snapshot);
     void touchMemberMessageActivity({
       guildId: snapshot.guildId,
       user: message.author,
@@ -1069,7 +1069,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     if (shouldIgnoreMessage(message)) return;
     if (!message.guild) return;
 
-    const snapshot = messageSnapshotStore.get(message.id) ?? snapshotFromMessage(message);
+    const snapshot = (await recallMessage(message.id, message.guild.id)) ?? snapshotFromMessage(message);
     if (!snapshot) return;
 
     messageSnapshotStore.delete(message.id);
@@ -1077,14 +1077,24 @@ export function registerAdvancedLogsListener(client: Client): void {
     const deletedBy = await resolveMessageDeleteActor(message.guild, message, snapshot);
     const embed = buildMessageDeleteEmbed(snapshot, deletedBy.display);
     const components = [buildMemberCaseActionRow(snapshot.authorId)];
-    await sendLogEmbed(message.guild, embed, 'message_delete', components, logActor(deletedBy), [message.channelId]);
+    const files: AttachmentBuilder[] = [];
+    // Texte long : l'embed le coupe, le `.txt` le garde en entier.
+    if (snapshot.content.length > 1000) files.push(textAttachment('message-supprime.txt', snapshot.content));
+    if ((await getLogSettings(message.guild.id)).attachmentCopy && (snapshot.files?.length ?? 0) > 0) {
+      const copies = await copyDeletedAttachments(snapshot);
+      if (copies.length > 0) {
+        files.push(...copies);
+        embed.addFields({ name: 'Copie des pièces jointes', value: `${copies.length} fichier(s) recopié(s) sous ce message`, inline: false });
+      }
+    }
+    await sendLogEmbed(message.guild, embed, 'message_delete', components, logActor(deletedBy), [message.channelId], undefined, files.length > 0 ? files : undefined);
   });
 
   client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
     if (shouldIgnoreMessage(newMessage)) return;
     if (!newMessage.guild) return;
 
-    const snapshot = messageSnapshotStore.get(newMessage.id) ?? snapshotFromMessage(oldMessage);
+    const snapshot = (await recallMessage(newMessage.id, newMessage.guild.id)) ?? snapshotFromMessage(oldMessage);
     if (!snapshot) return;
 
     const newContent = newMessage.content ?? '';
@@ -1101,7 +1111,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       snapshot.authorTag,
     );
 
-    messageSnapshotStore.set(newMessage.id, {
+    rememberMessage(newMessage.id, {
       ...snapshot,
       content: newContent,
       attachments: [...newMessage.attachments.values()].map((attachment) => attachment.url),
@@ -1112,7 +1122,10 @@ export function registerAdvancedLogsListener(client: Client): void {
       createdAt: Date.now(),
     });
 
-    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId]);
+    const files = fitsWhole(previousContent, newContent)
+      ? undefined
+      : [textAttachment('message-modifie.txt', `=== Avant ===\n${previousContent}\n\n=== Après ===\n${newContent}\n`)];
+    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId], undefined, files);
   });
 
   client.on(Events.MessageBulkDelete, async (messages, channel) => {
@@ -1127,7 +1140,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     const authorCount = new Map<string, number>();
 
     for (const message of messages.values()) {
-      const snapshot = messageSnapshotStore.get(message.id) ?? snapshotFromMessage(message);
+      const snapshot = (await recallMessage(message.id, guild.id)) ?? snapshotFromMessage(message);
       if (!snapshot) continue;
 
       const key = `${snapshot.authorTag} (${snapshot.authorId})`;
