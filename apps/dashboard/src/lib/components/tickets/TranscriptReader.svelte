@@ -11,6 +11,7 @@
   import { conversationOf, conversationViews, EMPTY_CONVERSATION, type DiscordApiMessage, type DiscordConversation } from '../../discordConversation';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { themeStore } from '../../stores/theme.svelte';
+  import { toast } from '../../stores/toast.svelte';
   import Papicon from '../Papicon.svelte';
   import Modal from '../Modal.svelte';
   import Button from '../ui/Button.svelte';
@@ -87,6 +88,15 @@
     return [...seen.values()];
   });
 
+  async function copyLink(target: TranscriptSummary) {
+    try {
+      await navigator.clipboard.writeText(`${location.origin}/transcripts/${target.id}`);
+      toast.success(m.tkr2_link_copied());
+    } catch {
+      toast.error(m.tkr2_link_copy_failed());
+    }
+  }
+
   const period = $derived(
     transcript?.startTime && transcript.endTime
       ? `${new Date(transcript.startTime).toLocaleDateString(dateLocale())} → ${new Date(transcript.endTime).toLocaleDateString(dateLocale())}`
@@ -155,7 +165,10 @@
   {#snippet footer()}
     {#if transcript}
       <div class="flex w-full items-center justify-between gap-2">
-        <Button href="/transcripts/{transcript.id}" target="_blank" icon="external-link">{m.tkr2_open_tab()}</Button>
+        <div class="flex items-center gap-2">
+          <Button href="/transcripts/{transcript.id}" target="_blank" icon="external-link">{m.tkr2_open_tab()}</Button>
+          <Button icon="copy" onclick={() => copyLink(transcript)}>{m.tkr2_copy_link()}</Button>
+        </div>
         {#if canDelete}
           <Button variant="danger" icon="trash" onclick={() => ondelete(transcript)}>{m.common_delete()}</Button>
         {/if}
