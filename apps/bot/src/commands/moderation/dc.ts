@@ -17,6 +17,7 @@ import { scanGuildMembersForYoungAccounts } from '../../services/moderation/dcDe
 import { getEffectiveLocale, localized, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveEventLogChannel, resolveEventLogChannelId } from '../../utils/logDispatch.js';
+import { buildLinkedGroupEmbed, onAccountsLinked, setPrimaryAccount } from '../../services/moderation/linkedSanctionService.js';
 
 const data = localized(new SlashCommandBuilder(), 'dc')
   .addSubcommand((sub) =>
@@ -32,6 +33,10 @@ const data = localized(new SlashCommandBuilder(), 'dc')
   .addSubcommand((sub) =>
     localized(sub, 'dc_report')
       .addUserOption((opt) => localized(opt, 'dc_opt_main').setRequired(true))
+  )
+  .addSubcommand((sub) =>
+    localized(sub, 'dc_main')
+      .addUserOption((opt) => localized(opt, 'dc_opt_account').setRequired(true))
   )
   .addSubcommand((sub) =>
     localized(sub, 'dc_unlink')
@@ -231,17 +236,29 @@ async function execute(interaction: ChatInputCommandInteraction) {
     }
 
     const target = interaction.options.getUser('target', true);
-    const linkedIds = await altAccountService.getAllLinkedUserIds(interaction.guildId!, target.id);
-
-    if (linkedIds.length <= 1) {
+    const embed = interaction.guild ? await buildLinkedGroupEmbed(interaction.guild, target.id, locale) : null;
+    if (!embed) {
       return ephemeral(m.dc_list_none({ user: `<@${target.id}>` }, { locale }));
     }
-
-    const others = linkedIds.filter(id => id !== target.id);
-    const embed = infoEmbed(m.dc_linked_title({}, { locale }), m.dc_list_desc({ user: `<@${target.id}>` }, { locale }))
-      .addFields({ name: m.dc_list_field({}, { locale }), value: others.map(id => `<@${id}> (${id})`).join('\n') });
-
     return interaction.reply({ embeds: [embed], flags: [MessageFlags.Ephemeral] });
+  }
+
+  if (subcommand === 'main') {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)) {
+      return ephemeral(m.dc_no_mod_perm({}, { locale }));
+    }
+    const account = interaction.options.getUser('account', true);
+    const done = await setPrimaryAccount(interaction.guildId!, account.id, interaction.user.id);
+    if (!done) return ephemeral(m.dc_main_no_group({ user: `<@${account.id}>` }, { locale }));
+    // Le principal change : le réglage « un seul compte » peut viser un autre compte.
+    await onAccountsLinked(interaction.client, interaction.guildId!, [account.id]).catch(() => null);
+    const embed = interaction.guild ? await buildLinkedGroupEmbed(interaction.guild, account.id, locale) : null;
+    return interaction.reply({
+      content: m.dc_main_set({ user: `<@${account.id}>` }, { locale }),
+      embeds: embed ? [embed] : [],
+      flags: [MessageFlags.Ephemeral],
+      allowedMentions: { parse: [] },
+    });
   }
 
   if (subcommand === 'report') {

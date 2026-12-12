@@ -1379,6 +1379,8 @@
   "lg_ev_alt_detection_d": "Suspicion, liaison automatique et mise en quarantaine.",
   "lg_ev_alt_validation": "Liaison à valider",
   "lg_ev_alt_validation_d": "Demandes de liaison (commande /dc ou vérification) que le staff accepte ou refuse.",
+  "lg_ev_alt_sanction": "Sanction de groupe",
+  "lg_ev_alt_sanction_d": "Sanction recopiée sur les comptes liés, à l'arrivée d'un compte lié ou pour évasion (mode Piège).",
   "lg_ev_verification_warn_threshold": "Seuil d’avertissements",
   "lg_ev_verification_warn_threshold_d": "Un membre atteint le nombre d’avertissements qui déclenche une vérification.",
   "lg_routing_summary": "{on} types publiés sur {total}",

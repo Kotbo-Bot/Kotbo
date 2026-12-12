@@ -30,7 +30,7 @@ import { hasJailLock, lockedNickname } from './jailNickname.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
 
-export type JailSource = 'MANUAL' | 'SERVER_TAG' | 'ACCOUNT_AGE' | 'DISCORD_QUARANTINE' | 'HONEYPOT' | 'VISION' | 'TAG_AUTOMOD';
+export type JailSource = 'MANUAL' | 'SERVER_TAG' | 'ACCOUNT_AGE' | 'DISCORD_QUARANTINE' | 'HONEYPOT' | 'VISION' | 'TAG_AUTOMOD' | 'LINKED_ACCOUNT';
 
 export class JailNotConfiguredError extends Error {
   constructor() {
@@ -300,6 +300,15 @@ export async function releaseJail(
     },
     data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date(), nextActionAt: null, resolutionNote: opts.note },
   });
+
+  // Quarantaine de groupe (comptes liés) : sortir l'un sort les autres.
+  if (jail.sanctionId) {
+    const sanction = await prisma.sanction.findUnique({ where: { id: jail.sanctionId }, select: { groupId: true } });
+    if (sanction?.groupId) {
+      const { liftSanctionGroup } = await import('./linkedSanctionService.js');
+      await liftSanctionGroup(client, guildId, sanction.groupId, opts.note).catch(() => null);
+    }
+  }
   return true;
 }
 

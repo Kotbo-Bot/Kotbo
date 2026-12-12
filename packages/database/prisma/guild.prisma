@@ -468,6 +468,7 @@ model Guild {
   guildInvites  GuildInvite[]
   suspendedInviters SuspendedInviter[]
   linkedAccounts LinkedAccount[]
+  linkedAccountPrimaries LinkedAccountPrimary[]
   youtubeFollows YoutubeChannelFollow[]
   twitchFollows TwitchChannelFollow[]
   githubFollows GithubRepoFollow[]

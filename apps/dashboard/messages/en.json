@@ -1379,6 +1379,8 @@
   "lg_ev_alt_detection_d": "Suspicion, automatic link and quarantine.",
   "lg_ev_alt_validation": "Link to review",
   "lg_ev_alt_validation_d": "Link requests (/dc command or verification) that staff accept or reject.",
+  "lg_ev_alt_sanction": "Group sanction",
+  "lg_ev_alt_sanction_d": "Sanction copied to linked accounts, on a linked account's arrival or for evasion (Trap mode).",
   "lg_ev_verification_warn_threshold": "Warning threshold",
   "lg_ev_verification_warn_threshold_d": "A member reaches the number of warnings that triggers a verification.",
   "lg_routing_summary": "{on} of {total} types posted",

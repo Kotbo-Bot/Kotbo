@@ -62,6 +62,7 @@ export const LOG_EVENT_LABELS: Record<LogEventType, Label> = {
 
   alt_detection: { label: m.lg_ev_alt_detection, desc: m.lg_ev_alt_detection_d },
   alt_validation: { label: m.lg_ev_alt_validation, desc: m.lg_ev_alt_validation_d },
+  alt_sanction: { label: m.lg_ev_alt_sanction, desc: m.lg_ev_alt_sanction_d },
   verification_warn_threshold: { label: m.lg_ev_verification_warn_threshold, desc: m.lg_ev_verification_warn_threshold_d },
 };
 

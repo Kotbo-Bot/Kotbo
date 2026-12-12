@@ -110,6 +110,7 @@ export const LOG_EVENTS = [
   // Doubles comptes et vérification
   { type: 'alt_detection', category: 'accounts', moduleChannel: true },
   { type: 'alt_validation', category: 'accounts', interactive: true, moduleChannel: true },
+  { type: 'alt_sanction', category: 'accounts' },
   { type: 'verification_warn_threshold', category: 'accounts', interactive: true, moduleChannel: true },
 ] as const satisfies readonly LogEventDefinition[];
 

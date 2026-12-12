@@ -119,6 +119,7 @@ import { registerWelcomeGoodbyeBusSubscribers } from './modules/welcomeGoodbye.m
 import { registerBirthdayBusSubscribers } from './modules/birthdays.module.js';
 import { registerDashboardAccessBusSubscribers } from './modules/dashboardAccess.module.js';
 import { registerModerationBusSubscribers } from './modules/moderation.module.js';
+import { registerLinkedAccountsBusSubscribers } from './modules/linkedAccounts.module.js';
 import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
 import { registerWellbeingWatch } from './events/wellbeingWatch.js';
 import { registerTicketsBusSubscribers } from './modules/tickets.module.js';
@@ -514,6 +515,8 @@ client.once(Events.ClientReady, async (c) => {
   registerBirthdayBusSubscribers();
   registerDashboardAccessBusSubscribers();
   registerModerationBusSubscribers(scopeClientToModule(client, 'sanctions'));
+  // Comptes liés : sécurité, jamais coupée par un module ni par l'offre.
+  registerLinkedAccountsBusSubscribers(client);
   // Cellule de suivi : seul le propriétaire donne ses rôles, chaque changement est signalé.
   registerWellbeingRoleWatch(scopeClientToModule(client, 'wellbeing'));
   // Signal aux modérateurs et repérage des mots de détresse, si la cellule les active.
