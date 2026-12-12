@@ -3,7 +3,7 @@ import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, type ChatInputC
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
 import { roleGrantsAdministrator } from '../../services/moderation/adminLockService.js';
 import { getEffectiveLocale, getCommandMetadata, localized } from '../../utils/i18n.js';
-import { executeRoleInfo } from './roleInfo.js';
+import { executeRoleInfo } from '../../services/moderation/roleInfoCard.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const MAX_MENTIONS = 20;

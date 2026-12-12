@@ -57,14 +57,14 @@ export async function renderLogEntityCard(interaction: ButtonInteraction, guild:
   if (kind === 'role') {
     const role = guild.roles.cache.get(id);
     if (!role) return null;
-    const { buildRoleInfoEmbed } = await import('../../commands/moderation/roleInfo.js');
+    const { buildRoleInfoEmbed } = await import('./roleInfoCard.js');
     const isMod = !!interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles);
     return buildRoleInfoEmbed(guild, role, interaction.user, locale, isMod);
   }
   if (kind === 'channel') {
     const channel = guild.channels.cache.get(id);
     if (!channel || channel.isThread()) return null;
-    const { buildChannelInfoEmbed } = await import('../../commands/moderation/channelInfo.js');
+    const { buildChannelInfoEmbed } = await import('./channelInfoCard.js');
     return buildChannelInfoEmbed(guild, channel, interaction.user, locale);
   }
   const emoji = guild.emojis.cache.get(id);

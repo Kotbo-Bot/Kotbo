@@ -9,7 +9,7 @@ import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import { dangerousIn, dangerousLabel, type DangerousPermission } from '../../services/moderation/dangerousPermissions.js';
 import { roleBlockReasons, type HierarchyReason } from '../../services/moderation/roleHierarchyService.js';
 import { findKotboReferences, type KotboReference } from '../../services/moderation/kotboReferencesService.js';
-import { joinWithin } from '../utility/info.js';
+import { joinWithin } from '../../commands/utility/info.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const FIELD_MAX = 1024;

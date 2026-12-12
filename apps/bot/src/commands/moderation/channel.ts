@@ -2,7 +2,7 @@ import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, type ChatInputCommandInteraction } from 'discord.js';
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
 import { getCommandMetadata, localized } from '../../utils/i18n.js';
-import { executeChannelInfo } from './channelInfo.js';
+import { executeChannelInfo } from '../../services/moderation/channelInfoCard.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 

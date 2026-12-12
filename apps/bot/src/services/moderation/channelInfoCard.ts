@@ -20,8 +20,8 @@ import { baseEmbed, COLORS, errorEmbed } from '../../utils/embeds.js';
 import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import { DANGEROUS_PERMISSIONS, dangerousIn } from '../../services/moderation/dangerousPermissions.js';
 import { findKotboReferences } from '../../services/moderation/kotboReferencesService.js';
-import { joinWithin } from '../utility/info.js';
-import { formatDangerous, formatReferences } from './roleInfo.js';
+import { joinWithin } from '../../commands/utility/info.js';
+import { formatDangerous, formatReferences } from './roleInfoCard.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const FIELD_MAX = 1024;
