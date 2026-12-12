@@ -17,7 +17,6 @@
     renderTextTiles,
     tileNames,
     tileToFile,
-    type BadgeShape,
     type StudioStyle,
   } from '../lib/studio/emojiStudio';
   import ModulePage from '../lib/components/ModulePage.svelte';
@@ -33,7 +32,7 @@
   let text = $state('Kotbo.fr');
   let color = $state('#ffffff');
   let background = $state('#5865f2');
-  let shape = $state<BadgeShape>('pill');
+  let radius = $state(100);
   let font = $state('Arial, sans-serif');
   let prefix = $state('kotbo');
 
@@ -47,7 +46,7 @@
     // Un texte sur fond transparent est le cas courant ; le badge a toujours un fond.
     background: tool === 'text' ? 'transparent' : background,
     font,
-    shape,
+    radius,
   });
 
   const tiles = $derived(tool === 'text' ? renderTextTiles(style) : text.trim() ? renderBadgeTiles(style) : []);
@@ -132,13 +131,9 @@
           {/if}
         </div>
         {#if tool === 'badge'}
-          <Field label={m.studio_label_shape()}>
+          <Field label={m.studio_label_radius({ value: radius })}>
             {#snippet children(id)}
-              <select {id} class="input w-full" bind:value={shape}>
-                <option value="pill">{m.studio_shape_pill()}</option>
-                <option value="rounded">{m.studio_shape_rounded()}</option>
-                <option value="square">{m.studio_shape_square()}</option>
-              </select>
+              <input {id} type="range" min="0" max="100" step="1" class="w-full" bind:value={radius} />
             {/snippet}
           </Field>
         {/if}

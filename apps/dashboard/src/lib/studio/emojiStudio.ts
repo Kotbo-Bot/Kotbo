@@ -18,14 +18,13 @@ function cleanName(raw: string): string {
 /** Garde-fou : un badge de plus de 12 emojis ne tient plus sur une ligne de message. */
 export const MAX_TILES = 12;
 
-export type BadgeShape = 'pill' | 'rounded' | 'square';
-
 export interface StudioStyle {
   text: string;
   color: string;
   background: string;
   font: string;
-  shape: BadgeShape;
+  /** Rayon de bordure en % de la demi-hauteur : 0 carré, 100 pastille. */
+  radius: number;
 }
 
 /** Une tuile par caractère visible : les espaces ne consomment pas d'emplacement. */
@@ -96,7 +95,7 @@ export function renderBadgeTiles(style: StudioStyle): HTMLCanvasElement[] {
   const top = (TILE - height) / 2;
   const [wide, ctx] = newCanvas(width, TILE);
 
-  const radius = style.shape === 'pill' ? height / 2 : style.shape === 'rounded' ? height * 0.22 : 0;
+  const radius = (height / 2) * (Math.min(100, Math.max(0, style.radius)) / 100);
   ctx.fillStyle = style.background;
   ctx.beginPath();
   ctx.roundRect(0, top, width, height, radius);

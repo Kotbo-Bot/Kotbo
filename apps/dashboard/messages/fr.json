@@ -23157,11 +23157,7 @@
   "studio_label_prefix": "Préfixe des emojis",
   "studio_hint_prefix": "Les emojis s'appelleront préfixe_0, préfixe_1…",
   "studio_label_color": "Couleur du texte",
-  "studio_label_background": "Couleur du fond",
-  "studio_label_shape": "Forme",
-  "studio_shape_pill": "Pastille",
-  "studio_shape_rounded": "Arrondi",
-  "studio_shape_square": "Carré",
+  "studio_label_background": "Couleur du fond",
   "studio_label_font": "Police",
   "studio_slots": "{count} emoji(s) à créer · {free} emplacement(s) libre(s)",
   "studio_no_room": "Il n'y a pas assez d'emplacements libres sur ce serveur.",
@@ -23170,5 +23166,6 @@
   "studio_created": "{count} emoji(s) créé(s).",
   "studio_failed": "La création a échoué. Les emojis déjà créés restent sur le serveur.",
   "studio_copy": "Copier le bloc",
+  "studio_label_radius": "Rayon de bordure : {value} %",
   "studio_copied": "Bloc copié."
 }
