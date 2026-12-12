@@ -23,6 +23,7 @@
     type AlertRuleInput,
     type AlertWindow,
   } from '../../api';
+  import { alertDraft } from '../../stores/alertDraft.svelte';
   import { authStore } from '../../stores/auth.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -121,6 +122,16 @@
     form = { ...blank(), ...preset };
     open = true;
   }
+
+  // Une question d'Analytics (Ctrl J) arrive avec sa règle déjà écrite.
+  $effect(() => {
+    const draft = alertDraft.draft;
+    if (!draft || loading) return;
+    alertDraft.draft = null;
+    editing = null;
+    form = { ...blank(), ...draft };
+    open = true;
+  });
 
   // Une mesure qui ne se suit pas à ce pas bascule sur le premier pas permis.
   $effect(() => {
