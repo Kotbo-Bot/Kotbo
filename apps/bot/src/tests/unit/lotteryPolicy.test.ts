@@ -161,7 +161,7 @@ describe('sameLotteryOfferTerms', () => {
   });
 
   test('un prix, un nombre de tickets, l ordre ou le nombre d offres qui changent, si', () => {
-    expect(sameLotteryOfferTerms(offers, [{ ...offers[0], coins: 1 }, offers[1]])).toBe(false);
+    expect(sameLotteryOfferTerms(offers, [{ ...offers[0]!, coins: 1 } as never, offers[1]])).toBe(false);
     expect(sameLotteryOfferTerms(offers, [{ ...offers[0], tickets: 2 }, offers[1]])).toBe(false);
     expect(sameLotteryOfferTerms(offers, [offers[1], offers[0]])).toBe(false);
     expect(sameLotteryOfferTerms(offers, [offers[0]])).toBe(false);
@@ -207,7 +207,7 @@ describe('validateLotteryPrizes', () => {
       { kind: 'ITEM', itemId: 'sword', quantity: 2 },
       { kind: 'CUSTOM', label: 'Un dessin personnalise' },
     ];
-    expect(validateLotteryPrizes(prizes)).toEqual({ prizes });
+    expect(validateLotteryPrizes(prizes as never)).toEqual({ prizes } as never);
   });
 
   test('retire les espaces autour du libelle d un lot libre', () => {

@@ -48,7 +48,7 @@ describe('vue publique d un tournoi', () => {
   });
 
   test('inscriptions, en cours, terminé ou annulé : visible', () => {
-    for (const status of ['REGISTRATION', 'RUNNING', 'FINISHED', 'CANCELLED']) {
+    for (const status of ['REGISTRATION', 'RUNNING', 'FINISHED', 'CANCELLED'] as const) {
       expect(publicTournamentView(row({ status }), entrants, board)?.tournament.status).toBe(status);
     }
   });
