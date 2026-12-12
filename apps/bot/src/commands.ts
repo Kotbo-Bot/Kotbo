@@ -63,6 +63,7 @@ import { transcriptCommand } from './commands/moderation/transcript.js';
 import { suggestionConfigCommand } from './commands/utility/suggestion-config.js';
 import { clearCommand } from './commands/moderation/clear.js';
 import { channelCommand } from './commands/moderation/channel.js';
+import { emojisCommand } from './commands/moderation/emojis.js';
 import { threadCommand } from './commands/utility/thread.js';
 import { signalCommand, signalContextCommand } from './commands/moderation/signal.js';
 import { dashboardCommand } from './commands/utility/dashboard.js';
@@ -163,6 +164,7 @@ export const commands: SlashCommandDefinition[] = [
   suggestionConfigCommand,
   clearCommand,
   channelCommand,
+  emojisCommand,
   threadCommand,
   signalCommand,
   roleCommand,

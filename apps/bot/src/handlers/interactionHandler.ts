@@ -1490,6 +1490,13 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
     return;
   }
 
+  // /emojis roles : choix des rôles autorisés
+  if (customId.startsWith('emojirole:') && interaction.isRoleSelectMenu()) {
+    const { handleEmojiRolesSelect } = await import('../commands/moderation/emojis.js');
+    await handleEmojiRolesSelect(interaction);
+    return;
+  }
+
   // Panneau « Interdire des emojis / stickers » ouvert depuis le hub
   if (customId.startsWith('emojiban:') && interaction.isStringSelectMenu()) {
     const { handleEmojiBanSelect } = await import('../services/moderation/emojiBanPanel.js');
