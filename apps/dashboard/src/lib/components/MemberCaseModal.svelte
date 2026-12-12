@@ -59,7 +59,7 @@
   import LogDetails from './logs/LogDetails.svelte';
   import MemberReputationCard from './members/MemberReputationCard.svelte';
 
-  import { errorMessage } from '@kotbo/shared';
+  import { errorMessage, collapseSanctionGroups } from '@kotbo/shared';
   type MemberCaseTab = 'extra' | 'resume' | 'identite' | 'activite' | 'messages' | 'logs' | 'sanctions' | 'invites' | 'connexions' | 'analytics' | 'contenu' | 'candidatures' | 'linked_accounts' | 'notes' | 'wellbeing';
 
   type MemberAnalyticsResponse = {
@@ -742,9 +742,10 @@
   }
 
 
+  // Une sanction de groupe (comptes liés) tient sur une seule ligne.
   const sanctions = $derived(
     caseData?.sanctions
-      ? [...caseData.sanctions].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      ? collapseSanctionGroups([...caseData.sanctions].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()))
       : []
   );
 
@@ -2014,7 +2015,7 @@
                                 <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg {style.tile}"><Papicon icon={style.icon} size={13} /></span>
                                 <span>
                                   <span class="block font-medium text-on-surface">{formatTypeLabel(sanction.type, sanction.weight)}</span>
-                                  <span class="block text-xs text-on-surface-variant">{m.mcm_by_moderator({ moderator: sanction.moderatorTag })}</span>
+                                  <span class="block text-xs text-on-surface-variant">{m.mcm_by_moderator({ moderator: sanction.moderatorTag })}{#if sanction.groupId} · {m.sanction_group_badge()}{#if sanction.groupTargets.length > 0} ({m.sanction_group_more({ count: sanction.groupTargets.length })}){/if}{/if}</span>
                                 </span>
                               </span>
                             </td>

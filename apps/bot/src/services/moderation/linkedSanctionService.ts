@@ -90,6 +90,20 @@ export async function setPrimaryAccount(guildId: string, userId: string, setByUs
   return true;
 }
 
+/**
+ * Complète une sélection de sanctions avec toutes celles de leur groupe : une
+ * sanction de groupe s'archive, se verrouille ou se supprime pour tous les
+ * comptes d'un coup.
+ */
+export async function expandSanctionGroups(guildId: string, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return ids;
+  const picked = await prisma.sanction.findMany({ where: { guildId, id: { in: ids } }, select: { groupId: true } });
+  const groupIds = [...new Set(picked.map((s) => s.groupId).filter((g): g is string => !!g))];
+  if (groupIds.length === 0) return ids;
+  const siblings = await prisma.sanction.findMany({ where: { guildId, groupId: { in: groupIds } }, select: { id: true } });
+  return [...new Set([...ids, ...siblings.map((s) => s.id)])];
+}
+
 // ── Application d'une copie ─────────────────────────────────────────────────
 
 type Actor = { id: string; tag: string };

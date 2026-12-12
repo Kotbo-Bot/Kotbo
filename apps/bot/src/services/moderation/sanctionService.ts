@@ -1567,6 +1567,10 @@ export interface ListedSanction {
   archiveReason: string | null;
   /** false = contestation verrouillée par le staff. */
   appealable: boolean;
+  /** Sanction de groupe (comptes liés) : id de la sanction d'origine. */
+  groupId: string | null;
+  targetUserId: string;
+  targetTag: string | null;
 }
 
 /**
@@ -1630,6 +1634,9 @@ export async function listSanctionsByMember(params: {
         archivedAt: true,
         archiveReason: true,
         appealable: true,
+        groupId: true,
+        targetUserId: true,
+        targetTag: true,
       },
     }),
   ]);
