@@ -8,12 +8,14 @@
   import { dialogFocus } from '../../actions/dialogFocus';
   import { portal } from '../../actions/portal';
   import Papicon from '../Papicon.svelte';
-  import { searchGuildMembers } from '../../api';
+  import { fetchAnalyticsFilterOptions, searchGuildMembers } from '../../api';
+  import { authStore } from '../../stores/auth.svelte';
+  import { trackEvent } from '../../telemetry/telemetry';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { m } from '../../i18n';
   import { normalize } from '../../utils/paletteSearch';
   import StatReportModal from './StatReportModal.svelte';
-  import { parseStatQuery, searchViews, targetView, titleWords, type StatQuery, type StatView } from './statsSearch';
+  import { channelMention, memberMention, parseStatQuery, searchViews, targetView, titleWords, type StatQuery, type StatView } from './statsSearch';
 
   const { views, onopen }: { views: StatView[]; onopen: (id: string) => void } = $props();
 
@@ -26,7 +28,8 @@
     run: () => void;
   }
 
-  interface Asked { question: string; view: StatView; parsed: StatQuery; recognized: boolean }
+  interface Named { id: string; name: string }
+  interface Asked { question: string; view: StatView; parsed: StatQuery; recognized: boolean; channel: Named | null; member: Named | null }
 
   let open = $state(false);
   let query = $state('');
@@ -63,8 +66,27 @@
     try { localStorage.setItem(PINNED_KEY, JSON.stringify(pinned)); } catch { /* stockage refusé : les épinglées restent en mémoire */ }
   }
 
+  /** Les salons du serveur, lus une fois par serveur et seulement quand une phrase en nomme un. */
+  let channelCache: { guildId: string | null; list: Named[] } | null = null;
+  async function channelsOf(): Promise<Named[]> {
+    const guildId = authStore.selectedGuildId;
+    if (channelCache?.guildId !== guildId) {
+      const options = await fetchAnalyticsFilterOptions().catch(() => null);
+      channelCache = { guildId, list: (options?.categories ?? []).flatMap((c) => c.channels.map(({ id, name }) => ({ id, name }))) };
+    }
+    return channelCache.list;
+  }
+
+  /** « Messages de Léa » : le mot est vérifié auprès des membres, un mot ordinaire ne désigne personne. */
+  async function memberOf(question: string): Promise<Named | null> {
+    const word = memberMention(question, titles);
+    if (!word || !memberCaseModal.canOpen) return null;
+    const found = (await searchGuildMembers(word, 5).catch(() => [])).find((x) => [x.displayName, x.username].some((n) => normalize(n).startsWith(word)));
+    return found ? { id: found.id, name: found.displayName } : null;
+  }
+
   /** La question posée ouvre son rapport ; sans vue reconnue, celui de l'aperçu. */
-  function ask(question: string, viewId = targetView(question, views), remember = true) {
+  async function ask(question: string, viewId = targetView(question, views), remember = true) {
     const view = views.find((v) => v.id === (viewId ?? 'overview')) ?? views[0];
     if (!view) return;
     // Les questions reconnues seulement : une phrase ratée n'a rien à rejouer.
@@ -73,7 +95,11 @@
       try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* stockage plein ou refusé : l'historique reste en mémoire */ }
     }
     open = false;
-    asked = { question, view, parsed: parseStatQuery(question, titles), recognized: viewId !== null };
+    // Compte les questions comprises ou non, jamais leur texte.
+    trackEvent('palette', viewId !== null ? 'ask_hit' : 'ask_empty');
+    const hasChannel = /#|\b(dans|sur|in|on|salon|channel)\b/i.test(question);
+    const [channel, member] = await Promise.all([hasChannel ? channelsOf().then((list) => channelMention(question, list)) : null, memberOf(question)]);
+    asked = { question, view, parsed: parseStatQuery(question, titles), recognized: viewId !== null, channel, member };
   }
 
   /** Le rapport fermé : on affiche la vue, on y descend et on l'entoure un instant. */
@@ -242,6 +268,6 @@
 
 {#if asked}
   {#key asked}
-    <StatReportModal {...asked} {views} onask={(id) => ask(views.find((v) => v.id === id)?.title ?? id, id, false)} pinned={pinned.includes(asked.question)} onpin={() => togglePin(asked!.question)} onclose={() => land(asked!.view.id)} />
+    <StatReportModal {...asked} {views} onask={(id) => ask(views.find((v) => v.id === id)?.title ?? id, id, false)} onalert={() => land('alerts')} pinned={pinned.includes(asked.question)} onpin={() => togglePin(asked!.question)} onclose={() => land(asked!.view.id)} />
   {/key}
 {/if}
