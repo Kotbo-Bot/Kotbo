@@ -70,6 +70,10 @@ Le journal du dashboard garde chaque tentative 30 jours, avec le corps envoyé e
 | `automod.triggered` | Une règle d'automodération se déclenche (sans le texte capté) |
 | `ticket.created` | Un ticket est ouvert |
 | `ticket.closed` | Un ticket est fermé, avec sa durée |
+| `ticket.claimed` | Un ticket est pris en charge |
+| `ticket.reopened` | Un ticket fermé est rouvert |
+| `ticket.deleted` | Un ticket est supprimé |
+| `ticket.archived` | Un ticket est archivé |
 | `ticket.rated` | Un membre note le support reçu |
 | `form.submitted` | Une réponse est envoyée à un formulaire |
 | `suggestion.created` | Une suggestion est proposée |

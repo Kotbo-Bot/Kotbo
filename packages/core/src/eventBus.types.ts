@@ -277,6 +277,22 @@ export interface TicketClosedEvent {
   timestamp: number;
 }
 
+/** Changement d'état d'un ticket : prise en charge, réouverture, suppression, archivage. */
+export interface TicketLifecycleEvent {
+  guildId: string;
+  ticketId: string;
+  userId: string;
+  userTag: string;
+  /** Le membre du staff (ou le membre lui-même) à l'origine du changement. */
+  actorId: string;
+  claimedById: string | null;
+  channelId: string | null;
+  ticketTypeId: string | null;
+  ticketTypeLabel: string | null;
+  subject: string;
+  timestamp: number;
+}
+
 /** Première note laissée au sondage de satisfaction d'un ticket. */
 export interface TicketRatedEvent {
   guildId: string;
@@ -680,6 +696,10 @@ export interface KotboEventMap {
   'ticket:created': TicketCreatedEvent;
   'ticket:closed': TicketClosedEvent;
   'ticket:rated': TicketRatedEvent;
+  'ticket:claimed': TicketLifecycleEvent;
+  'ticket:reopened': TicketLifecycleEvent;
+  'ticket:deleted': TicketLifecycleEvent;
+  'ticket:archived': TicketLifecycleEvent;
   'level:up': LevelUpEvent;
   'member:birthday': MemberBirthdayEvent;
   'thread:create': ThreadCreateEvent;

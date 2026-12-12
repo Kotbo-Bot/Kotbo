@@ -2239,6 +2239,33 @@ function publishTicketCreated(ticket: Ticket, channelId: string | null): void {
   broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
 }
 
+const LIFECYCLE_EVENTS = {
+  CLAIMED: 'ticket:claimed',
+  REOPENED: 'ticket:reopened',
+  DELETED: 'ticket:deleted',
+  ARCHIVED: 'ticket:archived',
+} as const;
+
+/** Relaie aux abonnés (webhooks sortants, workflows) les changements d'état que `logTicketEvent` journalise. */
+function publishTicketLifecycle(action: string, ticket: Record<string, unknown>, actorId: string): void {
+  const event = LIFECYCLE_EVENTS[action as keyof typeof LIFECYCLE_EVENTS];
+  if (!event || typeof ticket.guildId !== 'string') return;
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+  kotboEventBus.publish(event, {
+    guildId: ticket.guildId,
+    ticketId: String(ticket.id),
+    userId: str(ticket.userId) ?? '',
+    userTag: str(ticket.username) ?? '',
+    actorId,
+    claimedById: str(ticket.claimedById),
+    channelId: ticketGuildChannelId(ticket as unknown as Ticket),
+    ticketTypeId: str(ticket.ticketTypeId),
+    ticketTypeLabel: str(ticket.ticketTypeLabel),
+    subject: str(ticket.reason) ?? '',
+    timestamp: Date.now(),
+  });
+}
+
 /**
  * Cree le salon, le fil ou la conversation MP d'un ticket puis y depose le
  * message d'accueil.
@@ -3695,6 +3722,7 @@ export async function logTicketEvent(
 ): Promise<void> {
   if (ticket?.guildId && typeof ticket.guildId === 'string') {
     broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
+    publishTicketLifecycle(action, ticket, executor.id);
   }
 
   const logChannelId = typeof guildConfig.ticketLogChannelId === 'string' ? guildConfig.ticketLogChannelId : null;
