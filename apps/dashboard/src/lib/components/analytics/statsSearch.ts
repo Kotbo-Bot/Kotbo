@@ -5,6 +5,7 @@
  * sont d'abord ramenés au vocabulaire connu.
  */
 import { editDistance, fuzzyScore, normalize } from '../../utils/paletteSearch';
+import type { AlertCondition, AlertMetric, AlertWindow } from '../../api';
 import type { PeriodPreset } from './analyticsFilters.svelte';
 
 export type StatMetric = 'messages' | 'voiceMinutes' | 'activeMembers' | 'joined' | 'left' | 'netJoins';
@@ -15,8 +16,25 @@ export interface StatView {
   section: string;
 }
 
+/** Une période précise (« en janvier », « la semaine dernière ») : bornes au format datetime-local. */
+export interface StatRange {
+  start: string;
+  end: string;
+}
+
+/** « Préviens-moi si les messages baissent de 30 % » : de quoi préremplir une règle d'alerte. */
+export interface StatAlert {
+  metric: AlertMetric;
+  condition: AlertCondition;
+  threshold: number;
+  window: AlertWindow;
+}
+
 export interface StatQuery {
   period: PeriodPreset | null;
+  /** Prime sur `period` quand l'offre autorise une période libre. */
+  range: StatRange | null;
+  alert: StatAlert | null;
   metric: StatMetric | null;
   /** « Qui parle le plus », « quel salon » : un classement est attendu. */
   top: 'members' | 'channels' | null;
@@ -129,8 +147,126 @@ function correct(word: string, titles: Set<string>): string {
   return best;
 }
 
+const MONTHS_FR = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+const MONTHS_EN = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const MONTH_NAMES = [...MONTHS_FR, ...MONTHS_EN].join('|');
+const monthIndex = (name: string) => Math.max(MONTHS_FR.indexOf(name), MONTHS_EN.indexOf(name));
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const stamp = (d: Date, endOfDay = false) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${endOfDay ? '23:59' : '00:00'}`;
+const span = (from: Date, to: Date): StatRange => ({ start: stamp(from), end: stamp(to, true) });
+/** Dernier jour du mois, sans dépasser aujourd'hui. */
+const monthRange = (year: number, month: number, now: Date): StatRange => {
+  const last = new Date(year, month + 1, 0);
+  return span(new Date(year, month, 1), last > now ? now : last);
+};
+
+/**
+ * Les périodes qu'un préréglage ne dit pas : un mois, une semaine ou des jours
+ * précis. `raw` est la phrase normalisée, avant correction orthographique.
+ */
+export function parseRange(raw: string, now: Date = new Date()): StatRange | null {
+  const between = raw.match(new RegExp(`\\b(?:du|from(?: the)?|entre|between) (\\d{1,2})(?:er|st|nd|rd|th)? (?:au|to|and|et|a) (?:the )?(\\d{1,2})(?:er|st|nd|rd|th)?(?: (?:of )?(${MONTH_NAMES})(?: (20\\d\\d))?)?\\b`));
+  if (between) {
+    const [from, to] = [Number(between[1]), Number(between[2])];
+    let year = between[4] ? Number(between[4]) : now.getFullYear();
+    let month = between[3] ? monthIndex(between[3]) : now.getMonth();
+    // Sans mois dit, les jours demandés ne peuvent pas être dans le futur.
+    if (!between[3] && new Date(year, month, to) > now) month -= 1;
+    if (month < 0) { month = 11; year -= 1; }
+    if (from >= 1 && from <= to && to <= new Date(year, month + 1, 0).getDate()) return span(new Date(year, month, from), new Date(year, month, to));
+  }
+  const named = raw.match(new RegExp(`(?:^| )(in |during |for |of |en |de |d'|au mois de |mois de )?(${MONTH_NAMES})(?: (20\\d\\d))?\\b`));
+  // « may » est aussi un verbe : il faut une préposition devant.
+  if (named && (named[2] !== 'may' || named[1])) {
+    const month = monthIndex(named[2]!);
+    const year = named[3] ? Number(named[3]) : month <= now.getMonth() ? now.getFullYear() : now.getFullYear() - 1;
+    return monthRange(year, month, now);
+  }
+  if (/\b(semaine derniere|la semaine passee|last week)\b/.test(raw)) {
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) - 7);
+    return span(monday, new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6));
+  }
+  if (/\b(mois dernier|le mois passe|last month)\b/.test(raw)) return monthRange(now.getFullYear(), now.getMonth() - 1, now);
+  if (/\b(annee derniere|l'annee passee|last year)\b/.test(raw)) return span(new Date(now.getFullYear() - 1, 0, 1), new Date(now.getFullYear() - 1, 11, 31));
+  if (/\b(hier|yesterday)\b/.test(raw)) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    return span(day, day);
+  }
+  return null;
+}
+
+const ALERT_TRIGGER = /\b(previens( moi)?|prevenez( moi)?|alerte( moi)?|alertez( moi)?|notifie( moi)?|avertis( moi)?|alert me|notify me|warn me|let me know|tell me)\b/;
+const ALERT_WHEN = /\b(si|quand|lorsque|des que|if|when|as soon as|once)\b/;
+
+/**
+ * « Préviens-moi si les départs dépassent 10 par jour » : l'intention, la mesure
+ * et le seuil. Lue sur la phrase d'origine, la correction orthographique pouvant
+ * déformer « know » en « now ».
+ */
+export function parseAlert(raw: string): StatAlert | null {
+  if (!ALERT_TRIGGER.test(raw) || !ALERT_WHEN.test(raw)) return null;
+  const number = raw.match(/(\d+(?:[.,]\d+)?)/);
+  const value = number ? Number(number[1]!.replace(',', '.')) : null;
+  let condition: AlertCondition | null = null;
+  if (/\b(depass\w*|au dessus|plus de|exceed\w*|more than|above|over|atteint\w*|reach\w*)\b/.test(raw)) condition = 'above';
+  else if (/\b(moins de|en dessous|sous|under|below|less than|fewer than)\b/.test(raw)) condition = 'below';
+  else if (/\b(baiss\w*|chut\w*|diminu\w*|recul\w*|drop\w*|fall\w*|fell|decreas\w*|declin\w*)\b/.test(raw)) condition = 'drop_pct';
+  else if (/\b(hauss\w*|augment\w*|monte\w*|grimp\w*|explos\w*|rise\w*|rose|increas\w*|grow\w*|spike\w*)\b/.test(raw)) condition = 'rise_pct';
+  if (!condition) return null;
+  const relative = condition === 'drop_pct' || condition === 'rise_pct';
+  // Un seuil absolu sans chiffre ne veut rien dire ; une variation sans chiffre vaut 30 %.
+  if (value === null && !relative) return null;
+  const threshold = Math.max(1, Math.min(relative ? 99 : 1_000_000, value ?? 30));
+  const found = METRICS.find(([, pattern]) => pattern.test(raw))?.[0];
+  const metric: AlertMetric = /\b(sanction\w*|bans?|banned|bannis?)\b/.test(raw)
+    ? 'sanctions'
+    : /\b(sans reponse|unanswered|no repl\w*)\b/.test(raw)
+      ? 'unansweredRate'
+      : ({ messages: 'messages', voiceMinutes: 'voiceMinutes', activeMembers: 'activeMembers', joined: 'joins', left: 'leaves', netJoins: 'netJoins' } as const)[found ?? 'messages'];
+  const window: AlertWindow = /\b(par heure|per hour|hourly|chaque heure)\b/.test(raw)
+    ? 'hour'
+    : /\b(par semaine|per week|weekly|hebdo\w*)\b/.test(raw)
+      ? 'week'
+      : /\b(par jour|per day|daily|quotidien\w*)\b/.test(raw)
+        ? 'day'
+        : relative ? 'week' : 'day';
+  return { metric, condition, threshold, window };
+}
+
+const MEMBER_WORD = /(?:^|\s)(?:@|(?:de|d'|of|by|from|par|pour|for)\s+@?)([a-z0-9_.]{3,32})(?=\s|$)/;
+
+/**
+ * Le pseudo qu'une phrase semble désigner (« messages de Léa ») : un mot que ni
+ * le vocabulaire ni les noms de vues ne connaissent. L'appelant le vérifie
+ * auprès de la liste des membres avant de s'en servir.
+ */
+export function memberMention(text: string, titles: Set<string> = new Set()): string | null {
+  const word = normalize(text).match(MEMBER_WORD)?.[1];
+  if (!word || KNOWN.has(word) || titles.has(word) || STOP.has(word) || /^\d+$/.test(word)) return null;
+  return word;
+}
+
+/**
+ * Le salon que la phrase nomme (« dans #général », « sur le salon aide »). Un nom
+ * seul ne suffit pas : « chat » ou « annonces » sont aussi des mots ordinaires.
+ */
+export function channelMention(text: string, channels: Array<{ id: string; name: string }>): { id: string; name: string } | null {
+  const flat = (value: string) => normalize(value).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+  const q = flat(text);
+  let best: { id: string; name: string } | null = null;
+  for (const channel of channels) {
+    const name = flat(channel.name).replace(/[^\p{L}\p{N} ]/gu, '').trim();
+    if (name.length < 3 || (best && flat(best.name).length >= name.length)) continue;
+    const pattern = new RegExp(`(?:#|\\b(?:dans|sur|in|on|salon|channel)(?: (?:le|la|les|the))?(?: (?:salon|channel))? #?)${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?= |$|[?!.,;:])`);
+    if (pattern.test(q)) best = channel;
+  }
+  return best;
+}
+
 /** `titles` : les mots des vues affichées, à ne pas « corriger ». */
-export function parseStatQuery(text: string, titles: Set<string> = new Set()): StatQuery {
+export function parseStatQuery(text: string, titles: Set<string> = new Set(), now: Date = new Date()): StatQuery {
+  const raw = normalize(text).replace(/[?!.,;:]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
   let q = normalize(text)
     .replace(/[?!.,;:]/g, ' ')
     .replace(/-/g, ' ')
@@ -172,7 +308,7 @@ export function parseStatQuery(text: string, titles: Set<string> = new Set()): S
   const topN = rankSize >= 1 ? Math.min(25, rankSize) : null;
   const top = asksRank || topN ? (asksChannel ? 'channels' : 'members') : null;
   const words = q.split(/[\s']+/).filter((w) => w.length > 1 && !STOP.has(w));
-  return { period, metric, top, topN, perDay, why, compare, words };
+  return { period, range: parseRange(raw, now), alert: parseAlert(raw), metric, top, topN, perDay, why, compare, words };
 }
 
 /** Les mots des noms de vues et de catégories. */
@@ -194,7 +330,7 @@ const GENERIC = /^(salons?|channels?|membres?|members?|messages?|vocal\w*|voice|
  * et le classement passent avant les simples synonymes.
  */
 export function targetView(text: string, views: StatView[]): string | null {
-  const { metric, top, period, perDay, why, compare, words } = parseStatQuery(text, titleWords(views));
+  const { metric, top, period, range, perDay, why, compare, words } = parseStatQuery(text, titleWords(views));
   const stems = words.filter((w) => w.length > 3 && !GENERIC.test(w)).map((w) => w.replace(/[sx]$/, ''));
   // Plusieurs titres peuvent porter le mot (« santé » des salons ou du serveur) : le classement départage.
   const named = searchViews(text, views, views.length).find((v) => normalize(v.title).split(/[\s']+/).some((w) => !GENERIC.test(w) && stems.some((s) => w.startsWith(s))));
@@ -202,7 +338,7 @@ export function targetView(text: string, views: StatView[]): string | null {
   // Arrivées et départs ne se classent pas : « qui est parti » reste une question de croissance.
   if (top && metric !== 'joined' && metric !== 'left' && metric !== 'netJoins') return top;
   if (metric) return METRIC_VIEW[metric];
-  return searchViews(text, views, 1)[0]?.id ?? (period || perDay || why || compare ? 'overview' : null);
+  return searchViews(text, views, 1)[0]?.id ?? (period || range || perDay || why || compare ? 'overview' : null);
 }
 
 /** Moyenne, jour le plus haut et jour le plus bas ; null sous deux jours. */
