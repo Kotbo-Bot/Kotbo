@@ -1029,7 +1029,7 @@
                         <span class="text-sm font-medium text-on-surface">{key.name}</span>
                         {#each key.permissions as perm}
                           <span class="rounded-md bg-surface-container px-1.5 py-0.5 text-xs text-on-surface-variant">
-                            {perm === 'recruitment:forms' ? 'Recrutement' : perm}
+                            {perm === 'recruitment:forms' ? m.nav_recruitment() : perm}
                           </span>
                         {/each}
                       </div>

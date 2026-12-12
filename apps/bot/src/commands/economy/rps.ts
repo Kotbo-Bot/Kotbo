@@ -127,7 +127,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     const payout = Math.floor(bet * multiplier);
     const netGain = payout - bet;
-    const newBalance = await creditBalance(profile.id, payout);
+    const newBalance = await creditBalance(profile.id, payout, bet);
 
     const embed = new EmbedBuilder()
       .setTitle(m.b2_rps_embed_title({}, { locale }))

@@ -4,8 +4,8 @@
  */
 export interface ThanksReaction {
   enabled: boolean;
-  /** Emoji réglé, au format de `normalizeEmojiKey` (unicode brut ou id d'emoji custom). */
-  configuredEmoji: string | null;
+  /** Emojis réglés, au format de `normalizeEmojiKey` (unicode brut ou id d'emoji custom). */
+  configuredEmojis: readonly string[];
   /** Emoji de la réaction reçue, même format. */
   emojiKey: string;
   reactorId: string;
@@ -16,8 +16,7 @@ export interface ThanksReaction {
 }
 
 export function isThanksReaction(reaction: ThanksReaction): boolean {
-  if (!reaction.enabled || !reaction.configuredEmoji) return false;
-  if (reaction.emojiKey !== reaction.configuredEmoji) return false;
+  if (!reaction.enabled || !reaction.configuredEmojis.includes(reaction.emojiKey)) return false;
   if (reaction.reactorIsBot) return false;
   if (!reaction.authorId || reaction.authorIsBot) return false;
   return reaction.authorId !== reaction.reactorId;

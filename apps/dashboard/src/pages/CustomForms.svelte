@@ -11,10 +11,13 @@
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
+  import RecruitmentFlowEditor from '../lib/components/recruitment/RecruitmentFlowEditor.svelte';
   import RecruitmentPanels from '../lib/components/recruitment/RecruitmentPanels.svelte';
   import { toast } from '../lib/stores/toast.svelte';
+  import { toLocalInputValue } from '../lib/datetimeLocal';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { m } from '../lib/i18n';
+  import { bot } from '../lib/stores/botLocale.svelte';
 
   import { errorMessage } from '@kotbo/shared';
   type CustomForm = {
@@ -25,14 +28,18 @@
     isRecruitment: boolean;
     requiresDiscordAuth: boolean;
     hierarchyId?: string | null;
+    recruitmentFlow?: unknown;
     maxPendingCandidatures?: number | null;
+    maxSubmissionsPerUser?: number | null;
+    closesAt?: string | null;
+    maxSubmissions?: number | null;
     maxAcceptedCandidatures?: number | null;
     acceptedCapMode?: string;
     autoClosedReason?: string | null;
     _count?: { submissions?: number };
   };
   let forms = $state<CustomForm[]>([]);
-  let hierarchies = $state<Array<{ id: string; name: string }>>([]);
+  let hierarchies = $state<Array<{ id: string; name: string; roles?: Array<{ name: string; hierarchyId?: string | null }> }>>([]);
   let loading = $state(true);
   let error = $state('');
 
@@ -43,6 +50,15 @@
 
   const createAction = createAsyncActionState();
   const deleteAction = createAsyncActionState();
+  const duplicateAction = createAsyncActionState();
+
+  /** Pourquoi Kotbo a fermé le formulaire lui-même. */
+  const CLOSED_NOTES: Record<string, () => string> = {
+    PENDING: m.cf_autoclose_closed_pending,
+    ACCEPTED: m.cf_autoclose_closed_accepted,
+    DATE: m.cf_closed_date,
+    FULL: m.cf_closed_full,
+  };
 
   async function fetchForms() {
     if (!authStore.selectedGuildId) return;
@@ -78,7 +94,7 @@
               {
                 id: 'field_name',
                 type: 'short_text',
-                label: 'Nom / Pseudo',
+                label: m.bot_form_name_field({}, bot()),
                 required: true
               }
             ]
@@ -114,6 +130,27 @@
       await fetchForms();
       return true;
     }, { successMessage: m.cf_delete_success() });
+  }
+
+  async function duplicateForm(form: CustomForm) {
+    await duplicateAction.run(async () => {
+      const res = await dashboardFetch(`/custom-forms/${form.id}/duplicate`, {
+        method: 'POST',
+        payload: { name: m.cf_copy_name({ name: form.name }) },
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || m.cfm_create_failed());
+      await fetchForms();
+      return true;
+    }, { successMessage: m.cf_duplicated() });
+  }
+
+  const closesAtInput = (form: CustomForm) => (form.closesAt ? toLocalInputValue(new Date(form.closesAt)) : '');
+
+  /** À la sortie du champ : pendant la frappe, une année incomplète passerait pour une date passée. */
+  async function saveClosesAt(form: CustomForm, input: HTMLInputElement) {
+    if (input.value === closesAtInput(form)) return;
+    const saved = await patchForm(form.id, { closesAt: input.value ? new Date(input.value).toISOString() : null });
+    if (!saved) input.value = closesAtInput(form);
   }
 
   async function fetchHierarchies() {
@@ -165,14 +202,15 @@
     }
   }
 
-  async function patchForm(formId: string, payload: Record<string, unknown>) {
+  async function patchForm(formId: string, payload: Record<string, unknown>): Promise<boolean> {
     const res = await dashboardFetch(`/custom-forms/${formId}`, { method: 'PATCH', payload }).catch(() => null);
     if (res?.ok) {
       toast.success(m.cf_autoclose_saved());
       await fetchForms();
-    } else {
-      toast.error((await res?.json().catch(() => null))?.error || m.cf_config_error());
+      return true;
     }
+    toast.error((await res?.json().catch(() => null))?.error || m.cf_config_error());
+    return false;
   }
 
   async function toggleRequiresAuth(formId: string, value: boolean) {
@@ -208,7 +246,7 @@
         toast.success(value ? m.cf_activated() : m.cf_deactivated());
         await fetchForms();
       } else {
-        toast.error(m.cf_config_error());
+        toast.error((await res.json().catch(() => null))?.error || m.cf_config_error());
       }
     } catch {
       toast.error(m.cf_network_error());
@@ -232,7 +270,7 @@
       <RefreshButton onClick={fetchForms} loading={loading} label={m.common_refresh()} />
       <button 
         onclick={() => showCreateModal = true}
-        class="px-4 py-2 bg-primary text-white rounded-xl font-medium text-body-sm transition-transform flex items-center gap-2"
+        class="btn btn-primary"
       >
         <Papicon icon="add" size={16} />
         {m.cf_new_form()}
@@ -326,11 +364,43 @@
                     {m.cf_discord_auth_label()}
                   </span>
                   <ToggleSwitch
-                    checked={form.isRecruitment || form.requiresDiscordAuth}
-                    disabled={form.isRecruitment}
+                    checked={form.isRecruitment || form.requiresDiscordAuth || !!form.maxSubmissionsPerUser}
+                    disabled={form.isRecruitment || !!form.maxSubmissionsPerUser}
                     onToggle={(v: boolean) => toggleRequiresAuth(form.id, v)}
                   />
                 </div>
+
+                <label class="flex items-center justify-between gap-3 text-xs text-on-surface-variant font-sans">
+                  <span class="flex items-center gap-2">
+                    <Papicon icon="repeat" size={14} />
+                    {m.cf_max_per_user()}
+                  </span>
+                  <input type="number" min="0" max="10000" value={form.maxSubmissionsPerUser ?? ''} placeholder="∞"
+                    aria-describedby="cf-max-per-user-{form.id}"
+                    onchange={(e) => patchForm(form.id, { maxSubmissionsPerUser: Number((e.currentTarget as HTMLInputElement).value) || null })}
+                    class="w-20 bg-surface-container rounded-lg px-2 py-1 text-2xs font-semibold outline-none border border-field-border focus:border-primary" />
+                </label>
+                <p id="cf-max-per-user-{form.id}" class="text-2xs text-on-surface-variant font-sans -mt-2">{m.cf_max_per_user_hint()}</p>
+
+                <label class="flex items-center justify-between gap-3 text-xs text-on-surface-variant font-sans">
+                  <span class="flex items-center gap-2">
+                    <Papicon icon="group" size={14} />
+                    {m.cf_max_total()}
+                  </span>
+                  <input type="number" min="0" max="10000" value={form.maxSubmissions ?? ''} placeholder="∞"
+                    onchange={(e) => patchForm(form.id, { maxSubmissions: Number((e.currentTarget as HTMLInputElement).value) || null })}
+                    class="w-20 bg-surface-container rounded-lg px-2 py-1 text-2xs font-semibold outline-none border border-field-border focus:border-primary" />
+                </label>
+
+                <label class="flex items-center justify-between gap-3 text-xs text-on-surface-variant font-sans">
+                  <span class="flex items-center gap-2 shrink-0">
+                    <Papicon icon="schedule" size={14} />
+                    {m.cf_closes_at()}
+                  </span>
+                  <input type="datetime-local" value={closesAtInput(form)}
+                    onblur={(e) => saveClosesAt(form, e.currentTarget as HTMLInputElement)}
+                    class="min-w-0 bg-surface-container rounded-lg px-2 py-1 text-2xs font-semibold outline-none border border-field-border focus:border-primary" />
+                </label>
                 {#if form.isRecruitment}
                   <p class="text-2xs text-on-surface-variant/40 font-sans -mt-2">
                     {m.cf_discord_auth_always()}
@@ -358,6 +428,15 @@
                     </p>
                   {/if}
 
+                  {#key form.hierarchyId}
+                    <RecruitmentFlowEditor
+                      flow={form.recruitmentFlow}
+                      hierarchyId={form.hierarchyId}
+                      grades={hierarchies.flatMap((h) => h.roles ?? [])}
+                      onsave={(recruitmentFlow) => patchForm(form.id, { recruitmentFlow })}
+                    />
+                  {/key}
+
                   <div class="space-y-2 rounded-lg bg-surface-container/40 p-3 text-xs text-on-surface-variant font-sans">
                     <p class="flex items-center gap-2 font-semibold text-on-surface"><Papicon icon="lock_clock" size={14} />{m.cf_autoclose_title()}</p>
                     <label class="flex items-center justify-between gap-3">
@@ -382,11 +461,6 @@
                         <option value="TOTAL">{m.cf_autoclose_mode_total()}</option>
                       </select>
                     {/if}
-                    {#if form.autoClosedReason}
-                      <p class="text-2xs text-warning">
-                        {form.autoClosedReason === 'ACCEPTED' ? m.cf_autoclose_closed_accepted() : m.cf_autoclose_closed_pending()}
-                      </p>
-                    {/if}
                   </div>
                 {/if}
 
@@ -400,6 +474,9 @@
                     onToggle={(v: boolean) => toggleActive(form.id, v)}
                   />
                 </div>
+                {#if form.autoClosedReason && CLOSED_NOTES[form.autoClosedReason]}
+                  <p class="text-2xs text-warning font-sans -mt-2">{CLOSED_NOTES[form.autoClosedReason]?.()}</p>
+                {/if}
               </div>
             </div>
 
@@ -419,6 +496,15 @@
               >
                 <Papicon icon="assignment" size={13} />
                 {m.cf_btn_responses()}
+              </button>
+              <button
+                onclick={() => duplicateForm(form)}
+                disabled={duplicateAction.state.loading}
+                class="px-3 py-2.5 rounded-xl bg-surface-container text-on-surface-variant text-body-sm font-medium hover:bg-surface-container-high transition-all disabled:opacity-50"
+                title={m.cf_duplicate()}
+                aria-label={m.cf_duplicate()}
+              >
+                <Papicon icon="Copy" size={14} />
               </button>
               <button
                 onclick={() => deleteForm(form.id)}
@@ -482,7 +568,7 @@
           onclick={createForm}
           disabled={createAction.state.loading}
           use:explainDisabled={(!newFormName.trim()) ? m.common_reason_fill_field() : ''}
-          class="flex-1 py-3.5 rounded-xl font-semibold bg-primary text-on-primary active:scale-[0.98] transition-all disabled:opacity-50 disabled:scale-100 font-sans"
+          class="btn btn-primary flex-1"
         >
           {createAction.state.loading ? m.cf_btn_creating() : m.cf_btn_create_submit()}
         </button>

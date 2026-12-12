@@ -87,9 +87,13 @@ import {
 } from '../../services/system/botErrorLogService.js';
 import { listLinkedGroups } from '../../services/moderation/adminLinkedAccountsService.js';
 import { MIN_TEXT_LENGTH, parseMessageQuery, searchMessagesEverywhere } from '../../services/analytics/adminMessageSearchService.js';
+import { MIN_USER_QUERY_LENGTH, searchUsersEverywhere } from '../../services/analytics/adminUserSearchService.js';
 import { handleAdminAnalyticsRoutes } from './admin/analytics.js';
 import { handleAdminInsightRoutes } from './admin/insights.js';
 import { handleAdminAchievementRoutes } from './admin/achievements.js';
+import { handleAdminWrappedRoutes } from './admin/wrapped.js';
+import { handleAdminWrappedAnnounceRoutes } from './admin/wrappedAnnounce.js';
+import { handleAdminAegisTrainingRoutes } from './admin/aegisTraining.js';
 import { handleAdminFeaturePageRoutes } from './admin/featurePages.js';
 
 import { fail, readBody, requestIp, send } from '../hono/dashboard/kit.js';
@@ -164,6 +168,18 @@ export async function handleAdminRoutes(
 
   if (parts[2] === 'achievements') {
     return handleAdminAchievementRoutes(c, parts, client, user);
+  }
+
+  if (parts[2] === 'wrapped-announce') {
+    return handleAdminWrappedAnnounceRoutes(c, parts, client, user);
+  }
+
+  if (parts[2] === 'wrapped') {
+    return handleAdminWrappedRoutes(c, parts, client, user);
+  }
+
+  if (parts[2] === 'aegis') {
+    return handleAdminAegisTrainingRoutes(c, parts, client, user);
   }
 
   if (parts[2] === 'feature-pages') {
@@ -266,6 +282,22 @@ export async function handleAdminRoutes(
       return fail(c, err, 'Erreur lors du chargement des doubles comptes', 'AdminAPI');
     }
 
+  }
+
+  // GET /api/admin/users/search - Sur quels serveurs une personne se retrouve
+  if (parts[2] === 'users' && parts[3] === 'search' && parts.length === 4 && method === 'GET') {
+    const q = url.searchParams.get('q') ?? '';
+    try {
+      const result = await searchUsersEverywhere(client, q);
+      if (!result) {
+        return reply(c, 400, { error: `Saisis au moins ${MIN_USER_QUERY_LENGTH} caractères ou un identifiant Discord.` });
+      }
+      await audit({ action: 'user.search', summary: `Recherche d'une personne sur tous les serveurs : ${q.trim()}` });
+      return reply(c, 200, result);
+    } catch (err) {
+      logger.error('AdminAPI', 'GET admin user search error:', err);
+      return fail(c, err, 'Impossible de chercher cette personne. Réessaie.', 'AdminAPI');
+    }
   }
 
   // GET /api/admin/messages/search - D'ou vient un message, tous serveurs confondus
@@ -3264,6 +3296,24 @@ export async function handleAdminRoutes(
       return fail(c, err, 'Erreur lors du retrait des avis publiés.', 'AdminAPI');
     }
 
+  }
+
+  // ── RGPD : effacement des données Wrapped d'un membre ──
+  // DELETE /api/admin/gdpr/:userId/wrapped
+  if (parts[2] === 'gdpr' && parts[3] && parts[4] === 'wrapped' && parts.length === 5 && method === 'DELETE') {
+    const userId = parts[3];
+    if (!/^\d{5,25}$/.test(userId)) return reply(c, 400, { error: 'Identifiant Discord invalide.' });
+    try {
+      const { eraseMemberWrapped } = await import('../../services/wrapped/wrappedErasure.js');
+      const report = await eraseMemberWrapped(userId);
+      const total = Object.values(report).reduce((sum, n) => sum + n, 0);
+      logger.info('AdminAPI', `Données Wrapped de ${userId} effacées (${total} lignes) par ${user.userId}`);
+      await audit({ action: 'gdpr.delete_wrapped', targetType: 'user', targetId: userId, summary: `Données Wrapped effacées (${total} lignes)`, metadata: report });
+      return reply(c, 200, { deleted: report, total });
+    } catch (err) {
+      logger.error('AdminAPI', 'GDPR Wrapped erasure error:', err);
+      return fail(c, err, "Erreur lors de l'effacement des données Wrapped.", 'AdminAPI');
+    }
   }
 
   // ── RGPD : export des données d'un utilisateur ──────────────────

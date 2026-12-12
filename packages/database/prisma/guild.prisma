@@ -214,6 +214,11 @@ model Guild {
   // booleen - rend l'envoi idempotent d'une annee sur l'autre : a la
   // reconduction suivante, `stripeCurrentPeriodEnd` change, et l'avis repart.
   renewalNoticeSentFor     DateTime?
+  // Premier prélèvement refusé de l'impayé en cours : l'offre reste ouverte
+  // trois jours à partir de là. Null dès que l'abonnement n'est plus `past_due`.
+  paymentFailedAt          DateTime?
+  // Échéance de carte déjà signalée au payeur, pour ne prévenir qu'une fois par carte.
+  cardExpiryNoticeSentFor  DateTime?
 
   // Relances en message privé aux administrateurs (adminLifecycleService) :
   // reprendre une configuration laissée en plan, une étape utile restante,
@@ -366,6 +371,8 @@ model Guild {
   clans                 Clan[]
   dropConfigs           DropConfig[]
   drops                 Drop[]
+  lotteries             Lottery[]
+  tournaments           Tournament[]
   clanMemberContributions ClanMemberContribution[]
   clanContributionEvents ClanContributionEvent[]
   clanBets ClanBet[]
@@ -406,6 +413,7 @@ model Guild {
   staffMembers StaffMember[] @relation("GuildStaffMembers")
   staffRoles StaffRole[] @relation("GuildStaffRoles")
   staffHierarchies StaffHierarchy[] @relation("GuildStaffHierarchies")
+  staffClearanceLevels StaffClearanceLevel[] @relation("GuildStaffClearanceLevels")
   staffOrgCanvas StaffOrgCanvas? @relation("GuildStaffOrgCanvas")
   chiefStaffRoleId String?   // Rôle Discord du Resp Staff global
   chiefStaffUserId String?   // UserId Discord du Resp Staff actuel
@@ -425,6 +433,16 @@ model Guild {
   guildHourlyStats GuildHourlyStat[]
   channelDailyStats ChannelDailyStat[]
   memberDailyStats MemberDailyStat[]
+  memberHourlyStats MemberHourlyStat[]
+  memberGainDailyStats MemberGainDailyStat[]
+  wrappedBaselines WrappedBaseline[]
+  wrappedSlideReactions WrappedSlideReaction[]
+  wrappedAnnouncement WrappedAnnouncement?
+  voiceCoPresenceDailyStats VoiceCoPresenceDailyStat[]
+  messageReactionDailyStats MessageReactionDailyStat[]
+  shieldRaidLogs ShieldRaidLog[]
+  memberRoleGains MemberRoleGain[]
+  staffGradeChanges StaffGradeChange[]
   messageContentDailyStats MessageContentDailyStat[]
   analyticsAnnotations AnalyticsAnnotation[]
   memberInteractionDailyStats MemberInteractionDailyStat[]
@@ -475,6 +493,11 @@ model Guild {
   ticketCategoryId       String?
   ticketLogChannelId     String?
   ticketStaffRoleId      String?
+  // Rôles staff de base en plus du précédent, supervision de tous les tickets et
+  // rôles mentionnés à l'ouverture. Un type de ticket a les siens dans `ticketTypes`.
+  ticketStaffRoleIds      String[] @default([])
+  ticketSupervisorRoleIds String[] @default([])
+  ticketPingRoleIds       String[] @default([])
   ticketChannelId        String?
   ticketEmbedTitle       String   @default("Support Technique")
   ticketEmbedDesc        String   @default("Cliquez sur le bouton ci-dessous pour ouvrir un ticket d'assistance.")
@@ -498,6 +521,8 @@ model Guild {
   ticketWelcomeImage          String?
   ticketWelcomeFooter         String   @default("Kotbo · Ticket ID: {ticket_id}")
   ticketAllowOverclaim        Boolean  @default(true)
+  // Profils d'equipe pour repondre aux tickets : [{ id, name, avatarUrl }].
+  ticketReplyProfiles         Json?
   ticketOverclaimPermission   String   @default("ANY") // "ANY", "SUPERIOR_OR_EQUAL", "NONE"
   // Le premier message d'un staff dans un ticket OPEN vaut prise en charge :
   // evite l'oubli du bouton « Prendre en charge » avant d'intervenir.
@@ -589,6 +614,8 @@ model Guild {
   // Le membre peut-il supprimer définitivement l'un de ses anciens tickets ?
   ticketSelfDeleteEnabled     Boolean  @default(false)
   ticketWebFormEnabled        Boolean  @default(false)
+  // Lien personnalisé du formulaire : /support/<slug>. L'identifiant du serveur marche toujours.
+  ticketWebSlug               String?  @unique
   ticketInboundEmailEnabled   Boolean  @default(false)
   ticketInboundEmailAddress   String?
   ticketInboundEmailSecret    String?
@@ -819,6 +846,7 @@ model Guild {
   birthdayConfig        BirthdayConfig?
   memberBirthdays       MemberBirthday[]
   birthdayAnnouncements BirthdayAnnouncement[]
+  birthdayCelebrations  BirthdayCelebration[]
 
   // Moteur anti-spam comportemental
   spamDetectionConfig  SpamDetectionConfig?
@@ -841,7 +869,7 @@ model Guild {
   pulseSnapshots PulseSnapshot[]
 
   // Rappel de bump - état auto-détecté (Disboard, Discadia, DS.me, Disforge...)
-  bumpState BumpState?
+  bumpStates BumpState[]
 
   // Reputation System
   reputationVotes  ReputationVote[]

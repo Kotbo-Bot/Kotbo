@@ -50,6 +50,12 @@ type CachedTagState = {
 const tagStateCache = new Map<string, CachedTagState>();
 export const guildNameCache = new Map<string, string>();
 const failedRemoteFetchAt = new Map<string, number>();
+const externalBannerCache = new Map<string, { at: number; bannerUrl: string | null }>();
+
+export function cacheExternalGuildBanner(guildId: string, bannerUrl: string | null): void {
+  if (externalBannerCache.size >= MAX_CACHE_ENTRIES) externalBannerCache.clear();
+  externalBannerCache.set(guildId, { at: Date.now(), bannerUrl });
+}
 
 export function guildTagBadgeUrl(
   guildId: string | null | undefined,
@@ -365,11 +371,15 @@ export async function resolveExternalGuild(
         },
       }).catch(() => null);
     }
+    const cachedBanner = externalBannerCache.get(targetGuildId);
+    const bannerUrl = cachedBanner && Date.now() - cachedBanner.at < EXTERNAL_GUILD_TTL_MS
+      ? cachedBanner.bannerUrl
+      : null;
     return {
       guildId: targetGuildId,
       name: existing.name,
       iconUrl: guildIconUrl(targetGuildId, existing.icon),
-      bannerUrl: null,
+      bannerUrl,
       description: existing.description,
       memberCount: existing.memberCount,
       onlineCount: existing.onlineCount,
@@ -470,6 +480,7 @@ export async function resolveExternalGuild(
 
   const finalTag = hint?.tag ?? existing?.tag ?? null;
   const finalBadge = hint?.badge ?? existing?.badge ?? null;
+  if (bannerUrl) cacheExternalGuildBanner(targetGuildId, bannerUrl);
 
   return {
     guildId: targetGuildId,

@@ -274,7 +274,7 @@
       </Field>
     </div>
     <div class="grid gap-4 sm:grid-cols-2">
-      <Field label="Rôles Discord débloqués à la validation" hint="Attribués automatiquement quand l'étape passe à Acquis.">
+      <Field label={m.tutoring_grant_roles()} hint={m.tutoring_grant_roles_hint()}>
         {#snippet children(id, describedBy)}
           <select
             {id}
@@ -292,15 +292,15 @@
           </select>
         {/snippet}
       </Field>
-      <Field label="Accès dashboard débloqué" hint="Section ou note d'habilitation débloquée à la validation.">
+      <Field label={m.tutoring_grant_access()} hint={m.tutoring_grant_access_hint()}>
         {#snippet children(id, describedBy)}
           <select {id} aria-describedby={describedBy} class="input w-full" bind:value={itemGrantDashboardSection}>
-            <option value="">Aucun</option>
-            <option value="sanctions">Sanctions & Modération</option>
-            <option value="tickets">Tickets</option>
-            <option value="recruitment">Recrutement</option>
-            <option value="absences">Planning & Absences</option>
-            <option value="logs">Journaux</option>
+            <option value="">{m.common_none()}</option>
+            <option value="sanctions">{m.tutoring_grant_sanctions()}</option>
+            <option value="tickets">{m.nav_tickets()}</option>
+            <option value="recruitment">{m.nav_recruitment()}</option>
+            <option value="absences">{m.tutoring_grant_absences()}</option>
+            <option value="logs">{m.nav_discord_logs()}</option>
           </select>
         {/snippet}
       </Field>

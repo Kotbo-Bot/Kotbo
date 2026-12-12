@@ -1,3 +1,4 @@
+import { staffOnly } from '../../services/staff/staffScope.js';
 import { type IncomingMessage, ServerResponse } from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -8,7 +9,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../../utils/db.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { cache } from '../../utils/cache.js';
-import { scopedGuildId } from '../../services/system/customDomain.js';
+import { isDomainOnlyElsewhere, isOutOfDomainScope } from '../../services/system/customDomain.js';
 import { logger } from '../../utils/logger.js';
 import { fetchExternal } from '../../utils/http.js';
 import { guildNameCache } from '../../services/core/serverTagService.js';
@@ -180,17 +181,7 @@ export {
   rankCardPreviewRateLimiter,
 } from '../limiters.js';
 
-export const checkRateLimit = (limiterMap: Map<string, number[]>, ip: string, limit: number, windowMs: number): boolean => {
-  const now = Date.now();
-  const timestamps = limiterMap.get(ip) || [];
-  const validTimestamps = timestamps.filter(t => now - t < windowMs);
-  if (validTimestamps.length >= limit) {
-    return false;
-  }
-  validTimestamps.push(now);
-  limiterMap.set(ip, validTimestamps);
-  return true;
-};
+export { checkRateLimit, checkSharedRateLimit } from './rateLimit.js';
 
 export type ModuleStatus = 'active' | 'inactive' | 'error';
 export type { SeverityLevel } from '@kotbo/contracts';
@@ -1001,8 +992,12 @@ export const resolveDashboardAccess = async (
   knownPermissions?: bigint | null,
 ): Promise<DashboardAccess> => {
   // Requete arrivee par le domaine perso d'un serveur : aucun autre serveur, meme pour un admin global.
-  const scoped = scopedGuildId();
-  if (scoped && scoped !== guildId) {
+  if (isOutOfDomainScope(guildId)) {
+    return { level: 'none', canViewDashboard: false, canModerateContent: false, canManageSettings: false, canManageTutoring: false };
+  }
+
+  // Dashboard réservé au domaine perso : fermé partout ailleurs, sauf aux admins Kotbo.
+  if (isDomainOnlyElsewhere(guildId) && !(await resolveAdminAccess(client, userId))) {
     return { level: 'none', canViewDashboard: false, canModerateContent: false, canManageSettings: false, canManageTutoring: false };
   }
 
@@ -1077,7 +1072,7 @@ const computeMemberDashboardAccess = async (
   }
 
   const staffProfile = await prisma.staffMember.findUnique({
-    where: { guildId_userId: { guildId, userId } },
+    where: { guildId_userId: { guildId, userId }, ...(await staffOnly(guildId)) },
     select: { id: true, isTutor: true },
   });
 

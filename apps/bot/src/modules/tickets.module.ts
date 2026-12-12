@@ -7,6 +7,7 @@
  * - DM relay (stays on client.on for DM detection)
  */
 
+import { resolveTicketRoles, roleMentions } from '../services/features/ticketRoles.js';
 import type { Client, TextChannel } from 'discord.js';
 import { Events, type Message, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { subscribeForModule } from '../services/core/moduleScope.js';
@@ -97,7 +98,7 @@ export function registerTicketsBusSubscribers(client: Client): void {
 
     const guildConfig = await prisma.guild.findUnique({
       where: { id: payload.guildId },
-      select: { ticketStaffRoleId: true, moderatorRoleId: true },
+      select: { ticketStaffRoleId: true, ticketStaffRoleIds: true, ticketPingRoleIds: true, ticketTypes: true, moderatorRoleId: true },
     });
 
     // Batch-resolve all ticket channels from cache first
@@ -115,13 +116,8 @@ export function registerTicketsBusSubscribers(client: Client): void {
       .filter((r): r is { ticket: typeof r.ticket; channel: TextChannel } =>
         r.channel !== null && 'send' in r.channel)
       .map(({ ticket, channel }) => {
-        const staffPing = guildConfig?.ticketStaffRoleId
-          ? `<@&${ticket.staffRoleId || guildConfig.ticketStaffRoleId}>`
-          : ticket.staffRoleId
-            ? `<@&${ticket.staffRoleId}>`
-            : guildConfig?.moderatorRoleId
-              ? `<@&${guildConfig.moderatorRoleId}>`
-              : '';
+        const staffPing = roleMentions(resolveTicketRoles(guildConfig, ticket).ping)
+          ?? (guildConfig?.moderatorRoleId ? `<@&${guildConfig.moderatorRoleId}>` : '');
 
         const embed = new EmbedBuilder()
           .setTitle('👋 Le créateur a quitté le serveur')

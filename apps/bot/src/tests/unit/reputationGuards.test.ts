@@ -76,8 +76,13 @@ describe('hasMemberGuards', () => {
 });
 
 describe('repCooldownBlocks', () => {
-  test('un jour d\'attente : le lendemain est libre, la contrainte du jour suffit', () => {
+  test('un jour d\'attente : bloqué le jour même, libre le lendemain', () => {
+    expect(repCooldownBlocks('2026-11-14', '2026-11-14', 1)).toBe(true);
     expect(repCooldownBlocks('2026-11-13', '2026-11-14', 1)).toBe(false);
+  });
+
+  test('aucune attente : jamais bloqué, même le jour même', () => {
+    expect(repCooldownBlocks('2026-11-14', '2026-11-14', 0)).toBe(false);
   });
 
   test('trois jours d\'attente : bloqué jusqu\'au troisième jour', () => {

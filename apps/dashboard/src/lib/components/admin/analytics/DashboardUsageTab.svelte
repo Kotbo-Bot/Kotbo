@@ -77,7 +77,7 @@
       history: 'Précédent / suivant', reload: 'Rechargement', redirect: 'Redirection', link: 'Lien dans une page',
     },
     session_start: { desktop: 'Ordinateur', tablet: 'Tablette', mobile: 'Mobile' },
-    palette: { open: 'Ouvertures', search_hit: 'Recherches avec résultat', search_empty: 'Recherches sans résultat' },
+    palette: { open: 'Ouvertures', search_hit: 'Recherches avec résultat', search_empty: 'Recherches sans résultat', ask_hit: 'Questions Ctrl J comprises (Analytics)', ask_empty: 'Questions Ctrl J sans vue reconnue (Analytics)' },
     unsaved_prompt: { save: 'Enregistré', discard: 'Annulé', save_failed: 'Échec de l’enregistrement' },
     session_env: {
       'theme:dark': 'Thème sombre', 'theme:light': 'Thème clair', 'locale:fr': 'Français', 'locale:en': 'Anglais',

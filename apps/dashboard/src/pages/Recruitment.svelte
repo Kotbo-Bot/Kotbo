@@ -19,7 +19,7 @@
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { exportRows } from '../lib/exportData';
   import ExportDropdown from '../lib/components/analytics/ExportDropdown.svelte';
-  import { errorMessage } from '@kotbo/shared';
+  import { errorMessage, recruitmentSteps } from '@kotbo/shared';
 
   type Status = 'PENDING' | 'ORAL' | 'APPROVED' | 'REJECTED' | 'AUTO_REJECTED';
   type Filter = 'ALL' | Status;
@@ -46,6 +46,7 @@
   type Candidature = {
     id: string;
     status: string;
+    stepIndex?: number;
     createdAt: string;
     customFormId?: string | null;
     formId?: string | null;
@@ -90,6 +91,8 @@
   let fieldLabels = $state<Record<string, string>>({});
   // id de formulaire → nom du poste
   let formNames = $state<Record<string, string>>({});
+  // id de formulaire → parcours enregistré
+  let formFlows = $state<Record<string, unknown>>({});
   let guildState = $state<RecruitmentSettings | null>(null);
   let featureConfig = $state<FeatureConfig | null>(null);
   let loading = $state(true);
@@ -157,14 +160,14 @@
   function exportCandidatures(format: 'csv' | 'json') {
     exportRows(format, 'kotbo_candidatures', visible, [
       { label: 'ID', value: (c) => c.id },
-      { label: 'Date', value: (c) => c.createdAt },
-      { label: 'Candidat', value: (c) => nameOf(c) },
-      { label: 'ID Discord', value: (c) => c.discordId ?? '' },
-      { label: 'E-mail', value: (c) => c.email ?? '' },
-      { label: 'Poste / Formulaire', value: (c) => formNames[formOf(c)] ?? formOf(c) },
-      { label: 'Statut', value: (c) => statusLabel(c.status) },
-      { label: 'Notes', value: (c) => c.notes ?? '' },
-      { label: 'Réponses', value: (c) => answersOf(c).map(([k, v]) => `${fieldLabels[k] ?? k}: ${formatValue(v)}`).join(' | ') },
+      { label: m.sc_col_date(), value: (c) => c.createdAt },
+      { label: m.export_col_candidate(), value: (c) => nameOf(c) },
+      { label: m.mcm_discord_id(), value: (c) => c.discordId ?? '' },
+      { label: m.export_col_email(), value: (c) => c.email ?? '' },
+      { label: m.export_col_position_form(), value: (c) => formNames[formOf(c)] ?? formOf(c) },
+      { label: m.sc_col_status(), value: (c) => statusLabel(c.status) },
+      { label: m.recruit_interview_notes_label(), value: (c) => c.notes ?? '' },
+      { label: m.recruit_answers_title(), value: (c) => answersOf(c).map(([k, v]) => `${fieldLabels[k] ?? k}: ${formatValue(v)}`).join(' | ') },
     ]);
   }
 
@@ -179,6 +182,19 @@
       event.preventDefault();
       move(event.key === 'ArrowDown' ? 1 : -1);
     }
+  }
+
+  // ── Parcours ────────────────────────────────────────────
+  function progressOf(c: Candidature) {
+    const steps = recruitmentSteps(formFlows[formOf(c)]);
+    const index = Math.min(c.stepIndex ?? 0, Math.max(0, steps.length - 1));
+    return { steps, index, current: steps[index], next: steps[index + 1] };
+  }
+
+  /** Validation d'une étape : la dernière ouvre la fenêtre d'acceptation. */
+  function passStep(c: Candidature) {
+    if (progressOf(c).next) void decide(c.id, [['oral_pass', {}]]);
+    else openOralPass(c);
   }
 
   // ── Modales ─────────────────────────────────────────────
@@ -240,12 +256,14 @@
 
       const labels: Record<string, string> = {};
       const names: Record<string, string> = {};
+      const flows: Record<string, unknown> = {};
       for (const res of [resForms, resCustomForms]) {
         if (!res?.ok) continue;
         try {
           const data = await res.json();
           for (const f of data.forms || []) {
             if (f?.id && f?.name) names[f.id] = f.name;
+            if (f?.id && f.recruitmentFlow) flows[f.id] = f.recruitmentFlow;
             for (const field of f.structure?.fields || []) {
               if (field?.id && field?.label) labels[field.id] = field.label;
             }
@@ -254,6 +272,7 @@
       }
       fieldLabels = labels;
       formNames = names;
+      formFlows = flows;
 
       hierarchies = (await fetchStaffHierarchies().catch(() => null))?.hierarchies || [];
     } catch (err) {
@@ -722,7 +741,11 @@
                     {:else if selected.status === 'AUTO_REJECTED'}
                       <Button variant="primary" icon="verified" disabled={acting} onclick={() => openValidate(selected)}>{m.recruit_action_accept_anyway()}</Button>
                     {:else}
-                      <Button variant="primary" icon="how_to_reg" disabled={acting} onclick={() => openOralPass(selected)}>{m.recruit_action_oral_pass()}</Button>
+                      {@const progress = progressOf(selected)}
+                      <Button variant="primary" icon="how_to_reg" disabled={acting} onclick={() => passStep(selected)}>{progress.next ? m.recruit_action_oral_pass() : m.recruit_action_accept()}</Button>
+                      {#if progress.current}
+                        <span class="self-center text-body-sm text-on-surface-variant">{progress.current.name} ({progress.index + 1}/{progress.steps.length})</span>
+                      {/if}
                       <Button variant="danger" icon="thumb_down" disabled={acting} onclick={() => openOralFail(selected)}>{m.recruit_action_oral_fail()}</Button>
                     {/if}
                   </div>

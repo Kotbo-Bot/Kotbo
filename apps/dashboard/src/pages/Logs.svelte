@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from 'svelte';
   type FeatureAccessConfig = { featureKey: string; channelId?: string | null; roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'] };
-  import { m } from "../lib/i18n";
+  import { m, dateLocale } from "../lib/i18n";
   import { channelDisplayName } from "../lib/channelUtils";
   import { router } from "tinro";
   import DiscordAutomodEvents from "../lib/components/automod/DiscordAutomodEvents.svelte";
@@ -686,14 +686,14 @@
                 <tr>
                   <td class="whitespace-nowrap">
                     <p class="text-body-sm font-medium text-on-surface">
-                      {new Date(entry.dateIso).toLocaleTimeString([], {
+                      {new Date(entry.dateIso).toLocaleTimeString(dateLocale(), {
                         hour: "2-digit",
                         minute: "2-digit",
                         second: "2-digit",
                       })}
                     </p>
                     <p class="text-2xs text-on-surface-variant">
-                      {new Date(entry.dateIso).toLocaleDateString()}
+                      {new Date(entry.dateIso).toLocaleDateString(dateLocale())}
                     </p>
                   </td>
                   <td>

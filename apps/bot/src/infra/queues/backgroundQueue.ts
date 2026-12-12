@@ -27,7 +27,6 @@ export type BackgroundJobName =
   | 'dc-scan'
   | 'ticket-inactivity'
   | 'satisfaction-prompt-expiry'
-  | 'scheduled-events'
   | 'leaderboard-refresh'
   | 'history-scrape'
   | 'data-retention'
@@ -36,6 +35,8 @@ export type BackgroundJobName =
   | 'staff-night-report'
   | 'analytics-reports'
   | 'pulse-snapshot'
+  | 'wrapped-nightly'
+  | 'wrapped-announce'
   | 'widget-refresh'
   | 'season-check'
   | 'clan-season-check'
@@ -50,6 +51,7 @@ export type BackgroundJobName =
   | 'member-role-snapshots-prune'
   | 'billing-events-prune'
   | 'billing-renewal-notice'
+  | 'billing-card-expiry'
   | 'admin-lifecycle-reminders'
   | 'analytics-daily-snapshot'
   | 'acquisition-events-prune'
@@ -74,8 +76,6 @@ export type BackgroundJobName =
   | 'ban-hygiene-scan'
   | 'boost-snapshots'
   | 'warn-auto-archive'
-  | 'staff-reminders'
-  | 'bump-reminder-tick'
   | 'raid-protection-tick'
   | 'raid-protection-locks-renew'
   | 'welcome-thread-cleanup'
@@ -86,6 +86,11 @@ export type BackgroundJobName =
   | 'ranked-logs-prune'
   | 'black-market-cycle'
   | 'drop-cycle'
+  | 'lottery-cycle'
+  | 'form-closure-cycle'
+  | 'tournament-events-extend'
+  | 'tournament-votes-cycle'
+  | 'seasonal-events-cycle'
   // Ces trois-la etaient enregistres par `crons.ts` sans figurer ici :
   // le typecheck echouait sur leur handler.
   | 'raid-cycle'
@@ -98,7 +103,6 @@ export type BackgroundJobName =
 
 
 type BackgroundJobPayload = {
-  jitterMs?: number;
   guildId?: string;
   channelId?: string;
   beforeMessageId?: string;
@@ -120,10 +124,6 @@ let queueConnection: Redis | null = null;
 let workerConnection: Redis | null = null;
 let handlers: Partial<Record<BackgroundJobName, () => Promise<void>>> = {};
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function readPositiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value ?? '', 10);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
@@ -138,10 +138,6 @@ function getProcessor(): Processor<BackgroundJobPayload, void, BackgroundJobName
       // Un succès silencieux supprimait définitivement le job de BullMQ alors
       // que le fallback local n'était plus exécuté.
       throw new Error(`Aucun handler enregistré pour ${job.name}.`);
-    }
-
-    if (job.data?.jitterMs && job.data.jitterMs > 0) {
-      await delay(Math.floor(Math.random() * job.data.jitterMs));
     }
 
     const untrack = trackActiveTask(job.name);

@@ -9,6 +9,7 @@
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import PublicShell from '../lib/components/public/PublicShell.svelte';
+  import WrappedAnnounceCard from '../lib/components/wrapped/WrappedAnnounceCard.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import { Button, Field, FilterPills, SectionCard, ToggleSwitch } from '../lib/components/ui';
   import { fetchPublicThemeAdmin, savePublicTheme } from '../lib/api/publicTheme';
@@ -228,6 +229,8 @@
             {/each}
           </ul>
         </SectionCard>
+
+        {#if guildId}<WrappedAnnounceCard {guildId} guildName={guild?.name ?? ''} />{/if}
       </div>
     </div>
   {/if}

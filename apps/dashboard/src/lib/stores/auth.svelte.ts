@@ -173,7 +173,28 @@ class AuthStore {
         }
     }
 
+    /** Serveur staff quitté le temps d'une page Équipe, qui vit sur le principal. */
+    teamReturnGuildId = $state(sessionStorage.getItem('kotbo_team_return') || null);
+
+    /** Bascule vers le principal sur une page Équipe, retour au serveur staff en la quittant. */
+    syncTeamGuild(onTeamPage: boolean) {
+        const current = this.currentGuild;
+        if (onTeamPage) {
+            const main = current?.isStaffServer ? current.pairedGuildId : null;
+            if (!main || !this.guilds.some((guild) => guild.id === main)) return;
+            const staffGuildId = current!.id;
+            this.setGuild(main);
+            this.teamReturnGuildId = staffGuildId;
+            sessionStorage.setItem('kotbo_team_return', staffGuildId);
+        } else if (this.teamReturnGuildId && this.initialized) {
+            this.setGuild(this.teamReturnGuildId);
+        }
+    }
+
     setGuild(guildId: string) {
+        // Un choix de serveur, quel qu'il soit, met fin à l'emprunt.
+        this.teamReturnGuildId = null;
+        sessionStorage.removeItem('kotbo_team_return');
         this.selectedGuildId = guildId;
         localStorage.setItem('kotbo_guild_id', guildId);
 

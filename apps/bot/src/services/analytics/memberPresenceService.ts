@@ -37,7 +37,7 @@ function chunk<T>(items: T[], size: number): T[][] {
  * entière : sur un gros serveur, elle resterait ensuite en cache pour rien.
  * `null` si une recherche échoue, pour ne rien conclure d'une réponse partielle.
  */
-async function presentAmong(guild: Guild, userIds: string[]): Promise<Set<string> | null> {
+export async function presentAmong(guild: Guild, userIds: string[]): Promise<Set<string> | null> {
   const present = new Set<string>();
   const unknown: string[] = [];
   for (const userId of userIds) {

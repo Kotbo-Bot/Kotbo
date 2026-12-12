@@ -11,6 +11,16 @@ export function isManagedRole(guild: GuildRoles | null | undefined, roleId: stri
   return guild?.roles.cache.get(roleId)?.managed === true;
 }
 
-export function withoutManagedRoles<T extends { roleId: string }>(guild: GuildRoles | null | undefined, rules: T[]): T[] {
-  return rules.filter((rule) => !isManagedRole(guild, rule.roleId));
+/**
+ * Règles qui comptent : ni rôle de bot, ni rôle supprimé de Discord. Une règle
+ * sur un rôle supprimé n'apparaît plus dans la matrice, ne peut plus être
+ * retirée, et gardait la section fermée à tout le monde.
+ * Sans serveur en cache, on ne sait rien : tout est gardé.
+ */
+export function withoutUnusableRoles<T extends { roleId: string }>(guild: GuildRoles | null | undefined, rules: T[]): T[] {
+  if (!guild) return rules;
+  return rules.filter((rule) => {
+    const role = guild.roles.cache.get(rule.roleId);
+    return !!role && !role.managed;
+  });
 }

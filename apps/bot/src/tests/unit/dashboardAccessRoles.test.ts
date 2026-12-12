@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isManagedRole, withoutManagedRoles } from '../../services/core/dashboardAccessRoles';
+import { isManagedRole, withoutUnusableRoles } from '../../services/core/dashboardAccessRoles';
 
 /** Serveur factice : seul `roles.cache.get` est lu. */
 function fakeGuild(roles: Array<{ id: string; managed: boolean }>) {
@@ -26,14 +26,19 @@ describe('isManagedRole', () => {
   });
 });
 
-describe('withoutManagedRoles', () => {
+describe('withoutUnusableRoles', () => {
   test('écarte les règles posées sur un rôle de bot', () => {
     const rules = [{ roleId: 'admin', canView: true }, { roleId: 'bot', canView: true }];
-    expect(withoutManagedRoles(guild, rules)).toEqual([{ roleId: 'admin', canView: true }]);
+    expect(withoutUnusableRoles(guild, rules)).toEqual([{ roleId: 'admin', canView: true }]);
+  });
+
+  test('écarte les règles posées sur un rôle supprimé de Discord', () => {
+    const rules = [{ roleId: 'admin', canView: true }, { roleId: 'supprime', canView: true }];
+    expect(withoutUnusableRoles(guild, rules)).toEqual([{ roleId: 'admin', canView: true }]);
   });
 
   test('garde tout quand le serveur est introuvable', () => {
-    const rules = [{ roleId: 'bot' }];
-    expect(withoutManagedRoles(null, rules)).toEqual(rules);
+    const rules = [{ roleId: 'bot' }, { roleId: 'supprime' }];
+    expect(withoutUnusableRoles(null, rules)).toEqual(rules);
   });
 });

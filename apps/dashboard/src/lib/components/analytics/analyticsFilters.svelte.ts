@@ -34,6 +34,9 @@ class AnalyticsFiltersStore {
   compare = $state(true);
   channel = $state<string | null>(null);
   role = $state<string | null>(null);
+  channelType = $state<string | null>(null);
+  tag = $state<string | null>(null);
+  tenure = $state<string | null>(null);
   excludeStaff = $state(false);
   includeBots = $state(false);
   /** Historique maximal en jours (offre gratuite), null sans limite. */
@@ -88,6 +91,9 @@ class AnalyticsFiltersStore {
       ...this.periodQuery,
       channel: this.channel,
       role: this.role,
+      channelType: this.channelType,
+      tag: this.tag,
+      tenure: this.tenure,
       excludeStaff: this.excludeStaff,
       includeBots: this.includeBots,
     };
@@ -103,7 +109,7 @@ class AnalyticsFiltersStore {
 
   /** Nombre de filtres de périmètre actifs (hors période). */
   get activeScopeFilters(): number {
-    return (this.channel ? 1 : 0) + (this.role ? 1 : 0) + (this.excludeStaff ? 1 : 0);
+    return [this.channel, this.role, this.channelType, this.tag, this.tenure, this.excludeStaff].filter(Boolean).length;
   }
 
   setPeriod(period: PeriodPreset) {
@@ -130,6 +136,9 @@ class AnalyticsFiltersStore {
       compare: this.compare,
       channel: this.channel,
       role: this.role,
+      channelType: this.channelType,
+      tag: this.tag,
+      tenure: this.tenure,
       excludeStaff: this.excludeStaff,
       includeBots: this.includeBots,
     };
@@ -147,6 +156,9 @@ class AnalyticsFiltersStore {
     if (this.compare !== view.compare) this.toggleCompare();
     this.channel = view.channel ?? null;
     this.role = view.role ?? null;
+    this.channelType = view.channelType ?? null;
+    this.tag = view.tag ?? null;
+    this.tenure = view.tenure ?? null;
     this.excludeStaff = Boolean(view.excludeStaff);
     this.includeBots = Boolean(view.includeBots);
   }
@@ -154,6 +166,9 @@ class AnalyticsFiltersStore {
   clearScope() {
     this.channel = null;
     this.role = null;
+    this.channelType = null;
+    this.tag = null;
+    this.tenure = null;
     this.excludeStaff = false;
   }
 }

@@ -138,6 +138,11 @@ const MODULE_SEO: Record<string, { slug: { fr: string; en: string }; nameFr?: st
     nameEn: 'Drops',
     descriptionEn: 'Random gifts dropped in channels: XP, clan points or coins to grab.',
   },
+  lottery: {
+    slug: { fr: 'loterie-discord', en: 'discord-lottery' },
+    nameEn: 'Lottery',
+    descriptionEn: 'Staff-run lotteries: free tickets, tickets paid in currency or items, or custom tickets approved by the staff (external games); prizes drawn at random.',
+  },
   economy: {
     slug: { fr: 'economie-rpg-discord', en: 'discord-economy-rpg' },
     nameEn: 'Economy & RPG',
@@ -157,6 +162,11 @@ const MODULE_SEO: Record<string, { slug: { fr: string; en: string }; nameFr?: st
     slug: { fr: 'reputation', en: 'reputation' },
     nameEn: 'Reputation',
     descriptionEn: 'Recognition points given between members.',
+  },
+  birthdays: {
+    slug: { fr: 'anniversaires-discord', en: 'discord-birthdays' },
+    nameEn: 'Birthdays',
+    descriptionEn: 'Members save their own birthday, celebrated on the day with an announcement and a role.',
   },
   fun: {
     slug: { fr: 'salons-fun', en: 'fun-channels' },

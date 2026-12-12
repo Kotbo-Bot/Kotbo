@@ -33,7 +33,7 @@
   import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import FilterPills from '../lib/components/ui/FilterPills.svelte';
   import Modal from '../lib/components/Modal.svelte';
-  import { dropCountdown } from '../lib/dropCountdown';
+  import { countdown } from '../lib/countdown';
   import { m, dateLocale } from '../lib/i18n';
   import {
     fetchDiscordChannels,
@@ -481,7 +481,7 @@
     if (typeStatus(type) !== 'on') return '-';
     // Type tout juste allumé : le cycle lui fixe une échéance au passage suivant.
     if (!next) return m.drop_next_unplanned();
-    if (new Date(next) > now) return dropCountdown(new Date(next), now, dateLocale());
+    if (new Date(next) > now) return countdown(new Date(next), now, dateLocale());
     // Échéance passée : avec l'attente d'activité, c'est le salon calme qui retient le drop.
     return activityOn(type) ? m.drop_next_waiting_activity() : m.drop_next_soon();
   }

@@ -7,6 +7,7 @@
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import type { Client } from 'discord.js';
+import { localizeApiErrors } from '../../shared/apiErrorLocale.js';
 import { createMembersRouter } from '../../routes/dashboard/members.js';
 import { createGeneralistModulesRouter } from '../../routes/dashboard/generalistModules.js';
 import { createEconomyRouter } from '../../routes/dashboard/economy.js';
@@ -48,6 +49,8 @@ import { createRegulationRouter } from '../../routes/dashboard/modules/regulatio
 import { createVerificationModuleRouter } from '../../routes/dashboard/modules/verification.js';
 import { createChannelLinksRouter } from '../../routes/dashboard/channelLinks.js';
 import { createDropsRouter } from '../../routes/dashboard/drops.js';
+import { createLotteriesRouter } from '../../routes/dashboard/lotteries.js';
+import { createTournamentsRouter } from '../../routes/dashboard/tournaments.js';
 import { createCustomFormsRouter } from '../../routes/dashboard/customForms.js';
 import { createPublicThemeRouter } from '../../routes/dashboard/publicTheme.js';
 import { createStaffServerRouter } from '../../routes/dashboard/staffServer.js';
@@ -109,6 +112,8 @@ export function createDashboardRouter(client: Client) {
   // L'ancien routeur compressait en gzip au-delà de 1 Ko : les listes du
   // dashboard (membres, journaux, analytics) en dépendent.
   router.use('/api/dashboard/*', compress({ threshold: 1024 }));
+  // Après la compression : elle doit recevoir le corps déjà traduit.
+  router.use('/api/dashboard/*', localizeApiErrors);
 
   router.route('/', createPredictionsRouter(client));
   router.route('/', createSatisfactionRouter(client));
@@ -167,6 +172,8 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createCustomFormsRouter(client));
   router.route('/', createPublicThemeRouter(client));
   router.route('/', createDropsRouter(client));
+  router.route('/', createLotteriesRouter(client));
+  router.route('/', createTournamentsRouter(client));
   router.route('/', createChannelLinksRouter(client));
   router.route('/', createVerificationModuleRouter(client));
   router.route('/', createRegulationRouter(client));

@@ -176,7 +176,7 @@ let flushTimer: ReturnType<typeof setInterval> | null = null;
 
 function ensureSiteAnalyticsFlusher(): void {
   if (flushTimer) return;
-  flushTimer = setInterval(() => void flushSiteAnalytics(), FLUSH_INTERVAL_MS);
+  flushTimer = setInterval(() => setTimeout(() => void flushSiteAnalytics(), 50_000), FLUSH_INTERVAL_MS);
   if (typeof flushTimer.unref === 'function') flushTimer.unref();
   process.on('beforeExit', () => void flushSiteAnalytics());
 }

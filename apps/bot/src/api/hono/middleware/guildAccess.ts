@@ -2,7 +2,8 @@ import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
 import type { Client, GuildMember, Guild } from 'discord.js';
 import { getCachedGuild } from '../../../utils/cache.js';
-import { scopedGuildId } from '../../../services/system/customDomain.js';
+import { resolveAdminAccess } from '../../shared/core.js';
+import { isDomainOnlyElsewhere, isOutOfDomainScope } from '../../../services/system/customDomain.js';
 
 export type AccessLevel = 'admin' | 'moderator' | 'viewer';
 
@@ -46,9 +47,12 @@ export const requireGuildAccess = (client: Client, minimumLevel: AccessLevel = '
       throw new HTTPException(400, { message: 'guildId manquant' });
     }
 
-    const scoped = scopedGuildId();
-    if (scoped && scoped !== guildId) {
+    if (isOutOfDomainScope(guildId)) {
       throw new HTTPException(403, { message: 'Serveur non accessible depuis ce domaine' });
+    }
+
+    if (isDomainOnlyElsewhere(guildId) && !(await resolveAdminAccess(client, auth.userId))) {
+      throw new HTTPException(403, { message: "Ce dashboard ne s'ouvre que sur le domaine du serveur" });
     }
 
     const guild = client.guilds.cache.get(guildId)

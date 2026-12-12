@@ -7,7 +7,7 @@ const message = (isStaff: boolean, createdAt: string) => ({
 
 const ticket = (status: string, messages: ReturnType<typeof message>[]) => ({
   id: 't', guildId: 'g', channelId: 'c', channelName: 'ticket', userId: 'u', userTag: 'yanis', userName: 'Yanis',
-  userAvatar: null, status, claimedById: null, claimedBy: null, claimedByAvatar: null, subject: 'Spam en MP',
+  userAvatar: null, status, claimedById: null, claimedBy: null, claimedByAvatar: null, subject: 'Spam en MP', description: 'Un compte envoie du spam en MP.',
   createdAt: '2026-11-01T10:00:00Z', closedAt: null, type: 'report', priority: 'HIGH', messages,
 });
 

@@ -7,6 +7,9 @@
   import { navigationStore, isActiveNavItem } from '../../stores/navigation.svelte';
   import { notificationsStore } from '../../stores/notifications.svelte';
   import { unsavedChanges } from '../../stores/unsavedChanges.svelte';
+  import { authStore } from '../../stores/auth.svelte';
+  import { wrappedStore } from '../../stores/wrapped.svelte';
+  import WrappedLogo from '../wrapped/WrappedLogo.svelte';
   import BottomSheet from './BottomSheet.svelte';
   import Papicon from '../Papicon.svelte';
 
@@ -128,7 +131,7 @@
   }
 </script>
 
-<BottomSheet {open} title={m.nav_browse()} maxHeight="90dvh" onclose={() => mobileNav.close()}>
+<BottomSheet {open} immersive={searching} title={m.nav_browse()} onclose={() => mobileNav.close()}>
   <!-- Choisir les onglets de la barre du bas se fait ici, a cote de la liste
        dont ils sont tires. -->
   {#snippet header()}
@@ -143,7 +146,7 @@
     </button>
   {/snippet}
 
-  <div class="navsheet" class:navsheet--searching={searching}>
+  <div class="navsheet">
     <div class="navsheet__search">
       <div class="navsheet__field">
         <Papicon icon="search" size={16} class="navsheet__field-icon" />
@@ -197,6 +200,16 @@
         {/if}
       {/if}
     {:else}
+      <!-- La barre laterale n'existe pas sur telephone : sans cette ligne, le Wrapped ne se trouve que par l'URL. -->
+      {#if wrappedStore.isOpen(authStore.selectedGuildId)}
+        <div class="holo-sticker mb-3 rounded-xl">
+          <button type="button" class="navsheet__row w-full" onclick={() => go('/wrapped')}>
+            <WrappedLogo size={28} />
+            <span class="navsheet__label">{m.wr_nav()}</span>
+          </button>
+        </div>
+      {/if}
+
       {#if pinnedItems.length > 0}
         {@render section(m.nav_pinned(), pinnedItems)}
       {/if}
@@ -302,12 +315,6 @@
 
   .navsheet {
     padding-bottom: 1rem;
-  }
-
-  /* En recherche, la feuille garde sa hauteur : sans cela elle se tassait a
-     chaque lettre et le champ descendait sous le pouce. */
-  .navsheet--searching {
-    min-height: calc(90dvh - 6rem);
   }
 
   /* ── Recherche ── */

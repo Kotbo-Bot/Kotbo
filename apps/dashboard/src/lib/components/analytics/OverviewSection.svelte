@@ -94,7 +94,7 @@
   });
 
   let activeMetric = $state('messages');
-  const metrics = $derived(activity ? buildActivityMetrics(activity, ['messages', 'active', 'voice', 'net-joins']) : []);
+  const metrics = $derived(activity ? buildActivityMetrics(activity, ['messages', 'voice', 'net-joins']) : []);
   const hourlyPossible = $derived(filters.days <= 14 && !filters.channel && !filters.role && !filters.excludeStaff);
 
   const TYPE_KEYS: Array<[string, () => string]> = [

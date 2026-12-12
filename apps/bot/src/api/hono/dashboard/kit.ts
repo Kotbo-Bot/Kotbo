@@ -11,6 +11,7 @@ import type { Client } from 'discord.js';
 import {
   HttpError,
   auditActorStore,
+  broadcastDashboardStateChange,
   etagMatches,
   splitPath,
   verifyAuthHeaders,
@@ -105,6 +106,9 @@ export const dashboardAuth = createMiddleware(async (c, next) => {
  * s'exécuterait aussi pour les routes encore servies par l'ancien routeur,
  * qui referait l'audit et compterait deux fois le rate limit.
  */
+/** Segments dont les écritures changent le planning : les pages ouvertes se rechargent. */
+const PLANNING_SEGMENTS = new Set(['absences', 'calls', 'meetings', 'tasks', 'reminders', 'testing-periods', 'doing-lists']);
+
 export function guildRoute(client: Client, options: { invalidateCache?: boolean } = {}) {
   const invalidate = options.invalidateCache ?? true;
   return [
@@ -120,6 +124,9 @@ export function guildRoute(client: Client, options: { invalidateCache?: boolean 
       c.set('effectiveAccess', gate.effectiveAccess);
       await next();
       if (invalidate && method !== 'GET') await cache.invalidateGuild(parts[3]);
+      if (method !== 'GET' && PLANNING_SEGMENTS.has(parts[4]) && c.res.status < 400) {
+        broadcastDashboardStateChange(parts[3], 'planning_updated');
+      }
     }),
   ] as const;
 }

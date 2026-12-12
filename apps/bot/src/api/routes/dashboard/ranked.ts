@@ -26,7 +26,6 @@ import {
   getOrCreateRankedConfig,
   getTierRoles,
   removeTierRole,
-  setTierRole,
   updateRankedConfig,
   type RankedConfigPatch,
 } from '../../../services/progression/ranked/rankedConfigService.js';
@@ -34,7 +33,9 @@ import {
   computeLadderImpact,
   deleteTierRoles,
   getTierRoleSyncStatus,
+  linkTierRole,
   provisionTierRoles,
+  remapTierRoles,
   resyncRankedTiers,
   startTierRoleSync,
   stopTierRoleSync,
@@ -132,11 +133,14 @@ export function createRankedRouter(client: Client) {
     // Une échelle qui bouge redistribue les paliers : la colonne `tierKey`
     // est réalignée tout de suite, sinon un membre inactif garderait une clé
     // absente de la nouvelle échelle jusqu'à son prochain gain de RP. Les
-    // rôles, eux, attendent une demande explicite (`tier-roles/sync`) : en
-    // déplacer des milliers ne doit pas être l'effet de bord d'un curseur.
+    // rôles des membres, eux, suivent au prochain gain de RP de chacun : en
+    // déplacer des milliers ne doit pas être l'effet de bord d'un curseur. Les
+    // associations, en revanche, suivent les clés tout de suite, sinon les
+    // paliers renommés resteraient sans rôle.
     const ladderChanged = JSON.stringify(previousLadder) !== JSON.stringify(ladder);
     const retiered = ladderChanged ? await resyncRankedTiers(guildId, ladder) : 0;
-    return send(c, { config, ladder, retiered });
+    if (ladderChanged) await remapTierRoles(guildId, previousLadder, ladder);
+    return send(c, { config, ladder, retiered, tierRoles: await getTierRoles(guildId) });
   });
 
   // proposée, avant enregistrement. Le corps porte soit une échelle complète,
@@ -351,7 +355,7 @@ export function createRankedRouter(client: Client) {
       if (!body.roleId) {
         return send(c, { error: 'roleId manquant' }, 400);
       }
-      const mapping = await setTierRole(guildId, tierKey, body.roleId);
+      const mapping = await linkTierRole(guildId, tierKey, body.roleId);
       return send(c, { mapping });
     }
 

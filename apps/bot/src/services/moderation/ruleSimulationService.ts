@@ -10,6 +10,7 @@
  * centaines de milliers de messages par mois, et une simulation doit répondre
  * pendant que l'administrateur attend devant sa page.
  */
+import { staffOnly } from '../staff/staffScope.js';
 import { PermissionFlagsBits, type Client } from 'discord.js';
 import { isChannelExempt } from '../../utils/channelExemption.js';
 import prisma from '../../utils/db.js';
@@ -280,7 +281,7 @@ export async function simulateRule(
 
   const [exemptions, staffRows, loaded] = await Promise.all([
     loadExemptions(client, guildId, draft),
-    prisma.staffMember.findMany({ where: { guildId }, select: { userId: true } }),
+    staffOnly(guildId).then((scope) => prisma.staffMember.findMany({ where: { guildId, ...scope }, select: { userId: true } })),
     loadMessages(guildId, since, startedAt),
   ]);
   const staff = new Set(staffRows.map((row) => row.userId));

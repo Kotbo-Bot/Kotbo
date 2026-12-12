@@ -1,5 +1,7 @@
 /**
- * Remercier en réagissant sous un message, avec l'emoji choisi par le serveur.
+ * Remercier en réagissant sous un message, avec l'un des emojis choisis par le
+ * serveur. Chaque emoji est un vote : l'attente avant de remercier le même
+ * membre et la limite du jour décident s'il compte.
  *
  * Un refus (limite du jour, déjà remercié aujourd'hui) reste silencieux : une
  * réponse publique à chaque réaction de trop inonderait le salon. Retirer la
@@ -24,7 +26,7 @@ export async function handleReputationReaction(
   const emojiKey = reaction.emoji.id ?? reaction.emoji.name ?? '';
   // Tri bon marché d'abord : la plupart des réactions ne sont pas des remerciements,
   // inutile de récupérer le message pour elles.
-  if (!settings.reactionEnabled || emojiKey !== settings.reactionEmoji) return;
+  if (!settings.reactionEnabled || !settings.reactionEmojis.includes(emojiKey)) return;
 
   const message = reaction.message.partial
     ? await reaction.message.fetch().catch(() => null)
@@ -33,7 +35,7 @@ export async function handleReputationReaction(
 
   const thanks = isThanksReaction({
     enabled: settings.reactionEnabled,
-    configuredEmoji: settings.reactionEmoji,
+    configuredEmojis: settings.reactionEmojis,
     emojiKey,
     reactorId: user.id,
     reactorIsBot: user.bot ?? false,
@@ -51,5 +53,6 @@ export async function handleReputationReaction(
     reason: m.b2_rep_ctx_reason_message({ channel: channelName }, { locale }),
     channelId: message.channelId,
     messageId: message.id,
+    reactionEmoji: emojiKey,
   });
 }

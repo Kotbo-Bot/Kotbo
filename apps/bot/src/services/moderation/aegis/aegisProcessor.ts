@@ -127,6 +127,14 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
   if (!api.configured) return;
   await waitForApi();
 
+  // Le consentement a pu être retiré depuis la mise en file. Pas de capture
+  // d'erreur : un échec doit relancer le job (nouvelle tentative de la file),
+  // l'historique n'a pas d'autre chance de repartir.
+  if (job.trainingOnly) {
+    if (config.trainingConsent === true) await scanText(job.text, true, config.autoThreshold);
+    return;
+  }
+
   // Module éteint, partage accepté : le texte part pour l'entraînement seul,
   // sans statistiques ni modération.
   if (!config.enabled) {

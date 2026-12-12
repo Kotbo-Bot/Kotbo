@@ -1,7 +1,12 @@
 /** Outils MCP - write channels (permission WRITE_MEMBERS). */
-import { ChannelType, PermissionFlagsBits, type GuildChannel, type GuildChannelTypes } from 'discord.js';
+import { ChannelType, PermissionFlagsBits, type Guild, type GuildChannel, type GuildChannelTypes } from 'discord.js';
 import { z } from 'zod';
 import { type McpToolContext, err, ok, resolveGuildChannel, resolveMember, toolError } from '../toolkit.js';
+
+function findCategory(guild: Guild, raw: string) {
+  return guild.channels.cache.find((c) =>
+    c.type === ChannelType.GuildCategory && (c.id === raw || c.name.toLowerCase() === raw.toLowerCase()));
+}
 
 export function registerWriteChannelsTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
@@ -70,10 +75,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
         // Résoudre la catégorie parente
         let parentId: string | undefined;
         if (category) {
-          const cat = guild.channels.cache.find(c =>
-            c.type === ChannelType.GuildCategory &&
-            (c.id === category || c.name.toLowerCase() === category.toLowerCase())
-          );
+          const cat = findCategory(guild, category);
           if (!cat) return err(`Catégorie introuvable : « ${category} ». Vérifiez le nom ou l'ID.`);
           parentId = cat.id;
         }
@@ -142,10 +144,7 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
           if (category === '') {
             parentId = null; // retirer de la catégorie
           } else {
-            const cat = guild.channels.cache.find(c =>
-              c.type === ChannelType.GuildCategory &&
-              (c.id === category || c.name.toLowerCase() === category.toLowerCase())
-            );
+            const cat = findCategory(guild, category);
             if (!cat) return err(`Catégorie introuvable : « ${category} ».`);
             parentId = cat.id;
           }
@@ -239,6 +238,102 @@ export function registerWriteChannelsTools(ctx: McpToolContext) {
           return ok({ ok: true, channelId: ch.id, targetId, allow, deny });
         } catch (e) {
           return toolError(e);
+        }
+      })
+    );
+
+    // reorder_channels - Réagencer plusieurs salons et catégories
+    server.registerTool(
+      'reorder_channels',
+      {
+        description:
+          'Réagence plusieurs salons et catégories en un appel : position et/ou catégorie parente. ' +
+          'Discord classe séparément les catégories, les salons textuels et les salons vocaux d\'une même catégorie ' +
+          '(positions actuelles via list_channels). Requiert WRITE_MEMBERS.',
+        inputSchema: {
+          items: z.array(z.object({
+            channel: z.string().describe('Nom, mention <#id> ou ID du salon ou de la catégorie'),
+            position: z.number().int().min(0).optional().describe('0 = en haut'),
+            category: z.string().optional().describe('Nouvelle catégorie (nom ou ID), "" pour retirer'),
+            sync_permissions: z.boolean().optional().describe('Avec category : reprend les permissions de la catégorie (false par défaut)'),
+          })).min(1).max(100),
+          key_name: z.string().optional(),
+        },
+        _meta: toolMeta,
+      },
+      guard('WRITE_MEMBERS', async ({ items, key_name }) => {
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) return err('Serveur introuvable.');
+
+        // Tout résoudre avant d'écrire : une faute de frappe ne laisse pas un agencement à moitié fait.
+        const plan: Array<{ channel: GuildChannel; position?: number; parent?: string | null; sync: boolean }> = [];
+        for (const item of items as Array<{ channel: string; position?: number; category?: string; sync_permissions?: boolean }>) {
+          const resolved = resolveGuildChannel(guildId, client, item.channel);
+          if (!resolved.ok) return resolved.response;
+          let parent: string | null | undefined;
+          if (item.category === '') parent = null;
+          else if (item.category !== undefined) {
+            const cat = findCategory(guild, item.category);
+            if (!cat) return err(`Catégorie introuvable : « ${item.category} ».`);
+            parent = cat.id;
+          }
+          plan.push({ channel: resolved.channel as GuildChannel, position: item.position, parent, sync: item.sync_permissions ?? false });
+        }
+
+        let moved = 0;
+        try {
+          // Les changements de catégorie passent un par un, les positions en une requête.
+          for (const { channel, parent, sync } of plan) {
+            if (parent === undefined) continue;
+            await channel.edit({ parent, lockPermissions: sync });
+            moved++;
+          }
+          const positions = plan.flatMap(({ channel, position }) => (position === undefined ? [] : [{ channel: channel.id, position }]));
+          if (positions.length > 0) await guild.channels.setPositions(positions);
+
+          await audit(key_name, 'Réagencement salons MCP', `${plan.length} salon(s)`, JSON.stringify(items).slice(0, 200));
+          return ok({ ok: true, moved, repositioned: positions.length });
+        } catch (e) {
+          if (moved > 0) await audit(key_name, 'Réagencement salons MCP interrompu', `${moved} salon(s) déplacé(s)`, JSON.stringify(items).slice(0, 200));
+          return toolError(e, `Réagencement interrompu après ${moved} changement(s) de catégorie`);
+        }
+      })
+    );
+
+    // reorder_roles - Réagencer la hiérarchie des rôles
+    server.registerTool(
+      'reorder_roles',
+      {
+        description:
+          'Réagence la hiérarchie des rôles en un appel. Position plus grande = plus haut (positions actuelles via list_roles). ' +
+          'Kotbo ne peut déplacer que les rôles situés sous son propre rôle le plus haut. Requiert WRITE_MEMBERS.',
+        inputSchema: {
+          items: z.array(z.object({
+            role: z.string().describe('Nom ou ID du rôle'),
+            position: z.number().int().min(1).describe('1 = juste au-dessus de @everyone'),
+          })).min(1).max(100),
+          key_name: z.string().optional(),
+        },
+        _meta: toolMeta,
+      },
+      guard('WRITE_MEMBERS', async ({ items, key_name }) => {
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) return err('Serveur introuvable.');
+
+        const positions: Array<{ role: string; position: number }> = [];
+        for (const item of items as Array<{ role: string; position: number }>) {
+          const role = guild.roles.cache.get(item.role)
+            ?? guild.roles.cache.find((r) => r.name.toLowerCase() === item.role.toLowerCase());
+          if (!role || role.id === guild.id) return err(`Rôle introuvable : « ${item.role} ».`);
+          positions.push({ role: role.id, position: item.position });
+        }
+
+        try {
+          await guild.roles.setPositions(positions);
+          await audit(key_name, 'Réagencement rôles MCP', `${positions.length} rôle(s)`, JSON.stringify(items).slice(0, 200));
+          return ok({ ok: true, repositioned: positions.length });
+        } catch (e) {
+          return toolError(e, 'Réagencement des rôles refusé');
         }
       })
     );

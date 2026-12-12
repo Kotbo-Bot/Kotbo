@@ -11,9 +11,9 @@
    *   - `enabled: false` - l'instance n'a pas de clé Stripe (auto-hébergé,
    *     white-label). Afficher des boutons qui renverraient 503 serait pire que
    *     de dire clairement que la facturation n'est pas branchée ici.
-   *   - `past_due` - le prélèvement a échoué mais l'accès court encore. Le
-   *     bandeau doit être visible sans être bloquant : le client a quelques
-   *     jours pour corriger sa carte avant la coupure.
+   *   - `past_due` - le prélèvement a échoué mais l'accès court encore trois
+   *     jours. L'avertissement est porté par `PaymentAlertBanner`, sur toutes
+   *     les pages.
    */
   import { onMount } from 'svelte';
   import { fetchBillingOverview, fetchBillingStatus, openBillingPortal, openOwnedGuildPortal, startCheckout, transferSubscription } from '../lib/api';
@@ -466,12 +466,6 @@
           {/if}
         </div>
       {/if}
-
-      {#if status.status === 'past_due'}
-        <div class="rounded-lg bg-warning/10 border border-warning/20 p-3 text-body-sm text-on-warning-container leading-relaxed">
-          {m.bill_past_due()}
-        </div>
-      {/if}
     </section>
 
     <!-- ── Parrainage : seul moyen d'avoir l'essai ───────────────────────── -->
@@ -612,7 +606,7 @@
             <button
               onclick={() => subscribe(plan.key)}
               disabled={pending !== null}
-              class="h-9 rounded-lg text-sm font-medium bg-primary text-on-primary hover:opacity-90 transition-opacity disabled:opacity-50"
+              class="btn btn-primary h-9"
             >
               {pending === plan.key
                 ? m.bill_opening()

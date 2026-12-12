@@ -28,7 +28,7 @@ const W = OG_CARD_SIZE;
 const H = OG_CARD_SIZE;
 
 /** Theme sombre du dashboard, recopie de apps/dashboard/src/app.css. */
-const UI = {
+export const UI = {
   background: '#09090b',
   card: '#18181b',
   cardRaised: '#27272a',
@@ -107,11 +107,11 @@ const FONTS = {
   medium: ['inter-latin-500-normal.woff2', 'Kotbo OG Inter Medium'],
   semibold: ['inter-latin-600-normal.woff2', 'Kotbo OG Inter SemiBold'],
 } as const;
-type FontRole = keyof typeof FONTS;
+export type FontRole = keyof typeof FONTS;
 
 let fontsReady = false;
 
-function ensureFonts(): void {
+export function ensureFonts(): void {
   if (fontsReady) return;
   fontsReady = true;
   (GlobalFonts as { loadSystemFonts?: () => void }).loadSystemFonts?.();
@@ -124,7 +124,7 @@ function ensureFonts(): void {
   }
 }
 
-function font(size: number, role: FontRole): string {
+export function font(size: number, role: FontRole): string {
   return `${size}px "${FONTS[role][1]}", "DejaVu Sans", Arial, sans-serif`;
 }
 
@@ -170,7 +170,7 @@ export function invalidateOgCard(cacheKeyPrefix: string): void {
 // Utilitaires de rendu
 // ---------------------------------------------------------------------------
 
-function roundRect(
+export function roundRect(
   ctx: SKRSContext2D,
   x: number,
   y: number,
@@ -204,7 +204,7 @@ function roundRect(
 }
 
 /** Tronque un texte a la largeur disponible, avec la police deja posee sur le contexte. */
-function fitText(ctx: SKRSContext2D, value: string, maxWidth: number): string {
+export function fitText(ctx: SKRSContext2D, value: string, maxWidth: number): string {
   let text = value.replace(/\s+/g, ' ').trim();
   if (ctx.measureText(text).width <= maxWidth) return text;
   while (text.length > 1 && ctx.measureText(`${text}…`).width > maxWidth) text = text.slice(0, -1);
@@ -212,7 +212,7 @@ function fitText(ctx: SKRSContext2D, value: string, maxWidth: number): string {
 }
 
 /** Decoupe un texte en lignes tenant dans `maxWidth`, au plus `maxLines`. */
-function wrapText(ctx: SKRSContext2D, text: string, maxWidth: number, maxLines: number): string[] {
+export function wrapText(ctx: SKRSContext2D, text: string, maxWidth: number, maxLines: number): string[] {
   const normalized = text.replace(/\s+/g, ' ').trim();
   const words = normalized.split(' ');
   const lines: string[] = [];
@@ -254,7 +254,7 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(int >> 16) & 255, (int >> 8) & 255, int & 255];
 }
 
-function hexToRgba(hex: string, alpha: number): string {
+export function hexToRgba(hex: string, alpha: number): string {
   const [r, g, b] = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
@@ -266,7 +266,7 @@ function hexToRgba(hex: string, alpha: number): string {
  * bleu nuit ou un noir y sont legitimes mais disparaitraient ici. On le melange
  * au blanc jusqu'a ce qu'il se detache, sans changer sa teinte.
  */
-function readableAccent(hex: string): string {
+export function readableAccent(hex: string): string {
   const luminance = (rgb: number[]) => {
     const [r, g, b] = rgb.map((c) => {
       const v = c / 255;
@@ -306,7 +306,7 @@ const LOGO_GLYPH = [
   'M79 115 C 95 115, 125 130, 125 130 C 125 130, 120 145, 105 140 C 95 135, 79 125, 79 125 Z',
 ];
 
-function drawLogo(ctx: SKRSContext2D, x: number, y: number, size: number) {
+export function drawLogo(ctx: SKRSContext2D, x: number, y: number, size: number) {
   const scale = size / 160;
   ctx.save();
   ctx.translate(x, y);
@@ -324,7 +324,7 @@ function drawLogo(ctx: SKRSContext2D, x: number, y: number, size: number) {
   ctx.restore();
 }
 
-async function drawGuildAvatar(
+export async function drawGuildAvatar(
   ctx: SKRSContext2D,
   url: string | undefined,
   x: number,

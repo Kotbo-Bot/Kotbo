@@ -1,6 +1,6 @@
 /** Outils MCP - read members voice pins threads (permission READ_MEMBERS). */
 import { z } from 'zod';
-import { type McpToolContext, err, ok, resolveChannel, resolveMember, toolError } from '../toolkit.js';
+import { type McpToolContext, err, ok, resolveChannel, resolveMember, serializeDiscordMessage, toolError } from '../toolkit.js';
 
 export function registerReadMembersVoicePinsThreadsTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, toolMeta } = ctx;
@@ -48,7 +48,7 @@ export function registerReadMembersVoicePinsThreadsTools(ctx: McpToolContext) {
     server.registerTool(
       'get_pinned_messages',
       {
-        description: 'Liste les messages épinglés d\'un salon. Requiert READ_MEMBERS.',
+        description: 'Liste les messages épinglés d\'un salon, embeds, composants v2 et pièces jointes inclus. Requiert READ_MEMBERS.',
         inputSchema: {
           channel: z.string().describe('Nom, mention <#id> ou ID du salon'),
         },
@@ -60,17 +60,7 @@ export function registerReadMembersVoicePinsThreadsTools(ctx: McpToolContext) {
 
         try {
           const pins = await resolved.channel.messages.fetchPinned();
-          return ok(
-            pins.map((m) => ({
-              id: m.id,
-              authorId: m.author.id,
-              authorTag: m.author.tag,
-              content: m.content.slice(0, 500),
-              createdAt: m.createdAt.toISOString(),
-              embeds: m.embeds.length,
-              attachments: m.attachments.size,
-            }))
-          );
+          return ok(pins.map((m) => serializeDiscordMessage(m, resolved.channel.guild)));
         } catch (e) {
           return toolError(e);
         }

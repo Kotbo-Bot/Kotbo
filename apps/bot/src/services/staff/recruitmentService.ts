@@ -1,3 +1,7 @@
+import { cache } from '../../utils/cache.js';
+import { UserFacingError } from '../../utils/userFacingError.js';
+import { staffOnly } from './staffScope.js';
+import { parseRecruitmentFlow, recruitmentSteps } from '@kotbo/shared';
 import type { Prisma } from '@prisma/client';
 import type { CandidatureStatus } from '@prisma/client';
 import { type ButtonInteraction, type Client, EmbedBuilder, TextChannel } from 'discord.js';
@@ -297,19 +301,68 @@ export async function approveCandidature(
   targetDiscordUserId: string,
   processedByUserId: string,
 ) {
-  const candidature = await prisma.recruitmentCandidature.findUnique({ where: { id: candidatureId } });
+  const candidature = await prisma.recruitmentCandidature.findUnique({
+    where: { id: candidatureId },
+    include: { customForm: { select: { recruitmentFlow: true } } },
+  });
   if (!candidature) throw new Error('Candidature introuvable');
-
-  const guild = await prisma.guild.findUnique({ where: { id: guildId } });
-  if (!guild) throw new Error('Configuration du serveur introuvable');
-  const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
-  if (!discordGuild) throw new Error('Serveur Discord introuvable');
 
   // Update Discord ID on candidature
   await prisma.recruitmentCandidature.update({
     where: { id: candidatureId },
     data: { discordId: targetDiscordUserId, processedByUserId },
   });
+
+  const [firstStep] = recruitmentSteps(candidature.customForm?.recruitmentFlow);
+  // Parcours sans étape : accepter, c'est recruter.
+  if (!firstStep) return hireCandidate(client, guildId, candidatureId, { processedByUserId });
+
+  const ticketChannelId = firstStep.ticket
+    ? await openStepTicket(client, guildId, candidature, targetDiscordUserId, firstStep.name)
+    : null;
+
+  // Update the candidature
+  const updated = await prisma.recruitmentCandidature.update({
+    where: { id: candidatureId },
+    data: {
+      status: 'ORAL',
+      stepIndex: 0,
+      oralResult: 'PENDING',
+      ...(ticketChannelId ? { ticketChannelId } : {}),
+      processedByUserId,
+    },
+  });
+
+  // Une candidature de moins en attente : le poste peut rouvrir.
+  await syncRecruitmentFormAvailability(updated.customFormId);
+
+  await notify({
+    guildId,
+    userId: targetDiscordUserId,
+    kind: 'recruitment.application_accepted',
+    title: 'Candidature validée',
+    message: `Votre candidature passe à l'étape « ${firstStep.name} ».${ticketChannelId ? ' Un ticket a été ouvert.' : ''}`,
+    severity: 'SUCCESS',
+    link: '/recruitment',
+    actorId: processedByUserId,
+  }).catch(() => null);
+
+  return updated;
+}
+
+/** Ticket d'échange avec le candidat, ouvert par la première étape qui en demande un. */
+async function openStepTicket(
+  client: Client,
+  guildId: string,
+  candidature: { id: string; username: string | null; createdAt: Date },
+  targetDiscordUserId: string,
+  stepName: string,
+): Promise<string> {
+  const candidatureId = candidature.id;
+  const guild = await prisma.guild.findUnique({ where: { id: guildId } });
+  if (!guild) throw new Error('Configuration du serveur introuvable');
+  const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
+  if (!discordGuild) throw new Error('Serveur Discord introuvable');
 
   // Get the target member
   const targetMember = await discordGuild.members.fetch(targetDiscordUserId).catch(() => null);
@@ -323,13 +376,13 @@ export async function approveCandidature(
     select: { staffRecruitmentCategoryId: true },
   });
 
-  // L'entretien oral passe par le système de tickets générique (au lieu d'un
+  // L'échange passe par le système de tickets générique (au lieu d'un
   // salon fabriqué à la main) : ticket réel en base, transcription à la
   // suppression, claim/close standard - au lieu d'un vocal indépendant sur
   // lequel l'équipe n'a ni contrôle ni trace.
   const ticketType: TicketPanelTypeConfig = {
     id: 'recruitment-interview',
-    label: 'Entretien de recrutement',
+    label: 'Recrutement',
     mode: 'CHANNEL',
     staffServerChannel: !!staffLink,
     staffServerCategoryId: staffLink?.staffRecruitmentCategoryId ?? null,
@@ -346,11 +399,11 @@ export async function approveCandidature(
     user: { id: targetDiscordUserId, username: pseudo },
     ticketType,
     guildConfig: guild,
-    reason: 'Entretien de recrutement',
-    description: `Entretien oral pour la candidature de ${pseudo} (ID: ${candidatureId}).`,
+    reason: `Recrutement : ${stepName}`,
+    description: `${stepName} pour la candidature de ${pseudo} (ID: ${candidatureId}).`,
     locale,
     // La suite ecrit dans le salon : sans place, mieux vaut une erreur
-    // franche qu'une candidature passee a l'oral sans salon d'entretien.
+    // franche qu'une candidature avancee sans son salon.
     queueWhenFull: false,
   });
 
@@ -364,7 +417,7 @@ export async function approveCandidature(
     const embed = new EmbedBuilder()
       .setColor(0x5865f2)
       .setTitle(`📋 Recrutement - ${pseudo}`)
-      .setDescription(`Ce ticket a été créé pour l'entretien oral de **${pseudo}**.\n\nCandidat : <@${targetDiscordUserId}>\nDate de candidature : <t:${Math.floor(new Date(candidature.createdAt).getTime() / 1000)}:f>`)
+      .setDescription(`Ce ticket a été créé pour l'étape « ${stepName} » de **${pseudo}**.\n\nCandidat : <@${targetDiscordUserId}>\nDate de candidature : <t:${Math.floor(new Date(candidature.createdAt).getTime() / 1000)}:f>`)
       .setFooter({ text: `Kotbo · Recrutement · ID: ${candidatureId}` })
       .setTimestamp();
 
@@ -372,39 +425,12 @@ export async function approveCandidature(
 
     // Send the mention + availability message
     await ticketChannel.send({
-      content: `<@${targetDiscordUserId}> 🎉 **Bienvenue dans ton ticket de recrutement !**\n\nTa candidature a été validée pour un entretien oral. Merci de **définir tes disponibilités pour un vocal** avec l'équipe de recrutement.\n\nIndique les jours et horaires qui te conviennent le mieux. 📅`,
+      content: `<@${targetDiscordUserId}> 🎉 **Bienvenue dans ton ticket de recrutement !**\n\nTa candidature passe à l'étape « ${stepName} ». Merci de **donner tes disponibilités** à l'équipe de recrutement.\n\nIndique les jours et horaires qui te conviennent le mieux. 📅`,
     });
   }
 
-  // Update the candidature
-  const updated = await prisma.recruitmentCandidature.update({
-    where: { id: candidatureId },
-    data: {
-      status: 'ORAL',
-      oralResult: 'PENDING',
-      ticketChannelId: ticket.channelId,
-      processedByUserId,
-    },
-  });
-
   logger.success('Recruitment', `Ticket créé (${ticketId}) pour ${pseudo} (${targetDiscordUserId})`);
-  // Une candidature de moins en attente : le poste peut rouvrir.
-  await syncRecruitmentFormAvailability(updated.customFormId);
-
-  if (targetDiscordUserId) {
-    await notify({
-      guildId,
-      userId: targetDiscordUserId,
-      kind: 'recruitment.application_accepted',
-      title: 'Candidature validée',
-      message: 'Félicitations ! Votre candidature a été validée pour un entretien oral. Un ticket a été ouvert.',
-      severity: 'SUCCESS',
-      link: '/recruitment',
-      actorId: processedByUserId,
-    }).catch(() => null);
-  }
-
-  return updated;
+  return ticket.channelId;
 }
 
 // ============================================================================
@@ -467,11 +493,16 @@ export async function completeOral(
 ) {
   const candidature = await prisma.recruitmentCandidature.findUnique({
     where: { id: candidatureId },
-    include: { customForm: { select: { hierarchyId: true } } },
+    include: { customForm: { select: { hierarchyId: true, recruitmentFlow: true } } },
   });
   if (!candidature) throw new Error('Candidature introuvable');
 
   const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
+
+  const steps = recruitmentSteps(candidature.customForm?.recruitmentFlow);
+  // Le parcours a pu être raccourci depuis : on ne dépasse pas sa dernière étape.
+  const stepIndex = Math.min(candidature.stepIndex, Math.max(0, steps.length - 1));
+  const stepName = steps[stepIndex]?.name ?? 'Étude de la candidature';
 
   if (result === 'FAILED') {
     // Calculate reapply date (1 month from now)
@@ -484,9 +515,9 @@ export async function completeOral(
         guildId,
         userId: candidature.discordId,
         kind: 'recruitment.application_rejected',
-        title: 'Entretien oral non concluant',
+        title: `${stepName} : non concluant`,
         message:
-          `Votre entretien oral sur **${discordGuild?.name ?? guildId}** n'a malheureusement pas été concluant.\n\n` +
+          `L'étape « ${stepName} » sur **${discordGuild?.name ?? guildId}** n'a malheureusement pas été concluante.\n\n` +
           (reason ? `**Raison :** ${reason}\n\n` : '') +
           `Vous pourrez re-candidater à partir du <t:${reapplyTimestamp}:f> (<t:${reapplyTimestamp}:R>).`,
         severity: 'ERROR',
@@ -501,18 +532,64 @@ export async function completeOral(
         oralResult: 'FAILED',
         oralNotes: reason || null,
         status: 'REJECTED',
-        rejectionReason: reason || 'Entretien oral non concluant',
+        rejectionReason: reason || `${stepName} : non concluant`,
         reapplyAfter: reapplyDate,
         processedByUserId: processedByUserId || null,
       },
     });
   }
 
-  // PASSED - Create staff member
-  if (!candidature.discordId) {
-    throw new Error('Impossible de créer le membre staff : aucun Discord ID associé à la candidature.');
+  const next = steps[stepIndex + 1];
+  if (next) {
+    if (next.ticket && !candidature.discordId) throw new UserFacingError('Aucun identifiant Discord associé à la candidature.');
+    const ticketChannelId = next.ticket && !candidature.ticketChannelId
+      ? await openStepTicket(client, guildId, candidature, candidature.discordId!, next.name)
+      : null;
+    const advanced = await prisma.recruitmentCandidature.update({
+      where: { id: candidatureId },
+      data: {
+        stepIndex: stepIndex + 1,
+        ...(ticketChannelId ? { ticketChannelId } : {}),
+        ...(reason ? { oralNotes: reason } : {}),
+        processedByUserId: processedByUserId || null,
+      },
+    });
+    if (candidature.discordId) {
+      await notify({
+        guildId,
+        userId: candidature.discordId,
+        kind: 'recruitment.application_accepted',
+        title: 'Candidature : étape suivante',
+        message: `Vous passez à l'étape « ${next.name} » sur **${discordGuild?.name ?? guildId}**.`,
+        severity: 'SUCCESS',
+        link: '/recruitment',
+        actorId: processedByUserId,
+      }).catch(() => null);
+    }
+    return advanced;
   }
 
+  return hireCandidate(client, guildId, candidatureId, { reason, processedByUserId, hierarchyId, hierarchyGrade });
+}
+
+/** Fin de parcours : fiche dans l'annuaire, grade, rôles et période d'essai selon le formulaire. */
+async function hireCandidate(
+  client: Client,
+  guildId: string,
+  candidatureId: string,
+  { reason, processedByUserId, hierarchyId, hierarchyGrade }: { reason?: string; processedByUserId?: string; hierarchyId?: string; hierarchyGrade?: string },
+) {
+  const candidature = await prisma.recruitmentCandidature.findUnique({
+    where: { id: candidatureId },
+    include: { customForm: { select: { hierarchyId: true, recruitmentFlow: true } } },
+  });
+  if (!candidature) throw new Error('Candidature introuvable');
+  if (!candidature.discordId) {
+    throw new UserFacingError('Impossible de recruter : aucun identifiant Discord associé à la candidature.');
+  }
+
+  const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
+  const flow = parseRecruitmentFlow(candidature.customForm?.recruitmentFlow);
   const guild = await prisma.guild.findUnique({ where: { id: guildId } });
 
   // Si la candidature vient d'un formulaire de recrutement lié à une hiérarchie
@@ -526,10 +603,29 @@ export async function completeOral(
   const staffRoles = await prisma.staffRole.findMany({
     where: { guildId, enabled: true, ...(effectiveHierarchyId ? { hierarchyId: effectiveHierarchyId } : {}) },
     orderBy: { level: 'asc' },
+    include: { hierarchy: { select: { isStaff: true } } },
   });
-  const helperTestRole = staffRoles.find(r => r.name.toLowerCase().includes('helper') || r.name.toLowerCase().includes('test')) || staffRoles[0];
-  const gradeName = helperTestRole?.name || 'Helper Test';
-  const effectiveHierarchyGrade = hierarchyGrade ?? (effectiveHierarchyId ? gradeName : undefined);
+  // Sans pôle désigné, le choix automatique ne tombe jamais dans un pôle hors staff.
+  const automatic = effectiveHierarchyId ? staffRoles : staffRoles.filter((r) => r.hierarchy?.isStaff !== false);
+  const wanted = [hierarchyGrade, flow?.grade].map((name) => staffRoles.find((r) => r.name === name)).find(Boolean);
+  const targetRole = wanted ?? automatic.find(r => r.name.toLowerCase().includes('helper') || r.name.toLowerCase().includes('test')) ?? automatic[0];
+
+  const pole = effectiveHierarchyId
+    ? await prisma.staffHierarchy.findFirst({ where: { id: effectiveHierarchyId, guildId } })
+    : targetRole?.hierarchyId
+      ? await prisma.staffHierarchy.findFirst({ where: { id: targetRole.hierarchyId, guildId } })
+      : null;
+  const offStaff = pole?.isStaff === false;
+  // Sans grade propre au pôle, la fiche passerait pour du staff : on refuse.
+  if (offStaff && !targetRole) throw new UserFacingError(`Créez d'abord un grade dans « ${pole.name} ».`);
+  const gradeName = targetRole?.name || 'Helper Test';
+
+  // Un staff recruté dans un pôle hors staff garde son grade principal.
+  const alreadyStaff = offStaff
+    ? await prisma.staffMember.findFirst({ where: { guildId, userId: candidature.discordId, ...(await staffOnly(guildId)) }, select: { grade: true } })
+    : null;
+  const primaryGrade = alreadyStaff?.grade ?? gradeName;
+  const testingDays = flow?.testingDays ?? (offStaff ? 0 : 14);
 
   // Get Discord member info for the staff member
   let userTag: string | undefined;
@@ -552,14 +648,14 @@ export async function completeOral(
   // Create the staff member
   const staffMember = await upsertStaffMemberRow(guildId, candidature.discordId, {
     update: {
-      grade: gradeName,
+      grade: primaryGrade,
       userTag,
       username,
       displayName,
       avatarUrl,
     },
     create: {
-      grade: gradeName,
+      grade: primaryGrade,
       userTag,
       username,
       displayName,
@@ -568,20 +664,22 @@ export async function completeOral(
   });
 
   // Associate with hierarchy if specified (explicit override or derived from the source form)
-  if (effectiveHierarchyId && effectiveHierarchyGrade) {
-    await upsertHierarchyGradeRow(staffMember.id, effectiveHierarchyId, effectiveHierarchyGrade).catch(() => null);
+  if (pole) {
+    await upsertHierarchyGradeRow(staffMember.id, pole.id, gradeName).catch(() => null);
   }
 
   // Create a testing period
-  await prisma.testingPeriod.create({
-    data: {
-      guildId,
-      staffUserId: staffMember.id,
-      plannedDurationDays: 14,
-      targetGrade: gradeName,
-      hierarchyId: effectiveHierarchyId ?? null,
-    },
-  });
+  if (testingDays > 0) {
+    await prisma.testingPeriod.create({
+      data: {
+        guildId,
+        staffUserId: staffMember.id,
+        plannedDurationDays: testingDays,
+        targetGrade: gradeName,
+        hierarchyId: pole?.id ?? null,
+      },
+    });
+  }
 
   // Assign Discord roles
   if (discordGuild && candidature.discordId) {
@@ -590,9 +688,10 @@ export async function completeOral(
       if (discordMember) {
         const rolesToAssign: string[] = [];
 
-        if (helperTestRole?.discordRoleId) rolesToAssign.push(helperTestRole.discordRoleId);
-        if (guild?.baseStaffRoleId) rolesToAssign.push(guild.baseStaffRoleId);
-        if (guild?.testStaffRoleId) rolesToAssign.push(guild.testStaffRoleId);
+        if (targetRole?.discordRoleId) rolesToAssign.push(targetRole.discordRoleId);
+        if (pole?.enabled && pole.poleRoleId) rolesToAssign.push(pole.poleRoleId);
+        if (!offStaff && guild?.baseStaffRoleId) rolesToAssign.push(guild.baseStaffRoleId);
+        if (!offStaff && testingDays > 0 && guild?.testStaffRoleId) rolesToAssign.push(guild.testStaffRoleId);
 
         if (rolesToAssign.length > 0) {
           await discordMember.roles.add(rolesToAssign).catch(err =>
@@ -600,7 +699,7 @@ export async function completeOral(
           );
         }
 
-        if (guild?.formerStaffRoleId && discordMember.roles.cache.has(guild.formerStaffRoleId)) {
+        if (!offStaff && guild?.formerStaffRoleId && discordMember.roles.cache.has(guild.formerStaffRoleId)) {
           await discordMember.roles.remove(guild.formerStaffRoleId).catch(err =>
             logger.error('Recruitment', `Erreur retrait rôle ancien staff: ${err.message}`)
           );
@@ -623,6 +722,7 @@ export async function completeOral(
     },
   });
 
+  await cache.invalidateGuild(guildId);
   logger.success('Recruitment', `Candidature ${candidatureId} APPROVED → StaffMember ${staffMember.id} créé (${gradeName})`);
   await recordAcceptedCandidature(updated.customFormId);
 
@@ -631,8 +731,10 @@ export async function completeOral(
       guildId,
       userId: candidature.discordId,
       kind: 'recruitment.promoted',
-      title: 'Promotion Staff !',
-      message: `Félicitations ! Vous avez réussi votre entretien oral et rejoignez l'équipe en tant que ${gradeName}.`,
+      title: offStaff ? 'Candidature acceptée' : 'Promotion Staff !',
+      message: offStaff
+        ? `Félicitations ! Vous rejoignez « ${pole.name} » en tant que ${gradeName}.`
+        : `Félicitations ! Vous rejoignez l'équipe en tant que ${gradeName}.`,
       severity: 'SUCCESS',
       link: '/',
       actorId: processedByUserId,

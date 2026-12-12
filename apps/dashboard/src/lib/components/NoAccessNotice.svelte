@@ -56,7 +56,7 @@
       <button
         type="button"
         onclick={() => router.goto('/servers')}
-        class="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 transition-colors"
+        class="btn btn-primary h-10"
       >
         <Papicon icon="Plus" size={15} />
         {m.d7_add_to_server()}

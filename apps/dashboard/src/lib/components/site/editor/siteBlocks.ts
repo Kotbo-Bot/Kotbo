@@ -28,6 +28,7 @@ export const MODULE_ICONS: Record<SiteModuleKey, SiteIconName> = {
   marketplace: 'cart',
   starboard: 'star',
   birthdays: 'gift',
+  tournament: 'trophy',
   vote: 'vote',
   voteLeaderboard: 'trophy',
   profile: 'user',
@@ -69,6 +70,7 @@ export function moduleLabel(key: SiteModuleKey): string {
     marketplace: () => m.ste_block_marketplace(),
     starboard: () => m.ste_block_starboard(),
     birthdays: () => m.ste_block_birthdays(),
+    tournament: () => m.ste_block_tournament(),
     vote: () => m.ste_block_vote(),
     voteLeaderboard: () => m.ste_block_voteLeaderboard(),
     profile: () => m.ste_block_profile(),
@@ -112,6 +114,7 @@ export function moduleDescription(key: SiteModuleKey): string {
     marketplace: () => m.ste_block_marketplace_desc(),
     starboard: () => m.ste_block_starboard_desc(),
     birthdays: () => m.ste_block_birthdays_desc(),
+    tournament: () => m.ste_block_tournament_desc(),
     vote: () => m.ste_block_vote_desc(),
     voteLeaderboard: () => m.ste_block_voteLeaderboard_desc(),
     profile: () => m.ste_block_profile_desc(),
@@ -166,6 +169,10 @@ export function moduleSummary(key: SiteModuleKey, raw: Record<string, unknown>, 
     case 'form': {
       const form = catalog?.forms.find((f) => f.id === config.formId);
       return form ? form.name : m.ste_sum_form_missing();
+    }
+    case 'tournament': {
+      if (!config.tournamentId) return m.ste_sum_tournament_latest();
+      return catalog?.tournaments.find((t) => t.id === config.tournamentId)?.title ?? m.ste_sum_tournament_missing();
     }
     case 'recruitment': {
       const ids = (config.formIds as string[]) ?? [];

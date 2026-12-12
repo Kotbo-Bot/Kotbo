@@ -219,11 +219,14 @@ export async function showTournamentRegistration(interaction: ButtonInteraction,
   const blocker = await tournamentRegistrationBlocker(event);
   if (blocker) return interaction.reply({ content: `❌ ${blocker}`, ephemeral: true });
 
+  const { buildFormModal, formClosedMessage, handleDirectRegistration } = await import('../customFormService.js');
+  const closed = event.customForm && await formClosedMessage(event.customForm);
+  if (closed) return interaction.reply({ content: closed, ephemeral: true });
+
   const settings = readTournamentSettings(event.config);
   if (settings.teamSize > 1) {
     return interaction.showModal(buildTeamModal(eventId, settings, (event.customForm?.structure ?? null) as CustomFormStructure | null));
   }
-  const { buildFormModal, handleDirectRegistration } = await import('../customFormService.js');
   if (event.formId && event.customForm) {
     return interaction.showModal(buildFormModal(event.formId, eventId, event.customForm.structure as unknown as CustomFormStructure));
   }
@@ -265,7 +268,13 @@ export async function handleTournamentTeamModal(interaction: ModalSubmitInteract
 
   if (event.formId) {
     const { submitCustomForm } = await import('../customFormService.js');
-    await submitCustomForm(event.formId, guildId, captainId, interaction.user.username, interaction.user.tag, { ...formData, team_name: teamName }, interaction.client, true);
+    try {
+      await submitCustomForm(event.formId, guildId, captainId, interaction.user.username, interaction.user.tag, { ...formData, team_name: teamName }, interaction.client, true);
+    } catch (err) {
+      // Formulaire fermé ou limite atteinte : on le dit, sans inscrire l'équipe.
+      if (err instanceof UserFacingError) return reply(err.message);
+      throw err;
+    }
   }
   try {
     await prisma.customEventRegistration.create({

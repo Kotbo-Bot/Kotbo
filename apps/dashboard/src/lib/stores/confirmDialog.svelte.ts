@@ -1,3 +1,5 @@
+import { m } from '../i18n';
+
 export interface ConfirmDialogOptions {
   title?: string;
   description?: string;
@@ -38,8 +40,8 @@ class ConfirmDialogStore {
   }
 
   /** Raccourci pour les suppressions et actions destructives. */
-  danger(title: string, description = '', confirmLabel = 'Supprimer', impacts: string[] = []): Promise<boolean> {
-    return this.ask({ title, description, confirmLabel, variant: 'danger', impacts });
+  danger(title: string, description = '', confirmLabel?: string, impacts: string[] = []): Promise<boolean> {
+    return this.ask({ title, description, confirmLabel: confirmLabel ?? m.common_delete(), variant: 'danger', impacts });
   }
 
   resolve(value: boolean): void {

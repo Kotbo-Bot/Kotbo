@@ -369,7 +369,6 @@
       </div>
     </div>
 
-    <!-- svelte-ignore a11y_mouse_events_have_key_events -->
     <div
       bind:this={scrollEl}
       class="relative h-72 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 select-none"

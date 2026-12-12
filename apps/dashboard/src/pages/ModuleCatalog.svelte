@@ -588,7 +588,7 @@
         {#if mod.lockedByPlan}
           <a
             href="/billing"
-            class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg text-body-sm font-medium text-on-primary bg-primary hover:opacity-90 transition-opacity shrink-0"
+            class="btn btn-primary h-9 shrink-0"
           >
             {m.mc_see_plans()} <Papicon icon="ArrowRight" size={12} />
           </a>

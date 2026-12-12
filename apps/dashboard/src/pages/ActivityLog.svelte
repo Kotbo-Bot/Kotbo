@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { m } from "../lib/i18n";
+  import { m, dateLocale } from "../lib/i18n";
   import { dashboardStore } from "../lib/stores/dashboard.svelte";
   import { parseDetailsStructure } from "../lib/logDetails";
   import RefreshButton from "../lib/components/RefreshButton.svelte";
@@ -332,14 +332,14 @@
               <td class="px-6 py-6">
                 <div class="text-xs">
                   <p class="font-bold text-on-surface">
-                    {new Date(entry.dateIso).toLocaleTimeString([], {
+                    {new Date(entry.dateIso).toLocaleTimeString(dateLocale(), {
                       hour: "2-digit",
                       minute: "2-digit",
                       second: "2-digit",
                     })}
                   </p>
                   <p class="text-2xs text-on-surface-variant font-medium">
-                    {new Date(entry.dateIso).toLocaleDateString()}
+                    {new Date(entry.dateIso).toLocaleDateString(dateLocale())}
                   </p>
                 </div>
               </td>

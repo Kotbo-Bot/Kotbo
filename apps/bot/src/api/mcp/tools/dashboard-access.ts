@@ -137,9 +137,11 @@ export function registerDashboardAccessTools(ctx: McpToolContext) {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
 
-          const discordRole = SNOWFLAKE.test(role)
+          const found = SNOWFLAKE.test(role)
             ? guild.roles.cache.get(role)
             : guild.roles.cache.find((r) => r.name.toLowerCase() === role.toLowerCase());
+          // Un rôle supprimé de Discord garde parfois une règle : on la retire par son ID.
+          const discordRole = found ?? (remove && SNOWFLAKE.test(role) ? { id: role, name: role, managed: false } : null);
           if (!discordRole) return err(`Role « ${role} » introuvable`);
           if (!remove && discordRole.managed) {
             return err(`Le role « ${discordRole.name} » est gere par Discord (bot, integration, booster) et ne peut pas recevoir de droits`);

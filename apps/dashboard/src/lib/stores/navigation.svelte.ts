@@ -32,14 +32,6 @@ export type NavGroup = { key: string; label: string; icon: string; items: PageCo
 const MAX_FAVORITES = 80;
 const MAX_RECENTS = 6;
 
-/** Staff-only pages that non-admins reach only when they hold the matching role. */
-const STAFF_SHARED_PAGES = [
-  '/planning',
-  '/tickets',
-  '/recruitment',
-  '/evaluations',
-];
-
 function sanitizeHrefs(entries: unknown, limit: number): string[] {
   if (!Array.isArray(entries)) return [];
   return [
@@ -107,7 +99,8 @@ class NavigationStore {
   readonly canViewBilling = $derived(Boolean(this.#guild?.billingAccess));
   readonly isModerator = $derived(this.#guild?.accessLevel === 'moderator');
   readonly isStaff = $derived(!!authStore.member);
-  readonly isStaffServer = $derived(!!dashboardStore.state.isStaffServer);
+  // Pendant l'emprunt du principal, le menu reste celui du serveur staff.
+  readonly isStaffServer = $derived(!!dashboardStore.state.isStaffServer || !!authStore.teamReturnGuildId);
 
   readonly #moduleStates = $derived(
     (dashboardStore.state.moduleStates ?? {}) as Record<string, boolean>,
@@ -168,6 +161,8 @@ class NavigationStore {
     generalItems.filter(
       (item) =>
         this.#isReachable(item)
+        // Les gens qui ont Tickets lisent déjà les avis dans son onglet.
+        && !(item.href === '/ticket-reviews' && (!this.#featureAccess.ticket_reviews?.canView || this.#featureAccess.tickets?.canView !== false))
         && !(item.href === '/setup' && this.#setupDoneGuildId === authStore.selectedGuildId),
     ),
   );
@@ -227,11 +222,15 @@ class NavigationStore {
     const isTutor = dashboardStore.state.isTutor;
     const isApprentice = !!dashboardStore.state.apprenticeProgress;
 
+    // Une liste de pages figée ici cachait l'annuaire et la hiérarchie au staff
+    // non admin, quelles que soient les règles posées dans le Centre de gestion.
+    // Ce sont elles qui décident : sans règle, le bot ouvre la section au staff.
+    // Un module confidentiel n'a pas d'entrée dans `featureAccess` et reste fermé.
     return staffItems
-      .filter(({ href }) => {
+      .filter(({ href, featureKey }) => {
         if (href === '/tutoring') return isTutor || isApprentice || this.isModerator;
-        if (STAFF_SHARED_PAGES.includes(href)) return this.isStaff || this.isModerator;
-        return false;
+        if (!this.isStaff && !this.isModerator) return false;
+        return !!featureKey && this.#featureAccess[featureKey]?.canView === true;
       })
       .filter(this.#isReachable);
   });

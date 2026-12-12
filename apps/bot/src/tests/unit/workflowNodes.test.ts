@@ -67,7 +67,10 @@ describe('sélecteurs et infos serveur', () => {
   });
 
   test('expose le nom et l\'effectif du serveur', async () => {
-    expect(await evaluate('GuildInfo')).toEqual({ name: 'Kotbo', memberCount: 1234 });
+    // NOW : mercredi 29 juillet 2026, 14 h à Paris
+    expect(await evaluate('GuildInfo')).toEqual({
+      name: 'Kotbo', memberCount: 1234, hour: 14, weekday: 'mercredi', isWeekend: false,
+    });
   });
 });
 
@@ -105,7 +108,7 @@ describe('MessageInfo et ChannelInfo', () => {
 
   test('reste neutre sans message', async () => {
     expect(await evaluate('MessageInfo', { message: null })).toEqual({
-      content: '', author: null, channel: null, length: 0,
+      content: '', author: null, channel: null, length: 0, hasLink: false, hasAttachment: false, hasMention: false,
     });
   });
 

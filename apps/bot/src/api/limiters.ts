@@ -16,11 +16,13 @@ export const publicClanSearchRateLimiter = new Map<string, number[]>();
  * d'où un plafond large qui n'arrête qu'une page partie en vrille.
  */
 export const publicGiveawaysRateLimiter = new Map<string, number[]>();
+/** Pages publiques des loteries : même profil que les giveaways (compte à rebours, réponse en cache). */
+export const publicLotteriesRateLimiter = new Map<string, number[]>();
 /** Classement public des niveaux, aussi gardé contre l'aspiration (shared/scrapeGuard.ts). */
 export const publicLevelingRateLimiter = new Map<string, number[]>();
 /** Lecture par IA d'un classement tiers, indexée par serveur : chaque appel est facturé. */
 export const levelImportLlmRateLimiter = new Map<string, number[]>();
-/** Page publique d'un tournoi : elle se rafraîchit seule toutes les 20 s pendant le direct. */
+/** Pages publiques d'un tournoi (Événements et module Tournois) : elles se rafraîchissent seules toutes les 20 à 30 s pendant le direct. */
 export const publicTournamentsRateLimiter = new Map<string, number[]>();
 export const errorReportRateLimiter = new Map<string, number[]>();
 export const feedbackReportRateLimiter = new Map<string, number[]>();

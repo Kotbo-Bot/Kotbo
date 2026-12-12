@@ -4,6 +4,7 @@ import {
   buildActionSources,
   maskingOtherActors,
   projectListMembership,
+  projectLotteryWinner,
   projectMcpApiKey,
   projectMemberReport,
   projectProgressionBlacklist,
@@ -54,6 +55,19 @@ describe('projections de l\'export RGPD', () => {
   test('exclusion de la progression : le serveur, pas sa configuration', () => {
     expect(projectProgressionBlacklist({ id: 'serveur-1', name: 'Kotbo', progressionBlacklistUserIds: [ME, 'autre-1'] }, ids))
       .toEqual({ guildId: 'serveur-1', progressionBlacklisted: true });
+  });
+
+  test('lot de loterie : le gagnant garde sa ligne, sans les membres qu\'il remplace', () => {
+    const projected = projectLotteryWinner({ id: 'w1', rank: 1, userId: ME, replacedUserIds: ['autre-1'], paidAt: null, failure: 'role_blocked' }, ids);
+    expect(projected).toEqual({ id: 'w1', rank: 1, userId: ME, replacedUserIdsCount: 1, replaced: false, paidAt: null, failure: 'role_blocked' });
+  });
+
+  test('lot de loterie : le gagnant remplacé ne voit ni le nouveau gagnant, ni le versement de son lot', () => {
+    const projected = projectLotteryWinner({
+      id: 'w1', lotteryId: 'l1', guildId: 'g1', rank: 1, userId: 'autre-1', prize: { kind: 'COINS', coins: 50 }, prizeKind: 'COINS',
+      replacedUserIds: [ME, 'autre-2'], paidAt: 'hier', attempts: 2, attemptedAt: 'hier', failure: 'member_left', createdAt: 'lundi',
+    }, ids);
+    expect(projected).toEqual({ id: 'w1', lotteryId: 'l1', guildId: 'g1', rank: 1, prize: { kind: 'COINS', coins: 50 }, prizeKind: 'COINS', createdAt: 'lundi', replaced: true });
   });
 
   test('clé MCP : l\'empreinte du secret n\'est pas exportée', () => {

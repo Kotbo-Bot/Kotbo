@@ -1,6 +1,7 @@
 <!-- Tag de serveur en pastille, comme Discord l'affiche à côté du pseudo. Avec `onclick`, la pastille devient un bouton. -->
 <script lang="ts">
   import Papicon from './Papicon.svelte';
+  import { m } from '../i18n';
 
   const {
     tag,
@@ -22,7 +23,7 @@
   <button
     type="button"
     {onclick}
-    title="Voir le serveur du tag {tag}"
+    title={m.server_tag_open({ tag })}
     class="badge badge-neutral shrink-0 transition-colors hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
   >
     {@render content()}

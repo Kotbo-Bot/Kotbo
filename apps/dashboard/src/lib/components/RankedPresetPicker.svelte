@@ -197,7 +197,7 @@
       onclick={onsave}
       disabled={disabled || saving}
       use:explainDisabled={(!dirty) ? m.common_reason_no_changes() : ''}
-      class="shrink-0 px-6 py-3 bg-primary hover:bg-primary/90 text-on-primary text-body-sm font-medium rounded-lg shadow-md shadow-primary/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none flex items-center justify-center gap-2"
+      class="btn btn-primary shrink-0"
     >
       <Papicon icon="Check" size={16} />
       {m.prg_presets_save()}

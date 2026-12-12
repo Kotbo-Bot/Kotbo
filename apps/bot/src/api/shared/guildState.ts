@@ -41,7 +41,7 @@ import {
 import { getModuleStates } from '../../services/core/moduleGate.js';
 import { canFinishOnboardingWithoutPayment, isOnboardingFeatureEnabled } from '../../services/core/onboardingGate.js';
 import { getGuildName, getOrCreateRuntime, isRecruitmentAutoRejectEnabled, resolveAdminAccess } from './core.js';
-import { withoutManagedRoles } from '../../services/core/dashboardAccessRoles.js';
+import { withoutUnusableRoles } from '../../services/core/dashboardAccessRoles.js';
 import type { AuditEntry, CommandCatalogEntry, DashboardAccess, DashboardChannel, DashboardState, FeatureAccess, FeatureAccessMap, ModuleItem, ModuleStatus, RegulationRuleItem } from './core.js';
 
 export async function resolveFeatureAccessMap(
@@ -99,7 +99,7 @@ export async function resolveFeatureAccessMap(
       continue;
     }
 
-    const roleRules = withoutManagedRoles(discordGuild, feature.roleAccessByRole ?? []);
+    const roleRules = withoutUnusableRoles(discordGuild, feature.roleAccessByRole ?? []);
     const hasFeatureRoleOverrides = roleRules.length > 0;
     
     if (!hasFeatureRoleOverrides) {
@@ -158,7 +158,28 @@ export async function resolveFeatureAccessMap(
     }
   }
 
+  // Avis de satisfaction : qui voit le salon où ils sont republiés peut les lire,
+  // même sans la section Tickets. Clef toujours écrite (true/false) : la garde
+  // ne refuse que si toutes les clefs de la route valent `false`.
+  featureAccess.ticket_reviews = {
+    canView: await canViewReviewChannel(client, guildId, userId),
+    canModerate: false,
+    canConfigure: false,
+    canDelete: false,
+  };
+
   return featureAccess;
+}
+
+async function canViewReviewChannel(client: Client, guildId: string, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return false;
+  const row = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketSatisfactionLogChannelId: true } });
+  const channel = row?.ticketSatisfactionLogChannelId ? guild.channels.cache.get(row.ticketSatisfactionLogChannelId) : null;
+  if (!channel) return false;
+  const member = guild.members.cache.get(userId) ?? await guild.members.fetch(userId).catch(() => null);
+  return !!member && channel.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel) === true;
 }
 
 /**

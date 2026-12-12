@@ -74,16 +74,23 @@
   const HOME_TEMPLATES: HomeTemplate[] = [
     {
       id: "essential",
-      name: "Essentiel",
-      description:
-        "Vue synthétique en un écran : stats live, pouls et tendances.",
+      get name() {
+        return m.home_tpl_essential();
+      },
+      get description() {
+        return m.home_tpl_essential_desc();
+      },
       icon: "sparkles",
       layout: DEFAULT_LAYOUT,
     },
     {
       id: "moderation",
-      name: "Modération & Staff",
-      description: "Bouclier, tickets, tâches d’équipe et suivi des sanctions.",
+      get name() {
+        return m.home_tpl_moderation();
+      },
+      get description() {
+        return m.home_tpl_moderation_desc();
+      },
       icon: "shield",
       layout: [
         { id: "liveStats", colSpan: 3, rowSpan: 1, visible: true },
@@ -96,9 +103,12 @@
     },
     {
       id: "community",
-      name: "Communauté & Vie",
-      description:
-        "Pouls, climat social, événements, sondages, niveaux et économie.",
+      get name() {
+        return m.home_tpl_community();
+      },
+      get description() {
+        return m.home_tpl_community_desc();
+      },
       icon: "users",
       layout: [
         { id: "pulse", colSpan: 1, rowSpan: 1, visible: true },
@@ -1258,7 +1268,7 @@
     const spanV = maxV - minV || 1;
     const pts = values.map((v, i) => ({
       x: (i / (values.length - 1)) * 100,
-      y: 38 - ((v - minV) / spanV) * 24,
+      y: 90 - ((v - minV) / spanV) * 80,
     }));
     const n = pts.length;
     const dx: number[] = [];
@@ -1647,7 +1657,7 @@
             rel="noopener noreferrer"
             class="text-2xs text-on-surface-variant hover:text-on-surface transition-colors"
           >
-            Photo : {dailyPhoto.author}
+            {m.home_photo_by({ author: dailyPhoto.author })}
           </a>
         </div>
       {/if}
@@ -3010,16 +3020,28 @@
         {:else if item.id === "pulse"}
           {@const pulse = homeWidgets?.pulse}
           <div class="relative flex flex-col h-full justify-between">
+            <div
+              class="flex items-center justify-between mb-3 shrink-0"
+            >
+              <h3 class="text-sm font-medium text-on-surface-variant">
+                {m.home_mod_pulse_title()}
+              </h3>
+              <button
+                onclick={() => router.goto("/pulse")}
+                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
+                >{m.home_pulse_open()}</button
+              >
+            </div>
             {#if pulse && pulse.history.length > 1}
               {@const linePath = smoothPulsePath(pulse.history)}
               <div
-                class="pointer-events-none absolute -inset-5 overflow-hidden rounded-[inherit]"
+                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg
                   viewBox="0 0 100 100"
                   preserveAspectRatio="none"
-                  class="w-full h-full"
+                  class="absolute inset-0 w-full h-full"
                 >
                   <defs>
                     <linearGradient
@@ -3056,19 +3078,7 @@
                 </svg>
               </div>
             {/if}
-            <div
-              class="relative z-10 flex items-center justify-between mb-3 shrink-0"
-            >
-              <h3 class="text-sm font-medium text-on-surface-variant">
-                {m.home_mod_pulse_title()}
-              </h3>
-              <button
-                onclick={() => router.goto("/pulse")}
-                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
-                >{m.home_pulse_open()}</button
-              >
-            </div>
-            <div class="relative z-10 grow flex flex-col justify-end gap-1.5">
+            <div class="flex flex-col gap-1.5">
               {#if pulse && !pulse.hasData}
                 <p class="text-2xs text-on-surface-variant text-center">
                   {m.home_pulse_no_data()}
@@ -3305,16 +3315,28 @@
         {:else if item.id === "climate"}
           {@const climate = homeWidgets?.climate}
           <div class="relative flex flex-col h-full justify-between">
+            <div
+              class="flex items-center justify-between mb-3 shrink-0"
+            >
+              <h3 class="text-sm font-medium text-on-surface-variant">
+                {m.home_mod_climate_title()}
+              </h3>
+              <button
+                onclick={() => router.goto("/analytics")}
+                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
+                >{m.home_details()}</button
+              >
+            </div>
             {#if climate && climate.history.length > 1}
               {@const cPath = smoothPulsePath(climate.history)}
               <div
-                class="pointer-events-none absolute -inset-5 overflow-hidden rounded-[inherit]"
+                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg
                   viewBox="0 0 100 100"
                   preserveAspectRatio="none"
-                  class="w-full h-full"
+                  class="absolute inset-0 w-full h-full"
                 >
                   <defs>
                     <linearGradient
@@ -3351,19 +3373,7 @@
                 </svg>
               </div>
             {/if}
-            <div
-              class="relative z-10 flex items-center justify-between mb-3 shrink-0"
-            >
-              <h3 class="text-sm font-medium text-on-surface-variant">
-                {m.home_mod_climate_title()}
-              </h3>
-              <button
-                onclick={() => router.goto("/analytics")}
-                class="text-2xs font-medium text-primary hover:underline cursor-pointer"
-                >{m.home_details()}</button
-              >
-            </div>
-            <div class="relative z-10 grow flex flex-col justify-end gap-1.5">
+            <div class="flex flex-col gap-1.5">
               {#if climate && !climate.enabled && climate.analyzed === 0}
                 <p class="text-2xs text-on-surface-variant text-center">
                   {m.home_climate_disabled()}
@@ -3508,7 +3518,7 @@
           onclick={() => {
             showPresetsModal = true;
             void loadPresets();
-          }}>Modèles</Button
+          }}>{m.home_edit_presets()}</Button
         >
       {/if}
       <Menu items={editMenu} label={m.home_edit_more()} />
@@ -3610,7 +3620,7 @@
                       addModule(mod.id);
                       showAddModuleModal = false;
                     }}
-                    class="px-2.5 py-1 bg-primary text-white text-2xs font-medium rounded hover:bg-primary-container hover:text-on-primary-container transition-colors cursor-pointer"
+                    class="btn btn-primary btn-sm"
                   >
                     {m.common_add()}
                   </button>
@@ -3720,8 +3730,7 @@
           <h3
             class="text-xs font-medium text-on-surface mb-2.5 flex items-center gap-2"
           >
-            <Papicon icon="layers" size={14} class="text-primary" /> Modèles prêts
-            à l’emploi
+            <Papicon icon="layers" size={14} class="text-primary" /> {m.home_tpl_heading()}
           </h3>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {#each HOME_TEMPLATES as tpl (tpl.id)}
@@ -3775,7 +3784,7 @@
             />
             <button
               onclick={saveAsPreset}
-              class="px-4 py-2 bg-primary text-white text-xs font-medium rounded-lg hover:bg-primary/90 transition-colors cursor-pointer shrink-0"
+              class="btn btn-primary btn-sm shrink-0"
             >
               {m.common_save()}
             </button>

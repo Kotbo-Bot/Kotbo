@@ -72,7 +72,7 @@
     <div class="flex flex-col sm:flex-row items-center gap-3 w-full justify-center mt-2">
       <button
         onclick={handleRefresh}
-        class="w-full sm:w-auto px-5 py-2.5 bg-primary hover:opacity-90 text-on-primary font-medium text-sm rounded-lg transition-opacity cursor-pointer flex items-center justify-center gap-2"
+        class="btn btn-primary w-full sm:w-auto"
       >
         <Papicon icon="refresh-cw" size={18} />
         {m.d6_error_refresh_page()}

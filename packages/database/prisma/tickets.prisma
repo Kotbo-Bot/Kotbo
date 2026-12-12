@@ -246,7 +246,7 @@ model TicketStaffSignature {
   content String  @default("")
   /// Poste au nom du staff (pseudo, avatar) via un webhook du salon plutot
   /// qu'au nom du bot. Retombe sur le bot quand le webhook est impossible.
-  sendAsMe Boolean @default(false)
+  sendAsMe Boolean @default(true)
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 

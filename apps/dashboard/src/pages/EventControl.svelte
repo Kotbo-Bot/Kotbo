@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { router } from 'tinro';
+  import { readCustomEventSettings } from '@kotbo/shared';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import MetricCard from '../lib/components/MetricCard.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
   import { Button, EmptyState, SectionCard, Tabs } from '../lib/components/ui';
   import TournamentPanel from '../lib/components/events/TournamentPanel.svelte';
-  import { eventTypeMeta, hasRegistrations, statusLabel } from '../lib/components/events/eventTypes';
+  import { eventTypeMeta, hasRegistrations, isSeasonal, scoreLabel, statusLabel } from '../lib/components/events/eventTypes';
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
@@ -24,6 +25,7 @@
     type: string;
     status: string;
     formId?: string | null;
+    config?: unknown;
     customForm?: { name?: string } | null;
     questions?: Array<{ id: string; options: unknown; correctOptionIndex: number }>;
     ctfChallenges?: unknown[];
@@ -75,7 +77,11 @@
 
   const meta = $derived(event ? eventTypeMeta(event.type) : null);
   const withRegistrations = $derived(event ? hasRegistrations(event.type) : false);
+  const maxEntries = $derived(event?.type === 'CUSTOM' ? readCustomEventSettings(event.config).maxEntries : 0);
   const isQuiz = $derived(event?.type === 'QUIZ');
+  const seasonal = $derived(isSeasonal(event?.type));
+  // Un saisonnier n'a que son classement : pas d'onglet de questions ou de défis.
+  const tab = $derived(seasonal ? 'participants' : activeTab);
   const currentQuestion = $derived(event?.questions?.find((q) => q.id === stats?.questionId) || event?.questions?.[event?.questions?.length - 1]);
   const currentQIdx = $derived((event?.questions?.findIndex((q) => q.id === stats?.questionId) ?? -1) + 1);
   const totalQ = $derived(event?.questions?.length || 0);
@@ -252,7 +258,15 @@
         <MetricCard label={m.evc_col_status()} value={statusLabel(event.status)} icon="Zap" />
         {#if withRegistrations}
           <MetricCard label={m.evc_col_form()} value={event.customForm?.name || m.evc_direct_registration()} icon="FileText" toneClass="bg-tertiary/10 text-tertiary" />
-          <MetricCard label={m.evc_registered_count()} value={registrations.length} icon="Users" toneClass="bg-success/10 text-on-success-container" />
+          <MetricCard label={m.evc_registered_count()} value={maxEntries ? `${registrations.length} / ${maxEntries}` : registrations.length} icon="Users" toneClass="bg-success/10 text-on-success-container" />
+        {:else if seasonal}
+          <MetricCard label={m.evc_participants_count()} value={event.participants?.length || 0} icon="Users" toneClass="bg-tertiary/10 text-tertiary" />
+          <MetricCard
+            label={event.type === 'ADVENT' ? m.evc_total_opened() : m.evc_total_found()}
+            value={(event.participants ?? []).reduce((sum, p) => sum + p.score, 0)}
+            icon={meta?.icon ?? 'Gift'}
+            toneClass="bg-success/10 text-on-success-container"
+          />
         {:else if event.type === 'CTF'}
           <MetricCard label={m.evc_col_challenges()} value={event.ctfChallenges?.length || 0} icon="Flag" toneClass="bg-success/10 text-on-success-container" />
           <MetricCard label={m.evc_participants_count()} value={event.participants?.length || 0} icon="Users" toneClass="bg-tertiary/10 text-tertiary" />
@@ -267,6 +281,7 @@
       {:else if event.type === 'CUSTOM'}
         {@render registrationsTable()}
       {:else}
+        {#if !seasonal}
         <Tabs
           label={m.evc_tabs_label()}
           active={activeTab}
@@ -276,8 +291,9 @@
             { id: 'participants', label: m.evc_tab_participants(), icon: 'Users', badge: event.participants?.length || 0 },
           ]}
         />
+        {/if}
 
-        {#if activeTab === 'stats' && event.type === 'CTF'}
+        {#if tab === 'stats' && event.type === 'CTF'}
           {#if stats?.challenges?.length}
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
               {#each stats.challenges as challenge (challenge.id ?? challenge.title)}
@@ -303,7 +319,7 @@
           {:else}
             <EmptyState icon="Flag" title={m.evc_waiting_stats()} reason="accumulating" />
           {/if}
-        {:else if activeTab === 'stats'}
+        {:else if tab === 'stats'}
           {#if stats}
             {@const values = Object.values(stats.distribution).map(Number)}
             {@const total = values.reduce((a, b) => a + b, 0) || 1}
@@ -372,9 +388,9 @@
                         <td class="px-4 py-3">
                           <UserDisplay userId={p.userId} name={p.profile?.displayName || p.username || p.userTag} avatarUrl={p.profile?.avatarUrl} size="sm" onClick={memberCaseModal.opener(p.profile?.displayName || p.username || p.userTag)} />
                         </td>
-                        <td class="px-4 py-3 font-semibold text-primary">{p.score} pts</td>
+                        <td class="px-4 py-3 font-semibold text-primary">{scoreLabel(event.type, p.score)}</td>
                         <td class="px-4 py-3">
-                          {#if event.type === 'CTF'}
+                          {#if event.type === 'CTF' || seasonal}
                             <span class="text-on-surface-variant">{p.lastSolveAt ? formatDate(p.lastSolveAt) : m.evc_no_solves_yet()}</span>
                           {:else if lastResp}
                             <span class="rounded-md px-2 py-0.5 text-xs font-medium {lastResp.isCorrect ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}">

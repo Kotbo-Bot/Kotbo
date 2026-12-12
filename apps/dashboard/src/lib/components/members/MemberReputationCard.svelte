@@ -66,16 +66,6 @@
 <!-- Module éteint ou fermé à ce rôle : l'API ne répond rien, la carte n'existe pas. -->
 {#if canView && (loading || data)}
   <SectionCard title={m.rep_member_card_title()}>
-    {#snippet actions()}
-      {#if data && (data.receivedVotes > 0 || data.givenVotes > 0 || data.recent.length > 0)}
-        <Button size="sm" variant="ghost" icon="Clock" onclick={openHistory}>{m.rep_member_card_history()}</Button>
-      {/if}
-      {#if canManage && data}
-        <Button size="sm" variant="ghost" icon="SlidersHorizontal" onclick={() => adjustOpen = true}>{m.rep_staff_adjust_action()}</Button>
-        <Button size="sm" variant="ghost" icon="RotateCcw" disabled={data.totalRep === 0 && data.recent.length === 0} onclick={resetMember}>{m.rep_member_card_reset()}</Button>
-      {/if}
-    {/snippet}
-
     {#if loading && !data}
       <Skeleton height="96px" />
     {:else if data}
@@ -122,6 +112,16 @@
         <p class="mt-4 text-sm text-on-surface-variant">{m.rep_member_card_empty()}</p>
       {/if}
     {/if}
+
+    <div class="mt-4 flex flex-wrap gap-2 empty:hidden">
+      {#if data && (data.receivedVotes > 0 || data.givenVotes > 0 || data.recent.length > 0)}
+        <Button size="sm" variant="ghost" icon="Clock" onclick={openHistory}>{m.rep_member_card_history()}</Button>
+      {/if}
+      {#if canManage && data}
+        <Button size="sm" variant="ghost" icon="SlidersHorizontal" onclick={() => adjustOpen = true}>{m.rep_staff_adjust_action()}</Button>
+        <Button size="sm" variant="ghost" icon="RotateCcw" disabled={data.totalRep === 0 && data.recent.length === 0} onclick={resetMember}>{m.rep_member_card_reset()}</Button>
+      {/if}
+    </div>
   </SectionCard>
 
   {#if canManage}

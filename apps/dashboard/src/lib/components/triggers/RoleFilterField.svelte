@@ -8,10 +8,13 @@
     value,
     onChange,
     compact = false,
+    emptyLabel,
   }: {
     value: unknown;
     onChange: (ids: string[]) => void;
     compact?: boolean;
+    /** Texte affiché sans sélection, quand « vide » ne veut pas dire « tous » */
+    emptyLabel?: string;
   } = $props();
 
   type Option = { id: string; label: string };
@@ -53,7 +56,7 @@
         <Papicon icon="Cross" size={10} class="opacity-50 group-hover:opacity-90" />
       </button>
     {:else}
-      <span class="text-2xs text-on-surface-variant">{m.wf_role_filter_all()}</span>
+      <span class="text-2xs text-on-surface-variant">{emptyLabel ?? m.wf_role_filter_all()}</span>
     {/each}
   </div>
 

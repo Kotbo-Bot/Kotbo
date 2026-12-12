@@ -83,7 +83,7 @@ export type AbsenceSuperior = {
 };
 
 export type PlanningExtra = {
-  kind: 'server_event' | 'giveaway' | 'schedule' | 'testing_end' | 'sanction_end';
+  kind: 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
   id: string;
   title: string;
   start: string;
@@ -128,6 +128,11 @@ export async function fetchStaffCalendarData(start: Date, end: Date, staffIds?: 
 
 export async function fetchAbsenceConfig(guildId = authStore.selectedGuildId) {
   return dashboardRequest('/absences/config', { method: 'GET', guildId });
+}
+
+/** Les absences partent en attente et attendent la décision du supérieur ou d'un modérateur. */
+export async function setAbsenceApproval(requireApproval: boolean, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/absences/approval', { method: 'PUT', payload: { requireApproval }, guildId });
 }
 
 export async function updateAbsenceConfig(

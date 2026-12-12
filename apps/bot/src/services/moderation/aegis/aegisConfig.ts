@@ -9,7 +9,7 @@ import { UserFacingError } from '../../../utils/userFacingError.js';
 import { getGuildPlan } from '../../system/planService.js';
 
 /** Ce que le traitement lit : sans dates, la valeur fait l'aller-retour Redis telle quelle. */
-export type AegisRuntimeConfig = Omit<AegisConfig, 'createdAt' | 'updatedAt' | 'trainingConsentAt' | 'trainingConsentById'> & {
+export type AegisRuntimeConfig = Omit<AegisConfig, 'createdAt' | 'updatedAt' | 'trainingConsentAt' | 'trainingConsentById' | 'trainingSync'> & {
   /** Plan Gratuit : une décision « auto » part en revue, le bot n'agit jamais seul. */
   reviewOnly?: boolean;
 };
@@ -24,7 +24,7 @@ async function readAegisConfig(guildId: string): Promise<AegisRuntimeConfig | nu
   const value = await cache.wrap<AegisRuntimeConfig | { enabled: false }>(configKey(guildId), CONFIG_TTL_SECONDS, async () => {
     const row = await prisma.aegisConfig.findUnique({ where: { guildId } });
     if (!row) return { enabled: false };
-    const { createdAt: _c, updatedAt: _u, trainingConsentAt: _a, trainingConsentById: _b, ...runtime } = row;
+    const { createdAt: _c, updatedAt: _u, trainingConsentAt: _a, trainingConsentById: _b, trainingSync: _s, ...runtime } = row;
     return runtime;
   });
   return 'guildId' in value ? value : null;
@@ -78,7 +78,7 @@ export async function invalidateAegisConfig(guildId: string): Promise<void> {
 
 export class AegisConfigError extends UserFacingError {}
 
-type Patch = Partial<Omit<AegisConfig, 'guildId' | 'createdAt' | 'updatedAt' | 'trainingConsentAt' | 'trainingConsentById'>>;
+type Patch = Partial<Omit<AegisConfig, 'guildId' | 'createdAt' | 'updatedAt' | 'trainingConsentAt' | 'trainingConsentById' | 'trainingSync'>>;
 
 const SNOWFLAKE_RE = /^\d{17,20}$/;
 

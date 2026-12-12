@@ -2,7 +2,23 @@
   import { m, dateLocale } from "../lib/i18n";
   import { exportRows } from "../lib/exportData";
   import { channelDisplayName } from "../lib/channelUtils";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { fly } from "svelte/transition";
+  import WeekGrid from "../lib/components/planning/WeekGrid.svelte";
+  import TeamDay from "../lib/components/planning/TeamDay.svelte";
+  import PlanningList from "../lib/components/planning/PlanningList.svelte";
+  import SidePanel from "../lib/components/planning/SidePanel.svelte";
+  import MeetingBanner from "../lib/components/planning/MeetingBanner.svelte";
+  import ShareDialog from "../lib/components/planning/ShareDialog.svelte";
+  import DatePicker from "../lib/components/planning/DatePicker.svelte";
+  import SlidingTabs from "../lib/components/planning/SlidingTabs.svelte";
+  import UndoToast from "../lib/components/planning/UndoToast.svelte";
+  import PlanningMobile from "../lib/components/planning/PlanningMobile.svelte";
+  import BottomSheet from "../lib/components/mobile/BottomSheet.svelte";
+  import { deferred } from "../lib/planning/deferred.svelte";
+  import { planningDrag } from "../lib/planning/drag.svelte";
+  import { addDays, isSameDay as sameCalendarDay, mondayOf } from "../lib/planning/picker";
+  import type { PendingAbsence, PlanningBlock } from "../lib/planning/types";
   import { router } from "tinro";
   import { toast } from "../lib/stores/toast.svelte";
   import { confirmDialog } from "../lib/stores/confirmDialog.svelte";
@@ -16,6 +32,8 @@
     fetchStaffCalendarData,
     fetchAbsenceSuperiors,
     fetchPlanningExtras,
+    fetchAbsenceConfig,
+    setAbsenceApproval,
     fetchPlanningIcalLink,
     fetchStaffRoles,
     fetchStaffNotesAbsencesExport,
@@ -51,20 +69,24 @@
     parseDateTimeInTimezone,
   } from "@kotbo/contracts";
   import TimezoneHint from "../lib/components/TimezoneHint.svelte";
+  import EventPosterModal from "../lib/components/planning/EventPosterModal.svelte";
+  import { STATUS as TOURNAMENT_STATUS } from "../lib/components/tournaments/tournamentLabels";
   import Papicon from "../lib/components/Papicon.svelte";
   import Calendar, {
     EVENT_TYPE_COLOR,
-    CALENDAR_VIEWS,
-    PHONE_VIEWS,
     type CalendarEvent,
     type CalendarView,
     type PlanningItem,
     type PlanningPerson,
   } from "../lib/components/Calendar.svelte";
-  import { isPhone } from "../lib/stores/media.svelte";
+  import { isPhone, prefersReducedMotion } from "../lib/stores/media.svelte";
   import { MAX_REPEAT, repeatDates } from "../lib/planningRepeat";
   import { API_BASE_URL } from "../lib/api/client";
   import AnchoredPopover from "../lib/components/planning/AnchoredPopover.svelte";
+  import { floatingPanel } from "../lib/actions/floatingPanel";
+  import { fitRibbon } from "../lib/actions/fitRibbon";
+  import { tooltips } from "../lib/actions/tooltip";
+  import { subscribeRealtime } from "../lib/stores/realtime.svelte";
   import ModulePage from "../lib/components/ModulePage.svelte";
   import SearchableSelect from "../lib/components/SearchableSelect.svelte";
   import Skeleton from "../lib/components/Skeleton.svelte";
@@ -139,9 +161,12 @@
   const SERVER_TYPES: ServerKind[] = [
     "server_event",
     "giveaway",
+    "tournament",
+    "lottery",
     "schedule",
     "testing_end",
     "sanction_end",
+    "reminder",
   ];
   const TYPE_META: Record<
     PlanningType,
@@ -177,6 +202,11 @@
       calendar: m.planning_cal_voice,
       icon: "mic",
     },
+    reminder: {
+      label: m.planning_type_reminder,
+      calendar: m.planning_cal_reminders,
+      icon: "bell",
+    },
     server_event: {
       label: m.planning_type_server_event,
       calendar: m.planning_cal_server_events,
@@ -186,6 +216,16 @@
       label: m.planning_type_giveaway,
       calendar: m.planning_cal_giveaways,
       icon: "gift",
+    },
+    tournament: {
+      label: m.planning_type_tournament,
+      calendar: m.planning_cal_tournaments,
+      icon: "trophy",
+    },
+    lottery: {
+      label: m.planning_type_lottery,
+      calendar: m.planning_cal_lotteries,
+      icon: "ticket",
     },
     schedule: {
       label: m.planning_type_schedule,
@@ -206,9 +246,12 @@
   const SERVER_LINK_LABEL: Record<ServerKind, () => string> = {
     server_event: m.planning_extra_open_events,
     giveaway: m.planning_extra_open_giveaways,
+    tournament: m.planning_extra_open_tournaments,
+    lottery: m.planning_extra_open_lotteries,
     schedule: m.planning_extra_open_schedules,
     testing_end: m.planning_extra_open_tutoring,
     sanction_end: m.planning_extra_open_sanctions,
+    reminder: m.planning_type_reminder,
   };
   /** Couleurs du mode « par personne » : une par membre, dans l'ordre de la liste. */
   const PERSON_PALETTE = [
@@ -245,14 +288,6 @@
   };
   const isServerKind = (type: string): type is ServerKind =>
     (SERVER_TYPES as string[]).includes(type);
-  const VIEW_META: Record<CalendarView, { label: () => string; icon: string }> =
-    {
-      day: { label: m.cal_view_day, icon: "calendar" },
-      twodays: { label: m.cal_view_twodays, icon: "grid" },
-      week: { label: m.cal_view_week, icon: "calendar-days" },
-      month: { label: m.cal_view_month, icon: "layout-grid" },
-      agenda: { label: m.cal_view_list, icon: "list" },
-    };
   const PRIORITY_LABEL: Record<string, () => string> = {
     LOW: m.planning_priority_low,
     MEDIUM: m.planning_priority_medium,
@@ -302,17 +337,19 @@
   let loadError = $state(false);
 
   // ── Affichage ───────────────────────────────────────────
-  let calendarView = $state<CalendarView>("week");
+  // Le calendrier d'origine ne sert plus qu'à la vue Mois.
+  let calendarView = $state<CalendarView>("month");
   let calendarCurrentDate = $state(new Date());
   let rangeStart = $state(new Date());
   let rangeEnd = $state(new Date());
   let rangeKnown = false;
-  let miniCalDate = $state(new Date());
   let selectedStaffIds = $state<string[]>([]);
   // La presence vocale est nombreuse : elle se coche quand on la cherche.
   let visibleTypes = $state<string[]>([...TYPES, "coverage", ...SERVER_TYPES]);
   let peopleQuery = $state("");
   let searchQuery = $state("");
+  let searchOpen = $state(false);
+  let displayAnchor = $state<HTMLElement | null>(null);
   // Preferences d'affichage du lecteur, gardees dans son navigateur.
   let colorMode = $state<"type" | "person">(
     readPref("kotbo.planning.colorMode", "type"),
@@ -321,6 +358,7 @@
     readPref("kotbo.planning.weekend", "auto"),
   );
   let icalOpen = $state(false);
+  let posterOpen = $state(false);
   let icalUrl = $state("");
 
   function readPref<T extends string>(key: string, fallback: T): T {
@@ -339,7 +377,7 @@
     }
   }
   let leftPaneOpen = $state(false);
-  let myDayOpen = $state(true);
+  let myDayOpen = $state(false);
   let myDayTab = $state<"agenda" | "tasks">("agenda");
   let showDoneTasks = $state(false);
   let quickTaskTitle = $state("");
@@ -401,6 +439,8 @@
   let callPermConfig = $state<CallPermConfig | null>(null);
   let callPermCanCreate = $state(true);
   let permissionModalOpen = $state(false);
+  /** Réglage « les absences doivent être validées » (admins). */
+  let absenceApprovalRequired = $state(false);
   let permMode = $state<"EVERYONE" | "RESTRICTED">("EVERYONE");
   let permRoleIds = $state<string[]>([]);
   let permUserIds = $state<string[]>([]);
@@ -437,6 +477,10 @@
       !!absencesFeatureAccess.canModerate ||
       !!absencesFeatureAccess.canConfigure,
   );
+  /** Les modérateurs des absences, ou le supérieur choisi tant que l'absence attend sa validation. */
+  const canDecideAbsence = (raw: PlanningItem) =>
+    (canModerateAbsences && (raw.status === "PENDING" || raw.status === "ACKNOWLEDGED")) ||
+    (raw.status === "PENDING" && !!myId && raw.superiorUserId === myId);
   // ── Reunions : suppression et edition ───────────────────
   let meetingDeleteModalOpen = $state(false);
   let meetingToDeleteId = $state<string | null>(null);
@@ -555,13 +599,16 @@
     };
   }
 
-  /** Un element du serveur : une fin de giveaway ou une publication tient sur une demi-heure. */
+  /** Un element du serveur : une fin de giveaway ou une publication tient sur une demi-heure, un evenement ou un tournoi sur une heure. */
   function extraToEvent(x: PlanningExtra): CalendarEvent {
     const start = new Date(x.start);
     const end = x.end
       ? new Date(x.end)
       : new Date(
-          start.getTime() + (x.kind === "server_event" ? 3600000 : 1800000),
+          start.getTime() +
+            (x.kind === "server_event" || x.kind === "tournament"
+              ? 3600000
+              : 1800000),
         );
     return {
       id: x.id,
@@ -676,17 +723,22 @@
   });
 
   // Calques que le role peut voir : les memes droits que la page de chaque section.
-  const SERVER_FEATURE: Record<ServerKind, string> = {
+  const SERVER_FEATURE: Record<Exclude<ServerKind, "reminder">, string> = {
     server_event: "events",
     giveaway: "giveaways",
+    tournament: "tournaments",
+    lottery: "lottery",
     schedule: "settings",
     testing_end: "tutoring",
     sanction_end: "sanctions",
   };
+  // Un rappel perso n'est renvoyé par le bot qu'à la personne qui l'a posé.
   const canSeeServerKind = (kind: ServerKind) =>
-    kind === "schedule"
-      ? canManageSettings
-      : canViewFeature(SERVER_FEATURE[kind]);
+    kind === "reminder"
+      ? true
+      : kind === "schedule"
+        ? canManageSettings
+        : canViewFeature(SERVER_FEATURE[kind]);
   const canCreateServerEvent = $derived(
     canManageSettings && canViewFeature("events"),
   );
@@ -716,8 +768,6 @@
     a.getMonth() === b.getMonth() &&
     a.getFullYear() === b.getFullYear();
   const isToday = (d: Date) => isSameDay(d, new Date());
-  const inRange = (d: Date) =>
-    d.getTime() >= rangeStart.getTime() && d.getTime() <= rangeEnd.getTime();
   const isOverdue = (task: PlanningItem) =>
     task.dueDate &&
     task.status !== "COMPLETED" &&
@@ -757,6 +807,7 @@
   const INSTANT_TYPES = [
     "task",
     "giveaway",
+    "lottery",
     "schedule",
     "testing_end",
     "sanction_end",
@@ -787,22 +838,6 @@
       delay: minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`,
     });
   }
-
-  const miniCalDays = $derived.by(() => {
-    const year = miniCalDate.getFullYear();
-    const month = miniCalDate.getMonth();
-    const offset = (new Date(year, month, 1).getDay() + 6) % 7;
-    return Array.from({ length: 42 }, (_, i) => {
-      const date = new Date(year, month, 1 - offset + i);
-      return { date, isCurrentMonth: date.getMonth() === month };
-    });
-  });
-
-  // Le mini calendrier suit la periode affichee.
-  $effect(() => {
-    const d = calendarCurrentDate;
-    miniCalDate = new Date(d.getFullYear(), d.getMonth(), 1);
-  });
 
   // ── Fuseaux ─────────────────────────────────────────────
   // Seule une reunion porte son propre fuseau. Le retenir au-dela ferait lire
@@ -853,6 +888,10 @@
           fetchAbsenceSuperiors().catch(() => null),
           fetchStaffRoles().catch(() => null),
         ]);
+      if (isAdmin)
+        fetchAbsenceConfig()
+          .then((d) => (absenceApprovalRequired = d?.config?.metadata?.requireApproval === true))
+          .catch(() => null);
       allStaff = membersData?.members || [];
       superiors = superiorsData?.superiors || [];
       allRoles = rolesData?.roles || [];
@@ -890,7 +929,7 @@
     if (!rangeKnown) return;
     try {
       const [data, extra] = await Promise.all([
-        fetchStaffCalendarData(rangeStart, rangeEnd, selectedStaffIds),
+        fetchStaffCalendarData(rangeStart, rangeEnd, layout === "team" ? activeStaff.map((s) => s.id) : selectedStaffIds),
         fetchPlanningExtras(rangeStart, rangeEnd).catch(() => null),
       ]);
       calendarData = normalize(data);
@@ -931,7 +970,7 @@
   }
 
   async function refreshAll() {
-    await Promise.all([refreshCalendar(), refreshTasks(), refreshToday()]);
+    await Promise.all([refreshCalendar(), refreshTasks(), refreshToday(), refreshPending()]);
     syncDetail();
   }
 
@@ -1038,11 +1077,15 @@
     quickAnchor = null;
     rsvpExcuseOpen = false;
     rsvpNote = "";
+    if ($isPhone) myDayOpen = false;
     peek = { event, anchor };
   }
 
   function openDetail(event: CalendarEvent) {
     peek = null;
+    rsvpExcuseOpen = false;
+    rsvpNote = "";
+    if ($isPhone) myDayOpen = false;
     currentItemDetail = event;
     newReminderMessage = "";
     newReminderTime = "";
@@ -1284,6 +1327,9 @@
         return m.planning_err_end_before_start();
     } else if (createType === "call") {
       if (!callPermCanCreate) return m.planning_err_no_call_permission();
+    } else if (createType === "reminder") {
+      if (selectedStartDate.getTime() <= Date.now())
+        return m.planning_err_reminder_in_past();
     } else if (createType === "server_event") {
       // Discord refuse un evenement planifie dans le passe.
       if (selectedStartDate.getTime() <= Date.now())
@@ -1388,6 +1434,14 @@
             m.planning_repeat_created({ count: occurrences.length }),
           );
       };
+    } else if (type === "reminder") {
+      // Rappel perso : visible de soi seul, envoyé en MP par le bot à l'heure dite.
+      const message = description.trim() ? `${title}\n${description.trim()}` : title;
+      run = async () => {
+        await createReminder({ message, targetTime: start.toISOString() });
+        toast.success(m.planning_reminder_created());
+        await refreshAll();
+      };
     } else if (type === "server_event") {
       // Un evenement Kotbo personnalise, avec son evenement Discord natif : il se retrouve dans la page Evenements.
       const body = JSON.stringify({
@@ -1451,18 +1505,11 @@
   const creatableTypes = $derived<PlanningType[]>([
     ...TYPES.filter((t) => t !== "call" || callPermCanCreate),
     ...(canCreateServerEvent ? (["server_event"] as const) : []),
+    "reminder",
   ]);
 
   const typeOptions = $derived<FilterOption<PlanningType>[]>(
     creatableTypes.map((t) => ({ value: t, label: TYPE_META[t].label() })),
-  );
-
-  const newEventMenu = $derived<MenuItem[]>(
-    creatableTypes.map((t) => ({
-      label: TYPE_META[t].label(),
-      icon: TYPE_META[t].icon,
-      onselect: () => openFullCreate(t),
-    })),
   );
 
   async function exportAbsencesAndNotes(format: "csv" | "json") {
@@ -1498,19 +1545,20 @@
           note: "",
         })),
       ];
+      if (combined.length === 0) return void toast.error(m.planning_export_empty());
       exportRows(
         format,
         "kotbo_absences_notes_staff",
         combined,
         [
-          { label: "Catégorie", value: (r) => r.kind },
-          { label: "Date", value: (r) => r.date },
-          { label: "Fin", value: (r) => r.endDate },
-          { label: "Membre staff", value: (r) => r.staff },
-          { label: "Auteur", value: (r) => r.author },
-          { label: "Type / Statut", value: (r) => r.typeOrStatus },
-          { label: "Motif / Contenu", value: (r) => r.content },
-          { label: "Note décision", value: (r) => r.note },
+          { label: m.lg_col_category(), value: (r) => r.kind },
+          { label: m.sc_col_date(), value: (r) => r.date },
+          { label: m.e5_absence_label_end(), value: (r) => r.endDate },
+          { label: m.sp_col_staff_member(), value: (r) => r.staff },
+          { label: m.da_col_author(), value: (r) => r.author },
+          { label: m.export_col_type_status(), value: (r) => r.typeOrStatus },
+          { label: m.export_col_reason_content(), value: (r) => r.content },
+          { label: m.export_col_decision_note(), value: (r) => r.note },
         ],
         { absences, notes },
       );
@@ -1530,13 +1578,23 @@
           },
         ]
       : []),
+    ...(canViewFeature("events")
+      ? [
+          {
+            label: m.event_poster_menu(),
+            description: m.event_poster_menu_desc(),
+            icon: "image",
+            onselect: () => (posterOpen = true),
+          },
+        ]
+      : []),
     {
-      label: "Exporter absences & notes (CSV)",
+      label: m.planning_export_csv(),
       icon: "download",
       onselect: () => void exportAbsencesAndNotes("csv"),
     },
     {
-      label: "Exporter absences & notes (JSON)",
+      label: m.planning_export_json(),
       icon: "code",
       onselect: () => void exportAbsencesAndNotes("json"),
     },
@@ -1569,6 +1627,20 @@
             description: m.planning_call_perms_tooltip(),
             icon: "shield",
             onselect: openPermissionModal,
+          },
+          {
+            label: absenceApprovalRequired
+              ? m.planning_absence_approval_off()
+              : m.planning_absence_approval_on(),
+            description: m.planning_absence_approval_desc(),
+            icon: "check-circle",
+            onselect: async () => {
+              const next = !absenceApprovalRequired;
+              const res = await setAbsenceApproval(next).catch(() => null);
+              if (!res) return toast.error(m.planning_err_create_generic());
+              absenceApprovalRequired = next;
+              toast.success(next ? m.planning_absence_approval_enabled() : m.planning_absence_approval_disabled());
+            },
           },
         ]
       : []),
@@ -1938,17 +2010,6 @@
     );
   }
 
-  const onlyMeActive = $derived(
-    !!myStaffRecord &&
-      selectedStaffIds.length === 1 &&
-      selectedStaffIds[0] === myStaffRecord.id,
-  );
-
-  function toggleOnlyMe() {
-    if (!myStaffRecord) return;
-    setStaff(onlyMeActive ? activeStaff.map((s) => s.id) : [myStaffRecord.id]);
-  }
-
   async function copyDailyRecap() {
     const dayLabel = capitalize(
       new Date().toLocaleDateString(dateLocale(), {
@@ -1989,12 +2050,440 @@
     }
   }
 
+  // ── Planning refondu ───────────────────────
+  type Layout = "week" | "team" | "list" | "month";
+  let layout = $state<Layout>(readPref<Layout>("kotbo.planning.layout", "week"));
+  /** La vue Mois (ordinateur) garde le calendrier d'origine. */
+  const classic = $derived(!$isPhone && layout === "month");
+  const weekStart = $derived(mondayOf(calendarCurrentDate).getTime());
+  const weekDays = $derived(Array.from({ length: 7 }, (_, i) => addDays(new Date(weekStart), i)));
+  const awayFromToday = $derived(weekStart !== mondayOf(new Date()).getTime());
+  let slide = $state(0);
+  let pickerOpen = $state(false);
+  let shareOpen = $state(false);
+
+  function goDate(date: Date) {
+    const next = mondayOf(date).getTime();
+    if (next !== weekStart) slide = next > weekStart ? 1 : -1;
+    peek = null;
+    quickAnchor = null;
+    pinnedPending = null;
+    calendarCurrentDate = date;
+  }
+  const step = (direction: 1 | -1) => goDate(addDays(calendarCurrentDate, 7 * direction));
+
+  function setLayout(next: Layout) {
+    layout = next;
+    writePref("kotbo.planning.layout", next);
+    if (next === "month") calendarView = "month";
+  }
+
+  // La grille d'origine annonce elle-meme sa periode ; les nouvelles vues non.
+  $effect(() => {
+    const start = weekStart;
+    const mode = layout;
+    // Sur téléphone le jour se balaie : la veille et le lendemain de la semaine sont chargés aussi.
+    const margin = $isPhone ? 1 : 0;
+    if (classic) return;
+    void mode;
+    untrack(() => {
+      const first = addDays(new Date(start), -margin);
+      const last = addDays(new Date(start), 6 + margin);
+      last.setHours(23, 59, 59, 999);
+      handleRangeChange(first, last);
+    });
+  });
+
+  /** Elements dont la suppression attend la fin du decompte. */
+  let hiddenKeys = $state<string[]>([]);
+  const hide = (key: string) => (hiddenKeys = [...hiddenKeys, key]);
+  const unhide = (key: string) => (hiddenKeys = hiddenKeys.filter((k) => k !== key));
+  /** Reponses affichees avant d'etre envoyees. */
+  let localAnswers = $state<Record<string, "PRESENT" | "ABSENT" | undefined>>({});
+
+  const eventsByKey = $derived(new Map(calendarEvents.map((e) => [eventKey(e)!, e])));
+
+  function ownersFor(e: CalendarEvent): string[] {
+    const raw = e.raw;
+    if (!raw) return [];
+    if (e.type === "absence" || e.type === "voice") return raw.staffUserId ? [raw.staffUserId] : [];
+    if (e.type === "task") return raw.assigneeId ? [raw.assigneeId] : [];
+    if (e.type === "call") {
+      const invited = (raw.invitees ?? []).map((i) => (i.staffMember as { id?: string } | null | undefined)?.id);
+      return [raw.creatorId, ...invited].filter((x): x is string => !!x);
+    }
+    if (e.type === "meeting") {
+      // Une reunion concerne toute l'equipe, sauf qui a repondu ne pas venir.
+      const declined = new Set((raw.presences ?? []).filter((p) => p.status !== "PRESENT").map((p) => p.staffUserId));
+      return activeStaff.map((s) => s.id).filter((id) => !declined.has(id));
+    }
+    return [];
+  }
+
+  const canAnswer = (raw: PlanningItem) => !!myStaffRecord && (raw.status === "SCHEDULED" || raw.status === "IN_PROGRESS");
+  function answerOf(raw: PlanningItem): "PRESENT" | "ABSENT" | null {
+    const status = localAnswers[raw.id] ?? myPresence(raw);
+    return status === "PRESENT" ? "PRESENT" : status ? "ABSENT" : null;
+  }
+
+  function toBlock(e: CalendarEvent): PlanningBlock {
+    const answer = e.type === "meeting" && e.raw && canAnswer(e.raw) ? answerOf(e.raw) : null;
+    return {
+      key: eventKey(e)!,
+      type: e.type,
+      title: e.title,
+      start: e.start,
+      end: e.end ?? new Date(e.start.getTime() + 3600000),
+      allDay: !!e.isAllDay,
+      color: e.color ?? EVENT_TYPE_COLOR[e.type] ?? "var(--color-outline)",
+      owners: ownersFor(e),
+      movable: canMoveEvent(e),
+      resizable: canResizeEvent(e),
+      mark: answer === "PRESENT" ? m.planning_rsvp_present() : answer === "ABSENT" ? m.planning_rsvp_absent() : undefined,
+    };
+  }
+
+  // ── Absences a valider ──
+  let pendingRaw = $state<PlanningItem[]>([]);
+  let hoverPending = $state<string | null>(null);
+  let pinnedPending = $state<string | null>(null);
+  let showPending = $state(readPref<"on" | "off">("kotbo.planning.pending", "on") === "on");
+
+  async function refreshPending() {
+    try {
+      const from = addDays(new Date(), -30);
+      const data = await fetchStaffCalendarData(from, addDays(from, 210));
+      pendingRaw = data?.absences ?? [];
+    } catch (e) {
+      console.error("Failed to load pending absences:", e);
+    }
+  }
+  const shortDay = (d: Date) => d.toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
+  const requests = $derived<PendingAbsence[]>(
+    pendingRaw
+      .filter((a) => canDecideAbsence(a))
+      .map((a) => {
+        const start = new Date(a.startDate);
+        const end = a.endDate ? new Date(a.endDate) : null;
+        return {
+          id: a.id,
+          staffId: a.staffUserId ?? "",
+          name: memberName(a.staffMember),
+          avatarUrl: a.staffMember?.avatarUrl,
+          start,
+          end,
+          when: !end ? `${shortDay(start)} →` : sameCalendarDay(start, end) ? shortDay(start) : `${shortDay(start)} – ${shortDay(end)}`,
+        };
+      }),
+  );
+  const litPending = $derived(hoverPending ?? pinnedPending);
+  const phantoms = $derived(showPending ? requests : requests.filter((r) => r.id === litPending));
+  const blocks = $derived(
+    calendarEvents
+      .filter((e) => !(e.type === "absence" && e.raw && canDecideAbsence(e.raw)) && !hiddenKeys.includes(eventKey(e)!))
+      .map(toBlock),
+  );
+
+  function pinPending(id: string) {
+    if (pinnedPending === id) {
+      pinnedPending = null;
+      return;
+    }
+    const request = requests.find((r) => r.id === id);
+    if (!request) return;
+    if (layout === "list" || layout === "month") setLayout("week");
+    if (!weekDays.some((d) => sameCalendarDay(d, request.start))) goDate(request.start);
+    else if (layout === "team") calendarCurrentDate = request.start;
+    pinnedPending = id;
+  }
+
+  async function decidePending(id: string, status: "APPROVED" | "REJECTED") {
+    pendingRaw = pendingRaw.filter((a) => a.id !== id);
+    pinnedPending = hoverPending = null;
+    // Relit la liste apres coup : un refus du serveur fait revenir la demande.
+    await decideAbsence(id, status);
+  }
+
+  // ── Taches a poser ──
+  let arrivedId = $state<string | null>(null);
+  const todos = $derived(
+    pendingTasks
+      .filter((t) => !t.dueDate)
+      .map((t) => ({ id: t.id, title: t.title, sub: PRIORITY_LABEL[t.priority]?.() ?? "" })),
+  );
+
+  function scheduleTask(id: string, start: Date, ownerId?: string) {
+    const task = userTasks.find((t) => t.id === id);
+    if (!task) return;
+    const change = { dueDate: start.toISOString(), ...(ownerId ? { assigneeId: ownerId } : {}) };
+    void optimistic(
+      () => {
+        patchLocal("task", id, (raw) => ({ ...raw, ...change }));
+        if (!calendarData.tasks.some((t) => t.id === id))
+          calendarData = { ...calendarData, tasks: [...calendarData.tasks, { ...task, ...change }] };
+      },
+      () => updateTask(id, change),
+    );
+  }
+
+  /** Ce que ferait le lacher d'un bloc sur le volet. */
+  function removalOf(e: CalendarEvent | undefined): "back" | "delete" | "no" {
+    if (!e || !canMoveEvent(e)) return "no";
+    return e.type === "task" ? "back" : e.type === "meeting" || e.type === "call" ? "delete" : "no";
+  }
+  const dropZone = $derived.by(() => {
+    const payload = planningDrag.payload;
+    if (!payload || payload.kind !== "block") return null;
+    const tone = removalOf(eventsByKey.get(payload.key));
+    return {
+      tone,
+      title: tone === "back" ? m.planning_zone_back() : tone === "delete" ? m.planning_zone_delete() : m.planning_zone_no(),
+      help: tone === "no" ? m.planning_zone_no_help() : m.planning_zone_drop(),
+    };
+  });
+
+  function removeBlock(key: string) {
+    const e = eventsByKey.get(key);
+    if (!e || removalOf(e) === "no") return;
+    // Une reunion emporte son evenement Discord : la fenetre existante demande quoi retirer.
+    if (e.type === "meeting") return void deleteItem(e);
+    peek = null;
+    const id = e.id;
+    if (e.type === "task") {
+      const dueDate = e.raw?.dueDate;
+      deferred.run({
+        text: m.planning_undo_task_back({ title: e.title }),
+        seconds: 5,
+        apply: () => {
+          patchLocal("task", id, (raw) => ({ ...raw, dueDate: null }));
+          arrivedId = id;
+          setTimeout(() => (arrivedId = null), 900);
+        },
+        commit: async () => {
+          const ok = await updateTask(id, { dueDate: null });
+          await refreshAll();
+          return !!ok;
+        },
+        revert: () => {
+          patchLocal("task", id, (raw) => ({ ...raw, dueDate }));
+          void refreshAll();
+        },
+      });
+      return;
+    }
+    deferred.run({
+      text: m.planning_undo_removed({ title: e.title }),
+      seconds: 5,
+      apply: () => hide(key),
+      commit: async () => {
+        const ok = (await deleteCall(id)) !== false;
+        await refreshAll();
+        unhide(key);
+        return ok;
+      },
+      revert: () => unhide(key),
+    });
+  }
+
+  function moveBlock(key: string, start: Date, end: Date) {
+    const e = eventsByKey.get(key);
+    if (e) void handleEventMove(e, start, end);
+  }
+
+  function moveToDay(key: string, date: Date) {
+    const e = eventsByKey.get(key);
+    if (!e) return;
+    const start = new Date(date);
+    start.setHours(e.start.getHours(), e.start.getMinutes(), 0, 0);
+    moveBlock(key, start, new Date(start.getTime() + ((e.end ?? e.start).getTime() - e.start.getTime())));
+  }
+
+  function moveInTeam(key: string, start: Date, end: Date, from: string, to: string) {
+    const e = eventsByKey.get(key);
+    if (!e) return;
+    // Seule une tache change de personne ; les autres elements ne changent que d'heure.
+    if (e.type === "task" && from !== to) {
+      const change = { dueDate: start.toISOString(), assigneeId: to };
+      void optimistic(() => patchLocal("task", e.id, (raw) => ({ ...raw, ...change })), () => updateTask(e.id, change));
+    } else if (start.getTime() !== e.start.getTime()) void handleEventMove(e, start, end);
+  }
+
+  function selectForPerson(personId: string, start: Date, end: Date, anchor: DOMRect) {
+    handleSlotSelect(start, end, anchor);
+    formAssigneeId = personId;
+    if (personId !== myStaffRecord?.id) formInviteeUserIds = [personId];
+  }
+
+  function openBlock(block: PlanningBlock, anchor: DOMRect) {
+    const e = eventsByKey.get(block.key);
+    if (e) handleEventClick(e, anchor);
+  }
+  function openFromList(block: PlanningBlock, anchor: DOMRect) {
+    const e = eventsByKey.get(block.key);
+    if (!e) return;
+    if ((TYPES as string[]).includes(e.type)) openDetail(e);
+    else handleEventClick(e, anchor);
+  }
+
+  let listFilter = $state<"all" | "meeting" | "absence" | "call" | "task">("all");
+  function addOnDay(date: Date) {
+    const start = new Date(date);
+    start.setHours(18, 0, 0, 0);
+    openFullCreate(listFilter === "all" ? "meeting" : listFilter, start.getTime() > Date.now() ? start : defaultStart());
+  }
+
+  function addForPerson(personId: string, day: Date) {
+    const start = new Date(day);
+    start.setHours(18, 0, 0, 0);
+    openFullCreate(createType, start.getTime() > Date.now() ? start : defaultStart());
+    formAssigneeId = personId;
+    if (personId !== myStaffRecord?.id) formInviteeUserIds = [personId];
+  }
+
+  function seeRequest(id: string) {
+    const request = requests.find((r) => r.id === id);
+    if (!request) return;
+    goDate(request.start);
+    pinnedPending = id;
+  }
+
+  function addTodo(title: string) {
+    quickTaskTitle = title;
+    void addQuickTask(new SubmitEvent("submit"));
+  }
+
+  function openTodo(id: string) {
+    const task = userTasks.find((x) => x.id === id);
+    if (task) openDetail(toEvent("task", task));
+  }
+
+  const myDaySubtitle = $derived(
+    `${capitalize(new Date().toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long" }))} · ${todayAgenda.length} rdvs · ${absentToday.length} absents`,
+  );
+
+  const teamPeople = $derived.by(() => {
+    const chosen = selectedStaffIds.length > 1 ? activeStaff.filter((s) => selectedStaffIds.includes(s.id)) : activeStaff;
+    return chosen.map((s) => ({ id: s.id, name: memberName(s), avatarUrl: s.avatarUrl, grade: s.grade }));
+  });
+
+  const answers = $derived(
+    Object.fromEntries(calendarData.meetings.filter(canAnswer).map((x) => [`meeting:${x.id}`, answerOf(x)])) as Record<
+      string,
+      "PRESENT" | "ABSENT" | null
+    >,
+  );
+
+  // ── Reponse et rappel de la prochaine reunion ──
+  function answerLater(raw: PlanningItem, status: "PRESENT" | "ABSENT") {
+    if (answerOf(raw) === status) {
+      // Reponse pas encore partie : la rechoisir la retire.
+      if (localAnswers[raw.id]) deferred.undo();
+      return;
+    }
+    const id = raw.id;
+    const forget = () => (localAnswers = { ...localAnswers, [id]: undefined });
+    deferred.run({
+      text: status === "PRESENT" ? m.planning_undo_present({ title: raw.title }) : m.planning_undo_absent({ title: raw.title }),
+      seconds: 3,
+      apply: () => (localAnswers = { ...localAnswers, [id]: status }),
+      commit: async () => {
+        const ok = !!(await rsvpMeeting(id, status));
+        await refreshAll();
+        forget();
+        return ok;
+      },
+      revert: forget,
+    });
+  }
+  function answerFromList(key: string, status: "PRESENT" | "ABSENT") {
+    const raw = eventsByKey.get(key)?.raw;
+    if (raw) answerLater(raw, status);
+  }
+
+  let clock = $state(Date.now());
+  let snoozed = $state<Record<string, number>>(readSnoozed());
+  function readSnoozed(): Record<string, number> {
+    try {
+      return JSON.parse(localStorage.getItem("kotbo.planning.snoozed") ?? "{}");
+    } catch {
+      return {};
+    }
+  }
+  function snooze(id: string, until: number) {
+    const kept = Object.fromEntries(Object.entries(snoozed).filter(([k, v]) => k !== id && v > Date.now()));
+    snoozed = until ? { ...kept, [id]: until } : kept;
+    writePref("kotbo.planning.snoozed", JSON.stringify(snoozed));
+  }
+
+  const invite = $derived(
+    todayData.meetings
+      .filter((x) => canAnswer(x) && !answerOf(x) && new Date(x.scheduledAt).getTime() > clock && (snoozed[x.id] ?? 0) <= clock)
+      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0] ?? null,
+  );
+
+  function remindLater(raw: PlanningItem, delay: "15m" | "1h" | "3h" | "before") {
+    const startsAt = new Date(raw.scheduledAt).getTime();
+    const wanted = delay === "before" ? startsAt - 15 * 60000 : Date.now() + { "15m": 15, "1h": 60, "3h": 180 }[delay] * 60000;
+    // Jamais apres le debut de la reunion.
+    const at = Math.max(Date.now() + 60000, Math.min(wanted, startsAt - 60000));
+    const id = raw.id;
+    deferred.run({
+      text: m.planning_undo_remind({ time: formatTime(new Date(at)) }),
+      seconds: 3,
+      apply: () => snooze(id, at),
+      commit: async () => {
+        await createReminder({ message: raw.title, targetTime: new Date(at).toISOString(), channelId: null, meetingId: id });
+        await refreshAll();
+      },
+      revert: () => snooze(id, 0),
+    });
+  }
+
+  // ── Partage ──
+  async function subscribe(target: "google" | "apple" | "outlook" | "copy") {
+    const link = await fetchPlanningIcalLink().catch(() => null);
+    if (!link) return void toast.error(m.planning_share_link_error());
+    const url = new URL(`${API_BASE_URL}${link.path}`, window.location.origin).href;
+    if (target === "copy") {
+      await navigator.clipboard.writeText(url);
+      return void toast.success(m.planning_ical_copied());
+    }
+    const webcal = url.replace(/^https?:/, "webcal:");
+    if (target === "apple") window.location.href = webcal;
+    else if (target === "google") window.open(`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`, "_blank", "noopener");
+    else window.open(`https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(url)}&name=Kotbo`, "_blank", "noopener");
+  }
+
+  const SHARE_ICONS = ["link", "image", "download", "code"];
+  const settingsMenu = $derived(moreMenu.filter((item) => !SHARE_ICONS.includes(item.icon ?? "")));
+  const periodLabel = $derived(
+    layout === "team" && !$isPhone
+      ? capitalize(calendarCurrentDate.toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long" }))
+      : `${shortDay(weekDays[0])} – ${weekDays[6].toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: weekDays[6].getFullYear() === new Date().getFullYear() ? undefined : "numeric" })}`,
+  );
+  const layoutOptions = $derived([
+    { value: "week" as Layout, label: m.cal_view_week(), icon: "calendar-days" },
+    { value: "team" as Layout, label: m.planning_layout_team(), icon: "users" },
+    { value: "list" as Layout, label: m.cal_view_list(), icon: "list" },
+    { value: "month" as Layout, label: m.cal_view_month(), icon: "layout-grid" },
+  ]);
+  const draftBlock = $derived(
+    quickAnchor ? { start: selectedStartDate, end: selectedEndDate, title: formTitle.trim() || m.planning_new_event() } : null,
+  );
+
   onMount(() => {
     const handleDashboardRefresh = () => loadData();
     window.addEventListener(
       "kotbo-dashboard-refresh-request",
       handleDashboardRefresh,
     );
+    // Les changements arrivent par WebSocket ; le filet lent rattrape ce qui vient de Discord sans evenement.
+    const unsubscribe = subscribeRealtime({
+      reasons: ["planning_updated", "meetings_updated", "absence_decided", "events_updated", "notifications_updated"],
+      onUpdate: refreshAll,
+      fallbackMs: 120_000,
+      throttleMs: 2000,
+    });
     // Volets lateraux replies sur petit ecran : le calendrier prend la place.
     if (window.matchMedia("(max-width: 1023px)").matches) leftPaneOpen = false;
     if (window.matchMedia("(max-width: 1279px)").matches) myDayOpen = false;
@@ -2011,13 +2500,22 @@
       )
         return;
       if (document.querySelector('[role="dialog"]')) return;
+      if (!classic && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        step(e.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
       if (e.key.toLowerCase() === "n") {
         e.preventDefault();
         openFullCreate();
       }
     };
     window.addEventListener("keydown", onKeydown);
+    const ticking = setInterval(() => (clock = Date.now()), 30000);
     return () => {
+      clearInterval(ticking);
+      unsubscribe();
+      void deferred.flush();
       window.removeEventListener(
         "kotbo-dashboard-refresh-request",
         handleDashboardRefresh,
@@ -2110,7 +2608,7 @@
         value={formatLocal(selectedStartDate)}
         onchange={(e) => onStartChange((e.target as HTMLInputElement).value)}
       />
-      {#if createType !== "task"}
+      {#if createType !== "task" && createType !== "reminder"}
         <span class="text-on-surface-variant">–</span>
         <input
           type="datetime-local"
@@ -2243,195 +2741,36 @@
   {/if}
 {/snippet}
 
-<ModulePage
-  title={m.planning_page_title()}
-  icon="calendar"
-  featureKey="absences"
-  bare
->
-  {#if loading && allStaff.length === 0}
-    <div class="pl-shell"><Skeleton height="h-full" radius="0" /></div>
-  {:else}
-    <div class="pl-shell">
-      <!-- ===== Ruban ===== -->
-      <div
-        class="pl-ribbon"
-        role="toolbar"
-        aria-label={m.planning_ribbon_aria()}
-      >
-        <div class="pl-split">
-          <Button variant="primary" icon="plus" onclick={() => openFullCreate()}
-            >{m.planning_new_event()}</Button
-          >
-          <Menu
-            items={newEventMenu}
-            label={m.planning_new_type_menu()}
-            icon="chevron-down"
-          />
-        </div>
+{#snippet loadFailure()}
+  <Callout variant="danger" title={m.planning_load_error()}>
+    {#snippet actions()}
+      <Button size="sm" icon="refresh" onclick={refreshAll}>{m.planning_retry()}</Button>
+    {/snippet}
+  </Callout>
+{/snippet}
 
-        <button
-          type="button"
-          class="pl-view {leftPaneOpen ? 'pl-view--active' : ''}"
-          aria-label={m.planning_toggle_left()}
-          aria-pressed={leftPaneOpen}
-          onclick={() => (leftPaneOpen = !leftPaneOpen)}
-        >
-          <Papicon icon="sliders-horizontal" size={14} />
-          <span class="hidden sm:inline">Filtres</span>
-        </button>
+{#snippet meetingBanner(compact: boolean)}
+  {#if invite}
+    {@const next = invite}
+    <MeetingBanner
+      {compact}
+      title={next.title}
+      countdown={formatCountdown(new Date(next.scheduledAt))}
+      detail={`${formatTime(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
+      answer={null}
+      onAnswer={(a) => answerLater(next, a)}
+      onRemind={(delay) => remindLater(next, delay)}
+      onOpen={() => openDetail(toEvent("meeting", next))}
+    />
+  {/if}
+{/snippet}
 
-        <span class="pl-sep hidden md:inline-block" aria-hidden="true"></span>
-
-        <!-- Peu de vues, comme Tafac : quatre sur ordinateur, trois sur telephone. -->
-        <div
-          class="pl-view-group"
-          role="group"
-          aria-label={m.planning_view_aria()}
-          title={m.planning_shortcuts_hint()}
-        >
-          {#each $isPhone ? PHONE_VIEWS : CALENDAR_VIEWS as v (v)}
-            <button
-              type="button"
-              class="pl-view {calendarView === v ? 'pl-view--active' : ''}"
-              aria-pressed={calendarView === v}
-              onclick={() => (calendarView = v)}
-            >
-              <Papicon icon={VIEW_META[v].icon} size={15} />
-              <span class="hidden sm:inline">{VIEW_META[v].label()}</span>
-              <span class="sr-only sm:hidden">{VIEW_META[v].label()}</span>
-            </button>
-          {/each}
-        </div>
-
-        <div class="ml-auto flex items-center gap-1.5">
-          {#if myStaffRecord}
-            <button
-              type="button"
-              class="pl-view {onlyMeActive ? 'pl-view--active' : ''}"
-              aria-pressed={onlyMeActive}
-              title={onlyMeActive
-                ? m.planning_select_all()
-                : m.planning_only_me()}
-              onclick={toggleOnlyMe}
-            >
-              <Papicon icon="user" size={14} />
-              <span class="hidden lg:inline"
-                >{onlyMeActive ? m.planning_only_me() : "Tous"}</span
-              >
-            </button>
-          {/if}
-          <div class="pl-search">
-            <Papicon
-              icon="search"
-              size={14}
-              class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none"
-            />
-            <input
-              type="search"
-              class="input pl-8 py-1.5 text-body-sm rounded-full"
-              bind:value={searchQuery}
-              placeholder={m.planning_search_ph()}
-              aria-label={m.planning_search_ph()}
-              onkeydown={(e) => e.key === "Escape" && (searchQuery = "")}
-            />
-          </div>
-          <Button
-            variant="ghost"
-            icon="refresh"
-            aria-label={m.planning_refresh()}
-            title={m.planning_refresh()}
-            onclick={refreshAll}
-          />
-          <button
-            type="button"
-            class="pl-view {myDayOpen ? 'pl-view--active' : ''}"
-            aria-pressed={myDayOpen}
-            onclick={() => (myDayOpen = !myDayOpen)}
-          >
-            <Papicon icon="clipboard-list" size={15} />
-            <span class="hidden sm:inline">{m.planning_my_day()}</span>
-            {#if pendingTasks.length > 0}
-              <span class="pl-count">{pendingTasks.length}</span>
-            {/if}
-          </button>
-          {#if moreMenu.length > 0}
-            <Menu items={moreMenu} label={m.planning_more_actions()} />
-          {/if}
-        </div>
-      </div>
-
-      <div class="pl-body">
-        <!-- ===== Volet gauche ===== -->
-        {#if leftPaneOpen}
-          <aside class="pl-left">
-            <section class="px-3 pt-3 pb-2">
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-body-sm font-semibold text-on-surface pl-1">
-                  {capitalize(
-                    miniCalDate.toLocaleDateString(dateLocale(), {
-                      month: "long",
-                      year: "numeric",
-                    }),
-                  )}
-                </span>
-                <span class="flex">
-                  <button
-                    type="button"
-                    class="pl-icon-btn"
-                    aria-label={m.cal_prev()}
-                    onclick={() =>
-                      (miniCalDate = new Date(
-                        miniCalDate.getFullYear(),
-                        miniCalDate.getMonth() - 1,
-                        1,
-                      ))}
-                  >
-                    <Papicon icon="chevron-up" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    class="pl-icon-btn"
-                    aria-label={m.cal_next()}
-                    onclick={() =>
-                      (miniCalDate = new Date(
-                        miniCalDate.getFullYear(),
-                        miniCalDate.getMonth() + 1,
-                        1,
-                      ))}
-                  >
-                    <Papicon icon="chevron-down" size={14} />
-                  </button>
-                </span>
-              </div>
-              <div class="grid grid-cols-7 text-center">
-                {#each [m.planning_weekday_mon(), m.planning_weekday_tue(), m.planning_weekday_wed(), m.planning_weekday_thu(), m.planning_weekday_fri(), m.planning_weekday_sat(), m.planning_weekday_sun()] as day, i (i)}
-                  <span class="text-2xs text-on-surface-variant py-1"
-                    >{day}</span
-                  >
-                {/each}
-                {#each miniCalDays as { date, isCurrentMonth } (date.getTime())}
-                  <button
-                    type="button"
-                    onclick={() => (calendarCurrentDate = new Date(date))}
-                    aria-label={date.toLocaleDateString(dateLocale(), {
-                      day: "numeric",
-                      month: "long",
-                    })}
-                    class="pl-mini-day {isCurrentMonth
-                      ? ''
-                      : 'pl-mini-day--out'} {inRange(date) &&
-                    calendarView !== 'month' &&
-                    calendarView !== 'agenda'
-                      ? 'pl-mini-day--range'
-                      : ''} {isToday(date) ? 'pl-mini-day--today' : ''}"
-                  >
-                    {date.getDate()}
-                  </button>
-                {/each}
-              </div>
-            </section>
-
+{#snippet filterPane()}
+              <label class="pl-filter mt-1">
+                <input type="checkbox" class="pl-check" style="--evt: {EVENT_TYPE_COLOR.absence}" checked={showPending} onchange={() => { showPending = !showPending; writePref("kotbo.planning.pending", showPending ? "on" : "off"); }} />
+                <span class="flex-1 text-body-sm text-on-surface">{m.planning_layer_pending()}</span>
+                <span class="text-2xs text-on-surface-variant">{requests.length}</span>
+              </label>
             <details class="pl-left-section" open>
               <summary class="pl-left-title"
                 >{m.planning_my_calendars()}</summary
@@ -2593,84 +2932,9 @@
                 {/each}
               </div>
             </details>
-          </aside>
-        {/if}
+{/snippet}
 
-        <!-- ===== Calendrier ===== -->
-        <div class="pl-main">
-          {#if loadError}
-            <div class="m-3">
-              <Callout variant="danger" title={m.planning_load_error()}>
-                {#snippet actions()}
-                  <Button size="sm" icon="refresh" onclick={refreshAll}
-                    >{m.planning_retry()}</Button
-                  >
-                {/snippet}
-              </Callout>
-            </div>
-          {/if}
-          {#if searchQuery.trim()}
-            <p
-              class="px-4 py-1.5 text-2xs text-on-surface-variant border-b border-outline-variant"
-            >
-              {m.planning_search_results({
-                count: calendarEvents.length,
-                q: searchQuery.trim(),
-              })}
-            </p>
-          {/if}
-          <Calendar
-            bind:view={calendarView}
-            bind:currentDate={calendarCurrentDate}
-            events={calendarEvents}
-            selectedKey={eventKey(peek?.event)}
-            {showWeekend}
-            onRangeChange={handleRangeChange}
-            onEventClick={handleEventClick}
-            onSlotSelect={handleSlotSelect}
-            onEventMove={handleEventMove}
-            canMove={canMoveEvent}
-            canResize={canResizeEvent}
-          />
-        </div>
-
-        <!-- ===== Ma journee ===== -->
-        {#if myDayOpen}
-          <aside class="pl-right">
-            <header class="flex items-center justify-between px-4 pt-3">
-              <div>
-                <h2 class="text-base font-semibold text-on-surface">
-                  {m.planning_my_day()}
-                </h2>
-                <p class="text-2xs text-on-surface-variant">
-                  {capitalize(
-                    new Date().toLocaleDateString(dateLocale(), {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                    }),
-                  )}
-                  · {todayAgenda.length} rdvs · {absentToday.length} absents
-                </p>
-              </div>
-              <div class="flex items-center gap-0.5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="copy"
-                  aria-label={m.planning_recap_copy()}
-                  title={m.planning_recap_copy()}
-                  onclick={copyDailyRecap}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="x"
-                  aria-label={m.planning_close_aria()}
-                  onclick={() => (myDayOpen = false)}
-                />
-              </div>
-            </header>
+{#snippet myDayContent()}
             <div class="px-4 pt-2 pb-2 border-b border-outline-variant">
               <FilterPills
                 label={m.planning_my_day()}
@@ -2859,12 +3123,352 @@
                 {/if}
               {/if}
             </div>
-          </aside>
+{/snippet}
+
+{#snippet rsvp(raw: PlanningItem)}
+  {@const mine = myPresence(raw)}
+          {#if myStaffRecord && (raw.status === "SCHEDULED" || raw.status === "IN_PROGRESS")}
+            <!-- Sa reponse, comme les boutons du message Discord de la reunion. -->
+            <div class="space-y-2">
+              <p class="text-2xs text-on-surface-variant">
+                {mine
+                  ? m.planning_rsvp_current({ status: formatStatus(mine) })
+                  : m.planning_rsvp_question()}
+              </p>
+              <div
+                class="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label={m.planning_rsvp_question()}
+              >
+                {#each [["PRESENT", m.planning_rsvp_present()], ["EXCUSED", m.planning_rsvp_excused()], ["ABSENT", m.planning_rsvp_absent()]] as [value, label] (value)}
+                  <button
+                    type="button"
+                    class="pl-chip {mine === value ? 'pl-chip--active' : ''}"
+                    aria-pressed={mine === value}
+                    disabled={rsvpSaving}
+                    onclick={() =>
+                      answerMeeting(
+                        raw.id,
+                        value as "PRESENT" | "EXCUSED" | "ABSENT",
+                      )}
+                  >
+                    {label}
+                  </button>
+                {/each}
+              </div>
+              {#if rsvpExcuseOpen}
+                <form
+                  class="flex gap-2"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    void answerMeeting(raw.id, "EXCUSED");
+                  }}
+                >
+                  <input
+                    class="input flex-1 text-body-sm"
+                    bind:value={rsvpNote}
+                    maxlength="500"
+                    placeholder={m.planning_rsvp_reason_ph()}
+                    aria-label={m.planning_rsvp_reason_ph()}
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    loading={rsvpSaving}
+                    disabled={!rsvpNote.trim()}
+                    disabledReason={m.common_reason_fill_field()}
+                    >{m.planning_rsvp_send()}</Button
+                  >
+                </form>
+              {/if}
+            </div>
+          {/if}
+{/snippet}
+
+<ModulePage
+  title={m.planning_page_title()}
+  icon="calendar"
+  featureKey="absences"
+  bare
+>
+  {#if loading && allStaff.length === 0}
+    <div class="pl-shell"><Skeleton height="h-full" radius="0" /></div>
+  {:else}
+    <div class="pl-shell" use:tooltips>
+      {#if $isPhone}
+        <PlanningMobile
+          date={calendarCurrentDate}
+          {slide}
+          onDate={goDate}
+          {blocks}
+          {phantoms}
+          {requests}
+          listPending={showPending ? requests : []}
+          highlight={litPending}
+          onSee={seeRequest}
+          onDecide={decidePending}
+          people={teamPeople}
+          {todos}
+          canAddTodo={!!myStaffRecord}
+          onAddTodo={addTodo}
+          onOpenTodo={openTodo}
+          onSchedule={scheduleTask}
+          onCreate={() => openFullCreate()}
+          onCreateAt={(start) => openFullCreate(createType, start)}
+          onCreateFor={addForPerson}
+          onCreateOnDay={addOnDay}
+          onOpen={openFromList}
+          {listFilter}
+          onListFilter={(v) => (listFilter = v)}
+          {answers}
+          onAnswer={answerFromList}
+          bind:search={searchQuery}
+          resultCount={calendarEvents.length}
+          onShare={() => (shareOpen = true)}
+          onMyDay={() => (myDayOpen = true)}
+          taskCount={pendingTasks.length}
+          settings={settingsMenu.filter((item) => item.icon !== "calendar-days")}
+          filters={filterPane}
+        >
+          {#snippet banner()}
+            {@render meetingBanner(true)}
+          {/snippet}
+          {#snippet notice()}
+            {#if loadError}<div class="px-2.5 pb-2">{@render loadFailure()}</div>{/if}
+          {/snippet}
+        </PlanningMobile>
+      {:else}
+        <div class="pl-ribbon" use:fitRibbon role="toolbar" aria-label={m.planning_ribbon_aria()}>
+          {#if layout !== "month"}
+            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_prev()} onclick={() => step(-1)}><Papicon icon="chevron-left" size={16} /></button>
+            <button type="button" class="btn btn-tonal btn-sm btn-icon" aria-label={m.cal_next()} onclick={() => step(1)}><Papicon icon="chevron-right" size={16} /></button>
+            <div class="relative">
+              <button type="button" class="pl-period" aria-haspopup="dialog" aria-expanded={pickerOpen} onclick={() => (pickerOpen = !pickerOpen)}>
+                {periodLabel}<Papicon icon="chevron-down" size={14} />
+              </button>
+              {#if pickerOpen}
+                <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (pickerOpen = false)}></button>
+                <div class="pl-pop"><DatePicker date={calendarCurrentDate} onpick={goDate} onclose={() => (pickerOpen = false)} /></div>
+              {/if}
+            </div>
+            {#if awayFromToday}
+              <Button size="sm" variant="secondary" onclick={() => goDate(new Date())}>{m.cal_today()}</Button>
+            {/if}
+          {/if}
+          <div class="ml-auto flex shrink-0 items-center gap-2">
+            <SlidingTabs label={m.planning_view_aria()} options={layoutOptions} value={layout} onchange={setLayout} />
+            <div class="pl-tools">
+            <span class="flex" bind:this={displayAnchor}>
+              <Button size="sm" variant="ghost" icon="eye" aria-label={m.planning_display()} title={m.planning_display()} aria-pressed={leftPaneOpen} onclick={() => (leftPaneOpen = !leftPaneOpen)}><span class="pl-lbl">{m.planning_display()}</span></Button>
+            </span>
+            <Button size="sm" variant="ghost" icon="share" aria-label={m.planning_share()} title={m.planning_share()} onclick={() => (shareOpen = true)}><span class="pl-lbl">{m.planning_share()}</span></Button>
+            {#if searchOpen || searchQuery}
+              <div class="pl-search pl-search--has">
+                <Papicon icon="search" size={14} class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
+                <!-- svelte-ignore a11y_autofocus -->
+                <input type="search" autofocus class="input pl-8 py-1.5 text-body-sm rounded-full" bind:value={searchQuery} placeholder={m.planning_search_ph()} aria-label={m.planning_search_ph()} onblur={() => !searchQuery && (searchOpen = false)} onkeydown={(e) => e.key === "Escape" && ((searchQuery = ""), (searchOpen = false))} />
+              </div>
+            {:else}
+              <Button size="sm" variant="ghost" icon="search" aria-label={m.planning_search_ph()} title={m.planning_search_ph()} onclick={() => (searchOpen = true)} />
+            {/if}
+              <Button variant="ghost" size="sm" icon="clipboard-list" aria-label={m.planning_my_day()} title={m.planning_my_day()} aria-pressed={myDayOpen} onclick={() => (myDayOpen = !myDayOpen)} />
+            {#if settingsMenu.length > 0}
+              <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
+            {/if}
+            </div>
+            <Button size="sm" variant="primary" icon="plus" aria-label={m.planning_new_event()} title={m.planning_new_event()} onclick={() => openFullCreate()}>{m.planning_new_short()}</Button>
+          </div>
+        </div>
+
+      {#if invite}
+        <div class="px-3 pt-3">{@render meetingBanner(false)}</div>
+      {/if}
+
+      <div class="pl-body">
+        <!-- ===== Volet gauche ===== -->
+        {#if leftPaneOpen}
+          <button type="button" class="pl-shade" aria-label={m.planning_close_aria()} onclick={() => (leftPaneOpen = false)}></button>
+          <!-- L'enveloppe reste en place : sans elle, Svelte perd ses reperes quand le volet part dans <body>. -->
+          <div>
+            <aside class="pl-left pl-left--float" use:floatingPanel={{ anchor: displayAnchor, align: "start" }}>
+              <!-- Borne a la place sous le bouton, pour ne pas remonter sur la barre. -->
+              <div class="pl-left-scroll" style="max-height: calc(100dvh - {(displayAnchor?.getBoundingClientRect().bottom ?? 120) + 24}px)">{@render filterPane()}</div>
+            </aside>
+          </div>
         {/if}
+
+        <!-- ===== Calendrier ===== -->
+        <div class="pl-main">
+          {#if loadError}
+            <div class="m-3">{@render loadFailure()}</div>
+          {/if}
+          {#if searchQuery.trim()}
+            <p
+              class="px-4 py-1.5 text-2xs text-on-surface-variant border-b border-outline-variant"
+            >
+              {m.planning_search_results({
+                count: calendarEvents.length,
+                q: searchQuery.trim(),
+              })}
+            </p>
+          {/if}
+          {#if classic}
+          <Calendar
+            bind:view={calendarView}
+            bind:currentDate={calendarCurrentDate}
+            events={calendarEvents}
+            selectedKey={eventKey(peek?.event)}
+            {showWeekend}
+            onRangeChange={handleRangeChange}
+            onEventClick={handleEventClick}
+            onSlotSelect={handleSlotSelect}
+            onEventMove={handleEventMove}
+            canMove={canMoveEvent}
+            canResize={canResizeEvent}
+          />
+          {:else}
+            {#key `${layout}:${weekStart}`}
+              <div class="pl-view-body" in:fly={{ x: $prefersReducedMotion ? 0 : slide * 48, duration: $prefersReducedMotion ? 0 : 260 }}>
+                {#if layout === "week"}
+                  <WeekGrid
+                    days={weekDays}
+                    {blocks}
+                    pending={phantoms}
+                    highlight={litPending}
+                    selectedKey={eventKey(peek?.event)}
+                    draft={draftBlock}
+                    {showWeekend}
+                    onSelect={handleSlotSelect}
+                    onOpen={openBlock}
+                    onMove={moveBlock}
+                    onDropTodo={(id, start) => scheduleTask(id, start)}
+                    onRemove={removeBlock}
+                    onOpenDay={(date) => { calendarCurrentDate = date; setLayout("team"); }}
+                    onPending={pinPending}
+                  />
+                {:else if layout === "team"}
+                  <div class="px-3 pt-3">
+                    <SlidingTabs
+                      stretch
+                      stacked
+                      label={m.planning_layout_team()}
+                      options={weekDays.map((d) => ({ value: String(d.getDay()), label: d.toLocaleDateString(dateLocale(), { weekday: "short" }), sub: String(d.getDate()) }))}
+                      value={String(calendarCurrentDate.getDay())}
+                      onchange={(v) => (calendarCurrentDate = weekDays.find((d) => String(d.getDay()) === v) ?? calendarCurrentDate)}
+                    />
+                  </div>
+                  <div class="flex-1 min-h-0 overflow-auto p-3">
+                    <TeamDay
+                      day={calendarCurrentDate}
+                      people={teamPeople}
+                      {blocks}
+                      pending={phantoms}
+                      highlight={litPending}
+                      selectedKey={eventKey(peek?.event)}
+                      onSelect={selectForPerson}
+                      onOpen={openBlock}
+                      onMove={moveInTeam}
+                      onDropTodo={(id, start, _end, person) => scheduleTask(id, start, person)}
+                      onRemove={removeBlock}
+                      onPending={pinPending}
+                    />
+                  </div>
+                {:else}
+                  <div class="flex-1 min-h-0 overflow-auto p-3">
+                    <PlanningList
+                      days={weekDays}
+                      {blocks}
+                      pending={showPending ? requests : []}
+                      people={teamPeople}
+                      filter={listFilter}
+                      onFilter={(v) => (listFilter = v)}
+                      onAdd={addOnDay}
+                      onOpen={openFromList}
+                      onMoveDay={moveToDay}
+                      onAnswer={answerFromList}
+                      {answers}
+                      onApprove={(id) => decidePending(id, "APPROVED")}
+                      onRefuse={(id) => decidePending(id, "REJECTED")}
+                      onDropTodo={(id, date) => { const start = new Date(date); start.setHours(9, 0, 0, 0); scheduleTask(id, start); }}
+                      onRemove={removeBlock}
+                    />
+                  </div>
+                {/if}
+              </div>
+            {/key}
+          {/if}
+        </div>
+
+        <!-- ===== Volet droit : a traiter ou ma journee, au meme endroit ===== -->
+        <aside class="pl-side" class:pl-side--open={myDayOpen}>
+          <div class="pl-side-head items-center gap-1 p-3 pb-2">
+            <div class="flex-1 min-w-0">
+              <SlidingTabs
+                stretch
+                label={m.planning_side_aria()}
+                options={[{ value: "todo", label: m.planning_side_todo() }, { value: "day", label: m.planning_my_day() }]}
+                value={myDayOpen ? "day" : "todo"}
+                onchange={(v) => (myDayOpen = v === "day")}
+              />
+            </div>
+            {#if myDayOpen}
+              <span class="pl-narrow-only">
+                <Button variant="ghost" size="sm" icon="x" aria-label={m.planning_close_aria()} onclick={() => (myDayOpen = false)} />
+              </span>
+            {/if}
+          </div>
+          {#if myDayOpen}
+            <div class="flex items-center justify-between gap-2 px-4">
+              <p class="text-2xs text-on-surface-variant">{myDaySubtitle}</p>
+              <Button variant="ghost" size="sm" icon="copy" aria-label={m.planning_recap_copy()} title={m.planning_recap_copy()} onclick={copyDailyRecap} />
+            </div>
+            {@render myDayContent()}
+          {:else}
+            <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
+            <SidePanel
+              {todos}
+              canAdd={!!myStaffRecord}
+              onAdd={addTodo}
+              onOpenTodo={openTodo}
+              {requests}
+              highlight={litPending}
+              pinned={pinnedPending}
+              onHover={(id) => (hoverPending = id)}
+              onPin={pinPending}
+              onApprove={(id) => decidePending(id, "APPROVED")}
+              onRefuse={(id) => decidePending(id, "REJECTED")}
+              zone={dropZone}
+              {arrivedId}
+            />
+            </div>
+          {/if}
+        </aside>
       </div>
+      {/if}
     </div>
   {/if}
 </ModulePage>
+
+<ShareDialog
+  bind:open={shareOpen}
+  weekLabel={periodLabel}
+  {blocks}
+  days={weekDays}
+  onSubscribe={subscribe}
+  onPoster={() => { shareOpen = false; posterOpen = true; }}
+  onCopyRecap={copyDailyRecap}
+  onExport={exportAbsencesAndNotes}
+/>
+<UndoToast />
+
+{#if $isPhone}
+  <BottomSheet open={myDayOpen} title={m.planning_my_day()} subtitle={myDaySubtitle} onclose={() => (myDayOpen = false)}>
+    {#snippet header()}
+      <Button variant="ghost" icon="copy" class="!min-h-11 !min-w-11" aria-label={m.planning_recap_copy()} onclick={copyDailyRecap} />
+    {/snippet}
+    <div class="pl-sheet-day">{@render myDayContent()}</div>
+  </BottomSheet>
+{/if}
 
 <!-- ===== Bulle de creation rapide ===== -->
 <AnchoredPopover
@@ -2872,6 +3476,7 @@
   onClose={() => (quickAnchor = null)}
   label={m.planning_new_event()}
   width={400}
+  swallowOutside
 >
   <form class="p-4 space-y-3" onsubmit={handleCreateItem}>
     <FilterPills
@@ -2991,7 +3596,6 @@
 
         {#if type === "meeting"}
           {@const stats = getAttendanceStats(raw)}
-          {@const mine = myPresence(raw)}
           <div class="flex flex-wrap items-center gap-2">
             <span class="badge {MEETING_BADGE[raw.status] ?? 'badge-neutral'}"
               >{formatStatus(raw.status)}</span
@@ -3002,62 +3606,7 @@
               >
             {/if}
           </div>
-          {#if myStaffRecord && (raw.status === "SCHEDULED" || raw.status === "IN_PROGRESS")}
-            <!-- Sa reponse, comme les boutons du message Discord de la reunion. -->
-            <div class="space-y-2">
-              <p class="text-2xs text-on-surface-variant">
-                {mine
-                  ? m.planning_rsvp_current({ status: formatStatus(mine) })
-                  : m.planning_rsvp_question()}
-              </p>
-              <div
-                class="flex flex-wrap gap-1.5"
-                role="group"
-                aria-label={m.planning_rsvp_question()}
-              >
-                {#each [["PRESENT", m.planning_rsvp_present()], ["EXCUSED", m.planning_rsvp_excused()], ["ABSENT", m.planning_rsvp_absent()]] as [value, label] (value)}
-                  <button
-                    type="button"
-                    class="pl-chip {mine === value ? 'pl-chip--active' : ''}"
-                    aria-pressed={mine === value}
-                    disabled={rsvpSaving}
-                    onclick={() =>
-                      answerMeeting(
-                        raw.id,
-                        value as "PRESENT" | "EXCUSED" | "ABSENT",
-                      )}
-                  >
-                    {label}
-                  </button>
-                {/each}
-              </div>
-              {#if rsvpExcuseOpen}
-                <form
-                  class="flex gap-2"
-                  onsubmit={(e) => {
-                    e.preventDefault();
-                    void answerMeeting(raw.id, "EXCUSED");
-                  }}
-                >
-                  <input
-                    class="input flex-1 text-body-sm"
-                    bind:value={rsvpNote}
-                    maxlength="500"
-                    placeholder={m.planning_rsvp_reason_ph()}
-                    aria-label={m.planning_rsvp_reason_ph()}
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    loading={rsvpSaving}
-                    disabled={!rsvpNote.trim()}
-                    disabledReason={m.common_reason_fill_field()}
-                    >{m.planning_rsvp_send()}</Button
-                  >
-                </form>
-              {/if}
-            </div>
-          {/if}
+          {@render rsvp(raw)}
           {#if canModerateMeetings && raw.status === "SCHEDULED"}
             <Button
               size="sm"
@@ -3141,7 +3690,7 @@
               >{status?.label() ?? raw.status}</span
             >
           </div>
-          {#if canModerateAbsences && (raw.status === "PENDING" || raw.status === "ACKNOWLEDGED")}
+          {#if canDecideAbsence(raw)}
             <div class="flex gap-2">
               <Button
                 size="sm"
@@ -3196,6 +3745,42 @@
               >{m.planning_giveaway_participants({
                 count: Number(raw.meta.participants),
                 winners: Number(raw.meta.winnerCount),
+              })}</span
+            >
+          </div>
+        {:else if type === "tournament"}
+          {@const status = TOURNAMENT_STATUS[String(raw.meta.status) as keyof typeof TOURNAMENT_STATUS]}
+          <div
+            class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"
+          >
+            {#if status}<span class="badge border {status.cls}"
+                >{status.label()}</span
+              >{/if}
+            <span
+              >{m.planning_tournament_entrants({
+                count: Number(raw.meta.entrants),
+              })}</span
+            >
+          </div>
+        {:else if type === "lottery"}
+          <div
+            class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"
+          >
+            <span
+              class="badge {raw.meta.status === 'DRAWN'
+                ? 'badge-success'
+                : raw.meta.status === 'DRAFT'
+                  ? 'badge-neutral'
+                  : 'badge-info'}"
+              >{raw.meta.status === "DRAWN"
+                ? m.lot_status_drawn()
+                : raw.meta.status === "DRAFT"
+                  ? m.lot_status_draft()
+                  : m.planning_giveaway_ends()}</span
+            >
+            <span
+              >{m.planning_lottery_tickets({
+                count: Number(raw.meta.tickets),
               })}</span
             >
           </div>
@@ -3267,6 +3852,11 @@
 
         {#if type === "voice" || type === "coverage"}
           <!-- Calques deduits : rien a ouvrir ni a modifier. -->
+        {:else if type === "reminder"}
+          <p class="text-2xs text-on-surface-variant">{m.planning_reminder_private()}</p>
+          <Button variant="ghost" size="sm" icon="trash"
+            onclick={async () => { peek = null; await handleDeleteReminder(raw.id); }}
+            >{m.planning_reminder_delete()}</Button>
         {:else if isServerKind(type)}
           <p class="text-2xs text-on-surface-variant">
             {m.planning_extra_readonly()}
@@ -3301,9 +3891,11 @@
 <!-- ===== Creation complete ===== -->
 <Modal bind:open={creationModalOpen} title={m.planning_new_event()} size="lg">
   <form id="pl-create" class="space-y-4" onsubmit={handleCreateItem}>
-    <FilterPills
+    <SlidingTabs
+      stretch
+      stacked
       label={m.planning_type_aria()}
-      options={typeOptions}
+      options={creatableTypes.map((type) => ({ value: type, label: type === "server_event" ? m.planning_tab_short_event() : type === "reminder" ? m.planning_tab_short_reminder() : TYPE_META[type].label(), title: TYPE_META[type].label(), icon: TYPE_META[type].icon }))}
       value={createType}
       onchange={(v) => {
         createType = v;
@@ -3600,6 +4192,7 @@
 
       {#if type === "meeting"}
         {@const stats = getAttendanceStats(raw)}
+        {#if $isPhone}{@render rsvp(raw)}{/if}
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="badge {MEETING_BADGE[raw.status] ?? 'badge-neutral'}"
             >{formatStatus(raw.status)}</span
@@ -3775,7 +4368,7 @@
             >{status?.label() ?? raw.status}</span
           >
         </div>
-        {#if canModerateAbsences && (raw.status === "PENDING" || raw.status === "ACKNOWLEDGED")}
+        {#if canDecideAbsence(raw)}
           <div class="flex gap-2">
             <Button
               size="sm"
@@ -3920,6 +4513,16 @@
       onclick={() => currentItemDetail && deleteItem(currentItemDetail)}
       >{m.planning_detail_delete()}</Button
     >
+    {#if $isPhone && currentItemDetail?.type === "task" && currentItemDetail.raw?.dueDate && removalOf(currentItemDetail) === "back"}
+      <Button
+        icon="undo"
+        onclick={() => {
+          const key = eventKey(currentItemDetail)!;
+          detailModalOpen = false;
+          removeBlock(key);
+        }}>{m.pln_m_back_to_todo()}</Button
+      >
+    {/if}
     {#if currentItemDetail?.type === "meeting" && canManageMeetings}
       <Button
         icon="edit-2"
@@ -4184,6 +4787,10 @@
   {/snippet}
 </Modal>
 
+{#if posterOpen}
+  <EventPosterModal bind:open={posterOpen} initialMonth={calendarCurrentDate} />
+{/if}
+
 <style>
   /* Coque facon Outlook : un seul cadre squircle, des volets separes par des filets. */
   .pl-shell {
@@ -4197,86 +4804,204 @@
   }
   @media (max-width: 767px) {
     .pl-shell {
+      min-height: 0;
       height: calc(
         100dvh - var(--mobile-topbar-height) - var(--mobile-tabbar-clearance)
       );
     }
   }
-  .pl-ribbon {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--color-outline-variant);
-    background: var(--surface-card);
-  }
-  .pl-sep {
-    width: 1px;
-    height: 1.5rem;
-    background: var(--color-outline-variant);
-  }
-  /* Bouton scinde en pilule : l'action par defaut, puis la fleche des autres types. */
-  .pl-split {
-    display: flex;
-    align-items: stretch;
-  }
-  .pl-split > :global(.btn:first-child) {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-  }
-  .pl-split > :global(.btn + .btn) {
-    height: auto;
-    align-self: stretch;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-    border-left: 1px solid
-      color-mix(in srgb, var(--color-on-primary) 30%, transparent);
-    background-color: var(--color-primary);
-    color: var(--color-on-primary);
-  }
-  .pl-view-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.125rem;
-    padding: 0.1875rem;
-    border-radius: 999px;
-    background: var(--color-surface-container-low);
-    border: 1px solid var(--color-outline-variant);
-  }
-  .pl-view {
+  .pl-period {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    padding: 0.3125rem 0.75rem;
-    border-radius: 999px;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--color-on-surface-variant);
+    padding: 0.25rem 0.375rem;
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
     white-space: nowrap;
-    transition:
-      background-color 150ms ease,
-      color 150ms ease;
-  }
-  .pl-view:hover {
-    background: var(--color-surface-container-high);
     color: var(--color-on-surface);
+    cursor: pointer;
   }
-  .pl-view--active {
-    background: color-mix(in srgb, var(--color-primary) 16%, transparent);
-    color: var(--color-primary);
-    font-weight: 600;
+  .pl-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    cursor: default;
   }
-  .pl-count {
-    min-width: 1.125rem;
-    padding: 0 0.3125rem;
+  .pl-pop {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    left: 0;
+    z-index: 30;
+    width: 19rem;
+    padding: 0.875rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 1.5rem;
+    background: var(--color-surface-container-lowest);
+    box-shadow: 0 18px 44px -12px rgb(0 0 0 / 0.28);
+  }
+  .pl-left.pl-left--float {
+    border-right: 1px solid var(--color-outline-variant);
+    width: 17rem;
+    overflow: hidden;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 1.25rem;
+    background: var(--color-surface-container-lowest);
+    box-shadow: 0 18px 44px -12px rgb(0 0 0 / 0.25);
+  }
+  .pl-view-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .pl-left-scroll {
+    min-height: 12rem;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    padding: 0.25rem 0 0.5rem;
+  }
+  /* Panneau « Afficher » : même gabarit que le menu des réglages (lignes pleine largeur, survol plein). */
+  .pl-left-scroll .pl-left-section {
+    padding: 0.5rem 0;
+  }
+  .pl-left-scroll .pl-left-title {
+    padding: 0.5rem 1rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+    color: var(--color-on-surface-variant);
+  }
+  .pl-left-scroll .pl-filter {
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
+    border-radius: 0;
+    font-size: 0.875rem;
+  }
+  .pl-left-scroll .pl-filter:hover {
+    background: var(--color-surface-container-high);
+  }
+  .pl-left-scroll .pl-link {
+    margin: 0 0 0.25rem 0.5rem;
+    padding: 0.25rem 0.5rem;
+  }
+  .pl-side {
+    width: 19rem;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .pl-narrow-only {
+    display: none;
+  }
+  /* Sur petit ecran le volet ne s'ouvre qu'a la demande, par-dessus le calendrier. */
+  @media (max-width: 1100px) {
+    .pl-side {
+      display: none;
+    }
+    .pl-side--open {
+      display: flex;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      z-index: 20;
+      width: min(20rem, 90vw);
+      background: var(--color-surface-container-lowest);
+      box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+    }
+    .pl-narrow-only {
+      display: flex;
+    }
+  }
+  /* Une seule ligne : `fitRibbon` replie la recherche puis les libelles quand la place manque. */
+  .pl-ribbon {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--surface-card);
+  }
+  .pl-ribbon > :global(*) {
+    flex-shrink: 0;
+  }
+  .pl-ribbon:global(.is-tight) .pl-lbl {
+    display: none;
+  }
+  .pl-ribbon:global(.is-search-tight) .pl-search {
+    width: 2rem;
+    height: 2rem;
     border-radius: 999px;
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    line-height: 1.125rem;
-    text-align: center;
+  }
+  .pl-ribbon:global(.is-search-tight) .pl-search > :global(:first-child) {
+    left: 0.5625rem;
+  }
+  .pl-ribbon:global(.is-search-tight) .pl-search input {
+    height: 100%;
+    padding: 0;
+    color: transparent;
+    cursor: pointer;
+  }
+  .pl-ribbon:global(.is-search-tight) .pl-search input::placeholder {
+    color: transparent;
+  }
+  /* Replie, le champ s'ouvre sous son bouton : rien ne bouge ni ne se chevauche dans la barre. */
+  .pl-ribbon:global(.is-search-tight) .pl-search:focus-within,
+  .pl-ribbon:global(.is-search-tight) .pl-search--has {
+    background: var(--color-surface-container);
+  }
+  .pl-ribbon:global(.is-search-tight) .pl-search:focus-within input,
+  .pl-ribbon:global(.is-search-tight) .pl-search--has input {
+    position: absolute;
+    top: calc(100% + 0.625rem);
+    right: 0;
+    z-index: 30;
+    width: 16rem;
+    height: 2.25rem;
+    padding: 0 0.875rem;
+    color: inherit;
+    cursor: text;
+    background: var(--color-surface-container-lowest);
+    box-shadow: var(--shadow-float);
+  }
+  .pl-ribbon:global(.is-search-tight) .pl-search:focus-within input::placeholder,
+  .pl-ribbon:global(.is-search-tight) .pl-search--has input::placeholder {
+    color: var(--color-on-surface-variant);
+  }
+  /* Bouton scinde en pilule : l'action par defaut, puis la fleche des autres types. */
+  .pl-side-head {
+    display: none;
+  }
+  @media (max-width: 1279px) {
+    .pl-side-head {
+      display: flex;
+    }
+  }
+  .pl-tools {
+    display: flex;
+    align-items: center;
+    padding: 0.125rem;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 9999px;
+    background: var(--surface-container-lowest);
+  }
+  /* Le conteneur porte déjà la bordure : le champ n'en remet pas une seconde. */
+  .pl-tools .pl-search input {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    transition: background-color 0.15s;
+  }
+  .pl-tools .pl-search input::placeholder {
+    color: var(--color-on-surface-variant);
+    opacity: 1;
+  }
+  .pl-tools .pl-search input:hover,
+  .pl-tools .pl-search input:focus {
+    background: var(--color-surface-container);
   }
   .pl-body {
     flex: 1;
@@ -4297,33 +5022,6 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-  }
-  .pl-right {
-    width: 20rem;
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    border-left: 1px solid var(--color-outline-variant);
-    background: var(--color-surface-container-low);
-  }
-  /* Sur petit ecran, les volets passent par-dessus le calendrier. */
-  @media (max-width: 1023px) {
-    .pl-left,
-    .pl-right {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      z-index: 20;
-      background: var(--color-surface-container-lowest);
-      box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
-    }
-    .pl-left {
-      left: 0;
-    }
-    .pl-right {
-      right: 0;
-      width: min(20rem, 90vw);
-    }
   }
   .pl-left-section {
     padding: 0.75rem;
@@ -4372,46 +5070,6 @@
   .pl-link:hover {
     background: var(--color-surface-container);
   }
-  .pl-icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 0.375rem;
-    color: var(--color-on-surface-variant);
-  }
-  .pl-icon-btn:hover {
-    background: var(--color-surface-container);
-  }
-  .pl-mini-day {
-    aspect-ratio: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.75rem;
-    color: var(--color-on-surface);
-    border-radius: 0.25rem;
-  }
-  .pl-mini-day:hover {
-    background: var(--color-surface-container-high);
-  }
-  .pl-mini-day--out {
-    color: var(--color-on-surface-variant);
-  }
-  .pl-mini-day--range {
-    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
-    border-radius: 0;
-  }
-  .pl-mini-day--today {
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-    font-weight: 600;
-    border-radius: 999px;
-  }
-  .pl-mini-day--today:hover {
-    background: var(--color-primary);
-  }
   .pl-filter {
     display: flex;
     align-items: center;
@@ -4427,10 +5085,39 @@
     background: var(--color-surface-container);
   }
   .pl-check {
+    appearance: none;
     width: 1rem;
     height: 1rem;
     flex-shrink: 0;
-    accent-color: var(--evt, var(--color-primary));
+    display: grid;
+    place-content: center;
+    margin: 0;
+    cursor: pointer;
+    border: 1.5px solid var(--color-outline);
+    border-radius: 0.3rem;
+    background: transparent;
+    transition: background-color 0.12s, border-color 0.12s;
+  }
+  .pl-check::after {
+    content: "";
+    width: 0.3rem;
+    height: 0.55rem;
+    margin-top: -0.1rem;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg) scale(0);
+    transition: transform 0.12s;
+  }
+  .pl-check:checked {
+    border-color: var(--evt, var(--color-primary));
+    background: var(--evt, var(--color-primary));
+  }
+  .pl-check:checked::after {
+    transform: rotate(45deg) scale(1);
+  }
+  .pl-check:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
   .pl-row {
     display: flex;
@@ -4501,11 +5188,6 @@
     position: relative;
     width: 13rem;
   }
-  @media (max-width: 767px) {
-    .pl-search {
-      width: 8.5rem;
-    }
-  }
   .pl-filter--group {
     padding-top: 0.125rem;
     padding-bottom: 0.125rem;
@@ -4540,6 +5222,26 @@
     display: flex;
     align-items: flex-start;
     gap: 0.375rem;
+  }
+  .pl-sheet-day {
+    padding-bottom: 1rem;
+  }
+  @media (max-width: 767px) {
+    .pl-filter,
+    .pl-link,
+    .pl-row,
+    .pl-task,
+    summary.pl-left-title {
+      min-height: 2.75rem;
+    }
+    .pl-link {
+      display: inline-flex;
+      align-items: center;
+    }
+    .pl-check {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
   }
   :global(.arcscord-discord-ui.planning-discord-preview) {
     border-radius: 0.5rem;

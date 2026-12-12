@@ -527,6 +527,30 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     interactionPrefixes: ['drop_claim:'],
   },
   {
+    key: 'lottery',
+    name: 'Loterie',
+    description: "Loteries organisées par le staff : tickets gratuits, payés en monnaie ou en objets, ou billets libres validés par le staff (jeux externes) ; lots tirés au sort.",
+    category: 'community',
+    icon: 'Ticket',
+    defaultEnabled: false,
+    // Sans `requires` : tickets gratuits, billets libres, rôles et lots libres se passent de
+    // l'économie. Les offres et lots en monnaie ou en objets la demandent, le bot le vérifie.
+    apiSegments: ['lotteries'],
+    paths: ['/lotteries'],
+    interactionPrefixes: ['lottery:'],
+  },
+  {
+    key: 'tournaments',
+    name: 'Tournois',
+    description: "Tournois organisés par le staff : élimination directe ou double, poules, ronde suisse ou matchs aux points, en phases enchaînées ; inscription par bouton, tableau qui avance avec les résultats saisis.",
+    category: 'community',
+    icon: 'Trophy',
+    defaultEnabled: false,
+    apiSegments: ['tournaments'],
+    paths: ['/tournaments'],
+    interactionPrefixes: ['tourney:'],
+  },
+  {
     key: 'economy',
     name: 'Économie & RPG',
     description: 'Monnaie, boutique, objets, jeux de hasard et aventures textuelles.',

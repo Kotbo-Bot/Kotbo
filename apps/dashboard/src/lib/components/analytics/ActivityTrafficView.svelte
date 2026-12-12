@@ -1,8 +1,7 @@
 <!--
-  Vues Messages et Vocal d'Activité. En haut, la carte de courbe : ses tuiles
-  choisissent la mesure (volume, membres actifs, volume par actif, arrivées),
-  sa barre d'outils le pas et l'affichage. Dessous, les deux classements Top N
-  (membres et salons), côte à côte quand la place le permet.
+  Messages et Vocal d'Activité : la carte de courbe puis le classement des
+  salons. Avec `members`, le même bloc sert la catégorie Membres : membres
+  actifs, volume par actif et classements des membres.
 
   Tout suit les filtres de la page ; les notes posées sur la courbe suivent
   la période.
@@ -35,7 +34,7 @@
     legacyLoading,
     onOpenMember,
   }: {
-    kind: 'messages' | 'voice';
+    kind: 'messages' | 'voice' | 'members';
     /** Réponse de l'ancien /analytics : sessions vocales et affluence. */
     legacy: { dailyTrend?: Array<{ voiceSessions?: number; peakVoice?: number }> } | null;
     legacyLoading: boolean;
@@ -74,17 +73,19 @@
     untrack(() => analyticsAnnotations.load(period));
   });
 
+  const MEASURES: Array<'messages' | 'voice'> = ['messages', 'voice'];
+
   // ── Mesures ────────────────────────────────────────────────────────────────
-  let active = $state<string>(untrack(() => kind));
+  let active = $state<string>(untrack(() => (kind === 'members' ? 'active' : kind)));
 
   const dates = $derived(activity?.series.map((d) => d.dateKey) ?? []);
   const k = $derived(activity?.kpis);
   const metrics = $derived(
-    activity ? buildActivityMetrics(activity, kind === 'messages' ? ['messages', 'active', 'per-active', 'net-joins'] : ['voice', 'active', 'voice-per-active']) : [],
+    activity ? buildActivityMetrics(activity, kind === 'members' ? ['active', 'per-active', 'voice-per-active'] : kind === 'messages' ? ['messages', 'net-joins'] : ['voice']) : [],
   );
 
   const hourlyPossible = $derived(filters.days <= 14 && !filters.channel && !filters.role && !filters.excludeStaff);
-  const format = $derived(kind === 'messages' ? fmtNumber : fmtMinutes);
+  const format = $derived(kind === 'voice' ? fmtMinutes : fmtNumber);
 
   // Sessions et affluence : seule l'ancienne réponse les porte (période seule).
   const voiceSessions = $derived((legacy?.dailyTrend ?? []).reduce((s, d) => s + (d.voiceSessions ?? 0), 0));
@@ -129,32 +130,37 @@
       {/if}
 
       <div class="top-grid">
-        <TopList
-          title={kind === 'messages' ? m.anx_top_members_messages() : m.anx_top_members_voice()}
-          description={m.anx_top_follows_filters()}
-          icon={kind === 'messages' ? 'UsersFour' : 'Microphone'}
-          kind="members"
-          load={(limit) => fetchActivityRankings(filters.query, kind, 'members', limit)}
-          reloadKey={`${filters.key}|${kind}`}
-          {format}
-          compare={filters.compare}
-          color={kind === 'messages' ? SERIES[0] : SERIES[2]}
-          onselect={onOpenMember ? (item) => onOpenMember(item.id, item.name ?? '') : undefined}
-          exportName={kind === 'messages' ? 'top_membres_messages' : 'top_membres_vocal'}
-        />
-        <TopList
-          title={kind === 'messages' ? m.anx_top_channels_messages() : m.anx_top_channels_voice()}
-          description={m.anx_top_follows_filters()}
-          icon={kind === 'messages' ? 'ChatBubbles' : 'Microphone'}
-          kind="channels"
-          load={(limit) => fetchActivityRankings(filters.query, kind, 'channels', limit)}
-          reloadKey={`${filters.key}|${kind}`}
-          {format}
-          compare={filters.compare}
-          color={kind === 'messages' ? SERIES[0] : SERIES[2]}
-          onselect={(item) => channelDetailsModal.show(item.id, item.name ? `#${item.name}` : m.anx_channel_deleted())}
-          exportName={kind === 'messages' ? 'top_salons_messages' : 'top_salons_vocal'}
-        />
+        {#if kind === 'members'}
+          {#each activity.voiceAvailable ? MEASURES : MEASURES.slice(0, 1) as measure (measure)}
+            <TopList
+              title={measure === 'messages' ? m.anx_top_members_messages() : m.anx_top_members_voice()}
+              description={m.anx_top_follows_filters()}
+              icon={measure === 'messages' ? 'UsersFour' : 'Microphone'}
+              kind="members"
+              load={(limit) => fetchActivityRankings(filters.query, measure, 'members', limit)}
+              reloadKey={`${filters.key}|${measure}`}
+              format={measure === 'messages' ? fmtNumber : fmtMinutes}
+              compare={filters.compare}
+              color={measure === 'messages' ? SERIES[0] : SERIES[2]}
+              onselect={onOpenMember ? (item) => onOpenMember(item.id, item.name ?? '') : undefined}
+              exportName={measure === 'messages' ? 'top_membres_messages' : 'top_membres_vocal'}
+            />
+          {/each}
+        {:else}
+          <TopList
+            title={kind === 'messages' ? m.anx_top_channels_messages() : m.anx_top_channels_voice()}
+            description={m.anx_top_follows_filters()}
+            icon={kind === 'messages' ? 'ChatBubbles' : 'Microphone'}
+            kind="channels"
+            load={(limit) => fetchActivityRankings(filters.query, kind, 'channels', limit)}
+            reloadKey={`${filters.key}|${kind}`}
+            {format}
+            compare={filters.compare}
+            color={kind === 'messages' ? SERIES[0] : SERIES[2]}
+            onselect={(item) => channelDetailsModal.show(item.id, item.name ? `#${item.name}` : m.anx_channel_deleted())}
+            exportName={kind === 'messages' ? 'top_salons_messages' : 'top_salons_vocal'}
+          />
+        {/if}
       </div>
     </div>
   {/if}

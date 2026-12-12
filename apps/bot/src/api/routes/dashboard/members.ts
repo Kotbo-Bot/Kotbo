@@ -1403,9 +1403,15 @@ export function createMembersRouter(client: Client) {
         // Renvoie vers la fiche serveur : cette invitation est-elle celle par défaut ?
         const { resolveDefaultInvite } = await import('../../../services/analytics/serverProfileService.js');
         const defaultInvite = await resolveDefaultInvite(client, guildId).catch(() => null);
+        const guild = client.guilds.cache.get(guildId);
+        const serverBannerUrl = guild?.bannerURL({ size: 1024 })
+          ?? guild?.discoverySplashURL({ size: 1024 })
+          ?? guild?.splashURL({ size: 1024 })
+          ?? null;
 
         return send(c, {
           invite,
+          serverBannerUrl,
           defaultInvite: defaultInvite ? { ...defaultInvite, isThis: defaultInvite.code === code } : null,
           trend: {
             totalJoined,

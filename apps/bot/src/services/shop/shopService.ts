@@ -11,6 +11,7 @@
  */
 
 import { EmbedBuilder, type Client, type Guild, type GuildMember } from 'discord.js';
+import { withoutCoinGain } from '../analytics/coinGainTracking.js';
 import { Prisma, type ShopOffer, type ShopOrder, type ShopPromoCode } from '@prisma/client';
 import {
   discountedShopPrice,
@@ -488,7 +489,7 @@ async function refundOrder(order: ShopOrder, reason: string, decidedBy: string |
     if (updated.count === 0) return;
     if (order.price > 0) {
       const profile = await tx.rpgProfile.findUnique({ where: { guildId_userId: { guildId: order.guildId, userId: order.buyerId } }, select: { id: true } });
-      if (profile) await tx.rpgProfile.update({ where: { id: profile.id }, data: { balance: { increment: order.price } } });
+      if (profile) await withoutCoinGain(() => tx.rpgProfile.update({ where: { id: profile.id }, data: { balance: { increment: order.price } } }));
     }
     if (order.offerId) await tx.shopOffer.updateMany({ where: { id: order.offerId, stock: { not: null } }, data: { stock: { increment: 1 } } });
     if (order.promoCodeId) await tx.shopPromoCode.updateMany({ where: { id: order.promoCodeId, uses: { gt: 0 } }, data: { uses: { decrement: 1 } } });

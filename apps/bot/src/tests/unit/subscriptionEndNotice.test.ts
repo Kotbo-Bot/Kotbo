@@ -27,7 +27,7 @@ const fauxPrisma = {
     findFirst: mock(async () => ({ id: GUILD_ID })),
     findUnique: mock(async ({ select }: { select?: Record<string, boolean> }) => pick(row, select)),
     upsert: mock(async ({ update }: { update: GuildRow }) => {
-      row = { ...row, ...update };
+      row = { ...row, ...Object.fromEntries(Object.entries(update).filter(([, value]) => value !== undefined)) };
       return row;
     }),
     update: mock(async ({ data }: { data: GuildRow }) => {
@@ -58,6 +58,8 @@ mockModule('../../services/analytics/acquisitionService', { trackAcquisitionStep
 mockModule('../../services/system/customBotRetire', { retireCustomBotIfIneligible: async () => {} });
 mockModule('../../services/billing/trialService', { confirmTrialStarted: async () => {} });
 mockModule('../../services/billing/stripeService', { planForPriceId: () => null });
+const notifyPaymentFailed = mock(async (_guildId: string, _subscriptionId: string, _graceEnd: Date) => {});
+mockModule('../../services/billing/paymentAlertService', { notifyPaymentFailed });
 
 const { syncSubscription } = await import('../../services/billing/subscriptionSync.js');
 const { expireAccess } = await import('../../services/system/accessService.js');
@@ -200,6 +202,36 @@ describe("fin d'un abonnement Stripe", () => {
     await syncSubscription(abonnement('canceled'));
 
     expect(notices()).toEqual([]);
+  });
+
+  test("un prélèvement refusé laisse trois jours et ne prévient le payeur qu'une fois", async () => {
+    notifyPaymentFailed.mockClear();
+
+    await Promise.all([syncSubscription(abonnement('past_due')), syncSubscription(abonnement('past_due'))]);
+    await syncSubscription(abonnement('past_due'));
+
+    expect(notifyPaymentFailed).toHaveBeenCalledTimes(1);
+    const grace = (row.accessExpiresAt as Date).getTime() - Date.now();
+    expect(Math.round(grace / 3_600_000)).toBe(72);
+    expect(notices()).toEqual([]);
+  });
+
+  test("passé le délai de grâce, une relance Stripe ferme l'accès une seule fois", async () => {
+    row = { ...row, stripeSubscriptionStatus: 'past_due', paymentFailedAt: new Date(Date.now() - 4 * 86_400_000) };
+
+    await syncSubscription(abonnement('past_due'));
+    await syncSubscription(abonnement('past_due'));
+
+    expect(row.plan).toBe('FREE');
+    expect(channelPosts).toHaveLength(1);
+  });
+
+  test("le paiement régularisé efface l'impayé", async () => {
+    row = { ...row, stripeSubscriptionStatus: 'past_due', paymentFailedAt: new Date() };
+
+    await syncSubscription(abonnement('active'));
+
+    expect(row.paymentFailedAt).toBeNull();
   });
 
   test("la clôture d'un abonnement en double laisse le serveur sur celui qui le couvre", async () => {

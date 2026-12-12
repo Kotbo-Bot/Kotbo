@@ -15,6 +15,9 @@ model AegisConfig {
   trainingConsent     Boolean?
   trainingConsentById String?
   trainingConsentAt   DateTime?
+  // Dernier renvoi de tout l'historique du serveur pour l'entraînement
+  // (lancé depuis la console admin) : état, curseurs de reprise, compteurs.
+  trainingSync Json?
 
   // Seuils en points de toxicité (0-100). Au-dessus de `autoThreshold`, le
   // bot agit seul ; entre les deux, le staff tranche.

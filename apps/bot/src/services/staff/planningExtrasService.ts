@@ -1,15 +1,16 @@
 /**
  * Ce que le serveur a deja de date, montre dans le Planning a cote des
- * reunions et absences : evenements Discord, fins de giveaways, publications
- * et taches planifiees. Lecture seule ; chaque element renvoie vers sa page.
+ * reunions et absences : evenements Discord, fins de giveaways, tournois,
+ * tirages de loteries, publications et taches planifiees. Lecture seule ;
+ * chaque element renvoie vers sa page.
  */
 import { GuildScheduledEventStatus } from 'discord.js';
 import { cronOccurrences } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
-import { cache } from '../../utils/cache.js';
-import { getClient } from '../../utils/client.js';
+import { fetchDiscordEvents } from '../features/discordEvents.js';
+import { lotteryPlanningItem, tournamentPlanningItem } from './planningServerItems.js';
 
-export type PlanningExtraKind = 'server_event' | 'giveaway' | 'schedule' | 'testing_end' | 'sanction_end';
+export type PlanningExtraKind = 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
 
 /** Absence de l'equipe entiere, pour l'alerte de couverture : le calendrier n'a que les personnes cochees. */
 export interface TeamAbsence {
@@ -32,72 +33,62 @@ export interface PlanningExtra {
   meta: Record<string, string | number | boolean | null>;
 }
 
-interface DiscordEventRow {
-  id: string;
-  name: string;
-  description: string | null;
-  start: string | null;
-  end: string | null;
-  status: number;
-  location: string | null;
-  channelId: string | null;
-  userCount: number | null;
-  url: string;
-}
-
 /** Une tache qui tombe plus de deux fois par jour encombre le calendrier sans rien apprendre. */
 const MAX_SCHEDULE_RUNS_PER_DAY = 2;
 
 // Les taches tournent avec node-cron, donc dans le fuseau du process.
 const PROCESS_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-/** Evenements Discord du serveur, gardes une minute : la page relit a chaque changement de periode. */
-async function fetchDiscordEvents(guildId: string): Promise<DiscordEventRow[]> {
-  return cache.wrap(`guild:${guildId}:planning-discord-events`, 60, async () => {
-    const guild = getClient()?.guilds.cache.get(guildId);
-    if (!guild) return [];
-    const events = await guild.scheduledEvents.fetch({ withUserCount: true }).catch(() => null);
-    if (!events) return [];
-    return [...events.values()].map((e) => ({
-      id: e.id,
-      name: e.name,
-      description: e.description,
-      start: e.scheduledStartAt?.toISOString() ?? null,
-      end: e.scheduledEndAt?.toISOString() ?? null,
-      status: e.status,
-      location: e.entityMetadata?.location ?? null,
-      channelId: e.channelId,
-      userCount: e.userCount ?? null,
-      url: e.url,
-    }));
-  });
-}
-
 export async function getPlanningExtras(
   guildId: string,
   start: Date,
   end: Date,
-  scope: { events: boolean; giveaways: boolean; schedules: boolean; tutoring: boolean; sanctions: boolean },
+  scope: { events: boolean; giveaways: boolean; tournaments: boolean; lotteries: boolean; schedules: boolean; tutoring: boolean; sanctions: boolean },
+  /** Rappels personnels de cette personne seule, jamais ceux des autres. */
+  viewerId?: string,
 ): Promise<{ items: PlanningExtra[]; teamAbsences: TeamAbsence[] }> {
   const inRange = (from: Date, to: Date | null) => from.getTime() <= end.getTime() && (to ?? from).getTime() >= start.getTime();
   const items: PlanningExtra[] = [];
 
+  if (viewerId) {
+    // Rappels libres : ceux rattachés à une réunion, un appel ou une tâche s'affichent déjà sur leur fiche.
+    const reminders = await prisma.staffReminder.findMany({
+      where: { guildId, userId: viewerId, taskId: null, callId: null, meetingId: null, targetTime: { gte: start, lte: end } },
+      select: { id: true, message: true, targetTime: true, fired: true },
+    });
+    for (const r of reminders) {
+      items.push({
+        kind: 'reminder',
+        id: r.id,
+        title: r.message.split('\n')[0]!.slice(0, 100),
+        start: r.targetTime.toISOString(),
+        end: null,
+        description: r.message,
+        href: '/planning',
+        externalUrl: null,
+        meta: { fired: r.fired },
+      });
+    }
+  }
+
   if (scope.events) {
-    const [discordEvents, kotboEvents, meetings] = await Promise.all([
+    const [discordEvents, kotboEvents, ...ownLayers] = await Promise.all([
       fetchDiscordEvents(guildId),
       prisma.event.findMany({
         where: { guildId, type: { in: ['CUSTOM', 'TOURNAMENT'] }, status: { not: 'CANCELLED' } },
         select: { id: true, title: true, description: true, discordEventId: true, triggerType: true, triggerValue: true, status: true },
       }),
       prisma.staffMeeting.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }),
+      scope.tournaments ? prisma.tournament.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }) : [],
+      scope.lotteries ? prisma.lottery.findMany({ where: { guildId, discordEventId: { not: null } }, select: { discordEventId: true } }) : [],
     ]);
-    // Les reunions du staff ont deja leur calque : leur evenement Discord n'est pas repete.
-    const meetingEventIds = new Set(meetings.map((mtg) => mtg.discordEventId));
+    // Reunions, tournois et loteries ont deja leur calque : leur evenement Discord n'est pas repete.
+    const ownLayerEventIds = new Set(ownLayers.flat().map((row) => row.discordEventId));
     const kotboByDiscordId = new Map(kotboEvents.filter((e) => e.discordEventId).map((e) => [e.discordEventId!, e]));
     const seenDiscordIds = new Set<string>();
 
     for (const e of discordEvents) {
-      if (!e.start || meetingEventIds.has(e.id) || e.status === GuildScheduledEventStatus.Canceled) continue;
+      if (!e.start || ownLayerEventIds.has(e.id) || e.status === GuildScheduledEventStatus.Canceled) continue;
       seenDiscordIds.add(e.id);
       const from = new Date(e.start);
       const to = e.end ? new Date(e.end) : null;
@@ -159,6 +150,43 @@ export async function getPlanningExtras(
         externalUrl: null,
         meta: { ended: g.ended, participants: g.participants.length, winnerCount: g.winnerCount, channelId: g.channelId },
       });
+    }
+  }
+
+  if (scope.tournaments) {
+    // Prévu dans la période, ou lancé avant sa fin et pas terminé avant son début.
+    const tournaments = await prisma.tournament.findMany({
+      where: {
+        guildId,
+        status: { not: 'CANCELLED' },
+        OR: [
+          { startedAt: null, scheduledAt: { gte: start, lte: end } },
+          { startedAt: { lte: end }, OR: [{ finishedAt: null }, { finishedAt: { gte: start } }] },
+        ],
+      },
+      select: {
+        id: true, title: true, description: true, status: true, scheduledAt: true, startedAt: true, finishedAt: true,
+        _count: { select: { entrants: true } },
+      },
+    });
+    for (const { _count, ...t } of tournaments) {
+      const item = tournamentPlanningItem({ ...t, entrantCount: _count.entrants }, { start, end });
+      if (item) items.push(item);
+    }
+  }
+
+  if (scope.lotteries) {
+    const lotteries = await prisma.lottery.findMany({
+      where: {
+        guildId,
+        status: { not: 'CANCELLED' },
+        OR: [{ drawnAt: null, endsAt: { gte: start, lte: end } }, { drawnAt: { gte: start, lte: end } }],
+      },
+      select: { id: true, title: true, description: true, status: true, endsAt: true, drawnAt: true, ticketCount: true },
+    });
+    for (const l of lotteries) {
+      const item = lotteryPlanningItem(l, { start, end });
+      if (item) items.push(item);
     }
   }
 

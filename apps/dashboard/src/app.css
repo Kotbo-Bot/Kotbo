@@ -414,6 +414,12 @@
   max-width: 72rem;
 }
 
+/* Croix ronde dans le Modal de @kotbo/ui. Le `button` du sélecteur passe devant le
+   style scopé du composant (deux classes), quel que soit l'ordre de chargement. */
+.kotbo-modal__header button.kotbo-modal__close {
+  border-radius: 9999px;
+}
+
 .tafac-panel {
   background: var(--surface-container-lowest);
   border: 1px solid;
@@ -443,6 +449,13 @@
   font-weight: 600;
   line-height: 1.1;
   color: var(--on-surface-variant);
+}
+
+/* Pas de clavier sous le doigt : les raccourcis (Ctrl F, Échap…) n'ont rien à faire à l'écran. */
+@media (pointer: coarse) {
+  .kbd-key {
+    display: none;
+  }
 }
 
 /* ── Listes et sélecteurs façon tafac (ui/ListGroup, ListRow, Segmented) ── */
@@ -1066,6 +1079,12 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
   min-width: 0;
 }
 
+/* La regle ci-dessus permet aussi d'ecraser cases et boutons radio : a cote
+   d'un long texte, Firefox les reduisait a un petit rond vide. */
+.app-main :where(input[type="checkbox"], input[type="radio"]) {
+  flex-shrink: 0;
+}
+
 .app-main :where(pre, code) {
   max-width: 100%;
 }
@@ -1302,7 +1321,10 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
     border-radius: 1rem;
   }
 
-  .section-card__header {
+  /* L'en-tete de @kotbo/ui a des styles scopes : le selecteur avec l'element
+     les depasse en specificite. */
+  .section-card__header,
+  section.section-card > .kotbo-section-card__header {
     /* stretch, not the inherited center/start: once the header stacks, the
        title block and the action row should both span the full width. */
     align-items: stretch;
@@ -1311,7 +1333,8 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
     padding: 1rem 1rem 0.25rem;
   }
 
-  .section-card__actions {
+  .section-card__actions,
+  section.section-card > header > .kotbo-section-card__actions {
     width: 100%;
     flex-wrap: wrap;
     justify-content: flex-start;
@@ -1321,6 +1344,7 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
      icone (le menu "...") garde sa taille, sinon son ratio carre le faisait
      grandir jusqu'a la largeur de l'ecran. */
   .section-card__actions > :where(button, a):not(.btn-icon),
+  .kotbo-section-card__actions > :where(button, a):not(.btn-icon),
   .module-page__actions > :where(button, a):not(.btn-icon) {
     min-height: 2.75rem;
     flex: 1 1 auto;
@@ -1641,17 +1665,6 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
     max-height: 58dvh;
   }
 
-  .notification-panel {
-    position: fixed;
-    top: calc(var(--mobile-topbar-height) + env(safe-area-inset-top) + 0.5rem);
-    right: max(0.75rem, env(safe-area-inset-right));
-    left: max(0.75rem, env(safe-area-inset-left));
-    width: auto;
-    max-height: min(68dvh, 34rem);
-    border-radius: 1rem;
-    box-shadow: 0 24px 70px rgb(0 0 0 / 0.28);
-  }
-
   /* ── Floating furniture sits above the tab bar ── */
 
   .toast-container {
@@ -1865,3 +1878,38 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(var(--color-primary), 0.3); border-radius: 3px; }
+
+/* Sticker holographique du Wrapped (barre latérale, bandeau, notification) : nacre argentée aux pastels doux.
+   Toujours clair, dans les deux thèmes : le texte y est donc forcé en encre foncée.
+   --hx / --hy (0 à 1) : position de la souris, posée par App.svelte ; les stickers imbriqués en héritent. */
+.holo-sticker {
+  position: relative;
+  color: #17181c;
+  background:
+    linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.85) 46%, transparent 62%) 0 0 / 230% 100%,
+    conic-gradient(from calc(150deg + var(--hx, 0.5) * 120deg) at calc(35% + var(--hx, 0.5) * 40%) calc(30% + var(--hy, 0.5) * 40%), #ddd3f8, #d2e9fa, #dcf5e2, #faf4cf, #f9dbe6, #ddd3f8 78%, #dbdee6 90%, #ddd3f8);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 0 1px rgb(125 130 142 / 0.35);
+  animation: holo-shine 6s ease-in-out infinite alternate;
+}
+.holo-sticker > * { background: transparent; }
+/* !important : le survol de la ligne du menu reposerait un fond sombre sous l'encre foncée. */
+.holo-sticker > :is(.nav-row, a):hover { background: transparent !important; }
+.holo-sticker :not(button, button *) { color: #17181c; }
+@keyframes holo-shine { to { background-position: 100% 0, 0 0; } }
+/* Au survol, la bande de lumière quitte sa boucle et se place sous le curseur. */
+.holo-sticker:hover, .holo-sticker:hover .holo-sticker { animation: none; background-position: calc((1.06 - var(--hx, 0.5)) / 1.3 * 100%) 0, 0 0 !important; }
+@media (prefers-reduced-motion: reduce) {
+  .holo-sticker { animation: none; }
+}
+
+/* Mot cherché dans les transcriptions (action searchHighlight) : l'ambre du dashboard, pas du vert. */
+::highlight(tkr-hit) {
+  background-color: color-mix(in srgb, var(--warning-color, #f59e0b) 38%, transparent);
+  color: inherit;
+}
+
+/* Liste à choix multiples : la boîte porte déjà l'anneau de focus, celui du
+   champ interne s'y ajoutait et dessinait une double sélection. */
+.kotbo-mselect__input:focus-visible {
+  box-shadow: none;
+}

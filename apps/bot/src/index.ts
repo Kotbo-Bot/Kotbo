@@ -31,7 +31,9 @@ import { explainLoginError } from './utils/discordLoginError.js';
 import { ensureDashboardSchemaPatches } from './utils/schemaPatches.js';
 import { parseInstanceIdFromArgs, setCurrentInstance, getCurrentInstance, isWhiteLabelInstance } from './utils/instanceContext.js';
 import { loadAllInstances, getInstanceById, getDefaultInstance } from './utils/instanceResolver.js';
-import { customBotOnlyGuild, servesGuild, startGuildOwnershipSync } from './utils/guildOwnership.js';
+import { customBotOnlyGuild, refreshGuildOwnership, servesGuild, startGuildOwnershipSync } from './utils/guildOwnership.js';
+import { adoptOrphanedCustomBotGuild, adoptOrphanedCustomBotGuilds } from './services/system/customBotInstance.js';
+import { refreshCustomDomains } from './services/system/customDomain.js';
 import { startGlobalFlagsSync } from './utils/globalFlags.js';
 import { presenceFrom } from './services/system/customBotProfile.js';
 import { queueAuditLog } from './utils/auditLogger.js';
@@ -83,6 +85,7 @@ import { initRedis, assertRedisConnection } from './infra/redis.js';
 import { startBackgroundQueueWorker } from './infra/queues/backgroundQueue.js';
 import botPackageJson from '../package.json';
 import { registerLevelingListener } from './events/levelingEvents.js';
+import { startVoiceCoPresenceSampling } from './services/analytics/voiceCoPresenceService.js';
 import { registerSecurityVerificationListener } from './events/securityVerificationEvents.js';
 import { registerAutoResponseListener } from './events/autoResponseEvents.js';
 import { registerBumpReminderListener } from './events/bumpReminderEvents.js';
@@ -113,6 +116,7 @@ import { registerAutoThreadBusSubscribers } from './modules/autoThread.module.js
 import { registerStickyMessageBusSubscribers } from './modules/stickyMessage.module.js';
 import { registerWelcomeGoodbyeBusSubscribers } from './modules/welcomeGoodbye.module.js';
 import { registerBirthdayBusSubscribers } from './modules/birthdays.module.js';
+import { registerDashboardAccessBusSubscribers } from './modules/dashboardAccess.module.js';
 import { registerModerationBusSubscribers } from './modules/moderation.module.js';
 import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
 import { registerWellbeingWatch } from './events/wellbeingWatch.js';
@@ -395,6 +399,11 @@ async function enforceProgressionBlacklist(interaction: Interaction): Promise<bo
 client.once(Events.ClientReady, async (c) => {
   logger.success('Bot', `Connecté en tant que ${c.user.tag}`);
   const currentInstance = getCurrentInstance();
+  if (currentInstance.isDefault && (!client.shard || client.shard.ids.includes(0))) {
+    void adoptOrphanedCustomBotGuilds(currentInstance.discordToken)
+      .then((ids) => Promise.all(ids.map(onGuildHandedToCustomBot)))
+      .catch((err) => logger.warn('CustomBot', 'Rattrapage des serveurs sans bot impossible :', err));
+  }
   // Un bot perso ne reste que sur son serveur : il quitte tout autre où on l'aurait ajouté.
   const onlyGuild = customBotOnlyGuild(currentInstance);
   if (onlyGuild) {
@@ -502,6 +511,7 @@ client.once(Events.ClientReady, async (c) => {
   registerStickyMessageBusSubscribers(client);
   registerWelcomeGoodbyeBusSubscribers(client);
   registerBirthdayBusSubscribers();
+  registerDashboardAccessBusSubscribers();
   registerModerationBusSubscribers(scopeClientToModule(client, 'sanctions'));
   // Cellule de suivi : seul le propriétaire donne ses rôles, chaque changement est signalé.
   registerWellbeingRoleWatch(scopeClientToModule(client, 'wellbeing'));
@@ -541,6 +551,7 @@ client.once(Events.ClientReady, async (c) => {
   registerGiveawayEventsListener(scopeClientToModule(client, 'giveaways'));
   registerMeetingEvents(scopeClientToModule(client, 'meetings'));
   registerLevelingListener(scopeClientToModule(client, 'leveling')); // XP vocale uniquement (boucle de polling)
+  startVoiceCoPresenceSampling(client);
   registerSecurityVerificationListener(scopeClientToModule(client, 'security_verification'));
   registerAutoResponseListener(scopeClientToModule(client, 'auto_responses'));
   registerBumpReminderListener(scopeClientToModule(client, 'bump_reminder'));
@@ -734,6 +745,11 @@ client.on(Events.GuildDelete, (guild) => {
   void recordBotGuildSnapshot(guild, false);
   stopAutoBackup(guild.id);
   void announceBotGuildChange(guild.id, 'left');
+  if (getCurrentInstance().isDefault) {
+    void adoptOrphanedCustomBotGuild(guild.id)
+      .then((adopted) => (adopted ? onGuildHandedToCustomBot(guild.id) : undefined))
+      .catch((err) => logger.warn('CustomBot', `Relais du serveur ${guild.id} impossible :`, err));
+  }
 
   // Jusqu'ici, un depart ne laissait que la ligne de journal ci-dessus : aucun
   // churn n'etait mesurable, et la seule question qui compte vraiment - qui
@@ -797,6 +813,12 @@ async function recordBotArrival(guild: Guild): Promise<void> {
  * clients qui redemandent ensuite leur propre liste a l'API, laquelle la
  * restreint a ce qu'ils administrent reellement.
  */
+/** Le serveur vient de passer à son bot perso : droits et routage du domaine à relire tout de suite. */
+async function onGuildHandedToCustomBot(guildId: string) {
+  logger.info('CustomBot', `Serveur ${guildId} confié à son bot perso.`);
+  await Promise.all([refreshGuildOwnership(), refreshCustomDomains(), cache.invalidateGuild(guildId)]);
+}
+
 async function announceBotGuildChange(guildId: string, change: 'joined' | 'left') {
   try {
     await broadcastDashboardEventAcrossShards(client, {

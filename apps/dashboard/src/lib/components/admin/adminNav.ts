@@ -33,6 +33,7 @@ export const ADMIN_SPACES: AdminSpace[] = [
       { path: '/admin/activation', label: 'Codes d’activation' },
       { path: '/admin/whitelabel', label: 'Marque blanche' },
       { path: '/admin/instances', label: 'Self-host' },
+      { path: '/admin/wrapped', label: 'Wrapped 2026' },
     ],
   },
   {
@@ -58,6 +59,7 @@ export const ADMIN_SPACES: AdminSpace[] = [
     tabs: [
       { path: '/admin/security', label: 'Accès et liste noire' },
       { path: '/admin/messages', label: 'Recherche de messages' },
+      { path: '/admin/users', label: 'Recherche de personne' },
       { path: '/admin/linked-accounts', label: 'Doubles comptes' },
       { path: '/admin/content', label: 'Mots globaux' },
       { path: '/admin/sites', label: 'Sites' },

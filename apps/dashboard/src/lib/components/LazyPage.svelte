@@ -62,7 +62,7 @@
   <div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
     <p class="text-on-surface-variant">{m.d1_page_load_failed()}</p>
     <button
-      class="rounded-lg bg-primary px-4 py-2 text-on-primary"
+      class="btn btn-primary"
       onclick={() => window.location.reload()}
     >
       {m.d1_retry()}

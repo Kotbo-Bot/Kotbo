@@ -112,3 +112,26 @@ describe('parseBirthdaySettingsPatch', () => {
     expect(parseBirthdaySettingsPatch({ giftXp: BIRTHDAY_GIFT_MAX + 1 }, GUILD)).toEqual({ error: 'BAD_GIFT' });
   });
 });
+
+describe('parseBirthdaySettingsPatch, cadeaux', () => {
+  test('retient rôle, objet et dons entre membres', () => {
+    expect(parseBirthdaySettingsPatch({ giftRoleId: ROLE, giftItemId: 'clx_gateau-1', memberGifts: true }, GUILD)).toEqual({
+      patch: { giftRoleId: ROLE, giftItemId: 'clx_gateau-1', memberGifts: true },
+    });
+  });
+
+  test('refuse @everyone, un objet mal formé, un interrupteur mal typé', () => {
+    expect(parseBirthdaySettingsPatch({ giftRoleId: GUILD }, GUILD)).toEqual({ error: 'BAD_ROLE' });
+    expect(parseBirthdaySettingsPatch({ giftItemId: 'a b' }, GUILD)).toEqual({ error: 'BAD_ITEM' });
+    expect(parseBirthdaySettingsPatch({ memberGifts: 'oui' }, GUILD)).toEqual({ error: 'BAD_TOGGLE' });
+  });
+
+  test('message privé : un interrupteur et un texte aux règles du message principal', () => {
+    expect(parseBirthdaySettingsPatch({ dmEnabled: true, dmMessage: '  Bravo {user} !  ' }, GUILD)).toEqual({
+      patch: { dmEnabled: true, dmMessage: 'Bravo {user} !' },
+    });
+    expect(parseBirthdaySettingsPatch({ dmMessage: '' }, GUILD)).toEqual({ patch: { dmMessage: null } });
+    expect(parseBirthdaySettingsPatch({ dmMessage: 'x'.repeat(BIRTHDAY_MESSAGE_MAX + 1) }, GUILD)).toEqual({ error: 'MESSAGE_TOO_LONG' });
+    expect(parseBirthdaySettingsPatch({ dmEnabled: 'oui' }, GUILD)).toEqual({ error: 'BAD_TOGGLE' });
+  });
+});

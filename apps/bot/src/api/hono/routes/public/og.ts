@@ -82,7 +82,7 @@ export function escapeHtml(value: string): string {
  * l'hote transmis par le proxy, mais uniquement s'il correspond a une instance
  * connue. Sinon la page canoniserait vers l'hote que l'appelant a choisi.
  */
-function resolveDashboardOrigin(c: Context): string {
+export function resolveDashboardOrigin(c: Context): string {
   const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
   if (forwardedHost) {
     for (const instance of getAllInstances()) {
@@ -103,7 +103,7 @@ function resolveDashboardOrigin(c: Context): string {
  * requete arrive par le proxy du dashboard, ce dernier en-tete porte l'hote du
  * DASHBOARD, qui ne sait pas servir les images de carte.
  */
-function resolveApiOrigin(c: Context): string {
+export function resolveApiOrigin(c: Context): string {
   try {
     const url = new URL(c.req.url);
     const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() ?? url.protocol.replace(':', '');
@@ -115,54 +115,6 @@ function resolveApiOrigin(c: Context): string {
 
 function metaTag(property: string, content: string, kind: 'property' | 'name' = 'property'): string {
   return `    <meta ${kind}="${property}" content="${escapeHtml(content)}" />`;
-}
-
-/**
- * « Component embed » de Discord : remplace l'embed classique par une carte a
- * boutons. Seuls les boutons-liens (style 5) existent ; la charge utile est
- * limitee a 3 000 octets et toute cle inconnue l'invalide en entier. Les balises
- * Open Graph restent dans la page : Discord s'en sert si celle-ci est rejetee.
- */
-export function buildComponentEmbed(
-  meta: OgMetadata,
-  canonicalUrl: string,
-  apiOrigin: string,
-  imageUrl: string | null,
-): string {
-  const fr = meta.locale === 'fr';
-  // Titre et description viennent d'utilisateurs Discord (nom de serveur,
-  // formulaire) : on retire ce qui casserait le lien Markdown.
-  const title = meta.title.replace(/[[\]()]/g, '').slice(0, 120);
-  const description = meta.description.slice(0, 300);
-
-  const buttons: { type: 2; style: 5; url: string; label: string }[] = [
-    { type: 2, style: 5, url: canonicalUrl, label: fr ? 'Ouvrir' : 'Open' },
-  ];
-  // Les pages de marque (accueil, sections du dashboard) servent aussi a recruter.
-  if (meta.ogType === 'website' && !meta.authorName) {
-    buttons.push({ type: 2, style: 5, url: `${apiOrigin}/api/public/invite`, label: fr ? 'Inviter Kotbo' : 'Invite Kotbo' });
-  }
-
-  const text = { type: 10, content: `# [${title}](${canonicalUrl})\n${description}` };
-  const payload = {
-    component: {
-      type: 17,
-      accent_color: parseInt(meta.themeColor.replace('#', ''), 16) || 0x818cf8,
-      components: [
-        // Vignette a cote du texte (section + accessoire), pas en banniere.
-        imageUrl
-          ? {
-              type: 9,
-              components: [text],
-              accessory: { type: 11, media: { url: imageUrl }, description: meta.imageAlt.slice(0, 200) },
-            }
-          : text,
-        { type: 1, components: buttons },
-      ],
-    },
-  };
-  // `<` echappe : le JSON vit dans un <script>, `</script>` le refermerait.
-  return JSON.stringify(payload).replace(/</g, '\\u003c');
 }
 
 /**
@@ -214,7 +166,6 @@ export function renderPreviewHtml(meta: OgMetadata, canonicalUrl: string, apiOri
 ${tags.join('\n')}
     <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />
     <link rel="alternate" type="application/json+oembed" href="${escapeHtml(oembedUrl)}" title="${escapeHtml(meta.title)}" />
-    <script id="discord:component-embed" type="application/json">${buildComponentEmbed(meta, canonicalUrl, apiOrigin, imageUrl)}</script>
     <meta http-equiv="refresh" content="0; url=${escapeHtml(canonicalUrl)}" />
   </head>
   <body>

@@ -23,6 +23,20 @@ export interface StaffMember {
     sanctionsIssued: number;
   } | null;
   hierarchyGrades?: StaffMemberHierarchyGrade[];
+  /** Niveau d'habilitation général, pris dans le catalogue du serveur. */
+  generalClearanceId?: string | null;
+  /** Niveau d'habilitation par pôle : { hierarchyId: levelId }. */
+  poleClearances?: Record<string, string> | null;
+}
+
+/** Niveau d'habilitation défini par le serveur. Informatif : n'ouvre aucun accès. */
+export interface StaffClearanceLevel {
+  id: string;
+  guildId: string;
+  name: string;
+  color?: string | null;
+  /** Plus il est grand, plus le niveau est élevé. */
+  rank: number;
 }
 
 export interface StaffHierarchy {
@@ -39,6 +53,7 @@ export interface StaffHierarchy {
   poleRoleId?: string | null;
   separatorRoleId?: string | null;
   separatorStyle?: string | null;
+  isStaff?: boolean;
   enabled: boolean;
   roles?: StaffRole[];
   memberGrades?: StaffMemberHierarchyGrade[];
@@ -83,6 +98,8 @@ export interface StaffRole {
   updatedAt: Date | string;
   hierarchyId?: string | null;
   isResponsable?: boolean;
+  /** Habilitation que ce grade donne à qui le porte, dans sa hiérarchie. */
+  clearanceLevelId?: string | null;
 }
 
 export interface TestingPeriod {

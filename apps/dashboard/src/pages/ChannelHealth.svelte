@@ -1,5 +1,5 @@
 <script lang="ts">
-import { m } from '../lib/i18n';
+import { m, dateLocale } from '../lib/i18n';
 import EmptyState from '../lib/components/EmptyState.svelte';
 import { onMount, onDestroy, untrack } from 'svelte';
 import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
@@ -299,7 +299,7 @@ onMount(async () => {
   <div class="flex flex-col items-center justify-center py-16 text-on-surface-variant gap-4">
     <Papicon icon="alert-circle" size={32} />
     <p class="text-sm">{error}</p>
-    <button class="px-4 py-2 bg-primary text-on-primary text-body-sm font-medium rounded-xl shadow-sm active:scale-[0.98] transition-all flex items-center gap-2" onclick={load}>{m.common_retry()}</button>
+    <button class="btn btn-primary" onclick={load}>{m.common_retry()}</button>
   </div>
 {:else}
 
@@ -327,7 +327,7 @@ onMount(async () => {
         <h3 class="text-base font-semibold text-on-surface">{m.channel_health_monitor_disabled_title()}</h3>
         <p class="text-sm text-on-surface-variant max-w-md">{m.channel_health_monitor_disabled_desc()}</p>
         <button
-          class="px-4 py-2 bg-primary text-on-primary text-body-sm font-medium rounded-xl shadow-sm active:scale-[0.98] transition-all flex items-center gap-2"
+          class="btn btn-primary"
           onclick={() => { gotoTab('/channel-health', 'config', DEFAULT_TAB); if (configDraft) configDraft.enabled = true; }}
         >
           {m.channel_health_enable_monitor_btn()}
@@ -459,7 +459,7 @@ onMount(async () => {
                 <span>{m.channel_health_analysis_period({ days: alert.analysisPeriod })}</span>
               </div>
               <div class="flex gap-2 pt-1">
-                <button class="px-4 py-2 bg-primary text-on-primary text-body-sm font-medium rounded-xl shadow-sm active:scale-[0.98] transition-all flex items-center gap-2" onclick={() => handleResolve(alert.id, 'APPLIED')}>
+                <button class="btn btn-primary" onclick={() => handleResolve(alert.id, 'APPLIED')}>
                   {m.channel_health_alert_apply()}
                 </button>
                 <button class="px-4 py-2 bg-surface-container-high/40 text-on-surface-variant rounded-xl text-xs font-bold hover:bg-surface-container-high/60 transition-all flex items-center gap-2" onclick={() => handleResolve(alert.id, 'DISMISSED')}>
@@ -492,7 +492,7 @@ onMount(async () => {
                 {#each data.history as alert}
                   {@const statusInfo = alertStatusLabels[alert.status] ?? { label: () => alert.status, color: '#747f8d' }}
                   <tr class="border-b border-outline-variant/5 hover:bg-surface-container-high/10 transition-colors">
-                    <td class="px-3 py-2.5 text-sm">{new Date(alert.createdAt).toLocaleDateString('fr-FR')}</td>
+                    <td class="px-3 py-2.5 text-sm">{new Date(alert.createdAt).toLocaleDateString(dateLocale())}</td>
                     <td class="px-3 py-2.5 text-sm">
                       <button
                         type="button"
@@ -648,7 +648,7 @@ onMount(async () => {
       </h3>
       <p class="text-sm text-on-surface-variant">{m.channel_health_not_configured_desc()}</p>
       <button
-        class="px-4 py-2 bg-primary text-on-primary text-body-sm font-medium rounded-xl shadow-sm active:scale-[0.98] transition-all flex items-center gap-2"
+        class="btn btn-primary"
         onclick={() => { configDraft = { ...CHANNEL_HEALTH_DEFAULT_CONFIG, excludedChannelIds: [] }; }}
       >
         {m.channel_health_init_config_btn()}

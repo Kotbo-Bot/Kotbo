@@ -35,7 +35,7 @@ import {
 import { canAttach, siblingOrder, type HierarchySchema, type OrgMember, type OrgSection, type SchemaHierarchy } from './orgChartModel';
 import type { StaffMember, StaffRole, StaffHierarchy } from '../../types';
 import { m } from '../../i18n';
-import { errorMessage } from '@kotbo/shared';
+import { errorMessage, isInPoleScope, managedPoleIds } from '@kotbo/shared';
 
 export type StaffTab = 'members' | 'roles' | 'organigramme' | 'warnings' | 'blacklist' | 'polls' | 'leadership' | 'permissions';
 export const STAFF_TABS: StaffTab[] = ['members', 'roles', 'organigramme', 'warnings', 'blacklist', 'polls', 'leadership', 'permissions'];
@@ -102,6 +102,7 @@ export type HierarchyPayload = {
   parentHierarchyId: string | null;
   separatorRoleId?: string | null;
   separatorStyle?: string | null;
+  isStaff?: boolean;
 };
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -200,6 +201,19 @@ class StaffStore {
     return this.isAdmin || !!this.rolesAccess.canConfigure;
   }
 
+  /** Pôles dont la personne connectée est responsable, sous-pôles compris ; `null` : pas de cloisonnement. */
+  get poleScope(): Set<string> | null {
+    return this.isAdmin ? null : managedPoleIds(this.hierarchies, authStore.user?.id);
+  }
+  polesOf(member: StaffMember): string[] {
+    const gradePole = this.roleByName(member.grade)?.hierarchyId;
+    return [...(member.hierarchyGrades ?? []).map((entry) => entry.hierarchyId), ...(gradePole ? [gradePole] : [])];
+  }
+  /** L'API refuse la même chose : ici on évite seulement de proposer ce qui échouerait. */
+  canActOn(member: StaffMember): boolean {
+    return isInPoleScope(this.poleScope, this.polesOf(member));
+  }
+
   // ── Vues derivees ───────────────────────────────────────
 
   /** Grades du plus haut au plus bas : l'ordre qui sert a promouvoir et retrograder. */
@@ -264,21 +278,27 @@ class StaffStore {
     return this.orderedRoles.findIndex((role) => role.name === grade);
   }
 
-  /** Echelle de grades dans laquelle le membre monte et descend : sa branche, a defaut tous les grades. */
+  /** Echelle de grades dans laquelle le membre monte et descend : son pole, a defaut les grades sans pole. */
   gradeLadder(member: StaffMember): StaffRole[] {
     const hierarchyId =
       this.roleByName(member.grade)?.hierarchyId ?? this.resolveMemberHierarchyDraft(member)?.hierarchyId ?? null;
-    return hierarchyId ? this.rolesInHierarchy(hierarchyId) : this.orderedRoles;
+    return this.rolesInHierarchy(hierarchyId);
+  }
+
+  private canMoveTo(member: StaffMember, role: StaffRole | undefined): boolean {
+    return !!role && this.canActOn(member) && isInPoleScope(this.poleScope, [role.hierarchyId]);
   }
 
   canPromote(member: StaffMember): boolean {
-    return this.gradeLadder(member).findIndex((role) => role.name === member.grade) > 0;
+    const ladder = this.gradeLadder(member);
+    const index = ladder.findIndex((role) => role.name === member.grade);
+    return index > 0 && this.canMoveTo(member, ladder[index - 1]);
   }
 
   canDemote(member: StaffMember): boolean {
     const ladder = this.gradeLadder(member);
     const index = ladder.findIndex((role) => role.name === member.grade);
-    return index !== -1 && index < ladder.length - 1;
+    return index !== -1 && this.canMoveTo(member, ladder[index + 1]);
   }
 
   metricFor(userId: string): LeadershipMetric | undefined {
@@ -868,7 +888,7 @@ class StaffStore {
 
   // ── Grades et poles ─────────────────────────────────────
 
-  async createRole(input: { query: string; discordRoleId: string; hierarchyId: string; isResponsable: boolean; level: number }): Promise<boolean> {
+  async createRole(input: { query: string; discordRoleId: string; hierarchyId: string; isResponsable: boolean; level: number; clearanceLevelId?: string | null }): Promise<boolean> {
     if (!this.guildId) return false;
     const name = input.query.trim();
     if (!name) return false;
@@ -889,6 +909,7 @@ class StaffStore {
           discordRoleId: discord?.id,
           hierarchyId: input.hierarchyId || undefined,
           isResponsable: input.isResponsable,
+          ...(input.clearanceLevelId ? { clearanceLevelId: input.clearanceLevelId } : {}),
         }),
       });
       if (!res.ok) throw new Error(m.common_error());

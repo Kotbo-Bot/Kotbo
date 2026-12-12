@@ -59,7 +59,7 @@
   import SimpleModeNotice from '../lib/components/SimpleModeNotice.svelte';
   import RankedPresetPicker from '../lib/components/RankedPresetPicker.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import {
     DECAY_STEPS,
     DEFAULT_LADDER_CURVE,
@@ -131,7 +131,7 @@
   };
   type RankedStats = { rankedMembers: number; totalRp: number; activeStreaks: number; bestStreak: number };
   type TierRole = { tierKey: string; roleId: string };
-  type RoleSync = { pending: number; done: number; updated: number; running: boolean };
+  type RoleSync = { pending: number; done: number; updated: number; failed: number; running: boolean };
   type DecayReport = { affected: number; rpLost: number };
   type RankedOverview = {
     config: RankedConfigData;
@@ -477,12 +477,14 @@
     if (!config) return false;
     let retiered = 0;
     const success = await saveAction.run(async () => {
-      const result: { config?: RankedConfigData; ladder?: RankedLadder; retiered?: number } | null =
+      const result: { config?: RankedConfigData; ladder?: RankedLadder; retiered?: number; tierRoles?: TierRole[] } | null =
         await updateRankedConfig(changedSnapshot());
       if (!result?.config) throw new Error(m.prg_save_error());
       config = result.config;
       savedConfig = JSON.parse(JSON.stringify(result.config));
       if (result.ladder) savedLadder = result.ladder;
+      // Une echelle aux cles changees reporte les roles sur les nouveaux paliers.
+      if (result.tierRoles) tierRoles = result.tierRoles;
       retiered = result.retiered ?? 0;
       return true;
     }, { successMessage: m.prg_saved(), failureMessage: m.prg_save_error() });
@@ -504,7 +506,8 @@
     if (!config) return;
     Object.assign(config, changes);
     try {
-      const result: { config?: RankedConfigData; ladder?: RankedLadder } | null = await updateRankedConfig(changes);
+      const result: { config?: RankedConfigData; ladder?: RankedLadder; tierRoles?: TierRole[] } | null = await updateRankedConfig(changes);
+      if (result?.tierRoles) tierRoles = result.tierRoles;
       // Seules les colonnes envoyees passent dans l'instantane : reprendre la
       // config entiere effacerait les curseurs encore en attente d'un
       // enregistrement, sans que rien ne le signale.
@@ -529,11 +532,21 @@
       } else {
         await setRankedTierRole(tierKey, roleId);
         tierRoles = [...tierRoles.filter((mapping) => mapping.tierKey !== tierKey), { tierKey, roleId }];
+        markTierRolesEnabled();
       }
       toast.success(m.prg_saved());
     } catch {
       toast.error(m.prg_save_error());
     }
+  }
+
+  /**
+   * Le serveur allume l'attribution des qu'un role est associe ou cree : sans
+   * ce reflet, l'interrupteur resterait eteint jusqu'au prochain chargement.
+   */
+  function markTierRolesEnabled() {
+    if (config) config.tierRolesEnabled = true;
+    if (savedConfig) savedConfig.tierRolesEnabled = true;
   }
 
   function roleFor(tierKey: string): string | null {
@@ -573,7 +586,10 @@
       // Les rôles viennent d'être créés sur Discord : sans ce rafraîchissement,
       // les listes déroulantes ne les connaissent pas encore et les paliers
       // qu'ils viennent de couvrir s'affichent toujours comme orphelins.
-      if (result.created > 0) await dashboardStore.refresh();
+      if (result.created > 0) {
+        markTierRolesEnabled();
+        await dashboardStore.refresh();
+      }
       roleAction.setMessage(
         result.created === 0
           ? m.prg_roles_created_none()
@@ -590,6 +606,12 @@
     const confirmed = await confirmDialog.ask({
       title: m.prg_roles_delete_confirm_title({ count: linkedRoleCount }),
       description: m.prg_roles_delete_confirm_desc(),
+      // Les effets en cascade : ceux que l'on decouvrirait sinon dans Discord.
+      impacts: [
+        ...(stats?.rankedMembers ? [m.prg_roles_delete_impact_members({ count: stats.rankedMembers.toLocaleString() })] : []),
+        m.prg_roles_delete_impact_manual(),
+        m.prg_roles_delete_impact_links(),
+      ],
       confirmLabel: m.prg_roles_delete_action(),
       variant: 'danger',
     });
@@ -614,7 +636,7 @@
     });
   }
 
-  let roleSync = $state<{ pending: number; done: number; updated: number; running: boolean }>({ pending: 0, done: 0, updated: 0, running: false });
+  let roleSync = $state<RoleSync>({ pending: 0, done: 0, updated: 0, failed: 0, running: false });
   let syncTimer: ReturnType<typeof setInterval> | null = null;
 
   function watchRoleSync() {
@@ -625,18 +647,48 @@
       if (!roleSync.running && syncTimer) {
         clearInterval(syncTimer);
         syncTimer = null;
+        reportRoleSync(roleSync);
       }
     }, 3000);
   }
 
+  /**
+   * Bilan d'une passe arrivee au bout. Les refus de Discord sont dits, avec
+   * leur cause la plus courante : sans ca, une passe sans effet passait pour
+   * reussie.
+   */
+  function reportRoleSync(status: RoleSync) {
+    if (status.pending === 0 || status.done < status.pending) return;
+    const updated = status.updated.toLocaleString();
+    if (status.failed > 0) {
+      roleAction.setError(m.prg_roles_sync_finished_partial({ updated, failed: status.failed.toLocaleString() }));
+    } else {
+      roleAction.setMessage(m.prg_roles_sync_finished({ updated }));
+    }
+  }
+
   async function startRoleSync() {
+    // La passe touche chaque membre classe au rythme de l'API Discord : le
+    // chiffre annonce l'ampleur du geste avant qu'il parte.
+    // Sans membre classe, rien a confirmer : le serveur repond « aucun membre ».
+    const count = stats?.rankedMembers ?? 0;
+    if (count > 0) {
+      const confirmed = await confirmDialog.ask({
+        title: m.prg_roles_sync_confirm_title({ count: count.toLocaleString() }),
+        description: m.prg_roles_sync_confirm_desc(),
+        confirmLabel: m.prg_roles_sync_action(),
+        variant: 'warning',
+      });
+      if (!confirmed) return;
+    }
+
     await roleAction.run(async () => {
       const status: (Partial<RoleSync> & { error?: string; started?: boolean }) | null = await runRankedTierRoleSync();
       if (!status) throw new Error(m.prg_roles_err_failed());
       if (status.error && !status.started) {
         throw new Error((PROVISION_ERRORS[status.error] ?? m.prg_roles_err_failed)());
       }
-      roleSync = { pending: status.pending ?? 0, done: status.done ?? 0, updated: status.updated ?? 0, running: true };
+      roleSync = { pending: status.pending ?? 0, done: status.done ?? 0, updated: status.updated ?? 0, failed: status.failed ?? 0, running: true };
       watchRoleSync();
       return true;
     }, { successMessage: m.prg_roles_sync_started() });
@@ -1176,7 +1228,7 @@
         type="button"
         onclick={handleSave}
         disabled={saveAction.state.loading}
-        class="px-6 py-3 bg-primary hover:bg-primary/90 text-on-primary text-body-sm font-medium rounded-lg shadow-md shadow-primary/20 transition-all disabled:opacity-50 flex items-center gap-2"
+        class="btn btn-primary"
       >
         <Papicon icon="Check" size={16} />
         {m.prg_presets_save()}
@@ -1196,7 +1248,7 @@
       <button
         type="button"
         onclick={() => gotoTab('/prestige', activeTab === 'accueil' ? 'gains' : 'accueil', DEFAULT_TAB)}
-        class="group flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold bg-primary text-on-primary shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
+        class="btn btn-primary btn-sm group"
       >
         <Papicon icon={activeTab === 'accueil' ? 'Settings' : 'ArrowLeft'} size={15} />
         {activeTab === 'accueil' ? m.prg_presets_open_advanced() : m.prg_presets_back()}
@@ -1762,7 +1814,7 @@
                   type="button"
                   onclick={handleProvisionRoles}
                   disabled={roleAction.state.loading || tiersWithoutRole === 0}
-                  class="shrink-0 px-5 py-2.5 bg-primary text-on-primary text-xs font-bold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  class="btn btn-primary btn-sm shrink-0"
                 >
                   <Papicon icon="sparkles" size={15} />
                   {m.prg_roles_provision_action()}
@@ -2063,7 +2115,7 @@
                 type="button"
                 onclick={handleCreateAnnounceChannel}
                 disabled={announceAction.state.loading}
-                class="shrink-0 px-5 py-3 bg-primary hover:bg-primary/90 text-on-primary text-body-sm font-medium rounded-lg shadow-md shadow-primary/20 transition-all disabled:opacity-50 flex items-center gap-2"
+                class="btn btn-primary shrink-0"
               >
                 <Papicon icon="sparkles" size={16} />
                 {announceAction.state.loading ? m.prg_announce_creating() : m.prg_announce_create()}
@@ -2159,7 +2211,7 @@
       <SectionCard title={m.prg_section_events()} description={m.prg_events_hint()} icon="zap">
         {#snippet actions()}
           <button
-            class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5"
+            class="btn btn-primary btn-sm"
             onclick={() => (showEventForm = !showEventForm)}
           >
             <Papicon icon="plus" size={14} />
@@ -2205,7 +2257,7 @@
                 <button class="px-3 py-1.5 rounded-lg bg-surface-container-high/40 text-on-surface-variant text-xs font-bold" onclick={() => (showEventForm = false)}>
                   {m.prg_btn_cancel()}
                 </button>
-                <button class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold" onclick={handleCreateEvent}>
+                <button class="btn btn-primary btn-sm" onclick={handleCreateEvent}>
                   {m.prg_btn_create()}
                 </button>
               </div>
@@ -2222,7 +2274,7 @@
                   <div class="min-w-0 flex-1">
                     <p class="text-body-sm font-semibold text-on-surface truncate">{event.name} · ×{event.multiplier}</p>
                     <p class="text-2xs text-on-surface-variant">
-                      {new Date(event.startsAt).toLocaleString()} → {new Date(event.endsAt).toLocaleString()}
+                      {new Date(event.startsAt).toLocaleString(dateLocale())} → {new Date(event.endsAt).toLocaleString(dateLocale())}
                     </p>
                   </div>
                   <span class="text-2xs text-on-surface-variant hidden sm:block">
@@ -2268,7 +2320,7 @@
                 href={publicBoardUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="px-4 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold transition-all flex items-center gap-2"
+                class="btn btn-primary btn-sm"
               >
                 <Papicon icon="ArrowRight" size={14} />
                 {m.prg_public_link_open()}
@@ -2482,7 +2534,7 @@
                           {entry.delta >= 0 ? '+' : ''}{entry.delta.toLocaleString()}
                         </span>
                         <span class="flex-1 text-on-surface-variant">{(RP_SOURCE_LABELS[entry.source] ?? (() => entry.source))()}</span>
-                        <span class="text-on-surface-variant">{new Date(entry.createdAt).toLocaleDateString()}</span>
+                        <span class="text-on-surface-variant">{new Date(entry.createdAt).toLocaleDateString(dateLocale())}</span>
                         <span class="font-mono tabular-nums text-on-surface-variant w-16 text-right">{entry.rpAfter.toLocaleString()}</span>
                       </div>
                     {/each}
@@ -2563,7 +2615,7 @@
         <button
           type="button"
           onclick={load}
-          class="px-5 py-2.5 rounded-lg bg-primary text-on-primary text-body-sm font-medium hover:bg-primary/90 transition-all"
+          class="btn btn-primary"
         >
           {m.prg_load_retry()}
         </button>

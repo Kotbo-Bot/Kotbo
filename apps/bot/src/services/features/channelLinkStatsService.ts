@@ -93,7 +93,7 @@ export async function flushChannelLinkStats(): Promise<void> {
 
 function ensureFlusher(): void {
   if (timer) return;
-  timer = setInterval(() => void flushChannelLinkStats(), FLUSH_INTERVAL_MS);
+  timer = setInterval(() => setTimeout(() => void flushChannelLinkStats(), 40_000), FLUSH_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
   process.on('beforeExit', () => void flushChannelLinkStats());
 }

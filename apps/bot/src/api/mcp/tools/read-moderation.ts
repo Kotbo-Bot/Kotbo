@@ -105,6 +105,10 @@ export function registerReadModerationTools(ctx: McpToolContext) {
             formQuestionLabel: r.formQuestionLabel,
             ticketTypeId: r.ticketTypeId,
             ticketQuestionLabel: r.ticketQuestionLabel,
+            cooldownSeconds: r.cooldownSeconds,
+            cooldownScope: r.cooldownScope,
+            usageCount: r.usageCount,
+            lastUsedAt: r.lastUsedAt,
           }))
         );
       })

@@ -248,7 +248,7 @@
             onclick={loginWithDiscord}
             disabled={isRedirecting}
             aria-busy={isRedirecting}
-            class="admin-press w-full h-12 flex items-center justify-center gap-2.5 px-5 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-sm hover:brightness-110 disabled:cursor-wait disabled:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            class="btn btn-primary admin-press w-full h-12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             {#if isRedirecting}
               <span class="spinner" aria-hidden="true"></span>

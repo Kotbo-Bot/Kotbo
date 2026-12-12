@@ -17,6 +17,7 @@ import {
   deleteEvent,
   createCustomEvent,
 } from '../../../services/features/eventService.js';
+import { followCustomEventUpdate } from '../../../services/features/customEventDiscord.js';
 import {
   getEventRegistrations,
   removeEventRegistration,
@@ -32,6 +33,7 @@ import {
 } from '../../../services/features/tournament/tournamentService.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
 import { isGuildChannel } from '../../../utils/panelMessage.js';
+import { normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
 
 /** Un salon fourni doit appartenir au serveur de la requête (la garde d'événement ne vérifie que l'événement). */
 async function hasForeignChannel(guildId: string, ...ids: unknown[]): Promise<boolean> {
@@ -39,6 +41,11 @@ async function hasForeignChannel(guildId: string, ...ids: unknown[]): Promise<bo
     if (typeof id === 'string' && id && !(await isGuildChannel(guildId, id))) return true;
   }
   return false;
+}
+
+/** Même instant, quelle que soit l'écriture de la date (`Z`, décalage, millisecondes). */
+function sameDate(a: unknown, b: string | null | undefined): boolean {
+  return new Date(String(a ?? '')).getTime() === new Date(b ?? '').getTime() || (a || null) === (b || null);
 }
 
 // Une étape de quiz par événement à la fois : l'édition du message Discord peut traîner,
@@ -138,8 +145,8 @@ export function createEventsRouter(client: Client) {
       if (body.type === 'CUSTOM' || body.type === 'TOURNAMENT') {
         event = await createCustomEvent(client, guildId, body as Parameters<typeof createCustomEvent>[2]);
       } else {
-        if (body.type !== 'QUIZ' && body.type !== 'CTF') {
-          return send(c, { error: "Type d'événement invalide : attendu CUSTOM, TOURNAMENT, QUIZ ou CTF." }, 400);
+        if (body.type !== 'QUIZ' && body.type !== 'CTF' && body.type !== 'ADVENT' && body.type !== 'EGG_HUNT') {
+          return send(c, { error: "Type d'événement invalide : attendu CUSTOM, TOURNAMENT, QUIZ, CTF, ADVENT ou EGG_HUNT." }, 400);
         }
         event = await createEvent(guildId, body as Parameters<typeof createEvent>[1]);
       }
@@ -258,6 +265,14 @@ export function createEventsRouter(client: Client) {
       }
       const currentEvent = await prisma.event.findUnique({ where: { id: eventId } });
       const isLive = currentEvent?.status === 'ONGOING';
+      // Réglages saisonniers : normalisés comme le bot les relira, salons vérifiés sur ce serveur.
+      if (body.config !== undefined && (currentEvent?.type === 'ADVENT' || currentEvent?.type === 'EGG_HUNT')) {
+        const config = currentEvent.type === 'ADVENT' ? normalizeAdventConfig(body.config) : normalizeEggHuntConfig(body.config);
+        if ('channelIds' in config && await hasForeignChannel(guildId, ...config.channelIds)) {
+          return send(c, { error: 'Salon introuvable sur ce serveur.' }, 400);
+        }
+        body.config = config;
+      }
       // Le champ « nombre de membres » du dashboard envoie un nombre ; la colonne est un String.
       if (typeof body.triggerValue === 'number') body.triggerValue = String(body.triggerValue);
 
@@ -278,6 +293,8 @@ export function createEventsRouter(client: Client) {
           triggerValue: body.triggerValue,
           config: body.config,
           triggerStatus: (body.triggerType !== currentEvent?.triggerType || body.triggerValue !== currentEvent?.triggerValue) ? 'PENDING' : undefined,
+          // Date déplacée : les inscrits sont prévenus pour la nouvelle.
+          reminderSentAt: body.triggerValue !== undefined && !sameDate(body.triggerValue, currentEvent?.triggerValue) ? null : undefined,
           questions: (quizQuestions && !isLive && currentEvent?.type === 'QUIZ') ? {
             deleteMany: {},
             create: quizQuestions.map((q, i) => ({
@@ -304,6 +321,8 @@ export function createEventsRouter(client: Client) {
         } as Prisma.EventUpdateInput,
         include: { questions: true, ctfChallenges: true },
       });
+
+      if (currentEvent) await followCustomEventUpdate(client, currentEvent, event);
 
       if (isLive && quizQuestions && currentEvent?.type === 'QUIZ') {
         const existingQuestions = await prisma.eventQuizQuestion.findMany({

@@ -19,11 +19,15 @@
   import { m, dateLocale } from '../lib/i18n';
   import {
     compileRecipe,
+    decodeWorkflowShare,
+    encodeWorkflowShare,
     getAction,
     getNodeDef,
     getTrigger,
     hasBlockingIssue,
+    moderationActions,
     validateGraph,
+    type WorkflowModerationNode,
     type ValidationIssue,
     type WorkflowGraph,
   } from '@kotbo/shared';
@@ -282,9 +286,9 @@
 
   // ── Création ──────────────────────────────────────────────────────────────
 
-  function openEditor(name: string, next: WorkflowGraph): void {
+  function openEditor(name: string, next: WorkflowGraph, description = ''): void {
     editingId = null;
-    form = { name, description: '', enabled: false };
+    form = { name, description, enabled: false };
     graph = next;
     issues = [];
     advancedOnly = false;
@@ -298,6 +302,44 @@
 
   function startFromTemplate(template: RecipeTemplate): void {
     openEditor(TEMPLATE_LABELS[template.id]?.name() ?? '', compileRecipe(template.build()));
+  }
+
+  let importCode = $state('');
+
+  const MODERATION_LABELS: Record<WorkflowModerationNode, () => string> = {
+    BanMember: () => m.wf_import_moderation_ban(),
+    KickMember: () => m.wf_import_moderation_kick(),
+    TimeoutMember: () => m.wf_import_moderation_timeout(),
+    DeleteMessage: () => m.wf_import_moderation_delete(),
+  };
+
+  /**
+   * Le code ne contient ni salon ni rôle : l'automatisation s'ouvre dans
+   * l'éditeur, désactivée, et celui-ci réclame ce qu'il reste à choisir avant
+   * d'accepter l'enregistrement.
+   */
+  async function importFromCode(): Promise<void> {
+    const result = decodeWorkflowShare(importCode);
+    if ('error' in result) {
+      toast.error(result.error === 'version' ? m.wf_import_version() : m.wf_import_invalid());
+      return;
+    }
+
+    const moderation = moderationActions(result.workflow.graph);
+    if (moderation.length > 0) {
+      const confirmed = await confirmDialog.ask({
+        title: m.wf_import_moderation_title(),
+        description: m.wf_import_moderation_desc(),
+        confirmLabel: m.wf_import(),
+        variant: 'warning',
+        impacts: moderation.map((action) => MODERATION_LABELS[action]()),
+      });
+      if (!confirmed) return;
+    }
+
+    importCode = '';
+    openEditor(result.workflow.name, result.workflow.graph, result.workflow.description ?? '');
+    toast.success(m.wf_imported());
   }
 
   async function edit(id: string, focus: string | null = null): Promise<void> {
@@ -519,6 +561,22 @@
     }
   }
 
+  async function share(workflow: WorkflowSummary): Promise<void> {
+    try {
+      const full = await fetchWorkflow(workflow.id);
+      if (!full?.workflow) return;
+
+      await navigator.clipboard.writeText(encodeWorkflowShare({
+        name: full.workflow.name,
+        description: full.workflow.description,
+        graph: full.workflow.graph,
+      }));
+      toast.success(m.wf_share_copied());
+    } catch (e) {
+      toast.error(errorMessage(e) || m.wf_error());
+    }
+  }
+
   async function remove(id: string): Promise<void> {
     if (!(await confirmDialog.danger(m.wf_delete_confirm()))) return;
     try {
@@ -570,6 +628,25 @@
     'reputation-milestone': { name: m.wf_tpl_rep_milestone, description: m.wf_tpl_rep_milestone_desc },
     'reaction-role': { name: m.wf_tpl_reaction_role, description: m.wf_tpl_reaction_role_desc },
     'reaction-role-remove': { name: m.wf_tpl_reaction_role_remove, description: m.wf_tpl_reaction_role_remove_desc },
+    'keyword-reply': { name: m.wf_tpl_keyword_reply, description: m.wf_tpl_keyword_reply_desc },
+    'ephemeral-messages': { name: m.wf_tpl_ephemeral, description: m.wf_tpl_ephemeral_desc },
+    'welcome-followup': { name: m.wf_tpl_followup, description: m.wf_tpl_followup_desc },
+    'newcomer-role': { name: m.wf_tpl_newcomer, description: m.wf_tpl_newcomer_desc },
+    'boost-thanks': { name: m.wf_tpl_boost, description: m.wf_tpl_boost_desc },
+    'inactive-reminder': { name: m.wf_tpl_inactive, description: m.wf_tpl_inactive_desc },
+    'tenure-anniversary': { name: m.wf_tpl_tenure, description: m.wf_tpl_tenure_desc },
+    'anti-flood': { name: m.wf_tpl_flood, description: m.wf_tpl_flood_desc },
+    'suspicious-account': { name: m.wf_tpl_suspicious, description: m.wf_tpl_suspicious_desc },
+    'warn-escalation': { name: m.wf_tpl_escalation, description: m.wf_tpl_escalation_desc },
+    'distress-ticket': { name: m.wf_tpl_distress, description: m.wf_tpl_distress_desc },
+    'conflict-slowmode': { name: m.wf_tpl_conflict, description: m.wf_tpl_conflict_desc },
+    'auto-thread': { name: m.wf_tpl_auto_thread, description: m.wf_tpl_auto_thread_desc },
+    introductions: { name: m.wf_tpl_intro, description: m.wf_tpl_intro_desc },
+    'weekly-reminder': { name: m.wf_tpl_weekly, description: m.wf_tpl_weekly_desc },
+    'night-lock': { name: m.wf_tpl_night_lock, description: m.wf_tpl_night_lock_desc },
+    'morning-unlock': { name: m.wf_tpl_morning_unlock, description: m.wf_tpl_morning_unlock_desc },
+    'ticket-low-rating': { name: m.wf_tpl_low_rating, description: m.wf_tpl_low_rating_desc },
+    'suggestion-approved': { name: m.wf_tpl_suggestion_ok, description: m.wf_tpl_suggestion_ok_desc },
   };
 
   const STATUS_META: Record<string, { label: () => string; color: string }> = {
@@ -616,6 +693,29 @@
       </span>
     </button>
   </div>
+
+  <form
+    onsubmit={(event) => { event.preventDefault(); importFromCode(); }}
+    class="mt-3 p-4 rounded-2xl border border-dashed border-outline-variant/30 space-y-2 text-left"
+  >
+    <label for="wf-import-code" class="block text-sm font-semibold text-on-surface">{m.wf_import_title()}</label>
+    <div class="flex flex-wrap gap-2">
+      <input
+        id="wf-import-code"
+        bind:value={importCode}
+        placeholder={m.wf_import_placeholder()}
+        autocomplete="off"
+        spellcheck="false"
+        class="flex-1 min-w-56 px-3 py-2 rounded-xl bg-surface-container-highest border border-field-border text-sm text-on-surface font-mono focus:border-primary/50 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={!importCode.trim()}
+        use:explainDisabled={!importCode.trim() ? m.common_reason_fill_field() : ''}
+        class="btn btn-primary btn-sm"
+      >{m.wf_import()}</button>
+    </div>
+  </form>
 {/snippet}
 
 <ModulePage title={m.wf_page_title()} description={m.wf_page_desc()} icon="Workflow" featureKey="workflows">
@@ -631,7 +731,7 @@
       {#if testSource === null && canConfigure && replay && failedNodeId(replay.steps)}
         <button
           onclick={() => fixInEditor(failedNodeId(replay!.steps))}
-          class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all flex items-center gap-2"
+          class="btn btn-primary btn-sm"
         >
           <Papicon icon="Pen" size={14} />
           {m.wf_fix_in_editor()}
@@ -659,7 +759,7 @@
             onclick={save}
             disabled={saving || hasBlockingIssue(issues)}
             use:explainDisabled={(graph.nodes.length === 0) ? m.common_reason_select_one() : ''}
-            class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all disabled:opacity-40 flex items-center gap-2"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon={saving ? 'Loader' : 'Check'} size={14} class={saving ? 'animate-spin' : ''} />
             {saving ? m.wf_saving() : m.wf_save()}
@@ -672,7 +772,7 @@
         {:else}
           <button
             onclick={() => { view = 'templates'; }}
-            class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all flex items-center gap-2 shadow-lg shadow-primary/20"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon="Plus" size={14} />
             {m.wf_new_automation()}
@@ -1029,6 +1129,11 @@
                       onclick={() => duplicate(workflow)}
                       class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant/80 hover:text-on-surface transition-all"
                     >{m.wf_duplicate()}</button>
+                    <button
+                      onclick={() => share(workflow)}
+                      title={m.wf_share_hint()}
+                      class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant/80 hover:text-on-surface transition-all"
+                    >{m.wf_share()}</button>
                     <button
                       onclick={() => toggle(workflow)}
                       class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-all"

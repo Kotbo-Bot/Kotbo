@@ -295,7 +295,7 @@
           type="button"
           onclick={save}
           disabled={actionState.state.loading}
-          class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50"
+          class="btn btn-primary"
         >
           {m.eco_btn_save()}
         </button>

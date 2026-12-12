@@ -117,7 +117,7 @@ export function tokensOfType(triggerType: string, type: PortDataType): ContextTo
 // DÉCLENCHEURS
 // ============================================================================
 
-export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'fun' | 'server';
+export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'tournaments' | 'fun' | 'server';
 
 export interface TriggerPresentation {
   type: string;
@@ -141,6 +141,7 @@ export const TRIGGER_GROUP_LABELS: Record<TriggerGroup, string> = {
   schedule: 'Planification',
   community: 'Clans et paris',
   giveaways: 'Concours',
+  tournaments: 'Tournois',
   fun: 'Mini-jeux',
   server: 'Structure du serveur',
 };
@@ -467,12 +468,44 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Annoncer le nombre de participants dans le salon général.',
   },
   {
+    type: 'OnQuestCompleted',
+    sentence: 'Quand un membre termine une quête',
+    short: 'Quête terminée',
+    group: 'community',
+    icon: 'Trophy',
+    example: 'Annoncer la réussite dans un salon et donner un rôle pour une quête précise.',
+  },
+  {
     type: 'OnSeasonStarted',
     sentence: 'Quand une saison s\'ouvre',
     short: 'Saison ouverte',
     group: 'community',
     icon: 'Flag',
     example: 'Prévenir les membres dans le salon général et épingler le règlement de la saison.',
+  },
+  {
+    type: 'OnTournamentStarted',
+    sentence: 'Quand un tournoi est lancé',
+    short: 'Tournoi lancé',
+    group: 'tournaments',
+    icon: 'Flag',
+    example: 'Annoncer le début dans le salon général avec le lien du tableau.',
+  },
+  {
+    type: 'OnTournamentMatchPlayed',
+    sentence: 'Quand un match de tournoi est joué',
+    short: 'Match joué',
+    group: 'tournaments',
+    icon: 'Trophy',
+    example: 'Donner quelques pièces ou un peu d\'XP au vainqueur de chaque match.',
+  },
+  {
+    type: 'OnTournamentFinished',
+    sentence: 'Quand un tournoi se termine',
+    short: 'Tournoi terminé',
+    group: 'tournaments',
+    icon: 'Trophy',
+    example: 'Donner le rôle Champion au vainqueur et le féliciter dans le salon général.',
   },
   {
     type: 'OnSeasonEnded',
@@ -579,7 +612,7 @@ export function getTrigger(type: string): TriggerPresentation | undefined {
  * contexte. Tous les autres sont des choix fermés, ce qui rend une étape
  * invalide impossible à écrire.
  */
-export type FieldKind = 'richtext' | 'number' | 'role' | 'channel' | 'member' | 'message' | 'color';
+export type FieldKind = 'richtext' | 'number' | 'role' | 'roles' | 'channel' | 'member' | 'message' | 'color';
 
 export interface ActionField {
   key: string;
@@ -763,14 +796,42 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
     ],
   },
   {
+    type: 'LockChannel',
+    label: 'Verrouiller un salon',
+    sentence: 'Verrouiller {channel}',
+    group: 'moderation',
+    icon: 'Lock',
+    fields: [{ key: 'channel', label: 'Salon', kind: 'channel' }],
+  },
+  {
+    type: 'UnlockChannel',
+    label: 'Déverrouiller un salon',
+    sentence: 'Déverrouiller {channel}',
+    group: 'moderation',
+    icon: 'Lock',
+    fields: [{ key: 'channel', label: 'Salon', kind: 'channel' }],
+  },
+  {
+    type: 'SetSlowmode',
+    label: 'Régler le mode lent',
+    sentence: 'Mettre {channel} en mode lent de {seconds} secondes (0 = désactivé)',
+    group: 'moderation',
+    icon: 'Clock',
+    fields: [
+      { key: 'channel', label: 'Salon', kind: 'channel' },
+      { key: 'seconds', label: 'Délai (secondes)', kind: 'number', defaultValue: 30, min: 0, max: 21_600 },
+    ],
+  },
+  {
     type: 'CreateThread',
     label: 'Ouvrir un fil',
-    sentence: 'Ouvrir un fil {name} dans {channel}',
+    sentence: 'Ouvrir un fil {name} dans {channel} sous {message}',
     group: 'communication',
     icon: 'MessageSquare',
     fields: [
       { key: 'name', label: 'Nom du fil', kind: 'richtext', placeholder: 'Discussion du jour' },
       { key: 'channel', label: 'Salon', kind: 'channel' },
+      { key: 'message', label: 'Sous le message', kind: 'message', optional: true },
     ],
   },
   {
@@ -1003,6 +1064,31 @@ function userValue(test: ConditionTest): ValueRef {
 
 const ctx = (path: string): ValueRef => ({ from: 'context', path });
 
+/** Condition portée par un booléen du contexte. */
+function flag(key: string, path: string, sentence: string, negativeSentence: string, group: ConditionGroup = 'member'): ConditionPresentation {
+  return { key, group, sentence, negativeSentence, requires: [path], build: () => ({ direct: ctx(path) }) };
+}
+
+/** Condition comparant un nombre du contexte à la valeur saisie. */
+function numeric(key: string, path: string, sentence: string, negativeSentence: string, group: ConditionGroup = 'member'): ConditionPresentation {
+  return {
+    key, group, sentence, negativeSentence, requires: [path],
+    valueKind: 'number', operators: NUMBER_OPERATORS, defaultOperator: 'gte',
+    build: (test) => ({ node: 'Compare', inputs: { a: ctx(path), b: userValue(test) }, config: { operator: test.operator ?? 'gte' } }),
+  };
+}
+
+/** Condition sur un texte du contexte : égalité ou inclusion, sans tenir compte de la casse. */
+function textual(key: string, group: ConditionGroup, path: string, node: 'TextEquals' | 'TextContains', sentence: string, negativeSentence: string): ConditionPresentation {
+  return {
+    key, group, sentence, negativeSentence, requires: [path], valueKind: 'richtext',
+    build: (test) => {
+      const [left, right] = node === 'TextEquals' ? ['a', 'b'] : ['text', 'search'];
+      return { node, inputs: { [left]: ctx(path), [right]: userValue(test) } };
+    },
+  };
+}
+
 export const CONDITION_LIBRARY: ConditionPresentation[] = [
   {
     key: 'member.hasRole',
@@ -1012,6 +1098,32 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     requires: ['member'],
     valueKind: 'role',
     build: (test) => ({ node: 'HasRole', inputs: { member: ctx('member'), role: userValue(test) } }),
+  },
+  flag('member.hasServerTag', 'member.hasServerTag',
+    'le membre porte le tag du serveur', 'le membre ne porte pas le tag du serveur'),
+  textual('member.serverTag', 'member', 'member.serverTag', 'TextEquals',
+    'le tag affiché par le membre est {value}', 'le tag affiché par le membre n\'est pas {value}'),
+  flag('member.isBooster', 'member.isBooster',
+    'le membre booste le serveur', 'le membre ne booste pas le serveur'),
+  flag('member.isAdmin', 'member.isAdmin',
+    'le membre est administrateur', 'le membre n\'est pas administrateur'),
+  numeric('member.roleCount', 'member.roleCount',
+    'le membre a {operator} {value} rôles', 'le membre n\'a pas {operator} {value} rôles'),
+  numeric('member.level', 'member.level',
+    'le niveau du membre est {operator} {value}', 'le niveau du membre n\'est pas {operator} {value}'),
+  textual('member.nameContains', 'member', 'member.displayName', 'TextContains',
+    'le pseudo du membre contient {value}', 'le pseudo du membre ne contient pas {value}'),
+  textual('member.usernameContains', 'member', 'member.tag', 'TextContains',
+    'le nom d\'utilisateur contient {value}', 'le nom d\'utilisateur ne contient pas {value}'),
+  {
+    key: 'member.hasAnyRole',
+    sentence: 'le membre a au moins un des rôles {value}',
+    negativeSentence: 'le membre n\'a aucun des rôles {value}',
+    group: 'member',
+    requires: ['member'],
+    // Valeur : identifiants de rôles séparés par des virgules, dans un texte.
+    valueKind: 'roles',
+    build: (test) => ({ node: 'HasAnyRole', inputs: { member: ctx('member'), roles: userValue(test) } }),
   },
   {
     key: 'member.accountAge',
@@ -1117,6 +1229,17 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     }),
   },
   {
+    // Un mot-clé envoyé seul (« !regles ») : « contient » répondrait aussi
+    // quand il apparaît au milieu d'une phrase.
+    key: 'message.is',
+    sentence: 'le message est exactement {value}',
+    negativeSentence: 'le message n\'est pas exactement {value}',
+    group: 'message',
+    requires: ['message.content'],
+    valueKind: 'richtext',
+    build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('message.content'), b: userValue(test) } }),
+  },
+  {
     key: 'message.length',
     sentence: 'le message fait {operator} {value} caractères',
     negativeSentence: 'le message ne fait pas {operator} {value} caractères',
@@ -1132,6 +1255,21 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     }),
   },
   {
+    key: 'message.startsWith',
+    sentence: 'le message commence par {value}',
+    negativeSentence: 'le message ne commence pas par {value}',
+    group: 'message',
+    requires: ['message.content'],
+    valueKind: 'richtext',
+    build: (test) => ({ node: 'TextStartsWith', inputs: { text: ctx('message.content'), search: userValue(test) } }),
+  },
+  flag('message.hasLink', 'message.hasLink',
+    'le message contient un lien', 'le message ne contient pas de lien', 'message'),
+  flag('message.hasAttachment', 'message.hasAttachment',
+    'le message a une pièce jointe', 'le message n\'a pas de pièce jointe', 'message'),
+  flag('message.hasMention', 'message.hasMention',
+    'le message contient une mention', 'le message ne contient pas de mention', 'message'),
+  {
     key: 'channel.is',
     sentence: 'le salon est {value}',
     negativeSentence: 'le salon n\'est pas {value}',
@@ -1140,6 +1278,10 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     valueKind: 'channel',
     build: (test) => ({ node: 'ChannelEquals', inputs: { a: ctx('channel'), b: userValue(test) } }),
   },
+  textual('channel.nameContains', 'channel', 'channel.name', 'TextContains',
+    'le nom du salon contient {value}', 'le nom du salon ne contient pas {value}'),
+  textual('channel.category', 'channel', 'channel.categoryName', 'TextEquals',
+    'la catégorie du salon s\'appelle {value}', 'la catégorie du salon ne s\'appelle pas {value}'),
   {
     key: 'emoji.is',
     sentence: 'l\'émoji est {value}',
@@ -1278,6 +1420,8 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     requires: ['isUntimeout'],
     build: () => ({ direct: ctx('isUntimeout') }),
   },
+  textual('quest.is', 'context', 'quest', 'TextEquals',
+    'la quête est {value}', 'la quête n\'est pas {value}'),
   {
     key: 'form.is',
     sentence: 'le formulaire est {value}',
@@ -1407,6 +1551,12 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
       config: { operator: test.operator ?? 'gte' },
     }),
   },
+  numeric('guild.hour', 'guild.hour',
+    'l\'heure est {operator} {value} h', 'l\'heure n\'est pas {operator} {value} h', 'guild'),
+  textual('guild.weekday', 'guild', 'guild.weekday', 'TextEquals',
+    'le jour est {value}', 'le jour n\'est pas {value}'),
+  flag('guild.isWeekend', 'guild.isWeekend',
+    'c\'est le week-end', 'ce n\'est pas le week-end', 'guild'),
   {
     key: 'variable.member',
     sentence: 'la variable {name} du membre vaut {operator} {value}',

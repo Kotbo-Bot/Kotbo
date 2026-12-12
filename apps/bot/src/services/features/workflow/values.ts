@@ -20,6 +20,15 @@ export interface MemberValue {
   joinedAt: number | null;
   /** Photo de profil personnalisée (faux : avatar par défaut de Discord). Absent = inconnu, compté comme présent. */
   hasAvatar?: boolean;
+  // Absents (membre parti, exécution suspendue avant leur ajout) = faux, vide ou zéro.
+  /** Tag de serveur affiché sur le profil, quel que soit son serveur d'origine */
+  serverTag?: string;
+  /** Vrai si le tag affiché est celui de ce serveur */
+  hasServerTag?: boolean;
+  isBooster?: boolean;
+  isAdmin?: boolean;
+  /** Nombre de rôles, @everyone exclu */
+  roleCount?: number;
 }
 
 export interface RoleValue {
@@ -41,6 +50,8 @@ export interface MessageValue {
   content: string;
   channelId: string;
   authorId: string;
+  /** Absent quand le déclencheur ne le connaît pas : compté comme zéro */
+  attachmentCount?: number;
 }
 
 export type WorkflowValue =

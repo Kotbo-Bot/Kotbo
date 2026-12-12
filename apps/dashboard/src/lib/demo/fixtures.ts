@@ -197,8 +197,21 @@ export function avatarOf(p: DemoPerson): string | null {
 
 // ── Session ────────────────────────────────────────────────────────────
 
+/**
+ * La console admin n'est pas montrée au public de la démo : on l'ouvre avec `?botadmin=1` (retenu ensuite),
+ * pour tester les outils de la bêta, comme la vue Wrapped.
+ */
+function demoBotAdmin(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get('botadmin') === '1') localStorage.setItem('kotbo_demo_botadmin', '1');
+    return localStorage.getItem('kotbo_demo_botadmin') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function sessionUser() {
-  return { id: ME.id, username: ME.username, avatar: null, isBotAdmin: false };
+  return { id: ME.id, username: ME.username, avatar: null, isBotAdmin: demoBotAdmin() };
 }
 
 export function sessionGuilds() {

@@ -1,0 +1,43 @@
+// ============================================================================
+// WRAPPED - RÉACTIONS EMOJI ET ANNONCE (Kotbo Wrapped 2026)
+// ============================================================================
+
+/// Réaction d'un membre à une slide du Wrapped serveur. Une ligne par (serveur, slide, emoji, membre) : poser deux
+/// fois la même réaction ne crée rien. L'emoji appartient à une liste blanche fixe du contrat. Les compteurs sont
+/// agrégés à la lecture, l'auteur n'est jamais exposé. Supprimée avec le serveur, exportée et effacée avec le membre.
+model WrappedSlideReaction {
+  guildId   String
+  slideId   String
+  emoji     String
+  userId    String
+  createdAt DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, slideId, emoji, userId])
+  @@index([userId])
+  @@map("wrapped_slide_reactions")
+}
+
+/// Annonce du Wrapped par le bot : réglage d'un serveur (activée, salon choisi) et journal de l'envoi. Une ligne par
+/// serveur. `status` : NONE (réglage seul) | PENDING | SENT | SKIPPED | FAILED. `sentChannelId` est écrit AVANT
+/// l'envoi : après un plantage, la reprise y cherche le message déjà posté avant de renvoyer.
+model WrappedAnnouncement {
+  guildId       String    @id
+  enabled       Boolean   @default(true)
+  channelId     String?
+  status        String    @default("NONE")
+  attempts      Int       @default(0)
+  /// Date de la dernière prise en charge : sert de comparer-échanger entre deux processus.
+  claimedAt     DateTime?
+  sentAt        DateTime?
+  sentChannelId String?
+  messageId     String?
+  lastError     String?
+  updatedAt     DateTime  @updatedAt
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("wrapped_announcements")
+}

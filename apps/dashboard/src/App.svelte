@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet, type SvelteComponent } from "svelte";
+  import WrappedPortal from "./lib/components/wrapped/WrappedPortal.svelte";
   import { Route as RouteLegacy, router, type meta } from "tinro";
   // tinro ne déclare pas `Route` comme composant Svelte : on lui donne ses props et son slot.
   const Route = RouteLegacy as unknown as typeof SvelteComponent<
@@ -39,12 +40,14 @@
     SECURITY_LEGACY_REDIRECTS,
     resolvePageFeatureKey,
     resolveSecurityRedirect,
+    staffItems,
   } from "./lib/config/pages";
   import { m, getLocale } from "./lib/i18n";
   import { isDashboardApiError, isExpectedRefusal } from "./lib/api";
   import { startTelemetry, trackRoute } from "./lib/telemetry/telemetry";
   import { resolveDashboardTelemetryPage } from "./lib/telemetry/registry";
   import { themeStore } from "./lib/stores/theme.svelte";
+  import SeasonalSkin from "./lib/components/SeasonalSkin.svelte";
 
   const LEGACY_SECURITY_PATHS = Object.keys(SECURITY_LEGACY_REDIRECTS);
 
@@ -63,6 +66,17 @@
     if (authStore.selectedGuildId) {
       wizard.initialize(authStore.selectedGuildId);
     }
+  });
+
+  $effect(() => {
+    if (!authStore.initialized) return;
+    const path = $router.path;
+    const onTeamPage = staffItems.some(({ href }) => {
+      const root = `/${href.split("/")[1]}`;
+      // Les tickets restent ceux du serveur affiché : chaque serveur a les siens.
+      return root !== "/tickets" && (path === root || path.startsWith(`${root}/`));
+    });
+    untrack(() => authStore.syncTeamGuild(onTeamPage));
   });
 
   // Télémétrie produit : pages, onglets et modules consultés, temps passé
@@ -97,7 +111,9 @@
       /^\/\d{17,19}\/rpg\/?$/.test($router.path) ||
       /^\/\d{17,19}\/clan-rpg\/?$/.test($router.path) ||
       /^\/\d{17,19}\/giveaways(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
+      /^\/\d{17,19}\/lotteries(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
       /^\/\d{17,19}\/tournaments\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
+      /^\/\d{17,19}\/brackets\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
       /^\/\d{17,19}\/quiz\/[A-Za-z0-9_-]+(\/presentation)?\/?$/.test($router.path) ||
       // Un membre sans role de staff n'a pas de tableau de bord autour du
       // profil : il le voit comme un visiteur, depuis « Mon espace ».
@@ -110,7 +126,9 @@
       // Formulaire de support et boutique : ouverts sans compte Discord.
       $router.path.startsWith("/support/") ||
       $router.path.startsWith("/boutique/") ||
-      $router.path.startsWith("/verify/"),
+      $router.path.startsWith("/verify/") ||
+      // Wrapped partagé : lien public d'un membre, ou version publique d'un serveur.
+      $router.path.startsWith("/w/"),
   );
 
   // `/profile/<id>` cible un autre membre, `/profile/<onglet>` mon propre profil :
@@ -509,12 +527,14 @@
       try {
         // Use queueMicrotask to avoid calling toast synchronously during Vite init
         queueMicrotask(() => {
-          globalError = {
-            message:
-              message ||
-              m.d3_err_unexpected_promise(),
-            stack: reason?.stack || undefined,
-          };
+          if (!globalError) {
+            globalError = {
+              message:
+                message ||
+                m.d3_err_unexpected_promise(),
+              stack: reason?.stack || undefined,
+            };
+          }
           toast.error(message || m.d3_err_unexpected());
           isHandlingRejection = false;
         });
@@ -529,10 +549,12 @@
         event.message &&
         !IGNORED_MESSAGES.some((m) => event.message.includes(m))
       ) {
-        globalError = {
-          message: event.message || m.d3_err_generic(),
-          stack: event.error?.stack || undefined,
-        };
+        if (!globalError) {
+          globalError = {
+            message: event.message || m.d3_err_generic(),
+            stack: event.error?.stack || undefined,
+          };
+        }
         toast.error(event.message || m.d3_err_generic());
       }
     };
@@ -577,16 +599,31 @@
         // `/` porte la clef `dashboard` : y renvoyer quelqu'un a qui cette
         // clef est refusee ne faisait rien du tout, et l'accueil se rendait
         // malgre le refus. On vise donc la premiere page reellement ouverte.
+        // Sans aucune page du serveur ouverte, on reste sur place et l'écran
+        // « accès refusé » l'explique : partir sur les préférences ne disait rien.
         const target = canViewFeature("dashboard")
           ? "/"
-          : navigationStore.allItems[0]?.href;
+          : navigationStore.allItems.find((item) => item.featureKey)?.href;
         if (target && $router.path !== target) {
           router.goto(target);
         }
       }
     }
   });
+
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  /** Reflet des stickers holographiques du Wrapped, délégué ici pour couvrir toutes leurs surfaces. */
+  function shineHolo(e: PointerEvent) {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('.holo-sticker') : null;
+    if (!el || calm.matches) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--hx', ((e.clientX - r.left) / r.width).toFixed(3));
+    el.style.setProperty('--hy', ((e.clientY - r.top) / r.height).toFixed(3));
+  }
 </script>
+
+<svelte:window onpointermove={shineHolo} />
+<WrappedPortal />
 
 {#snippet handleLegacyRedirect(moduleId: string)}
   {@const mapping: Record<string, string> = {
@@ -663,9 +700,25 @@
         props={(meta) => ({ serverId: meta.params.serverId, giveawayId: meta.params.giveawayId })}
       />
       <LazyRoute
+        path="/:serverId/lotteries"
+        load={() => import("./pages/LotteriesPublic.svelte")}
+        props={(meta) => ({ serverId: meta.params.serverId })}
+      />
+      <LazyRoute
+        path="/:serverId/lotteries/:lotteryId"
+        load={() => import("./pages/LotteriesPublic.svelte")}
+        props={(meta) => ({ serverId: meta.params.serverId, lotteryId: meta.params.lotteryId })}
+      />
+      <LazyRoute
         path="/:serverId/tournaments/:eventId"
         load={() => import("./pages/TournamentPublic.svelte")}
         props={(meta) => ({ serverId: meta.params.serverId, eventId: meta.params.eventId })}
+      />
+      <!-- Module Tournois : /tournaments sert deja le tournoi d'un evenement. -->
+      <LazyRoute
+        path="/:serverId/brackets/:tournamentId"
+        load={() => import("./pages/BracketPublic.svelte")}
+        props={(meta) => ({ serverId: meta.params.serverId, tournamentId: meta.params.tournamentId })}
       />
       <LazyRoute
         path="/:serverId/quiz/:eventId/presentation"
@@ -715,6 +768,16 @@
         load={() => import("./pages/PublicShop.svelte")}
       />
       <LazyRoute
+        path="/w/s/:guildId"
+        load={() => import("./pages/WrappedPublic.svelte")}
+        props={(meta) => ({ mode: "server", id: meta.params.guildId })}
+      />
+      <LazyRoute
+        path="/w/:token"
+        load={() => import("./pages/WrappedPublic.svelte")}
+        props={(meta) => ({ mode: "share", id: meta.params.token })}
+      />
+      <LazyRoute
         path="/verify/:guildId/:token"
         load={() => import("./pages/Verify.svelte")}
         props={(meta) => ({ guildId: meta.params.guildId, token: meta.params.token })}
@@ -749,6 +812,12 @@
           <LazyRoute
             path="/servers"
             load={() => import("./pages/Servers.svelte")}
+          />
+        {:else if $router.path === "/wrapped"}
+          <!-- Le Wrapped a sa propre page, sans coquille : un membre sans accès au tableau de bord y a droit. -->
+          <LazyRoute
+            path="/wrapped"
+            load={() => import("./pages/Wrapped.svelte")}
           />
         {:else if isMemberSpace}
           <!-- Avant le parcours et l'activation : ils concernent le serveur
@@ -879,6 +948,10 @@
               load={() => import("./pages/admin/FeaturePages.svelte")}
             />
             <LazyRoute
+              path="/admin/users"
+              load={() => import("./pages/admin/UserSearch.svelte")}
+            />
+            <LazyRoute
               path="/admin/gdpr"
               load={() => import("./pages/admin/Gdpr.svelte")}
             />
@@ -893,6 +966,10 @@
             <LazyRoute
               path="/admin/sites"
               load={() => import("./pages/admin/Sites.svelte")}
+            />
+            <LazyRoute
+              path="/admin/wrapped"
+              load={() => import("./pages/admin/Wrapped.svelte")}
             />
             <Route fallback>
               <NotFound />
@@ -1168,6 +1245,10 @@
               path="/tickets/*"
               load={() => import("./pages/Tickets.svelte")}
             />
+            <LazyRoute
+              path="/ticket-reviews"
+              load={() => import("./pages/TicketReviews.svelte")}
+            />
             <!-- Fondue dans l'onglet Transcriptions des Tickets. -->
             <Route path="/transcripts-list">
               <div use:navigate={"/tickets/transcripts"}></div>
@@ -1291,6 +1372,14 @@
               path="/drops"
               load={() => import("./pages/Drops.svelte")}
             />
+            <LazyRoute
+              path="/lotteries"
+              load={() => import("./pages/Lottery.svelte")}
+            />
+            <LazyRoute
+              path="/tournaments"
+              load={() => import("./pages/Tournaments.svelte")}
+            />
 
             <LazyRoute
               path="/invitations/:code"
@@ -1368,6 +1457,7 @@
 <GlobalConfirmDialog />
 <GlobalNoticeModal />
 <CommandPalette />
+{#if !isPublicPage}<SeasonalSkin />{/if}
 
 {#if inviteDetailsModal.open}
   {#await import("./lib/components/invitations/InviteDetailsModal.svelte") then module}

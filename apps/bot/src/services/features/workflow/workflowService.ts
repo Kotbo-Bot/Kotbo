@@ -412,7 +412,7 @@ export async function buildTriggerOutputs(
     const cached = channel.messages.cache.get(id);
     const message = cached && !cached.partial ? cached : await channel.messages.fetch(id).catch(() => null);
     return message
-      ? toMessageValue({ id, content: message.content, channelId, authorId: message.author.id })
+      ? toMessageValue({ id, content: message.content, channelId, authorId: message.author.id, attachmentCount: message.attachments?.size })
       : fallback;
   };
 
@@ -466,6 +466,7 @@ export async function buildTriggerOutputs(
           content: String(payload.content ?? ''),
           channelId: String(payload.channelId ?? ''),
           authorId: String(payload.authorId ?? ''),
+          attachmentCount: Number(payload.attachmentCount ?? 0),
         }),
       };
     }
@@ -716,9 +717,52 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnTournamentStarted':
+      return {
+        tournament: String(payload.title ?? ''),
+        participants: Number(payload.participantCount ?? 0),
+        link: String(payload.url ?? ''),
+      };
+
+    // Vainqueur ou champion inscrit sous un nom libre : personne à nommer, rien ne part.
+    case 'OnTournamentMatchPlayed': {
+      const member = await memberOf(payload.winnerUserId);
+      if (!member) return null;
+      return {
+        member,
+        tournament: String(payload.title ?? ''),
+        match: Number(payload.matchNumber ?? 0),
+        opponents: Array.isArray(payload.opponentNames) ? payload.opponentNames.map(String).join(', ') : '',
+        score: String(payload.score ?? ''),
+        link: String(payload.url ?? ''),
+      };
+    }
+
+    case 'OnTournamentFinished': {
+      const member = await memberOf(payload.championUserId);
+      if (!member) return null;
+      return {
+        member,
+        tournament: String(payload.title ?? ''),
+        participants: Number(payload.participantCount ?? 0),
+        link: String(payload.url ?? ''),
+      };
+    }
+
     case 'OnMemberBirthday': {
       const member = await memberOf(payload.userId);
       return member ? { member } : null;
+    }
+
+    case 'OnQuestCompleted': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        quest: String(payload.name ?? ''),
+        coins: Number(payload.coins ?? 0),
+        xp: Number(payload.xp ?? 0),
+      };
     }
 
     case 'OnLevelUp': {

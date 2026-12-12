@@ -67,20 +67,26 @@ async function inScope(message: Message, config: AegisRuntimeConfig): Promise<bo
   return config.analyzeTickets && isTicketChannel(message.guildId!, message.channelId);
 }
 
-async function onMessage(message: Message): Promise<void> {
-  if (!message.guild || message.author.bot || message.system || message.webhookId) return;
+/** Message d'un humain dans un serveur : ni bot, ni système, ni webhook. */
+export function isHumanGuildMessage(message: Message): boolean {
+  return Boolean(message.guild) && !message.author.bot && !message.system && !message.webhookId;
+}
+
+/**
+ * Job d'un message selon la configuration du serveur, ou null s'il n'y a rien
+ * à envoyer (texte vide, hors portée, exempté sans `analyzeExempt`). Partagé
+ * avec le renvoi de l'historique, qui suit ainsi les mêmes règles que le direct.
+ */
+export async function buildMessageJob(message: Message, config: AegisRuntimeConfig): Promise<AegisJob | null> {
   const text = prepareText(message.content);
-  if (!text) return;
-  const config = await getAegisSendConfig(message.guild.id);
-  if (!config || !getAegisClient().configured) return;
-  if (!(await inScope(message, config))) return;
+  if (!text || !(await inScope(message, config))) return null;
 
   const parentId = parentOf(message);
   const exempt = await isExempt(message.member, message.channel, config);
-  if (exempt && !config.analyzeExempt) return;
-  const job: AegisJob = {
+  if (exempt && !config.analyzeExempt) return null;
+  return {
     source: 'MESSAGE',
-    guildId: message.guild.id,
+    guildId: message.guild!.id,
     channelId: message.channelId,
     statsChannelId: parentId ?? message.channelId,
     messageId: message.id,
@@ -89,10 +95,17 @@ async function onMessage(message: Message): Promise<void> {
     excerpt: excerptOf(message.content),
     targetUserId: targetOf(message),
     exempt,
-    countStats: await isAnalyticsCollectionEnabled(message.guild.id),
+    countStats: await isAnalyticsCollectionEnabled(message.guild!.id),
     enqueuedAt: Date.now(),
   };
-  await enqueueAegisJob(job);
+}
+
+async function onMessage(message: Message): Promise<void> {
+  if (!isHumanGuildMessage(message) || !prepareText(message.content)) return;
+  const config = await getAegisSendConfig(message.guild!.id);
+  if (!config || !getAegisClient().configured) return;
+  const job = await buildMessageJob(message, config);
+  if (job) await enqueueAegisJob(job);
 }
 
 async function onMessageUpdate(oldMessage: Message | PartialMessage, newMessage: Message | PartialMessage): Promise<void> {

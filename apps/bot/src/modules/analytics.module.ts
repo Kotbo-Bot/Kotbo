@@ -13,6 +13,9 @@ import {
   trackMemberJoin,
   trackMemberLeave,
   trackReaction,
+  trackMessageReaction,
+  trackReceivedReaction,
+  trackRoleGains,
   trackThreadCreation,
   trackReply,
 } from '../services/analytics/analyticsService.js';
@@ -127,6 +130,22 @@ export function registerAnalyticsBusSubscribers(): void {
     await trackReaction(payload.guildId, payload.userId);
     // Ghost Analyzer : réagir sans écrire est le signal typique du spectateur
     trackGhostSignal(payload.guildId, payload.userId, 'reaction');
+    if (!payload.messageAuthorIsBot) {
+      await trackMessageReaction(payload.guildId, payload.channelId, payload.messageId, 1);
+    }
+    await trackReceivedReaction(payload, 1);
+  }, MODULE_NAME);
+
+  subscribeForModule('analytics', 'reaction:remove', async (payload) => {
+    if (!payload.messageAuthorIsBot) {
+      await trackMessageReaction(payload.guildId, payload.channelId, payload.messageId, -1);
+    }
+    await trackReceivedReaction(payload, -1);
+  }, MODULE_NAME);
+
+  // ── Rôles reçus ───────────────────────────────────────────────
+  subscribeForModule('analytics', 'member:update', async (payload) => {
+    await trackRoleGains(payload.guildId, payload.userId, payload.addedRoles);
   }, MODULE_NAME);
 
   // ── Threads ───────────────────────────────────────────────────

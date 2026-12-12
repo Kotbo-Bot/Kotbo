@@ -23,6 +23,7 @@ import { resolveViewTimezone } from '../../../utils/timezone.js';
 import { resolveOnlineMembersCount } from '../../../services/core/presenceDetectionService.js';
 import { canViewFeatureSection } from './featureGate.js';
 import { applyFreeAnalyticsLimits } from './analyticsFreeTier.js';
+import { FREE_ANALYTICS_ASKS_PER_MONTH } from '@kotbo/contracts';
 import { getGuildPlan } from '../../../services/system/planService.js';
 
 export type LiveGuildCounts = {
@@ -119,6 +120,23 @@ export function createAnalyticsRouter(client: Client) {
     await next();
   });
   const gate = [...guildRoute(client), analyticsPlan] as const;
+
+  // POST /api/dashboard/guilds/:guildId/analytics/ask : une question Ctrl J. Gratuit : 3 par mois et par serveur.
+  router.post(`${base}/analytics/ask`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    if ((await getGuildPlan(guildId)) !== 'FREE') return send(c, { used: null, limit: null });
+    const monthKey = new Date().toISOString().slice(0, 7);
+    const { count } = await prisma.analyticsAskUsage.upsert({
+      where: { guildId_monthKey: { guildId, monthKey } },
+      create: { guildId, monthKey, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+    const limit = FREE_ANALYTICS_ASKS_PER_MONTH;
+    if (count > limit) {
+      return send(c, { error: 'plan_required', message: `Le plan Gratuit permet ${limit} questions par mois : passe à Plus pour en poser sans limite.` }, 402);
+    }
+    return send(c, { used: count, limit });
+  });
 
   // POST /api/dashboard/guilds/:guildId/analytics/rescan-members
   router.post(`${base}/analytics/rescan-members`, ...gate, async (c) => {
@@ -382,7 +400,7 @@ export function createAnalyticsRouter(client: Client) {
       if (view === 'engagement') {
         return send(c, await cache.wrap(key, 600, () => audience.getEngagement(guildId, range, scope)));
       } else if (view === 'cohorts') {
-        return send(c, await cache.wrap(`guild:${guildId}:analytics:audience:cohorts:${scope.roleFilter ?? ''}:${scope.excludeStaff ? 's' : ''}`, 1800, () =>
+        return send(c, await cache.wrap(`guild:${guildId}:analytics:audience:cohorts:${scope.roleFilter ?? ''}:${scope.excludeStaff ? 's' : ''}:${scope.extra ?? ''}`, 1800, () =>
           audience.getActivityCohorts(guildId, scope)));
       } else if (view === 'funnel') {
         return send(c, await cache.wrap(key, 600, () => audience.getOnboardingFunnel(client, guildId, range, scope)));
@@ -480,7 +498,7 @@ export function createAnalyticsRouter(client: Client) {
     try {
       const { getServerTagAnalytics } = await import('../../../services/analytics/serverTagAnalyticsService.js');
       const includeBots = q.get('includeBots') === '1';
-      return send(c, await cache.wrap(`guild:${guildId}:analytics:server-tags:${includeBots ? 'b' : ''}`, 120, () =>
+      return send(c, await cache.swr(`guild:${guildId}:analytics:server-tags:${includeBots ? 'b' : ''}`, 120, () =>
           getServerTagAnalytics(client, guildId, { includeBots }),
         ),);
     } catch (err) {

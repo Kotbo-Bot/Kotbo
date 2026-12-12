@@ -336,18 +336,19 @@
   <!-- ── PREVIEW MODE ───────────────────────────────────────────────────────── -->
   <div class="min-h-screen bg-surface/50 pf-root"
     style="{themeStyleVars(theme, headerColor)};{theme.backgroundColor ? `background:${theme.backgroundColor};` : ''}{theme.fontFamily ? `font-family:var(--form-font);` : ''}{theme.textColor ? `color:${theme.textColor};` : ''}">
-    {#if customCss.trim()}
-      <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS sans aucun « < », la balise style ne peut pas être fermée -->
-      {@html `<style>${customCss.replace(/</g, '')}</style>`}
-    {/if}
     <div class="sticky top-0 z-10 bg-surface border-b border-outline-variant/20 px-6 py-3 flex items-center justify-between">
       <span class="font-semibold text-on-surface">{m.fb_preview_title()}</span>
       <button onclick={() => showPreview = false}
-        class="px-4 py-2 rounded-xl bg-primary text-white text-sm font-bold flex items-center gap-2">
+        class="btn btn-primary">
         <Papicon icon="edit" size={16} /> {m.fb_back_to_edit()}
       </button>
     </div>
-    <div class="max-w-2xl mx-auto p-6 space-y-4 pt-8">
+    <div class="pf-scope max-w-2xl mx-auto p-6 space-y-4 pt-8">
+      {#if customCss.trim()}
+        <!-- Imbriqué sous .pf-scope : le CSS custom ne touche que le formulaire, pas la barre ni la page. -->
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS sans aucun « < », la balise style ne peut pas être fermée -->
+        {@html `<style>.pf-scope{${customCss.replace(/</g, '')}}</style>`}
+      {/if}
       <!-- Bannière / logo du thème -->
       {#if theme.bannerUrl}
         <div class="pf-banner rounded-xl overflow-hidden shadow-lg" style="border-radius:var(--form-radius,12px)">
@@ -503,7 +504,7 @@
           aria-controls="form-builder-tools"
         >
           <Papicon icon="tune" size={16} />
-          <span>Outils</span>
+          <span>{m.tutoring_cat_tools()}</span>
         </button>
         {#if publicUrl}
           <button onclick={copyPublicUrl}
@@ -519,7 +520,7 @@
           <span class="hidden sm:inline">{m.fb_preview()}</span>
         </button>
         <button onclick={() => save(false)}
-          class="px-4 py-1.5 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-primary/90 transition-colors disabled:opacity-60"
+          class="btn btn-primary btn-sm"
           disabled={saving}>
           {#if saving}
             <div class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"></div>

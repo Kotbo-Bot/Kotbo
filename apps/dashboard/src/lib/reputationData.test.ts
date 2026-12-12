@@ -44,6 +44,15 @@ describe('toReputationConfig', () => {
     expect(config?.excludedChannelIds).toEqual([]);
   });
 
+  test('un bot à emoji unique garde son emoji, mis en liste', () => {
+    expect(toReputationConfig({ reactionEmoji: '🙏' })?.reactionEmojis).toEqual(['🙏']);
+    expect(toReputationConfig({ reactionEmoji: null })?.reactionEmojis).toEqual([]);
+  });
+
+  test('des emojis qui ne sont pas une liste deviennent une liste vide', () => {
+    expect(toReputationConfig({ reactionEmojis: '🙏' })?.reactionEmojis).toEqual([]);
+  });
+
   test('un bot sans garde-fous rend ceux par défaut : aucun, attente d\'un jour', () => {
     const config = toReputationConfig({ dailyLimit: 3 });
     expect(config).toMatchObject({ minAccountAgeDays: 0, minMemberDays: 0, sameMemberCooldownDays: 1 });

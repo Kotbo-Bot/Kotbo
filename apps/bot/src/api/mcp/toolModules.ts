@@ -22,6 +22,7 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/marketplace/, 'marketplace'],
   [/rpg|economy|gambling|_coins$|^get_shop|_shop_/, 'economy'],
   [/ticket/, 'tickets'],
+  [/sticky/, 'auto_thread'],
   [/giveaway|giveway/, 'giveaways'],
   [/(^|_)site(_|$)/, 'site'],
   [/ban_appeal/, 'ban_appeals'],

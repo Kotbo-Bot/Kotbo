@@ -1,6 +1,7 @@
 /** Outils MCP - write server assets (permission WRITE_MEMBERS). */
 import { guardAdminGrant, roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
 import { addXp, removeXp } from '../../../services/progression/levelingService.js';
+import { withoutCoinGain } from '../../../services/analytics/coinGainTracking.js';
 import { MAX_XP } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
 import { PermissionFlagsBits, type GuildDefaultMessageNotifications, type GuildEditOptions, type GuildVerificationLevel, type Locale } from 'discord.js';
@@ -676,7 +677,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
     server.registerTool(
       'update_guild_settings',
       {
-        description: 'Modifie les réglages globaux du serveur Discord. Requiert WRITE_MEMBERS.',
+        description: "Modifie les réglages globaux du serveur Discord (nom, icône, description...). Requiert une validation staff : request_staff_approval avec action_name update_guild_settings:<réglages modifiés, triés, séparés par des virgules> (ex : update_guild_settings:icon_url,name), puis approval_id. Requiert WRITE_MEMBERS.",
         inputSchema: {
           name: z.string().optional().describe('Nouveau nom du serveur'),
           icon_url: z.string().optional().describe('URL de la nouvelle icône'),
@@ -690,11 +691,21 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
           preferred_locale: z.string().optional().describe('Locale du serveur (ex: "fr", "en-US")'),
           description: z.string().optional().describe('Description du serveur'),
           reason: z.string().optional().describe('Raison de la modification'),
+          approval_id: z.string().optional().describe("Identifiant d'une demande request_staff_approval (action_name update_guild_settings:<réglages triés>) approuvée par un humain du staff. Usage unique."),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ name, icon_url, banner_url, splash_url, verification_level, afk_channel, afk_timeout, default_message_notifications, system_channel, preferred_locale, description, reason, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ name, icon_url, banner_url, splash_url, verification_level, afk_channel, afk_timeout, default_message_notifications, system_channel, preferred_locale, description, reason, approval_id, key_name }) => {
+        // L'approbation porte sur la liste des réglages touchés : un accord
+        // donné pour la langue ne permet pas de renommer le serveur.
+        const settings = Object.entries({ name, icon_url, banner_url, splash_url, verification_level, afk_channel, afk_timeout, default_message_notifications, system_channel, preferred_locale, description })
+          .filter(([, value]) => value !== undefined)
+          .map(([setting]) => setting)
+          .sort();
+        if (settings.length === 0) return err('Aucune modification spécifiée');
+        const actionName = `update_guild_settings:${settings.join(',')}`;
+
         try {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
@@ -726,7 +737,10 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
             editData.systemChannel = ch.id;
           }
 
-          if (Object.keys(editData).length === 0) return err('Aucune modification spécifiée');
+          // Consommée en dernier : un salon introuvable ne gâche pas l'accord du staff.
+          if (!(await consumeApproval(guildId, approval_id, actionName))) {
+            return err(`Action critique rejetée : aucune approbation staff valide. Utilisez request_staff_approval (action_name ${actionName}), attendez le clic d'un administrateur, puis passez approval_id.`);
+          }
 
           await guild.edit({ ...editData, reason: reason || 'Modifié via MCP' });
 
@@ -802,11 +816,11 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
 
           const profile = amount < 0
             ? await prisma.rpgProfile.findUniqueOrThrow({ where: { guildId_userId: { guildId, userId: resolved.userId } } })
-            : await prisma.rpgProfile.upsert({
+            : await withoutCoinGain(() => prisma.rpgProfile.upsert({
               where: { guildId_userId: { guildId, userId: resolved.userId } },
               update: { balance: { increment: amount } },
               create: { guildId, userId: resolved.userId, balance: amount }
-            });
+            }));
 
           await audit(key_name, 'Ajustement monnaie MCP', resolved.label, `Montant: ${amount}`);
           return ok({ ok: true, userId: resolved.userId, newBalance: profile.balance });
@@ -836,7 +850,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
 
         try {
           if (amount >= 0) {
-            await addXp(guildId, resolved.userId, amount, client);
+            await addXp(guildId, resolved.userId, amount, client, undefined, { manual: true });
           } else {
             await removeXp(guildId, resolved.userId, -amount, client);
           }

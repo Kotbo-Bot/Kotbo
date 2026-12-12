@@ -3,7 +3,7 @@
   import { explainDisabled } from '../../actions/explainDisabled';
   /** La Tour (mode roguelite du RPG) et la Tour de clan, dans une coque façon Analytics. */
   import { onMount, type ComponentProps } from 'svelte';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import { bot } from '../../stores/botLocale.svelte';
   import { channelDisplayName } from '../../channelUtils';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
@@ -1239,7 +1239,7 @@
               title={m.eco_tower_leaderboard_title()}
               icon="crown"
               description={settings.seasonStartedAt && new Date(settings.seasonStartedAt).getTime() > 0
-                ? m.eco_tower_season_since({ date: new Date(settings.seasonStartedAt).toLocaleDateString() })
+                ? m.eco_tower_season_since({ date: new Date(settings.seasonStartedAt).toLocaleDateString(dateLocale()) })
                 : m.eco_tower_season_first()}
             >
               {#snippet actions()}

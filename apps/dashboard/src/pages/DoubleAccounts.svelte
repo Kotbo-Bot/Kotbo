@@ -13,7 +13,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';
   import IdentityVerificationPanel from '../lib/components/security/IdentityVerificationPanel.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
@@ -378,16 +378,16 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   }
 
   function formatRelative(value: string | null) {
-    if (!value) return 'Inconnue';
+    if (!value) return m.mcm_unknown_f();
     const diffMs = Date.now() - new Date(value).getTime();
-    if (Number.isNaN(diffMs)) return 'Inconnue';
+    if (Number.isNaN(diffMs)) return m.mcm_unknown_f();
     const minutes = Math.max(1, Math.floor(diffMs / 60000));
-    if (minutes < 60) return `il y a ${minutes} min`;
+    if (minutes < 60) return m.iv_ago_min({ n: minutes });
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `il y a ${hours}h`;
+    if (hours < 24) return m.iv_ago_hours({ n: hours });
     const days = Math.floor(hours / 24);
-    if (days < 30) return `il y a ${days}j`;
-    return new Date(value).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+    if (days < 30) return m.iv_ago_days({ n: days });
+    return new Date(value).toLocaleDateString(dateLocale(), { day: '2-digit', month: 'short', year: 'numeric' });
   }
 
   // ── Config ──
@@ -670,18 +670,9 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 >
   {#snippet actions()}
     <div class="flex items-center gap-2">
-      <button
-        onclick={triggerRescan}
-        disabled={scanning || loading}
-        class="flex items-center gap-1.5 bg-primary text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:opacity-90 transition-all disabled:opacity-50"
-      >
-        {#if scanning}
-          <div class="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
-        {:else}
-          <Papicon icon="ShieldAlert" size={13} />
-        {/if}
+      <Button variant="primary" size="sm" icon="ShieldAlert" onclick={triggerRescan} loading={scanning} disabled={loading} aria-label={m.da_rescan()}>
         <span class="hidden sm:inline">{m.da_rescan()}</span>
-      </button>
+      </Button>
       <RefreshButton onClick={() => { loadData(); loadDetections(); }} loading={loading} label={m.da_refresh()} />
     </div>
   {/snippet}
@@ -744,7 +735,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
  {link.status === 'VALIDATED' ? 'bg-success/10 text-on-success-container' : link.status === 'PENDING' ? 'bg-warning/10 text-on-warning-container' : 'bg-error/10 text-on-error-container'}">
                 {link.status === 'VALIDATED' ? m.da_link_validated() : link.status === 'PENDING' ? m.da_link_pending() : m.da_link_rejected()}
               </span>
-              <span class="text-2xs text-on-surface-variant/30">{new Date(link.createdAt).toLocaleDateString('fr-FR')}</span>
+              <span class="text-2xs text-on-surface-variant/30">{new Date(link.createdAt).toLocaleDateString(dateLocale())}</span>
             </div>
 
             <!-- Users link -->
@@ -817,15 +808,9 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           {/each}
         </select>
       </div>
-      <button onclick={triggerRescan} disabled={scanning}
-        class="flex items-center gap-1.5 bg-primary text-white px-4 py-2 rounded-lg text-xs font-bold hover:opacity-90 transition-all disabled:opacity-50">
-        {#if scanning}
-          <div class="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
-          {m.da_scanning()}
-        {:else}
-          <Papicon icon="ShieldAlert" size={13} /> {m.da_rescan()}
-        {/if}
-      </button>
+      <Button variant="primary" size="sm" icon="ShieldAlert" onclick={triggerRescan} loading={scanning}>
+        {scanning ? m.da_scanning() : m.da_rescan()}
+      </Button>
 
       <!-- Statut de la détection intelligente (télémétrie) -->
       {#if messageLoggingEnabled === true}
@@ -833,10 +818,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           <Papicon icon="Sparkles" size={13} /> {m.da_smart_detection_active()}
         </span>
       {:else if messageLoggingEnabled === false}
-        <button onclick={() => showLoggingModal = true}
-          class="flex items-center gap-1.5 border border-primary/30 text-primary px-3 py-2 rounded-lg text-xs font-bold hover:bg-primary/10 transition-all">
-          <Papicon icon="Sparkles" size={13} /> {m.da_enable_advanced()}
-        </button>
+        <Button variant="secondary" size="sm" icon="Sparkles" onclick={() => showLoggingModal = true}>{m.da_enable_advanced()}</Button>
       {/if}
     </div>
 
@@ -1054,9 +1036,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           <h3 class="text-sm font-bold text-on-surface">{m.da_suspicious_network()}</h3>
           <p class="text-xs text-on-surface-variant">{m.da_graph_hint()}</p>
         </div>
-        <button onclick={initNetworkGraph} class="flex items-center gap-1.5 border border-outline-variant/20 bg-surface-container-low px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-surface-container-high transition-all">
-          <Papicon icon="RefreshCw" size={12} /> {m.da_reorganize()}
-        </button>
+        <Button variant="secondary" size="sm" icon="RefreshCw" onclick={initNetworkGraph}>{m.da_reorganize()}</Button>
       </div>
 
       <div class="relative w-full aspect-[8/5] bg-surface-container-lowest/80 rounded-lg overflow-hidden border border-outline-variant/10">
@@ -1443,7 +1423,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           {m.da_later()}
         </button>
         <button onclick={enableMessageLogging} disabled={loggingBusy}
-          class="flex items-center gap-1.5 bg-primary text-white px-4 py-2 rounded-lg text-xs font-bold hover:opacity-90 transition-all disabled:opacity-50">
+          class="btn btn-primary btn-sm">
           {#if loggingBusy}
             <div class="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
             {m.da_enabling()}

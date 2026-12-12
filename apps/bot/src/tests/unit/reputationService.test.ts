@@ -2,7 +2,6 @@ import { describe, expect, test, mock, beforeEach } from 'bun:test';
 import path from 'node:path';
 
 let votesCount = 0;
-let createError: unknown = null;
 let rankAbove = 0n;
 let receivedTotal = 0;
 let configRow: Record<string, unknown> | null = null;
@@ -15,7 +14,6 @@ const mockDb = {
   reputationVote: {
     count: mock(async (_args?: unknown) => votesCount),
     create: mock(async (_args?: unknown) => {
-      if (createError) throw createError;
       votesCount += 1;
       return { id: 'vote-1' };
     }),
@@ -37,6 +35,7 @@ const mockDb = {
   },
   $transaction: mock(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockDb)),
   $queryRaw: mock(async (..._args: unknown[]) => [{ above: rankAbove }]),
+  $executeRaw: mock(async (..._args: unknown[]) => 0),
   // Lu par le vrai `resolveGuildTimezone` : sans serveur, le fuseau par défaut.
   guild: { findUnique: mock(async (_args?: unknown) => null) },
 };
@@ -67,7 +66,6 @@ const {
 
 beforeEach(async () => {
   votesCount = 0;
-  createError = null;
   rankAbove = 0n;
   receivedTotal = 0;
   configRow = null;
@@ -88,6 +86,8 @@ beforeEach(async () => {
     mockDb.reputationTier.deleteMany,
     mockDb.reputationTier.createMany,
     mockDb.$queryRaw,
+    mockDb.$executeRaw,
+    mockDb.$transaction,
   ]) fn.mockClear();
   await invalidateReputationConfigCache('g');
 });
@@ -118,10 +118,57 @@ describe('giveRep', () => {
     expect(result.success).toBe(true);
   });
 
+  /** Jour du serveur tel que `giveRep` l'écrit, lu sur un premier vote. */
+  async function repDay(): Promise<string> {
+    await giveRep('g', 'u1', 'u2');
+    const day = (mockDb.reputationVote.create.mock.calls[0][0] as { data: { day: string } }).data.day;
+    mockDb.reputationVote.create.mockClear();
+    mockDb.reputationVote.findFirst.mockClear();
+    votesCount = 0;
+    return day;
+  }
+
   test('un second vote vers la même personne le même jour renvoie ALREADY_TODAY', async () => {
-    createError = Object.assign(new Error('unique'), { code: 'P2002' });
+    foundVote = { day: await repDay() };
     const result = await giveRep('g', 'u1', 'u2');
     expect(result).toEqual({ success: false, code: 'ALREADY_TODAY' });
+    expect(mockDb.reputationVote.create).not.toHaveBeenCalled();
+  });
+
+  test('sans attente, le même membre peut être remercié plusieurs fois le même jour', async () => {
+    configRow = { dailyLimit: 3, sameMemberCooldownDays: 0 };
+    foundVote = { day: await repDay() };
+    expect((await giveRep('g', 'u1', 'u2')).success).toBe(true);
+    expect(mockDb.reputationVote.findFirst).not.toHaveBeenCalled();
+  });
+
+  test('sans attente, la limite du jour s\'applique toujours', async () => {
+    configRow = { dailyLimit: 2, sameMemberCooldownDays: 0 };
+    votesCount = 2;
+    expect(await giveRep('g', 'u1', 'u2')).toEqual({ success: false, code: 'DAILY_LIMIT' });
+  });
+
+  test('les votes d\'un même donneur passent un par un, sous un verrou', async () => {
+    await giveRep('g', 'u1', 'u2');
+    expect(mockDb.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockDb.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  test('l\'emoji d\'une réaction est enregistré avec le vote', async () => {
+    configRow = { dailyLimit: 3, sameMemberCooldownDays: 0 };
+    await giveRep('g', 'u1', 'u2', undefined, { channelId: 'c1', messageId: 'm1', reactionEmoji: '🔥' });
+    const data = (mockDb.reputationVote.create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data.reactionEmoji).toBe('🔥');
+  });
+
+  test('la même réaction retirée puis remise ne compte pas deux fois', async () => {
+    configRow = { dailyLimit: 3, sameMemberCooldownDays: 0 };
+    foundVote = { id: 'vote-0' };
+    const result = await giveRep('g', 'u1', 'u2', undefined, { channelId: 'c1', messageId: 'm1', reactionEmoji: '🔥' });
+    expect(result).toEqual({ success: false, code: 'ALREADY_TODAY' });
+    expect(mockDb.reputationVote.create).not.toHaveBeenCalled();
+    const where = (mockDb.reputationVote.findFirst.mock.calls[0][0] as { where: Record<string, unknown> }).where;
+    expect(where).toEqual({ guildId: 'g', giverId: 'u1', messageId: 'm1', reactionEmoji: '🔥' });
   });
 
   test('un vote accepté renvoie le nouveau total', async () => {
@@ -140,11 +187,6 @@ describe('giveRep', () => {
   test('un vote accepté rend son identifiant, pour y garder les gains', async () => {
     const result = await giveRep('g', 'u1', 'u2');
     expect(result).toMatchObject({ success: true, voteId: 'vote-1' });
-  });
-
-  test('l\'attente d\'un jour ne relit pas le dernier vote : l\'index du jour suffit', async () => {
-    await giveRep('g', 'u1', 'u2');
-    expect(mockDb.reputationVote.findFirst).not.toHaveBeenCalled();
   });
 
   test('refuse de remercier le même membre avant la fin de l\'attente', async () => {
@@ -197,7 +239,7 @@ describe('getReputation', () => {
 const DEFAULTS = {
   dailyLimit: 3,
   reactionEnabled: false,
-  reactionEmoji: null,
+  reactionEmojis: [],
   xpPerRep: 0,
   coinsPerRep: 0,
   announceChannelId: null,

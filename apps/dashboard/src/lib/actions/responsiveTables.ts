@@ -37,6 +37,9 @@ function enhanceTable(table: HTMLTableElement): void {
   // `hidden md:block` desktop table. Leave that intentional pair untouched.
   if (table.closest('.hidden')) return;
 
+  // The component ships its own phone layout.
+  if (table.dataset.mobileTable === 'own') return;
+
   if (table.dataset.mobileTable === 'scroll') {
     table.classList.add('mobile-scroll-table');
     return;

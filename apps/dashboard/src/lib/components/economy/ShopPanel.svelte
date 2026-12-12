@@ -10,7 +10,7 @@
   import { Button, EmptyState, Field, Modal, SectionCard, ToggleSwitch } from '../ui';
   import { toast } from '../../stores/toast.svelte';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import {
     createShopCode,
     createShopOffer,
@@ -363,7 +363,7 @@
     }
   }
 
-  const dateOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const dateOf = (iso: string) => new Date(iso).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 </script>
 
 <div class="space-y-4">
@@ -440,7 +440,7 @@
               <p class="shop-meta">
                 {code.percentOff ? `−${code.percentOff} %` : `−${price(code.amountOff ?? 0)}`}
                 · {code.maxUses === null ? m.ste_shop_code_uses_open({ count: code.uses }) : m.ste_shop_code_uses({ count: code.uses, max: code.maxUses })}
-                {#if code.expiresAt} · {m.ste_shop_code_until({ date: new Date(code.expiresAt).toLocaleDateString() })}{/if}
+                {#if code.expiresAt} · {m.ste_shop_code_until({ date: new Date(code.expiresAt).toLocaleDateString(dateLocale()) })}{/if}
                 {#if code.offerIds.length > 0} · {m.ste_shop_code_offers({ count: code.offerIds.length })}{/if}
               </p>
             </div>
@@ -491,45 +491,45 @@
       </div>
     </SectionCard>
 
-    <SectionCard title="Boutique web personnalisable (/boutique)" description="Interface publique adaptée à la charte graphique du serveur" icon="globe">
+    <SectionCard title={m.ste_shop_web_title()} description={m.ste_shop_web_desc()} icon="globe">
       <div class="p-5 space-y-4">
         <div class="flex items-center justify-between gap-4">
           <div>
-            <p class="text-sm font-medium text-on-surface">Activer la boutique web publique</p>
-            <p class="text-xs text-on-surface-variant">Accessible sur /boutique/{guildId}</p>
+            <p class="text-sm font-medium text-on-surface">{m.ste_shop_web_enable()}</p>
+            <p class="text-xs text-on-surface-variant">{m.ste_shop_web_url({ id: guildId })}</p>
           </div>
-          <ToggleSwitch checked={!!shop!.settings.webShopEnabled} onToggle={(v) => saveSetting({ webShopEnabled: v })} ariaLabel="Activer la boutique web publique" />
+          <ToggleSwitch checked={!!shop!.settings.webShopEnabled} onToggle={(v) => saveSetting({ webShopEnabled: v })} ariaLabel={m.ste_shop_web_enable()} />
         </div>
         {#if shop!.settings.webShopEnabled}
           <div class="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-xs">
             <span class="font-mono truncate flex-1">{window.location.origin}/boutique/{guildId}</span>
             <a href="/boutique/{guildId}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md bg-primary/15 text-primary font-semibold hover:bg-primary/25 transition-colors">
-              Ouvrir
+              {m.ts_open()}
             </a>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Titre de la boutique">
+            <Field label={m.ste_shop_web_name()}>
               {#snippet children(id)}
-                <input {id} class="input w-full" value={shop!.settings.webShopTitle ?? ''} placeholder="Boutique du serveur" onchange={(e) => saveSetting({ webShopTitle: e.currentTarget.value })} />
+                <input {id} class="input w-full" value={shop!.settings.webShopTitle ?? ''} placeholder={m.ste_shop_web_name_ph()} onchange={(e) => saveSetting({ webShopTitle: e.currentTarget.value })} />
               {/snippet}
             </Field>
-            <Field label="Couleur d'accentuation (DA)">
+            <Field label={m.ste_shop_web_accent()}>
               {#snippet children(id)}
                 <input {id} type="color" class="input w-24 h-10 p-1" value={shop!.settings.webShopAccentColor ?? '#818cf8'} onchange={(e) => saveSetting({ webShopAccentColor: e.currentTarget.value })} />
               {/snippet}
             </Field>
           </div>
-          <Field label="Description">
+          <Field label={m.da_description()}>
             {#snippet children(id)}
-              <input {id} class="input w-full" value={shop!.settings.webShopDescription ?? ''} placeholder="Présentation courte de la boutique" onchange={(e) => saveSetting({ webShopDescription: e.currentTarget.value })} />
+              <input {id} class="input w-full" value={shop!.settings.webShopDescription ?? ''} placeholder={m.ste_shop_web_description_ph()} onchange={(e) => saveSetting({ webShopDescription: e.currentTarget.value })} />
             {/snippet}
           </Field>
-          <Field label="URL bannière (optionnel)">
+          <Field label={m.ste_shop_web_banner()}>
             {#snippet children(id)}
               <input {id} type="url" class="input w-full" value={shop!.settings.webShopBannerUrl ?? ''} placeholder="https://..." onchange={(e) => saveSetting({ webShopBannerUrl: e.currentTarget.value })} />
             {/snippet}
           </Field>
-          <Field label="CSS personnalisé (optionnel)" hint="Appliqué sur .shop-public-root">
+          <Field label={m.ste_shop_web_css()} hint={m.ste_shop_web_css_hint()}>
             {#snippet children(id, describedBy)}
               <textarea {id} aria-describedby={describedBy} rows={3} class="input w-full font-mono text-xs" value={shop!.settings.webShopCustomCss ?? ''} placeholder=".shop-public-root &#123; ... &#125;" onchange={(e) => saveSetting({ webShopCustomCss: e.currentTarget.value })}></textarea>
             {/snippet}

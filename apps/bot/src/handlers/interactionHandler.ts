@@ -1,3 +1,5 @@
+import { staffOnly } from '../services/staff/staffScope.js';
+import { resolveTeamGuildId } from '../services/staff/teamGuild.js';
 import { type Interaction, type Client, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../utils/db.js';
 import { getCachedGuild } from '../utils/cache.js';
@@ -17,6 +19,11 @@ import { getEffectiveLocale, getLocale, resolveGuildLocale, type BotLocale } fro
 import * as gvwMessages from '../lib/paraglide/messages.js';
 import { handleRpgButton, handleRpgModalSubmit, handleRpgSelectMenu } from '../services/features/rpgPanelService.js';
 import { DROP_CLAIM_PREFIX, handleDropClaim } from '../services/features/dropService.js';
+import { LOTTERY_PREFIX, handleLotteryInteraction } from '../services/features/lotteryService.js';
+import { TOURNEY_PREFIX, handleTourneyInteraction } from '../services/features/tournaments/tournamentsService.js';
+import { handleTourneyReport, isTourneyReportId } from '../services/features/tournaments/tournamentReport.js';
+import { handleTourneyTeam, isTourneyTeamId } from '../services/features/tournaments/tournamentTeams.js';
+import { ADVENT_OPEN_PREFIX, EGG_CLAIM_PREFIX, handleAdventOpen, handleEggClaim } from '../services/features/seasonalEventService.js';
 import { checkInMeeting } from '../services/staff/staffLeadershipService.js';
 import { notifyMany } from '../services/notifications/notifyService.js';
 import { handleDCInteraction } from '../services/moderation/dcDetectionService.js';
@@ -278,6 +285,36 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     const dropId = customId.slice(DROP_CLAIM_PREFIX.length);
     if (!dropId) return;
     await handleDropClaim(interaction, dropId);
+    return;
+  }
+
+  // ── Loterie : achat de tickets, tickets détenus ─────────────────────
+  if (customId.startsWith(LOTTERY_PREFIX)) {
+    await handleLotteryInteraction(interaction);
+    return;
+  }
+
+  // ── Tournois : inscription, équipes, saisie d'un résultat par le staff ──
+  if (isTourneyReportId(customId)) {
+    await handleTourneyReport(interaction);
+    return;
+  }
+  if (isTourneyTeamId(customId)) {
+    await handleTourneyTeam(interaction);
+    return;
+  }
+  if (customId.startsWith(TOURNEY_PREFIX)) {
+    await handleTourneyInteraction(interaction);
+    return;
+  }
+
+  // ── Événements saisonniers : case de l'avent, œuf à ramasser ────────
+  if (customId.startsWith(ADVENT_OPEN_PREFIX)) {
+    await handleAdventOpen(interaction, customId.slice(ADVENT_OPEN_PREFIX.length));
+    return;
+  }
+  if (customId.startsWith(EGG_CLAIM_PREFIX)) {
+    await handleEggClaim(interaction, customId.slice(EGG_CLAIM_PREFIX.length));
     return;
   }
 
@@ -651,9 +688,10 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   }
 
   // Anniversaires : vœux sous l'annonce, message permanent d'inscription.
-  if (customId === 'bday:wish' || customId === 'bday:panel') {
-    const { handleBirthdayWishButton, handleBirthdayPanelButton } = await import('../services/features/birthdayInteractions.js');
-    await (customId === 'bday:wish' ? handleBirthdayWishButton(interaction) : handleBirthdayPanelButton(interaction));
+  if (customId === 'bday:wish' || customId === 'bday:panel' || customId === 'bday:gift') {
+    const { handleBirthdayWishButton, handleBirthdayPanelButton, handleBirthdayGiftButton } = await import('../services/features/birthdayInteractions.js');
+    const handle = { 'bday:wish': handleBirthdayWishButton, 'bday:panel': handleBirthdayPanelButton, 'bday:gift': handleBirthdayGiftButton }[customId];
+    await handle(interaction);
     return;
   }
 
@@ -671,6 +709,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   }
 
   // Convocations : créneaux, disponibilité, décision du staff, clôture
+  if (customId.startsWith('absence:decide:') && interaction.isButton()) {
+    const { handleAbsenceDecisionButton } = await import('../services/staff/staffLeadershipService.js');
+    await handleAbsenceDecisionButton(interaction);
+    return;
+  }
+
   if (customId.startsWith('convoc:')) {
     const { handleConvocationButton } = await import('../services/moderation/convocationService.js');
     await handleConvocationButton(interaction);
@@ -1145,7 +1189,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
 
     const staffMember = await prisma.staffMember.findFirst({
-      where: { guildId, userId: user.id },
+      where: { guildId: await resolveTeamGuildId(client, guildId), userId: user.id },
     });
 
     if (!staffMember) {
@@ -1208,6 +1252,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     if (eventId) {
       const { handleCustomEventRegisterButton } = await import('../services/features/eventService.js');
       await handleCustomEventRegisterButton(interaction, eventId);
+    }
+    return;
+  }
+
+  if (customId.startsWith('event-custom-unregister:')) {
+    const eventId = customId.split(':')[1];
+    if (eventId) {
+      const { handleCustomEventUnregisterButton } = await import('../services/features/customEventRegistration.js');
+      await handleCustomEventUnregisterButton(interaction, eventId);
     }
     return;
   }
@@ -1397,6 +1450,12 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
   }
 
   if (!guildId) return;
+
+  // Tournois : choix du match et des places lors d'une saisie par le staff
+  if (isTourneyReportId(customId) && interaction.isStringSelectMenu()) {
+    await handleTourneyReport(interaction);
+    return;
+  }
 
   // Hub des menus contextuels (clic droit → « ⚡ Actions Kotbo »)
   if (customId.startsWith('ctxhub:') && interaction.isStringSelectMenu()) {
@@ -1604,6 +1663,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     return;
   }
 
+  // Tournois : créer une équipe, en rejoindre une avec son code
+  if (isTourneyTeamId(customId)) {
+    await handleTourneyTeam(interaction);
+    return;
+  }
+
   if (customId.startsWith('shop:')) {
     const { handleShopModal } = await import('../services/shop/shopPanel.js');
     await handleShopModal(client, customId, interaction);
@@ -1706,6 +1771,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     return;
   }
 
+  if (customId.startsWith('bday:giftform:')) {
+    const { handleBirthdayGiftSubmit } = await import('../services/features/birthdayInteractions.js');
+    await handleBirthdayGiftSubmit(interaction);
+    return;
+  }
+
   if (customId === 'bday:modal') {
     const { handleBirthdayModalSubmit } = await import('../services/features/birthdayInteractions.js');
     await handleBirthdayModalSubmit(interaction);
@@ -1721,8 +1792,9 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
   if (customId === 'modal:resignation:open') {
     const reason = interaction.fields.getTextInputValue('reason');
     try {
+      const teamGuildId = await resolveTeamGuildId(client, guildId!);
       const staff = await prisma.staffMember.findFirst({
-        where: { guildId, userId: interaction.user.id },
+        where: { guildId: teamGuildId, userId: interaction.user.id, ...(await staffOnly(teamGuildId)) },
       });
 
       if (!staff) {
@@ -1732,7 +1804,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
       const resignation = await prisma.staffResignation.create({
         data: {
-          guildId,
+          guildId: teamGuildId,
           staffUserId: staff.id,
           reason,
           status: 'PENDING'
@@ -1769,14 +1841,14 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
       // Notifier les managers/admins via dashboard + MP Discord
       const managers = await prisma.staffMember.findMany({
         where: {
-          guildId,
+          guildId: teamGuildId,
           grade: { in: ['Manager', 'Admin', 'Administrateur', 'Fondateur', 'Direction'] }
         }
       });
 
       if (managers.length > 0) {
         await notifyMany(managers.map((m: { userId: string }) => m.userId), {
-          guildId,
+          guildId: teamGuildId,
           kind: 'staff.resignation_requested',
           title: 'Demande de démission',
           message: `**${interaction.user.username}** (${interaction.user.id}) a soumis une demande de démission.\n\n**Motif :**\n> ${reason}`,
@@ -1826,7 +1898,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     if (!meetingId) return;
 
     const staffMember = await prisma.staffMember.findFirst({
-      where: { guildId, userId: interaction.user.id },
+      where: { guildId: await resolveTeamGuildId(client, guildId!), userId: interaction.user.id },
     });
 
     if (!staffMember) {

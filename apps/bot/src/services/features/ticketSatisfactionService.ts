@@ -632,6 +632,109 @@ export async function getStaffSatisfactionReviews(
   };
 }
 
+const DAY_MS = 86_400_000;
+
+type DailyRow = { rating: number; createdAt: Date; hasComment: boolean };
+type DayBucket = { date: string; count: number; average: number | null; comments: number };
+type PeriodSummary = { count: number; average: number | null; comments: number };
+
+/**
+ * Découpe les notes en jours UTC sur la période demandée et sur celle d'avant,
+ * de même longueur, pour que les deux courbes se superposent point à point.
+ */
+export function bucketSatisfactionDaily(rows: DailyRow[], days: number, now: Date = new Date()) {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const currentStart = today - (days - 1) * DAY_MS;
+  const previousStart = currentStart - days * DAY_MS;
+  const fresh = (start: number) =>
+    Array.from({ length: days }, (_, i) => ({ date: new Date(start + i * DAY_MS).toISOString().slice(0, 10), count: 0, sum: 0, comments: 0 }));
+  const current = fresh(currentStart);
+  const previous = fresh(previousStart);
+
+  for (const row of rows) {
+    const at = row.createdAt.getTime();
+    const bucket = at >= currentStart ? current[Math.floor((at - currentStart) / DAY_MS)] : at >= previousStart ? previous[Math.floor((at - previousStart) / DAY_MS)] : null;
+    if (!bucket) continue;
+    bucket.count += 1;
+    bucket.sum += row.rating;
+    if (row.hasComment) bucket.comments += 1;
+  }
+
+  const finish = (list: typeof current): { daily: DayBucket[]; summary: PeriodSummary } => {
+    const count = list.reduce((n, d) => n + d.count, 0);
+    const sum = list.reduce((n, d) => n + d.sum, 0);
+    return {
+      daily: list.map((d) => ({ date: d.date, count: d.count, average: d.count ? d.sum / d.count : null, comments: d.comments })),
+      summary: { count, average: count ? sum / count : null, comments: list.reduce((n, d) => n + d.comments, 0) },
+    };
+  };
+  const cur = finish(current);
+  const prev = finish(previous);
+  return { days, current: cur.daily, previous: prev.daily, summary: { current: cur.summary, previous: prev.summary } };
+}
+
+/** Évolution des notes sur `days` jours et sur la période d'avant — alimente la courbe de l'onglet Satisfaction. */
+export async function getSatisfactionTrend(guildId: string, days: number) {
+  const span = Math.min(Math.max(Math.trunc(days) || 30, 7), 365);
+  const since = new Date(Date.now() - (2 * span + 1) * DAY_MS);
+  const rows = await prismaRead.ticketSatisfaction.findMany({
+    where: { guildId, createdAt: { gte: since } },
+    select: { rating: true, createdAt: true, comment: true },
+    take: 50_000,
+  });
+  return bucketSatisfactionDaily(
+    (rows as { rating: number; createdAt: Date; comment: string | null }[]).map((r) => ({ rating: r.rating, createdAt: r.createdAt, hasComment: r.comment !== null })),
+    span,
+  );
+}
+
+export type SatisfactionReviewSort = 'newest' | 'oldest' | 'rating_desc' | 'rating_asc';
+
+/** Fil d'avis du serveur, filtré et paginé côté base. La recherche porte sur le commentaire et l'identifiant du membre. */
+export async function getSatisfactionReviews(
+  guildId: string,
+  options: { limit?: number; offset?: number; days?: number; rating?: number; staffId?: string; commentsOnly?: boolean; q?: string; sort?: SatisfactionReviewSort } = {},
+  client?: Client,
+) {
+  const limit = Number.isFinite(options.limit) ? Math.min(Math.max(Math.trunc(options.limit!), 1), 50) : 20;
+  const offset = Number.isFinite(options.offset) ? Math.max(Math.trunc(options.offset!), 0) : 0;
+  const and: Prisma.TicketSatisfactionWhereInput[] = [];
+  if (options.days && options.days > 0) and.push({ createdAt: { gte: new Date(Date.now() - options.days * DAY_MS) } });
+  if (options.rating && options.rating >= 1 && options.rating <= 5) and.push({ rating: Math.trunc(options.rating) });
+  if (options.staffId) and.push({ staffId: options.staffId });
+  if (options.commentsOnly) and.push({ comment: { not: null } });
+  const q = options.q?.trim().slice(0, 100);
+  if (q) and.push({ OR: [{ comment: { contains: q, mode: 'insensitive' } }, { userId: q }] });
+  const where: Prisma.TicketSatisfactionWhereInput = { guildId, AND: and };
+
+  const orderBy: Prisma.TicketSatisfactionOrderByWithRelationInput[] =
+    options.sort === 'oldest' ? [{ createdAt: 'asc' }]
+      : options.sort === 'rating_desc' ? [{ rating: 'desc' }, { createdAt: 'desc' }]
+        : options.sort === 'rating_asc' ? [{ rating: 'asc' }, { createdAt: 'desc' }]
+          : [{ createdAt: 'desc' }];
+
+  const [rowsRaw, total] = await Promise.all([
+    prismaRead.ticketSatisfaction.findMany({
+      where, orderBy, skip: offset, take: limit,
+      select: { rating: true, staffId: true, userId: true, comment: true, createdAt: true, ticketId: true },
+    }),
+    prismaRead.ticketSatisfaction.count({ where }),
+  ]);
+  const rows = rowsRaw as SatisfactionReview[];
+  const people = await resolveSatisfactionPeople(
+    guildId,
+    rows.flatMap((row) => [row.userId, row.staffId]).filter((id): id is string => Boolean(id)),
+    client,
+  );
+  return {
+    reviews: rows.map((review) => ({ ...review, user: people.get(review.userId) ?? null, staff: review.staffId ? people.get(review.staffId) ?? null : null })),
+    total,
+    limit,
+    offset,
+    hasMore: offset + rows.length < total,
+  };
+}
+
 export type SatisfactionLogConfig = {
   channelId: string | null;
   anonymous: boolean;

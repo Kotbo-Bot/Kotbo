@@ -7,6 +7,7 @@ import prisma from '../../utils/db.js';
 import { getDateKey } from './analyticsService.js';
 import { ensureServerTagSchemaPatches } from '../../utils/schemaPatches.js';
 import {
+  cacheExternalGuildBanner,
   extractPrimaryGuildTag,
   guildIconUrl,
   guildTagBadgeUrl,
@@ -285,7 +286,12 @@ export async function getServerTagAnalytics(
   await Promise.all(
     topServerIds.map(async (srv) => {
       const existing = dbGuildMap.get(srv.guildId);
-      if (existing && Date.now() - existing.resolvedAt.getTime() < 6 * 60 * 60 * 1000) {
+      if (existing) {
+        // Fiche périmée : on sert la version en base tout de suite et on la
+        // rafraîchit derrière, au lieu de faire attendre l'API Discord (jusqu'à 40 appels).
+        if (Date.now() - existing.resolvedAt.getTime() >= 6 * 60 * 60 * 1000) {
+          void resolveExternalGuild(client, srv.guildId, { tag: srv.tag, badge: srv.badge }).catch(() => null);
+        }
         resolvedMap.set(srv.guildId, {
           guildId: srv.guildId,
           name: existing.name,
@@ -302,11 +308,13 @@ export async function getServerTagAnalytics(
         });
         return;
       }
-      const res = await resolveExternalGuild(client, srv.guildId, {
-        tag: srv.tag,
-        badge: srv.badge,
-      });
-      resolvedMap.set(srv.guildId, res);
+      // Serveur jamais résolu : attente bornée, la ligne s'affiche sans nom au pire
+      // et la résolution se termine en tâche de fond (elle s'enregistre en base).
+      const res = await Promise.race([
+        resolveExternalGuild(client, srv.guildId, { tag: srv.tag, badge: srv.badge }).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+      ]);
+      if (res) resolvedMap.set(srv.guildId, res);
     }),
   );
 
@@ -429,11 +437,22 @@ export async function getServerDetails(
 
   const profile = await getServerProfile(client, targetGuildId, resolved.name).catch(() => null);
   const liveGuild = client.guilds.cache.get(targetGuildId);
-  const bannerUrl = liveGuild?.bannerURL({ size: 1024 })
+  let bannerUrl = liveGuild?.bannerURL({ size: 1024 })
     ?? liveGuild?.discoverySplashURL({ size: 1024 })
     ?? liveGuild?.splashURL({ size: 1024 })
     ?? resolved.bannerUrl
     ?? null;
+
+  if (!bannerUrl && profile?.defaultInvite?.code) {
+    const invite = await client.fetchInvite(profile.defaultInvite.code).catch(() => null);
+    const inviteBanner = invite?.guild?.bannerURL({ size: 1024 })
+      ?? invite?.guild?.splashURL({ size: 1024 })
+      ?? null;
+    if (inviteBanner) {
+      bannerUrl = inviteBanner;
+      cacheExternalGuildBanner(targetGuildId, inviteBanner);
+    }
+  }
 
   // Comptage d'usage des emojis/stickers sur les 30 derniers jours sur le serveur actif
   const assetIds = assetRows.map((a) => a.id);

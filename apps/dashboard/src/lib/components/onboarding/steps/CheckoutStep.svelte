@@ -1,6 +1,6 @@
 <script lang="ts">
   import { explainDisabled } from '../../../actions/explainDisabled';
-  import { m } from '../../../i18n';
+  import { m, dateLocale } from '../../../i18n';
   /**
    * La mise en service.
    *
@@ -120,7 +120,7 @@
   const effectiveInterval =$derived<BillingInterval>(yearlyAvailable ? interval : 'month');
 
   function formatPrice(cents: number): string {
-    return (cents / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+    return (cents / 100).toLocaleString(dateLocale(), { style: 'currency', currency: 'EUR' });
   }
 
   onMount(() => {
@@ -330,7 +330,7 @@
               onclick={redeemCode}
               disabled={codeBusy}
               use:explainDisabled={(!codeValue.trim()) ? m.common_reason_fill_field() : ''}
-              class="shrink-0 px-3.5 py-2 rounded-lg bg-primary text-on-primary text-body-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40"
+              class="btn btn-primary shrink-0"
             >
               {codeBusy ? m.obx_co_checking() : m.obx_apply()}
             </button>

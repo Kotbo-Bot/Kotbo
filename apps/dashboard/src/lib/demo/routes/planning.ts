@@ -172,6 +172,16 @@ export function registerPlanningRoutes(): void {
         description: null, href: '/giveaways', externalUrl: null,
         meta: { ended: false, participants: 128, winnerCount: 1, channelId: null },
       },
+      {
+        kind: 'tournament', id: 'demo-tournament-1', title: 'Coupe du serveur', start: at(5, 20), end: null,
+        description: null, href: '/tournaments', externalUrl: null,
+        meta: { status: 'REGISTRATION', entrants: 16 },
+      },
+      {
+        kind: 'lottery', id: 'demo-lottery-1', title: 'Loterie de la semaine', start: at(6, 19), end: null,
+        description: null, href: '/lotteries', externalUrl: null,
+        meta: { status: 'OPEN', tickets: 87 },
+      },
       ...[0, 7].map((d) => ({
         kind: 'schedule', id: `demo-schedule-${d}`, title: 'Rappel du règlement', start: at(d + 1, 10), end: null,
         description: 'Pense à relire le règlement épinglé.', href: '/schedules', externalUrl: null,

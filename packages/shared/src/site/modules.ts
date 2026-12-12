@@ -73,6 +73,8 @@ export const SITE_MODULES = {
   starboard: { category: 'engagement', botModule: 'starboard', needsViewer: false, interactive: false, live: false, defaults: { limit: 6 } },
   // Seuls les membres qui ont accepté le calendrier y figurent : le site est public.
   birthdays: { category: 'engagement', botModule: 'birthdays', needsViewer: false, interactive: false, live: false, defaults: { limit: 8 } },
+  // Vide = le plus récent en cours, sinon le dernier terminé.
+  tournament: { category: 'engagement', botModule: 'tournaments', needsViewer: false, interactive: false, live: false, defaults: { tournamentId: '' } },
   vote: { category: 'engagement', botModule: null, needsViewer: true, interactive: true, live: false, defaults: {} },
   voteLeaderboard: { category: 'engagement', botModule: null, needsViewer: false, interactive: false, live: false, defaults: { limit: 10 } },
   profile: { category: 'membre', botModule: null, needsViewer: true, interactive: false, live: false, defaults: {} },
@@ -219,6 +221,8 @@ export function normalizeModuleConfig(key: SiteModuleKey, raw: unknown): Record<
       return { limit: int(input.limit, 1, 24, 6) };
     case 'birthdays':
       return { limit: int(input.limit, 1, 24, 8) };
+    case 'tournament':
+      return { tournamentId: CUID.test(String(input.tournamentId ?? '')) ? String(input.tournamentId) : '' };
     case 'voteLeaderboard':
       return { limit: int(input.limit, 3, 50, 10) };
     case 'changelog':

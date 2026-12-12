@@ -81,3 +81,14 @@ export function addDays(date: CalendarDate, days: number): CalendarDate {
   const shifted = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
   return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate() };
 }
+
+/**
+ * Mois à lire pour trouver les fêtes des `days` prochains jours. Février suit
+ * mars : un 29 février se fête le 1er mars les années non bissextiles.
+ */
+export function monthsToScan(today: CalendarDate, days: number): number[] {
+  const span = Math.min(12, Math.ceil(days / 28) + 1);
+  const months = Array.from({ length: span }, (_, offset) => ((today.month - 1 + offset) % 12) + 1);
+  if (months.includes(3) && !months.includes(2)) months.push(2);
+  return months;
+}

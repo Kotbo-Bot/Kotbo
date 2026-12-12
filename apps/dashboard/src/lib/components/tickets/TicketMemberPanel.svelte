@@ -11,17 +11,25 @@
   import { Button } from '../ui';
   import { memberAvatarSrc } from '../../discordMedia';
   import { m, dateLocale } from '../../i18n';
-  import { fetchMemberCase, fetchMemberSummary, type MemberSummary } from '../../api';
+  import { dashboardFetch, fetchMemberCase, fetchMemberSummary, type InboxTicket, type MemberSummary } from '../../api';
   import type { MemberCaseResponse } from '@kotbo/contracts';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
 
   const {
     userId,
     fallbackName = '',
+    currentTicketId = null,
+    statusLabel,
     onopencase,
+    onopenticket,
   }: {
     userId: string;
     fallbackName?: string;
+    /** Ticket affiché à gauche : exclu de « ses autres tickets ». */
+    currentTicketId?: string | null;
+    statusLabel: (status: string) => string;
+    /** Ouvre un autre ticket du membre dans la conversation. */
+    onopenticket: (ticketId: string) => void;
     /** Ouvre le dossier détaillé (sanctions, notes, actions) dans la fenêtre de la page. */
     onopencase: (userId: string, name: string) => void;
   } = $props();
@@ -29,6 +37,7 @@
   let caseData = $state<MemberCaseResponse | null>(null);
   let summary = $state<MemberSummary | null>(null);
   let loading = $state(true);
+  let others = $state<InboxTicket[]>([]);
 
   // Dernier membre demandé : un changement de ticket pendant le chargement ne
   // doit pas laisser s'afficher le profil du précédent.
@@ -40,6 +49,12 @@
     loading = true;
     caseData = null;
     summary = null;
+    others = [];
+    // La recherche de la boîte accepte l'identifiant du membre : ses tickets, tous statuts confondus.
+    void dashboardFetch(`/tickets?view=all&q=${encodeURIComponent(id)}&limit=8`)
+      .then(async (res) => (res.ok ? ((await res.json()).tickets as InboxTicket[]) : []))
+      .catch(() => [] as InboxTicket[])
+      .then((rows) => { if (requested === id) others = rows; });
     void Promise.all([
       // Le dossier est celui de la section Membres : l'API le refuse sans cet accès, inutile
       // de le demander. Le panneau se contente alors du nom et du résumé du ticket.
@@ -87,6 +102,9 @@
     BAN: () => m.tmp_ban(),
     SOFTBAN: () => m.tmp_ban(),
   };
+
+  const otherTickets = $derived(others.filter((ticket) => ticket.id !== currentTicketId).slice(0, 6));
+  const isActive = (status: string) => status === 'OPEN' || status === 'CLAIMED';
 
   const SIGNAL_CLASS = {
     danger: 'bg-error/10 text-on-error-container',
@@ -183,6 +201,34 @@
         </section>
       {/if}
 
+      <section class="tmp__section">
+        <h4>{m.tkt2_other_tickets()}</h4>
+        {#if otherTickets.length === 0}
+          <p class="text-body-sm text-on-surface-variant">{m.tkt2_first_ticket()}</p>
+        {:else}
+          <ul class="space-y-2">
+            {#each otherTickets as other (other.id)}
+              <li class="flex items-center justify-between gap-2">
+                <span class="min-w-0">
+                  <span class="block text-body-sm font-medium text-on-surface truncate">{other.reason || other.ticketTypeLabel || `@${other.username}`}</span>
+                  <span class="flex items-center gap-1.5 mt-0.5">
+                    <span class="tmp-chip {isActive(other.status) ? 'bg-success/10 text-on-success-container' : 'bg-surface-container text-on-surface-variant'}">{statusLabel(other.status)}</span>
+                    <span class="text-2xs text-on-surface-variant">{new Date(other.createdAt).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })}</span>
+                  </span>
+                </span>
+                {#if isActive(other.status)}
+                  <Button size="sm" onclick={() => onopenticket(other.id)}>{m.tkt2_open()}</Button>
+                {:else if other.transcriptId}
+                  <Button size="sm" href={`/transcripts/${other.transcriptId}`} target="_blank">{m.tkt2_transcript()}</Button>
+                {:else}
+                  <Button size="sm" onclick={() => onopenticket(other.id)}>{m.tkt2_open()}</Button>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+
       {#if profile?.moderatorNote}
         <section class="tmp__section">
           <h4>{m.mp_note()}</h4>
@@ -202,8 +248,7 @@
 
 <style>
   .tmp {
-    height: 100%;
-    overflow-y: auto;
+    min-width: 0;
   }
   .tmp__banner {
     height: 4.5rem;

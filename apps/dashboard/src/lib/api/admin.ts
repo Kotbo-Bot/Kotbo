@@ -1,4 +1,5 @@
 /** Administration du bot (instance globale). */
+import { m } from '../i18n';
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, BASE_URL, JSON_HEADERS, authorizedFetch, dashboardMutation } from './client';
 
@@ -658,21 +659,14 @@ export async function skipAdminGuildOnboarding(guildId: string) {
 }
 
 export async function activateGuildWithCode(code: string, guildId = authStore.selectedGuildId) {
-  const token = authStore.token;
-  if (!token) {
-    throw new Error('No auth token available');
-  }
-  const response = await fetch(`${BASE_URL}/guilds/${guildId}/activate`, {
+  const response = await authorizedFetch(`${BASE_URL}/guilds/${guildId}/activate`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    },
+    headers: JSON_HEADERS,
     body: JSON.stringify({ code })
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.error || "Erreur lors de l'activation du serveur");
+    throw new Error(error.error || m.mdn_activation_failed());
   }
   return response.json();
 }

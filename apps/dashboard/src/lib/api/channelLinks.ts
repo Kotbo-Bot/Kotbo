@@ -84,5 +84,5 @@ export async function deleteStaffServerRoleMapping(linkId: string, mappingId: st
 }
 
 export async function syncStaffServerRoles(linkId: string, guildId = authStore.selectedGuildId) {
-  return dashboardRequest(`/staff-server/${linkId}/sync`, { method: 'POST', guildId, errorContext: 'API Error (Sync Roles):' });
+  return dashboardRequest(`/staff-server/${linkId}/sync`, { method: 'POST', guildId, errorContext: 'API Error (Sync Roles):', timeoutMs: 120_000 });
 }

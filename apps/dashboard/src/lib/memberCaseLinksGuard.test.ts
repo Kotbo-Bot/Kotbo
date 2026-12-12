@@ -81,6 +81,8 @@ const CASE_LOADERS = new Set([
   'lib/components/members/MemberProfile.svelte',
   // Résumé à côté d'un ticket, chargé seulement avec l'accès à « Membres ».
   'lib/components/tickets/TicketMemberPanel.svelte',
+  // Date d'arrivée du demandeur, chargée seulement si l'accès « Membres » est ouvert.
+  'lib/components/tickets/TicketSidePanel.svelte',
 ]);
 
 function sources(dir: string): string[] {

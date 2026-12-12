@@ -1,8 +1,8 @@
+import { resolveTeamContext } from '../../services/staff/teamGuild.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import {
   SlashCommandBuilder,
   MessageFlags,
-  PermissionFlagsBits,
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import { COLORS_RAW, errorContainer, kotboContainer } from '../../utils/embeds.js';
@@ -73,7 +73,8 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction) {
   const subcommand = interaction.options.getSubcommand();
-  const guildId = interaction.guildId!;
+  const team = await resolveTeamContext(interaction.client, interaction.guildId!, interaction.user.id);
+  const guildId = team.guildId;
   const locale = await getEffectiveLocale(interaction);
 
   if (subcommand === 'me' || subcommand === 'check') {
@@ -84,8 +85,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const staffMember = await getStaffMember(guildId, interaction.user.id);
-    const hasAdminPerm = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
-      || interaction.guild?.ownerId === interaction.user.id;
+    const hasAdminPerm = team.isAdmin;
 
     if (!staffMember && !hasAdminPerm) {
       await interaction.editReply(v2Message(
@@ -163,8 +163,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const staffMember = await getStaffMember(guildId, interaction.user.id);
-    const hasAdminPerm = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
-      || interaction.guild?.ownerId === interaction.user.id;
+    const hasAdminPerm = team.isAdmin;
     const isStaffAdmin = staffMember && ['ADMIN', 'OWNER'].includes(staffMember.grade);
 
     if (!isStaffAdmin && !hasAdminPerm) {
@@ -199,8 +198,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const staffMember = await getStaffMember(guildId, interaction.user.id);
-    const hasAdminPerm = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
-      || interaction.guild?.ownerId === interaction.user.id;
+    const hasAdminPerm = team.isAdmin;
     const isStaffAdmin = staffMember && ['ADMIN', 'OWNER'].includes(staffMember.grade);
 
     if (!isStaffAdmin && !hasAdminPerm) {

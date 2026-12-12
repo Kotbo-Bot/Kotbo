@@ -605,7 +605,7 @@ export function verifyKotbo(rawBody, header, secret, toleranceSec = 300) {
   <form id="owh-form" class="space-y-4" onsubmit={submitForm}>
     <Field label={m.owh_form_name()} hint={m.owh_form_name_hint()} required>
       {#snippet children(id, describedBy)}
-        <input {id} aria-describedby={describedBy} class="input w-full" maxlength="60" bind:value={formName} placeholder="CRM, n8n, tableur…" />
+        <input {id} aria-describedby={describedBy} class="input w-full" maxlength="60" bind:value={formName} placeholder={m.owh_form_name_ph()} />
       {/snippet}
     </Field>
     <Field label={m.owh_form_url()} hint={m.owh_form_url_hint()} required>

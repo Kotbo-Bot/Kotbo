@@ -11,12 +11,10 @@
   import { Button, Callout, SectionCard } from '../ui';
   import ActivityChartCard, { type ChartMetric } from './ActivityChartCard.svelte';
   import MetricTabs, { type MetricTab } from './MetricTabs.svelte';
-  import TopList from './TopList.svelte';
   import BarList from './BarList.svelte';
   import AnalyticsSkeleton from './AnalyticsSkeleton.svelte';
   import TagJoinsCard from './TagJoinsCard.svelte';
   import {
-    fetchActivityRankings,
     fetchMemberOverview,
     rescanMemberStats,
     type MemberOverview,
@@ -321,17 +319,6 @@
     </div>
 
     <div class="mem-grid">
-      <TopList
-        title={m.anx_top_members_messages()}
-        description={m.anx_mem_most_active_desc()}
-        icon="UsersFour"
-        kind="members"
-        load={(limit) => fetchActivityRankings({ ...filters.periodQuery, includeBots: filters.includeBots }, 'messages', 'members', limit)}
-        reloadKey={`${filters.periodKey}|members`}
-        compare={filters.compare}
-        onselect={onOpenMember ? (item) => onOpenMember(item.id, item.name ?? '') : undefined}
-        exportName="membres_actifs"
-      />
       {#if roleItems.length > 0}
         <SectionCard title={m.anx_roles_title()} description={m.anx_roles_desc()}>
           <BarList items={roleItems} />

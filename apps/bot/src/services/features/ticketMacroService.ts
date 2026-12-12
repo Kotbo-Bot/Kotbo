@@ -57,7 +57,7 @@ export const SIGNATURE_MAX_LENGTH = 1000;
 /** Signature du staff sur ce serveur (null si vide) et son choix d'expediteur. */
 export async function getStaffSignature(guildId: string, userId: string): Promise<{ content: string | null; sendAsMe: boolean }> {
   const row = await prisma.ticketStaffSignature.findUnique({ where: { guildId_userId: { guildId, userId } } });
-  return { content: row?.content || null, sendAsMe: row?.sendAsMe ?? false };
+  return { content: row?.content || null, sendAsMe: row?.sendAsMe ?? true };
 }
 
 /**
@@ -118,7 +118,7 @@ export function parseMacroInput(body: Record<string, unknown>): { data: MacroDat
     data: {
       name,
       category: text(body.category, 60) || null,
-      emoji: text(body.emoji, 16) || null,
+      emoji: text(body.emoji, 64) || null, // 64 : un emoji personnalisé <a:nom:id> dépasse 16 caractères
       content,
       enabled: body.enabled !== false,
       position: Number.isFinite(position) ? Math.max(0, Math.floor(position)) : 0,

@@ -45,6 +45,8 @@ import { isAutoGrantableRoleId } from '../../utils/adminLockPermissions.js';
 import { cache, getCachedGuild } from '../../utils/cache.js';
 import { type BotLocale, resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
+import { trackMemberGain } from '../analytics/analyticsService.js';
+import { withoutCoinGain } from '../analytics/coinGainTracking.js';
 
 // Cooldown map: key is "guildId:userId", value is timestamp when cooldown expires
 const xpCooldowns = new Map<string, number>();
@@ -751,6 +753,8 @@ async function consumeDailyXpAllowance(guildId: string, userId: string, amount: 
  * que par les sources d'activité, pour la même raison : un ajustement de staff
  * ne doit pas faire grimper un membre dans le classement.
  *
+ * `manual` marque un ajustement de staff, exclu des gains comptés par membre.
+ *
  * Le module est vérifié ici et non chez l'appelant : drops, quêtes, boutique,
  * événements, réponses automatiques et récompenses du site versent tous de
  * l'XP, et aucun ne savait que le leveling pouvait être éteint.
@@ -761,7 +765,7 @@ export async function addXp(
   amount: number,
   client: Client,
   channelId?: string,
-  options: { applyDailyCap?: boolean; rankedSource?: 'text' | 'voice'; fromQuest?: boolean } = {},
+  options: { applyDailyCap?: boolean; rankedSource?: 'text' | 'voice'; fromQuest?: boolean; manual?: boolean } = {},
 ) {
   if (amount <= 0) return;
   if (!(await isModuleEnabled(guildId, 'leveling'))) return;
@@ -817,6 +821,10 @@ export async function addXp(
     },
   });
 
+  if (!options.manual) {
+    void trackMemberGain(guildId, userId, { xpGained: finalAmount }).catch(() => null);
+  }
+
   // L'XP de niveau gagnée alimente les quêtes « gagner N XP », sauf celle qu'une quête verse
   // elle-même : une quête répétable se paierait sinon en boucle.
   if (!options.fromQuest) {
@@ -857,7 +865,7 @@ export async function addXp(
       // échec du crédit (module économie momentanément indisponible, etc.) laisserait le
       // niveau monté sans aucune compensation.
       const coinReward = await getLevelUpCoinReward(guildId, newLevel);
-      const reserved = await prisma.$transaction(async (tx) => {
+      const levelUpWrite = () => prisma.$transaction(async (tx) => {
         // Écriture conditionnelle en guise de verrou : de deux gains simultanés, seul
         // celui qui trouve encore l'ancien niveau fait monter, crédite et annonce.
         const moved = await tx.memberLevel.updateMany({
@@ -886,6 +894,7 @@ export async function addXp(
         }
         return true;
       });
+      const reserved = await (options.manual ? withoutCoinGain(levelUpWrite) : levelUpWrite());
       if (!reserved) return;
 
       // Notification + récompenses annexes (rôles, points de clan) : best-effort, le
@@ -1009,7 +1018,7 @@ export async function setXp(guildId: string, userId: string, newXp: number, clie
     if (newLevel > previousLevel) {
       // Voir addXp() : niveau et récompense en KotboCoins doivent être commis ensemble.
       const coinReward = await getLevelUpCoinReward(guildId, newLevel);
-      await prisma.$transaction(async (tx) => {
+      await withoutCoinGain(() => prisma.$transaction(async (tx) => {
         await tx.memberLevel.update({
           where: { guildId_userId: { guildId, userId } },
           data: { level: newLevel },
@@ -1033,7 +1042,7 @@ export async function setXp(guildId: string, userId: string, newXp: number, clie
             },
           });
         }
-      });
+      }));
       await processLevelUp(guildId, userId, previousLevel, newLevel, curve, client, { fallbackChannelId: channelId, coinReward, creditClanPoints: false });
     } else {
       await prisma.memberLevel.update({

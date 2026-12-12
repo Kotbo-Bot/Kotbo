@@ -1,5 +1,7 @@
 /** Routes dashboard du module `tickets`. */
+import { staffOnly } from '../../../../services/staff/staffScope.js';
 import { Hono, type Context } from 'hono';
+import { validateSiteSlug } from '@kotbo/shared';
 import { createMiddleware } from 'hono/factory';
 import type { Client } from 'discord.js';
 import { randomBytes } from 'node:crypto';
@@ -15,6 +17,8 @@ import { type ProvisionedEntry, acquireProvisionLock, missingProvisionPermission
 import { Prisma } from '@prisma/client';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ColorResolvable, EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
+import { CONTENT_SEARCH_MIN, CONTENT_SEARCH_SCAN_LIMIT, findHits, likePattern, type TranscriptHits } from '../../../../services/features/transcriptSearch.js';
+import { ticketTypeLook } from '../../../../services/features/ticketTypeLook.js';
 import { addExternalMessage, buildConversation, type DiscordConversation } from '../../../../services/features/transcriptData.js';
 import { clampCommentTimeout } from '../../../../services/features/ticketSatisfactionService.js';
 import { INBOX_VIEWS, computeSla, normalizeView, viewWhere, waitingOn, type SlaConfig } from '../../../../services/features/ticketHelpdesk.js';
@@ -36,7 +40,28 @@ async function inboundSecretFallback(guildId: string): Promise<string> {
   return g?.ticketInboundEmailSecret || `ies_${randomBytes(24).toString('hex')}`;
 }
 
+const roleIdList = (value: unknown): string[] => (Array.isArray(value)
+  ? [...new Set(value.filter((id): id is string => typeof id === 'string' && /^\d{17,20}$/.test(id)))].slice(0, 25)
+  : []);
+const limitedText = (value: unknown, max: number): string | null =>
+  (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
+
+/** Profils d'equipe pour repondre aux tickets (« Pole Communication » + avatar). */
+const MAX_REPLY_PROFILES = 10;
+type ReplyProfile = { id: string; name: string; avatarUrl: string | null };
+const replyProfileList = (value: unknown): ReplyProfile[] => (Array.isArray(value) ? value : [])
+  .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+  .map((item) => ({
+    id: typeof item.id === 'string' && /^[\w-]{1,40}$/.test(item.id) ? item.id : randomBytes(6).toString('hex'),
+    // Discord refuse « discord » et « clyde » dans un pseudo de webhook : l'envoi retomberait sur le bot.
+    name: limitedText(item.name, 80) ?? '',
+    avatarUrl: typeof item.avatarUrl === 'string' && /^https:\/\/\S+$/.test(item.avatarUrl.trim()) ? item.avatarUrl.trim().slice(0, 500) : null,
+  }))
+  .filter((profile) => profile.name)
+  .slice(0, MAX_REPLY_PROFILES);
+
 const TICKET_CONFIG_SELECT = {
+  ticketReplyProfiles: true,
   ticketRecordingNoticeEnabled: true,
   ticketRecordingNoticeSeconds: true,
   ticketRecordingNoticeText: true,
@@ -45,6 +70,9 @@ const TICKET_CONFIG_SELECT = {
   ticketCategoryId: true,
   ticketLogChannelId: true,
   ticketStaffRoleId: true,
+  ticketStaffRoleIds: true,
+  ticketSupervisorRoleIds: true,
+  ticketPingRoleIds: true,
   ticketChannelId: true,
   ticketEmbedTitle: true,
   ticketEmbedDesc: true,
@@ -103,6 +131,7 @@ const TICKET_CONFIG_SELECT = {
   ticketQuotaReopenEnabled: true,
   ticketQuotaReopenMax: true,
   ticketWebFormEnabled: true,
+  ticketWebSlug: true,
   ticketInboundEmailEnabled: true,
   ticketInboundEmailAddress: true,
   ticketInboundEmailSecret: true,
@@ -202,12 +231,37 @@ export function createTicketsRouter(client: Client) {
       const offset = Math.max(parseInt((c.req.query('offset') ?? null) || '0', 10) || 0, 0);
       const includeTotal = (c.req.query('includeTotal') ?? null) !== 'false';
 
+      // Au-delà du nom du salon : les messages des transcriptions JSON récentes. La base
+      // présélectionne, `findHits` confirme qu'un message contient bien le mot.
+      const hitsById = new Map<string, TranscriptHits>();
+      if (q.length >= CONTENT_SEARCH_MIN) {
+        const candidates = await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT t."id" FROM "transcripts" t
+           WHERE t."id" IN (
+             SELECT "id" FROM "transcripts"
+              WHERE "guildId" = ${guildId}
+              ORDER BY "createdAt" DESC LIMIT ${CONTENT_SEARCH_SCAN_LIMIT}
+           ) AND (
+             (t."format" = 'json' AND t."data"::text ILIKE ${likePattern(q)})
+             OR (t."format" = 'html' AND t."html" ILIKE ${likePattern(q)})
+           )`;
+        if (candidates.length > 0) {
+          const rows = await prisma.transcript.findMany({ where: { id: { in: candidates.map((r) => r.id) } }, select: { id: true, ...STORED_TRANSCRIPT_SELECT } });
+          for (const row of rows) {
+            // Les historiques (HTML) repassent par la lecture commune : mêmes extraits que le JSON.
+            const hits = findHits(transcriptConversation(row, new Date().toISOString()), q);
+            if (hits) hitsById.set(row.id, hits);
+          }
+        }
+      }
+
       const where: Record<string, unknown> = { guildId };
       if (q) {
         where.OR = [
           { channelName: { contains: q, mode: 'insensitive' } },
           { channelId: { contains: q } },
           { id: { contains: q } },
+          ...(hitsById.size > 0 ? [{ id: { in: [...hitsById.keys()] } }] : []),
         ];
       }
       if (from || to) {
@@ -237,10 +291,32 @@ export function createTicketsRouter(client: Client) {
         }),
         includeTotal ? prisma.transcript.count({ where }) : Promise.resolve(null),
       ]);
-      return send(c, { transcripts, total, limit, offset });
+      return send(c, { transcripts: transcripts.map((t) => ({ ...t, hits: hitsById.get(t.id) ?? null })), total, limit, offset });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error listing transcripts: ${(err as Error).message}`);
       return send(c, { error: 'Erreur lors de la récupération des transcriptions' }, 500);
+    }
+  });
+
+  // Lecture d'une transcription (lecteur de l'onglet), quel que soit son format.
+  router.get(`${base}/tickets/transcripts/:transcriptId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const transcriptId = c.req.param('transcriptId');
+    if (!/^[a-zA-Z0-9_-]+$/.test(transcriptId)) return send(c, { error: 'ID de transcription invalide' }, 400);
+    try {
+      const transcript = await prisma.transcript.findFirst({
+        where: { id: transcriptId, guildId },
+        select: { ...STORED_TRANSCRIPT_SELECT, id: true, channelName: true, startTime: true, endTime: true, createdAt: true },
+      });
+      if (!transcript) return send(c, { error: 'Transcription introuvable' }, 404);
+      const conversation = transcriptConversation(transcript, (transcript.endTime ?? transcript.createdAt).toISOString());
+      return send(c, {
+        transcript: { id: transcript.id, channelName: transcript.channelName, startTime: transcript.startTime, endTime: transcript.endTime, createdAt: transcript.createdAt },
+        conversation,
+      });
+    } catch (err: unknown) {
+      logger.error('TicketsAPI', `Error reading transcript ${transcriptId}: ${(err as Error).message}`);
+      return send(c, { error: 'Erreur lors de la lecture de la transcription' }, 500);
     }
   });
 
@@ -279,12 +355,16 @@ export function createTicketsRouter(client: Client) {
 
     interface TicketConfigInput {
       ticketWebFormEnabled?: boolean;
+      ticketWebSlug?: unknown;
       ticketInboundEmailEnabled?: boolean;
       ticketInboundEmailAddress?: string | null;
       ticketInboundEmailSecret?: string | null;
       ticketCategoryId?: string | null;
       ticketLogChannelId?: string | null;
       ticketStaffRoleId?: string | null;
+      ticketStaffRoleIds?: unknown;
+      ticketSupervisorRoleIds?: unknown;
+      ticketPingRoleIds?: unknown;
       ticketChannelId?: string | null;
       ticketEmbedTitle?: string | null;
       ticketEmbedDesc?: string | null;
@@ -308,6 +388,7 @@ export function createTicketsRouter(client: Client) {
       ticketWelcomeFooter?: string | null;
       /** Types de tickets proposes a l'ouverture, valides plus bas champ par champ. */
       ticketTypes?: unknown;
+      ticketReplyProfiles?: unknown;
       ticketAllowOverclaim?: unknown;
       ticketInactivityEnabled?: unknown;
       ticketInactivityHours?: unknown;
@@ -423,12 +504,26 @@ export function createTicketsRouter(client: Client) {
 
     try {
       const body = (await readBody<TicketConfigInput>(c)) ?? {};
+      const webSlug = typeof body.ticketWebSlug === 'string' ? body.ticketWebSlug.trim().toLowerCase() : '';
+      if (webSlug && validateSiteSlug(webSlug) !== null) {
+        return send(c, { error: 'Lien personnalisé invalide : 3 à 40 caractères (lettres sans accent, chiffres, tirets), pas uniquement des chiffres, hors noms réservés.' }, 400);
+      }
+      // La contrainte unique reste le filet en cas de course entre deux serveurs.
+      if (webSlug && await prisma.guild.findFirst({ where: { ticketWebSlug: webSlug, id: { not: guildId } }, select: { id: true } })) {
+        return send(c, { error: 'Ce lien personnalisé est déjà pris par un autre serveur.' }, 409);
+      }
+
       const updated = await prisma.guild.update({
         where: { id: guildId },
         data: {
+          ...('ticketWebSlug' in body ? { ticketWebSlug: webSlug || null } : {}),
           ticketCategoryId: body.ticketCategoryId || null,
           ticketLogChannelId: body.ticketLogChannelId || null,
           ticketStaffRoleId: body.ticketStaffRoleId || null,
+          // Absents d'un enregistrement partiel (mise en route) : conservés.
+          ...(body.ticketStaffRoleIds !== undefined ? { ticketStaffRoleIds: roleIdList(body.ticketStaffRoleIds) } : {}),
+          ...(body.ticketSupervisorRoleIds !== undefined ? { ticketSupervisorRoleIds: roleIdList(body.ticketSupervisorRoleIds) } : {}),
+          ...(body.ticketPingRoleIds !== undefined ? { ticketPingRoleIds: roleIdList(body.ticketPingRoleIds) } : {}),
           ticketChannelId: body.ticketChannelId || null,
           // Un champ vide est conserve tel quel : c'est ainsi que le bot sait
           // qu'il doit composer le texte par defaut dans la langue du serveur.
@@ -462,9 +557,19 @@ export function createTicketsRouter(client: Client) {
                         id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `ticket-type-${index + 1}`,
                         label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : `Ticket ${index + 1}`,
                         description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : null,
-                        emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 16) : null,
+                        emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 64) : null,
                         categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim() : null,
                         staffRoleId: typeof item.staffRoleId === 'string' && item.staffRoleId.trim() ? item.staffRoleId.trim() : null,
+                        staffRoleIds: roleIdList(item.staffRoleIds),
+                        supervisorRoleIds: roleIdList(item.supervisorRoleIds),
+                        pingRoleIds: roleIdList(item.pingRoleIds),
+                        openerRoleIds: roleIdList(item.openerRoleIds),
+                        welcomeTitle: limitedText(item.welcomeTitle, 256),
+                        welcomeDesc: limitedText(item.welcomeDesc, 4000),
+                        ...ticketTypeLook(item),
+                        panelChannelId: limitedText(item.panelChannelId, 20),
+                        panelTitle: limitedText(item.panelTitle, 256),
+                        panelDesc: limitedText(item.panelDesc, 4000),
                         buttonStyle: item.buttonStyle === 'SECONDARY' || item.buttonStyle === 'SUCCESS' || item.buttonStyle === 'DANGER'
                           ? item.buttonStyle
                           : 'PRIMARY',
@@ -486,6 +591,9 @@ export function createTicketsRouter(client: Client) {
                       })) as unknown as Prisma.InputJsonValue
                   : Prisma.JsonNull,
               }
+            : {}),
+          ...('ticketReplyProfiles' in body
+            ? { ticketReplyProfiles: replyProfileList(body.ticketReplyProfiles) as unknown as Prisma.InputJsonValue }
             : {}),
           ticketAllowOverclaim: typeof body.ticketAllowOverclaim === 'boolean' ? body.ticketAllowOverclaim : true,
           ticketOverclaimPermission: typeof body.ticketOverclaimPermission === 'string' ? body.ticketOverclaimPermission : 'ANY',
@@ -575,7 +683,8 @@ export function createTicketsRouter(client: Client) {
 
     try {
       const { sendTicketSetupEmbed } = await import('../../../../services/features/ticketService.js');
-      await sendTicketSetupEmbed(client, guildId);
+      const body = (await c.req.json().catch(() => null)) as { typeId?: unknown } | null;
+      await sendTicketSetupEmbed(client, guildId, typeof body?.typeId === 'string' ? body.typeId : undefined);
       return send(c, { success: true });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error sending ticket setup embed: ${errorMessage(err)}`);
@@ -880,6 +989,47 @@ export function createTicketsRouter(client: Client) {
     }
   });
 
+  // POST /tickets/import/scan|apply : reprise des tickets d'un autre bot.
+  router.post(`${base}/tickets/import/:step{scan|apply}`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    // Le scan lit tous les salons, y compris ceux que le staff ne voit pas.
+    if (c.var.effectiveAccess.level !== 'admin') {
+      return send(c, { error: 'Accès refusé. L’import est réservé aux administrateurs.' }, 403);
+    }
+    try {
+      const body = (await readBody<{ categoryIds?: unknown; channelIds?: unknown; offset?: unknown; postPanel?: unknown; transcripts?: unknown }>(c)) ?? {};
+      const ids = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(0, 100) : []);
+      const { scanForeignTickets, importForeignTickets } = await import('../../../../services/features/ticketImportService.js');
+      if (c.req.param('step') === 'scan') {
+        const offset = Math.max(0, Math.trunc(Number(body.offset)) || 0);
+        return send(c, await scanForeignTickets(client, guildId, ids(body.categoryIds), offset));
+      }
+
+      const result = await importForeignTickets(client, guildId, {
+        channelIds: ids(body.channelIds),
+        categoryIds: ids(body.categoryIds),
+        postPanel: body.postPanel === true,
+        transcripts: body.transcripts === true,
+      });
+      if (result.imported > 0) {
+        await pushAudit(guildId, {
+          user: auditUserOf(c),
+          action: 'Import de tickets',
+          context: getGuildName(client, guildId),
+          module: 'Tickets',
+          eventType: 'Manuel',
+          details: `${result.imported} ticket(s) repris d’un autre bot.`,
+          channelId: null,
+        });
+        broadcastDashboardStateChange(guildId, 'tickets_updated');
+      }
+      return send(c, result);
+    } catch (err: unknown) {
+      logger.error('TicketsAPI', `Error importing tickets: ${errorStack(err)}`);
+      return send(c, { error: `Erreur lors de l’import : ${publicErrorMessage(err)}` }, 500);
+    }
+  });
+
   router.get(`${base}/tickets`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
@@ -1100,7 +1250,7 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Ticket introuvable' }, 404);
       }
 
-      const body = await readBody<{ content: string }>(c);
+      const body = await readBody<{ content: string; profileId?: unknown }>(c);
       if (typeof body?.content !== 'string' || !body.content.trim()) {
         return send(c, { error: 'Contenu du message requis' }, 400);
       }
@@ -1150,19 +1300,49 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Salon Discord introuvable' }, 400);
       }
 
-      // Aucune mention : un message parti sous le nom du bot ne doit pas pouvoir
-      // pinguer @everyone, @here ou un rôle.
+      let profile: ReplyProfile | null = null;
+      if (typeof body.profileId === 'string' && body.profileId) {
+        const guildRow = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketReplyProfiles: true } });
+        profile = replyProfileList(guildRow?.ticketReplyProfiles).find((p) => p.id === body.profileId) ?? null;
+        if (!profile) return send(c, { error: 'Profil de réponse introuvable' }, 400);
+      }
+
+      // Comme depuis Discord : signature, envoi au nom du staff (ou du profil
+      // d'equipe) par webhook, tour de parole enregistre.
+      const staff = await discordChannel.guild.members.fetch(user.userId).catch(() => null);
+      const content = body.content.trim();
+      if (staff) {
+        const { postStaffMessage } = await import('../../../../services/features/ticketService.js');
+        const vars = { ticket, staffTag: `<@${staff.id}>`, guildName: discordChannel.guild.name };
+        // Aucune mention : le texte vient du dashboard, il ne doit pinguer ni @everyone ni un rôle.
+        const messageId = await postStaffMessage({ channel: discordChannel, ticket, staff, content, vars, allowedMentions: { parse: [] }, profile: profile ?? undefined });
+        return send(c, {
+          success: true,
+          message: {
+            id: messageId,
+            author: {
+              id: staff.id,
+              username: profile?.name ?? staff.user.username,
+              displayName: profile?.name ?? staff.displayName,
+              avatar: profile?.avatarUrl ?? staff.displayAvatarURL(),
+              bot: false,
+            },
+            content,
+            createdAt: new Date().toISOString(),
+          },
+        });
+      }
+
+      // Hors du serveur (admin global) : pas de membre pour le webhook, le bot poste.
       const sent = await discordChannel.send({
-        content: `💬 **[Kotbo Dashboard - ${user.username}]** ${body.content}`.slice(0, 2000),
+        content: (profile ? content : `**${user.username}** · ${content}`).slice(0, 2000),
         allowedMentions: { parse: [] },
       });
-      // Envoyé sous le nom du bot : le suivi du tour de parole, qui ignore les
-      // bots, ne le compterait pas comme une réponse du staff.
       await prisma.ticket.update({
         where: { id: ticket.id },
         data: { lastStaffMessageAt: sent.createdAt, ...(ticket.firstResponseAt ? {} : { firstResponseAt: sent.createdAt, firstResponderId: user.userId }) },
       }).catch(() => null);
-      
+
       return send(c, {
         success: true,
         message: {
@@ -1217,7 +1397,7 @@ export function createTicketsRouter(client: Client) {
           if (!isDashboardAdmin) {
             const getStaffLevelLocal = async (uid: string) => {
               const staff = await prisma.staffMember.findUnique({
-                where: { guildId_userId: { guildId, userId: uid } }
+                where: { guildId_userId: { guildId, userId: uid }, ...(await staffOnly(guildId)) }
               });
               if (!staff) return 0;
               const role = await prisma.staffRole.findFirst({

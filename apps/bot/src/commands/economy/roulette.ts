@@ -91,7 +91,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       embedColor = COLORS.success;
     }
 
-    const newBalance = await creditBalance(profile.id, bet + netGain);
+    const newBalance = await creditBalance(profile.id, bet + netGain, bet);
 
     // Les PV aussi s'écrivent sans repartir d'une lecture périmée : une potion bue pendant
     // la partie n'est pas effacée. Un reste inférieur aux dégâts tombe à zéro.

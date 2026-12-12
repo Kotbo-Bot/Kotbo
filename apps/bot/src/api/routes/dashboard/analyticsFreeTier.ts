@@ -30,6 +30,6 @@ export function applyFreeAnalyticsLimits(parts: string[], method: string | undef
     const asked = Number.parseInt(params.get(key) ?? '', 10);
     params.set(key, String(asked > 0 ? Math.min(asked, FREE_ANALYTICS_DAYS) : FREE_ANALYTICS_DAYS));
   }
-  for (const key of ['startDate', 'endDate', 'channel', 'role', 'excludeStaff']) params.delete(key);
+  for (const key of ['startDate', 'endDate', 'channel', 'role', 'excludeStaff', 'channelType', 'tag', 'tenure']) params.delete(key);
   return true;
 }

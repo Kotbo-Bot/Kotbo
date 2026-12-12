@@ -74,6 +74,8 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   // alors comme desactive au lieu de dire ce qu'il en est.
   clans: ['clans', 'leveling'],
   drops: 'drops',
+  lotteries: 'lottery',
+  tournaments: 'tournaments',
   // La page Prestige appelle `ranked` : c'est bien « Prestige » qui la garde,
   // pas « Leveling », sinon la barre laterale cachait la page pendant que son
   // API restait ouverte.
@@ -105,7 +107,8 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   tutoring: 'tutoring',
   'mentor-reports': 'tutoring',
   'testing-periods': 'tutoring',
-  satisfaction: 'tickets',
+  // `ticket_reviews` : droit de voir le salon des avis, sans la section Tickets.
+  satisfaction: ['tickets', 'ticket_reviews'],
 };
 
 /**

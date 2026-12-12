@@ -13,6 +13,8 @@
   import { Button, Field, Menu } from '../ui';
   import StaffAvatar from './StaffAvatar.svelte';
   import HierarchyIcon from './HierarchyIcon.svelte';
+  import StaffClearanceLevels from './StaffClearanceLevels.svelte';
+  import { clearanceLevels } from './clearanceLevels.svelte';
   import { staff, staffName } from './staffStore.svelte';
   import { applyStaffSeparators } from '../../api';
   import { STAFF_SEPARATOR_STYLE_KEYS, staffSeparatorName } from '@kotbo/shared';
@@ -20,7 +22,13 @@
   import { m } from '../../i18n';
 
   const canEdit = $derived(staff.canConfigureRoles);
-  const ladder = $derived([...staff.orderedRoles].reverse());
+  // Une échelle par pôle : on ne monte jamais d'un pôle à l'autre.
+  const ladders = $derived(
+    [
+      ...staff.orderedHierarchies.map((h) => ({ id: h.id, name: h.name, roles: [...staff.rolesInHierarchy(h.id)].reverse() })),
+      { id: '', name: m.sx_ladder_unattached(), roles: [...staff.rolesInHierarchy(null)].reverse() },
+    ].filter((ladder) => ladder.roles.length > 0),
+  );
 
   // ── Glisser-deposer ──
   let dragged = $state<string | null>(null);
@@ -58,7 +66,13 @@
   let rLevel = $state(100);
   let rColor = $state('');
   let rChief = $state(false);
+  let rClearance = $state('');
   let savingRole = $state(false);
+
+  // La liste des niveaux sert au choix de l'habilitation d'un grade.
+  $effect(() => {
+    if (roleModal && staff.guildId) void clearanceLevels.load(staff.guildId);
+  });
 
   function openCreateRole(hierarchyId = '') {
     editing = null;
@@ -69,6 +83,7 @@
     rLevel = siblings.length ? Math.max(1, (siblings.at(-1)?.level ?? 20) - 10) : 100;
     rColor = '';
     rChief = false;
+    rClearance = '';
     roleModal = 'create';
   }
 
@@ -80,6 +95,7 @@
     rLevel = role.level;
     rColor = role.color || '';
     rChief = !!role.isResponsable;
+    rClearance = role.clearanceLevelId ?? '';
     roleModal = 'edit';
   }
 
@@ -103,8 +119,9 @@
           discordRoleId: rDiscord || null,
           hierarchyId: rHierarchy || null,
           isResponsable: rChief,
+          clearanceLevelId: rClearance || null,
         })
-      : await staff.createRole({ query: rName, discordRoleId: rDiscord ?? '', hierarchyId: rHierarchy, isResponsable: rChief, level: rLevel });
+      : await staff.createRole({ query: rName, discordRoleId: rDiscord ?? '', hierarchyId: rHierarchy, isResponsable: rChief, level: rLevel, clearanceLevelId: rClearance || null });
     savingRole = false;
     if (ok) roleModal = null;
   }
@@ -120,6 +137,7 @@
   let hPoleRole = $state('');
   let hResp = $state('');
   let hParent = $state('');
+  let hIsStaff = $state(true);
   // '' = aucun, 'role' = rôle existant, sinon la clé d'un style créé par Kotbo.
   let hSepKind = $state('');
   let hSepRole = $state('');
@@ -152,6 +170,7 @@
     hPoleRole = h?.poleRoleId || '';
     hResp = h?.responsableUserId || '';
     hParent = h?.parentHierarchyId || '';
+    hIsStaff = h?.isStaff !== false;
     hSepKind = h?.separatorStyle || (h?.separatorRoleId ? 'role' : '');
     hSepRole = h?.separatorRoleId || '';
     hModal = true;
@@ -170,6 +189,7 @@
         createPoleRole: hPoleRole === '__create__',
         responsableUserId: hResp.trim() || null,
         parentHierarchyId: hParent || null,
+        isStaff: hIsStaff,
         separatorStyle: hSepKind && hSepKind !== 'role' ? hSepKind : null,
         // Un style auto garde le rôle déjà créé (sinon le serveur le recrée) ; « role » prend le rôle choisi.
         separatorRoleId: hSepKind === 'role' ? hSepRole || null : hSepKind ? hEditing?.separatorRoleId ?? null : null,
@@ -312,6 +332,7 @@
     {#if canEdit}
       <div class="flex items-center gap-2">
         <Button icon="refresh-cw" loading={realigning} onclick={realignSeparators}>{m.sx_sep_apply()}</Button>
+        <StaffClearanceLevels />
         <Button icon="layers" onclick={() => openHierarchy(null)}>{m.sm_btn_new_hierarchy()}</Button>
         <Button variant="primary" icon="plus" onclick={() => openCreateRole('')}>{m.sm_btn_new_role()}</Button>
       </div>
@@ -319,27 +340,32 @@
   </div>
 
   <!-- Echelle de promotion -->
-  {#if ladder.length > 1}
+  {#if ladders.some((ladder) => ladder.roles.length > 1)}
     <section class="section-card p-4" aria-labelledby="ladder-title">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="ladder-title" class="text-sm font-semibold text-on-surface">{m.sx_ladder_title()}</h3>
         <p class="text-xs text-on-surface-variant">{m.sx_ladder_hint()}</p>
       </div>
-      <ol class="mt-3 flex flex-wrap items-center gap-y-2">
-        {#each ladder as role, i (role.id)}
-          {@const count = staff.membersWithGrade(role.name).length}
-          <li class="flex items-center">
-            <span class="ladder-step" style="--step: {staff.gradeColor(role.name) || 'var(--outline)'}">
-              <span class="ladder-step__dot" aria-hidden="true"></span>
-              {role.name}
-              <span class="ladder-step__count tabular-nums">{count}</span>
-            </span>
-            {#if i < ladder.length - 1}
-              <Papicon icon="chevron-right" size={14} class="mx-1 text-on-surface-variant" />
-            {/if}
-          </li>
-        {/each}
-      </ol>
+      {#each ladders as ladder (ladder.id)}
+        {#if ladders.length > 1}
+          <h4 class="mt-3 text-xs font-medium text-on-surface-variant">{ladder.name}</h4>
+        {/if}
+        <ol class="mt-2 flex flex-wrap items-center gap-y-2">
+          {#each ladder.roles as role, i (role.id)}
+            {@const count = staff.membersWithGrade(role.name).length}
+            <li class="flex items-center">
+              <span class="ladder-step" style="--step: {staff.gradeColor(role.name) || 'var(--outline)'}">
+                <span class="ladder-step__dot" aria-hidden="true"></span>
+                {role.name}
+                <span class="ladder-step__count tabular-nums">{count}</span>
+              </span>
+              {#if i < ladder.roles.length - 1}
+                <Papicon icon="chevron-right" size={14} class="mx-1 text-on-surface-variant" />
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {/each}
     </section>
   {/if}
 
@@ -370,6 +396,7 @@
             <HierarchyIcon icon={h.icon} color={h.color} size={36} />
             <div class="min-w-0 flex-1">
               <h3 id="h-{h.id}" class="truncate text-sm font-semibold text-on-surface">{h.name}</h3>
+              {#if h.isStaff === false}<span class="badge badge-neutral">{m.sx_off_staff()}</span>{/if}
               {#if h.description}
                 <p class="line-clamp-2 text-xs text-on-surface-variant">{h.description}</p>
               {/if}
@@ -501,6 +528,16 @@
         {/snippet}
       </Field>
     </div>
+    {#if clearanceLevels.levels.length > 0}
+      <Field label={m.sx_clr_role_label()} hint={m.sx_clr_role_hint()}>
+        {#snippet children(id, describedBy)}
+          <select {id} aria-describedby={describedBy} class="input" bind:value={rClearance}>
+            <option value="">{m.sx_clr_none()}</option>
+            {#each clearanceLevels.levels as level (level.id)}<option value={level.id}>{level.name}</option>{/each}
+          </select>
+        {/snippet}
+      </Field>
+    {/if}
     {#if roleModal === 'edit'}
       <Field label={m.sm_field_color_hex_optional()}>
         {#snippet children(id)}
@@ -539,6 +576,13 @@
         <p class="truncate text-xs text-on-surface-variant">{hDesc || m.sx_preview()}</p>
       </div>
     </div>
+    <label class="flex items-start justify-between gap-4 rounded-lg border border-outline-variant px-4 py-3">
+      <span>
+        <span class="block text-sm font-medium text-on-surface">{m.sx_pole_is_staff()}</span>
+        <span class="block text-xs text-on-surface-variant">{m.sx_pole_is_staff_hint()}</span>
+      </span>
+      <ToggleSwitch checked={hIsStaff} ariaLabel={m.sx_pole_is_staff()} onToggle={(v: boolean) => (hIsStaff = v)} />
+    </label>
     <Field label={m.sm_field_hierarchy_name()} required>
       {#snippet children(id)}
         <input {id} class="input" type="text" placeholder={m.sm_placeholder_hierarchy_name()} bind:value={hName} />

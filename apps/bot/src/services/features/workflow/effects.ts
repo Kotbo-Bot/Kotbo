@@ -1,3 +1,4 @@
+import { resolveTicketRoles, roleMentions } from '../ticketRoles.js';
 import {
   ChannelType,
   EmbedBuilder,
@@ -28,6 +29,7 @@ import { expectBotRoleChange } from './roleEcho.js';
 import { keepMessage, serialized } from './keptMessage.js';
 import { buildEmbedMessage } from './embedMessage.js';
 import { buildRankings } from './rankings.js';
+import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import { findTicketType } from './ticketTypeRef.js';
 import { infoMenuRow, parseInfoMenu } from './infoMenu.js';
 import {
@@ -64,6 +66,8 @@ import {
 // ============================================================================
 
 export function toMemberValue(member: GuildMember): MemberValue {
+  const identity = member.user.primaryGuild;
+  const wornTag = identity?.identityEnabled ? identity : null;
   return {
     kind: 'Member',
     id: member.id,
@@ -74,6 +78,11 @@ export function toMemberValue(member: GuildMember): MemberValue {
     accountCreatedAt: member.user.createdTimestamp ?? null,
     joinedAt: member.joinedTimestamp ?? null,
     hasAvatar: member.user.avatar !== null,
+    serverTag: wornTag?.tag ?? '',
+    hasServerTag: Boolean(wornTag) && wornTag?.identityGuildId === member.guild?.id,
+    isBooster: Boolean(member.premiumSinceTimestamp),
+    isAdmin: member.permissions?.has(PermissionFlagsBits.Administrator) ?? false,
+    roleCount: [...member.roles.cache.keys()].filter((id) => id !== member.guild?.id).length,
   };
 }
 
@@ -99,6 +108,7 @@ export function toMessageValue(message: {
   content: string;
   channelId: string;
   authorId: string;
+  attachmentCount?: number;
 }): MessageValue {
   return {
     kind: 'Message',
@@ -106,6 +116,7 @@ export function toMessageValue(message: {
     content: message.content,
     channelId: message.channelId,
     authorId: message.authorId,
+    attachmentCount: message.attachmentCount ?? 0,
   };
 }
 
@@ -223,10 +234,15 @@ async function resolveLogChannel(guild: Guild, action: string): Promise<TextChan
  * aboutir et le dit.
  */
 async function resolveMessage(guild: Guild, value: unknown, action: string): Promise<Message> {
-  const channel = await resolveMessageChannel(guild, value, action);
-  const message = await channel.messages.fetch((value as MessageValue).id).catch(() => null);
+  const message = await findMessage(guild, value, action);
   if (!message) throw new WorkflowActionError(action, 'le message n\'existe plus');
   return message;
+}
+
+/** Comme `resolveMessage`, mais un message effacé entre-temps donne `null`. */
+async function findMessage(guild: Guild, value: unknown, action: string): Promise<Message | null> {
+  const channel = await resolveMessageChannel(guild, value, action);
+  return channel.messages.fetch((value as MessageValue).id).catch(() => null);
 }
 
 /**
@@ -394,6 +410,13 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
       return getMemberRiskLevel(guild.id, userId).catch(() => 0);
     },
 
+    async getMemberLevel(userId) {
+      const row = await prisma.memberLevel
+        .findUnique({ where: { guildId_userId: { guildId: guild.id, userId } }, select: { level: true } })
+        .catch(() => null);
+      return row?.level ?? 0;
+    },
+
     async getRole(roleId) {
       if (!roleId) return null;
       const role = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
@@ -415,7 +438,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
     },
 
     async getGuildInfo() {
-      return { name: guild.name, memberCount: guild.memberCount };
+      return { name: guild.name, memberCount: guild.memberCount, timezone: await resolveGuildTimezone(guild.id) };
     },
 
     getRankings: () => buildRankings(guild.id),
@@ -623,7 +646,10 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
         }
 
         case 'DeleteMessage': {
-          const message = await resolveMessage(guild, inputs.message, 'Supprimer un message');
+          // Déjà effacé (souvent par son auteur, pendant une attente) : le but
+          // est atteint, ce n'est pas un échec.
+          const message = await findMessage(guild, inputs.message, 'Supprimer un message');
+          if (!message) return {};
           if (!message.deletable) {
             throw new WorkflowActionError('Supprimer un message', 'le bot n\'a pas le droit de le supprimer');
           }
@@ -661,10 +687,38 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           return {};
         }
 
+        case 'LockChannel':
+        case 'UnlockChannel': {
+          const channel = await resolveTextChannel(guild, inputs.channel);
+          if (!('permissionOverwrites' in channel)) {
+            throw new WorkflowActionError(actionLabel(type), 'un fil ne se verrouille pas, choisissez un salon');
+          }
+          const value = type === 'LockChannel' ? false : null;
+          await channel.permissionOverwrites.edit(
+            guild.roles.everyone,
+            { SendMessages: value, SendMessagesInThreads: value },
+            { reason: 'Automatisation' },
+          );
+          return {};
+        }
+
+        case 'SetSlowmode': {
+          const channel = await resolveTextChannel(guild, inputs.channel);
+          const seconds = Math.max(0, Math.min(21_600, Math.floor(coerceToNumber(inputs.seconds))));
+          await channel.setRateLimitPerUser(seconds, 'Automatisation');
+          return {};
+        }
+
         case 'CreateThread': {
           const channel = await resolveTextChannel(guild, inputs.channel);
           const name = coerceToString(inputs.name).trim().slice(0, 100);
           if (!name) throw new WorkflowActionError('Ouvrir un fil', 'le nom du fil est vide');
+          // Sous un message : les réponses restent rattachées à ce qu'elles commentent.
+          if (inputs.message !== undefined && inputs.message !== null) {
+            const message = await resolveMessage(guild, inputs.message, 'Ouvrir un fil');
+            const thread = await message.startThread({ name, autoArchiveDuration: 1440, reason: 'Automatisation' });
+            return { thread: toChannelValue(thread) };
+          }
           if (typeof channel.threads?.create !== 'function') {
             throw new WorkflowActionError('Ouvrir un fil', `${channel.name} n'accepte pas de fil`);
           }
@@ -899,6 +953,9 @@ async function createTicketChannel(
     select: {
       ticketCategoryId: true,
       ticketStaffRoleId: true,
+      ticketStaffRoleIds: true,
+      ticketSupervisorRoleIds: true,
+      ticketPingRoleIds: true,
       ticketTypes: true,
       ticketEmbedButtonText: true,
       ticketEmbedDesc: true,
@@ -909,16 +966,17 @@ async function createTicketChannel(
   // Avec un type : ceux du type, qui retombent sur ceux du serveur s'il n'en a pas.
   let ticketType: { id: string; label: string } | null = null;
   let categoryId = guildConfig?.ticketCategoryId ?? null;
-  let staffRoleId = guildConfig?.ticketStaffRoleId ?? null;
   if (options.typeRef.trim()) {
     const { listTicketPanelTypes } = await import('../ticketService.js');
     const found = findTicketType(listTicketPanelTypes(guildConfig ?? {}), options.typeRef);
     if (!found) throw new WorkflowActionError('Ouvrir un ticket', `type de ticket « ${options.typeRef.trim()} » introuvable`);
     ticketType = { id: found.id, label: found.label };
     categoryId = found.categoryId ?? categoryId;
-    staffRoleId = found.staffRoleId ?? staffRoleId;
   }
-  const config = { ticketCategoryId: categoryId, ticketStaffRoleId: staffRoleId };
+  const roles = resolveTicketRoles(guildConfig, { ticketTypeId: ticketType?.id });
+  const onGuild = (id: string) => guild.roles.cache.has(id);
+  const accessRoleIds = [...new Set([...roles.staff, ...roles.supervisors])].filter(onGuild);
+  const config = { ticketCategoryId: categoryId, ticketStaffRoleId: roles.staff.find(onGuild) ?? null };
 
   const channel = await guild.channels.create({
     name: (options.channelName.trim() || `ticket-${member.user.username}`).slice(0, 100),
@@ -930,12 +988,10 @@ async function createTicketChannel(
         id: member.id,
         allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
       },
-      ...(config.ticketStaffRoleId
-        ? [{
-          id: config.ticketStaffRoleId,
-          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-        }]
-        : []),
+      ...accessRoleIds.map((id) => ({
+        id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      })),
     ],
   });
 
@@ -956,7 +1012,7 @@ async function createTicketChannel(
   });
 
   await channel.send({
-    content: `${member}${config.ticketStaffRoleId ? ` <@&${config.ticketStaffRoleId}>` : ''}`,
+    content: `${member} ${roleMentions(roles.ping.filter(onGuild)) ?? ''}`.trim(),
     embeds: [
       new EmbedBuilder()
         .setColor(0x5865f2)

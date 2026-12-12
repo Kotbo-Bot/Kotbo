@@ -261,7 +261,7 @@
           type="button"
           onclick={openNewFish}
           disabled={disabled}
-          class="px-4 py-2.5 bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+          class="btn btn-primary btn-sm"
         >
           <Papicon icon="Plus" size={14} /> {m.eco_fish_new_btn()}
         </button>
@@ -465,7 +465,7 @@
           type="button"
           onclick={saveFish}
           disabled={actionState.state.loading}
-          class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50"
+          class="btn btn-primary"
         >
           {m.eco_btn_save()}
         </button>
@@ -540,7 +540,7 @@
           type="button"
           onclick={saveReward}
           disabled={actionState.state.loading}
-          class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary text-body-sm font-medium rounded-lg transition-all disabled:opacity-50"
+          class="btn btn-primary"
         >
           {m.eco_btn_save()}
         </button>

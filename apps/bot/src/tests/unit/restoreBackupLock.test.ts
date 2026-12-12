@@ -7,7 +7,7 @@ import { publicErrorMessage } from '../../utils/publicError.js';
 test('une seule restauration à la fois par serveur, le verrou tombe à la fin', async () => {
   const guild = { id: 'g', name: 'Serveur' } as unknown as Guild;
   const nothing: RestoreOptions = {
-    fullRestore: false, includeRoles: false, includeChannels: false, includeMembers: false,
+    includeRoles: false, includeChannels: false, includeMembers: false,
     includeEmojis: false, includeStickers: false, includeMessages: false, conflictResolution: 'ignore',
   };
   const first = restoreBackup(guild, {} as BackupData, nothing);

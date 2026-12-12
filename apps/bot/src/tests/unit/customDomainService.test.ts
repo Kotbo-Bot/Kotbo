@@ -6,20 +6,21 @@ import { dashboardCall, mockDashboardGate } from '../helpers/honoDashboard.js';
 const OWN = '123456789012345678';
 const OTHER = '223456789012345678';
 const HOST = 'panel.monserveur.fr';
+const STAFF = '423456789012345678';
 
-const row = (guildId: string, host: string, plan: string, instance: { apiPort: number; enabled: boolean } | null = null) => ({
+const row = (guildId: string, host: string, plan: string, instance: { apiPort: number; enabled: boolean } | null = null, staff: string[] = []) => ({
   guildId,
   customDashboardUrl: host,
   botClientId: 'client',
   botClientSecret: 'scelle',
   botName: null,
   botAvatarUrl: null,
-  guild: { plan, instance },
+  guild: { plan, instance, staffServerLinksAsMain: staff.map((staffGuildId) => ({ staffGuildId })) },
 });
 
 const mockDb = {
   customBotConfig: { findMany: mock(async () => [
-    row(OWN, HOST, 'PLUS', { apiPort: 8790, enabled: true }),
+    row(OWN, HOST, 'PLUS', { apiPort: 8790, enabled: true }, [STAFF]),
     row(OTHER, 'gratuit.autre.fr', 'FREE'),
     row('323456789012345678', 'eteint.autre.fr', 'PLUS', { apiPort: 8791, enabled: false }),
   ]) },
@@ -57,7 +58,7 @@ afterAll(() => {
 
 describe('domaines servis', () => {
   test("seuls les serveurs Plus sont servis, sur le port de leur instance active", async () => {
-    expect(domains.customDomainForHost(HOST)).toMatchObject({ guildId: OWN, apiPort: 8790 });
+    expect(domains.customDomainForHost(HOST)).toMatchObject({ guildId: OWN, guildIds: [OWN, STAFF], apiPort: 8790 });
     expect(domains.customDomainForHost('eteint.autre.fr')?.apiPort).toBeNull();
     expect(domains.customDomainForHost('gratuit.autre.fr')).toBeNull();
   });
@@ -103,9 +104,10 @@ describe('vérification DNS', () => {
 
 describe('cloisonnement', () => {
   test("sur un domaine perso, aucun droit sur un autre serveur, même pour un admin", async () => {
-    const access = await domains.customDomainScope.run(OWN, () => resolveDashboardAccess({} as Client, OTHER, '700000000000000001'));
+    const access = await domains.customDomainScope.run([OWN, STAFF], () => resolveDashboardAccess({} as Client, OTHER, '700000000000000001'));
     expect(access).toMatchObject({ level: 'none', canViewDashboard: false, canManageSettings: false });
-    expect(domains.scopedGuildId()).toBeNull();
+    expect(domains.customDomainScope.run([OWN, STAFF], () => domains.isOutOfDomainScope(STAFF))).toBe(false);
+    expect(domains.scopedGuildIds()).toBeNull();
   });
 });
 

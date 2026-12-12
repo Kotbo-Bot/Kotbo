@@ -1,0 +1,323 @@
+// ============================================================================
+// TOURNOIS (module payant, organisés par le staff depuis le dashboard)
+// ============================================================================
+// À ne pas confondre avec le tournoi du module Événements (`EventTournamentMatch`),
+// qui reste un format simple rattaché à un événement.
+
+/// Un tournoi : des phases enchaînées, des participants, les résultats saisis par le staff.
+///
+/// DRAFT : brouillon, rien n'est public. REGISTRATION : message posé, inscriptions
+/// ouvertes par bouton. RUNNING : têtes de série figées, résultats saisis, le tableau
+/// avance tout seul. FINISHED : tous les matchs de la dernière phase sont joués ; corriger
+/// un résultat peut le faire repasser en cours. CANCELLED : arrêté par le staff.
+model Tournament {
+  id      String @id @default(cuid())
+  guildId String
+
+  title       String
+  description String  @default("")
+  /// Salon du message d'inscription puis de suivi. Requis pour publier.
+  channelId   String?
+  messageId   String?
+
+  /// DRAFT | REGISTRATION | RUNNING | FINISHED | CANCELLED
+  status String @default("DRAFT")
+
+  /// Phases, dans l'ordre, lues par `readTournamentPhases` de `@kotbo/shared`.
+  /// Une fois le tournoi lancé, seuls leur nom et les affiches choisies à la main bougent.
+  phases Json @default("[]")
+
+  /// Participants max par le bouton d'inscription ; 0 = sans limite. Le staff peut en
+  /// ajouter au-delà depuis le dashboard.
+  maxEntrants     Int      @default(0)
+  /// Rôles dont l'un est demandé pour s'inscrire ; vide = ouvert à tous.
+  requiredRoleIds String[] @default([])
+  /// Rôles dont l'un suffit pour saisir les résultats depuis Discord, en plus de qui gère le
+  /// serveur ; vide = personne d'autre. Se change aussi pendant le tournoi.
+  resultRoleIds   String[] @default([])
+
+  /// Tournoi de votes : durée du vote de chaque match, en minutes ; 0 = le staff saisit les
+  /// résultats. Figé au lancement, comme le format.
+  voteMinutes Int @default(0)
+  /// Votes ouverts en même temps.
+  votesAtOnce Int @default(4)
+
+  /// Joueurs par équipe au plus ; 1 = tournoi individuel. Au-delà, chaque participant porte
+  /// une équipe (`TournamentTeam`), créée par un capitaine et rejointe avec son code.
+  teamSize Int @default(1)
+
+  /// Tirage au sort en direct : heure du départ et temps entre deux noms, en ms. L'ordre est
+  /// déjà figé dans les têtes de série ; l'heure dit seule combien de noms sont sortis.
+  drawStartsAt  DateTime?
+  drawStepMs    Int       @default(0)
+  /// Message Discord du tirage, le temps qu'il dure ; null ensuite.
+  drawMessageId String?
+
+  /// Début prévu, facultatif : place le tournoi dans le planning avant son lancement.
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  cancelledAt DateTime?
+  /// Administrateur qui l'a créé, pour le journal.
+  createdBy   String?
+  /// Place (TournamentEntrant.id) du dernier champion annoncé aux automatisations : une
+  /// correction qui rouvre puis referme le tournoi avec le même champion ne l'annonce pas.
+  announcedChampionId String?
+  /// Événement planifié Discord, tenu à jour par le bot jusqu'à la fin du tournoi.
+  discordEventId String?
+
+  guild    Guild               @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  entrants TournamentEntrant[]
+  results  TournamentResult[]
+  bets     TournamentBet[]
+  waiters  TournamentWaiter[]
+  votes    TournamentVote[]
+  teams    TournamentTeam[]
+  slots    TournamentMatchSlot[]
+  changes  TournamentResultChange[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, createdAt])
+  @@map("tournaments")
+}
+
+/// Un participant : un membre inscrit par le bouton ou par le staff, ou un nom libre
+/// saisi par le staff (équipe, invité hors du serveur).
+///
+/// Les résultats citent cet id, pas le membre : remplacer la personne derrière une
+/// place garde ses matchs déjà joués.
+model TournamentEntrant {
+  id           String  @id @default(cuid())
+  tournamentId String
+  guildId      String
+  /// Membre Discord ; null pour un nom libre.
+  userId       String?
+  /// Nom affiché, recopié à l'inscription : le pseudo du membre peut changer ensuite.
+  name         String
+  /// Ordre des têtes de série ; le moteur renumérote de 1 à n dans cet ordre, la date
+  /// d'inscription départageant deux valeurs égales.
+  seed         Int     @default(0)
+  /// Forfait déclaré par le staff : ses matchs pas encore joués reviennent à ses adversaires.
+  withdrawnAt  DateTime?
+
+  tournament Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       TournamentTeam?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Un membre une seule fois par tournoi ; les noms libres (userId null) ne se gênent pas.
+  @@unique([tournamentId, userId])
+  @@index([tournamentId, seed])
+  @@map("tournament_entrants")
+}
+
+/// Résultat d'un match, saisi par le staff. Retenu par le moteur tant que les participants
+/// enregistrés sont toujours ceux du match : corriger en amont rend la suite caduque.
+model TournamentResult {
+  id           String   @id @default(cuid())
+  tournamentId String
+  guildId      String
+  phase        Int
+  stage        String
+  round        Int
+  position     Int
+  entrantIds   String[]
+  /// Duel : manches gagnées par chacun. Manche à points : place de chacun.
+  scores       Int[]
+  /// Membre du staff qui l'a saisi, pour le journal.
+  reportedBy   String?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tournamentId, phase, stage, round, position])
+  @@map("tournament_results")
+}
+
+/// Pronostics d'un match : le pari libre (module Paris) ouvert par le staff sur son issue.
+/// Tranché au premier résultat saisi, remboursé si le tournoi est annulé, rouvert ou supprimé.
+///
+/// Pas de relation vers `ClanBet` : le pari vit dans son module, et un pari disparu
+/// laisse simplement ce lien sans effet.
+model TournamentBet {
+  id           String   @id @default(cuid())
+  tournamentId String
+  guildId      String
+  phase        Int
+  stage        String
+  round        Int
+  position     Int
+  /// Places du match dans l'ordre des camps du pari : le camp n est `entrantIds[n]`.
+  entrantIds   String[]
+  betId        String   @unique
+  /// Tranché ou remboursé : plus rien à faire.
+  closedAt     DateTime?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  /// Un seul pari par match.
+  @@unique([tournamentId, phase, stage, round, position])
+  @@map("tournament_bets")
+}
+
+/// Liste d'attente d'un tournoi complet, par date d'arrivée. Une place libérée avant le
+/// lancement revient au premier ; ensuite, la liste sert au staff à trouver un remplaçant.
+model TournamentWaiter {
+  id           String @id @default(cuid())
+  tournamentId String
+  guildId      String
+  /// Le membre ou, pour une équipe, son capitaine.
+  userId       String
+  /// Nom affiché, recopié à l'arrivée comme pour un participant ; celui de l'équipe s'il y en a une.
+  name         String
+
+  tournament Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       TournamentTeam?
+
+  createdAt DateTime @default(now())
+
+  @@unique([tournamentId, userId])
+  @@index([tournamentId, createdAt])
+  @@map("tournament_waiters")
+}
+
+/// Vote en cours sur un match. La ligne disparaît avec ses voix une fois le résultat
+/// enregistré : seul le message Discord garde le décompte.
+model TournamentVote {
+  id           String   @id @default(cuid())
+  tournamentId String
+  guildId      String
+  phase        Int
+  stage        String
+  round        Int
+  position     Int
+  /// Places du match dans son ordre : le choix n est `entrantIds[n]`.
+  entrantIds   String[]
+  channelId    String
+  /// null le temps de poster le message.
+  messageId    String?
+  endsAt       DateTime
+
+  tournament Tournament             @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  ballots    TournamentVoteBallot[]
+
+  createdAt DateTime @default(now())
+
+  /// Un seul vote ouvert par match.
+  @@unique([tournamentId, phase, stage, round, position])
+  @@index([endsAt])
+  @@map("tournament_votes")
+}
+
+/// Voix d'un membre ; revoter remplace son choix.
+model TournamentVoteBallot {
+  voteId String
+  userId String
+  choice Int
+
+  vote TournamentVote @relation(fields: [voteId], references: [id], onDelete: Cascade)
+
+  @@id([voteId, userId])
+  @@map("tournament_vote_ballots")
+}
+
+/// Équipe d'un tournoi : elle tient soit une place (`entrant`), soit un rang de la liste
+/// d'attente (`waiter`), qui porte son nom. Retirer l'un ou l'autre emporte l'équipe.
+model TournamentTeam {
+  id           String  @id @default(cuid())
+  tournamentId String
+  guildId      String
+  entrantId    String? @unique
+  waiterId     String? @unique
+  /// Donné par le capitaine à ses joueurs pour qu'ils la rejoignent.
+  code         String
+
+  tournament Tournament             @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  entrant    TournamentEntrant?     @relation(fields: [entrantId], references: [id], onDelete: Cascade)
+  waiter     TournamentWaiter?      @relation(fields: [waiterId], references: [id], onDelete: Cascade)
+  members    TournamentTeamMember[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([tournamentId, code])
+  @@map("tournament_teams")
+}
+
+/// Joueur d'une équipe. Le plus ancien en est le capitaine : s'il part, le suivant prend sa place.
+model TournamentTeamMember {
+  id           String @id @default(cuid())
+  teamId       String
+  tournamentId String
+  guildId      String
+  userId       String
+  /// Nom affiché, recopié à l'arrivée.
+  name         String
+
+  team TournamentTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  /// Une seule équipe par membre et par tournoi.
+  @@unique([tournamentId, userId])
+  @@index([teamId, createdAt])
+  @@index([userId])
+  @@map("tournament_team_members")
+}
+
+/// Heure et lieu d'un match, posés sur sa case du tableau : ils ne dépendent pas des joueurs,
+/// qui peuvent ne pas être connus encore.
+model TournamentMatchSlot {
+  id           String    @id @default(cuid())
+  tournamentId String
+  guildId      String
+  phase        Int
+  stage        String
+  round        Int
+  position     Int
+  startsAt     DateTime?
+  place        String    @default("")
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, phase, stage, round, position])
+  @@map("tournament_match_slots")
+}
+
+/// Historique des résultats : une ligne par saisie, correction ou effacement, avec de quoi
+/// revenir à l'état d'avant. La dernière ligne pas encore annulée est la seule annulable.
+model TournamentResultChange {
+  id           String @id @default(cuid())
+  tournamentId String
+  guildId      String
+  phase        Int
+  stage        String
+  round        Int
+  position     Int
+  /// Numéro du match affiché au moment de la saisie.
+  matchNumber  Int
+  entrantIds   String[]
+  /// Résultat enregistré ; vide pour un effacement.
+  scores       Int[]
+  /// Résultat remplacé ; vide s'il n'y en avait pas.
+  previousEntrantIds String[]
+  previousScores     Int[]
+  /// Membre du staff qui l'a fait ; null pour un vote des membres.
+  changedBy    String?
+  undoneAt     DateTime?
+  undoneBy     String?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([tournamentId, createdAt])
+  @@map("tournament_result_changes")
+}

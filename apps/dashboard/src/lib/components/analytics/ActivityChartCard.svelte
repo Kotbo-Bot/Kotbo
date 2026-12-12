@@ -15,6 +15,8 @@
   export interface ChartMetric {
     id: string;
     label: string;
+    /** Libellé court du sélecteur sur téléphone. */
+    short?: string;
     color: string;
     format: (value: number) => string;
     /** Valeur affichée dans la tuile (total ou moyenne de la période). */
@@ -38,6 +40,8 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { swipeable } from './swipe';
   import { Button, Callout, FilterPills } from '../ui';
   import Papicon from '../Papicon.svelte';
   import MetricTabs from './MetricTabs.svelte';
@@ -134,7 +138,14 @@
   });
 
   const metric = $derived(metrics.find((mt) => mt.id === active) ?? metrics[0]!);
-  const stacked = $derived(view === 'stack-channel' || view === 'stack-category');
+  const phone = new MediaQuery('max-width: 639px');
+  const swipe = $derived({
+    index: metrics.indexOf(metric),
+    count: metrics.length,
+    onselect: (i: number) => onchange(metrics[i]!.id),
+  });
+  // Le choix « empilé » est retenu d'un écran à l'autre : sans ventilation, on retombe sur la courbe.
+  const stacked = $derived((view === 'stack-channel' || view === 'stack-category') && Boolean(metric.breakdown));
 
   // ── Données chargées à la demande ──────────────────────────────────────────
   let hourly = $state<ActivityHourly | null>(null);
@@ -431,9 +442,7 @@
   const hourFallback = $derived(granularity === 'hour' && !hourlyReady && hourly !== null && hourlyKey === reloadKey && !hourly.available);
 </script>
 
-<section class="chart-card" aria-busy={busy}>
-  <MetricTabs {metrics} {active} {onchange} {compare} label={m.anx_metrics_label()} />
-
+{#snippet toolbar()}
   <div class="chart-card__toolbar">
     <FilterPills
       label={m.anx_gran_label()}
@@ -443,7 +452,7 @@
     />
     <div class="chart-card__tools">
       <div class="icon-group" role="group" aria-label={m.anx_view_label()}>
-        {#each viewOptions as option (option.id)}
+        {#each viewOptions.filter((o) => !phone.current || o.id !== 'stack-category') as option (option.id)}
           <button
             type="button"
             class="icon-group__btn"
@@ -458,8 +467,6 @@
         {/each}
       </div>
     </div>
-  </div>
-
   <div class="chart-card__layers">
     <button type="button" class="filter-pill" aria-pressed={smooth} disabled={stacked} onclick={() => (smooth = !smooth)}>
       {m.anx_opt_smooth()}
@@ -479,7 +486,7 @@
         {m.anx_opt_forecast()}
       </button>
     {/if}
-    {#if onAnnotate}
+    {#if onAnnotate && !phone.current}
       <span class="ml-auto">
         <Button size="sm" variant="ghost" icon="plus" onclick={() => (noteOpen ? (noteOpen = false) : openNote())}>
           {m.anx_note_add()}
@@ -487,6 +494,41 @@
       </span>
     {/if}
   </div>
+  </div>
+{/snippet}
+
+<section class="chart-card" aria-busy={busy}>
+  {#if phone.current}
+    <!-- Une mesure à la fois : on la choisit, ou on balaie le grand chiffre. -->
+    <div class="hero-rail" role="radiogroup" aria-label={m.anx_metrics_label()}>
+      {#each metrics as item (item.id)}
+        <button type="button" role="radio" class="hero-rail__btn" aria-checked={item.id === metric.id} onclick={() => onchange(item.id)}>{item.short ?? item.label}</button>
+      {/each}
+    </div>
+    <div class="hero-clip">
+      {#key metric.id}
+        <div class="hero" use:swipeable={swipe}>
+          <span class="hero__value">{metric.value}</span>
+          <span class="hero__label">{metric.label} · {days === 1 ? m.an_period_24h() : m.anx_hero_days({ count: days })}</span>
+          {#if metric.delta !== undefined && metric.delta !== null}
+            {@const flat = Math.abs(metric.delta) < 0.05}
+            <span class="hero__delta hero__delta--pill {flat ? '' : (metric.delta > 0) !== Boolean(metric.invert) ? 'text-success' : 'text-error'}">
+              {flat ? '=' : metric.delta > 0 ? '▲' : '▼'}
+              {m.anx_hero_delta({ delta: `${fmtNumber(Math.round(Math.abs(metric.delta) * 10) / 10)} %` })}
+            </span>
+          {:else if compare && metric.previous !== undefined}
+            <span class="hero__delta">{m.anx_previous_period({ value: metric.previous })}</span>
+          {/if}
+        </div>
+      {/key}
+    </div>
+  {:else}
+    <MetricTabs {metrics} {active} {onchange} {compare} label={m.anx_metrics_label()} />
+  {/if}
+
+  {#if !phone.current}
+    {@render toolbar()}
+  {/if}
 
   {#if noteOpen}
     <form class="note-form" onsubmit={saveNote}>
@@ -556,10 +598,15 @@
         projection={chartProjection}
         {markers}
         format={metric.format}
+        height={phone.current ? 200 : undefined}
         onselect={onChartSelect}
       />
     {/if}
   </div>
+
+  {#if phone.current}
+    {@render toolbar()}
+  {/if}
 
   <dl class="facts">
     <div class="facts__item">
@@ -634,9 +681,9 @@
   .chart-card {
     display: flex;
     flex-direction: column;
-    gap: 0.875rem;
+    gap: 0.625rem;
     min-width: 0;
-    padding: 1rem;
+    padding: 0.875rem;
     border-radius: 0.875rem;
     border: 1px solid var(--color-outline-variant);
     background: var(--color-surface-container-lowest, var(--color-surface));
@@ -646,8 +693,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 1rem;
+    gap: 0.5rem 0.75rem;
   }
 
   .chart-card__tools {
@@ -658,6 +704,7 @@
 
   .chart-card__layers {
     display: flex;
+    flex: 1;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
@@ -781,23 +828,24 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Les chiffres de la période tiennent sur une ligne, libellé et valeur côte à côte. */
   .facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    gap: 0.5rem 1.5rem;
-    padding-top: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    padding-top: 0.625rem;
     border-top: 1px solid var(--color-outline-variant);
   }
 
   .facts__item {
     display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
+    align-items: baseline;
+    gap: 0.375rem;
     min-width: 0;
   }
 
   .facts__item--wide {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 
   .facts__item dt {
@@ -806,12 +854,9 @@
   }
 
   .facts__item dd {
-    font-size: 0.9375rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--color-on-surface);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .facts__sub {
@@ -896,5 +941,108 @@
   .marker__remove:hover {
     color: var(--color-error);
     background: var(--color-surface-container);
+  }
+  .hero-rail {
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    border-radius: 1.25rem;
+    background: var(--color-surface-container);
+  }
+
+  .hero-rail__btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 2.25rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    line-height: 1.15;
+    color: var(--color-on-surface-variant);
+    transition: background-color 250ms ease;
+  }
+
+  .hero-rail__btn[aria-checked='true'] {
+    background: var(--color-surface-container-highest, var(--color-surface-container-high));
+    font-weight: 600;
+    color: var(--color-on-surface);
+  }
+
+  .hero-clip {
+    overflow-x: clip;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+    animation: hero-in 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  @keyframes hero-in {
+    from {
+      opacity: 0;
+      transform: translateX(2rem);
+    }
+  }
+
+  .hero__value {
+    font-size: 3rem;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-on-surface);
+  }
+
+  .hero__label,
+  .hero__delta {
+    font-size: 0.8125rem;
+    color: var(--color-on-surface-variant);
+  }
+
+  .hero__delta--pill {
+    margin-top: 0.25rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-weight: 600;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero {
+      animation: none;
+    }
+  }
+
+  /* Téléphone : le pas suit la période et les chiffres sont déjà au-dessus ; restent les affichages puis les calques. */
+  @media (max-width: 639px) {
+    .chart-card__toolbar > :global(:first-child),
+    .facts {
+      display: none;
+    }
+
+    .chart-card__tools,
+    .icon-group {
+      width: 100%;
+    }
+
+    .icon-group__btn {
+      flex: 1;
+      height: 2.25rem;
+    }
+
+    .chart-card__layers {
+      display: grid;
+      flex-basis: 100%;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+    }
+
+    .chart-card__layers .filter-pill {
+      justify-content: center;
+      min-height: 2.5rem;
+      text-align: center;
+    }
   }
 </style>

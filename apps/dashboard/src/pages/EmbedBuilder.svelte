@@ -1,6 +1,6 @@
 <script lang="ts">
   import { explainDisabled } from '../lib/actions/explainDisabled';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { channelDisplayName } from '../lib/channelUtils';
   import { onMount } from 'svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
@@ -143,7 +143,7 @@
 
   function saveCurrentAsTemplate() {
     if (!canManageSettings) return;
-    const name = templateName.trim() || m.embed_builder_default_template_name({ date: new Date().toLocaleDateString() });
+    const name = templateName.trim() || m.embed_builder_default_template_name({ date: new Date().toLocaleDateString(dateLocale()) });
     const entry: SavedEmbedTemplate = {
       id: crypto.randomUUID(),
       name,
@@ -307,7 +307,7 @@
                     {tpl.name}
                   </button>
                   <span class="text-2xs text-on-surface-variant/40 shrink-0">
-                    {new Date(tpl.createdAt).toLocaleDateString()}
+                    {new Date(tpl.createdAt).toLocaleDateString(dateLocale())}
                   </span>
                   {#if canManageSettings}
                     <button
@@ -607,7 +607,7 @@
               onclick={handleSend}
               disabled={actionState.state.loading}
               use:explainDisabled={(!targetChannelId) ? m.common_reason_pick_channel() : ''}
-              class="px-8 py-3.5 bg-primary text-on-primary font-medium text-body-sm rounded-lg transition-all disabled:opacity-50"
+              class="btn btn-primary"
             >
               {targetMessageId.trim() ? m.embed_builder_edit_btn() : m.embed_builder_publish_btn()}
             </button>

@@ -320,6 +320,9 @@ class DashboardStore {
     // pour des donnees a jour.
     if (this.loadedGuildId !== requestedGuildId) {
       this.state.loading = true;
+      // La liste des serveurs le sait déjà : garder la valeur du précédent
+      // habillait le serveur principal en serveur staff le temps du chargement.
+      this.state.isStaffServer = !!authStore.currentGuild?.isStaffServer;
       this.state.onboardingRequired = false;
       this.state.onboardingCanFinishWithoutPayment = false;
     }

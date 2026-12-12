@@ -82,6 +82,20 @@
     open = true;
   }
 
+  /** Modèles prêts : il ne reste qu’à choisir où les envoyer. */
+  const PRESETS = $derived<Array<{ name: string; form: Partial<FormState> }>>([
+    { name: m.anx_rep_p_week(), form: { frequency: 'weekly', weekday: '1', hour: '9', sections: ['overview', 'top_members', 'top_channels', 'anomalies'] } },
+    { name: m.anx_rep_p_month(), form: { frequency: 'monthly', monthDay: '1', hour: '9', sections: [...SECTIONS] } },
+    { name: m.anx_rep_p_moderation(), form: { frequency: 'weekly', weekday: '5', hour: '18', sections: ['moderation', 'responses', 'anomalies'] } },
+    { name: m.anx_rep_p_kotbo(), form: { frequency: 'weekly', weekday: '0', hour: '18', sections: ['kotbo_work', 'overview'] } },
+  ]);
+
+  function openPreset(preset: Partial<FormState>) {
+    editing = null;
+    form = { ...blank(), ...preset, sections: [...(preset.sections ?? blank().sections)] };
+    open = true;
+  }
+
   const toInput = (f: FormState): ReportScheduleInput => ({
     ...f,
     frequency: f.frequency === 'monthly' ? 'monthly' : 'weekly',
@@ -141,16 +155,16 @@
   }
 </script>
 
-{#if loading}
-  <AnalyticsSkeleton />
-{:else if error}
+{#if error}
   <Callout variant="danger" title={m.an_error_generic()}>{error}</Callout>
 {:else}
   <SectionCard title={m.anx_rep_title()} description={m.anx_rep_desc()}>
     {#snippet actions()}
       {#if canEdit}<Button size="sm" variant="primary" icon="plus" onclick={() => openForm()}>{m.anx_rep_new()}</Button>{/if}
     {/snippet}
-    {#if schedules.length === 0}
+    {#if loading}
+      <AnalyticsSkeleton compact rows={2} />
+    {:else if schedules.length === 0}
       <p class="py-6 text-center text-body-sm text-on-surface-variant">{m.anx_rep_empty()}</p>
     {:else}
       <ul class="reports">
@@ -181,6 +195,21 @@
       </ul>
     {/if}
   </SectionCard>
+  {#if canEdit}
+    <SectionCard title={m.anx_presets_title()} description={m.anx_rep_presets_desc()}>
+      <ul class="reports">
+        {#each PRESETS as preset (preset.name)}
+          <li class="report">
+            <div class="min-w-0 flex-1">
+              <p class="report__name">{preset.name} · {describe(toInput({ ...blank(), ...preset.form }))}</p>
+              <p class="report__meta">{(preset.form.sections ?? []).map((x) => sectionLabel(x)).join(', ')}</p>
+            </div>
+            <Button size="sm" variant="secondary" onclick={() => openPreset(preset.form)}>{m.anx_preset_use()}</Button>
+          </li>
+        {/each}
+      </ul>
+    </SectionCard>
+  {/if}
 {/if}
 
 <Modal bind:open title={editing ? m.anx_rep_edit() : m.anx_rep_new()} size="md" onClose={() => (open = false)}>

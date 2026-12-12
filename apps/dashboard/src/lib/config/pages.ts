@@ -63,6 +63,8 @@ export const generalItems: PageConfig[] = [
   { get name() { return m.nav_inbox(); },             icon: "inbox",     href: "/notifications", beta: false, wip: false },
   { get name() { return m.nav_updates(); },           icon: "megaphone", href: "/updates",       beta: false, wip: false },
   { get name() { return m.nav_analytics(); },         icon: "pie-chart", href: "/analytics", featureKey: "analytics", beta: false, wip: false, plan: "freemium" },
+  // Avis pour qui voit le salon des avis sans avoir Tickets (masqué sinon, voir navigation).
+  { get name() { return m.nav_ticket_reviews(); },     icon: "star",      href: "/ticket-reviews", featureKey: "ticket_reviews", beta: false, wip: false },
 ];
 
 export const moderationItems: PageConfig[] = [
@@ -180,6 +182,8 @@ export const economyItems: PageConfig[] = [
  */
 export const communityItems: PageConfig[] = [
   { get name() { return m.nav_giveaways(); },           icon: "sparkles",      href: "/giveaways",        featureKey: "giveaways", beta: false, wip: false },
+  { get name() { return m.nav_lottery(); },             icon: "ticket",        href: "/lotteries",        featureKey: "lottery", beta: false, wip: false },
+  { get name() { return m.nav_tournaments(); },         icon: "trophy",        href: "/tournaments",      featureKey: "tournaments", beta: true, wip: false },
   { get name() { return m.nav_birthdays(); },           icon: "gift",          href: "/birthdays",        featureKey: "birthdays", beta: true, wip: false },
   { get name() { return m.nav_suggestions(); },         icon: "thumbs-up",     href: "/suggestions",      featureKey: "suggestions", beta: false, wip: false },
   { get name() { return m.nav_reaction_roles(); },      icon: "mouse-pointer", href: "/reaction-roles",   featureKey: "reaction_roles", beta: false, wip: false },

@@ -5,6 +5,9 @@
   import { dialogFocus } from '../../actions/dialogFocus';
   import { prefersReducedMotion } from '../../stores/media.svelte';
   import { m } from '../../i18n';
+  import { trackPointer } from '../../planning/drag.svelte';
+  import { dismisses } from '../../planning/mobile';
+  import { magnet, sheetStyle, type Detent } from '../../fiche/sheet';
   import Papicon from '../Papicon.svelte';
 
   type Props = {
@@ -12,8 +15,10 @@
     title: string;
     /** Rendered under the title in smaller, quieter type. */
     subtitle?: string;
-    /** Fraction of the viewport the sheet may occupy. */
-    maxHeight?: string;
+    /** Cran à l'ouverture : « half » pour les listes courtes. */
+    start?: 'full' | 'half';
+    /** Plein écran sans en-tête, calé au-dessus du clavier : le temps d'une recherche. */
+    immersive?: boolean;
     onclose: () => void;
     header?: Snippet;
     children: Snippet;
@@ -24,72 +29,122 @@
     open,
     title,
     subtitle,
-    maxHeight = '88dvh',
+    start = 'full',
+    immersive = false,
     onclose,
     header,
     children,
     footer,
   }: Props = $props();
 
-  /** Past this many pixels of downward drag, releasing dismisses the sheet. */
-  const DISMISS_DISTANCE = 110;
-  /** A fast flick dismisses even when the drag was short. */
-  const DISMISS_VELOCITY = 0.6;
-
   let body = $state<HTMLElement | null>(null);
   let dragOffset = $state(0);
   let dragging = $state(false);
-
-  let pointerId: number | null = null;
-  let startY = 0;
-  let startTime = 0;
+  let detent = $state<Detent>('full');
+  let dragHeight = $state<number | null>(null);
 
   $effect(() => {
-    if (open) dragOffset = 0;
+    if (open) {
+      detent = start;
+      dragHeight = null;
+      dragOffset = 0;
+    }
   });
 
-  function onPointerDown(event: PointerEvent) {
-    if (event.pointerType === 'mouse') return;
-    // Dragging from inside the scrollable area is only a dismissal when the
-    // content is already at the top; otherwise the gesture belongs to the list.
-    const fromBody = body?.contains(event.target as Node) ?? false;
-    if (fromBody && (body?.scrollTop ?? 0) > 0) return;
+  // Le clavier ne réduit que la fenêtre visuelle : `100dvh` laisserait le bas de la liste dessous.
+  let viewport = $state<{ height: number; top: number } | null>(null);
+  $effect(() => {
+    const vv = window.visualViewport;
+    if (!immersive || !vv) return;
+    const read = () => (viewport = { height: vv.height, top: vv.offsetTop });
+    read();
+    vv.addEventListener('resize', read);
+    vv.addEventListener('scroll', read);
+    return () => {
+      vv.removeEventListener('resize', read);
+      vv.removeEventListener('scroll', read);
+      viewport = null;
+    };
+  });
 
-    pointerId = event.pointerId;
-    startY = event.clientY;
-    startTime = event.timeStamp;
-    dragging = true;
-  }
+  /** Tirer vers le bas depuis n'importe où ferme la feuille, tant que rien sous le doigt n'est déjà défilé. */
+  function dragToDismiss(panel: HTMLElement) {
+    let start: { x: number; y: number; time: number } | null = null;
+    const free = (target: EventTarget | null) => {
+      let node = target as HTMLElement | null;
+      if (node?.closest('input, textarea, select, [contenteditable="true"], [data-grab]')) return false;
+      for (; node && node !== panel; node = node.parentElement) if (node.scrollTop > 0) return false;
+      return true;
+    };
+    const release = (elapsed: number) => {
+      dragging = false;
+      if (dismisses(dragOffset, elapsed)) onclose();
+      else dragOffset = 0;
+    };
 
-  function onPointerMove(event: PointerEvent) {
-    if (!dragging || event.pointerId !== pointerId) return;
-
-    const delta = event.clientY - startY;
-    if (delta <= 0) {
-      dragOffset = 0;
-      return;
+    function touchstart(e: TouchEvent) {
+      const t = e.touches[0];
+      start = e.touches.length === 1 && free(e.target) ? { x: t.clientX, y: t.clientY, time: e.timeStamp } : null;
+    }
+    // Non passif : sans preventDefault au premier mouvement, le navigateur garde le geste pour son défilement.
+    function touchmove(e: TouchEvent) {
+      if (!start) return;
+      const dx = e.touches[0].clientX - start.x;
+      const dy = e.touches[0].clientY - start.y;
+      if (!dragging && (dy <= 0 || Math.abs(dx) > dy)) {
+        if (Math.hypot(dx, dy) > 6) start = null;
+        return;
+      }
+      dragging = true;
+      if (e.cancelable) e.preventDefault();
+      dragOffset = Math.max(0, dy);
+    }
+    function touchend(e: TouchEvent) {
+      if (start && dragging) release(e.timeStamp - start.time);
+      start = null;
+    }
+    // À la souris, tirer fait aussi défiler le contenu.
+    function mousedown(e: PointerEvent) {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !free(e.target)) return;
+      const y = e.clientY;
+      trackPointer(
+        e,
+        {
+          move: (move) => {
+            const dy = move.clientY - y;
+            dragging = dy > 0;
+            dragOffset = Math.max(0, dy);
+            if (body) body.scrollTop = -dy;
+          },
+          end: (up, moved) => {
+            if (moved) release(up ? up.timeStamp - e.timeStamp : Infinity);
+          },
+        },
+        7,
+      );
     }
 
-    // Claim the gesture only once it is clearly a downward drag.
-    if (delta > 6 && event.cancelable) event.preventDefault();
-    dragOffset = delta;
+    panel.addEventListener('touchstart', touchstart, { passive: true });
+    panel.addEventListener('touchmove', touchmove, { passive: false });
+    panel.addEventListener('touchend', touchend);
+    panel.addEventListener('touchcancel', touchend);
+    panel.addEventListener('pointerdown', mousedown);
+    return {
+      destroy() {
+        panel.removeEventListener('touchstart', touchstart);
+        panel.removeEventListener('touchmove', touchmove);
+        panel.removeEventListener('touchend', touchend);
+        panel.removeEventListener('touchcancel', touchend);
+        panel.removeEventListener('pointerdown', mousedown);
+      },
+    };
   }
 
-  function onPointerUp(event: PointerEvent) {
-    if (!dragging || event.pointerId !== pointerId) return;
-
-    const elapsed = Math.max(event.timeStamp - startTime, 1);
-    const velocity = dragOffset / elapsed;
-
-    dragging = false;
-    pointerId = null;
-
-    if (dragOffset > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY) {
-      onclose();
-    } else {
-      dragOffset = 0;
-    }
-  }
+  const gesture = {
+    detent: () => detent,
+    drag: (height: number | null) => (dragHeight = height),
+    release: (next: Detent) => (next === 'closed' ? onclose() : (detent = next)),
+  };
 </script>
 
 {#if open}
@@ -98,49 +153,52 @@
     use:scrollLock
     class="sheet"
     class:sheet--static={$prefersReducedMotion}
+    class:sheet--immersive={immersive}
     role="presentation"
   >
     <button
       type="button"
       class="sheet__scrim"
-      style:opacity={dragging ? Math.max(0.15, 1 - dragOffset / 320) : undefined}
+      class:sheet__scrim--light={detent === 'half'}
       aria-label={m.common_close()}
       onclick={onclose}
     ></button>
 
+    <!-- Un champ saisi à mi-hauteur finirait sous le clavier : la feuille remonte. -->
     <div
+      use:magnet={gesture}
       use:dialogFocus={{ onEscape: onclose }}
       class="sheet__panel"
       class:sheet__panel--dragging={dragging}
+      style={immersive ? `height: ${viewport ? `${viewport.height}px` : '100dvh'}; margin-top: ${viewport?.top ?? 0}px` : sheetStyle(detent, dragHeight)}
       style:transform={dragOffset > 0 ? `translate3d(0, ${dragOffset}px, 0)` : undefined}
-      style:--sheet-max-height={maxHeight}
       role="dialog"
       aria-modal="true"
       aria-label={title}
       tabindex="-1"
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerUp}
+      use:dragToDismiss
+      onfocusin={(event) => { if ((event.target as HTMLElement).matches('input, textarea')) detent = 'full'; }}
     >
-      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head" data-grab>
+        <button type="button" class="sheet__grabber" aria-label={m.fiche_resize()} onclick={() => (detent = detent === 'full' ? 'half' : 'full')}></button>
 
-      <header class="sheet__header">
-        <div class="sheet__heading">
-          <h2 class="sheet__title">{title}</h2>
-          {#if subtitle}
-            <p class="sheet__subtitle">{subtitle}</p>
+        <header class="sheet__header">
+          <div class="sheet__heading">
+            <h2 class="sheet__title">{title}</h2>
+            {#if subtitle}
+              <p class="sheet__subtitle">{subtitle}</p>
+            {/if}
+          </div>
+
+          {#if header}
+            {@render header()}
           {/if}
-        </div>
 
-        {#if header}
-          {@render header()}
-        {/if}
-
-        <button type="button" class="sheet__close" onclick={onclose} aria-label={m.common_close()}>
-          <Papicon icon="x" size={18} />
-        </button>
-      </header>
+          <button type="button" class="sheet__close" onclick={onclose} aria-label={m.common_close()}>
+            <Papicon icon="x" size={18} />
+          </button>
+        </header>
+      </div>
 
       <div bind:this={body} class="sheet__body">
         {@render children()}
@@ -168,9 +226,14 @@
   .sheet__scrim {
     position: absolute;
     border: 0;
-    background: rgb(0 0 0 / 0.45);
+    background: rgb(0 0 0 / 0.55);
     inset: 0;
     animation: sheet-scrim-in 180ms ease-out;
+    transition: background-color 250ms ease;
+  }
+
+  .sheet__scrim--light {
+    background: rgb(0 0 0 / 0.35);
   }
 
   .sheet__panel {
@@ -178,34 +241,54 @@
     display: flex;
     width: 100%;
     max-width: 34rem;
-    max-height: var(--sheet-max-height, 88dvh);
     flex-direction: column;
     border: 1px solid var(--outline-variant);
     border-bottom: 0;
-    border-radius: 1.5rem 1.5rem 0 0;
+    overflow: hidden;
+    border-radius: 1.625rem 1.625rem 0 0;
     background: var(--surface-container-lowest);
     box-shadow: 0 -18px 60px rgb(0 0 0 / 0.32);
-    touch-action: none;
-    animation: sheet-panel-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: sheet-panel-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
     padding-bottom: env(safe-area-inset-bottom);
+    transition:
+      height 340ms cubic-bezier(0.32, 1.15, 0.5, 1),
+      transform 340ms cubic-bezier(0.32, 1.15, 0.5, 1);
   }
 
   .sheet__panel:focus-visible {
     outline: none;
   }
 
-  /* No transition while the finger is down, so the panel tracks it exactly. */
-  .sheet__panel:not(.sheet__panel--dragging) {
-    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  .sheet__panel.sheet__panel--dragging {
+    transition: none;
+  }
+
+  /* La tête se saisit : le navigateur ne doit ni la faire défiler ni la surligner. */
+  .sheet__head {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   .sheet__grabber {
-    width: 2.25rem;
-    height: 0.25rem;
-    margin: 0.5rem auto 0;
-    flex: none;
+    width: 6rem;
+    height: 1.25rem;
+    align-self: center;
+  }
+
+  .sheet__grabber::after {
+    display: block;
+    width: 2.5rem;
+    height: 0.3125rem;
+    margin: 0 auto;
+    content: '';
     border-radius: 999px;
-    background: var(--outline-variant);
+    background: var(--outline);
   }
 
   .sheet__header {
@@ -213,7 +296,7 @@
     align-items: center;
     gap: 0.5rem;
     /* Le titre s'aligne sur le contenu des lignes (16px de marge + 12px). */
-    padding: 0.5rem 0.5rem 0.75rem 1.75rem;
+    padding: 0 0.5rem 0.75rem 1.75rem;
   }
 
   .sheet__heading {
@@ -264,16 +347,34 @@
     padding: 0 1rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    /* Vertical panning belongs to this list, not to the dismissal gesture. */
     touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
   }
 
   .sheet__footer {
     flex: none;
-    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    padding: 0.75rem 1rem;
     border-top: 1px solid var(--outline-variant);
     background: var(--surface-container-lowest);
+  }
+
+  .sheet--immersive {
+    align-items: flex-start;
+  }
+
+  .sheet--immersive .sheet__panel {
+    padding-top: env(safe-area-inset-top);
+    border: 0;
+    border-radius: 0;
+    transition: none;
+  }
+
+  .sheet--immersive .sheet__head {
+    display: none;
+  }
+
+  .sheet--immersive .sheet__body {
+    padding-top: 0.75rem;
   }
 
   @keyframes sheet-scrim-in {

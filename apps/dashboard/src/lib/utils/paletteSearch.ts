@@ -111,17 +111,21 @@ export function score(item: SearchableItem, q: string): number {
   return value;
 }
 
-/** Distance d'edition entre deux mots courts (insertion, suppression, substitution). */
-function editDistance(a: string, b: string): number {
+/** Distance d'edition entre deux mots courts (insertion, suppression, substitution, lettres inversees). */
+export function editDistance(a: string, b: string): number {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let before: number[] = [];
   for (let i = 1; i <= a.length; i++) {
+    const above = [...row];
     let previous = row[0];
     row[0] = i;
     for (let j = 1; j <= b.length; j++) {
       const current = row[j];
       row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
       previous = current;
     }
+    before = above;
   }
   return row[b.length];
 }

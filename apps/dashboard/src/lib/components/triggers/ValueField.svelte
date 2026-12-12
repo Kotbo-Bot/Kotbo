@@ -1,6 +1,7 @@
 <script lang="ts">
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
+  import RoleFilterField from './RoleFilterField.svelte';
   import { tokensOfType, type ContextToken, type FieldKind, type ValueRef } from '@kotbo/shared';
 
   /**
@@ -137,6 +138,15 @@
     oninput={(event) => onChange({ from: 'number', value: Number(event.currentTarget.value) })}
     class="{chipClass} w-24 focus:outline-none focus:border-primary/60"
   />
+{:else if kind === 'roles'}
+  <span class="inline-block min-w-48 align-middle">
+    <RoleFilterField
+      compact
+      emptyLabel={m.wf_choose_role()}
+      value={value?.from === 'text' ? value.template.split(',') : []}
+      onChange={(ids) => onChange({ from: 'text', template: ids.join(',') })}
+    />
+  </span>
 {:else if kind === 'color'}
   <input aria-label={label || undefined}
     type="color"

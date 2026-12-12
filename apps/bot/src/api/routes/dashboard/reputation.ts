@@ -22,6 +22,7 @@ import {
   REPUTATION_EXCLUDED_MAX,
   REPUTATION_MIN_ACCOUNT_AGE_DAYS,
   REPUTATION_MIN_MEMBER_DAYS,
+  REPUTATION_REACTION_EMOJIS_MAX,
   REPUTATION_SAME_MEMBER_COOLDOWN_DAYS,
   REPUTATION_XP_PER_REP,
   decodeReputationCursor,
@@ -141,15 +142,20 @@ function parseConfigPatch(
     patch.reactionEnabled = value;
   }
 
-  if (has(body, 'reactionEmoji')) {
-    const value = (body as { reactionEmoji: unknown }).reactionEmoji;
-    if (value !== null && typeof value !== 'string') return { error: 'L\'emoji de remerciement est invalide' };
-    // Même réduction que Starlight : un emoji custom est gardé sous son seul id.
-    const emoji = value === null ? '' : normalizeEmojiKey(value);
-    if (emoji && !SNOWFLAKE_RE.test(emoji) && [...emoji].length > 8) {
-      return { error: 'L\'emoji de remerciement est invalide' };
+  if (has(body, 'reactionEmojis')) {
+    const value = (body as { reactionEmojis: unknown }).reactionEmojis;
+    if (!Array.isArray(value) || value.some((emoji) => typeof emoji !== 'string')) {
+      return { error: 'Les emojis de remerciement doivent être une liste' };
     }
-    patch.reactionEmoji = emoji || null;
+    // Même réduction que Starlight : un emoji custom est gardé sous son seul id.
+    const emojis = [...new Set((value as string[]).map(normalizeEmojiKey).filter(Boolean))];
+    if (emojis.some((emoji) => !SNOWFLAKE_RE.test(emoji) && [...emoji].length > 8)) {
+      return { error: 'Un emoji de remerciement est invalide' };
+    }
+    if (emojis.length > REPUTATION_REACTION_EMOJIS_MAX) {
+      return { error: `Pas plus de ${REPUTATION_REACTION_EMOJIS_MAX} emojis de remerciement` };
+    }
+    patch.reactionEmojis = emojis;
   }
 
   if (has(body, 'announceChannelId')) {
@@ -262,11 +268,11 @@ export function createReputationRouter(client: Client) {
 
       // Allumer la réaction sans emoji laisserait l'option inerte sans le dire.
       const { patch } = parsed;
-      if (patch.reactionEnabled === true || (has(patch, 'reactionEmoji') && !patch.reactionEmoji)) {
+      if (patch.reactionEnabled === true || patch.reactionEmojis?.length === 0) {
         const current = await getReputationConfig(guildId);
         const enabled = patch.reactionEnabled ?? current.reactionEnabled;
-        const emoji = has(patch, 'reactionEmoji') ? patch.reactionEmoji : current.reactionEmoji;
-        if (enabled && !emoji) {
+        const emojis = patch.reactionEmojis ?? current.reactionEmojis;
+        if (enabled && emojis.length === 0) {
           return send(c, { error: 'Choisis un emoji pour remercier par réaction' }, 400);
         }
       }
@@ -278,7 +284,7 @@ export function createReputationRouter(client: Client) {
         context: getGuildName(client, guildId),
         module: 'Réputation',
         eventType: 'Manuel',
-        details: `Limite par jour : ${config.dailyLimit} vote(s), réaction : ${config.reactionEnabled ? config.reactionEmoji : 'non'}, gains : ${config.xpPerRep} XP / ${config.coinsPerRep} pièce(s), ${config.tiers.length} palier(s), annonce : ${config.announceChannelId ?? 'aucune'}, garde-fous : compte ${config.minAccountAgeDays} j, ancienneté ${config.minMemberDays} j, même membre tous les ${config.sameMemberCooldownDays} j, ${config.excludedRoleIds.length} rôle(s) et ${config.excludedChannelIds.length} salon(s) exclus.`,
+        details: `Limite par jour : ${config.dailyLimit} vote(s), réaction : ${config.reactionEnabled ? config.reactionEmojis.join(' ') : 'non'}, gains : ${config.xpPerRep} XP / ${config.coinsPerRep} pièce(s), ${config.tiers.length} palier(s), annonce : ${config.announceChannelId ?? 'aucune'}, garde-fous : compte ${config.minAccountAgeDays} j, ancienneté ${config.minMemberDays} j, même membre tous les ${config.sameMemberCooldownDays} j, ${config.excludedRoleIds.length} rôle(s) et ${config.excludedChannelIds.length} salon(s) exclus.`,
         channelId: null,
       });
       return send(c, { config });

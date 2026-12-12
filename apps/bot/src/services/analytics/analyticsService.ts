@@ -98,6 +98,100 @@ function queueMemberDaily(guildId: string, userId: string, dateKey: string, incr
   memberDailyStatsBuffer.set(key, existing);
 }
 
+/**
+ * Tampon de compteurs d'une table des collectes du Wrapped : les incréments
+ * d'une même clé s'additionnent en mémoire jusqu'au flush. Les clés sont des
+ * identifiants et des dates, qui ne contiennent jamais « : ».
+ */
+function counterBuffer(target: BulkTarget) {
+  const buffer = new Map<string, Record<string, number>>();
+  return {
+    add(keys: Array<string | number>, increments: Record<string, number>) {
+      const key = keys.join(':');
+      const counters = buffer.get(key) ?? {};
+      for (const [col, value] of Object.entries(increments)) {
+        counters[col] = (counters[col] || 0) + value;
+      }
+      buffer.set(key, counters);
+    },
+    async flush() {
+      const entries = [...buffer.entries()];
+      buffer.clear();
+      const rows: BulkRow[] = [];
+      for (const [key, data] of entries) {
+        const keys = key.split(':').map((part, i) => (target.keys[i]?.type === 'int' ? Number(part) : part));
+        const row = buildBulkRow(keys, target.counterColumns, data);
+        if (row) rows.push(row);
+      }
+      await flushBulk(target, rows);
+    },
+  };
+}
+
+const memberHourlyBuffer = counterBuffer({
+  label: 'MemberHourlyStats',
+  table: 'member_hourly_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+    { name: 'hour', type: 'int' },
+  ],
+  counterColumns: ['messagesCount'],
+  timestamps: false,
+});
+
+const memberGainBuffer = counterBuffer({
+  label: 'MemberGainDailyStats',
+  table: 'member_gain_daily_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+  ],
+  counterColumns: ['xpGained', 'coinsGained', 'itemsCrafted', 'reactionsReceived'],
+  timestamps: false,
+});
+
+const voicePairBuffer = counterBuffer({
+  label: 'VoiceCoPresenceDailyStats',
+  table: 'voice_co_presence_daily_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userIdA', type: 'text' },
+    { name: 'userIdB', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+  ],
+  counterColumns: ['minutes'],
+  timestamps: false,
+});
+
+const messageReactionBuffer = counterBuffer({
+  label: 'MessageReactionDailyStats',
+  table: 'message_reaction_daily_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+    { name: 'channelId', type: 'text' },
+    { name: 'messageId', type: 'text' },
+  ],
+  counterColumns: ['reactionsCount'],
+  timestamps: false,
+});
+
+const memberRoleGainBuffer = counterBuffer({
+  label: 'MemberRoleGains',
+  table: 'member_role_gains',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'userId', type: 'text' },
+    { name: 'roleId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+  ],
+  counterColumns: ['gains'],
+  timestamps: false,
+});
+
 // ============================================================================
 // FLUSH PROCESSORS
 // ============================================================================
@@ -266,6 +360,11 @@ async function runAnalyticsFlush(): Promise<void> {
   await flushGuildHourlyStats();
   await flushChannelDailyStats();
   await flushMemberDailyStats();
+  await memberHourlyBuffer.flush();
+  await memberGainBuffer.flush();
+  await voicePairBuffer.flush();
+  await messageReactionBuffer.flush();
+  await memberRoleGainBuffer.flush();
 }
 
 export async function flushAllAnalyticsStats(): Promise<void> {
@@ -337,6 +436,7 @@ export const trackMessage = async (guildId: string, channelId: string, userId: s
 
   // 4. Queue Member Daily Stat
   queueMemberDaily(guildId, userId, dateKey, { messagesCount: 1 });
+  memberHourlyBuffer.add([guildId, userId, dateKey, hour], { messagesCount: 1 });
 };
 
 /**
@@ -367,6 +467,46 @@ export const trackVoiceSession = async (guildId: string, userId: string, duratio
       voiceMinutes: durationMinutes
     });
   }
+};
+
+/** Compteurs quotidiens du Wrapped. XP et pièces : ni ajustement de staff ni transfert. */
+export const trackMemberGain = async (
+  guildId: string,
+  userId: string,
+  gain: { xpGained?: number; coinsGained?: number; itemsCrafted?: number; reactionsReceived?: number },
+) => {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
+  memberGainBuffer.add([guildId, userId, getDateKey()], gain);
+};
+
+/** Réaction au crédit de l'auteur du message : ni la sienne, ni sur un bot, ni sur un auteur hors cache. */
+export const trackReceivedReaction = async (
+  reaction: { guildId: string; userId: string; messageAuthorId?: string; messageAuthorIsBot?: boolean },
+  delta: 1 | -1,
+) => {
+  const { guildId, userId, messageAuthorId, messageAuthorIsBot } = reaction;
+  if (!messageAuthorId || messageAuthorIsBot || messageAuthorId === userId) return;
+  await trackMemberGain(guildId, messageAuthorId, { reactionsReceived: delta });
+};
+
+/** Rôles Discord qu'un membre vient de recevoir. */
+export const trackRoleGains = async (guildId: string, userId: string, roleIds: string[]) => {
+  if (roleIds.length === 0 || !(await isAnalyticsCollectionEnabled(guildId))) return;
+  const dateKey = getDateKey();
+  for (const roleId of roleIds) memberRoleGainBuffer.add([guildId, userId, roleId, dateKey], { gains: 1 });
+};
+
+/** Une minute de vocal partagée par chaque paire des membres présents dans un salon. */
+export const trackVoiceTogether = async (guildId: string, userIds: string[], now = new Date()) => {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
+
+  const dateKey = getDateKey(now);
+  const sorted = [...userIds].sort();
+  sorted.forEach((userIdA, i) => {
+    for (const userIdB of sorted.slice(i + 1)) {
+      voicePairBuffer.add([guildId, userIdA, userIdB, dateKey], { minutes: 1 });
+    }
+  });
 };
 
 /**
@@ -407,6 +547,12 @@ export const trackReaction = async (guildId: string, userId: string) => {
   queueGuildDaily(guildId, dateKey, { reactionsCount: 1 });
   queueGuildHourly(guildId, dateKey, hour, { reactionsCount: 1 });
   queueMemberDaily(guildId, userId, dateKey, { reactionsCount: 1 });
+};
+
+/** Réactions reçues par un message, retraits compris : seuls ses identifiants sont gardés. */
+export const trackMessageReaction = async (guildId: string, channelId: string, messageId: string, delta: 1 | -1) => {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
+  messageReactionBuffer.add([guildId, getDateKey(), channelId, messageId], { reactionsCount: delta });
 };
 
 /**

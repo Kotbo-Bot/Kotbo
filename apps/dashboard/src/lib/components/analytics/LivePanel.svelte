@@ -3,10 +3,11 @@
   barres donnent les messages minute par minute sur les 30 dernières
   minutes ; à côté, le rythme actuel, les membres en ligne et en vocal, les
   salons qui bougent. Mis à jour toutes les 5 secondes par le WebSocket.
-  En mode compact (vue d'ensemble), seule une ligne de chiffres et les barres.
+  En mode compact (vue d'ensemble), replié : chiffres et barres à l'ouverture.
 -->
 <script lang="ts">
   import { Callout } from '../ui';
+  import Papicon from '../Papicon.svelte';
   import { authStore } from '../../stores/auth.svelte';
   import { realtimeStore } from '../../stores/realtime.svelte';
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
@@ -23,8 +24,8 @@
   const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
 </script>
 
-<section class="live" class:live--compact={compact} aria-live="off">
-  <header class="live__head">
+<svelte:element this={compact ? 'details' : 'section'} class="live" class:live--compact={compact} aria-live="off">
+  <svelte:element this={compact ? 'summary' : 'header'} class="live__head">
     <span class="live__title">
       <span class="live__dot" class:live__dot--off={!realtimeStore.live || !snap} aria-hidden="true"></span>
       {m.anx_live_title_rt()}
@@ -38,7 +39,10 @@
         {m.anx_live_waiting()}
       {/if}
     </span>
-  </header>
+    {#if compact}
+      <span class="live__chevron" aria-hidden="true"><Papicon icon="chevron-down" size={14} /></span>
+    {/if}
+  </svelte:element>
 
   {#if live.denied}
     <Callout variant="info">{m.anx_live_denied()}</Callout>
@@ -98,7 +102,7 @@
       {/if}
     </div>
   {/if}
-</section>
+</svelte:element>
 
 <style>
   .live {
@@ -117,6 +121,34 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 0.25rem 1rem;
+  }
+
+  .live--compact .live__head {
+    align-items: center;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .live--compact .live__head::-webkit-details-marker {
+    display: none;
+  }
+
+  .live--compact .live__sub {
+    display: none;
+  }
+
+  .live--compact:global([open]) .live__sub {
+    display: inline;
+    margin-left: auto;
+  }
+
+  .live__chevron {
+    display: inline-flex;
+    color: var(--color-on-surface-variant);
+  }
+
+  .live:global([open]) .live__chevron {
+    transform: rotate(180deg);
   }
 
   .live__title {

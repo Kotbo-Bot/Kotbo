@@ -3,7 +3,7 @@
  * l'année, et date du jour lue dans le fuseau du serveur.
  */
 import { describe, expect, test } from 'bun:test';
-import { daysUntilBirthday, isValidBirthday, localDateIn, storedDatesCelebratedOn } from '../../services/features/birthdayCalendar';
+import { daysUntilBirthday, isValidBirthday, localDateIn, monthsToScan, storedDatesCelebratedOn } from '../../services/features/birthdayCalendar';
 
 describe('isValidBirthday', () => {
   test('accepte une date ordinaire', () => {
@@ -89,5 +89,23 @@ describe('daysUntilBirthday', () => {
   test('le 29 février déjà passé vise l\'année suivante', () => {
     // 2028 est bissextile : le prochain est le 29 février 2028.
     expect(daysUntilBirthday({ day: 29, month: 2 }, { year: 2027, month: 3, day: 2 })).toBe(364);
+  });
+});
+
+describe('monthsToScan', () => {
+  test('trente jours lus sur le mois en cours et les deux suivants', () => {
+    expect(monthsToScan({ year: 2027, month: 7, day: 14 }, 30)).toEqual([7, 8, 9]);
+  });
+
+  test('passe de décembre à janvier', () => {
+    expect(monthsToScan({ year: 2027, month: 12, day: 20 }, 30)).toEqual([12, 1, 2]);
+  });
+
+  test('ne dépasse jamais douze mois', () => {
+    expect(monthsToScan({ year: 2027, month: 7, day: 14 }, 400)).toHaveLength(12);
+  });
+
+  test('février est lu avec mars : le 29 février se fête le 1er mars', () => {
+    expect(monthsToScan({ year: 2027, month: 3, day: 1 }, 30)).toContain(2);
   });
 });

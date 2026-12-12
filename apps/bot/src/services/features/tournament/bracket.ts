@@ -8,6 +8,10 @@
  * suivants caducs sans rien avoir à effacer.
  */
 
+import { nextPowerOfTwo, roundRobin, seedOrder, serpentine, winsNeeded } from '@kotbo/shared';
+
+export { seedOrder, winsNeeded };
+
 export const TOURNAMENT_FORMATS = ['SINGLE', 'DOUBLE', 'GROUPS'] as const;
 export type TournamentFormat = (typeof TOURNAMENT_FORMATS)[number];
 export const BEST_OF_VALUES = [1, 3, 5, 7] as const;
@@ -110,20 +114,6 @@ export function readTournamentSettings(config: unknown): TournamentSettings {
     maxEntries: clampInt(raw.maxEntries, 0, 256, 0),
   };
 }
-
-export const winsNeeded = (bestOf: number) => Math.floor(bestOf / 2) + 1;
-
-/** Ordre classique des têtes de série : 1-16, 8-9, 4-13… pour que les meilleures se croisent le plus tard. */
-export function seedOrder(size: number): number[] {
-  let order = [1];
-  while (order.length < size) {
-    const next = order.length * 2;
-    order = order.flatMap((seed) => [seed, next + 1 - seed]);
-  }
-  return order;
-}
-
-const nextPowerOfTwo = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(2, n)));
 
 /** Une place du tableau : un joueur connu, une place vide (exemption) ou un vainqueur encore inconnu. */
 type Slot = { entrant: Entrant | null; known: boolean };
@@ -274,23 +264,6 @@ function doubleElimination(ctx: Context, entrants: Entrant[], settings: Tourname
   ];
 }
 
-/** Toutes les rencontres d'une poule, journée par journée (méthode du cercle). */
-function roundRobin(members: Entrant[]): [Entrant, Entrant][][] {
-  const list: (Entrant | null)[] = members.length % 2 ? [...members, null] : [...members];
-  const days: [Entrant, Entrant][][] = [];
-  for (let day = 0; day < list.length - 1; day++) {
-    const pairs: [Entrant, Entrant][] = [];
-    for (let i = 0; i < list.length / 2; i++) {
-      const a = list[i];
-      const b = list[list.length - 1 - i];
-      if (a && b) pairs.push([a, b]);
-    }
-    days.push(pairs);
-    list.splice(1, 0, list.pop()!);
-  }
-  return days;
-}
-
 type Tally = { wins: number; losses: number; setsWon: number; setsLost: number };
 
 function tally(matches: MatchView[]): Map<string, Tally> {
@@ -320,12 +293,7 @@ function groupStage(ctx: Context, entrants: Entrant[], settings: TournamentSetti
   const sorted = [...entrants].sort((a, b) => a.seed - b.seed);
   const groupCount = Math.min(settings.groupCount, Math.max(1, Math.floor(sorted.length / 2)));
   // Répartition en serpentin : A B C C B A… pour équilibrer le niveau des poules.
-  const groups: Entrant[][] = Array.from({ length: groupCount }, () => []);
-  sorted.forEach((entrant, i) => {
-    const lap = Math.floor(i / groupCount);
-    const index = i % groupCount;
-    groups[lap % 2 ? groupCount - 1 - index : index].push(entrant);
-  });
+  const groups = serpentine(sorted, groupCount);
 
   const stages: StageView[] = [];
   const ranked: Entrant[][] = [];

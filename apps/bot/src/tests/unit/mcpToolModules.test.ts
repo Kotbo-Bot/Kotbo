@@ -8,6 +8,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { channelArgValues } from '../../api/mcp/wellbeingGuard.js';
 import { getModuleDefinition, isRestrictedModule } from '@kotbo/contracts';
 import { mcpToolModule, mcpToolRight, withKeyAccessGate, withModuleGate, type McpKeyRight, type McpKeyRule } from '../../api/mcp/toolModules.js';
 
@@ -56,6 +57,8 @@ describe('module d\'un outil MCP', () => {
     ['restore_starboard_message', 'starboard'],
     ['create_giveway', 'giveaways'],
     ['send_ticket_macro', 'tickets'],
+    ['get_sticky_messages', 'auto_thread'],
+    ['save_sticky_message', 'auto_thread'],
     ['request_ban_appeal_info', 'ban_appeals'],
     ['import_sanction_discord_transcripts', 'sanctions'],
     ['analyze_channel_health', 'channel_health'],
@@ -183,4 +186,8 @@ describe('bascule des modules par le MCP', () => {
     expect(tool.indexOf('isRestrictedModule(moduleKey)')).toBeGreaterThan(-1);
     expect(tool.indexOf('isRestrictedModule(moduleKey)')).toBeLessThan(tool.indexOf('setDashboardModuleStatus('));
   });
+});
+
+test('la garde bien-être voit les salons imbriqués dans une liste', () => {
+  expect(channelArgValues({ items: [{ channel: 'alertes', category: 'x' }], channel_type: 'text' })).toEqual(['alertes']);
 });

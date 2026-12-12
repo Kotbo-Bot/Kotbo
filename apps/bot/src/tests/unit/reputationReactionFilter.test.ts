@@ -3,7 +3,7 @@ import { isThanksReaction, type ThanksReaction } from '../../services/community/
 
 const BASE: ThanksReaction = {
   enabled: true,
-  configuredEmoji: '🙏',
+  configuredEmojis: ['🙏'],
   emojiKey: '🙏',
   reactorId: 'giver',
   reactorIsBot: false,
@@ -21,7 +21,14 @@ describe('isThanksReaction', () => {
   });
 
   test('aucun emoji réglé', () => {
-    expect(isThanksReaction({ ...BASE, configuredEmoji: null })).toBe(false);
+    expect(isThanksReaction({ ...BASE, configuredEmojis: [] })).toBe(false);
+  });
+
+  test('chacun des emojis réglés vaut un remerciement', () => {
+    const settings = { ...BASE, configuredEmojis: ['🙏', '🔥'] };
+    expect(isThanksReaction({ ...settings, emojiKey: '🙏' })).toBe(true);
+    expect(isThanksReaction({ ...settings, emojiKey: '🔥' })).toBe(true);
+    expect(isThanksReaction({ ...settings, emojiKey: '👍' })).toBe(false);
   });
 
   test('autre emoji', () => {
@@ -29,7 +36,7 @@ describe('isThanksReaction', () => {
   });
 
   test('emoji custom comparé par son id', () => {
-    expect(isThanksReaction({ ...BASE, configuredEmoji: '123456789012345678', emojiKey: '123456789012345678' })).toBe(true);
+    expect(isThanksReaction({ ...BASE, configuredEmojis: ['123456789012345678'], emojiKey: '123456789012345678' })).toBe(true);
   });
 
   test('réaction posée par un bot', () => {

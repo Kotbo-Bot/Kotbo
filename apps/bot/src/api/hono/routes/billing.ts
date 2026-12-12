@@ -53,6 +53,7 @@ import {
 } from '../../../services/billing/stripeService.js';
 import { syncSubscription, guildIdForSubscription, transferSubscription, TransferError } from '../../../services/billing/subscriptionSync.js';
 import { LIVE_STATUSES } from '../../../services/billing/entitlingStatuses.js';
+import { forgetCard, getPaymentAlert } from '../../../services/billing/paymentAlertService.js';
 import { recordBillingConsent } from '../../../services/billing/consentService.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
 import { invalidateNetworkScope } from '../../../services/network/networkScope.js';
@@ -409,6 +410,16 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     const userId = c.var.auth.userId;
     const level = c.var.guildAccess.level;
 
+    // Le réseau est logé sous /billing mais relève de la configuration : le payeur n'y a pas la main.
+    if (/\/billing\/network(\/|$)/.test(c.req.path)) {
+      if (level !== 'admin') {
+        throw new HTTPException(403, {
+          message: 'Le réseau de serveurs est réservé aux administrateurs de ce serveur.',
+        });
+      }
+      return next();
+    }
+
     const guild = await prisma.guild.findUnique({
       where: { id: guildId },
       select: { billingOwnerId: true, billingStaffAccess: true },
@@ -519,6 +530,15 @@ export function createBillingRouter(client: Client): OpenAPIHono {
       giftsPurchased,
       giftsReceived,
     }, 200);
+  });
+
+  // Alerte du bandeau, présent sur toutes les pages. Le lien de paiement donne
+  // accès à la facture : il ne va qu'à qui peut engager la dépense.
+  router.get(`${GUARDED}/alert`, async (c) => {
+    const alert = await getPaymentAlert(c.req.param('guildId')!);
+    const { canManage } = c.var.billingAccess;
+    if (alert?.kind === 'payment_failed' && !canManage) alert.payUrl = null;
+    return c.json({ alert, canManage });
   });
 
   // ─── Ouverture d'une session de paiement ───────────────────────────────────
@@ -698,13 +718,14 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     const { guildId } = c.req.valid('param');
     const guild = await prisma.guild.findUnique({
       where: { id: guildId },
-      select: { stripeCustomerId: true },
+      select: { stripeCustomerId: true, stripeSubscriptionId: true },
     });
 
     if (!guild?.stripeCustomerId) {
       return c.json({ error: "Ce serveur n'a jamais souscrit d'abonnement." }, 404);
     }
 
+    await forgetCard(guild.stripeSubscriptionId);
     try {
       const url = await createPortalSession(guildId, guild.stripeCustomerId);
       return c.json({ url }, 200);
@@ -958,6 +979,9 @@ export function createBillingRouter(client: Client): OpenAPIHono {
   // Multi-serveurs publics (Associations / Réseaux)
   // ═══════════════════════════════════════════════════════════════════════════
 
+  // Un serveur rattaché partage les données du réseau mais ne le modifie pas.
+  const PRIMARY_ONLY = 'Seul le serveur principal peut modifier le réseau.';
+
   router.get(`${GUARDED}/network`, async (c) => {
     const guildId = c.req.param('guildId')!;
     const membership = await prisma.guildNetworkMember.findFirst({
@@ -972,6 +996,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     });
     const network = membership?.network ?? null;
     return c.json({
+      canEdit: !membership || membership.role === 'PRIMARY',
       network: network
         ? {
             id: network.id,
@@ -1003,6 +1028,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
 
     const existing = await prisma.guildNetworkMember.findFirst({ where: { guildId } });
     if (existing) {
+      if (existing.role !== 'PRIMARY') return c.json({ error: PRIMARY_ONLY }, 403);
       const updated = await prisma.guildNetwork.update({
         where: { id: existing.networkId },
         data: { name },
@@ -1049,6 +1075,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     if (!membership) {
       return c.json({ error: "Créez d'abord le réseau sur ce serveur." }, 404);
     }
+    if (membership.role !== 'PRIMARY') return c.json({ error: PRIMARY_ONLY }, 403);
     if (membership.network.members.length >= membership.network.maxGuilds) {
       return c.json({ error: `Limite atteinte (${membership.network.maxGuilds} serveurs max).` }, 400);
     }
@@ -1095,7 +1122,9 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     const targetGuildId = c.req.param('targetGuildId')!;
     const membership = await prisma.guildNetworkMember.findFirst({ where: { guildId } });
     if (!membership) return c.json({ error: 'Réseau introuvable.' }, 404);
-    if (targetGuildId === guildId) {
+    // Seule exception : un serveur rattaché peut se retirer lui-même.
+    if (membership.role !== 'PRIMARY' && targetGuildId !== guildId) return c.json({ error: PRIMARY_ONLY }, 403);
+    if (membership.role === 'PRIMARY' && targetGuildId === guildId) {
       return c.json({ error: 'Impossible de retirer le serveur principal.' }, 400);
     }
 
@@ -1195,11 +1224,12 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     const guildId = c.req.param('guildId');
     const guild = await prisma.guild.findUnique({
       where: { id: guildId },
-      select: { billingOwnerId: true, stripeCustomerId: true },
+      select: { billingOwnerId: true, stripeCustomerId: true, stripeSubscriptionId: true },
     });
     if (!guild?.stripeCustomerId || guild.billingOwnerId !== c.var.auth.userId) {
       return c.json({ error: "Aucun abonnement à ton nom sur ce serveur." }, 404);
     }
+    await forgetCard(guild.stripeSubscriptionId);
 
     try {
       const url = await createPortalSession(guildId, guild.stripeCustomerId);

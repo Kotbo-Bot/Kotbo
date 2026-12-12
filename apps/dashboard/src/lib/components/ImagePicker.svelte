@@ -16,11 +16,14 @@
     value = $bindable(''),
     shape = 'avatar',
     hint = '',
+    allowLink = true,
   }: {
     label: string;
     value: string;
     shape?: 'avatar' | 'banner';
     hint?: string;
+    /** `false` quand seul un fichier convient (image à embarquer). */
+    allowLink?: boolean;
   } = $props();
 
   const id = $props.id();
@@ -71,7 +74,9 @@
     </div>
     <div class="flex flex-wrap items-center gap-1.5 min-w-0">
       <Button size="sm" icon="upload" loading={importing} onclick={() => input?.click()}>{m.imgp_import()}</Button>
-      <Button size="sm" variant="ghost" icon="link" onclick={() => (showUrl = !showUrl)} aria-expanded={showUrl}>{m.imgp_link()}</Button>
+      {#if allowLink}
+        <Button size="sm" variant="ghost" icon="link" onclick={() => (showUrl = !showUrl)} aria-expanded={showUrl}>{m.imgp_link()}</Button>
+      {/if}
       {#if value}
         <Button size="sm" variant="ghost" icon="x" onclick={() => { value = ''; showUrl = false; }}>{m.imgp_remove()}</Button>
       {/if}

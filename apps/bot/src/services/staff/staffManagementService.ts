@@ -1,4 +1,5 @@
 import prisma from '../../utils/db.js';
+import { recordStaffGradeChange } from './staffGradeHistory.js';
 import { withoutPausedModulePermissions } from '@kotbo/contracts';
 import { upsertHierarchyGradeRow, upsertStaffMemberRow } from './staffRowUpsert.js';
 import { resolveMemberAvatarUrl } from '../moderation/memberIdentityService.js';
@@ -336,10 +337,10 @@ export const syncStaffDiscordRoles = async (
     const [guildConfig, staffRoles, staffHierarchies, staffMember] = await Promise.all([
       prisma.guild.findUnique({ where: { id: guildId } }),
       prisma.staffRole.findMany({ where: { guildId, enabled: true } }),
-      prisma.staffHierarchy.findMany({ where: { guildId }, select: { id: true, enabled: true, poleRoleId: true } }),
+      prisma.staffHierarchy.findMany({ where: { guildId }, select: { id: true, enabled: true, poleRoleId: true, isStaff: true } }),
       prisma.staffMember.findUnique({
         where: { guildId_userId: { guildId, userId } },
-        select: { suspendedAt: true, hierarchyGrades: { select: { hierarchyId: true } } },
+        select: { suspendedAt: true, hierarchyGrades: { select: { hierarchyId: true, grade: true } } },
       }),
     ]);
 
@@ -378,17 +379,27 @@ export const syncStaffDiscordRoles = async (
         .map(h => h.poleRoleId!)
     );
 
+    // Un pôle hors staff (bénévoles) ne donne ni rôle staff ni rôle d'essai.
+    const offStaff = new Set(staffHierarchies.filter(h => !h.isStaff).map(h => h.id));
+    const isStaffPerson = !offStaff.has(targetStaffRole?.hierarchyId ?? '')
+      || (staffMember?.hierarchyGrades ?? []).some(g => !offStaff.has(g.hierarchyId));
+    // Grades hors staff tenus en parallèle d'un grade staff (ou l'inverse) : leur rôle reste.
+    const parallelRoleIds = (staffMember?.hierarchyGrades ?? [])
+      .filter(g => offStaff.has(g.hierarchyId) && g.hierarchyId !== targetStaffRole?.hierarchyId)
+      .map(g => staffRoles.find(r => r.hierarchyId === g.hierarchyId && r.name === g.grade)?.discordRoleId)
+      .filter((id): id is string => !!id);
+
     // Roles to add
-    const rolesToAdd: string[] = [];
+    const rolesToAdd: string[] = [...parallelRoleIds];
     if (targetRoleId) rolesToAdd.push(targetRoleId);
-    if (guildConfig.baseStaffRoleId) rolesToAdd.push(guildConfig.baseStaffRoleId);
+    if (isStaffPerson && guildConfig.baseStaffRoleId) rolesToAdd.push(guildConfig.baseStaffRoleId);
     for (const poleRoleId of targetPoleRoleIds) {
       if (!rolesToAdd.includes(poleRoleId)) rolesToAdd.push(poleRoleId);
     }
 
     // If grade is a test grade (contains 'test' or 'helper' case insensitive), add testStaffRoleId
     const isTestGrade = gradeName.toLowerCase().includes('test') || gradeName.toLowerCase().includes('helper');
-    if (isTestGrade && guildConfig.testStaffRoleId) {
+    if (isStaffPerson && isTestGrade && guildConfig.testStaffRoleId) {
       rolesToAdd.push(guildConfig.testStaffRoleId);
     }
 
@@ -397,7 +408,7 @@ export const syncStaffDiscordRoles = async (
     
     // Remove other grade-specific roles
     for (const r of staffRoles) {
-      if (r.discordRoleId && (!targetRoleId || r.discordRoleId !== targetRoleId) && !targetPoleRoleIds.has(r.discordRoleId)) {
+      if (r.discordRoleId && r.discordRoleId !== targetRoleId && !targetPoleRoleIds.has(r.discordRoleId) && !parallelRoleIds.includes(r.discordRoleId)) {
         rolesToRemove.push(r.discordRoleId);
       }
     }
@@ -410,12 +421,13 @@ export const syncStaffDiscordRoles = async (
     }
 
     // If it's not a test grade anymore, remove testStaffRoleId
-    if (!isTestGrade && guildConfig.testStaffRoleId) {
+    if ((!isTestGrade || !isStaffPerson) && guildConfig.testStaffRoleId) {
       rolesToRemove.push(guildConfig.testStaffRoleId);
     }
+    if (!isStaffPerson && guildConfig.baseStaffRoleId) rolesToRemove.push(guildConfig.baseStaffRoleId);
 
     // De retour dans le staff : il n'est plus « ancien staff »
-    if (guildConfig.formerStaffRoleId) rolesToRemove.push(guildConfig.formerStaffRoleId);
+    if (isStaffPerson && guildConfig.formerStaffRoleId) rolesToRemove.push(guildConfig.formerStaffRoleId);
 
     // Filter out roles that member already has / doesn't have to avoid unnecessary Discord API calls
     const currentRoleIds = discordMember.roles.cache.map(r => r.id);
@@ -520,6 +532,8 @@ export const updateStaffGrade = async (
     },
   });
 
+  if (oldMember) await recordStaffGradeChange(guildId, userId, oldMember.grade, newGrade);
+
   // Sync Discord roles in background
   void syncStaffDiscordRoles(guildId, userId, newGrade).catch(() => null);
 
@@ -598,7 +612,7 @@ const stripStaffDiscordRoles = async (
     const [guildConfig, staffRoles, staffHierarchies] = await Promise.all([
       prisma.guild.findUnique({ where: { id: guildId } }),
       prisma.staffRole.findMany({ where: { guildId, enabled: true } }),
-      prisma.staffHierarchy.findMany({ where: { guildId, poleRoleId: { not: null } }, select: { poleRoleId: true } }),
+      prisma.staffHierarchy.findMany({ where: { guildId }, select: { id: true, poleRoleId: true, isStaff: true } }),
     ]);
 
     if (!guildConfig) return;
@@ -628,8 +642,16 @@ const stripStaffDiscordRoles = async (
       });
     }
 
+    // Un bénévole retiré n'a jamais été staff : pas de rôle « ancien staff ».
+    const offStaff = new Set(staffHierarchies.filter(h => !h.isStaff).map(h => h.id));
+    const offStaffRoleIds = new Set([
+      ...staffRoles.filter(r => offStaff.has(r.hierarchyId ?? '')).map(r => r.discordRoleId),
+      ...staffHierarchies.filter(h => !h.isStaff).map(h => h.poleRoleId),
+    ]);
+    const onlyOffStaff = finalRolesToRemove.length > 0 && finalRolesToRemove.every(id => offStaffRoleIds.has(id));
+
     const formerRoleId = guildConfig.formerStaffRoleId;
-    if (options?.markFormer && formerRoleId && !currentRoleIds.includes(formerRoleId)) {
+    if (options?.markFormer && !onlyOffStaff && formerRoleId && !currentRoleIds.includes(formerRoleId)) {
       await discordMember.roles.add(formerRoleId).catch(err => {
         logger.error('StaffManagement', `Erreur ajout rôle ancien staff lors ${context} de ${userId}: ${err.message}`);
       });
@@ -706,9 +728,11 @@ export const removeStaffMember = async (guildId: string, userId: string) => {
 
   await cache.invalidateGuild(guildId);
 
-  return prisma.staffMember.delete({
+  const removed = await prisma.staffMember.delete({
     where: { guildId_userId: { guildId, userId } },
   });
+  await recordStaffGradeChange(guildId, userId, removed.grade, null);
+  return removed;
 };
 
 
@@ -1488,7 +1512,8 @@ export const createStaffHierarchy = async (
   responsableUserId?: string,
   parentHierarchyId?: string | null,
   poleRoleId?: string | null,
-  createPoleRole?: boolean
+  createPoleRole?: boolean,
+  isStaff?: boolean
 ) => {
   if (poleRoleId && !/^\d{17,20}$/.test(poleRoleId)) {
     throw new UserFacingError('Hiérarchie : rôle de pôle invalide');
@@ -1524,6 +1549,7 @@ export const createStaffHierarchy = async (
       icon: icon ?? null,
       discordRoleId: discordRoleId ?? null,
       poleRoleId: resolvedPoleRoleId,
+      isStaff: isStaff !== false,
       responsableUserId: responsableUserId ?? null,
       sortOrder: (lastHierarchy?.sortOrder ?? -1) + 1,
       parentHierarchyId: parentHierarchyId ?? null,
@@ -1549,6 +1575,7 @@ export const updateStaffHierarchy = async (
     separatorStyle?: string | null;
     responsableUserId?: string | null;
     parentHierarchyId?: string | null;
+    isStaff?: boolean;
     enabled?: boolean;
     sortOrder?: number;
   }
@@ -1627,6 +1654,8 @@ export const updateStaffHierarchy = async (
   if (updated.poleRoleId !== hierarchy.poleRoleId || updated.enabled !== hierarchy.enabled) {
     void syncHierarchyPoleRoles(guildId, hierarchyId, hierarchy.poleRoleId).catch(() => null);
   }
+  // Les droits dashboard dépendent du caractère staff du pôle : le cache doit tomber tout de suite.
+  if (updated.isStaff !== hierarchy.isStaff) await cache.invalidateGuild(guildId);
 
   return updated;
 };
@@ -1941,6 +1970,7 @@ export const updateStaffRole = async (
     hierarchyId?: string | null;
     isResponsable?: boolean;
     sortOrder?: number;
+    clearanceLevelId?: string | null;
   }
 ) => {
   const role = await prisma.staffRole.findFirst({

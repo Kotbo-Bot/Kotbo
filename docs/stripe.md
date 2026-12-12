@@ -472,6 +472,11 @@ Passer l'interrupteur « Mode test » sur off, puis :
    annulation de l'abonnement. Sans cette configuration, le bouton « Gérer mon
    abonnement » renvoie une erreur.
 
+   Les relances d'un paiement refusé (Paramètres → Facturation → Abonnements)
+   doivent durer **au moins 3 jours** avant d'annuler ou de marquer
+   l'abonnement impayé : Kotbo garde l'offre ouverte ces trois jours
+   (`PAYMENT_GRACE_DAYS`), puis la ferme même si Stripe relance encore.
+
 5. **TVA** : Paramètres → Impôts. Renseigner le régime de TVA et activer
    **Stripe Tax** - le code demande `automatic_tax: { enabled: true }`, et un
    compte sans configuration fiscale refusera les sessions de paiement.

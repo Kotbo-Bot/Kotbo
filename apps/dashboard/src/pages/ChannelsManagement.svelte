@@ -916,7 +916,11 @@
       });
       if (!res || !res.ok) throw new Error(res?.error || m.cm_sticky_save_failed());
       stickies[index] = toStickyDraft(res.sticky);
-      toast.success(m.cm_sticky_saved());
+      if (res.posted === false) {
+        toast.error(res.rejection ? m.api_err_tv_sticky_json_invalid({ detail: res.rejection }) : m.cm_sticky_saved_not_posted());
+      } else {
+        toast.success(m.cm_sticky_saved());
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : m.cm_sticky_save_failed());
     } finally {
@@ -1303,7 +1307,7 @@
                             onkeydown={(e) => { if (e.key === 'Escape') renamingChannelId = null; }}
                             class="flex-1 min-w-40 bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-1.5 text-xs text-on-surface outline-none focus:ring-1 focus:ring-primary/50"
                           />
-                          <button type="submit" class="px-3 py-1.5 bg-primary text-white text-xs font-medium rounded-lg">
+                          <button type="submit" class="btn btn-primary btn-sm">
                             {m.cm_validate()}
                           </button>
                           <button
@@ -1606,7 +1610,7 @@
                       type="button"
                       onclick={() => handleSaveSticky(index)}
                       disabled={stickyBusy === sticky.channelId}
-                      class="px-4 py-2 bg-primary text-white text-xs font-bold rounded-lg transition-all active:scale-[0.98] disabled:opacity-50"
+                      class="btn btn-primary btn-sm"
                     >
                       {m.common_save()}
                     </button>
@@ -2691,7 +2695,7 @@
                                 type="button"
                                 onclick={() => handleRenameChannel(chan.id)}
                                 disabled={actionInProgress}
-                                class="px-2 py-1 bg-primary text-white text-2xs font-semibold rounded-md active:scale-[0.98] transition-transform"
+                                class="btn btn-primary btn-sm"
                               >
                                 {m.cm_validate()}
                               </button>
@@ -2781,7 +2785,7 @@
                             type="button"
                             onclick={() => handleRenameChannel(chan.id)}
                             disabled={actionInProgress}
-                            class="px-2 py-1 bg-primary text-white text-2xs font-semibold rounded-md"
+                            class="btn btn-primary btn-sm"
                           >
                             {m.cm_validate()}
                           </button>
@@ -3409,7 +3413,7 @@
                   <option value="SOFTBAN">{m.cm_opt_softban()}</option>
                   <option value="KICK">{m.cm_opt_kick_simple()}</option>
                   <option value="WARN">{m.cm_opt_warn_simple()}</option>
-                  <option value="JAIL">Quarantaine (Jail)</option>
+                  <option value="JAIL">{m.cm_opt_jail()}</option>
                 </select>
                 <p class="text-2xs text-on-surface-variant/40 mt-1">{m.cm_sanction_select_hint()}</p>
               </div>

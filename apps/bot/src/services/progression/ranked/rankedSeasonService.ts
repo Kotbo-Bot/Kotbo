@@ -14,7 +14,7 @@ import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import { getGuildLadder, getRankedConfigSafe } from './rankedConfigService.js';
-import { resyncRankedTiers } from './rankedTierRoleService.js';
+import { resyncRankedTiers, startTierRoleSync } from './rankedTierRoleService.js';
 import { invalidateGlobalLeaderboard } from './rankedLeaderboardService.js';
 
 const LOG_TAG = 'RankedSeason';
@@ -70,6 +70,19 @@ export async function closeRankedSeason(
     bestStreak: member.bestStreak,
   }));
 
+  // Membres au-dessus du premier palier avant la remise à zéro. Le RP ne fait
+  // que baisser, donc un membre du premier palier y reste et garde le bon rôle :
+  // ne repasser que les autres épargne à l'API Discord un appel par classé. Lu
+  // sur la primaire, comme la remise à zéro : un membre tout juste promu que la
+  // réplique n'a pas encore vu garderait sinon son rôle de l'ancienne saison.
+  const config = client ? await getRankedConfigSafe(guildId) : null;
+  const regraded = config?.tierRolesEnabled && ladder.length > 1
+    ? await prisma.rankedMember.findMany({
+        where: { guildId, rp: { gte: ladder[1].minRp } },
+        select: { userId: true },
+      })
+    : [];
+
   let reset = standings.length;
   await prisma.$transaction(async (tx) => {
     if (entries.length > 0) {
@@ -97,6 +110,13 @@ export async function closeRankedSeason(
       });
     }
   });
+
+  if (client && regraded.length > 0) {
+    const sync = await startTierRoleSync(guildId, client, { userIds: regraded.map((member) => member.userId) });
+    if (!sync.started) {
+      logger.warn(LOG_TAG, `Rôles de palier non resynchronisés après la saison sur ${guildId} : ${sync.error ?? 'passe déjà en cours'}`);
+    }
+  }
 
   let rewarded = 0;
   if (client && options.rewards?.length) {

@@ -182,7 +182,7 @@
   }
 </script>
 
-<Modal flush bind:open title={m.sev_modal_title()} size="full">
+<Modal aboveCase flush bind:open title={m.sev_modal_title()} size="full">
   {#if step === 'search'}
     <form class="flex flex-col gap-6 p-6 sm:p-8" onsubmit={(event) => { event.preventDefault(); loadMessages(); }}>
       <div class="max-w-2xl">
@@ -236,7 +236,7 @@
         <button
           type="submit"
           disabled={loadingMessages}
-          class="inline-flex items-center gap-2 rounded-lg bg-primary px-7 py-3 text-xs font-semibold text-on-primary transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+          class="btn btn-primary btn-sm"
         >
           <Papicon icon="search" size={14} />
           {m.sev_search_submit()}
@@ -273,7 +273,7 @@
           <p class="mt-1 max-w-md text-xs leading-relaxed text-on-surface-variant/55">
             {searchedChannelCount > 1 ? m.sev_empty_hint_other({ count: searchedChannelCount }) : m.sev_empty_hint_one({ count: searchedChannelCount })}
           </p>
-          <button type="button" onclick={() => (step = 'search')} class="mt-6 rounded-lg bg-primary px-6 py-3 text-xs font-semibold text-on-primary active:scale-[0.98]">
+          <button type="button" onclick={() => (step = 'search')} class="btn btn-primary btn-sm mt-6">
             {m.sev_edit_search()}
           </button>
         </div>
@@ -366,7 +366,7 @@
             type="button"
             onclick={generateTranscripts}
             disabled={totalSelectedCount === 0}
-            class="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 text-xs font-semibold text-on-primary transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+            class="btn btn-primary btn-sm"
           >
             <Papicon icon="check-circle" size={14} />
             {m.sev_add_to_transcript({ count: totalSelectedCount })}
@@ -399,7 +399,7 @@
         </div>
       {/each}
       <div class="flex justify-end pt-2">
-        <button type="button" onclick={closeModal} class="rounded-lg bg-primary px-7 py-3 text-xs font-semibold text-on-primary active:scale-[0.98]">
+        <button type="button" onclick={closeModal} class="btn btn-primary btn-sm">
           {m.sev_done()}
         </button>
       </div>

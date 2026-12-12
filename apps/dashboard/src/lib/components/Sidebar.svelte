@@ -10,10 +10,13 @@
   import { navigationStore, isActiveNavItem as matchNavItem } from '../stores/navigation.svelte';
   import { prefetchRoute } from '../lazyRoutes';
   import { portal } from '../actions/portal';
+  import { slideToActive } from '../actions/slideToActive';
   import { lockBodyScroll, unlockBodyScroll } from '../scrollLock';
   import { pagePlan, type PageConfig } from '../config/pages';
   import { resolveGuildIconSrc } from '../discordMedia';
   import { m } from '../i18n';
+  import { wrappedStore } from '../stores/wrapped.svelte';
+  import WrappedLogo from './wrapped/WrappedLogo.svelte';
   import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
   import { brandingStore } from '../stores/branding.svelte';
   import { dashboardStore } from '../stores/dashboard.svelte';
@@ -112,71 +115,6 @@
   const sliderIcon = $derived(
     spaces.flatMap((g) => g.items).find((i) => i.href === (sliderHref ?? activeSpaceItem?.href))?.icon ?? 'circle',
   );
-
-  /** Duree de `.nav-slider` (280 ms) et de son rebond, avec un peu de marge. */
-  const SLIDE_TRACK_MS = 360;
-
-  /**
-   * Fait glisser la pastille du fil jusqu'a la rangee de la page courante.
-   * Mesure au cadre suivant, une fois la classe active posee. Une pastille
-   * qui vient d'apparaitre (espace ouvert, premiere page de l'espace) se pose
-   * sans glisser : elle n'a pas de position de depart.
-   */
-  function slideToActive(thread: HTMLElement, href: string | null) {
-    let knob: HTMLElement | null = null;
-    let frame = 0;
-    let trackFrame = 0;
-
-    // Suit la pastille image par image et retient la rangee qu'elle couvre.
-    const track = (target: string, until: number) => {
-      if (!knob) return;
-      const box = knob.getBoundingClientRect();
-      const y = box.top + box.height / 2;
-      for (const row of thread.querySelectorAll<HTMLElement>('.nav-row[data-href]')) {
-        const rect = row.getBoundingClientRect();
-        if (y >= rect.top && y < rect.bottom) {
-          sliderHref = row.dataset.href ?? target;
-          break;
-        }
-      }
-      if (performance.now() < until) {
-        trackFrame = requestAnimationFrame(() => track(target, until));
-      } else {
-        sliderHref = target;
-      }
-    };
-
-    const place = (target: string | null) => {
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(trackFrame);
-      frame = requestAnimationFrame(() => {
-        const next = thread.querySelector<HTMLElement>('.nav-slider');
-        const row = target ? thread.querySelector<HTMLElement>(`.nav-row[data-href="${CSS.escape(target)}"]`) : null;
-        if (!next || !row || !target) return;
-        const fresh = next !== knob;
-        knob = next;
-        if (fresh) next.style.transition = 'none';
-        next.style.setProperty('--slider-y', `${row.offsetTop + row.offsetHeight / 2}px`);
-        if (fresh) {
-          next.getBoundingClientRect();
-          next.style.transition = '';
-          next.classList.add('is-placed');
-          sliderHref = target;
-          return;
-        }
-        track(target, performance.now() + SLIDE_TRACK_MS);
-      });
-    };
-
-    place(href);
-    return {
-      update: place,
-      destroy: () => {
-        cancelAnimationFrame(frame);
-        cancelAnimationFrame(trackFrame);
-      },
-    };
-  }
 
   /**
    * Un seul espace ouvert a la fois. La barre listait jusqu'a soixante-dix
@@ -301,7 +239,9 @@
       title={off ? m.mp_module_off_title() : undefined}
       class="flex-1 flex items-center gap-2.5 min-w-0 py-1.5 {withIcon ? 'pl-2.5' : 'pl-3'} pr-1.5 {off ? 'opacity-50' : ''}"
     >
-      {#if withIcon}
+      {#if item.href === '/wrapped'}
+        <span class="flex w-4 shrink-0 justify-center"><WrappedLogo size={20} /></span>
+      {:else if withIcon}
         <Papicon icon={item.icon} size={16} class="shrink-0 nav-row__icon" />
       {/if}
       <span class="flex-1 min-w-0 truncate text-body-sm">{item.name}</span>
@@ -340,7 +280,7 @@
     class="relative flex items-center justify-center w-full h-10 rounded-xl transition-colors duration-150
       {active ? 'text-primary bg-primary/12' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'}"
   >
-    <Papicon {icon} size={18} />
+    {#if href === '/wrapped'}<WrappedLogo size={26} />{:else}<Papicon {icon} size={18} />{/if}
     {#if href === '/notifications' && unread > 0}
       <span class="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
     {/if}
@@ -546,7 +486,7 @@
               <div
                 id="nav-space-{space.key}"
                 class="nav-thread relative ml-[1.1rem] pl-2 mt-px mb-2 space-y-px"
-                use:slideToActive={current ? activeSpaceItem?.href ?? null : null}
+                use:slideToActive={{ href: current ? activeSpaceItem?.href ?? null : null, ontrack: (href) => (sliderHref = href) }}
               >
                 {#if current && activeSpaceItem}
                   <span class="nav-slider" aria-hidden="true">
@@ -568,7 +508,7 @@
     {/if}
   </nav>
 
-  {#if authStore.isBotAdmin || navigationStore.canViewBilling}
+  {#if authStore.isBotAdmin || navigationStore.canViewBilling || wrappedStore.isOpen(authStore.selectedGuildId)}
     <div class="border-t border-outline-variant {isCollapsed ? 'lg:px-2 py-2' : 'px-3 py-2'} space-y-px">
       {#if navigationStore.canViewBilling && trialDaysLeft !== null && !isCollapsed}
         <!-- Le temps d'essai se voit des le premier jour : un essai dont on ne
@@ -586,6 +526,17 @@
         {:else}
           {@render pageLink({ name: m.nav_billing(), icon: 'credit-card', href: '/billing' }, true)}
         {/if}
+      {/if}
+
+      <!-- Visible seulement quand le verrou de publication est ouvert pour ce serveur (ou pour un admin du bot). -->
+      {#if wrappedStore.isOpen(authStore.selectedGuildId)}
+        <div class="holo-sticker rounded-xl">
+          {#if isCollapsed}
+            {@render railLink('/wrapped', 'trophy', m.wr_nav(), false)}
+          {:else}
+            {@render pageLink({ name: m.wr_nav(), icon: 'trophy', href: '/wrapped' }, true)}
+          {/if}
+        </div>
       {/if}
 
       {#if authStore.isBotAdmin}

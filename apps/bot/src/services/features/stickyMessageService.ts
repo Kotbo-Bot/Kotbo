@@ -12,6 +12,7 @@
 
 import {
   ChannelType,
+  DiscordAPIError,
   EmbedBuilder,
   PermissionFlagsBits,
   WebhookClient,
@@ -270,7 +271,7 @@ async function deletePreviousSticky(
 export async function repostSticky(
   client: Client,
   sticky: StickyMessage,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; onRejected?: (detail: string) => void } = {},
 ): Promise<string | null> {
   const channel = resolveChannel(client, sticky.channelId);
   if (!channel) return null;
@@ -301,21 +302,26 @@ export async function repostSticky(
       ? await ensureStickyWebhook(channel as TextChannel | NewsChannel, sticky)
       : null;
 
-    await deletePreviousSticky(channel, sticky, webhook);
+    const failed = (err: unknown) => {
+      logger.error('Sticky', `Envoi du sticky impossible dans ${sticky.channelId}`, err);
+      // Message vide ou champ invalide : l'erreur porte sur le JSON saisi, on la rend à son auteur.
+      if (err instanceof DiscordAPIError && (err.code === 50006 || err.code === 50035)) {
+        options.onRejected?.(err.message.slice(0, 500));
+      }
+      return null;
+    };
 
     const sent = webhook
       ? await webhook.send({
         ...payload,
+        // Sans ce paramètre, Discord ignore les composants d'un envoi par webhook.
+        withComponents: !!payload.components?.length,
         username: sticky.webhookName || channel.guild.members.me?.displayName || undefined,
         avatarURL: sticky.webhookAvatarUrl || undefined,
-      } as Parameters<WebhookClient['send']>[0]).catch((err: unknown) => {
-        logger.error('Sticky', `Envoi du sticky par webhook impossible dans ${sticky.channelId}`, err);
-        return null;
-      })
-      : await channel.send(payload).catch((err: unknown) => {
-        logger.error('Sticky', `Envoi du sticky impossible dans ${sticky.channelId}`, err);
-        return null;
-      });
+      } as Parameters<WebhookClient['send']>[0]).catch(failed)
+      : await channel.send(payload).catch(failed);
+    // L'ancien envoi ne part qu'une fois le nouveau accepté : un refus ne vide pas le salon.
+    if (sent) await deletePreviousSticky(channel, sticky, webhook);
     webhook?.destroy();
     if (!sent) return null;
     trackStickyMessage(sticky.channelId, sent.id);
@@ -420,4 +426,153 @@ export async function deleteStickyWebhook(sticky: StickyMessage): Promise<void> 
   if (!webhook) return;
   await webhook.delete('Sticky supprimé ou repassé sous l’identité du bot').catch(() => null);
   webhook.destroy();
+}
+
+export type StickyInput = {
+  channelId?: string;
+  enabled?: boolean;
+  content?: string;
+  embedEnabled?: boolean;
+  embedTitle?: string | null;
+  embedColor?: string;
+  messageThreshold?: number;
+  cooldownSeconds?: number;
+  idleRepostMinutes?: number;
+  jsonEnabled?: boolean;
+  jsonPayload?: string | null;
+  webhookEnabled?: boolean;
+  webhookName?: string | null;
+  webhookAvatarUrl?: string | null;
+};
+
+export type StickySaveResult =
+  | { ok: false; error: string; code: string; params?: Record<string, string> }
+  | { ok: true; sticky: Omit<StickyMessage, 'webhookToken'>; channelName: string; posted: boolean; rejection: string };
+
+/**
+ * Valide, enregistre et publie le sticky d'un salon. Partagé par le dashboard et
+ * le MCP. Remplace toute la configuration : un champ absent reprend son défaut.
+ */
+export async function saveSticky(client: Client, guildId: string, body: StickyInput): Promise<StickySaveResult> {
+  const channelId = (body?.channelId || '').trim();
+  if (!channelId) {
+    return { ok: false, error: 'Salon manquant', code: 'tv_sticky_channel_missing' };
+  }
+
+  const discordGuild = client.guilds.cache.get(guildId);
+  const channel = discordGuild?.channels.cache.get(channelId);
+  if (!channel || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) {
+    return { ok: false, error: 'Salon textuel introuvable sur ce serveur', code: 'tv_sticky_channel_invalid' };
+  }
+
+  const content = (body?.content ?? '').slice(0, 2000);
+  const jsonEnabled = !!body?.jsonEnabled;
+  const jsonPayload = typeof body?.jsonPayload === 'string' ? body.jsonPayload.slice(0, STICKY_JSON_MAX_LENGTH) : '';
+  if (jsonEnabled) {
+    const parsed = parseStickyJsonPayload(jsonPayload);
+    if (!parsed.ok) {
+      return { ok: false, error: parsed.error, code: 'tv_sticky_json_invalid', params: { detail: parsed.error } };
+    }
+  } else if (!content.trim()) {
+    return { ok: false, error: 'Le message sticky ne peut pas être vide', code: 'tv_sticky_empty' };
+  }
+
+  // Discord refuse un nom de webhook qui contient « discord » ou « clyde ».
+  const webhookEnabled = !!body?.webhookEnabled;
+  const webhookName = (body?.webhookName ?? '').trim().slice(0, 80) || null;
+  if (webhookName && /discord|clyde/i.test(webhookName)) {
+    return { ok: false, error: 'Le nom du webhook ne peut pas contenir « discord » ni « clyde ».', code: 'tv_sticky_webhook_name' };
+  }
+  const avatarRaw = (body?.webhookAvatarUrl ?? '').trim();
+  if (avatarRaw && (!/^https:\/\/\S+$/i.test(avatarRaw) || avatarRaw.length > 512)) {
+    return { ok: false, error: 'L’avatar doit être une adresse https (512 caractères au maximum).', code: 'tv_sticky_avatar_invalid' };
+  }
+  const webhookAvatarUrl = avatarRaw || null;
+
+  const threshold = Math.min(200, Math.max(1, Math.floor(Number(body?.messageThreshold ?? 5) || 5)));
+  const cooldown = Math.min(3600, Math.max(0, Math.floor(Number(body?.cooldownSeconds ?? 10) || 0)));
+  // Une semaine au plus : setTimeout plafonne vers 24 jours.
+  const idleRepostMinutes = Math.min(10080, Math.max(0, Math.floor(Number(body?.idleRepostMinutes ?? 0) || 0)));
+  const embedColor = /^#[0-9a-fA-F]{6}$/.test(body?.embedColor ?? '') ? body!.embedColor! : '#5865F2';
+
+  const payload = {
+    enabled: body?.enabled ?? true,
+    content,
+    embedEnabled: !!body?.embedEnabled,
+    embedTitle: (body?.embedTitle || '').slice(0, 256) || null,
+    embedColor,
+    messageThreshold: threshold,
+    cooldownSeconds: cooldown,
+    idleRepostMinutes,
+    jsonEnabled,
+    jsonPayload: jsonPayload || null,
+    webhookEnabled,
+    webhookName,
+    webhookAvatarUrl,
+  };
+
+  const previous = await prisma.stickyMessage.findUnique({
+    where: { guildId_channelId: { guildId, channelId } },
+  });
+
+  const sticky = await prisma.stickyMessage.upsert({
+    where: { guildId_channelId: { guildId, channelId } },
+    create: { guildId, channelId, ...payload },
+    update: payload,
+  });
+
+  // Retour à l'identité du bot : le message affiché appartient au webhook,
+  // que seul le webhook peut retirer. On le retire, puis le webhook.
+  let current = sticky;
+  if (previous?.webhookEnabled && !sticky.webhookEnabled) {
+    await clearStickyMessage(client, previous);
+    await deleteStickyWebhook(previous);
+    current = await prisma.stickyMessage.update({
+      where: { id: sticky.id },
+      data: { lastMessageId: null, webhookId: null, webhookToken: null },
+    });
+  }
+
+  await invalidateStickyCache(guildId);
+  resetStickyCounter(channelId);
+
+  let posted = true;
+  let rejection = '';
+  if (!current.enabled) {
+    // Désactivation : on retire le message encore affiché.
+    await clearStickyMessage(client, current);
+    await prisma.stickyMessage.update({
+      where: { id: current.id },
+      data: { lastMessageId: null },
+    }).catch(() => null);
+    await invalidateStickyCache(guildId);
+  } else {
+    // Publication immédiate : sans ça, rien n'apparaît avant le prochain
+    // franchissement de seuil, ce qui donne l'impression d'un module cassé.
+    const contentChanged = !previous
+      || previous.content !== current.content
+      || previous.embedEnabled !== current.embedEnabled
+      || previous.embedTitle !== current.embedTitle
+      || previous.embedColor !== current.embedColor
+      || previous.jsonEnabled !== current.jsonEnabled
+      || previous.jsonPayload !== current.jsonPayload
+      || previous.webhookEnabled !== current.webhookEnabled
+      || previous.webhookName !== current.webhookName
+      || previous.webhookAvatarUrl !== current.webhookAvatarUrl
+      || !previous.enabled;
+    if (contentChanged) {
+      posted = !!(await repostSticky(client, current, { force: true, onRejected: (detail) => { rejection = detail; } }));
+    }
+  }
+
+  const { webhookToken: _token, ...publicSticky } = current;
+  return { ok: true, sticky: publicSticky, channelName: channel.name, posted, rejection };
+}
+
+/** Retire le message affiché, son webhook et la configuration. */
+export async function removeSticky(client: Client, sticky: StickyMessage): Promise<void> {
+  await clearStickyMessage(client, sticky);
+  await deleteStickyWebhook(sticky);
+  await prisma.stickyMessage.delete({ where: { id: sticky.id } });
+  await invalidateStickyCache(sticky.guildId);
 }

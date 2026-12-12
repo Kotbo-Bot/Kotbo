@@ -16,8 +16,14 @@ export const REPUTATION_COINS_PER_REP = { min: 0, max: 10_000 } as const;
 /** Garde-fous du donneur, en jours. `0` = aucune exigence. */
 export const REPUTATION_MIN_ACCOUNT_AGE_DAYS = { min: 0, max: 365 } as const;
 export const REPUTATION_MIN_MEMBER_DAYS = { min: 0, max: 365 } as const;
-/** Jours avant de remercier à nouveau le même membre. `1` = dès le lendemain. */
-export const REPUTATION_SAME_MEMBER_COOLDOWN_DAYS = { min: 1, max: 30 } as const;
+/**
+ * Jours avant de remercier à nouveau le même membre. `1` = dès le lendemain,
+ * `0` = aucune attente : plusieurs remerciements le même jour, dans la limite
+ * des votes du jour.
+ */
+export const REPUTATION_SAME_MEMBER_COOLDOWN_DAYS = { min: 0, max: 30 } as const;
+/** Emojis qui valent un remerciement par réaction. */
+export const REPUTATION_REACTION_EMOJIS_MAX = 10;
 /** Rôles ou salons exclus, par liste. */
 export const REPUTATION_EXCLUDED_MAX = 25;
 

@@ -1,3 +1,4 @@
+import { ticketAccessRoleIds } from './ticketRoles.js';
 import type { Ticket } from '@prisma/client';
 import type { ColorResolvable, OverwriteResolvable } from 'discord.js';
 import {
@@ -133,9 +134,9 @@ export function resolveLockDuration(value: string): number | null {
  * une archive sert souvent a garder une trace hors de sa vue.
  */
 function buildArchivePermissionOverwrites(
-  guild: { roles: { everyone: { id: string } } },
+  guild: { roles: { everyone: { id: string }; cache: { has(id: string): boolean } } },
   ticket: Ticket,
-  guildConfig: { ticketStaffRoleId: string | null; moderatorRoleId: string | null; ticketArchiveKeepOpenerView: boolean },
+  guildConfig: { ticketArchiveKeepOpenerView: boolean },
 ): OverwriteResolvable[] {
   const readOnly = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
   const overwrites: OverwriteResolvable[] = [
@@ -149,12 +150,9 @@ function buildArchivePermissionOverwrites(
     },
   ];
 
-  const staffRoleId = ticket.staffRoleId || guildConfig.ticketStaffRoleId;
-  if (staffRoleId) {
-    overwrites.push({ id: staffRoleId, allow: readOnly, deny: [PermissionFlagsBits.SendMessages] });
-  }
-  if (guildConfig.moderatorRoleId && guildConfig.moderatorRoleId !== staffRoleId) {
-    overwrites.push({ id: guildConfig.moderatorRoleId, allow: readOnly, deny: [PermissionFlagsBits.SendMessages] });
+  // Un rôle supprimé depuis ferait échouer toute la pose des permissions.
+  for (const roleId of ticketAccessRoleIds(guildConfig, ticket).filter((id) => guild.roles.cache.has(id))) {
+    overwrites.push({ id: roleId, allow: readOnly, deny: [PermissionFlagsBits.SendMessages] });
   }
   return overwrites;
 }
@@ -221,11 +219,7 @@ export async function archiveTicket(
 
     try {
       await channel.permissionOverwrites.set(
-        buildArchivePermissionOverwrites(channel.guild, ticket, {
-          ticketStaffRoleId: guildConfig.ticketStaffRoleId,
-          moderatorRoleId: guildConfig.moderatorRoleId,
-          ticketArchiveKeepOpenerView: guildConfig.ticketArchiveKeepOpenerView,
-        }),
+        buildArchivePermissionOverwrites(channel.guild, ticket, guildConfig),
         `Ticket archive par ${actor.username}`,
       );
     } catch (err) {
@@ -318,14 +312,8 @@ export async function unarchiveTicket(
       }
     }
 
-    const staffRoleId = ticket.staffRoleId || guildConfig.ticketStaffRoleId;
-    if (staffRoleId) {
-      await channel.permissionOverwrites.edit(staffRoleId, {
-        ViewChannel: true, SendMessages: true, ReadMessageHistory: true, EmbedLinks: true, AttachFiles: true,
-      }).catch(() => null);
-    }
-    if (guildConfig.moderatorRoleId && guildConfig.moderatorRoleId !== staffRoleId) {
-      await channel.permissionOverwrites.edit(guildConfig.moderatorRoleId, {
+    for (const roleId of ticketAccessRoleIds(guildConfig, ticket).filter((id) => channel.guild.roles.cache.has(id))) {
+      await channel.permissionOverwrites.edit(roleId, {
         ViewChannel: true, SendMessages: true, ReadMessageHistory: true, EmbedLinks: true, AttachFiles: true,
       }).catch(() => null);
     }
@@ -472,7 +460,7 @@ export async function restoreTicketFromTranscript(
   const ticketCategory = categoryId
     ? await client.channels.fetch(categoryId).catch(() => null)
     : null;
-  const staffRoleId = ticket.staffRoleId || guildConfig.ticketStaffRoleId || null;
+  const accessRoleIds = ticketAccessRoleIds(guildConfig, ticket).filter((id) => discordGuild.roles.cache.has(id));
 
   const cleanedUsername = ticket.username.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'membre';
   const channelName = `ticket-${cleanedUsername}`.slice(0, 100);
@@ -488,10 +476,7 @@ export async function restoreTicketFromTranscript(
     { id: discordGuild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     { id: ticket.userId, allow: memberPerms },
   ];
-  if (staffRoleId) permissionOverwrites.push({ id: staffRoleId, allow: memberPerms });
-  if (guildConfig.moderatorRoleId && guildConfig.moderatorRoleId !== staffRoleId) {
-    permissionOverwrites.push({ id: guildConfig.moderatorRoleId, allow: memberPerms });
-  }
+  permissionOverwrites.push(...accessRoleIds.map((id) => ({ id, allow: memberPerms })));
 
   const ticketChannel = await discordGuild.channels.create({
     name: channelName,

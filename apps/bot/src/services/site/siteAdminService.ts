@@ -6,6 +6,7 @@
  * qui atteint la base a déjà traversé la même liste blanche que le rendu.
  */
 
+import { staffOnly } from '../staff/staffScope.js';
 import { EmbedBuilder, type Client } from 'discord.js';
 import { Prisma, type SitePageKind, type SiteVisibility } from '@prisma/client';
 import {
@@ -693,13 +694,13 @@ export async function deleteComment(guildId: string, commentId: string): Promise
 export async function getStaffProfile(guildId: string, userId: string) {
   const [profile, staff] = await Promise.all([
     prisma.siteStaffProfile.findUnique({ where: { guildId_userId: { guildId, userId } } }),
-    prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { id: true } }),
+    staffOnly(guildId).then((scope) => prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId }, ...scope }, select: { id: true } })),
   ]);
   return { isStaff: Boolean(staff), bio: profile?.bio ?? '', hidden: profile?.hidden ?? false };
 }
 
 export async function updateStaffProfile(guildId: string, userId: string, input: { bio?: unknown; hidden?: unknown }) {
-  const staff = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { id: true } });
+  const staff = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId }, ...(await staffOnly(guildId)) }, select: { id: true } });
   if (!staff) throw new SiteAdminError('not_staff', 403);
   const bio = typeof input.bio === 'string' ? input.bio.trim().slice(0, 400) || null : undefined;
   const hidden = typeof input.hidden === 'boolean' ? input.hidden : undefined;

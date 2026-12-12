@@ -24,6 +24,8 @@
     featureKey = '',
     /** Sans en-tete ni espacement : la page est l'outil lui-meme (Planning). */
     bare = false,
+    /** Sans en-tete : la page place elle-meme le menu (`pageMenu`) a cote de ses onglets. */
+    headless = false,
     children,
     actions = undefined
   } = $props();
@@ -127,7 +129,7 @@
 <div class="module-page flex flex-col {bare ? 'module-page--bare' : 'gap-6'}">
   <InlineFeedback state={saveAction} />
 
-  {#if !bare}
+  {#if !bare && !headless}
   <header class="module-page__header flex flex-col md:flex-row md:items-end justify-between gap-x-6 gap-y-3">
     <div class="module-page__identity min-w-0">
       <div class="flex items-center gap-2 min-w-0">
@@ -190,6 +192,6 @@
   {/if}
 
   <div class="module-page__body flex-1 {bare ? '' : 'space-y-8'} {isModuleEnabled || isFixed || featureKey === 'sanctions' || featureKey === 'channel_links' || featureKey === 'staff_server' ? '' : 'opacity-40 pointer-events-none grayscale-[0.5] transition-all duration-500'}">
-    {@render children()}
+    {@render children({ pageMenu, menuLabel: m.mp_page_menu({ page: title }) })}
   </div>
 </div>

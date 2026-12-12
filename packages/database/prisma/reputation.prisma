@@ -29,15 +29,20 @@ model ReputationVote {
   /// réaction). Le lien se reconstruit avec l'id du serveur.
   channelId String?
   messageId String?
+  /// Emoji de la réaction qui remercie : la même réaction retirée puis remise
+  /// sur ce message ne compte qu'une fois.
+  reactionEmoji String?
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
-  /// Jour du vote (YYYY-MM-DD) dans le fuseau du serveur : porte la contrainte « un vote par personne et par jour ».
-  /// `null` pour un ajustement, que la contrainte ne concerne pas.
+  /// Jour du vote (YYYY-MM-DD) dans le fuseau du serveur : compte la limite du
+  /// jour et l'attente avant de remercier le même membre (`sameMemberCooldownDays`).
+  /// `null` pour un ajustement, que ces règles ne concernent pas.
   day       String?
   createdAt DateTime @default(now())
 
-  @@unique([guildId, giverId, receiverId, day])
+  /// Dernier vote d'un donneur vers un membre, pour l'attente avant de le remercier à nouveau.
+  @@index([guildId, giverId, receiverId, createdAt])
   @@index([guildId, receiverId])
   @@index([guildId, giverId, day])
   @@index([receiverId])
@@ -57,10 +62,11 @@ model ReputationConfig {
   /// Votes qu'un membre peut donner par jour du serveur.
   dailyLimit Int @default(3)
 
-  /// Remercier en réagissant avec `reactionEmoji` sous un message. Unicode brut
-  /// ou id d'emoji custom, comme pour Starlight.
-  reactionEnabled Boolean @default(false)
-  reactionEmoji   String?
+  /// Remercier en réagissant sous un message avec l'un de `reactionEmojis`.
+  /// Unicode brut ou id d'emoji custom, comme pour Starlight. Chaque emoji est
+  /// un vote, soumis à l'attente et à la limite du jour.
+  reactionEnabled Boolean  @default(false)
+  reactionEmojis  String[] @default([])
 
   /// Gains du membre remercié, par remerciement reçu. `0` = aucun gain ; ils
   /// ne sont versés que si le module concerné (Niveaux, Économie) est actif.
@@ -72,7 +78,7 @@ model ReputationConfig {
   minAccountAgeDays Int @default(0)
   minMemberDays     Int @default(0)
   /// Jours avant de pouvoir remercier à nouveau le même membre. `1` = le
-  /// lendemain, comme sans réglage.
+  /// lendemain, `0` = aucune attente (plusieurs fois le même jour).
   sameMemberCooldownDays Int @default(1)
   /// Rôles qui ne peuvent ni remercier ni être remerciés, salons où l'on ne
   /// remercie pas.

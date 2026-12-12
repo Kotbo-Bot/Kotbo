@@ -19,6 +19,7 @@ import {
   trackJoinAndDetectRaid,
 } from './raidProtectionService.js';
 import { handleJoinAccountAgeGuard } from './accountAgeGuardService.js';
+import { recordRaidRefusal } from './raidLogService.js';
 
 /** Durée pendant laquelle le verdict d'une arrivée reste partagé entre les écouteurs. */
 const VERDICT_TTL_MS = 60_000;
@@ -42,7 +43,10 @@ export function admitJoiningMember(member: GuildMember): Promise<boolean> {
   const known = verdicts.get(key);
   if (known) return known;
 
-  const verdict = runAdmissionChecks(member).catch((err: unknown) => {
+  const verdict = runAdmissionChecks(member).then((admitted) => {
+    if (!admitted) void recordRaidRefusal(member.guild.id);
+    return admitted;
+  }).catch((err: unknown) => {
     logger.error('JoinAdmission', `Contrôles d'arrivée en échec pour ${member.id} :`, err);
     return true;
   });

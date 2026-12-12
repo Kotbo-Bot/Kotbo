@@ -127,6 +127,10 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     await dispatchEvent(client, payload.guildId, 'season:started', payload as never);
   }, MODULE_NAME);
 
+  subscribeForModule('workflows', 'quest:completed', async (payload) => {
+    await dispatchEvent(client, payload.guildId, 'quest:completed', payload as never);
+  }, MODULE_NAME);
+
   subscribeForModule('workflows', 'season:ended', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'season:ended', payload as never);
   }, MODULE_NAME);
@@ -181,6 +185,12 @@ export function registerWorkflowBusSubscribers(client: Client): void {
   subscribeForModule('workflows', 'member:birthday', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'member:birthday', payload as never);
   }, MODULE_NAME);
+
+  for (const event of ['tournament:started', 'tournament:match-played', 'tournament:finished'] as const) {
+    subscribeForModule('workflows', event, async (payload) => {
+      await dispatchEvent(client, payload.guildId, event, payload as never);
+    }, MODULE_NAME);
+  }
 
   subscribeForModule('workflows', 'bet:resolved', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'bet:resolved', payload as never);

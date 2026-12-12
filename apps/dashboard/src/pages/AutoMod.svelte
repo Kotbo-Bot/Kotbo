@@ -1098,7 +1098,7 @@
           <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">
             <div class="flex items-center justify-between border-b border-outline-variant/15 pb-4">
               <h3 class="text-lg font-semibold flex items-center gap-3">
-                <Papicon icon="UserPlus" size={20} class="text-indigo-400" />
+                <Papicon icon="UserPlus" size={20} class="text-primary" />
                 {m.am_invitefilter_title()}
               </h3>
               <ToggleSwitch

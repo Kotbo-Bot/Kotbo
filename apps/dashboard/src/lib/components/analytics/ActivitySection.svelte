@@ -5,7 +5,7 @@
   suit la période.
 -->
 <script lang="ts" module>
-  export type ActivityView = 'messages' | 'voice' | 'heatmap' | 'pulse' | 'weekly' | 'commands';
+  export type ActivityView = 'members' | 'messages' | 'voice' | 'heatmap' | 'pulse' | 'weekly' | 'commands';
 </script>
 
 <script lang="ts">
@@ -30,7 +30,7 @@
   } = $props();
 </script>
 
-{#if view === 'messages' || view === 'voice'}
+{#if view === 'messages' || view === 'voice' || view === 'members'}
   {#key view}
     <ActivityTrafficView kind={view} {legacy} {legacyLoading} {onOpenMember} />
   {/key}

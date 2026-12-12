@@ -15,14 +15,18 @@ import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
-let existant: { id: string } | null = null;
+let existant: { id: string; grade?: string } | null = null;
 let creationEchoue: Error | null = null;
 let trouveApresCourse: { id: string } | null = null;
 
 const appels: string[] = [];
+const historique: Array<Record<string, unknown>> = [];
 
 const fauxPrisma = {
+  guild: { findUnique: mock(async () => ({ id: 'guilde', analyticsEnabled: true })) },
+  staffGradeChange: { create: mock(async ({ data }: { data: Record<string, unknown> }) => { historique.push(data); }) },
   staffMember: {
+    findUnique: mock(async () => ({ guildId: 'guilde', userId: 'membre' })),
     findFirst: mock(async () => {
       appels.push('findFirst');
       // Apres un P2002, la seconde lecture voit la ligne creee par l'autre ajout.
@@ -60,6 +64,7 @@ beforeEach(() => {
   creationEchoue = null;
   trouveApresCourse = null;
   appels.length = 0;
+  historique.length = 0;
 });
 
 describe('upsertStaffMemberRow', () => {
@@ -93,6 +98,25 @@ describe('upsertStaffMemberRow', () => {
     creationEchoue = new Error('base injoignable');
 
     await expect(upsertStaffMemberRow('guilde', 'membre', donnees)).rejects.toThrow('base injoignable');
+  });
+});
+
+describe('historique des grades', () => {
+  test('entrée puis changement sont notés, un grade inchangé ne l’est pas', async () => {
+    await upsertStaffMemberRow('guilde', 'membre', donnees);
+    // La doublure lit `appels` pour simuler la course : repartir de zéro.
+    appels.length = 0;
+    existant = { id: 'deja-la', grade: 'Helper' };
+    await upsertStaffMemberRow('guilde', 'membre', donnees);
+    existant = { id: 'deja-la', grade: 'Modérateur' };
+    await upsertStaffMemberRow('guilde', 'membre', donnees);
+    await upsertHierarchyGradeRow('fiche', 'pole', 'Admin');
+
+    expect(historique.map((h) => [h.fromGrade, h.toGrade, h.hierarchyId])).toEqual([
+      [null, 'Modérateur', null],
+      ['Helper', 'Modérateur', null],
+      ['Modérateur', 'Admin', 'pole'],
+    ]);
   });
 });
 

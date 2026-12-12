@@ -1,0 +1,44 @@
+// ============================================================================
+// WRAPPED - SNAPSHOTS CALCULÉS (Kotbo Wrapped 2026)
+// ============================================================================
+
+/// Un bilan annuel calculé : un par serveur et par membre (`member`), par serveur (`server`, `staff`) ou par
+/// utilisateur (`global`). Recalculé chaque nuit jusqu'au gel, puis figé (`frozenAt`). Aucun contenu de message.
+/// `guildId` vaut '' pour le global, `userId` vaut '' pour `server` et `staff` : pas de clé étrangère, la purge
+/// d'un serveur ou d'un membre passe par `wrappedService`.
+model WrappedSnapshot {
+  guildId       String
+  userId        String
+  year          Int
+  kind          String // member | server | global | staff
+  schemaVersion Int
+  route         String   @default("full") // full | small
+  data          Json
+  sizeBytes     Int      @default(0)
+  durationMs    Int?
+  computedAt    DateTime
+  frozenAt      DateTime?
+
+  /// Partage d'un Wrapped membre : jeton non devinable, révocable. `revokedAt` non nul = lien mort.
+  shareToken String?   @unique
+  sharedAt   DateTime?
+  revokedAt  DateTime?
+
+  @@id([guildId, userId, year, kind])
+  @@index([year, kind, frozenAt])
+  @@index([year, kind, computedAt])
+  @@index([userId, year])
+  @@map("wrapped_snapshots")
+}
+
+/// Réglages du Wrapped d'un serveur : version publique du Wrapped serveur (activée par un admin) et
+/// déverrouillage anticipé pour un serveur de test (beta, posé depuis la console admin).
+model WrappedGuildSetting {
+  guildId       String   @id
+  publicEnabled Boolean  @default(false)
+  /// null = suit WRAPPED_PUBLIC_FROM ; true = ouvert avant la date ; false = fermé même après.
+  lockOverride  Boolean?
+  updatedAt     DateTime @updatedAt
+
+  @@map("wrapped_guild_settings")
+}

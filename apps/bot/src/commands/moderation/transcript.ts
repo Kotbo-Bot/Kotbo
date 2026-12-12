@@ -1,3 +1,4 @@
+import { ticketAccessRoleIds } from '../../services/features/ticketRoles.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import {
   SlashCommandBuilder,
@@ -232,7 +233,7 @@ async function isStaffMember(interaction: ChatInputCommandInteraction, guildId: 
   const currentTicket = interaction.channelId
     ? await prisma.ticket.findFirst({
         where: { guildId, channelId: interaction.channelId },
-        select: { staffRoleId: true },
+        select: { staffRoleId: true, ticketTypeId: true },
       })
     : null;
 
@@ -242,8 +243,7 @@ async function isStaffMember(interaction: ChatInputCommandInteraction, guildId: 
     member.permissions.has(PermissionFlagsBits.ManageMessages) ||
     member.permissions.has(PermissionFlagsBits.Administrator) ||
     !!(guildConfig?.moderatorRoleId && member.roles.cache.has(guildConfig.moderatorRoleId)) ||
-    !!(currentTicket?.staffRoleId && member.roles.cache.has(currentTicket.staffRoleId)) ||
-    !!(guildConfig?.ticketStaffRoleId && member.roles.cache.has(guildConfig.ticketStaffRoleId))
+    ticketAccessRoleIds(guildConfig, currentTicket ?? {}).some((id) => member.roles.cache.has(id))
   );
 }
 

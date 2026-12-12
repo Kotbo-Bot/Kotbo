@@ -12,7 +12,7 @@ export function registerReadServerNavigationTools(ctx: McpToolContext) {
       'list_channels',
       {
         description:
-          'Liste les salons du serveur (nom, type, ID). Pratique pour retrouver un salon par son nom plutôt que par ID.',
+          'Liste les salons du serveur (nom, type, ID, catégorie, position). Pratique pour retrouver un salon par son nom plutôt que par ID.',
         inputSchema: {
           query: z.string().optional().describe('Filtre optionnel sur le nom du salon'),
           type: z.enum(['text', 'forum', 'voice', 'category', 'all']).default('all').describe('Type de salon à lister'),
@@ -49,6 +49,7 @@ export function registerReadServerNavigationTools(ctx: McpToolContext) {
               name: c.name,
               type: kindOf(c),
               parentId: c.parentId,
+              ...('rawPosition' in c ? { position: c.rawPosition } : {}),
               ...(c.type === ChannelType.GuildForum
                 ? { availableTags: c.availableTags.map((tag) => ({ id: tag.id, name: tag.name, moderated: tag.moderated, emoji: tag.emoji })) }
                 : {}),

@@ -941,7 +941,7 @@
                       <td class="px-4 py-4">
                         <div class="flex flex-wrap gap-1.5">
                           {#each source.invites as invite}
-                            <button type="button" class="invite-code-chip" use:explainDisabled={(!canManageInvites) ? m.common_reason_no_permission() : ''} onclick={() => beginSourceEdit(invite)} title={canManageInvites ? `Renommer ${invite.code}` : invite.code}>{invite.code}</button>
+                            <button type="button" class="invite-code-chip" use:explainDisabled={(!canManageInvites) ? m.common_reason_no_permission() : ''} onclick={() => beginSourceEdit(invite)} title={canManageInvites ? m.iv_rename_code({ code: invite.code }) : invite.code}>{invite.code}</button>
                           {/each}
                         </div>
                       </td>

@@ -259,10 +259,12 @@ export function createSiteAdminRouter(client: Client): OpenAPIHono {
   app.get('/api/site-admin/:guildId/catalog', async (c) => {
     const guildId = c.req.param('guildId');
     const guild = client.guilds.cache.get(guildId);
-    const [states, forms, hierarchies] = await Promise.all([
+    const [states, forms, hierarchies, tournaments] = await Promise.all([
       getModuleStates(guildId),
       prisma.customForm.findMany({ where: { guildId, isActive: true }, select: { id: true, name: true, isRecruitment: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
       prisma.staffHierarchy.findMany({ where: { guildId, enabled: true }, select: { id: true, name: true, icon: true }, orderBy: { sortOrder: 'asc' } }),
+      // Ceux que le bloc « Tournoi » sait montrer : ni brouillon ni annulé.
+      prisma.tournament.findMany({ where: { guildId, status: { in: ['REGISTRATION', 'RUNNING', 'FINISHED'] } }, select: { id: true, title: true, status: true }, orderBy: { createdAt: 'desc' }, take: 100 }),
     ]);
     const blocks = SITE_MODULE_KEYS.map((key) => {
       const spec = getSiteModuleSpec(key);
@@ -281,7 +283,7 @@ export function createSiteAdminRouter(client: Client): OpenAPIHono {
           .sort((a, b) => b.position - a.position)
           .map((r) => ({ id: r.id, name: r.name, color: r.hexColor }))
       : [];
-    return c.json({ blocks, forms, hierarchies, channels, roles });
+    return c.json({ blocks, forms, hierarchies, tournaments, channels, roles });
   });
 
   // ── Pages ─────────────────────────────────────────────────────────────────

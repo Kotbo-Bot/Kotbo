@@ -1,3 +1,4 @@
+import { staffOnly } from '../../services/staff/staffScope.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import { ActionRowBuilder, SlashCommandBuilder, type ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags, TextChannel, Role, User, type GuildMember, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
@@ -193,13 +194,13 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
-  const canRename = canManageTicket(interaction.member, guildConfig, ticket.staffRoleId) || ticket.userId === interaction.user.id;
-  const isStaff = canManageTicket(interaction.member, guildConfig, ticket.staffRoleId);
+  const canRename = canManageTicket(interaction.member, guildConfig, ticket) || ticket.userId === interaction.user.id;
+  const isStaff = canManageTicket(interaction.member, guildConfig, ticket);
   const isOpener = ticket.userId === interaction.user.id;
 
   async function getStaffLevel(guildId: string, userId: string): Promise<number> {
     const staff = await prisma.staffMember.findUnique({
-      where: { guildId_userId: { guildId, userId } },
+      where: { guildId_userId: { guildId, userId }, ...(await staffOnly(guildId)) },
     });
     if (!staff) return 0;
     const role = await prisma.staffRole.findFirst({

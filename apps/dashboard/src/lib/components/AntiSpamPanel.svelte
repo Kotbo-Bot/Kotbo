@@ -662,7 +662,7 @@
             </button>
             <button
               type="button"
-              class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-primary text-on-primary hover:opacity-90 disabled:opacity-50 transition-opacity"
+              class="btn btn-primary btn-sm"
               onclick={save}
               disabled={saving}
             >

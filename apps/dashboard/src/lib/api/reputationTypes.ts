@@ -2,9 +2,9 @@ import type { ReputationTier } from '@kotbo/shared';
 
 export interface ReputationConfig {
   dailyLimit: number;
-  /** Remercier en réagissant avec `reactionEmoji` (unicode brut ou id d'emoji custom). */
+  /** Remercier en réagissant avec l'un de ces emojis (unicode brut ou id d'emoji custom). */
   reactionEnabled: boolean;
-  reactionEmoji: string | null;
+  reactionEmojis: string[];
   /** Gains du membre remercié, par remerciement reçu. */
   xpPerRep: number;
   coinsPerRep: number;
@@ -13,7 +13,7 @@ export interface ReputationConfig {
   /** Garde-fous du donneur, en jours. `0` = aucune exigence. */
   minAccountAgeDays: number;
   minMemberDays: number;
-  /** Jours avant de remercier à nouveau le même membre. `1` = dès le lendemain. */
+  /** Jours avant de remercier à nouveau le même membre. `1` = dès le lendemain, `0` = aucune attente. */
   sameMemberCooldownDays: number;
   /** Rôles qui ne peuvent ni remercier ni être remerciés. */
   excludedRoleIds: string[];

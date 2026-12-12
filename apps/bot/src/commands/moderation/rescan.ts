@@ -1,3 +1,4 @@
+import { staffOnly } from '../../services/staff/staffScope.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import {
   SlashCommandBuilder,
@@ -103,7 +104,7 @@ async function canUseModerationTools(interaction: ChatInputCommandInteraction): 
   if (!guild || !interaction.guildId) return false;
 
   const isStaffDb = await prisma.staffMember.findUnique({
-    where: { guildId_userId: { guildId: guild.id, userId: interaction.user.id } },
+    where: { guildId_userId: { guildId: guild.id, userId: interaction.user.id }, ...(await staffOnly(guild.id)) },
   });
   const isAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || false;
 

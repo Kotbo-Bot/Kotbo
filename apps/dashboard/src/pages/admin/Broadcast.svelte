@@ -1194,7 +1194,7 @@
             onclick={() => (showConfirm = true)}
             disabled={!canSend || sending}
             use:explainDisabled={canSendReason}
-            class="h-9 px-4 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 transition shadow-xs disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+            class="btn btn-primary btn-sm h-9"
           >
             {#if sending}
               <span
@@ -1846,7 +1846,7 @@
                   onclick={() => (showConfirm = true)}
                   disabled={!canSend || sending}
                   use:explainDisabled={canSendReason}
-                  class="h-12 rounded-xl bg-primary text-white text-sm font-bold hover:bg-primary/90 transition shadow-xs disabled:opacity-40 disabled:cursor-not-allowed flex flex-col items-center justify-center gap-0.5"
+                  class="btn btn-primary h-12 flex-col"
                 >
                   {#if sending}
                     <span class="inline-flex items-center gap-2">
@@ -2700,7 +2700,7 @@
         type="button"
         onclick={confirmSend}
         disabled={sending}
-        class="h-10 px-5 rounded-xl bg-primary text-white text-body-sm font-bold hover:bg-primary/90 transition disabled:opacity-50 inline-flex items-center gap-2"
+        class="btn btn-primary h-10"
       >
         {#if sending}
           <span
@@ -2748,7 +2748,7 @@
       <button
         type="button"
         onclick={saveTemplate}
-        class="h-10 px-5 rounded-xl bg-primary text-white text-body-sm font-bold hover:bg-primary/90 transition"
+        class="btn btn-primary h-10"
       >
         Enregistrer
       </button>
@@ -2818,7 +2818,7 @@
                   reuse(template);
                   showTemplatePickerModal = false;
                 }}
-                class="flex-1 h-8 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary/90 transition inline-flex items-center justify-center gap-1.5"
+                class="btn btn-primary btn-sm flex-1 h-8"
               >
                 <Papicon icon="Download" size={12} />
                 <span>Charger dans l’éditeur</span>

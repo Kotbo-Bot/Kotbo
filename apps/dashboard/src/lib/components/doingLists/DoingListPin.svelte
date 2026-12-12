@@ -55,10 +55,10 @@
 </script>
 
 {#if available && links}
-  <div class="inline-flex items-center gap-1">
+  <div class="flex items-center gap-2">
+    <Menu {items} label={m.dl_pin_label()} icon="list-checks" text={m.dl_pin_label()} />
     {#if pinnedIn.size > 0}
       <span class="text-2xs font-semibold text-primary">{m.dl_pin_count({ count: pinnedIn.size })}</span>
     {/if}
-    <Menu {items} label={m.dl_pin_label()} icon="list-checks" />
   </div>
 {/if}

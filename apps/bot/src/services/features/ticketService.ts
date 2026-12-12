@@ -1,3 +1,6 @@
+import { staffOnly } from '../staff/staffScope.js';
+import { canOpenTicketType, resolveTicketRoles, roleMentions, ticketAccessRoleIds, type TicketRoleRef } from './ticketRoles.js';
+import { ticketTypeLook } from './ticketTypeLook.js';
 import type { Guild as GuildConfig, Ticket, TicketMacro } from '@prisma/client';
 import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteraction, MessageMentionOptions, OverwriteResolvable, User } from 'discord.js';
 import { AuditLogEvent } from 'discord.js';
@@ -103,6 +106,23 @@ export type TicketPanelTypeConfig = {
   categoryId?: string | null;
   staffRoleId?: string | null;
   buttonStyle?: 'PRIMARY' | 'SECONDARY' | 'SUCCESS' | 'DANGER';
+  // Rôles du type : voir `ticketRoles.ts`.
+  staffRoleIds?: string[];
+  supervisorRoleIds?: string[];
+  pingRoleIds?: string[];
+  openerRoleIds?: string[];
+  // Message d'accueil propre au type ; vide = celui du serveur.
+  welcomeTitle?: string | null;
+  welcomeDesc?: string | null;
+  // Apparence propre au type : voir `ticketTypeLook.ts`.
+  embedColor?: string | null;
+  embedThumbnail?: string | null;
+  embedImage?: string | null;
+  embedFooter?: string | null;
+  // Panneau d'ouverture réservé à ce type, en plus du panneau général.
+  panelChannelId?: string | null;
+  panelTitle?: string | null;
+  panelDesc?: string | null;
   mode?: 'CHANNEL' | 'DM' | 'THREAD' | null;
   anonymous?: boolean;
   staffServerRelay?: boolean;
@@ -141,6 +161,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
 function normalizeTicketPanelTypes(rawTypes: unknown, fallback: {
   label: string;
   description: string;
@@ -165,10 +187,16 @@ function normalizeTicketPanelTypes(rawTypes: unknown, fallback: {
           id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `ticket-type-${index + 1}`,
           label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : `Ticket ${index + 1}`,
           description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : null,
-          emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 16) : null,
+          emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 64) : null,
           categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim() : null,
           staffRoleId: typeof item.staffRoleId === 'string' && item.staffRoleId.trim() ? item.staffRoleId.trim() : null,
           buttonStyle,
+          welcomeTitle: text(item.welcomeTitle),
+          welcomeDesc: text(item.welcomeDesc),
+          ...ticketTypeLook(item),
+          panelChannelId: text(item.panelChannelId),
+          panelTitle: text(item.panelTitle),
+          panelDesc: text(item.panelDesc),
           mode,
           anonymous: item.anonymous === true,
           staffServerRelay: item.staffServerRelay === true,
@@ -363,7 +391,7 @@ export async function renameTicketChannel(
 /**
  * Checks if a member has permission to moderate/manage tickets.
  */
-export function canManageTicket(member: GuildMember | APIInteractionGuildMember | null | undefined, guildConfig: Record<string, unknown>, ticketStaffRoleId?: string | null): boolean {
+export function canManageTicket(member: GuildMember | APIInteractionGuildMember | null | undefined, guildConfig: Record<string, unknown>, ticket?: TicketRoleRef | null): boolean {
   if (!member) return false;
 
   const permissionBits = (member as GuildMember | APIInteractionGuildMember).permissions;
@@ -379,12 +407,7 @@ export function canManageTicket(member: GuildMember | APIInteractionGuildMember 
       ? (member as APIInteractionGuildMember).roles
       : [];
 
-  const moderatorRoleId = typeof guildConfig.moderatorRoleId === 'string' ? guildConfig.moderatorRoleId : null;
-  if (moderatorRoleId && roleIds.includes(moderatorRoleId)) return true;
-  const configuredStaffRoleId = typeof guildConfig.ticketStaffRoleId === 'string' ? guildConfig.ticketStaffRoleId : null;
-  const effectiveTicketStaffRoleId = ticketStaffRoleId || configuredStaffRoleId;
-  if (effectiveTicketStaffRoleId && roleIds.includes(effectiveTicketStaffRoleId)) return true;
-  return false;
+  return ticketAccessRoleIds(guildConfig, ticket ?? {}).some((id) => roleIds.includes(id));
 }
 
 // ─── Blacklist d'ouverture ────────────────────────────────────────────────────
@@ -456,7 +479,7 @@ async function rejectIfBlacklisted(
  */
 export async function applyTicketLockState(
   client: Client,
-  ticket: { channelId: string | null; threadId: string | null; mode: string; userId: string; staffRoleId: string | null },
+  ticket: { channelId: string | null; threadId: string | null; mode: string; userId: string; staffRoleId: string | null; ticketTypeId?: string | null },
   guildConfig: Record<string, unknown>,
   locked: boolean,
 ): Promise<void> {
@@ -474,10 +497,7 @@ export async function applyTicketLockState(
 
   if (!(channel instanceof TextChannel)) return;
 
-  const moderatorRoleId = typeof guildConfig.moderatorRoleId === 'string' ? guildConfig.moderatorRoleId : null;
-  const configuredStaffRoleId = typeof guildConfig.ticketStaffRoleId === 'string' ? guildConfig.ticketStaffRoleId : null;
-  const targets = [ticket.userId, ticket.staffRoleId, configuredStaffRoleId, moderatorRoleId]
-    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  const targets = [ticket.userId, ...ticketAccessRoleIds(guildConfig, ticket)];
 
   // `true` et non `null` au deverrouillage : c'est ce que pose la creation du
   // salon. Rendre le droit a l'heritage laisserait la categorie decider.
@@ -556,9 +576,16 @@ async function clearPreviousTicketPanels(channel: TextChannel): Promise<number> 
   return removed;
 }
 
-export async function sendTicketSetupEmbed(client: Client, guildId: string): Promise<void> {
+export async function sendTicketSetupEmbed(client: Client, guildId: string, typeId?: string): Promise<void> {
   const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
-  if (!guildConfig || !guildConfig.ticketChannelId) {
+  const ownType = typeId && guildConfig
+    ? listTicketPanelTypes(guildConfig as unknown as Record<string, unknown>).find((type) => type.id === typeId)
+    : undefined;
+  if (typeId && !ownType?.panelChannelId) {
+    throw new UserFacingError("Choisis le salon du panneau de ce type et enregistre avant de l'envoyer.");
+  }
+  const panelChannelId = ownType?.panelChannelId ?? guildConfig?.ticketChannelId;
+  if (!guildConfig || !panelChannelId) {
     throw new Error("Le salon d'embed des tickets n'est pas configuré.");
   }
 
@@ -568,9 +595,10 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
   // Tout salon de serveur ou l'on peut ecrire convient, y compris un salon
   // d'annonces : c'est un choix legitime pour un panneau, et la mise en route
   // accepte deja d'en reprendre un.
-  const channel = client.channels.cache.get(guildConfig.ticketChannelId)
-    ?? await client.channels.fetch(guildConfig.ticketChannelId).catch(() => null);
-  if (!channel || !channel.isTextBased() || channel.isDMBased()) {
+  const channel = client.channels.cache.get(panelChannelId)
+    ?? await client.channels.fetch(panelChannelId).catch(() => null);
+  // Le salon doit être sur ce serveur : l'identifiant vient du formulaire.
+  if (!channel || !channel.isTextBased() || channel.isDMBased() || channel.guildId !== guildId) {
     throw new Error("Le salon d'embed des tickets est introuvable ou n'est pas un salon textuel.");
   }
 
@@ -578,7 +606,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
   // sur un serveur ferme a @everyone, le bot peut ne pas y avoir acces.
   if (channel.guild) await ensureBotCanPost(channel.guild, channel, "Panneau d'ouverture de tickets");
 
-  const colorHex = guildConfig.ticketEmbedColor || '#5865F2';
+  const colorHex = ownType?.embedColor || guildConfig.ticketEmbedColor || '#5865F2';
   const color = typeof colorHex === 'string' ? parseInt(colorHex.replace('#', ''), 16) : COLORS_RAW.primary;
 
   // Un texte ecrit par l'admin est republie tel quel, sans traduction : il lui
@@ -595,7 +623,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
   const panelDesc = guildConfig.ticketEmbedDesc?.trim() || defaults.ticketEmbedDesc;
   const panelButton = guildConfig.ticketEmbedButtonText?.trim() || defaults.ticketEmbedButtonText;
 
-  const ticketTypes = normalizeTicketPanelTypes(guildConfig.ticketTypes, {
+  const ticketTypes = ownType ? [ownType] : normalizeTicketPanelTypes(guildConfig.ticketTypes, {
     label: panelButton,
     description: panelDesc,
     categoryId: guildConfig.ticketCategoryId ?? null,
@@ -604,9 +632,9 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
     buttonStyle: 'PRIMARY',
   });
 
-  const title = resolveEmojiShortcodes(panelTitle);
-  let desc = resolveEmojiShortcodes(panelDesc);
-  if (ticketTypes.length > 0) {
+  const title = resolveEmojiShortcodes(ownType ? ownType.panelTitle || ownType.label : panelTitle);
+  let desc = resolveEmojiShortcodes(ownType ? ownType.panelDesc || ownType.description || panelDesc : panelDesc);
+  if (!ownType && ticketTypes.length > 0) {
     desc += `\n\n${m.panel_tickets_types_heading({}, { locale })}\n`;
     ticketTypes.forEach(t => {
       desc += `${t.emoji || '📩'} **${t.label}** - ${t.description}\n`;
@@ -618,14 +646,17 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
     .setDescription(desc.substring(0, 4000))
     .setColor(color);
 
-  if (guildConfig.ticketEmbedThumbnail) {
-    embed.setThumbnail(guildConfig.ticketEmbedThumbnail);
+  const panelThumbnail = ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail;
+  const panelImage = ownType?.embedImage || guildConfig.ticketEmbedImage;
+  const panelFooter = ownType?.embedFooter || guildConfig.ticketEmbedFooter;
+  if (panelThumbnail) {
+    embed.setThumbnail(panelThumbnail);
   }
-  if (guildConfig.ticketEmbedImage) {
-    embed.setImage(guildConfig.ticketEmbedImage);
+  if (panelImage) {
+    embed.setImage(panelImage);
   }
-  if (guildConfig.ticketEmbedFooter) {
-    embed.setFooter({ text: resolveEmojiShortcodes(guildConfig.ticketEmbedFooter).substring(0, 2048) });
+  if (panelFooter) {
+    embed.setFooter({ text: resolveEmojiShortcodes(panelFooter).substring(0, 2048) });
   } else {
     embed.setFooter({ text: m.panel_tickets_default_footer({}, { locale }) });
   }
@@ -640,7 +671,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
 
   const embedType = guildConfig.ticketEmbedType || 'BUTTONS';
 
-  if (embedType === 'DROPDOWN') {
+  if (embedType === 'DROPDOWN' && !ownType) {
     const selectMenu = new StringSelectMenuBuilder()
       .setCustomId('ticket:select_type')
       .setPlaceholder(m.panel_tickets_select_placeholder({}, { locale }))
@@ -673,7 +704,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
   // Accès à ses propres tickets clos, sur une ligne à part pour ne pas se
   // confondre avec les types d'ouverture : le panneau qui s'ouvre est éphémère,
   // personne d'autre ne voit l'historique du membre.
-  if (guildConfig.ticketHistoryPanelEnabled) {
+  if (guildConfig.ticketHistoryPanelEnabled && !ownType) {
     container.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
@@ -688,7 +719,8 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string): Pro
   // Avant l'envoi, pas apres : publier puis nettoyer laisserait, si la
   // suppression echoue, le nouveau panneau sous l'ancien - l'ordre exact qu'on
   // cherche a eviter.
-  if (channel instanceof TextChannel) await clearPreviousTicketPanels(channel);
+  // Un panneau de type s'ajoute : il ne retire pas ceux déjà publiés dans le salon.
+  if (!ownType && channel instanceof TextChannel) await clearPreviousTicketPanels(channel);
 
   await channel.send(v2(container));
   logger.success('Ticket', `Embed d'ouverture envoyé avec succès dans #${channel.name} (${guildId})`);
@@ -719,11 +751,11 @@ function buildTicketWelcomeContainer(
   // Les jetons `{user}`, `{type_label}` et compagnie traversent la traduction
   // tels quels : `replaceTemplates` les remplace juste apres.
   const defaults = ticketDefaultTexts(locale);
-  const title = replaceTemplates(guildConfig.ticketWelcomeTitle?.trim() || defaults.ticketWelcomeTitle);
-  const desc = replaceTemplates(guildConfig.ticketWelcomeDesc?.trim() || defaults.ticketWelcomeDesc);
-  const footerText = replaceTemplates(guildConfig.ticketWelcomeFooter?.trim() || defaults.ticketWelcomeFooter);
+  const title = replaceTemplates(ticketType.welcomeTitle || guildConfig.ticketWelcomeTitle?.trim() || defaults.ticketWelcomeTitle);
+  const desc = replaceTemplates(ticketType.welcomeDesc || guildConfig.ticketWelcomeDesc?.trim() || defaults.ticketWelcomeDesc);
+  const footerText = replaceTemplates(ticketType.embedFooter || guildConfig.ticketWelcomeFooter?.trim() || defaults.ticketWelcomeFooter);
   
-  const welcomeColorHex = guildConfig.ticketWelcomeColor || '#5865F2';
+  const welcomeColorHex = ticketType.embedColor || guildConfig.ticketWelcomeColor || '#5865F2';
   const color = typeof welcomeColorHex === 'string' ? parseInt(welcomeColorHex.replace('#', ''), 16) : COLORS_RAW.primary;
 
   const embed = new EmbedBuilder()
@@ -735,12 +767,14 @@ function buildTicketWelcomeContainer(
     embed.setFooter({ text: footerText.substring(0, 2048) });
   }
 
-  if (guildConfig.ticketWelcomeThumbnail) {
-    embed.setThumbnail(guildConfig.ticketWelcomeThumbnail);
+  const thumbnail = ticketType.embedThumbnail || guildConfig.ticketWelcomeThumbnail;
+  if (thumbnail) {
+    embed.setThumbnail(thumbnail);
   }
 
-  if (guildConfig.ticketWelcomeImage) {
-    embed.setImage(guildConfig.ticketWelcomeImage);
+  const image = ticketType.embedImage || guildConfig.ticketWelcomeImage;
+  if (image) {
+    embed.setImage(image);
   }
 
   return embedToV2(embed);
@@ -750,6 +784,8 @@ function buildTicketWelcomeContainer(
  * Styles qu'un modal Discord ne sait pas afficher : ils sont poses dans le
  * ticket apres son ouverture. Un style absent ou inconnu vaut du texte court.
  */
+const TICKET_OPENER_REFUSAL = "⛔ Ce type de ticket est réservé à certains rôles.";
+
 const INTERACTIVE_FIELD_STYLES = new Set(['SELECT', 'RADIO', 'FILE']);
 
 /** Questions personnalisees configurees pour ce type, sinon celles du serveur. */
@@ -785,6 +821,12 @@ async function showTicketOpeningModal(
   ticketType: TicketPanelTypeConfig,
   guildConfig: GuildConfig
 ): Promise<void> {
+  const member = interaction.member as GuildMember;
+  if (!member.permissions.has(PermissionFlagsBits.Administrator) && !canOpenTicketType(guildConfig, ticketType.id, [...member.roles.cache.keys()])) {
+    await interaction.reply({ content: TICKET_OPENER_REFUSAL, flags: [MessageFlags.Ephemeral] });
+    return;
+  }
+
   const isFormEnabled = ticketType.formEnabled !== undefined
     ? ticketType.formEnabled
     : (guildConfig.ticketFormEnabled !== undefined ? guildConfig.ticketFormEnabled : true);
@@ -1036,7 +1078,7 @@ async function buildStaffPanel(ticket: Ticket, member: GuildMember) {
  * son nom par webhook s'il l'a choisi, et tour de parole enregistre. Le suivi
  * des messages ignore bots et webhooks, comme pour la reponse du dashboard.
  */
-async function postStaffMessage(params: {
+export async function postStaffMessage(params: {
   channel: { send: (options: { content: string; allowedMentions?: MessageMentionOptions }) => Promise<{ id: string }> };
   ticket: Ticket;
   staff: GuildMember;
@@ -1044,14 +1086,21 @@ async function postStaffMessage(params: {
   content: string;
   vars: Parameters<typeof renderMacroContent>[1];
   allowedMentions?: MessageMentionOptions;
+  /** Profil d'equipe choisi : il remplace le nom et l'avatar du staff, et sa signature personnelle. */
+  profile?: { name: string; avatarUrl: string | null };
 }): Promise<string> {
   const settings = await getStaffSignature(params.ticket.guildId, params.staff.id);
-  const signature = settings.content ? renderMacroContent(settings.content, params.vars) : null;
+  const signature = settings.content && !params.profile ? renderMacroContent(settings.content, params.vars) : null;
+  const identity = params.profile
+    ? { username: params.profile.name, avatarURL: params.profile.avatarUrl ?? undefined }
+    : settings.sendAsMe
+      ? { username: params.staff.displayName, avatarURL: params.staff.displayAvatarURL() }
+      : null;
 
   let messageId = '';
   for (const part of withSignature(params.content, signature)) {
     const options = { content: part, allowedMentions: params.allowedMentions };
-    const viaWebhook = settings.sendAsMe ? await sendAsStaff(params.channel, params.staff, options) : null;
+    const viaWebhook = identity ? await sendAsStaff(params.channel, identity, options) : null;
     const sent = viaWebhook ?? await params.channel.send(options);
     messageId ||= sent.id;
   }
@@ -1072,7 +1121,7 @@ async function postStaffMessage(params: {
  */
 async function sendAsStaff(
   channel: unknown,
-  staff: GuildMember,
+  identity: { username: string; avatarURL?: string },
   options: { content: string; allowedMentions?: MessageMentionOptions },
 ): Promise<{ id: string } | null> {
   const target = channel as GuildTextBasedChannel;
@@ -1091,8 +1140,8 @@ async function sendAsStaff(
 
   return hook.send({
     ...options,
-    username: staff.displayName.slice(0, 80),
-    avatarURL: staff.displayAvatarURL(),
+    username: identity.username.slice(0, 80),
+    avatarURL: identity.avatarURL,
     ...(thread ? { threadId: thread.id } : {}),
   }).catch(() => null);
 }
@@ -1109,7 +1158,7 @@ async function showMacroPicker(
     return;
   }
 
-  if (!canManageTicket(member, guildConfig, ticket.staffRoleId)) {
+  if (!canManageTicket(member, guildConfig, ticket)) {
     await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent utiliser les macros.', flags: [MessageFlags.Ephemeral] });
     return;
   }
@@ -1178,7 +1227,7 @@ async function sendChosenMacro(
     return;
   }
 
-  if (!canManageTicket(member, guildConfig, ticket.staffRoleId)) {
+  if (!canManageTicket(member, guildConfig, ticket)) {
     await interaction.update({ content: '❌ Seuls les membres du personnel peuvent utiliser les macros.', components: [] });
     return;
   }
@@ -1600,7 +1649,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
   // Helper to fetch staff level
   async function getStaffLevel(guildId: string, userId: string): Promise<number> {
     const staff = await prisma.staffMember.findUnique({
-      where: { guildId_userId: { guildId, userId } }
+      where: { guildId_userId: { guildId, userId }, ...(await staffOnly(guildId)) }
     });
     if (!staff) return 0;
     const role = await prisma.staffRole.findFirst({
@@ -1611,7 +1660,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 2. Action: Claim
   if (action === 'claim') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent prendre en charge un ticket.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -1738,7 +1787,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 2 ter. Panneau staff : réponse libre signée, signature et expéditeur.
   if (action === 'reply' || action === 'signature' || action === 'sendas') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent utiliser ce panneau.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -1784,7 +1833,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 2 bis. Validation préalable : accepter la demande et créer le ticket
   if (action === 'approve') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent valider une demande de ticket.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -1807,7 +1856,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 2 ter. Validation préalable : refuser la demande (motif saisi dans un modal)
   if (action === 'reject') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent refuser une demande de ticket.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -1835,7 +1884,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 3. Action: Info / Casier de la personne
   if (action === 'info') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Permissions insuffisantes.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -1860,7 +1909,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
   if (action === 'close') {
     // Le créateur ou le staff peut fermer
     const isOpener = ticket.userId === user.id;
-    const isStaff = canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId);
+    const isStaff = canManageTicket(member as GuildMember, guildConfig, ticket);
 
     if (!isOpener && !isStaff) {
       await interaction.reply({ content: "❌ Vous n'avez pas la permission de fermer ce ticket.", flags: [MessageFlags.Ephemeral] });
@@ -1879,7 +1928,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 5. Action: Réouvrir
   if (action === 'reopen') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent réouvrir un ticket.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -1975,7 +2024,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 5 bis. Action: Archiver / Désarchiver - le salon survit, rien n'est perdu
   if (action === 'archive' || action === 'unarchive') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: `❌ Seuls les membres du personnel peuvent ${action === 'archive' ? 'archiver' : 'désarchiver'} un ticket.`, flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -2008,7 +2057,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 5 ter. Action: Verrou anti-suppression
   if (action === 'lock') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent verrouiller un ticket.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -2039,7 +2088,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
   }
 
   if (action === 'unlock') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent lever ce verrou.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -2064,7 +2113,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
   // 6. Action: Supprimer (avec transcription obligatoire !)
   if (action === 'delete') {
-    if (!canManageTicket(member as GuildMember, guildConfig, ticket.staffRoleId)) {
+    if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
       await interaction.reply({ content: '❌ Seuls les membres du personnel peuvent supprimer un ticket.', flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -2256,7 +2305,7 @@ async function queueTicketWorkspace(
         mode: ticketMode,
         ticketTypeId: ticketType.id || null,
         ticketTypeLabel: ticketType.label,
-        staffRoleId: ticketType.staffRoleId || guildConfig.ticketStaffRoleId || null,
+        staffRoleId: resolveTicketRoles(guildConfig, { ticketTypeId: ticketType.id }).staff[0] ?? null,
         categoryId: null,
         userId: user.id,
         username: user.username,
@@ -2339,8 +2388,9 @@ async function buildTicketWorkspace(
     return prisma.ticket.create({ data: data as never });
   };
 
-  const ticketStaffRoleId = ticketType.staffRoleId || guildConfig.ticketStaffRoleId || null;
-  const staffMention = ticketStaffRoleId ? `<@&${ticketStaffRoleId}>` : null;
+  const roles = resolveTicketRoles(guildConfig, { ticketTypeId: ticketType.id });
+  const ticketStaffRoleId = roles.staff[0] ?? null;
+  const staffMention = roleMentions(roles.ping);
 
   if (ticketMode === 'DM') {
     // ─── Mode DM : ticket via messages privés ───────────────────────
@@ -2429,7 +2479,7 @@ async function buildTicketWorkspace(
       new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel('Fermer').setStyle(ButtonStyle.Danger).setEmoji('🔒')
     );
 
-    if (staffMention) await thread.send({ content: staffMention, allowedMentions: { roles: ticketStaffRoleId ? [ticketStaffRoleId] : [] } });
+    if (staffMention) await thread.send({ content: staffMention, allowedMentions: { roles: roles.ping } });
     await thread.send({ embeds: [staffEmbed], components: [row] });
 
     const dmEmbed = new EmbedBuilder()
@@ -2515,7 +2565,7 @@ async function buildTicketWorkspace(
     await thread.send({
       components: [welcomeContainer, row],
       flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { users: [user.id], roles: ticketStaffRoleId ? [ticketStaffRoleId] : [] },
+      allowedMentions: { users: [user.id], roles: roles.ping },
     });
 
     // Le verrou vient apres l'accueil : un fil verrouille n'accepte plus que
@@ -2602,19 +2652,14 @@ async function buildTicketWorkspace(
 
     // Sur le serveur staff, les rôles du serveur principal n'existent pas : n'ajouter un
     // overwrite de rôle que s'il existe réellement sur la guilde cible.
-    const staffRoleForOverwrite = ticketStaffRoleId && targetGuild.roles.cache.has(ticketStaffRoleId)
-      ? ticketStaffRoleId
-      : (onStaffServer && staffLinkForTicket?.simpleStaffRoleId && targetGuild.roles.cache.has(staffLinkForTicket.simpleStaffRoleId)
-        ? staffLinkForTicket.simpleStaffRoleId
-        : null);
-
-    if (staffRoleForOverwrite) {
-      permissionOverwrites.push(participantOverwrite(staffRoleForOverwrite));
-    }
-
-    if (guildConfig.moderatorRoleId && targetGuild.roles.cache.has(guildConfig.moderatorRoleId)) {
-      permissionOverwrites.push(participantOverwrite(guildConfig.moderatorRoleId));
-    }
+    const onTarget = (roleId: string) => targetGuild.roles.cache.has(roleId);
+    const fallbackRoleId = onStaffServer && !roles.staff.some(onTarget) ? staffLinkForTicket?.simpleStaffRoleId ?? null : null;
+    const staffRoleForOverwrite = roles.staff.find(onTarget) ?? (fallbackRoleId && onTarget(fallbackRoleId) ? fallbackRoleId : null);
+    const accessRoleIds = ticketAccessRoleIds(guildConfig, { ticketTypeId: ticketType.id, staffRoleId: staffRoleForOverwrite }).filter(onTarget);
+    permissionOverwrites.push(...accessRoleIds.map(participantOverwrite));
+    const pingHere = roles.ping.filter(onTarget);
+    if (pingHere.length === 0 && staffRoleForOverwrite) pingHere.push(staffRoleForOverwrite);
+    const channelMention = roleMentions(pingHere);
 
     const parentId = ticketCategory && ticketCategory.type === ChannelType.GuildCategory ? ticketCategory.id : undefined;
     const ticketChannel = await guardTicketCapacity(() => targetGuild.channels.create({
@@ -2647,7 +2692,7 @@ async function buildTicketWorkspace(
       ticketType,
       ticket,
       user,
-      staffMention,
+      channelMention,
       reason,
       description,
       locale
@@ -2663,11 +2708,11 @@ async function buildTicketWorkspace(
     await ticketChannel.send({
       components: [welcomeContainer, row],
       flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { users: [user.id], roles: staffRoleForOverwrite ? [staffRoleForOverwrite] : [] },
+      allowedMentions: { users: [user.id], roles: pingHere },
     });
 
     if (lockUntilClaim) {
-      await ticketChannel.send({ embeds: [buildTicketLockNoticeEmbed(staffMention)], allowedMentions: { parse: [] } }).catch(() => null);
+      await ticketChannel.send({ embeds: [buildTicketLockNoticeEmbed(channelMention)], allowedMentions: { parse: [] } }).catch(() => null);
     }
 
     await sendAutoMacros({ channel: ticketChannel, guildId, guildName: targetGuild.name, ticket }).catch(() => null);
@@ -2757,7 +2802,8 @@ export async function createPendingTicketRequest(
   }
 
   const ticketMode = ticketType.mode || guildConfig.ticketMode || 'CHANNEL';
-  const ticketStaffRoleId = ticketType.staffRoleId || guildConfig.ticketStaffRoleId || null;
+  const roles = resolveTicketRoles(guildConfig, { ticketTypeId: ticketType.id });
+  const ticketStaffRoleId = roles.staff[0] ?? null;
 
   const ticket = await prisma.ticket.create({
     data: {
@@ -2778,7 +2824,7 @@ export async function createPendingTicketRequest(
   });
 
   const message = await reviewChannel.send({
-    content: ticketStaffRoleId ? `<@&${ticketStaffRoleId}>` : undefined,
+    content: roleMentions(roles.ping) ?? undefined,
     embeds: [buildTicketReviewEmbed(ticket)],
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -2788,7 +2834,7 @@ export async function createPendingTicketRequest(
       new ButtonBuilder().setCustomId(`ticket:macros:${ticket.id}`).setLabel('Macros').setStyle(ButtonStyle.Secondary).setEmoji('⚡'),
       ),
     ],
-    allowedMentions: { roles: ticketStaffRoleId ? [ticketStaffRoleId] : [] },
+    allowedMentions: { roles: roles.ping },
   });
 
   await prisma.ticket.update({ where: { id: ticket.id }, data: { reviewMessageId: message.id } });
@@ -3004,6 +3050,13 @@ export async function executeTicketCreation(
     return null;
   }
 
+  // Le formulaire a pu rester ouvert pendant qu'un rôle était retiré.
+  const opener = await guild.members.fetch(user.id).catch(() => null);
+  if (!opener?.permissions.has(PermissionFlagsBits.Administrator) && !canOpenTicketType(guildConfig, ticketType.id, [...(opener?.roles.cache.keys() ?? [])])) {
+    await interaction.editReply({ content: TICKET_OPENER_REFUSAL });
+    return null;
+  }
+
   // Langue du serveur et non celle de la personne qui clique : le message
   // d'accueil est lu dans le salon par tous ceux qui y ont acces.
   const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
@@ -3081,7 +3134,7 @@ export async function handleTicketModalSubmit(client: Client, customId: string, 
 
     const ticket = await prisma.ticket.findFirst({ where: { id: customId.split(':')[3], guildId } });
     const member = interaction.member as GuildMember | null;
-    if (!ticket || !member || !canManageTicket(member, guildConfig, ticket.staffRoleId)) {
+    if (!ticket || !member || !canManageTicket(member, guildConfig, ticket)) {
       await interaction.editReply({ content: '❌ Ticket introuvable ou accès refusé.' });
       return;
     }
@@ -3289,8 +3342,9 @@ async function handleDmDirectTicket(
   }
   await interaction.editReply({ embeds: [] }).catch(() => null);
 
-  const ticketStaffRoleId = guildConfig.ticketStaffRoleId || null;
-  const staffMention = ticketStaffRoleId ? `<@&${ticketStaffRoleId}>` : null;
+  const roles = resolveTicketRoles(guildConfig);
+  const ticketStaffRoleId = roles.staff[0] ?? null;
+  const staffMention = roleMentions(roles.ping);
 
   let relayChannel: TextChannel | null = null;
   let staffServerGuildId: string | null = null;
@@ -3384,7 +3438,7 @@ async function handleDmDirectTicket(
     new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel('Fermer').setStyle(ButtonStyle.Danger).setEmoji('🔒'),
   );
 
-  if (staffMention) await thread.send({ content: staffMention, allowedMentions: { roles: ticketStaffRoleId ? [ticketStaffRoleId] : [] } });
+  if (staffMention) await thread.send({ content: staffMention, allowedMentions: { roles: roles.ping } });
   await thread.send({ embeds: [staffEmbed], components: [row] });
 
   const dmEmbed = new EmbedBuilder()
@@ -3554,7 +3608,7 @@ export async function autoClaimTicketOnStaffMessage(client: Client, message: Mes
 
   const guildConfig = await prisma.guild.findUnique({ where: { id: message.guildId } });
   if (!guildConfig?.ticketAutoClaimOnReply) return;
-  if (!canManageTicket(message.member, guildConfig, ticket.staffRoleId)) return;
+  if (!canManageTicket(message.member, guildConfig, ticket)) return;
 
   const staffLoad = await checkStaffTicketLoad({
     guildId: message.guildId,

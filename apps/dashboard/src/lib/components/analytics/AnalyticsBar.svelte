@@ -1,0 +1,244 @@
+<!--
+  La seule barre de la page Analytics : les catégories (les moins consultées
+  sous « Plus »), puis la période, les filtres et les actions. Rien d'autre à
+  ouvrir pour savoir où aller.
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import Popover from './Popover.svelte';
+  import { Tabs } from '../ui';
+  import AnalyticsFilterBar from './AnalyticsFilterBar.svelte';
+  import Papicon from '../Papicon.svelte';
+  import { m } from '../../i18n';
+  import { analyticsFilters as filters } from './analyticsFilters.svelte';
+
+  export interface BarCategory {
+    id: string;
+    label: string;
+    /** Toujours visible, visible à partir de la tablette, ou rangée sous « Plus ». */
+    place: 'main' | 'wide' | 'more';
+    locked: boolean;
+  }
+
+  const {
+    categories,
+    active,
+    onselect,
+    actions,
+  }: {
+    categories: BarCategory[];
+    active: string;
+    onselect: (id: string) => void;
+    actions?: Snippet;
+  } = $props();
+
+  const phone = new MediaQuery('max-width: 639px');
+  const tabs = $derived(categories.filter((c) => c.place === 'main' || (c.place === 'wide' && !phone.current)));
+  const more = $derived(categories.filter((c) => !tabs.includes(c)));
+  /** La catégorie ouverte quand elle est rangée sous « Plus », qui prend alors son nom. */
+  const hidden = $derived(more.find((c) => c.id === active));
+
+  const periodLabel = $derived(
+    {
+      '1': m.an_period_24h(),
+      '7': m.an_period_7d(),
+      '30': m.an_period_30d(),
+      '90': m.an_period_90d(),
+      '365': m.an_period_365d(),
+      custom: m.an_period_custom(),
+    }[filters.period],
+  );
+  const scopeCount = $derived(filters.activeScopeFilters + (filters.includeBots ? 1 : 0));
+</script>
+
+<div class="anx-bar">
+  <nav class="anx-bar__nav" aria-label={m.anx_nav_label()}>
+    <Tabs
+      label={m.anx_nav_label()}
+      tabs={tabs.map((c) => ({ id: c.id, label: c.label }))}
+      {active}
+      onchange={onselect}
+      class="anx-bar__tabs"
+    />
+    <div class="anx-bar__more">
+      <Popover label={hidden?.label ?? m.anx_nav_more()} triggerClass={hidden ? 'anx-more anx-more--on' : 'anx-more'}>
+        {#snippet children(close)}
+          {#each more as category (category.id)}
+            <button
+              type="button"
+              class="anx-bar__item"
+              aria-current={category.id === active ? 'page' : undefined}
+              onclick={() => {
+                close();
+                onselect(category.id);
+              }}
+            >
+              <span class="truncate">{category.label}</span>
+              {#if category.locked}<span title={m.anx_plus_plan()}><Papicon icon="Lock" size={14} /></span>{/if}
+            </button>
+          {/each}
+          <span class="anx-bar__elsewhere">{m.anx_nav_elsewhere()}</span>
+          <a class="anx-bar__item" href="/pulse">{m.nav_pulse()}</a>
+          <a class="anx-bar__item" href="/invitations">{m.nav_invitations()}</a>
+        {/snippet}
+      </Popover>
+    </div>
+  </nav>
+
+  <div class="anx-bar__controls">
+    <Popover label={periodLabel} align="left">
+      {#snippet children()}
+        <AnalyticsFilterBar part="period" />
+      {/snippet}
+    </Popover>
+    <Popover label={scopeCount > 0 ? m.anx_filters_count({ count: scopeCount }) : m.anx_filters()}>
+      {#snippet children()}
+        <AnalyticsFilterBar part="scope" />
+      {/snippet}
+    </Popover>
+    {@render actions?.()}
+  </div>
+</div>
+
+<style>
+  .anx-bar {
+    position: sticky;
+    top: var(--app-navbar-height);
+    /* Même durée que le header mobile qui se replie. */
+    transition: top 220ms ease;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 0;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-outline-variant);
+  }
+
+  /* Les onglets et « Plus » forment un seul groupe : c’est lui qui porte le fond. */
+  .anx-bar__nav {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+    min-width: 0;
+    padding: 0.25rem;
+    border-radius: 1.25rem;
+    border: 1px solid var(--color-outline-variant);
+    background: var(--surface-container);
+  }
+
+  .anx-bar__nav :global(.anx-bar__tabs) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .anx-bar__nav :global(.anx-more) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.875rem;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--on-surface-variant);
+  }
+
+  .anx-bar__nav :global(.anx-more:hover) {
+    background: var(--surface-hover);
+    color: var(--on-surface);
+  }
+
+  .anx-bar__nav :global(.anx-more--on) {
+    background: var(--surface-container-lowest);
+    font-weight: 600;
+    color: var(--on-surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .anx-bar__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .anx-bar__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.5rem;
+    padding: 0 0.75rem;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-align: left;
+    color: var(--color-on-surface);
+  }
+
+  .anx-bar__item:hover,
+  .anx-bar__item[aria-current='page'] {
+    background: var(--color-surface-container);
+  }
+
+  .anx-bar__elsewhere {
+    padding: 0.5rem 0.75rem 0;
+    border-top: 1px solid var(--color-outline-variant);
+    font-size: 0.75rem;
+    color: var(--color-on-surface-variant);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .anx-bar {
+      transition: none;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .anx-bar__nav,
+    .anx-bar__controls {
+      width: 100%;
+    }
+
+    /* Quatre catégories et « Plus » tiennent sans défilement. */
+    .anx-bar :global(.anx-bar__tabs) {
+      flex: 1;
+    }
+
+    .anx-bar :global(.anx-bar__tabs .tab-button) {
+      flex: 1 1 auto;
+      justify-content: center;
+      padding-inline: 0.25rem;
+    }
+
+    .anx-bar__nav :global(.anx-more) {
+      padding-inline: 0.5rem;
+    }
+
+    /* Période et filtres prennent la place ; les actions gardent leur taille. */
+    .anx-bar__controls > :global(.popover) {
+      flex: 1 1 auto;
+    }
+
+    .anx-bar__controls {
+      flex-wrap: nowrap;
+      gap: 0.375rem;
+    }
+
+    .anx-bar__controls :global(.btn) {
+      min-width: 2.5rem;
+      padding-inline: 0.625rem;
+    }
+
+    /* Vues enregistrées : le signet et son compte, le libellé reste lu par les lecteurs d’écran. */
+    .anx-bar__controls :global(.views .btn) {
+      gap: 0.25rem;
+      font-size: 0;
+    }
+  }
+</style>

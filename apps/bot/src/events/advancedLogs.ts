@@ -12,6 +12,7 @@ import {
   type PartialMessage,
   type Role,
   type VoiceState,
+  ChannelType,
 } from 'discord.js';
 import type { LogExecutor } from '../utils/logExecutor.js';
 import { kotboEventBus } from '@kotbo/core';
@@ -883,12 +884,24 @@ function buildMemberEmbed(
     .setTimestamp();
 }
 
-function buildChannelEventEmbed(title: string, color: number, channel: GuildBasedChannel, details: string): EmbedBuilder {
+const CHANNEL_TYPE_LABELS: Partial<Record<ChannelType, string>> = {
+  [ChannelType.GuildText]: 'Texte',
+  [ChannelType.GuildVoice]: 'Vocal',
+  [ChannelType.GuildCategory]: 'Catégorie',
+  [ChannelType.GuildAnnouncement]: 'Annonces',
+  [ChannelType.GuildStageVoice]: 'Conférence',
+  [ChannelType.GuildForum]: 'Forum',
+  [ChannelType.GuildMedia]: 'Médias',
+};
+
+function buildChannelEventEmbed(icon: string, action: 'créé' | 'supprimé' | 'modifié', color: number, channel: GuildBasedChannel, details: string): EmbedBuilder {
+  // Une catégorie n'est pas un salon, et sa mention `<#id>` ne mène nulle part.
+  const isCategory = channel.type === ChannelType.GuildCategory;
   return new EmbedBuilder()
     .setColor(color)
-    .setTitle(title)
+    .setTitle(`${icon} ${isCategory ? `Catégorie ${action}e` : `Salon ${action}`}`)
     .addFields(
-      { name: 'Salon', value: formatChannelName(channel), inline: false },
+      { name: isCategory ? 'Catégorie' : 'Salon', value: isCategory ? channel.name : formatChannelName(channel), inline: false },
       // EmbedBuilder lève une exception au-delà de 1024 caractères.
       { name: 'Détails', value: truncate(details, 1024), inline: false },
     )
@@ -1463,10 +1476,11 @@ export function registerAdvancedLogsListener(client: Client): void {
     if (!isGuildNamedChannel(channel)) return;
 
     const embed = buildChannelEventEmbed(
-      '🧱 Salon créé',
+      '🧱',
+      'créé',
       0x2a9d8f,
       channel,
-      `Type: ${channel.type}`,
+      `Type: ${CHANNEL_TYPE_LABELS[channel.type] ?? channel.type}`,
     );
     const executor = await resolveAuditExecutorName(channel.guild, AuditLogEvent.ChannelCreate, channel.id);
     await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', undefined, executor);
@@ -1476,10 +1490,11 @@ export function registerAdvancedLogsListener(client: Client): void {
     if (!isGuildNamedChannel(channel)) return;
 
     const embed = buildChannelEventEmbed(
-      '🗑️ Salon supprimé',
+      '🗑️',
+      'supprimé',
       0xe63946,
       channel,
-      `Type: ${channel.type}`,
+      `Type: ${CHANNEL_TYPE_LABELS[channel.type] ?? channel.type}`,
     );
     const executor = await resolveAuditExecutorName(channel.guild, AuditLogEvent.ChannelDelete, channel.id);
     await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', undefined, executor);
@@ -1525,7 +1540,8 @@ export function registerAdvancedLogsListener(client: Client): void {
     }
 
     const embed = buildChannelEventEmbed(
-      '🛠️ Salon modifié',
+      '🛠️',
+      'modifié',
       0xf4a261,
       newChannel,
       details.length > 0 ? details.join('\n') : 'Modification détectée.',

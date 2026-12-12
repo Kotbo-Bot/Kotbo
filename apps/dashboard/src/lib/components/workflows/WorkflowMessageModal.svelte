@@ -105,7 +105,7 @@
         <button
           type="button"
           onclick={handleSave}
-          class="px-5 py-2 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:opacity-90 transition-all flex items-center gap-1.5"
+          class="btn btn-primary btn-sm"
         >
           <Papicon icon="Check" size={14} />
           <span>{m.wfm_apply()}</span>

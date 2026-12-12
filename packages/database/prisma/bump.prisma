@@ -2,20 +2,15 @@
 // RAPPEL DE BUMP - détection automatique
 // ============================================================================
 //
-// Un seul état par serveur : Kotbo n'a pas besoin qu'on lui dise quand bump,
-// il le voit passer. Le bot écoute les réponses publiques des bots de bump
-// connus (Disboard, Discadia, DS.me, Disforge...) déclenchées par la commande
-// `/bump`, et en déduit lui-même la prochaine fenêtre disponible : pas de
-// cooldown à configurer, pas de salon à désigner à l'avance (le salon du
-// dernier bump sert de salon de rappel par défaut).
-//
-// `nextBumpAt` n'est mis à jour que s'il avance dans le temps (voir
-// bumpDetectionService.recordBump) : une réponse ambiguë d'un bot tiers ne
-// peut donc jamais faire sonner le rappel plus tôt qu'un vrai bump ne
-// l'aurait fait, seulement plus tard dans le pire cas.
+// Un état par serveur et par fournisseur, chacun ayant son propre délai : un
+// bump sur Discadia ne doit pas effacer l'échéance de Disboard. Kotbo n'a pas
+// besoin qu'on lui dise quand bump, il le voit passer : il écoute les réponses
+// publiques des bots de bump connus (Disboard, Discadia, DS.me, Disforge...) à
+// la commande `/bump`, et en déduit la prochaine fenêtre. Le salon du dernier
+// bump sert de salon de rappel.
 
 model BumpState {
-  guildId String @id
+  guildId String
 
   /// Clé du fournisseur détecté : disboard | discadia | dsme | disforge
   provider String
@@ -37,6 +32,7 @@ model BumpState {
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
+  @@id([guildId, provider])
   @@index([nextBumpAt, reminded])
   @@map("bump_states")
 }

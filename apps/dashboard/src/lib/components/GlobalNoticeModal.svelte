@@ -1,6 +1,7 @@
 <script lang="ts">
   import { dialogFocus } from '../actions/dialogFocus';
   import Papicon from './Papicon.svelte';
+  import { m } from '../i18n';
   import { portal } from '../actions/portal';
   import { globalNotice } from '../stores/globalNotice.svelte';
 
@@ -49,9 +50,9 @@
         <button
           type="button"
           onclick={close}
-          class="px-5 py-2 rounded-xl text-sm font-semibold text-on-primary bg-primary hover:bg-primary/90 shadow-lg shadow-primary/20 transition-all active:scale-95"
+          class="btn btn-primary"
         >
-          Compris
+          {m.guide_got_it()}
         </button>
       </div>
     </div>

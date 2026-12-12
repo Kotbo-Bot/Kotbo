@@ -7,6 +7,7 @@
  * profil Kotbo : elle a pu être écrite en la croyant privée.
  */
 
+import { staffOnly } from '../staff/staffScope.js';
 import type { Client } from 'discord.js';
 import { normalizeSiteNotifications, type SiteNotificationPrefs } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
@@ -76,7 +77,7 @@ export async function getPublicMemberProfile(client: Client, guildId: string, us
     getMemberIdentities(client, guildId, [userId]),
     prisma.memberLevel.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { xp: true, level: true } }),
     prisma.reputationVote.aggregate({ where: { guildId, receiverId: userId }, _sum: { value: true } }),
-    prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { id: true } }),
+    staffOnly(guildId).then((scope) => prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId }, ...scope }, select: { id: true } })),
   ]);
   const identity = identities.get(userId);
   const rank = level ? (await prisma.memberLevel.count({ where: { guildId, xp: { gt: level.xp } } })) + 1 : null;

@@ -10,6 +10,7 @@
  * depuis Discord comme d'habitude, et le site relit le salon.
  */
 
+import { canOpenTicketType } from '../features/ticketRoles.js';
 import { EmbedBuilder, type Client, type Guild, type Message } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -42,7 +43,8 @@ export interface SiteTicketType {
 export async function listSiteTicketTypes(guildId: string): Promise<SiteTicketType[]> {
   const config = await prisma.guild.findUnique({ where: { id: guildId } });
   if (!config) return [];
-  return listTicketPanelTypes(config as unknown as Record<string, unknown>).map((t) => ({
+  const record = config as unknown as Record<string, unknown>;
+  return listTicketPanelTypes(record).filter((t) => canOpenTicketType(record, t.id, [])).map((t) => ({
     id: t.id,
     label: t.label,
     description: t.description ?? null,
@@ -66,6 +68,8 @@ export async function openTicketFromSite(
   if (blacklisted) return { ok: false, error: 'blacklisted', detail: blacklisted.reason ?? undefined };
 
   const ticketType = resolveTicketPanelType(configRecord, input.typeId);
+  const member = await guild.members.fetch(viewer.userId).catch(() => null);
+  if (!canOpenTicketType(configRecord, ticketType.id, [...(member?.roles.cache.keys() ?? [])])) return { ok: false, error: 'failed', detail: '⛔ Ce type de ticket est réservé à certains rôles.' };
   const verdict = await checkMemberTicketQuota({ guildId: guild.id, userId: viewer.userId, quotas: resolveTicketQuotas(configRecord, ticketType) });
   if (!verdict.ok) return { ok: false, error: verdict.kind !== 'COOLDOWN' && verdict.kind !== 'PERIOD' && verdict.blocking?.status === 'PENDING' ? 'pending' : 'quota' };
 

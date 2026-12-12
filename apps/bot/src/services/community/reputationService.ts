@@ -16,9 +16,9 @@ import { repCooldownBlocks, type RepGuardCode } from './reputationGuards.js';
 
 export interface ReputationSettings {
   dailyLimit: number;
-  /** Remercier en réagissant avec `reactionEmoji` (unicode brut ou id d'emoji custom). */
+  /** Remercier en réagissant avec l'un de ces emojis (unicode brut ou id d'emoji custom). */
   reactionEnabled: boolean;
-  reactionEmoji: string | null;
+  reactionEmojis: string[];
   /** Gains du membre remercié, par remerciement reçu. */
   xpPerRep: number;
   coinsPerRep: number;
@@ -38,7 +38,7 @@ export interface ReputationSettings {
 export const DEFAULT_REPUTATION_SETTINGS: Readonly<ReputationSettings> = {
   dailyLimit: REPUTATION_DAILY_LIMIT.default,
   reactionEnabled: false,
-  reactionEmoji: null,
+  reactionEmojis: [],
   xpPerRep: 0,
   coinsPerRep: 0,
   announceChannelId: null,
@@ -55,7 +55,7 @@ function withoutTiers({ tiers: _tiers, ...columns }: ReputationSettings) {
 }
 
 function defaultSettings(): ReputationSettings {
-  return { ...DEFAULT_REPUTATION_SETTINGS, excludedRoleIds: [], excludedChannelIds: [], tiers: [] };
+  return { ...DEFAULT_REPUTATION_SETTINGS, reactionEmojis: [], excludedRoleIds: [], excludedChannelIds: [], tiers: [] };
 }
 
 export interface ReputationProfile {
@@ -111,7 +111,7 @@ export async function getReputationConfig(guildId: string): Promise<ReputationSe
     ? {
       dailyLimit: row.dailyLimit,
       reactionEnabled: row.reactionEnabled ?? false,
-      reactionEmoji: row.reactionEmoji ?? null,
+      reactionEmojis: row.reactionEmojis ?? [],
       xpPerRep: row.xpPerRep ?? 0,
       coinsPerRep: row.coinsPerRep ?? 0,
       announceChannelId: row.announceChannelId ?? null,
@@ -173,31 +173,44 @@ export async function giveRep(
   giverId: string,
   receiverId: string,
   reason?: string,
-  options: { receiverIsBot?: boolean; channelId?: string; messageId?: string } = {},
+  options: { receiverIsBot?: boolean; channelId?: string; messageId?: string; reactionEmoji?: string } = {},
 ): Promise<GiveRepResult> {
   if (giverId === receiverId) return { success: false, code: 'SELF' };
   if (options.receiverIsBot) return { success: false, code: 'BOT' };
 
   const [day, { dailyLimit, sameMemberCooldownDays }] = await Promise.all([currentRepDay(guildId), getReputationConfig(guildId)]);
-  const limitReached: GiveRepResult = { success: false, code: 'DAILY_LIMIT' };
 
-  // Lectures sur le primaire : un réplica en retard laisserait passer un double clic.
-  const votesToday = await prisma.reputationVote.count({ where: { guildId, giverId, day } });
-  if (votesToday >= dailyLimit) return limitReached;
+  // Un verrou par donneur : deux réactions posées d'un coup (deux emojis, un
+  // double clic) sont vérifiées l'une après l'autre, sans dépasser la limite
+  // du jour ni l'attente avant de remercier le même membre.
+  const outcome = await prisma.$transaction(async (tx): Promise<{ code: RepRefusalCode } | { voteId: string }> => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reputation:${guildId}:${giverId}`}))`;
 
-  // Une attente d'un jour est déjà portée par l'index unique du jour.
-  if (sameMemberCooldownDays > 1) {
-    const last = await prisma.reputationVote.findFirst({
-      where: { guildId, giverId, receiverId, kind: 'VOTE' },
-      orderBy: { createdAt: 'desc' },
-      select: { day: true },
-    });
-    if (last?.day && repCooldownBlocks(last.day, day, sameMemberCooldownDays)) return { success: false, code: 'COOLDOWN' };
-  }
+    const votesToday = await tx.reputationVote.count({ where: { guildId, giverId, day } });
+    if (votesToday >= dailyLimit) return { code: 'DAILY_LIMIT' };
 
-  let voteId: string;
-  try {
-    const vote = await prisma.reputationVote.create({
+    // `0` = aucune attente : le même membre peut être remercié plusieurs fois le même jour.
+    if (sameMemberCooldownDays > 0) {
+      const last = await tx.reputationVote.findFirst({
+        where: { guildId, giverId, receiverId, kind: 'VOTE' },
+        orderBy: { createdAt: 'desc' },
+        select: { day: true },
+      });
+      if (last?.day && repCooldownBlocks(last.day, day, sameMemberCooldownDays)) {
+        return { code: sameMemberCooldownDays === 1 ? 'ALREADY_TODAY' : 'COOLDOWN' };
+      }
+    }
+
+    // Retirer puis remettre la même réaction ne remercie pas une seconde fois.
+    if (options.reactionEmoji && options.messageId) {
+      const same = await tx.reputationVote.findFirst({
+        where: { guildId, giverId, messageId: options.messageId, reactionEmoji: options.reactionEmoji },
+        select: { id: true },
+      });
+      if (same) return { code: 'ALREADY_TODAY' };
+    }
+
+    const vote = await tx.reputationVote.create({
       data: {
         guildId,
         giverId,
@@ -207,22 +220,14 @@ export async function giveRep(
         day,
         channelId: options.channelId ?? null,
         messageId: options.messageId ?? null,
+        reactionEmoji: options.reactionEmoji ?? null,
       },
       select: { id: true },
     });
-    voteId = vote.id;
-  } catch (err) {
-    if ((err as { code?: string }).code === 'P2002') return { success: false, code: 'ALREADY_TODAY' };
-    throw err;
-  }
-
-  // L'index unique ne couvre que le couple donneur/receveur : des votes simultanés
-  // vers des membres différents peuvent dépasser la limite, on annule alors celui-ci.
-  const votesAfter = await prisma.reputationVote.count({ where: { guildId, giverId, day } });
-  if (votesAfter > dailyLimit) {
-    await prisma.reputationVote.delete({ where: { id: voteId } }).catch(() => null);
-    return limitReached;
-  }
+    return { voteId: vote.id };
+  });
+  if ('code' in outcome) return { success: false, code: outcome.code };
+  const { voteId } = outcome;
 
   const newTotal = await receivedTotal(guildId, receiverId, prisma);
 
