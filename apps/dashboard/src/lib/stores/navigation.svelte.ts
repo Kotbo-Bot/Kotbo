@@ -13,6 +13,7 @@ import {
   crossServerItems,
   configItems,
   integrationItems,
+  studioItems,
   resolveLegacyHref,
   type PageConfig,
 } from '../config/pages';
@@ -247,6 +248,10 @@ class NavigationStore {
     this.isAdmin ? integrationItems.filter(this.#isReachable) : [],
   );
 
+  // Écrire sur le serveur (créer des emplacements d'emojis) : réservé aux admins,
+  // comme la route qu'il appelle.
+  readonly #visibleStudio = $derived(this.isAdmin && !this.isStaffServer ? studioItems.filter(this.#isReachable) : []);
+
   /** Navigation groups in reading order, empty groups removed. */
   readonly groups = $derived.by((): NavGroup[] => {
     const general = { key: 'general', label: m.nav_group_general(), icon: 'home', items: this.#visibleGeneral };
@@ -268,10 +273,12 @@ class NavigationStore {
       items: [...this.#visibleIntegrations, ...this.#visibleCrossServer],
     };
 
+    const studio = { key: 'studio', label: m.nav_group_studio(), icon: 'palette', items: this.#visibleStudio };
+
     // On a staff server the staff tooling is the reason people are here.
     const ordered = this.isStaffServer
-      ? [general, staff, moderation, security, leveling, economy, community, communication, config, integrations]
-      : [general, moderation, security, leveling, economy, community, communication, staff, config, integrations];
+      ? [general, staff, moderation, security, leveling, economy, community, communication, studio, config, integrations]
+      : [general, moderation, security, leveling, economy, community, communication, staff, studio, config, integrations];
 
     return ordered.filter((group) => group.items.length > 0);
   });

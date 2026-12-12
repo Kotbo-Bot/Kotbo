@@ -1357,6 +1357,10 @@
               load={() => import("./pages/Starboard.svelte")}
             />
             <LazyRoute
+              path="/studio"
+              load={() => import("./pages/Studio.svelte")}
+            />
+            <LazyRoute
               path="/embed-builder"
               load={() => import("./pages/EmbedBuilder.svelte")}
             />
