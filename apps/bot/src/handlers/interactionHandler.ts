@@ -115,6 +115,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Boutons « Rôle » / « Salon » / « Emoji » des logs ──
+  if (customId.startsWith('logcard:')) {
+    const { handleLogEntityButton } = await import('../services/moderation/logEntityCards.js');
+    await handleLogEntityButton(interaction);
+    return;
+  }
+
   if (customId.startsWith('help_')) {
     const { handleHelpInteraction } = await import('../commands/utility/help.js');
     await handleHelpInteraction(interaction);

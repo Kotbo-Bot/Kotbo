@@ -2,7 +2,7 @@
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { EmbedBuilder, type Client, type Guild } from 'discord.js';
-import { LOG_EVENT_TYPES, getLogEventDefinition, isLogEventType, type LogEventType } from '@kotbo/shared';
+import { LOG_EVENT_TYPES, getLogEventDefinition, isLogEventType, logEventDefaultEnabled, type LogEventType } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { cache } from '../../../../utils/cache.js';
@@ -94,7 +94,7 @@ export function createLogsRouter(client: Client) {
       // seulement visible et réglable.
       if (missingTypes.length > 0) {
         await prisma.guildLogEventConfig.createMany({
-          data: missingTypes.map((eventType) => ({ guildId, eventType, enabled: true, channelId: null })),
+          data: missingTypes.map((eventType) => ({ guildId, eventType, enabled: logEventDefaultEnabled(eventType), channelId: null })),
           skipDuplicates: true,
         });
       }

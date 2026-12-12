@@ -1,4 +1,5 @@
 import {
+  AttachmentBuilder,
   AuditLogEvent,
   EmbedBuilder,
   Events,
@@ -6,7 +7,6 @@ import {
   StickerFormatType,
   type Client,
   type GuildBasedChannel,
-  type GuildAuditLogsEntry,
   type GuildMember,
   type Message,
   type PartialMessage,
@@ -19,7 +19,11 @@ import { kotboEventBus } from '@kotbo/core';
 import prisma from '../utils/db.js';
 import { upsertRetryingRace } from '../utils/upsertRetry.js';
 import { logger } from '../utils/logger.js';
-import { isLogEventEnabled, isLogIgnoredChannel, sendLogEmbed } from '../utils/logDispatch.js';
+import { getLogSettings, isLogEventEnabled, isLogIgnoredChannel, sendLogEmbed } from '../utils/logDispatch.js';
+import { auditExecutor, awaitAuditEntry, pushAuditEntry, recentAuditEntries, type AuditEntry } from './auditFeed.js';
+import { logBotRemoved, registerAuditLogRoutes, routeAuditLogEntry } from './auditLogRoutes.js';
+import { changedLinesBlock, diffPermissions, fitsWhole, formatPermissionDiff, textAttachment } from '../utils/logDiff.js';
+import { buildLogEntityRow, logRows } from '../services/moderation/logEntityCards.js';
 import { queueAuditLog } from '../utils/auditLogger.js';
 import { prendreIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
 import { recordStaffActivity, syncStaffHierarchyMembership } from '../services/staff/staffManagementService.js';
@@ -41,7 +45,6 @@ import * as dcDetectionService from '../services/moderation/dcDetectionService.j
 import { getKnownGuildNames, guildTagBadgeUrl } from '../services/core/serverTagService.js';
 import { recordMemberIdentityChange } from '../services/moderation/memberHistoryService.js';
 import { pronounsFromRoles } from '../api/shared/pronouns.js';
-import { pickRecentAuditEntry } from './auditEntryMatch.js';
 import { attribuerLot, creerRegroupeurLots, type ReleveAudit } from './voiceAuditAttribution.js';
 
 type MessageSnapshot = {
@@ -51,6 +54,8 @@ type MessageSnapshot = {
   authorTag: string;
   content: string;
   attachments: string[];
+  /** De quoi recopier les pièces jointes si le message est supprimé. */
+  files?: Array<{ name: string; url: string; size: number }>;
   stickers: StickerSnapshot[];
   createdAt: number;
 };
@@ -100,9 +105,17 @@ const inviteUsageCache = new Map<string, Map<string, InviteSnapshot>>();
 const EXHAUSTED_INVITE_WINDOW_MS = 15_000;
 const memberInviteUsageCache = new Map<string, MemberInviteUsage>();
 
-const MESSAGE_SNAPSHOT_TTL_MS = 2 * 60 * 60 * 1000;
+/**
+ * Plafond commun de la mémoire des messages. Chaque serveur choisit sa durée
+ * (1 à 24 h, `logMessageCacheHours`), vérifiée à la lecture ; ce plafond et la
+ * taille maximale bornent la mémoire du processus quoi qu'il arrive.
+ */
+const MESSAGE_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
 const MESSAGE_SNAPSHOT_MAX_SIZE = Number.parseInt(process.env.MESSAGE_SNAPSHOT_MAX_SIZE ?? '30000', 10);
 const AUDIT_LOOKBACK_MS = 12_000;
+/** Taille maximale recopiée par log (limite d'envoi d'un bot sur un serveur sans boost). */
+const ATTACHMENT_COPY_MAX_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_COPY_MAX_FILES = 4;
 const MAX_BULK_AUTHOR_PREVIEW = 8;
 // Un champ d'embed s'arrête à 1024 caractères et une mention de rôle en compte
 // jusqu'à 24 : au-delà de ce nombre, les deux listes ne tiendraient plus.
@@ -460,35 +473,32 @@ function formatDurationMs(value: number): string {
   return `${seconds}s`;
 }
 
-function cleanupMessageSnapshots(): void {
+/**
+ * Range un message en fin de mémoire. La `Map` garde l'ordre d'insertion et
+ * chaque écriture repasse en dernier : les plus anciens sont toujours en tête.
+ * Le ménage s'arrête au premier message encore valide, au lieu de parcourir
+ * (et trier) toute la mémoire à chaque message reçu.
+ */
+function rememberMessage(messageId: string, snapshot: MessageSnapshot): void {
+  messageSnapshotStore.delete(messageId);
+  messageSnapshotStore.set(messageId, snapshot);
   const now = Date.now();
-
-  for (const [messageId, snapshot] of messageSnapshotStore.entries()) {
-    if (now - snapshot.createdAt > MESSAGE_SNAPSHOT_TTL_MS) {
-      messageSnapshotStore.delete(messageId);
-    }
+  for (const [id, entry] of messageSnapshotStore) {
+    if (messageSnapshotStore.size <= MESSAGE_SNAPSHOT_MAX_SIZE && now - entry.createdAt <= MESSAGE_SNAPSHOT_TTL_MS) break;
+    messageSnapshotStore.delete(id);
   }
+}
 
-  if (messageSnapshotStore.size <= MESSAGE_SNAPSHOT_MAX_SIZE) return;
-
-  // Evict oldest entries without sorting the entire map - find the Nth oldest
-  // timestamp via a single pass, then delete everything older
-  const overflow = messageSnapshotStore.size - MESSAGE_SNAPSHOT_MAX_SIZE;
-  const timestamps: number[] = [];
-  for (const snapshot of messageSnapshotStore.values()) {
-    timestamps.push(snapshot.createdAt);
+/** Message gardé en mémoire, si la durée choisie par le serveur ne l'a pas fait oublier. */
+async function recallMessage(messageId: string, guildId: string): Promise<MessageSnapshot | null> {
+  const snapshot = messageSnapshotStore.get(messageId);
+  if (!snapshot) return null;
+  const { messageCacheHours } = await getLogSettings(guildId);
+  if (Date.now() - snapshot.createdAt > messageCacheHours * 3_600_000) {
+    messageSnapshotStore.delete(messageId);
+    return null;
   }
-  timestamps.sort((a, b) => a - b);
-  const cutoff = timestamps[overflow - 1];
-
-  let deleted = 0;
-  for (const [messageId, snapshot] of messageSnapshotStore.entries()) {
-    if (deleted >= overflow) break;
-    if (snapshot.createdAt <= cutoff) {
-      messageSnapshotStore.delete(messageId);
-      deleted++;
-    }
-  }
+  return snapshot;
 }
 
 async function recordMessageAudit(message: Message | PartialMessage): Promise<void> {
@@ -602,6 +612,7 @@ function snapshotFromMessage(message: Message | PartialMessage): MessageSnapshot
     authorTag: message.author.tag,
     content: message.content ?? '',
     attachments: [...message.attachments.values()].map((attachment) => attachment.url),
+    files: [...message.attachments.values()].map((attachment) => ({ name: attachment.name, url: attachment.proxyURL || attachment.url, size: attachment.size })),
     stickers: snapshotStickers(message),
     createdAt: Date.now(),
   };
@@ -626,21 +637,12 @@ async function resolveAuditEntry(
   guild: Guild,
   type: AuditLogEvent,
   targetId?: string | null,
-): Promise<{ executor: { tag: string; id: string } | null; reason: string | null }> {
-  try {
-    const audit = await guild.fetchAuditLogs({ type, limit: 6 });
-    const matching = pickRecentAuditEntry(audit.entries.values(), targetId, Date.now(), AUDIT_LOOKBACK_MS);
-    const executor = matching?.executor;
-    return {
-      // L'identifiant suit le pseudo jusqu'au journal : l'auteur y devient cliquable.
-      executor: executor ? { tag: executor.tag ?? executor.username ?? `Utilisateur ${executor.id}`, id: executor.id } : null,
-      reason: matching?.reason ?? null,
-    };
-  } catch {
-    // Journal d'audit ferme (permission « Voir les logs du serveur » absente) :
-    // le log part sans pied de page plutot que d'inventer un auteur.
-    return { executor: null, reason: null };
-  }
+  where?: (entry: AuditEntry) => boolean,
+): Promise<{ tag: string; id: string; reason: string | null } | null> {
+  // Lu dans le flux de la passerelle (voir `auditFeed.ts`) : aucun appel à
+  // l'API. Journal d'audit fermé (permission « Voir les logs du serveur »
+  // absente) : le log part sans auteur plutôt que d'en inventer un.
+  return auditExecutor(await awaitAuditEntry(guild, type, { targetId, where }));
 }
 
 type TypeAuditVocal = AuditLogEvent.MemberMove | AuditLogEvent.MemberDisconnect;
@@ -694,19 +696,12 @@ async function auteurAuditVocal(
   return { valeur: formatUser(auteurId, tag), nom: tag };
 }
 
-async function resolveAuditExecutorName(
-  guild: Guild,
-  type: AuditLogEvent,
-  targetId?: string | null,
-): Promise<{ tag: string; id: string } | null> {
-  return (await resolveAuditEntry(guild, type, targetId)).executor;
-}
 
 /**
  * Qui a supprime le message : `display` pour le champ de l'embed (mention
  * cliquable), `name` pour le pied de page, ou Discord ne resout aucune mention.
  */
-type LogActor = { display: string; name: string | null; id: string | null };
+type LogActor = { display: string; name: string | null; id: string | null; reason?: string | null };
 
 async function resolveMessageDeleteActor(
   guild: Guild,
@@ -722,45 +717,69 @@ async function resolveMessageDeleteActor(
 
   // Aucune entree d'audit : personne d'autre que l'auteur n'a touche au message.
   const selfDelete: LogActor = { display: formatUser(authorId, authorTag), name: authorTag, id: authorId };
+  const channelId = snapshot?.channelId ?? message.channelId;
+  const sameChannel = (entry: AuditEntry) => {
+    const extraChannelId = (entry.extra as { channel?: { id?: string } } | null)?.channel?.id;
+    return !extraChannelId || extraChannelId === channelId;
+  };
+  const actorOf = (entry: AuditEntry): LogActor => {
+    const executor = auditExecutor(entry);
+    return executor ? { display: formatUser(executor.id, executor.tag), name: executor.tag, id: executor.id, reason: executor.reason } : selfDelete;
+  };
 
-  try {
-    const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 6 });
-    const now = Date.now();
+  // 1. Une nouvelle entrée arrive par la passerelle : un modérateur vient de
+  // supprimer. Une entrée déjà attribuée ne compte plus.
+  const fresh = await awaitAuditEntry(guild, AuditLogEvent.MessageDelete, {
+    targetId: authorId,
+    where: (entry) => sameChannel(entry) && !attributedDeleteCounts.has(entry.id),
+    timeoutMs: 1_500,
+  });
+  if (fresh) {
+    rememberDeleteCount(fresh.id, deleteCountOf(fresh));
+    return actorOf(fresh);
+  }
 
-    const matching = audit.entries.find((entry: GuildAuditLogsEntry<AuditLogEvent.MessageDelete>) => {
-      const targetId = entry.targetId;
-      if (targetId !== authorId) return false;
+  // 2. Discord fusionne les suppressions répétées du même modérateur sur le
+  // même auteur : il incrémente l'entrée existante sans en créer de nouvelle.
+  // Sans entrée récente pour cet auteur, c'est l'auteur lui-même : aucun appel.
+  const candidates = recentAuditEntries(guild.id, AuditLogEvent.MessageDelete).filter((entry) => entry.targetId === authorId && sameChannel(entry));
+  if (candidates.length === 0) return selfDelete;
 
-      const createdAt = entry.createdTimestamp ?? 0;
-      if (now - createdAt > AUDIT_LOOKBACK_MS) return false;
-
-      const extra = entry.extra as { channel?: { id?: string } } | null;
-      const extraChannelId = extra?.channel?.id;
-      if (extraChannelId && extraChannelId !== (snapshot?.channelId ?? message.channelId)) return false;
-
-      return true;
-    });
-
-    if (!matching?.executor) {
-      return selfDelete;
+  const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 10 }).catch(() => null);
+  if (!audit) return selfDelete;
+  for (const candidate of candidates) {
+    const current = audit.entries.get(candidate.id);
+    if (!current) continue;
+    const count = deleteCountOf(current);
+    const known = attributedDeleteCounts.get(candidate.id) ?? deleteCountOf(candidate);
+    if (count > known) {
+      rememberDeleteCount(candidate.id, count);
+      return actorOf(current);
     }
+  }
+  return selfDelete;
+}
 
-    const executorId = matching.executor.id;
-    if (!executorId) {
-      return selfDelete;
-    }
+/** Compteur de suppressions d'une entrée déjà attribué à un log. */
+const attributedDeleteCounts = new Map<string, number>();
 
-    const executorName = matching.executor.tag ?? matching.executor.username ?? `Utilisateur ${executorId}`;
-    return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
-  } catch {
-    return selfDelete;
+function deleteCountOf(entry: AuditEntry): number {
+  return (entry.extra as { count?: number } | null)?.count ?? 1;
+}
+
+function rememberDeleteCount(entryId: string, count: number): void {
+  attributedDeleteCounts.delete(entryId);
+  attributedDeleteCounts.set(entryId, count);
+  if (attributedDeleteCounts.size > 1_000) {
+    const oldest = attributedDeleteCounts.keys().next().value;
+    if (oldest) attributedDeleteCounts.delete(oldest);
   }
 }
 
 /** Auteur d'un log tiré d'un `LogActor` : identifiant compris quand il est connu. */
 function logActor(actor: LogActor): LogExecutor {
   if (!actor.name) return null;
-  return actor.id ? { tag: actor.name, id: actor.id } : actor.name;
+  return actor.id ? { tag: actor.name, id: actor.id, reason: actor.reason } : actor.name;
 }
 
 async function resolveBulkDeleteActor(
@@ -768,31 +787,13 @@ async function resolveBulkDeleteActor(
   channelId: string,
   deletedCount: number,
 ): Promise<LogActor> {
-  try {
-    const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageBulkDelete, limit: 6 });
-    const now = Date.now();
-
-    const matching = audit.entries.find((entry: GuildAuditLogsEntry<AuditLogEvent.MessageBulkDelete>) => {
-      const createdAt = entry.createdTimestamp ?? 0;
-      if (now - createdAt > AUDIT_LOOKBACK_MS) return false;
-
-      const extra = entry.extra as { channel?: { id?: string }; count?: number } | null;
-      const extraChannelId = extra?.channel?.id;
-      const extraCount = typeof extra?.count === 'number' ? extra.count : null;
-
-      if (extraChannelId && extraChannelId !== channelId) return false;
-      if (extraCount !== null && extraCount !== deletedCount) return false;
-      return true;
-    });
-
-    const executor = matching?.executor;
-    const executorId = executor?.id;
-    if (!executor || !executorId) return { display: 'Inconnu', name: null, id: null };
-    const executorName = executor.tag ?? executor.username ?? `Utilisateur ${executorId}`;
-    return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
-  } catch {
-    return { display: 'Inconnu', name: null, id: null };
-  }
+  // La cible d'une suppression en masse est le salon.
+  const executor = await resolveAuditEntry(guild, AuditLogEvent.MessageBulkDelete, channelId, (entry) => {
+    const extraCount = (entry.extra as { count?: number } | null)?.count;
+    return typeof extraCount !== 'number' || extraCount === deletedCount;
+  });
+  if (!executor) return { display: 'Inconnu', name: null, id: null };
+  return { display: formatUser(executor.id, executor.tag), name: executor.tag, id: executor.id, reason: executor.reason };
 }
 
 function buildBulkDeleteEmbed(
@@ -860,19 +861,45 @@ function buildMessageEditEmbed(
   authorId: string,
   authorTag: string,
 ): EmbedBuilder {
-  const before = beforeContent.trim().length > 0 ? truncate(beforeContent, 900) : '_Aucun texte_';
-  const after = afterContent.trim().length > 0 ? truncate(afterContent, 900) : '_Aucun texte_';
-
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(0xf4a261)
     .setTitle('✏️ Message modifié')
     .addFields(
       { name: 'Salon', value: `<#${channelId}>`, inline: true },
       { name: 'Auteur', value: formatUser(authorId, authorTag), inline: true },
-      { name: 'Avant', value: before, inline: false },
-      { name: 'Après', value: after, inline: false },
     )
     .setTimestamp();
+
+  // Long message : seulement les lignes changées ; le texte complet suit en `.txt`.
+  if (!fitsWhole(beforeContent, afterContent)) {
+    return embed.addFields({ name: 'Lignes changées', value: changedLinesBlock(beforeContent, afterContent, 1024), inline: false });
+  }
+
+  const before = beforeContent.trim().length > 0 ? truncate(beforeContent, 900) : '_Aucun texte_';
+  const after = afterContent.trim().length > 0 ? truncate(afterContent, 900) : '_Aucun texte_';
+  return embed.addFields(
+    { name: 'Avant', value: before, inline: false },
+    { name: 'Après', value: after, inline: false },
+  );
+}
+
+/**
+ * Pièces jointes d'un message supprimé, retéléchargées pour le log. Discord
+ * efface le fichier avec le message, mais le relais média le sert encore
+ * quelques instants : au mieux, sans bloquer le log si c'est trop tard.
+ */
+async function copyDeletedAttachments(snapshot: MessageSnapshot): Promise<AttachmentBuilder[]> {
+  const copies: AttachmentBuilder[] = [];
+  let total = 0;
+  for (const file of (snapshot.files ?? []).slice(0, ATTACHMENT_COPY_MAX_FILES)) {
+    if (total + file.size > ATTACHMENT_COPY_MAX_BYTES) continue;
+    const response = await fetch(file.url, { signal: AbortSignal.timeout(5_000) }).catch(() => null);
+    if (!response?.ok) continue;
+    const data = Buffer.from(await response.arrayBuffer());
+    total += data.length;
+    copies.push(new AttachmentBuilder(data, { name: file.name }));
+  }
+  return copies;
 }
 
 function buildVoiceEmbed(
