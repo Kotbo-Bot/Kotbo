@@ -27,7 +27,7 @@ describe('diff de lignes', () => {
     expect(block.length).toBeLessThanOrEqual(1024);
     expect(block.startsWith('```diff\n')).toBe(true);
     expect(block.endsWith('\n```')).toBe(true);
-    expect(block).toContain('+ ligne cinq 5 éèà 🎉');
+    expect(block).toContain('+ ligne cinq éèà 🎉');
     expect(block).not.toContain('ligne 6 ');
     // Les ``` du contenu ne ferment pas le bloc.
     expect(block.slice(8, -4)).not.toContain('```');

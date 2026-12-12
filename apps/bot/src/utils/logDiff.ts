@@ -94,8 +94,8 @@ export function diffPermissions(
   const old = new PermissionsBitField(BigInt(before ?? 0));
   const now = new PermissionsBitField(BigInt(after ?? 0));
   return {
-    added: now.toArray().filter((name) => !old.has(name)).sort(),
-    removed: old.toArray().filter((name) => !now.has(name)).sort(),
+    added: now.toArray().filter((name) => !old.has(name, false)).sort(),
+    removed: old.toArray().filter((name) => !now.has(name, false)).sort(),
   };
 }
 
