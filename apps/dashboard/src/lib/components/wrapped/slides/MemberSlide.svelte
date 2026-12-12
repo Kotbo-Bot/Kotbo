@@ -11,7 +11,6 @@
   import Lead from '../Lead.svelte';
   import Foot from '../Foot.svelte';
   import Fill from '../Fill.svelte';
-  import Ring from '../Ring.svelte';
   import Rank from '../Rank.svelte';
   import type { SlideEnv } from './types';
 

@@ -242,6 +242,7 @@
         {:else}<p class="text-on-surface-variant">Aucune : toutes les données couvrent l’année entière.</p>{/if}
         {#if dropped.length}<p class="text-on-surface-variant">Slides écartées par le plafond : <span class="font-mono">{dropped.join(', ')}</span></p>{/if}
       </div>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre class="max-h-[420px] overflow-auto rounded-xl bg-surface-container p-4 font-mono text-xs leading-relaxed" role="region" tabindex="0" aria-label="JSON du snapshot">{json}</pre>
     </AdminCard>
   {/if}
