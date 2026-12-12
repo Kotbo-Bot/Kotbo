@@ -103,7 +103,7 @@
 
   const STATUS = {
     OPEN: { label: () => m.lot_status_open(), cls: 'bg-primary/10 text-primary border-primary/20' },
-    DRAWN: { label: () => m.lot_status_drawn(), cls: 'bg-success/10 text-success border-success/20' },
+    DRAWN: { label: () => m.lot_status_drawn(), cls: 'bg-success/10 text-on-success-container border-success/20' },
   } as const;
 </script>
 

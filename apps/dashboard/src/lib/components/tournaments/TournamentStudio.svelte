@@ -251,7 +251,7 @@
 {#snippet numberField(id: string, label: string, hint: string, value: number, min: number, max: number, onChange: (value: number) => void, locked = started)}
   <Field {id} {label} {hint}>
     {#snippet children(fieldId, describedBy)}
-      <input id={fieldId} type="number" class="input" {min} {max} {value} disabled={locked} aria-describedby={describedBy} oninput={(event) => onChange(Number(event.currentTarget.value))} />
+      <input id={fieldId} aria-label={label} type="number" class="input" {min} {max} {value} disabled={locked} aria-describedby={describedBy} oninput={(event) => onChange(Number(event.currentTarget.value))} />
     {/snippet}
   </Field>
 {/snippet}

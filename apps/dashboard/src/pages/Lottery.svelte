@@ -107,7 +107,7 @@
     DRAFT: { label: () => m.lot_status_draft(), cls: 'bg-surface-container-high/40 text-on-surface-variant border-outline-variant/20' },
     OPEN: { label: () => m.lot_status_open(), cls: 'bg-success/10 text-on-success-container border-success/20' },
     DRAWN: { label: () => m.lot_status_drawn(), cls: 'bg-primary/10 text-primary border-primary/20' },
-    CANCELLED: { label: () => m.lot_status_cancelled(), cls: 'bg-error/10 text-error border-error/20' },
+    CANCELLED: { label: () => m.lot_status_cancelled(), cls: 'bg-error/10 text-on-error-container border-error/20' },
   };
 
   const FAILURES: Record<NonNullable<LotteryWinner['failure']>, () => string> = {
@@ -405,14 +405,14 @@
           <UserDisplay userId={winner.userId} name={winner.name ?? winner.userId} avatarUrl={winner.avatarUrl} size="xs" class="min-w-0 flex-1" />
           <span class="text-xs text-on-surface-variant">{prizeLabel(winner.prize)}</span>
           {#if winner.paidAt}
-            <span class="text-2xs px-2 py-0.5 rounded-full bg-success/10 text-success border border-success/20 flex items-center gap-1"><Papicon icon="Check" size={11} /> {m.lot_prize_given()}</span>
+            <span class="text-2xs px-2 py-0.5 rounded-full bg-success/10 text-on-success-container border border-success/20 flex items-center gap-1"><Papicon icon="Check" size={11} /> {m.lot_prize_given()}</span>
           {:else if winner.prize?.kind === 'CUSTOM'}
-            <span class="text-2xs px-2 py-0.5 rounded-full bg-warning/10 text-warning border border-warning/30">{m.lot_prize_to_deliver()}</span>
+            <span class="text-2xs px-2 py-0.5 rounded-full bg-warning/10 text-on-warning-container border border-warning/30">{m.lot_prize_to_deliver()}</span>
             {#if canManage}
               <Button size="sm" icon="Check" loading={busy === `${lottery.id}:deliver:${winner.id}`} onclick={() => run(lottery, `deliver:${winner.id}`, () => markLotteryPrizeDelivered(lottery.id, winner.id))}>{m.lot_btn_mark_delivered()}</Button>
             {/if}
           {:else}
-            <span class="text-2xs px-2 py-0.5 rounded-full bg-warning/10 text-warning border border-warning/30 flex items-center gap-1" title={winner.failure ? FAILURES[winner.failure]() : undefined}>
+            <span class="text-2xs px-2 py-0.5 rounded-full bg-warning/10 text-on-warning-container border border-warning/30 flex items-center gap-1" title={winner.failure ? FAILURES[winner.failure]() : undefined}>
               <Papicon icon="AlertTriangle" size={11} /> {winner.failure ? FAILURES[winner.failure]() : m.lot_prize_pending()}
             </span>
           {/if}
@@ -477,7 +477,7 @@
           <h2 class="text-lg font-semibold text-on-surface">{lottery.title}</h2>
           {@render statusPill(lottery.status)}
           {#if lottery.requests.length > 0}
-            <span class="text-2xs font-semibold px-2 py-0.5 rounded-full border bg-warning/10 text-warning border-warning/30">{m.lot_requests_heading({ count: lottery.requests.length })}</span>
+            <span class="text-2xs font-semibold px-2 py-0.5 rounded-full border bg-warning/10 text-on-warning-container border-warning/30">{m.lot_requests_heading({ count: lottery.requests.length })}</span>
           {/if}
         </div>
         <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-variant mt-1">

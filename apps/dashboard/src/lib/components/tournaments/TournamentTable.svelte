@@ -23,7 +23,7 @@
   } = $props();
 </script>
 
-<table class="w-full text-sm tabular-nums">
+<table aria-label={m.trn_tab_standings()} class="w-full text-sm tabular-nums">
   <thead>
     <tr class="text-left text-xs text-on-surface-variant">
       <th scope="col" class="w-8 py-1.5 pr-2 font-medium">#</th>
