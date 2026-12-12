@@ -25,6 +25,7 @@ import { prendreIntentionVocale } from '../services/moderation/voiceIntentRegist
 import { recordStaffActivity, syncStaffHierarchyMembership } from '../services/staff/staffManagementService.js';
 import { resolveOnlineMembersCount } from '../services/core/presenceDetectionService.js';
 import { syncGuildInvites, syncInvite, markInviteAsDeleted, recordInvitedMemberLeave } from '../services/analytics/inviteService.js';
+import { applyInviteRulesOnJoin } from '../services/moderation/inviteControlService.js';
 import { inheritSharedProfileFields } from '../services/progression/memberProfileSync.js';
 import {
   buildMemberCaseActionRow,
@@ -79,6 +80,11 @@ type InviteSnapshot = {
   inviterTag: string | null;
   /** Invitation créée par un bot (Kotbo compris) : elle ne désigne aucun parrain humain. */
   inviterIsBot: boolean;
+  /** 0 = illimité. */
+  maxUses: number;
+  expiresAt: number | null;
+  /** Supprimée côté Discord (InviteDelete) : sert encore à attribuer l'arrivée qui l'a épuisée. */
+  goneAt?: number;
 };
 
 type MemberInviteUsage = {
@@ -91,6 +97,7 @@ type MemberInviteUsage = {
 const messageSnapshotStore = new Map<string, MessageSnapshot>();
 const voiceSessionStore = new Map<string, VoiceSession>();
 const inviteUsageCache = new Map<string, Map<string, InviteSnapshot>>();
+const EXHAUSTED_INVITE_WINDOW_MS = 15_000;
 const memberInviteUsageCache = new Map<string, MemberInviteUsage>();
 
 const MESSAGE_SNAPSHOT_TTL_MS = 2 * 60 * 60 * 1000;
@@ -519,6 +526,8 @@ async function fetchGuildInviteSnapshot(guild: Guild): Promise<Map<string, Invit
       inviterId: invite.inviter?.id ?? null,
       inviterTag: invite.inviter?.tag ?? invite.inviter?.username ?? null,
       inviterIsBot: invite.inviter?.bot ?? false,
+      maxUses: invite.maxUses ?? 0,
+      expiresAt: invite.expiresTimestamp ?? null,
     });
   }
   return snapshot;
@@ -543,6 +552,20 @@ async function resolveUsedInviteOnJoin(guild: Guild): Promise<InviteSnapshot | n
       usedInvite = currentInvite;
       break;
     }
+  }
+
+  // Une invitation épuisée par cette arrivée disparaît de la liste Discord :
+  // c'est celle à qui il ne manquait qu'un usage. Plusieurs candidates = on ne
+  // devine pas (une invitation réservée expulserait la mauvaise personne).
+  if (!usedInvite) {
+    const now = Date.now();
+    const exhausted = [...previous.values()].filter((invite) =>
+      !current.has(invite.code)
+      && invite.maxUses > 0
+      && invite.uses + 1 >= invite.maxUses
+      && (invite.expiresAt === null || invite.expiresAt > now)
+      && (invite.goneAt === undefined || now - invite.goneAt < EXHAUSTED_INVITE_WINDOW_MS));
+    if (exhausted.length === 1) usedInvite = { ...exhausted[0]!, uses: exhausted[0]!.uses + 1 };
   }
 
   inviteUsageCache.set(guild.id, current);
@@ -1300,6 +1323,9 @@ export function registerAdvancedLogsListener(client: Client): void {
       return; // Stop join operations
     }
 
+    // Invitation réservée à d'autres comptes : expulsé ; sinon ses rôles d'arrivée.
+    if (usedInvite && await applyInviteRulesOnJoin(member, usedInvite.code) === 'kicked') return;
+
     void touchMemberJoin(member).then(() => inheritSharedProfileFields(member.id, member.guild.id)).catch((error) => {
       logger.warn('Casier', `Impossible de synchroniser l'arrivée du membre ${member.id}: ${String(error)}`);
     });
@@ -1469,7 +1495,10 @@ export function registerAdvancedLogsListener(client: Client): void {
   client.on(Events.InviteDelete, async (invite) => {
     if (!isFullGuild(invite.guild)) return;
     if (invite.code) await markInviteAsDeleted(invite.code);
-    await refreshGuildInviteCache(invite.guild);
+    // Gardée en cache, marquée : si c'est une arrivée qui l'a épuisée, le
+    // GuildMemberAdd qui suit doit encore pouvoir la reconnaître.
+    const cached = inviteUsageCache.get(invite.guild.id)?.get(invite.code);
+    if (cached) cached.goneAt = Date.now();
   });
 
   client.on(Events.ChannelCreate, async (channel) => {

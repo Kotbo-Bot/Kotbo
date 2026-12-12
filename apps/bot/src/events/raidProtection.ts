@@ -8,6 +8,7 @@ import { handleScamMessage } from '../services/moderation/scamFilterService.js';
 import { handleVision } from '../services/moderation/visionService.js';
 import { syncMemberTagRole } from '../services/moderation/tagRoleService.js';
 import { handleInviteCreate } from '../services/moderation/inviteGuardService.js';
+import { enforceInviteAutoLimit } from '../services/moderation/inviteControlService.js';
 import { handleVoiceStateUpdate } from '../services/moderation/voiceCaptchaService.js';
 import { handleSpamMessage, handleTypingStart } from '../services/moderation/spam/index.js';
 import { applyJailOverwrite, reapplyJailOnJoin, syncDiscordQuarantine } from '../services/moderation/jailService.js';
@@ -106,6 +107,7 @@ export function registerRaidProtectionListener(client: Client): void {
   client.on(Events.InviteCreate, async (invite: Invite) => {
     try {
       await handleInviteCreate(invite);
+      await enforceInviteAutoLimit(invite);
     } catch (err) {
       logger.error('RaidProtection', `Erreur InviteCreate (${invite.code})`, err);
     }
