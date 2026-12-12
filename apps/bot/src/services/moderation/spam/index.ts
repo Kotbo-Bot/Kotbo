@@ -31,6 +31,7 @@ import { normalizeContent } from './normalize.js';
 import { evaluateMessage } from './scoring.js';
 import { resolveAction, type SpamAction, type SpamVerdict, type TrustContext } from './types.js';
 import { resolveEventLogChannel } from '../../../utils/logDispatch.js';
+import { deleteFilteredMessage } from '../discordAutoModMarks.js';
 
 export * from './types.js';
 export { evaluateMessage, computeSpamScore, trustMultiplier } from './scoring.js';
@@ -165,7 +166,7 @@ async function applySpamAction(message: Message, verdict: SpamVerdict, action: S
   const moderator = { id: message.client.user.id, tag: message.client.user.tag };
 
   if (action === 'DELETE' || action === 'TIMEOUT' || action === 'BAN') {
-    await message.delete().catch(() => null);
+    await deleteFilteredMessage(message);
   }
 
   const config = await getSpamConfig(guildId);
