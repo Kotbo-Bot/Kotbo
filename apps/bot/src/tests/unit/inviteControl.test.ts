@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { PermissionFlagsBits, PermissionsBitField } from 'discord.js';
-import { buildDailyInviteSeries, parseUserIdList, pickInvitesToPrune } from '../../services/moderation/inviteControlService.js';
+import { buildDailyInviteSeries, parseUserIdList, pickInvitesToPrune, renderSparkline } from '../../services/moderation/inviteControlService.js';
 import { isPrivileged } from '../../services/moderation/rolePersistenceService.js';
 
 const at = (iso: string) => new Date(iso);
@@ -59,5 +59,17 @@ describe('buildDailyInviteSeries', () => {
     expect(series).toHaveLength(15);
     expect(series[0]!.date).toBe('2026-11-26');
     expect(series[14]).toEqual({ date: '2026-12-10', created: 2, deleted: 1 });
+  });
+});
+
+describe('renderSparkline', () => {
+  test('une barre par jour, plus haute pour le jour le plus chargé', () => {
+    const line = renderSparkline([0, 1, 4]);
+    expect(line).toHaveLength(3);
+    expect(line[0]).toBe('▁');
+    expect(line[2]).toBe('█');
+  });
+  test('reste plat sans aucune création', () => {
+    expect(renderSparkline([0, 0])).toBe('▁▁');
   });
 });

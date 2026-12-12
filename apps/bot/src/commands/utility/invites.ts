@@ -15,6 +15,7 @@ import {
   createAdvancedInvite,
   getInviteOverview,
   parseUserIdList,
+  renderSparkline,
 } from '../../services/moderation/inviteControlService.js';
 import prisma from '../../utils/db.js';
 import { getEffectiveLocale, getCommandMetadata, getLocale, localized, localizedChoice, type BotLocale } from '../../utils/i18n.js';
@@ -220,6 +221,13 @@ async function handleOverview(interaction: ChatInputCommandInteraction, locale: 
       .addFields(
         { name: m.inv_overview_top_invites({}, { locale }), value: invites.join('\n') || empty },
         { name: m.inv_overview_top_creators({}, { locale }), value: creators.join('\n') || empty },
+        {
+          name: m.inv_overview_chart({ days: overview.daily.length }, { locale }),
+          value: `\`${renderSparkline(overview.daily.map((d) => d.created))}\`\n${m.inv_overview_chart_value({
+            created: overview.daily.reduce((n, d) => n + d.created, 0),
+            deleted: overview.daily.reduce((n, d) => n + d.deleted, 0),
+          }, { locale })}`,
+        },
       );
     await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
   } catch (err) {

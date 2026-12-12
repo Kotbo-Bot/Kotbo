@@ -62,6 +62,14 @@ export function buildDailyInviteSeries(
   return series;
 }
 
+/** Histogramme en blocs Unicode d'une série par jour (un caractère par jour). */
+export function renderSparkline(values: number[]): string {
+  const bars = '▁▂▃▄▅▆▇█';
+  const max = Math.max(...values, 0);
+  if (max === 0) return bars[0]!.repeat(values.length);
+  return values.map((v) => (v === 0 ? bars[0]! : bars[Math.min(bars.length - 1, Math.ceil((v / max) * bars.length) - 1)]!)).join('');
+}
+
 // ── Rôles donnés à l'arrivée ────────────────────────────────────────────────
 
 /**

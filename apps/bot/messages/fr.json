@@ -1251,6 +1251,8 @@
   "inv_overview_vanity": "URL personnalisée",
   "inv_overview_creator_line": "<@{user}> : {invited} invités, {created} invitations",
   "inv_overview_empty": "Rien pour l'instant.",
+  "inv_overview_chart": "Invitations créées ces {days} derniers jours",
+  "inv_overview_chart_value": "{created} créées dont {deleted} déjà supprimées",
   "b5_removeitem_name": "remove-item",
   "b5_removeitem_description": "⚙️ Retirer un objet de l'inventaire de quelqu'un",
   "b5_removeitem_opt_member": "Le membre cible",

@@ -1251,6 +1251,8 @@
   "inv_overview_vanity": "Vanity URL",
   "inv_overview_creator_line": "<@{user}>: {invited} invited, {created} invites",
   "inv_overview_empty": "Nothing yet.",
+  "inv_overview_chart": "Invites created over the last {days} days",
+  "inv_overview_chart_value": "{created} created, {deleted} of them already deleted",
   "b5_removeitem_name": "remove-item",
   "b5_removeitem_description": "⚙️ Remove an item from someone's inventory",
   "b5_removeitem_opt_member": "The target member",
