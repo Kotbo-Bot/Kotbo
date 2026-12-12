@@ -295,6 +295,10 @@ export function createRaidProtectionRouter(client: Client) {
       for (const field of ['reportsTrustedRoleId', 'reportsModRoleId']) {
         if (field in data && !(typeof data[field] === 'string' && /^\d{17,20}$/.test(data[field] as string))) data[field] = null;
       }
+      // @everyone ne se retire ni ne se donne : il ne peut être ni rôle « non vérifié » ni rôle vérifié.
+      for (const field of ['captchaUnverifiedRoleId', 'captchaVerifiedRoleId']) {
+        if (data[field] === guildId) data[field] = null;
+      }
       const config = await upsertRaidProtectionConfig(guildId, data);
       await safePushAudit(guildId, {
         user: auditUser,

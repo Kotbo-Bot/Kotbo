@@ -132,7 +132,7 @@ async function applyBotRoles(member: GuildMember): Promise<boolean> {
   const ceiling = member.guild.members.me?.roles.highest.position ?? 0;
   const roles = ids
     .map((id) => member.guild.roles.cache.get(id))
-    .filter((r): r is NonNullable<typeof r> => Boolean(r && !r.managed && r.position < ceiling && !r.permissions.has(PermissionFlagsBits.Administrator)));
+    .filter((r): r is NonNullable<typeof r> => Boolean(r && r.id !== member.guild.id && !r.managed && r.position < ceiling && !r.permissions.has(PermissionFlagsBits.Administrator)));
   if (roles.length > 0) {
     await member.roles.add(roles, 'Rôles des bots à l\'arrivée').catch((err) =>
       logger.error('WelcomeGoodbyeService', `Rôles de bot non attribués à ${member.id} sur ${member.guild.id} :`, err)
@@ -162,6 +162,12 @@ export async function applyJoinAutoRole(member: GuildMember) {
       ?? await member.guild.roles.fetch(config.joinRoleId).catch(() => null);
     if (!role) {
       logger.warn('WelcomeGoodbyeService', `Auto-rôle introuvable sur ${member.guild.id} : ${config.joinRoleId}`);
+      return;
+    }
+    // Le rôle « non vérifié » du captcha est retiré à la réussite : l'offrir à l'arrivée le retiendrait pour rien.
+    const raid = await prisma.raidProtectionConfig.findUnique({ where: { guildId: member.guild.id }, select: { captchaUnverifiedRoleId: true } });
+    if (raid?.captchaUnverifiedRoleId === role.id) {
+      logger.warn('WelcomeGoodbyeService', `Auto-rôle ${role.id} ignoré sur ${member.guild.id} : c'est le rôle non vérifié du captcha`);
       return;
     }
     if (!isAutoGrantableRole(role)) {

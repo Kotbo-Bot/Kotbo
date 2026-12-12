@@ -1623,6 +1623,14 @@ export function createGeneralistModulesRouter(client: Client) {
         ? body.statusScanScope
         : undefined;
 
+      if (body.joinRoleId) {
+        // @everyone ne s'octroie pas, et le rôle « non vérifié » du captcha est retiré à la réussite.
+        const raid = await prisma.raidProtectionConfig.findUnique({ where: { guildId }, select: { captchaUnverifiedRoleId: true } });
+        if (body.joinRoleId === guildId || body.joinRoleId === raid?.captchaUnverifiedRoleId) {
+          return send(c, { error: 'Ce rôle ne peut pas être le rôle automatique d\'arrivée.' }, 400);
+        }
+      }
+
       const config = await prisma.welcomeConfig.update({
         where: { guildId },
         data: {
@@ -2472,6 +2480,9 @@ export function createGeneralistModulesRouter(client: Client) {
       if (!body) {
         return send(c, { error: 'Corps de requête manquant' }, 400);
       }
+
+      // @everyone n'est jamais un rôle de bot : tout le monde l'a déjà.
+      if (Array.isArray(body.antiBotRoleIds)) body.antiBotRoleIds = body.antiBotRoleIds.filter((id) => id !== guildId);
 
       // Seul le propriétaire du serveur peut modifier les paramètres anti-bot et admin-lock
       const antiBotFieldsProvided = body.antiBotEnabled !== undefined || body.antiBotAction !== undefined || body.antiBotBypassUsers !== undefined;
