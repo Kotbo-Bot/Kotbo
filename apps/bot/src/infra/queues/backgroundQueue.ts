@@ -35,6 +35,7 @@ export type BackgroundJobName =
   | 'analytics-alerts'
   | 'staff-night-report'
   | 'analytics-reports'
+  | 'mod-recaps'
   | 'pulse-snapshot'
   | 'wrapped-nightly'
   | 'wrapped-announce'

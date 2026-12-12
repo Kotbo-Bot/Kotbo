@@ -93,7 +93,8 @@ import { protectionCommand } from './commands/admin/protection.js';
 import { shieldCommand } from './commands/admin/shield.js';
 import { bypassCommand } from './commands/admin/bypass.js';
 import { auditCommand } from './commands/admin/audit.js';
-import { reportCommand, reportMessageContextCommand } from './commands/moderation/report.js';
+import { reportCommand, reportMessageContextCommand, reportUserContextCommand } from './commands/moderation/report.js';
+import { modRecapCommand } from './commands/moderation/modrecap.js';
 import { wikiCommand } from './commands/community/wiki.js';
 import { regleCommand } from './commands/community/regle.js';
 import { snipeCommand } from './commands/moderation/snipe.js';
@@ -209,6 +210,7 @@ export const commands: SlashCommandDefinition[] = [
   bypassCommand,
   auditCommand,
   reportCommand,
+  modRecapCommand,
   optOutCommand,
   privacyCommand,
   bumpPingCommand,
@@ -248,8 +250,9 @@ export const globalContextCommands: (UserContextCommandDefinition|MessageContext
  * quota global.
  */
 export const guildContextCommands: (UserContextCommandDefinition|MessageContextCommandDefinition)[] = [
-  // User (1/5)
+  // User (2/5)
   signalContextCommand,
+  reportUserContextCommand,
   // Message (1/5)
   reportMessageContextCommand,
 ];
@@ -292,6 +295,8 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [convoquerCommand, 'sanctions'],
   [reportCommand, 'sanctions'],
   [reportMessageContextCommand, 'sanctions'],
+  [reportUserContextCommand, 'sanctions'],
+  [modRecapCommand, 'sanctions'],
   [signalCommand, 'sanctions'],
   [signalContextCommand, 'sanctions'],
   [dcCommand, 'double_accounts'],

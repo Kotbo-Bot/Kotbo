@@ -1046,6 +1046,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       return;
     }
 
+    if (action === 'incident_accept' || action === 'incident_refuse') {
+      const { handleIncidentButton } = await import('../services/moderation/reportInteractions.js');
+      await handleIncidentButton(interaction, action, entityId ?? '');
+      return;
+    }
+
     if (action === 'report_resolve' || action === 'report_dismiss') {
       await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
       const { handleReportDecision } = await import('../services/moderation/reportService.js');
@@ -1702,41 +1708,22 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     return;
   }
 
-  // ── Report modal (menu contextuel « Signaler ce message ») ───────────
-  if (customId.startsWith('report_modal:')) {
-    const [, targetId, channelId, messageId] = customId.split(':');
-    const reason = interaction.fields.getTextInputValue('reason');
+  // ── Fenêtre de signalement (/report, « Signaler ce message ») ─────────
+  if (customId.startsWith('report_form:') || customId.startsWith('report_modal:')) {
+    const { handleReportFormSubmit } = await import('../services/moderation/reportInteractions.js');
+    await handleReportFormSubmit(interaction);
+    return;
+  }
 
-    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
-
-    // Récupère le contenu du message signalé (pour contexte staff)
-    let messageContent: string | undefined;
-    try {
-      const channel = await interaction.guild?.channels.fetch(channelId);
-      if (channel?.isTextBased()) {
-        const message = await channel.messages.fetch(messageId).catch(() => null);
-        messageContent = message?.content || undefined;
-      }
-    } catch { /* le contexte est optionnel */ }
-
-    const { createMemberReport } = await import('../services/moderation/reportService.js');
-    const { describeReportError } = await import('../commands/moderation/report.js');
-    const result = await createMemberReport({
-      client,
-      guild: interaction.guild!,
-      reporter: interaction.user,
-      targetId,
-      reason,
-      channelId,
-      messageId,
-      messageContent,
-    });
-
-    if (!result.ok) {
-      await interaction.editReply({ content: `❌ ${describeReportError(result)}` });
-    } else {
-      await interaction.editReply({ content: '✅ Signalement envoyé au staff. Merci de contribuer à la sécurité du serveur. 🙏' });
+  // Note de refus d'un incident de signalement (bouton staff)
+  if (customId.startsWith('incident_refuse:')) {
+    const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
+    if (!(await canModerate(member, interaction.guildId!))) {
+      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires.", flags: [MessageFlags.Ephemeral] });
+      return;
     }
+    const { handleIncidentRefuseModal } = await import('../services/moderation/reportInteractions.js');
+    await handleIncidentRefuseModal(interaction);
     return;
   }
 

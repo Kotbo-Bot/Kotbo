@@ -77,6 +77,8 @@ export const NOTIFICATION_KINDS = {
   'moderation.sanction_notice': { category: 'moderation', mandatory: true },
   'moderation.appeal_update': { category: 'moderation', mandatory: true },
   'moderation.sanction_contested': { category: 'moderation' },
+  // Au signalant : son signalement a été traité (niveau de détail réglé par le serveur).
+  'moderation.report_update': { category: 'moderation', mandatory: true },
 
   // Sécurité
   'security.alt_linked': { category: 'security', mandatory: true },

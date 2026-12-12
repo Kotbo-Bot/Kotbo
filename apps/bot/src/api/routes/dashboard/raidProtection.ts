@@ -59,6 +59,8 @@ const PATCHABLE_FIELDS = [
   'accountAgeAlertChannelId', 'accountAgeMessage', 'accountAgeWhitelist',
   'joinLockKick', 'joinLockMessage',
   'reportsEnabled', 'reportsChannelId', 'reportsCooldownSec', 'reportsAnonymous',
+  'reportsGrouping', 'reportsGroupingWindowH', 'reportsThreads', 'reportsNotifyReporter',
+  'reportsTrustedRoleId', 'reportsModRoleId', 'reportsAbuseAction', 'reportsAbuseThreshold', 'reportsAbuseWindowDays',
   'tagRoleEnabled', 'tagRoleId',
   'rolePersistEnabled', 'rolePersistMode', 'rolePersistRoleIds', 'rolePersistMaxDays', 'rolePersistStaff',
   'scamFilterEnabled', 'scamFilterAction', 'scamFilterTimeoutMin', 'scamFilterCustomDomains',
@@ -275,6 +277,22 @@ export function createRaidProtectionRouter(client: Client) {
         const days = Math.floor(Number(data.rolePersistMaxDays));
         if (Number.isFinite(days)) data.rolePersistMaxDays = Math.min(Math.max(days, 1), 365);
         else delete data.rolePersistMaxDays;
+      }
+      if ('reportsGrouping' in data) data.reportsGrouping = pickOne(GROUPING_MODES, data.reportsGrouping, 'TARGET');
+      if ('reportsNotifyReporter' in data) data.reportsNotifyReporter = pickOne(NOTIFY_LEVELS, data.reportsNotifyReporter, 'VERDICT');
+      if ('reportsAbuseAction' in data) data.reportsAbuseAction = pickOne(ABUSE_ACTIONS, data.reportsAbuseAction, 'OFF');
+      for (const [field, min, max, fallback] of [
+        ['reportsGroupingWindowH', 1, 720, 24],
+        ['reportsAbuseThreshold', 1, 50, 3],
+        ['reportsAbuseWindowDays', 1, 365, 30],
+      ] as const) {
+        if (field in data) {
+          const value = Math.floor(Number(data[field]));
+          data[field] = Number.isFinite(value) ? Math.min(Math.max(value, min), max) : fallback;
+        }
+      }
+      for (const field of ['reportsTrustedRoleId', 'reportsModRoleId']) {
+        if (field in data && !(typeof data[field] === 'string' && /^\d{17,20}$/.test(data[field] as string))) data[field] = null;
       }
       const config = await upsertRaidProtectionConfig(guildId, data);
       await safePushAudit(guildId, {

@@ -923,6 +923,9 @@ model Guild {
   captchaSessions      CaptchaSession[]
   channelLockdowns     ChannelLockdown[]
   memberReports        MemberReport[]
+  reportIncidents      ReportIncident[]
+  reportReporterFlags  ReportReporterFlag[]
+  modTransparencyConfig ModTransparencyConfig?
   scamImageHashes      ScamImageHash[]
   visionLists       VisionList[]
   visionReviews     VisionReview[]
