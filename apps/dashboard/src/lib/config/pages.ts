@@ -241,6 +241,12 @@ export const integrationItems: PageConfig[] = [
   { get name() { return m.nav_network(); },             icon: "network",       href: "/network",              featureKey: "settings", beta: false, wip: false, plan: "plus" },
 ];
 
+// Outils de fabrication, sans réglage de module : leur propre groupe plutôt
+// qu'une ligne de plus dans un groupe qui en compte déjà sept.
+export const studioItems: PageConfig[] = [
+  { get name() { return m.nav_studio(); },              icon: "palette",       href: "/studio",               featureKey: "settings", beta: true, wip: false },
+];
+
 export const otherPages: PageConfig[] = [
   { get name() { return m.nav_administration(); },      icon: "lock",          href: "/admin",                beta: false, wip: false },
   // Hors des groupes de navigation : la facturation vit en bas de la barre
@@ -266,6 +272,7 @@ export const allPages: PageConfig[] = [
   ...crossServerItems,
   ...configItems,
   ...integrationItems,
+  ...studioItems,
   ...otherPages
 ];
 
