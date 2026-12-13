@@ -60,7 +60,7 @@ const data = localized(new SlashCommandBuilder(), 'prot')
           .addRoleOption((opt) =>
             localized(opt, 'prot_opt_captcha_role').setRequired(true))
           .addIntegerOption((opt) =>
-            localized(opt, 'prot_opt_captcha_timeout').setMinValue(2).setMaxValue(60))
+            localized(opt, 'prot_opt_captcha_timeout').setMinValue(2).setMaxValue(1440))
           .addIntegerOption((opt) =>
             localized(opt, 'prot_opt_captcha_attempts').setMinValue(1).setMaxValue(10))
           .addStringOption((opt) =>

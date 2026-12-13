@@ -23467,5 +23467,11 @@
   "studio_created": "{count} emoji(s) créé(s).",
   "studio_failed": "La création a échoué. Les emojis déjà créés restent sur le serveur.",
   "studio_copy": "Copier le bloc",
-  "studio_copied": "Bloc copié."
+  "studio_copied": "Bloc copié.",
+  "cap_reminder_title": "Relancer les non vérifiés",
+  "cap_reminder_help": "Les jours choisis à 18 h (heure du serveur), le rôle non vérifié est mentionné dans le salon du captcha, puis le message est supprimé.",
+  "cap_dm_hint": "Au-delà de 15 minutes, active la fermeture des MP pour que les comptes en attente ne contactent pas tes membres.",
+  "wa_delete_on_leave": "Supprimer la bienvenue si le membre repart vite",
+  "wa_delete_on_leave_hint": "Le message est retiré si le membre quitte le serveur dans les 24 heures.",
+  "wa_human_var": "{name} : nombre de membres sans les bots."
 }

@@ -23467,5 +23467,11 @@
   "studio_created": "{count} emoji(s) created.",
   "studio_failed": "Creation failed. Emojis already created stay on the server.",
   "studio_copy": "Copy block",
-  "studio_copied": "Block copied."
+  "studio_copied": "Block copied.",
+  "cap_reminder_title": "Remind unverified members",
+  "cap_reminder_help": "On the chosen days at 6 pm (server time), the unverified role is mentioned in the captcha channel, then the message is deleted.",
+  "cap_dm_hint": "Beyond 15 minutes, enable DM closing so waiting accounts cannot contact your members.",
+  "wa_delete_on_leave": "Delete the welcome if the member leaves quickly",
+  "wa_delete_on_leave_hint": "The message is removed if the member leaves within 24 hours.",
+  "wa_human_var": "{name}: member count without bots."
 }
