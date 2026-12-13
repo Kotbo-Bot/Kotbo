@@ -120,10 +120,12 @@ setInterval(() => {
 // ── Rate limiter (shared, cleaned by dashboardApi.ts) ─────────────────────
 export const mcpRateLimiter = new Map<string, number[]>();
 
+export const MCP_RATE_LIMIT = 100;
+
 export function checkRateLimit(keyId: string): boolean {
   const now = Date.now();
   const ts = (mcpRateLimiter.get(keyId) ?? []).filter((t) => now - t < 60_000);
-  if (ts.length >= 100) return false;
+  if (ts.length >= MCP_RATE_LIMIT) return false;
   ts.push(now);
   mcpRateLimiter.set(keyId, ts);
   return true;

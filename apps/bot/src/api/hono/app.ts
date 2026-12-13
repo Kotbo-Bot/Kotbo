@@ -38,6 +38,7 @@ import { createWrappedDiscordRouter } from '../routes/wrappedDiscord.js';
 import { createReportErrorRouter } from '../routes/error.js';
 import { createReportFeedbackRouter } from '../routes/feedback.js';
 import { createRestApiRouter } from '../mcp/restApi.js';
+import { createTicketsRestRouter } from '../mcp/ticketsRestApi.js';
 import { createMcpServerRouter } from '../mcp/mcpServer.js';
 import { createPublicMiscRouter } from './routes/public/publicMisc.js';
 import { createPublicCommunityRouter } from './routes/public/publicCommunity.js';
@@ -124,6 +125,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.route('/', createUserRouter(client));
   app.route('/', createReportErrorRouter(client));
   app.route('/', createReportFeedbackRouter(client));
+  app.route('/', createTicketsRestRouter(client));
   app.route('/', createRestApiRouter(client));
   app.route('/', createMcpServerRouter(client));
   app.route('/', createPublicMiscRouter(client));
