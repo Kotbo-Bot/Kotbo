@@ -640,6 +640,71 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       ],
     }),
   },
+  // Inscription par bouton : l'annonce pose les boutons chaque semaine, le
+  // second modèle donne ou retire le rôle des inscrits selon la clé cliquée.
+  // Les clés des boutons et celles du filtre doivent rester identiques.
+  {
+    id: 'button-signup-post',
+    icon: 'Calendar',
+    build: (): Recipe => ({
+      trigger: { type: 'OnSchedule', config: { cron: '0 18 * * 1' } },
+      steps: [
+        {
+          id: 'signup-post',
+          kind: 'action',
+          action: 'SendEmbed',
+          values: {
+            title: { from: 'text', template: 'Inscriptions ouvertes' },
+            description: { from: 'text', template: 'Clique sur « S\'inscrire » pour participer à l\'événement de la semaine.' },
+            channel: { from: 'channel', channelId: '' },
+            buttons: {
+              from: 'text',
+              template: 'S\'inscrire | inscription | Tu es inscrit !\nSe désinscrire | desinscription | Tu es désinscrit.',
+            },
+          },
+        },
+      ],
+    }),
+  },
+  {
+    id: 'button-signup',
+    icon: 'UserPlus',
+    build: (): Recipe => ({
+      trigger: { type: 'OnButtonClick', config: { buttonKeys: 'inscription, desinscription' } },
+      steps: [
+        {
+          id: 'signup-check',
+          kind: 'condition',
+          match: 'all',
+          tests: [
+            { id: 'signup-test', condition: 'button.is', value: { from: 'text', template: 'inscription' } },
+          ],
+          then: [
+            {
+              id: 'signup-add',
+              kind: 'action',
+              action: 'AddRole',
+              values: {
+                role: { from: 'role', roleId: '' },
+                member: { from: 'context', path: 'member' },
+              },
+            },
+          ],
+          otherwise: [
+            {
+              id: 'signup-remove',
+              kind: 'action',
+              action: 'RemoveRole',
+              values: {
+                role: { from: 'role', roleId: '' },
+                member: { from: 'context', path: 'member' },
+              },
+            },
+          ],
+        },
+      ],
+    }),
+  },
   // Un workflow n'a qu'un déclencheur : la fermeture et la réouverture sont
   // deux modèles, à régler sur le même salon.
   {

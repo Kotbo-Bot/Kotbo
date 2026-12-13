@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  availableConditions,
   compileRecipe,
   contextTokens,
   getNodeDef,
   normalizeButtonKey,
   parseButtonKeyFilter,
+  readTriggerButtonFilter,
+  RECIPE_TEMPLATES,
   type Recipe,
   type WorkflowGraph,
 } from '@kotbo/shared';
@@ -149,5 +152,40 @@ describe('catalogue', () => {
     };
     const node = compileRecipe(recipe).nodes.find((candidate) => candidate.type === 'SendMessage');
     expect(node?.config?.buttons).toBe('Règlement | regles');
+  });
+});
+
+describe('condition « la clé du bouton est »', () => {
+  test('proposée seulement au clic sur un bouton', () => {
+    expect(availableConditions('OnButtonClick').map((condition) => condition.key)).toContain('button.is');
+    expect(availableConditions('OnMemberJoin').map((condition) => condition.key)).not.toContain('button.is');
+  });
+});
+
+describe('modèles « Inscription par bouton »', () => {
+  const template = (id: string) => RECIPE_TEMPLATES.find((entry) => entry.id === id)?.build();
+
+  test('l’annonce pose les boutons que le traitement du clic écoute', () => {
+    const post = template('button-signup-post');
+    const click = template('button-signup');
+    expect(post).toBeDefined();
+    expect(click).toBeDefined();
+
+    const send = compileRecipe(post!).nodes.find((node) => node.type === 'SendEmbed');
+    const posted = parseWorkflowButtons(send?.config?.buttons).map((button) => button.key);
+    expect(posted).toEqual(['inscription', 'desinscription']);
+
+    const listened = readTriggerButtonFilter(compileRecipe(click!));
+    expect(listened).toEqual(posted);
+  });
+
+  test('le clic distingue l’inscription de la désinscription par la clé', () => {
+    const [step] = template('button-signup')!.steps;
+    expect(step?.kind).toBe('condition');
+    if (step?.kind !== 'condition') return;
+    expect(step.tests[0]?.condition).toBe('button.is');
+    expect(step.tests[0]?.value).toEqual({ from: 'text', template: 'inscription' });
+    expect(step.then.map((child) => child.kind === 'action' && child.action)).toEqual(['AddRole']);
+    expect(step.otherwise.map((child) => child.kind === 'action' && child.action)).toEqual(['RemoveRole']);
   });
 });

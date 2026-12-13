@@ -1311,6 +1311,8 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     valueKind: 'richtext',
     build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('emoji'), b: userValue(test) } }),
   },
+  textual('button.is', 'context', 'button', 'TextEquals',
+    'la clé du bouton est {value}', 'la clé du bouton n\'est pas {value}'),
   {
     key: 'sanction.is',
     sentence: 'la sanction est de type {value}',
