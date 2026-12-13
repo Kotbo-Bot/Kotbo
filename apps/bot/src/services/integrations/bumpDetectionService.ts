@@ -39,7 +39,7 @@ import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 
 /** Posé sous le rappel, qu'il y ait eu ping ou non : chacun doit savoir qu'il peut le couper. */
 const bumpPingOptOutHint = (locale: BotLocale) => m.y6_bump_opt_out_hint({}, { locale });
-export const BUMP_PING_OPT_OUT_HINT = bumpPingOptOutHint('fr');
+export const BUMP_PING_OPT_OUT_HINT: string = bumpPingOptOutHint('fr');
 
 export interface BumpProvider {
   key: string;

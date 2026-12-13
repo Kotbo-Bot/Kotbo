@@ -64,8 +64,10 @@ describe('registre des actions contextuelles', () => {
 
   test('les libellés et descriptions respectent les limites Discord', () => {
     for (const action of contextActions) {
-      expect(action.label.length).toBeLessThanOrEqual(100);
-      expect(`${action.category} · ${action.description}`.length).toBeLessThanOrEqual(100);
+      for (const locale of ['fr', 'en'] as const) {
+        expect(action.label({}, { locale }).length).toBeLessThanOrEqual(100);
+        expect(`${action.category({}, { locale })} · ${action.description({}, { locale })}`.length).toBeLessThanOrEqual(100);
+      }
     }
   });
 

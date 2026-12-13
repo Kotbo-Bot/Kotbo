@@ -7011,27 +7011,27 @@ function skillNodeLine(view: SkillNodeView, locale: Locale): string {
 
 /** Les bonus cumulés, rendus en une ligne par effet réellement obtenu. */
 function skillBonusLines(bonuses: SkillTreeState['bonuses'], locale: Locale): string {
-  const flat: [number, string][] = [
-    [bonuses.attackFlat, `${icon('rpgAtk')} +{v} ATQ`],
-    [bonuses.defenseFlat, `${icon('rpgDef')} +{v} DÉF`],
-    [bonuses.speedFlat, `${icon('rpgSpd')} +{v} VIT`],
-    [bonuses.maxHealthFlat, `${icon('rpgHp')} +{v} PV`],
+  const flat: [number, (value: number) => string][] = [
+    [bonuses.attackFlat, (value) => `${icon('rpgAtk')} ${m.y2_rpg_bonus_atk_flat({ value }, { locale })}`],
+    [bonuses.defenseFlat, (value) => `${icon('rpgDef')} ${m.y2_rpg_bonus_def_flat({ value }, { locale })}`],
+    [bonuses.speedFlat, (value) => `${icon('rpgSpd')} ${m.y2_rpg_bonus_spd_flat({ value }, { locale })}`],
+    [bonuses.maxHealthFlat, (value) => `${icon('rpgHp')} ${m.y2_rpg_bonus_hp_flat({ value }, { locale })}`],
   ];
-  const percent: [number, string][] = [
-    [bonuses.attackPercent, `${icon('rpgAtk')} +{v} % ATQ`],
-    [bonuses.defensePercent, `${icon('rpgDef')} +{v} % DÉF`],
-    [bonuses.speedPercent, `${icon('rpgSpd')} +{v} % VIT`],
-    [bonuses.maxHealthPercent, `${icon('rpgHp')} +{v} % PV`],
-    [bonuses.critChance, `${icon('rpgCrit')} +{v} % critique`],
-    [bonuses.armorPiercing, `🪓 +{v} % perce-armure`],
-    [bonuses.damageReduction, `🛡️ +{v} % réduction`],
-    [bonuses.lifesteal, `🩸 +{v} % vol de vie`],
-    [bonuses.thorns, `🌵 +{v} % épines`],
+  const percent: [number, (value: number) => string][] = [
+    [bonuses.attackPercent, (value) => `${icon('rpgAtk')} ${m.y2_rpg_bonus_atk_pct({ value }, { locale })}`],
+    [bonuses.defensePercent, (value) => `${icon('rpgDef')} ${m.y2_rpg_bonus_def_pct({ value }, { locale })}`],
+    [bonuses.speedPercent, (value) => `${icon('rpgSpd')} ${m.y2_rpg_bonus_spd_pct({ value }, { locale })}`],
+    [bonuses.maxHealthPercent, (value) => `${icon('rpgHp')} ${m.y2_rpg_bonus_hp_pct({ value }, { locale })}`],
+    [bonuses.critChance, (value) => `${icon('rpgCrit')} ${m.y2_rpg_bonus_crit({ value }, { locale })}`],
+    [bonuses.armorPiercing, (value) => `🪓 ${m.y2_rpg_bonus_pierce({ value }, { locale })}`],
+    [bonuses.damageReduction, (value) => `🛡️ ${m.y2_rpg_bonus_reduction({ value }, { locale })}`],
+    [bonuses.lifesteal, (value) => `🩸 ${m.y2_rpg_bonus_lifesteal({ value }, { locale })}`],
+    [bonuses.thorns, (value) => `🌵 ${m.y2_rpg_bonus_thorns({ value }, { locale })}`],
   ];
 
   const lines = [
-    ...flat.filter(([value]) => value > 0).map(([value, label]) => label.replace('{v}', String(value))),
-    ...percent.filter(([value]) => value > 0).map(([value, label]) => label.replace('{v}', String(Math.round(value * 100)))),
+    ...flat.filter(([value]) => value > 0).map(([value, label]) => label(value)),
+    ...percent.filter(([value]) => value > 0).map(([value, label]) => label(Math.round(value * 100))),
   ];
 
   return lines.length > 0 ? lines.join(' · ') : m.rpg_skilltree_no_bonus({}, { locale });

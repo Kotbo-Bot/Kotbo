@@ -237,7 +237,7 @@ export async function showTournamentRegistration(interaction: ButtonInteraction,
     return interaction.showModal(buildTeamModal(eventId, settings, (event.customForm?.structure ?? null) as CustomFormStructure | null, locale));
   }
   if (event.formId && event.customForm) {
-    return interaction.showModal(buildFormModal(event.formId, eventId, event.customForm.structure as unknown as CustomFormStructure));
+    return interaction.showModal(buildFormModal(event.formId, eventId, event.customForm.structure as unknown as CustomFormStructure, locale));
   }
   return handleDirectRegistration(interaction, eventId);
 }

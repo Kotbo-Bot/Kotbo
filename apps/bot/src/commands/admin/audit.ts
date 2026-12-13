@@ -69,7 +69,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
-  const { score, grade, findings, categories, degraded } = await runSecurityAudit(guild);
+  const { score, grade, findings, categories, degraded } = await runSecurityAudit(guild, { locale });
 
   const problems = findings.filter((f) => f.severity !== 'OK');
   const oks = findings.filter((f) => f.severity === 'OK');

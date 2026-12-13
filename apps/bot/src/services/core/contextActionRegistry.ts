@@ -13,7 +13,7 @@ import {
 import { COLORS_RAW, kotboContainer, truncate } from '../../utils/embeds.js';
 import { separator, v2Message } from '@arcscord/components';
 import { publicErrorMessage } from '../../utils/publicError.js';
-import { resolveGuildLocale } from '../../utils/i18n.js';
+import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 /**
@@ -33,36 +33,41 @@ export type UserActionContext = {
   targetId: string;
   /** Salon d'où le menu a été ouvert, `null` s'il est inconnu. */
   channelId: string | null;
+  locale: BotLocale;
 };
 
 export type MessageActionContext = {
   guild: Guild;
   invoker: GuildMember;
   message: Message<true>;
+  locale: BotLocale;
 };
 
 export type ActionResult = {
   container: ReturnType<typeof kotboContainer>;
 };
 
+/** Texte résolu à l'affichage : référence à une fonction de message. */
+type Text = (inputs: Record<never, never>, options: { locale: BotLocale }) => string;
+
 type BaseAction = {
   id: string;
-  label: string;
+  label: Text;
   emoji: string;
-  description: string;
-  category: string;
+  description: Text;
+  category: Text;
   /** Permission requise pour voir et lancer l'action. Absente = ouverte à tous. */
   permission?: bigint;
   /** L'action a-t-elle un sens sur soi-même ? */
   allowSelf?: boolean;
   /** Champs du modal à afficher avant l'exécution. */
   modal?: {
-    title: string;
+    title: Text;
     fields: {
       id: string;
-      label: string;
+      label: Text;
       style: TextInputStyle;
-      placeholder?: string;
+      placeholder?: Text;
       required?: boolean;
       maxLength?: number;
     }[];
@@ -98,12 +103,12 @@ function messageLink(message: Message<true>): string {
   return `https://discord.com/channels/${message.guildId}/${message.channelId}/${message.id}`;
 }
 
-function messagePreview(message: Message<true>): string {
+function messagePreview(message: Message<true>, locale: BotLocale): string {
   const content = message.content?.trim();
   if (content) return truncate(content, 300);
-  if (message.attachments.size > 0) return `*${message.attachments.size} pièce(s) jointe(s), aucun texte*`;
-  if (message.embeds.length > 0) return '*Message composé uniquement d\'embeds*';
-  return '*Message vide*';
+  if (message.attachments.size > 0) return m.y2_ctx_preview_attachments({ count: message.attachments.size }, { locale });
+  if (message.embeds.length > 0) return m.y2_ctx_preview_embeds({}, { locale });
+  return m.y2_ctx_preview_empty({}, { locale });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -114,71 +119,68 @@ const messageActions: MessageAction[] = [
   {
     id: 'translate',
     scope: 'message',
-    label: 'Traduire le message',
+    label: m.y2_ctx_translate_label,
     emoji: '🌐',
-    description: 'Traduit ce message en français',
-    category: 'Utilitaire',
+    description: m.y2_ctx_translate_desc,
+    category: m.y2_ctx_cat_util,
     async run(ctx) {
       const { isTranslationAvailable, translate } = await import('../integrations/translationService.js');
       if (!isTranslationAvailable()) {
-        return fail('Traduction indisponible', "Aucun fournisseur de traduction n'est configuré sur cette instance.");
+        return fail(m.y2_ctx_translate_unavailable_title({}, { locale: ctx.locale }), m.y2_ctx_translate_unavailable({}, { locale: ctx.locale }));
       }
 
       const source = ctx.message.content?.trim();
       if (!source) {
-        return fail('Rien à traduire', 'Ce message ne contient pas de texte.');
+        return fail(m.y2_ctx_translate_nothing_title({}, { locale: ctx.locale }), m.y2_ctx_translate_nothing({}, { locale: ctx.locale }));
       }
 
-      const translated = await translate(source, 'fr');
+      const translated = await translate(source, ctx.locale);
       if (!translated) {
-        return fail('Traduction échouée', "Le fournisseur n'a pas pu traduire ce message.");
+        return fail(m.y2_ctx_translate_failed_title({}, { locale: ctx.locale }), m.y2_ctx_translate_failed({}, { locale: ctx.locale }));
       }
 
-      return info('🌐 Traduction', `${translated}\n\n-# [Message d'origine](${messageLink(ctx.message)})`);
+      return info(m.y2_ctx_translate_title({}, { locale: ctx.locale }), m.y2_ctx_translate_result({ text: translated, link: messageLink(ctx.message) }, { locale: ctx.locale }));
     },
   },
   {
     id: 'bookmark',
     scope: 'message',
-    label: 'Sauvegarder en MP',
+    label: m.y2_ctx_bookmark_label,
     emoji: '🔖',
-    description: 'T\'envoie ce message en message privé',
-    category: 'Utilitaire',
+    description: m.y2_ctx_bookmark_desc,
+    category: m.y2_ctx_cat_util,
     async run(ctx) {
       const container = kotboContainer({
         color: 'primary',
-        title: '🔖 Message sauvegardé',
+        title: m.y2_ctx_bookmark_title({}, { locale: ctx.locale }),
         fields: [
           [
-            `**Auteur** : ${ctx.message.author} (@${ctx.message.author.username})`,
-            `**Salon** : <#${ctx.message.channelId}> · ${ctx.guild.name}`,
-            `**Envoyé** : <t:${Math.floor(ctx.message.createdTimestamp / 1000)}:F>`,
+            m.y2_ctx_bookmark_author({ user: `${ctx.message.author}`, name: ctx.message.author.username }, { locale: ctx.locale }),
+            m.y2_ctx_bookmark_channel({ channelId: ctx.message.channelId, guild: ctx.guild.name }, { locale: ctx.locale }),
+            m.y2_ctx_bookmark_sent({ ts: Math.floor(ctx.message.createdTimestamp / 1000) }, { locale: ctx.locale }),
           ].join('\n'),
           separator({ divider: true, spacing: 'small' }),
-          messagePreview(ctx.message),
-          `-# [Aller au message](${messageLink(ctx.message)})`,
+          messagePreview(ctx.message, ctx.locale),
+          m.y2_ctx_bookmark_jump({ link: messageLink(ctx.message) }, { locale: ctx.locale }),
         ],
       });
 
       try {
         await ctx.invoker.send(v2Message(container));
       } catch {
-        return fail(
-          'MP bloqué',
-          'Impossible de t\'envoyer ce message en privé. Autorise les messages privés venant des membres de ce serveur, puis réessaie.',
-        );
+        return fail(m.y2_ctx_dm_blocked_title({}, { locale: ctx.locale }), m.y2_ctx_dm_blocked({}, { locale: ctx.locale }));
       }
 
-      return ok('Sauvegardé', 'Le message t\'a été envoyé en MP.');
+      return ok(m.y2_ctx_saved_title({}, { locale: ctx.locale }), m.y2_ctx_saved({}, { locale: ctx.locale }));
     },
   },
   {
     id: 'pin',
     scope: 'message',
-    label: 'Épingler / désépingler',
+    label: m.y2_ctx_pin_label,
     emoji: '📌',
-    description: 'Bascule l\'épinglage de ce message',
-    category: 'Utilitaire',
+    description: m.y2_ctx_pin_desc,
+    category: m.y2_ctx_cat_util,
     permission: PermissionFlagsBits.ManageMessages,
     async run(ctx) {
       const wasPinned = ctx.message.pinned;
@@ -187,33 +189,35 @@ const messageActions: MessageAction[] = [
         else await ctx.message.pin();
       } catch (error) {
         return fail(
-          'Action impossible',
-          publicErrorMessage(error, "Impossible de modifier l'épinglage de ce message."),
+          m.y2_ctx_impossible_title({}, { locale: ctx.locale }),
+          publicErrorMessage(error, m.y2_ctx_pin_failed({}, { locale: ctx.locale })),
         );
       }
 
       return ok(
-        wasPinned ? 'Message désépinglé' : 'Message épinglé',
-        `[Le message](${messageLink(ctx.message)}) de ${ctx.message.author} a été ${wasPinned ? 'désépinglé' : 'épinglé'} dans <#${ctx.message.channelId}>.`,
+        wasPinned ? m.y2_ctx_unpinned_title({}, { locale: ctx.locale }) : m.y2_ctx_pinned_title({}, { locale: ctx.locale }),
+        wasPinned
+          ? m.y2_ctx_unpinned({ link: messageLink(ctx.message), author: `${ctx.message.author}`, channelId: ctx.message.channelId }, { locale: ctx.locale })
+          : m.y2_ctx_pinned({ link: messageLink(ctx.message), author: `${ctx.message.author}`, channelId: ctx.message.channelId }, { locale: ctx.locale }),
       );
     },
   },
   {
     id: 'thread',
     scope: 'message',
-    label: 'Créer un thread',
+    label: m.y2_ctx_thread_label,
     emoji: '🧵',
-    description: 'Ouvre un fil de discussion depuis ce message',
-    category: 'Communauté',
+    description: m.y2_ctx_thread_desc,
+    category: m.y2_ctx_cat_community,
     permission: PermissionFlagsBits.CreatePublicThreads,
     modal: {
-      title: 'Créer un thread',
+      title: m.y2_ctx_thread_label,
       fields: [
         {
           id: 'name',
-          label: 'Nom du thread',
+          label: m.y2_ctx_thread_name,
           style: TextInputStyle.Short,
-          placeholder: 'Ex: Discussion sur le sujet',
+          placeholder: m.y2_ctx_thread_name_ph,
           required: true,
           maxLength: 100,
         },
@@ -221,32 +225,32 @@ const messageActions: MessageAction[] = [
     },
     async run(ctx, input) {
       if (ctx.message.hasThread) {
-        return warn('Thread déjà existant', `Ce message a déjà un fil : <#${ctx.message.thread?.id}>.`);
+        return warn(m.y2_ctx_thread_exists_title({}, { locale: ctx.locale }), m.y2_ctx_thread_exists({ threadId: ctx.message.thread?.id ?? '' }, { locale: ctx.locale }));
       }
 
       try {
         const thread = await ctx.message.startThread({
-          name: truncate(input.name ?? 'Discussion', 100),
-          reason: `Thread créé via menu contextuel par ${ctx.invoker.user.tag}`,
+          name: truncate(input.name ?? m.y2_ctx_thread_default({}, { locale: ctx.locale }), 100),
+          reason: m.y2_ctx_thread_audit({ user: ctx.invoker.user.tag }, { locale: ctx.locale }),
         });
-        return ok('Thread créé', `Le fil <#${thread.id}> a été ouvert depuis [ce message](${messageLink(ctx.message)}).`);
+        return ok(m.y2_ctx_thread_created_title({}, { locale: ctx.locale }), m.y2_ctx_thread_created({ threadId: thread.id, link: messageLink(ctx.message) }, { locale: ctx.locale }));
       } catch (error) {
-        return fail('Création impossible', publicErrorMessage(error, 'Impossible de créer le thread.'));
+        return fail(m.y2_ctx_create_failed_title({}, { locale: ctx.locale }), publicErrorMessage(error, m.y2_ctx_thread_failed({}, { locale: ctx.locale })));
       }
     },
   },
   {
     id: 'doing_card',
     scope: 'message',
-    label: 'Créer une carte de suivi',
+    label: m.y2_ctx_card_label,
     emoji: '📋',
-    description: 'Ajoute ce message comme carte dans une liste de suivi',
-    category: 'Staff',
+    description: m.y2_ctx_card_desc,
+    category: m.y2_ctx_cat_staff,
     modal: {
-      title: 'Carte de suivi',
+      title: m.y2_ctx_card_modal,
       fields: [
-        { id: 'list', label: 'Clé de la liste (vide : la première)', style: TextInputStyle.Short, placeholder: 'BOUT', required: false, maxLength: 10 },
-        { id: 'title', label: 'Titre (vide : début du message)', style: TextInputStyle.Short, required: false, maxLength: 200 },
+        { id: 'list', label: m.y2_ctx_card_list, style: TextInputStyle.Short, placeholder: () => 'BOUT', required: false, maxLength: 10 },
+        { id: 'title', label: m.y2_ctx_card_title, style: TextInputStyle.Short, required: false, maxLength: 200 },
       ],
     },
     async run(ctx, input) {
@@ -257,7 +261,7 @@ const messageActions: MessageAction[] = [
         import('../notifications/notifyService.js'),
       ]);
       if (!(await isModuleEnabled(ctx.guild.id, 'doing_lists'))) {
-        return fail('Listes de suivi éteintes', "Le module Listes de suivi n'est pas activé sur ce serveur.");
+        return fail(m.y2_ctx_lists_off_title({}, { locale: ctx.locale }), m.y2_ctx_lists_off({}, { locale: ctx.locale }));
       }
       // Même public que le dashboard : le staff du serveur, ou qui le gère.
       const staff = await prisma.staffMember.findUnique({
@@ -265,7 +269,7 @@ const messageActions: MessageAction[] = [
         select: { id: true },
       });
       if (!staff && !ctx.invoker.permissions.has(PermissionFlagsBits.ManageGuild)) {
-        return fail('Réservé au staff', 'Seul le staff du serveur peut créer des cartes de suivi.');
+        return fail(m.y2_ctx_staff_only_title({}, { locale: ctx.locale }), m.y2_ctx_staff_only({}, { locale: ctx.locale }));
       }
 
       const key = input.list?.trim().toUpperCase();
@@ -277,14 +281,16 @@ const messageActions: MessageAction[] = [
       if (!list) {
         const keys = (await prisma.doingList.findMany({ where: { guildId: ctx.guild.id }, select: { key: true }, take: 25 })).map((entry) => `\`${entry.key}\``);
         return fail(
-          'Liste introuvable',
-          keys.length ? `Aucune liste n'a la clé \`${key}\`. Listes du serveur : ${keys.join(', ')}.` : "Ce serveur n'a encore aucune liste de suivi : crée-la depuis le dashboard.",
+          m.y2_ctx_list_missing_title({}, { locale: ctx.locale }),
+          keys.length
+            ? m.y2_ctx_list_missing_keys({ key: key ?? '', keys: keys.join(', ') }, { locale: ctx.locale })
+            : m.y2_ctx_list_none({}, { locale: ctx.locale }),
         );
       }
 
       const content = ctx.message.content?.trim() ?? '';
-      const title = input.title?.trim() || truncate(content.split('\n')[0] ?? '', 200) || `Message de ${ctx.message.author.username}`;
-      const description = truncate(`${content}\n\nMessage d'origine : ${messageLink(ctx.message)} (${ctx.message.author.username})`.trim(), 4000);
+      const title = input.title?.trim() || truncate(content.split('\n')[0] ?? '', 200) || m.y2_ctx_card_default_title({ user: ctx.message.author.username }, { locale: ctx.locale });
+      const description = truncate(m.y2_ctx_card_body({ content, link: messageLink(ctx.message), user: ctx.message.author.username }, { locale: ctx.locale }).trim(), 4000);
       try {
         const item = await createFreeCard({
           guildId: ctx.guild.id,
@@ -295,63 +301,59 @@ const messageActions: MessageAction[] = [
           actorName: ctx.invoker.user.username,
         });
         const link = dashboardLink(`/doing-lists/${list.id}?card=${item.id}`, ctx.guild.id);
-        return ok('📋 Carte créée', `**${list.key}-${item.number}** · ${title}\nDans « ${list.name} ». [Ouvrir la carte](${link})`);
+        return ok(m.y2_ctx_card_created_title({}, { locale: ctx.locale }), m.y2_ctx_card_created({ ref: `${list.key}-${item.number}`, title, list: list.name, link }, { locale: ctx.locale }));
       } catch (error) {
-        return fail('Création impossible', publicErrorMessage(error, 'Impossible de créer la carte.'));
+        return fail(m.y2_ctx_create_failed_title({}, { locale: ctx.locale }), publicErrorMessage(error, m.y2_ctx_card_failed({}, { locale: ctx.locale })));
       }
     },
   },
   {
     id: 'purge_here',
     scope: 'message',
-    label: 'Purger jusqu\'ici',
+    label: m.y2_ctx_purge_label,
     emoji: '🧹',
-    description: 'Supprime ce message et tous ceux postés après',
-    category: 'Modération',
+    description: m.y2_ctx_purge_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ManageMessages,
     async run(ctx) {
       const channel = ctx.message.channel;
       if (!channel.isTextBased() || channel.isDMBased()) {
-        return fail('Salon incompatible', 'La purge n\'est possible que dans un salon textuel de serveur.');
+        return fail(m.y2_ctx_channel_bad_title({}, { locale: ctx.locale }), m.y2_ctx_channel_bad({}, { locale: ctx.locale }));
       }
 
       // bulkDelete refuse les messages de plus de 14 jours.
       const fourteenDaysAgo = Date.now() - 14 * 24 * 60 * 60 * 1000;
       if (ctx.message.createdTimestamp < fourteenDaysAgo) {
-        return fail(
-          'Message trop ancien',
-          'Discord interdit la suppression en masse des messages de plus de 14 jours. Utilise `/clear` pour un ciblage manuel.',
-        );
+        return fail(m.y2_ctx_too_old_title({}, { locale: ctx.locale }), m.y2_ctx_too_old({}, { locale: ctx.locale }));
       }
 
       try {
         const toDelete = await channel.messages.fetch({ after: ctx.message.id, limit: 100 });
-        const batch = [...toDelete.values(), ctx.message].filter((m) => m.createdTimestamp >= fourteenDaysAgo);
+        const batch = [...toDelete.values(), ctx.message].filter((msg) => msg.createdTimestamp >= fourteenDaysAgo);
         const deleted = await channel.bulkDelete(batch, true);
 
         return ok(
-          'Purge effectuée',
-          `**${deleted.size}** message(s) supprimé(s) dans <#${channel.id}>, à partir de celui de ${ctx.message.author}.${
-            toDelete.size === 100 ? '\n\n-# Limite de 100 messages atteinte : relance pour continuer.' : ''
-          }`,
+          m.y2_ctx_purge_done_title({}, { locale: ctx.locale }),
+          m.y2_ctx_purge_done({ count: deleted.size, channelId: channel.id, author: `${ctx.message.author}` }, { locale: ctx.locale })
+            + (toDelete.size === 100 ? m.y2_ctx_purge_limit({}, { locale: ctx.locale }) : ''),
         );
       } catch (error) {
-        return fail('Purge impossible', publicErrorMessage(error, 'Impossible de purger ce salon.'));
+        return fail(m.y2_ctx_purge_failed_title({}, { locale: ctx.locale }), publicErrorMessage(error, m.y2_ctx_purge_failed({}, { locale: ctx.locale })));
       }
     },
   },
   {
     id: 'rep',
     scope: 'message',
-    label: 'Donner de la réputation',
+    label: m.y2_ctx_rep_label,
     emoji: '⭐',
-    description: 'Récompense l\'auteur de ce message',
-    category: 'Communauté',
+    description: m.y2_ctx_rep_msg_desc,
+    category: m.y2_ctx_cat_community,
     allowSelf: false,
     async run(ctx) {
       const { recordRep } = await import('../community/reputationActions.js');
       const { repRefusalText } = await import('../community/reputationMessages.js');
-      const locale = await resolveGuildLocale(ctx.guild.id, ctx.guild.preferredLocale);
+      const { locale } = ctx;
       const channelName = 'name' in ctx.message.channel ? ctx.message.channel.name : ctx.message.channelId;
       const result = await recordRep(ctx.guild.client, {
         guildId: ctx.guild.id,
@@ -376,18 +378,18 @@ const messageActions: MessageAction[] = [
   {
     id: 'report',
     scope: 'message',
-    label: 'Signaler ce message',
+    label: m.y2_ctx_report_label,
     emoji: '🚨',
-    description: 'Signale ce message à l\'administrateur du bot',
-    category: 'Modération',
+    description: m.y2_ctx_report_desc,
+    category: m.y2_ctx_cat_mod,
     modal: {
-      title: 'Signaler ce message',
+      title: m.y2_ctx_report_label,
       fields: [
         {
           id: 'reason',
-          label: 'Raison du signalement',
+          label: m.y2_ctx_report_reason,
           style: TextInputStyle.Paragraph,
-          placeholder: 'Explique pourquoi ce message pose problème...',
+          placeholder: m.y2_ctx_report_reason_ph,
           required: true,
           maxLength: 1000,
         },
@@ -399,42 +401,42 @@ const messageActions: MessageAction[] = [
         client: ctx.guild.client,
         reporter: ctx.invoker.user,
         target: ctx.message.author,
-        reason: `${input.reason}\n\n- Message signalé : ${messageLink(ctx.message)}\n- Contenu : ${messagePreview(ctx.message)}`,
+        reason: m.y2_ctx_report_body({ reason: input.reason ?? '', link: messageLink(ctx.message), content: messagePreview(ctx.message, ctx.locale) }, { locale: ctx.locale }),
         guildName: ctx.guild.name,
         guildId: ctx.guild.id,
       });
 
       if (!sent) {
-        return fail('Signalement échoué', "Impossible de transmettre le signalement à l'administrateur du bot.");
+        return fail(m.y2_ctx_report_failed_title({}, { locale: ctx.locale }), m.y2_ctx_report_failed({}, { locale: ctx.locale }));
       }
 
-      return ok('Signalement envoyé', `Le message de ${ctx.message.author} a été signalé à l'administrateur du bot.`);
+      return ok(m.y2_ctx_report_sent_title({}, { locale: ctx.locale }), m.y2_ctx_report_sent({ author: `${ctx.message.author}` }, { locale: ctx.locale }));
     },
   },
   {
     id: 'vision_add',
     scope: 'message',
-    label: 'Ajouter à Kotbo Vision',
+    label: m.y2_ctx_vision_label,
     emoji: '🔍',
-    description: 'Interdit les images de ce message sur le serveur, variantes comprises',
-    category: 'Modération',
+    description: m.y2_ctx_vision_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ManageGuild,
     modal: {
-      title: 'Ajouter à Kotbo Vision',
+      title: m.y2_ctx_vision_label,
       fields: [
         {
           id: 'list',
-          label: 'Liste (vide : catalogue du serveur)',
+          label: m.y2_ctx_vision_list,
           style: TextInputStyle.Short,
-          placeholder: 'Nom exact d\'une liste Kotbo Vision',
+          placeholder: m.y2_ctx_vision_list_ph,
           required: false,
           maxLength: 100,
         },
         {
           id: 'delete',
-          label: 'Supprimer le message ? (oui / non)',
+          label: m.y2_ctx_vision_delete,
           style: TextInputStyle.Short,
-          placeholder: 'oui',
+          placeholder: m.y2_ctx_yes,
           required: false,
           maxLength: 3,
         },
@@ -447,21 +449,25 @@ const messageActions: MessageAction[] = [
       let listId: string | null = null;
       if (listName) {
         const list = await prisma.visionList.findFirst({ where: { guildId: ctx.guild.id, name: listName } });
-        if (!list) return fail('Liste introuvable', `Aucune liste Kotbo Vision ne s'appelle « ${listName} ». Crée-la depuis le dashboard (Sécurité → Filtres → Kotbo Vision).`);
+        if (!list) return fail(m.y2_ctx_list_missing_title({}, { locale: ctx.locale }), m.y2_ctx_vision_list_missing({ name: listName }, { locale: ctx.locale }));
         listId = list.id;
       }
       const result = await addMessageImagesToCatalog(ctx.message, listId, ctx.invoker.id);
       if (result.added + result.variants + result.duplicates === 0) {
-        return warn('Aucune image ajoutée', 'Ce message ne contient aucune image exploitable (illisible, unie ou introuvable).');
+        return warn(m.y2_ctx_vision_none_title({}, { locale: ctx.locale }), m.y2_ctx_vision_none({}, { locale: ctx.locale }));
       }
-      const shouldDelete = (input.delete?.trim().toLowerCase() || 'oui').startsWith('o');
+      const shouldDelete = /^[oy]/.test(input.delete?.trim().toLowerCase() || 'oui');
       if (shouldDelete) await ctx.message.delete().catch(() => null);
       return ok(
-        'Images ajoutées à Kotbo Vision',
+        m.y2_ctx_vision_added_title({}, { locale: ctx.locale }),
         [
-          `Registre : ${listName ? `liste « ${listName} »` : 'catalogue du serveur'}.`,
-          `${result.added} ajoutée(s) · ${result.variants} variante(s) rattachée(s) · ${result.duplicates} déjà connue(s) · ${result.refused} refusée(s).`,
-          shouldDelete ? 'Le message a été supprimé.' : 'Le message a été conservé.',
+          listName
+            ? m.y2_ctx_vision_register_list({ name: listName }, { locale: ctx.locale })
+            : m.y2_ctx_vision_register_server({}, { locale: ctx.locale }),
+          m.y2_ctx_vision_counts({ added: result.added, variants: result.variants, duplicates: result.duplicates, refused: result.refused }, { locale: ctx.locale }),
+          shouldDelete
+            ? m.y2_ctx_vision_deleted({}, { locale: ctx.locale })
+            : m.y2_ctx_vision_kept({}, { locale: ctx.locale }),
         ].join('\n'),
       );
     },
@@ -469,19 +475,19 @@ const messageActions: MessageAction[] = [
   {
     id: 'delete_warn',
     scope: 'message',
-    label: 'Supprimer + avertir',
+    label: m.y2_ctx_delwarn_label,
     emoji: '⚠️',
-    description: 'Supprime le message et prévient l\'auteur en MP',
-    category: 'Modération',
+    description: m.y2_ctx_delwarn_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ModerateMembers,
     modal: {
-      title: 'Supprimer et avertir',
+      title: m.y2_ctx_delwarn_modal,
       fields: [
         {
           id: 'reason',
-          label: 'Motif communiqué à l\'auteur',
+          label: m.y2_ctx_delwarn_reason,
           style: TextInputStyle.Paragraph,
-          placeholder: 'Ex: Message hors-sujet dans ce salon',
+          placeholder: m.y2_ctx_delwarn_reason_ph,
           required: true,
           maxLength: 500,
         },
@@ -489,27 +495,27 @@ const messageActions: MessageAction[] = [
     },
     async run(ctx, input) {
       const author = ctx.message.author;
-      const channelName = 'name' in ctx.message.channel ? `#${ctx.message.channel.name}` : 'un salon';
-      const preview = messagePreview(ctx.message);
+      const channelName = 'name' in ctx.message.channel ? `#${ctx.message.channel.name}` : m.y2_ctx_a_channel({}, { locale: ctx.locale });
+      const preview = messagePreview(ctx.message, ctx.locale);
 
       let deleted = false;
       try {
         await ctx.message.delete();
         deleted = true;
       } catch (error) {
-        return fail('Suppression impossible', publicErrorMessage(error, 'Impossible de supprimer ce message.'));
+        return fail(m.y2_ctx_delete_failed_title({}, { locale: ctx.locale }), publicErrorMessage(error, m.y2_ctx_delete_failed({}, { locale: ctx.locale })));
       }
 
       let dmSent = true;
       try {
         const container = kotboContainer({
           color: 'warning',
-          title: '⚠️ Message supprimé',
+          title: m.y2_ctx_dm_deleted_title({}, { locale: ctx.locale }),
           fields: [
-            `Ton message dans **${channelName}** sur **${ctx.guild.name}** a été supprimé par la modération.`,
+            m.y2_ctx_dm_deleted({ channel: channelName, guild: ctx.guild.name }, { locale: ctx.locale }),
             separator({ divider: true, spacing: 'small' }),
-            `**Motif**\n${input.reason}`,
-            `**Contenu supprimé**\n>>> ${preview}`,
+            m.y2_ctx_dm_reason({ reason: input.reason ?? '' }, { locale: ctx.locale }),
+            m.y2_ctx_dm_content({ content: preview }, { locale: ctx.locale }),
           ],
         });
 
@@ -519,11 +525,13 @@ const messageActions: MessageAction[] = [
       }
 
       return ok(
-        'Message supprimé',
+        m.y2_ctx_deleted_title({}, { locale: ctx.locale }),
         [
-          `Le message de ${author} dans **${channelName}** a été supprimé.`,
-          `**Motif** : ${input.reason}`,
-          dmSent ? '✅ L\'auteur a été prévenu en MP.' : '⚠️ L\'auteur n\'a **pas** pu être prévenu (MP fermés).',
+          m.y2_ctx_deleted({ author: `${author}`, channel: channelName }, { locale: ctx.locale }),
+          m.y2_ctx_deleted_reason({ reason: input.reason ?? '' }, { locale: ctx.locale }),
+          dmSent
+            ? m.y2_ctx_author_warned({}, { locale: ctx.locale })
+            : m.y2_ctx_author_not_warned({}, { locale: ctx.locale }),
           deleted ? '' : '',
         ]
           .filter(Boolean)
@@ -534,10 +542,10 @@ const messageActions: MessageAction[] = [
   {
     id: 'emoji-ban',
     scope: 'message',
-    label: 'Interdire des emojis / stickers',
+    label: m.y2_ctx_emojiban_label,
     emoji: '🚫',
-    description: 'Interdit les emojis, stickers ou serveurs d\'origine de ce message',
-    category: 'Modération',
+    description: m.y2_ctx_emojiban_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ManageGuild,
     async run(ctx) {
       const { buildEmojiBanPicker } = await import('../moderation/emojiBanPanel.js');
@@ -554,27 +562,28 @@ const userActions: UserAction[] = [
   {
     id: 'rank',
     scope: 'user',
-    label: 'Niveau et rang',
+    label: m.y2_ctx_rank_label,
     emoji: '📊',
-    description: 'Affiche le niveau, l\'XP et le classement',
-    category: 'Profil',
+    description: m.y2_ctx_rank_desc,
+    category: m.y2_ctx_cat_profile,
     async run(ctx) {
       const { getMemberRankData } = await import('../progression/levelingService.js');
       const data = await getMemberRankData(ctx.guild.id, ctx.targetId);
 
       const progress = data.xpRequiredForNextLevel > 0 ? data.xpInCurrentLevel / data.xpRequiredForNextLevel : 0;
       const filled = Math.round(progress * 12);
+      const numberLocale = ctx.locale === 'fr' ? 'fr-FR' : 'en-US';
       const bar = '█'.repeat(filled) + '░'.repeat(Math.max(0, 12 - filled));
 
       return info(
-        '📊 Progression',
+        m.y2_ctx_rank_title({}, { locale: ctx.locale }),
         [
           `<@${ctx.targetId}>`,
           '',
-          `**Niveau** ${data.level} · **Rang** #${data.rank}`,
-          `**XP total** ${data.totalXp.toLocaleString('fr-FR')}`,
+          m.y2_ctx_rank_line({ level: data.level, rank: data.rank }, { locale: ctx.locale }),
+          m.y2_ctx_rank_total({ xp: data.totalXp.toLocaleString(numberLocale) }, { locale: ctx.locale }),
           '',
-          `\`${bar}\` ${data.xpInCurrentLevel.toLocaleString('fr-FR')} / ${data.xpRequiredForNextLevel.toLocaleString('fr-FR')} XP`,
+          `\`${bar}\` ${data.xpInCurrentLevel.toLocaleString(numberLocale)} / ${data.xpRequiredForNextLevel.toLocaleString(numberLocale)} XP`,
         ].join('\n'),
       );
     },
@@ -582,36 +591,36 @@ const userActions: UserAction[] = [
   {
     id: 'account',
     scope: 'user',
-    label: 'Infos du compte',
+    label: m.y2_ctx_account_label,
     emoji: '🪪',
-    description: 'Ancienneté du compte, arrivée, rôles',
-    category: 'Profil',
+    description: m.y2_ctx_account_desc,
+    category: m.y2_ctx_cat_profile,
     async run(ctx) {
       const member = await ctx.guild.members.fetch(ctx.targetId).catch(() => null);
       const user = member?.user ?? (await ctx.guild.client.users.fetch(ctx.targetId).catch(() => null));
-      if (!user) return fail('Introuvable', 'Impossible de récupérer ce compte Discord.');
+      if (!user) return fail(m.y2_ctx_not_found_title({}, { locale: ctx.locale }), m.y2_ctx_account_missing({}, { locale: ctx.locale }));
 
       const lines = [
         `<@${user.id}> · \`${user.id}\``,
         '',
-        `**Compte créé** <t:${Math.floor(user.createdTimestamp / 1000)}:R> (<t:${Math.floor(user.createdTimestamp / 1000)}:D>)`,
+        m.y2_ctx_account_created({ ts: Math.floor(user.createdTimestamp / 1000) }, { locale: ctx.locale }),
       ];
 
       if (member?.joinedTimestamp) {
-        lines.push(`**A rejoint** <t:${Math.floor(member.joinedTimestamp / 1000)}:R> (<t:${Math.floor(member.joinedTimestamp / 1000)}:D>)`);
+        lines.push(m.y2_ctx_account_joined({ ts: Math.floor(member.joinedTimestamp / 1000) }, { locale: ctx.locale }));
       } else {
-        lines.push("**A rejoint** *n'est plus sur le serveur*");
+        lines.push(m.y2_ctx_account_left({}, { locale: ctx.locale }));
       }
 
       if (member) {
         const roles = member.roles.cache.filter((r) => r.id !== ctx.guild.id).sort((a, b) => b.position - a.position);
         lines.push(
           '',
-          `**Rôles (${roles.size})**`,
-          roles.size > 0 ? truncate(roles.map((r) => `<@&${r.id}>`).join(' '), 800) : '*Aucun*',
+          m.y2_ctx_account_roles({ count: roles.size }, { locale: ctx.locale }),
+          roles.size > 0 ? truncate(roles.map((r) => `<@&${r.id}>`).join(' '), 800) : m.y2_ctx_none({}, { locale: ctx.locale }),
         );
         if (member.communicationDisabledUntilTimestamp && member.communicationDisabledUntilTimestamp > Date.now()) {
-          lines.push('', `⏳ **Timeout actif** jusqu'à <t:${Math.floor(member.communicationDisabledUntilTimestamp / 1000)}:F>`);
+          lines.push('', m.y2_ctx_account_timeout({ ts: Math.floor(member.communicationDisabledUntilTimestamp / 1000) }, { locale: ctx.locale }));
         }
       }
 
@@ -621,15 +630,15 @@ const userActions: UserAction[] = [
   {
     id: 'rep',
     scope: 'user',
-    label: 'Donner de la réputation',
+    label: m.y2_ctx_rep_label,
     emoji: '⭐',
-    description: 'Donne +1 réputation à ce membre',
-    category: 'Communauté',
+    description: m.y2_ctx_rep_user_desc,
+    category: m.y2_ctx_cat_community,
     allowSelf: false,
     async run(ctx) {
       const { recordRep } = await import('../community/reputationActions.js');
       const { repRefusalText } = await import('../community/reputationMessages.js');
-      const locale = await resolveGuildLocale(ctx.guild.id, ctx.guild.preferredLocale);
+      const { locale } = ctx;
       const target = await ctx.guild.members.fetch(ctx.targetId).catch(() => null);
       const result = await recordRep(ctx.guild.client, {
         guildId: ctx.guild.id,
@@ -653,28 +662,28 @@ const userActions: UserAction[] = [
   {
     id: 'timeout',
     scope: 'user',
-    label: 'Timeout rapide',
+    label: m.y2_ctx_timeout_label,
     emoji: '🔇',
-    description: 'Réduit ce membre au silence temporairement',
-    category: 'Modération',
+    description: m.y2_ctx_timeout_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ModerateMembers,
     allowSelf: false,
     modal: {
-      title: 'Timeout rapide',
+      title: m.y2_ctx_timeout_label,
       fields: [
         {
           id: 'duration',
-          label: 'Durée (ex: 10m, 2h, 1d - max 28d)',
+          label: m.y2_ctx_timeout_duration,
           style: TextInputStyle.Short,
-          placeholder: '10m',
+          placeholder: () => '10m',
           required: true,
           maxLength: 10,
         },
         {
           id: 'reason',
-          label: 'Motif',
+          label: m.y2_ctx_timeout_reason,
           style: TextInputStyle.Paragraph,
-          placeholder: 'Motif du timeout...',
+          placeholder: m.y2_ctx_timeout_reason_ph,
           required: true,
           maxLength: 500,
         },
@@ -683,50 +692,47 @@ const userActions: UserAction[] = [
     async run(ctx, input) {
       const durationMs = parseDuration(input.duration ?? '');
       if (durationMs === null) {
-        return fail('Durée invalide', 'Utilise un format comme `10m`, `2h` ou `1d`. Maximum autorisé par Discord : 28 jours.');
+        return fail(m.y2_ctx_duration_bad_title({}, { locale: ctx.locale }), m.y2_ctx_duration_bad({}, { locale: ctx.locale }));
       }
 
       const member = await ctx.guild.members.fetch(ctx.targetId).catch(() => null);
-      if (!member) return fail('Membre introuvable', "Ce membre n'est plus sur le serveur.");
+      if (!member) return fail(m.y2_ctx_member_missing_title({}, { locale: ctx.locale }), m.y2_ctx_member_missing({}, { locale: ctx.locale }));
 
       if (!member.moderatable) {
-        return fail(
-          'Timeout impossible',
-          'Je ne peux pas timeout ce membre : son rôle le plus haut est au-dessus du mien, ou il est administrateur.',
-        );
+        return fail(m.y2_ctx_timeout_failed_title({}, { locale: ctx.locale }), m.y2_ctx_not_moderatable({}, { locale: ctx.locale }));
       }
 
       if (ctx.invoker.roles.highest.position <= member.roles.highest.position && ctx.guild.ownerId !== ctx.invoker.id) {
-        return fail('Hiérarchie insuffisante', 'Tu ne peux pas timeout un membre dont le rôle est supérieur ou égal au tien.');
+        return fail(m.y2_ctx_hierarchy_title({}, { locale: ctx.locale }), m.y2_ctx_hierarchy({}, { locale: ctx.locale }));
       }
 
       try {
-        await member.timeout(durationMs, `${input.reason} - par ${ctx.invoker.user.tag}`);
+        await member.timeout(durationMs, m.y2_ctx_timeout_audit({ reason: input.reason ?? '', user: ctx.invoker.user.tag }, { locale: ctx.locale }));
       } catch (error) {
-        return fail('Timeout impossible', publicErrorMessage(error, 'Discord a refusé le timeout.'));
+        return fail(m.y2_ctx_timeout_failed_title({}, { locale: ctx.locale }), publicErrorMessage(error, m.y2_ctx_timeout_refused({}, { locale: ctx.locale })));
       }
 
       const until = Math.floor((Date.now() + durationMs) / 1000);
       return ok(
-        'Timeout appliqué',
-        `<@${ctx.targetId}> est réduit au silence jusqu'à <t:${until}:F> (<t:${until}:R>).\n\n**Motif** : ${input.reason}`,
+        m.y2_ctx_timeout_done_title({}, { locale: ctx.locale }),
+        m.y2_ctx_timeout_done({ userId: ctx.targetId, until, reason: input.reason ?? '' }, { locale: ctx.locale }),
       );
     },
   },
   {
     id: 'alt',
     scope: 'user',
-    label: 'Détection de double compte',
+    label: m.y2_ctx_alt_label,
     emoji: '🕵️',
-    description: 'Analyse les soupçons de multi-compte',
-    category: 'Modération',
+    description: m.y2_ctx_alt_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ModerateMembers,
     async run(ctx) {
       const { getDetectionEvidence } = await import('../moderation/dcDetectionService.js');
       const evidence = await getDetectionEvidence(ctx.guild.id, ctx.targetId);
 
       if (!evidence || evidence.reasons.length === 0) {
-        return ok('Aucun soupçon', `Aucun indice de double compte n'est enregistré pour <@${ctx.targetId}>.`);
+        return ok(m.y2_ctx_alt_none_title({}, { locale: ctx.locale }), m.y2_ctx_alt_none({ userId: ctx.targetId }, { locale: ctx.locale }));
       }
 
       const topReasons = [...evidence.reasons]
@@ -738,17 +744,17 @@ const userActions: UserAction[] = [
       const severity = evidence.totalScore >= 70 ? fail : evidence.totalScore >= 40 ? warn : info;
 
       return severity(
-        '🕵️ Détection de double compte',
+        m.y2_ctx_alt_title({}, { locale: ctx.locale }),
         [
-          `<@${ctx.targetId}> · score global **${evidence.totalScore}/100**`,
-          `Analysé <t:${Math.floor(new Date(evidence.detectedAt).getTime() / 1000)}:R>`,
+          m.y2_ctx_alt_score({ userId: ctx.targetId, score: evidence.totalScore }, { locale: ctx.locale }),
+          m.y2_ctx_alt_analyzed({ ts: Math.floor(new Date(evidence.detectedAt).getTime() / 1000) }, { locale: ctx.locale }),
           '',
           evidence.suspectedAlts.length > 0
-            ? `**Comptes suspectés**\n${evidence.suspectedAlts.map((id) => `<@${id}>`).join(' · ')}\n`
+            ? m.y2_ctx_alt_suspects({ users: evidence.suspectedAlts.map((id) => `<@${id}>`).join(' · ') }, { locale: ctx.locale })
             : '',
-          `**Indices (${evidence.reasons.length})**`,
+          m.y2_ctx_alt_clues({ count: evidence.reasons.length }, { locale: ctx.locale }),
           topReasons,
-          evidence.reasons.length > 10 ? `\n-# ${evidence.reasons.length - 10} indice(s) supplémentaire(s) non affiché(s).` : '',
+          evidence.reasons.length > 10 ? m.y2_ctx_alt_more({ count: evidence.reasons.length - 10 }, { locale: ctx.locale }) : '',
         ]
           .filter(Boolean)
           .join('\n'),
@@ -758,41 +764,41 @@ const userActions: UserAction[] = [
   {
     id: 'linked',
     scope: 'user',
-    label: 'Comptes liés',
+    label: m.y2_ctx_linked_label,
     emoji: '🔗',
-    description: 'Liste les comptes liés à ce membre',
-    category: 'Modération',
+    description: m.y2_ctx_linked_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ModerateMembers,
     async run(ctx) {
       const { getAllLinkedUserIds } = await import('../moderation/altAccountService.js');
       const linked = (await getAllLinkedUserIds(ctx.guild.id, ctx.targetId)).filter((id) => id !== ctx.targetId);
 
       if (linked.length === 0) {
-        return info('Aucun compte lié', `<@${ctx.targetId}> n'est lié à aucun autre compte sur ce serveur.`);
+        return info(m.y2_ctx_linked_none_title({}, { locale: ctx.locale }), m.y2_ctx_linked_none({ userId: ctx.targetId }, { locale: ctx.locale }));
       }
 
       return info(
-        '🔗 Comptes liés',
-        `<@${ctx.targetId}> est lié à **${linked.length}** compte(s) :\n\n${linked.map((id) => `• <@${id}> · \`${id}\``).join('\n')}`,
+        m.y2_ctx_linked_title({}, { locale: ctx.locale }),
+        m.y2_ctx_linked_list({ userId: ctx.targetId, count: linked.length, list: linked.map((id) => `• <@${id}> · \`${id}\``).join('\n') }, { locale: ctx.locale }),
       );
     },
   },
   {
     id: 'rename',
     scope: 'user',
-    label: 'Renommer',
+    label: m.y2_ctx_rename_label,
     emoji: '✏️',
-    description: 'Change le pseudo de ce membre',
-    category: 'Modération',
+    description: m.y2_ctx_rename_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ManageNicknames,
     modal: {
-      title: 'Renommer le membre',
+      title: m.y2_ctx_rename_modal,
       fields: [
         {
           id: 'nickname',
-          label: 'Nouveau pseudo (vide = réinitialiser)',
+          label: m.y2_ctx_rename_nick,
           style: TextInputStyle.Short,
-          placeholder: 'Laisse vide pour retirer le pseudo',
+          placeholder: m.y2_ctx_rename_nick_ph,
           required: false,
           maxLength: 32,
         },
@@ -800,57 +806,57 @@ const userActions: UserAction[] = [
     },
     async run(ctx, input) {
       const member = await ctx.guild.members.fetch(ctx.targetId).catch(() => null);
-      if (!member) return fail('Membre introuvable', "Ce membre n'est plus sur le serveur.");
+      if (!member) return fail(m.y2_ctx_member_missing_title({}, { locale: ctx.locale }), m.y2_ctx_member_missing({}, { locale: ctx.locale }));
 
       if (!member.manageable) {
-        return fail('Renommage impossible', 'Je ne peux pas modifier ce membre : son rôle le plus haut est au-dessus du mien.');
+        return fail(m.y2_ctx_rename_failed_title({}, { locale: ctx.locale }), m.y2_ctx_not_manageable({}, { locale: ctx.locale }));
       }
 
       const previous = member.nickname ?? member.user.username;
       const next = input.nickname?.trim() || null;
 
       try {
-        await member.setNickname(next, `Renommé via menu contextuel par ${ctx.invoker.user.tag}`);
+        await member.setNickname(next, m.y2_ctx_rename_audit({ user: ctx.invoker.user.tag }, { locale: ctx.locale }));
       } catch (error) {
-        return fail('Renommage impossible', publicErrorMessage(error, 'Discord a refusé le changement de pseudo.'));
+        return fail(m.y2_ctx_rename_failed_title({}, { locale: ctx.locale }), publicErrorMessage(error, m.y2_ctx_rename_refused({}, { locale: ctx.locale })));
       }
 
       return ok(
-        'Pseudo mis à jour',
-        `<@${ctx.targetId}>\n\n**Avant** : ${previous}\n**Après** : ${next ?? `*réinitialisé* (${member.user.username})`}`,
+        m.y2_ctx_renamed_title({}, { locale: ctx.locale }),
+        m.y2_ctx_renamed({ userId: ctx.targetId, before: previous, after: next ?? m.y2_ctx_rename_reset({ name: member.user.username }, { locale: ctx.locale }) }, { locale: ctx.locale }),
       );
     },
   },
   {
     id: 'invites',
     scope: 'user',
-    label: 'Historique d\'invitation',
+    label: m.y2_ctx_invites_label,
     emoji: '🧾',
-    description: 'Qui l\'a invité et combien il a invité',
-    category: 'Modération',
+    description: m.y2_ctx_invites_desc,
+    category: m.y2_ctx_cat_mod,
     permission: PermissionFlagsBits.ManageGuild,
     async run(ctx) {
       const invites = await ctx.guild.invites.fetch().catch(() => null);
       if (!invites) {
-        return fail('Invitations inaccessibles', "Je n'ai pas la permission de lire les invitations de ce serveur.");
+        return fail(m.y2_ctx_invites_denied_title({}, { locale: ctx.locale }), m.y2_ctx_invites_denied({}, { locale: ctx.locale }));
       }
 
       const owned = invites.filter((i) => i.inviter?.id === ctx.targetId);
       const totalUses = owned.reduce((sum, i) => sum + (i.uses ?? 0), 0);
 
       if (owned.size === 0) {
-        return info('Aucune invitation', `<@${ctx.targetId}> n'a aucune invitation active sur ce serveur.`);
+        return info(m.y2_ctx_invites_none_title({}, { locale: ctx.locale }), m.y2_ctx_invites_none({ userId: ctx.targetId }, { locale: ctx.locale }));
       }
 
       const list = [...owned.values()]
         .sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0))
         .slice(0, 10)
-        .map((i) => `• \`${i.code}\` - **${i.uses ?? 0}** utilisation(s)${i.channel ? ` · <#${i.channel.id}>` : ''}`)
+        .map((i) => m.y2_ctx_invite_line({ code: i.code, uses: i.uses ?? 0 }, { locale: ctx.locale }) + (i.channel ? ` · <#${i.channel.id}>` : ''))
         .join('\n');
 
       return info(
-        '🧾 Invitations',
-        `<@${ctx.targetId}> possède **${owned.size}** invitation(s) active(s), pour **${totalUses}** arrivée(s) au total.\n\n${list}`,
+        m.y2_ctx_invites_title({}, { locale: ctx.locale }),
+        m.y2_ctx_invites_list({ userId: ctx.targetId, count: owned.size, uses: totalUses, list }, { locale: ctx.locale }),
       );
     },
   },
@@ -903,12 +909,12 @@ export function visibleActions(scope: ContextActionScope, invoker: GuildMember, 
   });
 }
 
-export function buildActionModal(action: ContextAction, targetRef: string): ModalBuilder | null {
+export function buildActionModal(action: ContextAction, targetRef: string, locale: BotLocale = 'fr'): ModalBuilder | null {
   if (!action.modal) return null;
 
   const modal = new ModalBuilder()
     .setCustomId(`ctxhub_modal:${action.scope}:${action.id}:${targetRef}`)
-    .setTitle(truncate(action.modal.title, 45));
+    .setTitle(truncate(action.modal.title({}, { locale }), 45));
 
   for (const field of action.modal.fields) {
     const input = new TextInputBuilder()
@@ -916,10 +922,10 @@ export function buildActionModal(action: ContextAction, targetRef: string): Moda
       .setStyle(field.style)
       .setRequired(field.required ?? true);
 
-    if (field.placeholder) input.setPlaceholder(field.placeholder);
+    if (field.placeholder) input.setPlaceholder(field.placeholder({}, { locale }));
     if (field.maxLength) input.setMaxLength(field.maxLength);
 
-    modal.addLabelComponents(new LabelBuilder().setLabel(truncate(field.label, 45)).setTextInputComponent(input));
+    modal.addLabelComponents(new LabelBuilder().setLabel(truncate(field.label({}, { locale }), 45)).setTextInputComponent(input));
   }
 
   return modal;

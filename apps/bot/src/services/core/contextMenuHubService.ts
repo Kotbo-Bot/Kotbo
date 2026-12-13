@@ -66,12 +66,13 @@ async function resolveMessage(guild: Guild, targetRef: string): Promise<Message<
 // Construction du panneau
 // ─────────────────────────────────────────────────────────────
 
-function groupByCategory(actions: ContextAction[]): Map<string, ContextAction[]> {
+function groupByCategory(actions: ContextAction[], locale: BotLocale): Map<string, ContextAction[]> {
   const groups = new Map<string, ContextAction[]>();
   for (const action of actions) {
-    const bucket = groups.get(action.category) ?? [];
+    const category = action.category({}, { locale });
+    const bucket = groups.get(category) ?? [];
     bucket.push(action);
-    groups.set(action.category, bucket);
+    groups.set(category, bucket);
   }
   return groups;
 }
@@ -103,9 +104,12 @@ export function buildHubPanel(params: {
   // Discord plafonne un select à 25 options : le registre reste sous cette
   // limite, mais on tronque défensivement plutôt que de faire échouer l'envoi.
   const options = actions.slice(0, 25).map((action) => ({
-    label: truncate(action.label, 100),
+    label: truncate(action.label({}, { locale: params.locale }), 100),
     value: action.id,
-    description: truncate(`${action.category} · ${action.description}`, 100),
+    description: truncate(
+      `${action.category({}, { locale: params.locale })} · ${action.description({}, { locale: params.locale })}`,
+      100,
+    ),
     emoji: action.emoji,
   }));
 
@@ -114,7 +118,7 @@ export function buildHubPanel(params: {
     .setPlaceholder(m.x4_ctxhub_placeholder({}, { locale: params.locale }))
     .addOptions(options);
 
-  const categories = [...groupByCategory(actions).keys()];
+  const categories = [...groupByCategory(actions, params.locale).keys()];
 
   return {
     components: kotboContainer({
@@ -204,7 +208,7 @@ async function runAndRender(params: {
         await interaction.editReply(v2Message(denyContainer(denial, locale)));
         return;
       }
-      result = await action.run({ guild, invoker, targetId: targetRef, channelId: interaction.channelId }, input);
+      result = await action.run({ guild, invoker, targetId: targetRef, channelId: interaction.channelId, locale }, input);
     } else {
       const message = await resolveMessage(guild, targetRef);
       if (!message) {
@@ -217,7 +221,7 @@ async function runAndRender(params: {
         await interaction.editReply(v2Message(denyContainer(denial, locale)));
         return;
       }
-      result = await action.run({ guild, invoker, message }, input);
+      result = await action.run({ guild, invoker, message, locale }, input);
     }
   } catch (error) {
     logger.error('ContextHub', `Action "${action.scope}:${action.id}" en échec`, error);
@@ -251,7 +255,7 @@ export async function handleHubSelect(interaction: StringSelectMenuInteraction):
   }
 
   // Un modal doit être présenté sans defer préalable.
-  const modal = buildActionModal(action, targetRef);
+  const modal = buildActionModal(action, targetRef, await getEffectiveLocale(interaction));
   if (modal) {
     await interaction.showModal(modal);
     return;

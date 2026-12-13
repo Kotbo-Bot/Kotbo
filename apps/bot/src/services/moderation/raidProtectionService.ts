@@ -6,6 +6,8 @@ import { logger } from '../../utils/logger.js';
 import { COLORS } from '../../utils/embeds.js';
 import type { Prisma, RaidProtectionConfig } from '@prisma/client';
 import { syncRaidLog } from './raidLogService.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 // Fenêtre max des incident actions Discord (invites/DMs pause) : 24h.
 // On renouvelle par cron tant que le lock est actif.
@@ -108,27 +110,30 @@ async function sendRaidAlert(guild: Guild, config: RaidProtectionConfig, manual:
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel?.isTextBased()) return;
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const actionLabel: Record<string, string> = {
-    LOCK: '🔒 Blocage des nouvelles arrivées (join lock)',
-    CAPTCHA: '🤖 Captcha forcé pour tous les nouveaux membres',
-    KICK: '👢 Expulsion automatique des nouveaux membres',
+    LOCK: m.y2_rp_action_lock({}, { locale }),
+    CAPTCHA: m.y2_rp_action_captcha({}, { locale }),
+    KICK: m.y2_rp_action_kick({}, { locale }),
   };
 
   const embed = new EmbedBuilder()
     .setColor(COLORS.danger)
-    .setTitle('🚨 Raid détecté - Mode raid activé')
+    .setTitle(m.y2_rp_title({}, { locale }))
     .setDescription(
       manual
-        ? `Le mode raid a été activé manuellement${activatedBy ? ` par <@${activatedBy}>` : ''}.`
-        : `**${config.antiRaidJoinThreshold} membres** ont rejoint en moins de **${config.antiRaidJoinWindowSec}s**.`
+        ? activatedBy
+          ? m.y2_rp_manual_by({ userId: activatedBy }, { locale })
+          : m.y2_rp_manual({}, { locale })
+        : m.y2_rp_threshold({ count: config.antiRaidJoinThreshold, seconds: config.antiRaidJoinWindowSec }, { locale })
     )
     .addFields(
-      { name: 'Action appliquée', value: actionLabel[config.antiRaidAction] ?? config.antiRaidAction, inline: false },
+      { name: m.y2_rp_applied({}, { locale }), value: actionLabel[config.antiRaidAction] ?? config.antiRaidAction, inline: false },
       {
-        name: 'Désactivation',
+        name: m.y2_rp_disable_field({}, { locale }),
         value: manual
-          ? 'Manuelle uniquement (`/protection raidmode off` ou bouton ci-dessous)'
-          : `Automatique dans ${config.antiRaidAutoDisableMinutes} min, ou via le bouton ci-dessous`,
+          ? m.y2_rp_disable_manual({}, { locale })
+          : m.y2_rp_disable_auto({ minutes: config.antiRaidAutoDisableMinutes }, { locale }),
         inline: false,
       }
     )
@@ -137,7 +142,7 @@ async function sendRaidAlert(guild: Guild, config: RaidProtectionConfig, manual:
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`rprot:raidmode_off:${guild.id}`)
-      .setLabel('Désactiver le mode raid')
+      .setLabel(m.y2_rp_button_off({}, { locale }))
       .setStyle(ButtonStyle.Danger)
       .setEmoji('🛑')
   );
@@ -268,7 +273,8 @@ export async function handleJoinDuringLock(member: GuildMember, config: RaidProt
   if (!me?.permissions.has(PermissionFlagsBits.KickMembers)) return false;
 
   await notifyJoinBlocked(member.guild.id, member.id, config.joinLockMessage);
-  await member.kick('Join lock actif (protection anti-raid)').catch(() => null);
+  const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
+  await member.kick(m.y2_rp_kick_lock({}, { locale })).catch(() => null);
   return true;
 }
 
@@ -277,7 +283,8 @@ export async function handleJoinDuringRaidKick(member: GuildMember, config: Raid
   if (!config.raidModeActive || config.antiRaidAction !== 'KICK') return false;
   if (member.user.bot) return false;
 
-  await notifyJoinBlocked(member.guild.id, member.id, `**${member.guild.name}** est actuellement en mode protection anti-raid. Merci de réessayer plus tard.`);
-  await member.kick('Raid mode actif - expulsion automatique').catch(() => null);
+  const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
+  await notifyJoinBlocked(member.guild.id, member.id, m.y2_rp_blocked({ guild: member.guild.name }, { locale }));
+  await member.kick(m.y2_rp_kick_raid({}, { locale })).catch(() => null);
   return true;
 }
