@@ -8,8 +8,8 @@ const FRENCH = /[éèêàâùûçôîœ«»]/i;
 // Cliquet : commandes pas encore traduites. La liste ne doit que rétrécir.
 const PENDING = new Set<string>([]);
 
-// Noms propres volontairement en français, quelle que soit la langue.
-const ALLOWED = new Set(['Français']);
+// Noms de langue écrits dans la leur, quelle que soit la langue du serveur.
+const ALLOWED = new Set(['Français', 'Português', 'Türkçe']);
 
 type Node = {
   name: string;

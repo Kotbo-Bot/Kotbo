@@ -8,6 +8,7 @@
   même fonction que lui.
 -->
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   import { onMount } from 'svelte';
   import {
     THREAD_PANEL_ARCHIVE_MINUTES,
@@ -425,7 +426,7 @@
             </Field>
             <Field label={m.tp_color_label()}>
               {#snippet children(id)}
-                <input {id} type="color" class="tp-color" bind:value={draft!.color} />
+                <FormColorPicker {id} bind:value={draft!.color} />
               {/snippet}
             </Field>
             <Field label={m.tp_image_label()} hint={m.tp_image_hint()}>
@@ -968,16 +969,6 @@
     border-radius: 0.75rem;
     background: var(--color-surface-container-low);
     color: var(--color-on-surface);
-  }
-
-  .tp-color {
-    width: 3rem;
-    height: 2.5rem;
-    padding: 0;
-    border: 1px solid var(--color-outline-variant);
-    border-radius: 0.5rem;
-    background: none;
-    cursor: pointer;
   }
 
   .tp-actions {

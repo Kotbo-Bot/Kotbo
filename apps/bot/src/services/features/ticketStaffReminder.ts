@@ -15,6 +15,7 @@ import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { notifyMany } from '../notifications/notifyService.js';
+import { notPausedWhere } from './ticketCloseRequestService.js';
 import { staffReminderDue } from './ticketHelpdesk.js';
 
 export async function checkTicketStaffReminders(client: Client): Promise<void> {
@@ -32,7 +33,7 @@ export async function checkTicketStaffReminders(client: Client): Promise<void> {
     if (!(await isModuleEnabled(config.id, 'tickets'))) continue;
 
     const tickets = await prisma.ticket.findMany({
-      where: { guildId: config.id, status: { in: ['OPEN', 'CLAIMED'] } },
+      where: { guildId: config.id, status: { in: ['OPEN', 'CLAIMED'] }, ...notPausedWhere(now) },
       select: {
         id: true, status: true, userId: true, channelId: true, threadId: true, staffRoleId: true, ticketTypeId: true, claimedById: true,
         createdAt: true, lastMemberMessageAt: true, lastStaffMessageAt: true, staffReminderSentAt: true,

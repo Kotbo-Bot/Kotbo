@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from "../../lib/actions/explainDisabled";
   import { m, dateLocale } from "../../lib/i18n";
   /**
@@ -1528,12 +1529,7 @@
                   >Couleur de la barre</label
                 >
                 <div class="flex items-center gap-2 flex-wrap">
-                  <input
-                    id="bc-color"
-                    type="color"
-                    bind:value={color}
-                    class="w-10 h-10 rounded-xl border border-outline-variant/25 bg-transparent cursor-pointer"
-                  />
+                  <FormColorPicker id="bc-color" compact bind:value={color} />
                   <input
                     aria-label="Couleur de la barre (code hexadécimal)"
                     bind:value={color}

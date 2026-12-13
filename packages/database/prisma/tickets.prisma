@@ -61,6 +61,8 @@ model Ticket {
   priority      String       @default("NORMAL")
   tags          String[]     @default([])
   inactivityAlertSent Boolean  @default(false)
+  // Heure de la relance d'inactivité : point de départ du délai de fermeture d'office.
+  inactivityAlertAt   DateTime?
   // Dernière relance du staff (membre resté sans réponse) et leur nombre :
   // une relance par attente, le compteur alimente les statistiques.
   staffReminderSentAt DateTime?
@@ -104,6 +106,27 @@ model Ticket {
   deletionLockedByName String?
   deletionLockReason   String?
 
+  // ── Pause des automatisations ─────────────────────────────────────────────
+  // Tant qu'elle tient, ni la relance d'inactivité, ni le rappel au staff, ni la
+  // fermeture sur demande ne touchent le ticket. `pausedUntil` vide = sans échéance.
+  paused        Boolean   @default(false)
+  pausedUntil   DateTime?
+  pausedById    String?
+
+  // ── Demande de fermeture ──────────────────────────────────────────────────
+  // Le staff demande à l'auteur de confirmer que c'est réglé. `closeRequestAutoHours`
+  // fixe la fermeture d'office ; un message de l'auteur annule la demande.
+  closeRequestedAt        DateTime?
+  closeRequestedById      String?
+  closeRequestReason      String?
+  closeRequestAutoHours   Int?
+  closeRequestMessageId   String?
+
+  // Note interne du staff, jamais montrée à l'auteur.
+  staffNote     String?
+  staffNoteById String?
+  staffNoteAt   DateTime?
+
   // ── Humeur (Kotbo × AegisAI) ──────────────────────────────────────────────
   // Dernière émotion marquée de l'auteur et pic de toxicité de ses messages.
   moodLabel     String?
@@ -123,6 +146,8 @@ model Ticket {
   @@index([guildId, status, createdAt])
   @@index([guildId, userId, status])
   @@index([guildId, status, inactivityAlertSent])
+  // Balayage des demandes de fermeture arrivées à échéance.
+  @@index([closeRequestedAt])
   @@index([guildId, transcriptId])
   // Comptage des tickets clos sur une journée (snapshot Pulse). Les autres accès
   // du Pulse sont déjà couverts : (guildId, status) est un préfixe de
@@ -235,6 +260,38 @@ model TicketMacro {
   @@index([guildId, enabled])
   @@index([guildId, position])
   @@map("ticket_macros")
+}
+
+/// Article de la base de connaissances : une reponse deja redigee a une question
+/// frequente. Le staff le poste avec /kb ; a l'ouverture d'un ticket, les mots-cles
+/// le proposent au membre avant qu'il ne derange l'equipe.
+model TicketKbArticle {
+  id       String  @id @default(cuid())
+  guildId  String
+  title    String
+  category String?
+  /// Texte affiche tel quel (Markdown Discord), sans variables.
+  content  String
+  /// Mots et expressions qui font proposer l'article au membre.
+  keywords String[] @default([])
+  /// Types de ticket concernes. Vide = tous.
+  ticketTypeIds String[] @default([])
+  enabled  Boolean @default(true)
+  position Int     @default(0)
+
+  /// Proposé a un membre, juge utile par lui (ticket evite), poste par le staff.
+  suggestedCount Int @default(0)
+  resolvedCount  Int @default(0)
+  postedCount    Int @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, enabled])
+  @@index([guildId, position])
+  @@map("ticket_kb_articles")
 }
 
 /// Signature d'un membre du staff, collee sous ses macros et ses reponses de

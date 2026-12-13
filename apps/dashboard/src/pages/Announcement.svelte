@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m } from '../lib/i18n';
   import { bot } from '../lib/stores/botLocale.svelte';
@@ -1522,13 +1523,7 @@
                           <div class="space-y-1.5">
                             <label for="menuEmbedColor" class="text-xs font-semibold text-on-surface-variant ml-2">{m.announcements_thread_embed_color_label()}</label>
                             <div class="flex gap-2">
-                              <input
-                                id="menuEmbedColor"
-                                type="color"
-                                bind:value={threadConfig.embedColor}
-                                class="w-11 h-11 border-0 bg-transparent rounded-lg cursor-pointer shrink-0"
-                                disabled={!canManageSettings}
-                              />
+                              <FormColorPicker id="menuEmbedColor" compact bind:value={threadConfig.embedColor} disabled={!canManageSettings} />
                               <input aria-label={m.a11y_hex_color()}
                                 type="text"
                                 bind:value={threadConfig.embedColor}
@@ -1855,7 +1850,7 @@
                             <div class="space-y-1">
                               <span class="text-xs font-semibold text-on-surface-variant ml-1 block">{m.announcements_thread_embed_color_label()}</span>
                               <div class="flex gap-2">
-                                <input type="color" bind:value={page.embedColor} class="w-9 h-9 border-0 bg-transparent rounded-lg cursor-pointer shrink-0" disabled={!canManageSettings} aria-label={m.announcements_thread_embed_color_label()} />
+                                <FormColorPicker compact bind:value={page.embedColor} disabled={!canManageSettings} ariaLabel={m.announcements_thread_embed_color_label()} />
                                 <input type="text" bind:value={page.embedColor} placeholder="#5865F2" class="flex-1 bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary font-mono" disabled={!canManageSettings} aria-label={m.announcements_thread_embed_color_label()} />
                               </div>
                             </div>

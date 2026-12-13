@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m, dateLocale } from '../lib/i18n';
   import { channelDisplayName } from '../lib/channelUtils';
@@ -450,13 +451,7 @@
             <div class="space-y-1.5">
               <label for="embedColor" class="text-2xs font-bold text-on-surface-variant ml-2 uppercase">{m.embed_builder_color_label()}</label>
               <div class="flex gap-2">
-                <input 
-                  id="embedColor"
-                  type="color" 
-                  bind:value={embed.color} 
-                  class="w-10 h-10 border-0 bg-transparent rounded-xl cursor-pointer"
-                  disabled={!canManageSettings}
-                />
+                <FormColorPicker id="embedColor" compact bind:value={embed.color} disabled={!canManageSettings} />
                 <input aria-label={m.a11y_hex_color()} 
                   type="text" 
                   bind:value={embed.color} 

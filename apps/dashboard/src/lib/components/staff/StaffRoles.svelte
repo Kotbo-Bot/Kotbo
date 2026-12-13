@@ -4,6 +4,7 @@
   glisse d'une hierarchie a l'autre par sa poignee.
 -->
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   import Modal from '../Modal.svelte';
   import SearchableSelect from '../SearchableSelect.svelte';
   import ToggleSwitch from '../ToggleSwitch.svelte';
@@ -542,7 +543,7 @@
       <Field label={m.sm_field_color_hex_optional()}>
         {#snippet children(id)}
           <div class="flex gap-2">
-            <input type="color" class="h-9 w-11 cursor-pointer rounded-lg border border-outline-variant bg-surface-container p-1" value={rColor || '#949ba4'} oninput={(e) => (rColor = (e.currentTarget as HTMLInputElement).value)} aria-label={m.sm_field_color()} />
+            <FormColorPicker compact value={rColor || '#949ba4'} onchange={(c) => (rColor = c)} ariaLabel={m.sm_field_color()} />
             <input {id} class="input" type="text" placeholder="#3b82f6" bind:value={rColor} />
           </div>
         {/snippet}
@@ -597,7 +598,7 @@
       <Field label={m.sm_field_color()}>
         {#snippet children(id)}
           <div class="flex gap-2">
-            <input type="color" class="h-9 w-11 cursor-pointer rounded-lg border border-outline-variant bg-surface-container p-1" bind:value={hColor} aria-label={m.sm_field_color()} />
+            <FormColorPicker compact bind:value={hColor} ariaLabel={m.sm_field_color()} />
             <input {id} class="input" type="text" bind:value={hColor} />
           </div>
         {/snippet}

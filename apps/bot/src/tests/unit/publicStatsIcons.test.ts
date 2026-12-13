@@ -37,6 +37,16 @@ describe('GET /api/public/stats/icons/:guildId', () => {
     expect(called).toBe(false);
   });
 
+  test('demande à Discord une image fixe, même pour une icône animée', async () => {
+    let options: unknown;
+    const guild = { iconURL: (o: unknown) => { options = o; return 'https://cdn.discordapp.com/icons/cache-a-part.webp'; } };
+    const client = { guilds: { cache: new Map([[FEATURED, guild]]) } } as unknown as Client;
+    globalThis.fetch = (async () => new Response('x', { headers: { 'content-type': 'image/webp' } })) as unknown as typeof fetch;
+
+    await createPublicStatsRouter(client).request(`/api/public/stats/icons/${FEATURED}`);
+    expect(options).toEqual({ size: 128, extension: 'webp', forceStatic: true });
+  });
+
   test('relaie l\'icône depuis le CDN de Discord, servie par l\'API', async () => {
     const seen: string[] = [];
     globalThis.fetch = (async (input: string | URL | Request) => {

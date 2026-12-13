@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../../lib/components/FormColorPicker.svelte';
   import { m } from '../../lib/i18n';
   import { onMount } from 'svelte';
   import { toast } from '../../lib/stores/toast.svelte';
@@ -398,7 +399,7 @@
         <Field label="Couleur principale">
           {#snippet children(id)}
             <div class="flex items-center gap-2">
-              <input {id} bind:value={form.brandColor} type="color" class="w-9 h-9 shrink-0 rounded-lg cursor-pointer border-0 bg-transparent" />
+              <FormColorPicker {id} compact bind:value={form.brandColor} />
               <input bind:value={form.brandColor} placeholder="#5865F2" class="input font-mono" aria-label="Couleur principale (hex)" />
             </div>
           {/snippet}

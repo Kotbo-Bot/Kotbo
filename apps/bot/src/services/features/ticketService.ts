@@ -6,6 +6,9 @@ import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteractio
 import { AuditLogEvent } from 'discord.js';
 import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
+import { buildOpeningSuggestion, takePendingOpening } from './ticketKbService.js';
+import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticketSupportHours.js';
+import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -250,6 +253,15 @@ async function refuseIfQuotaExceeded(
   guildId: string,
   userId: string,
 ): Promise<boolean> {
+  // Hors horaires : refusé avant le formulaire, sauf pour un administrateur.
+  if (!(interaction.member as GuildMember | null)?.permissions.has(PermissionFlagsBits.Administrator)) {
+    const refusal = outOfHoursRefusal(guildConfig, await resolveGuildLocale(guildId, interaction.guild?.preferredLocale ?? null));
+    if (refusal) {
+      await interaction.reply({ content: refusal, flags: [MessageFlags.Ephemeral] });
+      return true;
+    }
+  }
+
   const quotas = resolveTicketQuotas(guildConfig, ticketType);
   const verdict = await checkMemberTicketQuota({ guildId, userId, quotas });
   if (verdict.ok) return false;
@@ -641,9 +653,11 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     });
   }
 
+  // Les horaires gardent leur place même quand la description est longue.
+  const hours = formatSupportHours(guildConfig, locale);
   const embed = new EmbedBuilder()
     .setTitle(title.substring(0, 256))
-    .setDescription(desc.substring(0, 4000))
+    .setDescription(hours ? `${desc.substring(0, 3998 - hours.length)}\n\n${hours}` : desc.substring(0, 4000))
     .setColor(color);
 
   const panelThumbnail = ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail;
@@ -758,9 +772,10 @@ function buildTicketWelcomeContainer(
   const welcomeColorHex = ticketType.embedColor || guildConfig.ticketWelcomeColor || '#5865F2';
   const color = typeof welcomeColorHex === 'string' ? parseInt(welcomeColorHex.replace('#', ''), 16) : COLORS_RAW.primary;
 
+  const notice = outOfHoursNotice(guildConfig, locale);
   const embed = new EmbedBuilder()
     .setTitle(title.substring(0, 256))
-    .setDescription(desc.substring(0, 4000))
+    .setDescription(notice ? `${desc.substring(0, 3998 - notice.length)}\n\n${notice}` : desc.substring(0, 4000))
     .setColor(color);
 
   if (footerText) {
@@ -1612,6 +1627,25 @@ export async function handleTicketButton(client: Client, customId: string, inter
     return;
   }
 
+  // 1 ter bis. Base de connaissances : le membre a lu les articles proposes.
+  if (customId.startsWith('ticket:kbres:') || customId.startsWith('ticket:kbopen:')) {
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+    const pending = await takePendingOpening(guildId, user.id, customId.split(':')[2] ?? '');
+    if (!pending) {
+      await interaction.update({ content: m.tkb_expired({}, { locale }), embeds: [], components: [] });
+      return;
+    }
+    if (customId.startsWith('ticket:kbres:')) {
+      await prisma.ticketKbArticle.updateMany({ where: { id: { in: pending.articleIds } }, data: { resolvedCount: { increment: 1 } } });
+      await interaction.update({ content: m.tkb_solved_thanks({}, { locale }), embeds: [], components: [] });
+      return;
+    }
+    // Le salon, le quota et la liste noire se revérifient à la création : l'attente a pu changer la donne.
+    await interaction.update({ content: m.tkb_opening({}, { locale }), embeds: [], components: [] });
+    await executeTicketCreation(client, interaction, resolveTicketPanelType(guildConfig, pending.typeId), pending.reason, pending.description);
+    return;
+  }
+
   // 1 ter. Macros : selecteur ephemere des reponses pre-ecrites du serveur.
   if (customId.startsWith('ticket:macros:')) {
     await showMacroPicker(interaction, customId.split(':')[2] ?? '', member as GuildMember, guildConfig);
@@ -1656,6 +1690,13 @@ export async function handleTicketButton(client: Client, customId: string, inter
       where: { guildId, name: staff.grade, enabled: true }
     });
     return role ? role.level : 0;
+  }
+
+  // 1 quater. Demande de fermeture : réponse de l'auteur (ou du staff).
+  if (action === 'closereq_accept' || action === 'closereq_keep') {
+    const { handleCloseRequestButton } = await import('./ticketCloseRequestService.js');
+    await handleCloseRequestButton(client, interaction, action, ticket, canManageTicket(member as GuildMember, guildConfig, ticket));
+    return;
   }
 
   // 2. Action: Claim
@@ -2234,9 +2275,62 @@ function publishTicketCreated(ticket: Ticket, channelId: string | null): void {
     ticketTypeId: ticket.ticketTypeId,
     ticketTypeLabel: ticket.ticketTypeLabel,
     subject: ticket.reason,
+    anonymous: ticket.isAnonymous,
     timestamp: Date.now(),
   });
   broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
+}
+
+const LIFECYCLE_EVENTS = {
+  CLAIMED: 'ticket:claimed',
+  REOPENED: 'ticket:reopened',
+  DELETED: 'ticket:deleted',
+  ARCHIVED: 'ticket:archived',
+  UNCLAIMED: 'ticket:unclaimed',
+  UPDATED: 'ticket:updated',
+  RENAMED: 'ticket:updated',
+} as const;
+
+/** Relaie aux abonnés (webhooks sortants, workflows) les changements d'état que `logTicketEvent` journalise. */
+export function publishTicketLifecycle(action: string, ticket: Record<string, unknown>, actorId: string): void {
+  const event = LIFECYCLE_EVENTS[action as keyof typeof LIFECYCLE_EVENTS];
+  if (!event || typeof ticket.guildId !== 'string') return;
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+  kotboEventBus.publish(event, {
+    guildId: ticket.guildId,
+    ticketId: String(ticket.id),
+    userId: str(ticket.userId) ?? '',
+    userTag: str(ticket.username) ?? '',
+    actorId,
+    claimedById: str(ticket.claimedById),
+    channelId: ticketGuildChannelId(ticket as unknown as Ticket),
+    ticketTypeId: str(ticket.ticketTypeId),
+    ticketTypeLabel: str(ticket.ticketTypeLabel),
+    subject: str(ticket.reason) ?? '',
+    anonymous: ticket.isAnonymous === true,
+    priority: str(ticket.priority) ?? undefined,
+    tags: Array.isArray(ticket.tags) ? (ticket.tags as string[]) : undefined,
+    timestamp: Date.now(),
+  });
+}
+
+/** `ticket.updated` pour un appelant qui n'a que l'identifiant : relit le ticket après l'écriture. */
+export async function publishTicketUpdated(ticketId: string, actorId: string): Promise<void> {
+  const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
+  if (ticket) publishTicketLifecycle('UPDATED', { ...ticket }, actorId);
+}
+
+export function publishTicketMessage(ticket: Ticket, messageId: string, authorId: string): void {
+  kotboEventBus.publish('ticket:message', {
+    guildId: ticket.guildId,
+    ticketId: ticket.id,
+    messageId,
+    authorId,
+    userId: ticket.userId,
+    anonymous: ticket.isAnonymous,
+    channelId: ticketGuildChannelId(ticket),
+    timestamp: Date.now(),
+  });
 }
 
 /**
@@ -2482,9 +2576,11 @@ async function buildTicketWorkspace(
     if (staffMention) await thread.send({ content: staffMention, allowedMentions: { roles: roles.ping } });
     await thread.send({ embeds: [staffEmbed], components: [row] });
 
+    const notice = outOfHoursNotice(guildConfig, locale);
+    const dmNotice = notice ? `\n\n${notice}` : '';
     const dmEmbed = new EmbedBuilder()
       .setTitle(`🎫 Ticket ouvert · ${guild.name}`)
-      .setDescription(`Votre ticket d'assistance a bien été créé !\nLe personnel va prendre en charge votre demande. **Répondez directement ici** pour communiquer avec le staff.\n\n**Raison :** ${reason}\n**Description :** ${description}`)
+      .setDescription(`Votre ticket d'assistance a bien été créé !\nLe personnel va prendre en charge votre demande. **Répondez directement ici** pour communiquer avec le staff.\n\n**Raison :** ${reason}\n**Description :** ${description}${dmNotice}`)
       .setColor(color)
       .setTimestamp()
       .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
@@ -3061,6 +3157,12 @@ export async function executeTicketCreation(
   // d'accueil est lu dans le salon par tous ceux qui y ont acces.
   const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
 
+  const refusal = opener?.permissions.has(PermissionFlagsBits.Administrator) ? null : outOfHoursRefusal(guildConfig, locale);
+  if (refusal) {
+    await interaction.editReply({ content: refusal });
+    return null;
+  }
+
   // Pendant le délai de lecture, un second clic ne doit pas lancer une
   // seconde création : les contrôles de doublon ne voient le ticket qu'une
   // fois écrit en base.
@@ -3275,6 +3377,17 @@ export async function handleTicketModalSubmit(client: Client, customId: string, 
         reason = interaction.fields.getTextInputValue('reason') || 'Ticket';
         description = interaction.fields.getTextInputValue('description') || 'Aucune description fournie.';
       }
+    }
+
+    // Avant de déranger l'équipe : des articles peuvent déjà répondre à la question.
+    const suggestion = await buildOpeningSuggestion({
+      guildId, userId: interaction.user.id, enabled: guildConfig.ticketKbSuggestEnabled === true,
+      typeId: ticketType.id, reason, description,
+      locale: await resolveGuildLocale(guildId, interaction.guild?.preferredLocale ?? null),
+    });
+    if (suggestion) {
+      await interaction.editReply(suggestion);
+      return;
     }
 
     await executeTicketCreation(client, interaction, ticketType, reason, description);
@@ -3504,6 +3617,7 @@ export async function relayDmToThread(client: Client, message: Message): Promise
     // Le message du membre arrive par MP : le relais est signé du bot, le
     // suivi du tour de parole ne le verrait pas passer.
     await prisma.ticket.update({ where: { id: ticket.id }, data: { lastMemberMessageAt: message.createdAt } }).catch(() => null);
+    publishTicketMessage(ticket, message.id, message.author.id);
 
     await message.react('✅').catch(() => null);
   } catch (err) {
@@ -3585,12 +3699,19 @@ export async function recordTicketTurn(message: Message): Promise<void> {
   const inTicket = { OR: [{ channelId: message.channelId }, { threadId: message.channelId }] };
   await prisma.ticket.updateMany({
     where: { guildId: message.guildId, userId: message.author.id, ...inTicket },
-    data: { lastMemberMessageAt: message.createdAt },
+    // Un message de l'auteur vaut réponse à une demande de fermeture en attente : elle tombe.
+    data: {
+      lastMemberMessageAt: message.createdAt,
+      closeRequestedAt: null, closeRequestedById: null, closeRequestReason: null,
+      closeRequestAutoHours: null, closeRequestMessageId: null,
+    },
   });
   await prisma.ticket.updateMany({
     where: { guildId: message.guildId, userId: { not: message.author.id }, status: { in: ['OPEN', 'CLAIMED'] }, ...inTicket },
     data: { lastStaffMessageAt: message.createdAt },
   });
+  const ticket = await prisma.ticket.findFirst({ where: { guildId: message.guildId, ...inTicket } });
+  if (ticket) publishTicketMessage(ticket, message.id, message.author.id);
 }
 
 export async function autoClaimTicketOnStaffMessage(client: Client, message: Message): Promise<void> {
@@ -3695,6 +3816,7 @@ export async function logTicketEvent(
 ): Promise<void> {
   if (ticket?.guildId && typeof ticket.guildId === 'string') {
     broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
+    publishTicketLifecycle(action, ticket, executor.id);
   }
 
   const logChannelId = typeof guildConfig.ticketLogChannelId === 'string' ? guildConfig.ticketLogChannelId : null;
@@ -3961,7 +4083,8 @@ export async function closeTicket(
       status: 'CLOSED',
       closedById: closedByUserId,
       closedByName: closedByUsername,
-      closedAt: new Date()
+      closedAt: new Date(),
+      ...RESET_AUTOMATIONS,
     }
   });
   const updatedTicket = await prisma.ticket.findUnique({ where: { id: ticketId } });
@@ -4056,6 +4179,7 @@ export async function closeTicket(
     ticketTypeLabel: updatedTicket.ticketTypeLabel,
     subject: updatedTicket.reason,
     openedAt: updatedTicket.createdAt.getTime(),
+    anonymous: updatedTicket.isAnonymous,
     timestamp: Date.now(),
   });
 
@@ -4137,6 +4261,8 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
         id: true,
         ticketInactivityHours: true,
         ticketInactivityMessage: true,
+        ticketInactivityCloseEnabled: true,
+        ticketInactivityCloseHours: true,
       },
     });
 
@@ -4151,6 +4277,8 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
           status: { in: ['OPEN', 'CLAIMED'] },
           channelId: { not: null },
           inactivityAlertSent: false,
+          // Un ticket en pause n'est pas relancé.
+          ...notPausedWhere(),
         },
       });
 
@@ -4222,7 +4350,11 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
           // createur — or c'est precisement ce que le rappel jamais recu ne l'a pas
           // pousse a ecrire. Le ticket restait muet des deux cotes.
           const sent = await channel
-            .send({ content: formattedMessage })
+            .send({
+              content: guildConfig.ticketInactivityCloseEnabled
+                ? `${formattedMessage}\n${m.tkr_inactivity_notice({ hours: guildConfig.ticketInactivityCloseHours }, { locale })}`
+                : formattedMessage,
+            })
             .then(() => true)
             .catch((sendError: unknown) => {
               const code = (sendError as { code?: unknown } | null)?.code;
@@ -4242,7 +4374,7 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
             inactivityUnreachableReported.delete(ticket.id);
             await prisma.ticket.update({
               where: { id: ticket.id },
-              data: { inactivityAlertSent: true },
+              data: { inactivityAlertSent: true, inactivityAlertAt: new Date() },
             });
 
             logger.info('Ticket', `Alerte d'inactivité envoyée dans le ticket ${ticket.id} (${ticket.channelId})`);

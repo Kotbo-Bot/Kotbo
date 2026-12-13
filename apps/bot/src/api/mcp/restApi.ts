@@ -9,7 +9,7 @@
  *
  * Authentification : `Authorization: Bearer mcp_…` ou `X-API-Key: mcp_…`.
  */
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { verifyMcpKey } from './mcpKeyService.js';
 import { registerMcpTools } from './mcpTools.js';
-import { checkRateLimit, isValidMcpGuildId } from './mcpServer.js';
+import { checkRateLimit, isValidMcpGuildId, MCP_RATE_LIMIT, mcpRateLimiter } from './mcpServer.js';
 import { PANNE_INTERNE_META, type McpToolConfig, type McpToolHandler } from './toolkit.js';
 import { getGuildPlan } from '../../services/system/planService.js';
 import { logger } from '../../utils/logger.js';
@@ -82,6 +82,39 @@ export function statutOutil(result: Pick<CallToolResult, 'isError' | '_meta'>): 
   return result._meta?.[PANNE_INTERNE_META] ? 500 : 400;
 }
 
+export type ApiKey = NonNullable<Awaited<ReturnType<typeof verifyMcpKey>>>;
+
+/** Offre, clé et plafond communs à toute l'API REST. Rend la réponse d'erreur, ou la clé. */
+export async function authenticateApiKey(c: Context, client: Client, guildId: string): Promise<Response | { key: ApiKey; guildId: string }> {
+  if (!isValidMcpGuildId(guildId)) {
+    return c.json({ error: 'invalid_guild_id', error_description: 'Identifiant de serveur invalide.' }, 400);
+  }
+  if ((await getGuildPlan(guildId)) === 'FREE') {
+    return c.json({
+      error: 'plan_required',
+      error_description: "L'API Kotbo fait partie de l'offre complète. Abonne le serveur depuis la page Facturation du dashboard.",
+    }, 402);
+  }
+
+  const authHeader = c.req.header('authorization');
+  const headerKey = c.req.header('x-api-key');
+  const rawKey = (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7)
+    : headerKey)?.trim();
+  const key = rawKey?.startsWith('mcp_') ? await verifyMcpKey(rawKey, guildId, client) : null;
+  if (!key) {
+    return c.json({ error: 'invalid_api_key', error_description: 'Clé API absente, invalide ou inactive pour ce serveur.' }, 401);
+  }
+  const allowed = checkRateLimit(key.id);
+  c.header('X-RateLimit-Limit', String(MCP_RATE_LIMIT));
+  c.header('X-RateLimit-Remaining', String(Math.max(0, MCP_RATE_LIMIT - (mcpRateLimiter.get(key.id)?.length ?? 0))));
+  if (!allowed) {
+    c.header('Retry-After', '60');
+    return c.json({ error: 'rate_limited', error_description: `Trop de requêtes (${MCP_RATE_LIMIT} req/min max).` }, 429);
+  }
+  return { key, guildId };
+}
+
 export function createRestApiRouter(client: Client) {
   const router = new Hono();
 
@@ -94,25 +127,9 @@ export function createRestApiRouter(client: Client) {
       return c.json({ error: 'method_not_allowed', error_description: "L'API REST est en lecture seule (GET)." }, 405);
     }
 
-    if ((await getGuildPlan(guildId)) === 'FREE') {
-      return c.json({
-        error: 'plan_required',
-        error_description: "L'API Kotbo fait partie de l'offre complète. Abonne le serveur depuis la page Facturation du dashboard.",
-      }, 402);
-    }
-
-    const authHeader = c.req.header('authorization');
-    const headerKey = c.req.header('x-api-key');
-    const rawKey = (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7)
-      : headerKey)?.trim();
-    const key = rawKey?.startsWith('mcp_') ? await verifyMcpKey(rawKey, guildId, client) : null;
-    if (!key) {
-      return c.json({ error: 'invalid_api_key', error_description: 'Clé API absente, invalide ou inactive pour ce serveur.' }, 401);
-    }
-    if (!checkRateLimit(key.id)) {
-      return c.json({ error: 'rate_limited', error_description: 'Trop de requêtes (100 req/min max).' }, 429);
-    }
+    const auth = await authenticateApiKey(c, client, guildId);
+    if (auth instanceof Response) return auth;
+    const { key } = auth;
 
     const tools = collectTools(guildId, key.permissions, client, key.ownerId ?? null, key.id);
     const toolName = c.req.param('toolName');

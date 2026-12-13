@@ -4,6 +4,7 @@
   d'un membre les choisit dans cette liste.
 -->
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   import Modal from '../Modal.svelte';
   import { Button, Field } from '../ui';
   import { clearanceLevels } from './clearanceLevels.svelte';
@@ -87,7 +88,7 @@
         <Field label={m.sm_field_color_hex_optional()}>
           {#snippet children(id)}
             <div class="flex gap-2">
-              <input type="color" class="h-9 w-11 cursor-pointer rounded-lg border border-outline-variant bg-surface-container p-1" value={color || '#949ba4'} oninput={(e) => (color = (e.currentTarget as HTMLInputElement).value)} aria-label={m.sm_field_color()} />
+              <FormColorPicker compact value={color || '#949ba4'} onchange={(c) => (color = c)} ariaLabel={m.sm_field_color()} />
               <input {id} class="input" type="text" placeholder="#3b82f6" bind:value={color} />
             </div>
           {/snippet}

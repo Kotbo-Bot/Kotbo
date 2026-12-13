@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   /**
    * Verification d'identite (OAuth du multi-comptes), partagee entre
    * Securite > Multi-comptes et la page Reglement. Charge et enregistre seule
@@ -239,7 +240,7 @@
         <label class="space-y-1.5">
           <span class="text-xs font-medium text-on-surface-variant/40">{m.da_color()}</span>
           <div class="flex items-center gap-2">
-            <input type="color" bind:value={verifConfig.verificationEmbedColor} class="h-9.5 w-9.5 rounded-lg border border-outline-variant/10 bg-transparent cursor-pointer shrink-0" />
+            <FormColorPicker compact ariaLabel={m.da_color()} bind:value={verifConfig.verificationEmbedColor} />
             <input type="text" bind:value={verifConfig.verificationEmbedColor} maxlength="7" class="flex-1 rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm font-mono" />
           </div>
         </label>
