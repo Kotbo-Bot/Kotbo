@@ -144,6 +144,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Boutons posés par une automatisation : « Clic sur un bouton », puis réponse privée ──
+  if (customId.startsWith('wfbtn:') && guildId) {
+    const { handleWorkflowButtonClick } = await import('../services/features/workflow/buttonClick.js');
+    await handleWorkflowButtonClick(interaction, client);
+    return;
+  }
+
   // ── Relances aux administrateurs : « Ne plus recevoir ces rappels » ──
   // Le bouton vit dans un message privé envoyé au payeur ou au propriétaire ;
   // il coupe les relances pour le serveur qu'il nomme.
