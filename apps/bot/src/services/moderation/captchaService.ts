@@ -875,14 +875,15 @@ export async function expireOverdueCaptchaSessions(client: Client): Promise<void
   // entendu son code. L'expulser pour un délai qu'il ne maîtrise pas ferait de
   // la file d'attente une machine à sanctionner les membres légitimes.
   // Un membre renvoyé au captcha n'est jamais expulsé pour avoir tardé : le défi reste ouvert.
+  const guildIds = [...client.guilds.cache.keys()];
   await prisma.captchaSession.updateMany({
-    where: { status: 'PENDING', reverify: true, expiresAt: { lte: new Date() } },
+    where: { status: 'PENDING', reverify: true, expiresAt: { lte: new Date() }, guildId: { in: guildIds } },
     data: { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
   });
 
   const overdue = await prisma.captchaSession.findMany({
     // Ce shard seul : expirée par un autre, sans expulsion ni retrait de rôle, la session bloquerait le membre.
-    where: { status: 'PENDING', reverify: false, awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: [...client.guilds.cache.keys()] } },
+    where: { status: 'PENDING', reverify: false, awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: guildIds } },
     take: 100,
   });
 
