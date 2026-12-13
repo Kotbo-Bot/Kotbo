@@ -549,6 +549,11 @@ model Guild {
   ticketOutOfHoursMode   String @default("NOTICE")
   // Résumé et brouillon par IA des tickets : le contenu part chez le fournisseur du modèle.
   ticketAiEnabled        Boolean @default(false)
+  // Cle API Anthropic du serveur, chiffree (secretBox) : les appels d'IA sont alors factures
+  // chez lui. Jamais renvoyee au dashboard. Nulle = cle de Kotbo, avec plafond horaire.
+  ticketAiApiKeyEnc      String?
+  // Repond au nouveau ticket depuis la base de connaissances. Exige la cle du serveur.
+  ticketAiAutoReplyEnabled Boolean @default(false)
   // Propose des articles de la base de connaissances avant l'ouverture d'un ticket.
   ticketKbSuggestEnabled Boolean @default(false)
   ticketInactivityMessage     String   @default("Bonjour {user}, votre ticket est inactif depuis un moment. N'hésitez pas à y répondre si vous avez toujours besoin d'aide !")
