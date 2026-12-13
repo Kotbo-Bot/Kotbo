@@ -19,6 +19,7 @@ const ticket = {
 let permissions = ['READ_TICKETS'];
 let rules: Array<Record<string, unknown>> = [];
 let lastWhere: unknown;
+let saved: Record<string, unknown> | null = null;
 
 const fauxPrisma = {
   ticket: {
@@ -27,6 +28,12 @@ const fauxPrisma = {
       (where.id === ticket.id && where.guildId === GUILD_ID ? ticket : null)),
   },
   mcpKeyFeatureAccess: { findMany: mock(async () => rules) },
+  guild: {
+    findUnique: mock(async () => ({ ticketTypes: [{ id: 'aide', label: 'Aide' }] })),
+    update: mock(async ({ data }: { data: Record<string, unknown> }) => { saved = data; return data; }),
+  },
+  wellbeingConfig: { findUnique: mock(async () => null) },
+  dashboardAuditLog: { create: mock(async () => ({})) },
 };
 
 function mockerModule(relatif: string, overrides: Record<string, unknown>): void {
@@ -92,6 +99,15 @@ describe('API REST des tickets', () => {
     permissions = ['READ_TICKETS'];
   });
 
+  test('les écritures lisent leur corps : refus net, jamais une panne', async () => {
+    permissions = ['WRITE_TICKETS'];
+    const post = (url: string, payload: unknown) => call(url, { method: 'POST', body: JSON.stringify(payload) });
+    expect((await post('/tickets', { userId: 'x' })).status).toBe(400);
+    expect((await post('/tickets/t1/messages', { content: '  ' })).status).toBe(400);
+    expect((await post('/tickets/t1/pause', { duration: 'un siècle' })).status).toBe(409);
+    permissions = ['READ_TICKETS'];
+  });
+
   test('filtrer par auteur écarte les tickets anonymes', async () => {
     await call(`/tickets?userId=${ticket.userId}&status=OPEN&priority=HIGH`);
     expect(lastWhere).toEqual({ guildId: GUILD_ID, status: 'OPEN', priority: 'HIGH', userId: ticket.userId, isAnonymous: false });
@@ -99,5 +115,31 @@ describe('API REST des tickets', () => {
 
   test('un filtre invalide est ignoré, jamais transmis à la base', () => {
     expect(ticketListWhere(GUILD_ID, { status: 'constructor', createdAfter: 'hier' })).toEqual({ guildId: GUILD_ID });
+  });
+
+  test('configuration : lecture seule refusée en écriture, puis type complété sans perdre ses champs', async () => {
+    const put = () => call('/ticket-types/aide', { method: 'PUT', body: JSON.stringify({ description: 'Nouvelle' }) });
+    expect((await put()).status).toBe(403);
+    permissions = ['WRITE_TICKETS'];
+    expect((await put()).status).toBe(200);
+    expect(saved?.ticketTypes).toMatchObject([{ id: 'aide', label: 'Aide', description: 'Nouvelle' }]);
+    expect((await call('/ticket-types/a:b', { method: 'PUT' })).status).toBe(400);
+    expect((await call('/ticket-panel', { method: 'PATCH', body: JSON.stringify({ channelId: '333333333333333333' }) })).status).toBe(400);
+    permissions = ['READ_TICKETS'];
+  });
+
+  test('openapi.json se lit sans clé et liste exactement les routes montées', async () => {
+    const res = await router.request('/api/v1/openapi.json');
+    expect(res.status).toBe(200);
+    const doc = await res.json() as { paths: Record<string, Record<string, unknown>> };
+    const documented = Object.entries(doc.paths).flatMap(([p, ops]) => Object.keys(ops).map((m) => `${m.toUpperCase()} ${p}`));
+    const mounted = router.routes
+      .filter((r) => r.method !== 'ALL' && !r.path.endsWith('openapi.json'))
+      .flatMap((r) => {
+        const actions = r.path.match(/:action\{(.+)\}/);
+        const paths = actions ? actions[1].split('|').map((a) => r.path.replace(actions[0], a)) : [r.path];
+        return paths.map((p) => `${r.method} ${p.replace(/:(\w+)/g, '{$1}')}`);
+      });
+    expect([...new Set(mounted)].sort()).toEqual(documented.sort());
   });
 });

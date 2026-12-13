@@ -8,6 +8,8 @@ import { PermissionFlagsBits, type Client } from 'discord.js';
 import { TicketStatus, type Prisma, type Ticket } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { authenticateApiKey, type ApiKey } from './restApi.js';
+import { CONFIG_RESOURCES, registerTicketConfigRoutes } from './ticketsConfigRestApi.js';
+import { openApiDocument } from './ticketsOpenApi.js';
 import { closedModuleMessage } from './toolModules.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 import { canManageTicket, closeTicket } from '../../services/features/ticketService.js';
@@ -18,9 +20,10 @@ import { logger } from '../../utils/logger.js';
 import { GENERIC_ERROR_MESSAGE, publicErrorMessage } from '../../utils/publicError.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
-type Env = { Variables: { apiKey: ApiKey; guildId: string; ticket: Ticket } };
+export type TicketsApiEnv = { Variables: { apiKey: ApiKey; guildId: string; ticket: Ticket } };
+type Env = TicketsApiEnv;
 
-const SNOWFLAKE = /^\d{17,20}$/;
+export const SNOWFLAKE = /^\d{17,20}$/;
 
 /** Liste blanche : `webAccessToken` et l'e-mail ne sortent pas, ni l'identité d'un ticket anonyme. */
 export function serializeTicket(t: Ticket) {
@@ -69,53 +72,59 @@ export function ticketListWhere(guildId: string, q: Record<string, string | unde
   };
 }
 
-const fail = (c: Context, status: number, error: string, description: string) =>
+export const fail = (c: Context, status: number, error: string, description: string) =>
   c.json({ error, error_description: description }, status as 400);
+
+export const readBody = async (c: Context): Promise<Record<string, unknown>> => {
+  const parsed: unknown = await c.req.json().catch(() => null);
+  return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+};
+
+const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+export const auditApi = (c: Context<TicketsApiEnv>, action: string, context: string) =>
+  prisma.dashboardAuditLog
+    .create({
+      data: { guildId: c.var.guildId, user: `API[${c.var.apiKey.name}]`, action, context, module: 'Tickets', eventType: 'Action', details: '', dateIso: new Date() },
+    })
+    .catch(() => undefined);
 
 export function createTicketsRestRouter(client: Client) {
   const router = new Hono<Env>();
   const base = '/api/v1/:guildId/tickets';
 
-  router.use(`${base}/*`, async (c, next) => {
-    const auth = await authenticateApiKey(c, client, c.req.param('guildId') ?? '');
-    if (auth instanceof Response) return auth;
-    const { key, guildId } = auth;
+  // Déclarée avant les gardes : la description de l'API se lit sans clé.
+  router.get('/api/v1/openapi.json', (c) => c.json(openApiDocument()));
 
-    const write = c.req.method !== 'GET';
-    const permission = write ? 'WRITE_TICKETS' : 'READ_TICKETS';
-    if (!key.permissions.includes(permission)) {
-      return fail(c, 403, 'insufficient_scope', `Cette clé n'a pas la permission ${permission}.`);
-    }
-    // Mêmes gardes que les outils MCP : module éteint, puis droits par module de la clé.
-    if (!(await isModuleEnabled(guildId, 'tickets'))) return fail(c, 403, 'module_disabled', closedModuleMessage('tickets'));
-    const rules = await prisma.mcpKeyFeatureAccess.findMany({ where: { keyId: key.id } });
-    const rule = rules.find((r) => r.featureKey === 'tickets');
-    if (rules.length > 0 && !rule?.[write ? 'canModerate' : 'canView']) {
-      return fail(c, 403, 'insufficient_scope', "Les règles de cette clé n'ouvrent pas les tickets.");
-    }
-    c.set('apiKey', key);
-    c.set('guildId', guildId);
-    await next();
-  });
+  for (const resource of ['tickets', ...CONFIG_RESOURCES]) {
+    router.use(`/api/v1/:guildId/${resource}/*`, async (c, next) => {
+      const auth = await authenticateApiKey(c, client, c.req.param('guildId') ?? '');
+      if (auth instanceof Response) return auth;
+      const { key, guildId } = auth;
+
+      const method = c.req.method;
+      const permission = method === 'GET' ? 'READ_TICKETS' : 'WRITE_TICKETS';
+      if (!key.permissions.includes(permission)) {
+        return fail(c, 403, 'insufficient_scope', `Cette clé n'a pas la permission ${permission}.`);
+      }
+      // Mêmes gardes que les outils MCP : module éteint, puis droits par module de la clé.
+      if (!(await isModuleEnabled(guildId, 'tickets'))) return fail(c, 403, 'module_disabled', closedModuleMessage('tickets'));
+      const right = method === 'GET' ? 'canView' : method === 'DELETE' ? 'canDelete' : resource === 'tickets' ? 'canModerate' : 'canConfigure';
+      const rules = await prisma.mcpKeyFeatureAccess.findMany({ where: { keyId: key.id } });
+      if (rules.length > 0 && !rules.find((r) => r.featureKey === 'tickets')?.[right]) {
+        return fail(c, 403, 'insufficient_scope', "Les règles de cette clé n'ouvrent pas cette action sur les tickets.");
+      }
+      c.set('apiKey', key);
+      c.set('guildId', guildId);
+      await next();
+    });
+  }
 
   router.onError((err, c) => {
     if (err instanceof UserFacingError) return fail(c, 409, 'conflict', err.message);
     logger.error('TicketsRestApi', `${c.req.method} ${c.req.path} :`, err);
     return fail(c, 500, 'internal_error', publicErrorMessage(err, GENERIC_ERROR_MESSAGE, 'TicketsRestApi'));
   });
-
-  const body = async (c: Context): Promise<Record<string, unknown>> => {
-    const parsed: unknown = await c.req.json().catch(() => null);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
-  };
-  const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-
-  const audit = (c: Context<Env>, action: string, context: string) =>
-    prisma.dashboardAuditLog
-      .create({
-        data: { guildId: c.var.guildId, user: `API[${c.var.apiKey.name}]`, action, context, module: 'Tickets', eventType: 'Action', details: '', dateIso: new Date() },
-      })
-      .catch(() => undefined);
 
   /**
    * Au nom de qui agit la clé : `staffId` du corps, sinon le propriétaire de la
@@ -155,7 +164,7 @@ export function createTicketsRestRouter(client: Client) {
   });
 
   router.post(base, async (c) => {
-    const input = await body(c);
+    const input = await readBody(c);
     const userId = text(input.userId, 20);
     const subject = text(input.subject, 100);
     const description = text(input.description, 2000);
@@ -168,7 +177,7 @@ export function createTicketsRestRouter(client: Client) {
 
     const result = await openTicketForUser(client, guild, { id: userId, username: member.user.username }, { typeId: text(input.typeId, 100) || null, subject, description });
     if (!result.ok) return fail(c, result.error === 'failed' ? 400 : 409, result.error, result.detail ?? 'Ouverture refusée.');
-    await audit(c, 'Ticket ouvert par API', result.ticketId);
+    await auditApi(c, 'Ticket ouvert par API', result.ticketId);
     const ticket = await prisma.ticket.findUnique({ where: { id: result.ticketId } });
     return c.json({ data: ticket && serializeTicket(ticket) }, 201);
   });
@@ -184,14 +193,14 @@ export function createTicketsRestRouter(client: Client) {
   router.get(`${base}/:ticketId`, async (c) => c.json({ data: serializeTicket(c.var.ticket) }));
 
   router.patch(`${base}/:ticketId`, async (c) => {
-    const input = await body(c);
+    const input = await readBody(c);
     const { ticket, apiKey } = c.var;
     const priority = input.priority === undefined ? undefined : normalizePriority(input.priority);
     if (priority === null) return fail(c, 400, 'invalid_params', 'priority : LOW, NORMAL, HIGH ou URGENT.');
     const data = { ...(priority ? { priority } : {}), ...(input.tags === undefined ? {} : { tags: normalizeTags(input.tags) }) };
     if (Object.keys(data).length > 0) await prisma.ticket.update({ where: { id: ticket.id }, data });
     if (typeof input.staffNote === 'string') await setStaffNote(ticket.id, input.staffNote, apiKey.ownerId ?? client.user?.id ?? 'api');
-    await audit(c, 'Ticket modifié par API', ticket.id);
+    await auditApi(c, 'Ticket modifié par API', ticket.id);
     return reload(c);
   });
 
@@ -225,7 +234,7 @@ export function createTicketsRestRouter(client: Client) {
 
   router.post(`${base}/:ticketId/messages`, async (c) => {
     const { ticket, apiKey } = c.var;
-    const content = text((await body(c)).content, 2000);
+    const content = text((await readBody(c)).content, 2000);
     if (!content) return fail(c, 400, 'invalid_params', 'content requis (2000 caractères maximum).');
     if (ticket.status !== 'OPEN' && ticket.status !== 'CLAIMED') return fail(c, 409, 'conflict', "Ce ticket n'est pas ouvert.");
 
@@ -252,7 +261,7 @@ export function createTicketsRestRouter(client: Client) {
       where: { id: ticket.id },
       data: { lastStaffMessageAt: now, ...(ticket.firstResponseAt ? {} : { firstResponseAt: now, firstResponderId: apiKey.ownerId }) },
     });
-    await audit(c, 'Réponse de ticket par API', ticket.id);
+    await auditApi(c, 'Réponse de ticket par API', ticket.id);
     return c.json({ data: { id: messageId } }, 201);
   });
 
@@ -268,7 +277,7 @@ export function createTicketsRestRouter(client: Client) {
   router.post(`${base}/:ticketId/:action{claim|close|reopen|pause|resume|close-request}`, async (c) => {
     const { ticket } = c.var;
     const action = c.req.param('action') as 'claim' | 'close' | 'reopen' | 'pause' | 'resume' | 'close-request';
-    const input = await body(c);
+    const input = await readBody(c);
     const resolved = await resolveActor(c, ticket, input.staffId);
     // La prise en charge désigne un membre du staff ; les autres actions peuvent venir du bot.
     if (!resolved && (action === 'claim' || input.staffId !== undefined)) {
@@ -290,9 +299,10 @@ export function createTicketsRestRouter(client: Client) {
     } else {
       await requestTicketClose(client, ticket, actor, { reason: text(input.reason, 400) || null, autoHours: Number(input.autoCloseHours) || null });
     }
-    await audit(c, `Ticket ${action} par API`, ticket.id);
+    await auditApi(c, `Ticket ${action} par API`, ticket.id);
     return reload(c);
   });
 
+  registerTicketConfigRoutes(router, client);
   return router;
 }

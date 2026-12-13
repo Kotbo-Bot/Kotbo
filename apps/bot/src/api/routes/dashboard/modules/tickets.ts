@@ -18,7 +18,7 @@ import { Prisma } from '@prisma/client';
 import { EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
 import { CONTENT_SEARCH_MIN, CONTENT_SEARCH_SCAN_LIMIT, findHits, likePattern, type TranscriptHits } from '../../../../services/features/transcriptSearch.js';
-import { ticketTypeLook } from '../../../../services/features/ticketTypeLook.js';
+import { sanitizeTicketType, roleIdList, limitedText } from '../../../../services/features/ticketTypeInput.js';
 import { addExternalMessage, buildConversation, type DiscordConversation } from '../../../../services/features/transcriptData.js';
 import { clampCommentTimeout } from '../../../../services/features/ticketSatisfactionService.js';
 import { INBOX_VIEWS, computeSla, normalizeView, viewWhere, waitingOn, type SlaConfig } from '../../../../services/features/ticketHelpdesk.js';
@@ -39,12 +39,6 @@ async function inboundSecretFallback(guildId: string): Promise<string> {
   const g = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketInboundEmailSecret: true } });
   return g?.ticketInboundEmailSecret || `ies_${randomBytes(24).toString('hex')}`;
 }
-
-const roleIdList = (value: unknown): string[] => (Array.isArray(value)
-  ? [...new Set(value.filter((id): id is string => typeof id === 'string' && /^\d{17,20}$/.test(id)))].slice(0, 25)
-  : []);
-const limitedText = (value: unknown, max: number): string | null =>
-  (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
 
 /** Profils d'equipe pour repondre aux tickets (« Pole Communication » + avatar). */
 const MAX_REPLY_PROFILES = 10;
@@ -436,17 +430,6 @@ export function createTicketsRouter(client: Client) {
     }
 
     /**
-     * Surcharge numerique d'un type de ticket. Absente ou invalide = `null`,
-     * c'est-a-dire « suivre le serveur » - la meme convention que
-     * `inheritedFlag` pour les booleens.
-     */
-    const inheritedNumber = (value: unknown, max: number): number | null => {
-      const parsed = Number(value);
-      if (value === null || value === undefined || value === '' || !Number.isFinite(parsed)) return null;
-      return Math.min(max, Math.max(1, Math.floor(parsed)));
-    };
-
-    /**
      * Borne un quota numerique. Le plancher est a 1 : un quota a 0 fermerait
      * la fonction en silence, ce qui se regle en decochant l'interrupteur.
      */
@@ -454,56 +437,6 @@ export function createTicketsRouter(client: Client) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed)) return fallback;
       return Math.min(max, Math.max(1, Math.floor(parsed)));
-    };
-
-    /** Reglage tri-etat d'un type de ticket : `null` = suivre le serveur. */
-    const inheritedFlag = (value: unknown): boolean | null => {
-      if (value === true) return true;
-      if (value === false) return false;
-      return null;
-    };
-
-    /**
-     * Questions personnalisees d'un type de ticket. Le dashboard envoie de la
-     * saisie libre : on borne ici tout ce que Discord refuse a l'ouverture
-     * (intitule vide, identifiant absent ou en double, style inconnu), sans
-     * quoi un seul champ bancal fait echouer le formulaire entier cote bot.
-     */
-    const customFormFields = (value: unknown): Array<Record<string, unknown>> | null => {
-      if (!Array.isArray(value)) return null;
-      const usedIds = new Set<string>();
-      return value
-        .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-        .map((item, index: number) => {
-          const style = item.style === 'PARAGRAPH' || item.style === 'SELECT' || item.style === 'RADIO' || item.style === 'FILE'
-            ? item.style
-            : 'SHORT';
-          // Les choix arrivent en tableau, ou en texte a virgules si le
-          // dashboard n'a pas eu le temps de les decouper.
-          const rawChoices = Array.isArray(item.choices)
-            ? item.choices
-            : typeof item.choicesString === 'string'
-              ? item.choicesString.split(',')
-              : [];
-          const requestedId = typeof item.id === 'string' ? item.id.trim() : '';
-          let id = requestedId || `field_${index + 1}`;
-          while (usedIds.has(id)) id = `${id}_${index + 1}`;
-          usedIds.add(id);
-          return {
-            id,
-            label: typeof item.label === 'string' ? item.label.trim().slice(0, 45) : '',
-            placeholder: typeof item.placeholder === 'string' ? item.placeholder.trim().slice(0, 100) : '',
-            style,
-            required: item.required !== false,
-            // 25 options pour un menu deroulant, 5 boutons pour un radio.
-            choices: rawChoices
-              .map((choice: unknown) => String(choice ?? '').trim().slice(0, 100))
-              .filter((choice: string) => choice.length > 0)
-              .slice(0, style === 'RADIO' ? 5 : 25),
-          };
-        })
-        .filter((field) => field.label.length > 0)
-        .slice(0, 5);
     };
 
     try {
@@ -557,42 +490,7 @@ export function createTicketsRouter(client: Client) {
                 ticketTypes: Array.isArray(body.ticketTypes)
                   ? body.ticketTypes
                       .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-                      .map((item, index: number) => ({
-                        id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `ticket-type-${index + 1}`,
-                        label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : `Ticket ${index + 1}`,
-                        description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : null,
-                        emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 64) : null,
-                        categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim() : null,
-                        staffRoleId: typeof item.staffRoleId === 'string' && item.staffRoleId.trim() ? item.staffRoleId.trim() : null,
-                        staffRoleIds: roleIdList(item.staffRoleIds),
-                        supervisorRoleIds: roleIdList(item.supervisorRoleIds),
-                        pingRoleIds: roleIdList(item.pingRoleIds),
-                        openerRoleIds: roleIdList(item.openerRoleIds),
-                        welcomeTitle: limitedText(item.welcomeTitle, 256),
-                        welcomeDesc: limitedText(item.welcomeDesc, 4000),
-                        ...ticketTypeLook(item),
-                        panelChannelId: limitedText(item.panelChannelId, 20),
-                        panelTitle: limitedText(item.panelTitle, 256),
-                        panelDesc: limitedText(item.panelDesc, 4000),
-                        buttonStyle: item.buttonStyle === 'SECONDARY' || item.buttonStyle === 'SUCCESS' || item.buttonStyle === 'DANGER'
-                          ? item.buttonStyle
-                          : 'PRIMARY',
-                        mode: item.mode === 'CHANNEL' || item.mode === 'DM' || item.mode === 'THREAD' ? item.mode : null,
-                        anonymous: item.anonymous === true,
-                        staffServerRelay: item.staffServerRelay === true,
-                        staffServerChannel: item.staffServerChannel === true,
-                        staffServerCategoryId: typeof item.staffServerCategoryId === 'string' && item.staffServerCategoryId.trim() ? item.staffServerCategoryId.trim() : null,
-                        formEnabled: item.formEnabled !== false,
-                        lockUntilClaim: inheritedFlag(item.lockUntilClaim),
-                        requireApproval: inheritedFlag(item.requireApproval),
-                        fields: Array.isArray(item.fields) ? item.fields : null,
-                        formCustomFields: customFormFields(item.formCustomFields),
-                        // Surcharges de quota : `null` = herite du serveur.
-                        quotaOpenMax: inheritedNumber(item.quotaOpenMax, 50),
-                        quotaCooldownMinutes: inheritedNumber(item.quotaCooldownMinutes, 10080),
-                        quotaPeriodMax: inheritedNumber(item.quotaPeriodMax, 500),
-                        quotaReopenMax: inheritedNumber(item.quotaReopenMax, 50),
-                      })) as unknown as Prisma.InputJsonValue
+                      .map(sanitizeTicketType) as unknown as Prisma.InputJsonValue
                   : Prisma.JsonNull,
               }
             : {}),

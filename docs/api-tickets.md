@@ -38,6 +38,24 @@ Un ticket anonyme ne donne ni `userId` ni `username`, et ses messages ne nomment
 | `POST` | `/tickets/:id/resume` | Relance les automatisations. |
 | `POST` | `/tickets/:id/close-request` | `reason`, `autoCloseHours` (1 à 168). |
 
+## Configuration et chiffres
+
+Chemins sous `/api/v1/:guildId`, mêmes permissions. Avec des droits par module sur la clé, écrire demande `configurer` et supprimer demande `supprimer`.
+
+| Méthode | Chemin | Effet |
+| --- | --- | --- |
+| `GET` | `/ticket-types` | Types de ticket. |
+| `PUT` | `/ticket-types/:typeId` | Crée le type, ou complète ses champs (`label`, `description`, `emoji`, `categoryId`, `staffRoleIds`, `panelChannelId`…). 25 types au plus. |
+| `DELETE` | `/ticket-types/:typeId` | Supprime le type. |
+| `GET`, `PATCH` | `/ticket-panel` | Panneau général : `channelId`, `style` (`BUTTONS` ou `DROPDOWN`), `title`, `description`, `buttonText`, `color`. |
+| `POST` | `/ticket-panel/send` | Publie le panneau, ou celui d'un type avec `typeId`. |
+| `GET`, `POST` | `/ticket-macros` | Liste et création. |
+| `PATCH`, `DELETE` | `/ticket-macros/:macroId` | Modification et suppression. |
+| `GET` | `/ticket-stats` | Performance du support, `days` (7 à 90). |
+| `GET` | `/ticket-satisfaction` | Évolution de la note, `days` (7 à 90). |
+
+La description OpenAPI se lit sans clé sur `/api/v1/openapi.json`.
+
 ## Au nom de qui
 
 Les actions acceptent `staffId` (identifiant Discord d'un membre autorisé à gérer le ticket). Sans lui, la clé agit au nom de son propriétaire, ou du bot si elle n'en a pas. La prise en charge exige un membre.
