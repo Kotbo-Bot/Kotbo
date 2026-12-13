@@ -15,6 +15,7 @@ import {
   unlockTicketDeletion,
 } from '../../services/features/ticketLifecycleService.js';
 import { moveTicketToType, pauseTicket, PAUSE_DURATIONS, requestTicketClose, resumeTicket, setStaffNote, STAFF_NOTE_MAX_LENGTH } from '../../services/features/ticketCloseRequestService.js';
+import { runTicketAi } from '../../services/features/ticketAiService.js';
 import { sendSatisfactionSurvey } from '../../services/features/ticketSatisfactionService.js';
 import { buildMemberCasePanel } from '../../services/moderation/memberCaseService.js';
 import { ACTIVE_TICKET_STATUSES } from '../../services/features/ticketQuotaService.js';
@@ -218,6 +219,18 @@ const data = new SlashCommandBuilder()
           .setRequired(true)
           .setAutocomplete(true)
       )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('summarize')
+      .setDescription(m.c7_ticket_summarize_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_summarize_desc({}, { locale: 'fr' }) })
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('draft')
+      .setDescription(m.c7_ticket_draft_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_draft_desc({}, { locale: 'fr' }) })
   )
   .addSubcommand((subcommand) =>
     subcommand
@@ -698,6 +711,27 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   }
 
   // ─── Pilotage du ticket par le staff : demande de fermeture, pause, note, type, enquête ───
+  if (subcommand === 'summarize' || subcommand === 'draft') {
+    if (!isStaff) {
+      await interaction.reply({ content: m.c7_ticket_access_err_staff_only({}, { locale }), flags: [MessageFlags.Ephemeral] });
+      return;
+    }
+    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    try {
+      const { text, truncated } = await runTicketAi(interaction.client, ticket, subcommand, locale);
+      const header = subcommand === 'draft' ? m.tkai_draft_header({}, { locale }) : m.tkai_summary_header({}, { locale });
+      const note = truncated ? `\n-# ${m.tkai_truncated({}, { locale })}` : '';
+      // Privé et sans mention : le staff relit avant de publier quoi que ce soit.
+      await interaction.editReply({
+        content: `${header}\n${text.slice(0, 1990 - header.length - note.length)}${note}`,
+        allowedMentions: { parse: [] },
+      });
+    } catch (error: unknown) {
+      await interaction.editReply({ content: `❌ ${publicErrorMessage(error, m.c7_ticket_unknown_error({}, { locale }))}` });
+    }
+    return;
+  }
+
   if (['close-request', 'pause', 'resume', 'note', 'move', 'rate'].includes(subcommand)) {
     if (!isStaff) {
       await interaction.reply({ content: m.c7_ticket_access_err_staff_only({}, { locale }), flags: [MessageFlags.Ephemeral] });

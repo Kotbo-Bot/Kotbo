@@ -100,6 +100,7 @@ const TICKET_CONFIG_SELECT = {
   ticketInactivityCloseHours: true,
   ticketSupportHours: true,
   ticketOutOfHoursMode: true,
+  ticketAiEnabled: true,
   ticketStaffReminderEnabled: true,
   ticketStaffReminderMinutes: true,
   ticketStaffReminderTarget: true,
@@ -396,6 +397,7 @@ export function createTicketsRouter(client: Client) {
       ticketInactivityCloseHours?: unknown;
       ticketSupportHours?: unknown;
       ticketOutOfHoursMode?: unknown;
+      ticketAiEnabled?: unknown;
       ticketStaffReminderEnabled?: unknown;
       ticketStaffReminderMinutes?: unknown;
       ticketStaffReminderTarget?: unknown;
@@ -509,6 +511,7 @@ export function createTicketsRouter(client: Client) {
           ticketInactivityHours: body.ticketInactivityHours !== undefined ? Number(body.ticketInactivityHours) : 24,
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',
           ...('ticketInactivityCloseEnabled' in body ? { ticketInactivityCloseEnabled: body.ticketInactivityCloseEnabled === true } : {}),
+          ...('ticketAiEnabled' in body ? { ticketAiEnabled: body.ticketAiEnabled === true } : {}),
           ...('ticketSupportHours' in body
             ? { ticketSupportHours: (sanitizeSupportHours(body.ticketSupportHours) as unknown as Prisma.InputJsonValue) ?? Prisma.JsonNull }
             : {}),
