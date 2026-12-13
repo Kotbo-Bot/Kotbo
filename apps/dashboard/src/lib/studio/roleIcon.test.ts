@@ -1,0 +1,59 @@
+import { describe, expect, test } from 'bun:test';
+import { buildRoleIconSvg, defaultShape, escapeXml, filterIcons, newLayer, solid } from './roleIcon';
+import { crc32, zipStore } from './zip';
+
+const icons = { crown: '<path d="M0 0"/>' };
+
+describe('roleIcon', () => {
+  test('le SVG assemble forme, icône et texte, et échappe le texte saisi', () => {
+    const svg = buildRoleIconSvg(
+      defaultShape(),
+      [newLayer('icon', { name: 'crown' }), newLayer('text', { text: '<b>&' })],
+      icons,
+    );
+    expect(svg).toContain('<circle');
+    expect(svg).toContain('<path d="M0 0"/>');
+    expect(svg).toContain('&lt;b&gt;&amp;');
+    expect(svg).not.toContain('<b>');
+  });
+
+  test("une icône inconnue ou une image non data: ne produit rien", () => {
+    const svg = buildRoleIconSvg({ ...defaultShape(), type: 'none' }, [newLayer('icon', { name: 'nope' }), newLayer('image', { image: 'https://x/y.png' })], icons);
+    expect(svg).not.toContain('<g ');
+    expect(svg).not.toContain('<image');
+    expect(svg).not.toContain('<circle');
+  });
+
+  test('un dégradé crée une définition référencée', () => {
+    const svg = buildRoleIconSvg(defaultShape(), [], icons);
+    expect(svg).toContain('<linearGradient id="shape-fill"');
+    expect(svg).toContain('url(#shape-fill)');
+    expect(buildRoleIconSvg({ ...defaultShape(), fill: solid('#fff') }, [], icons)).not.toContain('linearGradient');
+  });
+
+  test('le rayon des coins suit le curseur', () => {
+    const r = (radius: number) => buildRoleIconSvg({ ...defaultShape(), type: 'rounded', radius }, [], icons).match(/rx="([\d.]+)"/)![1];
+    expect(r(0)).toBe('0');
+    expect(Number(r(100))).toBeGreaterThan(Number(r(50)));
+  });
+
+  test('filtre par recherche et catégorie', () => {
+    const names = ['crown', 'sword', 'cat', 'swords'];
+    expect(filterIcons(names, 'sword', '')).toEqual(['sword', 'swords']);
+    expect(filterIcons(names, '', 'animal')).toEqual(['cat']);
+  });
+
+  test('escapeXml', () => expect(escapeXml(`a"b'c`)).toBe('a&quot;b&apos;c'));
+});
+
+describe('zip', () => {
+  test('crc32 connu', () => expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926));
+
+  test('structure : entête locale, répertoire central, fin', () => {
+    const zip = zipStore([{ name: 'a.png', data: new Uint8Array([1, 2, 3]) }]);
+    const v = new DataView(zip.buffer);
+    expect(v.getUint32(0, true)).toBe(0x04034b50);
+    expect(v.getUint32(zip.length - 22, true)).toBe(0x06054b50);
+    expect(v.getUint16(zip.length - 22 + 10, true)).toBe(1);
+  });
+});
