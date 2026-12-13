@@ -22,6 +22,8 @@ import {
   type PermissionResolvable,
 } from 'discord.js';
 import { logger } from './logger.js';
+import { LocalizedError } from './userFacingError.js';
+import * as m from '../lib/paraglide/messages.js';
 
 /** Le minimum pour poster un panneau : le voir, y ecrire, y mettre un embed. */
 const REQUIRED: PermissionResolvable[] = [
@@ -59,11 +61,9 @@ export async function ensureBotCanPost(
   // autant nommer tout de suite la permission qui manque au serveur plutot que
   // celles qui manquent au salon.
   if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
-    throw new Error(
-      `Kotbo ne peut pas écrire dans #${target.name} `
-      + `et n'a pas la permission « Gérer les rôles » pour s'y autoriser. `
-      + `Donnez-lui l'accès à ce salon, ou la permission « Gérer les rôles » sur le serveur.`,
-    );
+    const name = target.name;
+    // Message prévu pour l'administrateur : il dit quelle permission donner.
+    throw new LocalizedError((locale) => m.x11_channelaccess_no_manage_roles({ name }, { locale }));
   }
 
   try {

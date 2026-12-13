@@ -50,6 +50,8 @@ export const GUILD_PERK_CAPS = {
   coinBonus: 0.5,
 } as const;
 
+import { isPlainMessageKey, plainMessage, type BotLocale } from '../../../utils/i18n.js';
+
 export type BuildingTier = {
   /** Niveau de guilde requis pour bâtir ce palier. */
   guildLevel: number;
@@ -127,6 +129,25 @@ export const RPG_GUILD_BUILDINGS: GuildBuilding[] = [
     ],
   },
 ];
+
+function catalogText(key: string, fallback: string, locale: BotLocale): string {
+  return isPlainMessageKey(key) ? plainMessage(key)({}, { locale }) : fallback;
+}
+
+/** Nom d'un bâtiment dans la langue demandée (le catalogue garde le français en repli). */
+export function buildingName(building: GuildBuilding, locale: BotLocale): string {
+  return catalogText(`x5_gbuilding_${building.id}_name`, building.name, locale);
+}
+
+/** Description d'un bâtiment dans la langue demandée. */
+export function buildingDescription(building: GuildBuilding, locale: BotLocale): string {
+  return catalogText(`x5_gbuilding_${building.id}_desc`, building.description, locale);
+}
+
+/** Effet du palier `level` (à partir de 1) d'un bâtiment, dans la langue demandée. */
+export function buildingTierEffect(building: GuildBuilding, level: number, locale: BotLocale): string {
+  return catalogText(`x5_gbuilding_${building.id}_effect_${level}`, building.tiers[level - 1]?.effect ?? '', locale);
+}
 
 /**
  * Prix d'un article une fois la remise du village appliquée.

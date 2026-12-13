@@ -4,6 +4,8 @@ import type { MessageLog, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { buildTranscriptData } from './transcriptData.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { normalizeLocale, type BotLocale } from '../../utils/i18n.js';
 
 export interface ParsedTranscriptEmbed {
   color: string | null;
@@ -204,22 +206,23 @@ export function parseTranscriptHtml(html: string): ParsedTranscriptMessage[] {
  * text into plain readable text (@Pseudo, #salon, @Rôle) - no HTML produced.
  * Used by API responses that are rendered client-side without {@html}.
  */
-export function resolveMentionsToText(text: string, guild?: Guild): string {
+export function resolveMentionsToText(text: string, guild?: Guild, locale?: BotLocale): string {
+  const loc: BotLocale = locale ?? normalizeLocale(guild?.preferredLocale) ?? 'fr';
   if (!guild) {
     return text
-      .replace(/<@!?(\d+)>/g, '@Utilisateur')
-      .replace(/<#(\d+)>/g, '#salon')
-      .replace(/<@&(\d+)>/g, '@Rôle');
+      .replace(/<@!?(\d+)>/g, `@${m.x6_transcript_user({}, { locale: loc })}`)
+      .replace(/<#(\d+)>/g, `#${m.x6_transcript_channel({}, { locale: loc })}`)
+      .replace(/<@&(\d+)>/g, `@${m.x6_transcript_role({}, { locale: loc })}`);
   }
 
   return text
     .replace(/<@!?(\d+)>/g, (_, id) => {
       const member = guild.members.cache.get(id);
       const user = guild.client.users.cache.get(id);
-      return `@${member?.displayName || user?.username || 'Utilisateur inconnu'}`;
+      return `@${member?.displayName || user?.username || m.x6_transcript_unknown_user({}, { locale: loc })}`;
     })
-    .replace(/<#(\d+)>/g, (_, id) => `#${guild.channels.cache.get(id)?.name || 'salon-inconnu'}`)
-    .replace(/<@&(\d+)>/g, (_, id) => `@${guild.roles.cache.get(id)?.name || 'rôle-inconnu'}`);
+    .replace(/<#(\d+)>/g, (_, id) => `#${guild.channels.cache.get(id)?.name || m.x6_transcript_unknown_channel({}, { locale: loc })}`)
+    .replace(/<@&(\d+)>/g, (_, id) => `@${guild.roles.cache.get(id)?.name || m.x6_transcript_unknown_role({}, { locale: loc })}`);
 }
 
 /**

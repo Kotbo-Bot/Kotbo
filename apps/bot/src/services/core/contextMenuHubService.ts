@@ -1,3 +1,4 @@
+import * as m from '../../lib/paraglide/messages.js';
 import {
   MessageFlags,
   StringSelectMenuBuilder,
@@ -21,6 +22,7 @@ import {
   type ContextActionScope,
 } from './contextActionRegistry.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 
 /**
  * Hub des menus contextuels.
@@ -80,6 +82,7 @@ export function buildHubPanel(params: {
   targetRef: string;
   targetId: string;
   headline: string;
+  locale: BotLocale;
 }): { components: ReturnType<typeof kotboContainer> } {
   const actions = visibleActions(params.scope, params.invoker, params.targetId);
 
@@ -87,11 +90,11 @@ export function buildHubPanel(params: {
     return {
       components: kotboContainer({
         color: 'primary',
-        title: '⚡ Actions Kotbo',
+        title: m.x4_ctxhub_title({}, { locale: params.locale }),
         fields: [
           params.headline,
           separator({ divider: true, spacing: 'small' }),
-          "Aucune action n'est disponible pour toi sur cette cible.",
+          m.x4_ctxhub_no_action({}, { locale: params.locale }),
         ],
       }),
     };
@@ -108,7 +111,7 @@ export function buildHubPanel(params: {
 
   const select = new StringSelectMenuBuilder()
     .setCustomId(`ctxhub:${params.scope}:${params.targetRef}`)
-    .setPlaceholder('Choisis une action...')
+    .setPlaceholder(m.x4_ctxhub_placeholder({}, { locale: params.locale }))
     .addOptions(options);
 
   const categories = [...groupByCategory(actions).keys()];
@@ -116,13 +119,13 @@ export function buildHubPanel(params: {
   return {
     components: kotboContainer({
       color: 'primary',
-      title: '⚡ Actions Kotbo',
+      title: m.x4_ctxhub_title({}, { locale: params.locale }),
       fields: [
         params.headline,
         separator({ divider: true, spacing: 'small' }),
         actionRow(select),
         separator({ divider: false, spacing: 'small' }),
-        `-# ${actions.length} action(s) disponible(s) · ${categories.join(' · ')}`,
+        m.x4_ctxhub_footer({ count: actions.length, categories: categories.join(' · ') }, { locale: params.locale }),
       ],
     }),
   };
@@ -135,13 +138,15 @@ export function buildHubPanel(params: {
 export async function openUserHub(interaction: UserContextMenuCommandInteraction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
 
+  const locale = await getEffectiveLocale(interaction);
   const targetRef = encodeTargetRef('user', interaction);
   const panel = buildHubPanel({
+    locale,
     scope: 'user',
     invoker: interaction.member,
     targetRef,
     targetId: interaction.targetId,
-    headline: `Cible : <@${interaction.targetId}>`,
+    headline: m.x4_ctxhub_target({ user: `<@${interaction.targetId}>` }, { locale }),
   });
 
   await interaction.reply(v2Message({ flags: MessageFlags.Ephemeral }, panel.components));
@@ -150,14 +155,16 @@ export async function openUserHub(interaction: UserContextMenuCommandInteraction
 export async function openMessageHub(interaction: MessageContextMenuCommandInteraction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
 
+  const locale = await getEffectiveLocale(interaction);
   const message = interaction.targetMessage;
   const targetRef = encodeTargetRef('message', interaction);
   const panel = buildHubPanel({
+    locale,
     scope: 'message',
     invoker: interaction.member,
     targetRef,
     targetId: message.author.id,
-    headline: `Message de ${message.author} dans <#${message.channelId}>`,
+    headline: m.x4_ctxhub_message_headline({ author: `${message.author}`, channel: `<#${message.channelId}>` }, { locale }),
   });
 
   await interaction.reply(v2Message({ flags: MessageFlags.Ephemeral }, panel.components));
@@ -168,12 +175,12 @@ export async function openMessageHub(interaction: MessageContextMenuCommandInter
 // ─────────────────────────────────────────────────────────────
 
 /** Revalide la permission au moment de l'exécution : le panneau peut être resté ouvert après un changement de rôle. */
-function assertAllowed(action: ContextAction, invoker: GuildMember, targetId: string): string | null {
+function assertAllowed(action: ContextAction, invoker: GuildMember, targetId: string, locale: BotLocale): string | null {
   if (action.permission && !invoker.permissions.has(action.permission)) {
-    return "Tu n'as pas la permission nécessaire pour cette action.";
+    return m.x4_ctxhub_no_permission({}, { locale });
   }
   if (action.allowSelf === false && invoker.id === targetId) {
-    return 'Cette action ne peut pas être utilisée sur toi-même.';
+    return m.x4_ctxhub_no_self({}, { locale });
   }
   return null;
 }
@@ -185,43 +192,44 @@ async function runAndRender(params: {
   input: Record<string, string>;
 }): Promise<void> {
   const { interaction, action, targetRef, input } = params;
+  const locale = await getEffectiveLocale(interaction);
   const guild = interaction.guild;
   const invoker = interaction.member;
 
   let result;
   try {
     if (action.scope === 'user') {
-      const denial = assertAllowed(action, invoker, targetRef);
+      const denial = assertAllowed(action, invoker, targetRef, locale);
       if (denial) {
-        await interaction.editReply(v2Message(denyContainer(denial)));
+        await interaction.editReply(v2Message(denyContainer(denial, locale)));
         return;
       }
       result = await action.run({ guild, invoker, targetId: targetRef, channelId: interaction.channelId }, input);
     } else {
       const message = await resolveMessage(guild, targetRef);
       if (!message) {
-        await interaction.editReply(v2Message(denyContainer('Ce message est introuvable : il a probablement été supprimé.')));
+        await interaction.editReply(v2Message(denyContainer(m.x4_ctxhub_message_missing({}, { locale }), locale)));
         return;
       }
 
-      const denial = assertAllowed(action, invoker, message.author.id);
+      const denial = assertAllowed(action, invoker, message.author.id, locale);
       if (denial) {
-        await interaction.editReply(v2Message(denyContainer(denial)));
+        await interaction.editReply(v2Message(denyContainer(denial, locale)));
         return;
       }
       result = await action.run({ guild, invoker, message }, input);
     }
   } catch (error) {
     logger.error('ContextHub', `Action "${action.scope}:${action.id}" en échec`, error);
-    await interaction.editReply(v2Message(denyContainer(publicErrorMessage(error, 'Une erreur inattendue est survenue.'))));
+    await interaction.editReply(v2Message(denyContainer(publicErrorMessage(error, m.x4_ctxhub_unexpected_error({}, { locale })), locale)));
     return;
   }
 
   await interaction.editReply(v2Message(result.container));
 }
 
-function denyContainer(reason: string) {
-  return kotboContainer({ color: 'danger', title: '❌ Action impossible', fields: [reason] });
+function denyContainer(reason: string, locale: BotLocale) {
+  return kotboContainer({ color: 'danger', title: m.x4_ctxhub_deny_title({}, { locale }), fields: [reason] });
 }
 
 /** Route `ctxhub:<scope>:<targetRef>` - sélection d'une action dans le hub. */
@@ -237,7 +245,8 @@ export async function handleHubSelect(interaction: StringSelectMenuInteraction):
 
   const action = getAction(scope, actionId);
   if (!action) {
-    await interaction.reply({ content: '❌ Action inconnue ou retirée.', flags: [MessageFlags.Ephemeral] });
+    const locale = await getEffectiveLocale(interaction);
+    await interaction.reply({ content: m.x4_ctxhub_unknown_action({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
@@ -262,7 +271,8 @@ export async function handleHubModal(interaction: ModalSubmitInteraction): Promi
 
   const action = getAction(scope, actionId);
   if (!action) {
-    await interaction.reply({ content: '❌ Action inconnue ou retirée.', flags: [MessageFlags.Ephemeral] });
+    const locale = await getEffectiveLocale(interaction);
+    await interaction.reply({ content: m.x4_ctxhub_unknown_action({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 

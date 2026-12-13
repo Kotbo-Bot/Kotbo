@@ -26,6 +26,8 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { resolvePlaceholders, type PlaceholderContext } from '../../utils/placeholders.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 const TAG = 'WelcomeThreadService';
 const WEBHOOK_NAME = 'Kotbo Accueil';
@@ -116,11 +118,12 @@ export async function handleWelcomeThread(member: GuildMember, _client: Client):
     if (!channel) return;
     if (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement) return;
 
+    const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
     const ctx: PlaceholderContext = { guild: member.guild, member };
     const threadName = (resolvePlaceholders(config.threadNameTemplate, ctx).trim()
-      || `Bienvenue ${member.user.username}`).slice(0, 100);
+      || m.x6_wthread_default_name({ user: member.user.username }, { locale })).slice(0, 100);
     const autoArchiveDuration = resolveAutoArchiveDuration(config.autoArchiveMinutes);
-    const reason = `Thread d'accueil pour ${member.user.tag}`;
+    const reason = m.x6_wthread_reason_thread({ tag: member.user.tag }, { locale });
 
     let thread: ThreadChannel;
     if (channel.type === ChannelType.GuildText && config.threadMode === 'private') {
@@ -144,7 +147,7 @@ export async function handleWelcomeThread(member: GuildMember, _client: Client):
     await thread.members.add(member.id).catch(() => null);
 
     // Séquence détachée : les délais entre messages ne doivent pas bloquer le traitement du join
-    void runWelcomeSequence(channel, thread, member, config).catch((err) => {
+    void runWelcomeSequence(channel, thread, member, config, locale).catch((err) => {
       logger.error(TAG, `Erreur séquence d'accueil pour ${member.id}:`, err);
     });
   } catch (err) {
@@ -160,6 +163,7 @@ async function runWelcomeSequence(
   thread: ThreadChannel,
   member: GuildMember,
   config: WelcomeThreadConfigWithRelations,
+  locale: BotLocale,
 ): Promise<void> {
   const ctx: PlaceholderContext = { guild: member.guild, member };
   const steps = config.steps.slice(0, MAX_THREAD_STEPS);
@@ -178,7 +182,7 @@ async function runWelcomeSequence(
 
   if (config.menuEnabled) {
     const embed = buildWelcomeMenuEmbed(config, ctx);
-    const components = buildWelcomeMenuComponents(config);
+    const components = buildWelcomeMenuComponents(config, locale);
     await thread.send({ embeds: [embed], components }).catch((err) => {
       logger.warn(TAG, `Impossible d'envoyer l'embed d'accueil dans ${thread.id}:`, err);
     });
@@ -427,6 +431,7 @@ export function buildWelcomeMenuEmbed(
  */
 export function buildWelcomeMenuComponents(
   config: WelcomeThreadConfigWithRelations,
+  locale: BotLocale = 'fr',
 ): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
   const pages = config.pages.slice(0, MAX_MENU_PAGES);
   if (pages.length === 0) return [];
@@ -434,7 +439,7 @@ export function buildWelcomeMenuComponents(
   if (config.menuStyle === 'select') {
     const select = new StringSelectMenuBuilder()
       .setCustomId('wpage_select')
-      .setPlaceholder(config.menuPlaceholder.slice(0, 150) || 'Découvrir le serveur...')
+      .setPlaceholder(config.menuPlaceholder.slice(0, 150) || m.x6_wthread_menu_placeholder({}, { locale }))
       .addOptions(pages.map((page) => ({
         label: page.label.slice(0, 100),
         value: page.id,
@@ -539,11 +544,12 @@ async function handleMenuRoleAction(
   guild: Guild,
   page: WelcomeMenuPage,
   member: GuildMember | undefined,
+  locale: BotLocale,
 ): Promise<void> {
   const roleId = page.roleId;
   if (!roleId || !member) {
     await interaction.editReply({
-      content: "❌ Ce bouton n'est pas correctement configuré.",
+      content: m.x6_wthread_btn_misconfigured({}, { locale }),
     }).catch(() => null);
     return;
   }
@@ -552,21 +558,21 @@ async function handleMenuRoleAction(
   const botMember = guild.members.me;
   if (!role || !botMember) {
     await interaction.editReply({
-      content: '❌ Le rôle configuré est introuvable.',
+      content: m.x6_wthread_role_missing({}, { locale }),
     }).catch(() => null);
     return;
   }
 
   if (role.managed || role.position >= botMember.roles.highest.position) {
     await interaction.editReply({
-      content: '❌ Le bot ne peut pas gérer ce rôle (rôle intégré ou supérieur à son propre rôle le plus élevé).',
+      content: m.x6_wthread_role_unmanageable({}, { locale }),
     }).catch(() => null);
     return;
   }
 
   if (!isAutoGrantableRole(role)) {
     await interaction.editReply({
-      content: "❌ Ce rôle donne la permission Administrateur : un menu ne peut pas l'attribuer.",
+      content: m.x6_wthread_role_admin({}, { locale }),
     }).catch(() => null);
     return;
   }
@@ -577,7 +583,7 @@ async function handleMenuRoleAction(
     if (page.roleAction === 'EXCLUSIVE') {
       const groupKey = normalizeRoleGroup(page.roleGroup);
       if (!groupKey) {
-        await interaction.editReply({ content: "❌ Ce choix exclusif n'a pas de groupe configuré." });
+        await interaction.editReply({ content: m.x6_wthread_excl_no_group({}, { locale }) });
         return;
       }
 
@@ -588,7 +594,7 @@ async function handleMenuRoleAction(
         });
         const conflictingRoleIds = resolveExclusiveRoleIds(page, exclusivePages);
         if (conflictingRoleIds.length === 0) {
-          await interaction.editReply({ content: '❌ Ce groupe exclusif doit contenir au moins deux rôles.' });
+          await interaction.editReply({ content: m.x6_wthread_excl_two_roles({}, { locale }) });
           return;
         }
 
@@ -600,37 +606,37 @@ async function handleMenuRoleAction(
 
         if (unmanageableRole) {
           await interaction.editReply({
-            content: `❌ Le bot ne peut pas retirer le rôle concurrent <@&${unmanageableRole.id}>. Placez le rôle de Kotbo au-dessus des rôles du groupe.`,
+            content: m.x6_wthread_excl_cannot_remove({ role: `<@&${unmanageableRole.id}>` }, { locale }),
           });
           return;
         }
 
         if (targetAlreadyPresent && heldConflictingRoleIds.length === 0) {
-          await interaction.editReply({ content: `ℹ️ Vous avez déjà choisi le rôle <@&${roleId}>.` });
+          await interaction.editReply({ content: m.x6_wthread_excl_already({ role: `<@&${roleId}>` }, { locale }) });
           return;
         }
 
         let targetAdded = false;
         try {
           if (!targetAlreadyPresent) {
-            await member.roles.add(roleId, `Choix exclusif « ${page.roleGroup} »`);
+            await member.roles.add(roleId, m.x6_wthread_reason_excl({ group: page.roleGroup ?? '' }, { locale }));
             targetAdded = true;
           }
           if (heldConflictingRoleIds.length > 0) {
-            await member.roles.remove(heldConflictingRoleIds, `Remplacement dans le groupe exclusif « ${page.roleGroup} »`);
+            await member.roles.remove(heldConflictingRoleIds, m.x6_wthread_reason_replace({ group: page.roleGroup ?? '' }, { locale }));
           }
         } catch (err) {
           if (targetAdded) {
-            await member.roles.remove(roleId, 'Annulation après échec du choix exclusif').catch(() => null);
+            await member.roles.remove(roleId, m.x6_wthread_reason_rollback({}, { locale })).catch(() => null);
           }
           throw err;
         }
 
         const removedText = heldConflictingRoleIds.length > 0
-          ? ` Le${heldConflictingRoleIds.length > 1 ? 's' : ''} rôle${heldConflictingRoleIds.length > 1 ? 's' : ''} ${heldConflictingRoleIds.map((id) => `<@&${id}>`).join(', ')} ${heldConflictingRoleIds.length > 1 ? 'ont' : 'a'} été retiré${heldConflictingRoleIds.length > 1 ? 's' : ''}.`
+          ? (heldConflictingRoleIds.length > 1 ? m.x6_wthread_excl_removed_many : m.x6_wthread_excl_removed_one)({ roles: heldConflictingRoleIds.map((id) => `<@&${id}>`).join(', ') }, { locale })
           : '';
         await interaction.editReply({
-          content: `✅ Votre choix est maintenant <@&${roleId}>.${removedText}`,
+          content: m.x6_wthread_excl_chosen({ role: `<@&${roleId}>`, removed: removedText }, { locale }),
         });
       });
       return;
@@ -638,36 +644,36 @@ async function handleMenuRoleAction(
 
     if (page.roleAction === 'REMOVE') {
       if (!hasRole) {
-        await interaction.editReply({ content: `ℹ️ Vous n'avez pas le rôle <@&${roleId}>.` });
+        await interaction.editReply({ content: m.x6_wthread_not_have({ role: `<@&${roleId}>` }, { locale }) });
         return;
       }
       await member.roles.remove(roleId);
-      await interaction.editReply({ content: `✅ Le rôle <@&${roleId}> vous a été retiré.` });
+      await interaction.editReply({ content: m.x6_wthread_removed({ role: `<@&${roleId}>` }, { locale }) });
       return;
     }
 
     if (page.roleAction === 'TOGGLE') {
       if (hasRole) {
         await member.roles.remove(roleId);
-        await interaction.editReply({ content: `✅ Le rôle <@&${roleId}> vous a été retiré.` });
+        await interaction.editReply({ content: m.x6_wthread_removed({ role: `<@&${roleId}>` }, { locale }) });
       } else {
         await member.roles.add(roleId);
-        await interaction.editReply({ content: `✅ Le rôle <@&${roleId}> vous a été attribué.` });
+        await interaction.editReply({ content: m.x6_wthread_added({ role: `<@&${roleId}>` }, { locale }) });
       }
       return;
     }
 
     // ADD (défaut)
     if (hasRole) {
-      await interaction.editReply({ content: `ℹ️ Vous avez déjà le rôle <@&${roleId}>.` });
+      await interaction.editReply({ content: m.x6_wthread_already_have({ role: `<@&${roleId}>` }, { locale }) });
       return;
     }
     await member.roles.add(roleId);
-    await interaction.editReply({ content: `✅ Le rôle <@&${roleId}> vous a été attribué.` });
+    await interaction.editReply({ content: m.x6_wthread_added({ role: `<@&${roleId}>` }, { locale }) });
   } catch (err) {
     logger.warn(TAG, `Erreur gestion de rôle (menu accueil) pour ${member.id}:`, err);
     await interaction.editReply({
-      content: '❌ Une erreur est survenue (permissions insuffisantes du bot pour gérer ce rôle).',
+      content: m.x6_wthread_role_error({}, { locale }),
     }).catch(() => null);
   }
 }
@@ -680,6 +686,7 @@ export async function handleWelcomeMenuInteraction(
 ): Promise<void> {
   const { guildId, guild } = interaction;
   if (!guildId || !guild) return;
+  const locale = await getEffectiveLocale(interaction);
 
   const pageId = interaction.isButton()
     ? interaction.customId.split(':')[1]
@@ -694,7 +701,7 @@ export async function handleWelcomeMenuInteraction(
   const page = await prisma.welcomeMenuPage.findFirst({ where: { id: pageId, guildId } });
   if (!page) {
     await interaction.editReply({
-      content: "❌ Cette page de présentation n'existe plus.",
+      content: m.x6_wthread_page_gone({}, { locale }),
     }).catch(() => null);
     return;
   }
@@ -702,14 +709,14 @@ export async function handleWelcomeMenuInteraction(
   const member = interaction.member && 'guild' in interaction.member ? interaction.member as GuildMember : undefined;
 
   if (page.actionType === 'ROLE') {
-    await handleMenuRoleAction(interaction, guild, page, member);
+    await handleMenuRoleAction(interaction, guild, page, member, locale);
     return;
   }
 
   if (page.actionType === 'LINK') {
     const url = page.linkUrl?.trim();
     await interaction.editReply({
-      content: url ? `🔗 ${url}` : "❌ Aucun lien n'est configuré pour ce bouton.",
+      content: url ? `🔗 ${url}` : m.x6_wthread_no_link({}, { locale }),
     }).catch(() => null);
     return;
   }

@@ -16,6 +16,8 @@ import {
   type APIEmbedField,
 } from 'discord.js';
 import { E } from './emojis.js';
+import type { BotLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 import { accessory, container, ContainerChild, section, separator, thumbnail } from '@arcscord/components';
 
 // ─────────────────────────────────────────────────────────────
@@ -263,6 +265,8 @@ export function richContainer(options: {
 // Legacy Embed Helpers (kept for backward compatibility)
 // ─────────────────────────────────────────────────────────────
 export interface EmbedOptions {
+  /** Langue du pied de page ; français par défaut pour les appelants historiques. */
+  locale?: BotLocale;
   user?: { username: string; displayAvatarURL?: () => string };
 }
 
@@ -273,11 +277,11 @@ export function baseEmbed(color: ColorResolvable = COLORS.primary, options?: Emb
 
   if (options?.user) {
     embed.setFooter({
-      text: `Kotbo • Demandé par ${options.user.username}`,
+      text: m.x11_embeds_footer_requested_by({ username: options.user.username }, { locale: options.locale ?? 'fr' }),
       iconURL: options.user.displayAvatarURL ? options.user.displayAvatarURL() : undefined,
     });
   } else {
-    embed.setFooter({ text: 'Kotbo • Assistant V2' });
+    embed.setFooter({ text: m.x11_embeds_footer_assistant({}, { locale: options?.locale ?? 'fr' }) });
   }
 
   return embed;
@@ -376,11 +380,11 @@ export function joinFieldEntries(
   return kept.join(separator) + separator + options.more(entries.length - kept.length);
 }
 
-export function getCategoryTheme(category: string) {
+export function getCategoryTheme(category: string, locale: BotLocale = 'fr') {
   const c = category?.toLowerCase() || '';
   if (c.includes('youtube')) return { label: 'YouTube', color: 0xff0000 as ColorResolvable };
   if (c.includes('twitch')) return { label: 'Twitch', color: 0x9146ff as ColorResolvable };
-  return { label: 'Actualités', color: COLORS.primary };
+  return { label: m.x11_embeds_category_news({}, { locale }), color: COLORS.primary };
 }
 
 // Re-export emoji helpers for backward compatibility
@@ -396,16 +400,16 @@ const YOUTUBE_ICON_URL = 'https://www.youtube.com/img/desktop/yt_1200.png';
 const YOUTUBE_DESCRIPTION_MAX = 350;
 
 const YOUTUBE_HEADLINE = {
-  live: (channel: string) => `${channel} est en direct sur YouTube !`,
-  video: (channel: string) => `${channel} a publié une vidéo sur YouTube !`,
-  short: (channel: string) => `${channel} a publié un Short sur YouTube !`,
+  live: (channel: string, locale: BotLocale) => m.x11_embeds_youtube_headline_live({ channel }, { locale }),
+  video: (channel: string, locale: BotLocale) => m.x11_embeds_youtube_headline_video({ channel }, { locale }),
+  short: (channel: string, locale: BotLocale) => m.x11_embeds_youtube_headline_short({ channel }, { locale }),
 } as const;
 
 /** Libelle du bouton de lien, aligne sur le type d'annonce. */
 const YOUTUBE_BUTTON_LABEL = {
-  live: 'Regarder le live',
-  video: 'Voir la vidéo',
-  short: 'Voir le Short',
+  live: (locale: BotLocale) => m.x11_embeds_youtube_button_live({}, { locale }),
+  video: (locale: BotLocale) => m.x11_embeds_youtube_button_video({}, { locale }),
+  short: (locale: BotLocale) => m.x11_embeds_youtube_button_short({}, { locale }),
 } as const;
 
 /**
@@ -425,9 +429,9 @@ export function youtubeVideoUrl(videoId: string, kind?: 'live' | 'video' | 'shor
  * Bouton de lien accompagnant la notification : le titre de l'embed reste
  * cliquable, mais un bouton explicite evite de deviner que le titre est un lien.
  */
-export function buildYouTubeComponents(params: { videoId: string; kind?: 'live' | 'video' | 'short' }) {
+export function buildYouTubeComponents(params: { videoId: string; kind?: 'live' | 'video' | 'short'; locale?: BotLocale }) {
   const button = new ButtonBuilder()
-    .setLabel(YOUTUBE_BUTTON_LABEL[params.kind ?? 'video'])
+    .setLabel(YOUTUBE_BUTTON_LABEL[params.kind ?? 'video'](params.locale ?? 'fr'))
     .setURL(youtubeVideoUrl(params.videoId, params.kind))
     .setStyle(ButtonStyle.Link)
     .setEmoji(E.youtube);
@@ -450,7 +454,9 @@ export function buildYouTubeEmbed(params: {
   channelUrl?: string | null;
   channelAvatarUrl?: string | null;
   thumbnailUrl?: string | null;
+  locale?: BotLocale;
 }) {
+  const locale = params.locale ?? 'fr';
   const embed = new EmbedBuilder()
     .setColor(0xff0000)
     .setTitle(truncate(params.title, 256))
@@ -463,11 +469,11 @@ export function buildYouTubeEmbed(params: {
     .setFooter({ text: 'YouTube', iconURL: YOUTUBE_ICON_URL })
     .setTimestamp(params.publishedAt);
 
-  const headline = YOUTUBE_HEADLINE[params.kind ?? 'video'](params.channelName);
+  const headline = YOUTUBE_HEADLINE[params.kind ?? 'video'](params.channelName, locale);
   const description = params.description?.trim();
   embed.setDescription(
     description
-      ? `${headline}\n\n**Description**\n${truncate(description, YOUTUBE_DESCRIPTION_MAX)}`
+      ? m.x11_embeds_youtube_with_description({ headline, description: truncate(description, YOUTUBE_DESCRIPTION_MAX) }, { locale })
       : headline,
   );
 
@@ -483,18 +489,20 @@ export function buildTwitchEmbed(params: {
   gameName?: string;
   viewerCount?: number;
   thumbnailUrl?: string;
+  locale?: BotLocale;
 }) {
-  const embed = baseEmbed(0x9146ff)
+  const locale = params.locale ?? 'fr';
+  const embed = baseEmbed(0x9146ff, { locale })
     .setTitle(truncate(params.title, 256))
     .setURL(`https://twitch.tv/${params.streamerName}`)
     .setAuthor({ name: params.streamerName })
-    .setDescription(`${E.dnd} ${params.streamerName} est en live !`);
+    .setDescription(`${E.dnd} ${m.x11_embeds_twitch_live({ streamer: params.streamerName }, { locale })}`);
 
   if (params.gameName) {
-    embed.addFields({ name: 'Jeu', value: params.gameName, inline: true });
+    embed.addFields({ name: m.x11_embeds_twitch_game({}, { locale }), value: params.gameName, inline: true });
   }
   if (params.viewerCount !== undefined) {
-    embed.addFields({ name: 'Spectateurs', value: params.viewerCount.toLocaleString(), inline: true });
+    embed.addFields({ name: m.x11_embeds_twitch_viewers({}, { locale }), value: params.viewerCount.toLocaleString(), inline: true });
   }
   if (params.thumbnailUrl) {
     const formattedUrl = params.thumbnailUrl
@@ -507,13 +515,14 @@ export function buildTwitchEmbed(params: {
 }
 
 /** Annonce d'un live une fois termine : meme message, sans jeu ni spectateurs ni apercu perime. */
-export function buildTwitchEndedEmbed(params: { title: string; streamerName: string; duration: string | null }) {
-  const embed = baseEmbed(0x9146ff)
+export function buildTwitchEndedEmbed(params: { title: string; streamerName: string; duration: string | null; locale?: BotLocale }) {
+  const locale = params.locale ?? 'fr';
+  const embed = baseEmbed(0x9146ff, { locale })
     .setTitle(truncate(params.title, 256))
     .setURL(`https://twitch.tv/${params.streamerName}`)
     .setAuthor({ name: params.streamerName })
-    .setDescription('Live terminé');
-  if (params.duration) embed.addFields({ name: 'Durée', value: params.duration, inline: true });
+    .setDescription(m.x11_embeds_twitch_ended({}, { locale }));
+  if (params.duration) embed.addFields({ name: m.x11_embeds_twitch_duration({}, { locale }), value: params.duration, inline: true });
   return embed;
 }
 
@@ -526,9 +535,11 @@ export function buildNewsEmbed(params: {
   publishedAt: Date;
   isValidation?: boolean;
   itemId?: string;
+  locale?: BotLocale;
 }) {
-  const theme = getCategoryTheme(params.category);
-  const embed = baseEmbed(theme.color)
+  const locale = params.locale ?? 'fr';
+  const theme = getCategoryTheme(params.category, locale);
+  const embed = baseEmbed(theme.color, { locale })
     .setTitle(truncate(params.title, 256))
     .setURL(params.url)
     .setDescription(truncate(params.description, 2048))
@@ -536,12 +547,12 @@ export function buildNewsEmbed(params: {
     .setTimestamp(params.publishedAt);
 
   embed.addFields(
-    { name: 'Catégorie', value: params.category, inline: true },
+    { name: m.x11_embeds_news_category({}, { locale }), value: params.category, inline: true },
     { name: 'Source', value: params.feedName, inline: true },
   );
 
   if (params.itemId) {
-    embed.setFooter({ text: `Kotbo • ID: ${params.itemId}` });
+    embed.setFooter({ text: m.x11_embeds_news_footer_id({ id: params.itemId }, { locale }) });
   }
 
   return embed;

@@ -6,7 +6,8 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from 'discord.js';
-import { getCommandMetadata, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { EXPIRY_ACTIONS, type ExpiryAction } from '../../services/moderation/convocationRules.js';
 
@@ -43,17 +44,18 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
+  const locale = await getEffectiveLocale(interaction);
 
   const target = interaction.options.getUser('membre', true);
   if (target.bot || target.id === interaction.user.id) {
-    await interaction.reply({ content: '❌ Choisis un membre du serveur, autre que toi.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x1_convoquer_bad_target({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   // La convocation ouvre un fil sous son message : il faut un salon qui en accepte.
   const channel = interaction.channel;
   if (!channel || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) {
-    await interaction.reply({ content: '❌ Lance la commande dans un salon textuel : la convocation y ouvre un fil.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x1_convoquer_bad_channel({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
@@ -71,9 +73,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       expiryAction: (interaction.options.getString('expiration') as ExpiryAction | null) ?? 'ALERT',
       waitingChannelId: interaction.options.getChannel('salon_attente')?.id ?? null,
     });
-    await interaction.editReply({ content: `✅ Convocation envoyée à <@${target.id}>. Fil : <#${conv.threadId}>` });
+    await interaction.editReply({ content: m.x1_convoquer_sent({userId: target.id, threadId: conv.threadId ?? ''}, { locale }) });
   } catch (err) {
-    await interaction.editReply({ content: `❌ Convocation impossible : ${publicErrorMessage(err)}` });
+    await interaction.editReply({ content: m.x1_convoquer_fail({error: publicErrorMessage(err)}, { locale }) });
   }
 }
 

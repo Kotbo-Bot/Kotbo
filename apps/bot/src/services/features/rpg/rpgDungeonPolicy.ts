@@ -7,6 +7,9 @@
  * traite : quitter le donjon la clôt, et une trop longue inactivité compte comme une défaite.
  */
 
+import * as m from '../../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../../utils/i18n.js';
+
 export const DUNGEON_NAME_MAX = 50;
 export const DUNGEON_DESCRIPTION_MAX = 300;
 export const DUNGEON_FLOORS_MIN = 1;
@@ -89,25 +92,25 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export function normalizeDungeonInput(input: DungeonInput): DungeonNormalizeResult {
+export function normalizeDungeonInput(input: DungeonInput, locale: BotLocale = 'fr'): DungeonNormalizeResult {
   const name = text(input.name);
-  if (!name) return { ok: false, error: 'Le nom du donjon est obligatoire.' };
+  if (!name) return { ok: false, error: m.x5_dungeon_policy_name_required({}, { locale }) };
   if (name.length > DUNGEON_NAME_MAX) {
-    return { ok: false, error: `Le nom du donjon ne peut pas dépasser ${DUNGEON_NAME_MAX} caractères.` };
+    return { ok: false, error: m.x5_dungeon_policy_name_too_long({ max: DUNGEON_NAME_MAX }, { locale }) };
   }
 
   const description = text(input.description);
   if (description.length > DUNGEON_DESCRIPTION_MAX) {
-    return { ok: false, error: `La description ne peut pas dépasser ${DUNGEON_DESCRIPTION_MAX} caractères.` };
+    return { ok: false, error: m.x5_dungeon_policy_description_too_long({ max: DUNGEON_DESCRIPTION_MAX }, { locale }) };
   }
 
-  if (!Array.isArray(input.bossNames)) return { ok: false, error: 'La liste des étages est invalide.' };
+  if (!Array.isArray(input.bossNames)) return { ok: false, error: m.x5_dungeon_policy_floors_invalid({}, { locale }) };
   // Un même boss peut revenir à plusieurs étages : c'est un choix de conception, pas une erreur.
   const bossNames = input.bossNames.map(text);
-  if (bossNames.some((bossName) => !bossName)) return { ok: false, error: 'Chaque étage doit désigner un boss.' };
-  if (bossNames.length < DUNGEON_FLOORS_MIN) return { ok: false, error: 'Un donjon compte au moins un étage.' };
+  if (bossNames.some((bossName) => !bossName)) return { ok: false, error: m.x5_dungeon_policy_floor_needs_boss({}, { locale }) };
+  if (bossNames.length < DUNGEON_FLOORS_MIN) return { ok: false, error: m.x5_dungeon_policy_min_floor({}, { locale }) };
   if (bossNames.length > DUNGEON_FLOORS_MAX) {
-    return { ok: false, error: `Un donjon ne peut pas dépasser ${DUNGEON_FLOORS_MAX} étages.` };
+    return { ok: false, error: m.x5_dungeon_policy_max_floors({ max: DUNGEON_FLOORS_MAX }, { locale }) };
   }
 
   return {

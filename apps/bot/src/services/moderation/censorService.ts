@@ -23,6 +23,8 @@ import {
 } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import { censorContent, type CensorRange } from './censorship.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 const TAG = 'CensorService';
 const WEBHOOK_NAME = 'Kotbo · censure';
@@ -73,7 +75,7 @@ async function getOrCreateCensorWebhook(host: WebhookHost): Promise<Webhook | nu
     );
     const webhook = existing?.token ? existing : await host.createWebhook({
       name: WEBHOOK_NAME,
-      reason: "Republication des messages censurés par l'AutoMod",
+      reason: m.x7_censor_webhook_reason({}, { locale: await resolveGuildLocale(host.guild.id, host.guild.preferredLocale) }),
     });
 
     webhookCache.set(host.id, webhook);
@@ -106,7 +108,7 @@ export async function repostCensored(message: CensoredMessage): Promise<boolean>
 
   const member = await guild.members.fetch(message.userId).catch(() => null);
   const base = {
-    content: censorContent(message.content, message.ranges),
+    content: censorContent(message.content, message.ranges, Math.random, await resolveGuildLocale(guild.id, guild.preferredLocale)),
     username: webhookUsername(member?.displayName ?? ''),
     avatarURL: member?.displayAvatarURL(),
     threadId: thread?.id,

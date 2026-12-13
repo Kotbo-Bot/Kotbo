@@ -7,6 +7,8 @@ import type { ClanMemberContribution } from '@prisma/client';
 import { MAX_CLAN_SEASON_POINTS } from '@kotbo/shared';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { queueClanPointsFeed, type ClanPointsFeedGroup } from './clanPointsFeedService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 export type ClanTaskType = 'distribute' | 'clear' | 'dedupe' | 'rebalance';
 
@@ -440,6 +442,7 @@ export async function runDistribution(guildId: string, client: Client, initiator
     const failuresByRoleId = new Map<string, number>();
     let lastProgressAt = 0;
 
+    const locale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
     for (let i = 0; i < shuffledList.length; i++) {
       const currentTask = clanTasks.get(guildId);
       if (!currentTask || currentTask.type !== 'distribute') break;
@@ -456,7 +459,7 @@ export async function runDistribution(guildId: string, client: Client, initiator
       const targetClan = clanCounts[0];
 
       try {
-        await member.roles.add(targetClan.roleId, 'Distribution globale et équilibrée des clans');
+        await member.roles.add(targetClan.roleId, m.x3_clan_distribute_reason({}, { locale }));
         targetClan.count++; // Incrémenter pour la répartition suivante
         failuresByRoleId.delete(targetClan.roleId);
       } catch (e) {
@@ -572,7 +575,8 @@ async function swapRoleForEmptyTwin(guild: Guild, roleId: string, reason: string
   } catch (err) {
     // L'ancien rôle survit : on annule le jumeau plutôt que de laisser un doublon.
     logger.warn('ClanService', `Suppression du rôle "${oldRole.name}" refusée, échange annulé :`, err);
-    await twin.delete('Annulation de l\'échange de rôle').catch(() => null);
+    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+    await twin.delete(m.x3_clan_swap_cancel_reason({}, { locale })).catch(() => null);
     return null;
   }
 
@@ -627,6 +631,7 @@ export async function runClear(guildId: string, client: Client, initiatorName: s
 
   // Lancement asynchrone
   (async () => {
+    const clearReason = m.x3_clan_clear_reason({}, { locale: await resolveGuildLocale(guildId, discordGuild.preferredLocale) });
     logger.info('ClanService', `Lancement du retrait de tous les clans (${clans.length} rôle(s)) dans "${discordGuild.name}" par ${initiatorName}`);
 
     for (let i = 0; i < clans.length; i++) {
@@ -646,7 +651,7 @@ export async function runClear(guildId: string, client: Client, initiatorName: s
         continue;
       }
 
-      const twin = await swapRoleForEmptyTwin(discordGuild, clan.roleId, 'Retrait global de tous les rôles de clan');
+      const twin = await swapRoleForEmptyTwin(discordGuild, clan.roleId, clearReason);
 
       if (twin) {
         await prisma.clan.update({ where: { id: clan.id }, data: { roleId: twin.id } }).catch((e) => {
@@ -655,7 +660,7 @@ export async function runClear(guildId: string, client: Client, initiatorName: s
         logger.info('ClanService', `Rôle du clan "${clan.name}" vidé par échange (${clan.roleId} → ${twin.id}).`);
       } else {
         logger.warn('ClanService', `Échange impossible pour "${clan.name}", retrait membre par membre.`);
-        await removeRoleMemberByMember(discordGuild, clan.roleId, 'Retrait global de tous les rôles de clan');
+        await removeRoleMemberByMember(discordGuild, clan.roleId, clearReason);
       }
 
       clanTasks.set(guildId, { type: 'clear', processed: i + 1, total: clans.length });
@@ -704,6 +709,7 @@ export async function runClanArtifactCleanup(
   const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
   if (!discordGuild) return;
 
+  const resetLocale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
   logger.info('ClanService', `Nettoyage des balises de champion sur "${discordGuild.name}" par ${initiatorName}`);
 
   for (const clan of clans) {
@@ -718,7 +724,7 @@ export async function runClanArtifactCleanup(
 
     const targetName = stripTrophyTag(category.name);
     if (category.name !== targetName) {
-      await category.setName(targetName, 'Réinitialisation totale des clans').catch((err) => {
+      await category.setName(targetName, m.x3_clan_reset_reason({}, { locale: resetLocale })).catch((err) => {
         logger.warn('ClanService', `Impossible de renommer la catégorie ${category.name}:`, err);
       });
     }
@@ -801,6 +807,7 @@ export async function runDeduplicate(guildId: string, client: Client, initiatorN
   const total = duplicates.length;
 
   (async () => {
+    const dedupeLocale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
     logger.info('ClanService', `Nettoyage de ${total} membre(s) à clans multiples dans "${discordGuild.name}" par ${initiatorName}`);
 
     // Import dynamique, comme dans `awardClanPointsToMembers` : le module des
@@ -850,7 +857,7 @@ export async function runDeduplicate(guildId: string, client: Client, initiatorN
         .filter((roleId): roleId is string => !!roleId);
 
       try {
-        await member.roles.remove(rolesToRemove, 'Nettoyage : un membre ne peut appartenir qu\'à un seul clan');
+        await member.roles.remove(rolesToRemove, m.x3_clan_dedupe_reason({}, { locale: dedupeLocale }));
         repaired += 1;
 
         for (const clanId of removedClanIds) {
@@ -948,6 +955,7 @@ export async function syncMemberClanFromDcLink(
     const member2 = discordGuild.members.cache.get(u2) || await discordGuild.members.fetch(u2).catch(() => null);
 
     if (!member1 || !member2) return;
+    const dualLocale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
 
     // 5. Récupérer les clans configurés
     const clans = await prisma.clan.findMany({ where: { guildId } });
@@ -983,7 +991,7 @@ export async function syncMemberClanFromDcLink(
         // second rôle laissait le membre avec **deux clans**, en silence, et
         // définitivement - la sécurité de clan unique ne repasse jamais sur
         // l'existant. Mieux vaut le laisser sur son clan d'origine.
-        const removed2 = await member2.roles.remove(clan2.roleId, `Double compte aligné sur ${member1.user.tag} (synchro auto)`)
+        const removed2 = await member2.roles.remove(clan2.roleId, m.x3_clan_dual_account_reason({ tag: member1.user.tag }, { locale: dualLocale }))
           .then(() => true)
           .catch((err: unknown) => {
             logger.error('ClanService', `Retrait du clan "${clan2.name}" impossible pour ${member2.user.tag}, alignement abandonné :`, err);
@@ -991,7 +999,7 @@ export async function syncMemberClanFromDcLink(
           });
 
         if (removed2) {
-          await member2.roles.add(clan1.roleId, `Double compte aligné sur ${member1.user.tag} (synchro auto)`).catch(() => null);
+          await member2.roles.add(clan1.roleId, m.x3_clan_dual_account_reason({ tag: member1.user.tag }, { locale: dualLocale })).catch(() => null);
 
           // Migrer les contributions de member2 du clan2 vers clan1
           await migrateContributions(guildId, u2, clan2.id, clan1.id, currentSeason);
@@ -1001,7 +1009,7 @@ export async function syncMemberClanFromDcLink(
         logger.info('ClanService', `Synchro DC : Alignement de ${member1.user.tag} vers le clan de ${member2.user.tag} ("${clan2.name}" avec ${xp2} XP vs ${xp1} XP)`);
 
         // Même précaution que ci-dessus : pas d'ajout sans retrait réussi.
-        const removed1 = await member1.roles.remove(clan1.roleId, `Double compte aligné sur ${member2.user.tag} (synchro auto)`)
+        const removed1 = await member1.roles.remove(clan1.roleId, m.x3_clan_dual_account_reason({ tag: member2.user.tag }, { locale: dualLocale }))
           .then(() => true)
           .catch((err: unknown) => {
             logger.error('ClanService', `Retrait du clan "${clan1.name}" impossible pour ${member1.user.tag}, alignement abandonné :`, err);
@@ -1009,7 +1017,7 @@ export async function syncMemberClanFromDcLink(
           });
 
         if (removed1) {
-          await member1.roles.add(clan2.roleId, `Double compte aligné sur ${member2.user.tag} (synchro auto)`).catch(() => null);
+          await member1.roles.add(clan2.roleId, m.x3_clan_dual_account_reason({ tag: member2.user.tag }, { locale: dualLocale })).catch(() => null);
 
           // Migrer les contributions de member1 du clan1 vers clan2
           await migrateContributions(guildId, u1, clan1.id, clan2.id, currentSeason);
@@ -1082,7 +1090,8 @@ export async function autoAssignClanOnJoin(guildId: string, member: GuildMember)
     const targetClan = clanCounts[0]?.clan;
     if (!targetClan) return;
 
-    await member.roles.add(targetClan.roleId, 'Attribution automatique à la jointure (clan le moins peuplé)');
+    const joinLocale = await resolveGuildLocale(guildId, member.guild.preferredLocale);
+    await member.roles.add(targetClan.roleId, m.x3_clan_autojoin_reason({}, { locale: joinLocale }));
 
     logger.info('ClanService', `Clan "${targetClan.name}" attribué automatiquement à ${member.user.tag} à la jointure.`);
 
@@ -1311,6 +1320,8 @@ export async function handleEndSeason(
     // Récupérer le serveur Discord
     const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
     if (!discordGuild) return;
+    const locale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
+    const numberLocale = locale === 'fr' ? 'fr-FR' : 'en-US';
 
     // Nettoyer les anciens rôles de chefs de clan de tous les clans
     if (guildSettings.clanRewardLeaderRole) {
@@ -1322,8 +1333,8 @@ export async function handleEndSeason(
           if (role) {
             const membersWithRole = Array.from(role.members.values());
             await Promise.all(
-              membersWithRole.map((m) =>
-                m.roles.remove(clan.leaderRoleId!, `Clôture de la Saison ${currentSeason} - Réinitialisation des chefs`).catch(() => null)
+              membersWithRole.map((roleMember) =>
+                roleMember.roles.remove(clan.leaderRoleId!, m.x3_clan_season_leader_reset_reason({ season: currentSeason }, { locale })).catch(() => null)
               )
             );
           }
@@ -1393,7 +1404,7 @@ export async function handleEndSeason(
             const member = discordGuild.members.cache.get(userId)
               || await discordGuild.members.fetch(userId).catch(() => null);
             if (member) {
-              await member.roles.add(clan.leaderRoleId, `Chef du clan ${clan.name} (ex æquo) - Fin de la Saison ${currentSeason}`).catch((err) => {
+              await member.roles.add(clan.leaderRoleId, m.x3_clan_season_leader_reason({ clan: clan.name, season: currentSeason }, { locale })).catch((err) => {
                 logger.warn('ClanService', `Impossible d'attribuer le rôle de chef du clan ${clan.name} à ${member.user.tag}:`, err);
               });
             }
@@ -1411,8 +1422,8 @@ export async function handleEndSeason(
         if (announcementChannel && announcementChannel.isTextBased()) {
           const isTie = winningClans.length > 1;
           const title = isTie
-            ? `🤝 Fin de la Saison de Clans ${currentSeason} (Égalité Ex Æquo) !`
-            : `🏁 Fin de la Saison de Clans ${currentSeason} !`;
+            ? m.x3_clan_season_end_title_tie({ season: currentSeason }, { locale })
+            : m.x3_clan_season_end_title({ season: currentSeason }, { locale });
 
           const globalEmbed = new EmbedBuilder()
             .setTitle(title)
@@ -1420,17 +1431,17 @@ export async function handleEndSeason(
             .setTimestamp();
 
           if (winningClans.length > 0) {
-            const winnerNamesText = winningClans.map((c) => `**${c.name}**`).join(' et ');
-            let winnerText = isTie
-              ? `Les clans ${winnerNamesText} se hissent ex æquo à la première place avec **${maxClanXp.toLocaleString('fr-FR')} XP** chacun ! 🎉\n\n`
-              : `Le clan ${winnerNamesText} remporte la victoire pour cette saison avec un total de **${maxClanXp.toLocaleString('fr-FR')} XP** ! 🎉\n\n`;
+            const winnerNamesText = winningClans.map((c) => `**${c.name}**`).join(m.x3_clan_and({}, { locale }));
+            let winnerText: string = isTie
+              ? m.x3_clan_season_end_winners_tie({ names: winnerNamesText, xp: maxClanXp.toLocaleString(numberLocale) }, { locale })
+              : m.x3_clan_season_end_winner({ names: winnerNamesText, xp: maxClanXp.toLocaleString(numberLocale) }, { locale });
 
-            winnerText += `Ses membres bénéficient d'avantages exclusifs pour la **Saison ${nextSeason}** :\n`;
+            winnerText += m.x3_clan_season_end_perks({ season: nextSeason }, { locale });
             if (guildSettings.clanRewardXpBoost) {
-              winnerText += `- **Boost d'XP** : +${Math.round((guildSettings.clanRewardXpBoostRate - 1) * 100)}% d'XP sur tout le serveur !\n`;
+              winnerText += m.x3_clan_season_end_perk_xp({ rate: Math.round((guildSettings.clanRewardXpBoostRate - 1) * 100) }, { locale });
             }
             if (guildSettings.clanRewardGiveaway) {
-              winnerText += `- **Giveaways** : Plus de chances de remporter les tirages au sort !\n`;
+              winnerText += m.x3_clan_season_end_perk_giveaway({}, { locale });
             }
 
             const winningLeadersMentions: string[] = [];
@@ -1438,51 +1449,50 @@ export async function handleEndSeason(
               const leaderData = clanLeadersMap.get(winClan.id);
               if (leaderData && leaderData.userIds.length > 0) {
                 const mentions = leaderData.userIds.map((u) => `<@${u}>`).join(', ');
-                winningLeadersMentions.push(`${winClan.name} : ${mentions} (${leaderData.xp.toLocaleString('fr-FR')} XP)`);
+                winningLeadersMentions.push(`${winClan.name} : ${mentions} (${leaderData.xp.toLocaleString(numberLocale)} XP)`);
               }
             }
 
             if (winningLeadersMentions.length > 0) {
-              winnerText += `\nFélicitations aux **Chefs de Coalition** 👑 :\n` + winningLeadersMentions.map((m) => `• ${m}`).join('\n');
+              winnerText += m.x3_clan_season_end_leaders({}, { locale }) + winningLeadersMentions.map((line) => `• ${line}`).join('\n');
             }
 
             globalEmbed.setDescription(winnerText);
           } else {
-            globalEmbed.setDescription(`La saison de clans ${currentSeason} se termine. Aucun clan n'a accumulé d'XP cette saison.`);
+            globalEmbed.setDescription(m.x3_clan_season_end_no_xp({ season: currentSeason }, { locale }));
           }
 
           // Le palmarès des parieurs vit à côté du classement des clans : un
           // parieur peut briller dans un clan qui finit dernier.
           if (bettorLaureates.length > 0) {
             const medals = ['🥇', '🥈', '🥉'];
-            const points = (value: number) => value.toLocaleString('fr-FR');
+            const points = (value: number) => value.toLocaleString(numberLocale);
             const lines = bettorLaureates.map((laureate) => {
               // Ce qui est annoncé est ce qui est arrivé au classement. La part
               // partie en remboursement de dette est dite à côté : comptée avec
               // les points, elle annonce un gain que le score ne montrera pas.
               const paid = laureate.credited + laureate.debtRepaid;
-              const capped = paid > 0 && paid < laureate.reward ? ` sur ${points(laureate.reward)} prévus` : '';
+              const capped = paid > 0 && paid < laureate.reward ? ` ${m.x3_clan_laureate_capped({ reward: points(laureate.reward) }, { locale })}` : '';
               const repaid = laureate.debtRepaid > 0
-                ? ` (${points(laureate.debtRepaid)} de plus partis en remboursement de dette)`
+                ? ` ${m.x3_clan_laureate_repaid({ amount: points(laureate.debtRepaid) }, { locale })}`
                 : '';
 
               const prize = laureate.credited > 0
-                ? ` - **+${points(laureate.credited)} points**${capped}${repaid}`
+                ? ` - ${m.x3_clan_laureate_prize({ amount: points(laureate.credited), capped, repaid }, { locale })}`
                 : laureate.debtRepaid > 0
-                  ? ` - *prime de ${points(laureate.debtRepaid)} entièrement partie en remboursement de dette*`
+                  ? ` - ${m.x3_clan_laureate_all_debt({ amount: points(laureate.debtRepaid) }, { locale })}`
                   : laureate.reward > 0
                     ? laureate.memberId
-                      ? ' - *prime non versée, aucun clan*'
-                      : ' - *prime non versée, lauréat absent du serveur*'
+                      ? ` - ${m.x3_clan_laureate_unpaid_no_clan({}, { locale })}`
+                      : ` - ${m.x3_clan_laureate_unpaid_absent({}, { locale })}`
                     : '';
               // Mention du compte réellement présent : la racine des comptes
               // liés peut être un double qui a quitté le serveur.
               return `${medals[laureate.rank - 1] ?? '•'} <@${laureate.memberId ?? laureate.userId}> · `
-                + `**${laureate.netGain >= 0 ? '+' : ''}${points(laureate.netGain)}** de gain net`
-                + ` sur ${laureate.wins} victoire(s)${prize}`;
+                + m.x3_clan_laureate_line({ gain: `${laureate.netGain >= 0 ? '+' : ''}${points(laureate.netGain)}`, wins: laureate.wins, prize }, { locale });
             });
             globalEmbed.addFields({
-              name: '🎲 Meilleurs parieurs de la saison',
+              name: m.x3_clan_laureates_title({}, { locale }),
               value: lines.join('\n').slice(0, 1024),
             });
           }
@@ -1505,24 +1515,24 @@ export async function handleEndSeason(
 
         if (qgChannel && qgChannel.isTextBased()) {
           const isTie = winningClans.length > 1;
-          const otherWinners = winningClans.filter((c) => c.id !== winningClan.id).map((c) => `**${c.name}**`).join(' et ');
+          const otherWinners = winningClans.filter((c) => c.id !== winningClan.id).map((c) => `**${c.name}**`).join(m.x3_clan_and({}, { locale }));
 
           const title = isTie
-            ? `🤝 Victoire du Clan ${winningClan.name} (Ex Æquo) !`
-            : `🏆 Victoire du Clan ${winningClan.name} !`;
+            ? m.x3_clan_local_title_tie({ clan: winningClan.name }, { locale })
+            : m.x3_clan_local_title({ clan: winningClan.name }, { locale });
 
           const leaderData = clanLeadersMap.get(winningClan.id);
           const leaderMentions = leaderData ? leaderData.userIds.map((u) => `<@${u}>`).join(', ') : '';
-          const leaderXpText = leaderData ? `${leaderData.xp.toLocaleString('fr-FR')} XP` : '';
+          const leaderXpText = leaderData ? `${leaderData.xp.toLocaleString(numberLocale)} XP` : '';
 
-          let description = isTie
-            ? `Félicitations à tous les membres ! Notre clan partage la victoire de la **Saison ${currentSeason}** ex æquo avec ${otherWinners} avec un total de **${maxClanXp.toLocaleString('fr-FR')} XP** ! 🎉\n\n`
-            : `Félicitations à tous les membres ! Grâce à votre investissement, notre clan remporte la **Saison ${currentSeason}** ! 🎉\n\n`;
+          let description: string = isTie
+            ? m.x3_clan_local_desc_tie({ season: currentSeason, others: otherWinners, xp: maxClanXp.toLocaleString(numberLocale) }, { locale })
+            : m.x3_clan_local_desc({ season: currentSeason }, { locale });
 
-          description += `Nos récompenses de vainqueurs sont désormais actives pour toute la **Saison ${nextSeason}**. `;
+          description += m.x3_clan_local_rewards({ season: nextSeason }, { locale });
           if (leaderMentions) {
-            const chefLabel = leaderData && leaderData.userIds.length > 1 ? 'nos **Chefs de Coalition**' : 'notre **Chef de Coalition**';
-            description += `Un salut spécial à ${chefLabel} ${leaderMentions} pour ce score impressionnant de **${leaderXpText}** ! 👑`;
+            const chefLabel = leaderData && leaderData.userIds.length > 1 ? m.x3_clan_local_chiefs_many({}, { locale }) : m.x3_clan_local_chiefs_one({}, { locale });
+            description += m.x3_clan_local_chief_greeting({ label: chefLabel, mentions: leaderMentions, xp: leaderXpText }, { locale });
           }
 
           const localEmbed = new EmbedBuilder()

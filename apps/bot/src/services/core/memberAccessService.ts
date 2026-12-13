@@ -15,11 +15,13 @@
  * Quatre chemins, un seul symptome. Plutot que quatre correctifs, une passe qui
  * repere le symptome - ni role Membre, ni verification en cours - et le repare.
  */
+import * as m from '../../lib/paraglide/messages.js';
 import { PermissionFlagsBits, type Client, type Guild, type GuildMember } from 'discord.js';
 import { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { errorMessage } from '../../utils/errors.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 /**
  * Attributions par passe et par serveur.
@@ -126,6 +128,7 @@ export async function reconcileMemberAccess(
   let granted = 0;
   let restarted = 0;
   let processed = 0;
+  const auditLocale = await resolveGuildLocale(guildId, guild.preferredLocale);
 
   for (const member of candidates) {
     if (processed >= MAX_GRANTS_PER_RUN) break;
@@ -133,7 +136,7 @@ export async function reconcileMemberAccess(
     // Hors captcha, et pour les membres deja verifies, le role est simplement du.
     if (!captchaOn || verifiedIds?.has(member.id)) {
       processed++;
-      const ok = await member.roles.add(memberRole, "Rattrapage de l'accès au serveur")
+      const ok = await member.roles.add(memberRole, m.x4_memberaccess_audit_reason({}, { locale: auditLocale }))
         .then(() => true)
         .catch((err) => {
           logger.warn('MemberAccess', `Rôle Membre non attribuable à ${member.id} sur ${guildId} : ${errorMessage(err)}`);

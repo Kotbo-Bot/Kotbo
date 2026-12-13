@@ -25,6 +25,8 @@ import { INVITE_SOURCE, recordBotInvite } from '../services/analytics/inviteServ
 import { notifyJoinBlocked } from '../services/notifications/notifyService.js';
 import { recordHoneypotCatch } from '../services/moderation/honeypotProvisioning.js';
 import { resolveEventLogChannel } from '../utils/logDispatch.js';
+import * as m from '../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale } from '../utils/i18n.js';
 
 // ── Délai avant sanction ────────────────────────────────────────────────────
 //
@@ -62,6 +64,7 @@ async function settleGrace(key: string, punishNow: boolean): Promise<void> {
 
 async function startGrace(client: Client, message: Message, seconds: number, finalize: () => Promise<void>): Promise<void> {
   const key = graceKey(message.guild!.id, message.author.id);
+  const locale = await resolveGuildLocale(message.guild!.id, message.guild!.preferredLocale);
   if (pendingGrace.has(key)) {
     // Deuxième message dans le salon piège pendant le délai : pas un accident.
     await message.delete().catch(() => null);
@@ -73,11 +76,11 @@ async function startGrace(client: Client, message: Message, seconds: number, fin
   // données les lira si la sanction tombe.
   await message.delete().catch(() => null);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`hp:mistake:${message.author.id}`).setLabel("C'était une erreur").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`hp:mistake:${message.author.id}`).setLabel(m.x1_honeypot_mistake_btn({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
   const notice = await (message.channel as TextChannel)
     .send({
-      content: `<@${message.author.id}> ce salon est un piège à robots : personne ne doit y écrire. Si c'était une erreur, clique sur le bouton dans les ${seconds >= 60 ? `${seconds / 60} minute${seconds >= 120 ? 's' : ''}` : `${seconds} secondes`}, sinon une sanction s'appliquera.`,
+      content: m.x1_honeypot_grace_notice({id: message.author.id, delay: seconds >= 60 ? m.x1_honeypot_grace_min({ n: seconds / 60, plural: seconds >= 120 ? 's' : '' }, { locale }) : m.x1_honeypot_grace_sec({ n: seconds }, { locale })}, { locale }),
       components: [row],
       allowedMentions: { users: [message.author.id] },
     })
@@ -99,18 +102,19 @@ async function startGrace(client: Client, message: Message, seconds: number, fin
 
 /** Bouton « C'était une erreur » : seul le membre concerné peut s'en servir. */
 export async function handleHoneypotMistake(interaction: ButtonInteraction): Promise<void> {
+  const locale = await getEffectiveLocale(interaction);
   const userId = interaction.customId.split(':')[2];
   if (interaction.user.id !== userId || !interaction.guildId) {
-    await interaction.reply({ content: 'Ce bouton ne te concerne pas.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x1_honeypot_not_yours({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
   const key = graceKey(interaction.guildId, userId);
   if (!pendingGrace.has(key)) {
-    await interaction.reply({ content: 'Trop tard : le délai est écoulé.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x1_honeypot_too_late({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
   await settleGrace(key, false);
-  await interaction.reply({ content: "C'est noté, aucune sanction. N'écris plus dans ce salon.", flags: [MessageFlags.Ephemeral] });
+  await interaction.reply({ content: m.x1_honeypot_noted({}, { locale }), flags: [MessageFlags.Ephemeral] });
   await interaction.message.delete().catch(() => null);
 }
 
@@ -123,6 +127,7 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
   const author = message.author;
   const member = message.member!;
   const channelId = message.channelId;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   try {
       // Enregistre les hash des images postées dans la base d'images scam
       // (le filtre anti-scam pourra ensuite les bloquer partout) - AVANT la
@@ -158,9 +163,9 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
 
       // null = permanente pour BAN et JAIL, 28 jours (plafond Discord) pour un timeout.
       const durationMin = guildConfig.honeypotDurationMin ?? null;
-      const durationLabel = durationMin ? formatMinutes(durationMin) : 'permanent';
-      let actionText = 'exclu temporairement (Timeout 28 jours)';
-      let logTitle = '🚨 Détection Honeypot : Timeout appliqué';
+      const durationLabel = durationMin ? formatMinutes(durationMin) : m.x1_honeypot_permanent({}, { locale });
+      let actionText = m.x1_honeypot_action_timeout({}, { locale });
+      let logTitle = m.x1_honeypot_title_timeout({}, { locale });
 
       // Reinvite logic (for KICK or SOFTBAN)
       let inviteUrl: string | null = null;
@@ -184,12 +189,11 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
         }
 
         if (inviteUrl) {
-          const actionVerb = sanctionType === 'KICK' ? 'exclu' : 'exclu temporairement (softban)';
+          const actionVerb = sanctionType === 'KICK' ? m.x1_honeypot_verb_kick({}, { locale }) : m.x1_honeypot_verb_softban({}, { locale });
           await notifyJoinBlocked(
             guild.id,
             author.id,
-            `Bonjour, vous avez été ${actionVerb} de **${guild.name}** car vous avez envoyé un message dans un salon piège (Honeypot).\n` +
-              `S'il s'agit d'une erreur, vous pouvez rejoindre à nouveau le serveur en utilisant ce lien d'invitation unique (valable 24h) : ${inviteUrl}`,
+            m.x1_honeypot_dm_blocked({verb: actionVerb, guild: guild.name, url: inviteUrl}, { locale }),
             inviteUrl,
           );
         }
@@ -210,8 +214,8 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           temporaryDurationMs: durationMin ? durationMin * 60_000 : undefined,
         }).catch(() => null);
 
-        actionText = durationMin ? `banni du serveur (${durationLabel})` : 'banni du serveur (permanent)';
-        logTitle = '🚨 Détection Honeypot : Compte banni';
+        actionText = durationMin ? m.x1_honeypot_action_ban_timed({duration: durationLabel}, { locale }) : m.x1_honeypot_action_ban_perm({}, { locale });
+        logTitle = m.x1_honeypot_title_ban({}, { locale });
         logger.warn('Honeypot', `Utilisateur banni car il a écrit dans le salon honeypot : ${author.tag} (${author.id})`);
       } else if (sanctionType === 'KICK') {
         await member.kick(reason);
@@ -224,8 +228,8 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           evidenceLinks,
         }).catch(() => null);
 
-        actionText = 'exclu (kick)';
-        logTitle = '🚨 Détection Honeypot : Compte exclu';
+        actionText = m.x1_honeypot_action_kick({}, { locale });
+        logTitle = m.x1_honeypot_title_kick({}, { locale });
         logger.warn('Honeypot', `Utilisateur exclu car il a écrit dans le salon honeypot : ${author.tag} (${author.id})`);
       } else if (sanctionType === 'SOFTBAN') {
         await member.ban({
@@ -242,8 +246,8 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           evidenceLinks,
         }).catch(() => null);
 
-        actionText = 'softban (ban + déban immédiat)';
-        logTitle = '🚨 Détection Honeypot : Softban appliqué';
+        actionText = m.x1_honeypot_action_softban({}, { locale });
+        logTitle = m.x1_honeypot_title_softban({}, { locale });
         logger.warn('Honeypot', `Utilisateur softban car il a écrit dans le salon honeypot : ${author.tag} (${author.id})`);
       } else if (sanctionType === 'WARN') {
         await registerWarnSanction({
@@ -256,8 +260,8 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           weight: await getAutomodWarnWeight(guild.id),
         }).catch(() => null);
 
-        actionText = 'averti (warn)';
-        logTitle = '🚨 Détection Honeypot : Avertissement appliqué';
+        actionText = m.x1_honeypot_action_warn({}, { locale });
+        logTitle = m.x1_honeypot_title_warn({}, { locale });
         logger.warn('Honeypot', `Utilisateur averti car il a écrit dans le salon honeypot : ${author.tag} (${author.id})`);
       } else if (sanctionType === 'JAIL' && (await isJailConfigured(guild))) {
         await registerJailSanction({
@@ -272,8 +276,8 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           evidenceLinks,
         }).catch(() => null);
 
-        actionText = `mis en quarantaine (${durationLabel})`;
-        logTitle = '🚨 Détection Honeypot : Quarantaine appliquée';
+        actionText = m.x1_honeypot_action_jail({duration: durationLabel}, { locale });
+        logTitle = m.x1_honeypot_title_jail({}, { locale });
         logger.warn('Honeypot', `Utilisateur mis en quarantaine car il a écrit dans le salon honeypot : ${author.tag} (${author.id})`);
       } else {
         // TIMEOUT (et repli d'un Jail sans rôle configuré)
@@ -289,8 +293,8 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           evidenceLinks,
         }).catch(() => null);
 
-        actionText = 'exclu temporairement (Timeout 28 jours)';
-        logTitle = '🚨 Détection Honeypot : Timeout appliqué';
+        actionText = m.x1_honeypot_action_timeout({}, { locale });
+        logTitle = m.x1_honeypot_title_timeout({}, { locale });
         logger.warn('Honeypot', `Utilisateur mis en timeout car il a écrit dans le salon honeypot : ${author.tag} (${author.id})`);
       }
 
@@ -299,11 +303,10 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
       );
 
       // Log the action in the server logs channel
-      let embedDescription = `L'utilisateur **${author.tag}** (<@${author.id}>) a été ${actionText} car il a écrit dans le salon piège <#${channelId}>.\n\n` +
-        `**Message supprimé :**\n\`\`\`\n${message.content.slice(0, 1000) || '[Pas de texte/média]'}\n\`\`\``;
+      let embedDescription: string = m.x1_honeypot_log_desc({tag: author.tag, id: author.id, action: actionText, channel: channelId, content: message.content.slice(0, 1000) || m.x1_honeypot_no_text({}, { locale })}, { locale });
 
       if (transcriptLink) {
-        embedDescription += `\n\n**Transcription (Preuve) :**\n🌐 [Consulter le transcript](${transcriptLink})`;
+        embedDescription += m.x1_honeypot_log_transcript({url: transcriptLink}, { locale });
       }
       const embed = errorEmbed(logTitle, embedDescription);
 

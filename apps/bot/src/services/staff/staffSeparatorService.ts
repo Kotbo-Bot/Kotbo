@@ -2,7 +2,9 @@ import { Client, PermissionFlagsBits } from 'discord.js';
 import { staffSeparatorName, isStaffSeparatorStyle } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 const LOG_TAG = 'StaffSeparators';
 
@@ -34,9 +36,10 @@ export async function applyStaffSeparators(client: Client, guildId: string): Pro
   if (!guild) return [];
   const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
   if (!me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
-    throw new UserFacingError('Hiérarchie : le bot doit avoir la permission « Gérer les rôles ».');
+    throw new LocalizedError((locale) => m.x9_staffsep_err_perm({}, { locale }));
   }
 
+  const reason = m.x9_staffsep_reason({}, { locale: await resolveGuildLocale(guildId, guild.preferredLocale) });
   const results: StaffSeparatorResult[] = [];
   for (const h of hierarchies) {
     const base = { hierarchyId: h.id, name: h.name };
@@ -49,7 +52,7 @@ export async function applyStaffSeparators(client: Client, guildId: string): Pro
       let status: StaffSeparatorResult['status'] = 'ok';
 
       if (!role && style && wantedName) {
-        role = await guild.roles.create({ name: wantedName, permissions: [], hoist: false, mentionable: false, reason: 'Séparateur de hiérarchie staff' });
+        role = await guild.roles.create({ name: wantedName, permissions: [], hoist: false, mentionable: false, reason });
         await prisma.staffHierarchy.update({ where: { id: h.id }, data: { separatorRoleId: role.id } });
         status = 'created';
       } else if (!role) {
@@ -58,7 +61,7 @@ export async function applyStaffSeparators(client: Client, guildId: string): Pro
         results.push({ ...base, status: 'skipped', reason: 'role_missing' });
         continue;
       } else if (wantedName && role.name !== wantedName) {
-        await role.setName(wantedName, 'Séparateur de hiérarchie staff');
+        await role.setName(wantedName, reason);
         status = 'updated';
       }
 
@@ -68,7 +71,7 @@ export async function applyStaffSeparators(client: Client, guildId: string): Pro
 
       const target = Math.max(...tops.map((r) => r.position)) + 1;
       if (role.position !== target) {
-        await role.setPosition(target, { reason: 'Séparateur de hiérarchie staff' });
+        await role.setPosition(target, { reason });
         status = status === 'ok' ? 'moved' : status;
       }
       results.push({ ...base, status });

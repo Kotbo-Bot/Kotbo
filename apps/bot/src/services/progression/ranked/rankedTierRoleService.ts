@@ -14,6 +14,8 @@ import { Client, PermissionFlagsBits, type Guild as DiscordGuild, type GuildMemb
 import { rankedTierIndex, type RankedLadder } from '@kotbo/shared';
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import * as m from '../../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
 import {
   getGuildLadder,
   getRankedConfigSafe,
@@ -171,6 +173,7 @@ export async function provisionTierRoles(
   // palier déjà associé passerait pour orphelin et son rôle serait recréé.
   await discordGuild.roles.fetch().catch(() => null);
 
+  const tierRolesReason = m.x9_ranked_tier_roles_reason({}, { locale: await resolveGuildLocale(guildId, discordGuild.preferredLocale) });
   const ladder = await getGuildLadder(guildId);
   const mappings = await getTierRoles(guildId);
   const roleOf = new Map(mappings.map((mapping) => [mapping.tierKey, mapping.roleId]));
@@ -204,7 +207,7 @@ export async function provisionTierRoles(
       permissions: [],
       mentionable: false,
       hoist: false,
-      reason: options.reason ?? 'Rôles de palier du classement de prestige',
+      reason: options.reason ?? tierRolesReason,
     }).catch((err) => {
       logger.warn(LOG_TAG, `Création du rôle « ${tier.name} » impossible sur ${guildId}:`, err);
       return null;
@@ -267,6 +270,7 @@ export async function deleteTierRoles(
   // passerait pour disparu et son association serait retirée sans rien supprimer.
   await discordGuild.roles.fetch().catch(() => null);
 
+  const tierRolesReason = m.x9_ranked_tier_roles_reason({}, { locale: await resolveGuildLocale(guildId, discordGuild.preferredLocale) });
   const mappings = await getTierRoles(guildId);
   if (mappings.length === 0) return { deleted: 0, cleared: 0, failed: 0, error: 'no_tier_roles' };
 
@@ -291,7 +295,7 @@ export async function deleteTierRoles(
       continue;
     }
 
-    const removed = await role.delete(options.reason ?? 'Rôles de palier du classement de prestige')
+    const removed = await role.delete(options.reason ?? tierRolesReason)
       .then(() => true)
       .catch((err) => {
         logger.warn(LOG_TAG, `Suppression du rôle « ${role.name} » impossible sur ${guildId}:`, err);

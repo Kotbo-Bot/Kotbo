@@ -14,7 +14,9 @@ import { countCompletedQuests } from '../features/rpg/rpgQuestStats.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import type { BotLocale } from '../../utils/i18n.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTH_MS = 30 * DAY_MS;
@@ -346,9 +348,9 @@ export function refreshAchievementsInBackground(userId: string): void {
     });
 }
 
-export class ManualAchievementError extends UserFacingError {
-  constructor(message: string, readonly status: number) {
-    super(message);
+export class ManualAchievementError extends LocalizedError {
+  constructor(translate: (locale: BotLocale) => string, readonly status: number) {
+    super(translate);
   }
 }
 
@@ -364,7 +366,7 @@ const MANUAL_NOTE_MAX_LENGTH = 300;
 function requireManualAchievement(achievementId: string) {
   const achievement = getRankCardAchievement(achievementId);
   if (!achievement || !isManualRankCardAchievement(achievement)) {
-    throw new ManualAchievementError("Ce succès n'existe pas ou ne s'attribue pas à la main.", 400);
+    throw new ManualAchievementError((locale) => m.x9_achievement_err_not_manual({}, { locale }), 400);
   }
   return achievement;
 }
@@ -417,7 +419,7 @@ export async function grantManualAchievement(
     });
   } catch (error) {
     if ((error as { code?: string })?.code === 'P2002') {
-      throw new ManualAchievementError('Ce membre a déjà ce succès.', 409);
+      throw new ManualAchievementError((locale) => m.x9_achievement_err_already_has({}, { locale }), 409);
     }
     throw error;
   }
@@ -433,6 +435,6 @@ export async function grantManualAchievement(
 export async function revokeManualAchievement(userId: string, achievementId: string): Promise<void> {
   requireManualAchievement(achievementId);
   const { count } = await prisma.userAchievement.deleteMany({ where: { userId, achievementId } });
-  if (count === 0) throw new ManualAchievementError("Ce membre n'a pas ce succès.", 404);
+  if (count === 0) throw new ManualAchievementError((locale) => m.x9_achievement_err_not_held({}, { locale }), 404);
   await invalidateAchievementCaches(userId);
 }

@@ -121,7 +121,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const executorTop = executor?.roles?.highest?.position ?? -1;
   if (!executorIsOwner && guildRole.position >= executorTop) {
     await interaction.reply({
-      embeds: [errorEmbed(m.b2_role_insufficient_title({}, { locale }), 'Ce rôle est placé au même rang que ton rôle le plus élevé, ou au-dessus : tu ne peux pas le gérer.')],
+      embeds: [errorEmbed(m.b2_role_insufficient_title({}, { locale }), m.x1_role_rank_too_high({}, { locale }))],
       flags: [MessageFlags.Ephemeral],
     });
     return;

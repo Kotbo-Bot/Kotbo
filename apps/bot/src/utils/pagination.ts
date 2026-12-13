@@ -1,6 +1,8 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ChatInputCommandInteraction, ComponentType } from 'discord.js';
 import { COLORS_RAW, kotboContainer } from './embeds.js';
 import { separator, v2Message } from '@arcscord/components';
+import { getEffectiveLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 export interface PaginationOptions {
   interaction: ChatInputCommandInteraction;
@@ -14,6 +16,7 @@ export interface PaginationOptions {
 export async function createPagination(opts: PaginationOptions) {
   const { interaction, items, pageSize, title, color = COLORS_RAW.primary, footerPrefix = '' } = opts;
   const totalPages = Math.ceil(items.length / pageSize);
+  const locale = await getEffectiveLocale(interaction);
 
   const generateContainer = (pageIndex: number) => {
     const start = pageIndex * pageSize;
@@ -22,15 +25,15 @@ export async function createPagination(opts: PaginationOptions) {
 
     const footerParts: string[] = [];
     if (footerPrefix) footerParts.push(footerPrefix);
-    if (totalPages > 1) footerParts.push(`Page ${pageIndex + 1}/${totalPages}`);
-    footerParts.push(`Demandé par ${interaction.user.username}`);
+    if (totalPages > 1) footerParts.push(m.x11_pagination_page({ page: pageIndex + 1, total: totalPages }, { locale }));
+    footerParts.push(m.x11_pagination_requested_by({ username: interaction.user.username }, { locale }));
 
     return kotboContainer({
       color,
       title,
       fields: [
         separator({ divider: true, spacing: 'small' }),
-        pageItems.join('\n') || '*Aucun élément.*',
+        pageItems.join('\n') || m.x11_pagination_empty({}, { locale }),
       ],
       footerOverwrite: `-# ${footerParts.join(' · ')}`,
     });

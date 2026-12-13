@@ -18,7 +18,7 @@ import {
 import { deliverVerification } from '../../services/moderation/verificationDeliveryService.js';
 import { checkVerificationEligibility, isVerificationRequestSpam, VERIFICATION_SPAM_MESSAGE } from '../../services/moderation/verificationSpamGuard.js';
 import { queueAuditLog } from '../../utils/auditLogger.js';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('b1_reqverif');
@@ -53,8 +53,9 @@ const contextData = new ContextMenuCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction | UserContextMenuCommandInteraction): Promise<void> {
   const guildId = interaction.guildId;
+  const locale = await getEffectiveLocale(interaction);
   if (!guildId) {
-    await interaction.reply({ content: "❌ Cette commande doit être exécutée sur un serveur.", flags: ["Ephemeral"] });
+    await interaction.reply({ content: m.x1_reqverif_guild_only({}, { locale }), flags: ["Ephemeral"] });
     return;
   }
 
@@ -62,7 +63,7 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
 
   if (await isVerificationRequestSpam(interaction.client, {
     guildId,
-    guildName: interaction.guild?.name || 'Serveur',
+    guildName: interaction.guild?.name || m.x1_reqverif_server_fallback({}, { locale }),
     moderatorId: interaction.user.id,
     moderatorTag: interaction.user.tag,
   })) {
@@ -74,23 +75,23 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
     ? interaction.options.getUser('membre', true)
     : interaction.targetUser;
 
-  const reason = (interaction.isChatInputCommand() ? interaction.options.getString('raison') : null) || 'Vérification de sécurité forcée par le staff.';
+  const reason = (interaction.isChatInputCommand() ? interaction.options.getString('raison') : null) || m.x1_reqverif_default_reason({}, { locale });
 
   try {
     const member = await interaction.guild?.members.fetch(targetUser.id).catch(() => null);
     if (!member) {
-      await interaction.editReply({ content: "❌ Membre introuvable sur ce serveur." });
+      await interaction.editReply({ content: m.x1_reqverif_member_missing({}, { locale }) });
       return;
     }
 
     if (targetUser.bot) {
-      await interaction.editReply({ content: "❌ Impossible de demander la vérification d'un bot." });
+      await interaction.editReply({ content: m.x1_reqverif_is_bot({}, { locale }) });
       return;
     }
 
     const eligibility = await checkVerificationEligibility(interaction.client, {
       guildId,
-      guildName: interaction.guild?.name || 'Serveur',
+      guildName: interaction.guild?.name || m.x1_reqverif_server_fallback({}, { locale }),
       userId: targetUser.id,
       moderatorTag: interaction.user.tag,
     });
@@ -105,7 +106,7 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
     // 2. Timeout the member on Discord
     const TIMEOUT_DURATION = 28 * 24 * 60 * 60 * 1000; // 28 days
     let timeoutSuccess = true;
-    await member.timeout(TIMEOUT_DURATION, `Vérification requise par @${interaction.user.tag}`).catch((err) => {
+    await member.timeout(TIMEOUT_DURATION, m.x1_reqverif_timeout_reason({tag: interaction.user.tag}, { locale })).catch((err) => {
       logger.error('RequestVerificationCommand', `Failed to timeout ${targetUser.id}:`, err);
       timeoutSuccess = false;
     });
@@ -122,12 +123,12 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
       },
     });
 
-    const embedTitle = guildConfig?.verificationEmbedTitle || "Vérification de sécurité";
-    const embedDesc = guildConfig?.verificationEmbedDesc || "Vous devez vérifier votre identité pour regagner l'accès au serveur.";
+    const embedTitle = guildConfig?.verificationEmbedTitle || m.x1_reqverif_embed_title({}, { locale });
+    const embedDesc = guildConfig?.verificationEmbedDesc || m.x1_reqverif_embed_desc({}, { locale });
     const embedColor = guildConfig?.verificationEmbedColor || "#5865F2";
 
     const { embed, row } = buildVerificationEmbed(
-      interaction.guild?.name || 'Serveur',
+      interaction.guild?.name || m.x1_reqverif_server_fallback({}, { locale }),
       embedTitle,
       embedDesc,
       embedColor,
@@ -165,18 +166,18 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
       eventType: 'Manuel',
     });
 
-    let msg = `✅ Demande de vérification envoyée avec succès à <@${targetUser.id}>.`;
-    if (!timeoutSuccess) msg += "\n⚠️ Attention : Le bot n'a pas pu appliquer le Timeout sur l'utilisateur (permissions insuffisantes).";
+    let msg: string = m.x1_reqverif_sent({id: targetUser.id}, { locale });
+    if (!timeoutSuccess) msg += m.x1_reqverif_timeout_warn({}, { locale });
     if (!dmSent && fallbackChannelId) {
-      msg += `\n📪 Les MP du membre sont fermés : le lien a été posté dans ${fallbackKind === 'THREAD' ? 'un thread privé' : 'un ticket'} <#${fallbackChannelId}>.`;
+      msg += fallbackKind === 'THREAD' ? m.x1_reqverif_dm_closed_thread({id: fallbackChannelId}, { locale }) : m.x1_reqverif_dm_closed_ticket({id: fallbackChannelId}, { locale });
     } else if (!dmSent) {
-      msg += "\n⚠️ Attention : Le message privé (DM) n'a pas pu être envoyé (MP fermés) et aucun salon de repli n'a pu être créé. Configure un salon de vérification depuis le dashboard.";
+      msg += m.x1_reqverif_dm_failed({}, { locale });
     }
 
     await interaction.editReply({ content: msg });
   } catch (err) {
     logger.error('RequestVerificationCommand', 'Error processing request verification:', err);
-    await interaction.editReply({ content: "❌ Une erreur est survenue lors de l'envoi de la demande de vérification." });
+    await interaction.editReply({ content: m.x1_reqverif_error({}, { locale }) });
   }
 }
 

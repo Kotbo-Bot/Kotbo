@@ -1,4 +1,6 @@
 /** Repérages de la cellule de suivi : mots de détresse et signal aux modérateurs. */
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 import { DAY_MS } from './wellbeingPolicyShared.js';
 
 // ── Mots de détresse ───────────────────────────────────────────────────────
@@ -54,6 +56,6 @@ export function shouldSignalDistress(lastAt: number | undefined, now: number): b
  * Message privé au modérateur qui vient de sanctionner une personne suivie :
  * ni le motif ni le contenu du dossier, seulement de passer par la cellule.
  */
-export function sanctionModeratorText(): string {
-  return 'Cellule de suivi : la personne que vous venez de sanctionner est suivie par la cellule. Prenez contact avec la cellule avant toute suite à donner.';
+export function sanctionModeratorText(locale: BotLocale = 'fr'): string {
+  return m.x10_wb_watch_sanction_moderator({}, { locale });
 }

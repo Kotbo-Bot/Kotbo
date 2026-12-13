@@ -32,6 +32,8 @@ import { logger } from './logger.js';
 import { resoudreConfigLog, type EntreeConfigLog } from '../events/logEventConfig.js';
 import { resoudreLogChannel, type EntreeLogChannel } from '../events/logChannelConfig.js';
 import { resolveLogChannel } from './logChannel.js';
+import { resolveGuildLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 /**
  * Copie deliberee de la fonction homonyme d'`advancedLogs.ts`.
@@ -164,7 +166,8 @@ export async function sendLogEmbed(
   // information au lieu d'en ajouter une.
   const footerTag = executorTag(executor);
   if (footerTag && !embed.toJSON().footer) {
-    embed.setFooter({ text: `Action réalisée par ${footerTag}` });
+    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+    embed.setFooter({ text: m.x11_logdispatch_footer_action_by({ tag: footerTag }, { locale }) });
   }
 
   // 1. Configuration du type d'evenement, cache compris.

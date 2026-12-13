@@ -24,6 +24,8 @@ import { getWarnScore } from './sanctionService.js';
 import { queueAuditLog } from '../../utils/auditLogger.js';
 import { getDashboardUrl } from '../../api/shared.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 const TIMEOUT_DURATION_MS = 28 * 24 * 60 * 60 * 1000; // 28 jours (max Discord)
 
@@ -83,9 +85,10 @@ export async function checkAndTriggerVerificationThreshold(params: {
     }
 
     const autoMode = guildConfig.verificationWarnAutoMode;
+    const locale = await resolveGuildLocale(guildId, targetMember?.guild.preferredLocale);
     const reason =
       guildConfig.verificationWarnReason ||
-      `Seuil de ${threshold} avertissements atteint - vérification de sécurité requise.`;
+      m.x8_verifthreshold_default_reason({ threshold }, { locale });
 
     logger.info(
       'VerifThreshold',
@@ -93,9 +96,9 @@ export async function checkAndTriggerVerificationThreshold(params: {
     );
 
     if (autoMode === 'FULL_AUTO') {
-      await triggerFullAuto({ client, guildId, targetUser, targetMember, guildConfig, reason, threshold });
+      await triggerFullAuto({ client, guildId, targetUser, targetMember, guildConfig, reason, threshold, locale });
     } else {
-      await triggerNotifyStaff({ client, guildId, targetUser, guildConfig, reason, threshold, warnCount });
+      await triggerNotifyStaff({ client, guildId, targetUser, guildConfig, reason, threshold, warnCount, locale });
     }
   } catch (err) {
     logger.error('VerifThreshold', `Erreur lors de la vérification du seuil de warns pour ${targetUser.tag}:`, err);
@@ -117,8 +120,9 @@ async function triggerFullAuto(params: {
   };
   reason: string;
   threshold: number;
+  locale: BotLocale;
 }): Promise<void> {
-  const { client, guildId, targetUser, targetMember, guildConfig, reason, threshold } = params;
+  const { client, guildId, targetUser, targetMember, guildConfig, reason, threshold, locale } = params;
 
   // 1. Créer la session de vérification
   const dashboardUrl = getDashboardUrl();
@@ -135,7 +139,7 @@ async function triggerFullAuto(params: {
     await targetMember
       .timeout(
         TIMEOUT_DURATION_MS,
-        `Seuil de ${threshold} avertissements atteint - vérification de sécurité automatique.`,
+        m.x8_verifthreshold_timeout_reason({ threshold }, { locale }),
       )
       .then(() => {
         timeoutSuccess = true;
@@ -147,16 +151,17 @@ async function triggerFullAuto(params: {
 
   // 3. Envoyer le DM
   const { embed, row } = buildVerificationEmbed(
-    targetMember?.guild.name ?? 'Serveur',
+    targetMember?.guild.name ?? m.x8_verifthreshold_default_server({}, { locale }),
     guildConfig.verificationEmbedTitle,
     guildConfig.verificationEmbedDesc,
     guildConfig.verificationEmbedColor,
     verifyUrl,
+    locale,
   );
 
   // Ajouter le contexte de la raison dans le DM
   const dmEmbed = embed.addFields({
-    name: '⚠️ Raison',
+    name: m.x8_verifthreshold_dm_reason({}, { locale }),
     value: reason,
     inline: false,
   });
@@ -209,8 +214,9 @@ async function triggerNotifyStaff(params: {
   reason: string;
   threshold: number;
   warnCount: number;
+  locale: BotLocale;
 }): Promise<void> {
-  const { client, guildId, targetUser, guildConfig, reason, threshold, warnCount } = params;
+  const { client, guildId, targetUser, guildConfig, reason, threshold, warnCount, locale } = params;
 
   try {
     const guild = await client.guilds.fetch(guildId).catch(() => null);
@@ -229,21 +235,21 @@ async function triggerNotifyStaff(params: {
 
     const embed = new EmbedBuilder()
       .setColor(0xffa500)
-      .setTitle('⚠️ Seuil d\'avertissements atteint')
+      .setTitle(m.x8_verifthreshold_title({}, { locale }))
       .setDescription(
-        `<@${targetUser.id}> a atteint **${warnCount}** avertissements (seuil : **${threshold}**).\nUne vérification de sécurité peut être requise.`,
+        m.x8_verifthreshold_desc({ userId: targetUser.id, warnCount, threshold }, { locale }),
       )
       .addFields(
-        { name: 'Membre', value: `${targetUser.tag} (\`${targetUser.id}\`)`, inline: true },
-        { name: 'Nombre de warns', value: `${warnCount} / ${threshold}`, inline: true },
-        { name: 'Raison automatique', value: reason, inline: false },
+        { name: m.x8_verifthreshold_field_member({}, { locale }), value: `${targetUser.tag} (\`${targetUser.id}\`)`, inline: true },
+        { name: m.x8_verifthreshold_field_warns({}, { locale }), value: `${warnCount} / ${threshold}`, inline: true },
+        { name: m.x8_verifthreshold_field_reason({}, { locale }), value: reason, inline: false },
       )
       .setTimestamp();
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`verif_threshold_trigger:${targetUser.id}`)
-        .setLabel('Lancer la vérification maintenant')
+        .setLabel(m.x8_verifthreshold_button({}, { locale }))
         .setStyle(ButtonStyle.Danger)
         .setEmoji('🔐'),
     );

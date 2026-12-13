@@ -33,6 +33,7 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getModuleStates } from '../core/moduleGate.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { invalidateSiteCache } from './siteService.js';
 import { findScamInDocument } from './siteModeration.js';
 import { buildSiteBlueprint, blueprintNavigation, type SiteTemplateKey } from './siteTemplates.js';
@@ -650,8 +651,8 @@ async function announcePublication(client: Client, guildId: string, siteId: stri
   const locale = await resolveGuildLocale(guildId);
   const label =
     page.kind === 'WIKI'
-      ? isFirst ? (locale === 'en' ? 'New wiki page' : 'Nouvelle page du wiki') : locale === 'en' ? 'Wiki page updated' : 'Page du wiki mise à jour'
-      : locale === 'en' ? 'New article' : 'Nouvel article';
+      ? isFirst ? m.x9_site_wiki_new_page({}, { locale }) : m.x9_site_wiki_updated({}, { locale })
+      : m.x9_site_blog_new_article({}, { locale });
   // Un article republié après correction n'est pas réannoncé.
   if (page.kind === 'BLOG' && !isFirst) return;
   const embed = new EmbedBuilder()

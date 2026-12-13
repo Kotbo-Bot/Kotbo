@@ -107,7 +107,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
   const authorPerms = targetChannel.permissionsFor(interaction.user.id);
   if (!authorPerms?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
     await interaction.reply({
-      embeds: [errorEmbed(m.b2_say_invalid_channel_title({}, { locale }), 'Tu ne peux pas écrire dans ce salon.')],
+      embeds: [errorEmbed(m.b2_say_invalid_channel_title({}, { locale }), m.x1_say_cannot_write({}, { locale }))],
       flags: [MessageFlags.Ephemeral],
     });
     return;

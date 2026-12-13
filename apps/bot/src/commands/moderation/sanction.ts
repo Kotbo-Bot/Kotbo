@@ -692,8 +692,8 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
     if (subcommand === 'unjail') {
       const released = await releaseJail(interaction.client, interaction.guildId, targetUser.id, {
-        note: `Quarantaine levée par ${interaction.user.tag}.`,
-        auditReason: `Quarantaine levée | Modération: ${interaction.user.tag}`,
+        note: m.x1_sanction_jail_release_note({mod: interaction.user.tag}, { locale }),
+        auditReason: m.x1_sanction_jail_release_audit({mod: interaction.user.tag}, { locale }),
       });
       if (!released) {
         await replyError(interaction, m.b1_action_impossible({}, { locale }), m.b1_unjail_none({}, { locale }));
@@ -721,7 +721,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       // Le lien de contestation doit partir avant l'expulsion : ensuite le
       // membre ne partage plus forcément de serveur avec le bot.
       await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.KICK).catch(() => false);
-      await targetMember.kick(`${reason} | Modération: ${interaction.user.tag}`);
+      await targetMember.kick(m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Kick', () =>
         registerKickSanction({ guildId: interaction.guildId, target, moderator, reason, client: interaction.client }));
 
@@ -749,7 +749,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       // Le DM avec le lien d'appel doit partir avant le ban : une fois banni,
       // l'utilisateur ne partage plus forcément de serveur avec le bot.
       await sendBanAppealNotificationDM(interaction.client, interaction.guildId, targetUser.id).catch(() => false);
-      await runGuildBan(interaction.guild, targetUser.id, `${reason} | Modération: ${interaction.user.tag}`);
+      await runGuildBan(interaction.guild, targetUser.id, m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Ban', () =>
         registerBanSanction({ guildId: interaction.guildId, target, moderator, reason, client: interaction.client }));
 
@@ -782,7 +782,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       }
 
       await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.TEMP_BAN).catch(() => false);
-      await runGuildBan(interaction.guild, targetUser.id, `${reason} | Modération: ${interaction.user.tag}`);
+      await runGuildBan(interaction.guild, targetUser.id, m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Tempban', () =>
         registerBanSanction({
           guildId: interaction.guildId,
@@ -825,13 +825,13 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       // 1. Bannir le membre avec suppression des messages de 7 jours (604800 secondes)
       await interaction.guild.members.ban(targetUser.id, {
         deleteMessageSeconds: 7 * 24 * 60 * 60,
-        reason: `${reason} | Softban par ${interaction.user.tag}`
+        reason: m.x1_sanction_softban_ban_reason({reason, mod: interaction.user.tag}, { locale })
       });
 
       // 2. Débannir le membre immédiatement. S'il reste banni, le modérateur doit le savoir :
       // un message d'erreur générique lui ferait croire que rien n'a été appliqué.
       try {
-        await interaction.guild.members.unban(targetUser.id, `Softban (re-déban automatique) | Modération: ${interaction.user.tag}`);
+        await interaction.guild.members.unban(targetUser.id, m.x1_sanction_softban_unban_reason({mod: interaction.user.tag}, { locale }));
       } catch (err) {
         logger.error('Sanction', `Softban sur ${interaction.guildId} : débannissement en échec:`, err);
         await interaction.editReply({

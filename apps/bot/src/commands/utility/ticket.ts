@@ -501,7 +501,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       });
 
       setTimeout(async () => {
-        await channel.delete(`Ticket supprimé par ${interaction.user.username} (Transcript ID: ${transcriptData.id})`).catch(() => null);
+        await channel.delete(m.x1_ticketcmd_delete_reason({ user: interaction.user.username, id: transcriptData.id }, { locale })).catch(() => null);
       }, 3000);
     } catch (error: unknown) {
       await interaction.editReply({
@@ -732,7 +732,7 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
   // ici, sur le serveur finalement retenu.
   if (!(await isModuleEnabled(targetGuildId!, 'tickets'))) {
     await interaction.reply({
-      content: `🚫 Le module **Tickets** est désactivé sur **${guild.name}**.`,
+      content: m.x1_ticketcmd_module_disabled({ guild: guild.name }, { locale }),
       flags: [MessageFlags.Ephemeral],
     });
     return;

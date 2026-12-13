@@ -15,6 +15,8 @@ import {
 } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import { resolveEmojiShortcodes, resolveEmojiShortcodesToUnicode } from '../../utils/emojis.js';
 import { checkEmbedImageUrl, markBroadcastMediaUsed } from './broadcastMediaService.js';
 import { dashboardOrigin, notify } from '../notifications/notifyService.js';
@@ -267,11 +269,11 @@ export async function getPollResults(broadcastId: string): Promise<PollResults |
   };
 }
 
-function formatPollResults(results: PollResults, chosen: number): string {
+function formatPollResults(results: PollResults, chosen: number, locale: BotLocale): string {
   return results.options
     .map((option, index) => {
       const percent = results.total > 0 ? Math.round((option.votes / results.total) * 100) : 0;
-      return `${index === chosen ? '▸' : '▫️'} **${option.label}** : ${option.votes} (${percent} %)`;
+      return `${index === chosen ? '▸' : '▫️'} **${option.label}** : ${m.x10_broadcast_poll_option_votes({ votes: option.votes, percent }, { locale })}`;
     })
     .join('\n');
 }
@@ -280,6 +282,8 @@ function formatPollResults(results: PollResults, chosen: number): string {
 export async function handleBroadcastPollVote(interaction: ButtonInteraction): Promise<void> {
   const [, broadcastId, rawIndex] = interaction.customId.split(':');
   const optionIndex = Number.parseInt(rawIndex ?? '', 10);
+  const locale = await getEffectiveLocale(interaction);
+  const opt = { locale };
   const reply = (content: string) => interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
 
   const broadcast = broadcastId
@@ -289,12 +293,12 @@ export async function handleBroadcastPollVote(interaction: ButtonInteraction): P
     })
     : null;
   if (!broadcast || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= broadcast.pollOptions.length) {
-    await reply('Ce sondage n’existe plus.');
+    await reply(m.x10_broadcast_poll_gone({}, opt));
     return;
   }
   if (broadcast.pollClosesAt && broadcast.pollClosesAt.getTime() <= Date.now()) {
     const closed = await getPollResults(broadcastId);
-    await reply(`Ce sondage est clos.${closed ? `\n\n${formatPollResults(closed, -1)}` : ''}`);
+    await reply(`${m.x10_broadcast_poll_closed({}, opt)}${closed ? `\n\n${formatPollResults(closed, -1, locale)}` : ''}`);
     return;
   }
 
@@ -306,8 +310,8 @@ export async function handleBroadcastPollVote(interaction: ButtonInteraction): P
 
   const results = await getPollResults(broadcastId);
   await reply(
-    `Vote enregistré : **${broadcast.pollOptions[optionIndex]}**. Tu peux le changer en cliquant sur une autre option.`
-    + (results ? `\n\n${formatPollResults(results, optionIndex)}\n_${results.total} vote(s), tous serveurs confondus_` : ''),
+    m.x10_broadcast_poll_vote_saved({ option: broadcast.pollOptions[optionIndex] ?? '' }, opt)
+    + (results ? `\n\n${formatPollResults(results, optionIndex, locale)}\n_${m.x10_broadcast_poll_total({ total: results.total }, opt)}_` : ''),
   );
 }
 
@@ -326,10 +330,12 @@ async function findOpenFeedbackBroadcast(broadcastId: string | undefined) {
 /** Bouton `bcfb:<broadcastId>` : ouvre le formulaire d'avis. */
 export async function handleBroadcastFeedbackButton(interaction: ButtonInteraction): Promise<void> {
   const broadcastId = interaction.customId.split(':')[1];
+  const locale = await getEffectiveLocale(interaction);
+  const opt = { locale };
   const { broadcast, closed } = await findOpenFeedbackBroadcast(broadcastId);
   if (!broadcast) {
     await interaction.reply({
-      content: closed ? 'Cette demande d’avis est close.' : 'Cette demande d’avis n’existe plus.',
+      content: closed ? m.x10_broadcast_feedback_closed({}, opt) : m.x10_broadcast_feedback_gone({}, opt),
       flags: [MessageFlags.Ephemeral],
     });
     return;
@@ -338,7 +344,7 @@ export async function handleBroadcastFeedbackButton(interaction: ButtonInteracti
   const modal = new ModalBuilder()
     .setCustomId(`${FEEDBACK_MODAL_PREFIX}${broadcastId}`)
     .setTitle(broadcast.title.slice(0, 45))
-    .addLabelComponents(new LabelBuilder().setLabel('Ton retour').setTextInputComponent(new TextInputBuilder()
+    .addLabelComponents(new LabelBuilder().setLabel(m.x10_broadcast_feedback_label({}, opt)).setTextInputComponent(new TextInputBuilder()
       .setCustomId('content')
       .setStyle(TextInputStyle.Paragraph)
       .setMinLength(5)
@@ -350,10 +356,12 @@ export async function handleBroadcastFeedbackButton(interaction: ButtonInteracti
 /** Formulaire `bcfbm:<broadcastId>` : un avis par envoi, plusieurs par personne autorises. */
 export async function handleBroadcastFeedbackSubmit(interaction: ModalSubmitInteraction): Promise<void> {
   const broadcastId = interaction.customId.split(':')[1];
+  const locale = await getEffectiveLocale(interaction);
+  const opt = { locale };
   const { broadcast, closed } = await findOpenFeedbackBroadcast(broadcastId);
   if (!broadcastId || !broadcast) {
     await interaction.reply({
-      content: closed ? 'Cette demande d’avis est close.' : 'Cette demande d’avis n’existe plus.',
+      content: closed ? m.x10_broadcast_feedback_closed({}, opt) : m.x10_broadcast_feedback_gone({}, opt),
       flags: [MessageFlags.Ephemeral],
     });
     return;
@@ -361,13 +369,13 @@ export async function handleBroadcastFeedbackSubmit(interaction: ModalSubmitInte
 
   const content = interaction.fields.getTextInputValue('content').trim().slice(0, 1500);
   if (!content) {
-    await interaction.reply({ content: 'Ton retour est vide.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x10_broadcast_feedback_empty({}, opt), flags: [MessageFlags.Ephemeral] });
     return;
   }
   await prisma.broadcastFeedback.create({
     data: { broadcastId, userId: interaction.user.id, guildId: interaction.guildId ?? 'dm', content },
   });
-  await interaction.reply({ content: 'Merci, ton retour a bien été transmis à l’équipe Kotbo.', flags: [MessageFlags.Ephemeral] });
+  await interaction.reply({ content: m.x10_broadcast_feedback_thanks({}, opt), flags: [MessageFlags.Ephemeral] });
 }
 
 /** Persiste le detail d'envoi et met le broadcast dans son etat final. */
@@ -1086,9 +1094,7 @@ const CHANNEL_PERMS_MESSAGE = 'Le bot a besoin des permissions Voir le salon et 
 
 async function announceDefaultChannel(client: Client, channelId: string, locale: 'fr' | 'en'): Promise<void> {
   const url = buildUpdatesPageUrl();
-  const content = locale === 'fr'
-    ? `📢 Les notes de mise à jour de Kotbo seront publiées dans ce salon. Si vous souhaitez en changer, [allez ici](<${url}>).`
-    : `📢 Kotbo patch notes will be posted in this channel. If you want to change it, [go here](<${url}>).`;
+  const content = m.x10_broadcast_default_channel_notice({ url }, { locale });
   await client.rest.post(Routes.channelMessages(channelId), { body: { content } })
     .catch((err: unknown) => logger.warn('Broadcast', `Message du salon par défaut non envoyé dans ${channelId} : ${(err as Error).message}`));
 }

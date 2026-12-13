@@ -24,6 +24,8 @@ import {
   type VerificationDeliveryResult,
 } from './verificationDeliveryService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 const VERIFICATION_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24h
 
@@ -183,21 +185,22 @@ export function buildVerificationEmbed(
   description: string,
   color: string,
   verifyUrl: string,
+  locale: BotLocale = 'fr',
 ): { embed: EmbedBuilder; row: ActionRowBuilder<ButtonBuilder> } {
   const embed = new EmbedBuilder()
     .setTitle(title)
     .setDescription(description)
     .setColor(parseInt(color.replace('#', ''), 16))
     .addFields({
-      name: '🔒 Pourquoi vérifier ?',
-      value: 'Ce système protège la communauté contre les doubles comptes. La vérification est rapide et sécurisée via Discord OAuth.',
+      name: m.x8_secverif_why_name({}, { locale }),
+      value: m.x8_secverif_why_value_link({}, { locale }),
     })
-    .setFooter({ text: `${guildName} • Vérification de sécurité` })
+    .setFooter({ text: m.x8_secverif_footer({ guildName }, { locale }) })
     .setTimestamp();
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setLabel('Vérifier mon identité')
+      .setLabel(m.x8_secverif_verify_button({}, { locale }))
       .setStyle(ButtonStyle.Link)
       .setURL(verifyUrl)
       .setEmoji('🔐'),
@@ -216,6 +219,7 @@ export async function sendVerificationDM(
   dashboardUrl: string,
 ): Promise<VerificationDeliveryResult | null> {
   const guild = member.guild;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const guildConfig = await prisma.guild.findUnique({
     where: { id: guild.id },
     select: {
@@ -241,6 +245,7 @@ export async function sendVerificationDM(
     guildConfig.verificationEmbedDesc,
     guildConfig.verificationEmbedColor,
     verifyUrl,
+    locale,
   );
 
   const result = await deliverVerification({
@@ -250,7 +255,7 @@ export async function sendVerificationDM(
     member,
     embed,
     row,
-    reason: 'Vérification automatique à l’arrivée sur le serveur.',
+    reason: m.x8_secverif_join_reason({}, { locale }),
     verificationId: verification.id,
   });
 
@@ -283,22 +288,23 @@ export async function sendVerificationEmbed(
 
   const channel = await guild.channels.fetch(channelId).catch(() => null) as TextChannel | null;
   if (!channel) return false;
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
 
   const embed = new EmbedBuilder()
     .setTitle(guildConfig.verificationEmbedTitle)
     .setDescription(guildConfig.verificationEmbedDesc)
     .setColor(parseInt(guildConfig.verificationEmbedColor.replace('#', ''), 16))
     .addFields({
-      name: '🔒 Pourquoi vérifier ?',
-      value: 'Ce système protège la communauté contre les doubles comptes. Cliquez sur le bouton ci-dessous pour lancer la vérification.',
+      name: m.x8_secverif_why_name({}, { locale }),
+      value: m.x8_secverif_why_value_button({}, { locale }),
     })
-    .setFooter({ text: `${guild.name} • Vérification de sécurité` })
+    .setFooter({ text: m.x8_secverif_footer({ guildName: guild.name }, { locale }) })
     .setTimestamp();
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`secverif_start_${guildId}`)
-      .setLabel('Vérifier mon identité')
+      .setLabel(m.x8_secverif_verify_button({}, { locale }))
       .setStyle(ButtonStyle.Primary)
       .setEmoji('🔐'),
   );
@@ -313,6 +319,7 @@ export async function handleVerifyButtonClick(
 ): Promise<void> {
   const guildId = interaction.guildId!;
   const userId = interaction.user.id;
+  const locale = await getEffectiveLocale(interaction);
 
   const guildConfig = await prisma.guild.findUnique({
     where: { id: guildId },
@@ -344,14 +351,14 @@ export async function handleVerifyButtonClick(
   const verifyUrl = buildVerificationUrl(dashboardUrl, guildId, token);
 
   const embed = new EmbedBuilder()
-    .setTitle('🔐 Vérification de sécurité')
-    .setDescription('Cliquez sur le lien ci-dessous pour vérifier votre identité. Le lien expire dans 24 heures.')
+    .setTitle(m.x8_secverif_click_title({}, { locale }))
+    .setDescription(m.x8_secverif_click_desc({}, { locale }))
     .setColor(0x5865F2)
     .setTimestamp();
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setLabel('Ouvrir la vérification')
+      .setLabel(m.x8_secverif_open_button({}, { locale }))
       .setStyle(ButtonStyle.Link)
       .setURL(verifyUrl)
       .setEmoji('🔗'),
@@ -376,8 +383,10 @@ export async function completeVerification(params: {
 
   const verification = await getVerificationByToken(token);
   if (!verification) {
-    return { success: false, message: 'Token invalide ou expiré.', duplicateDetected: false };
+    const fallbackLocale = await resolveGuildLocale(null);
+    return { success: false, message: m.x8_secverif_invalid_token({}, { locale: fallbackLocale }), duplicateDetected: false };
   }
+  const locale = await resolveGuildLocale(verification.guildId, client.guilds.cache.get(verification.guildId)?.preferredLocale);
 
   const guildConfig = await prisma.guild.findUnique({
     where: { id: verification.guildId },
@@ -440,7 +449,7 @@ export async function completeVerification(params: {
 
     return {
       success: true,
-      message: 'Compte différent de celui attendu. Les modérateurs ont été notifiés.',
+      message: m.x8_secverif_mismatch({}, { locale }),
       duplicateDetected: true,
       duplicateUserId: verifiedDiscordId,
     };
@@ -503,7 +512,7 @@ export async function completeVerification(params: {
         user2Id: duplicateUserId,
         type: LinkedAccountType.AUTOMATIC,
         status: LinkedAccountStatus.VALIDATED,
-        reason: `Détecté automatiquement via vérification de sécurité (${evidence.method === 'ip_match' ? 'même IP' : 'même appareil/navigateur'}).`,
+        reason: m.x8_secverif_autolink_reason({ method: evidence.method === 'ip_match' ? m.x8_secverif_method_ip({}, { locale }) : m.x8_secverif_method_device({}, { locale }) }, { locale }),
         metadata: evidence,
       });
     }
@@ -558,7 +567,7 @@ export async function completeVerification(params: {
     const guild = await client.guilds.fetch(verification.guildId).catch(() => null);
     if (guild) {
       if (verification.appealId && !duplicateDetected) {
-        await guild.members.unban(verification.userId, 'Appel accepté et identité vérifiée via OAuth.').catch((err) => {
+        await guild.members.unban(verification.userId, m.x8_secverif_unban_reason({}, { locale })).catch((err) => {
           logger.error('SecurityVerif', `Failed to unban ${verification.userId} after verification:`, err);
         });
 
@@ -573,13 +582,13 @@ export async function completeVerification(params: {
         const { createReturnInvite } = await import('./banAppealService.js');
         inviteUrl = await createReturnInvite(client, verification.guildId, appealConfig?.inviteChannelId);
 
-        const serverName = guild.name || 'le serveur';
+        const serverName = guild.name || m.x8_secverif_default_server({}, { locale });
         const defaultAcceptMsg = 'Félicitations ! Ton identité a été vérifiée avec succès. Tu peux rejoindre le serveur à nouveau en utilisant ce lien : {invite}';
         const acceptTemplate = appealConfig?.acceptMessage || defaultAcceptMsg;
         const { renderTemplate, sendMemberDM } = await import('./banAppealService.js');
         const dmMsg = renderTemplate(acceptTemplate, {
           server: serverName,
-          invite: inviteUrl || '(invitation indisponible)',
+          invite: inviteUrl || m.x8_secverif_invite_unavailable({}, { locale }),
           reason: appeal?.decisionReason || '',
         });
         await sendMemberDM(client, verification.userId, dmMsg, guild.id, 'security.verification_notice');
@@ -594,7 +603,7 @@ export async function completeVerification(params: {
           select: { id: true },
         });
         if (!moderatorTimeout && !duplicateDetected && member.communicationDisabledUntilTimestamp && member.communicationDisabledUntilTimestamp > Date.now()) {
-          await member.timeout(null, 'Vérification de sécurité réussie (OAuth)').catch(() => null);
+          await member.timeout(null, m.x8_secverif_timeout_reason({}, { locale })).catch(() => null);
           logger.info('SecurityVerif', `Timeout retiré pour ${verifiedDiscordId} après vérification.`);
         }
 
@@ -632,14 +641,14 @@ export async function completeVerification(params: {
     userId: verifiedDiscordId,
     status: duplicateDetected ? VerificationStatus.FLAGGED : VerificationStatus.VERIFIED,
     duplicateDetected,
-    origin: verification.appealId ? "Appel de bannissement" : 'Vérification de sécurité',
+    origin: verification.appealId ? m.x8_secverif_origin_appeal({}, { locale }) : m.x8_secverif_origin_security({}, { locale }),
   });
 
   return {
     success: true,
     message: duplicateDetected
-      ? 'Vérification terminée. Un double compte potentiel a été détecté.'
-      : (verification.appealId ? 'Vérification réussie ! Vous avez été débanni.' : 'Vérification réussie ! Votre identité a été confirmée.'),
+      ? m.x8_secverif_result_duplicate({}, { locale })
+      : (verification.appealId ? m.x8_secverif_result_unbanned({}, { locale }) : m.x8_secverif_result_ok({}, { locale })),
     duplicateDetected,
     duplicateUserId,
     inviteUrl,
@@ -658,22 +667,23 @@ async function notifyStaffOfDuplicate(
 ): Promise<void> {
   const guild = await client.guilds.fetch(guildId).catch(() => null);
   if (!guild) return;
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
 
   const method = evidence.method === 'oauth_mismatch'
-    ? "L'utilisateur s'est authentifié avec un compte Discord différent de celui attendu."
+    ? m.x8_secverif_dup_oauth({}, { locale })
     : evidence.method === 'device_match'
-      ? 'Les deux comptes partagent le même appareil ou navigateur.'
-      : 'Les deux comptes partagent la même adresse IP.';
+      ? m.x8_secverif_dup_device({}, { locale })
+      : m.x8_secverif_dup_ip({}, { locale });
 
   const embed = new EmbedBuilder()
-    .setTitle(autoLinked ? '🔗 Double compte détecté et lié' : '⚠️ Double compte potentiel détecté')
+    .setTitle(autoLinked ? m.x8_secverif_dup_title_linked({}, { locale }) : m.x8_secverif_dup_title_potential({}, { locale }))
     .setColor(autoLinked ? 0x57F287 : 0xFFA500)
-    .setDescription(`Un double compte a été détecté via la vérification de sécurité.`)
+    .setDescription(m.x8_secverif_dup_desc({}, { locale }))
     .addFields(
-      { name: 'Compte 1', value: `<@${userId1}> (\`${userId1}\`)`, inline: true },
-      { name: 'Compte 2', value: `<@${userId2}> (\`${userId2}\`)`, inline: true },
-      { name: 'Méthode de détection', value: method },
-      { name: 'Statut', value: autoLinked ? '✅ Comptes liés automatiquement' : '⏳ En attente de validation par le staff' },
+      { name: m.x8_secverif_dup_account1({}, { locale }), value: `<@${userId1}> (\`${userId1}\`)`, inline: true },
+      { name: m.x8_secverif_dup_account2({}, { locale }), value: `<@${userId2}> (\`${userId2}\`)`, inline: true },
+      { name: m.x8_secverif_dup_method({}, { locale }), value: method },
+      { name: m.x8_secverif_dup_status({}, { locale }), value: autoLinked ? m.x8_secverif_dup_status_linked({}, { locale }) : m.x8_secverif_dup_status_pending({}, { locale }) },
     )
     .setTimestamp();
 
@@ -684,12 +694,12 @@ async function notifyStaffOfDuplicate(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`secverif_validate:${userId1}:${userId2}`)
-          .setLabel('Valider la liaison')
+          .setLabel(m.x8_secverif_btn_validate({}, { locale }))
           .setStyle(ButtonStyle.Success)
           .setEmoji('✅'),
         new ButtonBuilder()
           .setCustomId(`secverif_reject:${userId1}:${userId2}`)
-          .setLabel('Faux positif')
+          .setLabel(m.x8_secverif_btn_reject({}, { locale }))
           .setStyle(ButtonStyle.Secondary)
           .setEmoji('❌'),
       ),
@@ -712,11 +722,11 @@ async function notifyStaffOfDuplicate(
     },
   });
 
-  await notifyMany(managers.map(m => m.userId), {
+  await notifyMany(managers.map((mgr) => mgr.userId), {
     guildId,
     kind: 'security.alt_detected',
-    title: autoLinked ? '🔗 DC détecté et lié' : '⚠️ DC potentiel détecté',
-    message: `Double compte détecté : <@${userId1}> ↔ <@${userId2}> (${evidence.method === 'oauth_mismatch' ? 'OAuth mismatch' : evidence.method === 'device_match' ? 'même appareil' : 'même IP'}).`,
+    title: autoLinked ? m.x8_secverif_notif_title_linked({}, { locale }) : m.x8_secverif_notif_title_potential({}, { locale }),
+    message: m.x8_secverif_notif_message({ userId1, userId2, method: evidence.method === 'oauth_mismatch' ? 'OAuth mismatch' : evidence.method === 'device_match' ? m.x8_secverif_notif_device({}, { locale }) : m.x8_secverif_notif_ip({}, { locale }) }, { locale }),
     severity: autoLinked ? 'SUCCESS' : 'WARNING',
     link: '/double-accounts',
     groupKey: 'security.alt_detected',
@@ -726,6 +736,7 @@ async function notifyStaffOfDuplicate(
 
 export async function handleVerificationStaffAction(interaction: Interaction): Promise<void> {
   if (!interaction.isButton()) return;
+  const locale = await getEffectiveLocale(interaction);
 
   const parts = interaction.customId.split(':');
   const action = parts[0];
@@ -739,12 +750,12 @@ export async function handleVerificationStaffAction(interaction: Interaction): P
       user2Id: userId2,
       type: LinkedAccountType.AUTOMATIC,
       status: LinkedAccountStatus.VALIDATED,
-      reason: 'Validé par le staff via vérification de sécurité.',
+      reason: m.x8_secverif_validated_reason({}, { locale }),
       linkedByUserId: interaction.user.id,
     });
 
     await interaction.update({
-      content: `✅ Comptes <@${userId1}> et <@${userId2}> liés par <@${interaction.user.id}>.`,
+      content: m.x8_secverif_linked_done({ userId1, userId2, staffId: interaction.user.id }, { locale }),
       embeds: [],
       components: [],
     });
@@ -781,7 +792,7 @@ export async function handleVerificationStaffAction(interaction: Interaction): P
     }
 
     await interaction.update({
-      content: `⚠️ Faux positif confirmé par <@${interaction.user.id}>. Alerte ignorée.`,
+      content: m.x8_secverif_false_positive({ staffId: interaction.user.id }, { locale }),
       embeds: [],
       components: [],
     });

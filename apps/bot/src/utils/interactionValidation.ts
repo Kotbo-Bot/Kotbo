@@ -1,14 +1,17 @@
 import { MessageFlags, type AnySelectMenuInteraction, type ModalSubmitInteraction } from 'discord.js';
+import { getEffectiveLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 export async function requireSingleSelectedValue(
   interaction: AnySelectMenuInteraction,
-  fieldLabel = 'sélection',
+  fieldLabel?: string,
 ): Promise<string | null> {
   const value = interaction.values[0]?.trim();
   if (value) return value;
 
+  const locale = await getEffectiveLocale(interaction);
   await interaction.reply({
-    content: `❌ Aucune ${fieldLabel} valide détectée.`,
+    content: m.x11_interaction_no_valid_selection({ field: fieldLabel ?? m.x11_interaction_default_field({}, { locale }) }, { locale }),
     flags: [MessageFlags.Ephemeral],
   });
   return null;
@@ -27,8 +30,9 @@ export async function validateTimeField(
     await interaction.deferUpdate();
   }
 
+  const locale = await getEffectiveLocale(interaction);
   await interaction.followUp({
-    content: `❌ Format d'heure invalide. Utilisez HH:MM (ex: ${example})`,
+    content: m.x11_interaction_invalid_time({ example }, { locale }),
     flags: [MessageFlags.Ephemeral],
   });
   return false;

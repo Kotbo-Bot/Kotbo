@@ -12,6 +12,8 @@ import { extractTrackingInfo, resolveModuleFromCommand } from '../../utils/modul
 import { separator, v2Message } from '@arcscord/components';
 import { fetchExternal } from '../../utils/http.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale } from '../../utils/i18n.js';
 
 const MAX_BACKUPS_PER_GUILD = 3;
 
@@ -125,9 +127,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     }
   } catch (error) {
     console.error('Error in backup command:', error);
+    const locale = await getEffectiveLocale(interaction);
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      errorContainer('Erreur', "Une erreur est survenue lors de l'exécution de la commande."),
+      errorContainer(m.x1_backup_error_title({}, { locale }), m.x1_backup_error_generic({}, { locale })),
     ));
   }
 }
@@ -139,6 +142,7 @@ async function handleCreate(
   _trackingInfo: ReturnType<typeof extractTrackingInfo>,
 ): Promise<void> {
   await interaction.deferReply({ ephemeral: true });
+  const locale = await getEffectiveLocale(interaction);
 
   const guild = interaction.guild!;
   const customName = interaction.options.getString('nom');
@@ -158,15 +162,16 @@ async function handleCreate(
 
   if (existingBackups >= MAX_BACKUPS_PER_GUILD) {
     await interaction.editReply(v2Message(
-      errorContainer('Limite atteinte', `Vous avez atteint la limite de ${MAX_BACKUPS_PER_GUILD} sauvegardes. Supprimez une sauvegarde existante avant d'en créer une nouvelle.`),
+      errorContainer(m.x1_backup_limit_title({}, { locale }), m.x1_backup_limit_create({max: MAX_BACKUPS_PER_GUILD}, { locale })),
     ));
     return;
   }
 
   // Générer le nom par défaut si non fourni
   const now = new Date();
-  const dateStr = now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const dateTag = locale === 'fr' ? 'fr-FR' : 'en-GB';
+  const dateStr = now.toLocaleDateString(dateTag, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const timeStr = now.toLocaleTimeString(dateTag, { hour: '2-digit', minute: '2-digit' });
   const defaultName = `${guild.name} - ${dateStr} ${timeStr}`;
   const backupName = customName || defaultName;
 
@@ -189,20 +194,20 @@ async function handleCreate(
   await interaction.editReply(v2Message(
     kotboContainer({
       color: 'success',
-      title: `${E.success} Sauvegarde créée`,
+      title: `${E.success} ${m.x1_backup_created_title({}, { locale })}`,
       fields: [
-        `Sauvegarde **${backupName}** créée avec succès!`,
+        m.x1_backup_created_body({name: backupName}, { locale }),
         separator({ divider: true, spacing: 'small' }),
-        `### ${E.stats} Statistiques`,
+        `### ${E.stats} ${m.x1_backup_stats_heading({}, { locale })}`,
         [
-          `${E.arrow} Rôles: ${backup.rolesCount}`,
-          `${E.arrow} Salons: ${backup.channelsCount}`,
-          `${E.arrow} Membres: ${backup.membersCount}`,
-          `${E.arrow} Messages: ${backup.messagesCount}`,
-          `${E.arrow} Emojis: ${backup.emojisCount}`,
-          `${E.arrow} Stickers: ${backup.stickersCount}`,
-          `${E.arrow} Config Kotbo: ${countKotboConfigRows((backup.data as unknown as BackupData).kotbo)} éléments`,
-          `${E.arrow} Taille: ${(backup.sizeBytes / 1024).toFixed(2)} KB`,
+          `${E.arrow} ${m.x1_backup_stat_roles({count: backup.rolesCount}, { locale })}`,
+          `${E.arrow} ${m.x1_backup_stat_channels({count: backup.channelsCount}, { locale })}`,
+          `${E.arrow} ${m.x1_backup_stat_members({count: backup.membersCount}, { locale })}`,
+          `${E.arrow} ${m.x1_backup_stat_messages({count: backup.messagesCount}, { locale })}`,
+          `${E.arrow} ${m.x1_backup_stat_emojis({count: backup.emojisCount}, { locale })}`,
+          `${E.arrow} ${m.x1_backup_stat_stickers({count: backup.stickersCount}, { locale })}`,
+          `${E.arrow} ${m.x1_backup_stat_config({count: countKotboConfigRows((backup.data as unknown as BackupData).kotbo)}, { locale })}`,
+          `${E.arrow} ${m.x1_backup_stat_size({size: (backup.sizeBytes / 1024).toFixed(2)}, { locale })}`,
         ].join('\n'),
       ],
     }),
@@ -211,6 +216,7 @@ async function handleCreate(
 
 async function handleList(interaction: ChatInputCommandInteraction, guildId: string): Promise<void> {
   await interaction.deferReply({ ephemeral: true });
+  const locale = await getEffectiveLocale(interaction);
 
   const backups = await prisma.serverBackup.findMany({
     where: { guildId, isPreset: false },
@@ -219,34 +225,36 @@ async function handleList(interaction: ChatInputCommandInteraction, guildId: str
 
   if (backups.length === 0) {
     await interaction.editReply(v2Message(
-      infoContainer('Aucune sauvegarde', 'Aucune sauvegarde trouvée. Utilisez `/backup create` pour créer une sauvegarde.'),
+      infoContainer(m.x1_backup_none_title({}, { locale }), m.x1_backup_none_body({}, { locale })),
     ));
     return;
   }
 
+  const dateTag = locale === 'fr' ? 'fr-FR' : 'en-GB';
   const lines = backups.map((backup, index) =>
     `**${index + 1}. ${backup.name}**\n` +
-    `${E.calendar} ${backup.createdAt.toLocaleDateString('fr-FR')} ${backup.createdAt.toLocaleTimeString('fr-FR')}\n` +
-    `${E.profile} Par ${backup.createdByUsername}\n` +
-    `${E.stats} ${backup.rolesCount} rôles, ${backup.channelsCount} salons, ${backup.membersCount} membres\n` +
+    `${E.calendar} ${backup.createdAt.toLocaleDateString(dateTag)} ${backup.createdAt.toLocaleTimeString(dateTag)}\n` +
+    `${E.profile} ${m.x1_backup_list_by({name: backup.createdByUsername}, { locale })}\n` +
+    `${E.stats} ${m.x1_backup_list_counts({roles: backup.rolesCount, channels: backup.channelsCount, members: backup.membersCount}, { locale })}\n` +
     `${E.dot} \`${backup.id}\``
   );
 
   await interaction.editReply(v2Message(
     kotboContainer({
       color: 'primary',
-      title: `${E.shield} Sauvegardes du serveur`,
+      title: `${E.shield} ${m.x1_backup_list_title({}, { locale })}`,
       fields: [
         separator({ divider: true, spacing: 'small' }),
         ...lines,
       ],
-      footerTitle: `${backups.length}/${MAX_BACKUPS_PER_GUILD} sauvegardes utilisées`,
+      footerTitle: m.x1_backup_list_footer({count: backups.length, max: MAX_BACKUPS_PER_GUILD}, { locale }),
     }),
   ));
 }
 
 async function handleRestore(interaction: ChatInputCommandInteraction, guildId: string): Promise<void> {
   await interaction.deferReply({ ephemeral: true });
+  const locale = await getEffectiveLocale(interaction);
 
   const backupId = interaction.options.getString('id', true);
   const fullRestore = interaction.options.getBoolean('mode_complet') ?? false;
@@ -257,14 +265,14 @@ async function handleRestore(interaction: ChatInputCommandInteraction, guildId: 
 
   if (!backup) {
     await interaction.editReply(v2Message(
-      errorContainer('Introuvable', 'Sauvegarde non trouvée.'),
+      errorContainer(m.x1_backup_not_found_title({}, { locale }), m.x1_backup_not_found({}, { locale })),
     ));
     return;
   }
 
   if (backup.guildId !== guildId) {
     await interaction.editReply(v2Message(
-      errorContainer('Accès refusé', "Cette sauvegarde n'appartient pas à ce serveur."),
+      errorContainer(m.x1_backup_denied_title({}, { locale }), m.x1_backup_denied({}, { locale })),
     ));
     return;
   }
@@ -272,7 +280,7 @@ async function handleRestore(interaction: ChatInputCommandInteraction, guildId: 
   const guild = interaction.guild;
   if (!guild) {
     await interaction.editReply(v2Message(
-      errorContainer('Erreur', 'Serveur non trouvé.'),
+      errorContainer(m.x1_backup_error_title({}, { locale }), m.x1_backup_guild_missing({}, { locale })),
     ));
     return;
   }
@@ -293,8 +301,8 @@ async function handleRestore(interaction: ChatInputCommandInteraction, guildId: 
   try {
     await interaction.editReply(v2Message(
       infoContainer(
-        'Restauration en cours',
-        `Restauration de la sauvegarde **${backup.name}** en cours...\n\nMode: ${fullRestore ? 'Complet' : 'Sélectif'}\n\nCette opération peut prendre plusieurs minutes.`,
+        m.x1_backup_restoring_title({}, { locale }),
+        m.x1_backup_restoring_body({name: backup.name, mode: fullRestore ? m.x1_backup_mode_full({}, { locale }) : m.x1_backup_mode_selective({}, { locale })}, { locale }),
       ),
     ));
 
@@ -302,19 +310,20 @@ async function handleRestore(interaction: ChatInputCommandInteraction, guildId: 
 
     await interaction.followUp(v2Message(
       { flags: MessageFlags.Ephemeral },
-      successContainer('Restauration terminée', `Restauration terminée avec succès!\n\nSauvegarde: **${backup.name}**`),
+      successContainer(m.x1_backup_restored_title({}, { locale }), m.x1_backup_restored_body({name: backup.name}, { locale })),
     ));
   } catch (error) {
     console.error('Erreur lors de la restauration:', error);
     await interaction.followUp(v2Message(
       { flags: MessageFlags.Ephemeral },
-      errorContainer('Erreur de restauration', `Erreur lors de la restauration: ${publicErrorMessage(error, 'Erreur inconnue')}`),
+      errorContainer(m.x1_backup_restore_error_title({}, { locale }), m.x1_backup_restore_error_body({error: publicErrorMessage(error, m.x1_backup_unknown_error({}, { locale }))}, { locale })),
     ));
   }
 }
 
 async function handleDelete(interaction: ChatInputCommandInteraction, guildId: string): Promise<void> {
   await interaction.deferReply({ ephemeral: true });
+  const locale = await getEffectiveLocale(interaction);
 
   const backupId = interaction.options.getString('id', true);
 
@@ -324,14 +333,14 @@ async function handleDelete(interaction: ChatInputCommandInteraction, guildId: s
 
   if (!backup) {
     await interaction.editReply(v2Message(
-      errorContainer('Introuvable', 'Sauvegarde non trouvée.'),
+      errorContainer(m.x1_backup_not_found_title({}, { locale }), m.x1_backup_not_found({}, { locale })),
     ));
     return;
   }
 
   if (backup.guildId !== guildId) {
     await interaction.editReply(v2Message(
-      errorContainer('Accès refusé', "Cette sauvegarde n'appartient pas à ce serveur."),
+      errorContainer(m.x1_backup_denied_title({}, { locale }), m.x1_backup_denied({}, { locale })),
     ));
     return;
   }
@@ -341,12 +350,13 @@ async function handleDelete(interaction: ChatInputCommandInteraction, guildId: s
   });
 
   await interaction.editReply(v2Message(
-    successContainer('Sauvegarde supprimée', `Sauvegarde **${backup.name}** supprimée avec succès.`),
+    successContainer(m.x1_backup_deleted_title({}, { locale }), m.x1_backup_deleted_body({name: backup.name}, { locale })),
   ));
 }
 
 async function handleExport(interaction: ChatInputCommandInteraction, guildId: string): Promise<void> {
   await interaction.deferReply({ ephemeral: true });
+  const locale = await getEffectiveLocale(interaction);
 
   const backupId = interaction.options.getString('id', true);
 
@@ -356,14 +366,14 @@ async function handleExport(interaction: ChatInputCommandInteraction, guildId: s
 
   if (!backup) {
     await interaction.editReply(v2Message(
-      errorContainer('Introuvable', 'Sauvegarde non trouvée.'),
+      errorContainer(m.x1_backup_not_found_title({}, { locale }), m.x1_backup_not_found({}, { locale })),
     ));
     return;
   }
 
   if (backup.guildId !== guildId) {
     await interaction.editReply(v2Message(
-      errorContainer('Accès refusé', "Cette sauvegarde n'appartient pas à ce serveur."),
+      errorContainer(m.x1_backup_denied_title({}, { locale }), m.x1_backup_denied({}, { locale })),
     ));
     return;
   }
@@ -409,7 +419,7 @@ async function handleExport(interaction: ChatInputCommandInteraction, guildId: s
   // Vérifier la taille (limite Discord: 25MB)
   if (buffer.length > 25 * 1024 * 1024) {
     await interaction.editReply(v2Message(
-      errorContainer('Fichier trop volumineux', 'La sauvegarde est trop volumineuse pour être exportée (limite Discord: 25MB).'),
+      errorContainer(m.x1_backup_too_big_title({}, { locale }), m.x1_backup_too_big_export({}, { locale })),
     ));
     return;
   }
@@ -424,26 +434,27 @@ async function handleExport(interaction: ChatInputCommandInteraction, guildId: s
         },
       ],
     },
-    infoContainer('Export', `Export de la sauvegarde **${backup.name}**`),
+    infoContainer(m.x1_backup_export_title({}, { locale }), m.x1_backup_export_body({name: backup.name}, { locale })),
   ));
 }
 
 async function handleImport(interaction: ChatInputCommandInteraction, guildId: string): Promise<void> {
   await interaction.deferReply({ ephemeral: true });
+  const locale = await getEffectiveLocale(interaction);
 
   const attachment = interaction.options.getAttachment('fichier', true);
   const customName = interaction.options.getString('nom');
 
   if (!attachment.name.endsWith('.json')) {
     await interaction.editReply(v2Message(
-      errorContainer('Format invalide', 'Le fichier doit être au format JSON.'),
+      errorContainer(m.x1_backup_bad_format_title({}, { locale }), m.x1_backup_bad_format({}, { locale })),
     ));
     return;
   }
 
   if (attachment.size > MAX_BACKUP_IMPORT_BYTES) {
     await interaction.editReply(v2Message(
-      errorContainer('Fichier trop volumineux', `Le fichier ne doit pas dépasser ${MAX_BACKUP_IMPORT_BYTES / 1024 / 1024} Mo.`),
+      errorContainer(m.x1_backup_too_big_title({}, { locale }), m.x1_backup_too_big_import({mb: MAX_BACKUP_IMPORT_BYTES / 1024 / 1024}, { locale })),
     ));
     return;
   }
@@ -455,7 +466,7 @@ async function handleImport(interaction: ChatInputCommandInteraction, guildId: s
     buffer = Buffer.from(await response.arrayBuffer());
   } catch (error) {
     await interaction.editReply(v2Message(
-      errorContainer('Erreur', 'Erreur lors du téléchargement du fichier.'),
+      errorContainer(m.x1_backup_error_title({}, { locale }), m.x1_backup_download_error({}, { locale })),
     ));
     return;
   }
@@ -466,8 +477,8 @@ async function handleImport(interaction: ChatInputCommandInteraction, guildId: s
   } catch (error) {
     await interaction.editReply(v2Message(
       errorContainer(
-        'Sauvegarde invalide',
-        publicErrorMessage(error, 'Le fichier de sauvegarde est invalide.'),
+        m.x1_backup_invalid_title({}, { locale }),
+        publicErrorMessage(error, m.x1_backup_invalid_body({}, { locale })),
       ),
     ));
     return;
@@ -480,13 +491,13 @@ async function handleImport(interaction: ChatInputCommandInteraction, guildId: s
 
   if (existingBackups >= MAX_BACKUPS_PER_GUILD) {
     await interaction.editReply(v2Message(
-      errorContainer('Limite atteinte', `Vous avez atteint la limite de ${MAX_BACKUPS_PER_GUILD} sauvegardes. Supprimez une sauvegarde existante avant d'en importer une nouvelle.`),
+      errorContainer(m.x1_backup_limit_title({}, { locale }), m.x1_backup_limit_import({max: MAX_BACKUPS_PER_GUILD}, { locale })),
     ));
     return;
   }
 
   // Générer le nom du backup
-  const backupName = customName || backupData.name || `Import - ${backupData.serverName || 'Serveur'} - ${new Date().toLocaleDateString('fr-FR')}`;
+  const backupName = customName || backupData.name || m.x1_backup_import_name({server: backupData.serverName || m.x1_backup_import_server_fallback({}, { locale }), date: new Date().toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-GB')}, { locale });
 
   try {
     // Créer le backup dans la base de données
@@ -521,20 +532,20 @@ async function handleImport(interaction: ChatInputCommandInteraction, guildId: s
     await interaction.editReply(v2Message(
       kotboContainer({
         color: 'success',
-        title: `${E.success} Sauvegarde importée`,
+        title: `${E.success} ${m.x1_backup_imported_title({}, { locale })}`,
         fields: [
-          `Sauvegarde importée avec succès!`,
+          m.x1_backup_imported_body({}, { locale }),
           separator({ divider: true, spacing: 'small' }),
-          `**Nom:** ${backupName}`,
-          `**Original:** ${backupData.name}`,
-          `**Serveur original:** ${backupData.serverName}`,
-          `### ${E.stats} Statistiques`,
+          m.x1_backup_label_name({name: backupName}, { locale }),
+          m.x1_backup_label_original({name: backupData.name ?? ''}, { locale }),
+          m.x1_backup_label_server({name: backupData.serverName ?? ''}, { locale }),
+          `### ${E.stats} ${m.x1_backup_stats_heading({}, { locale })}`,
           [
-            `${E.arrow} Rôles: ${backupData.stats?.rolesCount || 0}`,
-            `${E.arrow} Salons: ${backupData.stats?.channelsCount || 0}`,
-            `${E.arrow} Membres: ${backupData.stats?.membersCount || 0}`,
-            `${E.arrow} Emojis: ${backupData.stats?.emojisCount || 0}`,
-            `${E.arrow} Stickers: ${backupData.stats?.stickersCount || 0}`,
+            `${E.arrow} ${m.x1_backup_stat_roles({count: backupData.stats?.rolesCount || 0}, { locale })}`,
+            `${E.arrow} ${m.x1_backup_stat_channels({count: backupData.stats?.channelsCount || 0}, { locale })}`,
+            `${E.arrow} ${m.x1_backup_stat_members({count: backupData.stats?.membersCount || 0}, { locale })}`,
+            `${E.arrow} ${m.x1_backup_stat_emojis({count: backupData.stats?.emojisCount || 0}, { locale })}`,
+            `${E.arrow} ${m.x1_backup_stat_stickers({count: backupData.stats?.stickersCount || 0}, { locale })}`,
           ].join('\n'),
         ],
       }),
@@ -542,7 +553,7 @@ async function handleImport(interaction: ChatInputCommandInteraction, guildId: s
   } catch (error) {
     console.error("Erreur lors de l'import:", error);
     await interaction.editReply(v2Message(
-      errorContainer('Erreur d\'import', `Erreur lors de l'import: ${publicErrorMessage(error, 'Erreur inconnue')}`),
+      errorContainer(m.x1_backup_import_error_title({}, { locale }), m.x1_backup_import_error_body({error: publicErrorMessage(error, m.x1_backup_unknown_error({}, { locale }))}, { locale })),
     ));
   }
 }

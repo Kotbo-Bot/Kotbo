@@ -9,7 +9,7 @@ import { getGuildLevelCurve, getMemberRankData } from '../../services/progressio
 import { kotboContainer, truncate } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { actionRow, ContainerChild, mediaGallery, separator, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('c5_profile');
@@ -46,9 +46,11 @@ const data = new SlashCommandBuilder()
       ),
   );
 
-function formatDate(date: Date | null | undefined): string {
+const numTag = (locale: BotLocale) => (locale === 'fr' ? 'fr-FR' : 'en-GB');
+
+function formatDate(date: Date | null | undefined, locale: BotLocale): string {
   if (!date) return '-';
-  return date.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+  return date.toLocaleDateString(numTag(locale), { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
 function formatDuration(seconds: number | null | undefined): string {
@@ -63,19 +65,20 @@ function formatDuration(seconds: number | null | undefined): string {
   return `${minutes}m`;
 }
 
-function formatEventType(eventType: string): string {
+function formatEventType(eventType: string, locale: BotLocale): string {
   const key = eventType.toUpperCase();
   if (key.includes('QUIZ')) return 'Quiz';
   if (key.includes('TALK')) return 'Talk';
-  if (key.includes('GAME')) return 'Jeu';
+  if (key.includes('GAME')) return m.x1_profile_ev_game({}, { locale });
   return eventType;
 }
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+  const locale = await getEffectiveLocale(interaction);
   const guildId = interaction.guildId;
   if (!guildId) {
     await interaction.reply({
-      content: `${E.error} Cette commande doit être utilisée dans un serveur.`,
+      content: `${E.error} ${m.x1_profile_guild_only({}, { locale })}`,
       flags: [MessageFlags.Ephemeral],
     });
     return;
@@ -120,7 +123,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const boostingSince = interaction.guild?.members.cache.get(user.id)?.premiumSince
     ?? (await interaction.guild?.members.fetch(user.id).catch(() => null))?.premiumSince
     ?? null;
-  const boosterLabel = boostingSince ? `Booster · ${boostDurationLabel(boostingSince)}` : undefined;
+  const boosterLabel = boostingSince ? m.x1_profile_booster({duration: boostDurationLabel(boostingSince, locale)}, { locale }) : undefined;
 
   const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:5173';
   const profileLink = `${dashboardUrl}/profile/${user.id}`;
@@ -130,14 +133,14 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.editReply(v2Message(
       kotboContainer({
         color: 'warning',
-        title: `${E.lock} Profil privé · ${publicName}`,
+        title: `${E.lock} ${m.x1_profile_private_title({name: publicName}, { locale })}`,
         titleThumbnail: { url: profile.avatarUrl ?? user.displayAvatarURL() },
         fields: [
           separator({ divider: true, spacing: 'small' }),
-          'Ce profil est en mode privé. Les informations détaillées sont masquées au public.',
-          `${E.arrow} **Identité** · @${profile.username ?? user.username}\n${E.arrow} **Visibilité** · Profil privé`,
+          m.x1_profile_private_desc({}, { locale }),
+          `${E.arrow} ${m.x1_profile_private_fields({username: profile.username ?? user.username, arrow: E.arrow}, { locale })}`,
         ],
-        footerOverwrite: `-# ${E.info} Les membres du staff peuvent voir le profil complet via le dashboard.`,
+        footerOverwrite: `-# ${E.info} ${m.x1_profile_private_footer({}, { locale })}`,
       }),
     ));
     return;
@@ -161,7 +164,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       level: rankData?.level,
       xp: rankData?.xp,
       rank: rankData?.rank,
-      joinedAt: formatDate(profile.guildJoinedAt),
+      joinedAt: formatDate(profile.guildJoinedAt, locale),
       roles: profile.rolesSnapshot.slice(0, 10),
       booster: boosterLabel,
       curve: await getGuildLevelCurve(guildId),
@@ -176,7 +179,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           fields: [
             mediaGallery({ items: [{ media: { url: 'attachment://profile.png' } }] }),
             actionRow(
-              new ButtonBuilder().setLabel('Profil complet').setURL(profileLink).setStyle(ButtonStyle.Link)
+              new ButtonBuilder().setLabel(m.x1_profile_btn_full({}, { locale })).setURL(profileLink).setStyle(ButtonStyle.Link)
             ),
           ],
         }),
@@ -188,53 +191,53 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   // Detail mode (V2 text)
   const inviteText = snapshot.invite
-    ? `${snapshot.invite.inviterTag ?? snapshot.invite.inviterId ?? 'Inconnu'} · Code: \`${snapshot.invite.inviteCode ?? '-'}\``
-    : "Aucune donnée d'invitation";
+    ? m.x1_profile_invite_code({inviter: snapshot.invite.inviterTag ?? snapshot.invite.inviterId ?? m.x1_profile_unknown({}, { locale }), code: snapshot.invite.inviteCode ?? '-'}, { locale })
+    : m.x1_profile_no_invite({}, { locale });
 
   const roles = profile.rolesSnapshot.length > 0
     ? truncate(profile.rolesSnapshot.map(r => `\`${r}\``).join(' '), 900)
-    : 'Aucun rôle enregistré';
+    : m.x1_profile_no_roles({}, { locale });
 
   const eventHistory = snapshot.eventParticipations.length > 0
     ? truncate(snapshot.eventParticipations.slice(0, 5).map((entry) =>
-      `${E.arrow} ${formatDate(entry.createdAt)} - ${formatEventType(entry.eventType)} · ${entry.eventTitle}`
+      `${E.arrow} ${formatDate(entry.createdAt, locale)} - ${formatEventType(entry.eventType, locale)} · ${entry.eventTitle}`
     ).join('\n'), 900)
-    : '*Aucun événement participé*';
+    : m.x1_profile_no_events({}, { locale });
 
   const fields: ContainerChild[] = [
-    profile.bio?.trim() || '*Aucune bio renseignée*',
+    profile.bio?.trim() || m.x1_profile_no_bio({}, { locale }),
     separator({ divider: true, spacing: 'small' }),
     [
-      `**${E.stats} Vue générale**`,
-      `${E.dot} Discord: <@${profile.userId}>`,
-      `${E.dot} Rôles: **${profile.rolesSnapshot.length}**`,
+      `**${E.stats}** ${m.x1_profile_overview({}, { locale })}`,
+      `${E.dot} ${m.x1_profile_discord({id: profile.userId}, { locale })}`,
+      `${E.dot} ${m.x1_profile_roles_count({n: profile.rolesSnapshot.length}, { locale })}`,
     ].join('\n'),
     [
-      `**${E.xp} Activité**`,
-      `${E.dot} Messages: **${profile.messageCount.toLocaleString('fr-FR')}**`,
-      `${E.dot} Vocal: **${formatDuration(profile.voiceTimeSeconds)}**`,
+      `**${E.xp}** ${m.x1_profile_activity({}, { locale })}`,
+      `${E.dot} ${m.x1_profile_messages({n: profile.messageCount.toLocaleString(numTag(locale))}, { locale })}`,
+      `${E.dot} ${m.x1_profile_voice({value: formatDuration(profile.voiceTimeSeconds)}, { locale })}`,
     ].join('\n'),
     [
-      `**${E.calendar} Arrivée & invitation**`,
-      `${E.dot} Serveur: **${formatDate(profile.guildJoinedAt)}**`,
-      `${E.dot} Compte: **${formatDate(profile.accountCreatedAt)}**`,
-      `${E.dot} Dernière activité: **${formatDate(profile.lastSeenAt)}**`,
+      `**${E.calendar}** ${m.x1_profile_arrival({}, { locale })}`,
+      `${E.dot} ${m.x1_profile_server({value: formatDate(profile.guildJoinedAt, locale)}, { locale })}`,
+      `${E.dot} ${m.x1_profile_account({value: formatDate(profile.accountCreatedAt, locale)}, { locale })}`,
+      `${E.dot} ${m.x1_profile_last_seen({value: formatDate(profile.lastSeenAt, locale)}, { locale })}`,
       `${E.dot} ${inviteText}`,
     ].join('\n'),
-    await boostSection(guildId, user.id, boostingSince),
+    await boostSection(guildId, user.id, boostingSince, locale),
     separator({ divider: true, spacing: 'small' }),
-    `**${E.shield} Rôles**\n${roles}`,
-    `**${E.calendar} Événements**\n${eventHistory}`,
+    `**${E.shield}** ${m.x1_profile_roles({}, { locale })}\n${roles}`,
+    `**${E.calendar}** ${m.x1_profile_events({}, { locale })}\n${eventHistory}`,
   ];
 
   if (profile.guildLeftAt) {
-    fields.push(`${E.warning} Parti le **${formatDate(profile.guildLeftAt)}**`);
+    fields.push(`${E.warning} ${m.x1_profile_left({value: formatDate(profile.guildLeftAt, locale)}, { locale })}`);
   }
 
   fields.push(
     separator({ divider: false, spacing: 'small' }),
     actionRow(
-      new ButtonBuilder().setLabel('Voir le profil complet').setURL(profileLink).setStyle(ButtonStyle.Link)
+      new ButtonBuilder().setLabel(m.x1_profile_btn_view_full({}, { locale })).setURL(profileLink).setStyle(ButtonStyle.Link)
     ),
   );
 
@@ -248,21 +251,21 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   ));
 }
 
-function boostDurationLabel(since: Date): string {
+function boostDurationLabel(since: Date, locale: BotLocale): string {
   const months = boostMonths(since);
-  if (months >= 1) return `${months} mois`;
+  if (months >= 1) return m.x1_profile_months({n: months}, { locale });
   const days = Math.max(1, Math.floor((Date.now() - since.getTime()) / 86_400_000));
-  return `${days} j`;
+  return `${days} ${locale === 'fr' ? 'j' : 'd'}`;
 }
 
-async function boostSection(guildId: string, userId: string, boostingSince: Date | null): Promise<string> {
+async function boostSection(guildId: string, userId: string, boostingSince: Date | null, locale: BotLocale): Promise<string> {
   const stats = await getMemberBoostStats(guildId, userId, boostingSince).catch(() => null);
   const lines = ['**💎 Boost**'];
   lines.push(boostingSince
-    ? `${E.dot} Booste depuis **${formatDate(boostingSince)}** (${boostDurationLabel(boostingSince)})`
-    : `${E.dot} Ne booste pas le serveur`);
+    ? `${E.dot} ${m.x1_profile_boost_since({date: formatDate(boostingSince, locale), duration: boostDurationLabel(boostingSince, locale)}, { locale })}`
+    : `${E.dot} ${m.x1_profile_boost_no({}, { locale })}`);
   if (stats && stats.periodCount > 0) {
-    lines.push(`${E.dot} Temps de boost cumulé : **${stats.totalDays} j** sur ${stats.periodCount} période${stats.periodCount > 1 ? 's' : ''}`);
+    lines.push(`${E.dot} ${m.x1_profile_boost_total({days: stats.totalDays, count: stats.periodCount, plural: stats.periodCount > 1 ? 's' : ''}, { locale })}`);
   }
   return lines.join('\n');
 }

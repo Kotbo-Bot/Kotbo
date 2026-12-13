@@ -12,6 +12,8 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { memberProfileIdentity } from '../moderation/memberIdentityService.js';
 import { notify } from '../notifications/notifyService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -85,21 +87,22 @@ export async function stopBoostOnLeave(guild: Guild, userId: string, name: strin
   void notifyBoostLost(guild, name, userId, stored, now);
 }
 
-function durationLabel(since: Date, now: Date): string {
+function durationLabel(since: Date, now: Date, locale: BotLocale): string {
   const months = boostMonths(since, now);
-  if (months >= 1) return `${months} mois`;
+  if (months >= 1) return m.x3_boost_duration_months({ months }, { locale });
   const days = Math.max(1, Math.round((now.getTime() - since.getTime()) / DAY_MS));
-  return `${days} jour${days > 1 ? 's' : ''}`;
+  return days > 1 ? m.x3_boost_duration_days_plural({ days }, { locale }) : m.x3_boost_duration_days_one({ days }, { locale });
 }
 
 async function notifyBoostLost(guild: Guild, name: string, userId: string, since: Date, now: Date): Promise<void> {
   try {
+    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
     await notify({
       guildId: guild.id,
       userId: guild.ownerId,
       kind: 'community.boost_lost',
-      title: '💔 Boost perdu',
-      message: `${name} ne booste plus le serveur, après ${durationLabel(since, now)} de boost.`,
+      title: m.x3_boost_lost_title({}, { locale }),
+      message: m.x3_boost_lost_message({ name, duration: durationLabel(since, now, locale) }, { locale }),
       severity: 'WARNING',
       link: '/analytics/boosts',
       actorId: userId,

@@ -154,7 +154,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
-  const renamed = await thread.setName(name, `Renommé par ${interaction.user.tag} (/fil renommer)`).catch(() => null);
+  const renamed = await thread.setName(name, m.x1_thread_rename_reason({ user: interaction.user.tag }, { locale })).catch(() => null);
   if (!renamed) {
     await fail(m.thread_rename_failed({}, { locale }));
     return;

@@ -20,10 +20,13 @@ import { logger } from '../utils/logger.js';
 import { replyOrFollowUp } from '../utils/interactionResponses.js';
 import { toggleGuildBoolean } from '../utils/prismaToggles.js';
 import { invalidateCodePoliceEnabledCache } from '../events/codePolice.js';
+import { getEffectiveLocale } from '../utils/i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 async function replyConfigError(interaction: ButtonInteraction | ModalSubmitInteraction | ChannelSelectMenuInteraction): Promise<void> {
+  const locale = await getEffectiveLocale(interaction);
   await replyOrFollowUp(interaction, {
-    embeds: [errorEmbed('Erreur', 'Une erreur est survenue')],
+    embeds: [errorEmbed(m.x2_confighandler_error_title({}, { locale }), m.x2_confighandler_error_body({}, { locale }))],
     flags: [MessageFlags.Ephemeral],
   });
 }
@@ -37,8 +40,9 @@ type ConfigInteraction =
 /** Le Daily Algo a été supprimé : les boutons d'un ancien panneau n'écrivent plus rien. */
 async function refusePausedDailyAlgo(interaction: ConfigInteraction, id: string): Promise<boolean> {
   if (!id.includes(':daily-algo')) return false;
+  const locale = await getEffectiveLocale(interaction);
   await replyOrFollowUp(interaction, {
-    embeds: [errorEmbed('Daily Algo', 'Le Daily Algo a été supprimé.')],
+    embeds: [errorEmbed(m.x2_confighandler_daily_algo_title({}, { locale }), m.x2_confighandler_daily_algo_removed({}, { locale }))],
     flags: [MessageFlags.Ephemeral],
   });
   return true;
@@ -75,6 +79,7 @@ export async function handleConfigButton(interaction: ButtonInteraction): Promis
   const guildId = interaction.guildId!;
   const customId = interaction.customId;
   if (await refusePausedDailyAlgo(interaction, customId)) return;
+  const locale = await getEffectiveLocale(interaction);
 
   try {
     if (customId === 'cfg:back:main') {
@@ -102,8 +107,8 @@ export async function handleConfigButton(interaction: ButtonInteraction): Promis
       await interaction.followUp({
         embeds: [
           successEmbed(
-            'Police du code',
-            next ? 'La Police du code est désormais activée.' : 'La Police du code est désormais désactivée.'
+            m.x2_confighandler_code_police_title({}, { locale }),
+            next ? m.x2_confighandler_code_police_enabled({}, { locale }) : m.x2_confighandler_code_police_disabled({}, { locale })
           ),
         ],
         flags: [MessageFlags.Ephemeral],
@@ -119,8 +124,8 @@ export async function handleConfigButton(interaction: ButtonInteraction): Promis
       await interaction.followUp({
         embeds: [
           successEmbed(
-            'Releases GitHub',
-            `✅ ${next ? 'Activé' : 'Désactivé'}`
+            m.x2_confighandler_github_title({}, { locale }),
+            next ? m.x2_confighandler_toggle_on({}, { locale }) : m.x2_confighandler_toggle_off({}, { locale })
           ),
         ],
         flags: [MessageFlags.Ephemeral],
@@ -129,24 +134,24 @@ export async function handleConfigButton(interaction: ButtonInteraction): Promis
       await sendGitHubReleasesConfig(interaction, guildId);
 
     } else if (customId === 'cfg:modal:github-releases:repos') {
-      const modal = await buildSetReposModal();
+      const modal = await buildSetReposModal(locale);
       await interaction.showModal(modal);
 
 
     } else if (customId === 'cfg:clear:github-releases:channel') {
       await interaction.deferUpdate();
       await prisma.guild.update({ where: { id: guildId }, data: { githubReleasesChannelId: null } });
-      await interaction.followUp({ embeds: [successEmbed('Releases GitHub', 'Salon supprimé.')], flags: [MessageFlags.Ephemeral] });
+      await interaction.followUp({ embeds: [successEmbed(m.x2_confighandler_github_title({}, { locale }), m.x2_confighandler_github_channel_removed({}, { locale }))], flags: [MessageFlags.Ephemeral] });
       await sendGitHubReleasesConfig(interaction, guildId);
     } else if (customId === 'cfg:clear:status:channel') {
       await interaction.deferUpdate();
       await prisma.guild.update({ where: { id: guildId }, data: { statusCheckChannelId: null } });
-      await interaction.followUp({ embeds: [successEmbed('Vérificateur de statut', 'Restriction supprimée.')], flags: [MessageFlags.Ephemeral] });
+      await interaction.followUp({ embeds: [successEmbed(m.x2_confighandler_status_title({}, { locale }), m.x2_confighandler_status_restriction_removed({}, { locale }))], flags: [MessageFlags.Ephemeral] });
       await sendStatusConfig(interaction, guildId);
     } else if (customId === 'cfg:clear:advanced-logs:channel') {
       await interaction.deferUpdate();
       await prisma.guild.update({ where: { id: guildId }, data: { logChannelId: null } });
-      await interaction.followUp({ embeds: [successEmbed('Logs avancés', 'Salon de logs supprimé.')], flags: [MessageFlags.Ephemeral] });
+      await interaction.followUp({ embeds: [successEmbed(m.x2_confighandler_logs_title({}, { locale }), m.x2_confighandler_logs_channel_removed({}, { locale }))], flags: [MessageFlags.Ephemeral] });
       await sendAdvancedLogsConfig(interaction, guildId);
     }
   } catch (error) {
@@ -159,6 +164,7 @@ export async function handleConfigModal(interaction: ModalSubmitInteraction): Pr
   const guildId = interaction.guildId!;
   const customId = interaction.customId;
   if (await refusePausedDailyAlgo(interaction, customId)) return;
+  const locale = await getEffectiveLocale(interaction);
 
   try {
     if (customId === 'cfg:modal:github-releases:repos') {
@@ -171,7 +177,7 @@ export async function handleConfigModal(interaction: ModalSubmitInteraction): Pr
 
       if (repos.length === 0) {
         await interaction.followUp({
-          embeds: [errorEmbed('Erreur', 'Au moins un dépôt est requis (format : owner/repo)')],
+          embeds: [errorEmbed(m.x2_confighandler_error_title({}, { locale }), m.x2_confighandler_repos_required({}, { locale }))],
           flags: [MessageFlags.Ephemeral],
         });
         return;
@@ -183,7 +189,7 @@ export async function handleConfigModal(interaction: ModalSubmitInteraction): Pr
       });
 
       await interaction.followUp({
-        embeds: [successEmbed('Releases GitHub', `${repos.length} dépôts configurés`)],
+        embeds: [successEmbed(m.x2_confighandler_github_title({}, { locale }), m.x2_confighandler_repos_configured({ count: repos.length }, { locale }))],
         flags: [MessageFlags.Ephemeral],
       });
 
@@ -200,27 +206,28 @@ export async function handleConfigChannelSelect(interaction: ChannelSelectMenuIn
   const customId = interaction.customId;
   const channelId = interaction.values[0]!;
   if (await refusePausedDailyAlgo(interaction, customId)) return;
+  const locale = await getEffectiveLocale(interaction);
 
   try {
     await interaction.deferUpdate();
 
     if (customId === 'cfg:select:github-releases:channel') {
       await prisma.guild.update({ where: { id: guildId }, data: { githubReleasesChannelId: channelId } });
-      await interaction.followUp({ embeds: [successEmbed('Releases GitHub', `Salon configuré : <#${channelId}>`)], flags: [MessageFlags.Ephemeral] });
+      await interaction.followUp({ embeds: [successEmbed(m.x2_confighandler_github_title({}, { locale }), m.x2_confighandler_channel_configured({ channelId }, { locale }))], flags: [MessageFlags.Ephemeral] });
       await sendGitHubReleasesConfig(interaction, guildId);
       return;
     }
 
     if (customId === 'cfg:select:status:channel') {
       await prisma.guild.update({ where: { id: guildId }, data: { statusCheckChannelId: channelId } });
-      await interaction.followUp({ embeds: [successEmbed('Vérificateur de statut', `Salon autorisé : <#${channelId}>`)], flags: [MessageFlags.Ephemeral] });
+      await interaction.followUp({ embeds: [successEmbed(m.x2_confighandler_status_title({}, { locale }), m.x2_confighandler_channel_allowed({ channelId }, { locale }))], flags: [MessageFlags.Ephemeral] });
       await sendStatusConfig(interaction, guildId);
       return;
     }
 
     if (customId === 'cfg:select:advanced-logs:channel') {
       await prisma.guild.update({ where: { id: guildId }, data: { logChannelId: channelId } });
-      await interaction.followUp({ embeds: [successEmbed('Logs avancés', `Salon configuré : <#${channelId}>`)], flags: [MessageFlags.Ephemeral] });
+      await interaction.followUp({ embeds: [successEmbed(m.x2_confighandler_logs_title({}, { locale }), m.x2_confighandler_channel_configured({ channelId }, { locale }))], flags: [MessageFlags.Ephemeral] });
       await sendAdvancedLogsConfig(interaction, guildId);
       return;
     }

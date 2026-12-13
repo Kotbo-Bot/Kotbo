@@ -1,4 +1,6 @@
 /** Charge de la cellule de suivi : bilan, résumé hebdomadaire, échéances, référents absents ou surchargés. */
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 import { isCaseSubject } from './wellbeingCasePolicy.js';
 import { DAY_MS } from './wellbeingPolicyShared.js';
 
@@ -87,19 +89,21 @@ export const DIGEST_INTERVAL_DAYS = 6;
 export function weeklyDigestText(
   guildName: string,
   counts: { assigned: number; reviewsThisWeek: number; triage: number; criticalUnassigned: number; notesExpiring?: number },
+  locale: BotLocale = 'fr',
 ): string | null {
+  const opt = { locale };
   if (Object.values(counts).every((value) => !value)) return null;
   return [
-    `Cellule de suivi de ${guildName}, votre semaine :`,
-    `- dossiers dont vous êtes référent : ${counts.assigned}`,
-    `- échéances de suivi cette semaine : ${counts.reviewsThisWeek}`,
-    `- signalements à trier : ${counts.triage}`,
-    `- dossiers critiques sans référent : ${counts.criticalUnassigned}`,
-    ...(counts.notesExpiring ? [`- notes de fiche effacées cette semaine : ${counts.notesExpiring} (à prolonger avec un motif si besoin)`] : []),
+    m.x10_wb_digest_header({ guildName }, opt),
+    m.x10_wb_digest_assigned({ count: counts.assigned }, opt),
+    m.x10_wb_digest_reviews({ count: counts.reviewsThisWeek }, opt),
+    m.x10_wb_digest_triage({ count: counts.triage }, opt),
+    m.x10_wb_digest_critical_unassigned({ count: counts.criticalUnassigned }, opt),
+    ...(counts.notesExpiring ? [m.x10_wb_digest_notes_expiring({ count: counts.notesExpiring }, opt)] : []),
     ...(counts.assigned >= REFERENT_OVERLOAD_ACTIVE
-      ? [`Vous suivez ${counts.assigned} dossiers : pensez à en confier à un collègue moins chargé.`]
+      ? [m.x10_wb_digest_overload({ count: counts.assigned }, opt)]
       : []),
-    'Le détail est sur la page Suivi confidentiel du dashboard.',
+    m.x10_wb_digest_footer({}, opt),
   ].join('\n');
 }
 

@@ -13,17 +13,19 @@
 import { AuditLogEvent, Events, type Client, type GuildAuditLogsEntry } from 'discord.js';
 import { registerBanSanction, registerKickSanction, registerObservedTimeoutSanction, resolveActiveTimeoutSanction } from '../services/moderation/sanctionService.js';
 import { logger } from '../utils/logger.js';
+import { resolveGuildLocale, type BotLocale } from '../utils/i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 const MODULE_NAME = 'moderation';
 
 type Actor = { id: string; tag: string };
 type Target = { id: string; tag: string };
 
-const MANUAL_REASON: Record<'KICK' | 'BAN' | 'TIMEOUT', string> = {
-  KICK: 'Kick appliqué manuellement via Discord (hors commande bot).',
-  BAN: 'Ban appliqué manuellement via Discord (hors commande bot).',
-  TIMEOUT: 'Timeout appliqué manuellement via Discord (hors commande bot).',
-};
+function manualReason(kind: 'KICK' | 'BAN' | 'TIMEOUT', locale: BotLocale): string {
+  if (kind === 'KICK') return m.x2_moderation_module_manual_kick({}, { locale });
+  if (kind === 'BAN') return m.x2_moderation_module_manual_ban({}, { locale });
+  return m.x2_moderation_module_manual_timeout({}, { locale });
+}
 
 function readTargetId(entry: GuildAuditLogsEntry): string | null {
   if (typeof entry.targetId === 'string' && entry.targetId.length > 0) return entry.targetId;
@@ -69,6 +71,7 @@ export function registerModerationBusSubscribers(client: Client): void {
 
     try {
       const action = entry.action;
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
       // Batch-resolve both user tags in parallel instead of sequential
       const [moderatorTag, targetTag] = await Promise.all([
@@ -80,12 +83,12 @@ export function registerModerationBusSubscribers(client: Client): void {
       const target: Target = { id: targetId, tag: targetTag };
 
       if (action === AuditLogEvent.MemberKick) {
-        await registerKickSanction({ guildId: guild.id, target, moderator, reason: entry.reason?.trim() || MANUAL_REASON.KICK, client });
+        await registerKickSanction({ guildId: guild.id, target, moderator, reason: entry.reason?.trim() || manualReason('KICK', locale), client });
         return;
       }
 
       if (action === AuditLogEvent.MemberBanAdd) {
-        await registerBanSanction({ guildId: guild.id, target, moderator, reason: entry.reason?.trim() || MANUAL_REASON.BAN, client });
+        await registerBanSanction({ guildId: guild.id, target, moderator, reason: entry.reason?.trim() || manualReason('BAN', locale), client });
         return;
       }
 
@@ -98,12 +101,12 @@ export function registerModerationBusSubscribers(client: Client): void {
           await resolveActiveTimeoutSanction({
             guildId: guild.id,
             targetUserId: targetId,
-            resolutionNote: entry.reason?.trim() || 'Retrait du timeout via Discord.',
+            resolutionNote: entry.reason?.trim() || m.x2_moderation_module_timeout_removed({}, { locale }),
           });
           return;
         }
 
-        await registerObservedTimeoutSanction({ guildId: guild.id, target, moderator, reason: entry.reason?.trim() || MANUAL_REASON.TIMEOUT, expiresAt: timeoutUntil });
+        await registerObservedTimeoutSanction({ guildId: guild.id, target, moderator, reason: entry.reason?.trim() || manualReason('TIMEOUT', locale), expiresAt: timeoutUntil });
       }
     } catch (error) {
       logger.error(`[EventBus:${MODULE_NAME}]`, `Erreur sync sanctions audit Discord (guilde ${guild.id}):`, error);

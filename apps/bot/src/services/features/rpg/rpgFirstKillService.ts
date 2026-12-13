@@ -168,14 +168,14 @@ export async function claimFirstKill(
  * un rôle qui donne la permission Administrateur est donc refusé d'office, et le verrou
  * d'administration n'a pas à entrer en jeu.
  */
-export function firstKillRoleProblem(guild: Guild, role: Role | undefined | null): string | null {
-  if (!role) return "Ce rôle n'existe pas sur le serveur.";
-  if (role.id === guild.id) return 'Le rôle @everyone ne peut pas être offert.';
-  if (role.managed) return 'Ce rôle est géré par une intégration et ne peut pas être attribué.';
+export function firstKillRoleProblem(guild: Guild, role: Role | undefined | null, locale: BotLocale = 'fr'): string | null {
+  if (!role) return m.x5_firstkill_role_missing({}, { locale });
+  if (role.id === guild.id) return m.x5_firstkill_role_everyone({}, { locale });
+  if (role.managed) return m.x5_firstkill_role_managed({}, { locale });
   if (roleGrantsAdministrator(role.permissions.bitfield)) {
-    return 'Un rôle qui donne la permission Administrateur ne peut pas être offert en récompense.';
+    return m.x5_firstkill_role_admin({}, { locale });
   }
-  if (!role.editable) return 'Le rôle du bot doit être placé au-dessus de ce rôle pour pouvoir le donner.';
+  if (!role.editable) return m.x5_firstkill_role_not_editable({}, { locale });
   return null;
 }
 
@@ -183,9 +183,10 @@ export function firstKillRoleProblem(guild: Guild, role: Role | undefined | null
 export async function assertFirstKillRole(client: Client, guildId: string, roleId: string | null | undefined): Promise<void> {
   if (!roleId) return;
   const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
-  if (!guild) throw new Error('Serveur introuvable.');
+  const locale = await resolveGuildLocale(guildId);
+  if (!guild) throw new Error(m.x5_guild_not_found({}, { locale }));
   const role = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
-  const problem = firstKillRoleProblem(guild, role);
+  const problem = firstKillRoleProblem(guild, role, locale);
   if (problem) throw new Error(problem);
 }
 

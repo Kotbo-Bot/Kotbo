@@ -14,7 +14,10 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getClient } from '../../utils/client.js';
 import { COLORS_RAW, v2 } from '../../utils/embeds.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { deletePanelMessage, isGuildChannel, upsertPanelMessage } from '../../utils/panelMessage.js';
 
 export type StaffListGrade = { name: string; discordRoleId: string | null; userIds: string[] };
@@ -23,12 +26,12 @@ export type StaffListGrade = { name: string; discordRoleId: string | null; userI
 const MAX_LIST_LENGTH = 3800;
 
 /** Texte du panneau, grade par grade. Les grades sans membre sont omis. */
-export function formatStaffList(grades: StaffListGrade[], maxLength = MAX_LIST_LENGTH): string {
+export function formatStaffList(grades: StaffListGrade[], maxLength = MAX_LIST_LENGTH, locale: BotLocale = 'fr'): string {
   const text = grades
     .filter((g) => g.userIds.length > 0)
     .map((g) => `## ${g.discordRoleId ? `<@&${g.discordRoleId}>` : g.name}\n${g.userIds.map((id) => `- <@${id}>`).join('\n')}`)
     .join('\n\n');
-  if (!text) return "*Aucun membre du staff pour l'instant.*";
+  if (!text) return m.x9_stafflist_empty({}, { locale });
   // shortcut: au-dela de la limite d'un message, la liste est coupee ; la repartir sur plusieurs messages si un serveur la depasse.
   return text.length <= maxLength ? text : `${text.slice(0, text.lastIndexOf('\n', maxLength))}\n…`;
 }
@@ -63,9 +66,9 @@ async function loadGrades(panel: StaffListPanel): Promise<StaffListGrade[]> {
 /** Re-rend le panneau ; sans `force`, n'edite rien si le contenu n'a pas change. */
 export async function publishStaffListPanel(panelId: string, force = false): Promise<StaffListPanel> {
   const panel = await prisma.staffListPanel.findUnique({ where: { id: panelId } });
-  if (!panel) throw new UserFacingError('Panneau introuvable.');
+  if (!panel) throw new LocalizedError((locale) => m.x9_stafflist_err_panel_not_found({}, { locale }));
 
-  const list = formatStaffList(await loadGrades(panel));
+  const list = formatStaffList(await loadGrades(panel), MAX_LIST_LENGTH, await resolveGuildLocale(panel.guildId, getClient().guilds.cache.get(panel.guildId)?.preferredLocale));
   const renderHash = createHash('sha1').update(`${panel.title}\n${list}`).digest('hex');
   if (!force && panel.messageId && renderHash === panel.renderHash) return panel;
 
@@ -85,20 +88,20 @@ export async function saveStaffListPanel(
   panelId?: string,
 ): Promise<StaffListPanel> {
   const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : '';
-  if (!title) throw new UserFacingError('Le titre du panneau est obligatoire.');
+  if (!title) throw new LocalizedError((locale) => m.x9_stafflist_err_title({}, { locale }));
 
   const channelId = typeof body.channelId === 'string' ? body.channelId.trim() : '';
-  if (!(await isGuildChannel(guildId, channelId))) throw new UserFacingError('Salon introuvable sur ce serveur.');
+  if (!(await isGuildChannel(guildId, channelId))) throw new LocalizedError((locale) => m.x9_reminder_err_channel({}, { locale }));
 
   const hierarchyId = typeof body.hierarchyId === 'string' && body.hierarchyId ? body.hierarchyId : null;
   if (hierarchyId && !(await prisma.staffHierarchy.findFirst({ where: { id: hierarchyId, guildId }, select: { id: true } }))) {
-    throw new UserFacingError('Hiérarchie introuvable sur ce serveur.');
+    throw new LocalizedError((locale) => m.x9_stafflist_err_hierarchy({}, { locale }));
   }
 
   let panel: StaffListPanel;
   if (panelId) {
     const existing = await prisma.staffListPanel.findFirst({ where: { id: panelId, guildId } });
-    if (!existing) throw new UserFacingError('Panneau introuvable.');
+    if (!existing) throw new LocalizedError((locale) => m.x9_stafflist_err_panel_not_found({}, { locale }));
     const moved = existing.channelId !== channelId;
     if (moved) await deletePanelMessage(existing.channelId, existing.messageId);
     panel = await prisma.staffListPanel.update({

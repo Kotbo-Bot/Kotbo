@@ -38,76 +38,85 @@ import { getClient } from '../../utils/client.js';
 import { COLORS_RAW } from '../../utils/embeds.js';
 import { registerTimeoutSanction, registerWarnSanction } from './sanctionService.js';
 import { ackLine, expiryNotice, type ExpiryAction } from './convocationRules.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+
+function convocationLocale(guildId: string): Promise<BotLocale> {
+  return resolveGuildLocale(guildId, getClient().guilds.cache.get(guildId)?.preferredLocale);
+}
 
 export const CONVOCATION_THREAD_PREFIX = 'Convocation •';
 
 const ACK_EMOJI = '✅';
 const EXPIRY_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
-function buildConvocationEmbed(c: Convocation, avatarUrl: string | null): EmbedBuilder {
+function buildConvocationEmbed(c: Convocation, avatarUrl: string | null, locale: BotLocale): EmbedBuilder {
+  const o = { locale };
   const deadline = Math.floor(c.deadline.getTime() / 1000);
   const hours = Math.round((c.deadline.getTime() - c.createdAt.getTime()) / 3_600_000);
   const embed = new EmbedBuilder()
     .setColor(c.status === 'CLOSED' || c.status === 'EXPIRED' ? COLORS_RAW.dark : COLORS_RAW.danger)
-    .setTitle('📋 Convocation')
-    .setDescription(`<@${c.userId}>, vous êtes **convoqué(e)** par la modération.`)
+    .setTitle(m.x7_convocation_embed_title({}, o))
+    .setDescription(m.x7_convocation_embed_description({ user: c.userId }, o))
     .addFields(
-      { name: '👤 Membre convoqué', value: `<@${c.userId}>`, inline: true },
-      { name: '👮 Convoqué par', value: `<@${c.staffId}>`, inline: true },
-      { name: '⏳ Délai de réponse', value: `<t:${deadline}:F> (<t:${deadline}:R>)`, inline: true },
-      { name: '📝 Raison', value: c.reason },
+      { name: m.x7_convocation_field_member({}, o), value: `<@${c.userId}>`, inline: true },
+      { name: m.x7_convocation_field_by({}, o), value: `<@${c.staffId}>`, inline: true },
+      { name: m.x7_convocation_field_deadline({}, o), value: `<t:${deadline}:F> (<t:${deadline}:R>)`, inline: true },
+      { name: m.x7_convocation_field_reason({}, o), value: c.reason },
       {
-        name: '📌 Marche à suivre',
+        name: m.x7_convocation_field_steps({}, o),
         value: [
-          '1️⃣ Indiquez vos **disponibilités** (jours et horaires) dans le **fil** ci-dessous.',
-          `2️⃣ **Accusez réception** en réagissant avec ${ACK_EMOJI} sous ce message.`,
-          '3️⃣ Si vous êtes **réellement indisponible**, prévenez-nous dans le fil.',
+          m.x7_convocation_step_1({}, o),
+          m.x7_convocation_step_2({ emoji: ACK_EMOJI }, o),
+          m.x7_convocation_step_3({}, o),
         ].join('\n'),
       },
-      { name: '📬 Accusé de réception', value: ackLine(c) },
+      { name: m.x7_convocation_field_ack({}, o), value: ackLine(c, locale) },
     )
     .setTimestamp(c.createdAt);
   if (avatarUrl) embed.setThumbnail(avatarUrl);
-  const notice = expiryNotice(c.expiryAction, hours);
+  const notice = expiryNotice(c.expiryAction, hours, locale);
   if (notice) embed.setFooter({ text: notice });
   return embed;
 }
 
-function buildThreadIntro(c: Convocation) {
+function buildThreadIntro(c: Convocation, locale: BotLocale) {
+  const o = { locale };
   const embed = new EmbedBuilder()
     .setColor(COLORS_RAW.warning)
-    .setTitle('🗓️ Vos disponibilités')
+    .setTitle(m.x7_convocation_intro_title({}, o))
     .setDescription([
-      `<@${c.userId}>, merci d'indiquer ici **quand vous êtes disponible** pour échanger avec la modération (jours et plages horaires).`,
+      m.x7_convocation_intro_line_1({ user: c.userId }, o),
       '',
-      'Si vous ne pouvez **vraiment pas vous présenter**, prévenez-nous **dans ce fil**, avec la raison.',
+      m.x7_convocation_intro_line_2({}, o),
       '',
-      '🗓️ **Proposer une date** : proposez un jour et une heure, le staff accepte ou refuse.',
-      `⚡ **Disponible maintenant** : prévenez le staff que vous êtes disponible tout de suite.${c.waitingChannelId ? " Si le staff accepte, vous pourrez vous connecter dans le salon d'attente." : ''}`,
+      m.x7_convocation_intro_line_3({}, o),
+      m.x7_convocation_intro_line_4({ waiting: c.waitingChannelId ? m.x7_convocation_intro_waiting({}, o) : '' }, o),
     ].join('\n'));
 
   const memberRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`convoc:propose:${c.id}`).setLabel('Proposer une date').setStyle(ButtonStyle.Primary).setEmoji('🗓️'),
-    new ButtonBuilder().setCustomId(`convoc:now:${c.id}`).setLabel('Disponible maintenant').setStyle(ButtonStyle.Success).setEmoji('⚡'),
+    new ButtonBuilder().setCustomId(`convoc:propose:${c.id}`).setLabel(m.x7_convocation_button_propose({}, o)).setStyle(ButtonStyle.Primary).setEmoji('🗓️'),
+    new ButtonBuilder().setCustomId(`convoc:now:${c.id}`).setLabel(m.x7_convocation_button_now({}, o)).setStyle(ButtonStyle.Success).setEmoji('⚡'),
   );
   if (c.waitingChannelId) {
     memberRow.addComponents(new ButtonBuilder()
       .setStyle(ButtonStyle.Link)
-      .setLabel("Salon d'attente")
+      .setLabel(m.x7_convocation_button_waiting({}, o))
       .setEmoji('🔊')
       .setURL(`https://discord.com/channels/${c.guildId}/${c.waitingChannelId}`));
   }
   const staffRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`convoc:close:${c.id}`).setLabel('Clore (staff)').setStyle(ButtonStyle.Secondary).setEmoji('🔒'),
+    new ButtonBuilder().setCustomId(`convoc:close:${c.id}`).setLabel(m.x7_convocation_button_close({}, o)).setStyle(ButtonStyle.Secondary).setEmoji('🔒'),
   );
 
   return { content: `<@${c.userId}>`, embeds: [embed], components: [memberRow, staffRow], allowedMentions: { users: [c.userId] } };
 }
 
-function decisionRow(convocationId: string) {
+function decisionRow(convocationId: string, locale: BotLocale) {
+  const o = { locale };
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`convoc:accept:${convocationId}`).setLabel('Accepter').setStyle(ButtonStyle.Success).setEmoji('✅'),
-    new ButtonBuilder().setCustomId(`convoc:refuse:${convocationId}`).setLabel('Refuser').setStyle(ButtonStyle.Danger).setEmoji('❌'),
+    new ButtonBuilder().setCustomId(`convoc:accept:${convocationId}`).setLabel(m.x7_convocation_button_accept({}, o)).setStyle(ButtonStyle.Success).setEmoji('✅'),
+    new ButtonBuilder().setCustomId(`convoc:refuse:${convocationId}`).setLabel(m.x7_convocation_button_refuse({}, o)).setStyle(ButtonStyle.Danger).setEmoji('❌'),
   );
 }
 
@@ -121,6 +130,7 @@ export async function createConvocation(params: {
   expiryAction: ExpiryAction;
   waitingChannelId: string | null;
 }): Promise<Convocation> {
+  const locale = await resolveGuildLocale(params.guildId, params.channel.guild.preferredLocale);
   const conv = await prisma.convocation.create({
     data: {
       guildId: params.guildId,
@@ -137,7 +147,7 @@ export async function createConvocation(params: {
   try {
     const message = await params.channel.send({
       content: `<@${params.target.id}>`,
-      embeds: [buildConvocationEmbed(conv, params.target.displayAvatarURL())],
+      embeds: [buildConvocationEmbed(conv, params.target.displayAvatarURL(), locale)],
       allowedMentions: { users: [params.target.id] },
     });
     await message.react(ACK_EMOJI).catch(() => null);
@@ -147,7 +157,7 @@ export async function createConvocation(params: {
       autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
     });
     await thread.members.add(params.target.id).catch(() => null);
-    await thread.send(buildThreadIntro(conv));
+    await thread.send(buildThreadIntro(conv, locale));
 
     return await prisma.convocation.update({ where: { id: conv.id }, data: { messageId: message.id, threadId: thread.id } });
   } catch (err) {
@@ -164,7 +174,8 @@ async function refreshConvocationMessage(conv: Convocation): Promise<void> {
   if (!channel?.isTextBased()) return;
   const message = await channel.messages.fetch(conv.messageId).catch(() => null);
   if (!message) return;
-  await message.edit({ embeds: [buildConvocationEmbed(conv, message.embeds[0]?.thumbnail?.url ?? null)] }).catch(() => null);
+  const locale = await convocationLocale(conv.guildId);
+  await message.edit({ embeds: [buildConvocationEmbed(conv, message.embeds[0]?.thumbnail?.url ?? null, locale)] }).catch(() => null);
 }
 
 async function markAnswered(convocationId: string): Promise<void> {
@@ -176,13 +187,15 @@ async function markAnswered(convocationId: string): Promise<void> {
 
 export async function handleConvocationButton(interaction: ButtonInteraction): Promise<void> {
   const [, action, id] = interaction.customId.split(':');
+  const locale = await getEffectiveLocale(interaction);
+  const o = { locale };
   const conv = interaction.guildId ? await prisma.convocation.findFirst({ where: { id, guildId: interaction.guildId } }) : null;
   if (!conv) {
-    await interaction.reply({ content: '❌ Convocation introuvable.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x7_convocation_not_found({}, o), flags: [MessageFlags.Ephemeral] });
     return;
   }
   if (conv.status === 'CLOSED') {
-    await interaction.reply({ content: '🔒 Cette convocation est close.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x7_convocation_is_closed({}, o), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
@@ -191,16 +204,16 @@ export async function handleConvocationButton(interaction: ButtonInteraction): P
 
   if (action === 'propose' || action === 'now') {
     if (!isTarget) {
-      await interaction.reply({ content: '❌ Seul le membre convoqué peut utiliser ce bouton.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: m.x7_convocation_only_member({}, o), flags: [MessageFlags.Ephemeral] });
       return;
     }
     if (action === 'propose') {
       await interaction.showModal(new ModalBuilder()
         .setCustomId(`modal:convoc:propose:${conv.id}`)
-        .setTitle('Proposer une date')
-        .addLabelComponents(new LabelBuilder().setLabel('Jour et heure proposés').setTextInputComponent(new TextInputBuilder()
+        .setTitle(m.x7_convocation_button_propose({}, o))
+        .addLabelComponents(new LabelBuilder().setLabel(m.x7_convocation_modal_slot_label({}, o)).setTextInputComponent(new TextInputBuilder()
           .setCustomId('slot')
-          .setPlaceholder('Mercredi 28 octobre, 18 h')
+          .setPlaceholder(m.x7_convocation_modal_slot_placeholder({}, o))
           .setStyle(TextInputStyle.Short)
           .setMaxLength(200)
           .setRequired(true))));
@@ -208,27 +221,27 @@ export async function handleConvocationButton(interaction: ButtonInteraction): P
     }
     await markAnswered(conv.id);
     await interaction.reply({
-      content: `⚡ <@${conv.userId}> est **disponible maintenant**. <@${conv.staffId}>`,
-      components: [decisionRow(conv.id)],
+      content: m.x7_convocation_now({ user: conv.userId, staff: conv.staffId }, o),
+      components: [decisionRow(conv.id, locale)],
       allowedMentions: { users: [conv.staffId] },
     });
     return;
   }
 
   if (!isStaff) {
-    await interaction.reply({ content: '❌ Réservé à la modération.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x7_convocation_staff_only({}, o), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   if (action === 'accept' || action === 'refuse') {
     const verdict = action === 'accept'
-      ? `✅ **Accepté** par <@${interaction.user.id}>.`
-      : `❌ **Refusé** par <@${interaction.user.id}>.`;
+      ? m.x7_convocation_verdict_accepted({ user: interaction.user.id }, o)
+      : m.x7_convocation_verdict_refused({ user: interaction.user.id }, o);
     await interaction.update({ content: `${interaction.message.content}\n\n${verdict}`, components: [] });
     await interaction.followUp({
       content: action === 'accept'
-        ? `<@${conv.userId}>, c'est d'accord.${conv.waitingChannelId ? ` Rejoins le salon d'attente : <#${conv.waitingChannelId}>.` : ''}`
-        : `<@${conv.userId}>, ce créneau ne convient pas : propose-en un autre.`,
+        ? m.x7_convocation_accepted_followup({ user: conv.userId, waiting: conv.waitingChannelId ? m.x7_convocation_accepted_waiting({ channel: conv.waitingChannelId }, o) : '' }, o)
+        : m.x7_convocation_refused_followup({ user: conv.userId }, o),
       allowedMentions: { users: [conv.userId] },
     });
     return;
@@ -236,7 +249,7 @@ export async function handleConvocationButton(interaction: ButtonInteraction): P
 
   if (action === 'close') {
     const closed = await prisma.convocation.update({ where: { id: conv.id }, data: { status: 'CLOSED', closedAt: new Date() } });
-    await interaction.reply({ content: `🔒 Convocation close par <@${interaction.user.id}>.`, allowedMentions: { parse: [] } });
+    await interaction.reply({ content: m.x7_convocation_closed_by({ user: interaction.user.id }, o), allowedMentions: { parse: [] } });
     await refreshConvocationMessage(closed);
     if (interaction.channel?.isThread()) {
       await interaction.channel.setLocked(true).catch(() => null);
@@ -247,17 +260,19 @@ export async function handleConvocationButton(interaction: ButtonInteraction): P
 
 export async function handleConvocationModal(interaction: ModalSubmitInteraction): Promise<void> {
   const id = interaction.customId.split(':')[3];
+  const locale = await getEffectiveLocale(interaction);
+  const o = { locale };
   const conv = interaction.guildId ? await prisma.convocation.findFirst({ where: { id, guildId: interaction.guildId } }) : null;
   if (!conv || conv.status === 'CLOSED' || interaction.user.id !== conv.userId) {
-    await interaction.reply({ content: '❌ Convocation introuvable ou close.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.x7_convocation_not_found_or_closed({}, o), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   await markAnswered(conv.id);
   const slot = interaction.fields.getTextInputValue('slot').trim();
   await interaction.reply({
-    content: `🗓️ <@${conv.userId}> propose : **${slot}**\n<@${conv.staffId}>`,
-    components: [decisionRow(conv.id)],
+    content: m.x7_convocation_proposes({ user: conv.userId, slot, staff: conv.staffId }, o),
+    components: [decisionRow(conv.id, locale)],
     allowedMentions: { users: [conv.staffId] },
   });
 }
@@ -310,6 +325,8 @@ export async function processExpiredConvocations(): Promise<void> {
 
 async function applyExpiry(conv: Convocation): Promise<void> {
   const client = getClient();
+  const locale = await convocationLocale(conv.guildId);
+  const o = { locale };
   const thread = conv.threadId ? await client.channels.fetch(conv.threadId).catch(() => null) : null;
   const say = async (content: string) => {
     if (thread?.isSendable()) await thread.send({ content, allowedMentions: { users: [conv.staffId] } }).catch(() => null);
@@ -323,25 +340,25 @@ async function applyExpiry(conv: Convocation): Promise<void> {
     guildId: conv.guildId,
     target: { id: conv.userId, tag: target?.tag ?? conv.userId },
     moderator: { id: conv.staffId, tag: staff?.tag ?? conv.staffId },
-    reason: `Absence de réponse à la convocation : ${conv.reason}`.slice(0, 500),
+    reason: m.x7_convocation_sanction_reason({ reason: conv.reason }, o).slice(0, 500),
     client,
   };
 
   if (conv.expiryAction === 'WARN') {
     await registerWarnSanction(sanction);
-    await say(`⌛ Délai dépassé : un **avertissement** a été appliqué à <@${conv.userId}>. <@${conv.staffId}>`);
+    await say(m.x7_convocation_expired_warn({ user: conv.userId, staff: conv.staffId }, o));
   } else if (conv.expiryAction === 'TIMEOUT') {
     const member = await client.guilds.cache.get(conv.guildId)?.members.fetch(conv.userId).catch(() => null);
     if (member) {
       await registerTimeoutSanction({ ...sanction, member, durationMs: EXPIRY_TIMEOUT_MS });
-      await say(`⌛ Délai dépassé : <@${conv.userId}> est **exclu 24 h**. <@${conv.staffId}>`);
+      await say(m.x7_convocation_expired_timeout({ user: conv.userId, staff: conv.staffId }, o));
     } else {
-      await say(`⌛ Délai dépassé, mais <@${conv.userId}> n'est plus sur le serveur : aucune exclusion appliquée. <@${conv.staffId}>`);
+      await say(m.x7_convocation_expired_gone({ user: conv.userId, staff: conv.staffId }, o));
     }
   } else if (conv.expiryAction === 'NONE') {
-    await say('⌛ Délai dépassé sans réponse.');
+    await say(m.x7_convocation_expired_none({}, o));
   } else {
-    await say(`⌛ Délai dépassé : <@${conv.userId}> n'a pas répondu. <@${conv.staffId}>, à toi de décider de la suite.`);
+    await say(m.x7_convocation_expired_alert({ user: conv.userId, staff: conv.staffId }, o));
   }
 
   await refreshConvocationMessage(conv);

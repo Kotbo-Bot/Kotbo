@@ -10,7 +10,7 @@ import { generateServerStatsImage } from '../../services/core/imageService.js';
 import { kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { mediaGallery, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('c6_serverstats');
@@ -47,11 +47,12 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const guildId = interaction.guildId;
-  const guildName = interaction.guild?.name ?? 'Serveur Inconnu';
+  const locale = await getEffectiveLocale(interaction);
+  const guildName = interaction.guild?.name ?? m.x1_serverstats_unknown_guild({}, { locale });
 
   if (!guildId) {
     await interaction.reply({
-      content: `${E.error} Cette commande doit être utilisée dans un serveur.`,
+      content: `${E.error} ${m.x1_serverstats_guild_only({}, { locale })}`,
       flags: [MessageFlags.Ephemeral],
     });
     return;
@@ -94,7 +95,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         color: 'primary',
         fields: [
           mediaGallery({ items: [{ media: { url: 'attachment://serverstats.png' } }] }),
-          `-# Kotbo Analytics · Requis par ${interaction.user.username}`,
+          m.x1_serverstats_footer({ user: interaction.user.username }, { locale }),
         ],
       }),
     ),

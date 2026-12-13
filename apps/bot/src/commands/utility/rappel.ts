@@ -145,7 +145,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
       const target = interaction.guild?.channels.cache.get(channel.id);
       const allowed = target?.permissionsFor(interaction.user.id)?.has(['ViewChannel', 'SendMessages']) ?? false;
       if (!allowed) {
-        await interaction.editReply({ content: 'Tu ne peux pas écrire dans ce salon.' });
+        await interaction.editReply({ content: m.x1_rappel_cannot_write({}, { locale }) });
         return;
       }
     }

@@ -241,11 +241,11 @@ async function execute(interaction: ChatInputCommandInteraction) {
     });
 
     const desc = alertChannel
-      ? `Les rapports seront envoyés dans <#${alertChannel.id}>.`
-      : 'Configurez un salon d\'alertes avec `/channelhealth config`.';
+      ? m.x1_channelhealth_enabled_desc_channel({id: alertChannel.id}, { locale })
+      : m.x1_channelhealth_enabled_desc_none({}, { locale });
 
     await interaction.editReply(v2Message(
-      successContainer('Moniteur activé', desc),
+      successContainer(m.x1_channelhealth_enabled_title({}, { locale }), desc),
     ));
   } else if (subcommand === 'archiver') {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -255,18 +255,18 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
     if (success) {
       await interaction.editReply(v2Message(
-        successContainer('Salon archivé', `<#${channel.id}> a été déplacé dans la catégorie d'archives et est passé en lecture seule.`),
+        successContainer(m.x1_channelhealth_archived_title({}, { locale }), m.x1_channelhealth_archived_body({id: channel.id}, { locale })),
       ));
     } else {
       await interaction.editReply(v2Message(
-        errorContainer('Archivage impossible', `Le moniteur de santé des salons doit être activé (\`/channelhealth activer\`) avant de pouvoir archiver <#${channel.id}>.`),
+        errorContainer(m.x1_channelhealth_archive_fail_title({}, { locale }), m.x1_channelhealth_archive_fail_body({id: channel.id}, { locale })),
       ));
     }
   } else if (subcommand === 'desactiver') {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     await upsertChannelHealthConfig(guildId, { enabled: false });
     await interaction.editReply(v2Message(
-      successContainer('Moniteur désactivé', 'Le moniteur de santé des salons a été désactivé.'),
+      successContainer(m.x1_channelhealth_disabled_title({}, { locale }), m.x1_channelhealth_disabled_body({}, { locale })),
     ));
   } else if (subcommand === 'config') {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -282,7 +282,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
     if (Object.keys(updateData).length === 0) {
       await interaction.editReply(v2Message(
-        successContainer('Configuration', 'Aucune modification spécifiée. Utilisez les options de la commande.'),
+        successContainer(m.x1_channelhealth_config_title({}, { locale }), m.x1_channelhealth_config_none({}, { locale })),
       ));
       return;
     }
@@ -290,14 +290,14 @@ async function execute(interaction: ChatInputCommandInteraction) {
     await upsertChannelHealthConfig(guildId, updateData);
 
     const changes = [];
-    if (splitMode) changes.push(`${E.arrow} **Mode split** · ${splitMode}`);
-    if (archiveMode) changes.push(`${E.arrow} **Mode archive** · ${archiveMode}`);
-    if (period) changes.push(`${E.arrow} **Période** · ${period} jours`);
+    if (splitMode) changes.push(`${E.arrow} ${m.x1_channelhealth_change_split({value: splitMode}, { locale })}`);
+    if (archiveMode) changes.push(`${E.arrow} ${m.x1_channelhealth_change_archive({value: archiveMode}, { locale })}`);
+    if (period) changes.push(`${E.arrow} ${m.x1_channelhealth_change_period({days: period}, { locale })}`);
 
     await interaction.editReply(v2Message(
       kotboContainer({
         color: 'success',
-        title: `${E.settings} Configuration mise à jour`,
+        title: `${E.settings} ${m.x1_channelhealth_config_updated({}, { locale })}`,
         fields: [
           separator({ divider: true, spacing: 'small' }),
           changes.join('\n'),

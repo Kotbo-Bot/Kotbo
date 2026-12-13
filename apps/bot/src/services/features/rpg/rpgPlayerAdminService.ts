@@ -9,6 +9,8 @@ import prisma from '../../../utils/db.js';
 import { adminRemoveItem, adminSpawnItem } from '../economyService.js';
 import { slotHoldingItem } from './rpgEquipment.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
+import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 /**
  * Bornes des valeurs qu'un administrateur peut fixer sur un profil. Le niveau part de un :
@@ -45,18 +47,18 @@ export class PlayerAdminError extends UserFacingError {
 
 async function findProfile(guildId: string, userId: string) {
   const profile = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } } });
-  if (!profile) throw new PlayerAdminError('Profil RPG introuvable pour cet utilisateur.', 404);
+  if (!profile) throw new PlayerAdminError(m.x5_rpgplayeradm_profile_missing({}, { locale: await resolveGuildLocale(guildId) }), 404);
   return profile;
 }
 
 /** Valeurs à écrire, chacune dans ses bornes. Un champ omis ou nul est ignoré. */
-export function checkPlayerStats(input: PlayerStatsInput): Partial<Record<PlayerStatField, number>> {
+export function checkPlayerStats(input: PlayerStatsInput, locale: BotLocale = 'fr'): Partial<Record<PlayerStatField, number>> {
   const data: Partial<Record<PlayerStatField, number>> = {};
   for (const [field, range] of Object.entries(PLAYER_STAT_RANGES) as [PlayerStatField, { min: number; max: number }][]) {
     const value = input[field];
     if (value === undefined || value === null) continue;
     if (!Number.isInteger(value) || value < range.min || value > range.max) {
-      throw new PlayerAdminError(`« ${field} » doit être un entier entre ${range.min} et ${range.max}.`, 400);
+      throw new PlayerAdminError(m.x5_rpgplayeradm_stat_range({ field, min: range.min, max: range.max }, { locale }), 400);
     }
     data[field] = value;
   }
@@ -70,8 +72,8 @@ export function checkPlayerStats(input: PlayerStatsInput): Partial<Record<Player
  * jeu les lisait ensuite sans s'y attendre.
  */
 export async function adminUpdatePlayerStats(guildId: string, userId: string, input: PlayerStatsInput) {
-  const data = checkPlayerStats(input);
-  if (Object.keys(data).length === 0) throw new PlayerAdminError('Rien à modifier.', 400);
+  const data = checkPlayerStats(input, await resolveGuildLocale(guildId));
+  if (Object.keys(data).length === 0) throw new PlayerAdminError(m.x5_nothing_to_edit({}, { locale: await resolveGuildLocale(guildId) }), 400);
 
   const profile = await findProfile(guildId, userId);
   return prisma.rpgProfile.update({ where: { id: profile.id }, data });
@@ -89,7 +91,7 @@ export async function getPlayerInventory(guildId: string, userId: string) {
       },
     },
   });
-  if (!profile) throw new PlayerAdminError('Profil RPG introuvable pour cet utilisateur.', 404);
+  if (!profile) throw new PlayerAdminError(m.x5_rpgplayeradm_profile_missing({}, { locale: await resolveGuildLocale(guildId) }), 404);
 
   const instances = await prisma.rpgItemInstance.findMany({
     where: { rpgProfileId: profile.id },
@@ -118,7 +120,7 @@ export async function getPlayerInventory(guildId: string, userId: string) {
 /** Donne des exemplaires d'un objet de ce serveur ou du catalogue livré. */
 export async function adminGrantItem(guildId: string, userId: string, itemId: string, quantity: number) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > INVENTORY_GRANT_MAX) {
-    throw new PlayerAdminError(`La quantité doit être un entier entre 1 et ${INVENTORY_GRANT_MAX}.`, 400);
+    throw new PlayerAdminError(m.x5_rpgplayeradm_quantity_range({ max: INVENTORY_GRANT_MAX }, { locale: await resolveGuildLocale(guildId) }), 400);
   }
   await findProfile(guildId, userId);
 
@@ -126,7 +128,7 @@ export async function adminGrantItem(guildId: string, userId: string, itemId: st
   // forgé glissait dans l'inventaire un objet que ce serveur ne voit pas.
   const item = await prisma.rpgItem.findUnique({ where: { id: itemId } });
   if (!item || (item.guildId !== null && item.guildId !== guildId)) {
-    throw new PlayerAdminError('Objet introuvable.', 404);
+    throw new PlayerAdminError(m.x5_rpgplayeradm_item_not_found({}, { locale: await resolveGuildLocale(guildId) }), 404);
   }
 
   await adminSpawnItem(guildId, userId, item.id, quantity);
@@ -136,7 +138,7 @@ export async function adminGrantItem(guildId: string, userId: string, itemId: st
 /** Retire des exemplaires. Retirer le dernier le déséquipe et efface sa progression. */
 export async function adminTakeItem(guildId: string, userId: string, itemId: string, quantity: number) {
   if (!Number.isInteger(quantity) || quantity < 1) {
-    throw new PlayerAdminError('Quantité invalide.', 400);
+    throw new PlayerAdminError(m.x5_rpgplayeradm_quantity_invalid({}, { locale: await resolveGuildLocale(guildId) }), 400);
   }
   const profile = await findProfile(guildId, userId);
 
@@ -145,7 +147,7 @@ export async function adminTakeItem(guildId: string, userId: string, itemId: str
     select: { quantity: true },
   });
   if (!owned || owned.quantity <= 0) {
-    throw new PlayerAdminError('Ce joueur ne possède pas cet objet.', 404);
+    throw new PlayerAdminError(m.x5_rpgplayeradm_item_not_owned({}, { locale: await resolveGuildLocale(guildId) }), 404);
   }
 
   return adminRemoveItem(guildId, userId, itemId, quantity);

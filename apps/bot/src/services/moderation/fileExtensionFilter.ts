@@ -20,6 +20,8 @@ import { fetchExternal } from '../../utils/http.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import { applyAutoSanction, autoSanctionLabel, normalizeAutoSanction } from './autoSanction.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 export const FILE_GROUPS: Record<string, string[]> = {
   EXECUTABLES: ['exe', 'msi', 'msp', 'bat', 'cmd', 'com', 'scr', 'pif', 'cpl', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'jar', 'apk', 'xapk', 'ipa', 'app', 'dmg', 'pkg', 'deb', 'rpm', 'sh', 'run', 'bin', 'elf', 'lnk', 'reg', 'gadget', 'appx', 'msix', 'dll', 'sys'],
@@ -82,22 +84,24 @@ export function resolveRule(channel: GuildBasedChannel, rules: FileFilterRule[],
 
 // ── Fichiers déguisés ───────────────────────────────────────────────────────
 
-const EXECUTABLE_SIGNATURES: { bytes: number[]; label: string }[] = [
-  { bytes: [0x4d, 0x5a], label: 'exécutable Windows' },
-  { bytes: [0x7f, 0x45, 0x4c, 0x46], label: 'exécutable Linux' },
-  { bytes: [0xcf, 0xfa, 0xed, 0xfe], label: 'exécutable macOS' },
-  { bytes: [0xfe, 0xed, 0xfa, 0xcf], label: 'exécutable macOS' },
-  { bytes: [0xca, 0xfe, 0xba, 0xbe], label: 'exécutable macOS' },
+const EXECUTABLE_SIGNATURES: { bytes: number[]; label: 'windows' | 'linux' | 'macos' }[] = [
+  { bytes: [0x4d, 0x5a], label: 'windows' },
+  { bytes: [0x7f, 0x45, 0x4c, 0x46], label: 'linux' },
+  { bytes: [0xcf, 0xfa, 0xed, 0xfe], label: 'macos' },
+  { bytes: [0xfe, 0xed, 0xfa, 0xcf], label: 'macos' },
+  { bytes: [0xca, 0xfe, 0xba, 0xbe], label: 'macos' },
 ];
 
 /** Signature d'exécutable dans les premiers octets, lus sans télécharger le fichier entier. */
-async function sniffExecutable(attachment: Attachment): Promise<string | null> {
+async function sniffExecutable(attachment: Attachment, locale: BotLocale): Promise<string | null> {
   try {
     const res = await fetchExternal(attachment.url, { headers: { Range: 'bytes=0-15' } }, 4_000);
     if (!res.ok) return null;
     const head = new Uint8Array(await res.arrayBuffer()).slice(0, 16);
     const found = EXECUTABLE_SIGNATURES.find((sig) => sig.bytes.every((b, i) => head[i] === b));
-    return found?.label ?? null;
+    if (!found) return null;
+    const o = { locale };
+    return found.label === 'windows' ? m.x7_fileext_exe_windows({}, o) : found.label === 'linux' ? m.x7_fileext_exe_linux({}, o) : m.x7_fileext_exe_macos({}, o);
   } catch {
     return null;
   }
@@ -109,37 +113,47 @@ const MEDIA_EXTENSIONS = new Set([...FILE_GROUPS.IMAGES, ...FILE_GROUPS.VIDEOS].
  * Un fichier qui se dit image ou vidéo mais que Discord n'a pas su lire (pas
  * de dimensions), ou qui porte une signature d'exécutable, est déguisé.
  */
-export async function detectDisguise(attachment: Attachment): Promise<string | null> {
+export async function detectDisguise(attachment: Attachment, locale: BotLocale = 'fr'): Promise<string | null> {
+  const o = { locale };
   const ext = extensionOf(attachment.name);
   if (MEDIA_EXTENSIONS.has(ext) && (attachment.width === null || attachment.height === null)) {
-    return `fichier .${ext} illisible comme ${FILE_GROUPS.VIDEOS.includes(ext) ? 'vidéo' : 'image'}`;
+    return m.x7_fileext_unreadable({ ext, kind: FILE_GROUPS.VIDEOS.includes(ext) ? m.x7_fileext_kind_video({}, o) : m.x7_fileext_kind_image({}, o) }, o);
   }
   if (FILE_GROUPS.EXECUTABLES.includes(ext)) return null;
-  const executable = await sniffExecutable(attachment);
-  return executable ? `${executable} déguisé en .${ext || 'sans extension'}` : null;
+  const executable = await sniffExecutable(attachment, locale);
+  return executable ? m.x7_fileext_disguised({ executable, ext: ext || m.x7_fileext_no_extension({}, o) }, o) : null;
 }
 
 // ── Messages ────────────────────────────────────────────────────────────────
 
 type Refusal = { file: string; ext: string; reason: string };
 
-async function judge(attachments: Attachment[], rule: Rule | null, rejectCorrupted: boolean): Promise<Refusal | null> {
+async function judge(attachments: Attachment[], rule: Rule | null, rejectCorrupted: boolean, locale: BotLocale): Promise<Refusal | null> {
+  const o = { locale };
   for (const attachment of attachments) {
     const ext = extensionOf(attachment.name);
     if (rule) {
       const named = namedBy(rule, ext);
-      if (rule.mode === 'BLACKLIST' && named) return { file: attachment.name, ext, reason: `extension .${ext} refusée (règle du ${rule.scope})` };
-      if (rule.mode === 'WHITELIST' && !named) return { file: attachment.name, ext, reason: `extension ${ext ? `.${ext}` : 'absente'} non autorisée (règle du ${rule.scope})` };
+      if (rule.mode === 'BLACKLIST' && named) return { file: attachment.name, ext, reason: m.x7_fileext_ext_refused({ ext, scope: scopeLabel(rule.scope, locale) }, o) };
+      if (rule.mode === 'WHITELIST' && !named) return { file: attachment.name, ext, reason: m.x7_fileext_ext_not_allowed({ ext: ext ? `.${ext}` : m.x7_fileext_absent({}, o), scope: scopeLabel(rule.scope, locale) }, o) };
     }
     // Un déguisement ne se cherche que là où il change quelque chose : liste
     // blanche, option « toujours refuser », ou liste noire des exécutables.
     const checkDisguise = rejectCorrupted || rule?.mode === 'WHITELIST' || (rule?.mode === 'BLACKLIST' && rule.groups.includes('EXECUTABLES'));
     if (checkDisguise) {
-      const disguise = await detectDisguise(attachment);
-      if (disguise) return { file: attachment.name, ext, reason: `fichier corrompu ou déguisé (${disguise})` };
+      const disguise = await detectDisguise(attachment, locale);
+      if (disguise) return { file: attachment.name, ext, reason: m.x7_fileext_corrupted({ disguise }, o) };
     }
   }
   return null;
+}
+
+function scopeLabel(scope: string, locale: BotLocale): string {
+  const o = { locale };
+  if (scope === 'fil') return m.x7_fileext_scope_thread({}, o);
+  if (scope === 'salon') return m.x7_fileext_scope_channel({}, o);
+  if (scope === 'catégorie') return m.x7_fileext_scope_category({}, o);
+  return m.x7_fileext_scope_server({}, o);
 }
 
 /** Point d'entrée des messages. Retourne true si le message a été supprimé. */
@@ -157,7 +171,8 @@ export async function handleFileExtensionMessage(message: Message): Promise<bool
   const rule = resolveRule(message.channel as GuildBasedChannel, rules, config);
   if (!rule && !config.fileRejectCorrupted) return false;
 
-  const refusal = await judge(attachments, rule, config.fileRejectCorrupted);
+  const o = { locale: await resolveGuildLocale(message.guild.id, message.guild.preferredLocale) };
+  const refusal = await judge(attachments, rule, config.fileRejectCorrupted, o.locale);
   if (!refusal) return false;
 
   await message.delete().catch(() => null);
@@ -169,16 +184,16 @@ export async function handleFileExtensionMessage(message: Message): Promise<bool
     member: message.member,
     action,
     durationMin: config.fileDurationMin,
-    reason: `Fichier d'une extension refusée : ${refusal.file}`,
+    reason: m.x7_fileext_sanction_reason({ file: refusal.file }, o),
   });
 
   const channel = await resolveEventLogChannel(message.guild, 'automod_files', 'Automod');
   await channel
     ?.send({
       content: [
-        `📎 **Fichier refusé** : <@${message.author.id}> dans <#${message.channelId}>`,
+        m.x7_fileext_log_title({ user: message.author.id, channel: message.channelId }, o),
         `\`${refusal.file}\` : ${refusal.reason}`,
-        result.done && result.applied !== 'DELETE' ? `Sanction : ${autoSanctionLabel(result.applied, config.fileDurationMin)}` : 'Message supprimé seulement',
+        result.done && result.applied !== 'DELETE' ? m.x7_fileext_log_sanction({ sanction: autoSanctionLabel(result.applied, config.fileDurationMin) }, o) : m.x7_fileext_log_deleted_only({}, o),
       ].join('\n'),
       allowedMentions: { parse: [] },
     })

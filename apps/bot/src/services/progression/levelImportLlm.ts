@@ -14,7 +14,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod/v4';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { UserFacingError, LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { logger } from '../../utils/logger.js';
 
 const MODEL = 'claude-opus-5-5';
@@ -65,16 +66,16 @@ N'invente rien : un membre illisible est omis, une valeur illisible vaut null. S
 
 function parseImages(raw: unknown): { media_type: ImageType; data: string }[] {
   if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw)) throw new UserFacingError('Format de captures invalide.');
-  if (raw.length > MAX_IMPORT_IMAGES) throw new UserFacingError(`${MAX_IMPORT_IMAGES} captures au maximum par lecture.`);
+  if (!Array.isArray(raw)) throw new LocalizedError((locale) => m.x9_lvlimport_llm_bad_captures({}, { locale }));
+  if (raw.length > MAX_IMPORT_IMAGES) throw new LocalizedError((locale) => m.x9_lvlimport_llm_max_captures({ max: MAX_IMPORT_IMAGES }, { locale }));
   return raw.map((item) => {
     const mediaType = (item as { mediaType?: unknown })?.mediaType;
     const data = (item as { data?: unknown })?.data;
     if (typeof mediaType !== 'string' || !(IMAGE_TYPES as readonly string[]).includes(mediaType)) {
-      throw new UserFacingError('Les captures doivent être en PNG, JPEG, WebP ou GIF.');
+      throw new LocalizedError((locale) => m.x9_lvlimport_llm_bad_type({}, { locale }));
     }
-    if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(data)) throw new UserFacingError('Capture illisible.');
-    if (data.length > MAX_IMAGE_BASE64) throw new UserFacingError('Une capture dépasse 5 Mo.');
+    if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(data)) throw new LocalizedError((locale) => m.x9_lvlimport_llm_unreadable({}, { locale }));
+    if (data.length > MAX_IMAGE_BASE64) throw new LocalizedError((locale) => m.x9_lvlimport_llm_too_big({}, { locale }));
     return { media_type: mediaType as ImageType, data };
   });
 }
@@ -96,12 +97,12 @@ export function cleanRows(rows: z.infer<typeof ExtractedLeaderboard>['rows']): L
 
 export async function extractLeaderboardWithLlm(input: LlmImportInput): Promise<LlmImportRow[]> {
   if (!process.env.ANTHROPIC_API_KEY) {
-    throw new UserFacingError("La lecture par IA n'est pas configurée sur cette instance de Kotbo.");
+    throw new LocalizedError((locale) => m.x9_lvlimport_llm_not_configured({}, { locale }));
   }
   const text = typeof input.text === 'string' ? input.text.trim() : '';
-  if (text.length > MAX_TEXT) throw new UserFacingError('Le texte collé est trop long (100 000 caractères au maximum).');
+  if (text.length > MAX_TEXT) throw new LocalizedError((locale) => m.x9_lvlimport_llm_text_too_long({}, { locale }));
   const images = parseImages(input.images);
-  if (!text && images.length === 0) throw new UserFacingError('Ajoute au moins une capture ou du texte à lire.');
+  if (!text && images.length === 0) throw new LocalizedError((locale) => m.x9_lvlimport_llm_nothing({}, { locale }));
 
   const content: Anthropic.Beta.BetaContentBlockParam[] = [
     ...images.map((source) => ({ type: 'image' as const, source: { type: 'base64' as const, ...source } })),
@@ -123,21 +124,21 @@ export async function extractLeaderboardWithLlm(input: LlmImportInput): Promise<
     });
 
     if (response.stop_reason === 'refusal') {
-      throw new UserFacingError("L'IA a refusé de lire ces données.");
+      throw new LocalizedError((locale) => m.x9_lvlimport_llm_refused({}, { locale }));
     }
     if (response.stop_reason === 'max_tokens') {
-      throw new UserFacingError('Trop de membres en une fois : envoie les captures en plusieurs lectures.');
+      throw new LocalizedError((locale) => m.x9_lvlimport_llm_max_tokens({}, { locale }));
     }
-    if (!response.parsed_output) throw new UserFacingError("L'IA n'a pas rendu un classement lisible. Réessaie avec des captures plus nettes.");
+    if (!response.parsed_output) throw new LocalizedError((locale) => m.x9_lvlimport_llm_no_result({}, { locale }));
     return cleanRows(response.parsed_output.rows);
   } catch (err) {
     if (err instanceof UserFacingError) throw err;
     if (err instanceof Anthropic.RateLimitError) {
-      throw new UserFacingError("L'IA est très sollicitée : réessaie dans une minute.");
+      throw new LocalizedError((locale) => m.x9_lvlimport_llm_busy({}, { locale }));
     }
     if (err instanceof Anthropic.BadRequestError) {
       logger.warn('LevelImportLlm', `Requête refusée par l'API : ${err.message}`);
-      throw new UserFacingError("L'IA n'a pas pu lire ces captures. Vérifie leur format.");
+      throw new LocalizedError((locale) => m.x9_lvlimport_llm_bad_request({}, { locale }));
     }
     throw err;
   }

@@ -6,6 +6,9 @@
  * sans catalogue global à tenir à jour par migration.
  */
 
+import * as m from '../../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../../utils/i18n.js';
+
 export const FISH_RARITIES = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'] as const;
 export type FishRarity = (typeof FISH_RARITIES)[number];
 
@@ -143,15 +146,15 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export function normalizeFishInput(input: FishInput): FishNormalizeResult {
+export function normalizeFishInput(input: FishInput, locale: BotLocale = 'fr'): FishNormalizeResult {
   const name = text(input.name);
-  if (!name) return { ok: false, error: 'Le nom du poisson est obligatoire.' };
+  if (!name) return { ok: false, error: m.x5_fish_name_required({}, { locale }) };
   if (name.length > FISH_NAME_MAX) {
-    return { ok: false, error: `Le nom du poisson ne peut pas dépasser ${FISH_NAME_MAX} caractères.` };
+    return { ok: false, error: m.x5_fish_name_too_long({ max: FISH_NAME_MAX }, { locale }) };
   }
   const rarity = input.rarity === undefined ? 'COMMON' : input.rarity;
   if (!isFishRarity(rarity)) {
-    return { ok: false, error: `Rareté inconnue. Valeurs possibles : ${FISH_RARITIES.join(', ')}.` };
+    return { ok: false, error: m.x5_fish_rarity_unknown({ values: FISH_RARITIES.join(', ') }, { locale }) };
   }
 
   return {

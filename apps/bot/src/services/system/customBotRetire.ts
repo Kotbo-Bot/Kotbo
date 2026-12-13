@@ -14,6 +14,8 @@
 import { comparePlans, normalizePlanKey } from '@kotbo/contracts';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { fetchExternal } from '../../utils/http.js';
 import { openSecret } from '../../utils/secretBox.js';
 import { getClient } from '../../utils/client.js';
@@ -28,12 +30,8 @@ export function kotboReinviteUrl(apiUrl: string, guildId: string): string {
   return `${apiUrl.replace(/\/$/, '')}/api/public/invite?direct=1&guild_id=${guildId}`;
 }
 
-export function retireNoticeText(inviteUrl: string): string {
-  return (
-    "**L'abonnement de ce serveur est terminé : ce bot personnalisé est désormais arrêté.**\n" +
-    `Pour retrouver Kotbo **avec toute votre configuration** (rien à refaire, pas d'onboarding), réinvitez-le ici : ${inviteUrl}\n` +
-    'Vos réglages de bot personnalisé sont conservés : un nouvel abonnement Plus permettra de le rallumer.'
-  );
+export function retireNoticeText(inviteUrl: string, locale: BotLocale = 'fr'): string {
+  return m.x10_custombot_retire_notice({ inviteUrl }, { locale });
 }
 
 async function discord<T>(token: string, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T | null> {
@@ -77,7 +75,7 @@ export async function retireCustomBotIfIneligible(guildId: string): Promise<void
     try {
       const token = openSecret(config.botToken);
       const { getApiUrl } = await import('../../api/shared/core.js');
-      const sent = token && (await sayAsCustomBot(token, guildId, retireNoticeText(kotboReinviteUrl(getApiUrl(), guildId))));
+      const sent = token && (await sayAsCustomBot(token, guildId, retireNoticeText(kotboReinviteUrl(getApiUrl(), guildId), await resolveGuildLocale(guildId))));
       if (!sent) logger.warn('CustomBot', `[${guildId}] Message de fin de droit non envoyé : le propriétaire devra réinviter Kotbo lui-même.`);
     } catch (err) {
       logger.warn('CustomBot', `[${guildId}] Message de fin de droit non envoyé :`, err);

@@ -19,6 +19,8 @@ import { logger } from '../../../utils/logger.js';
 import { COLORS } from '../../../utils/embeds.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
 import { getDashboardUrl } from '../../../api/shared.js';
+import * as m from '../../../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import { getMemberIdentities } from '../../moderation/memberIdentityService.js';
 import type { CustomFormStructure } from '../customFormService.js';
 import {
@@ -37,7 +39,7 @@ export function tournamentPublicUrl(guildId: string, eventId: string) {
 
 const STAGE_IDS = /^(W|L|GF|P3|PO|G\d{1,2})$/;
 
-async function loadEvent(eventId: string) {
+async function loadEvent(eventId: string, locale?: BotLocale) {
   const event = await prisma.event.findUnique({
     where: { id: eventId },
     include: {
@@ -45,15 +47,15 @@ async function loadEvent(eventId: string) {
       tournamentMatches: true,
     },
   });
-  if (!event || event.type !== 'TOURNAMENT') throw new UserFacingError('Tournoi introuvable.');
+  if (!event || event.type !== 'TOURNAMENT') throw new UserFacingError(m.x6_tourn_not_found({}, { locale: locale ?? 'fr' }));
   return event;
 }
 
 type LoadedEvent = Awaited<ReturnType<typeof loadEvent>>;
 
-function computeView(event: LoadedEvent, names: Map<string, string>): TournamentView {
+function computeView(event: LoadedEvent, names: Map<string, string>, locale: BotLocale): TournamentView {
   const settings = readTournamentSettings(event.config);
-  const nameOf = (id: string, fallback?: string | null) => names.get(id) || fallback || 'Joueur';
+  const nameOf = (id: string, fallback?: string | null) => names.get(id) || fallback || m.x6_tourn_player_fallback({}, { locale });
   const entrants: Entrant[] = event.registrations
     .filter((r) => r.seed !== null)
     .map((r) => ({
@@ -69,20 +71,22 @@ function computeView(event: LoadedEvent, names: Map<string, string>): Tournament
 export function registrationBlocker(
   event: { status: string; config: unknown },
   stats: { seeded: boolean; count: number },
+  locale: BotLocale = 'fr',
 ): string | null {
-  if (event.status === 'COMPLETED' || event.status === 'CANCELLED') return 'Les inscriptions sont fermées pour ce tournoi.';
-  if (stats.seeded) return 'Le tournoi a commencé : les inscriptions sont closes.';
+  if (event.status === 'COMPLETED' || event.status === 'CANCELLED') return m.x6_tourn_reg_closed({}, { locale });
+  if (stats.seeded) return m.x6_tourn_reg_started({}, { locale });
   const { maxEntries } = readTournamentSettings(event.config);
-  if (maxEntries && stats.count >= maxEntries) return `Le tournoi est complet (${maxEntries} places).`;
+  if (maxEntries && stats.count >= maxEntries) return m.x6_tourn_full({ max: maxEntries }, { locale });
   return null;
 }
 
-export async function tournamentRegistrationBlocker(event: { id: string; status: string; config: unknown }) {
+export async function tournamentRegistrationBlocker(event: { id: string; status: string; config: unknown }, locale?: BotLocale) {
+  const loc = locale ?? await resolveGuildLocale((event as { guildId?: string }).guildId);
   const [seeded, count] = await Promise.all([
     prisma.customEventRegistration.count({ where: { eventId: event.id, seed: { not: null } } }),
     prisma.customEventRegistration.count({ where: { eventId: event.id } }),
   ]);
-  return registrationBlocker(event, { seeded: seeded > 0, count });
+  return registrationBlocker(event, { seeded: seeded > 0, count }, loc);
 }
 
 /**
@@ -91,13 +95,14 @@ export async function tournamentRegistrationBlocker(event: { id: string; status:
  */
 export async function getTournament(eventId: string, client?: Client) {
   const event = await loadEvent(eventId);
+  const locale = await resolveGuildLocale(event.guildId);
   const ids = event.registrations.flatMap((r) => [r.userId, ...r.teamMemberIds]);
   const names = new Map<string, string>();
   if (client && ids.length) {
     const identities = await getMemberIdentities(client, event.guildId, ids).catch(() => new Map());
     identities.forEach((identity, id) => names.set(id, identity.displayName));
   }
-  const view = computeView(event, names);
+  const view = computeView(event, names, locale);
   return {
     event: { id: event.id, guildId: event.guildId, title: event.title, description: event.description, status: event.status },
     registrations: event.registrations.length,
@@ -109,8 +114,9 @@ export async function getTournament(eventId: string, client?: Client) {
 /** Pose les têtes de série et démarre le tournoi. Efface les scores d'un arbre précédent. */
 export async function generateTournament(eventId: string, shuffle: boolean) {
   const event = await loadEvent(eventId);
+  const locale = await resolveGuildLocale(event.guildId);
   const registrations = event.registrations.map((r) => r.id);
-  if (registrations.length < 2) throw new UserFacingError("Il faut au moins 2 inscrits pour générer l'arbre.");
+  if (registrations.length < 2) throw new UserFacingError(m.x6_tourn_need_two({}, { locale }));
   const order = shuffle ? [...registrations].sort(() => Math.random() - 0.5) : registrations;
   await prisma.$transaction([
     prisma.eventTournamentMatch.deleteMany({ where: { eventId } }),
@@ -122,9 +128,10 @@ export async function generateTournament(eventId: string, shuffle: boolean) {
 /** Échange deux têtes de série (glisser un joueur à la place d'un autre avant de lancer). */
 export async function swapTournamentSeeds(eventId: string, seedA: number, seedB: number) {
   const event = await loadEvent(eventId);
+  const locale = await resolveGuildLocale(event.guildId);
   const a = event.registrations.find((r) => r.seed === seedA);
   const b = event.registrations.find((r) => r.seed === seedB);
-  if (!a || !b || a.id === b.id) throw new UserFacingError('Têtes de série introuvables.');
+  if (!a || !b || a.id === b.id) throw new UserFacingError(m.x6_tourn_seeds_not_found({}, { locale }));
   await prisma.$transaction([
     prisma.customEventRegistration.update({ where: { id: a.id }, data: { seed: seedB } }),
     prisma.customEventRegistration.update({ where: { id: b.id }, data: { seed: seedA } }),
@@ -141,9 +148,9 @@ export async function resetTournament(eventId: string) {
   ]);
 }
 
-function matchKey(stage: string, round: number, position: number) {
+function matchKey(stage: string, round: number, position: number, locale: BotLocale = 'fr') {
   if (!STAGE_IDS.test(stage) || !Number.isInteger(round) || round < 1 || !Number.isInteger(position) || position < 0) {
-    throw new UserFacingError('Match introuvable.');
+    throw new UserFacingError(m.x6_tourn_match_not_found({}, { locale }));
   }
   return { stage, round, position };
 }
@@ -155,12 +162,13 @@ export async function reportTournamentMatch(
   position: number,
   input: { score1?: unknown; score2?: unknown; sets?: unknown },
 ) {
-  const key = matchKey(stage, round, position);
   const event = await loadEvent(eventId);
-  const view = computeView(event, new Map());
+  const locale = await resolveGuildLocale(event.guildId);
+  const key = matchKey(stage, round, position, locale);
+  const view = computeView(event, new Map(), locale);
   const match = findMatch(view, stage, round, position);
-  if (!match) throw new UserFacingError('Match introuvable.');
-  const score = normalizeScore(match, input, view.settings.setDetail);
+  if (!match) throw new UserFacingError(m.x6_tourn_match_not_found({}, { locale }));
+  const score = normalizeScore(match, input, view.settings.setDetail, locale);
   if ('error' in score) throw new UserFacingError(score.error);
 
   const data = {
@@ -178,7 +186,7 @@ export async function reportTournamentMatch(
 }
 
 export async function resetTournamentMatch(eventId: string, stage: string, round: number, position: number) {
-  const key = matchKey(stage, round, position);
+  const key = matchKey(stage, round, position, await resolveGuildLocale((await prisma.event.findUnique({ where: { id: eventId }, select: { guildId: true } }))?.guildId));
   await prisma.eventTournamentMatch.deleteMany({ where: { eventId, ...key } });
 }
 
@@ -187,17 +195,17 @@ export async function resetTournamentMatch(eventId: string, stage: string, round
 // ============================================================================
 
 /** Inscription d'une équipe : nom, coéquipiers choisis dans le serveur, et les premiers champs du formulaire lié. */
-export function buildTeamModal(eventId: string, settings: TournamentSettings, form: CustomFormStructure | null) {
+export function buildTeamModal(eventId: string, settings: TournamentSettings, form: CustomFormStructure | null, locale: BotLocale = 'fr') {
   const mates = settings.teamSize - 1;
   const modal = new ModalBuilder()
     .setCustomId(`tournament-team-modal:${eventId}`)
-    .setTitle("Inscrire ton équipe");
+    .setTitle(m.x6_tourn_modal_title({}, { locale }));
   modal.addLabelComponents(
     new LabelBuilder()
-      .setLabel("Nom de l'équipe")
+      .setLabel(m.x6_tourn_modal_team_name({}, { locale }))
       .setTextInputComponent(new TextInputBuilder().setCustomId('team_name').setStyle(TextInputStyle.Short).setMinLength(2).setMaxLength(40).setRequired(true)),
     new LabelBuilder()
-      .setLabel(mates === 1 ? 'Ton coéquipier' : `Tes ${mates} coéquipiers`)
+      .setLabel(mates === 1 ? m.x6_tourn_modal_mate({}, { locale }) : m.x6_tourn_modal_mates({ count: mates }, { locale }))
       .setUserSelectMenuComponent(new UserSelectMenuBuilder().setCustomId('team_members').setMinValues(mates).setMaxValues(mates).setRequired(true)),
   );
   // Discord accepte 5 composants : il en reste 3 pour le formulaire.
@@ -214,9 +222,10 @@ export function buildTeamModal(eventId: string, settings: TournamentSettings, fo
 }
 
 export async function showTournamentRegistration(interaction: ButtonInteraction, eventId: string) {
+  const locale = await getEffectiveLocale(interaction);
   const event = await prisma.event.findUnique({ where: { id: eventId }, include: { customForm: true } });
-  if (!event || event.type !== 'TOURNAMENT') return interaction.reply({ content: '❌ Tournoi introuvable.', ephemeral: true });
-  const blocker = await tournamentRegistrationBlocker(event);
+  if (!event || event.type !== 'TOURNAMENT') return interaction.reply({ content: m.x6_tourn_not_found_x({}, { locale }), ephemeral: true });
+  const blocker = await tournamentRegistrationBlocker(event, locale);
   if (blocker) return interaction.reply({ content: `❌ ${blocker}`, ephemeral: true });
 
   const { buildFormModal, formClosedMessage, handleDirectRegistration } = await import('../customFormService.js');
@@ -225,7 +234,7 @@ export async function showTournamentRegistration(interaction: ButtonInteraction,
 
   const settings = readTournamentSettings(event.config);
   if (settings.teamSize > 1) {
-    return interaction.showModal(buildTeamModal(eventId, settings, (event.customForm?.structure ?? null) as CustomFormStructure | null));
+    return interaction.showModal(buildTeamModal(eventId, settings, (event.customForm?.structure ?? null) as CustomFormStructure | null, locale));
   }
   if (event.formId && event.customForm) {
     return interaction.showModal(buildFormModal(event.formId, eventId, event.customForm.structure as unknown as CustomFormStructure));
@@ -235,22 +244,23 @@ export async function showTournamentRegistration(interaction: ButtonInteraction,
 
 export async function handleTournamentTeamModal(interaction: ModalSubmitInteraction, eventId: string) {
   const guildId = interaction.guildId!;
+  const locale = await getEffectiveLocale(interaction);
   const captainId = interaction.user.id;
   const reply = (content: string) => interaction.reply({ content, ephemeral: true });
 
   const event = await prisma.event.findFirst({ where: { id: eventId, guildId, type: 'TOURNAMENT' } });
-  if (!event) return reply('❌ Tournoi introuvable.');
-  const blocker = await tournamentRegistrationBlocker(event);
+  if (!event) return reply(m.x6_tourn_not_found_x({}, { locale }));
+  const blocker = await tournamentRegistrationBlocker(event, locale);
   if (blocker) return reply(`❌ ${blocker}`);
 
   const settings = readTournamentSettings(event.config);
   const teamName = interaction.fields.getTextInputValue('team_name').trim();
   const mates = [...(interaction.fields.getSelectedUsers('team_members')?.values() ?? [])];
-  if (teamName.length < 2) return reply("❌ Le nom de l'équipe est trop court.");
-  if (mates.some((u) => u.bot)) return reply('❌ Un bot ne peut pas faire partie de ton équipe.');
+  if (teamName.length < 2) return reply(m.x6_tourn_team_name_short({}, { locale }));
+  if (mates.some((u) => u.bot)) return reply(m.x6_tourn_team_no_bot({}, { locale }));
   const mateIds = [...new Set(mates.map((u) => u.id))].filter((id) => id !== captainId);
   if (mateIds.length !== settings.teamSize - 1) {
-    return reply(`❌ Il faut ${settings.teamSize - 1} coéquipier(s) différent(s) de toi.`);
+    return reply(m.x6_tourn_team_mates_needed({ count: settings.teamSize - 1 }, { locale }));
   }
 
   const people = [captainId, ...mateIds];
@@ -258,8 +268,8 @@ export async function handleTournamentTeamModal(interaction: ModalSubmitInteract
     where: { eventId, OR: [{ userId: { in: people } }, { teamMemberIds: { hasSome: people } }, { teamName: { equals: teamName, mode: 'insensitive' } }] },
     select: { teamName: true },
   });
-  if (existing.some((r) => r.teamName?.toLowerCase() === teamName.toLowerCase())) return reply('❌ Une équipe porte déjà ce nom.');
-  if (existing.length) return reply('❌ Toi ou un de tes coéquipiers êtes déjà inscrits dans une équipe.');
+  if (existing.some((r) => r.teamName?.toLowerCase() === teamName.toLowerCase())) return reply(m.x6_tourn_team_name_taken({}, { locale }));
+  if (existing.length) return reply(m.x6_tourn_team_already_in({}, { locale }));
 
   const formData: Record<string, string> = {};
   for (const [id, component] of interaction.fields.fields) {
@@ -290,15 +300,16 @@ export async function handleTournamentTeamModal(interaction: ModalSubmitInteract
       },
     });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return reply('⚠️ Tu as déjà inscrit une équipe.');
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return reply(m.x6_tourn_team_dup({}, { locale }));
     throw err;
   }
-  return reply(`✅ L'équipe **${teamName}** est inscrite avec ${mateIds.map((id) => `<@${id}>`).join(', ')}.`);
+  return reply(m.x6_tourn_team_registered({ team: teamName, mates: mateIds.map((id) => `<@${id}>`).join(', ') }, { locale }));
 }
 
 /** Termine le tournoi et annonce le podium dans le salon d'annonce. */
 export async function finishTournament(client: Client, eventId: string) {
   const tournament = await getTournament(eventId, client);
+  const locale = await resolveGuildLocale(tournament.event.guildId);
   await prisma.event.update({ where: { id: eventId }, data: { status: 'COMPLETED' } });
 
   const event = await prisma.event.findUnique({ where: { id: eventId }, select: { announcementChannelId: true } });
@@ -312,12 +323,12 @@ export async function finishTournament(client: Client, eventId: string) {
     if (channel?.isTextBased() && 'send' in channel) {
       await (channel as TextChannel).send({
         embeds: [new EmbedBuilder()
-          .setTitle(`🏆 ${tournament.event.title} est terminé`)
-          .setDescription(podium || 'Merci à tous les participants !')
+          .setTitle(m.x6_tourn_finished_title({ title: tournament.event.title }, { locale }))
+          .setDescription(podium || m.x6_tourn_finished_thanks({}, { locale }))
           .setColor(COLORS.success)
           .setTimestamp()],
         components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder().setLabel("Voir l'arbre final").setStyle(ButtonStyle.Link).setURL(tournamentPublicUrl(tournament.event.guildId, eventId)),
+          new ButtonBuilder().setLabel(m.x6_tourn_final_bracket({}, { locale })).setStyle(ButtonStyle.Link).setURL(tournamentPublicUrl(tournament.event.guildId, eventId)),
         )],
         allowedMentions: { parse: [] },
       }).catch((err) => logger.warn('Tournament', `Podium non publié pour ${eventId}: ${err}`));
