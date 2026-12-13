@@ -38,6 +38,7 @@ import { getGuildName, resolveAdminAccess, resolveDashboardAccess, getGuildState
  */
 const GUILD_EMOJI_MAX_BYTES = 256 * 1024;
 const GUILD_EMOJI_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const GUILD_ROLE_ICON_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 /**
  * Fuseau de lecture choisi par un utilisateur, ou `null` pour « suivre le
@@ -584,6 +585,76 @@ export function createGuildGeneralRouter(client: Client) {
       const apiMessage = err instanceof DiscordAPIError ? err.message : null;
       logger.error('GeneralAPI', `Error creating emoji for ${guildId}:`, err);
       return send(c, { error: apiMessage ?? "Erreur lors de la création de l'emoji" }, apiMessage ? 400 : 500);
+    }
+  });
+
+  // POST /api/dashboard/guilds/:guildId/studio/role-icon
+  //
+  // Le Studio fabrique l'icône ; cette route la pose sur un rôle. Discord ne
+  // l'accepte que sur un serveur qui a la fonctionnalité « icônes de rôle »
+  // (boost niveau 2) : on le dit avant de tenter, plutôt que de renvoyer une
+  // erreur d'API que personne ne saurait lire.
+  router.post(`${base}/studio/role-icon`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const user = c.var.dashboardUser;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+
+    const body = await readBody<{ roleId?: string; mimeType?: string; data?: string }>(c);
+    const roleId = (body?.roleId ?? '').trim();
+    const mimeType = (body?.mimeType ?? '').trim().toLowerCase();
+    if (!/^\d{17,20}$/.test(roleId) || !body?.data) return send(c, { error: 'roleId et data sont requis.' }, 400);
+    if (!GUILD_ROLE_ICON_MIME_TYPES.includes(mimeType)) return send(c, { error: 'Format non supporté. Utilisez PNG, JPEG ou WEBP.' }, 400);
+
+    const buffer = Buffer.from(body.data, 'base64');
+    if (buffer.length === 0) return send(c, { error: 'Image vide ou illisible.' }, 400);
+    if (buffer.length > GUILD_EMOJI_MAX_BYTES) return send(c, { error: `Image trop lourde : ${Math.round(GUILD_EMOJI_MAX_BYTES / 1024)} Ko maximum.` }, 413);
+
+    if (!guild.features.includes('ROLE_ICONS')) {
+      return send(c, { error: "Ce serveur n'a pas les icônes de rôle : Discord les réserve aux serveurs boostés niveau 2." }, 400);
+    }
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les rôles » sur ce serveur." }, 403);
+    }
+    const role = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
+    if (!role) return send(c, { error: 'Rôle introuvable.' }, 404);
+    if (!role.editable) return send(c, { error: "Ce rôle est géré par Discord ou placé au-dessus du rôle du bot : il ne peut pas être modifié." }, 400);
+
+    try {
+      await role.setIcon(buffer, `Icône de rôle posée depuis le Studio par ${user.userId}`);
+      return send(c, { ok: true, roleId: role.id, name: role.name });
+    } catch (err) {
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error setting role icon for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? "Erreur lors de la pose de l'icône" }, apiMessage ? 400 : 500);
+    }
+  });
+
+  // DELETE /api/dashboard/guilds/:guildId/emojis/:emojiId
+  //
+  // Le Studio crée plusieurs emojis d'un coup ; sans cette route, une tuile
+  // ratée ou un badge à refaire se supprimait uniquement depuis Discord.
+  router.delete(`${base}/emojis/:emojiId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const emojiId = c.req.param('emojiId')!;
+    const user = c.var.dashboardUser;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    if (!/^\d{17,20}$/.test(emojiId)) return send(c, { error: 'Identifiant invalide.' }, 400);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageGuildExpressions)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les expressions » sur ce serveur." }, 403);
+    }
+    const emoji = guild.emojis.cache.get(emojiId) ?? await guild.emojis.fetch(emojiId).catch(() => null);
+    if (!emoji) return send(c, { error: 'Emoji introuvable.' }, 404);
+    try {
+      await emoji.delete(`Emoji supprimé depuis le Studio par ${user.userId}`);
+      return send(c, { ok: true });
+    } catch (err) {
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error deleting emoji for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? "Erreur lors de la suppression de l'emoji" }, apiMessage ? 400 : 500);
     }
   });
 
