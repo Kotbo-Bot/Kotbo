@@ -26,6 +26,7 @@ const mockDb = {
 };
 
 const guild = {
+  preferredLocale: 'fr',
   memberCount: 100,
   name: 'Kotbo Test',
   vanityURLCode: 'kotbo-test',

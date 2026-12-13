@@ -26,6 +26,8 @@
  * fournisseur change sa politique, corriger `cooldownMinutes` dans
  * `BUMP_PROVIDERS` suffit - aucune autre logique n'en dépend.
  */
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { MessageFlags, type Client, type Message } from 'discord.js';
 import type { BumpState, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
@@ -36,7 +38,8 @@ import { fetchGuildChannel } from '../../utils/panelMessage.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 
 /** Posé sous le rappel, qu'il y ait eu ping ou non : chacun doit savoir qu'il peut le couper. */
-export const BUMP_PING_OPT_OUT_HINT = '-# 🔕 Pour ne plus être ping : /bump-ping desactiver';
+const bumpPingOptOutHint = (locale: BotLocale) => m.y6_bump_opt_out_hint({}, { locale });
+export const BUMP_PING_OPT_OUT_HINT = bumpPingOptOutHint('fr');
 
 export interface BumpProvider {
   key: string;
@@ -205,16 +208,17 @@ async function sendBumpReminder(client: Client, state: BumpState): Promise<void>
 
   // Le texte garde la mention dans tous les cas, pour afficher le nom du
   // membre ; seule `allowedMentions` décide si elle notifie.
+  const locale = await resolveGuildLocale(state.guildId, channel.guild.preferredLocale);
   const container = richContainer({
-    title: '📈 Rappel de bump',
+    title: m.y6_bump_title({}, { locale }),
     description:
-      `Le serveur peut à nouveau être bump sur **${state.providerLabel}** !`
-      + (state.lastBumpUserId ? `\nDernier bump par <@${state.lastBumpUserId}>.` : ''),
-    footer: `Disponible depuis <t:${Math.floor(state.nextBumpAt.getTime() / 1000)}:R>`,
+      m.y6_bump_ready({ provider: state.providerLabel }, { locale })
+      + (state.lastBumpUserId ? `\n${m.y6_bump_last_by({ user: `<@${state.lastBumpUserId}>` }, { locale })}` : ''),
+    footer: m.y6_bump_available_since({ since: `<t:${Math.floor(state.nextBumpAt.getTime() / 1000)}:R>` }, { locale }),
   });
 
   await channel.send({
-    components: [container, text(BUMP_PING_OPT_OUT_HINT)],
+    components: [container, text(bumpPingOptOutHint(locale))],
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [], users: ping && state.lastBumpUserId ? [state.lastBumpUserId] : [] },
   });

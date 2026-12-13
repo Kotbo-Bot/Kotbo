@@ -126,7 +126,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
       data: { enabled: false },
     });
 
-    const result = await clearWidgetForUser(userId);
+    const result = await clearWidgetForUser(userId, locale);
     if (!result.ok) {
       await interaction.editReply(v2Message(
         errorContainer(m.x1_widget_partial_title({}, { locale }), m.x1_widget_partial_body({error: result.error ?? ''}, { locale })),
