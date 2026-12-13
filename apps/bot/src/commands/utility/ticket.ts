@@ -290,7 +290,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const panel = await buildMemberCasePanel(interaction.guild!, ticket.userId, 'resume', 0);
+      const panel = await buildMemberCasePanel(interaction.guild!, ticket.userId, 'resume', 0, locale);
       await interaction.editReply({
         components: panel.components,
         files: panel.files,

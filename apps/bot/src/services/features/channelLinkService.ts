@@ -9,6 +9,13 @@ import type { ChannelLinkGroup, ChannelLinkGroupMember, ChannelLinkInvite } from
 import { neutralizeMassMentions } from '../../utils/mentions.js';
 import { creerIssueCopie, recordLinkTraffic } from './channelLinkStatsService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../analytics/inviteService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { FALLBACK_LOCALE, normalizeLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+
+/** Langue d'un serveur de destination sans attente : le relais est un chemin chaud, on lit `preferredLocale`. */
+function destLocale(guild: { preferredLocale?: string | null }): BotLocale {
+  return normalizeLocale(guild.preferredLocale) ?? FALLBACK_LOCALE;
+}
 
 const TAG = 'ChannelLink';
 
@@ -231,26 +238,28 @@ export async function acceptLinkInvite(opts: {
   updateTopic?: boolean;
   includeTopicLink?: boolean;
   client: Client;
+  locale?: BotLocale;
 }): Promise<{ group: LinkGroup; invite: ChannelLinkInvite } | { error: string }> {
+  const locale = opts.locale ?? 'fr';
   const invite = await prisma.channelLinkInvite.findUnique({ where: { code: opts.code } });
 
-  if (!invite) return { error: 'Code d\'invitation invalide.' };
-  if (invite.status !== 'PENDING') return { error: 'Cette invitation a déjà été utilisée ou révoquée.' };
+  if (!invite) return { error: m.y6_clink_err_invalid_code({}, { locale }) };
+  if (invite.status !== 'PENDING') return { error: m.y6_clink_err_invite_used({}, { locale }) };
   if (invite.expiresAt < new Date()) {
     await prisma.channelLinkInvite.update({ where: { id: invite.id }, data: { status: 'EXPIRED' } });
-    return { error: 'Cette invitation a expiré.' };
+    return { error: m.y6_clink_err_invite_expired({}, { locale }) };
   }
-  if (invite.uses >= invite.maxUses) return { error: 'Cette invitation a atteint son nombre maximum d\'utilisations.' };
+  if (invite.uses >= invite.maxUses) return { error: m.y6_clink_err_invite_maxed({}, { locale }) };
 
   if (invite.guildId === opts.targetGuildId && invite.channelId === opts.targetChannelId) {
-    return { error: 'Impossible de lier un salon à lui-même.' };
+    return { error: m.y6_clink_err_self_link({}, { locale }) };
   }
 
   const group = invite.groupId ? await loadGroup(invite.groupId) : null;
 
   if (group) {
     if (memberFor(group, opts.targetGuildId, opts.targetChannelId)) {
-      return { error: 'Ce salon fait déjà partie de ce pont.' };
+      return { error: m.y6_clink_err_already_member({}, { locale }) };
     }
   } else {
     // Un code sans pont en ouvre un nouveau : sans cette garde, deux codes
@@ -265,7 +274,7 @@ export async function acceptLinkInvite(opts: {
       },
       select: { id: true },
     });
-    if (alreadyBridged) return { error: 'Ces deux salons sont déjà reliés.' };
+    if (alreadyBridged) return { error: m.y6_clink_err_already_bridged({}, { locale }) };
   }
 
   const shouldUpdateTopic = opts.updateTopic ?? true;
@@ -282,7 +291,7 @@ export async function acceptLinkInvite(opts: {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`channel-link-invite:${invite.id}`}))`;
     const current = await tx.channelLinkInvite.findUnique({ where: { id: invite.id } });
     if (!current || current.status !== 'PENDING' || current.uses >= current.maxUses) {
-      return { error: 'Cette invitation a déjà été utilisée ou révoquée.' };
+      return { error: m.y6_clink_err_invite_used({}, { locale }) };
     }
 
     let groupId = current.groupId;
@@ -291,7 +300,7 @@ export async function acceptLinkInvite(opts: {
         where: { groupId, guildId: opts.targetGuildId, channelId: opts.targetChannelId },
         select: { id: true },
       });
-      if (alreadyMember) return { error: 'Ce salon fait déjà partie de ce pont.' };
+      if (alreadyMember) return { error: m.y6_clink_err_already_member({}, { locale }) };
     } else {
       const created = await tx.channelLinkGroup.create({
         data: {
@@ -360,7 +369,6 @@ export async function acceptLinkInvite(opts: {
 
 export { canManageGuild };
 
-const NOT_ADMIN_OF_TARGET = 'Vous devez être admin de chacun des serveurs reliés.';
 
 export async function createDirectGroup(opts: {
   ownerGuildId: string;
@@ -376,7 +384,9 @@ export async function createDirectGroup(opts: {
   updateTopic?: boolean;
   includeTopicLink?: boolean;
   client: Client;
+  locale?: BotLocale;
 }): Promise<LinkGroup | { error: string }> {
+  const locale = opts.locale ?? 'fr';
   const seen = new Set([`${opts.ownerGuildId}:${opts.ownerChannelId}`]);
   const targets = [];
   for (const target of opts.targets) {
@@ -386,13 +396,13 @@ export async function createDirectGroup(opts: {
     targets.push(target);
   }
 
-  if (targets.length === 0) return { error: 'Il faut au moins un salon distinct à relier.' };
+  if (targets.length === 0) return { error: m.y6_clink_err_need_target({}, { locale }) };
 
   // Garde de service : aucun appelant (commande, API, futur code) ne relie le salon d'un
   // serveur qu'il n'administre pas. Le serveur propriétaire est déjà contrôlé par l'appelant.
   for (const guildId of new Set(targets.map((t) => t.guildId))) {
     if (guildId === opts.ownerGuildId) continue;
-    if (!(await canManageGuild(opts.client, guildId, opts.createdByUserId))) return { error: NOT_ADMIN_OF_TARGET };
+    if (!(await canManageGuild(opts.client, guildId, opts.createdByUserId))) return { error: m.y6_clink_err_not_admin({}, { locale }) };
   }
 
   const alreadyLinked = await prisma.channelLinkGroupMember.findFirst({
@@ -402,7 +412,7 @@ export async function createDirectGroup(opts: {
       group: { members: { some: { OR: targets.map((t) => ({ guildId: t.guildId, channelId: t.channelId })) } } },
     },
   });
-  if (alreadyLinked) return { error: 'Un pont relie déjà ce salon à l\'un des salons choisis.' };
+  if (alreadyLinked) return { error: m.y6_clink_err_pair_linked({}, { locale }) };
 
   const shouldUpdateTopic = opts.updateTopic ?? true;
   const relayMode = opts.relayMode ?? 'WEBHOOK';
@@ -451,18 +461,20 @@ export async function addGroupMember(opts: {
   relayMode?: LinkRelayMode;
   includeTopicLink?: boolean;
   client: Client;
+  locale?: BotLocale;
 }): Promise<LinkGroup | { error: string }> {
+  const locale = opts.locale ?? 'fr';
   const group = await loadGroup(opts.groupId);
-  if (!group) return { error: 'Pont introuvable.' };
+  if (!group) return { error: m.y6_clink_err_bridge_not_found({}, { locale }) };
 
   if (memberFor(group, opts.guildId, opts.channelId)) {
-    return { error: 'Ce salon fait déjà partie du pont.' };
+    return { error: m.y6_clink_err_already_member_short({}, { locale }) };
   }
   if (
     !group.members.some((m) => m.guildId === opts.guildId) &&
     !(await canManageGuild(opts.client, opts.guildId, opts.addedByUserId))
   ) {
-    return { error: NOT_ADMIN_OF_TARGET };
+    return { error: m.y6_clink_err_not_admin({}, { locale }) };
   }
 
   const webhookId = await createRelayWebhook(opts.client, opts.guildId, opts.channelId);
@@ -667,9 +679,10 @@ export async function refreshGroupTopics(client: Client, group: LinkGroup, inclu
         const channel = guild?.channels.cache.get(member.channelId);
         if (!guild || !channel || !('setTopic' in channel)) return;
 
-        const others = group.members.filter((m) => m.id !== member.id);
+        const locale = await resolveGuildLocale(member.guildId, guild.preferredLocale);
+        const others = group.members.filter((other) => other.id !== member.id);
         const lines: string[] = [TOPIC_MARKER_START];
-        lines.push(group.name ? `${group.name} - ${others.length} salon(s) liés` : `Lié avec ${others.length} salon(s)`);
+        lines.push(group.name ? m.y6_clink_topic_named({ name: group.name, count: others.length }, { locale }) : m.y6_clink_topic_plain({ count: others.length }, { locale }));
 
         for (const other of others) {
           if (other.guildId === member.guildId) {
@@ -678,11 +691,11 @@ export async function refreshGroupTopics(client: Client, group: LinkGroup, inclu
           }
 
           const otherGuild = client.guilds.cache.get(other.guildId);
-          const inviteUrl = includeLink ? await createTopicInvite(client, guild.name, other) : null;
+          const inviteUrl = includeLink ? await createTopicInvite(client, guild.name, other, locale) : null;
           lines.push(`• ${otherGuild?.name ?? other.guildId}${inviteUrl ? ` - ${inviteUrl}` : ''}`);
         }
 
-        lines.push(`Par <@${group.createdByUserId}>`);
+        lines.push(m.y6_clink_topic_by({ user: `<@${group.createdByUserId}>` }, { locale }));
         lines.push(TOPIC_MARKER_END);
 
         const textChannel = channel as TextChannel;
@@ -715,7 +728,7 @@ export async function refreshGroupTopics(client: Client, group: LinkGroup, inclu
  * autant de lignes dans les statistiques d'invitation. On réutilise donc celle
  * que le bot a déjà posée sur le salon, comme le fait `createRelayWebhook`.
  */
-async function createTopicInvite(client: Client, forGuildName: string, member: ChannelLinkGroupMember): Promise<string | null> {
+async function createTopicInvite(client: Client, forGuildName: string, member: ChannelLinkGroupMember, locale: BotLocale): Promise<string | null> {
   try {
     const guild = client.guilds.cache.get(member.guildId);
     const channel = guild?.channels.cache.get(member.channelId);
@@ -730,7 +743,7 @@ async function createTopicInvite(client: Client, forGuildName: string, member: C
     const invite = await channel.createInvite({
       maxAge: 0,
       maxUses: 0,
-      reason: 'Kotbo Link: invitation pour la description des salons liés',
+      reason: m.y6_clink_topic_invite_reason({}, { locale }),
     });
     // L'invitation vit sur le serveur lié mais s'affiche ailleurs : sa provenance est le salon qui l'affiche.
     await recordBotInvite(invite, INVITE_SOURCE.channelLink(forGuildName));
@@ -794,6 +807,24 @@ const RELAY_THREAD_PERMISSIONS: RelayPermission[] = [
 
 const RELAY_PIN_PERMISSION: RelayPermission =
   { flag: PermissionFlagsBits.ManageMessages, key: 'ManageMessages', label: 'Gérer les messages' };
+
+const RELAY_PERMISSION_LABELS: Record<string, (locale: BotLocale) => string> = {
+  ViewChannel: (locale) => m.y6_clink_perm_view_channel({}, { locale }),
+  SendMessages: (locale) => m.y6_clink_perm_send_messages({}, { locale }),
+  EmbedLinks: (locale) => m.y6_clink_perm_embed_links({}, { locale }),
+  AttachFiles: (locale) => m.y6_clink_perm_attach_files({}, { locale }),
+  ManageWebhooks: (locale) => m.y6_clink_perm_manage_webhooks({}, { locale }),
+  UseExternalEmojis: (locale) => m.y6_clink_perm_external_emojis({}, { locale }),
+  UseExternalStickers: (locale) => m.y6_clink_perm_external_stickers({}, { locale }),
+  CreatePublicThreads: (locale) => m.y6_clink_perm_public_threads({}, { locale }),
+  SendMessagesInThreads: (locale) => m.y6_clink_perm_thread_messages({}, { locale }),
+  ManageMessages: (locale) => m.y6_clink_perm_manage_messages({}, { locale }),
+};
+
+/** Libellé d'une permission du relais dans la langue demandée (le `label` français reste pour le dashboard). */
+export function relayPermissionLabel(permission: RelayPermission, locale: BotLocale): string {
+  return RELAY_PERMISSION_LABELS[permission.key]?.(locale) ?? permission.label;
+}
 
 export type MemberPermissionIssues = {
   memberId: string;
@@ -1120,7 +1151,6 @@ function readForwardedContent(message: Message, group: ChannelLinkGroup) {
   return { text: texts.join('\n\n'), attachments, embeds };
 }
 
-const FORWARD_HEADER = '↪ *Message transféré*';
 
 // ── Relais des messages ─────────────────────────────────────
 
@@ -1174,6 +1204,8 @@ export async function relayMessage(message: Message, client: Client): Promise<vo
             ? `https://discord.com/channels/${target.guildId}/${target.channelId}/${counterpart.messageId}`
             : null;
 
+          const targetLocale = destLocale(destGuild);
+          const forwardHeader = m.y6_clink_forward_header({}, { locale: targetLocale });
           const targetWebhookId = await ensureTargetWebhookId(client, group, target);
 
           if (targetWebhookId) {
@@ -1205,9 +1237,9 @@ export async function relayMessage(message: Message, client: Client): Promise<vo
             if (replyUrl) {
               const refAuthor = refMsg?.author?.displayName || refMsg?.author?.username || '?';
               const refPreview = refMsg?.content?.slice(0, 50) || '';
-              fullContent += `> **↩ ${refAuthor}:** ${refPreview}${(refMsg?.content?.length ?? 0) > 50 ? '…' : ''}\n> [Aller au message](${replyUrl})\n`;
+              fullContent += `> **↩ ${refAuthor}:** ${refPreview}${(refMsg?.content?.length ?? 0) > 50 ? '…' : ''}\n> [${m.y6_clink_reply_jump({}, { locale: targetLocale })}](${replyUrl})\n`;
             }
-            if (forwarded.text) fullContent += `${FORWARD_HEADER}\n${forwarded.text}\n`;
+            if (forwarded.text) fullContent += `${forwardHeader}\n${forwarded.text}\n`;
             if (ownText) fullContent += ownText;
             if (stickers.note) fullContent += `${fullContent ? '\n' : ''}${stickers.note}`;
 
@@ -1243,8 +1275,8 @@ export async function relayMessage(message: Message, client: Client): Promise<vo
               .setFooter({ text: `🔗 ${sourceGuild.name}`, iconURL: sourceGuild.iconURL() ?? undefined });
 
             let desc = '';
-            if (replyUrl) desc += `> ↩ [Message cité](${replyUrl})\n\n`;
-            if (forwarded.text) desc += `${FORWARD_HEADER}\n${forwarded.text}\n`;
+            if (replyUrl) desc += `> ↩ [${m.y6_clink_reply_quoted({}, { locale: targetLocale })}](${replyUrl})\n\n`;
+            if (forwarded.text) desc += `${forwardHeader}\n${forwarded.text}\n`;
             if (ownText) desc += ownText;
             if (stickers.note) desc += `${desc ? '\n' : ''}${stickers.note}`;
             if (desc) embed.setDescription(truncate(desc, DISCORD_EMBED_DESC_MAX));
@@ -1573,7 +1605,7 @@ export async function relayPinsUpdate(guildId: string, channelId: string, client
           const otherChannel = otherGuild?.channels.cache.get(other.channelId);
           if (!otherChannel || !otherChannel.isTextBased()) continue;
 
-          const reason = `Kotbo Link: épinglage synchronisé depuis ${guild.name}`;
+          const reason = m.y6_clink_pin_reason({ guild: guild.name }, { locale: destLocale(otherGuild!) });
           const messages = (otherChannel as TextChannel).messages;
 
           if (pinnedHere) {
@@ -1705,7 +1737,7 @@ export async function relayThreadCreate(thread: ThreadChannel, client: Client): 
           const newThread = await textChannel.threads.create({
             name: thread.name,
             autoArchiveDuration: thread.autoArchiveDuration ?? 1440,
-            reason: `Kotbo Link: thread synchronisé depuis ${thread.guild.name}`,
+            reason: m.y6_clink_thread_reason({ guild: thread.guild.name }, { locale: destLocale(destGuild) }),
           });
           rememberRelayedThread(newThread.id);
 
@@ -1901,27 +1933,34 @@ export async function relayPollMessage(message: Message, client: Client): Promis
       const poll = message.poll;
       const answers = poll.answers.map((a) => `${formatCustomEmoji(a.emoji, client)} ${a.text}`.trim());
 
-      const embed = new EmbedBuilder()
-        .setColor(COLORS.info)
-        .setAuthor({
-          name: `${message.author.displayName || message.author.username} • ${message.guild.name}`,
-          iconURL: message.author.displayAvatarURL(),
-        })
-        .setTitle(`📊 ${poll.question.text}`)
-        .setDescription(answers.map((a, i) => `**${i + 1}.** ${a}`).join('\n'))
-        .setFooter({ text: `Sondage relayé • ${poll.allowMultiselect ? 'Choix multiples' : 'Choix unique'}` })
-        .setTimestamp(message.createdAt);
+      const buildEmbed = (locale: BotLocale) => {
+        const embed = new EmbedBuilder()
+          .setColor(COLORS.info)
+          .setAuthor({
+            name: `${message.author.displayName || message.author.username} • ${message.guild!.name}`,
+            iconURL: message.author.displayAvatarURL(),
+          })
+          .setTitle(`📊 ${poll.question.text}`)
+          .setDescription(answers.map((a, i) => `**${i + 1}.** ${a}`).join('\n'))
+          .setFooter({
+            text: m.y6_clink_poll_footer({
+              mode: poll.allowMultiselect ? m.y6_clink_poll_multi({}, { locale }) : m.y6_clink_poll_single({}, { locale }),
+            }, { locale }),
+          })
+          .setTimestamp(message.createdAt);
 
-      if (poll.expiresAt) {
-        embed.addFields({ name: 'Expire', value: `<t:${Math.floor(poll.expiresAt.getTime() / 1000)}:R>`, inline: true });
-      }
+        if (poll.expiresAt) {
+          embed.addFields({ name: m.y6_clink_poll_expires({}, { locale }), value: `<t:${Math.floor(poll.expiresAt.getTime() / 1000)}:R>`, inline: true });
+        }
+        return embed;
+      };
 
       for (const target of resolved.targets) {
         const destGuild = client.guilds.cache.get(target.guildId);
         const destChannel = destGuild?.channels.cache.get(target.channelId);
         if (!destChannel || !destChannel.isTextBased()) continue;
 
-        const sent = await (destChannel as TextChannel).send({ embeds: [embed], allowedMentions: { parse: [] } });
+        const sent = await (destChannel as TextChannel).send({ embeds: [buildEmbed(destLocale(destGuild!))], allowedMentions: { parse: [] } });
         await saveMessageMapping(group, message.id, message.channel.id, target, sent.id);
       }
     } catch (err) {

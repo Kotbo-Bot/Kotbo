@@ -7,6 +7,7 @@ const NO_LIMIT: Limits = { maxSubmissionsPerUser: null, closesAt: null, maxSubmi
 
 const mockDb = {
   customForm: { findUnique: mock(async (): Promise<Limits | null> => null) },
+  guild: { findUnique: mock(async () => ({ language: 'fr' })) },
   customFormSubmission: {
     count: mock(async () => 0),
     create: mock(async () => ({ id: 'sub1' })),

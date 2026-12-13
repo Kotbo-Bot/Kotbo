@@ -224,6 +224,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         markCommentPromptOpen,
         publishSatisfactionReview,
       } = await import('../services/features/ticketSatisfactionService.js');
+      const satLocale = getLocale(interaction);
       const success = await recordSatisfaction(satGuildId, ticketId, user.id, rating);
 
       if (!success) {
@@ -237,18 +238,18 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
       // La note est acquise avant de proposer la question facultative : fermer le
       // sondage sans y répondre ne doit jamais faire perdre l'évaluation.
-      const commentConfig = await getSatisfactionCommentConfig(satGuildId);
+      const commentConfig = await getSatisfactionCommentConfig(satGuildId, satLocale);
       if (!commentConfig.enabled) {
-        await interaction.update({ embeds: [buildSatisfactionDoneEmbed(rating)], components: [] });
+        await interaction.update({ embeds: [buildSatisfactionDoneEmbed(rating, null, satLocale)], components: [] });
         return;
       }
 
-      const { embed, row } = buildCommentPrompt(satGuildId, ticketId, rating, commentConfig);
+      const { embed, row } = buildCommentPrompt(satGuildId, ticketId, rating, commentConfig, satLocale);
       await interaction.update({ embeds: [embed], components: [row] });
       // Le minuteur ferme le sondage a la seconde pres ; la trace en base sert de
       // filet si le bot redemarre avant qu'il ne se declenche.
       await markCommentPromptOpen(satGuildId, ticketId, user.id, interaction.message, commentConfig.timeoutSeconds);
-      scheduleCommentPromptExpiry(interaction.message, satGuildId, ticketId, user.id, rating, commentConfig.timeoutSeconds);
+      scheduleCommentPromptExpiry(interaction.message, satGuildId, ticketId, user.id, rating, commentConfig.timeoutSeconds, satLocale);
     }
     return;
   }
@@ -259,8 +260,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     if (!satGuildId || !ticketId) return;
 
     const { getSatisfactionCommentConfig, buildCommentModal } = await import('../services/features/ticketSatisfactionService.js');
-    const commentConfig = await getSatisfactionCommentConfig(satGuildId);
-    await interaction.showModal(buildCommentModal(satGuildId, ticketId, commentConfig));
+    const commentLocale = getLocale(interaction);
+    const commentConfig = await getSatisfactionCommentConfig(satGuildId, commentLocale);
+    await interaction.showModal(buildCommentModal(satGuildId, ticketId, commentConfig, commentLocale));
     return;
   }
 
@@ -276,7 +278,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     await clearCommentPrompt(satGuildId, ticketId, user.id);
     await interaction.update({
       embeds: stored
-        ? [buildSatisfactionDoneEmbed(stored.rating, stored.comment)]
+        ? [buildSatisfactionDoneEmbed(stored.rating, stored.comment, getLocale(interaction))]
         : [new EmbedBuilder().setColor(COLORS.success).setTitle(gvwMessages.x2_ih_sat_thanks_title({}, { locale: await getEffectiveLocale(interaction) })).setTimestamp()],
       components: [],
     });
@@ -1651,7 +1653,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     // Le modal a été ouvert depuis le message du sondage : on peut le finaliser
     // directement plutôt que d'empiler une réponse éphémère.
     const finalEmbed = stored
-      ? buildSatisfactionDoneEmbed(stored.rating, stored.comment)
+      ? buildSatisfactionDoneEmbed(stored.rating, stored.comment, getLocale(interaction))
       : new EmbedBuilder().setColor(COLORS.success).setTitle(gvwMessages.x2_ih_sat_thanks_title({}, { locale: await getEffectiveLocale(interaction) })).setTimestamp();
 
     if (interaction.isFromMessage()) {

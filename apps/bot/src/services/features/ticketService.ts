@@ -1919,7 +1919,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const panel = await buildMemberCasePanel(guild, ticket.userId, 'resume', 0);
+      const panel = await buildMemberCasePanel(guild, ticket.userId, 'resume', 0, locale);
       await interaction.editReply({
         components: panel.components,
         files: panel.files,

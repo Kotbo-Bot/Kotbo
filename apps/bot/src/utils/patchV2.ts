@@ -383,9 +383,10 @@ interface RowLike {
 function dmLocale(guildId: string | undefined): BotLocale {
   try {
     const preferred = guildId ? getClient().guilds.cache.get(guildId)?.preferredLocale : null;
-    return preferred?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+    // Langue inconnue (cache froid, MP hors serveur) : le français, comme avant cette passe.
+    return preferred ? (preferred.toLowerCase().startsWith('fr') ? 'fr' : 'en') : 'fr';
   } catch {
-    return 'en';
+    return 'fr';
   }
 }
 

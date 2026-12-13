@@ -11,6 +11,8 @@ import { getCrossServerSanctionSummary, type CrossServerSanctionSummary } from '
 import { extractPrimaryGuildTag } from '../core/serverTagService.js';
 import { generateMemberStatsImage } from '../core/imageService.js';
 import { compareAndRecordIdentityChanges } from './memberHistoryService.js';
+import { FALLBACK_LOCALE, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 export type MemberCaseSection = 'resume' | 'sanctions' | 'identite' | 'activite';
 
@@ -39,6 +41,7 @@ type MemberCaseContext = {
   linkedUserIds: string[];
   pageIndex: number;
   totalPages: number;
+  locale: BotLocale;
 };
 
 type MemberProfileSnapshot = {
@@ -203,7 +206,7 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
   }
 }
 
-async function fetchGuildUserContext(guild: Guild, userId: string, pageIndex = 0): Promise<MemberCaseContext> {
+async function fetchGuildUserContext(guild: Guild, userId: string, locale: BotLocale, pageIndex = 0): Promise<MemberCaseContext> {
   const linkedUserIds = await altAccountService.getAllLinkedUserIds(guild.id, userId);
 
   const [user, member, profile, bans, sanctions] = await Promise.all([
@@ -256,6 +259,7 @@ async function fetchGuildUserContext(guild: Guild, userId: string, pageIndex = 0
     linkedUserIds: linkedUserIds.filter((id) => id !== userId),
     pageIndex: safePageIndex,
     totalPages,
+    locale,
   };
 }
 
@@ -273,12 +277,12 @@ const CROSS_SERVER_TYPE_LABELS: Record<SanctionType, string> = {
  * Construit le texte du bloc "casier cross-serveur" affiché dans l'embed des sanctions.
  * Retourne null s'il n'y a rien de pertinent à montrer.
  */
-function buildCrossServerFieldValue(crossServer: CrossServerSanctionSummary): string | null {
+function buildCrossServerFieldValue(crossServer: CrossServerSanctionSummary, locale: BotLocale): string | null {
   if (!crossServer.enabled || crossServer.total === 0) return null;
 
   const lines = crossServer.recent.slice(0, 5).map((entry) => {
     const label = CROSS_SERVER_TYPE_LABELS[entry.type] ?? entry.type;
-    const duration = entry.durationSeconds ? ` · ${formatDurationFr(entry.durationSeconds * 1000)}` : '';
+    const duration = entry.durationSeconds ? ` · ${formatDurationFr(entry.durationSeconds * 1000, locale)}` : '';
     const when = `<t:${Math.floor(new Date(entry.createdAt).getTime() / 1000)}:R>`;
     const state = entry.status === 'ACTIVE' ? '🔴' : '⚪';
     const reason = entry.reason.trim() ? `\n┗ *${truncate(entry.reason.trim(), 90)}*` : '';
@@ -290,7 +294,7 @@ function buildCrossServerFieldValue(crossServer: CrossServerSanctionSummary): st
     .map(([type, count]) => `${CROSS_SERVER_TYPE_LABELS[type as SanctionType]} ×${count}`)
     .join(' · ');
 
-  const extra = crossServer.total > 5 ? `\n*… et ${crossServer.total - 5} autre(s)*` : '';
+  const extra = crossServer.total > 5 ? m.y4_memberCase_cross_more({ count: crossServer.total - 5 }, { locale }) : '';
   const footer = breakdown ? `\n\`${breakdown}\`` : '';
 
   return `${lines.join('\n')}${extra}${footer}`;
@@ -304,21 +308,21 @@ function getDashboardMemberUrl(userId: string): string {
   return `${base.replace(/\/$/, '')}/members/${userId}`;
 }
 
-const SECTION_TABS: Array<{ section: MemberCaseSection; label: string; emojiKey: string }> = [
-  { section: 'resume', label: 'Résumé', emojiKey: 'info' },
-  { section: 'sanctions', label: 'Sanctions', emojiKey: 'moderation' },
-  { section: 'identite', label: 'Identité', emojiKey: 'profile' },
-  { section: 'activite', label: 'Activité', emojiKey: 'stats' },
+const SECTION_TABS: Array<{ section: MemberCaseSection; label: (locale: BotLocale) => string; emojiKey: string }> = [
+  { section: 'resume', label: (locale) => m.y4_memberCase_tab_resume({}, { locale }), emojiKey: 'info' },
+  { section: 'sanctions', label: (locale) => m.y4_memberCase_tab_sanctions({}, { locale }), emojiKey: 'moderation' },
+  { section: 'identite', label: (locale) => m.y4_memberCase_tab_identity({}, { locale }), emojiKey: 'profile' },
+  { section: 'activite', label: (locale) => m.y4_memberCase_tab_activity({}, { locale }), emojiKey: 'stats' },
 ];
 
-function buildTabsRow(userId: string, active: MemberCaseSection): ActionRowBuilder<ButtonBuilder> {
+function buildTabsRow(userId: string, active: MemberCaseSection, locale: BotLocale): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     SECTION_TABS.map(({ section: tabSection, label, emojiKey }) =>
       new ButtonBuilder()
         // Réutilise la route `refresh` : cliquer un onglet = re-rendre la section demandée
         // (l'onglet actif sert donc aussi de bouton "Actualiser").
         .setCustomId(`case:refresh:${userId}:${tabSection}:0`)
-        .setLabel(label)
+        .setLabel(label(locale))
         .setEmoji(E[emojiKey])
         .setStyle(active === tabSection ? ButtonStyle.Primary : ButtonStyle.Secondary),
     ),
@@ -334,19 +338,19 @@ function buildQuickSanctionRow(userId: string): ActionRowBuilder<ButtonBuilder> 
   );
 }
 
-function buildFooterRow(userId: string, section: MemberCaseSection, pageIndex: number, totalPages: number): ActionRowBuilder<ButtonBuilder> {
+function buildFooterRow(userId: string, section: MemberCaseSection, pageIndex: number, totalPages: number, locale: BotLocale): ActionRowBuilder<ButtonBuilder> {
   const row = new ActionRowBuilder<ButtonBuilder>();
 
   if (section === 'sanctions') {
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(`case:prev:${userId}:${section}:${pageIndex}`)
-        .setLabel('Précédent')
+        .setLabel(m.y4_memberCase_prev({}, { locale }))
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(pageIndex <= 0 || totalPages <= 1),
       new ButtonBuilder()
         .setCustomId(`case:next:${userId}:${section}:${pageIndex}`)
-        .setLabel('Suivant')
+        .setLabel(m.y4_memberCase_next({}, { locale }))
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(pageIndex >= totalPages - 1 || totalPages <= 1),
     );
@@ -354,17 +358,17 @@ function buildFooterRow(userId: string, section: MemberCaseSection, pageIndex: n
 
   row.addComponents(
     new ButtonBuilder().setLabel('Dashboard').setEmoji(E.link).setStyle(ButtonStyle.Link).setURL(getDashboardMemberUrl(userId)),
-    new ButtonBuilder().setCustomId(`case:close:${userId}`).setLabel('Fermer').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(`case:close:${userId}`).setLabel(m.y4_memberCase_close({}, { locale })).setStyle(ButtonStyle.Danger),
   );
 
   return row;
 }
 
-function buildCaseTargetRow(userId: string): ActionRowBuilder<ButtonBuilder> {
+function buildCaseTargetRow(userId: string, locale: BotLocale): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`case:open:${userId}`)
-      .setLabel('Voir le casier')
+      .setLabel(m.y4_memberCase_view_case({}, { locale }))
       .setEmoji(E.moderation)
       .setStyle(ButtonStyle.Primary),
   );
@@ -381,11 +385,11 @@ const MODERATOR_PERMISSIONS = [
   PermissionFlagsBits.ManageMessages,
 ];
 
-function getPermissionLabel(member: GuildMember | null): string {
-  if (!member) return 'Inconnu';
-  if (member.permissions.has(PermissionFlagsBits.Administrator)) return 'Administrateur';
-  if (MODERATOR_PERMISSIONS.some((perm) => member.permissions.has(perm))) return 'Modérateur';
-  return 'Membre';
+function getPermissionLabel(member: GuildMember | null, locale: BotLocale): string {
+  if (!member) return m.y4_memberCase_perm_unknown({}, { locale });
+  if (member.permissions.has(PermissionFlagsBits.Administrator)) return m.y4_memberCase_perm_admin({}, { locale });
+  if (MODERATOR_PERMISSIONS.some((perm) => member.permissions.has(perm))) return m.y4_memberCase_perm_mod({}, { locale });
+  return m.y4_memberCase_perm_member({}, { locale });
 }
 
 const USER_FLAG_EMOJIS: Record<string, string> = {
@@ -404,14 +408,14 @@ const USER_FLAG_EMOJIS: Record<string, string> = {
   ActiveDeveloper: '💻',
 };
 
-function getFlagsDisplay(user: User | null, isBot: boolean): string {
+function getFlagsDisplay(user: User | null, isBot: boolean, locale: BotLocale): string {
   const emojis: string[] = [];
   for (const flag of user?.flags?.toArray() ?? []) {
     const emoji = USER_FLAG_EMOJIS[flag];
     if (emoji && !emojis.includes(emoji)) emojis.push(emoji);
   }
   if (isBot) emojis.push('🤖');
-  return emojis.length > 0 ? emojis.join(' ') : 'Aucun';
+  return emojis.length > 0 ? emojis.join(' ') : m.y4_memberCase_none({}, { locale });
 }
 
 function getRolesCount(member: GuildMember | null): number {
@@ -441,8 +445,8 @@ type CaseIdentity = {
 
 function getCaseIdentity(context: MemberCaseContext): CaseIdentity {
   const { profile, user, member } = context;
-  const userId = user?.id ?? profile?.userId ?? member?.id ?? 'inconnu';
-  const username = user?.username ?? profile?.username ?? member?.user.username ?? 'inconnu';
+  const userId = user?.id ?? profile?.userId ?? member?.id ?? m.y4_memberCase_unknown_lc({}, { locale: context.locale });
+  const username = user?.username ?? profile?.username ?? member?.user.username ?? m.y4_memberCase_unknown_lc({}, { locale: context.locale });
   const globalName = user?.globalName ?? profile?.globalName ?? member?.user.globalName ?? username;
 
   return {
@@ -451,10 +455,10 @@ function getCaseIdentity(context: MemberCaseContext): CaseIdentity {
     globalName,
     displayName: member?.displayName ?? profile?.displayName ?? globalName,
     statusLabel: member
-      ? `${E.success} Membre du serveur`
+      ? m.y4_memberCase_status_member({ emoji: E.success }, { locale: context.locale })
       : context.banned
-        ? `${E.ban} Banni du serveur`
-        : `${E.error} Ancien membre`,
+        ? m.y4_memberCase_status_banned({ emoji: E.ban }, { locale: context.locale })
+        : m.y4_memberCase_status_former({ emoji: E.error }, { locale: context.locale }),
     avatarUrl: resolveMemberAvatarUrl(member, 256) ?? resolveUserAvatarUrl(user, 256) ?? profile?.avatarUrl ?? null,
     bannerUrl: user?.bannerURL({ size: 1024 }) ?? profile?.bannerUrl ?? null,
   };
@@ -484,7 +488,7 @@ function addCaseHeader(
   }
 
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
-  container.addActionRowComponents(buildTabsRow(identity.userId, active));
+  container.addActionRowComponents(buildTabsRow(identity.userId, active, context.locale));
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Large));
 
   return identity;
@@ -495,10 +499,19 @@ function addCaseFooter(container: ContainerBuilder, context: MemberCaseContext, 
   if (sectionName === 'resume') {
     container.addActionRowComponents(buildQuickSanctionRow(identity.userId));
   }
-  container.addActionRowComponents(buildFooterRow(identity.userId, sectionName, context.pageIndex, context.totalPages));
+  container.addActionRowComponents(buildFooterRow(identity.userId, sectionName, context.pageIndex, context.totalPages, context.locale));
+}
+
+function crossSanctionsLabel(count: number, locale: BotLocale): string {
+  return count > 1 ? m.y4_memberCase_cross_sanctions_many({ count }, { locale }) : m.y4_memberCase_cross_sanctions_one({ count }, { locale });
+}
+
+function crossServersLabel(count: number, locale: BotLocale): string {
+  return count > 1 ? m.y4_memberCase_cross_servers_many({ count }, { locale }) : m.y4_memberCase_cross_servers_one({ count }, { locale });
 }
 
 function buildSummaryContainer(context: MemberCaseContext): ContainerBuilder {
+  const locale = context.locale;
   const profile = context.profile;
   const user = context.user;
   const member = context.member;
@@ -511,52 +524,53 @@ function buildSummaryContainer(context: MemberCaseContext): ContainerBuilder {
     ? `<t:${Math.floor(user.createdTimestamp / 1000)}:d> (<t:${Math.floor(user.createdTimestamp / 1000)}:R>)`
     : profile?.accountCreatedAt
       ? `<t:${Math.floor(profile.accountCreatedAt.getTime() / 1000)}:d> (<t:${Math.floor(profile.accountCreatedAt.getTime() / 1000)}:R>)`
-      : 'Inconnue';
+      : m.y4_memberCase_unknown_f({}, { locale });
 
   const joinedAt = member?.joinedTimestamp
     ? `<t:${Math.floor(member.joinedTimestamp / 1000)}:d> (<t:${Math.floor(member.joinedTimestamp / 1000)}:R>)`
     : profile?.guildJoinedAt
       ? `<t:${Math.floor(profile.guildJoinedAt.getTime() / 1000)}:d> (<t:${Math.floor(profile.guildJoinedAt.getTime() / 1000)}:R>)`
-      : 'Inconnue';
+      : m.y4_memberCase_unknown_f({}, { locale });
 
   const rolesCount = getRolesCount(member);
   const dateLines = [
-    `${E.calendar} **Création du compte** ${accountCreatedAt}`,
-    `${E.clock} **Membre depuis** ${joinedAt}`,
+    `${E.calendar} ${m.y4_memberCase_created_at({ date: accountCreatedAt }, { locale })}`,
+    `${E.clock} ${m.y4_memberCase_member_since({ date: joinedAt }, { locale })}`,
   ];
   if (!member && !context.banned) {
     const leftAt = profile?.guildLeftAt
       ? `<t:${Math.floor(profile.guildLeftAt.getTime() / 1000)}:d> (<t:${Math.floor(profile.guildLeftAt.getTime() / 1000)}:R>)`
-      : 'Inconnue';
-    dateLines.push(`${E.arrow} **Dernier départ** ${leftAt}`);
+      : m.y4_memberCase_unknown_f({}, { locale });
+    dateLines.push(`${E.arrow} ${m.y4_memberCase_last_left({ date: leftAt }, { locale })}`);
   }
   if (member?.premiumSinceTimestamp) {
     const boostTs = Math.floor(member.premiumSinceTimestamp / 1000);
-    dateLines.push(`${E.star} **Boost depuis** <t:${boostTs}:d> (<t:${boostTs}:R>)`);
+    dateLines.push(`${E.star} ${m.y4_memberCase_boost_since({ date: `<t:${boostTs}:d> (<t:${boostTs}:R>)` }, { locale })}`);
   }
-  dateLines.push(`${E.shield} **Permissions :** \`${getPermissionLabel(member)}\` (**${rolesCount}** rôle${rolesCount > 1 ? 's' : ''})`);
-  dateLines.push(`${E.dot} **Flags :** ${getFlagsDisplay(user, profile?.isBot ?? user?.bot ?? false)}`);
+  const permsParams = { label: getPermissionLabel(member, locale), count: rolesCount };
+  dateLines.push(`${E.shield} ${rolesCount > 1 ? m.y4_memberCase_perms_many(permsParams, { locale }) : m.y4_memberCase_perms_one(permsParams, { locale })}`);
+  dateLines.push(`${E.dot} ${m.y4_memberCase_flags_line({ flags: getFlagsDisplay(user, profile?.isBot ?? user?.bot ?? false, locale) }, { locale })}`);
   container.addTextDisplayComponents(text(dateLines.join('\n')));
 
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
 
   const msgCount = profile?.messageCount ?? 0;
-  const lastMsg = profile?.lastMessageAt ? `<t:${Math.floor(profile.lastMessageAt.getTime() / 1000)}:R>` : 'Aucun';
-  const voiceTime = formatDurationFr((profile?.voiceTimeSeconds ?? 0) * 1000);
-  const lastVoice = profile?.voiceLastChannelId ? `<#${profile.voiceLastChannelId}>` : 'Aucun';
+  const lastMsg = profile?.lastMessageAt ? `<t:${Math.floor(profile.lastMessageAt.getTime() / 1000)}:R>` : m.y4_memberCase_none({}, { locale });
+  const voiceTime = formatDurationFr((profile?.voiceTimeSeconds ?? 0) * 1000, locale);
+  const lastVoice = profile?.voiceLastChannelId ? `<#${profile.voiceLastChannelId}>` : m.y4_memberCase_none({}, { locale });
   container.addTextDisplayComponents(
-    text(`${E.messages} **Messages :** ${msgCount} *(Dernier : ${lastMsg})*\n${E.voice} **Vocal :** ${voiceTime} *(Dernier : ${lastVoice})*`),
+    text(`${E.messages} ${m.y4_memberCase_msg_line({ count: msgCount, last: lastMsg }, { locale })}\n${E.voice} ${m.y4_memberCase_voice_line({ time: voiceTime, last: lastVoice }, { locale })}`),
   );
 
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
 
   const noteButton = new ButtonBuilder()
     .setCustomId(`case:note:${identity.userId}`)
-    .setLabel('Modifier')
+    .setLabel(m.y4_memberCase_note_edit({}, { locale }))
     .setEmoji('📝')
     .setStyle(ButtonStyle.Primary);
   container.addSectionComponents(
-    sectionOld(`**📝 Note de modération**\n${profile?.moderatorNote ? `> ${profile.moderatorNote.replace(/\n/g, '\n> ')}` : '*Aucune note.*'}`, noteButton),
+    sectionOld(m.y4_memberCase_note_block({ note: profile?.moderatorNote ? `> ${profile.moderatorNote.replace(/\n/g, '\n> ')}` : m.y4_memberCase_note_none({}, { locale }) }, { locale }), noteButton),
   );
 
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
@@ -566,26 +580,26 @@ function buildSummaryContainer(context: MemberCaseContext): ContainerBuilder {
       const emoji = E[SANCTION_TYPE_EMOJI_KEY[s.type]] ?? E.moderation;
       return `${emoji} **${s.type}** · ${truncate(s.reason, 60)} · <t:${Math.floor(s.createdAt.getTime() / 1000)}:R>`;
     }).join('\n')
-    : '*Aucune sanction enregistrée pour ce membre.*';
+    : m.y4_memberCase_no_sanctions({}, { locale });
   const crossServerLine = context.crossServer.enabled && context.crossServer.total > 0
-    ? `\n🌐 **Autres serveurs :** ${context.crossServer.total} sanction${context.crossServer.total > 1 ? 's' : ''} sur ${context.crossServer.serverCount} serveur${context.crossServer.serverCount > 1 ? 's' : ''}`
+    ? m.y4_memberCase_cross_line({ sanctions: crossSanctionsLabel(context.crossServer.total, locale), servers: crossServersLabel(context.crossServer.serverCount, locale) }, { locale })
     : '';
   container.addTextDisplayComponents(
-    text(`**${E.moderation} Dernières sanctions (${context.sanctions.length}/${context.sanctionsTotal})**\n${recentSanctions}${crossServerLine}`),
+    text(m.y4_memberCase_recent_title({ emoji: E.moderation, shown: context.sanctions.length, total: context.sanctionsTotal, list: recentSanctions, cross: crossServerLine }, { locale })),
   );
 
   if (context.linkedUserIds.length > 0) {
     container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
     const linked = context.linkedUserIds.slice(0, 3);
     container.addTextDisplayComponents(
-      text(`**${E.link} Comptes liés (${context.linkedUserIds.length})**\n${linked.map((id) => `<@${id}>`).join(' · ')}${context.linkedUserIds.length > 3 ? ` *+${context.linkedUserIds.length - 3} autre(s)*` : ''}`),
+      text(m.y4_memberCase_linked_title({ emoji: E.link, count: context.linkedUserIds.length, list: linked.map((id) => `<@${id}>`).join(' · '), more: context.linkedUserIds.length > 3 ? m.y4_memberCase_linked_more({ count: context.linkedUserIds.length - 3 }, { locale }) : '' }, { locale })),
     );
     container.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         linked.map((id, index) =>
           new ButtonBuilder()
             .setCustomId(`case:open:${id}`)
-            .setLabel(`Casier lié ${index + 1}`)
+            .setLabel(m.y4_memberCase_linked_btn({ n: index + 1 }, { locale }))
             .setEmoji(E.link)
             .setStyle(ButtonStyle.Secondary),
         ),
@@ -601,28 +615,29 @@ function buildSummaryContainer(context: MemberCaseContext): ContainerBuilder {
 }
 
 function buildIdentityContainer(context: MemberCaseContext): ContainerBuilder {
+  const locale = context.locale;
   const profile = context.profile;
   const user = context.user;
 
   const container = new ContainerBuilder().setAccentColor(0x8ecae6);
   const identity = addCaseHeader(container, context, 'identite');
 
-  const userTag = user?.tag ?? profile?.userTag ?? context.member?.user.tag ?? `Utilisateur ${identity.userId}`;
-  const locale = profile?.locale ?? (user as { locale?: string | null } | null)?.locale ?? 'Inconnue';
+  const userTag = user?.tag ?? profile?.userTag ?? context.member?.user.tag ?? m.y4_memberCase_user_fallback({ id: identity.userId }, { locale });
+  const memberLocale = profile?.locale ?? (user as { locale?: string | null } | null)?.locale ?? m.y4_memberCase_unknown_f({}, { locale });
   const accentColor = profile?.accentColor != null
     ? `#${profile.accentColor.toString(16).padStart(6, '0')}`
-    : 'Inconnue';
+    : m.y4_memberCase_unknown_f({}, { locale });
 
   container.addTextDisplayComponents(
     text([
-      `${E.profile} **Tag complet** ${userTag}`,
-      `${E.dot} **Nom d'utilisateur** \`${identity.username}\``,
-      `${E.dot} **Nom global** ${identity.globalName}`,
-      `${E.dot} **Pseudo serveur** \`${identity.displayName}\``,
-      `${E.dot} **Locale** ${locale}`,
-      `${E.dot} **Compte bot** ${profile?.isBot || user?.bot ? 'Oui 🤖' : 'Non'}`,
-      `${E.dot} **Couleur d'accent** ${accentColor}`,
-      `${E.dot} **Flags** ${getFlagsDisplay(user, profile?.isBot ?? user?.bot ?? false)}`,
+      `${E.profile} ${m.y4_memberCase_tag_full({ value: userTag }, { locale })}`,
+      `${E.dot} ${m.y4_memberCase_username({ value: identity.username }, { locale })}`,
+      `${E.dot} ${m.y4_memberCase_global_name({ value: identity.globalName }, { locale })}`,
+      `${E.dot} ${m.y4_memberCase_server_nick({ value: identity.displayName }, { locale })}`,
+      `${E.dot} ${m.y4_memberCase_locale_line({ value: memberLocale }, { locale })}`,
+      `${E.dot} ${m.y4_memberCase_bot_account({ value: profile?.isBot || user?.bot ? m.y4_memberCase_yes_bot({}, { locale }) : m.y4_memberCase_no({}, { locale }) }, { locale })}`,
+      `${E.dot} ${m.y4_memberCase_accent({ value: accentColor }, { locale })}`,
+      `${E.dot} ${m.y4_memberCase_flags_plain({ value: getFlagsDisplay(user, profile?.isBot ?? user?.bot ?? false, locale) }, { locale })}`,
     ].join('\n')),
   );
 
@@ -646,27 +661,28 @@ export type ActivityExtras = {
   serverAvgVoiceSeconds: number;
 };
 
-function buildActivityBar(value: number, average: number): string {
+function buildActivityBar(value: number, average: number, locale: BotLocale): string {
   // 50 % de barre = pile dans la moyenne du serveur, 100 % = double ou plus.
   const ratio = value / Math.max(average, 1);
   const percent = Math.max(0, Math.min(100, ratio * 50));
-  const label = ratio >= 0.95 && ratio <= 1.05 ? 'dans la moyenne' : `×${ratio.toFixed(1)} de la moyenne`;
+  const label = ratio >= 0.95 && ratio <= 1.05 ? m.y4_memberCase_bar_avg({}, { locale }) : m.y4_memberCase_bar_ratio({ ratio: ratio.toFixed(1) }, { locale });
   return `${buildProgressBar(percent, 8)} *${label}*`;
 }
 
 function buildActivityContainer(context: MemberCaseContext, extras?: ActivityExtras, withChart = false): ContainerBuilder {
+  const locale = context.locale;
   const profile = context.profile;
 
   const container = new ContainerBuilder().setAccentColor(0xffb703);
   const identity = addCaseHeader(container, context, 'activite');
 
   const kpiParts = [
-    `${E.messages} **${profile?.messageCount ?? 0}** messages`,
-    `${E.voice} **${formatDurationFr((profile?.voiceTimeSeconds ?? 0) * 1000)}** en vocal`,
-    `${E.calendar} **${profile?.voiceSessionCount ?? 0}** sessions vocales`,
+    `${E.messages} ${m.y4_memberCase_kpi_messages({ count: profile?.messageCount ?? 0 }, { locale })}`,
+    `${E.voice} ${m.y4_memberCase_kpi_voice({ time: formatDurationFr((profile?.voiceTimeSeconds ?? 0) * 1000, locale) }, { locale })}`,
+    `${E.calendar} ${m.y4_memberCase_kpi_sessions({ count: profile?.voiceSessionCount ?? 0 }, { locale })}`,
   ];
   if (extras) {
-    kpiParts.push(`${E.fire} **${extras.activeDays}**/14 jours actifs`);
+    kpiParts.push(`${E.fire} ${m.y4_memberCase_kpi_days({ count: extras.activeDays }, { locale })}`);
   }
   container.addTextDisplayComponents(text(kpiParts.join(' · ')));
 
@@ -674,23 +690,23 @@ function buildActivityContainer(context: MemberCaseContext, extras?: ActivityExt
     container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
     container.addTextDisplayComponents(
       text([
-        `**${E.stats} Comparé au serveur**`,
-        `${E.messages} Messages ${buildActivityBar(profile?.messageCount ?? 0, extras.serverAvgMessages)}`,
-        `${E.voice} Vocal ${buildActivityBar(profile?.voiceTimeSeconds ?? 0, extras.serverAvgVoiceSeconds)}`,
+        m.y4_memberCase_compared({ emoji: E.stats }, { locale }),
+        `${E.messages} ${m.y4_memberCase_cmp_messages({ bar: buildActivityBar(profile?.messageCount ?? 0, extras.serverAvgMessages, locale) }, { locale })}`,
+        `${E.voice} ${m.y4_memberCase_cmp_voice({ bar: buildActivityBar(profile?.voiceTimeSeconds ?? 0, extras.serverAvgVoiceSeconds, locale) }, { locale })}`,
       ].join('\n')),
     );
   }
 
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
 
-  const lastVoice = profile?.voiceLastChannelId ? `<#${profile.voiceLastChannelId}>` : 'Aucun';
+  const lastVoice = profile?.voiceLastChannelId ? `<#${profile.voiceLastChannelId}>` : m.y4_memberCase_none({}, { locale });
   const lastVoiceJoin = profile?.voiceLastJoinedAt
     ? `<t:${Math.floor(profile.voiceLastJoinedAt.getTime() / 1000)}:R>`
-    : 'Inconnu';
+    : m.y4_memberCase_perm_unknown({}, { locale });
   container.addTextDisplayComponents(
     text([
-      `${E.messages} **Dernier message** ${profile?.lastMessageAt ? `<t:${Math.floor(profile.lastMessageAt.getTime() / 1000)}:R>` : 'Aucun'} ${profile?.lastMessageChannelId ? `dans <#${profile.lastMessageChannelId}>` : ''}`,
-      `${E.voice} **Dernier vocal** ${lastVoiceJoin} dans ${lastVoice}`,
+      `${E.messages} ${m.y4_memberCase_last_message({ when: profile?.lastMessageAt ? `<t:${Math.floor(profile.lastMessageAt.getTime() / 1000)}:R>` : m.y4_memberCase_none({}, { locale }), where: profile?.lastMessageChannelId ? m.y4_memberCase_in_channel({ id: profile.lastMessageChannelId }, { locale }) : '' }, { locale })}`,
+      `${E.voice} ${m.y4_memberCase_last_voice({ when: lastVoiceJoin, channel: lastVoice }, { locale })}`,
     ].join('\n')),
   );
 
@@ -702,7 +718,7 @@ function buildActivityContainer(context: MemberCaseContext, extras?: ActivityExt
     : (profile?.rolesSnapshot ?? []).map((roleId) => `<@&${roleId}>`);
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
   container.addTextDisplayComponents(
-    text(`**${E.crown} Rôles (${roles.length})**\n${roles.length > 0 ? truncate(roles.slice(0, 20).join(' '), 900) : 'Aucun'}`),
+    text(m.y4_memberCase_roles_title({ emoji: E.crown, count: roles.length, list: roles.length > 0 ? truncate(roles.slice(0, 20).join(' '), 900) : m.y4_memberCase_none({}, { locale }) }, { locale })),
   );
 
   if (withChart) {
@@ -716,32 +732,33 @@ function buildActivityContainer(context: MemberCaseContext, extras?: ActivityExt
 
 // Fonction (et non constante) : E est un proxy rafraîchi après le chargement
 // des emojis d'application, il faut donc résoudre au moment du rendu.
-function sanctionStatusLabel(status: string): string {
-  if (status === 'ACTIVE') return `${E.dnd} Active`;
-  if (status === 'RESOLVED') return `${E.offline} Résolue`;
-  if (status === 'FAILED') return `${E.error} Échouée`;
+function sanctionStatusLabel(status: string, locale: BotLocale): string {
+  if (status === 'ACTIVE') return m.y4_memberCase_st_active({ emoji: E.dnd }, { locale });
+  if (status === 'RESOLVED') return m.y4_memberCase_st_resolved({ emoji: E.offline }, { locale });
+  if (status === 'FAILED') return m.y4_memberCase_st_failed({ emoji: E.error }, { locale });
   return status;
 }
 
 function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
+  const locale = context.locale;
   const container = new ContainerBuilder().setAccentColor(0xef476f);
   const identity = addCaseHeader(container, context, 'sanctions');
 
   if (context.sanctions.length === 0) {
-    container.addTextDisplayComponents(text(`${E.success} *Aucune sanction sur cette page.*`));
+    container.addTextDisplayComponents(text(m.y4_memberCase_none_on_page({ emoji: E.success }, { locale })));
   }
 
   context.sanctions.forEach((sanction, index) => {
     if (index > 0) container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
 
     const emoji = E[SANCTION_TYPE_EMOJI_KEY[sanction.type]] ?? E.moderation;
-    const statusLabel = sanctionStatusLabel(sanction.status);
-    const duration = sanction.durationSeconds ? ` · ${formatDurationFr(sanction.durationSeconds * 1000)}` : '';
+    const statusLabel = sanctionStatusLabel(sanction.status, locale);
+    const duration = sanction.durationSeconds ? ` · ${formatDurationFr(sanction.durationSeconds * 1000, locale)}` : '';
     const moderator = sanction.moderatorTag ?? `<@${sanction.moderatorUserId}>`;
     const cardText = [
       `${emoji} **${sanction.type}**${duration} · ${statusLabel} · <t:${Math.floor(sanction.createdAt.getTime() / 1000)}:R>`,
       `> ${truncate(sanction.reason, 140)}`,
-      `-# Par ${moderator}`,
+      m.y4_memberCase_by({ moderator }, { locale }),
     ].join('\n');
 
     if (sanction.status === 'ACTIVE' && sanction.type !== 'KICK') {
@@ -750,7 +767,7 @@ function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
           cardText,
           new ButtonBuilder()
             .setCustomId(`case:revoke:${identity.userId}:${sanction.id}:${context.pageIndex}`)
-            .setLabel('Révoquer')
+            .setLabel(m.y4_memberCase_revoke({}, { locale }))
             .setEmoji(E.unlock)
             .setStyle(ButtonStyle.Danger),
         ),
@@ -767,16 +784,16 @@ function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
     text(`**Total ${context.sanctionsTotal}** · ${E.warning} ${b.WARN ?? 0} · ${E.mute} ${b.TIMEOUT ?? 0} · ${E.kick} ${b.KICK ?? 0} · ${E.ban} ${(b.BAN ?? 0) + (b.TEMP_BAN ?? 0) + (b.SOFTBAN ?? 0)}`),
   );
 
-  const crossServerValue = buildCrossServerFieldValue(context.crossServer);
+  const crossServerValue = buildCrossServerFieldValue(context.crossServer, locale);
   if (crossServerValue) {
     container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
     container.addTextDisplayComponents(
-      text(`**🌐 Autres serveurs (${context.crossServer.total} · ${context.crossServer.serverCount} serveur${context.crossServer.serverCount > 1 ? 's' : ''})**\n${truncate(crossServerValue, 1000)}`),
+      text(m.y4_memberCase_cross_header({ total: context.crossServer.total, servers: crossServersLabel(context.crossServer.serverCount, locale), list: truncate(crossServerValue, 1000) }, { locale })),
     );
   }
 
   container.addSeparatorComponents(separatorOld(false, SeparatorSpacingSize.Small));
-  container.addTextDisplayComponents(text(`-# Page ${context.pageIndex + 1} / ${context.totalPages}`));
+  container.addTextDisplayComponents(text(m.y4_memberCase_page({ page: context.pageIndex + 1, pages: context.totalPages }, { locale })));
 
   addCaseFooter(container, context, 'sanctions', identity);
   return container;
@@ -1003,9 +1020,11 @@ export async function buildMemberCasePanel(
   userId: string,
   section: MemberCaseSection = 'resume',
   pageIndex = 0,
+  locale?: BotLocale,
 ): Promise<MemberCasePanel> {
   const contextPageIndex = section === 'sanctions' ? pageIndex : 0;
-  const context = await fetchGuildUserContext(guild, userId, contextPageIndex);
+  const resolvedLocale = locale ?? await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const context = await fetchGuildUserContext(guild, userId, resolvedLocale, contextPageIndex);
 
   let panelContainer: ContainerBuilder;
   let files: import('discord.js').AttachmentBuilder[] | undefined;
@@ -1059,7 +1078,7 @@ export async function buildMemberCasePanel(
         serverAvgVoiceSeconds: serverAvg._avg.voiceTimeSeconds ?? 0,
       };
 
-      const username = context.user?.username ?? context.profile?.username ?? context.member?.user.username ?? 'inconnu';
+      const username = context.user?.username ?? context.profile?.username ?? context.member?.user.username ?? m.y4_memberCase_unknown_lc({}, { locale: resolvedLocale });
 
       const imageBuffer = await generateMemberStatsImage(
         username,
@@ -1090,11 +1109,11 @@ export async function buildMemberCasePanel(
   };
 }
 
-export function buildMemberCaseActionRow(userId: string): ActionRowBuilder<ButtonBuilder> {
-  return buildCaseTargetRow(userId);
+export function buildMemberCaseActionRow(userId: string, locale: BotLocale = FALLBACK_LOCALE): ActionRowBuilder<ButtonBuilder> {
+  return buildCaseTargetRow(userId, locale);
 }
 
-export async function getMemberCaseFooterLabel(guild: Guild, userId: string): Promise<string> {
+export async function getMemberCaseFooterLabel(guild: Guild, userId: string, locale?: BotLocale): Promise<string> {
   const profile = await prisma.memberProfile.findUnique({
     where: {
       guildId_userId: {
@@ -1104,5 +1123,5 @@ export async function getMemberCaseFooterLabel(guild: Guild, userId: string): Pr
     },
   });
 
-  return profile?.userTag ?? `Utilisateur ${userId}`;
+  return profile?.userTag ?? m.y4_memberCase_user_fallback({ id: userId }, { locale: locale ?? await resolveGuildLocale(guild.id, guild.preferredLocale) });
 }

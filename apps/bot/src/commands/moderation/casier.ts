@@ -68,7 +68,7 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
   try {
-    const panel = await buildMemberCasePanel(interaction.guild, targetUserId, 'resume', 0);
+    const panel = await buildMemberCasePanel(interaction.guild, targetUserId, 'resume', 0, locale);
     await renderPanelTarget(interaction, {
       components: panel.components,
       files: panel.files,

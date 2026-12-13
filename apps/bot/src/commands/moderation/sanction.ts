@@ -248,9 +248,9 @@ async function replyError(interaction: ChatInputCommandInteraction | UserContext
 }
 
 /** Compte rendu d'une sanction appliquée, avec un repli sans boutons si Discord les refuse. */
-async function sendAppliedReport(interaction: ChatInputCommandInteraction<'cached'>, embed: EmbedBuilder, targetUserId: string) {
+async function sendAppliedReport(interaction: ChatInputCommandInteraction<'cached'>, embed: EmbedBuilder, targetUserId: string, locale?: Locale) {
   await interaction
-    .editReply({ embeds: [embed], components: [buildMemberCaseActionRow(targetUserId)] })
+    .editReply({ embeds: [embed], components: [buildMemberCaseActionRow(targetUserId, locale)] })
     .catch(() => interaction.editReply({ embeds: [embed] }).catch(() => null));
 }
 
@@ -419,7 +419,7 @@ async function buildSanctionListView(guildId: string, targetUserId: string, targ
       .setDisabled(safePageIndex >= totalPages - 1 || finalList.total === 0),
   );
 
-  const caseRow = buildMemberCaseActionRow(targetUserId);
+  const caseRow = buildMemberCaseActionRow(targetUserId, locale);
 
   return { embed, row, caseRow, pageIndex: safePageIndex, totalPages };
 }
@@ -573,7 +573,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
             ...scoreFields,
           ),
         ],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
 
       await notifyModeratorDashboardReportReminder(interaction, {
@@ -624,7 +624,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
             { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
           ),
         ],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
 
       await notifyModeratorDashboardReportReminder(interaction, {
@@ -680,7 +680,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
             { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
           ),
         ],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
 
       await notifyModeratorDashboardReportReminder(interaction, {
@@ -701,7 +701,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       }
       await interaction.editReply({
         embeds: [successEmbed(m.b1_unjail_done_title({}, { locale }), m.b1_unjail_done_desc({ user: `${targetUser}` }, { locale }))],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
       return;
     }
@@ -727,7 +727,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
       const embed = successEmbed(m.b1_kick_done_title({}, { locale }), m.b1_kick_done_desc({ user: targetUser.tag }, { locale })).addFields({ name: m.b1_reason({}, { locale }), value: reason });
       if (!sanction) embed.addFields({ name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }) });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -755,7 +755,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
       const embed = successEmbed(m.b1_ban_done_title({}, { locale }), m.b1_ban_done_desc({ user: targetUser.tag }, { locale })).addFields({ name: m.b1_reason({}, { locale }), value: reason });
       if (!sanction) embed.addFields({ name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }) });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -801,7 +801,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       embed.addFields(sanction
         ? { name: m.b1_auto_unban({}, { locale }), value: `<t:${Math.floor((sanction.expiresAt?.getTime() ?? Date.now()) / 1000)}:F>`, inline: false }
         : { name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_tempban_desc({}, { locale }), inline: false });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -857,7 +857,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       embed.addFields(sanction
         ? { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false }
         : { name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }), inline: false });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -917,7 +917,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       await interaction
         .editReply({
           embeds: [embed],
-          components: [buildMemberCaseActionRow(targetUser.id)],
+          components: [buildMemberCaseActionRow(targetUser.id, locale)],
         })
         // Repli sans composants : Discord refuse le message entier si un bouton
         // le gêne, or le compte rendu vaut mieux que rien.

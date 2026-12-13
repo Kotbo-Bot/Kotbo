@@ -1047,7 +1047,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     const o = { locale: await resolveGuildLocale(message.guild.id, message.guild.preferredLocale) };
     const deletedBy = await resolveMessageDeleteActor(message.guild, message, snapshot, o.locale);
     const embed = buildMessageDeleteEmbed(snapshot, deletedBy.display, o);
-    const components = [buildMemberCaseActionRow(snapshot.authorId)];
+    const components = [buildMemberCaseActionRow(snapshot.authorId, o.locale)];
     await sendLogEmbed(message.guild, embed, 'message_delete', components, logActor(deletedBy), [message.channelId]);
   });
 
@@ -1085,7 +1085,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       createdAt: Date.now(),
     });
 
-    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId]);
+    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId, o.locale)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId]);
   });
 
   client.on(Events.MessageBulkDelete, async (messages, channel) => {
@@ -1159,7 +1159,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         });
       }
 
-      await sendLogEmbed(guild, embed, 'voice_join', [buildMemberCaseActionRow(userId)], { tag: safeTag(member, userId, o.locale), id: userId }, [newState.channelId]);
+      await sendLogEmbed(guild, embed, 'voice_join', [buildMemberCaseActionRow(userId, o.locale)], { tag: safeTag(member, userId, o.locale), id: userId }, [newState.channelId]);
       return;
     }
 
@@ -1208,7 +1208,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         ? { valeur: auteurDepart.libelle, nom: auteurDepart.libelle }
         : await auteurAuditVocal(client, guild, AuditLogEvent.MemberDisconnect, null, 'voice_leave');
       if (qui) embed.addFields({ name: m.y5_advancedLogs_disconnected_by({}, o), value: qui.valeur, inline: true });
-      await sendLogEmbed(guild, embed, 'voice_leave', [buildMemberCaseActionRow(userId)], qui?.nom ?? null, [previousChannelId]);
+      await sendLogEmbed(guild, embed, 'voice_leave', [buildMemberCaseActionRow(userId, o.locale)], qui?.nom ?? null, [previousChannelId]);
       return;
     }
 
@@ -1259,7 +1259,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         ? { valeur: auteurDeplacement.libelle, nom: auteurDeplacement.libelle }
         : await auteurAuditVocal(client, guild, AuditLogEvent.MemberMove, newState.channelId, 'voice_move');
       if (quiMove) embed.addFields({ name: m.y5_advancedLogs_moved_by({}, o), value: quiMove.valeur, inline: true });
-      await sendLogEmbed(guild, embed, 'voice_move', [buildMemberCaseActionRow(userId)], quiMove?.nom ?? null, [oldState.channelId, newState.channelId]);
+      await sendLogEmbed(guild, embed, 'voice_move', [buildMemberCaseActionRow(userId, o.locale)], quiMove?.nom ?? null, [oldState.channelId, newState.channelId]);
     }
   });
 
@@ -1397,7 +1397,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       embed.setDescription(m.y5_advancedLogs_young_desc({ days: accountAgeDays }, o));
     }
 
-    await sendLogEmbed(member.guild, embed, 'member_join', [buildMemberCaseActionRow(member.id)]);
+    await sendLogEmbed(member.guild, embed, 'member_join', [buildMemberCaseActionRow(member.id, o.locale)]);
   });
 
   client.on(Events.GuildMemberRemove, async (member) => {
@@ -1464,7 +1464,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       },
     );
 
-    await sendLogEmbed(member.guild, embed, 'member_leave', [buildMemberCaseActionRow(member.id)]);
+    await sendLogEmbed(member.guild, embed, 'member_leave', [buildMemberCaseActionRow(member.id, o.locale)]);
   });
 
   client.on(Events.MessageReactionAdd, async (reaction, user) => {
@@ -1666,7 +1666,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       // sanction, ou motif saisi par le staff dans Discord.
       const roleAudit = await resolveAuditEntry(newMember.guild, AuditLogEvent.MemberRoleUpdate, newMember.id);
       if (roleAudit.reason) embed.addFields({ name: m.y5_advancedLogs_reason({}, o), value: roleAudit.reason.slice(0, 1024), inline: false });
-      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id)], roleAudit.executor);
+      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id, o.locale)], roleAudit.executor);
     }
 
     const oldTimeout = oldMember.communicationDisabledUntilTimestamp ?? null;
@@ -1688,7 +1688,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         .setTimestamp();
 
       const timeoutExecutor = await resolveAuditExecutorName(newMember.guild, AuditLogEvent.MemberUpdate, newMember.id);
-      await sendLogEmbed(newMember.guild, embed, 'member_timeout', [buildMemberCaseActionRow(newMember.id)], timeoutExecutor);
+      await sendLogEmbed(newMember.guild, embed, 'member_timeout', [buildMemberCaseActionRow(newMember.id, o.locale)], timeoutExecutor);
     }
   });
 
@@ -1731,7 +1731,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         [],
         o,
       );
-      await sendLogEmbed(guild, embed, 'moderation_kick', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_kick', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
       return;
     }
 
@@ -1747,7 +1747,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         [],
         o,
       );
-      await sendLogEmbed(guild, embed, 'moderation_ban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_ban', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
       return;
     }
 
@@ -1763,7 +1763,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         [],
         o,
       );
-      await sendLogEmbed(guild, embed, 'moderation_unban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_unban', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
       return;
     }
 
@@ -1791,7 +1791,7 @@ export function registerAdvancedLogsListener(client: Client): void {
           o,
         );
         // Un modérateur peut se couper le micro : Discord refuse deux `custom_id` identiques.
-        const casiers = [...new Set([targetId, executorId])].map((id) => buildMemberCaseActionRow(id));
+        const casiers = [...new Set([targetId, executorId])].map((id) => buildMemberCaseActionRow(id, o.locale));
         await sendLogEmbed(guild, embed, 'voice_moderation', casiers, { tag: moderatorTag, id: executorId });
       }
 
@@ -1820,7 +1820,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         o,
       );
 
-      await sendLogEmbed(guild, embed, 'moderation_timeout', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_timeout', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
     }
   });
 
@@ -1876,7 +1876,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       .setTimestamp();
 
     if (badgeUrl) embed.setThumbnail(badgeUrl);
-    await sendLogEmbed(guild, embed, 'member_tag_update', [buildMemberCaseActionRow(payload.userId)], { tag: payload.userTag, id: payload.userId });
+    await sendLogEmbed(guild, embed, 'member_tag_update', [buildMemberCaseActionRow(payload.userId, o.locale)], { tag: payload.userTag, id: payload.userId });
   });
 
   logger.success('Logs', 'Écouteur de logs avancés enregistré');
