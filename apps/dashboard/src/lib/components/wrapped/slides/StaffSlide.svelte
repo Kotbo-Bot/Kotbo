@@ -64,7 +64,7 @@
   <div class="r" style="--d:2">
     <div class="duo">
       {#if d.attendancePercent !== null}<Ring p={d.attendancePercent / 100} value="{Math.round(d.attendancePercent)} %" label={m.wr_t_mt_attendance()} />{/if}
-      <div class="foot bare" style="display:grid"><span><b>{d.meetings}</b>{m.wr_t_mt_meetings()}</span><span><b>{d.tasksOpen}</b>{m.wr_t_mt_open()}</span></div>
+      <div class="foot bare" style="display:grid"><span><b>{d.meetings}</b>{d.meetings === 1 ? m.wr_t_mt_meetings_one() : m.wr_t_mt_meetings()}</span><span><b>{d.tasksOpen}</b>{d.tasksOpen === 1 ? m.wr_t_mt_open_one() : m.wr_t_mt_open()}</span></div>
     </div>
   </div>
 {:else if item.id === 'mvp'}
