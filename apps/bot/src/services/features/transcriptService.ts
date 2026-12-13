@@ -4,6 +4,7 @@ import type { MessageLog, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { buildTranscriptData } from './transcriptData.js';
+import { beginTicketArchive } from './ticketTranscriptStorageService.js';
 
 export interface ParsedTranscriptEmbed {
   color: string | null;
@@ -299,6 +300,10 @@ export async function generateTranscriptFromMessages(
       endTime: data.messages.length ? new Date(data.messages[data.messages.length - 1].timestamp) : null,
     },
   });
+
+  // Copie chez le serveur : le ticket s'identifie par son salon, que la fermeture vide dès le retour d'ici.
+  const archive = await beginTicketArchive(channel.guild.id, channel.id).catch(() => null);
+  if (archive) void archive.upload(transcript.id, data, transcript.createdAt);
 
   logger.success('Transcript', `Transcription générée pour #${channel.name} (${totalCount} messages) : ID ${transcript.id}`);
   return { id: transcript.id, url: `/transcripts/${transcript.id}`, count: totalCount };
