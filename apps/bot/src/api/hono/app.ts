@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import { compress } from 'hono/compress';
 import type { Client } from 'discord.js';
 import { dashboardCors } from './middleware/cors.js';
+import { labelHiddenChannels } from './middleware/hiddenChannels.js';
 import { createHealthRouter } from './routes/health.js';
 import { configRouter } from './routes/config.js';
 import { eventBusRouter } from './routes/eventBus.js';
@@ -89,6 +90,8 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.use('/api/admin/*', compress());
   app.use('/api/mcp/*', compress());
   app.use('/api/mcp-direct/*', compress());
+  // Après la compression : il doit lire le corps en clair.
+  app.use('/api/*', labelHiddenChannels);
 
   app.route('/', createHealthRouter(client));
   app.route('/', configRouter);

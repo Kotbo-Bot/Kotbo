@@ -6326,5 +6326,7 @@
   "spam_pub_sanction_timeout": "exclusion temporaire ({duree})",
   "spam_pub_sanction_ban": "bannissement",
   "spam_pub_duration_minutes": "{count} min",
-  "spam_pub_duration_hours": "{count} h"
+  "spam_pub_duration_hours": "{count} h",
+  "channel_hidden_label": "Salon masqué (Kotbo n'y a pas accès)",
+  "backup_hidden_channels": "{count} salon(s) masqué(s) à Kotbo n'ont pas été sauvegardés. Donnez-lui accès à ces salons puis relancez la sauvegarde."
 }

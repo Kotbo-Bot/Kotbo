@@ -6326,5 +6326,7 @@
   "spam_pub_sanction_timeout": "temporary timeout ({duree})",
   "spam_pub_sanction_ban": "ban",
   "spam_pub_duration_minutes": "{count} min",
-  "spam_pub_duration_hours": "{count} h"
+  "spam_pub_duration_hours": "{count} h",
+  "channel_hidden_label": "Hidden channel (Kotbo has no access)",
+  "backup_hidden_channels": "{count} channel(s) hidden from Kotbo were not backed up. Give it access to these channels, then run the backup again."
 }
