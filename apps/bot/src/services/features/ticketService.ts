@@ -2255,7 +2255,7 @@ const LIFECYCLE_EVENTS = {
 } as const;
 
 /** Relaie aux abonnés (webhooks sortants, workflows) les changements d'état que `logTicketEvent` journalise. */
-function publishTicketLifecycle(action: string, ticket: Record<string, unknown>, actorId: string): void {
+export function publishTicketLifecycle(action: string, ticket: Record<string, unknown>, actorId: string): void {
   const event = LIFECYCLE_EVENTS[action as keyof typeof LIFECYCLE_EVENTS];
   if (!event || typeof ticket.guildId !== 'string') return;
   const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);

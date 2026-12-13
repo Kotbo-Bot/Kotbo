@@ -1,5 +1,6 @@
 /** Routes dashboard du module `tickets`. */
-import { staffOnly } from '../../../../services/staff/staffScope.js';
+import { UserFacingError } from '../../../../utils/userFacingError.js';
+import { publishTicketLifecycle } from '../../../../services/features/ticketService.js';
 import { Hono, type Context } from 'hono';
 import { validateSiteSlug } from '@kotbo/shared';
 import { createMiddleware } from 'hono/factory';
@@ -7,7 +8,6 @@ import type { Client } from 'discord.js';
 import { randomBytes } from 'node:crypto';
 import { cache } from '../../../../utils/cache.js';
 import prisma from '../../../../utils/db.js';
-import { COLORS, successEmbed } from '../../../../utils/embeds.js';
 import { errorMessage, errorStack } from '../../../../utils/errors.js';
 import { resolveGuildLocale } from '../../../../utils/i18n.js';
 import { logger } from '../../../../utils/logger.js';
@@ -15,7 +15,7 @@ import * as m from '../../../../lib/paraglide/messages.js';
 import { broadcastDashboardStateChange, getDashboardUrl, getGuildName, pushAudit, resolveMemberFeatureAccess, type FeatureAccessMap } from '../../../shared.js';
 import { type ProvisionedEntry, acquireProvisionLock, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../../services/core/channelProvisioningService.js';
 import { Prisma } from '@prisma/client';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ColorResolvable, EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
+import { EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
 import { CONTENT_SEARCH_MIN, CONTENT_SEARCH_SCAN_LIMIT, findHits, likePattern, type TranscriptHits } from '../../../../services/features/transcriptSearch.js';
 import { ticketTypeLook } from '../../../../services/features/ticketTypeLook.js';
@@ -1381,106 +1381,11 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Ticket introuvable' }, 404);
       }
 
-      const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
-      if (!guildConfig) {
-        return send(c, { error: 'Serveur introuvable' }, 404);
-      }
-
-      const allowOverclaim = guildConfig.ticketAllowOverclaim ?? true;
-      const overclaimPermission = guildConfig.ticketOverclaimPermission || 'ANY';
-
-      if (ticket.status === 'CLAIMED') {
-        if (!allowOverclaim || overclaimPermission === 'NONE') {
-          return send(c, { error: `Ce ticket est déjà pris en charge par ${ticket.claimedByName || ticket.claimedById}.` }, 400);
-        }
-
-        if (ticket.claimedById === user.userId) {
-          return send(c, { error: 'Vous prenez déjà en charge ce ticket.' }, 400);
-        }
-
-        if (overclaimPermission === 'SUPERIOR_OR_EQUAL') {
-          const isDashboardAdmin = access.level === 'admin';
-          if (!isDashboardAdmin) {
-            const getStaffLevelLocal = async (uid: string) => {
-              const staff = await prisma.staffMember.findUnique({
-                where: { guildId_userId: { guildId, userId: uid }, ...(await staffOnly(guildId)) }
-              });
-              if (!staff) return 0;
-              const role = await prisma.staffRole.findFirst({
-                where: { guildId, name: staff.grade, enabled: true }
-              });
-              return role ? role.level : 0;
-            };
-
-            const claimantLevel = await getStaffLevelLocal(user.userId);
-            const currentLevel = ticket.claimedById ? await getStaffLevelLocal(ticket.claimedById) : 0;
-
-            if (claimantLevel < currentLevel) {
-              return send(c, { error: 'Votre grade est insuffisant pour sur-revendiquer ce ticket.' }, 403);
-            }
-          }
-        }
-      }
-
-      const updated = await prisma.ticket.update({
-        where: { id: ticketId },
-        data: {
-          status: 'CLAIMED',
-          claimedById: user.userId,
-          claimedByName: user.username,
-          // Prise en charge depuis le dashboard : le verrou d'attente doit
-          // tomber comme il le ferait sur un clic Discord.
-          ...(ticket.lockUntilClaim ? { lockUntilClaim: false } : {}),
-        }
-      });
-
-      if (ticket.lockUntilClaim) {
-        const { applyTicketLockState } = await import('../../../../services/features/ticketService.js');
-        await applyTicketLockState(client, ticket, guildConfig, false);
-      }
-
-      if (ticket.channelId) {
-        const ch = client.channels.cache.get(ticket.channelId);
-        if (ch && ch instanceof TextChannel) {
-          try {
-            const welcomeMsg = (await ch.messages.fetch({ limit: 50 })).find(m => m.author.id === client.user?.id && m.embeds.length > 0 && m.embeds[0].title?.startsWith('🎫'));
-            if (welcomeMsg) {
-              const oldEmbed = welcomeMsg.embeds[0];
-              if (oldEmbed) {
-                const updatedEmbed = EmbedBuilder.from(oldEmbed)
-                  .setColor(COLORS.warning as ColorResolvable)
-                  .setDescription(`Ce ticket est actuellement pris en charge par **${user.username}**.\n\n**Auteur :** <@${ticket.userId}>\n**Raison :** ${ticket.reason}\n**Description :** ${ticket.description}`)
-                  .setFields([
-                    { name: 'Statut', value: `🛠️ Pris en charge par <@${user.userId}>`, inline: true }
-                  ]);
-
-                const componentsList: ButtonBuilder[] = [];
-                if (allowOverclaim && overclaimPermission !== 'NONE') {
-                  componentsList.push(
-                    new ButtonBuilder().setCustomId(`ticket:claim:${ticketId}`).setLabel('Sur-revendiquer').setStyle(ButtonStyle.Primary).setEmoji('🛠️')
-                  );
-                }
-                componentsList.push(
-                  new ButtonBuilder().setCustomId(`ticket:info:${ticketId}`).setLabel('Infos Membre').setStyle(ButtonStyle.Secondary).setEmoji('🔍'),
-                  new ButtonBuilder().setCustomId(`ticket:close:${ticketId}`).setLabel('Fermer').setStyle(ButtonStyle.Danger).setEmoji('🔒')
-                );
-
-                const row = new ActionRowBuilder<ButtonBuilder>().addComponents(componentsList);
-                await welcomeMsg.edit({ embeds: [updatedEmbed], components: [row] }).catch(() => null);
-              }
-            }
-          } catch (welcomeErr) {
-            logger.error('TicketsAPI', `Error updating welcome embed from dashboard API: ${welcomeErr}`);
-          }
-
-          const { announceTicketClaim } = await import('../../../../services/features/ticketService.js');
-          await announceTicketClaim(ch, successEmbed('Pris en charge', `Ce ticket a été revendiqué depuis le Dashboard Kotbo par **${user.username}**.`));
-        }
-      }
-
-      broadcastDashboardStateChange(guildId, 'tickets_updated');
+      const { claimTicket } = await import('../../../../services/features/ticketActionsService.js');
+      const updated = await claimTicket(client, ticket, { id: user.userId, username: user.username ?? user.userId }, access.level === 'admin');
       return send(c, updated);
     } catch (err: unknown) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('TicketsAPI', `Error claiming ticket: ${errorMessage(err)}`);
       return send(c, { error: 'Erreur lors de la prise en charge du ticket' }, 500);
     }
@@ -1516,49 +1421,11 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Ticket introuvable' }, 404);
       }
 
-      // Un ticket archivé sort d'abord des archives : sans cela le salon
-      // resterait rangé et muet pendant que le ticket repasse ouvert.
-      if (ticket.status === 'ARCHIVED') {
-        const { unarchiveTicket } = await import('../../../../services/features/ticketLifecycleService.js');
-        await unarchiveTicket(client, ticketId, { id: user.userId, username: user.username || 'Staff' })
-          .catch((err) => logger.error('TicketsAPI', `Error unarchiving before reopen: ${errorMessage(err)}`));
-      }
-
-      const updated = await prisma.ticket.update({
-        where: { id: ticketId },
-        data: {
-          status: 'OPEN',
-          closedById: null,
-          closedByName: null,
-          closedAt: null,
-          archivedById: null,
-          archivedByName: null,
-          archivedAt: null,
-          archivedFromCategoryId: null
-        }
-      });
-
-      if (ticket.channelId) {
-        const ch = client.channels.cache.get(ticket.channelId);
-        if (ch && ch instanceof TextChannel) {
-          await ch.permissionOverwrites.edit(ticket.userId, {
-            ViewChannel: true,
-            SendMessages: true,
-            ReadMessageHistory: true
-          }).catch(() => {});
-
-          const { renameChannelToOpen } = await import('../../../../services/features/ticketService.js');
-          await renameChannelToOpen(client, ticket.channelId).catch(() => {});
-
-          await ch.send({
-            embeds: [successEmbed('Ticket Réouvert', `Le ticket a été réouvert depuis le Dashboard Kotbo par **${user.username}**.`)]
-          }).catch(() => null);
-        }
-      }
-
-      broadcastDashboardStateChange(guildId, 'tickets_updated');
+      const { reopenTicket } = await import('../../../../services/features/ticketActionsService.js');
+      const updated = await reopenTicket(client, ticket, { id: user.userId, username: user.username ?? user.userId });
       return send(c, updated);
     } catch (err: unknown) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('TicketsAPI', `Error reopening ticket: ${errorMessage(err)}`);
       return send(c, { error: 'Erreur' }, 500);
     }
@@ -1806,6 +1673,7 @@ export function createTicketsRouter(client: Client) {
           await ch.delete(`Ticket supprimé depuis le Dashboard par ${user.username}`).catch(() => {});
         }, 1000);
 
+        publishTicketLifecycle('DELETED', { ...ticket }, user.userId);
         broadcastDashboardStateChange(guildId, 'tickets_updated');
         return send(c, { success: true, transcriptId: transcriptData.id });
       } else {

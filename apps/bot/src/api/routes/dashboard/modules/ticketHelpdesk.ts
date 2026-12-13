@@ -21,6 +21,7 @@ import { errorMessage } from '../../../../utils/errors.js';
 import { logger } from '../../../../utils/logger.js';
 import { resolveViewTimezone } from '../../../../utils/timezone.js';
 import { broadcastDashboardStateChange, getGuildName, pushAudit } from '../../../shared.js';
+import { publishTicketLifecycle } from '../../../../services/features/ticketService.js';
 import { normalizePriority, normalizeTags } from '../../../../services/features/ticketHelpdesk.js';
 import { getTicketStats } from '../../../../services/features/ticketStatsService.js';
 import { announceTicketClaim, approvePendingTicket, approvalErrorMessage, rejectPendingTicket } from '../../../../services/features/ticketService.js';
@@ -231,6 +232,8 @@ export function createTicketHelpdeskRouter(client: Client) {
           ...(ticket.lockUntilClaim ? { lockUntilClaim: false } : {}),
         },
       });
+
+      publishTicketLifecycle('CLAIMED', { ...updated }, user.userId);
 
       if (ticket.lockUntilClaim) {
         const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
