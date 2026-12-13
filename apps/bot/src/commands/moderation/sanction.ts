@@ -378,7 +378,7 @@ async function buildSanctionListView(guildId: string, targetUserId: string, targ
       const absoluteIndex = safePageIndex * SANCTION_PAGE_SIZE + index + 1;
       const reason = sanitizeReason(sanction.reason, locale);
       const moderatorLabel = sanction.moderatorTag ?? `<@${sanction.moderatorUserId}>`;
-      const durationLabel = sanction.durationSeconds ? ` · ${formatDurationFr(sanction.durationSeconds * 1000)}` : '';
+      const durationLabel = sanction.durationSeconds ? ` · ${formatDurationFr(sanction.durationSeconds * 1000, locale)}` : '';
       const expiryLabel = sanction.expiresAt ? `\n${m.b1_sanction_line_end({ date: `<t:${Math.floor(sanction.expiresAt.getTime() / 1000)}:R>` }, { locale })}` : '';
 
       return [
@@ -618,7 +618,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       await interaction.editReply({
         embeds: [
           successEmbed(m.b1_timeout_applied_title({}, { locale }), m.b1_timeout_applied_desc({ user: `${targetUser}` }, { locale })).addFields(
-            { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs), inline: true },
+            { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs, locale), inline: true },
             { name: m.b1_reason({}, { locale }), value: reason, inline: false },
             { name: m.b1_auto_followup({}, { locale }), value: m.b1_auto_followup_value({}, { locale }), inline: false },
             { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
@@ -675,7 +675,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       await interaction.editReply({
         embeds: [
           successEmbed(m.b1_jail_applied_title({}, { locale }), m.b1_jail_applied_desc({ user: `${targetUser}` }, { locale })).addFields(
-            { name: m.b1_duration({}, { locale }), value: durationMs ? formatDurationFr(durationMs) : m.b1_jail_permanent({}, { locale }), inline: true },
+            { name: m.b1_duration({}, { locale }), value: durationMs ? formatDurationFr(durationMs, locale) : m.b1_jail_permanent({}, { locale }), inline: true },
             { name: m.b1_reason({}, { locale }), value: reason, inline: false },
             { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
           ),
@@ -794,7 +794,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
         }));
 
       const embed = successEmbed(m.b1_tempban_done_title({}, { locale }), m.b1_tempban_done_desc({ user: targetUser.tag }, { locale })).addFields(
-        { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs), inline: true },
+        { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs, locale), inline: true },
         { name: m.b1_reason({}, { locale }), value: reason, inline: false },
       );
       // C'est l'inscription au casier qui programme le débannissement : sans elle, il n'aura pas lieu.
@@ -993,7 +993,7 @@ async function autocomplete(interaction: AutocompleteInteraction) {
       const locale = await getEffectiveLocale(interaction);
       const choices = table.tiers.map((tier) => {
         const actionLabel = tierActionLabel(tier.action, tier.weight, locale);
-        const durationLabel = tier.durationSeconds ? ` (${formatDurationFr(tier.durationSeconds * 1000)})` : '';
+        const durationLabel = tier.durationSeconds ? ` (${formatDurationFr(tier.durationSeconds * 1000, locale)})` : '';
         const name = `T${tier.level} - ${actionLabel}${durationLabel}`;
         return {
           name,

@@ -9,6 +9,8 @@ import path from 'path';
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
 import './utils/patchV2.js';
+import { getEffectiveLocale, resolveGuildLocale } from './utils/i18n.js';
+import * as m from './lib/paraglide/messages.js';
 
 import {
   Client,
@@ -298,7 +300,7 @@ async function enforceCommandAccess(interaction: ChatInputCommandInteraction): P
   if (decision.allowed) return true;
 
   await interaction.reply({
-    content: `❌ ${decision.reason ?? 'Cette commande est bloquée par la configuration du serveur.'}`,
+    content: `❌ ${decision.reason ?? m.y3_index_command_blocked({}, { locale: await getEffectiveLocale(interaction) })}`,
     flags: [MessageFlags.Ephemeral],
   });
 
@@ -356,7 +358,7 @@ async function enforceModuleGate(interaction: Interaction): Promise<boolean> {
   const moduleName = getModuleDefinition(moduleKey)?.name ?? moduleKey;
   if (interaction.isRepliable()) {
     await replyOrFollowUp(interaction, {
-      content: `🚫 Le module **${moduleName}** est désactivé sur ce serveur.\nUn administrateur peut le réactiver depuis le dashboard, page **Modules**.`,
+      content: m.y3_index_module_disabled({ module: moduleName }, { locale: await getEffectiveLocale(interaction) }),
       flags: [MessageFlags.Ephemeral],
     }).catch(() => null);
   }
@@ -388,7 +390,7 @@ async function enforceProgressionBlacklist(interaction: Interaction): Promise<bo
     await interaction.respond([]).catch(() => null);
   } else if (interaction.isRepliable()) {
     await replyOrFollowUp(interaction, {
-      content: '🚫 Tu ne peux pas utiliser cette fonctionnalité ici : ce serveur t’a exclu (ou a exclu ce salon) des niveaux, du RPG et de l’économie.',
+      content: m.y3_index_progression_blocked({}, { locale: await getEffectiveLocale(interaction) }),
       flags: [MessageFlags.Ephemeral],
     }).catch(() => null);
   }
@@ -721,19 +723,10 @@ client.on(Events.GuildCreate, async (guild) => {
     );
 
     if (channel && channel.isTextBased()) {
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
       const embed = successEmbed(
-        'Kotbo est en place',
-        `Merci d'avoir invité **Kotbo** sur **${guild.name}** !
-
-`
-        + `👉 **La suite se passe sur le tableau de bord.**
-`
-        + `Il regarde si votre serveur est neuf ou déjà installé, puis vous guide : salons, rôles, modération, accueil. Quelques minutes suffisent.
-
-`
-        + `*Configurer ne coûte rien.* Les modules se mettent en place tout de suite et s'allument le jour où vous choisissez une offre - il n'y a rien à refaire.
-
-`        + `🌐 **Votre site est déjà prêt.** Kotbo l'a composé d'après votre serveur : il vous attend en aperçu privé dans la section Site du tableau de bord.`
+        m.y3_index_welcome_title({}, { locale }),
+        m.y3_index_welcome_desc({ guild: guild.name }, { locale })
       );
       await channel.send({ embeds: [embed] }).catch(() => null);
     }
@@ -844,7 +837,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (blacklist.has(interaction.user.id)) {
       if (interaction.isRepliable()) {
         await interaction.reply({
-          content: "❌ Vous avez été banni globalement de l'utilisation de ce bot.",
+          content: m.y3_index_global_ban({}, { locale: await getEffectiveLocale(interaction) }),
           flags: [MessageFlags.Ephemeral]
         });
       }
@@ -858,7 +851,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (!admin) {
         if (interaction.isRepliable()) {
           await interaction.reply({
-            content: '⚠️ **Mode Maintenance**\nKotbo est actuellement en cours de maintenance globale. Réessayez plus tard.',
+            content: m.y3_index_maintenance({}, { locale: await getEffectiveLocale(interaction) }),
             flags: [MessageFlags.Ephemeral]
           });
         }
@@ -904,7 +897,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const cmd = slashCommands.get(interaction.commandName);
       if (!cmd) {
         await interaction.reply({
-          content: "⚠️ Cette commande n'est pas encore disponible sur cette instance du bot. Redémarre le bot puis redéploie les commandes.",
+          content: m.y3_index_command_unavailable({}, { locale: await getEffectiveLocale(interaction) }),
           flags: [MessageFlags.Ephemeral],
         });
         return;

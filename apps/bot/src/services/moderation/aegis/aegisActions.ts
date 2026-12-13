@@ -191,8 +191,8 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
     const detection = await prisma.aegisDetection.create({ data: { ...base, action: 'REVIEW', status: 'PENDING' } });
     publishAegisAlert(detection);
     await postAlert(guild, config.reviewChannelId, detection.id, {
-      embeds: [buildToxicEmbed(detection, note)],
-      components: buildButtons(detection),
+      embeds: [buildToxicEmbed(detection, note, locale)],
+      components: buildButtons(detection, {}, locale),
     });
     return detection;
   }
@@ -245,8 +245,8 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
   });
 
   await postAlert(guild, config.reviewChannelId, detection.id, {
-    embeds: [buildToxicEmbed(detection, note)],
-    components: buildButtons(detection),
+    embeds: [buildToxicEmbed(detection, note, locale)],
+    components: buildButtons(detection, {}, locale),
   });
   return detection;
 }
@@ -382,6 +382,6 @@ export async function unslowDetection(guild: Guild, detectionId: string, actor: 
   if (!detection) return { ok: false, error: m.y2_aa_not_found({}, { locale }) };
   if (!(await liftSlowmode(guild, detection, m.y2_aa_lifted_audit({ user: actor.tag }, { locale })))) return { ok: false, error: m.y2_aa_slowmode_already({}, { locale }) };
   const updated = (await loadDetection(guild.id, detection.id))!;
-  await closeAlert(guild, updated, m.y2_aa_slowmode_lifted_by({ userId: actor.id }, { locale }), buildButtons(updated));
+  await closeAlert(guild, updated, m.y2_aa_slowmode_lifted_by({ userId: actor.id }, { locale }), buildButtons(updated, {}, locale));
   return { ok: true, detection: updated };
 }

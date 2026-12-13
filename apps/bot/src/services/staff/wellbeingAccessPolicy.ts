@@ -7,6 +7,8 @@
  */
 import { DEFAULT_ALERT_EVENTS } from './wellbeingAlertPolicy.js';
 import { DAY_MS } from './wellbeingPolicyShared.js';
+import type { BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 export interface WellbeingAccessLists {
   enabled: boolean;
@@ -262,16 +264,19 @@ export function accessReviewMessage(
   guildName: string,
   lists: Pick<WellbeingAccessLists, 'teamUserIds' | 'teamRoleIds' | 'directorUserIds' | 'directorRoleIds'>,
   nameOf: (id: string) => string,
+  locale: BotLocale = 'fr',
 ): string {
-  const line = (label: string, ids: readonly string[]) => `- ${label} : ${ids.length > 0 ? ids.map(nameOf).join(', ') : 'aucun'}`;
+  const o = { locale };
+  const line = (label: string, ids: readonly string[]) =>
+    m.y5_wellbeingAccessPolicy_review_line({ label, names: ids.length > 0 ? ids.map(nameOf).join(', ') : m.y5_wellbeingAccessPolicy_review_none({}, o) }, o);
   return [
-    `Revue des accès de la cellule de suivi de ${guildName}.`,
-    'Ces personnes peuvent lire les dossiers confidentiels ou demander un accès d\'urgence :',
-    line('Membres de la cellule', lists.teamUserIds),
-    line('Rôles de la cellule', lists.teamRoleIds),
-    line('Membres de la direction', lists.directorUserIds),
-    line('Rôles de la direction', lists.directorRoleIds),
-    'Si c\'est toujours juste, confirmez-le dans l\'onglet Réglages de la page Suivi confidentiel du dashboard ; sinon, retirez qui n\'en a plus besoin.',
+    m.y5_wellbeingAccessPolicy_review_intro({ server: guildName }, o),
+    m.y5_wellbeingAccessPolicy_review_readers({}, o),
+    line(m.y5_wellbeingAccessPolicy_team_users({}, o), lists.teamUserIds),
+    line(m.y5_wellbeingAccessPolicy_team_roles({}, o), lists.teamRoleIds),
+    line(m.y5_wellbeingAccessPolicy_director_users({}, o), lists.directorUserIds),
+    line(m.y5_wellbeingAccessPolicy_director_roles({}, o), lists.directorRoleIds),
+    m.y5_wellbeingAccessPolicy_review_outro({}, o),
   ].join('\n');
 }
 

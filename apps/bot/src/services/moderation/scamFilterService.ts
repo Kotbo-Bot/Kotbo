@@ -325,7 +325,7 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
     });
   }
   const locale = await resolveGuildLocale(message.guild.id, message.guild.preferredLocale);
-  let reason = reasonForScamDetection(detection);
+  let reason = reasonForScamDetection(detection, locale);
 
   // Repli d'analyse d'image uniquement lorsque Kotbo Vision est désactivé :
   // quand Vision est actif (par défaut), `handleVision` a déjà inspecté en une
@@ -354,7 +354,7 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
         if (found?.matched) {
           await storeScamImage(message.guild.id, image, 'OCR', message.author.id, true);
           detection = { ...found, pattern: `image_text:${found.pattern}` };
-          reason = m.x8_scam_reason_image({ reason: reasonForScamDetection(found) }, { locale });
+          reason = m.x8_scam_reason_image({ reason: reasonForScamDetection(found, locale) }, { locale });
           break;
         }
       }

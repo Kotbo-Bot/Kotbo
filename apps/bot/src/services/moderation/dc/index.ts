@@ -8,6 +8,7 @@
  */
 
 import prisma from '../../../utils/db.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
 import type { DcSignal } from './types.js';
 import { getBehavioralProfile } from './behavioralProfile.js';
 import { comparePair } from './pairwiseSignals.js';
@@ -114,20 +115,21 @@ export async function runDeepAnalysis(
   if (alts.length === 0) return [];
 
   const signals: DcSignal[] = [];
+  const locale = await resolveGuildLocale(guildId);
 
   // ── Comportemental (stylométrie, heatmap, cadence, mentions…) ──────────────
   const myProfile = await getBehavioralProfile(guildId, userId).catch(() => null);
   if (myProfile) {
     for (const altId of alts) {
       const altProfile = await getBehavioralProfile(guildId, altId).catch(() => null);
-      if (altProfile) signals.push(...comparePair(myProfile, altProfile));
+      if (altProfile) signals.push(...comparePair(myProfile, altProfile, locale));
     }
   }
 
   // ── Technique, vocal, pattern quotidien (en parallèle) ─────────────────────
   const [tech, voice, daily] = await Promise.all([
-    computeTechnicalSignals(guildId, userId, alts).catch(() => [] as DcSignal[]),
-    computeVoiceSignals(guildId, userId, alts).catch(() => [] as DcSignal[]),
+    computeTechnicalSignals(guildId, userId, alts, locale).catch(() => [] as DcSignal[]),
+    computeVoiceSignals(guildId, userId, alts, locale).catch(() => [] as DcSignal[]),
     computeDailyPatternSignals(guildId, userId, alts).catch(() => [] as DcSignal[]),
   ]);
 

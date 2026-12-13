@@ -18,6 +18,8 @@ import { logger } from '../../../utils/logger.js';
 import { COLORS, truncate } from '../../../utils/embeds.js';
 import type { AegisEmotion } from './aegisClient.js';
 import { isLogEventEnabled, resolveEventLogChannel } from '../../../utils/logDispatch.js';
+import { type BotLocale, resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 export const AEGIS_BUTTON_PREFIX = 'aegis:';
 export type AegisButtonAction = 'confirm' | 'dismiss' | 'unslow';
@@ -29,13 +31,13 @@ export function parseAegisButton(customId: string): { action: AegisButtonAction;
   return { action, detectionId };
 }
 
-export const EMOTION_LABELS: Record<AegisEmotion, string> = {
-  joy: 'Joie',
-  sad: 'Tristesse',
-  anger: 'Colère',
-  fear: 'Peur',
-  surprise: 'Surprise',
-  neutral: 'Neutre',
+export const EMOTION_LABELS: Record<AegisEmotion, (locale: BotLocale) => string> = {
+  joy: (locale) => m.y3_aegis_emo_joy({}, { locale }),
+  sad: (locale) => m.y3_aegis_emo_sad({}, { locale }),
+  anger: (locale) => m.y3_aegis_emo_anger({}, { locale }),
+  fear: (locale) => m.y3_aegis_emo_fear({}, { locale }),
+  surprise: (locale) => m.y3_aegis_emo_surprise({}, { locale }),
+  neutral: (locale) => m.y3_aegis_emo_neutral({}, { locale }),
 };
 
 export const pct = (score: number) => `${Math.round(score * 100)} %`;
@@ -46,24 +48,24 @@ export function messageUrl(guildId: string, channelId: string, messageId: string
 
 const FOOTER = 'Kotbo × AegisAI';
 
-const SOURCE_LABELS: Record<string, string> = {
-  MESSAGE: 'Message',
-  EDIT: 'Message modifié',
-  NICKNAME: 'Pseudo',
-  TICKET: 'Ticket',
+const SOURCE_LABELS: Record<string, (locale: BotLocale) => string> = {
+  MESSAGE: () => 'Message',
+  EDIT: (locale) => m.y3_aegis_src_edit({}, { locale }),
+  NICKNAME: (locale) => m.y3_aegis_src_nickname({}, { locale }),
+  TICKET: () => 'Ticket',
 };
 
-const ACTION_LABELS: Record<string, string> = {
-  DELETE: 'Message supprimé',
-  WARN: 'Message supprimé + avertissement',
-  TIMEOUT: 'Message supprimé + exclusion temporaire',
-  NICKNAME_RESET: 'Pseudo remplacé',
-  NICKNAME_WARN: 'Pseudo remplacé + avertissement',
-  NICKNAME_TIMEOUT: 'Pseudo remplacé + exclusion temporaire',
-  SLOWMODE: 'Mode lent activé',
-  ALERT: 'Alerte au staff',
-  REVIEW: 'À vérifier',
-  NONE: 'Aucune',
+const ACTION_LABELS: Record<string, (locale: BotLocale) => string> = {
+  DELETE: (locale) => m.y3_aegis_act_delete({}, { locale }),
+  WARN: (locale) => m.y3_aegis_act_warn({}, { locale }),
+  TIMEOUT: (locale) => m.y3_aegis_act_timeout({}, { locale }),
+  NICKNAME_RESET: (locale) => m.y3_aegis_act_nick({}, { locale }),
+  NICKNAME_WARN: (locale) => m.y3_aegis_act_nick_warn({}, { locale }),
+  NICKNAME_TIMEOUT: (locale) => m.y3_aegis_act_nick_timeout({}, { locale }),
+  SLOWMODE: (locale) => m.y3_aegis_act_slowmode({}, { locale }),
+  ALERT: (locale) => m.y3_aegis_act_alert({}, { locale }),
+  REVIEW: (locale) => m.y3_aegis_act_review({}, { locale }),
+  NONE: (locale) => m.y3_aegis_act_none({}, { locale }),
 };
 
 type CardDetection = Pick<
@@ -71,65 +73,65 @@ type CardDetection = Pick<
   'id' | 'guildId' | 'channelId' | 'messageId' | 'authorId' | 'targetUserId' | 'kind' | 'source' | 'toxicity' | 'emotion' | 'emotionScore' | 'excerpt' | 'action' | 'status' | 'late'
 >;
 
-function scoreFields(detection: CardDetection): Array<{ name: string; value: string; inline: boolean }> {
+function scoreFields(detection: CardDetection, locale: BotLocale): Array<{ name: string; value: string; inline: boolean }> {
   const fields: Array<{ name: string; value: string; inline: boolean }> = [];
   fields.push({
-    name: 'Toxicité',
-    value: detection.toxicity === null ? 'AegisAI indisponible : repéré par la liste de mots bannis' : pct(detection.toxicity),
+    name: m.y3_aegis_toxicity({}, { locale }),
+    value: detection.toxicity === null ? m.y3_aegis_unavailable({}, { locale }) : pct(detection.toxicity),
     inline: true,
   });
   if (detection.emotion) {
-    const label = EMOTION_LABELS[detection.emotion as AegisEmotion] ?? detection.emotion;
-    fields.push({ name: 'Émotion', value: detection.emotionScore !== null ? `${label} (${pct(detection.emotionScore)})` : label, inline: true });
+    const label = EMOTION_LABELS[detection.emotion as AegisEmotion]?.(locale) ?? detection.emotion;
+    fields.push({ name: m.y3_aegis_emotion({}, { locale }), value: detection.emotionScore !== null ? `${label} (${pct(detection.emotionScore)})` : label, inline: true });
   }
   return fields;
 }
 
-function excerptField(excerpt: string | null): { name: string; value: string; inline: boolean } | null {
+function excerptField(excerpt: string | null, locale: BotLocale): { name: string; value: string; inline: boolean } | null {
   if (!excerpt) return null;
   // Bloc de code : une insulte reste lisible sans être rendue en mentions ou en liens.
-  return { name: 'Extrait', value: `\`\`\`\n${truncate(excerpt.replace(/`/g, 'ˋ'), 900)}\n\`\`\``, inline: false };
+  return { name: m.y3_aegis_excerpt({}, { locale }), value: `\`\`\`\n${truncate(excerpt.replace(/`/g, 'ˋ'), 900)}\n\`\`\``, inline: false };
 }
 
 /** Carte d'une détection de message ou de pseudo toxique. */
-export function buildToxicEmbed(detection: CardDetection, note?: string): EmbedBuilder {
+export function buildToxicEmbed(detection: CardDetection, note?: string, locale: BotLocale = 'fr'): EmbedBuilder {
   const auto = detection.status === 'AUTO';
   const embed = new EmbedBuilder()
     .setColor((auto ? COLORS.danger : COLORS.warning) as ColorResolvable)
     .setTitle(
       detection.source === 'NICKNAME'
-        ? (auto ? '🛡️ Pseudo toxique remplacé' : '🔎 Pseudo à vérifier')
-        : (auto ? '🛡️ Propos toxiques retirés' : '🔎 Propos à vérifier'),
+        ? (auto ? m.y3_aegis_t_nick_auto({}, { locale }) : m.y3_aegis_t_nick_review({}, { locale }))
+        : (auto ? m.y3_aegis_t_msg_auto({}, { locale }) : m.y3_aegis_t_msg_review({}, { locale })),
     )
     .setFooter({ text: FOOTER })
     .setTimestamp()
     .addFields(
-      { name: 'Membre', value: `<@${detection.authorId}> (\`${detection.authorId}\`)`, inline: true },
-      { name: SOURCE_LABELS[detection.source] ?? 'Source', value: detection.source === 'NICKNAME' ? '—' : `<#${detection.channelId}>`, inline: true },
-      { name: 'Action', value: ACTION_LABELS[detection.action] ?? detection.action, inline: true },
-      ...scoreFields(detection),
+      { name: m.y3_aegis_member({}, { locale }), value: `<@${detection.authorId}> (\`${detection.authorId}\`)`, inline: true },
+      { name: SOURCE_LABELS[detection.source]?.(locale) ?? 'Source', value: detection.source === 'NICKNAME' ? '—' : `<#${detection.channelId}>`, inline: true },
+      { name: 'Action', value: ACTION_LABELS[detection.action]?.(locale) ?? detection.action, inline: true },
+      ...scoreFields(detection, locale),
     );
-  if (detection.targetUserId) embed.addFields({ name: 'Visé', value: `<@${detection.targetUserId}>`, inline: true });
-  const excerpt = excerptField(detection.excerpt);
+  if (detection.targetUserId) embed.addFields({ name: m.y3_aegis_target({}, { locale }), value: `<@${detection.targetUserId}>`, inline: true });
+  const excerpt = excerptField(detection.excerpt, locale);
   if (excerpt) embed.addFields(excerpt);
   const notes = [
-    detection.late ? "Analysé avec du retard (file chargée) : rien n'a été retiré d'office." : null,
+    detection.late ? m.y3_aegis_late({}, { locale }) : null,
     note ?? null,
   ].filter(Boolean);
   if (notes.length) embed.setDescription(notes.join('\n'));
   return embed;
 }
 
-export function buildHarassmentEmbed(detection: CardDetection, count: number, excerpts: string[]): EmbedBuilder {
+export function buildHarassmentEmbed(detection: CardDetection, count: number, excerpts: string[], locale: BotLocale = 'fr'): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(COLORS.danger)
-    .setTitle('🚨 Harcèlement probable')
-    .setDescription(`<@${detection.authorId}> a visé <@${detection.targetUserId}> avec **${count}** messages toxiques en peu de temps.`)
+    .setTitle(m.y3_aegis_harass_title({}, { locale }))
+    .setDescription(m.y3_aegis_harass_desc({ author: detection.authorId, target: detection.targetUserId ?? '', count }, { locale }))
     .addFields(
-      { name: 'Salon', value: `<#${detection.channelId}>`, inline: true },
-      { name: 'Action', value: ACTION_LABELS[detection.action] ?? detection.action, inline: true },
+      { name: m.y3_aegis_channel({}, { locale }), value: `<#${detection.channelId}>`, inline: true },
+      { name: 'Action', value: ACTION_LABELS[detection.action]?.(locale) ?? detection.action, inline: true },
       ...(excerpts.length
-        ? [{ name: 'Derniers messages', value: truncate(excerpts.map((e) => `• ${e.replace(/`/g, 'ˋ')}`).join('\n'), 1000), inline: false }]
+        ? [{ name: m.y3_aegis_last_messages({}, { locale }), value: truncate(excerpts.map((e) => `• ${e.replace(/`/g, 'ˋ')}`).join('\n'), 1000), inline: false }]
         : []),
     )
     .setFooter({ text: FOOTER })
@@ -143,54 +145,54 @@ export function buildLongHarassmentEmbed(
   since: Date,
   excerpts: string[],
   proofs: string[],
+  locale: BotLocale = 'fr',
 ): EmbedBuilder {
   const group = authors.length > 1;
   return new EmbedBuilder()
     .setColor(COLORS.danger)
-    .setTitle(group ? '🚨 Harcèlement en groupe probable' : '🚨 Harcèlement répété')
-    .setDescription(
-      `<@${detection.targetUserId}> a reçu **${count}** messages toxiques`
-      + (group ? ` de **${authors.length}** membres` : '')
-      + ` depuis le <t:${Math.floor(since.getTime() / 1000)}:D>.`,
-    )
+    .setTitle(group ? m.y3_aegis_group_title({}, { locale }) : m.y3_aegis_repeat_title({}, { locale }))
+    .setDescription(group
+      ? m.y3_aegis_long_desc_group({ target: detection.targetUserId ?? '', count, authors: authors.length, ts: Math.floor(since.getTime() / 1000) }, { locale })
+      : m.y3_aegis_long_desc({ target: detection.targetUserId ?? '', count, ts: Math.floor(since.getTime() / 1000) }, { locale }))
     .addFields(
-      { name: group ? 'Auteurs' : 'Auteur', value: truncate(authors.map((a) => `<@${a.id}> ×${a.count}`).join('\n'), 1000), inline: true },
-      { name: 'Action', value: ACTION_LABELS[detection.action] ?? detection.action, inline: true },
+      { name: group ? m.y3_aegis_authors({}, { locale }) : m.y3_aegis_author({}, { locale }), value: truncate(authors.map((a) => `<@${a.id}> ×${a.count}`).join('\n'), 1000), inline: true },
+      { name: 'Action', value: ACTION_LABELS[detection.action]?.(locale) ?? detection.action, inline: true },
       ...(excerpts.length
-        ? [{ name: 'Derniers messages', value: truncate(excerpts.map((e) => `• ${e.replace(/`/g, 'ˋ')}`).join('\n'), 1000), inline: false }]
+        ? [{ name: m.y3_aegis_last_messages({}, { locale }), value: truncate(excerpts.map((e) => `• ${e.replace(/`/g, 'ˋ')}`).join('\n'), 1000), inline: false }]
         : []),
       ...(proofs.length
-        ? [{ name: 'Preuves', value: truncate(proofs.map((url, i) => `[${i + 1}](${url})`).join(' · '), 1000), inline: false }]
+        ? [{ name: m.y3_aegis_proofs({}, { locale }), value: truncate(proofs.map((url, i) => `[${i + 1}](${url})`).join(' · '), 1000), inline: false }]
         : []),
     )
     .setFooter({ text: FOOTER })
     .setTimestamp();
 }
 
-export function buildConflictEmbed(detection: CardDetection, authors: string[], count: number, slowmodeSec: number | null, durationMin: number): EmbedBuilder {
+export function buildConflictEmbed(detection: CardDetection, authors: string[], count: number, slowmodeSec: number | null, durationMin: number, locale: BotLocale = 'fr'): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(COLORS.warning)
-    .setTitle('🔥 Le ton monte')
+    .setTitle(m.y3_aegis_conflict_title({}, { locale }))
     .setDescription(
-      `**${count}** messages tendus dans <#${detection.channelId}> en quelques minutes.`
-      + (slowmodeSec ? `\nMode lent de ${slowmodeSec} s posé pour ${durationMin} min, puis levé automatiquement.` : "\nLe mode lent n'a pas pu être posé (permission manquante ?)."),
+      `${m.y3_aegis_conflict_desc({ count, channel: detection.channelId }, { locale })}\n${slowmodeSec
+        ? m.y3_aegis_slowmode_set({ sec: slowmodeSec, min: durationMin }, { locale })
+        : m.y3_aegis_slowmode_failed({}, { locale })}`,
     )
-    .addFields({ name: 'Membres impliqués', value: truncate(authors.map((id) => `<@${id}>`).join(' '), 1000), inline: false })
+    .addFields({ name: m.y3_aegis_involved({}, { locale }), value: truncate(authors.map((id) => `<@${id}>`).join(' '), 1000), inline: false })
     .setFooter({ text: FOOTER })
     .setTimestamp();
 }
 
-export function buildDistressEmbed(detection: CardDetection): EmbedBuilder {
+export function buildDistressEmbed(detection: CardDetection, locale: BotLocale = 'fr'): EmbedBuilder {
   const embed = new EmbedBuilder()
     .setColor(COLORS.info)
-    .setTitle('💙 Un membre semble en difficulté')
+    .setTitle(m.y3_aegis_distress_title({}, { locale }))
     .setDescription(
-      `Un message de <@${detection.authorId}> dans <#${detection.channelId}> exprime une forte ${detection.emotion === 'fear' ? 'peur' : 'tristesse'}.\n`
-      + "Aucune sanction n'est appliquée. Un échange bienveillant en privé peut aider.",
+      `${m.y3_aegis_distress_desc({ author: detection.authorId, channel: detection.channelId, emotion: detection.emotion === 'fear' ? m.y3_aegis_fear_word({}, { locale }) : m.y3_aegis_sad_word({}, { locale }) }, { locale })}\n`
+      + m.y3_aegis_distress_hint({}, { locale }),
     )
     .setFooter({ text: FOOTER })
     .setTimestamp();
-  const excerpt = excerptField(detection.excerpt);
+  const excerpt = excerptField(detection.excerpt, locale);
   if (excerpt) embed.addFields(excerpt);
   return embed;
 }
@@ -199,34 +201,35 @@ export function buildDistressEmbed(detection: CardDetection): EmbedBuilder {
 export function buildButtons(
   detection: Pick<CardDetection, 'id' | 'kind' | 'status' | 'guildId' | 'channelId' | 'messageId' | 'source'> & { evidenceUrl?: string | null },
   opts: { canUnslow?: boolean } = {},
+  locale: BotLocale = 'fr',
 ): ActionRowBuilder<ButtonBuilder>[] {
   const row = new ActionRowBuilder<ButtonBuilder>();
   if (detection.status === 'PENDING') {
-    const confirmLabel = detection.kind === 'TOXIC' ? 'Confirmer et sanctionner' : 'Pris en charge';
+    const confirmLabel = detection.kind === 'TOXIC' ? m.y3_aegis_btn_confirm({}, { locale }) : m.y3_aegis_btn_handled({}, { locale });
     row.addComponents(
       new ButtonBuilder().setCustomId(`aegis:confirm:${detection.id}`).setLabel(confirmLabel).setStyle(detection.kind === 'TOXIC' ? ButtonStyle.Danger : ButtonStyle.Primary),
     );
   }
   if (opts.canUnslow) {
-    row.addComponents(new ButtonBuilder().setCustomId(`aegis:unslow:${detection.id}`).setLabel('Lever le mode lent').setStyle(ButtonStyle.Secondary));
+    row.addComponents(new ButtonBuilder().setCustomId(`aegis:unslow:${detection.id}`).setLabel(m.y3_aegis_btn_unslow({}, { locale })).setStyle(ButtonStyle.Secondary));
   }
   if (detection.status === 'PENDING' || detection.status === 'AUTO') {
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(`aegis:dismiss:${detection.id}`)
-        .setLabel(detection.kind === 'DISTRESS' ? 'Fausse alerte' : 'Faux positif')
+        .setLabel(detection.kind === 'DISTRESS' ? m.y3_aegis_btn_false_alarm({}, { locale }) : m.y3_aegis_btn_false_positive({}, { locale }))
         .setStyle(ButtonStyle.Secondary),
     );
   }
   // Le message n'existe plus quand le bot l'a retiré : pas de lien mort.
   if (detection.messageId && detection.status !== 'AUTO' && detection.source !== 'NICKNAME') {
     row.addComponents(
-      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Voir le message').setURL(messageUrl(detection.guildId, detection.channelId, detection.messageId)),
+      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(m.y3_aegis_btn_view({}, { locale })).setURL(messageUrl(detection.guildId, detection.channelId, detection.messageId)),
     );
   }
   // La transcription survit au retrait du message : c'est elle qui fait foi.
   if (detection.evidenceUrl && /^https?:\/\//.test(detection.evidenceUrl)) {
-    row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Preuve').setURL(detection.evidenceUrl));
+    row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(m.y3_aegis_btn_proof({}, { locale })).setURL(detection.evidenceUrl));
   }
   return row.components.length ? [row] : [];
 }
@@ -277,6 +280,7 @@ export async function closeAlert(
   if (!message) return;
   const [first] = message.embeds;
   const embed = first ? EmbedBuilder.from(first) : new EmbedBuilder();
-  embed.addFields({ name: 'Décision', value: decision, inline: false });
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  embed.addFields({ name: m.y3_aegis_decision({}, { locale }), value: decision, inline: false });
   await message.edit({ embeds: [embed], components: keepComponents }).catch(() => null);
 }

@@ -6,6 +6,7 @@ import { canManageTicket, findActiveTicketBlacklist, renameTicketChannel, rename
 import {
   archiveTicket,
   DELETION_LOCK_DURATIONS,
+  lockDurationLabel,
   deletionLockMessage,
   lockTicketDeletion,
   resolveDeletionLock,
@@ -18,7 +19,7 @@ import { ACTIVE_TICKET_STATUSES } from '../../services/features/ticketQuotaServi
 import { generateTranscript } from '../../services/features/transcriptService.js';
 import { successEmbed } from '../../utils/embeds.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
-import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, localizedChoice } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 
@@ -94,7 +95,7 @@ const data = new SlashCommandBuilder()
           .setDescription(m.c7_ticket_lock_opt_duree_desc({}, { locale: 'en' }))
           .setDescriptionLocalizations({ fr: m.c7_ticket_lock_opt_duree_desc({}, { locale: 'fr' }) })
           .setRequired(true)
-          .addChoices(...DELETION_LOCK_DURATIONS.map((d) => ({ name: d.label, value: d.value })))
+          .addChoices(...DELETION_LOCK_DURATIONS.map((d) => localizedChoice(d.labelKey, d.value)))
       )
       .addStringOption((option) =>
         option
@@ -398,7 +399,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       interaction.client, guildConfig, 'LOCKED', updated, interaction.user,
       updated.deletionLockedUntil ? `<t:${Math.floor(updated.deletionLockedUntil.getTime() / 1000)}:f>` : undefined,
     );
-    await interaction.editReply({ content: m.c7_ticket_lock_success({ duration: known.label }, { locale }) });
+    await interaction.editReply({ content: m.c7_ticket_lock_success({ duration: lockDurationLabel(known.value, locale) }, { locale }) });
     return;
   }
 
@@ -468,7 +469,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     // Le verrou prime sur la permission staff : c'est tout son objet.
     const deletionLock = resolveDeletionLock(ticket);
     if (deletionLock.locked) {
-      await interaction.reply({ content: deletionLockMessage(deletionLock), flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: deletionLockMessage(deletionLock, locale), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -752,7 +753,7 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
   const blacklisted = await findActiveTicketBlacklist(targetGuildId!, interaction.user.id);
   if (blacklisted) {
     await interaction.reply({
-      content: ticketBlacklistMessage(blacklisted),
+      content: ticketBlacklistMessage(blacklisted, await getEffectiveLocale(interaction)),
       flags: [MessageFlags.Ephemeral],
     });
     return;

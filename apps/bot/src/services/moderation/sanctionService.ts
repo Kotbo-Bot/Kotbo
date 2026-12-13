@@ -15,6 +15,8 @@ import { archiveScoreFilter } from './sanctionArchiveService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { attachSanctionToJail, imprison, processJailReleases, type JailSource } from './jailService.js';
 import { REMINDER_WEIGHT, normalizeWarnWeight } from './warnWeight.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const MAX_DISCORD_TIMEOUT_MS = 27 * 24 * 60 * 60 * 1000;
 const RENEWAL_BUFFER_MS = 60 * 1000;
@@ -113,7 +115,8 @@ async function incrementModerationStats(guildId: string, type: SanctionType): Pr
 
 export { parseDurationToMs } from '../../utils/sanctionDuration.js';
 
-export function formatDurationFr(durationMs: number): string {
+export function formatDurationFr(durationMs: number, locale: BotLocale = 'fr'): string {
+  const o = { locale };
   const totalSeconds = Math.max(1, Math.floor(durationMs / 1000));
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -121,17 +124,17 @@ export function formatDurationFr(durationMs: number): string {
   const seconds = totalSeconds % 60;
 
   const parts: string[] = [];
-  if (days > 0) parts.push(`${days} jour${days > 1 ? 's' : ''}`);
-  if (hours > 0) parts.push(`${hours} heure${hours > 1 ? 's' : ''}`);
-  if (minutes > 0) parts.push(`${minutes} minute${minutes > 1 ? 's' : ''}`);
-  if (seconds > 0 && parts.length === 0) parts.push(`${seconds} seconde${seconds > 1 ? 's' : ''}`);
+  if (days > 0) parts.push(days > 1 ? m.y5_sanctionService_day_many({ count: days }, o) : m.y5_sanctionService_day_one({ count: days }, o));
+  if (hours > 0) parts.push(hours > 1 ? m.y5_sanctionService_hour_many({ count: hours }, o) : m.y5_sanctionService_hour_one({ count: hours }, o));
+  if (minutes > 0) parts.push(minutes > 1 ? m.y5_sanctionService_minute_many({ count: minutes }, o) : m.y5_sanctionService_minute_one({ count: minutes }, o));
+  if (seconds > 0 && parts.length === 0) parts.push(seconds > 1 ? m.y5_sanctionService_second_many({ count: seconds }, o) : m.y5_sanctionService_second_one({ count: seconds }, o));
 
   return parts.join(' ');
 }
 
-function buildActionReason(reason: string, moderatorTag: string): string {
+function buildActionReason(reason: string, moderatorTag: string, locale: BotLocale): string {
   const base = reason.trim().slice(0, 350);
-  return `${base} | Modération: ${moderatorTag}`;
+  return m.y5_sanctionService_action_reason({ reason: base, moderator: moderatorTag }, { locale });
 }
 
 function nextRenewalAt(now: Date, chunkMs: number): Date {
@@ -398,12 +401,13 @@ async function emitSanctionReportReminder(params: SanctionReportReminderInput) {
     });
 
     // Notification persistante (Inbox)
+    const o = { locale: await resolveGuildLocale(params.guildId) };
     await notify({
       guildId: params.guildId,
       userId: params.moderatorUserId,
       kind: 'moderation.sanction_report_required',
-      title: 'Rapport de sanction requis',
-      message: `Vous devez remplir un rapport pour la sanction appliquée à ${params.targetTag || params.targetUserId}.`,
+      title: m.y5_sanctionService_report_required_title({}, o),
+      message: m.y5_sanctionService_report_required_body({ target: params.targetTag || params.targetUserId }, o),
       severity: 'WARNING',
       link: `/security/sanctions?sanction=${encodeURIComponent(params.sanctionId)}`,
       data: { sanctionId: params.sanctionId },
@@ -460,27 +464,29 @@ async function resolveStaffToNotify(guildId: string, sanction: SanctionNotificat
   return userIdsToNotify;
 }
 
-function sanctionTypeLabel(type: string): string {
+function sanctionTypeLabel(type: string, locale: BotLocale): string {
+  const o = { locale };
   return {
-    WARN: 'Avertissement',
-    KICK: 'Exclusion',
-    TIMEOUT: 'Timeout',
-    TEMP_BAN: 'Bannissement temporaire',
-    BAN: 'Bannissement définitif',
-    SOFTBAN: 'Softban',
-    JAIL: 'Quarantaine (Jail)',
-  }[type] || 'Sanction';
+    WARN: m.y5_sanctionService_type_warn({}, o),
+    KICK: m.y5_sanctionService_type_kick({}, o),
+    TIMEOUT: m.y5_sanctionService_type_timeout({}, o),
+    TEMP_BAN: m.y5_sanctionService_type_temp_ban({}, o),
+    BAN: m.y5_sanctionService_type_ban({}, o),
+    SOFTBAN: m.y5_sanctionService_type_softban({}, o),
+    JAIL: m.y5_sanctionService_type_jail({}, o),
+  }[type] || m.y5_sanctionService_type_other({}, o);
 }
 
 async function notifyStaffOfSanction(guildId: string, sanction: SanctionNotificationInput) {
   const userIdsToNotify = await resolveStaffToNotify(guildId, sanction);
-  const typeLabel = sanctionTypeLabel(sanction.type);
+  const o = { locale: await resolveGuildLocale(guildId) };
+  const typeLabel = sanctionTypeLabel(sanction.type, o.locale);
 
   await notifyMany(userIdsToNotify, {
     guildId,
     kind: 'moderation.sanction_applied',
-    title: `${typeLabel} : ${sanction.targetTag}`,
-    message: `${sanction.moderatorTag} a appliqué un ${typeLabel.toLowerCase()} à ${sanction.targetTag} pour : ${sanction.reason}`,
+    title: m.y5_sanctionService_staff_title({ type: typeLabel, target: String(sanction.targetTag) }, o),
+    message: m.y5_sanctionService_staff_body({ moderator: String(sanction.moderatorTag), type: typeLabel.toLowerCase(), target: String(sanction.targetTag), reason: sanction.reason }, o),
     severity: sanction.type === 'BAN' || sanction.type === 'TEMP_BAN' ? 'ERROR' : 'WARNING',
     link: `/members/${sanction.targetUserId}`,
     actorId: sanction.moderatorUserId,
@@ -499,14 +505,15 @@ export async function notifyStaffOfSyncedSanction(
   if (syncedTargetTags.length === 0) return;
 
   const userIdsToNotify = await resolveStaffToNotify(guildId, originalSanction);
-  const typeLabel = sanctionTypeLabel(originalSanction.type);
+  const o = { locale: await resolveGuildLocale(guildId) };
+  const typeLabel = sanctionTypeLabel(originalSanction.type, o.locale);
   const othersList = syncedTargetTags.join(', ');
 
   await notifyMany(userIdsToNotify, {
     guildId,
     kind: 'moderation.sanction_applied',
-    title: `${typeLabel} : ${originalSanction.targetTag} (+ comptes liés)`,
-    message: `${originalSanction.moderatorTag} a appliqué un ${typeLabel.toLowerCase()} à ${originalSanction.targetTag} pour : ${originalSanction.reason}. Synchronisé sur ${syncedTargetTags.length} compte(s) lié(s) : ${othersList}.`,
+    title: m.y5_sanctionService_synced_title({ type: typeLabel, target: String(originalSanction.targetTag) }, o),
+    message: m.y5_sanctionService_synced_body({ moderator: String(originalSanction.moderatorTag), type: typeLabel.toLowerCase(), target: String(originalSanction.targetTag), reason: originalSanction.reason, count: syncedTargetTags.length, others: othersList }, o),
     severity: originalSanction.type === 'BAN' || originalSanction.type === 'TEMP_BAN' ? 'ERROR' : 'WARNING',
     link: `/members/${originalSanction.targetUserId}`,
     actorId: originalSanction.moderatorUserId,
@@ -539,23 +546,18 @@ async function propagateSanction(client: Client, originalGuildId: string, sancti
       const channel = guild.channels.cache.get(guildConfig.sanctionAlertChannelId!) || await guild.channels.fetch(guildConfig.sanctionAlertChannelId!).catch(() => null);
       if (!channel || !('send' in channel)) continue;
 
-      const typeLabel = {
-        WARN: 'Avertissement',
-        KICK: 'Exclusion',
-        TIMEOUT: 'Timeout',
-        TEMP_BAN: 'Bannissement temporaire',
-        BAN: 'Bannissement définitif'
-      }[sanction.type as string] || 'Sanction';
+      const o = { locale: await resolveGuildLocale(guildConfig.id, guild.preferredLocale) };
+      const typeLabel = sanctionTypeLabel(sanction.type, o.locale);
 
       const embed = new EmbedBuilder()
         .setColor(COLORS.warning)
-        .setTitle('⚠️ Propagation de Sanction')
-        .setDescription(`Un utilisateur a été sanctionné sur un autre serveur Kotbo.`)
+        .setTitle(m.y5_sanctionService_propagation_title({}, o))
+        .setDescription(m.y5_sanctionService_propagation_desc({}, o))
         .addFields(
-          { name: 'Utilisateur', value: `${sanction.targetTag} (<@${sanction.targetUserId}>)`, inline: true },
-          { name: 'Type', value: typeLabel, inline: true },
-          { name: 'Raison', value: sanction.reason || 'Aucune raison fournie', inline: false },
-          { name: 'Source', value: sourceName, inline: true }
+          { name: m.y5_sanctionService_field_user({}, o), value: `${sanction.targetTag} (<@${sanction.targetUserId}>)`, inline: true },
+          { name: m.y5_sanctionService_field_type({}, o), value: typeLabel, inline: true },
+          { name: m.y5_sanctionService_field_reason({}, o), value: sanction.reason || m.y5_sanctionService_no_reason({}, o), inline: false },
+          { name: m.y5_sanctionService_field_source({}, o), value: sourceName, inline: true }
         )
         .setTimestamp();
 
@@ -649,12 +651,13 @@ export async function registerWarnSanction(params: {
   }
 
   // Notifier l'utilisateur concerné (si profil existant)
+  const o = { locale: await resolveGuildLocale(params.guildId, params.client?.guilds.cache.get(params.guildId)?.preferredLocale) };
   await notify({
     guildId: params.guildId,
     userId: params.target.id,
     kind: 'moderation.warning_received',
-    title: 'Avertissement reçu',
-    message: `Vous avez reçu un avertissement pour la raison suivante : ${params.reason}`,
+    title: m.y5_sanctionService_warn_title({}, o),
+    message: m.y5_sanctionService_warn_body({ reason: params.reason }, o),
     severity: 'WARNING',
     link: '/profile',
     actorId: params.moderator.id,
@@ -978,7 +981,7 @@ export async function registerTimeoutSanction(params: {
   const expiresAt = new Date(now.getTime() + params.durationMs);
   const chunkMs = Math.min(params.durationMs, MAX_DISCORD_TIMEOUT_MS);
 
-  await applyTimeoutChunk(params.member, chunkMs, buildActionReason(params.reason, params.moderator.tag));
+  await applyTimeoutChunk(params.member, chunkMs, buildActionReason(params.reason, params.moderator.tag, await resolveGuildLocale(params.guildId, params.member.guild.preferredLocale)));
 
   const sanction = await prisma.sanction.create({
     data: {
@@ -1077,7 +1080,7 @@ export async function registerJailSanction(params: {
     source: params.source ?? 'MANUAL',
     reason: params.reason,
     releaseAt: expiresAt,
-    auditReason: buildActionReason(params.reason, params.moderator.tag),
+    auditReason: buildActionReason(params.reason, params.moderator.tag, await resolveGuildLocale(params.guildId)),
   });
 
   // Une quarantaine qui remplace la précédente clôt l'ancienne sanction : un
@@ -1345,9 +1348,10 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
         continue;
       }
 
+      const o = { locale: await resolveGuildLocale(sanction.guildId, guild.preferredLocale) };
       const remainingMs = expiresAt.getTime() - now.getTime();
       if (remainingMs <= 0) {
-        await member.timeout(null, 'Timeout expiré automatiquement').catch(() => null);
+        await member.timeout(null, m.y5_sanctionService_audit_timeout_expired({}, o)).catch(() => null);
         await prisma.sanction.update({
           where: { id: sanction.id },
           data: {
@@ -1361,7 +1365,7 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
       }
 
       const chunkMs = Math.min(remainingMs, MAX_DISCORD_TIMEOUT_MS);
-      await applyTimeoutChunk(member, chunkMs, buildActionReason(sanction.reason, sanction.moderatorTag ?? sanction.moderatorUserId));
+      await applyTimeoutChunk(member, chunkMs, buildActionReason(sanction.reason, sanction.moderatorTag ?? sanction.moderatorUserId, o.locale));
 
       const refreshedNow = new Date();
       const refreshedRemainingMs = expiresAt.getTime() - refreshedNow.getTime();
@@ -1451,7 +1455,8 @@ async function processTempBans(client: Client): Promise<void> {
         continue;
       }
 
-      await guild.members.unban(sanction.targetUserId, 'Tempban expiré automatiquement').catch((err) => {
+      const locale = await resolveGuildLocale(sanction.guildId, guild.preferredLocale);
+      await guild.members.unban(sanction.targetUserId, m.y5_sanctionService_audit_tempban_expired({}, { locale })).catch((err) => {
         // Seul 10026 (Unknown Ban) vaut levée : toute autre erreur remonte vers le
         // catch qui marque FAILED, pour ne pas annoncer « levé » un membre resté banni.
         if (err instanceof DiscordAPIError && err.code === RESTJSONErrorCodes.UnknownBan) return;
@@ -1753,22 +1758,23 @@ export async function announceSanctionReportToStaff(
   const channel = await getStaffServerNotifyChannel(client, report.guildId, 'sanctionReport');
   if (!channel) return;
 
+  const o = { locale: await resolveGuildLocale(report.guildId, client.guilds.cache.get(report.guildId)?.preferredLocale) };
   const mainGuildName = client.guilds.cache.get(report.guildId)?.name ?? report.guildId;
-  const evidence = report.evidenceLinks.slice(0, 5).map((link, i) => `[Preuve ${i + 1}](${link})`).join(' · ');
+  const evidence = report.evidenceLinks.slice(0, 5).map((link, i) => m.y5_sanctionService_report_evidence_link({ n: i + 1, url: link }, o)).join(' · ');
 
   const embed = new EmbedBuilder()
-    .setTitle('📋 Nouveau rapport de sanction')
+    .setTitle(m.y5_sanctionService_report_title({}, o))
     .setColor('#ED4245')
     .addFields(
-      { name: 'Staff', value: report.staffPseudo, inline: true },
-      { name: 'Membre', value: `${report.memberPseudo} (${report.memberReference})`, inline: true },
-      { name: 'Type', value: `${report.sanctionType}${report.sanctionDurationLabel ? ` (${report.sanctionDurationLabel})` : ''}`, inline: true },
-      { name: 'Incident', value: `<t:${Math.floor(report.incidentAt.getTime() / 1000)}:f>`, inline: true },
-      { name: 'Règles enfreintes', value: report.brokenRules.slice(0, 1024) || '-', inline: false },
-      { name: 'Raison détaillée', value: report.detailedReason.slice(0, 1024) || '-', inline: false },
-      ...(evidence ? [{ name: 'Preuves', value: evidence, inline: false }] : []),
+      { name: m.y5_sanctionService_report_staff({}, o), value: report.staffPseudo, inline: true },
+      { name: m.y5_sanctionService_report_member({}, o), value: `${report.memberPseudo} (${report.memberReference})`, inline: true },
+      { name: m.y5_sanctionService_field_type({}, o), value: `${report.sanctionType}${report.sanctionDurationLabel ? ` (${report.sanctionDurationLabel})` : ''}`, inline: true },
+      { name: m.y5_sanctionService_report_incident({}, o), value: `<t:${Math.floor(report.incidentAt.getTime() / 1000)}:f>`, inline: true },
+      { name: m.y5_sanctionService_report_rules({}, o), value: report.brokenRules.slice(0, 1024) || '-', inline: false },
+      { name: m.y5_sanctionService_report_detail({}, o), value: report.detailedReason.slice(0, 1024) || '-', inline: false },
+      ...(evidence ? [{ name: m.y5_sanctionService_report_evidence({}, o), value: evidence, inline: false }] : []),
     )
-    .setFooter({ text: `Depuis ${mainGuildName} · Rapport ${report.id}` })
+    .setFooter({ text: m.y5_sanctionService_report_footer({ server: mainGuildName, id: report.id }, o) })
     .setTimestamp();
 
   await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
@@ -1844,6 +1850,7 @@ export async function checkMissingReports() {
     if (guild.sanctionReportSkipBots && (await isSanctionTargetBot(sanction.guildId, sanction.targetUserId))) {
       continue;
     }
+    const o = { locale: await resolveGuildLocale(sanction.guildId) };
     const actions = getMissingReportReminderActions(sanction as unknown as MissingReportReminderState, now);
     if (actions.remindModerator) {
       const claim = await prisma.sanction.updateMany({
@@ -1864,8 +1871,8 @@ export async function checkMissingReports() {
             guildId: sanction.guildId,
             userId: sanction.moderatorUserId,
             kind: 'moderation.sanction_report_overdue',
-            title: 'RAPPEL : Rapport manquant (3 jours+)',
-            message: `Le rapport pour la sanction sur ${sanction.targetTag ?? sanction.targetUserId} est toujours manquant.`,
+            title: m.y5_sanctionService_overdue_title({}, o),
+            message: m.y5_sanctionService_overdue_body({ target: sanction.targetTag ?? sanction.targetUserId }, o),
             severity: 'ERROR',
             link: `/security/sanctions?sanction=${encodeURIComponent(sanction.id)}`,
             data: { sanctionId: sanction.id },
@@ -1904,8 +1911,8 @@ export async function checkMissingReports() {
           guildId: sanction.guildId,
           userId: manager.userId,
           kind: 'moderation.sanction_report_missing',
-          title: 'Alerte : Rapport non rempli par un staff',
-          message: `Le modérateur ${sanction.moderatorTag ?? sanction.moderatorUserId} n'a pas rempli le rapport pour sa sanction sur ${sanction.targetTag ?? sanction.targetUserId} depuis 7 jours.`,
+          title: m.y5_sanctionService_missing_title({}, o),
+          message: m.y5_sanctionService_missing_body({ moderator: sanction.moderatorTag ?? sanction.moderatorUserId, target: sanction.targetTag ?? sanction.targetUserId }, o),
           severity: 'ERROR',
           link: `/members/${sanction.targetUserId}`,
           actorId: sanction.moderatorUserId,

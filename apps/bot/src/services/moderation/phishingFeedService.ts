@@ -11,6 +11,8 @@
  */
 
 import { domainToASCII, domainToUnicode } from 'node:url';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 import type { RaidProtectionConfig } from '@prisma/client';
 import { fetchExternal } from '../../utils/http.js';
 import { logger } from '../../utils/logger.js';
@@ -506,26 +508,26 @@ export async function detectInImageText(
   return detectKnownScam(guildId, text, config);
 }
 
-export function reasonForScamDetection(detection: ScamDetection): string {
+export function reasonForScamDetection(detection: ScamDetection, locale: BotLocale = 'fr'): string {
   if (!detection.matched) return '';
   if (detection.pattern.startsWith('fake_giveaway')) {
-    return "Faux giveaway crypto/casino détecté (cumul d'indices : appât, code promo, célébrité…)";
+    return m.y3_scam_giveaway({}, { locale });
   }
   if (detection.pattern.startsWith('recruitment_scam')) {
-    return 'Faux recrutement détecté (promesse de revenu facile et invitation à poursuivre en privé)';
+    return m.y3_scam_recruitment({}, { locale });
   }
   if (detection.pattern === 'known_scam_text') {
-    return "Texte d'arnaque connu détecté (copie d'une campagne repérée par un honeypot)";
+    return m.y3_scam_known_text({}, { locale });
   }
   if (detection.pattern === 'known_scam_domain') {
-    return `Domaine d'arnaque connu détecté${detection.domain ? ` (${detection.domain})` : ''}`;
+    return m.y3_scam_known_domain({ domain: detection.domain ? ` (${detection.domain})` : '' }, { locale });
   }
   if (detection.pattern === 'github_phishing_feed' || detection.pattern === 'github_suspicious_feed') {
-    return `Domaine de phishing répertorié dans les bases anti-scam (${detection.domain ?? 'inconnu'})`;
+    return m.y3_scam_feed_domain({ domain: detection.domain ?? m.y3_scam_unknown({}, { locale }) }, { locale });
   }
   if (detection.pattern.startsWith('lookalike:')) {
-    const brand = detection.pattern.split(':')[1] ?? 'marque';
-    return `Domaine usurpant ${brand} détecté (${detection.domain ?? 'homoglyphe/typosquatting'})`;
+    const brand = detection.pattern.split(':')[1] ?? m.y3_scam_brand({}, { locale });
+    return m.y3_scam_lookalike({ brand, domain: detection.domain ?? m.y3_scam_typosquatting({}, { locale }) }, { locale });
   }
-  return `Lien d'arnaque détecté${detection.domain ? ` (${detection.domain})` : ''}`;
+  return m.y3_scam_link({ domain: detection.domain ? ` (${detection.domain})` : '' }, { locale });
 }

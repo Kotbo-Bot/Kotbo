@@ -105,8 +105,8 @@ export async function raiseConflict(
   if (restoreAt) scheduleRestore(client, detection.id, guild.id, restoreAt);
 
   await postAlert(guild, config.reviewChannelId, detection.id, {
-    embeds: [buildConflictEmbed(detection, authors, count, applied ? config.conflictSlowmodeSec : null, config.conflictDurationMin)],
-    components: buildButtons(detection, { canUnslow: applied }),
+    embeds: [buildConflictEmbed(detection, authors, count, applied ? config.conflictSlowmodeSec : null, config.conflictDurationMin, locale)],
+    components: buildButtons(detection, { canUnslow: applied }, locale),
   });
 }
 
@@ -188,8 +188,8 @@ export async function raiseHarassment(
   });
 
   await postAlert(guild, config.reviewChannelId, detection.id, {
-    embeds: [buildHarassmentEmbed(detection, count, recent.map((r) => r.excerpt).filter((e): e is string => Boolean(e)))],
-    components: buildButtons(detection),
+    embeds: [buildHarassmentEmbed(detection, count, recent.map((r) => r.excerpt).filter((e): e is string => Boolean(e)), locale)],
+    components: buildButtons(detection, {}, locale),
   });
 }
 
@@ -266,8 +266,9 @@ export async function checkLongHarassment(guild: Guild, job: AegisJob, config: A
       rows[rows.length - 1].createdAt,
       recent.map((r) => r.excerpt).filter((e): e is string => Boolean(e)),
       evidenceLinks(...recent.map((r) => r.evidenceUrl)),
+      locale,
     )],
-    components: buildButtons(detection),
+    components: buildButtons(detection, {}, locale),
   });
   logger.info('AegisAI', `Harcèlement sur la durée signalé sur ${guild.id} : ${rows.length} messages vers ${target} (${authors.length} auteur(s)).`);
 }
@@ -292,9 +293,10 @@ export async function raiseDistress(guild: Guild, job: AegisJob, config: AegisRu
     },
   });
   publishAegisAlert(detection);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   await postAlert(guild, config.distressChannelId ?? config.reviewChannelId, detection.id, {
-    embeds: [buildDistressEmbed(detection)],
-    components: buildButtons(detection),
+    embeds: [buildDistressEmbed(detection, locale)],
+    components: buildButtons(detection, {}, locale),
   });
 }
 

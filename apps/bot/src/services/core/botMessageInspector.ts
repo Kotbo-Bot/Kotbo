@@ -30,6 +30,8 @@ import {
   type Message,
 } from 'discord.js';
 import type { BotFeature } from './botRegistry.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 /** Salons ou chercher, deja reperes par leur nom cote scan. */
 export type InspectionTargets = {
@@ -404,6 +406,7 @@ function inspectTicketPanel(
   guild: Guild,
   channel: GuildBasedChannel,
   history: Message[],
+  locale: BotLocale,
 ): InspectedFinding | null {
   for (const message of [...history].reverse()) {
     if (!fromOtherBot(message, guild)) continue;
@@ -445,7 +448,7 @@ function inspectTicketPanel(
     const title = clean(embed?.title ?? '').slice(0, 100) || 'Support';
     const description =
       toTemplate(embed?.description ?? message.content, guild).slice(0, 900) ||
-      'Cliquez ci-dessous pour ouvrir un ticket.';
+      m.y5_botMessageInspector_panel_desc({}, { locale });
 
     const unique = new Map(types.map((type) => [type.id, type]));
     const kept = Array.from(unique.values()).slice(0, 10);
@@ -473,7 +476,7 @@ function inspectTicketPanel(
         channelId: channel.id,
         title,
         description,
-        buttonText: buttonText || 'Ouvrir un ticket',
+        buttonText: buttonText || m.y5_botMessageInspector_panel_button({}, { locale }),
         color: hex(embed?.color),
         embedType: single ? 'BUTTONS' : embedType,
         types: single ? [] : kept,
@@ -524,6 +527,7 @@ function inspectReactionRoles(
   guild: Guild,
   channel: GuildBasedChannel,
   history: Message[],
+  locale: BotLocale,
 ): InspectedFinding | null {
   for (const message of [...history].reverse()) {
     const text = [message.content, ...message.embeds.map((embed) => embed.description ?? '')].join('\n');
@@ -545,7 +549,7 @@ function inspectReactionRoles(
 
     if (options.length < 2) continue;
 
-    const title = clean(message.embeds[0]?.title ?? '').slice(0, 100) || 'Choisis tes rôles';
+    const title = clean(message.embeds[0]?.title ?? '').slice(0, 100) || m.y5_botMessageInspector_roles_title({}, { locale });
     const kept = options.slice(0, 20);
     const reacted = message.reactions.cache.size > 0;
 
@@ -593,13 +597,14 @@ export async function inspectMessages(
   };
 
   const findings: InspectedFinding[] = [];
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   const run = async (
     channels: GuildBasedChannel[],
-    inspect: (guild: Guild, channel: GuildBasedChannel, history: Message[]) => InspectedFinding | null,
+    inspect: (guild: Guild, channel: GuildBasedChannel, history: Message[], locale: BotLocale) => InspectedFinding | null,
   ) => {
     for (const [channel, history] of await load(channels)) {
-      const finding = inspect(guild, channel, history);
+      const finding = inspect(guild, channel, history, locale);
       // Le premier salon qui repond suffit : deux propositions pour la meme
       // question obligeraient a arbitrer entre deux lectures approximatives.
       if (finding) {

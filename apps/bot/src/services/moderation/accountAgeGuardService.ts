@@ -5,6 +5,8 @@ import { COLORS } from '../../utils/embeds.js';
 import { notifyJoinBlocked } from '../notifications/notifyService.js';
 import { registerBanSanction, registerJailSanction, registerKickSanction } from './sanctionService.js';
 import { isJailConfigured } from './jailService.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -40,16 +42,20 @@ export function accountAgeReachedAt(createdAt: number, value: number, unit: stri
   return new Date(createdAt + value * DAY_MS);
 }
 
-function thresholdLabel(value: number, unit: string): string {
-  if (unit === 'MONTHS') return `${value} mois`;
-  return `${value} jour${value > 1 ? 's' : ''}`;
+function daysLabel(count: number, locale: BotLocale): string {
+  return count > 1 ? m.y5_accountAgeGuardService_day_many({ count }, { locale }) : m.y5_accountAgeGuardService_day_one({ count }, { locale });
 }
 
-function formatAge(ms: number): string {
+function thresholdLabel(value: number, unit: string, locale: BotLocale): string {
+  if (unit === 'MONTHS') return m.y5_accountAgeGuardService_months({ count: value }, { locale });
+  return daysLabel(value, locale);
+}
+
+function formatAge(ms: number, locale: BotLocale): string {
   const hours = Math.floor(ms / (60 * 60 * 1000));
   if (hours < 24) return `${Math.max(hours, 0)} h`;
   const days = Math.floor(ms / DAY_MS);
-  return `${days} jour${days > 1 ? 's' : ''}`;
+  return daysLabel(days, locale);
 }
 
 /**
@@ -78,8 +84,9 @@ export async function handleJoinAccountAgeGuard(member: GuildMember, config: Rai
   if ((action === 'BAN' || action === 'TEMPBAN') && (!me?.permissions.has(PermissionFlagsBits.BanMembers) || !member.bannable)) action = 'ALERT';
   if (action === 'KICK' && (!me?.permissions.has(PermissionFlagsBits.KickMembers) || !member.kickable)) action = 'ALERT';
 
-  const threshold = thresholdLabel(config.accountAgeMinValue, config.accountAgeMinUnit);
-  const reason = `Compte Discord de moins de ${threshold} (protection anti-raid)`;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const threshold = thresholdLabel(config.accountAgeMinValue, config.accountAgeMinUnit, locale);
+  const reason = m.y5_accountAgeGuardService_reason({ threshold }, { locale });
   const target = { id: member.id, tag: member.user.tag };
   const moderator = { id: member.client.user.id, tag: member.client.user.tag };
 
@@ -93,7 +100,7 @@ export async function handleJoinAccountAgeGuard(member: GuildMember, config: Rai
       await notifyJoinBlocked(
         guild.id,
         member.id,
-        `${config.accountAgeMessage}\nTu pourras accéder à **${guild.name}** à partir du ${when}${action === 'TEMPBAN' ? ' : ton bannissement sera levé automatiquement.' : ', ta quarantaine sera levée automatiquement.'}`,
+        (action === 'TEMPBAN' ? m.y5_accountAgeGuardService_join_tempban : m.y5_accountAgeGuardService_join_jail)({ message: config.accountAgeMessage, server: guild.name, when }, { locale }),
       );
     } else if (action !== 'ALERT') {
       await notifyJoinBlocked(guild.id, member.id, config.accountAgeMessage);
@@ -124,7 +131,7 @@ export async function handleJoinAccountAgeGuard(member: GuildMember, config: Rai
     action = 'ALERT';
   }
 
-  await sendAccountAgeAlert(member, config, requested, action, threshold);
+  await sendAccountAgeAlert(member, config, requested, action, threshold, locale);
   return action !== 'ALERT';
 }
 
@@ -133,36 +140,38 @@ async function sendAccountAgeAlert(
   config: RaidProtectionConfig,
   requested: GuardAction,
   applied: GuardAction,
-  threshold: string
+  threshold: string,
+  locale: BotLocale
 ): Promise<void> {
   if (!config.accountAgeAlertChannelId) return;
   const channel = await member.guild.channels.fetch(config.accountAgeAlertChannelId).catch(() => null);
   if (!channel?.isSendable()) return;
 
+  const o = { locale };
   const actionLabel: Record<GuardAction, string> = {
-    ALERT: 'Signalé uniquement',
-    KICK: 'Expulsé',
-    BAN: 'Banni',
-    JAIL: 'En quarantaine jusqu\'à l\'âge requis',
-    TEMPBAN: 'Banni jusqu\'à l\'âge requis',
+    ALERT: m.y5_accountAgeGuardService_action_alert({}, o),
+    KICK: m.y5_accountAgeGuardService_action_kick({}, o),
+    BAN: m.y5_accountAgeGuardService_action_ban({}, o),
+    JAIL: m.y5_accountAgeGuardService_action_jail({}, o),
+    TEMPBAN: m.y5_accountAgeGuardService_action_tempban({}, o),
   };
   const createdAt = Math.floor(member.user.createdTimestamp / 1000);
 
   const embed = new EmbedBuilder()
     .setColor(applied === 'ALERT' ? COLORS.warning : COLORS.danger)
-    .setTitle('Compte trop récent à l\'arrivée')
-    .setDescription(`<@${member.id}> (\`${member.user.tag}\`) a rejoint avec un compte de moins de **${threshold}**.`)
+    .setTitle(m.y5_accountAgeGuardService_alert_title({}, o))
+    .setDescription(m.y5_accountAgeGuardService_alert_desc({ user: member.id, tag: member.user.tag, threshold }, o))
     .addFields(
-      { name: 'Compte créé', value: `<t:${createdAt}:R> (${formatAge(Date.now() - member.user.createdTimestamp)})`, inline: true },
-      { name: 'Action', value: actionLabel[applied], inline: true },
+      { name: m.y5_accountAgeGuardService_field_created({}, o), value: `<t:${createdAt}:R> (${formatAge(Date.now() - member.user.createdTimestamp, locale)})`, inline: true },
+      { name: m.y5_accountAgeGuardService_field_action({}, o), value: actionLabel[applied], inline: true },
     )
-    .setFooter({ text: `ID : ${member.id}` })
+    .setFooter({ text: m.y5_accountAgeGuardService_footer_id({ id: member.id }, o) })
     .setTimestamp();
 
   if (requested !== applied) {
     embed.addFields({
-      name: 'Attention',
-      value: `L'action configurée (${actionLabel[requested]}) n'a pas pu être appliquée : vérifie les permissions et la position du rôle du bot.`,
+      name: m.y5_accountAgeGuardService_field_warning({}, o),
+      value: m.y5_accountAgeGuardService_not_applied({ action: actionLabel[requested] }, o),
     });
   }
 

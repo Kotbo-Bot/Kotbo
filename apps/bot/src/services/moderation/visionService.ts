@@ -475,7 +475,7 @@ export async function inspectUnmatchedImages(
       if (!ocrText) continue;
       const found = await detectInImageText(guildId, ocrText, config).catch(() => null);
       if (found?.matched) {
-        return { image, via: 'ocr', reason: m.x9_vision_reason_ocr({ detail: reasonForScamDetection(found) }, { locale }), ocrText };
+        return { image, via: 'ocr', reason: m.x9_vision_reason_ocr({ detail: reasonForScamDetection(found, locale) }, { locale }), ocrText };
       }
     }
   }

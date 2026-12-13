@@ -642,7 +642,7 @@ export async function analyzeMemberJoin(member: GuildMember, joinInvite?: JoinIn
   // ── Signal N8 : Lien déjà posé sur d'autres serveurs de l'instance ────────
   // Si le staff d'un autre serveur a déjà lié ce membre à un autre compte, on
   // reprend ce verdict : le score monte avec le nombre de serveurs concernés.
-  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId).catch(() => [] as DcSignal[]);
+  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId, await resolveGuildLocale(guildId)).catch(() => [] as DcSignal[]);
   for (const s of crossLinkSignals) {
     reasons.push({ type: s.type, label: s.label, score: s.score, matchedUserId: s.matchedUserId, detail: s.detail });
     if (s.matchedUserId) suspectedAlts.add(s.matchedUserId);
@@ -834,7 +834,7 @@ export async function getDetectionEvidence(
   }
 
   // Liens déjà posés sur d'autres serveurs de l'instance : même signal qu'à l'arrivée.
-  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId).catch(() => [] as DcSignal[]);
+  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId, await resolveGuildLocale(guildId)).catch(() => [] as DcSignal[]);
   for (const s of crossLinkSignals) {
     reasons.push({ type: s.type, label: s.label, score: s.score, matchedUserId: s.matchedUserId, detail: s.detail });
     if (s.matchedUserId) suspectedAlts.add(s.matchedUserId);
