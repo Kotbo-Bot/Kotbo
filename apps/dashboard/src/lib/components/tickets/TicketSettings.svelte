@@ -42,6 +42,7 @@
   import SettingsStatusBar, { type Essential } from './settings/SettingsStatusBar.svelte';
   import TicketTypeEditor, { type TicketTypeDraft, type TypeEditorDefaults } from './settings/TicketTypeEditor.svelte';
   import TranscriptStoragePanel from './TranscriptStoragePanel.svelte';
+  import TicketAiKeyPanel from './TicketAiKeyPanel.svelte';
 
   let {
     refreshToken = 0,
@@ -85,6 +86,8 @@
   let ticketOutOfHoursMode = $state<'NOTICE' | 'BLOCK'>('NOTICE');
   let ticketAiEnabled = $state(false);
   let ticketKbSuggestEnabled = $state(false);
+  let ticketAiAutoReplyEnabled = $state(false);
+  let aiHasKey = $state(false);
   // Lundi d'abord ; le 4 janvier 2026 est un dimanche, `day` 0.
   const weekDays = [1, 2, 3, 4, 5, 6, 0];
   const dayLabel = (day: number) =>
@@ -235,6 +238,7 @@
     ticketOutOfHoursMode,
     ticketAiEnabled,
     ticketKbSuggestEnabled,
+    ticketAiAutoReplyEnabled,
     ticketInactivityMessage,
     ticketStaffReminderEnabled,
     ticketStaffReminderMinutes,
@@ -327,6 +331,7 @@
     ticketOutOfHoursMode = savedSettingsConfig.ticketOutOfHoursMode;
     ticketAiEnabled = savedSettingsConfig.ticketAiEnabled;
     ticketKbSuggestEnabled = savedSettingsConfig.ticketKbSuggestEnabled;
+    ticketAiAutoReplyEnabled = savedSettingsConfig.ticketAiAutoReplyEnabled;
     ticketInactivityMessage = savedSettingsConfig.ticketInactivityMessage;
     ticketStaffReminderEnabled = savedSettingsConfig.ticketStaffReminderEnabled;
     ticketStaffReminderMinutes = savedSettingsConfig.ticketStaffReminderMinutes;
@@ -703,6 +708,7 @@
     ticketOutOfHoursMode = config.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE';
     ticketAiEnabled = config.ticketAiEnabled === true;
     ticketKbSuggestEnabled = config.ticketKbSuggestEnabled === true;
+    ticketAiAutoReplyEnabled = config.ticketAiAutoReplyEnabled === true;
     ticketStaffReminderEnabled = config.ticketStaffReminderEnabled === true;
     ticketStaffReminderMinutes = config.ticketStaffReminderMinutes ?? 60;
     ticketStaffReminderTarget = config.ticketStaffReminderTarget ?? 'TICKET';
@@ -853,6 +859,7 @@
           ticketOutOfHoursMode,
           ticketAiEnabled,
           ticketKbSuggestEnabled,
+          ticketAiAutoReplyEnabled,
           ticketInactivityMessage,
           ticketStaffReminderEnabled,
           ticketStaffReminderMinutes,
@@ -1000,7 +1007,7 @@
         { id: 'sla', icon: 'clock', label: m.th_sla_section_title(), badge: ticketSlaFirstResponseMinutes || ticketSlaResolutionHours ? activeBadge : undefined },
         { id: 'inactivity', icon: 'bell', label: m.e1_tickets_sec_inactivity_title(), badge: ticketInactivityEnabled || ticketStaffReminderEnabled ? activeBadge : undefined },
         { id: 'hours', icon: 'clock', label: m.tkh_section_title(), badge: ticketSupportHours.length > 0 ? activeBadge : undefined },
-        { id: 'ai', icon: 'sparkles', label: m.tkai_section_title(), badge: ticketAiEnabled ? activeBadge : undefined },
+        { id: 'ai', icon: 'sparkles', label: m.tkai_section_title(), badge: ticketAiEnabled || ticketAiAutoReplyEnabled ? activeBadge : undefined },
         { id: 'kb', icon: 'file-text', label: m.kbl_section_title(), badge: ticketKbSuggestEnabled ? activeBadge : undefined },
       ],
     },
@@ -1295,10 +1302,16 @@
               </ListGroup>
             {/if}
           {:else if activeSection === 'ai'}
-            {@render head(m.tkai_section_title(), m.tkai_section_desc(), ticketAiEnabled ? m.e1_tickets_active_badge() : '')}
+            {@render head(m.tkai_section_title(), m.tkai_section_desc(), ticketAiEnabled || ticketAiAutoReplyEnabled ? m.e1_tickets_active_badge() : '')}
             <ListGroup>
               <ListRow label={m.tkai_enable()} description={m.tkai_enable_desc()}>
                 <ToggleSwitch checked={ticketAiEnabled} onToggle={(v) => (ticketAiEnabled = v)} ariaLabel={m.tkai_enable()} />
+              </ListRow>
+            </ListGroup>
+            <TicketAiKeyPanel bind:hasKey={aiHasKey} onremoved={() => (ticketAiAutoReplyEnabled = false)} />
+            <ListGroup title={m.tkai_auto_group()}>
+              <ListRow label={m.tkai_auto_enable()} description={aiHasKey ? m.tkai_auto_enable_desc() : m.tkai_auto_needs_key()}>
+                <ToggleSwitch checked={ticketAiAutoReplyEnabled && aiHasKey} disabled={!aiHasKey} onToggle={(v) => (ticketAiAutoReplyEnabled = v)} ariaLabel={m.tkai_auto_enable()} />
               </ListRow>
             </ListGroup>
           {:else if activeSection === 'kb'}
