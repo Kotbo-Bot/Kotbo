@@ -104,6 +104,27 @@ model Ticket {
   deletionLockedByName String?
   deletionLockReason   String?
 
+  // ── Pause des automatisations ─────────────────────────────────────────────
+  // Tant qu'elle tient, ni la relance d'inactivité, ni le rappel au staff, ni la
+  // fermeture sur demande ne touchent le ticket. `pausedUntil` vide = sans échéance.
+  paused        Boolean   @default(false)
+  pausedUntil   DateTime?
+  pausedById    String?
+
+  // ── Demande de fermeture ──────────────────────────────────────────────────
+  // Le staff demande à l'auteur de confirmer que c'est réglé. `closeRequestAutoHours`
+  // fixe la fermeture d'office ; un message de l'auteur annule la demande.
+  closeRequestedAt        DateTime?
+  closeRequestedById      String?
+  closeRequestReason      String?
+  closeRequestAutoHours   Int?
+  closeRequestMessageId   String?
+
+  // Note interne du staff, jamais montrée à l'auteur.
+  staffNote     String?
+  staffNoteById String?
+  staffNoteAt   DateTime?
+
   // ── Humeur (Kotbo × AegisAI) ──────────────────────────────────────────────
   // Dernière émotion marquée de l'auteur et pic de toxicité de ses messages.
   moodLabel     String?
@@ -123,6 +144,8 @@ model Ticket {
   @@index([guildId, status, createdAt])
   @@index([guildId, userId, status])
   @@index([guildId, status, inactivityAlertSent])
+  // Balayage des demandes de fermeture arrivées à échéance.
+  @@index([closeRequestedAt])
   @@index([guildId, transcriptId])
   // Comptage des tickets clos sur une journée (snapshot Pulse). Les autres accès
   // du Pulse sont déjà couverts : (guildId, status) est un préfixe de
