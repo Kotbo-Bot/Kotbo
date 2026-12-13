@@ -61,6 +61,8 @@ model Ticket {
   priority      String       @default("NORMAL")
   tags          String[]     @default([])
   inactivityAlertSent Boolean  @default(false)
+  // Heure de la relance d'inactivité : point de départ du délai de fermeture d'office.
+  inactivityAlertAt   DateTime?
   // Dernière relance du staff (membre resté sans réponse) et leur nombre :
   // une relance par attente, le compteur alimente les statistiques.
   staffReminderSentAt DateTime?
