@@ -269,10 +269,11 @@ describe('runClickOnce', () => {
 
   test('un traitement qui ne finit jamais ne bloque pas le membre au-delà de la durée maximale du verrou', async () => {
     const never = () => new Promise<never>(() => {});
-    expect(await runClickOnce('e', never, 10, 50)).toBe('timeout');
-    expect(await runClickOnce('e', never, 10, 50)).toBe('busy');
-    await later(null, 100);
-    expect(await runClickOnce('e', () => Promise.resolve(['completed' as const]), 10, 50)).toEqual(['completed']);
+    // Marge de 200 ms : sur un runner chargé, un verrou de 50 ms expirait avant le second appel.
+    expect(await runClickOnce('e', never, 10, 200)).toBe('timeout');
+    expect(await runClickOnce('e', never, 10, 200)).toBe('busy');
+    await later(null, 300);
+    expect(await runClickOnce('e', () => Promise.resolve(['completed' as const]), 10, 200)).toEqual(['completed']);
   });
 
   test('la fin tardive d’un traitement expiré ne libère pas le verrou du suivant', async () => {
