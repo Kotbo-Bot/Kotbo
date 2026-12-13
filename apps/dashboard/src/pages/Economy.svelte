@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { onMount, onDestroy, untrack } from "svelte";
   import { RPG_ENCHANTMENTS, RPG_ITEM_RARITIES, type RpgItemPayload } from "@kotbo/contracts";
   import { rpgRarityLabel } from "../lib/rpgRarity";
@@ -6810,12 +6811,7 @@
               class="text-xs font-semibold text-on-surface-variant ml-2"
               >{m.eco_title_color()}</label
             >
-            <input
-              id="titleColor"
-              type="color"
-              bind:value={editingTitle.color}
-              class="w-full h-[38px] bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-1 cursor-pointer"
-            />
+            <FormColorPicker id="titleColor" bind:value={editingTitle.color} />
           </div>
         </div>
 

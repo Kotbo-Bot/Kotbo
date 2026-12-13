@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { onMount } from 'svelte';
   import { DEMO_BASE } from '../lib/demo/mode';
   import { router } from 'tinro';
@@ -599,27 +600,19 @@
                 <div class="grid grid-cols-2 gap-2">
                   <div>
                     <p class="text-2xs font-semibold text-on-surface-variant mb-1">{m.fb_accent()}</p>
-                    <input aria-label={m.fb_accent()} type="color" value={theme.accentColor || headerColor}
-                      oninput={(e) => theme.accentColor = (e.currentTarget as HTMLInputElement).value}
-                      class="w-full h-8 rounded-lg bg-surface-container border border-outline-variant/20 cursor-pointer" />
+                    <FormColorPicker ariaLabel={m.fb_accent()} value={theme.accentColor || headerColor} onchange={(c) => (theme.accentColor = c)} />
                   </div>
                   <div>
                     <p class="text-2xs font-semibold text-on-surface-variant mb-1">{m.fb_background()}</p>
-                    <input aria-label={m.fb_background()} type="color" value={theme.backgroundColor || '#0b0d12'}
-                      oninput={(e) => theme.backgroundColor = (e.currentTarget as HTMLInputElement).value}
-                      class="w-full h-8 rounded-lg bg-surface-container border border-outline-variant/20 cursor-pointer" />
+                    <FormColorPicker ariaLabel={m.fb_background()} value={theme.backgroundColor || '#0b0d12'} onchange={(c) => (theme.backgroundColor = c)} />
                   </div>
                   <div>
                     <p class="text-2xs font-semibold text-on-surface-variant mb-1">{m.fb_cards()}</p>
-                    <input aria-label={m.fb_cards()} type="color" value={theme.cardColor || '#151823'}
-                      oninput={(e) => theme.cardColor = (e.currentTarget as HTMLInputElement).value}
-                      class="w-full h-8 rounded-lg bg-surface-container border border-outline-variant/20 cursor-pointer" />
+                    <FormColorPicker ariaLabel={m.fb_cards()} value={theme.cardColor || '#151823'} onchange={(c) => (theme.cardColor = c)} />
                   </div>
                   <div>
                     <p class="text-2xs font-semibold text-on-surface-variant mb-1">{m.fb_text()}</p>
-                    <input aria-label={m.fb_text()} type="color" value={theme.textColor || '#e5e7eb'}
-                      oninput={(e) => theme.textColor = (e.currentTarget as HTMLInputElement).value}
-                      class="w-full h-8 rounded-lg bg-surface-container border border-outline-variant/20 cursor-pointer" />
+                    <FormColorPicker ariaLabel={m.fb_text()} value={theme.textColor || '#e5e7eb'} onchange={(c) => (theme.textColor = c)} />
                   </div>
                 </div>
                 <div>

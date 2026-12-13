@@ -239,7 +239,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'economy', key: 'referralCode', label: 'Codes de parrainage', model: 'referralCode', where: ({ discordId }) => ({ discordUserId: discordId }) },
 
   // ── Engagement ─────────────────────────────────────────────────
-  { category: 'engagement', key: 'customEventRegistration', label: "Inscriptions à des événements", model: 'customEventRegistration', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { teamMemberIds: { has: discordId } }] }), project: projectListMembership({ teamMemberIds: 'inTeam' }) },
+  { category: 'engagement', key: 'customEventRegistration', label: "Inscriptions à des événements", model: 'customEventRegistration', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { teamMemberIds: { has: discordId } }, { pendingMemberIds: { has: discordId } }] }), project: projectListMembership({ teamMemberIds: 'inTeam', pendingMemberIds: 'invitedToTeam' }) },
   { category: 'engagement', key: 'eventAdventOpening', label: "Cases du calendrier de l'avent ouvertes", model: 'eventAdventOpening', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'eventParticipant', label: 'Participations aux événements', model: 'eventParticipant', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'tournamentEntrant', label: 'Inscriptions à des tournois', model: 'tournamentEntrant', where: ({ discordId }) => ({ userId: discordId }) },

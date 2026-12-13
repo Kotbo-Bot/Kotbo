@@ -59,6 +59,7 @@ import { statsCommand } from './commands/utility/stats.js';
 import { statusCommand } from './commands/admin/status.js';
 import { suggestCommand } from './commands/utility/suggest.js';
 import { ticketCommand } from './commands/utility/ticket.js';
+import { kbCommand } from './commands/utility/kb.js';
 import { transcriptCommand } from './commands/moderation/transcript.js';
 import { suggestionConfigCommand } from './commands/utility/suggestion-config.js';
 import { clearCommand } from './commands/moderation/clear.js';
@@ -154,6 +155,7 @@ export const commands: SlashCommandDefinition[] = [
   ctfCommand,
   transcriptCommand,
   ticketCommand,
+  kbCommand,
   sayCommand,
   demissionCommand,
   wellbeingCommand,
@@ -326,6 +328,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
 
   // Communauté
   [ticketCommand, 'tickets'],
+  [kbCommand, 'tickets'],
   [giveawayCommand, 'giveaways'],
   [suggestCommand, 'suggestions'],
   [wikiCommand, 'site_wiki'],

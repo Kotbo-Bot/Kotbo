@@ -1,4 +1,5 @@
 import prisma from '../../utils/db.js';
+import { cache } from '../../utils/cache.js';
 import crypto from 'node:crypto';
 import type { McpKeyPermission, McpApiKey } from '@prisma/client';
 import type { Client } from 'discord.js';
@@ -81,10 +82,17 @@ export const getMcpKeys = async (guildId: string) => {
 };
 
 export const deactivateMcpKey = async (guildId: string, keyId: string) => {
-  return prisma.mcpApiKey.updateMany({
+  const revoked = await prisma.mcpApiKey.updateMany({
     where: { id: keyId, guildId },
     data: { isActive: false },
   });
+  // Les webhooks posés par la clé partent avec elle : une clé fuitée ne doit rien laisser derrière.
+  const hooks = await prisma.outgoingWebhook.updateMany({
+    where: { guildId, createdById: `apikey:${keyId}`, enabled: true },
+    data: { enabled: false, disabledReason: 'Clé API révoquée.' },
+  });
+  if (hooks.count > 0) await cache.invalidateGuild(guildId);
+  return revoked;
 };
 
 export const verifyMcpKey = async (rawKey: string, guildId: string, client?: Client) => {

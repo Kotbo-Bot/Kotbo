@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { channelDisplayName } from '../lib/channelUtils';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { router } from 'tinro';
@@ -1574,12 +1575,7 @@
                       </div>
                       <div class="space-y-1.5">
                         <label for="sticky-embed-color-{index}" class="text-xs font-bold text-on-surface/80 block">{m.cm_sticky_embed_color_label()}</label>
-                        <input
-                          id="sticky-embed-color-{index}"
-                          type="color"
-                          bind:value={sticky.embedColor}
-                          class="h-[42px] w-20 bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-1 cursor-pointer"
-                        />
+                        <FormColorPicker id="sticky-embed-color-{index}" bind:value={sticky.embedColor} />
                       </div>
                     </div>
                   {/if}

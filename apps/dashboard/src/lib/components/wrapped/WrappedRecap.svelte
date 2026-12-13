@@ -6,6 +6,8 @@
   import UserDisplay from '../UserDisplay.svelte';
   import { Button } from '../ui';
   import CreditsModal from './CreditsModal.svelte';
+  import Emoji from './Emoji.svelte';
+  import { isCustomEmoji } from '../../wrapped/format';
 
   const { tiles, route }: { tiles: RecapTile[]; route: StoryRoute } = $props();
   let open = $state(false);
@@ -33,7 +35,7 @@
           {#each tile.rows as row (row.label)}<div><span>{row.label}</span><b>{row.value}</b></div>{/each}
         </div>
       {/if}
-      {#if tile.value}<span class="v" class:w={tile.value.length > 7}>{tile.value}</span>{/if}
+      {#if tile.value}<span class="v" class:w={tile.value.length > 7 && !isCustomEmoji(tile.value)}><Emoji value={tile.value} /></span>{/if}
       {#if tile.sub}<span class="s">{tile.sub}</span>{/if}
     </div>
   {/each}

@@ -7,14 +7,18 @@ const inMinutes = (minutes: number) => new Date(now.getTime() + minutes * 60_000
 describe('readCustomEventSettings', () => {
   test('sans réglage : ni limite, ni rappel', () => {
     for (const config of [null, undefined, {}, { maxEntries: 'x', reminderMinutes: 7 }]) {
-      expect(readCustomEventSettings(config)).toEqual({ maxEntries: 0, reminderMinutes: 0 });
+      expect(readCustomEventSettings(config)).toEqual({ maxEntries: 0, reminderMinutes: 0, teamSize: 1 });
     }
   });
 
   test('borne les places et garde un délai proposé', () => {
-    expect(readCustomEventSettings({ maxEntries: 99999, reminderMinutes: 60 })).toEqual({ maxEntries: 1000, reminderMinutes: 60 });
+    expect(readCustomEventSettings({ maxEntries: 99999, reminderMinutes: 60 })).toEqual({ maxEntries: 1000, reminderMinutes: 60, teamSize: 1 });
     expect(readCustomEventSettings({ maxEntries: -3 }).maxEntries).toBe(0);
   });
+});
+
+test('taille des équipes bornée entre 1 et 10', () => {
+  expect([0, 3, 99].map((teamSize) => readCustomEventSettings({ teamSize }).teamSize)).toEqual([1, 3, 10]);
 });
 
 describe('customEventBlocker', () => {

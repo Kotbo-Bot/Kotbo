@@ -38,6 +38,9 @@ export function syncKotboUiConfig(): void {
       color_preview: m.fcp_preview,
       color_hex: m.fcp_hex,
       color_presets: m.fcp_presets,
+      color_hue: m.fcp_hue,
+      color_pad: m.fcp_pad,
+      color_eyedropper: m.fcp_eyedropper,
 
       unsaved_title: m.d4_unsaved_title,
       unsaved_reset: m.d4_reset,

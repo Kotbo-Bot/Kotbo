@@ -28,7 +28,7 @@
   import TicketBlacklist from '../lib/components/tickets/TicketBlacklist.svelte';
   import TicketTranscripts from '../lib/components/tickets/TicketTranscripts.svelte';
   import TicketSatisfactionTab from '../lib/components/tickets/TicketSatisfactionTab.svelte';
-  import TicketMacros from '../lib/components/tickets/TicketMacros.svelte';
+  import TicketLibrary from '../lib/components/tickets/TicketLibrary.svelte';
   import TicketSettings from '../lib/components/tickets/TicketSettings.svelte';
   import TicketWellbeingTransfer from '../lib/components/tickets/TicketWellbeingTransfer.svelte';
   import type { InboxTicket, InboxView } from '../lib/api';
@@ -970,7 +970,7 @@
   {:else if activeTab === 'satisfaction'}
     <TicketSatisfactionTab {refreshToken} onopenmember={memberCase.canOpen ? openMemberCase : undefined} />
   {:else if activeTab === 'macros'}
-    <TicketMacros {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
+    <TicketLibrary {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
   {:else if activeTab === 'blacklist'}
     <TicketBlacklist {refreshToken} />
   {/if}
@@ -985,7 +985,7 @@
       {:else if peekTab === 'satisfaction'}
         <TicketSatisfactionTab {refreshToken} />
       {:else if peekTab === 'macros'}
-        <TicketMacros {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
+        <TicketLibrary {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
       {:else if peekTab === 'blacklist'}
         <TicketBlacklist {refreshToken} />
       {:else}

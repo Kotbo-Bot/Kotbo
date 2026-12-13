@@ -89,16 +89,32 @@ const resolveStaffMemberId = async (guildId: string, staffIdentifier: string) =>
   return null;
 };
 
+/**
+ * Faut-il garder le grade déjà enregistré plutôt que celui déduit des rôles Discord ?
+ * Oui s'il est strictement plus haut (grade posé à la main). Non s'il est lié à un rôle
+ * Discord que le membre ne porte plus : il est périmé, même à niveau égal ou supérieur.
+ */
+const keepExistingGrade = (
+  existing: { level: number; discordRoleId: string | null } | undefined,
+  newLevel: number,
+  roleIds: Set<string>,
+) => {
+  if (!existing) return false;
+  if (existing.discordRoleId && !roleIds.has(existing.discordRoleId)) return false;
+  return newLevel <= existing.level;
+};
+
 const resolveHierarchyMembershipsFromDiscordRoles = async (guildId: string, userId: string) => {
   const client = getClient();
   const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
-  if (!discordGuild) return [];
+  const none = { memberships: [] as { hierarchyId: string; grade: string }[], roleIds: new Set<string>() };
+  if (!discordGuild) return none;
 
   const discordMember = await discordGuild.members.fetch(userId).catch(() => null);
-  if (!discordMember) return [];
+  if (!discordMember) return none;
 
   const roleIds = new Set(discordMember.roles.cache.map((role) => role.id));
-  if (roleIds.size === 0) return [];
+  if (roleIds.size === 0) return none;
 
   const staffRoles = await prisma.staffRole.findMany({
     where: {
@@ -120,7 +136,7 @@ const resolveHierarchyMembershipsFromDiscordRoles = async (guildId: string, user
     }
   }
 
-  return [...membershipsByHierarchy.entries()].map(([hierarchyId, grade]) => ({ hierarchyId, grade }));
+  return { memberships: [...membershipsByHierarchy.entries()].map(([hierarchyId, grade]) => ({ hierarchyId, grade })), roleIds };
 };
 
 const resolveHierarchyAssignmentForGrade = async (guildId: string, grade: string, hierarchyId?: string | null, hierarchyGrade?: string | null) => {
@@ -153,7 +169,7 @@ const resolveHierarchyAssignmentForGrade = async (guildId: string, grade: string
 };
 
 export const syncStaffHierarchyMembership = async (guildId: string, userId: string) => {
-  const [staffMember, memberships] = await Promise.all([
+  const [staffMember, { memberships, roleIds }] = await Promise.all([
     prisma.staffMember.findUnique({
       where: { guildId_userId: { guildId, userId } },
       select: { id: true },
@@ -173,18 +189,18 @@ export const syncStaffHierarchyMembership = async (guildId: string, userId: stri
 
   const staffRoles = await prisma.staffRole.findMany({
     where: { guildId, enabled: true, hierarchyId: { in: memberships.map((m) => m.hierarchyId) } },
-    select: { name: true, hierarchyId: true, level: true },
+    select: { name: true, hierarchyId: true, level: true, discordRoleId: true },
   });
-  const roleLevelMap = new Map(staffRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r.level]));
+  const roleMap = new Map(staffRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r]));
 
   let updated = 0;
   await Promise.all(memberships.map(async (membership) => {
     const existingGrade = existingGradeMap.get(membership.hierarchyId);
     if (existingGrade) {
-      const existingLevel = roleLevelMap.get(`${membership.hierarchyId}:${existingGrade}`) ?? 0;
-      const newLevel = roleLevelMap.get(`${membership.hierarchyId}:${membership.grade}`) ?? 0;
+      const existing = roleMap.get(`${membership.hierarchyId}:${existingGrade}`);
+      const newLevel = roleMap.get(`${membership.hierarchyId}:${membership.grade}`)?.level ?? 0;
       // Ne pas écraser un grade manuellement défini qui est supérieur au grade Discord
-      if (newLevel <= existingLevel) return;
+      if (keepExistingGrade(existing && { level: existing.level, discordRoleId: existing.discordRoleId }, newLevel, roleIds)) return;
     }
 
     await upsertHierarchyGradeRow(staffMember.id, membership.hierarchyId, membership.grade);
@@ -247,7 +263,7 @@ export const syncStaffHierarchyMemberships = async (guildId: string) => {
     return { updated: 0, scanned: staffMembers.length };
   }
 
-  const roleLevelMap = new Map(hierarchyRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r.level]));
+  const roleMap = new Map(hierarchyRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r]));
   const existingGrades = await prisma.staffMemberHierarchyGrade.findMany({
     where: { staffMemberId: { in: staffMembers.map((m) => m.id) } },
     select: { staffMemberId: true, hierarchyId: true, grade: true },
@@ -277,10 +293,10 @@ export const syncStaffHierarchyMemberships = async (guildId: string) => {
       const existingGrade = existingGradeMap.get(`${staffMember.id}:${hierarchyId}`);
       if (existingGrade === grade) continue;
       if (existingGrade) {
-        const existingLevel = roleLevelMap.get(`${hierarchyId}:${existingGrade}`) ?? 0;
-        const newLevel = roleLevelMap.get(`${hierarchyId}:${grade}`) ?? 0;
+        const existing = roleMap.get(`${hierarchyId}:${existingGrade}`);
+        const newLevel = roleMap.get(`${hierarchyId}:${grade}`)?.level ?? 0;
         // Ne pas écraser un grade manuellement défini qui est supérieur au grade Discord
-        if (newLevel <= existingLevel) continue;
+        if (keepExistingGrade(existing, newLevel, roleIds)) continue;
       }
       pendingUpserts.push({ staffMemberId: staffMember.id, hierarchyId, grade });
     }

@@ -186,12 +186,13 @@
         </div>
 
         {#each extraOptions as option (option.key)}
-          <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+          <div class="flex {option.kind === 'lines' ? 'items-start' : 'items-center'} gap-2 text-xs text-on-surface-variant">
             <span>{option.label}</span>
             <ValueField
               kind={option.kind}
               value={(step as ActionStep).values[option.key]}
               {triggerType}
+              placeholder={option.placeholder}
               label={option.label}
               onChange={(value) => setValue(option.key, value)}
             />

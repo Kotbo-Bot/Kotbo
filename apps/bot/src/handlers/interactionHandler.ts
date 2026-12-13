@@ -144,6 +144,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Boutons posés par une automatisation : « Clic sur un bouton », puis réponse privée ──
+  if (customId.startsWith('wfbtn:') && guildId) {
+    const { handleWorkflowButtonClick } = await import('../services/features/workflow/buttonClick.js');
+    await handleWorkflowButtonClick(interaction, client);
+    return;
+  }
+
   // ── Relances aux administrateurs : « Ne plus recevoir ces rappels » ──
   // Le bouton vit dans un message privé envoyé au payeur ou au propriétaire ;
   // il coupe les relances pour le serveur qu'il nomme.
@@ -1318,6 +1325,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  if (customId.startsWith('event-team-invite:')) {
+    const [, verdict, registrationId] = customId.split(':');
+    if (registrationId) {
+      const { handleTeamInvite } = await import('../services/features/customEventTeams.js');
+      await handleTeamInvite(interaction, verdict === 'yes', registrationId);
+    }
+    return;
+  }
+
   if (customId.startsWith('event-custom-unregister:')) {
     const eventId = customId.split(':')[1];
     if (eventId) {
@@ -1572,6 +1588,12 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
     }
     if (!interaction.isStringSelectMenu()) return;
     await handleRpgSelectMenu(client, customId, interaction);
+    return;
+  }
+
+  if (customId.startsWith('event-team-pick:') && interaction.isUserSelectMenu()) {
+    const { handleTeamPick } = await import('../services/features/customEventTeams.js');
+    await handleTeamPick(interaction, customId.slice('event-team-pick:'.length));
     return;
   }
 

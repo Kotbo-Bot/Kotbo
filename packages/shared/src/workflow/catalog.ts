@@ -179,6 +179,60 @@ const EMOJI_FILTER_FIELD: ConfigFieldDef = {
   placeholder: 'Émojis collés ou :nom:, tous les émojis si vide',
 };
 
+/**
+ * Événement du déclencheur « Clic sur un bouton ». Comme la planification, il
+ * ne passe pas par le bus : le clic lance les workflows lui-même, pour attendre
+ * leur issue avant de répondre au membre.
+ */
+export const BUTTON_CLICK_EVENT = 'button:click';
+
+/** Réglage du déclencheur « Clic sur un bouton » qui restreint les boutons écoutés. */
+export const TRIGGER_BUTTON_FILTER_KEY = 'buttonKeys';
+
+const BUTTON_FILTER_FIELD: ConfigFieldDef = {
+  key: TRIGGER_BUTTON_FILTER_KEY,
+  label: 'Boutons concernés',
+  type: 'text',
+  placeholder: 'Clés séparées par des virgules, tous les boutons si vide',
+};
+
+/**
+ * Boutons posés sous un message envoyé par une automatisation : un par ligne,
+ * « Libellé | clé | réponse privée ». Le clic lance les automatisations
+ * « Clic sur un bouton » qui écoutent cette clé ; la réponse n'est montrée
+ * qu'une fois qu'elles ont réussi.
+ */
+const BUTTONS_FIELD: ConfigFieldDef = {
+  key: 'buttons',
+  label: 'Boutons',
+  type: 'textarea',
+  placeholder: "S'inscrire | inscription | Tu es inscrit !\nSe désinscrire | desinscription",
+  defaultValue: '',
+};
+
+/** Longueur maximale d'une clé de bouton, pour tenir dans l'identifiant Discord. */
+export const MAX_BUTTON_KEY_LENGTH = 32;
+
+/**
+ * Clé comparable d'un bouton : minuscules, sans accents, mots reliés par des
+ * tirets. Appliquée à l'envoi comme au filtre du déclencheur, pour que
+ * « S'inscrire » saisi d'un côté retrouve « s-inscrire » de l'autre.
+ */
+export function normalizeButtonKey(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, MAX_BUTTON_KEY_LENGTH)
+    .replace(/^-+|-+$/g, '');
+}
+
+/** Clés d'un filtre saisi à la main, séparées par des virgules, points-virgules ou lignes. */
+export function parseButtonKeyFilter(text: string): string[] {
+  return [...new Set(text.split(/[,;\n]+/).map(normalizeButtonKey).filter(Boolean))];
+}
+
 const REACTION_OUTPUTS: PortDef[] = [
   EXEC_OUT,
   { id: 'member', label: 'Membre', type: 'Member' },
@@ -271,6 +325,24 @@ const TRIGGERS: NodeDef[] = [
     inputs: [],
     outputs: REACTION_OUTPUTS,
     config: [CHANNEL_FILTER_FIELD, MESSAGE_FILTER_FIELD, EMOJI_FILTER_FIELD],
+  },
+  {
+    type: 'OnButtonClick',
+    label: 'Clic sur un bouton',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre clique sur un bouton posé par « Envoyer un message » ou « Envoyer un embed ». La clé nomme le bouton : renseignez-la dans le filtre pour ne réagir qu'à certains boutons.",
+    event: BUTTON_CLICK_EVENT,
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'button', label: 'Clé du bouton', type: 'String' },
+      { id: 'label', label: 'Libellé du bouton', type: 'String' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'message', label: 'Message', type: 'Message' },
+    ],
+    config: [CHANNEL_FILTER_FIELD, BUTTON_FILTER_FIELD],
   },
   {
     type: 'OnVoiceJoin',
@@ -1191,20 +1263,22 @@ const ACTIONS: NodeDef[] = [
     type: 'SendMessage',
     label: 'Envoyer un message',
     category: 'action',
-    description: 'Poste un message texte dans un salon.',
+    description:
+      "Poste un message texte dans un salon. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton », puis montre la réponse privée si elles ont réussi.",
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },
       { id: 'text', label: 'Texte', type: 'String' },
     ],
     outputs: [EXEC_OUT],
+    config: [BUTTONS_FIELD],
   },
   {
     type: 'SendEmbed',
     label: 'Envoyer un embed',
     category: 'action',
     description:
-      "Poste un message enrichi dans un salon. Une mention dans l'embed ne notifie personne : le texte au-dessus sert à pinger un membre ou un rôle (jamais @everyone ni @here). Le menu d'informations ajoute un menu déroulant : une entrée par ligne, « Libellé | Texte », 25 au plus ; le texte s'affiche en privé à celui qui choisit.",
+      "Poste un message enrichi dans un salon. Une mention dans l'embed ne notifie personne : le texte au-dessus sert à pinger un membre ou un rôle (jamais @everyone ni @here). Le menu d'informations ajoute un menu déroulant : une entrée par ligne, « Libellé | Texte », 25 au plus ; le texte s'affiche en privé à celui qui choisit. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton », puis montre la réponse privée si elles ont réussi.",
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },
@@ -1223,6 +1297,7 @@ const ACTIONS: NodeDef[] = [
         placeholder: 'Règlement | Lis le règlement dans #règlement\nRecrutement | Les candidatures sont ouvertes',
         defaultValue: '',
       },
+      BUTTONS_FIELD,
     ],
   },
   {
@@ -2001,6 +2076,10 @@ export function readTriggerMessageFilter(graph: WorkflowGraph): string[] {
 
 export function readTriggerEmojiFilter(graph: WorkflowGraph): string[] {
   return parseEmojiFilter(readTriggerTextFilter(graph, TRIGGER_EMOJI_FILTER_KEY));
+}
+
+export function readTriggerButtonFilter(graph: WorkflowGraph): string[] {
+  return parseButtonKeyFilter(readTriggerTextFilter(graph, TRIGGER_BUTTON_FILTER_KEY));
 }
 
 export const NODE_CATALOG: NodeDef[] = [...TRIGGERS, ...FLOW, ...ACTIONS, ...DATA, ...LOGIC];

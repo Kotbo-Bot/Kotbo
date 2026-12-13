@@ -493,7 +493,7 @@ export async function fetchBroadcastEmojis(): Promise<{ emojis: BroadcastEmoji[]
   return response.json();
 }
 
-export async function fetchBroadcastChannels(): Promise<{ guilds: BroadcastGuildConfig[]; sourceChannel?: BroadcastSourceConfig | null }> {
+export async function fetchBroadcastChannels(): Promise<{ guilds: BroadcastGuildConfig[]; sourceChannel?: BroadcastSourceConfig | null; sourceChannelEn?: BroadcastSourceConfig | null }> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast/channels`);
   if (!response.ok) throw new Error('Erreur chargement des salons de diffusion');
   return response.json();
@@ -502,11 +502,12 @@ export async function fetchBroadcastChannels(): Promise<{ guilds: BroadcastGuild
 export async function setBroadcastSource(
   guildId: string | null,
   channelId: string | null,
+  lang: 'fr' | 'en' = 'fr',
 ): Promise<{ ok: boolean; sourceChannel: BroadcastSourceConfig | null; subscribeSummary?: BroadcastSubscribeAllSummary | null }> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast/source`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ guildId, channelId }),
+    body: JSON.stringify({ guildId, channelId, lang }),
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));

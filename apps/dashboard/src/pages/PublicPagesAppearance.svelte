@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   /**
    * Apparence des pages publiques du serveur : un seul habillage (couleurs,
    * police, rayon, verre dépoli, bannière, CSS) appliqué aux classements, clans
@@ -126,12 +127,10 @@
                 <div>
                   <p class="text-2xs font-semibold text-on-surface-variant mb-1">{c.label()}</p>
                   <div class="flex items-center gap-1.5">
-                    <input
-                      aria-label={c.label()}
-                      type="color"
+                    <FormColorPicker
+                      ariaLabel={c.label()}
                       value={theme[c.key] || c.fallback}
-                      oninput={(e) => (theme[c.key] = e.currentTarget.value)}
-                      class="h-9 flex-1 min-w-0 rounded-lg bg-surface-container border border-outline-variant cursor-pointer"
+                      onchange={(v) => (theme[c.key] = v)}
                     />
                     {#if theme[c.key]}
                       <button type="button" class="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface" aria-label={m.pph_color_reset()} title={m.pph_color_reset()} onclick={() => (theme[c.key] = undefined)}>

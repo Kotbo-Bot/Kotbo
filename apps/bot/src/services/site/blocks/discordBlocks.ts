@@ -6,6 +6,7 @@
  * bloc mal configuré, quel que soit le réglage du propriétaire.
  */
 
+import { isHiddenChannel } from '../../../utils/hiddenChannel.js';
 import { ChannelType, PermissionFlagsBits, type Guild, type GuildBasedChannel, type TextChannel } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { SITE_INVITE_SOURCE_LABEL, siteIconSvg } from '@kotbo/shared';
@@ -19,6 +20,8 @@ import { getGuildCounts } from './vitrineBlocks.js';
 
 /** `@everyone` voit-il ce salon (et, au besoin, son historique) ? */
 export function isPubliclyVisible(guild: Guild, channel: GuildBasedChannel, needHistory = false): boolean {
+  // Un salon masqué au bot n'a pas de nom à montrer.
+  if (isHiddenChannel(channel)) return false;
   const perms = channel.permissionsFor(guild.roles.everyone);
   if (!perms?.has(PermissionFlagsBits.ViewChannel)) return false;
   return !needHistory || perms.has(PermissionFlagsBits.ReadMessageHistory);

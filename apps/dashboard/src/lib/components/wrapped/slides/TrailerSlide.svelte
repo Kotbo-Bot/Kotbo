@@ -55,6 +55,13 @@
   <div class="r devw wide" style="--d:3"><div class="dev laptop"><div class="scr" role="img" aria-label={m.wr_k_alt_accueil()}>
     <div class="dash"><i></i><div><b>Tickets</b><b>{m.wr_k_mk_sanctions()}</b><b>{m.wr_k_mk_absences()}</b><b>{m.wr_k_mk_meetings()}</b></div></div>
   </div></div></div>
+{:else if item.id === 'tournaments'}
+  <p class="kick r">{m.wr_k_tour_kick()}</p>
+  <Hero value={m.wr_k_tour_hero()} d={1} mode="w" />
+  <Lead d={2}>{m.wr_k_tour_lead()}</Lead>
+  <div class="r devw e sm" style="--d:3"><div class="dev phone" style="--rot:5deg"><div class="scr">
+    <div class="mk"><p class="mk-k">{m.wr_k_mk_final()}</p><p class="mk-t">{env.guild?.name ?? 'Kotbo'}</p><div class="mk-row"><span>Nova</span><span>2</span></div><div class="mk-row"><span>Orion</span><span>1</span></div><span class="mk-btn">{m.wr_k_mk_join()}</span></div>
+  </div></div></div>
 {:else if item.id === 'end'}
   <p class="kick r">{m.wr_k_end_kick()}</p>
   <Hero value={m.wr_k_end_hero()} d={1} mode="w" />

@@ -8,6 +8,7 @@
   import { m } from '../../../i18n';
   import { Button } from '../../ui';
   import Hero from '../Hero.svelte';
+  import Emoji from '../Emoji.svelte';
   import Lead from '../Lead.svelte';
   import Foot from '../Foot.svelte';
   import Fill from '../Fill.svelte';
@@ -98,7 +99,7 @@
 {:else if item.id === 'markdown'}
   {@const d = as('markdown')}
   <div class="coll r" style="--d:0">
-    {#each d.topEmojis.slice(0, 4) as e, i (i)}<span style="--rot:{[-8, 6, -4, 9][i % 4]}deg"><span class="ce" aria-hidden="true">{e.emoji}</span><b>{fmt(e.count)}</b></span>{/each}
+    {#each d.topEmojis.slice(0, 4) as e, i (i)}<span style="--rot:{[-8, 6, -4, 9][i % 4]}deg"><span class="ce" aria-hidden="true"><Emoji value={e.emoji} /></span><b>{fmt(e.count)}</b></span>{/each}
   </div>
   <Lead d={1}>{m.wr_s_md_lead()}</Lead>
   <Hero value={d.percent} unit={m.wr_m_md_unit()} d={2} />
@@ -134,7 +135,7 @@
   <Lead>{m.wr_s_moved_lead()}</Lead>
   <Hero value={WRAPPED_RELEASES.length} unit={m.wr_s_moved_unit()} d={1} />
   <div class="fan r" style="--d:2" aria-hidden="true">
-    {#each [['9.6', '#7c3aed', '#be123c'], ['10.0', '#0e7490', '#4f46e5'], ['10.1', '#9a3412', '#be185d']] as [v, c1, c2], i (v)}<span style="--i:{i};--c1:{c1};--c2:{c2}">v{v}</span>{/each}
+    {#each [['10.0', '#7c3aed', '#be123c'], ['10.1', '#0e7490', '#4f46e5'], ['10.2', '#9a3412', '#be185d']] as [v, c1, c2], i (v)}<span style="--i:{i};--c1:{c1};--c2:{c2}">v{v}</span>{/each}
   </div>
   <Lead d={3}>{m.wr_s_moved_after()}</Lead>
 {:else if item.id === 'kotboUsed'}

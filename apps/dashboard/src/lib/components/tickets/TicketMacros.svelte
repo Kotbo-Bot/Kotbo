@@ -5,8 +5,6 @@
   modale (MacroEditorModal) et signature en petite modale.
 -->
 <script lang="ts">
-  import { modKey } from '../../platform';
-  import { focusSearchOnShortcut } from '../../searchShortcut';
   import { Message, type MessageView } from '@arcscord/discord-ui-svelte';
   import { authStore } from '../../stores/auth.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
@@ -20,10 +18,12 @@
   import EmojiText from '../EmojiText.svelte';
   import Modal from '../Modal.svelte';
   import FormTextarea from '../FormTextarea.svelte';
-  import FormSelect from '../FormSelect.svelte';
   import ToggleSwitch from '../ToggleSwitch.svelte';
+  import LibraryToolbar from './library/LibraryToolbar.svelte';
+  import LibraryGrid from './library/LibraryGrid.svelte';
+  import LibraryCard from './library/LibraryCard.svelte';
   import DiscordScope from '../discord/DiscordScope.svelte';
-  import { Button, EmptyState } from '../ui';
+  import { Button } from '../ui';
   import MacroEditorModal, { type TicketMacro } from './MacroEditorModal.svelte';
 
   const {
@@ -47,7 +47,6 @@
 
   let query = $state('');
   let category = $state('');
-  let searchEl = $state<HTMLInputElement | null>(null);
 
   // ── Chargement ────────────────────────────────────────────────────────────
   async function loadMacros() {
@@ -79,24 +78,6 @@
       return [x.name, x.category ?? '', x.content, ...(x.keywords ?? [])].some((s) => s.toLowerCase().includes(q));
     });
   });
-
-  /** Ctrl/Cmd + F met le focus sur la recherche, sauf si le champ l'a déjà ou qu'une fenêtre est ouverte. */
-  function onWindowKeydown(event: KeyboardEvent) {
-    focusSearchOnShortcut(event, searchEl);
-  }
-
-  function onSearchKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
-      if (query) {
-        event.stopPropagation();
-        query = '';
-      } else {
-        searchEl?.blur();
-      }
-    } else if (event.key === 'Enter' && visible[0]) {
-      openEdit(visible[0]);
-    }
-  }
 
   // ── Présentation ──────────────────────────────────────────────────────────
   const CATEGORY_TONES = [
@@ -270,115 +251,69 @@
   });
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
-
 <div class="space-y-4">
-  <!-- Barre d'outils : une recherche, un menu, deux actions. -->
-  <div class="flex flex-wrap items-center gap-2.5">
-    <label class="relative block min-w-52 flex-1 basis-72">
-      <span class="sr-only">{m.tkm2_search_aria()}</span>
-      <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-on-surface-variant"><Papicon icon="search" size={15} /></span>
-      <input
-        bind:this={searchEl}
-        bind:value={query}
-        type="search"
-        class="input w-full macro-search"
-        placeholder={m.tkm2_search_ph()}
-        aria-keyshortcuts="/"
-        onkeydown={onSearchKeydown}
-      />
-      {#if query}
-        <button
-          type="button"
-          class="absolute inset-y-0 right-2 my-auto flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-          aria-label={m.tkm2_clear()}
-          onclick={() => { query = ''; searchEl?.focus(); }}
-        >
-          <Papicon icon="x" size={12} />
-        </button>
-      {:else}
-        <kbd class="kbd-key pointer-events-none absolute inset-y-0 right-3 my-auto hidden h-5 items-center sm:inline-flex" aria-hidden="true">{modKey} F</kbd>
-      {/if}
-    </label>
+  <LibraryToolbar
+    bind:query
+    bind:category
+    {categories}
+    searchLabel={m.tkm2_search_aria()}
+    searchPlaceholder={m.tkm2_search_ph()}
+    clearLabel={m.tkm2_clear()}
+    categoryLabel={m.tmac_category()}
+    allLabel={m.tkm2_cat_all()}
+    onenter={() => visible[0] && openEdit(visible[0])}
+  >
+    {#snippet actions()}
+      <Button variant="secondary" icon="pencil" onclick={() => (signatureOpen = true)}>{m.tmac_sig_title()}</Button>
+      <Button variant="primary" icon="plus" onclick={openNew}>{m.tmac_new()}</Button>
+    {/snippet}
+  </LibraryToolbar>
 
-    {#if categories.length > 0}
-      <FormSelect ariaLabel={m.tmac_category()} bind:value={category} className="w-auto min-w-44">
-        <option value="">{m.tkm2_cat_all()}</option>
-        {#each categories as name (name)}<option value={name}>{name}</option>{/each}
-      </FormSelect>
-    {/if}
-
-    <Button variant="secondary" icon="pencil" onclick={() => (signatureOpen = true)}>{m.tmac_sig_title()}</Button>
-    <Button variant="primary" icon="plus" onclick={openNew}>{m.tmac_new()}</Button>
-  </div>
-
-  {#if loading && macros.length === 0}
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
-      {#each Array(3) as _}
-        <div class="h-44 animate-pulse rounded-xl bg-surface-container/40"></div>
-      {/each}
-    </div>
-  {:else if macros.length === 0}
-    <EmptyState icon="zap" title={m.tmac_empty_title()} description={m.tmac_empty_desc()} actionLabel={m.tmac_new()} onAction={openNew} />
-  {:else if visible.length === 0}
-    <EmptyState
-      icon="search"
-      title={m.tkm2_no_result({ query: query.trim() || category })}
-      description={m.tkm2_no_result_desc()}
-      actionLabel={m.tkm2_reset()}
-      actionIcon="x"
-      onAction={() => { query = ''; category = ''; }}
-    />
-  {:else}
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {#each visible as macro (macro.id)}
-        {@const chips = actionChips(macro)}
-        <article class="macro-card group flex flex-col rounded-xl border border-outline-variant/20 bg-surface-container-low/40 p-4 {macro.enabled ? '' : 'opacity-65'}">
-          <div class="flex items-start gap-3">
-            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-container text-xl" aria-hidden="true">
-              {#if macro.emoji}<EmojiText value={macro.emoji} size="1.4rem" />{:else}<Papicon icon="zap" size={18} class="text-on-surface-variant" />{/if}
-            </span>
-            <div class="min-w-0 flex-1">
-              <h4 class="truncate text-body-sm font-semibold text-on-surface">{macro.name}</h4>
-              <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                {#if macro.category}
-                  <span class="rounded-full px-2 py-0.5 text-2xs font-semibold {categoryTone(macro.category)}">{macro.category}</span>
-                {/if}
-                {#if macro.autoSendOnOpen}
-                  <span class="rounded-full bg-sky-500/10 px-2 py-0.5 text-2xs font-semibold text-sky-400">{m.tmac_auto()}</span>
-                {/if}
-              </div>
-            </div>
-            <ToggleSwitch size="sm" checked={macro.enabled} onToggle={(v) => toggleEnabled(macro, v)} ariaLabel={m.tkm2_toggle({ name: macro.name })} />
-          </div>
-
-          <p class="mt-3 line-clamp-3 whitespace-pre-wrap text-xs text-on-surface-variant">{macro.content}</p>
-
-          {#if chips.length}
-            <div class="mt-3 flex flex-wrap gap-1.5">
-              {#each chips as chip (chip)}
-                <span class="rounded-md bg-surface-container px-1.5 py-0.5 text-2xs text-on-surface-variant">{chip}</span>
-              {/each}
-            </div>
+  <LibraryGrid
+    {loading}
+    total={macros.length}
+    shown={visible.length}
+    emptyIcon="zap"
+    emptyTitle={m.tmac_empty_title()}
+    emptyDescription={m.tmac_empty_desc()}
+    newLabel={m.tmac_new()}
+    onnew={openNew}
+    noResultTitle={m.tkm2_no_result({ query: query.trim() || category })}
+    noResultDescription={m.tkm2_no_result_desc()}
+    resetLabel={m.tkm2_reset()}
+    onreset={() => { query = ''; category = ''; }}
+  >
+    {#each visible as macro (macro.id)}
+      <LibraryCard
+        enabled={macro.enabled}
+        title={macro.name}
+        preview={macro.content}
+        chips={actionChips(macro)}
+        usageLabel={macro.usageCount === 1 ? m.tmac_uses_one() : m.tmac_uses_many({ count: macro.usageCount || 0 })}
+        usageRatio={(macro.usageCount || 0) / maxUsage}
+        toggleLabel={m.tkm2_toggle({ name: macro.name })}
+        editLabel={m.common_edit()}
+        duplicateLabel={m.tkm2_duplicate()}
+        deleteLabel={m.common_delete()}
+        ontoggle={(v) => toggleEnabled(macro, v)}
+        onedit={() => openEdit(macro)}
+        onduplicate={() => duplicate(macro)}
+        ondelete={() => deleteMacro(macro)}
+      >
+        {#snippet icon()}
+          {#if macro.emoji}<EmojiText value={macro.emoji} size="1.4rem" />{:else}<Papicon icon="zap" size={18} class="text-on-surface-variant" />{/if}
+        {/snippet}
+        {#snippet badges()}
+          {#if macro.category}
+            <span class="rounded-full px-2 py-0.5 text-2xs font-semibold {categoryTone(macro.category)}">{macro.category}</span>
           {/if}
-
-          <div class="mt-auto pt-4">
-            <div class="mb-1 flex items-center justify-between text-2xs text-on-surface-variant">
-              <span>{macro.usageCount === 1 ? m.tmac_uses_one() : m.tmac_uses_many({ count: macro.usageCount || 0 })}</span>
-            </div>
-            <div class="h-1 overflow-hidden rounded-full bg-surface-container" role="presentation">
-              <div class="usage-bar h-full rounded-full bg-primary/70" style="width: {Math.round(((macro.usageCount || 0) / maxUsage) * 100)}%"></div>
-            </div>
-            <div class="mt-3 flex items-center gap-1.5">
-              <Button size="sm" variant="secondary" icon="pencil" onclick={() => openEdit(macro)}>{m.common_edit()}</Button>
-              <Button size="sm" variant="ghost" icon="copy" aria-label={m.tkm2_duplicate()} title={m.tkm2_duplicate()} onclick={() => duplicate(macro)} />
-              <Button size="sm" variant="ghost" icon="trash" class="ml-auto text-error" aria-label={m.common_delete()} title={m.common_delete()} onclick={() => deleteMacro(macro)} />
-            </div>
-          </div>
-        </article>
-      {/each}
-    </div>
-  {/if}
+          {#if macro.autoSendOnOpen}
+            <span class="rounded-full bg-sky-500/10 px-2 py-0.5 text-2xs font-semibold text-sky-400">{m.tmac_auto()}</span>
+          {/if}
+        {/snippet}
+      </LibraryCard>
+    {/each}
+  </LibraryGrid>
 </div>
 
 <MacroEditorModal
@@ -411,35 +346,3 @@
     <Button variant="primary" loading={signatureSaving} onclick={saveSignature}>{signatureSaving ? m.tmac_saving() : m.common_save()}</Button>
   {/snippet}
 </Modal>
-
-<style>
-  /* `.input` fixe son propre retrait gauche : sans cette règle, plus précise, le texte passait sous la loupe. */
-  .macro-search {
-    padding-left: 2.5rem;
-    padding-right: 2.75rem;
-    border-radius: 9999px;
-  }
-  .macro-card {
-    transition: border-color 150ms ease, background-color 150ms ease, opacity 150ms ease;
-    animation: macro-in 220ms ease both;
-  }
-  .macro-card:hover {
-    border-color: var(--outline);
-  }
-  .usage-bar {
-    transition: width 300ms ease;
-  }
-  @keyframes macro-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .macro-card,
-    .usage-bar {
-      transition: none;
-      animation: none;
-    }
-  }
-</style>

@@ -173,7 +173,7 @@ describe('checkTicketInactivity', () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(ticketRow.inactivityAlertSent).toBe(true);
-    expect(mises.get(TICKET_ID)).toEqual({ inactivityAlertSent: true });
+    expect(mises.get(TICKET_ID)).toEqual({ inactivityAlertSent: true, inactivityAlertAt: expect.any(Date) });
     expect(erreurs).toEqual([]);
   });
 
