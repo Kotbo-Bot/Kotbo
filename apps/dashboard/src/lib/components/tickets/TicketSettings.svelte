@@ -41,6 +41,7 @@
   import SettingsNav, { type NavItem, type NavSpace } from './settings/SettingsNav.svelte';
   import SettingsStatusBar, { type Essential } from './settings/SettingsStatusBar.svelte';
   import TicketTypeEditor, { type TicketTypeDraft, type TypeEditorDefaults } from './settings/TicketTypeEditor.svelte';
+  import TranscriptStoragePanel from './TranscriptStoragePanel.svelte';
 
   let {
     refreshToken = 0,
@@ -172,7 +173,7 @@
   type SectionId =
     | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity' | 'hours' | 'ai' | 'kb'
     | 'embed' | 'welcome' | 'recording' | 'satisfaction'
-    | 'archive' | 'external' | 'types';
+    | 'archive' | 'storage' | 'external' | 'types';
 
   let activeSection = $state<SectionId>('channels');
   /** Écrans étroits : la liste des sections, puis la section choisie. */
@@ -1018,6 +1019,7 @@
       label: m.tkc2_space_beyond(),
       items: [
         { id: 'archive', icon: 'archive', label: m.e1_tickets_cfg_archive_title(), badge: ticketArchiveCategoryId || ticketHistoryPanelEnabled ? activeBadge : undefined },
+        { id: 'storage', icon: 'archive', label: m.tks_section_title() },
         { id: 'external', icon: 'link', label: m.tkc2_external_title(), badge: ticketWebFormEnabled || ticketInboundEmailEnabled ? activeBadge : undefined },
       ],
     },
@@ -1483,6 +1485,9 @@
                 </ListRow>
               {/if}
             </ListGroup>
+          {:else if activeSection === 'storage'}
+            {@render head(m.tks_section_title(), m.tks_section_desc())}
+            <TranscriptStoragePanel />
           {:else if activeSection === 'archive'}
             {@render head(m.e1_tickets_cfg_archive_title(), m.e1_tickets_cfg_archive_desc(), ticketArchiveCategoryId || ticketHistoryPanelEnabled ? m.e1_tickets_active_badge() : '')}
             <ListGroup title={m.tkc2_group_archive()}>
