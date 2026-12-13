@@ -3,6 +3,7 @@
    * Comparer avec un ami : seulement s'il a rendu son Wrapped public. On colle le lien public qu'il a donné ;
    * l'API ne rend que ce qu'il a choisi de partager, jamais plus.
    */
+  import Emoji from './Emoji.svelte';
   import type { WrappedMemberSlides, WrappedMemberSnapshot, WrappedPublicResponse } from '@kotbo/contracts';
   import { Button, ListGroup, ListRow, Modal } from '../ui';
   import FormInputLike from './CompareInput.svelte';
@@ -71,7 +72,7 @@
           <span class="grid grid-cols-2 gap-3 text-right font-semibold"><span class="text-primary">{m.wr_cmp_you()}</span><span>{friend.subject.displayName ?? '—'}</span></span>
         </ListRow>
         {#each rows as row (row.label)}
-          <ListRow label={row.label}><span class="grid grid-cols-2 gap-3 text-right"><span class="text-primary">{row.a}</span><span>{row.b}</span></span></ListRow>
+          <ListRow label={row.label}><span class="grid grid-cols-2 gap-3 text-right"><span class="text-primary"><Emoji value={String(row.a)} /></span><span><Emoji value={String(row.b)} /></span></span></ListRow>
         {/each}
       </ListGroup>
     {/if}

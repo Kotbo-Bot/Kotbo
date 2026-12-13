@@ -8,6 +8,7 @@
   import { m } from '../../../i18n';
   import { Button } from '../../ui';
   import Hero from '../Hero.svelte';
+  import Emoji from '../Emoji.svelte';
   import Lead from '../Lead.svelte';
   import Foot from '../Foot.svelte';
   import Fill from '../Fill.svelte';
@@ -119,11 +120,11 @@
 {:else if item.id === 'emojis'}
   {@const d = as('emojis')}
   {@const since = sinceDate(env.since, 'reactionsReceived')}
-  {#if d.signature}<span class="bigemo r" style="--d:0;--rot:-10deg" aria-hidden="true">{d.signature.emoji}</span>{/if}
+  {#if d.signature}<span class="bigemo r" style="--d:0;--rot:-10deg" aria-hidden="true"><Emoji value={d.signature.emoji} /></span>{/if}
   <Lead d={1}>{pub ? m.wr_m_emoji_lead_pub() : m.wr_m_emoji_lead()}</Lead>
   {#if d.signature}<Hero value={d.signature.count} unit={m.wr_m_emoji_unit()} d={2} mode="m" />{/if}
   <div class="coll r" style="--d:3">
-    {#each d.top as e, i (i)}<span style="--rot:{[-8, 6, -4, 9][i % 4]}deg"><span class="ce" aria-hidden="true">{e.emoji}</span><b>{fmt(e.count)}</b></span>{/each}
+    {#each d.top as e, i (i)}<span style="--rot:{[-8, 6, -4, 9][i % 4]}deg"><span class="ce" aria-hidden="true"><Emoji value={e.emoji} /></span><b>{fmt(e.count)}</b></span>{/each}
   </div>
   <Foot d={5} items={[
     [d.reactionsGiven, m.wr_m_emoji_given()],

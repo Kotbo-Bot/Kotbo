@@ -66,5 +66,11 @@ export function nightShare(hourly: readonly number[]): number {
   return Math.round((night / total) * 100);
 }
 
+/** Un emoji de serveur n'est gardé que par son identifiant Discord ; un emoji Unicode, par son caractère. */
+export const isCustomEmoji = (value: string): boolean => /^\d{17,20}$/.test(value);
+
+/** Largeur d'un héros en caractères, unité comprise (écrite en petit), pour réduire sa police avant qu'il déborde. */
+export const heroLength = (text: string, unit = ''): number => text.length + (unit ? unit.length * 0.3 + 0.5 : 0);
+
 /** Initiales d'un nom, pour un avatar de repli. */
 export const initials = (name: string | null): string => (name ?? '?').trim().slice(0, 1).toUpperCase() || '?';

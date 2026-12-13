@@ -211,6 +211,6 @@ export function trailerStory(): { route: StoryRoute; items: StoryItem[] } {
   });
   return {
     route: 'trailer',
-    items: [t('hook', 'violet', 12), t('shield', 'rose', 8), t('site', 'cyan', 8), t('ident', 'violet', 8), t('tickets', 'blue', 8), t('dash', 'green', 8), t('end', 'orange', 20)],
+    items: [t('hook', 'violet', 12), t('shield', 'rose', 8), t('site', 'cyan', 8), t('ident', 'violet', 8), t('tickets', 'blue', 8), t('dash', 'green', 8), t('tournaments', 'rose', 8), t('end', 'orange', 20)],
   };
 }

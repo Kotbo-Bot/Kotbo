@@ -9,7 +9,7 @@ import type {
 import { WRAPPED_RELEASES } from '@kotbo/contracts';
 import { m } from '../i18n';
 import { archetypeLabel } from './labels';
-import { dayMonth, weekdayName } from './format';
+import { dayMonth, isCustomEmoji, weekdayName } from './format';
 import type { StoryAccent } from './stories';
 
 export interface RecapTile {
@@ -105,7 +105,7 @@ export function serverRecap(snapshot: WrappedServerSnapshot, locale: string): Ou
   const evs = get('eventsGiveaways');
   if (evs) out.push({ id: 'events', span: 3, accent: 'rose', label: m.wr_tile_events(), value: fmt(evs.events), sub: m.wr_sub_server_events({ giveaways: evs.giveaways, winners: evs.winners }) });
   const re = get('reactions');
-  if (re) out.push({ id: 'reactions', span: 3, accent: 'orange', label: m.wr_tile_reactions(), value: fmt(re.total), sub: `${m.wr_sub_mentions({ n: fmt(re.mentions) })}${re.top[0] ? `, ${re.top[0].emoji}` : ''}` });
+  if (re) out.push({ id: 'reactions', span: 3, accent: 'orange', label: m.wr_tile_reactions(), value: fmt(re.total), sub: `${m.wr_sub_mentions({ n: fmt(re.mentions) })}${re.top[0] && !isCustomEmoji(re.top[0].emoji) ? `, ${re.top[0].emoji}` : ''}` });
   const rpg = get('rpg');
   if (rpg) out.push({ id: 'rpg', span: 6, accent: 'green', label: m.wr_tile_rpg(), value: fmt(rpg.adventurers), sub: m.wr_sub_rpg({ battles: fmt(rpg.battles), dungeons: rpg.dungeons }) });
   out.push({ id: 'releases', span: 6, accent: 'violet', label: m.wr_tile_releases(), value: String(WRAPPED_RELEASES.length), sub: m.wr_sub_releases_range({ from: WRAPPED_RELEASES[0][0], to: WRAPPED_RELEASES[WRAPPED_RELEASES.length - 1][0] }) });
