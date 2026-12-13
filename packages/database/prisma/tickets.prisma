@@ -294,6 +294,34 @@ model TicketKbArticle {
   @@map("ticket_kb_articles")
 }
 
+/// Copie des transcriptions de tickets dans le stockage du serveur : un bucket
+/// compatible S3 (AWS, Cloudflare R2, Backblaze B2, MinIO...). Le serveur garde
+/// ainsi ses archives hors de Kotbo.
+model TicketTranscriptStorage {
+  guildId   String  @id
+  enabled   Boolean @default(false)
+  /// https://..., port 443, adresse publique. Adressage par chemin : /bucket/cle.
+  endpoint  String
+  region    String  @default("auto")
+  bucket    String
+  prefix    String  @default("")
+  accessKeyId  String
+  /// Chiffre (secretBox) : jamais renvoye au dashboard.
+  secretKeyEnc String
+
+  archivedCount Int       @default(0)
+  lastOkAt      DateTime?
+  lastErrorAt   DateTime?
+  lastError     String?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ticket_transcript_storages")
+}
+
 /// Signature d'un membre du staff, collee sous ses macros et ses reponses de
 /// ticket. Accepte les memes variables que les macros ({staff}, {server}...).
 model TicketStaffSignature {

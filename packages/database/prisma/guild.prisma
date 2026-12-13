@@ -645,6 +645,7 @@ model Guild {
   ticketBlacklist        TicketBlacklist[]
   ticketMacros           TicketMacro[]
   ticketKbArticles       TicketKbArticle[]
+  ticketTranscriptStorage TicketTranscriptStorage?
   ticketStaffSignatures  TicketStaffSignature[]
   wellbeingConfig        WellbeingConfig?
   wellbeingCases         WellbeingCase[]
