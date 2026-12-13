@@ -1,5 +1,4 @@
 /** Routes dashboard du module `tickets`. */
-import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes.js';
 import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
 import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
 import { UserFacingError } from '../../../../utils/userFacingError.js';
@@ -701,8 +700,6 @@ export function createTicketsRouter(client: Client) {
       releaseProvisionLock(lockKey);
     }
   });
-
-  registerTranscriptStorageRoutes(router, base, gate, client);
 
   // ── Base de connaissances : mêmes droits et même forme que les macros ──────
   router.get(`${base}/tickets/articles`, ...gate, async (c) => {
