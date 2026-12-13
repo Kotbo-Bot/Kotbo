@@ -1093,8 +1093,9 @@ export async function registerCrons(client: Client): Promise<void> {
   // sur chaque shard : il faut voir le serveur pour écrire dans son salon.
   cron.schedule('* * * * *', async () => {
     await runLocalSweep('staff-reminders', async () => {
-      const { processDueReminders } = await import('../services/staff/reminderService.js');
+      const { processDueReminders, notifyStartingCalls } = await import('../services/staff/reminderService.js');
       await processDueReminders(client);
+      await notifyStartingCalls(client);
     });
   });
 

@@ -56,6 +56,7 @@ export const NOTIFICATION_KINDS = {
   'planning.meeting_started': { category: 'planning', urgent: true },
   'planning.meeting_ended': { category: 'planning' },
   'planning.call_scheduled': { category: 'planning' },
+  'planning.call_started': { category: 'planning', urgent: true },
   'planning.task_assigned': { category: 'planning' },
   'planning.reminder': { category: 'planning', mandatory: true, urgent: true },
 
@@ -99,6 +100,7 @@ export const NOTIFICATION_KINDS = {
   'community.level_up': { category: 'community' },
   'community.shop': { category: 'community' },
   'community.site': { category: 'community' },
+  'community.event_team': { category: 'community' },
   'community.boost_lost': { category: 'community' },
 
   // Système

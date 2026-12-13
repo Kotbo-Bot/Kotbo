@@ -5,7 +5,19 @@ import type { Client } from 'discord.js';
 const now = new Date('2026-12-11T12:00:00Z');
 let rappel: { id: string; guildId: string; userId: string; channelId: string | null; message: string; targetTime: Date; fired: boolean };
 
+let appelPris = false;
+const appel = { id: 'c1', guildId: 'g1', title: 'Point hebdo', discordChannelId: null, creator: { userId: 'u1' }, invitees: [{ staffMember: { userId: 'u2' } }] };
+const notifyMany = mock(async (_ids: string[], _input: unknown) => {});
 const mockDb = {
+  guild: { findUnique: mock(async () => null) },
+  staffCall: {
+    findMany: mock(async () => (appelPris ? [] : [appel])),
+    updateMany: mock(async () => {
+      const count = appelPris ? 0 : 1;
+      appelPris = true;
+      return { count };
+    }),
+  },
   staffReminder: {
     findMany: mock(async () => (rappel.fired ? [] : [{ ...rappel, task: null, call: null, meeting: null }])),
     updateMany: mock(async ({ where, data }: { where: { fired?: boolean }; data: { fired: boolean } }) => {
@@ -20,10 +32,10 @@ const notify = mock(async (_input: unknown) => mp);
 
 for (const ext of ['ts', 'js']) {
   mock.module(path.resolve(import.meta.dir, `../../utils/db.${ext}`), () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb }));
-  mock.module(path.resolve(import.meta.dir, `../../services/notifications/notifyService.${ext}`), () => ({ notify }));
+  mock.module(path.resolve(import.meta.dir, `../../services/notifications/notifyService.${ext}`), () => ({ notify, notifyMany }));
 }
 
-const { processDueReminders } = await import('../../services/staff/reminderService.js');
+const { processDueReminders, notifyStartingCalls } = await import('../../services/staff/reminderService.js');
 
 type Envoi = { allowedMentions: unknown };
 const serveur = (send: (payload: Envoi) => Promise<unknown>) => ({
@@ -65,5 +77,14 @@ describe('processDueReminders', () => {
     mp = { dm: 'failed', notification: { id: 'n1' } };
     await processDueReminders(serveur(refuse), now);
     expect(rappel.fired).toBe(true);
+  });
+});
+
+describe('notifyStartingCalls', () => {
+  test('prévient le créateur et les invités une seule fois', async () => {
+    const client = serveur(async () => {});
+    await notifyStartingCalls(client, now);
+    await notifyStartingCalls(client, now);
+    expect(notifyMany.mock.calls.map(([ids]) => ids)).toEqual([['u1', 'u2']]);
   });
 });

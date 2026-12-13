@@ -62,6 +62,8 @@ model StaffCall {
   channelType      String?           // "VOICE", "STAGE", "THREAD"
   discordChannelId String?           // ID du salon/thread associé
   isTempChannel    Boolean           @default(true)
+  /// MP « l'appel commence » envoyé. Remis à null quand la date change.
+  startNotifiedAt  DateTime?
 
   creator          StaffMember       @relation("CreatedCalls", fields: [creatorId], references: [id], onDelete: Cascade)
   guild            Guild             @relation(fields: [guildId], references: [id], onDelete: Cascade)

@@ -1893,6 +1893,8 @@ export const updateCall = async (
   if (data.title) updatePayload.title = data.title;
   if (data.description !== undefined) updatePayload.description = data.description;
   if (data.scheduledAt) updatePayload.scheduledAt = data.scheduledAt;
+  // Appel déplacé : il sera de nouveau annoncé à sa nouvelle heure.
+  if (data.scheduledAt && data.scheduledAt.getTime() !== existingCall.scheduledAt.getTime()) updatePayload.startNotifiedAt = null;
   if (data.endedAt) updatePayload.endedAt = data.endedAt;
   if (data.status) updatePayload.status = data.status;
 
