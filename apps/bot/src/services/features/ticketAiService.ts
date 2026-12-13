@@ -13,6 +13,7 @@ import type { Client, Message } from 'discord.js';
 import type { Ticket } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { openSecret } from '../../utils/secretBox.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { checkRateLimit } from '../../api/shared/rateLimit.js';
 import { getGuildPlan } from '../system/planService.js';
@@ -73,20 +74,39 @@ export function buildTicketTranscript(
   return { text: kept.join('\n'), truncated: kept.length < lines.length };
 }
 
-/** Offre, activation, clé et plafond horaire : les mêmes pour toute demande d'IA sur un ticket. */
-async function assertAiAllowed(guildId: string, locale: BotLocale): Promise<void> {
+export type AiAccess = { anthropic: Anthropic; ownKey: boolean };
+
+/** Avec la clé du serveur, le coût est chez lui : le plafond ne sert qu'à arrêter une boucle. */
+const OWN_KEY_HOURLY_LIMIT = 300;
+
+/**
+ * Offre, activation, clé et plafond horaire : les mêmes pour toute demande d'IA.
+ * `staff` : commandes du staff, réglage « assistance IA ». `auto` : réponse
+ * automatique, qui a son propre réglage et exige la clé du serveur.
+ */
+export async function resolveAiAccess(guildId: string, locale: BotLocale, purpose: 'staff' | 'auto' = 'staff'): Promise<AiAccess> {
   if ((await getGuildPlan(guildId)) === 'FREE') throw new UserFacingError(m.tkai_err_plan({}, { locale }));
-  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketAiEnabled: true } });
-  if (!guild?.ticketAiEnabled) throw new UserFacingError(m.tkai_err_disabled({}, { locale }));
-  if (!process.env.ANTHROPIC_API_KEY) throw new UserFacingError(m.tkai_err_unconfigured({}, { locale }));
-  if (!checkRateLimit(usage, guildId, HOURLY_LIMIT, 60 * 60_000)) {
-    throw new UserFacingError(m.tkai_err_rate({ max: HOURLY_LIMIT }, { locale }));
-  }
+  const guild = await prisma.guild.findUnique({
+    where: { id: guildId },
+    select: { ticketAiEnabled: true, ticketAiApiKeyEnc: true, ticketAiAutoReplyEnabled: true },
+  });
+  if (purpose === 'staff' && !guild?.ticketAiEnabled) throw new UserFacingError(m.tkai_err_disabled({}, { locale }));
+  if (purpose === 'auto' && !guild?.ticketAiAutoReplyEnabled) throw new UserFacingError(m.tkai_err_disabled({}, { locale }));
+
+  const own = guild?.ticketAiApiKeyEnc ? openSecret(guild.ticketAiApiKeyEnc) : null;
+  // Une clé chiffrée devenue illisible ne se remplace pas en silence par celle de Kotbo : le coût changerait de main.
+  if (guild?.ticketAiApiKeyEnc && !own) throw new UserFacingError(m.tkai_err_key_invalid({}, { locale }));
+  if (purpose === 'auto' && !own) throw new UserFacingError(m.tkai_err_key_needed({}, { locale }));
+  if (!own && !process.env.ANTHROPIC_API_KEY) throw new UserFacingError(m.tkai_err_unconfigured({}, { locale }));
+
+  const limit = own ? OWN_KEY_HOURLY_LIMIT : HOURLY_LIMIT;
+  if (!checkRateLimit(usage, guildId, limit, 60 * 60_000)) throw new UserFacingError(m.tkai_err_rate({ max: limit }, { locale }));
+  return { anthropic: own ? new Anthropic({ apiKey: own }) : new Anthropic(), ownKey: !!own };
 }
 
-async function askModel(ticketId: string, system: string, content: string, locale: BotLocale): Promise<string> {
+async function askModel(access: AiAccess, ticketId: string, system: string, content: string, locale: BotLocale): Promise<string> {
   try {
-    const response = await new Anthropic().beta.messages.create({
+    const response = await access.anthropic.beta.messages.create({
       model: MODEL,
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
@@ -102,6 +122,9 @@ async function askModel(ticketId: string, system: string, content: string, local
     return answer;
   } catch (err) {
     if (err instanceof UserFacingError) throw err;
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+      throw new UserFacingError(m.tkai_err_key_invalid({}, { locale }));
+    }
     if (err instanceof Anthropic.RateLimitError) throw new UserFacingError(m.tkai_err_busy({}, { locale }));
     logger.warn('TicketAI', `Appel refusé ou en échec (${ticketId})`, err);
     throw new UserFacingError(m.tkai_err_failed({}, { locale }));
@@ -121,11 +144,12 @@ export async function runTicketAi(
   task: TicketAiTask,
   locale: BotLocale,
 ): Promise<{ text: string; truncated: boolean }> {
-  await assertAiAllowed(ticket.guildId, locale);
+  const access = await resolveAiAccess(ticket.guildId, locale);
   const fetched = await fetchTicketMessages(client, ticket, locale);
   const { text, truncated } = buildTicketTranscript(ticket, [...fetched.values()].reverse());
   const language = locale === 'fr' ? 'français' : 'anglais';
   const answer = await askModel(
+    access,
     ticket.id,
     `${PROMPTS[task]}${task === 'summarize' ? `\n\nRéponds en ${language}.` : ''}`,
     `<ticket>\nSujet : ${ticket.reason}\nDescription : ${ticket.description}\n${text}\n</ticket>`,
@@ -161,7 +185,7 @@ export async function translateForTicket(
 ): Promise<{ text: string; source: 'given' | 'opener' }> {
   const language = TRANSLATE_LANGUAGES[input.target];
   if (!language) throw new UserFacingError(m.tkai_err_language({}, { locale }));
-  await assertAiAllowed(ticket.guildId, locale);
+  const access = await resolveAiAccess(ticket.guildId, locale);
 
   let source = input.text?.trim() || null;
   const given = source !== null;
@@ -173,6 +197,7 @@ export async function translateForTicket(
   if (source.length > MAX_TRANSLATE_CHARS) throw new UserFacingError(m.tkai_err_long({ max: MAX_TRANSLATE_CHARS }, { locale }));
 
   const answer = await askModel(
+    access,
     ticket.id,
     `${TRANSLATE_PROMPT}\n\nTraduis vers : ${language}.`,
     `<texte>\n${source.replace(/<\/?texte>/gi, '')}\n</texte>`,

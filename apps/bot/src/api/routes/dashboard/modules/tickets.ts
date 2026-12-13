@@ -1,4 +1,5 @@
 /** Routes dashboard du module `tickets`. */
+import { registerAiKeyRoutes } from './ticketAiKeyRoutes.js';
 import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes.js';
 import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
 import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
@@ -103,6 +104,7 @@ const TICKET_CONFIG_SELECT = {
   ticketSupportHours: true,
   ticketOutOfHoursMode: true,
   ticketAiEnabled: true,
+  ticketAiAutoReplyEnabled: true,
   ticketKbSuggestEnabled: true,
   ticketStaffReminderEnabled: true,
   ticketStaffReminderMinutes: true,
@@ -356,6 +358,9 @@ export function createTicketsRouter(client: Client) {
       return send(c, { error: 'Seuls les administrateurs peuvent modifier la configuration.' }, 403);
     }
 
+    // La réponse automatique ne s'allume qu'avec la clé du serveur : sans elle, les appels seraient payés par Kotbo.
+    const hasAiKey = !!(await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketAiApiKeyEnc: true } }))?.ticketAiApiKeyEnc;
+
     interface TicketConfigInput {
       ticketWebFormEnabled?: boolean;
       ticketWebSlug?: unknown;
@@ -401,6 +406,7 @@ export function createTicketsRouter(client: Client) {
       ticketSupportHours?: unknown;
       ticketOutOfHoursMode?: unknown;
       ticketAiEnabled?: unknown;
+      ticketAiAutoReplyEnabled?: unknown;
       ticketKbSuggestEnabled?: unknown;
       ticketStaffReminderEnabled?: unknown;
       ticketStaffReminderMinutes?: unknown;
@@ -516,6 +522,7 @@ export function createTicketsRouter(client: Client) {
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',
           ...('ticketInactivityCloseEnabled' in body ? { ticketInactivityCloseEnabled: body.ticketInactivityCloseEnabled === true } : {}),
           ...('ticketKbSuggestEnabled' in body ? { ticketKbSuggestEnabled: body.ticketKbSuggestEnabled === true } : {}),
+          ...('ticketAiAutoReplyEnabled' in body ? { ticketAiAutoReplyEnabled: body.ticketAiAutoReplyEnabled === true && hasAiKey } : {}),
           ...('ticketAiEnabled' in body ? { ticketAiEnabled: body.ticketAiEnabled === true } : {}),
           ...('ticketSupportHours' in body
             ? { ticketSupportHours: (sanitizeSupportHours(body.ticketSupportHours) as unknown as Prisma.InputJsonValue) ?? Prisma.JsonNull }
@@ -703,6 +710,7 @@ export function createTicketsRouter(client: Client) {
   });
 
   registerTranscriptStorageRoutes(router, base, gate, client);
+  registerAiKeyRoutes(router, base, gate, client);
 
   // ── Base de connaissances : mêmes droits et même forme que les macros ──────
   router.get(`${base}/tickets/articles`, ...gate, async (c) => {

@@ -1699,6 +1699,12 @@ export async function handleTicketButton(client: Client, customId: string, inter
     return;
   }
 
+  if (action === 'aisolved' || action === 'aihuman') {
+    const { handleAutoReplyButton } = await import('./ticketAutoReplyService.js');
+    await handleAutoReplyButton(client, interaction, action, ticket, guildConfig, canManageTicket(member as GuildMember, guildConfig, ticket));
+    return;
+  }
+
   // 2. Action: Claim
   if (action === 'claim') {
     if (!canManageTicket(member as GuildMember, guildConfig, ticket)) {
