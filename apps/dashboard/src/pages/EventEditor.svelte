@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES, readCustomEventSettings } from '@kotbo/shared';
+  import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_MAX_TEAM_SIZE, CUSTOM_EVENT_REMINDER_MINUTES, readCustomEventSettings } from '@kotbo/shared';
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { Button, Callout, Field, FilterPills, SectionCard, SettingsRow, ToggleSwitch } from '../lib/components/ui';
@@ -30,7 +30,7 @@
     triggerValue: string;
     triggerStatus: string | null;
     // Saisonniers : réglages @kotbo/shared (AdventConfig, EggHuntConfig) dans le même champ.
-    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings; maxEntries?: number; reminderMinutes?: number } & Record<string, unknown>;
+    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings; maxEntries?: number; reminderMinutes?: number; teamSize?: number } & Record<string, unknown>;
     questions?: Question[];
     ctfChallenges?: CtfChallenge[];
   };
@@ -337,6 +337,9 @@
             {#if event.type === 'CUSTOM'}
               <SettingsRow label={m.eve_field_max_entries()} description={m.eve_field_max_entries_desc()} labelFor="ev-max">
                 <input id="ev-max" class="input w-24" type="number" min="0" max={CUSTOM_EVENT_MAX_ENTRIES} bind:value={event.config.maxEntries} />
+              </SettingsRow>
+              <SettingsRow label={m.eve_field_team_size()} description={m.eve_field_team_size_desc()} labelFor="ev-team">
+                <input id="ev-team" class="input w-24" type="number" min="1" max={CUSTOM_EVENT_MAX_TEAM_SIZE} bind:value={event.config.teamSize} />
               </SettingsRow>
               <SettingsRow label={m.eve_field_reminder()} description={m.eve_field_reminder_desc()} labelFor="ev-reminder">
                 <select id="ev-reminder" class="input w-full sm:w-72" bind:value={event.config.reminderMinutes}>

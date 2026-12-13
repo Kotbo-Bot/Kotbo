@@ -23576,5 +23576,7 @@
   "studio_delete_group": "Delete the row",
   "studio_delete_title": "Delete {name}?",
   "studio_delete_desc": "{count} emoji(s) will be deleted from the server. Messages using them will only show text.",
-  "studio_open_from_picker": "Build a badge or a word in the Studio"
+  "studio_open_from_picker": "Build a badge or a word in the Studio",
+  "eve_field_team_size": "Team size",
+  "eve_field_team_size_desc": "1 for solo sign-ups. Above that, the captain invites teammates and the capacity counts teams."
 }
