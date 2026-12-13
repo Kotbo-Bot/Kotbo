@@ -144,6 +144,32 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Boutons posés par une automatisation : réponse privée, puis « Clic sur un bouton » ──
+  if (customId.startsWith('wfbtn:') && guildId) {
+    const { resolveWorkflowButton } = await import('../services/features/workflow/buttons.js');
+    const button = await resolveWorkflowButton(guildId, customId);
+    if (!button) {
+      await interaction.reply({ content: 'Ce bouton n\'est plus disponible.', flags: [MessageFlags.Ephemeral] });
+      return;
+    }
+    if (button.reply) {
+      await interaction.reply({ content: button.reply, flags: [MessageFlags.Ephemeral], allowedMentions: { parse: [] } });
+    } else {
+      await interaction.deferUpdate();
+    }
+    const { kotboEventBus } = await import('@kotbo/core');
+    kotboEventBus.publish('button:click', {
+      guildId,
+      userId: user.id,
+      channelId: interaction.channelId,
+      messageId: interaction.message.id,
+      buttonKey: button.key,
+      buttonLabel: button.label,
+      timestamp: Date.now(),
+    });
+    return;
+  }
+
   // ── Relances aux administrateurs : « Ne plus recevoir ces rappels » ──
   // Le bouton vit dans un message privé envoyé au payeur ou au propriétaire ;
   // il coupe les relances pour le serveur qu'il nomme.

@@ -300,6 +300,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Retirer le rôle donné par la réaction.',
   },
   {
+    type: 'OnButtonClick',
+    sentence: 'Quand un membre clique sur un bouton',
+    short: 'Bouton',
+    group: 'messages',
+    icon: 'Plus',
+    example: 'Inscrire au tournoi qui clique sur « S\'inscrire » sous l\'annonce.',
+  },
+  {
     type: 'OnMessageEdit',
     sentence: 'Quand un message est modifié',
     short: 'Message modifié',
@@ -609,10 +617,11 @@ export function getTrigger(type: string): TriggerPresentation | undefined {
  * Nature d'un champ, qui détermine le contrôle affiché.
  *
  * `richtext` est le seul champ libre : il accepte du texte et des jetons du
- * contexte. Tous les autres sont des choix fermés, ce qui rend une étape
- * invalide impossible à écrire.
+ * contexte. `lines` est un texte sur plusieurs lignes, sans jetons, relu par
+ * le bot (boutons d'un message). Tous les autres sont des choix fermés, ce qui
+ * rend une étape invalide impossible à écrire.
  */
-export type FieldKind = 'richtext' | 'number' | 'role' | 'roles' | 'channel' | 'member' | 'message' | 'color';
+export type FieldKind = 'richtext' | 'lines' | 'number' | 'role' | 'roles' | 'channel' | 'member' | 'message' | 'color';
 
 export interface ActionField {
   key: string;
@@ -656,6 +665,15 @@ export const ACTION_GROUP_LABELS: Record<ActionGroup, string> = {
 
 const MEMBER_FIELD: ActionField = { key: 'member', label: 'Membre', kind: 'member' };
 
+const BUTTONS_FIELD: ActionField = {
+  key: 'buttons',
+  label: 'Boutons',
+  kind: 'lines',
+  option: true,
+  optional: true,
+  placeholder: "Un par ligne : S'inscrire | inscription | Tu es inscrit !",
+};
+
 /** Nom d'une variable : rangé dans la configuration du nœud, jamais branché. */
 const VARIABLE_NAME_FIELD: ActionField = { key: 'name', label: 'Nom', kind: 'richtext', option: true, placeholder: 'points' };
 
@@ -682,6 +700,7 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
     fields: [
       { key: 'text', label: 'Message', kind: 'richtext', placeholder: 'Bienvenue {member.displayName} !' },
       { key: 'channel', label: 'Salon', kind: 'channel' },
+      BUTTONS_FIELD,
     ],
   },
   {
@@ -706,6 +725,7 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
       { key: 'description', label: 'Contenu', kind: 'richtext', placeholder: 'Passe lire le règlement.' },
       { key: 'channel', label: 'Salon', kind: 'channel' },
       { key: 'color', label: 'Couleur', kind: 'color', option: true, defaultValue: '#5865F2' },
+      BUTTONS_FIELD,
     ],
   },
   {

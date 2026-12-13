@@ -18,6 +18,7 @@ import { RUN_INFO_KEY, runWorkflow, type ExecutionOutcome, type ExecutionState, 
 import { matchesTriggerChannelFilter } from './channelFilter.js';
 import { matchesTriggerRoleFilter } from './roleFilter.js';
 import { matchesTriggerReactionFilter } from './reactionFilter.js';
+import { matchesTriggerButtonFilter } from './buttonFilter.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
 
 /**
@@ -482,6 +483,18 @@ export async function buildTriggerOutputs(
         emoji: String(payload.emoji ?? ''),
         message,
         author: message.authorId ? await memberOf(message.authorId) : null,
+      };
+    }
+
+    case 'OnButtonClick': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        button: String(payload.buttonKey ?? ''),
+        label: String(payload.buttonLabel ?? ''),
+        channel: channelOf(payload.channelId),
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
       };
     }
 
@@ -1153,7 +1166,8 @@ export async function dispatchEvent(
     const graph = workflow.graph as unknown as WorkflowGraph;
     return matchesTriggerChannelFilter(guild, graph, payload)
       && matchesTriggerRoleFilter(graph, payload)
-      && matchesTriggerReactionFilter(graph, payload);
+      && matchesTriggerReactionFilter(graph, payload)
+      && matchesTriggerButtonFilter(graph, payload);
   });
 
   await Promise.all(eligible.map(async (workflow) => {

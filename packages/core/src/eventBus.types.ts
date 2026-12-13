@@ -291,6 +291,18 @@ export interface TicketRatedEvent {
   timestamp: number;
 }
 
+/** Clic d'un membre sur un bouton posé par une automatisation. */
+export interface ButtonClickEvent {
+  guildId: string;
+  userId: string;
+  channelId: string;
+  messageId: string;
+  /** Clé du bouton, normalisée à l'envoi (`normalizeButtonKey`). */
+  buttonKey: string;
+  buttonLabel: string;
+  timestamp: number;
+}
+
 // ── Formulaires et suggestions ─────────────────────────────────
 
 export interface FormSubmittedEvent {
@@ -673,6 +685,7 @@ export interface KotboEventMap {
   'aegis:alert': AegisAlertEvent;
   'reaction:add': ReactionAddEvent;
   'reaction:remove': ReactionRemoveEvent;
+  'button:click': ButtonClickEvent;
   'form:submitted': FormSubmittedEvent;
   'suggestion:created': SuggestionCreatedEvent;
   'suggestion:resolved': SuggestionResolvedEvent;
