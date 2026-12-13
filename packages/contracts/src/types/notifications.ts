@@ -56,6 +56,7 @@ export const NOTIFICATION_KINDS = {
   'planning.meeting_started': { category: 'planning', urgent: true },
   'planning.meeting_ended': { category: 'planning' },
   'planning.call_scheduled': { category: 'planning' },
+  'planning.date_poll': { category: 'planning' },
   'planning.call_started': { category: 'planning', urgent: true },
   'planning.task_assigned': { category: 'planning' },
   'planning.reminder': { category: 'planning', mandatory: true, urgent: true },

@@ -137,3 +137,40 @@ model StaffReminder {
   @@map("staff_reminders")
 }
 
+
+/// Sondage de date : le staff répond « dispo », « si besoin » ou rien à chaque créneau proposé.
+model DatePoll {
+  id          String   @id @default(cuid())
+  guildId     String
+  title       String
+  description String?
+  /// "MEETING" ou "CALL" : ce que la clôture crée dans le Planning.
+  kind        String
+  durationMin Int      @default(60)
+  slots       DateTime[]
+  creatorId   String   // ID Discord du créateur
+  inviteeIds  String[] @default([]) // IDs Discord invités à voter
+  status      String   @default("OPEN") // "OPEN" | "CLOSED"
+  chosenSlot  DateTime?
+
+  guild       Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  votes       DatePollVote[]
+
+  createdAt   DateTime @default(now())
+
+  @@index([guildId, status])
+  @@map("date_polls")
+}
+
+model DatePollVote {
+  id     String   @id @default(cuid())
+  pollId String
+  userId String
+  yes    DateTime[]
+  maybe  DateTime[]
+
+  poll   DatePoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId])
+  @@map("date_poll_votes")
+}

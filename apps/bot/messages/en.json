@@ -6352,5 +6352,7 @@
   "evt_team_joined": "You joined the team for “{title}”.",
   "evt_team_declined": "Invitation declined.",
   "evt_team_captain_accepted": "{member} joined your team for “{title}”.",
-  "evt_team_captain_declined": "{member} declined your invitation for “{title}”."
+  "evt_team_captain_declined": "{member} declined your invitation for “{title}”.",
+  "ntf_date_poll_title": "📅 Date poll",
+  "ntf_date_poll_body": "Share your availability for “{title}” in the Planning."
 }

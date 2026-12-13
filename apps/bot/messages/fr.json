@@ -6352,5 +6352,7 @@
   "evt_team_joined": "Tu as rejoint l’équipe pour « {title} ».",
   "evt_team_declined": "Invitation refusée.",
   "evt_team_captain_accepted": "{member} a rejoint ton équipe pour « {title} ».",
-  "evt_team_captain_declined": "{member} a refusé ton invitation pour « {title} »."
+  "evt_team_captain_declined": "{member} a refusé ton invitation pour « {title} ».",
+  "ntf_date_poll_title": "📅 Sondage de date",
+  "ntf_date_poll_body": "Indique tes disponibilités pour « {title} » dans le Planning."
 }
