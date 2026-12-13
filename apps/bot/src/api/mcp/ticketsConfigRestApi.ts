@@ -2,6 +2,7 @@
  * Configuration des tickets par l'API REST : types, panneau, macros et chiffres.
  * L'authentification et les droits sont posés par `ticketsRestApi.ts`.
  */
+import { parseKbArticleInput } from '../../services/features/ticketKbService.js';
 import type { Hono } from 'hono';
 import type { Client } from 'discord.js';
 import type { Prisma } from '@prisma/client';
@@ -13,7 +14,7 @@ import { parseMacroInput } from '../../services/features/ticketMacroService.js';
 import { getTicketStats } from '../../services/features/ticketStatsService.js';
 import { getSatisfactionTrend } from '../../services/features/ticketSatisfactionService.js';
 
-export const CONFIG_RESOURCES = ['ticket-types', 'ticket-panel', 'ticket-macros', 'ticket-stats', 'ticket-satisfaction'];
+export const CONFIG_RESOURCES = ['ticket-types', 'ticket-panel', 'ticket-macros', 'ticket-articles', 'ticket-stats', 'ticket-satisfaction'];
 
 /** Le type finit dans les `customId` Discord, découpés sur `:`. */
 const TYPE_ID = /^[\w-]{1,80}$/;
@@ -153,6 +154,36 @@ export function registerTicketConfigRoutes(router: Hono<TicketsApiEnv>, client: 
     const { count } = await prisma.ticketMacro.deleteMany({ where: { id: c.req.param('macroId'), guildId: c.var.guildId } });
     if (count === 0) return fail(c, 404, 'not_found', 'Macro introuvable.');
     await auditApi(c, 'Macro supprimée par API', c.req.param('macroId'));
+    return c.body(null, 204);
+  });
+
+  router.get(`${base}/ticket-articles`, async (c) => {
+    const data = await prisma.ticketKbArticle.findMany({ where: { guildId: c.var.guildId }, orderBy: [{ position: 'asc' }, { title: 'asc' }] });
+    return c.json({ data });
+  });
+
+  router.post(`${base}/ticket-articles`, async (c) => {
+    const parsed = parseKbArticleInput(await readBody(c));
+    if ('error' in parsed) return fail(c, 400, 'invalid_params', parsed.error);
+    const article = await prisma.ticketKbArticle.create({ data: { guildId: c.var.guildId, ...parsed.data } });
+    await auditApi(c, 'Article créé par API', article.id);
+    return c.json({ data: article }, 201);
+  });
+
+  router.patch(`${base}/ticket-articles/:articleId`, async (c) => {
+    const existing = await prisma.ticketKbArticle.findFirst({ where: { id: c.req.param('articleId'), guildId: c.var.guildId } });
+    if (!existing) return fail(c, 404, 'not_found', 'Article introuvable.');
+    const parsed = parseKbArticleInput(await readBody(c), existing);
+    if ('error' in parsed) return fail(c, 400, 'invalid_params', parsed.error);
+    const article = await prisma.ticketKbArticle.update({ where: { id: existing.id }, data: parsed.data });
+    await auditApi(c, 'Article modifié par API', article.id);
+    return c.json({ data: article });
+  });
+
+  router.delete(`${base}/ticket-articles/:articleId`, async (c) => {
+    const { count } = await prisma.ticketKbArticle.deleteMany({ where: { id: c.req.param('articleId'), guildId: c.var.guildId } });
+    if (count === 0) return fail(c, 404, 'not_found', 'Article introuvable.');
+    await auditApi(c, 'Article supprimé par API', c.req.param('articleId'));
     return c.body(null, 204);
   });
 

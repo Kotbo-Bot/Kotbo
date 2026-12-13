@@ -36,6 +36,10 @@ const fauxPrisma = {
     findMany: mock(async () => [{ id: 'tickets', events: ['ticket.closed'] }, { id: 'tout', events: ['*'] }]),
     findFirst: mock(async ({ where }: { where: { id: string } }) => ({ id: where.id, events: where.id === 'tout' ? ['*'] : ['ticket.closed'] })),
   },
+  ticketKbArticle: {
+    findFirst: mock(async ({ where }: { where: { id: string } }) => (where.id === 'a1' ? { id: 'a1', title: 'Titre', content: 'Texte', keywords: ['k'], ticketTypeIds: [], category: null, enabled: true, position: 0 } : null)),
+    update: mock(async ({ data }: { data: Record<string, unknown> }) => { saved = data; return { id: 'a1', ...data }; }),
+  },
   wellbeingConfig: { findUnique: mock(async () => null) },
   dashboardAuditLog: { create: mock(async () => ({})) },
 };
@@ -177,5 +181,15 @@ describe('API REST des tickets', () => {
       expect(data).not.toContain('auteur');
       expect(data).not.toContain('alice');
     }
+  });
+
+  test('articles : un PATCH partiel garde le reste, un titre vide est refusé', async () => {
+    permissions = ['WRITE_TICKETS'];
+    const patch = (id: string, body: unknown) => call(`/ticket-articles/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    expect((await patch('a1', { enabled: false })).status).toBe(200);
+    expect(saved).toMatchObject({ title: 'Titre', content: 'Texte', keywords: ['k'], enabled: false });
+    expect((await patch('a1', { title: '  ' })).status).toBe(400);
+    expect((await patch('inconnu', { enabled: false })).status).toBe(404);
+    permissions = ['READ_TICKETS'];
   });
 });
