@@ -243,7 +243,7 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
     { id: 'performance', label: () => m.th_tab_performance(), icon: 'trending-up' },
     { id: 'transcripts', label: () => m.e1_tickets_tab_transcripts(), icon: 'file-text' },
     { id: 'satisfaction', label: () => m.e1_tickets_tab_satisfaction(), icon: 'star' },
-    { id: 'macros', label: () => m.e1_tickets_tab_macros(), icon: 'message-circle' },
+    { id: 'macros', label: () => m.kbl_tab(), icon: 'message-circle' },
     { id: 'blacklist', label: () => m.e1_tickets_tab_blacklist(), icon: 'user-x' },
     { id: 'config', label: () => m.e1_tickets_tab_config(), icon: 'settings' },
   ],
