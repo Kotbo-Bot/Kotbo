@@ -78,11 +78,11 @@ describe('identifiant Discord du bouton', () => {
   test('aller-retour entre l’identifiant et ses parties', () => {
     const id = buttonCustomId('wf1', 'n1', 'inscription');
     expect(id).toBe(`${BUTTON_PREFIX}:wf1:n1:inscription`);
-    expect(parseButtonCustomId(id)).toEqual({ workflowId: 'wf1', nodeId: 'n1', key: 'inscription' });
+    expect(parseButtonCustomId(id!)).toEqual({ workflowId: 'wf1', nodeId: 'n1', key: 'inscription' });
   });
 
   test('un identifiant de nœud contenant « : » reste lisible', () => {
-    expect(parseButtonCustomId(buttonCustomId('wf1', 'a:b', 'k'))).toEqual({ workflowId: 'wf1', nodeId: 'a:b', key: 'k' });
+    expect(parseButtonCustomId(buttonCustomId('wf1', 'a:b', 'k')!)).toEqual({ workflowId: 'wf1', nodeId: 'a:b', key: 'k' });
   });
 
   test('refuse ce qui dépasse la limite de 100 caractères de Discord', () => {
