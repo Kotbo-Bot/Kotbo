@@ -14,7 +14,7 @@
     },
     "apps/bot": {
       "name": "@kotbo/bot",
-      "version": "10.1.3",
+      "version": "10.2.0",
       "dependencies": {
         "@anthropic-ai/sdk": "^1.12.0",
         "@arcscord/components": "^1.0.2",
@@ -85,7 +85,7 @@
         "@getpapillon/papicons": "^0.2.3",
         "@kotbo/contracts": "workspace:*",
         "@kotbo/shared": "workspace:*",
-        "@kotbo/ui": "^0.1.4",
+        "@kotbo/ui": "^0.1.6",
         "@sentry/browser": "^10.78.0",
         "@tiptap/core": "^3.35.0",
         "@tiptap/extension-bubble-menu": "^3.35.0",
@@ -372,7 +372,7 @@
 
     "@kotbo/shared": ["@kotbo/shared@workspace:packages/shared"],
 
-    "@kotbo/ui": ["@kotbo/ui@0.1.4", "", { "dependencies": { "@getpapillon/papicons": "^0.2.3", "lucide-svelte": "^1.0.1", "react": "^19.3.1" }, "peerDependencies": { "chart.js": "^4.0.0", "svelte": "^5.0.0" }, "optionalPeers": ["chart.js"] }, "sha512-LcwsGTLrBqkPjUQoHiUmwAvBBmpDhoqJ4dZ0Y5D7B+vCdDQsgk2rqbgLRU3Cs5vV8Ajqdw9Jw/bzKsN3pgs3ug=="],
+    "@kotbo/ui": ["@kotbo/ui@0.1.6", "", { "dependencies": { "@getpapillon/papicons": "^0.2.3", "lucide-svelte": "^1.0.1", "react": "^19.3.1" }, "peerDependencies": { "chart.js": "^4.0.0", "svelte": "^5.0.0" }, "optionalPeers": ["chart.js"] }, "sha512-FNhPn9BbH1+LmXwE0T4rCwwjXl5Sh46CFu4cx0JFBlBdQ4eDSKyrpKxx/HOba0ixR2LCFcA8lblT4S524aTLfQ=="],
 
     "@kurkle/color": ["@kurkle/color@0.3.4", "", {}, "sha512-M5UknZPHRu3DEDWoipU6sE8PdkZ6Z/S+v4dD+Ke8IaNlpdSQah50lz1KtcFBa2vsdOnwbbnxJwVM4wty6udA5w=="],
 

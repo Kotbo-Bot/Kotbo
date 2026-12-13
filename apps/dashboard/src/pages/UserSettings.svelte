@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import NotificationPreferencesGrid from '../lib/components/NotificationPreferencesGrid.svelte';
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
@@ -340,11 +341,11 @@
                   { key: 'surfaceContainer', label: m.us_color_panel() },
                 ] as field (field.key)}
                   <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer hover:border-outline transition-colors">
-                    <input
-                      type="color"
+                    <FormColorPicker
+                      compact
+                      ariaLabel={field.label}
                       value={customColors[field.key as keyof CustomThemeColors] as string}
-                      oninput={(e) => { customColors[field.key as keyof CustomThemeColors] = (e.currentTarget as HTMLInputElement).value as never; }}
-                      class="w-7 h-7 rounded-md border border-outline-variant cursor-pointer shrink-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-md [&::-webkit-color-swatch]:border-none"
+                      onchange={(c) => { customColors[field.key as keyof CustomThemeColors] = c as never; }}
                     />
                     <span class="text-xs font-medium text-on-surface truncate">{field.label}</span>
                   </label>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   /**
    * Apparence du site : thème (qui fixe aussi la disposition du menu), mode
    * clair ou sombre par défaut, accent, polices, arrondis, fond, logo,
@@ -178,7 +179,7 @@
         <Field label={m.ste_accent()}>
           {#snippet children(id)}
             <div class="flex items-center gap-2">
-              <input {id} type="color" class="h-9 w-12 rounded cursor-pointer bg-transparent" value={resolved.accent} oninput={(e) => (settings = { ...settings, accent: (e.currentTarget as HTMLInputElement).value })} />
+              <FormColorPicker {id} compact value={resolved.accent} onchange={(c) => (settings = { ...settings, accent: c })} />
               <span class="font-mono text-body-sm">{resolved.accent}</span>
               {#if settings.accent}<Button size="sm" variant="ghost" onclick={() => { const { accent: _a, ...rest } = settings; settings = rest; }}>{m.ste_reset()}</Button>{/if}
             </div>

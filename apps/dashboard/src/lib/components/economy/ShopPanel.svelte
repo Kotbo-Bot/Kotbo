@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   import { stripCustomEmoji } from '../../emojiParser';
   /**
    * Boutique du serveur (`/boutique` sur Discord) : offres (rôles, objets, XP,
@@ -515,7 +516,7 @@
             </Field>
             <Field label={m.ste_shop_web_accent()}>
               {#snippet children(id)}
-                <input {id} type="color" class="input w-24 h-10 p-1" value={shop!.settings.webShopAccentColor ?? '#818cf8'} onchange={(e) => saveSetting({ webShopAccentColor: e.currentTarget.value })} />
+                <FormColorPicker {id} value={shop!.settings.webShopAccentColor ?? '#818cf8'} onchange={(c) => saveSetting({ webShopAccentColor: c })} />
               {/snippet}
             </Field>
           </div>

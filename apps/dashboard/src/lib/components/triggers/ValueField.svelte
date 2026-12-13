@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
   import RoleFilterField from './RoleFilterField.svelte';
@@ -148,11 +149,9 @@
     />
   </span>
 {:else if kind === 'color'}
-  <input aria-label={label || undefined}
-    type="color"
+  <FormColorPicker compact ariaLabel={label || undefined}
     value={value?.from === 'text' ? value.template : '#5865F2'}
-    oninput={(event) => onChange({ from: 'text', template: event.currentTarget.value })}
-    class="w-9 h-7 rounded-lg bg-transparent border border-outline-variant/25 cursor-pointer"
+    onchange={(c) => onChange({ from: 'text', template: c })}
   />
 {:else}
   <span class="relative inline-flex">

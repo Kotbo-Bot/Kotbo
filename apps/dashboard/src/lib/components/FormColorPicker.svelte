@@ -1,7 +1,17 @@
 <script lang="ts">
   import { FormColorPicker as KotboFormColorPicker } from '@kotbo/ui';
 
-  let { value = $bindable('#5865F2') }: { value: string } = $props();
+  let {
+    value = $bindable('#5865F2'),
+    ...rest
+  }: {
+    value?: string;
+    compact?: boolean;
+    disabled?: boolean;
+    id?: string;
+    ariaLabel?: string;
+    onchange?: (color: string) => void;
+  } = $props();
 </script>
 
-<KotboFormColorPicker bind:value />
+<KotboFormColorPicker bind:value {...rest} />
