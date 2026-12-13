@@ -60,7 +60,7 @@ const PATCHABLE_FIELDS = [
   'captchaEnabled', 'captchaChannelId', 'captchaUnverifiedRoleId', 'captchaVerifiedRoleId', 'captchaTimeoutMinutes',
   'captchaMaxAttempts', 'captchaFailAction', 'captchaLogChannelId',
   'captchaMode', 'captchaVoiceChannelId', 'captchaVoiceQueueLimit', 'captchaVoiceLocale',
-  'captchaTrigger', 'captchaUseServerIcon',
+  'captchaTrigger', 'captchaUseServerIcon', 'captchaReminderDays',
   'antiRaidEnabled', 'antiRaidJoinThreshold', 'antiRaidJoinWindowSec', 'antiRaidAction',
   'antiRaidAlertChannelId', 'antiRaidAutoDisableMinutes',
   'accountAgeGuardEnabled', 'accountAgeMinValue', 'accountAgeMinUnit', 'accountAgeAction',
@@ -275,6 +275,15 @@ export function createRaidProtectionRouter(client: Client) {
           const minutes = data[field] === null || data[field] === '' ? null : Math.floor(Number(data[field]));
           data[field] = minutes && minutes > 0 ? Math.min(minutes, MAX_AUTO_SANCTION_DURATION_MIN) : null;
         }
+      }
+      if ('captchaTimeoutMinutes' in data) {
+        const minutes = Math.floor(Number(data.captchaTimeoutMinutes));
+        if (Number.isFinite(minutes)) data.captchaTimeoutMinutes = Math.min(Math.max(minutes, 1), 1440);
+        else delete data.captchaTimeoutMinutes;
+      }
+      if ('captchaReminderDays' in data) {
+        const days = Array.isArray(data.captchaReminderDays) ? data.captchaReminderDays.map(Number) : [];
+        data.captchaReminderDays = [...new Set(days)].filter((day) => Number.isInteger(day) && day >= 0 && day <= 6);
       }
       if ('captchaMode' in data && !['IMAGE', 'KEYPAD', 'VOICE'].includes(String(data.captchaMode))) data.captchaMode = 'IMAGE';
       if ('captchaTrigger' in data &&!['ALWAYS', 'AUTO', 'SMART'].includes(String(data.captchaTrigger))) data.captchaTrigger = 'ALWAYS';

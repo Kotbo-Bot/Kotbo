@@ -372,7 +372,7 @@
   const CAPTCHA_KEYS = [
     'captchaEnabled', 'captchaMode', 'captchaChannelId', 'captchaUnverifiedRoleId', 'captchaVerifiedRoleId',
     'captchaLogChannelId', 'captchaVoiceChannelId', 'captchaVoiceLocale', 'captchaVoiceQueueLimit',
-    'captchaTimeoutMinutes', 'captchaMaxAttempts', 'captchaFailAction',
+    'captchaTimeoutMinutes', 'captchaMaxAttempts', 'captchaFailAction', 'captchaReminderDays', 'dmLockEnabled',
   ];
   const pickCaptcha = (config: Record<string, unknown>) => Object.fromEntries(CAPTCHA_KEYS.map((key) => [key, config?.[key] ?? null]));
 

@@ -118,6 +118,7 @@ const CATEGORY_META: Record<string, { label: string; description: string }> = {
 /** Toutes les sources de données interrogées, regroupées par catégorie. */
 const STATIC_SOURCES: GdprSource[] = [
   // ── Identité & profil ──────────────────────────────────────────
+  { category: 'identity', key: 'welcomeMessage', label: 'Messages de bienvenue récents', model: 'welcomeMessage', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberProfile', label: 'Profils membre', model: 'memberProfile', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberProfileHistory', label: 'Historique de profil', model: 'memberProfileHistory', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberLevel', label: 'Niveaux', model: 'memberLevel', where: ({ discordId }) => ({ userId: discordId }) },
