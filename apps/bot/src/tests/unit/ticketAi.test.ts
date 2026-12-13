@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buildTicketTranscript } from '../../services/features/ticketAiService.js';
+import { buildTicketTranscript, lastOpenerMessage, TRANSLATE_LANGUAGES } from '../../services/features/ticketAiService.js';
 
 const OPENER = '111111111111111111';
 const msg = (authorId: string, content: string, extra: Partial<{ bot: boolean; webhookId: string; embed: string }> = {}) => ({
@@ -40,5 +40,23 @@ describe('conversation envoyée au modèle', () => {
     expect(truncated).toBe(true);
     expect(text).toContain('récent');
     expect(text).not.toContain('ancien');
+  });
+});
+
+describe('traduction', () => {
+  const ticket = { userId: OPENER, mode: 'CHANNEL' as const };
+
+  it('prend le dernier message du demandeur, le plus récent d\'abord', () => {
+    const newestFirst = [msg('222222222222222222', 'réponse du staff'), msg(OPENER, 'Hola <@222222222222222222>'), msg(OPENER, 'ancien')];
+    expect(lastOpenerMessage(ticket, newestFirst)).toBe('Hola @membre');
+  });
+
+  it('rien à traduire quand le demandeur n\'a pas écrit', () => {
+    expect(lastOpenerMessage(ticket, [msg('222222222222222222', 'bonjour')])).toBeNull();
+  });
+
+  it('propose les langues du sélecteur, sans doublon', () => {
+    expect(Object.keys(TRANSLATE_LANGUAGES)).toHaveLength(13);
+    expect(new Set(Object.values(TRANSLATE_LANGUAGES)).size).toBe(13);
   });
 });

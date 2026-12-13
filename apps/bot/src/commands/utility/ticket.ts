@@ -15,7 +15,7 @@ import {
   unlockTicketDeletion,
 } from '../../services/features/ticketLifecycleService.js';
 import { moveTicketToType, pauseTicket, PAUSE_DURATIONS, requestTicketClose, resumeTicket, setStaffNote, STAFF_NOTE_MAX_LENGTH } from '../../services/features/ticketCloseRequestService.js';
-import { runTicketAi } from '../../services/features/ticketAiService.js';
+import { runTicketAi, translateForTicket } from '../../services/features/ticketAiService.js';
 import { sendSatisfactionSurvey } from '../../services/features/ticketSatisfactionService.js';
 import { buildMemberCasePanel } from '../../services/moderation/memberCaseService.js';
 import { ACTIVE_TICKET_STATUSES } from '../../services/features/ticketQuotaService.js';
@@ -26,6 +26,11 @@ import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 
+/** Noms des langues, écrits dans la leur : ils ne se traduisent pas. */
+const TRANSLATE_CHOICES: Record<string, string> = {
+  fr: 'Français', en: 'English', es: 'Español', de: 'Deutsch', it: 'Italiano', pt: 'Português',
+  nl: 'Nederlands', pl: 'Polski', tr: 'Türkçe', ar: 'العربية', ja: '日本語', ko: '한국어', zh: '中文',
+};
 const meta = getCommandMetadata('c7_ticket');
 
 const data = new SlashCommandBuilder()
@@ -225,6 +230,27 @@ const data = new SlashCommandBuilder()
       .setName('summarize')
       .setDescription(m.c7_ticket_summarize_desc({}, { locale: 'en' }))
       .setDescriptionLocalizations({ fr: m.c7_ticket_summarize_desc({}, { locale: 'fr' }) })
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('translate')
+      .setDescription(m.c7_ticket_translate_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_translate_desc({}, { locale: 'fr' }) })
+      .addStringOption((option) =>
+        option
+          .setName('langue')
+          .setDescription(m.c7_ticket_translate_opt_langue_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_translate_opt_langue_desc({}, { locale: 'fr' }) })
+          .setRequired(true)
+          .addChoices(...Object.entries(TRANSLATE_CHOICES).map(([value, name]) => ({ name, value })))
+      )
+      .addStringOption((option) =>
+        option
+          .setName('texte')
+          .setDescription(m.c7_ticket_translate_opt_texte_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_translate_opt_texte_desc({}, { locale: 'fr' }) })
+          .setMaxLength(2000)
+      )
   )
   .addSubcommand((subcommand) =>
     subcommand
@@ -711,13 +737,22 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   }
 
   // ─── Pilotage du ticket par le staff : demande de fermeture, pause, note, type, enquête ───
-  if (subcommand === 'summarize' || subcommand === 'draft') {
+  if (subcommand === 'summarize' || subcommand === 'draft' || subcommand === 'translate') {
     if (!isStaff) {
       await interaction.reply({ content: m.c7_ticket_access_err_staff_only({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
     try {
+      if (subcommand === 'translate') {
+        const target = interaction.options.getString('langue', true);
+        const { text, source } = await translateForTicket(
+          interaction.client, ticket, { text: interaction.options.getString('texte'), target }, locale,
+        );
+        const header = source === 'opener' ? m.tkai_translation_opener({ lang: TRANSLATE_CHOICES[target] }, { locale }) : m.tkai_translation_given({ lang: TRANSLATE_CHOICES[target] }, { locale });
+        await interaction.editReply({ content: `${header}\n${text.slice(0, 1990 - header.length)}`, allowedMentions: { parse: [] } });
+        return;
+      }
       const { text, truncated } = await runTicketAi(interaction.client, ticket, subcommand, locale);
       const header = subcommand === 'draft' ? m.tkai_draft_header({}, { locale }) : m.tkai_summary_header({}, { locale });
       const note = truncated ? `\n-# ${m.tkai_truncated({}, { locale })}` : '';
