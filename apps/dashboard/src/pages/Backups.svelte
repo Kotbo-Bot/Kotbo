@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
+  import { toast } from '../lib/stores/toast.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -145,7 +146,9 @@
 
     await createAction.run(async () => {
       try {
-        await createBackup(optionsToCreate, authStore.selectedGuildId ?? '');
+        const created = await createBackup(optionsToCreate, authStore.selectedGuildId ?? '');
+        const hidden = (created as { hiddenChannelsCount?: number } | null)?.hiddenChannelsCount;
+        if (hidden) toast.warning(m.backups_hidden_channels({ count: hidden }));
         clearInterval(progressInterval);
         
         if (creatingBackup) {

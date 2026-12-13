@@ -4,6 +4,7 @@ import { BackupData, RoleData, ChannelData, MemberData, EmojiData, StickerData ,
 import { fetchExternal } from '../../utils/http.js';
 import { restoreKotboConfig } from './kotboConfigBackup.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
+import { isHiddenChannel } from '../../utils/hiddenChannel.js';
 
 export interface RestoreOptions {
   includeRoles: boolean;
@@ -277,6 +278,12 @@ async function restoreChannel(
   interaction?: ChatInputCommandInteraction,
 ): Promise<void> {
   try {
+    // Salon sauvegardé sans accès : son vrai nom est inconnu, on ne crée ni ne renomme rien.
+    if (isHiddenChannel(channelData)) {
+      if (guild.channels.cache.has(channelData.id)) channelIdMap.set(channelData.id, channelData.id);
+      return;
+    }
+
     // Le même salon (ID), sinon un homonyme de même type dans la même catégorie.
     const parentId = channelData.parentId ? channelIdMap.get(channelData.parentId) ?? null : null;
     const existingChannel = guild.channels.cache.get(channelData.id)

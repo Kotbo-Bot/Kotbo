@@ -11,6 +11,7 @@ import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { assertFreeQuota } from '../../../services/system/freeQuota.js';
 import { pushAudit } from '../../shared.js';
 import { publicErrorMessage } from '../../../utils/publicError.js';
+import { isHiddenChannel } from '../../../utils/hiddenChannel.js';
 
 export function createBackupsRouter(client: Client) {
   const router = new Hono();
@@ -87,7 +88,8 @@ export function createBackupsRouter(client: Client) {
         details: `Nom: ${body.name || 'Sans nom'} | Description: ${body.description || 'Aucune'} | Messages: ${body.includeMessages ?? false} | Membres: ${body.includeMembers ?? true} | Rôles: ${body.includeRoles ?? true} | Salons: ${body.includeChannels ?? true} | Émojis: ${body.includeEmojis ?? true} | Stickers: ${body.includeStickers ?? true}`,
       });
 
-      return send(c, backup);
+      const saved = (backup.data as unknown as BackupData).channels;
+      return send(c, { ...backup, hiddenChannelsCount: saved.filter(isHiddenChannel).length });
     } catch (error) {
       logger.error('BackupAPI', 'Error creating backup:', error);
       return fail(c, error, 'Erreur lors de la création de la sauvegarde', 'BackupAPI');
