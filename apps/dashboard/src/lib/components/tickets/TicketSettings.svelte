@@ -82,6 +82,7 @@
   type SupportSlot = { day: number; from: string; to: string };
   let ticketSupportHours = $state<SupportSlot[]>([]);
   let ticketOutOfHoursMode = $state<'NOTICE' | 'BLOCK'>('NOTICE');
+  let ticketAiEnabled = $state(false);
   // Lundi d'abord ; le 4 janvier 2026 est un dimanche, `day` 0.
   const weekDays = [1, 2, 3, 4, 5, 6, 0];
   const dayLabel = (day: number) =>
@@ -168,7 +169,7 @@
 
   // ─── Navigation ────────────────────────────────────────────────────────────
   type SectionId =
-    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity' | 'hours'
+    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity' | 'hours' | 'ai'
     | 'embed' | 'welcome' | 'recording' | 'satisfaction'
     | 'archive' | 'external' | 'types';
 
@@ -230,6 +231,7 @@
     ticketInactivityCloseHours,
     ticketSupportHours,
     ticketOutOfHoursMode,
+    ticketAiEnabled,
     ticketInactivityMessage,
     ticketStaffReminderEnabled,
     ticketStaffReminderMinutes,
@@ -320,6 +322,7 @@
     ticketInactivityCloseHours = savedSettingsConfig.ticketInactivityCloseHours;
     ticketSupportHours = savedSettingsConfig.ticketSupportHours.map((s: SupportSlot) => ({ ...s }));
     ticketOutOfHoursMode = savedSettingsConfig.ticketOutOfHoursMode;
+    ticketAiEnabled = savedSettingsConfig.ticketAiEnabled;
     ticketInactivityMessage = savedSettingsConfig.ticketInactivityMessage;
     ticketStaffReminderEnabled = savedSettingsConfig.ticketStaffReminderEnabled;
     ticketStaffReminderMinutes = savedSettingsConfig.ticketStaffReminderMinutes;
@@ -694,6 +697,7 @@
     ticketInactivityCloseHours = config.ticketInactivityCloseHours ?? 24;
     ticketSupportHours = Array.isArray(config.ticketSupportHours) ? config.ticketSupportHours : [];
     ticketOutOfHoursMode = config.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE';
+    ticketAiEnabled = config.ticketAiEnabled === true;
     ticketStaffReminderEnabled = config.ticketStaffReminderEnabled === true;
     ticketStaffReminderMinutes = config.ticketStaffReminderMinutes ?? 60;
     ticketStaffReminderTarget = config.ticketStaffReminderTarget ?? 'TICKET';
@@ -842,6 +846,7 @@
           ticketInactivityCloseHours,
           ticketSupportHours,
           ticketOutOfHoursMode,
+          ticketAiEnabled,
           ticketInactivityMessage,
           ticketStaffReminderEnabled,
           ticketStaffReminderMinutes,
@@ -989,6 +994,7 @@
         { id: 'sla', icon: 'clock', label: m.th_sla_section_title(), badge: ticketSlaFirstResponseMinutes || ticketSlaResolutionHours ? activeBadge : undefined },
         { id: 'inactivity', icon: 'bell', label: m.e1_tickets_sec_inactivity_title(), badge: ticketInactivityEnabled || ticketStaffReminderEnabled ? activeBadge : undefined },
         { id: 'hours', icon: 'clock', label: m.tkh_section_title(), badge: ticketSupportHours.length > 0 ? activeBadge : undefined },
+        { id: 'ai', icon: 'sparkles', label: m.tkai_section_title(), badge: ticketAiEnabled ? activeBadge : undefined },
       ],
     },
     {
@@ -1280,6 +1286,13 @@
                 </ListRow>
               </ListGroup>
             {/if}
+          {:else if activeSection === 'ai'}
+            {@render head(m.tkai_section_title(), m.tkai_section_desc(), ticketAiEnabled ? m.e1_tickets_active_badge() : '')}
+            <ListGroup>
+              <ListRow label={m.tkai_enable()} description={m.tkai_enable_desc()}>
+                <ToggleSwitch checked={ticketAiEnabled} onToggle={(v) => (ticketAiEnabled = v)} ariaLabel={m.tkai_enable()} />
+              </ListRow>
+            </ListGroup>
           {:else if activeSection === 'embed'}
             {@render head(m.e1_tickets_sec_embed_title(), m.e1_tickets_sec_embed_desc())}
             <div class="mb-4 flex flex-wrap items-center gap-2">
