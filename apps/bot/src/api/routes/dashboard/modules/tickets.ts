@@ -1,4 +1,5 @@
 /** Routes dashboard du module `tickets`. */
+import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
 import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
 import { UserFacingError } from '../../../../utils/userFacingError.js';
 import { publishTicketLifecycle } from '../../../../services/features/ticketService.js';
@@ -101,6 +102,7 @@ const TICKET_CONFIG_SELECT = {
   ticketSupportHours: true,
   ticketOutOfHoursMode: true,
   ticketAiEnabled: true,
+  ticketKbSuggestEnabled: true,
   ticketStaffReminderEnabled: true,
   ticketStaffReminderMinutes: true,
   ticketStaffReminderTarget: true,
@@ -398,6 +400,7 @@ export function createTicketsRouter(client: Client) {
       ticketSupportHours?: unknown;
       ticketOutOfHoursMode?: unknown;
       ticketAiEnabled?: unknown;
+      ticketKbSuggestEnabled?: unknown;
       ticketStaffReminderEnabled?: unknown;
       ticketStaffReminderMinutes?: unknown;
       ticketStaffReminderTarget?: unknown;
@@ -511,6 +514,7 @@ export function createTicketsRouter(client: Client) {
           ticketInactivityHours: body.ticketInactivityHours !== undefined ? Number(body.ticketInactivityHours) : 24,
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',
           ...('ticketInactivityCloseEnabled' in body ? { ticketInactivityCloseEnabled: body.ticketInactivityCloseEnabled === true } : {}),
+          ...('ticketKbSuggestEnabled' in body ? { ticketKbSuggestEnabled: body.ticketKbSuggestEnabled === true } : {}),
           ...('ticketAiEnabled' in body ? { ticketAiEnabled: body.ticketAiEnabled === true } : {}),
           ...('ticketSupportHours' in body
             ? { ticketSupportHours: (sanitizeSupportHours(body.ticketSupportHours) as unknown as Prisma.InputJsonValue) ?? Prisma.JsonNull }
@@ -695,6 +699,40 @@ export function createTicketsRouter(client: Client) {
     } finally {
       releaseProvisionLock(lockKey);
     }
+  });
+
+  // ── Base de connaissances : mêmes droits et même forme que les macros ──────
+  router.get(`${base}/tickets/articles`, ...gate, async (c) => {
+    const articles = await prisma.ticketKbArticle.findMany({
+      where: { guildId: c.req.param('guildId') },
+      orderBy: [{ position: 'asc' }, { title: 'asc' }],
+    });
+    return send(c, { articles });
+  });
+
+  router.post(`${base}/tickets/articles`, ...gate, async (c) => {
+    const parsed = parseKbArticleInput((await readBody<Record<string, unknown>>(c)) ?? {});
+    if ('error' in parsed) return send(c, { error: parsed.error }, 400);
+    const article = await prisma.ticketKbArticle.create({ data: { guildId: c.req.param('guildId'), ...parsed.data } });
+    return send(c, { article }, 201);
+  });
+
+  router.patch(`${base}/tickets/articles/:articleId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const existing = await prisma.ticketKbArticle.findFirst({ where: { id: c.req.param('articleId'), guildId } });
+    if (!existing) return send(c, { error: 'Article introuvable' }, 404);
+    const parsed = parseKbArticleInput((await readBody<Record<string, unknown>>(c)) ?? {}, existing);
+    if ('error' in parsed) return send(c, { error: parsed.error }, 400);
+    const article = await prisma.ticketKbArticle.update({ where: { id: existing.id }, data: parsed.data });
+    return send(c, { article });
+  });
+
+  router.delete(`${base}/tickets/articles/:articleId`, ...gate, async (c) => {
+    if (!helpers(c).canDeleteTickets()) {
+      return send(c, { error: 'Accès refusé. Votre rôle ne permet pas de supprimer dans les tickets.' }, 403);
+    }
+    const { count } = await prisma.ticketKbArticle.deleteMany({ where: { id: c.req.param('articleId'), guildId: c.req.param('guildId') } });
+    return count === 0 ? send(c, { error: 'Article introuvable' }, 404) : send(c, { success: true });
   });
 
   router.get(`${base}/tickets/macros`, ...gate, async (c) => {

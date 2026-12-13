@@ -6,6 +6,7 @@ import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteractio
 import { AuditLogEvent } from 'discord.js';
 import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
+import { buildOpeningSuggestion, takePendingOpening } from './ticketKbService.js';
 import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticketSupportHours.js';
 import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
@@ -1623,6 +1624,25 @@ export async function handleTicketButton(client: Client, customId: string, inter
     if (quotaRefusal) return;
 
     await showTicketOpeningModal(client, interaction, ticketType, guildConfig);
+    return;
+  }
+
+  // 1 ter bis. Base de connaissances : le membre a lu les articles proposes.
+  if (customId.startsWith('ticket:kbres:') || customId.startsWith('ticket:kbopen:')) {
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+    const pending = await takePendingOpening(guildId, user.id, customId.split(':')[2] ?? '');
+    if (!pending) {
+      await interaction.update({ content: m.tkb_expired({}, { locale }), embeds: [], components: [] });
+      return;
+    }
+    if (customId.startsWith('ticket:kbres:')) {
+      await prisma.ticketKbArticle.updateMany({ where: { id: { in: pending.articleIds } }, data: { resolvedCount: { increment: 1 } } });
+      await interaction.update({ content: m.tkb_solved_thanks({}, { locale }), embeds: [], components: [] });
+      return;
+    }
+    // Le salon, le quota et la liste noire se revérifient à la création : l'attente a pu changer la donne.
+    await interaction.update({ content: m.tkb_opening({}, { locale }), embeds: [], components: [] });
+    await executeTicketCreation(client, interaction, resolveTicketPanelType(guildConfig, pending.typeId), pending.reason, pending.description);
     return;
   }
 
@@ -3357,6 +3377,17 @@ export async function handleTicketModalSubmit(client: Client, customId: string, 
         reason = interaction.fields.getTextInputValue('reason') || 'Ticket';
         description = interaction.fields.getTextInputValue('description') || 'Aucune description fournie.';
       }
+    }
+
+    // Avant de déranger l'équipe : des articles peuvent déjà répondre à la question.
+    const suggestion = await buildOpeningSuggestion({
+      guildId, userId: interaction.user.id, enabled: guildConfig.ticketKbSuggestEnabled === true,
+      typeId: ticketType.id, reason, description,
+      locale: await resolveGuildLocale(guildId, interaction.guild?.preferredLocale ?? null),
+    });
+    if (suggestion) {
+      await interaction.editReply(suggestion);
+      return;
     }
 
     await executeTicketCreation(client, interaction, ticketType, reason, description);
