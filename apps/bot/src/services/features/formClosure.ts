@@ -1,7 +1,9 @@
 /**
- * Fermeture d'un formulaire à une date ou à un nombre de réponses. Fichier sans
- * dépendance : testé sans base ni client Discord.
+ * Fermeture d'un formulaire à une date ou à un nombre de réponses. Ne dépend ni
+ * de la base ni du client Discord : testé sans eux.
  */
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 export type FormClosure = 'DATE' | 'FULL';
 
@@ -19,10 +21,9 @@ export function formClosure(limits: FormLimits, submissions: number, now: Date):
   return null;
 }
 
-export const FORM_CLOSURE_MESSAGES: Record<FormClosure, string> = {
-  DATE: 'Ce formulaire est fermé : la date limite est passée.',
-  FULL: 'Ce formulaire est complet : il a reçu toutes les réponses attendues.',
-};
+export function formClosureMessage(closure: FormClosure, locale: BotLocale): string {
+  return closure === 'DATE' ? m.y6_formclosure_date({}, { locale }) : m.y6_formclosure_full({}, { locale });
+}
 
 /** Vrai quand la fermeture vient de la date ou du nombre de réponses, pas du staff ni du recrutement. */
 export function isFormClosure(reason: string | null): reason is FormClosure {

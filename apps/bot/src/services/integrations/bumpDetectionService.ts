@@ -208,7 +208,7 @@ async function sendBumpReminder(client: Client, state: BumpState): Promise<void>
 
   // Le texte garde la mention dans tous les cas, pour afficher le nom du
   // membre ; seule `allowedMentions` décide si elle notifie.
-  const locale = await resolveGuildLocale(state.guildId, channel.guild.preferredLocale);
+  const locale = await resolveGuildLocale(state.guildId, channel.guild?.preferredLocale);
   const container = richContainer({
     title: m.y6_bump_title({}, { locale }),
     description:

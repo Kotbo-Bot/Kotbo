@@ -378,11 +378,12 @@ interface RowLike {
   toJSON?: () => { components?: ComponentLike[] };
 }
 
-// Import différé : ce module est chargé avant tout le reste pour poser les patchs.
-async function dmLocale(guildId: string | undefined): Promise<BotLocale> {
+// Lecture synchrone : attendre ici décalerait l'envoi du MP d'un cycle (rafales de MP uniques).
+// shortcut: ignore le choix explicite `Guild.language`, suit la langue Discord du serveur ; à reprendre si le MP doit suivre le réglage.
+function dmLocale(guildId: string | undefined): BotLocale {
   try {
-    const { resolveGuildLocale } = await import('./i18n.js');
-    return await resolveGuildLocale(guildId, guildId ? getClient().guilds.cache.get(guildId)?.preferredLocale : null);
+    const preferred = guildId ? getClient().guilds.cache.get(guildId)?.preferredLocale : null;
+    return preferred?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
   } catch {
     return 'en';
   }
@@ -511,9 +512,7 @@ for (const patch of patches) {
       }
 
       if ((patch.target as unknown) === discord.User || (patch.target as unknown) === discord.DMChannel) {
-        // `send` rend déjà une promesse : la langue du serveur peut être lue avant l'envoi.
-        return dmLocale(getGuildContext()?.guildId).then((locale) =>
-          (original as (...args: unknown[]) => unknown).call(this, appendSendFromButton(transformed, locale), ...args));
+        transformed = appendSendFromButton(transformed, dmLocale(getGuildContext()?.guildId));
       }
 
       return (original as (...args: unknown[]) => unknown).call(this, transformed, ...args);

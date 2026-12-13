@@ -656,7 +656,7 @@ async function buildHubContainer(
     slots: cardSlots(profile, itemById, equipment, locale),
     guildName: profile.rpgGuild ? `${profile.rpgGuild.emoji} ${profile.rpgGuild.name}` : null,
     title: activeTitle,
-  });
+  }, locale);
 
   const container = new ContainerBuilder().setAccentColor(RPG_COLORS.hub);
 

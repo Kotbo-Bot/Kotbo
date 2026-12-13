@@ -229,7 +229,7 @@ export async function showTournamentRegistration(interaction: ButtonInteraction,
   if (blocker) return interaction.reply({ content: `❌ ${blocker}`, ephemeral: true });
 
   const { buildFormModal, formClosedMessage, handleDirectRegistration } = await import('../customFormService.js');
-  const closed = event.customForm && await formClosedMessage(event.customForm);
+  const closed = event.customForm && await formClosedMessage(event.customForm, undefined, locale);
   if (closed) return interaction.reply({ content: closed, ephemeral: true });
 
   const settings = readTournamentSettings(event.config);

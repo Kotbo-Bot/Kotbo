@@ -6,7 +6,7 @@ import { logger } from '../../utils/logger.js';
 import { handleFormTrigger } from './autoResponseService.js';
 import { labelFormAnswers } from './customFormAnswers.js';
 import { refreshRecruitmentPanels, syncRecruitmentFormAvailability } from '../staff/recruitmentPanelService.js';
-import { decideFormClosure, FORM_CLOSURE_MESSAGES, formClosure, isFormClosure } from './formClosure.js';
+import { decideFormClosure, formClosure, formClosureMessage, isFormClosure } from './formClosure.js';
 import { registerParticipant, replyRegistrationOutcome, type RegistrationOutcome } from './customEventRegistration.js';
 import { assertFreeQuota } from '../system/freeQuota.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
@@ -213,10 +213,11 @@ const FORM_LIMITS = { maxSubmissionsPerUser: true, closesAt: true, maxSubmission
 export async function formClosedMessage(
   form: { id: string; closesAt: Date | null; maxSubmissions: number | null },
   db: Prisma.TransactionClient = prisma,
+  locale: BotLocale = 'fr',
 ): Promise<string | null> {
   const submissions = form.maxSubmissions === null ? 0 : await db.customFormSubmission.count({ where: { formId: form.id } });
   const closure = formClosure(form, submissions, new Date());
-  return closure && FORM_CLOSURE_MESSAGES[closure];
+  return closure && formClosureMessage(closure, locale);
 }
 
 /**
@@ -285,7 +286,7 @@ export async function submitCustomForm(
   const counted = limits !== null && (limits.maxSubmissions !== null || limits.maxSubmissionsPerUser !== null);
   const check = async (db: Prisma.TransactionClient) => {
     if (!limits) return;
-    const closed = await formClosedMessage({ id: formId, ...limits }, db);
+    const closed = await formClosedMessage({ id: formId, ...limits }, db, await resolveGuildLocale(guildId));
     if (closed) throw new UserFacingError(closed);
     if (!limits.maxSubmissionsPerUser) return;
     if (!userId || !identityVerified) {

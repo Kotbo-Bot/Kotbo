@@ -7,8 +7,9 @@
  * permet de réutiliser l'analyse aussi bien à l'arrivée qu'au recalcul dashboard.
  */
 
+import * as m from '../../../lib/paraglide/messages.js';
 import prisma from '../../../utils/db.js';
-import { resolveGuildLocale } from '../../../utils/i18n.js';
+import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import type { DcSignal } from './types.js';
 import { getBehavioralProfile } from './behavioralProfile.js';
 import { comparePair } from './pairwiseSignals.js';
@@ -55,6 +56,7 @@ async function computeDailyPatternSignals(
   guildId: string,
   userId: string,
   altIds: string[],
+  locale: BotLocale,
 ): Promise<DcSignal[]> {
   const since = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
   const dateKeyFloor = since.toISOString().slice(0, 10);
@@ -68,9 +70,9 @@ async function computeDailyPatternSignals(
 
   const byUser = new Map<string, Map<string, number>>();
   for (const r of rows) {
-    const m = byUser.get(r.userId) ?? new Map<string, number>();
-    m.set(r.dateKey, r.messagesCount);
-    byUser.set(r.userId, m);
+    const days = byUser.get(r.userId) ?? new Map<string, number>();
+    days.set(r.dateKey, r.messagesCount);
+    byUser.set(r.userId, days);
   }
 
   const mine = byUser.get(userId);
@@ -93,9 +95,9 @@ async function computeDailyPatternSignals(
       signals.push({
         type: 'daily_pattern',
         score: Math.round((corr - 0.8) / 0.2 * 20),
-        label: `Volume d'activité quotidien très corrélé à <@${altId}> (${Math.round(corr * 100)}%)`,
+        label: m.y6_dc_daily_label({ user: `<@${altId}>`, percent: Math.round(corr * 100) }, { locale }),
         matchedUserId: altId,
-        detail: `Corrélation de Pearson des messages/jour = ${corr.toFixed(3)} sur ${allDays.size} jours.`,
+        detail: m.y6_dc_daily_detail({ corr: corr.toFixed(3), days: allDays.size }, { locale }),
       });
     }
   }
@@ -130,7 +132,7 @@ export async function runDeepAnalysis(
   const [tech, voice, daily] = await Promise.all([
     computeTechnicalSignals(guildId, userId, alts, locale).catch(() => [] as DcSignal[]),
     computeVoiceSignals(guildId, userId, alts, locale).catch(() => [] as DcSignal[]),
-    computeDailyPatternSignals(guildId, userId, alts).catch(() => [] as DcSignal[]),
+    computeDailyPatternSignals(guildId, userId, alts, locale).catch(() => [] as DcSignal[]),
   ]);
 
   signals.push(...tech, ...voice, ...daily);
