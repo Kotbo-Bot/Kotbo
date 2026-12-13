@@ -10876,7 +10876,7 @@
   "wf_tpl_button_signup_post": "Sign-up post with buttons",
   "wf_tpl_button_signup_post_desc": "Every Monday at 6 pm, post an announcement with “Sign up” and “Leave” buttons. Pair it with the “Sign-up by button” template.",
   "wf_tpl_button_signup": "Sign-up by button",
-  "wf_tpl_button_signup_desc": "Give the participant role to whoever clicks “Sign up”, and remove it from whoever clicks “Leave”.",
+  "wf_tpl_button_signup_desc": "The “Sign up” button gives the participant role, the “Leave” button removes it.",
   "wf_tpl_night_lock": "Night closing",
   "wf_tpl_night_lock_desc": "Lock a channel every evening at 11 pm. Add the \"Morning reopening\" template on the same channel.",
   "wf_tpl_morning_unlock": "Morning reopening",

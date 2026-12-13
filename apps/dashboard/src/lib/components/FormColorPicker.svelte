@@ -3,7 +3,11 @@
 
   let {
     value = $bindable('#5865F2'),
-    ...rest
+    compact = undefined,
+    disabled = undefined,
+    id = undefined,
+    ariaLabel = undefined,
+    onchange = undefined,
   }: {
     value?: string;
     compact?: boolean;
@@ -14,4 +18,4 @@
   } = $props();
 </script>
 
-<KotboFormColorPicker bind:value {...rest} />
+<KotboFormColorPicker bind:value {compact} {disabled} {id} {ariaLabel} {onchange} />

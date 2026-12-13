@@ -144,6 +144,7 @@
   const TR_SOURCES = ['MANUAL', 'AUTOMOD', 'ANTISPAM', 'ANTISCAM', 'ANTIRAID', 'AI', 'OTHER'];
   const TR_TYPES = ['WARN', 'TIMEOUT', 'KICK', 'BAN', 'TEMP_BAN', 'SOFTBAN', 'JAIL'];
   const TR_DEFAULTS = { recapFrequency: 'weekly', recapWeekday: 1, recapMonthDay: 1, recapHour: 18, modlogTypes: [], modlogSources: [] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- configuration serveur à clés libres, liée champ par champ
   let tr = $state<Record<string, any>>({ ...TR_DEFAULTS });
   let trSaving = $state(false);
 

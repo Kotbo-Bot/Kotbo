@@ -69,7 +69,7 @@
 </script>
 
 {#if loaded && (set?.emojis.length ?? 0) === 0}
-  <EmptyState title={m.studio_lib_empty()} description={m.studio_lib_empty_desc()} />
+  <EmptyState title={m.studio_lib_empty()} description={m.studio_lib_empty_desc()} reason="instruction" />
 {:else}
   <div class="grid gap-4">
     {#if set}

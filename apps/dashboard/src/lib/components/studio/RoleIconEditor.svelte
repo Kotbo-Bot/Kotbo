@@ -41,8 +41,9 @@
 
   let icons = $state<IconSet | null>(null);
   let shape = $state<ShapeSpec>(defaultShape());
-  let layers = $state<Layer[]>([newLayer('icon', { name: 'crown' })]);
-  let selectedId = $state(layers[0].id);
+  const firstLayer = newLayer('icon', { name: 'crown' });
+  let layers = $state<Layer[]>([firstLayer]);
+  let selectedId = $state(firstLayer.id);
   let pickerOpen = $state(false);
   let roleId = $state('');
   let emojiName = $state('role_icon');

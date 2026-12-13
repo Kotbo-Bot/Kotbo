@@ -10876,7 +10876,7 @@
   "wf_tpl_button_signup_post": "Annonce d'inscription à boutons",
   "wf_tpl_button_signup_post_desc": "Chaque lundi à 18 h, poster une annonce avec les boutons « S'inscrire » et « Se désinscrire ». À associer au modèle « Inscription par bouton ».",
   "wf_tpl_button_signup": "Inscription par bouton",
-  "wf_tpl_button_signup_desc": "Donner le rôle des inscrits à qui clique sur « S'inscrire », le retirer à qui clique sur « Se désinscrire ».",
+  "wf_tpl_button_signup_desc": "Le bouton « S'inscrire » donne le rôle des inscrits, le bouton « Se désinscrire » le retire.",
   "wf_tpl_night_lock": "Fermeture la nuit",
   "wf_tpl_night_lock_desc": "Verrouiller un salon chaque soir à 23 h. Ajoute le modèle « Réouverture le matin » sur le même salon.",
   "wf_tpl_morning_unlock": "Réouverture le matin",
