@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { m } from '../../i18n';
+  import { m, getLocale } from '../../i18n';
   import { channelDisplayName } from '../../channelUtils';
   import { guide } from '../../stores/guide.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
@@ -79,6 +79,37 @@
   let ticketInactivityHours = $state(24);
   let ticketInactivityCloseEnabled = $state(false);
   let ticketInactivityCloseHours = $state(24);
+  type SupportSlot = { day: number; from: string; to: string };
+  let ticketSupportHours = $state<SupportSlot[]>([]);
+  let ticketOutOfHoursMode = $state<'NOTICE' | 'BLOCK'>('NOTICE');
+  // Lundi d'abord ; le 4 janvier 2026 est un dimanche, `day` 0.
+  const weekDays = [1, 2, 3, 4, 5, 6, 0];
+  const dayLabel = (day: number) =>
+    new Intl.DateTimeFormat(getLocale(), { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + day)));
+  const slotOf = (day: number) => ticketSupportHours.find((s) => s.day === day);
+  function toggleDay(day: number, open: boolean) {
+    ticketSupportHours = open
+      ? [...ticketSupportHours, { day, from: '09:00', to: '18:00' }].sort((a, b) => a.day - b.day)
+      : ticketSupportHours.filter((s) => s.day !== day);
+  }
+  function setSlot(day: number, key: 'from' | 'to', value: string) {
+    if (value) ticketSupportHours = ticketSupportHours.map((s) => (s.day === day ? { ...s, [key]: value } : s));
+  }
+
+  const panelTemplates = [
+    { id: 'support', label: m.tkh_tpl_support, title: m.tkh_tpl_support_title, desc: m.tkh_tpl_support_desc, button: m.tkh_tpl_support_button, color: '#5865F2' },
+    { id: 'report', label: m.tkh_tpl_report, title: m.tkh_tpl_report_title, desc: m.tkh_tpl_report_desc, button: m.tkh_tpl_report_button, color: '#ED4245' },
+    { id: 'recruit', label: m.tkh_tpl_recruit, title: m.tkh_tpl_recruit_title, desc: m.tkh_tpl_recruit_desc, button: m.tkh_tpl_recruit_button, color: '#57F287' },
+    { id: 'shop', label: m.tkh_tpl_shop, title: m.tkh_tpl_shop_title, desc: m.tkh_tpl_shop_desc, button: m.tkh_tpl_shop_button, color: '#FEE75C' },
+  ];
+  function applyPanelTemplate(id: string) {
+    const template = panelTemplates.find((t) => t.id === id);
+    if (!template) return;
+    ticketEmbedTitle = template.title();
+    ticketEmbedDesc = template.desc();
+    ticketEmbedButtonText = template.button();
+    ticketEmbedColor = template.color;
+  }
   let ticketStaffReminderEnabled = $state(false);
   let ticketStaffReminderMinutes = $state(60);
   let ticketStaffReminderTarget = $state('TICKET');
@@ -137,7 +168,7 @@
 
   // ─── Navigation ────────────────────────────────────────────────────────────
   type SectionId =
-    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity'
+    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity' | 'hours'
     | 'embed' | 'welcome' | 'recording' | 'satisfaction'
     | 'archive' | 'external' | 'types';
 
@@ -197,6 +228,8 @@
     ticketInactivityHours,
     ticketInactivityCloseEnabled,
     ticketInactivityCloseHours,
+    ticketSupportHours,
+    ticketOutOfHoursMode,
     ticketInactivityMessage,
     ticketStaffReminderEnabled,
     ticketStaffReminderMinutes,
@@ -285,6 +318,8 @@
     ticketInactivityHours = savedSettingsConfig.ticketInactivityHours;
     ticketInactivityCloseEnabled = savedSettingsConfig.ticketInactivityCloseEnabled;
     ticketInactivityCloseHours = savedSettingsConfig.ticketInactivityCloseHours;
+    ticketSupportHours = savedSettingsConfig.ticketSupportHours.map((s: SupportSlot) => ({ ...s }));
+    ticketOutOfHoursMode = savedSettingsConfig.ticketOutOfHoursMode;
     ticketInactivityMessage = savedSettingsConfig.ticketInactivityMessage;
     ticketStaffReminderEnabled = savedSettingsConfig.ticketStaffReminderEnabled;
     ticketStaffReminderMinutes = savedSettingsConfig.ticketStaffReminderMinutes;
@@ -657,6 +692,8 @@
     ticketInactivityMessage = config.ticketInactivityMessage || '';
     ticketInactivityCloseEnabled = config.ticketInactivityCloseEnabled === true;
     ticketInactivityCloseHours = config.ticketInactivityCloseHours ?? 24;
+    ticketSupportHours = Array.isArray(config.ticketSupportHours) ? config.ticketSupportHours : [];
+    ticketOutOfHoursMode = config.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE';
     ticketStaffReminderEnabled = config.ticketStaffReminderEnabled === true;
     ticketStaffReminderMinutes = config.ticketStaffReminderMinutes ?? 60;
     ticketStaffReminderTarget = config.ticketStaffReminderTarget ?? 'TICKET';
@@ -803,6 +840,8 @@
           ticketInactivityHours,
           ticketInactivityCloseEnabled,
           ticketInactivityCloseHours,
+          ticketSupportHours,
+          ticketOutOfHoursMode,
           ticketInactivityMessage,
           ticketStaffReminderEnabled,
           ticketStaffReminderMinutes,
@@ -949,6 +988,7 @@
         { id: 'quotas', icon: 'sliders', label: m.tq_title(), badge: quotaBadge },
         { id: 'sla', icon: 'clock', label: m.th_sla_section_title(), badge: ticketSlaFirstResponseMinutes || ticketSlaResolutionHours ? activeBadge : undefined },
         { id: 'inactivity', icon: 'bell', label: m.e1_tickets_sec_inactivity_title(), badge: ticketInactivityEnabled || ticketStaffReminderEnabled ? activeBadge : undefined },
+        { id: 'hours', icon: 'clock', label: m.tkh_section_title(), badge: ticketSupportHours.length > 0 ? activeBadge : undefined },
       ],
     },
     {
@@ -1214,8 +1254,40 @@
                 {/if}
               {/if}
             </ListGroup>
+          {:else if activeSection === 'hours'}
+            {@render head(m.tkh_section_title(), m.tkh_section_desc(), ticketSupportHours.length > 0 ? m.e1_tickets_active_badge() : '')}
+            <ListGroup title={m.tkh_group_days()}>
+              {#each weekDays as day (day)}
+                {@const slot = slotOf(day)}
+                <ListRow label={dayLabel(day)}>
+                  <div class="flex flex-wrap items-center gap-2">
+                    {#if slot}
+                      <input type="time" class="input w-28" aria-label={m.tkh_from({ day: dayLabel(day) })} value={slot.from} onchange={(e) => setSlot(day, 'from', e.currentTarget.value)} />
+                      <input type="time" class="input w-28" aria-label={m.tkh_to({ day: dayLabel(day) })} value={slot.to} onchange={(e) => setSlot(day, 'to', e.currentTarget.value)} />
+                    {/if}
+                    <ToggleSwitch checked={!!slot} onToggle={(v) => toggleDay(day, v)} ariaLabel={m.tkh_open_day({ day: dayLabel(day) })} />
+                  </div>
+                </ListRow>
+              {/each}
+            </ListGroup>
+            {#if ticketSupportHours.length > 0}
+              <ListGroup title={m.tkh_group_outside()}>
+                <ListRow label={m.tkh_mode_label()} description={m.tkh_mode_desc()}>
+                  <FormSelect id="tkc-hours-mode" ariaLabel={m.tkh_mode_label()} bind:value={ticketOutOfHoursMode} className="w-64">
+                    <option value="NOTICE">{m.tkh_mode_notice()}</option>
+                    <option value="BLOCK">{m.tkh_mode_block()}</option>
+                  </FormSelect>
+                </ListRow>
+              </ListGroup>
+            {/if}
           {:else if activeSection === 'embed'}
             {@render head(m.e1_tickets_sec_embed_title(), m.e1_tickets_sec_embed_desc())}
+            <div class="mb-4 flex flex-wrap items-center gap-2">
+              <span class="text-xs text-on-surface-variant">{m.tkh_tpl_label()}</span>
+              {#each panelTemplates as template (template.id)}
+                <button type="button" class="btn btn-secondary btn-sm" onclick={() => applyPanelTemplate(template.id)}>{template.label()}</button>
+              {/each}
+            </div>
             <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
               <div class={formCardClass}>
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
