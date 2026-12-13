@@ -262,6 +262,38 @@ model TicketMacro {
   @@map("ticket_macros")
 }
 
+/// Article de la base de connaissances : une reponse deja redigee a une question
+/// frequente. Le staff le poste avec /kb ; a l'ouverture d'un ticket, les mots-cles
+/// le proposent au membre avant qu'il ne derange l'equipe.
+model TicketKbArticle {
+  id       String  @id @default(cuid())
+  guildId  String
+  title    String
+  category String?
+  /// Texte affiche tel quel (Markdown Discord), sans variables.
+  content  String
+  /// Mots et expressions qui font proposer l'article au membre.
+  keywords String[] @default([])
+  /// Types de ticket concernes. Vide = tous.
+  ticketTypeIds String[] @default([])
+  enabled  Boolean @default(true)
+  position Int     @default(0)
+
+  /// Proposé a un membre, juge utile par lui (ticket evite), poste par le staff.
+  suggestedCount Int @default(0)
+  resolvedCount  Int @default(0)
+  postedCount    Int @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, enabled])
+  @@index([guildId, position])
+  @@map("ticket_kb_articles")
+}
+
 /// Signature d'un membre du staff, collee sous ses macros et ses reponses de
 /// ticket. Accepte les memes variables que les macros ({staff}, {server}...).
 model TicketStaffSignature {
