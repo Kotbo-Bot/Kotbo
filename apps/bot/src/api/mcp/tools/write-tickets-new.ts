@@ -184,6 +184,8 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
             ticketAllowOverclaim: true,
             ticketInactivityEnabled: true,
             ticketInactivityHours: true,
+            ticketInactivityCloseEnabled: true,
+            ticketInactivityCloseHours: true,
             ticketSatisfactionCommentEnabled: true,
             ticketSatisfactionCommentQuestion: true,
             ticketSatisfactionCommentTimeout: true,
@@ -212,6 +214,8 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
           embed_color: z.string().optional().describe('Couleur hexadécimale'),
           inactivity_enabled: z.boolean().optional(),
           inactivity_hours: z.number().int().min(1).optional(),
+          inactivity_close_enabled: z.boolean().optional().describe("Fermer le ticket resté sans réponse après la relance d'inactivité"),
+          inactivity_close_hours: z.number().int().min(1).max(168).optional().describe('Délai après la relance avant fermeture, en heures'),
           satisfaction_comment_enabled: z.boolean().optional().describe('Poser une question commentaire facultative après la note du sondage de satisfaction'),
           satisfaction_comment_question: z.string().max(200).optional().describe('Question posée. Vide = texte par défaut dans la langue du serveur'),
           satisfaction_comment_timeout: z.number().int().min(30).max(900).optional().describe('Délai en secondes avant expiration du bouton de commentaire (30 à 900)'),
@@ -221,7 +225,7 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
         },
         _meta: toolMeta,
       },
-      guard('WRITE_TICKETS', async ({ category_id, log_channel_id, staff_role_id, channel_id, mode, embed_title, embed_desc, embed_button_text, embed_color, inactivity_enabled, inactivity_hours, satisfaction_comment_enabled, satisfaction_comment_question, satisfaction_comment_timeout, satisfaction_log_channel_id, satisfaction_log_anonymous, key_name }) => {
+      guard('WRITE_TICKETS', async ({ category_id, log_channel_id, staff_role_id, channel_id, mode, embed_title, embed_desc, embed_button_text, embed_color, inactivity_enabled, inactivity_hours, inactivity_close_enabled, inactivity_close_hours, satisfaction_comment_enabled, satisfaction_comment_question, satisfaction_comment_timeout, satisfaction_log_channel_id, satisfaction_log_anonymous, key_name }) => {
         try {
           await prisma.guild.update({
             where: { id: guildId },
@@ -237,6 +241,8 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
               ...(embed_color !== undefined ? { ticketEmbedColor: embed_color } : {}),
               ...(inactivity_enabled !== undefined ? { ticketInactivityEnabled: inactivity_enabled } : {}),
               ...(inactivity_hours !== undefined ? { ticketInactivityHours: inactivity_hours } : {}),
+              ...(inactivity_close_enabled !== undefined ? { ticketInactivityCloseEnabled: inactivity_close_enabled } : {}),
+              ...(inactivity_close_hours !== undefined ? { ticketInactivityCloseHours: inactivity_close_hours } : {}),
               ...(satisfaction_comment_enabled !== undefined ? { ticketSatisfactionCommentEnabled: satisfaction_comment_enabled } : {}),
               ...(satisfaction_comment_question !== undefined ? { ticketSatisfactionCommentQuestion: satisfaction_comment_question.trim().slice(0, 200) } : {}),
               ...(satisfaction_comment_timeout !== undefined ? { ticketSatisfactionCommentTimeout: clampCommentTimeout(satisfaction_comment_timeout) } : {}),

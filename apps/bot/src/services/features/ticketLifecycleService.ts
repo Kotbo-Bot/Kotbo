@@ -1,4 +1,5 @@
 import { ticketAccessRoleIds } from './ticketRoles.js';
+import { RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import type { Ticket } from '@prisma/client';
 import type { ColorResolvable, OverwriteResolvable } from 'discord.js';
 import {
@@ -340,6 +341,7 @@ export async function unarchiveTicket(
     data: {
       status: 'CLOSED',
       archivedById: null,
+      ...RESET_AUTOMATIONS,
       archivedByName: null,
       archivedAt: null,
       archivedFromCategoryId: null,
@@ -509,6 +511,7 @@ export async function restoreTicketFromTranscript(
     data: {
       channelId: ticketChannel.id,
       status: 'OPEN',
+      ...RESET_AUTOMATIONS,
       restoreCount: (ticket.restoreCount ?? 0) + 1,
       lastRestoredAt: new Date(),
       claimedById: null,

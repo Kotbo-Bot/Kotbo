@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   clampCloseRequestHours,
   closeRequestIsDue,
+  inactivityCloseIsDue,
   isTicketPaused,
   notPausedWhere,
   PAUSE_DURATIONS,
@@ -59,5 +60,25 @@ describe('demande de fermeture', () => {
 
   it('un ticket déjà fermé n\'est pas refermé', () => {
     expect(closeRequestIsDue({ ...base, status: 'CLOSED', closeRequestedAt: hoursAgo(48), closeRequestAutoHours: 24 }, NOW)).toBe(false);
+  });
+});
+
+describe('fermeture sur inactivité', () => {
+  const relance = { status: 'OPEN' as const, inactivityAlertSent: true, inactivityAlertAt: hoursAgo(25), lastMemberMessageAt: null, paused: false, pausedUntil: null };
+
+  it('ferme une fois le délai écoulé sans un mot de l\'auteur', () => {
+    expect(inactivityCloseIsDue(relance, 24, NOW)).toBe(true);
+    expect(inactivityCloseIsDue(relance, 48, NOW)).toBe(false);
+  });
+
+  it('une réponse de l\'auteur après la relance annule', () => {
+    expect(inactivityCloseIsDue({ ...relance, lastMemberMessageAt: hoursAgo(2) }, 24, NOW)).toBe(false);
+    expect(inactivityCloseIsDue({ ...relance, lastMemberMessageAt: hoursAgo(30) }, 24, NOW)).toBe(true);
+  });
+
+  it('ni sans relance datée, ni en pause, ni déjà fermé', () => {
+    expect(inactivityCloseIsDue({ ...relance, inactivityAlertAt: null }, 24, NOW)).toBe(false);
+    expect(inactivityCloseIsDue({ ...relance, paused: true }, 24, NOW)).toBe(false);
+    expect(inactivityCloseIsDue({ ...relance, status: 'CLOSED' }, 24, NOW)).toBe(false);
   });
 });

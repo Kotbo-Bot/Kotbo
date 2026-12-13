@@ -101,6 +101,8 @@ const TICKET_CONFIG_SELECT = {
   ticketInactivityEnabled: true,
   ticketInactivityHours: true,
   ticketInactivityMessage: true,
+  ticketInactivityCloseEnabled: true,
+  ticketInactivityCloseHours: true,
   ticketStaffReminderEnabled: true,
   ticketStaffReminderMinutes: true,
   ticketStaffReminderTarget: true,
@@ -393,6 +395,8 @@ export function createTicketsRouter(client: Client) {
       ticketInactivityEnabled?: unknown;
       ticketInactivityHours?: unknown;
       ticketInactivityMessage?: unknown;
+      ticketInactivityCloseEnabled?: unknown;
+      ticketInactivityCloseHours?: unknown;
       ticketStaffReminderEnabled?: unknown;
       ticketStaffReminderMinutes?: unknown;
       ticketStaffReminderTarget?: unknown;
@@ -601,6 +605,8 @@ export function createTicketsRouter(client: Client) {
           ticketInactivityEnabled: typeof body.ticketInactivityEnabled === 'boolean' ? body.ticketInactivityEnabled : false,
           ticketInactivityHours: body.ticketInactivityHours !== undefined ? Number(body.ticketInactivityHours) : 24,
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',
+          ...('ticketInactivityCloseEnabled' in body ? { ticketInactivityCloseEnabled: body.ticketInactivityCloseEnabled === true } : {}),
+          ...('ticketInactivityCloseHours' in body ? { ticketInactivityCloseHours: quotaNumber(body.ticketInactivityCloseHours, 24, 168) } : {}),
           ...('ticketStaffReminderEnabled' in body ? { ticketStaffReminderEnabled: body.ticketStaffReminderEnabled === true } : {}),
           ...('ticketStaffReminderMinutes' in body ? { ticketStaffReminderMinutes: quotaNumber(body.ticketStaffReminderMinutes, 60, 7 * 24 * 60) } : {}),
           ...('ticketStaffReminderTarget' in body

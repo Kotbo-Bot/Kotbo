@@ -6,7 +6,7 @@ import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteractio
 import { AuditLogEvent } from 'discord.js';
 import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
-import { notPausedWhere } from './ticketCloseRequestService.js';
+import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -4002,7 +4002,8 @@ export async function closeTicket(
       status: 'CLOSED',
       closedById: closedByUserId,
       closedByName: closedByUsername,
-      closedAt: new Date()
+      closedAt: new Date(),
+      ...RESET_AUTOMATIONS,
     }
   });
   const updatedTicket = await prisma.ticket.findUnique({ where: { id: ticketId } });
@@ -4178,6 +4179,8 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
         id: true,
         ticketInactivityHours: true,
         ticketInactivityMessage: true,
+        ticketInactivityCloseEnabled: true,
+        ticketInactivityCloseHours: true,
       },
     });
 
@@ -4265,7 +4268,11 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
           // createur — or c'est precisement ce que le rappel jamais recu ne l'a pas
           // pousse a ecrire. Le ticket restait muet des deux cotes.
           const sent = await channel
-            .send({ content: formattedMessage })
+            .send({
+              content: guildConfig.ticketInactivityCloseEnabled
+                ? `${formattedMessage}\n${m.tkr_inactivity_notice({ hours: guildConfig.ticketInactivityCloseHours }, { locale })}`
+                : formattedMessage,
+            })
             .then(() => true)
             .catch((sendError: unknown) => {
               const code = (sendError as { code?: unknown } | null)?.code;
@@ -4285,7 +4292,7 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
             inactivityUnreachableReported.delete(ticket.id);
             await prisma.ticket.update({
               where: { id: ticket.id },
-              data: { inactivityAlertSent: true },
+              data: { inactivityAlertSent: true, inactivityAlertAt: new Date() },
             });
 
             logger.info('Ticket', `Alerte d'inactivité envoyée dans le ticket ${ticket.id} (${ticket.channelId})`);
