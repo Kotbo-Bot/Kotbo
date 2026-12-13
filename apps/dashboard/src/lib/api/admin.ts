@@ -5,7 +5,7 @@ import { API_BASE_URL, BASE_URL, JSON_HEADERS, authorizedFetch, dashboardMutatio
 
 export async function fetchAdminStats() {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/stats`);
-  if (!response.ok) throw new Error('Impossible de charger les statistiques admin. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_admin_statistics_try_again());
   return response.json();
 }
 
@@ -26,13 +26,13 @@ export async function fetchAdminModuleStats(options?: {
   if (options?.summary) params.set('summary', 'true');
 
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/stats/modules?${params.toString()}`);
-  if (!response.ok) throw new Error('Impossible de charger les statistiques de modules. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_module_statistics_try_again());
   return response.json();
 }
 
 export async function fetchAdminGuilds() {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/guilds`);
-  if (!response.ok) throw new Error('Impossible de charger les serveurs. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_servers_try_again());
   return response.json();
 }
 
@@ -77,13 +77,13 @@ async function adminBillingMutation(path: string, method: 'PUT' | 'POST', body?:
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'Impossible de mettre à jour la facturation. Réessaie.');
+  if (!response.ok) throw new Error(result.error || m.adm_err_couldn_t_update_billing_try_again());
   return result as { ok: boolean; message: string; plan?: AdminPlanKey; status?: string };
 }
 
 export async function fetchAdminBilling(): Promise<AdminBillingState> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/billing`);
-  if (!response.ok) throw new Error("Impossible de charger la facturation. Réessaie.");
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_billing_try_again());
   return response.json();
 }
 
@@ -109,19 +109,19 @@ export function resyncAdminGuildBilling(guildId: string) {
 
 export async function fetchAdminShards() {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/shards`);
-  if (!response.ok) throw new Error('Impossible de charger les shards. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_shards_try_again());
   return response.json();
 }
 
 export async function restartAdminShard(shardId: number) {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/shards/${shardId}/restart`, { method: 'POST' });
-  if (!response.ok) throw new Error('Erreur lors du redémarrage du shard');
+  if (!response.ok) throw new Error(m.adm_err_error_while_restarting_the_shard());
   return response.json();
 }
 
 export async function restartAllAdminShards() {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/shards/restart-all`, { method: 'POST' });
-  if (!response.ok) throw new Error('Erreur lors du redémarrage global');
+  if (!response.ok) throw new Error(m.adm_err_error_during_the_global_restart());
   return response.json();
 }
 
@@ -137,19 +137,19 @@ export async function reconfigureAdminShards(payload: { mode: 'auto' | 'fixed'; 
 
 export async function fetchAdminGuildInvite(guildId: string) {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/guilds/${guildId}/invite`, { method: 'POST' });
-  if (!response.ok) throw new Error("Erreur lors de la création de l'invitation");
+  if (!response.ok) throw new Error(m.adm_err_error_while_creating_the_invitation());
   return response.json();
 }
 
 export async function leaveAdminGuild(guildId: string) {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/guilds/${guildId}/leave`, { method: 'POST' });
-  if (!response.ok) throw new Error('Erreur lors du départ du serveur');
+  if (!response.ok) throw new Error(m.adm_err_error_while_leaving_the_server());
   return response.json();
 }
 
 export async function fetchGlobalAdmins() {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/admins`, { method: 'GET' });
-  if (!response.ok) throw new Error('Impossible de charger les admins globaux. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_global_admins_try_again());
   return response.json();
 }
 
@@ -209,7 +209,7 @@ export async function fetchGdprPreview(userId: string): Promise<GdprPreview> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/gdpr/${userId}/preview`, { method: 'GET' });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.error || 'Erreur lors de la collecte des données RGPD');
+    throw new Error(error.error || m.adm_err_error_while_collecting_the_gdpr_data());
   }
   return response.json();
 }
@@ -221,7 +221,7 @@ export async function downloadGdprExport(userId: string): Promise<void> {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.error || "Erreur lors de la génération de l'archive");
+    throw new Error(error.error || m.adm_err_error_while_generating_the_archive());
   }
   const disposition = response.headers.get('Content-Disposition') || '';
   const match = disposition.match(/filename="?([^"]+)"?/);
@@ -457,7 +457,7 @@ export interface BroadcastPollResults {
 
 export async function fetchBroadcastPoll(broadcastId: string): Promise<BroadcastPollResults> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast/${broadcastId}/poll`);
-  if (!response.ok) throw new Error('Erreur chargement des résultats');
+  if (!response.ok) throw new Error(m.adm_err_error_while_loading_the_results());
   return response.json();
 }
 
@@ -584,7 +584,7 @@ export async function createActivationCode(grant: AccessGrant = {}) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.error || "Erreur lors de la génération du code d'activation");
+    throw new Error(error?.error || m.adm_err_error_while_generating_the_activation_code());
   }
   return response.json();
 }
@@ -604,14 +604,14 @@ export async function extendAdminGuildAccess(guildId: string, minutes: number, a
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.error || "Erreur lors de la prolongation de l'accès");
+    throw new Error(error?.error || m.adm_err_error_while_extending_the_access());
   }
   return response.json();
 }
 
 export async function reconcileStaffServers() {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/staff-servers/reconcile`, { method: 'POST' });
-  if (!response.ok) throw new Error('Impossible de synchroniser les serveurs staff. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_sync_the_staff_servers_try_again());
   return response.json();
 }
 
@@ -621,7 +621,7 @@ export async function rescanAdminGuildStats(guildId: string, force = false) {
     headers: JSON_HEADERS,
     body: JSON.stringify({ force })
   });
-  if (!response.ok) throw new Error('Impossible de lancer le rescan des statistiques. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_start_the_statistics_rescan_try_again());
   return response.json();
 }
 
@@ -631,7 +631,7 @@ export async function resyncAdminGuildData(guildId: string) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.error || 'Impossible de lancer la synchronisation complète. Réessaie.');
+    throw new Error(error?.error || m.adm_err_couldn_t_start_the_full_sync_try_again());
   }
   return response.json();
 }
@@ -642,7 +642,7 @@ export async function resetAdminGuildServerTemplate(guildId: string) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.error || 'Impossible de réinitialiser la mise en place. Réessaie.');
+    throw new Error(error?.error || m.adm_err_couldn_t_reset_the_setup_try_again());
   }
   return response.json();
 }
@@ -653,7 +653,7 @@ export async function skipAdminGuildOnboarding(guildId: string) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.error || 'Impossible de passer le parcours. Réessaie.');
+    throw new Error(error?.error || m.adm_err_couldn_t_skip_the_walkthrough_try_again());
   }
   return response.json();
 }
@@ -711,7 +711,7 @@ function fileToBase64(file: File): Promise<string> {
 
 export async function uploadBroadcastMedia(file: File): Promise<BroadcastMedia> {
   if (!BROADCAST_MEDIA_ACCEPTED.includes(file.type)) {
-    throw new Error(`Format non supporté (${file.type || 'inconnu'}). Utilise PNG, JPEG, GIF ou WEBP.`);
+    throw new Error(m.adm_err_unsupported_format({ type: file.type || m.adm_unknown() }));
   }
   if (file.size > BROADCAST_MEDIA_MAX_BYTES) {
     throw new Error(`Image trop lourde : ${Math.round(BROADCAST_MEDIA_MAX_BYTES / 1024 / 1024)} Mo maximum.`);
@@ -735,7 +735,7 @@ export async function uploadBroadcastMedia(file: File): Promise<BroadcastMedia> 
 
 export async function fetchBroadcastMedia(limit = 60): Promise<BroadcastMediaLibrary> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast/media?limit=${limit}`);
-  if (!response.ok) throw new Error('Impossible de charger les images. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_images_try_again());
   return response.json();
 }
 
@@ -766,7 +766,7 @@ export interface BroadcastTemplate {
 
 export async function fetchBroadcastTemplates(): Promise<{ templates: BroadcastTemplate[] }> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast/templates`);
-  if (!response.ok) throw new Error('Impossible de charger les modèles. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_templates_try_again());
   return response.json();
 }
 
@@ -778,14 +778,14 @@ export async function createBroadcastTemplate(payload: BroadcastPayload & { name
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.error || 'Impossible de créer le modèle. Réessaie.');
+    throw new Error(error.error || m.adm_err_couldn_t_create_the_template_try_again());
   }
   return response.json();
 }
 
 export async function deleteBroadcastTemplate(id: string): Promise<void> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast/templates/${id}`, { method: 'DELETE' });
-  if (!response.ok) throw new Error('Impossible de supprimer le modèle. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_delete_the_template_try_again());
 }
 
 // ── Rapport de diffusion et annulation ──────────────────────────────────────
@@ -795,7 +795,7 @@ export async function fetchBroadcastDeliveries(
   status: 'ALL' | 'SENT' | 'FAILED' | 'SKIPPED' = 'ALL',
 ): Promise<{ deliveries: BroadcastDelivery[] }> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast/${broadcastId}/deliveries?status=${status}`);
-  if (!response.ok) throw new Error('Impossible de charger le rapport de diffusion. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_broadcast_report_try_again());
   return response.json();
 }
 
@@ -833,7 +833,7 @@ export interface AdminHealthSeries {
 
 export async function fetchAdminHealthSeries(minutes = 60): Promise<AdminHealthSeries> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/health/series?minutes=${minutes}`);
-  if (!response.ok) throw new Error("Erreur lors du chargement de l'historique de santé");
+  if (!response.ok) throw new Error(m.adm_err_error_while_loading_the_health_history());
   return response.json();
 }
 
@@ -873,13 +873,13 @@ export async function fetchAdminAudit(query: AdminAuditQuery = {}): Promise<{
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
   }
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/audit?${params.toString()}`);
-  if (!response.ok) throw new Error('Impossible de charger le journal. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_log_try_again());
   return response.json();
 }
 
 export async function fetchAdminAuditActions(): Promise<{ actions: { action: string; count: number }[] }> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/audit/actions`);
-  if (!response.ok) throw new Error('Impossible de charger les actions. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_actions_try_again());
   return response.json();
 }
 
@@ -924,7 +924,7 @@ export async function fetchAdminLinkedGroups(query: {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
   }
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/linked-accounts?${params.toString()}`);
-  if (!response.ok) throw new Error('Impossible de charger les doubles comptes. Réessaie.');
+  if (!response.ok) throw new Error(m.adm_err_couldn_t_load_the_duplicate_accounts_try_again());
   return response.json();
 }
 
@@ -950,7 +950,7 @@ export async function fetchManualAchievements(): Promise<{
   profiles: Record<string, DiscordProfile>;
 }> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/achievements`, { method: 'GET' });
-  if (!response.ok) throw await adminAchievementError(response, 'Impossible de charger les succès. Réessaie.');
+  if (!response.ok) throw await adminAchievementError(response, m.adm_err_couldn_t_load_the_achievements_try_again());
   return response.json();
 }
 
@@ -963,7 +963,7 @@ export async function grantManualAchievement(userId: string, achievementId: stri
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ userId, achievementId, note }),
   });
-  if (!response.ok) throw await adminAchievementError(response, "Erreur lors de l'attribution du succès");
+  if (!response.ok) throw await adminAchievementError(response, m.adm_err_error_while_granting_the_achievement());
   return response.json();
 }
 
@@ -972,7 +972,7 @@ export async function revokeManualAchievement(userId: string, achievementId: str
     `${API_BASE_URL}/api/admin/achievements/grants/${encodeURIComponent(achievementId)}/${userId}`,
     { method: 'DELETE' },
   );
-  if (!response.ok) throw await adminAchievementError(response, 'Impossible de retirer le succès. Réessaie.');
+  if (!response.ok) throw await adminAchievementError(response, m.adm_err_couldn_t_remove_the_achievement_try_again());
 }
 
 // ── Pages fonctionnalités du site vitrine (kotbo.fr) ─────────────────────────
@@ -1033,7 +1033,7 @@ export async function createFeaturePage(input: FeaturePageInput): Promise<Featur
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  if (!response.ok) throw await featurePageError(response, 'Erreur lors de la création de la page');
+  if (!response.ok) throw await featurePageError(response, m.adm_err_error_while_creating_the_page());
   return (await response.json()).page;
 }
 
