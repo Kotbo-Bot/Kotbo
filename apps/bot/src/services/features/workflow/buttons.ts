@@ -80,25 +80,44 @@ export const CLICK_FAILED = 'Ton clic n\'a pas pu être pris en compte. Réessai
 export const CLICK_PENDING = 'C\'est noté, le traitement est en cours.';
 export const CLICK_BUSY = 'Ton clic précédent est encore en cours de traitement.';
 
-type ClickResult = WorkflowRunResult[] | 'timeout' | 'busy';
+export type ClickResult = WorkflowRunResult[] | 'timeout' | 'busy';
 
-/** Clics en cours : un double-clic ne relance pas les automatisations. */
-const inFlight = new Set<string>();
+/**
+ * Au-delà, un traitement est tenu pour bloqué : le membre peut cliquer de
+ * nouveau plutôt que de rester refusé jusqu'au redémarrage du bot.
+ */
+const CLICK_LOCK_MAX_MS = 120_000;
+
+/** Clics en cours, avec leur jeton : un double-clic ne relance pas les automatisations. */
+const inFlight = new Map<string, { token: symbol; since: number }>();
 
 /**
  * Lance les automatisations d'un clic et attend leur issue au plus `waitMs`.
  * Passé ce délai, elles continuent sans qu'on les attende. Le verrou `lock`
- * tient jusqu'à leur fin réelle, pas jusqu'à la réponse au membre.
+ * tient jusqu'à leur fin réelle, pas jusqu'à la réponse au membre, et au plus
+ * `maxHoldMs`.
  */
-export async function runClickOnce(lock: string, start: () => Promise<WorkflowRunResult[]>, waitMs: number): Promise<ClickResult> {
-  if (inFlight.has(lock)) return 'busy';
-  inFlight.add(lock);
+export async function runClickOnce(
+  lock: string,
+  start: () => Promise<WorkflowRunResult[]>,
+  waitMs: number,
+  maxHoldMs = CLICK_LOCK_MAX_MS,
+): Promise<ClickResult> {
+  const held = inFlight.get(lock);
+  if (held && Date.now() - held.since < maxHoldMs) return 'busy';
+
+  const token = Symbol(lock);
+  inFlight.set(lock, { token, since: Date.now() });
+  // Un traitement expiré qui finit tard ne doit pas libérer le verrou de celui qui l'a remplacé.
+  const release = () => {
+    if (inFlight.get(lock)?.token === token) inFlight.delete(lock);
+  };
 
   let run: Promise<WorkflowRunResult[]>;
   try {
-    run = start().finally(() => inFlight.delete(lock));
+    run = start().finally(release);
   } catch (error) {
-    inFlight.delete(lock);
+    release();
     throw error;
   }
 

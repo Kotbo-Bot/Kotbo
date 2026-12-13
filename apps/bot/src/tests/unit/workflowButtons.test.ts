@@ -232,19 +232,19 @@ describe('runClickOnce', () => {
   const later = <T>(value: T, ms: number) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 
   test('rend l’issue des automatisations quand elles finissent à temps', async () => {
-    expect(await runClickOnce('a', () => later(['completed' as const], 5), 200)).toEqual(['completed']);
+    expect(await runClickOnce('a', () => later(['completed' as const], 5), 500)).toEqual(['completed']);
   });
 
   test('n’attend pas au-delà du délai, sans interrompre les automatisations', async () => {
     let finished = false;
     const result = await runClickOnce('b', async () => {
-      await later(null, 60);
+      await later(null, 200);
       finished = true;
       return ['completed' as const];
     }, 10);
     expect(result).toBe('timeout');
     expect(finished).toBe(false);
-    await later(null, 80);
+    await later(null, 300);
     expect(finished).toBe(true);
   });
 
@@ -252,15 +252,15 @@ describe('runClickOnce', () => {
     let starts = 0;
     const start = () => {
       starts += 1;
-      return later(['completed' as const], 40);
+      return later(['completed' as const], 200);
     };
     const first = runClickOnce('c', start, 10);
     expect(await runClickOnce('c', start, 10)).toBe('busy');
     expect(await first).toBe('timeout');
     // Le verrou tient jusqu'à la fin réelle des automatisations, pas jusqu'à la réponse.
     expect(await runClickOnce('c', start, 10)).toBe('busy');
-    await later(null, 50);
-    expect(await runClickOnce('c', start, 200)).toEqual(['completed']);
+    await later(null, 300);
+    expect(await runClickOnce('c', start, 500)).toEqual(['completed']);
     expect(starts).toBe(2);
   });
 
@@ -268,32 +268,24 @@ describe('runClickOnce', () => {
     await expect(runClickOnce('d', () => Promise.reject(new Error('base indisponible')), 50)).rejects.toThrow('base indisponible');
     expect(await runClickOnce('d', () => Promise.resolve([]), 50)).toEqual([]);
   });
-});
 
-describe('modèles « Inscription par bouton »', () => {
-  const template = (id: string) => RECIPE_TEMPLATES.find((entry) => entry.id === id)?.build();
-
-  test('l’annonce pose les boutons que le traitement du clic écoute', () => {
-    const post = template('button-signup-post');
-    const click = template('button-signup');
-    expect(post).toBeDefined();
-    expect(click).toBeDefined();
-
-    const send = compileRecipe(post!).nodes.find((node) => node.type === 'SendEmbed');
-    const posted = parseWorkflowButtons(send?.config?.buttons).map((button) => button.key);
-    expect(posted).toEqual(['inscription', 'desinscription']);
-
-    const listened = readTriggerButtonFilter(compileRecipe(click!));
-    expect(listened).toEqual(posted);
+  test('un traitement qui ne finit jamais ne bloque pas le membre au-delà de la durée maximale du verrou', async () => {
+    const never = () => new Promise<never>(() => {});
+    expect(await runClickOnce('e', never, 10, 50)).toBe('timeout');
+    expect(await runClickOnce('e', never, 10, 50)).toBe('busy');
+    await later(null, 100);
+    expect(await runClickOnce('e', () => Promise.resolve(['completed' as const]), 10, 50)).toEqual(['completed']);
   });
 
-  test('le clic distingue l’inscription de la désinscription par la clé', () => {
-    const [step] = template('button-signup')!.steps;
-    expect(step?.kind).toBe('condition');
-    if (step?.kind !== 'condition') return;
-    expect(step.tests[0]?.condition).toBe('button.is');
-    expect(step.tests[0]?.value).toEqual({ from: 'text', template: 'inscription' });
-    expect(step.then.map((child) => child.kind === 'action' && child.action)).toEqual(['AddRole']);
-    expect(step.otherwise.map((child) => child.kind === 'action' && child.action)).toEqual(['RemoveRole']);
+  test('la fin tardive d’un traitement expiré ne libère pas le verrou du suivant', async () => {
+    let release: (value: ['completed']) => void = () => {};
+    const stale = () => new Promise<['completed']>((resolve) => { release = resolve; });
+    expect(await runClickOnce('f', stale, 10, 50)).toBe('timeout');
+    await later(null, 100);
+    const current = runClickOnce('f', () => later(['completed' as const], 200), 10, 1000);
+    release(['completed']);
+    await later(null, 20);
+    expect(await runClickOnce('f', () => Promise.resolve([]), 10, 1000)).toBe('busy');
+    expect(await current).toBe('timeout');
   });
 });

@@ -3,7 +3,7 @@ import { BUTTON_CLICK_EVENT } from '@kotbo/shared';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import { logger } from '../../../utils/logger.js';
 import { CLICK_FAILED, clickFeedback, resolveWorkflowButton, runClickOnce } from './buttons.js';
-import { dispatchEvent } from './workflowService.js';
+import { dispatchEvent, type WorkflowRunResult } from './workflowService.js';
 
 /**
  * Attente maximale des automatisations avant de répondre. Bien en deçà des
@@ -50,6 +50,10 @@ export async function handleWorkflowButtonClick(interaction: ButtonInteraction, 
         buttonKey: button.key,
         buttonLabel: button.label,
         timestamp: Date.now(),
+      }).catch((error): WorkflowRunResult[] => {
+        // Rattrapé ici et non plus bas : passé le délai, plus personne n'attend ce lancement.
+        logger.error('Workflow', `Lancement du clic ${interaction.customId} en échec :`, error);
+        return ['failed'];
       }),
       CLICK_WAIT_MS,
     );
