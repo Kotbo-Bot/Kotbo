@@ -54,6 +54,18 @@ Chemins sous `/api/v1/:guildId`, mêmes permissions. Avec des droits par module 
 | `GET` | `/ticket-stats` | Performance du support, `days` (7 à 90). |
 | `GET` | `/ticket-satisfaction` | Évolution de la note, `days` (7 à 90). |
 
+## Webhooks
+
+Recevoir les événements `ticket.*` (catalogue et signature : [outgoing-webhooks.md](outgoing-webhooks.md)). Toutes ces routes, lecture comprise, demandent `WRITE_TICKETS`. Elles ne voient que les webhooks abonnés à des événements de tickets seuls. Un webhook créé par une clé, ou dont elle a changé l'URL, est coupé quand la clé est révoquée.
+
+| Méthode | Chemin | Effet |
+| --- | --- | --- |
+| `GET`, `POST` | `/ticket-webhooks` | Liste, création (`name`, `url`, `events`). Le secret n'est rendu qu'à la création. |
+| `PATCH`, `DELETE` | `/ticket-webhooks/:webhookId` | `name`, `url`, `events`, `enabled`. |
+| `POST` | `/ticket-webhooks/:webhookId/test` | Envoie `webhook.ping`. |
+| `GET` | `/ticket-webhooks/:webhookId/deliveries` | Journal des envois. |
+| `POST` | `/ticket-webhooks/:webhookId/deliveries/:deliveryId/redeliver` | Renvoie à l'identique. |
+
 La description OpenAPI se lit sans clé sur `/api/v1/openapi.json`.
 
 ## Au nom de qui

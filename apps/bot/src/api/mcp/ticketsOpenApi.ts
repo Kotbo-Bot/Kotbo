@@ -30,6 +30,13 @@ const OPERATIONS: Operation[] = [
   ['delete', '/ticket-macros/{macroId}', 'Supprime une macro'],
   ['get', '/ticket-stats', 'Performance du support', ['days']],
   ['get', '/ticket-satisfaction', 'Évolution de la satisfaction', ['days']],
+  ['get', '/ticket-webhooks', 'Liste les webhooks de tickets'],
+  ['post', '/ticket-webhooks', 'Crée un webhook', [], ['name', 'url', 'events']],
+  ['patch', '/ticket-webhooks/{webhookId}', 'Modifie un webhook', [], ['name', 'url', 'events', 'enabled']],
+  ['delete', '/ticket-webhooks/{webhookId}', 'Supprime un webhook'],
+  ['post', '/ticket-webhooks/{webhookId}/test', 'Envoie un événement de test'],
+  ['get', '/ticket-webhooks/{webhookId}/deliveries', 'Journal des envois', ['cursor']],
+  ['post', '/ticket-webhooks/{webhookId}/deliveries/{deliveryId}/redeliver', 'Renvoie un envoi'],
 ];
 
 export function openApiDocument() {
@@ -40,7 +47,7 @@ export function openApiDocument() {
     paths[full] ??= {};
     paths[full][method] = {
       summary,
-      'x-permission': method === 'get' ? 'READ_TICKETS' : 'WRITE_TICKETS',
+      'x-permission': method === 'get' && !path.startsWith('/ticket-webhooks') ? 'READ_TICKETS' : 'WRITE_TICKETS',
       parameters: [...inPath, ...query.map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } }))],
       ...(body.length > 0
         ? { requestBody: { content: { 'application/json': { schema: { type: 'object', properties: Object.fromEntries(body.map((name) => [name, {}])) } } } } }

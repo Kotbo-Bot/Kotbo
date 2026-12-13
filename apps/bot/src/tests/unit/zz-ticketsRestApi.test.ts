@@ -32,6 +32,10 @@ const fauxPrisma = {
     findUnique: mock(async () => ({ ticketTypes: [{ id: 'aide', label: 'Aide' }] })),
     update: mock(async ({ data }: { data: Record<string, unknown> }) => { saved = data; return data; }),
   },
+  outgoingWebhook: {
+    findMany: mock(async () => [{ id: 'tickets', events: ['ticket.closed'] }, { id: 'tout', events: ['*'] }]),
+    findFirst: mock(async ({ where }: { where: { id: string } }) => ({ id: where.id, events: where.id === 'tout' ? ['*'] : ['ticket.closed'] })),
+  },
   wellbeingConfig: { findUnique: mock(async () => null) },
   dashboardAuditLog: { create: mock(async () => ({})) },
 };
@@ -55,6 +59,7 @@ mockerModule('../../api/mcp/restApi', {
       : c.json({ error: 'invalid_api_key' }, 401)),
 });
 
+const { OUTGOING_EVENTS, subscribesTo, normalizeSubscribedEvents } = await import('../../services/integrations/outgoingWebhookEvents.js');
 const { createTicketsRestRouter, ticketListWhere } = await import('../../api/mcp/ticketsRestApi.js');
 const router = createTicketsRestRouter({ guilds: { cache: new Map() } } as never);
 const call = (url: string, init: RequestInit = {}) =>
@@ -141,5 +146,36 @@ describe('API REST des tickets', () => {
         return paths.map((p) => `${r.method} ${p.replace(/:(\w+)/g, '{$1}')}`);
       });
     expect([...new Set(mounted)].sort()).toEqual(documented.sort());
+  });
+
+  test('webhooks : écriture requise même pour lire, événements de tickets seuls', async () => {
+    expect((await call('/ticket-webhooks')).status).toBe(403);
+    permissions = ['WRITE_TICKETS'];
+    const res = await call('/ticket-webhooks');
+    expect(res.status).toBe(200);
+    expect((await res.json() as { data: Array<{ id: string }> }).data.map((h) => h.id)).toEqual(['tickets']);
+    for (const events of [['*'], ['ticket.closed', 'sanction.applied'], []]) {
+      const refused = await call('/ticket-webhooks', { method: 'POST', body: JSON.stringify({ name: 'x', url: 'https://exemple.fr/h', events }) });
+      expect(refused.status).toBe(400);
+    }
+    expect((await call('/ticket-webhooks/tout', { method: 'DELETE' })).status).toBe(404);
+    permissions = ['READ_TICKETS'];
+  });
+
+  test('`*` n\'inclut pas les messages, qui se demandent nommément', () => {
+    expect(subscribesTo(['*'], 'ticket.closed')).toBe(true);
+    expect(subscribesTo(['*'], 'ticket.message_created')).toBe(false);
+    expect(subscribesTo(['*', 'ticket.message_created'], 'ticket.message_created')).toBe(true);
+    expect(normalizeSubscribedEvents(['*', 'ticket.message_created'])).toEqual(['*', 'ticket.message_created']);
+  });
+
+  test('un ticket anonyme ne sort pas son auteur dans un webhook', () => {
+    const base = { ticketId: 't1', userId: 'auteur', userTag: 'alice', actorId: 'auteur', anonymous: true, claimedById: null, channelId: null, ticketTypeLabel: null, subject: 's' };
+    for (const type of ['ticket.claimed', 'ticket.closed', 'ticket.created']) {
+      const map = OUTGOING_EVENTS.find((e) => e.type === type)!.map as (p: unknown) => Record<string, unknown>;
+      const data = JSON.stringify(map({ ...base, closedById: 'auteur', openedAt: 0, timestamp: 1 }));
+      expect(data).not.toContain('auteur');
+      expect(data).not.toContain('alice');
+    }
   });
 });

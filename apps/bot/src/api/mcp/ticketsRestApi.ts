@@ -10,9 +10,12 @@ import prisma from '../../utils/db.js';
 import { authenticateApiKey, type ApiKey } from './restApi.js';
 import { CONFIG_RESOURCES, registerTicketConfigRoutes } from './ticketsConfigRestApi.js';
 import { openApiDocument } from './ticketsOpenApi.js';
+import { registerTicketWebhookRoutes } from './ticketsWebhooksRestApi.js';
+import { WebhookUrlError } from '../../services/integrations/outgoingWebhookSecurity.js';
+import { SecretBoxUnavailableError } from '../../utils/secretBox.js';
 import { closedModuleMessage } from './toolModules.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
-import { canManageTicket, closeTicket } from '../../services/features/ticketService.js';
+import { canManageTicket, closeTicket, publishTicketUpdated } from '../../services/features/ticketService.js';
 import { claimTicket, openTicketForUser, reopenTicket, type TicketActor } from '../../services/features/ticketActionsService.js';
 import { pauseTicket, requestTicketClose, resumeTicket, setStaffNote } from '../../services/features/ticketCloseRequestService.js';
 import { normalizePriority, normalizeTags } from '../../services/features/ticketHelpdesk.js';
@@ -96,20 +99,22 @@ export function createTicketsRestRouter(client: Client) {
   // Déclarée avant les gardes : la description de l'API se lit sans clé.
   router.get('/api/v1/openapi.json', (c) => c.json(openApiDocument()));
 
-  for (const resource of ['tickets', ...CONFIG_RESOURCES]) {
+  for (const resource of ['tickets', ...CONFIG_RESOURCES, 'ticket-webhooks']) {
     router.use(`/api/v1/:guildId/${resource}/*`, async (c, next) => {
       const auth = await authenticateApiKey(c, client, c.req.param('guildId') ?? '');
       if (auth instanceof Response) return auth;
       const { key, guildId } = auth;
 
       const method = c.req.method;
-      const permission = method === 'GET' ? 'READ_TICKETS' : 'WRITE_TICKETS';
+      // Les webhooks disent où partent les données : les lire demande déjà l'écriture.
+      const read = method === 'GET' && resource !== 'ticket-webhooks';
+      const permission = read ? 'READ_TICKETS' : 'WRITE_TICKETS';
       if (!key.permissions.includes(permission)) {
         return fail(c, 403, 'insufficient_scope', `Cette clé n'a pas la permission ${permission}.`);
       }
       // Mêmes gardes que les outils MCP : module éteint, puis droits par module de la clé.
       if (!(await isModuleEnabled(guildId, 'tickets'))) return fail(c, 403, 'module_disabled', closedModuleMessage('tickets'));
-      const right = method === 'GET' ? 'canView' : method === 'DELETE' ? 'canDelete' : resource === 'tickets' ? 'canModerate' : 'canConfigure';
+      const right = read ? 'canView' : method === 'DELETE' ? 'canDelete' : resource === 'tickets' ? 'canModerate' : 'canConfigure';
       const rules = await prisma.mcpKeyFeatureAccess.findMany({ where: { keyId: key.id } });
       if (rules.length > 0 && !rules.find((r) => r.featureKey === 'tickets')?.[right]) {
         return fail(c, 403, 'insufficient_scope', "Les règles de cette clé n'ouvrent pas cette action sur les tickets.");
@@ -121,6 +126,8 @@ export function createTicketsRestRouter(client: Client) {
   }
 
   router.onError((err, c) => {
+    if (err instanceof WebhookUrlError) return fail(c, 400, 'invalid_params', err.message);
+    if (err instanceof SecretBoxUnavailableError) return fail(c, 503, 'unavailable', 'Le chiffrement des secrets n’est pas configuré sur cette instance.');
     if (err instanceof UserFacingError) return fail(c, 409, 'conflict', err.message);
     logger.error('TicketsRestApi', `${c.req.method} ${c.req.path} :`, err);
     return fail(c, 500, 'internal_error', publicErrorMessage(err, GENERIC_ERROR_MESSAGE, 'TicketsRestApi'));
@@ -198,7 +205,10 @@ export function createTicketsRestRouter(client: Client) {
     const priority = input.priority === undefined ? undefined : normalizePriority(input.priority);
     if (priority === null) return fail(c, 400, 'invalid_params', 'priority : LOW, NORMAL, HIGH ou URGENT.');
     const data = { ...(priority ? { priority } : {}), ...(input.tags === undefined ? {} : { tags: normalizeTags(input.tags) }) };
-    if (Object.keys(data).length > 0) await prisma.ticket.update({ where: { id: ticket.id }, data });
+    if (Object.keys(data).length > 0) {
+      await prisma.ticket.update({ where: { id: ticket.id }, data });
+      await publishTicketUpdated(ticket.id, apiKey.ownerId ?? client.user?.id ?? 'api');
+    }
     if (typeof input.staffNote === 'string') await setStaffNote(ticket.id, input.staffNote, apiKey.ownerId ?? client.user?.id ?? 'api');
     await auditApi(c, 'Ticket modifié par API', ticket.id);
     return reload(c);
@@ -304,5 +314,6 @@ export function createTicketsRestRouter(client: Client) {
   });
 
   registerTicketConfigRoutes(router, client);
+  registerTicketWebhookRoutes(router);
   return router;
 }
