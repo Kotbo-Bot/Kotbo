@@ -23574,5 +23574,6 @@
   "studio_use_role": "Icône de rôle",
   "studio_delete_group": "Supprimer la rangée",
   "studio_delete_title": "Supprimer {name} ?",
-  "studio_delete_desc": "{count} emoji(s) seront supprimés du serveur. Les messages qui les utilisent n'afficheront plus qu'un texte."
+  "studio_delete_desc": "{count} emoji(s) seront supprimés du serveur. Les messages qui les utilisent n'afficheront plus qu'un texte.",
+  "studio_open_from_picker": "Fabriquer un badge ou un mot dans le Studio"
 }
