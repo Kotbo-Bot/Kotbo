@@ -10,6 +10,8 @@
  * depuis Discord comme d'habitude, et le site relit le salon.
  */
 
+import { outOfHoursRefusal } from '../features/ticketSupportHours.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { openTicketForUser, type OpenTicketError } from '../features/ticketActionsService.js';
 export type { OpenTicketError };
 import { canOpenTicketType } from '../features/ticketRoles.js';
@@ -53,6 +55,9 @@ export async function openTicketFromSite(
   viewer: SiteViewer,
   input: { typeId: string | null; subject: string; message: string },
 ): Promise<{ ok: true; ticketId: string } | { ok: false; error: OpenTicketError; detail?: string }> {
+  const config = await prisma.guild.findUnique({ where: { id: guild.id } });
+  const refusal = config && outOfHoursRefusal(config, await resolveGuildLocale(guild.id, guild.preferredLocale));
+  if (refusal) return { ok: false, error: 'failed', detail: refusal };
   const result = await openTicketForUser(client, guild, { id: viewer.userId, username: viewer.username }, {
     typeId: input.typeId,
     subject: input.subject,

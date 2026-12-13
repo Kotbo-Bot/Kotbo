@@ -6,6 +6,7 @@ import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteractio
 import { AuditLogEvent } from 'discord.js';
 import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
+import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticketSupportHours.js';
 import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
@@ -251,6 +252,15 @@ async function refuseIfQuotaExceeded(
   guildId: string,
   userId: string,
 ): Promise<boolean> {
+  // Hors horaires : refusé avant le formulaire, sauf pour un administrateur.
+  if (!(interaction.member as GuildMember | null)?.permissions.has(PermissionFlagsBits.Administrator)) {
+    const refusal = outOfHoursRefusal(guildConfig, await resolveGuildLocale(guildId, interaction.guild?.preferredLocale ?? null));
+    if (refusal) {
+      await interaction.reply({ content: refusal, flags: [MessageFlags.Ephemeral] });
+      return true;
+    }
+  }
+
   const quotas = resolveTicketQuotas(guildConfig, ticketType);
   const verdict = await checkMemberTicketQuota({ guildId, userId, quotas });
   if (verdict.ok) return false;
@@ -642,9 +652,11 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     });
   }
 
+  // Les horaires gardent leur place même quand la description est longue.
+  const hours = formatSupportHours(guildConfig, locale);
   const embed = new EmbedBuilder()
     .setTitle(title.substring(0, 256))
-    .setDescription(desc.substring(0, 4000))
+    .setDescription(hours ? `${desc.substring(0, 3998 - hours.length)}\n\n${hours}` : desc.substring(0, 4000))
     .setColor(color);
 
   const panelThumbnail = ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail;
@@ -759,9 +771,10 @@ function buildTicketWelcomeContainer(
   const welcomeColorHex = ticketType.embedColor || guildConfig.ticketWelcomeColor || '#5865F2';
   const color = typeof welcomeColorHex === 'string' ? parseInt(welcomeColorHex.replace('#', ''), 16) : COLORS_RAW.primary;
 
+  const notice = outOfHoursNotice(guildConfig, locale);
   const embed = new EmbedBuilder()
     .setTitle(title.substring(0, 256))
-    .setDescription(desc.substring(0, 4000))
+    .setDescription(notice ? `${desc.substring(0, 3998 - notice.length)}\n\n${notice}` : desc.substring(0, 4000))
     .setColor(color);
 
   if (footerText) {
@@ -2543,9 +2556,11 @@ async function buildTicketWorkspace(
     if (staffMention) await thread.send({ content: staffMention, allowedMentions: { roles: roles.ping } });
     await thread.send({ embeds: [staffEmbed], components: [row] });
 
+    const notice = outOfHoursNotice(guildConfig, locale);
+    const dmNotice = notice ? `\n\n${notice}` : '';
     const dmEmbed = new EmbedBuilder()
       .setTitle(`🎫 Ticket ouvert · ${guild.name}`)
-      .setDescription(`Votre ticket d'assistance a bien été créé !\nLe personnel va prendre en charge votre demande. **Répondez directement ici** pour communiquer avec le staff.\n\n**Raison :** ${reason}\n**Description :** ${description}`)
+      .setDescription(`Votre ticket d'assistance a bien été créé !\nLe personnel va prendre en charge votre demande. **Répondez directement ici** pour communiquer avec le staff.\n\n**Raison :** ${reason}\n**Description :** ${description}${dmNotice}`)
       .setColor(color)
       .setTimestamp()
       .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
@@ -3121,6 +3136,12 @@ export async function executeTicketCreation(
   // Langue du serveur et non celle de la personne qui clique : le message
   // d'accueil est lu dans le salon par tous ceux qui y ont acces.
   const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+
+  const refusal = opener?.permissions.has(PermissionFlagsBits.Administrator) ? null : outOfHoursRefusal(guildConfig, locale);
+  if (refusal) {
+    await interaction.editReply({ content: refusal });
+    return null;
+  }
 
   // Pendant le délai de lecture, un second clic ne doit pas lancer une
   // seconde création : les contrôles de doublon ne voient le ticket qu'une

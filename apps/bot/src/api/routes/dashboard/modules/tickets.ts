@@ -1,4 +1,5 @@
 /** Routes dashboard du module `tickets`. */
+import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
 import { UserFacingError } from '../../../../utils/userFacingError.js';
 import { publishTicketLifecycle } from '../../../../services/features/ticketService.js';
 import { Hono, type Context } from 'hono';
@@ -97,6 +98,8 @@ const TICKET_CONFIG_SELECT = {
   ticketInactivityMessage: true,
   ticketInactivityCloseEnabled: true,
   ticketInactivityCloseHours: true,
+  ticketSupportHours: true,
+  ticketOutOfHoursMode: true,
   ticketStaffReminderEnabled: true,
   ticketStaffReminderMinutes: true,
   ticketStaffReminderTarget: true,
@@ -391,6 +394,8 @@ export function createTicketsRouter(client: Client) {
       ticketInactivityMessage?: unknown;
       ticketInactivityCloseEnabled?: unknown;
       ticketInactivityCloseHours?: unknown;
+      ticketSupportHours?: unknown;
+      ticketOutOfHoursMode?: unknown;
       ticketStaffReminderEnabled?: unknown;
       ticketStaffReminderMinutes?: unknown;
       ticketStaffReminderTarget?: unknown;
@@ -504,6 +509,10 @@ export function createTicketsRouter(client: Client) {
           ticketInactivityHours: body.ticketInactivityHours !== undefined ? Number(body.ticketInactivityHours) : 24,
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',
           ...('ticketInactivityCloseEnabled' in body ? { ticketInactivityCloseEnabled: body.ticketInactivityCloseEnabled === true } : {}),
+          ...('ticketSupportHours' in body
+            ? { ticketSupportHours: (sanitizeSupportHours(body.ticketSupportHours) as unknown as Prisma.InputJsonValue) ?? Prisma.JsonNull }
+            : {}),
+          ...('ticketOutOfHoursMode' in body ? { ticketOutOfHoursMode: body.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE' } : {}),
           ...('ticketInactivityCloseHours' in body ? { ticketInactivityCloseHours: quotaNumber(body.ticketInactivityCloseHours, 24, 168) } : {}),
           ...('ticketStaffReminderEnabled' in body ? { ticketStaffReminderEnabled: body.ticketStaffReminderEnabled === true } : {}),
           ...('ticketStaffReminderMinutes' in body ? { ticketStaffReminderMinutes: quotaNumber(body.ticketStaffReminderMinutes, 60, 7 * 24 * 60) } : {}),
