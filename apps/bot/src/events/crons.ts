@@ -14,6 +14,7 @@ import { checkTwitchFollows } from '../services/integrations/twitchService.js';
 import { checkGithubFollows } from '../services/integrations/githubService.js';
 import { checkHuggingFaceFollows } from '../services/integrations/huggingFaceService.js';
 import { initializeDatabaseBackup } from '../services/system/databaseBackupService.js';
+import { processCloseRequests } from '../services/features/ticketCloseRequestService.js';
 import { checkTicketInactivity } from '../services/features/ticketService.js';
 import { checkTicketStaffReminders } from '../services/features/ticketStaffReminder.js';
 import { checkExpiredGiveaways } from '../services/features/giveawayService.js';
@@ -236,6 +237,7 @@ export async function registerCrons(client: Client): Promise<void> {
       logger.debug('Cron', "Vérification de l'inactivité des tickets...");
       await checkTicketInactivity(client);
       await checkTicketStaffReminders(client);
+      await processCloseRequests(client);
     },
     'satisfaction-prompt-expiry': async () => {
       const { expirePendingCommentPrompts } = await import('../services/features/ticketSatisfactionService.js');
@@ -1246,6 +1248,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('ticket-inactivity', async () => {
       await checkTicketInactivity(client);
       await checkTicketStaffReminders(client);
+      await processCloseRequests(client);
     });
   });
 

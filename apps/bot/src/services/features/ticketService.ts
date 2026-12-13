@@ -6,6 +6,7 @@ import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteractio
 import { AuditLogEvent } from 'discord.js';
 import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
+import { notPausedWhere } from './ticketCloseRequestService.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -1656,6 +1657,13 @@ export async function handleTicketButton(client: Client, customId: string, inter
       where: { guildId, name: staff.grade, enabled: true }
     });
     return role ? role.level : 0;
+  }
+
+  // 1 quater. Demande de fermeture : réponse de l'auteur (ou du staff).
+  if (action === 'closereq_accept' || action === 'closereq_keep') {
+    const { handleCloseRequestButton } = await import('./ticketCloseRequestService.js');
+    await handleCloseRequestButton(client, interaction, action, ticket, canManageTicket(member as GuildMember, guildConfig, ticket));
+    return;
   }
 
   // 2. Action: Claim
@@ -3612,7 +3620,12 @@ export async function recordTicketTurn(message: Message): Promise<void> {
   const inTicket = { OR: [{ channelId: message.channelId }, { threadId: message.channelId }] };
   await prisma.ticket.updateMany({
     where: { guildId: message.guildId, userId: message.author.id, ...inTicket },
-    data: { lastMemberMessageAt: message.createdAt },
+    // Un message de l'auteur vaut réponse à une demande de fermeture en attente : elle tombe.
+    data: {
+      lastMemberMessageAt: message.createdAt,
+      closeRequestedAt: null, closeRequestedById: null, closeRequestReason: null,
+      closeRequestAutoHours: null, closeRequestMessageId: null,
+    },
   });
   await prisma.ticket.updateMany({
     where: { guildId: message.guildId, userId: { not: message.author.id }, status: { in: ['OPEN', 'CLAIMED'] }, ...inTicket },
@@ -4179,6 +4192,8 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
           status: { in: ['OPEN', 'CLAIMED'] },
           channelId: { not: null },
           inactivityAlertSent: false,
+          // Un ticket en pause n'est pas relancé.
+          ...notPausedWhere(),
         },
       });
 
