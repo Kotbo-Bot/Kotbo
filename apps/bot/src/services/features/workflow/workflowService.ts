@@ -1075,6 +1075,12 @@ async function countMemberRun(workflowId: string, guildId: string, userId: strin
 }
 
 /**
+ * Issue d'une exécution, vue de celui qui l'a déclenchée : `skipped` quand
+ * l'événement ne concernait pas le workflow (membre parti entre-temps...).
+ */
+export type WorkflowRunResult = 'completed' | 'suspended' | 'skipped' | 'failed';
+
+/**
  * Exécute un workflow sur un payload et consigne le résultat.
  *
  * Partagé entre le déclenchement par événement et le balayage des
@@ -1086,12 +1092,12 @@ async function runAndPersist(
   workflow: { id: string; triggerType: string; graph: unknown },
   payload: Record<string, unknown>,
   source: string,
-): Promise<void> {
+): Promise<WorkflowRunResult> {
   try {
     const triggerOutputs = await buildTriggerOutputs(guild, workflow.triggerType, payload);
     // Payload inexploitable pour ce déclencheur : rien à faire, ce n'est pas
     // une erreur du workflow.
-    if (!triggerOutputs) return;
+    if (!triggerOutputs) return 'skipped';
 
     // Compté seulement si le graphe s'en sert : chaque message du serveur
     // coûterait sinon deux écritures aux automatisations qui ne limitent rien.
@@ -1121,8 +1127,10 @@ async function runAndPersist(
     outcome.state.cascadeDepth = depth;
 
     await persistOutcome(workflow.id, guild.id, outcome, payload);
+    return outcome.status === 'COMPLETED' ? 'completed' : outcome.status === 'SUSPENDED' ? 'suspended' : 'failed';
   } catch (error) {
     logger.error('Workflow', `Échec du workflow ${workflow.id} sur ${source}:`, error);
+    return 'failed';
   }
 }
 
@@ -1130,18 +1138,19 @@ async function runAndPersist(
  * Lance tous les workflows actifs d'un serveur abonnés à un événement.
  *
  * Les exécutions sont lancées en parallèle mais chacune est isolée : l'échec de
- * l'une n'empêche pas les autres de tourner.
+ * l'une n'empêche pas les autres de tourner. Renvoie l'issue de chacune, vide
+ * quand aucun workflow n'était concerné.
  */
 export async function dispatchEvent(
   client: Client,
   guildId: string,
   busEvent: string,
   payload: Record<string, unknown>,
-): Promise<void> {
+): Promise<WorkflowRunResult[]> {
 
   // Sortie immédiate et sans requête pour l'immense majorité des événements,
   // qui n'intéressent aucun workflow du serveur.
-  if (!(await activeTriggerEvents(guildId)).includes(busEvent)) return;
+  if (!(await activeTriggerEvents(guildId)).includes(busEvent)) return [];
 
   // Testé ici plutôt qu'à l'entrée : au-dessus, l'avertissement partirait aussi
   // pour les événements que personne n'écoute, donc à chaque message.
@@ -1151,16 +1160,16 @@ export async function dispatchEvent(
       'Workflow',
       `Cascade interrompue sur ${busEvent} pour ${guildId} : ${depth} automatisations déjà enchaînées.`,
     );
-    return;
+    return [];
   }
 
   const workflows = await prisma.workflow.findMany({
     where: { guildId, enabled: true, triggerEvent: busEvent },
   });
-  if (workflows.length === 0) return;
+  if (workflows.length === 0) return [];
 
   const guild = client.guilds.cache.get(guildId);
-  if (!guild) return;
+  if (!guild) return [];
 
   const eligible = workflows.filter((workflow) => {
     const graph = workflow.graph as unknown as WorkflowGraph;
@@ -1170,9 +1179,7 @@ export async function dispatchEvent(
       && matchesTriggerButtonFilter(graph, payload);
   });
 
-  await Promise.all(eligible.map(async (workflow) => {
-    await runAndPersist(guild, workflow, payload, busEvent);
-  }));
+  return Promise.all(eligible.map((workflow) => runAndPersist(guild, workflow, payload, busEvent)));
 }
 
 // ============================================================================

@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type MessageActionRowComponentBuilder } from 'discord.js';
 import { normalizeButtonKey } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
+import type { WorkflowRunResult } from './workflowService.js';
 
 /** Limite Discord : 5 boutons par rangée ; une seule rangée suffit ici. */
 export const MAX_BUTTONS = 5;
@@ -73,4 +74,49 @@ export async function resolveWorkflowButton(guildId: string, customId: string): 
   const node = nodes.find((n) => n.id === parsed.nodeId && SENDING_NODES.has(n.type));
   if (!node) return null;
   return parseWorkflowButtons(node.config?.buttons).find((button) => button.key === parsed.key) ?? null;
+}
+
+export const CLICK_FAILED = 'Ton clic n\'a pas pu être pris en compte. Réessaie plus tard ou préviens le staff.';
+export const CLICK_PENDING = 'C\'est noté, le traitement est en cours.';
+export const CLICK_BUSY = 'Ton clic précédent est encore en cours de traitement.';
+
+type ClickResult = WorkflowRunResult[] | 'timeout' | 'busy';
+
+/** Clics en cours : un double-clic ne relance pas les automatisations. */
+const inFlight = new Set<string>();
+
+/**
+ * Lance les automatisations d'un clic et attend leur issue au plus `waitMs`.
+ * Passé ce délai, elles continuent sans qu'on les attende. Le verrou `lock`
+ * tient jusqu'à leur fin réelle, pas jusqu'à la réponse au membre.
+ */
+export async function runClickOnce(lock: string, start: () => Promise<WorkflowRunResult[]>, waitMs: number): Promise<ClickResult> {
+  if (inFlight.has(lock)) return 'busy';
+  inFlight.add(lock);
+
+  let run: Promise<WorkflowRunResult[]>;
+  try {
+    run = start().finally(() => inFlight.delete(lock));
+  } catch (error) {
+    inFlight.delete(lock);
+    throw error;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), waitMs);
+  });
+  return Promise.race([run, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Message privé à montrer au membre une fois les automatisations passées, ou
+ * null s'il n'y a rien à dire. La réponse prévue n'est donnée que si rien n'a
+ * échoué : « Tu es inscrit ! » ne doit pas partir quand le rôle n'a pas été donné.
+ */
+export function clickFeedback(results: ClickResult, reply: string): string | null {
+  if (results === 'busy') return CLICK_BUSY;
+  if (results === 'timeout') return CLICK_PENDING;
+  if (results.includes('failed')) return CLICK_FAILED;
+  return reply || null;
 }

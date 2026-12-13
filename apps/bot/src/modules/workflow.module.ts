@@ -86,10 +86,6 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     await dispatchEvent(client, payload.guildId, 'reaction:remove', payload as never);
   }, MODULE_NAME);
 
-  subscribeForModule('workflows', 'button:click', async (payload) => {
-    await dispatchEvent(client, payload.guildId, 'button:click', payload as never);
-  }, MODULE_NAME);
-
   subscribeForModule('workflows', 'voice:join', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'voice:join', payload as never);
   }, MODULE_NAME);

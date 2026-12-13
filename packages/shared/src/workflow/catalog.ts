@@ -179,6 +179,13 @@ const EMOJI_FILTER_FIELD: ConfigFieldDef = {
   placeholder: 'Émojis collés ou :nom:, tous les émojis si vide',
 };
 
+/**
+ * Événement du déclencheur « Clic sur un bouton ». Comme la planification, il
+ * ne passe pas par le bus : le clic lance les workflows lui-même, pour attendre
+ * leur issue avant de répondre au membre.
+ */
+export const BUTTON_CLICK_EVENT = 'button:click';
+
 /** Réglage du déclencheur « Clic sur un bouton » qui restreint les boutons écoutés. */
 export const TRIGGER_BUTTON_FILTER_KEY = 'buttonKeys';
 
@@ -192,7 +199,8 @@ const BUTTON_FILTER_FIELD: ConfigFieldDef = {
 /**
  * Boutons posés sous un message envoyé par une automatisation : un par ligne,
  * « Libellé | clé | réponse privée ». Le clic lance les automatisations
- * « Clic sur un bouton » qui écoutent cette clé.
+ * « Clic sur un bouton » qui écoutent cette clé ; la réponse n'est montrée
+ * qu'une fois qu'elles ont réussi.
  */
 const BUTTONS_FIELD: ConfigFieldDef = {
   key: 'buttons',
@@ -324,7 +332,7 @@ const TRIGGERS: NodeDef[] = [
     category: 'trigger',
     description:
       "Se déclenche quand un membre clique sur un bouton posé par « Envoyer un message » ou « Envoyer un embed ». La clé nomme le bouton : renseignez-la dans le filtre pour ne réagir qu'à certains boutons.",
-    event: 'button:click',
+    event: BUTTON_CLICK_EVENT,
     inputs: [],
     outputs: [
       EXEC_OUT,
@@ -1256,7 +1264,7 @@ const ACTIONS: NodeDef[] = [
     label: 'Envoyer un message',
     category: 'action',
     description:
-      "Poste un message texte dans un salon. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton ».",
+      "Poste un message texte dans un salon. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton », puis montre la réponse privée si elles ont réussi.",
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },
@@ -1270,7 +1278,7 @@ const ACTIONS: NodeDef[] = [
     label: 'Envoyer un embed',
     category: 'action',
     description:
-      "Poste un message enrichi dans un salon. Une mention dans l'embed ne notifie personne : le texte au-dessus sert à pinger un membre ou un rôle (jamais @everyone ni @here). Le menu d'informations ajoute un menu déroulant : une entrée par ligne, « Libellé | Texte », 25 au plus ; le texte s'affiche en privé à celui qui choisit. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton ».",
+      "Poste un message enrichi dans un salon. Une mention dans l'embed ne notifie personne : le texte au-dessus sert à pinger un membre ou un rôle (jamais @everyone ni @here). Le menu d'informations ajoute un menu déroulant : une entrée par ligne, « Libellé | Texte », 25 au plus ; le texte s'affiche en privé à celui qui choisit. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton », puis montre la réponse privée si elles ont réussi.",
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },

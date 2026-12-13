@@ -144,29 +144,10 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Boutons posés par une automatisation : réponse privée, puis « Clic sur un bouton » ──
+  // ── Boutons posés par une automatisation : « Clic sur un bouton », puis réponse privée ──
   if (customId.startsWith('wfbtn:') && guildId) {
-    const { resolveWorkflowButton } = await import('../services/features/workflow/buttons.js');
-    const button = await resolveWorkflowButton(guildId, customId);
-    if (!button) {
-      await interaction.reply({ content: 'Ce bouton n\'est plus disponible.', flags: [MessageFlags.Ephemeral] });
-      return;
-    }
-    if (button.reply) {
-      await interaction.reply({ content: button.reply, flags: [MessageFlags.Ephemeral], allowedMentions: { parse: [] } });
-    } else {
-      await interaction.deferUpdate();
-    }
-    const { kotboEventBus } = await import('@kotbo/core');
-    kotboEventBus.publish('button:click', {
-      guildId,
-      userId: user.id,
-      channelId: interaction.channelId,
-      messageId: interaction.message.id,
-      buttonKey: button.key,
-      buttonLabel: button.label,
-      timestamp: Date.now(),
-    });
+    const { handleWorkflowButtonClick } = await import('../services/features/workflow/buttonClick.js');
+    await handleWorkflowButtonClick(interaction, client);
     return;
   }
 

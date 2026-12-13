@@ -3,6 +3,7 @@ import {
   availableConditions,
   compileRecipe,
   contextTokens,
+  decompileGraph,
   getNodeDef,
   normalizeButtonKey,
   parseButtonKeyFilter,
@@ -14,7 +15,12 @@ import {
 import {
   BUTTON_PREFIX,
   MAX_BUTTONS,
+  CLICK_BUSY,
+  CLICK_FAILED,
+  CLICK_PENDING,
   buttonCustomId,
+  clickFeedback,
+  runClickOnce,
   parseButtonCustomId,
   parseWorkflowButtons,
 } from '../../services/features/workflow/buttons';
@@ -159,6 +165,108 @@ describe('condition « la clé du bouton est »', () => {
   test('proposée seulement au clic sur un bouton', () => {
     expect(availableConditions('OnButtonClick').map((condition) => condition.key)).toContain('button.is');
     expect(availableConditions('OnMemberJoin').map((condition) => condition.key)).not.toContain('button.is');
+  });
+  test('la valeur saisie est comparée comme une clé : le libellé retrouve sa clé', () => {
+    const recipe: Recipe = {
+      trigger: { type: 'OnButtonClick' },
+      steps: [{
+        id: 'c',
+        kind: 'condition',
+        match: 'all',
+        tests: [{ id: 't', condition: 'button.is', value: { from: 'text', template: "S'inscrire" } }],
+        then: [],
+        otherwise: [],
+      }],
+    };
+    const [step] = decompileGraph(compileRecipe(recipe))?.steps ?? [];
+    expect(step?.kind === 'condition' && step.tests[0]?.value).toEqual({ from: 'text', template: 's-inscrire' });
+  });
+
+  test('un texte composé de jetons est laissé tel quel', () => {
+    const recipe: Recipe = {
+      trigger: { type: 'OnButtonClick' },
+      steps: [{
+        id: 'c',
+        kind: 'condition',
+        match: 'all',
+        tests: [{ id: 't', condition: 'button.is', value: { from: 'text', template: '{label}' } }],
+        then: [],
+        otherwise: [],
+      }],
+    };
+    const [step] = decompileGraph(compileRecipe(recipe))?.steps ?? [];
+    expect(step?.kind === 'condition' && step.tests[0]?.value).toEqual({ from: 'text', template: '{label}' });
+  });
+});
+
+describe('réponse au membre après le clic', () => {
+  test('la réponse prévue part quand tout a réussi, ou quand rien n’écoute le bouton', () => {
+    expect(clickFeedback(['completed'], 'Inscrit !')).toBe('Inscrit !');
+    expect(clickFeedback(['completed', 'skipped'], 'Inscrit !')).toBe('Inscrit !');
+    expect(clickFeedback([], 'Inscrit !')).toBe('Inscrit !');
+  });
+
+  test('une automatisation en pause sur « Attendre » a déjà fait sa part : la réponse part', () => {
+    expect(clickFeedback(['suspended'], 'Inscrit !')).toBe('Inscrit !');
+  });
+
+  test('un échec remplace la réponse prévue, même si une autre automatisation a réussi', () => {
+    expect(clickFeedback(['completed', 'failed'], 'Inscrit !')).toBe(CLICK_FAILED);
+    expect(clickFeedback(['failed'], '')).toBe(CLICK_FAILED);
+  });
+
+  test('un traitement trop long est annoncé comme en cours, jamais comme réussi', () => {
+    expect(clickFeedback('timeout', 'Inscrit !')).toBe(CLICK_PENDING);
+  });
+
+  test('sans réponse prévue et sans échec, rien à dire', () => {
+    expect(clickFeedback(['completed'], '')).toBeNull();
+  });
+
+  test('un clic refusé parce que le précédent tourne encore le dit', () => {
+    expect(clickFeedback('busy', 'Inscrit !')).toBe(CLICK_BUSY);
+  });
+});
+
+describe('runClickOnce', () => {
+  const later = <T>(value: T, ms: number) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+
+  test('rend l’issue des automatisations quand elles finissent à temps', async () => {
+    expect(await runClickOnce('a', () => later(['completed' as const], 5), 200)).toEqual(['completed']);
+  });
+
+  test('n’attend pas au-delà du délai, sans interrompre les automatisations', async () => {
+    let finished = false;
+    const result = await runClickOnce('b', async () => {
+      await later(null, 60);
+      finished = true;
+      return ['completed' as const];
+    }, 10);
+    expect(result).toBe('timeout');
+    expect(finished).toBe(false);
+    await later(null, 80);
+    expect(finished).toBe(true);
+  });
+
+  test('un second clic du même membre pendant le traitement est refusé, puis accepté une fois fini', async () => {
+    let starts = 0;
+    const start = () => {
+      starts += 1;
+      return later(['completed' as const], 40);
+    };
+    const first = runClickOnce('c', start, 10);
+    expect(await runClickOnce('c', start, 10)).toBe('busy');
+    expect(await first).toBe('timeout');
+    // Le verrou tient jusqu'à la fin réelle des automatisations, pas jusqu'à la réponse.
+    expect(await runClickOnce('c', start, 10)).toBe('busy');
+    await later(null, 50);
+    expect(await runClickOnce('c', start, 200)).toEqual(['completed']);
+    expect(starts).toBe(2);
+  });
+
+  test('un échec du lancement libère le verrou', async () => {
+    await expect(runClickOnce('d', () => Promise.reject(new Error('base indisponible')), 50)).rejects.toThrow('base indisponible');
+    expect(await runClickOnce('d', () => Promise.resolve([]), 50)).toEqual([]);
   });
 });
 

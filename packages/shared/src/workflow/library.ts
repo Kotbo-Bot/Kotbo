@@ -11,7 +11,7 @@
  * de graphe ne remonte à l'écran.
  */
 
-import { getNodeDef } from './catalog.js';
+import { getNodeDef, normalizeButtonKey } from './catalog.js';
 import type { PortDataType } from './types.js';
 import type { ConditionTest, ValueRef } from './recipe.js';
 
@@ -1084,6 +1084,16 @@ function userValue(test: ConditionTest): ValueRef {
 
 const ctx = (path: string): ValueRef => ({ from: 'context', path });
 
+/**
+ * Texte saisi ramené à la forme d'une clé de bouton, comme à l'envoi :
+ * « S'inscrire » retrouve « s-inscrire ». Un texte à jetons est laissé tel
+ * quel, sa valeur n'étant connue qu'à l'exécution.
+ */
+function asButtonKey(value: ValueRef): ValueRef {
+  if (value.from !== 'text' || value.template.includes('{')) return value;
+  return { from: 'text', template: normalizeButtonKey(value.template) };
+}
+
 /** Condition portée par un booléen du contexte. */
 function flag(key: string, path: string, sentence: string, negativeSentence: string, group: ConditionGroup = 'member'): ConditionPresentation {
   return { key, group, sentence, negativeSentence, requires: [path], build: () => ({ direct: ctx(path) }) };
@@ -1311,8 +1321,15 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     valueKind: 'richtext',
     build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('emoji'), b: userValue(test) } }),
   },
-  textual('button.is', 'context', 'button', 'TextEquals',
-    'la clé du bouton est {value}', 'la clé du bouton n\'est pas {value}'),
+  {
+    key: 'button.is',
+    sentence: 'la clé du bouton est {value}',
+    negativeSentence: 'la clé du bouton n\'est pas {value}',
+    group: 'context',
+    requires: ['button'],
+    valueKind: 'richtext',
+    build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('button'), b: asButtonKey(userValue(test)) } }),
+  },
   {
     key: 'sanction.is',
     sentence: 'la sanction est de type {value}',
