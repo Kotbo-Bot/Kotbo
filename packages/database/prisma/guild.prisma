@@ -533,6 +533,10 @@ model Guild {
   // un mot de l'auteur, le ticket est fermé.
   ticketInactivityCloseEnabled Boolean @default(false)
   ticketInactivityCloseHours   Int     @default(24)
+  // Horaires du support : `[{ day, from, to }]` dans `timezone`. Nul = pas d'horaires.
+  // Hors horaires : `NOTICE` prévient le membre, `BLOCK` refuse l'ouverture.
+  ticketSupportHours     Json?
+  ticketOutOfHoursMode   String @default("NOTICE")
   ticketInactivityMessage     String   @default("Bonjour {user}, votre ticket est inactif depuis un moment. N'hésitez pas à y répondre si vous avez toujours besoin d'aide !")
   // Pendant de l'inactivité côté staff : le membre attend une réponse depuis
   // `ticketStaffReminderMinutes`, le bot relance le staff dans le ticket.
