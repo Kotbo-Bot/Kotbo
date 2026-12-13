@@ -7,6 +7,8 @@ import { notifyMany } from '../../../services/notifications/notifyService.js';
 import { logger } from '../../../utils/logger.js';
 import { resolveViewTimezone } from '../../../utils/timezone.js';
 import * as altAccountService from '../../../services/moderation/altAccountService.js';
+import { invalidateLinkedCaches, onAccountsLinked, setPrimaryAccount } from '../../../services/moderation/linkedSanctionService.js';
+import { pickPrimary } from '../../../services/moderation/linkedSanctionSettings.js';
 import { scanGuildMembersForYoungAccounts, getDetectionEvidence, type DetectionEvidence } from '../../../services/moderation/dcDetectionService.js';
 import { recordDecision, undoFalsePositive } from '../../../services/moderation/dc/learning.js';
 import { getMemberIdentities, memberProfileIdentity, resolveMemberAvatarUrl, resolveMissingMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
@@ -142,6 +144,9 @@ export function createMembersRouter(client: Client) {
         where: { id },
         data: { status: body.status }
       });
+      // Liaison validée : sanctions en cours et réglage « un seul compte » s'appliquent au groupe.
+      if (body.status === 'VALIDATED') await onAccountsLinked(client, guildId, [link.user1Id, link.user2Id]).catch(() => null);
+      else await invalidateLinkedCaches(guildId);
 
       await pushAudit(guildId, {
         channelId: null,
@@ -190,6 +195,7 @@ export function createMembersRouter(client: Client) {
       await prisma.linkedAccount.delete({
         where: { id }
       });
+      await invalidateLinkedCaches(guildId);
 
       await pushAudit(guildId, {
         channelId: null,
@@ -215,6 +221,75 @@ export function createMembersRouter(client: Client) {
     } catch (err) {
       logger.error('LinkedAccountsAPI', 'Error deleting linked account:', err);
       return fail(c, err, 'Erreur lors de la suppression du compte lié', 'LinkedAccountsAPI');
+    }
+  });
+
+  // Groupes de comptes liés (liaisons validées) et choix du compte principal.
+  router.get(`${base}/linked-groups`, ...staffGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const links = await prisma.linkedAccount.findMany({
+        where: { guildId, status: 'VALIDATED' },
+        select: { user1Id: true, user2Id: true },
+        take: 5000,
+      });
+      const parent = new Map<string, string>();
+      const find = (x: string): string => {
+        let root = parent.get(x) ?? x;
+        while ((parent.get(root) ?? root) !== root) root = parent.get(root)!;
+        parent.set(x, root);
+        return root;
+      };
+      for (const l of links) parent.set(find(l.user1Id), find(l.user2Id));
+      const members = new Map<string, string[]>();
+      for (const id of new Set(links.flatMap((l) => [l.user1Id, l.user2Id]))) {
+        const root = find(id);
+        members.set(root, [...(members.get(root) ?? []), id]);
+      }
+      const allIds = [...members.values()].flat();
+      const [chosen, profiles] = await Promise.all([
+        prisma.linkedAccountPrimary.findMany({ where: { guildId, userId: { in: allIds } }, select: { userId: true } }),
+        prisma.memberProfile.findMany({ where: { guildId, userId: { in: allIds } }, select: { userId: true, username: true, avatarUrl: true } }),
+      ]);
+      const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+      const chosenIds = chosen.map((p) => p.userId);
+      const groups = [...members.values()].map((ids) => {
+        const primaryId = pickPrimary(ids, chosenIds);
+        return {
+          primaryId,
+          accounts: ids.map((id) => ({ userId: id, username: profileMap.get(id)?.username ?? null, avatarUrl: profileMap.get(id)?.avatarUrl ?? null })),
+        };
+      });
+      return send(c, { groups });
+    } catch (err) {
+      logger.error('LinkedAccountsAPI', 'Error fetching linked groups:', err);
+      return fail(c, err, 'Erreur lors de la récupération des groupes de comptes liés', 'LinkedAccountsAPI');
+    }
+  });
+
+  router.put(`${base}/linked-groups/primary`, ...staffGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const auditUser = auditUserOf(c);
+    try {
+      const body = await readBody<{ userId?: string }>(c);
+      const userId = typeof body?.userId === 'string' && /^\d{15,25}$/.test(body.userId) ? body.userId : null;
+      if (!userId) return send(c, { error: 'Compte requis' }, 400);
+      const done = await setPrimaryAccount(guildId, userId, c.var.dashboardUser.userId);
+      if (!done) return send(c, { error: 'Ce compte n\'a aucun compte lié.' }, 404);
+      await onAccountsLinked(client, guildId, [userId]);
+      await pushAudit(guildId, {
+        channelId: null,
+        user: auditUser,
+        action: 'Compte principal',
+        context: `Compte: ${userId}`,
+        module: 'Membres',
+        eventType: 'Settings',
+        details: `Compte principal du groupe : ${userId}`,
+      });
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('LinkedAccountsAPI', 'Error setting primary account:', err);
+      return fail(c, err, 'Erreur lors du choix du compte principal', 'LinkedAccountsAPI');
     }
   });
 

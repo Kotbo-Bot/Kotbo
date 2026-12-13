@@ -17,12 +17,21 @@
  * dashboard, qui sont la seule source de texte affiché.
  */
 
+/**
+ * Les sept premières catégories sont les familles des journaux Discord
+ * (salons, rôles, serveur, membres, messages, vocal, emojis et réactions) ;
+ * les suivantes rangent les journaux des modules Kotbo. Chacune peut avoir
+ * son salon (voir `routeLogEvent`).
+ */
 export const LOG_EVENT_CATEGORIES = [
-  'messages',
-  'members',
-  'moderation',
-  'voice',
+  'channels',
+  'roles',
   'server',
+  'members',
+  'messages',
+  'voice',
+  'emojis',
+  'moderation',
   'automod',
   'security',
   'accounts',
@@ -52,13 +61,36 @@ export interface LogEventDefinition {
    * que l'API déclenche à l'enregistrement.
    */
   native?: boolean;
+  /**
+   * Publié tant qu'aucun réglage n'existe. Faux pour les types très bavards
+   * (réactions) : un serveur qui n'a jamais ouvert la page ne doit pas voir
+   * son salon de logs noyé du jour au lendemain.
+   */
+  defaultEnabled?: boolean;
 }
 
 export const LOG_EVENTS = [
+  // Salons
+  { type: 'channel_lifecycle', category: 'channels' },
+  { type: 'webhook_update', category: 'channels' },
+
+  // Rôles
+  { type: 'role_lifecycle', category: 'roles' },
+  { type: 'role_reorder', category: 'roles' },
+
+  // Serveur
+  { type: 'server_update', category: 'server' },
+  { type: 'integration_update', category: 'server' },
+  { type: 'bot_update', category: 'server' },
+  { type: 'automod_rule_update', category: 'server' },
+  { type: 'scheduled_event', category: 'server' },
+  { type: 'scheduled_event_user', category: 'server' },
+
   // Messages
   { type: 'message_delete', category: 'messages' },
   { type: 'message_edit', category: 'messages' },
   { type: 'message_bulk_delete', category: 'messages' },
+  { type: 'message_pin', category: 'messages' },
 
   // Membres
   { type: 'member_join', category: 'members' },
@@ -66,6 +98,16 @@ export const LOG_EVENTS = [
   { type: 'member_roles_update', category: 'members' },
   { type: 'member_tag_update', category: 'members' },
   { type: 'member_timeout', category: 'members' },
+  { type: 'member_nickname', category: 'members' },
+  { type: 'member_avatar', category: 'members' },
+  { type: 'member_boost', category: 'members' },
+  { type: 'member_prune', category: 'members' },
+
+  // Emojis et réactions
+  { type: 'emoji_update', category: 'emojis' },
+  { type: 'sticker_update', category: 'emojis' },
+  { type: 'soundboard_update', category: 'emojis' },
+  { type: 'reaction_update', category: 'emojis', defaultEnabled: false },
 
   // Modération manuelle (journal d'audit Discord)
   { type: 'moderation_kick', category: 'moderation' },
@@ -79,10 +121,7 @@ export const LOG_EVENTS = [
   { type: 'voice_move', category: 'voice' },
   { type: 'voice_moderation', category: 'voice' },
   { type: 'voice_panel', category: 'voice' },
-
-  // Structure du serveur
-  { type: 'channel_lifecycle', category: 'server' },
-  { type: 'role_lifecycle', category: 'server' },
+  { type: 'stage_update', category: 'voice' },
 
   // AutoMod et filtres
   { type: 'automod_sanction', category: 'automod' },
@@ -110,6 +149,7 @@ export const LOG_EVENTS = [
   // Doubles comptes et vérification
   { type: 'alt_detection', category: 'accounts', moduleChannel: true },
   { type: 'alt_validation', category: 'accounts', interactive: true, moduleChannel: true },
+  { type: 'alt_sanction', category: 'accounts' },
   { type: 'verification_warn_threshold', category: 'accounts', interactive: true, moduleChannel: true },
 ] as const satisfies readonly LogEventDefinition[];
 
@@ -131,6 +171,11 @@ export function logEventsByCategory(category: LogEventCategory): LogEventDefinit
   return (LOG_EVENTS as readonly LogEventDefinition[]).filter((event) => event.category === category);
 }
 
+/** Publié sans réglage enregistré ? Vrai sauf pour les types marqués `defaultEnabled: false`. */
+export function logEventDefaultEnabled(type: string): boolean {
+  return getLogEventDefinition(type)?.defaultEnabled !== false;
+}
+
 /** Réglage d'un type, tel que la base le garde et que l'API l'échange. */
 export interface LogEventConfig {
   eventType: string;
@@ -145,8 +190,9 @@ export interface LogEventConfig {
  *   1. type désactivé : rien ne part, quel que soit le salon ;
  *   2. salon propre au module (spam, Vision, captcha…), s'il est rempli ;
  *   3. salon choisi pour ce type dans la page Journaux ;
- *   4. salon de logs du serveur ;
- *   5. dernier recours propre à l'appelant (rare : l'hygiène des bans retombe
+ *   4. salon de sa famille (catégorie) ;
+ *   5. salon de logs du serveur ;
+ *   6. dernier recours propre à l'appelant (rare : l'hygiène des bans retombe
  *      sur le salon de vérification, comme avant).
  *
  * Fonction pure : le bot l'appelle pour router, le dashboard pour afficher où
@@ -156,13 +202,65 @@ export function routeLogEvent(input: {
   enabled: boolean;
   eventChannelId: string | null | undefined;
   moduleChannelId?: string | null;
+  categoryChannelId?: string | null;
   guildLogChannelId: string | null | undefined;
   fallbackChannelId?: string | null;
 }): string | null {
   if (!input.enabled) return null;
   return input.moduleChannelId
     || input.eventChannelId
+    || input.categoryChannelId
     || input.guildLogChannelId
     || input.fallbackChannelId
     || null;
+}
+
+/** Rendu des journaux dans Discord. */
+export const LOG_FORMATS = ['default', 'framed', 'compact'] as const;
+export type LogFormat = (typeof LOG_FORMATS)[number];
+
+export function isLogFormat(value: unknown): value is LogFormat {
+  return typeof value === 'string' && (LOG_FORMATS as readonly string[]).includes(value);
+}
+
+/** Durées proposées pour la mémoire des messages (contenu gardé pour les logs de suppression et d'édition). */
+export const LOG_MESSAGE_CACHE_HOURS = [1, 2, 6, 12, 24] as const;
+export const DEFAULT_LOG_MESSAGE_CACHE_HOURS = 2;
+
+/** Réglages globaux des journaux d'un serveur (colonnes `log*` de `guilds`). */
+export interface LogSettings {
+  format: LogFormat;
+  /** Salon de chaque famille ; une famille absente suit le salon de logs du serveur. */
+  categoryChannels: Partial<Record<LogEventCategory, string>>;
+  /** Recopier les pièces jointes d'un message supprimé dans le log. */
+  attachmentCopy: boolean;
+  messageCacheHours: number;
+}
+
+const CATEGORIES = new Set<string>(LOG_EVENT_CATEGORIES);
+
+/** Lit les colonnes brutes de la base ; toute valeur inattendue retombe sur le défaut. */
+export function normalizeLogSettings(raw: {
+  logFormat?: unknown;
+  logCategoryChannels?: unknown;
+  logAttachmentCopy?: unknown;
+  logMessageCacheHours?: unknown;
+} | null | undefined): LogSettings {
+  const channels: Partial<Record<LogEventCategory, string>> = {};
+  const source = raw?.logCategoryChannels;
+  if (source && typeof source === 'object' && !Array.isArray(source)) {
+    for (const [category, channelId] of Object.entries(source as Record<string, unknown>)) {
+      if (CATEGORIES.has(category) && typeof channelId === 'string' && /^\d{17,20}$/.test(channelId)) {
+        channels[category as LogEventCategory] = channelId;
+      }
+    }
+  }
+  const hours = Number(raw?.logMessageCacheHours);
+  const format = raw?.logFormat;
+  return {
+    format: isLogFormat(format) ? format : 'default',
+    categoryChannels: channels,
+    attachmentCopy: raw?.logAttachmentCopy === true,
+    messageCacheHours: (LOG_MESSAGE_CACHE_HOURS as readonly number[]).includes(hours) ? hours : DEFAULT_LOG_MESSAGE_CACHE_HOURS,
+  };
 }

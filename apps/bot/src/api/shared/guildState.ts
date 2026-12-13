@@ -710,7 +710,8 @@ export const getGuildState = async (
     .map(({ id, name, mention }) => ({ id, name, mention }));
 
   const discordRoles: DashboardRole[] = overview ? [] : allRoles
-    .filter((role) => role.name !== '@everyone' && !role.managed)
+    // @everyone a l'identifiant du serveur : son nom seul ne suffit pas à l'écarter de tous les sélecteurs.
+    .filter((role) => role.id !== role.guild.id && !role.managed)
     .map((role) => ({
           id: role.id,
           name: role.name,

@@ -4,7 +4,9 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { deliverOnce } from '../../utils/deliverOnce.js';
 import { COLORS } from '../../utils/embeds.js';
-import { notify } from '../notifications/notifyService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
+import { notify, notifyMany } from '../notifications/notifyService.js';
 import { fetchGuildChannel, isGuildChannel } from '../../utils/panelMessage.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
@@ -27,6 +29,37 @@ export async function processDueReminders(client: Client, now = new Date()) {
       release: () => prisma.staffReminder.updateMany({ where: { id: reminder.id }, data: { fired: false } }),
       send: () => sendReminder(client, reminder),
     }, now);
+  }
+}
+
+/** Un appel créé ou déplacé trop loin dans le passé n'est plus annoncé. */
+const CALL_START_GRACE_MS = 10 * 60_000;
+
+/** Prévient en MP le créateur et les invités d'un appel qui commence. Appelé chaque minute. */
+export async function notifyStartingCalls(client: Client, now = new Date()) {
+  const calls = await prisma.staffCall.findMany({
+    where: {
+      guildId: { in: [...client.guilds.cache.keys()] },
+      status: { in: ['SCHEDULED', 'ACTIVE'] },
+      startNotifiedAt: null,
+      scheduledAt: { lte: now, gt: new Date(now.getTime() - CALL_START_GRACE_MS) },
+    },
+    include: { creator: true, invitees: { include: { staffMember: true } } },
+  });
+
+  for (const call of calls) {
+    const { count } = await prisma.staffCall.updateMany({ where: { id: call.id, startNotifiedAt: null }, data: { startNotifiedAt: now } });
+    if (!count) continue;
+    const o = { locale: await resolveGuildLocale(call.guildId) };
+    const lines = [m.ntf_call_started_body({ title: call.title }, o)];
+    if (call.discordChannelId) lines.push(m.ntf_call_started_channel({ channel: `<#${call.discordChannelId}>` }, o));
+    await notifyMany([call.creator.userId, ...call.invitees.map((i) => i.staffMember.userId)], {
+      guildId: call.guildId,
+      kind: 'planning.call_started',
+      title: m.ntf_call_started_title({}, o),
+      message: lines.join('\n'),
+      link: '/planning',
+    });
   }
 }
 

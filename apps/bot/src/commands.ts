@@ -64,6 +64,7 @@ import { transcriptCommand } from './commands/moderation/transcript.js';
 import { suggestionConfigCommand } from './commands/utility/suggestion-config.js';
 import { clearCommand } from './commands/moderation/clear.js';
 import { channelCommand } from './commands/moderation/channel.js';
+import { emojisCommand } from './commands/moderation/emojis.js';
 import { threadCommand } from './commands/utility/thread.js';
 import { signalCommand, signalContextCommand } from './commands/moderation/signal.js';
 import { dashboardCommand } from './commands/utility/dashboard.js';
@@ -94,9 +95,14 @@ import { protectionCommand } from './commands/admin/protection.js';
 import { shieldCommand } from './commands/admin/shield.js';
 import { bypassCommand } from './commands/admin/bypass.js';
 import { auditCommand } from './commands/admin/audit.js';
-import { reportCommand, reportMessageContextCommand } from './commands/moderation/report.js';
+import { reportCommand, reportMessageContextCommand, reportUserContextCommand } from './commands/moderation/report.js';
+import { modRecapCommand } from './commands/moderation/modrecap.js';
 import { wikiCommand } from './commands/community/wiki.js';
 import { regleCommand } from './commands/community/regle.js';
+import { snipeCommand } from './commands/moderation/snipe.js';
+import { nickCommand } from './commands/moderation/nick.js';
+import { dutyCommand } from './commands/moderation/duty.js';
+import { staffPanelCommand } from './commands/moderation/staffPanel.js';
 
 export type SlashCommandDefinition = {
   data: { name: string; description: string; toJSON: () => unknown };
@@ -160,6 +166,7 @@ export const commands: SlashCommandDefinition[] = [
   suggestionConfigCommand,
   clearCommand,
   channelCommand,
+  emojisCommand,
   threadCommand,
   signalCommand,
   roleCommand,
@@ -207,12 +214,17 @@ export const commands: SlashCommandDefinition[] = [
   bypassCommand,
   auditCommand,
   reportCommand,
+  modRecapCommand,
   optOutCommand,
   privacyCommand,
   bumpPingCommand,
   wikiCommand,
   regleCommand,
   confessionCommand,
+  snipeCommand,
+  nickCommand,
+  dutyCommand,
+  staffPanelCommand,
 ];
 
 /**
@@ -242,8 +254,9 @@ export const globalContextCommands: (UserContextCommandDefinition|MessageContext
  * quota global.
  */
 export const guildContextCommands: (UserContextCommandDefinition|MessageContextCommandDefinition)[] = [
-  // User (1/5)
+  // User (2/5)
   signalContextCommand,
+  reportUserContextCommand,
   // Message (1/5)
   reportMessageContextCommand,
 ];
@@ -279,11 +292,15 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [sanctionContextCommand, 'sanctions'],
   [casierCommand, 'sanctions'],
   [casierContextCommand, 'sanctions'],
+  [snipeCommand, 'sanctions'],
+  [nickCommand, 'sanctions'],
   [noteCommand, 'sanctions'],
   [noteContextCommand, 'sanctions'],
   [convoquerCommand, 'sanctions'],
   [reportCommand, 'sanctions'],
   [reportMessageContextCommand, 'sanctions'],
+  [reportUserContextCommand, 'sanctions'],
+  [modRecapCommand, 'sanctions'],
   [signalCommand, 'sanctions'],
   [signalContextCommand, 'sanctions'],
   [dcCommand, 'double_accounts'],
@@ -352,7 +369,8 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [confessionCommand, 'fun'],
 
   // Contenu & intégrations
-  [channelCommand, 'auto_thread'],
+  // `/channel` reste hors module : `/channel info` est un outil de sécurité,
+  // il ne doit pas disparaître avec Auto-Thread.
   [threadCommand, 'auto_thread'],
   [channelhealthCommand, 'channel_health'],
   [serverstatsCommand, 'analytics'],

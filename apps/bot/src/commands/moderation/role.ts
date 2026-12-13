@@ -2,7 +2,8 @@ import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, type ChatInputCommandInteraction, type GuildMember } from 'discord.js';
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
 import { roleGrantsAdministrator } from '../../services/moderation/adminLockService.js';
-import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, localized } from '../../utils/i18n.js';
+import { executeRoleInfo } from '../../services/moderation/roleInfoCard.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const MAX_MENTIONS = 20;
@@ -53,9 +54,14 @@ const data = new SlashCommandBuilder()
           .setRequired(true),
       )
       .addStringOption(membresOption),
+  )
+  .addSubcommand((sub) =>
+    localized(sub, 'fi_role_info')
+      .addRoleOption((option) => localized(option, 'fi_role_info_opt').setRequired(true)),
   );
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+  if (interaction.options.getSubcommand() === 'info') return executeRoleInfo(interaction);
   const subcommand = interaction.options.getSubcommand() as 'add' | 'remove';
   const role = interaction.options.getRole('role', true);
   const membresRaw = interaction.options.getString('membres', true);

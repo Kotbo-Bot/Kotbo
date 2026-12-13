@@ -99,7 +99,7 @@ export const ACTOR_FIELDS: readonly string[] = [
   'lastPostBy', 'linkedByUserId', 'lockedById', 'manualByUserId', 'mentorId', 'moderatorUserId',
   'processedByUserId', 'proposedByUserId', 'purgeRequestedById', 'recordedByUserId', 'reportedBy', 'reportedByUserId', 'requestedByUserId',
   'resolvedBy', 'resolvedById', 'respondedById', 'revealedBy', 'reviewedById', 'revokedBy', 'secondApprovedByUserId',
-  'sentBy', 'sentByUserId', 'serverTemplateAppliedBy', 'shieldChangedBy', 'superiorUserId',
+  'sentBy', 'sentByUserId', 'serverTemplateAppliedBy', 'setByUserId', 'shieldChangedBy', 'superiorUserId',
   'suspendedById', 'trainingConsentById', 'unbannedBy', 'undoneBy', 'updatedBy', 'uploadedBy', 'uploadedById',
   'uploadedByUserId', 'validatedById',
 ];

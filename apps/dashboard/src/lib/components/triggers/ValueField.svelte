@@ -131,6 +131,14 @@
       </span>
     {/if}
   </span>
+{:else if kind === 'lines'}
+  <textarea aria-label={label || undefined}
+    rows="3"
+    value={value?.from === 'text' ? value.template : ''}
+    {placeholder}
+    oninput={(event) => onChange({ from: 'text', template: event.currentTarget.value })}
+    class="{chipClass} min-w-52 w-full max-w-md resize-y focus:outline-none focus:border-primary/60"
+  ></textarea>
 {:else if kind === 'number'}
   <input aria-label={label || undefined}
     type="number"

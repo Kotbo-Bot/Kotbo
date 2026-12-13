@@ -97,13 +97,13 @@ export async function syncGuildInvites(guild: Guild, options: { maxAgeMs?: numbe
       : [];
     const existingByCode = new Map(existing.map(({ code, ...row }) => [code, row]));
 
-    const toCreate: Array<InviteRow & { guildId: string; code: string; sourceLabel: string | null }> = [];
+    const toCreate: Array<InviteRow & { guildId: string; code: string; sourceLabel: string | null; createdAt: Date }> = [];
     const toUpdate: Array<{ code: string; row: InviteRow & { sourceLabel?: string } }> = [];
     for (const invite of invites.values()) {
       const row = toInviteRow(invite);
       const botLabel = otherBotSourceLabel(invite, guild.client.user?.id);
       const stored = existingByCode.get(invite.code);
-      if (!stored) toCreate.push({ guildId: guild.id, code: invite.code, ...row, sourceLabel: botLabel });
+      if (!stored) toCreate.push({ guildId: guild.id, code: invite.code, ...row, sourceLabel: botLabel, createdAt: invite.createdAt ?? new Date() });
       // Une provenance nommée à la main n'est jamais remplacée.
       else if (botLabel && !stored.sourceLabel) toUpdate.push({ code: invite.code, row: { ...row, sourceLabel: botLabel } });
       else if (!sameInviteRow(stored, row)) toUpdate.push({ code: invite.code, row });
@@ -135,7 +135,7 @@ export async function syncInvite(guildId: string, invite: Invite): Promise<void>
     await prisma.guildInvite.upsert({
       where: { code: invite.code },
       update: row,
-      create: { guildId, code: invite.code, ...row, sourceLabel: otherBotSourceLabel(invite, invite.client.user?.id) },
+      create: { guildId, code: invite.code, ...row, sourceLabel: otherBotSourceLabel(invite, invite.client.user?.id), createdAt: invite.createdAt ?? new Date() },
     });
   } catch (error) {
     logger.warn('Invites', `Erreur lors de l'enregistrement de l'invitation ${invite.code}: ${String(error)}`);

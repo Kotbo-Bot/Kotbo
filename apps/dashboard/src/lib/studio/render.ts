@@ -4,21 +4,23 @@ import { ICON_SIZE } from './roleIcon';
 /** Discord refuse au-delà de 256 Ko, pour les emojis comme pour les icônes de rôle. */
 export const MAX_IMAGE_BYTES = 256 * 1024;
 
-export async function svgToCanvas(svg: string, width: number, height: number): Promise<HTMLCanvasElement> {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    canvas.getContext('2d')!.drawImage(img, 0, 0, width, height);
-    return canvas;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+/** `data:` et non `blob:` : la CSP de production (nginx.conf) n'autorise pas les images `blob:`. */
+export const svgDataUrl = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+/** Charge une image et la peint sur un canvas. `crossOrigin` évite un canvas illisible avec le CDN Discord. */
+export async function imageToCanvas(src: string, width: number, height: number): Promise<HTMLCanvasElement> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.drawImage(img, 0, 0, width, height);
+  return canvas;
 }
+
+export const svgToCanvas = (svg: string, width: number, height: number) => imageToCanvas(svgDataUrl(svg), width, height);
 
 export async function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));

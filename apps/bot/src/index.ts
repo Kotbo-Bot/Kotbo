@@ -64,6 +64,7 @@ import { registerTempVoiceListener } from './events/tempVoice.js';
 import { registerThreadPanelListener } from './events/threadPanel.js';
 import { registerHoneypotListener } from './events/honeypot.js';
 import { registerMessageLoggingListener } from './events/messageLogging.js';
+import { registerMessageSnipeListener } from './events/messageSnipe.js';
 import { registerAuditEventsListener } from './events/auditEvents.js';
 import { registerAnalyticsTrackers } from './events/analyticsTrackers.js';
 import { registerStatsChannelListener } from './events/stats.js';
@@ -118,6 +119,8 @@ import { registerWelcomeGoodbyeBusSubscribers } from './modules/welcomeGoodbye.m
 import { registerBirthdayBusSubscribers } from './modules/birthdays.module.js';
 import { registerDashboardAccessBusSubscribers } from './modules/dashboardAccess.module.js';
 import { registerModerationBusSubscribers } from './modules/moderation.module.js';
+import { registerLinkedAccountsBusSubscribers } from './modules/linkedAccounts.module.js';
+import { registerModTransparencySubscribers } from './services/moderation/modTransparencyService.js';
 import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
 import { registerWellbeingWatch } from './events/wellbeingWatch.js';
 import { registerTicketsBusSubscribers } from './modules/tickets.module.js';
@@ -513,6 +516,10 @@ client.once(Events.ClientReady, async (c) => {
   registerBirthdayBusSubscribers();
   registerDashboardAccessBusSubscribers();
   registerModerationBusSubscribers(scopeClientToModule(client, 'sanctions'));
+  // Comptes liés : sécurité, jamais coupée par un module ni par l'offre.
+  registerLinkedAccountsBusSubscribers(client);
+  // Modlog public et fermeture des incidents de signalement : hors module, la modération n'est jamais coupée.
+  registerModTransparencySubscribers(client);
   // Cellule de suivi : seul le propriétaire donne ses rôles, chaque changement est signalé.
   registerWellbeingRoleWatch(scopeClientToModule(client, 'wellbeing'));
   // Signal aux modérateurs et repérage des mots de détresse, si la cellule les active.
@@ -542,6 +549,7 @@ client.once(Events.ClientReady, async (c) => {
   registerConvocationListener(scopeClientToModule(client, 'sanctions'));
   registerHoneypotListener(scopeClientToModule(client, 'automod'));
   registerMessageLoggingListener(scopeClientToModule(client, 'logs'));
+  registerMessageSnipeListener(scopeClientToModule(client, 'sanctions'));
   registerAuditEventsListener(scopeClientToModule(client, 'logs'));
   registerAnalyticsTrackers(scopeClientToModule(client, 'analytics'));
   registerStatsChannelListener(scopeClientToModule(client, 'analytics'));

@@ -10,9 +10,9 @@
 <fieldset class="grid gap-2">
   <legend class="mb-1 text-sm font-medium">{label}</legend>
   <div class="flex items-center gap-2">
-    <FormColorPicker compact ariaLabel={m.studio_color_a()} bind:value={fill.a} />
+    <div role="group" aria-label={m.studio_color_a()}><FormColorPicker bind:value={fill.a} /></div>
     {#if fill.mode === 'gradient'}
-      <FormColorPicker compact ariaLabel={m.studio_color_b()} bind:value={fill.b} />
+      <div role="group" aria-label={m.studio_color_b()}><FormColorPicker bind:value={fill.b} /></div>
     {/if}
     <label class="ml-auto flex items-center gap-2 text-sm">
       <input type="checkbox" checked={fill.mode === 'gradient'} onchange={(e) => (fill.mode = e.currentTarget.checked ? 'gradient' : 'solid')} />

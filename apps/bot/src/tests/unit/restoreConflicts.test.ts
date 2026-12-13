@@ -64,3 +64,13 @@ test('l’ID prime sur le nom, même après un renommage', async () => {
   expect(edited).toEqual(['1', '2']);
   expect(created).toEqual([]);
 });
+
+test('un salon masqué n’est ni recréé ni renommé', async () => {
+  const { guild, edited, created } = fakeGuild([{ id: '1', name: '___hidden___', type: 0, parentId: null }]);
+  await restoreBackup(guild, backup([
+    { id: '1', name: '___hidden___', type: 0 },
+    { id: '2', name: '___hidden___', type: 0 },
+  ]), { ...options, conflictResolution: 'replace' });
+  expect(edited).toEqual([]);
+  expect(created).toEqual([]);
+});

@@ -78,6 +78,8 @@ model CustomEventRegistration {
   // Tournoi par équipes : l'inscrit est le capitaine, ses coéquipiers à côté.
   teamName      String?
   teamMemberIds String[] @default([])
+  /// Invités par le capitaine qui n'ont pas encore répondu.
+  pendingMemberIds String[] @default([])
 
   event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
 

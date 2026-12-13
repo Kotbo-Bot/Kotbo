@@ -1210,6 +1210,13 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Événement introuvable après enregistrement': 'The event was not found after saving',
   'Événement introuvable ou déjà terminé': 'Event not found or already over',
   'Événement non publié': 'The event isn\'t published',
+  'Ce rôle ne peut pas être le rôle automatique d\'arrivée': 'This role can\'t be the automatic arrival role',
+  'Compte requis': 'Account required',
+  'Ce compte n\'a aucun compte lié': 'This account has no linked account',
+  'Format de journal inconnu': 'Unknown log format',
+  '« attachmentCopy » doit être un booléen': '"attachmentCopy" must be a boolean',
+  '« categoryChannels » doit être un objet': '"categoryChannels" must be an object',
+  'La durée d\'exclusion doit être comprise entre 1 minute et 28 jours': 'The timeout duration must be between 1 minute and 28 days',
 };
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */
@@ -1448,4 +1455,7 @@ export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
   '« {0} » n\'est pas un boss du bestiaire de ce serveur': '"{0}" isn\'t a boss in this server\'s bestiary',
   'Élément de plan inconnu : {0}': 'Unknown plan item: {0}',
   'Étage {0} : {1}': 'Floor {0}: {1}',
+  'Durée de mémoire des messages invalide ({0} h)': 'Invalid message memory duration ({0} h)',
+  'Famille de journaux inconnue : {0}': 'Unknown log family: {0}',
+  'Le message public est limité à {0} caractères': 'The public message is limited to {0} characters',
 };

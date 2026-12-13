@@ -426,6 +426,9 @@
               {#if serverEmojis.length === 0}
                 <p class="px-1 pt-1 text-xs text-on-surface-variant">{m.d1_emoji_server_empty()}</p>
               {/if}
+              {#if emojiSet?.canUpload}
+                <a class="block px-1 pt-1 text-xs text-primary underline" href="/studio">{m.studio_open_from_picker()}</a>
+              {/if}
             {/if}
           </section>
         {/if}

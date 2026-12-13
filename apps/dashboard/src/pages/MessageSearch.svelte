@@ -63,6 +63,7 @@
     enabled: boolean;
     retentionDays: number;
     ignoredChannels: string[];
+    cacheEnabled?: boolean;
     status: {
       status: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
       error: string | null;
@@ -220,6 +221,19 @@
         } else {
           toast.success(m.ms_logging_disabled());
         }
+      }
+    } finally {
+      savingConfig = false;
+    }
+  }
+
+  async function toggleCache(cacheEnabled: boolean) {
+    savingConfig = true;
+    try {
+      const res = await updateMessageLogConfig({ cacheEnabled });
+      if (res && stats) {
+        stats = { ...stats, cacheEnabled: res.cacheEnabled ?? cacheEnabled };
+        toast.success(cacheEnabled ? m.ms_cache_enabled() : m.ms_cache_disabled());
       }
     } finally {
       savingConfig = false;
@@ -456,6 +470,13 @@
                 </Button>
               {/if}
             </div>
+          </SettingsRow>
+          <SettingsRow label={m.ms_cache_label()} description={m.ms_cache_help()}>
+            <ToggleSwitch
+              checked={stats?.cacheEnabled ?? false}
+              disabled={savingConfig}
+              onToggle={toggleCache}
+            />
           </SettingsRow>
         </SettingsGroup>
       {:else}

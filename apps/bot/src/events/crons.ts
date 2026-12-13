@@ -329,6 +329,10 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runAnalyticsReports } = await import('../services/analytics/analyticsReportService.js');
       await runAnalyticsReports(client);
     },
+    'mod-recaps': async () => {
+      const { runModerationRecaps } = await import('../services/moderation/modTransparencyService.js');
+      await runModerationRecaps(client);
+    },
     'pulse-snapshot': async () => {
       logger.debug('Cron', 'Calcul du Pulse pour tous les serveurs...');
       const { runPulseForAllGuilds } = await import('../services/analytics/pulseService.js');
@@ -1092,8 +1096,9 @@ export async function registerCrons(client: Client): Promise<void> {
   // sur chaque shard : il faut voir le serveur pour écrire dans son salon.
   cron.schedule('* * * * *', async () => {
     await runLocalSweep('staff-reminders', async () => {
-      const { processDueReminders } = await import('../services/staff/reminderService.js');
+      const { processDueReminders, notifyStartingCalls } = await import('../services/staff/reminderService.js');
       await processDueReminders(client);
+      await notifyStartingCalls(client);
     });
   });
 
@@ -1281,6 +1286,11 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('analytics-reports', async () => {
       const { runAnalyticsReports } = await import('../services/analytics/analyticsReportService.js');
       await runAnalyticsReports(client);
+    });
+    // Récaps de modération publics, à l'heure locale de chaque serveur.
+    await runCronJob('mod-recaps', async () => {
+      const { runModerationRecaps } = await import('../services/moderation/modTransparencyService.js');
+      await runModerationRecaps(client);
     });
   });
 

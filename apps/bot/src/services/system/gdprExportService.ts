@@ -158,6 +158,8 @@ const STATIC_SOURCES: GdprSource[] = [
 
   // ── Modération & sécurité ──────────────────────────────────────
   { category: 'moderation', key: 'sanction', label: 'Sanctions', model: 'sanction', where: ({ discordId }) => ({ targetUserId: discordId }) },
+  { category: 'moderation', key: 'linkedAccountPrimary', label: 'Compte principal d\'un groupe de comptes liés', model: 'linkedAccountPrimary', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'moderation', key: 'reportReporterFlag', label: 'Marquage en tant que signalant', model: 'reportReporterFlag', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'linkedAccount', label: 'Comptes liés', model: 'linkedAccount', where: ({ discordId }) => ({ OR: [{ user1Id: discordId }, { user2Id: discordId }] }) },
   { category: 'moderation', key: 'globalBlacklist', label: 'Liste noire globale', model: 'globalBlacklist', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'banAppeal', label: 'Appels de bannissement', model: 'banAppeal', where: ({ discordId }) => ({ userId: discordId }) },
@@ -236,7 +238,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'economy', key: 'referralCode', label: 'Codes de parrainage', model: 'referralCode', where: ({ discordId }) => ({ discordUserId: discordId }) },
 
   // ── Engagement ─────────────────────────────────────────────────
-  { category: 'engagement', key: 'customEventRegistration', label: "Inscriptions à des événements", model: 'customEventRegistration', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { teamMemberIds: { has: discordId } }] }), project: projectListMembership({ teamMemberIds: 'inTeam' }) },
+  { category: 'engagement', key: 'customEventRegistration', label: "Inscriptions à des événements", model: 'customEventRegistration', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { teamMemberIds: { has: discordId } }, { pendingMemberIds: { has: discordId } }] }), project: projectListMembership({ teamMemberIds: 'inTeam', pendingMemberIds: 'invitedToTeam' }) },
   { category: 'engagement', key: 'eventAdventOpening', label: "Cases du calendrier de l'avent ouvertes", model: 'eventAdventOpening', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'eventParticipant', label: 'Participations aux événements', model: 'eventParticipant', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'tournamentEntrant', label: 'Inscriptions à des tournois', model: 'tournamentEntrant', where: ({ discordId }) => ({ userId: discordId }) },

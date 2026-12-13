@@ -4,6 +4,7 @@
  * si la slide n'a pas d'image serveur ou si la route répond une erreur. Même DA que le Wrapped (aplat, logo, nacre),
  * pas une capture pixel à pixel.
  */
+import { isCustomEmoji } from './format';
 import { WRAPPED_FLAT, WRAPPED_INK, WRAPPED_YEAR, drawHoloFlat, drawPearl, drawWrappedLogo } from '@kotbo/contracts';
 import type { StoryAccent } from './stories';
 import type { RecapTile } from './recap';
@@ -207,7 +208,7 @@ export async function recapBlob(
 ): Promise<Blob> {
   const remote = source && layout === 'portrait' ? await fetchShareImage(shareImageUrl(source, 'recap', API_BASE_URL)).catch(() => null) : null;
   if (remote) return remote;
-  const lines = card.tiles.filter((t) => t.value).slice(0, layout === 'list' ? 6 : 8).map((t): [string, string] => [t.label, t.value as string]);
+  const lines = card.tiles.filter((t) => t.value && !isCustomEmoji(t.value)).slice(0, layout === 'list' ? 6 : 8).map((t): [string, string] => [t.label, t.value as string]);
   return renderCard({ accent: 'violet', recap: true, layout, kicker: card.kicker, lead: [card.title], hero: card.hero, lines, footer: 'Kotbo Wrapped 2026' });
 }
 

@@ -69,6 +69,7 @@
     parseDateTimeInTimezone,
   } from "@kotbo/contracts";
   import TimezoneHint from "../lib/components/TimezoneHint.svelte";
+  import DatePolls from "../lib/components/planning/DatePolls.svelte";
   import EventPosterModal from "../lib/components/planning/EventPosterModal.svelte";
   import { STATUS as TOURNAMENT_STATUS } from "../lib/components/tournaments/tournamentLabels";
   import Papicon from "../lib/components/Papicon.svelte";
@@ -400,6 +401,7 @@
   });
 
   let creationModalOpen = $state(false);
+  let pollsOpen = $state(false);
   let selectedStartDate = $state(new Date());
   let selectedEndDate = $state(new Date(Date.now() + 3600000));
   // Fuseau choisi pour la reunion en cours de creation ; remis a `null` a chaque ouverture.
@@ -3276,6 +3278,7 @@
               <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
             {/if}
             </div>
+            <Button size="sm" variant="secondary" icon="calendar-days" onclick={() => (pollsOpen = true)}>{m.dpoll_open()}</Button>
             <Button size="sm" variant="primary" icon="plus" aria-label={m.planning_new_event()} title={m.planning_new_event()} onclick={() => openFullCreate()}>{m.planning_new_short()}</Button>
           </div>
         </div>
@@ -3889,6 +3892,10 @@
 </AnchoredPopover>
 
 <!-- ===== Creation complete ===== -->
+<Modal bind:open={pollsOpen} title={m.dpoll_title()} size="lg">
+  <DatePolls staff={allStaff} {myId} canManage={canManageSettings} onChange={() => void loadData()} />
+</Modal>
+
 <Modal bind:open={creationModalOpen} title={m.planning_new_event()} size="lg">
   <form id="pl-create" class="space-y-4" onsubmit={handleCreateItem}>
     <SlidingTabs

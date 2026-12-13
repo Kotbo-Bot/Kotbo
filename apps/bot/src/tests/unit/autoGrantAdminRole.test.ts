@@ -9,6 +9,7 @@ let rewardRoleId = '';
 
 const mockDb = {
   welcomeConfig: { findUnique: mock(async () => ({ guildId: GUILD, joinRoleId })) },
+  raidProtectionConfig: { findUnique: mock(async () => null) },
   levelConfig: { findUnique: mock(async () => ({ guildId: GUILD, stackRewards: true })) },
   levelRoleReward: { findMany: mock(async () => [{ guildId: GUILD, level: 1, roleId: rewardRoleId }]) },
   workflowTemporaryRole: { findUnique: mock(async () => null), upsert: mock(async () => ({})) },

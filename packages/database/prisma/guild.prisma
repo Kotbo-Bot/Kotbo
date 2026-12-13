@@ -45,6 +45,7 @@ model Guild {
   baseStaffRoleId   String?
   testStaffRoleId   String?
   formerStaffRoleId String? // Donné à la sortie du staff, retiré au retour
+  onDutyRoleId      String? // Rôle « En service » posé par /duty et le panneau de service
 
   recruitmentCategoryId  String?
   recruitmentLogChannelId String?
@@ -95,6 +96,14 @@ model Guild {
   logChannelId             String?
   // Salons dont l'activité ne doit générer aucun log avancé (messages, vocal).
   logIgnoredChannelIds     String[] @default([])
+  // Rendu des logs dans Discord : "default", "framed" ou "compact".
+  logFormat                String  @default("default")
+  // Salon par famille de logs ({ "messages": "<id>", ... }) ; absente = salon de logs.
+  logCategoryChannels      Json    @default("{}")
+  // Recopie des pièces jointes d'un message supprimé dans son log.
+  logAttachmentCopy        Boolean @default(false)
+  // Mémoire des messages, en heures, pour les logs de suppression et d'édition.
+  logMessageCacheHours     Int     @default(2)
 
   youtubeEnabled           Boolean @default(false)
   youtubeChannelId         String?
@@ -467,6 +476,7 @@ model Guild {
   guildInvites  GuildInvite[]
   suspendedInviters SuspendedInviter[]
   linkedAccounts LinkedAccount[]
+  linkedAccountPrimaries LinkedAccountPrimary[]
   youtubeFollows YoutubeChannelFollow[]
   twitchFollows TwitchChannelFollow[]
   githubFollows GithubRepoFollow[]
@@ -666,6 +676,8 @@ model Guild {
   messageLoggingIgnoredChannels String[] @default([])
   messageLoggingStatus        Json?
   messageLogs             MessageLog[]
+  // Messages supprimés/modifiés gardés 30 min en mémoire pour /snipe et la fiche membre (opt-in).
+  messageCacheEnabled         Boolean  @default(false)
 
   // Mise en place guidée du serveur : une seule fois par serveur, l'horodatage
   // faisant foi. Un administrateur du bot peut le remettre à null pour rouvrir
@@ -777,6 +789,7 @@ model Guild {
 
   staffTasks StaffTask[]
   staffCalls StaffCall[]
+  datePolls DatePoll[]
   callPermissionConfig CallPermissionConfig?
 
   mcpApiKeys McpApiKey[]
@@ -924,6 +937,9 @@ model Guild {
   captchaSessions      CaptchaSession[]
   channelLockdowns     ChannelLockdown[]
   memberReports        MemberReport[]
+  reportIncidents      ReportIncident[]
+  reportReporterFlags  ReportReporterFlag[]
+  modTransparencyConfig ModTransparencyConfig?
   scamImageHashes      ScamImageHash[]
   visionLists       VisionList[]
   visionReviews     VisionReview[]
@@ -1089,6 +1105,17 @@ model WelcomeConfig {
   welcomeMessage String  @default("Bienvenue {user} sur notre serveur ! 🎉")
   welcomeImageEnabled Boolean @default(false)
   welcomeImageUrl String?
+  /// TEXT = message simple | EMBED = embed | V2 = mise en page Components V2
+  welcomeLayout          String   @default("TEXT")
+  /// KOTBO = dégradé Kotbo | LIGHT | DARK | CUSTOM (welcomeCardColor)
+  welcomeCardBackground  String   @default("KOTBO")
+  welcomeCardColor       String?
+  /// Textes de bienvenue supplémentaires : un est tiré au hasard avec welcomeMessage.
+  welcomeExtraMessages   String[] @default([])
+  /// false : le membre est cité sans être notifié.
+  welcomePingMember      Boolean  @default(true)
+  /// Boutons lien : [{ label, url, emoji }], 5 au plus.
+  welcomeButtons         Json     @default("[]")
 
   leaveEnabled   Boolean @default(false)
   leaveChannelId String?

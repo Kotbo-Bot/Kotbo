@@ -56,6 +56,8 @@ export const NOTIFICATION_KINDS = {
   'planning.meeting_started': { category: 'planning', urgent: true },
   'planning.meeting_ended': { category: 'planning' },
   'planning.call_scheduled': { category: 'planning' },
+  'planning.date_poll': { category: 'planning' },
+  'planning.call_started': { category: 'planning', urgent: true },
   'planning.task_assigned': { category: 'planning' },
   'planning.reminder': { category: 'planning', mandatory: true, urgent: true },
 
@@ -77,6 +79,8 @@ export const NOTIFICATION_KINDS = {
   'moderation.sanction_notice': { category: 'moderation', mandatory: true },
   'moderation.appeal_update': { category: 'moderation', mandatory: true },
   'moderation.sanction_contested': { category: 'moderation' },
+  // Au signalant : son signalement a été traité (niveau de détail réglé par le serveur).
+  'moderation.report_update': { category: 'moderation', mandatory: true },
 
   // Sécurité
   'security.alt_linked': { category: 'security', mandatory: true },
@@ -97,6 +101,7 @@ export const NOTIFICATION_KINDS = {
   'community.level_up': { category: 'community' },
   'community.shop': { category: 'community' },
   'community.site': { category: 'community' },
+  'community.event_team': { category: 'community' },
   'community.boost_lost': { category: 'community' },
 
   // Système

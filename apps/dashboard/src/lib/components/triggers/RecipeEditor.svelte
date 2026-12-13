@@ -10,11 +10,13 @@
   import ChannelFilterField from './ChannelFilterField.svelte';
   import RoleFilterField from './RoleFilterField.svelte';
   import ReactionFilterFields from './ReactionFilterFields.svelte';
+  import ButtonFilterField from './ButtonFilterField.svelte';
   import ScheduleField from './ScheduleField.svelte';
   import MemberDaysField from './MemberDaysField.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import {
     DEFAULT_SCHEDULE,
+    TRIGGER_BUTTON_FILTER_KEY,
     TRIGGER_CHANNEL_FILTER_KEY,
     TRIGGER_EMOJI_FILTER_KEY,
     TRIGGER_MESSAGE_FILTER_KEY,
@@ -113,6 +115,9 @@
 
   const hasReactionFilter = $derived(
     getNodeDef(recipe.trigger.type)?.config?.some((field) => field.key === TRIGGER_MESSAGE_FILTER_KEY) ?? false,
+  );
+  const hasButtonFilter = $derived(
+    getNodeDef(recipe.trigger.type)?.config?.some((field) => field.key === TRIGGER_BUTTON_FILTER_KEY) ?? false,
   );
 
   const issues = $derived(recipe.trigger.type ? validateGraph(compileRecipe(recipe)) : []);
@@ -353,6 +358,12 @@
           messages={recipe.trigger.config?.[TRIGGER_MESSAGE_FILTER_KEY]}
           emojis={recipe.trigger.config?.[TRIGGER_EMOJI_FILTER_KEY]}
           onChange={setTriggerConfig}
+        />
+      {/if}
+      {#if hasButtonFilter}
+        <ButtonFilterField
+          value={recipe.trigger.config?.[TRIGGER_BUTTON_FILTER_KEY]}
+          onChange={(keys) => setTriggerConfig(TRIGGER_BUTTON_FILTER_KEY, keys)}
         />
       {/if}
     {:else}

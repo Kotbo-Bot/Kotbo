@@ -29,6 +29,7 @@
   import AuditDiffViewer from "../lib/components/logs/AuditDiffViewer.svelte";
   import LogDetails from "../lib/components/logs/LogDetails.svelte";
   import LogEventRouting from "../lib/components/logs/LogEventRouting.svelte";
+  import LogDisplaySettings from "../lib/components/logs/LogDisplaySettings.svelte";
   import type { LogEventConfig } from "@kotbo/shared";
   import ColumnSortFilter, {
     type ColumnFilterOption,
@@ -99,6 +100,11 @@
       type: "voice",
     })),
   ]);
+
+  const defaultLogChannelName = $derived.by(() => {
+    const channel = (dashboardStore.state.discordChannels || []).find((c) => c.id === dashboardStore.state.logChannelId);
+    return channel ? channelDisplayName(channel) : null;
+  });
 
   let logsConfig = $state<FeatureAccessConfig | null>(null);
   let loadingConfig = $state(false);
@@ -539,6 +545,13 @@
 
       {#if saveAction.state.message}
         <Callout variant="success">{saveAction.state.message}</Callout>
+      {/if}
+
+      {#if canManageSettings}
+        <LogDisplaySettings
+          channels={dashboardStore.state.discordChannels || []}
+          defaultChannelName={defaultLogChannelName}
+        />
       {/if}
 
       <SettingsGroup

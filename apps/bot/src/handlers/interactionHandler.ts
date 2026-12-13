@@ -1,6 +1,6 @@
 import { staffOnly } from '../services/staff/staffScope.js';
 import { resolveTeamGuildId } from '../services/staff/teamGuild.js';
-import { type Interaction, type Client, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, StringSelectMenuBuilder } from 'discord.js';
+import { type Interaction, type Client, type Guild, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, MessageFlags, type AnySelectMenuInteraction, PermissionFlagsBits, type GuildMember, TextInputBuilder, TextInputStyle, ModalBuilder, LabelBuilder, CheckboxBuilder, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../utils/db.js';
 import { getCachedGuild } from '../utils/cache.js';
 import { logger } from '../utils/logger.js';
@@ -33,6 +33,7 @@ import { showModeratorNoteModal } from '../commands/moderation/note.js';
 import { sendReportToAdmin } from '../commands/moderation/signal.js';
 import { parseDurationToMs, recordAppliedSanction, registerBanSanction, registerKickSanction, registerTimeoutSanction, registerWarnSanction, runGuildBan } from '../services/moderation/sanctionService.js';
 import { publicErrorMessage } from '../utils/publicError.js';
+import { runSanctionCleanup, type CleanupSanctionType } from '../services/moderation/sanctionCleanupService.js';
 import { APPROVAL_PREFIX, decideApproval } from '../api/mcp/staffApproval.js';
 
 
@@ -67,8 +68,22 @@ function buildSanctionReasonModal(action: string, targetUserId: string, targetUs
   }
 
   rows.push(new LabelBuilder().setLabel(gvwMessages.sfm_reason_label({ action: actionLabel }, { locale })).setTextInputComponent(reasonInput));
+  if (action === 'kick' || action === 'ban') {
+    rows.push(new LabelBuilder()
+      .setLabel(gvwMessages.sfm_delete_invites_label({}, { locale }))
+      .setCheckboxComponent(new CheckboxBuilder().setCustomId('delete_invites').setDefault(false)));
+  }
   modal.addLabelComponents(rows);
   return modal;
+}
+
+/** Nettoyage après sanction depuis le menu contextuel : champs de compte rendu (invitations, messages). */
+async function cleanupFields(guild: Guild, userId: string, type: CleanupSanctionType, forceInvites: boolean, locale: BotLocale) {
+  const result = await runSanctionCleanup(guild, userId, type, { forceInvites });
+  const fields: { name: string; value: string; inline: boolean }[] = [];
+  if (forceInvites || result.invites) fields.push({ name: gvwMessages.b1_invites_deleted({}, { locale }), value: String(result.invites), inline: true });
+  if (result.messages) fields.push({ name: gvwMessages.b1_messages_deleted({}, { locale }), value: String(result.messages), inline: true });
+  return fields;
 }
 
 async function canModerate(member: GuildMember | null, guildId: string): Promise<boolean> {
@@ -116,9 +131,23 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Boutons « Rôle » / « Salon » / « Emoji » des logs ──
+  if (customId.startsWith('logcard:')) {
+    const { handleLogEntityButton } = await import('../services/moderation/logEntityCards.js');
+    await handleLogEntityButton(interaction);
+    return;
+  }
+
   if (customId.startsWith('help_')) {
     const { handleHelpInteraction } = await import('../commands/utility/help.js');
     await handleHelpInteraction(interaction);
+    return;
+  }
+
+  // ── Boutons posés par une automatisation : « Clic sur un bouton », puis réponse privée ──
+  if (customId.startsWith('wfbtn:') && guildId) {
+    const { handleWorkflowButtonClick } = await import('../services/features/workflow/buttonClick.js');
+    await handleWorkflowButtonClick(interaction, client);
     return;
   }
 
@@ -162,6 +191,29 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId === 'optout:presence:resume') {
     const { handleOptOutPresenceResume } = await import('../commands/utility/optout.js');
     await handleOptOutPresenceResume(interaction);
+    return;
+  }
+
+  // ── Outils de modération : fiche publique, mise en cache, service, rôles du staff
+  if (customId.startsWith('modtools:')) {
+    if (!interaction.inCachedGuild()) return;
+    const [, tool, arg, extra] = customId.split(':');
+    if (tool === 'sheet' && arg === 'public' && /^\d{15,25}$/.test(extra ?? '')) {
+      const { handleSheetPublicButton } = await import('../commands/moderation/casier.js');
+      await handleSheetPublicButton(interaction, extra);
+    } else if (tool === 'casier' && arg === 'public' && /^\d{15,25}$/.test(extra ?? '')) {
+      const { handleCasierPublicButton } = await import('../commands/moderation/casier.js');
+      await handleCasierPublicButton(interaction, extra);
+    } else if (tool === 'cache' && arg === 'enable') {
+      const { handleEnableCacheButton } = await import('../commands/moderation/snipe.js');
+      await handleEnableCacheButton(interaction);
+    } else if (tool === 'duty' && (arg === 'on' || arg === 'off')) {
+      const { handleDutyButton } = await import('../commands/moderation/duty.js');
+      await handleDutyButton(interaction, arg === 'on');
+    } else if (tool === 'role' && /^\d{15,25}$/.test(arg ?? '')) {
+      const { handleRolePanelButton } = await import('../commands/moderation/staffPanel.js');
+      await handleRolePanelButton(interaction, arg);
+    }
     return;
   }
 
@@ -628,7 +680,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       if (sanction && sanction.status === SanctionStatus.ACTIVE) {
         const motif = `Sanction révoquée via le casier par ${user.tag}`;
 
-        if (sanction.type === SanctionType.BAN || sanction.type === SanctionType.TEMP_BAN || sanction.type === SanctionType.SOFTBAN) {
+        if (sanction.groupId) {
+          // Sanction de groupe (comptes liés) : la révoquer lève toutes celles du groupe.
+          const { liftSanctionGroup } = await import('../services/moderation/linkedSanctionService.js');
+          await liftSanctionGroup(interaction.client, guildId, sanction.groupId, motif);
+        } else if (sanction.type === SanctionType.BAN || sanction.type === SanctionType.TEMP_BAN || sanction.type === SanctionType.SOFTBAN) {
           await interaction.guild!.members.unban(sanction.targetUserId, motif).catch(() => null);
         } else if (sanction.type === SanctionType.TIMEOUT) {
           const target = await interaction.guild!.members.fetch(sanction.targetUserId).catch(() => null);
@@ -835,6 +891,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
 
 
+  // ── Captcha à pavé (touches réservées au membre visé) ────────────────
+  if (customId.startsWith('kpcaptcha:')) {
+    const { handleKeypadButton } = await import('../services/moderation/captchaService.js');
+    await handleKeypadButton(interaction);
+    return;
+  }
+
   // ── Captcha vocal (boutons destinés aux arrivants, pas au staff) ─────
   if (customId.startsWith('vcaptcha:')) {
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
@@ -1017,11 +1080,17 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       return;
     }
 
+    if (action === 'incident_accept' || action === 'incident_refuse') {
+      const { handleIncidentButton } = await import('../services/moderation/reportInteractions.js');
+      await handleIncidentButton(interaction, action, entityId ?? '');
+      return;
+    }
+
     if (action === 'report_resolve' || action === 'report_dismiss') {
       await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
       const { handleReportDecision } = await import('../services/moderation/reportService.js');
       const resolved = action === 'report_resolve';
-      const report = await handleReportDecision(interaction.guildId ?? '', entityId, user.id, resolved);
+      const report = await handleReportDecision(interaction.client, interaction.guildId ?? '', entityId, { id: user.id, tag: user.tag }, resolved);
       if (!report) {
         await interaction.editReply({ content: 'ℹ️ Ce signalement a déjà été traité.' });
         return;
@@ -1256,6 +1325,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  if (customId.startsWith('event-team-invite:')) {
+    const [, verdict, registrationId] = customId.split(':');
+    if (registrationId) {
+      const { handleTeamInvite } = await import('../services/features/customEventTeams.js');
+      await handleTeamInvite(interaction, verdict === 'yes', registrationId);
+    }
+    return;
+  }
+
   if (customId.startsWith('event-custom-unregister:')) {
     const eventId = customId.split(':')[1];
     if (eventId) {
@@ -1464,6 +1542,13 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
     return;
   }
 
+  // /emojis roles : choix des rôles autorisés
+  if (customId.startsWith('emojirole:') && interaction.isRoleSelectMenu()) {
+    const { handleEmojiRolesSelect } = await import('../commands/moderation/emojis.js');
+    await handleEmojiRolesSelect(interaction);
+    return;
+  }
+
   // Panneau « Interdire des emojis / stickers » ouvert depuis le hub
   if (customId.startsWith('emojiban:') && interaction.isStringSelectMenu()) {
     const { handleEmojiBanSelect } = await import('../services/moderation/emojiBanPanel.js');
@@ -1503,6 +1588,12 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
     }
     if (!interaction.isStringSelectMenu()) return;
     await handleRpgSelectMenu(client, customId, interaction);
+    return;
+  }
+
+  if (customId.startsWith('event-team-pick:') && interaction.isUserSelectMenu()) {
+    const { handleTeamPick } = await import('../services/features/customEventTeams.js');
+    await handleTeamPick(interaction, customId.slice('event-team-pick:'.length));
     return;
   }
 
@@ -1688,41 +1779,22 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     return;
   }
 
-  // ── Report modal (menu contextuel « Signaler ce message ») ───────────
-  if (customId.startsWith('report_modal:')) {
-    const [, targetId, channelId, messageId] = customId.split(':');
-    const reason = interaction.fields.getTextInputValue('reason');
+  // ── Fenêtre de signalement (/report, « Signaler ce message ») ─────────
+  if (customId.startsWith('report_form:') || customId.startsWith('report_modal:')) {
+    const { handleReportFormSubmit } = await import('../services/moderation/reportInteractions.js');
+    await handleReportFormSubmit(interaction);
+    return;
+  }
 
-    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
-
-    // Récupère le contenu du message signalé (pour contexte staff)
-    let messageContent: string | undefined;
-    try {
-      const channel = await interaction.guild?.channels.fetch(channelId);
-      if (channel?.isTextBased()) {
-        const message = await channel.messages.fetch(messageId).catch(() => null);
-        messageContent = message?.content || undefined;
-      }
-    } catch { /* le contexte est optionnel */ }
-
-    const { createMemberReport } = await import('../services/moderation/reportService.js');
-    const { describeReportError } = await import('../commands/moderation/report.js');
-    const result = await createMemberReport({
-      client,
-      guild: interaction.guild!,
-      reporter: interaction.user,
-      targetId,
-      reason,
-      channelId,
-      messageId,
-      messageContent,
-    });
-
-    if (!result.ok) {
-      await interaction.editReply({ content: `❌ ${describeReportError(result)}` });
-    } else {
-      await interaction.editReply({ content: '✅ Signalement envoyé au staff. Merci de contribuer à la sécurité du serveur. 🙏' });
+  // Note de refus d'un incident de signalement (bouton staff)
+  if (customId.startsWith('incident_refuse:')) {
+    const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
+    if (!(await canModerate(member, interaction.guildId!))) {
+      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires.", flags: [MessageFlags.Ephemeral] });
+      return;
     }
+    const { handleIncidentRefuseModal } = await import('../services/moderation/reportInteractions.js');
+    await handleIncidentRefuseModal(interaction);
     return;
   }
 
@@ -1933,6 +2005,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
     const reason = interaction.fields.getTextInputValue('reason');
     const durationInput = action === 'timeout' ? interaction.fields.getTextInputValue('duration') : null;
+    const deleteInvites = (action === 'kick' || action === 'ban') && interaction.fields.getCheckbox('delete_invites');
 
     const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
     if (!(await canModerate(member, interaction.guildId!))) {
@@ -2033,6 +2106,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         }));
         const embed = successEmbed(gvwMessages.sfm_kick_done_title({}, { locale }), gvwMessages.sfm_kick_done_desc({}, { locale }));
         if (!recorded) embed.addFields(recordFailedField());
+        embed.addFields(...await cleanupFields(guild, targetUserId, 'KICK', deleteInvites, locale));
         await interaction.editReply({ embeds: [embed] });
       } else if (action === 'ban') {
         if (targetMember && !targetMember.bannable) {
@@ -2051,6 +2125,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         }));
         const embed = successEmbed(gvwMessages.sfm_ban_done_title({}, { locale }), gvwMessages.sfm_ban_done_desc({}, { locale }));
         if (!recorded) embed.addFields(recordFailedField());
+        embed.addFields(...await cleanupFields(guild, targetUserId, 'BAN', deleteInvites, locale));
         await interaction.editReply({ embeds: [embed] });
       }
     } catch (error) {

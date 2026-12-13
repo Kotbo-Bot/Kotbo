@@ -3,6 +3,8 @@ import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 
 import { m } from '../i18n';
+import type { LogSettings } from '@kotbo/shared';
+
 export async function fetchNews(guildId = authStore.selectedGuildId) {
   return dashboardRequest('/news', {
     method: 'GET',
@@ -123,6 +125,25 @@ export async function updateLogEventConfigs(configs: Array<{ eventType: string; 
     payload: { configs },
     guildId,
     errorContext: 'API Error (Update Log Event Configs):'
+  });
+}
+
+/** Réglages globaux des journaux : format, salon par famille, pièces jointes, mémoire des messages. */
+export async function fetchLogSettings(guildId = authStore.selectedGuildId) {
+  return dashboardRequest<LogSettings>('/logs/settings', {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Fetch Log Settings):'
+  });
+}
+
+export async function updateLogSettings(settings: Partial<LogSettings>, guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ ok: true; settings?: LogSettings }>('/logs/settings', {
+    method: 'PUT',
+    successMessage: m.lg_display_saved(),
+    payload: settings,
+    guildId,
+    errorContext: 'API Error (Update Log Settings):'
   });
 }
 

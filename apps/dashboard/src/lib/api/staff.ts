@@ -358,3 +358,37 @@ export interface ExportedManagerNote {
 export async function fetchStaffNotesAbsencesExport(guildId = authStore.selectedGuildId) {
   return dashboardRequest<{ absences: ExportedAbsence[]; notes: ExportedManagerNote[] }>('/absences/export', { method: 'GET', guildId });
 }
+
+export interface DatePoll {
+  id: string;
+  title: string;
+  description: string | null;
+  kind: 'MEETING' | 'CALL';
+  durationMin: number;
+  slots: string[];
+  creatorId: string;
+  status: 'OPEN' | 'CLOSED';
+  chosenSlot: string | null;
+  votes: { userId: string; yes: string[]; maybe: string[] }[];
+  scores: number[];
+}
+
+export async function fetchDatePolls(guildId = authStore.selectedGuildId): Promise<{ polls: DatePoll[] }> {
+  return dashboardRequest('/date-polls', { method: 'GET', guildId, silent: true });
+}
+
+export async function createDatePoll(payload: { title: string; kind: string; durationMin: number; slots: string[]; inviteeIds: string[] }, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/date-polls', { method: 'POST', payload, guildId });
+}
+
+export async function voteDatePoll(pollId: string, payload: { yes: string[]; maybe: string[] }, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/date-polls/${pollId}/vote`, { method: 'POST', payload, guildId, silent: true });
+}
+
+export async function closeDatePoll(pollId: string, slot: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/date-polls/${pollId}/close`, { method: 'POST', payload: { slot }, guildId });
+}
+
+export async function deleteDatePoll(pollId: string, guildId = authStore.selectedGuildId) {
+  return dashboardMutation(`/date-polls/${pollId}`, { method: 'DELETE', guildId });
+}

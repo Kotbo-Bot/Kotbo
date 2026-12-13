@@ -12,6 +12,7 @@
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { deleteGuildEmoji, fetchGuildEmojis, setRoleIcon, type GuildEmojiSet } from '../../api';
   import { groupEmojis, mentionBlock, type LibraryEmoji } from '../../studio/emojiStudio';
+  import { canvasToPng, imageToCanvas } from '../../studio/render';
   import SectionCard from '../SectionCard.svelte';
   import Button from '../ui/Button.svelte';
   import EmptyState from '../EmptyState.svelte';
@@ -56,10 +57,8 @@
     if (!roleId || busyId) return;
     busyId = emoji.id;
     try {
-      const response = await fetch(emoji.url.replace(/size=\d+/, 'size=256'));
-      const blob = await response.blob();
-      const png = blob.type === 'image/png' || blob.type === 'image/webp' || blob.type === 'image/jpeg' ? blob : null;
-      if (!png) return toast.error(m.studio_render_failed());
+      // Par une image et non `fetch` : la CSP ouvre `img-src` au CDN, pas `connect-src`.
+      const png = await canvasToPng(await imageToCanvas(emoji.url.replace(/size=\d+/, 'size=256'), 256, 256));
       if (await setRoleIcon(roleId, png)) toast.success(m.studio_role_done({ name: roles.find((r) => r.id === roleId)?.name ?? '' }));
     } catch {
       toast.error(m.studio_render_failed());

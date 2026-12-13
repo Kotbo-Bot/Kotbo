@@ -643,6 +643,8 @@
     'auto-thread': { name: m.wf_tpl_auto_thread, description: m.wf_tpl_auto_thread_desc },
     introductions: { name: m.wf_tpl_intro, description: m.wf_tpl_intro_desc },
     'weekly-reminder': { name: m.wf_tpl_weekly, description: m.wf_tpl_weekly_desc },
+    'button-signup-post': { name: m.wf_tpl_button_signup_post, description: m.wf_tpl_button_signup_post_desc },
+    'button-signup': { name: m.wf_tpl_button_signup, description: m.wf_tpl_button_signup_desc },
     'night-lock': { name: m.wf_tpl_night_lock, description: m.wf_tpl_night_lock_desc },
     'morning-unlock': { name: m.wf_tpl_morning_unlock, description: m.wf_tpl_morning_unlock_desc },
     'ticket-low-rating': { name: m.wf_tpl_low_rating, description: m.wf_tpl_low_rating_desc },

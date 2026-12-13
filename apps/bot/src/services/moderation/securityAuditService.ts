@@ -29,6 +29,7 @@ import { logger } from '../../utils/logger.js';
 import { getCachedGuild } from '../../utils/cache.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import { DANGEROUS_PERMISSIONS } from './dangerousPermissions.js';
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -157,23 +158,6 @@ const CATEGORY_MAX: Record<AuditCategory, number> = {
 const DEEP_MEMBER_LIMIT = 25_000;
 /** Un admin sans aucune activité depuis ce délai est considéré comme dormant. */
 const DORMANT_ADMIN_DAYS = 90;
-
-const DANGEROUS_PERMISSIONS = [
-  { flag: PermissionFlagsBits.Administrator, label: 'Administrateur', critical: true },
-  { flag: PermissionFlagsBits.ManageGuild, label: 'Gérer le serveur', critical: true },
-  { flag: PermissionFlagsBits.ManageRoles, label: 'Gérer les rôles', critical: true },
-  { flag: PermissionFlagsBits.ManageChannels, label: 'Gérer les salons', critical: true },
-  { flag: PermissionFlagsBits.ManageWebhooks, label: 'Gérer les webhooks', critical: true },
-  { flag: PermissionFlagsBits.ManageGuildExpressions, label: 'Gérer les expressions', critical: false },
-  { flag: PermissionFlagsBits.BanMembers, label: 'Bannir des membres', critical: true },
-  { flag: PermissionFlagsBits.KickMembers, label: 'Expulser des membres', critical: true },
-  { flag: PermissionFlagsBits.ModerateMembers, label: 'Exclure temporairement', critical: false },
-  { flag: PermissionFlagsBits.ManageMessages, label: 'Gérer les messages', critical: false },
-  { flag: PermissionFlagsBits.ManageThreads, label: 'Gérer les fils', critical: false },
-  { flag: PermissionFlagsBits.MentionEveryone, label: 'Mentionner @everyone', critical: false },
-  { flag: PermissionFlagsBits.ManageEvents, label: 'Gérer les événements', critical: false },
-  { flag: PermissionFlagsBits.MoveMembers, label: 'Déplacer des membres', critical: false },
-] as const;
 
 // ─── Collecteur ─────────────────────────────────────────────────────────────────
 
