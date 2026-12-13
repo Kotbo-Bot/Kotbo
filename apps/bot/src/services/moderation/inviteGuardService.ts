@@ -16,6 +16,8 @@ import { COLORS } from '../../utils/embeds.js';
 import { getRaidProtectionConfig, upsertRaidProtectionConfig } from './raidProtectionService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../analytics/inviteService.js';
 import type { InviteApprovalRequest, RaidProtectionConfig } from '@prisma/client';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 // ── Anti-spam de création d'invitations (fenêtre glissante en mémoire) ────────
 const inviteCreations = new Map<string, number[]>(); // `${guildId}:${userId}` -> timestamps
@@ -31,8 +33,8 @@ async function sendInviteAlert(guild: Guild, config: RaidProtectionConfig, embed
   }
 }
 
-async function notifyCreator(guildId: string, creatorId: string, message: string): Promise<void> {
-  await notify({ guildId, userId: creatorId, kind: 'security.invite_update', title: 'Ton invitation', message }).catch(() => null);
+async function notifyCreator(guildId: string, creatorId: string, message: string, locale: BotLocale): Promise<void> {
+  await notify({ guildId, userId: creatorId, kind: 'security.invite_update', title: m.x7_inviteguard_notify_title({}, { locale }), message }).catch(() => null);
 }
 
 /**
@@ -48,19 +50,20 @@ export async function handleInviteCreate(invite: Invite): Promise<void> {
   const config = await getRaidProtectionConfig(fullGuild.id);
   if (!config?.inviteGuardEnabled) return;
 
+  const o = { locale: await resolveGuildLocale(fullGuild.id, fullGuild.preferredLocale) };
   const creatorId = invite.inviterId;
   // Invitations créées par le bot lui-même (ex. réinvitation honeypot) : toujours autorisées
   if (!creatorId || creatorId === client.user?.id) return;
 
   // ── 1. Mode urgence : tout est supprimé, sans exception ────────────────────
   if (config.inviteEmergencyEnabled) {
-    await invite.delete('Mode urgence invitations actif').catch(() => null);
+    await invite.delete(m.x7_inviteguard_emergency_active_reason({}, o)).catch(() => null);
     await notifyCreator(fullGuild.id, creatorId,
-      'La création d\'invitations est **suspendue** (mode urgence). Ton invitation a été supprimée.');
+      m.x7_inviteguard_emergency_notify({}, o), o.locale);
     await sendInviteAlert(fullGuild, config, new EmbedBuilder()
       .setColor(COLORS.danger)
-      .setTitle('🚨 Invitation supprimée (mode urgence)')
-      .setDescription(`<@${creatorId}> a tenté de créer une invitation pendant le mode urgence.`)
+      .setTitle(m.x7_inviteguard_emergency_title({}, o))
+      .setDescription(m.x7_inviteguard_emergency_description({ user: creatorId }, o))
       .setTimestamp());
     return;
   }
@@ -82,20 +85,20 @@ export async function handleInviteCreate(invite: Invite): Promise<void> {
 
   // ── 3. Règle unitaire : seules les invitations à 1 usage sont autorisées ──
   if (config.inviteRequireUnitary && invite.maxUses !== 1) {
-    await invite.delete('Invitation non unitaire (seules les invitations à 1 usage sont autorisées)').catch(() => null);
+    await invite.delete(m.x7_inviteguard_unitary_reason({}, o)).catch(() => null);
     await notifyCreator(fullGuild.id, creatorId,
-      `Ton invitation \`${invite.code}\` a été supprimée : seules les invitations à **1 usage** sont autorisées sur ce serveur (pas de 0/∞).`);
+      m.x7_inviteguard_unitary_notify({ code: invite.code }, o), o.locale);
     await sendInviteAlert(fullGuild, config, new EmbedBuilder()
       .setColor(COLORS.warning)
-      .setTitle('🔗 Invitation non unitaire supprimée')
-      .setDescription(`Invitation \`${invite.code}\` de <@${creatorId}> (max uses: ${invite.maxUses === 0 ? '∞' : invite.maxUses}) supprimée automatiquement.`)
+      .setTitle(m.x7_inviteguard_unitary_title({}, o))
+      .setDescription(m.x7_inviteguard_unitary_description({ code: invite.code, user: creatorId, uses: invite.maxUses === 0 ? '∞' : String(invite.maxUses) }, o))
       .setTimestamp());
     return;
   }
 
   // ── 4. Validation staff : suppression + demande d'approbation ─────────────
   if (config.inviteValidationEnabled) {
-    await invite.delete('Invitation en attente de validation staff').catch(() => null);
+    await invite.delete(m.x7_inviteguard_pending_reason({}, o)).catch(() => null);
 
     const request = await prisma.inviteApprovalRequest.create({
       data: {
@@ -110,22 +113,22 @@ export async function handleInviteCreate(invite: Invite): Promise<void> {
     });
 
     await notifyCreator(fullGuild.id, creatorId,
-      'Ton invitation est **en attente de validation** par le staff. Tu recevras le lien si elle est approuvée.');
+      m.x7_inviteguard_pending_notify({}, o), o.locale);
 
     const embed = new EmbedBuilder()
       .setColor(COLORS.info)
-      .setTitle('🔗 Invitation en attente de validation')
+      .setTitle(m.x7_inviteguard_pending_title({}, o))
       .addFields(
-        { name: 'Créateur', value: `<@${creatorId}> (\`${creatorId}\`)`, inline: true },
-        { name: 'Salon', value: invite.channelId ? `<#${invite.channelId}>` : '-', inline: true },
-        { name: 'Paramètres', value: `Usages max : ${(invite.maxUses ?? 1) === 0 ? '∞' : invite.maxUses ?? 1} · Expire : ${(invite.maxAge ?? 86400) === 0 ? 'jamais' : `${Math.round((invite.maxAge ?? 86400) / 3600)}h`}`, inline: false },
+        { name: m.x7_inviteguard_field_creator({}, o), value: `<@${creatorId}> (\`${creatorId}\`)`, inline: true },
+        { name: m.x7_inviteguard_field_channel({}, o), value: invite.channelId ? `<#${invite.channelId}>` : '-', inline: true },
+        { name: m.x7_inviteguard_field_params({}, o), value: m.x7_inviteguard_params_value({ uses: (invite.maxUses ?? 1) === 0 ? '∞' : String(invite.maxUses ?? 1), expires: (invite.maxAge ?? 86400) === 0 ? m.x7_inviteguard_never({}, o) : `${Math.round((invite.maxAge ?? 86400) / 3600)}h` }, o), inline: false },
       )
-      .setFooter({ text: `Demande ID: ${request.id}` })
+      .setFooter({ text: m.x7_inviteguard_request_footer({ id: request.id }, o) })
       .setTimestamp();
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(`rprot:invite_approve:${request.id}`).setLabel('Approuver').setStyle(ButtonStyle.Success).setEmoji('✅'),
-      new ButtonBuilder().setCustomId(`rprot:invite_reject:${request.id}`).setLabel('Rejeter').setStyle(ButtonStyle.Danger).setEmoji('❌'),
+      new ButtonBuilder().setCustomId(`rprot:invite_approve:${request.id}`).setLabel(m.x7_inviteguard_button_approve({}, o)).setStyle(ButtonStyle.Success).setEmoji('✅'),
+      new ButtonBuilder().setCustomId(`rprot:invite_reject:${request.id}`).setLabel(m.x7_inviteguard_button_reject({}, o)).setStyle(ButtonStyle.Danger).setEmoji('❌'),
     );
 
     const channelId = config.inviteAlertChannelId ?? config.antiRaidAlertChannelId;
@@ -153,11 +156,12 @@ async function trackInviteSpam(guild: Guild, config: RaidProtectionConfig, creat
   if (now - lastAlert < SPAM_ALERT_COOLDOWN_MS) return;
   spamAlertCooldown.set(key, now);
 
+  const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
   logger.warn('InviteGuard', `Spam d'invitations détecté sur ${guild.id} par ${creatorId} (${timestamps.length} en ${config.inviteSpamWindowSec}s)`);
   await sendInviteAlert(guild, config, new EmbedBuilder()
     .setColor(COLORS.danger)
-    .setTitle('⚠️ Spam de création d\'invitations')
-    .setDescription(`<@${creatorId}> a créé **${timestamps.length} invitations** en moins de **${config.inviteSpamWindowSec}s**.\nVérifiez ce compte (compromis ?).`)
+    .setTitle(m.x7_inviteguard_spam_title({}, o))
+    .setDescription(m.x7_inviteguard_spam_description({ user: creatorId, count: timestamps.length, seconds: config.inviteSpamWindowSec }, o))
     .setTimestamp());
 }
 
@@ -167,13 +171,14 @@ async function trackInviteSpam(guild: Guild, config: RaidProtectionConfig, creat
 export async function enableInviteEmergency(guild: Guild): Promise<number> {
   await upsertRaidProtectionConfig(guild.id, { inviteGuardEnabled: true, inviteEmergencyEnabled: true });
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   let deleted = 0;
   const invites = await guild.invites.fetch().catch(() => null);
   if (invites) {
     for (const invite of invites.values()) {
       // On préserve les invitations du bot (réinvitations honeypot) et l'URL vanity
       if (invite.inviterId === guild.client.user?.id) continue;
-      const ok = await invite.delete('Mode urgence invitations activé').then(() => true).catch(() => false);
+      const ok = await invite.delete(m.x7_inviteguard_emergency_enabled_reason({}, { locale })).then(() => true).catch(() => false);
       if (ok) deleted++;
     }
   }
@@ -194,6 +199,7 @@ export async function approveInviteRequest(client: Client, guildId: string, requ
 
   const guild = client.guilds.cache.get(request.guildId);
   if (!guild) return null;
+  const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
 
   // Recrée l'invitation avec les paramètres d'origine
   let inviteUrl: string | null = null;
@@ -205,7 +211,7 @@ export async function approveInviteRequest(client: Client, guildId: string, requ
       maxAge: request.maxAgeSec,
       temporary: request.temporary,
       unique: true,
-      reason: `Invitation approuvée par le staff (demande ${request.id})`,
+      reason: m.x7_inviteguard_approved_reason({ id: request.id }, o),
     }).catch(() => null);
     if (invite) {
       inviteUrl = invite.url;
@@ -222,8 +228,8 @@ export async function approveInviteRequest(client: Client, guildId: string, requ
 
   await notifyCreator(request.guildId, request.creatorId,
     inviteUrl
-      ? `Ton invitation a été **approuvée** par le staff ! Voici ton lien : ${inviteUrl}`
-      : 'Ton invitation a été approuvée, mais la recréation a échoué. Contacte le staff.');
+      ? m.x7_inviteguard_approved_notify({ url: inviteUrl }, o)
+      : m.x7_inviteguard_approved_failed_notify({}, o), o.locale);
 
   return updated;
 }
@@ -232,13 +238,14 @@ export async function rejectInviteRequest(client: Client, guildId: string, reque
   const request = await prisma.inviteApprovalRequest.findFirst({ where: { id: requestId, guildId } });
   if (!request || request.status !== 'PENDING') return null;
 
+  const rejectLocale = await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
   const updated = await prisma.inviteApprovalRequest.update({
     where: { id: requestId },
     data: { status: 'REJECTED', handledById: staffId, handledAt: new Date() },
   });
 
   await notifyCreator(request.guildId, request.creatorId,
-    'Ton invitation a été **rejetée** par le staff.');
+    m.x7_inviteguard_rejected_notify({}, { locale: rejectLocale }), rejectLocale);
 
   return updated;
 }

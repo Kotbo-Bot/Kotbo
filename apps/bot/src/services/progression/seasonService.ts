@@ -38,6 +38,8 @@ import {
 } from '@kotbo/shared';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { botMember, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { getOrCreateRpgProfile } from '../features/economyService.js';
@@ -53,7 +55,6 @@ const FINAL_LEADERBOARD_SIZE = 20;
 const REMINDER_PODIUM = 3;
 const HISTORY_LIMIT = 10;
 const SNOWFLAKE_RE = /^\d{17,20}$/;
-const REWARD_REASON = 'Récompense de fin de saison';
 /** Raison du rafraîchissement en direct de la page Saisons. */
 export const SEASONS_REALTIME_REASON = 'seasons_updated';
 
@@ -498,7 +499,8 @@ async function grantRole(guild: Guild | null, me: GuildMember | null, userId: st
   const member = await guild.members.fetch(userId).catch(() => null);
   if (!member) return 'member_left';
   try {
-    await member.roles.add(roleId, REWARD_REASON);
+    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+    await member.roles.add(roleId, m.x9_season_reward_reason({}, { locale }));
     return 'given';
   } catch (err) {
     logger.warn(LOG_TAG, `Rôle de saison ${roleId} non donné à ${userId} sur ${guild.id}`, err);
@@ -518,11 +520,12 @@ async function releaseTopRole(guild: Guild, roleId: string, winnerId: string, se
   });
   const holders = new Set([...(guild.roles.cache.get(roleId)?.members.keys() ?? []), ...formerWinners.map((row) => row.userId)]);
   holders.delete(winnerId);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   for (const memberId of holders) {
     const member = guild.roles.cache.get(roleId)?.members.get(memberId) ?? await guild.members.fetch(memberId).catch(() => null);
     if (!member?.roles.cache.has(roleId)) continue;
-    await member.roles.remove(roleId, 'Rôle du premier repris par la saison suivante').catch((err: unknown) => {
+    await member.roles.remove(roleId, m.x9_season_release_top_reason({}, { locale })).catch((err: unknown) => {
       logger.warn(LOG_TAG, `Rôle du premier non retiré à ${memberId} sur ${guild.id}`, err);
     });
   }
@@ -538,10 +541,11 @@ async function takeBackRotatingRoles(guild: Guild, number: number, plan: Readonl
     orderBy: { number: 'desc' },
     select: { grantedRewards: true },
   });
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   for (const { userId, roleId } of rolesToTakeBack(readSeasonRewardOutcomes(previous?.grantedRewards), plan)) {
     const member = await guild.members.fetch(userId).catch(() => null);
     if (!member?.roles.cache.has(roleId)) continue;
-    await member.roles.remove(roleId, 'Rôle de saison repris à la clôture suivante').catch((err: unknown) => {
+    await member.roles.remove(roleId, m.x9_season_takeback_reason({}, { locale })).catch((err: unknown) => {
       logger.warn(LOG_TAG, `Rôle de saison ${roleId} non repris à ${userId} sur ${guild.id}`, err);
     });
   }

@@ -10,6 +10,8 @@
 
 import prisma from '../../../utils/db.js';
 import type { DcSignal } from './types.js';
+import type { BotLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 type VerifRow = {
   userId: string;
@@ -95,6 +97,7 @@ export async function computeTechnicalSignals(
   guildId: string,
   userId: string,
   altIds: string[],
+  locale: BotLocale = 'fr',
 ): Promise<DcSignal[]> {
   const ids = [userId, ...altIds];
   const verifs = await latestVerifications(guildId, ids);
@@ -116,9 +119,9 @@ export async function computeTechnicalSignals(
       signals.push({
         type: 'device_fingerprint',
         score: 55,
-        label: `Même empreinte d'appareil/navigateur que <@${altId}>`,
+        label: m.y3_tech_device_label({ user: altId }, { locale }),
         matchedUserId: altId,
-        detail: `Les deux comptes ont vérifié depuis le même device (userAgent/écran/timezone identiques). Preuve très forte.`,
+        detail: m.y3_tech_device_detail({}, { locale }),
       });
     }
 
@@ -126,17 +129,17 @@ export async function computeTechnicalSignals(
       signals.push({
         type: 'shared_ip',
         score: 45,
-        label: `Même adresse IP que <@${altId}>`,
+        label: m.y3_tech_ip_label({ user: altId }, { locale }),
         matchedUserId: altId,
-        detail: `IP exacte partagée lors de la vérification OAuth.`,
+        detail: m.y3_tech_ip_detail({}, { locale }),
       });
     } else if (mySubnet && ipSubnet(alt.ipAddress) === mySubnet) {
       signals.push({
         type: 'ip_subnet',
         score: 18,
-        label: `Même sous-réseau IP que <@${altId}> (${mySubnet})`,
+        label: m.y3_tech_subnet_label({ user: altId, subnet: mySubnet }, { locale }),
         matchedUserId: altId,
-        detail: `IP proche (même /24 ou /64). Signal faible seul (peut être une famille/réseau partagé).`,
+        detail: m.y3_tech_subnet_detail({}, { locale }),
       });
     }
 
@@ -147,9 +150,9 @@ export async function computeTechnicalSignals(
       signals.push({
         type: 'oauth_connections',
         score: Math.min(50, 25 + shared * 15),
-        label: `${shared} compte(s) tiers lié(s) en commun avec <@${altId}>`,
+        label: m.y3_tech_oauth_label({ count: shared, user: altId }, { locale }),
         matchedUserId: altId,
-        detail: `Comptes externes (Steam, Spotify, etc.) identiques dans les connexions Discord. Preuve forte.`,
+        detail: m.y3_tech_oauth_detail({}, { locale }),
       });
     }
   }

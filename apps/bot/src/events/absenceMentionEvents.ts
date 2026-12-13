@@ -3,6 +3,8 @@ import { Client, Events, EmbedBuilder, type Message } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
 import { COLORS_RAW } from '../utils/embeds.js';
+import * as m from '../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../utils/i18n.js';
 
 // Anti-spam: Set de clés "guildId:absentUserId:mentionerUserId" déjà notifiées
 // Nettoyé périodiquement pour éviter les fuites mémoire
@@ -86,6 +88,7 @@ export function registerAbsenceMentionListener(client: Client): void {
     if (toCheck.length === 0) return;
 
     try {
+      const locale = await resolveGuildLocale(message.guildId, message.guild?.preferredLocale);
       const absences = await getActiveAbsencesWithMentionNotify(await resolveTeamGuildId(client, message.guildId), toCheck);
 
       for (const absence of absences) {
@@ -98,18 +101,18 @@ export function registerAbsenceMentionListener(client: Client): void {
 
         const displayName = absence.staffMember.displayName || absence.staffMember.username || absence.staffMember.userTag || `<@${absence.staffMember.userId}>`;
         const endLabel = absence.isIndefinite || !absence.endDate
-          ? 'Indéterminée'
+          ? m.x1_absence_indefinite({}, { locale })
           : `<t:${Math.floor(absence.endDate.getTime() / 1000)}:R>`;
 
         const embed = new EmbedBuilder()
-          .setTitle('🔕 Membre absent')
-          .setDescription(`**${displayName}** est actuellement en absence et ne pourra pas répondre immédiatement.`)
+          .setTitle(m.x1_absence_title({}, { locale }))
+          .setDescription(m.x1_absence_desc({name: displayName}, { locale }))
           .addFields(
-            { name: 'Type', value: absence.type || 'Absence', inline: true },
-            { name: 'Retour prévu', value: endLabel, inline: true },
+            { name: m.x1_absence_type({}, { locale }), value: absence.type || m.x1_absence_type_default({}, { locale }), inline: true },
+            { name: m.x1_absence_return({}, { locale }), value: endLabel, inline: true },
           )
           .setColor(COLORS_RAW.warning)
-          .setFooter({ text: 'Notification automatique d\'absence' })
+          .setFooter({ text: m.x1_absence_footer({}, { locale }) })
           .setTimestamp();
 
         if (message.channel.isSendable()) await message.channel.send({ embeds: [embed] }).catch(() => null);

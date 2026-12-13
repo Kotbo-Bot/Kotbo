@@ -3,6 +3,8 @@ import prisma from '../../../utils/db.js';
 import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { expectBotRoleChange } from './roleEcho.js';
 import { logger } from '../../../utils/logger.js';
+import * as m from '../../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
 
 /**
  * Retrait des rôles donnés pour une durée par l'action « Donner un rôle
@@ -71,7 +73,7 @@ async function expireGrant(
   // échéance, sans fin (cf. roleEcho.ts).
   const forgetRemoval = expectBotRoleChange(grant.guildId, grant.userId, grant.roleId, 'removed', null);
   try {
-    await client.rest.delete(route, { reason: 'Automatisation : fin du rôle temporaire' });
+    await client.rest.delete(route, { reason: m.x6_wf_reason_temp_role_end({}, { locale: await resolveGuildLocale(grant.guildId) }) });
   } catch (error) {
     forgetRemoval();
     if (error instanceof DiscordAPIError && GONE_CODES.has(Number(error.code))) {
@@ -108,7 +110,7 @@ async function expireGrant(
 
   // Pour les automatisations, le rôle n'a jamais cessé d'être porté.
   const forgetRestore = expectBotRoleChange(grant.guildId, grant.userId, grant.roleId, 'added', null);
-  await client.rest.put(route, { reason: 'Automatisation : rôle temporaire prolongé' }).catch((error) => {
+  await client.rest.put(route, { reason: m.x6_wf_reason_temp_role_extended({}, { locale: await resolveGuildLocale(grant.guildId) }) }).catch((error) => {
     forgetRestore();
     logger.warn('Workflow', `Rôle temporaire ${grant.roleId} prolongé mais non rendu à ${grant.userId} :`, error);
   });

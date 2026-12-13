@@ -213,16 +213,16 @@ export const SERVER_TEMPLATE_PLAN: TemplateItem[] = [
   // ceux qui n'y figurent pas encore - sans quoi ils s'y afficheraient sous
   // leur identifiant brut.
   item('module.tickets', 'modules', 'module', () => 'Tickets', { moduleId: 'tickets', linkedTo: 'tickets.category' }),
-  item('module.leveling', 'modules', 'module', () => 'Niveaux & XP', { moduleId: 'leveling', linkedTo: 'bots.level' }),
-  item('module.economy', 'modules', 'module', () => 'Économie & RPG', { moduleId: 'economy', linkedTo: 'bots.rpg' }),
+  item('module.leveling', 'modules', 'module', (locale) => m.y3_template_leveling({}, { locale }), { moduleId: 'leveling', linkedTo: 'bots.level' }),
+  item('module.economy', 'modules', 'module', (locale) => m.y3_template_economy({}, { locale }), { moduleId: 'economy', linkedTo: 'bots.rpg' }),
   item('module.starboard', 'modules', 'module', () => 'Starlight', { moduleId: 'starboard', linkedTo: 'fun.starboard' }),
   // Un seul module derriere deux elements du plan - les fils automatiques et
   // les salons de statistiques en relevent tous deux. Il suit le salon media,
   // le plus courant des deux ; la section statistiques l'allume de son cote.
-  item('module.auto_thread', 'modules', 'module', () => 'Auto-thread & salons', { moduleId: 'auto_thread', linkedTo: 'text.media' }),
-  item('module.nickname_moderation', 'modules', 'module', () => 'Modération des pseudos', { moduleId: 'nickname_moderation' }),
+  item('module.auto_thread', 'modules', 'module', (locale) => m.y3_template_auto_thread({}, { locale }), { moduleId: 'auto_thread', linkedTo: 'text.media' }),
+  item('module.nickname_moderation', 'modules', 'module', (locale) => m.y3_template_nickname({}, { locale }), { moduleId: 'nickname_moderation' }),
   item('module.automod', 'modules', 'module', () => 'AutoMod', { moduleId: 'automod' }),
-  item('module.channel_health', 'modules', 'module', () => 'Santé des salons', { moduleId: 'channel_health', linkedTo: 'staff.log' }),
+  item('module.channel_health', 'modules', 'module', (locale) => m.y3_template_health({}, { locale }), { moduleId: 'channel_health', linkedTo: 'staff.log' }),
 ];
 
 const ITEMS_BY_KEY = new Map(SERVER_TEMPLATE_PLAN.map((entry) => [entry.key, entry]));

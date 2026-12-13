@@ -10,6 +10,8 @@
  */
 
 import { escapeMarkdown } from 'discord.js';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 export const CLAN_WIDE_USER_ID = 'system_manual_points';
 
@@ -24,35 +26,39 @@ export type ClanPointsFeedEvent = {
   credit: number | null;
 };
 
-const SOURCE_LABELS: Record<string, string> = {
-  XP: 'Passage de niveau',
-  ADMIN: 'Staff',
-  BOOST: 'Boost du serveur',
-  DAILY_ALGO: 'Daily Algo',
-  BET: 'Pari',
-  BET_TOP1: 'Podium des parieurs (1er)',
-  BET_TOP2: 'Podium des parieurs (2e)',
-  BET_TOP3: 'Podium des parieurs (3e)',
-  DEBT: 'Remboursement de dette',
-  DROP: 'Drop',
-  RPG: 'RPG',
-  RPG_BOSS: 'RPG - boss',
-  RPG_MOB: 'RPG - monstre',
-  RPG_ITEM: 'RPG - objet',
-  RPG_RAID: 'RPG - raid',
-  RPG_QUEST: 'RPG - quête',
-  RPG_FIRST_KILL: 'Premier vainqueur',
-  RPG_FISHBOOK: 'Carnet de pêche',
-  RPG_TOWER: 'RPG - Tour',
-  RPG_TOWER_CLAN: 'RPG - Tour de clan',
+const SOURCE_LABELS: Record<string, (locale: BotLocale) => string> = {
+  XP: (locale) => m.x3_clanfeed_src_xp({}, { locale }),
+  ADMIN: (locale) => m.x3_clanfeed_src_admin({}, { locale }),
+  BOOST: (locale) => m.x3_clanfeed_src_boost({}, { locale }),
+  DAILY_ALGO: (locale) => m.x3_clanfeed_src_daily_algo({}, { locale }),
+  BET: (locale) => m.x3_clanfeed_src_bet({}, { locale }),
+  BET_TOP1: (locale) => m.x3_clanfeed_src_bet_top1({}, { locale }),
+  BET_TOP2: (locale) => m.x3_clanfeed_src_bet_top2({}, { locale }),
+  BET_TOP3: (locale) => m.x3_clanfeed_src_bet_top3({}, { locale }),
+  DEBT: (locale) => m.x3_clanfeed_src_debt({}, { locale }),
+  DROP: (locale) => m.x3_clanfeed_src_drop({}, { locale }),
+  RPG: (locale) => m.x3_clanfeed_src_rpg({}, { locale }),
+  RPG_BOSS: (locale) => m.x3_clanfeed_src_rpg_boss({}, { locale }),
+  RPG_MOB: (locale) => m.x3_clanfeed_src_rpg_mob({}, { locale }),
+  RPG_ITEM: (locale) => m.x3_clanfeed_src_rpg_item({}, { locale }),
+  RPG_RAID: (locale) => m.x3_clanfeed_src_rpg_raid({}, { locale }),
+  RPG_QUEST: (locale) => m.x3_clanfeed_src_rpg_quest({}, { locale }),
+  RPG_FIRST_KILL: (locale) => m.x3_clanfeed_src_rpg_first_kill({}, { locale }),
+  RPG_FISHBOOK: (locale) => m.x3_clanfeed_src_rpg_fishbook({}, { locale }),
+  RPG_TOWER: (locale) => m.x3_clanfeed_src_rpg_tower({}, { locale }),
+  RPG_TOWER_CLAN: (locale) => m.x3_clanfeed_src_rpg_tower_clan({}, { locale }),
 };
 
-export function feedSourceLabel(source: string): string {
-  return SOURCE_LABELS[source] ?? source;
+export function feedSourceLabel(source: string, locale: BotLocale = 'fr'): string {
+  return SOURCE_LABELS[source]?.(locale) ?? source;
 }
 
-function signed(amount: number): string {
-  const formatted = Math.abs(amount).toLocaleString('fr-FR');
+function numLocale(locale: BotLocale): string {
+  return locale === 'fr' ? 'fr-FR' : 'en-US';
+}
+
+function signed(amount: number, locale: BotLocale = 'fr'): string {
+  const formatted = Math.abs(amount).toLocaleString(numLocale(locale));
   return amount < 0 ? `-${formatted}` : `+${formatted}`;
 }
 
@@ -62,16 +68,16 @@ function clanLabel(name: string, max = 100): string {
   return escapeMarkdown(trimmed);
 }
 
-export function formatFeedLine(event: ClanPointsFeedEvent, clanName: string | null): string {
-  const who = event.userId === CLAN_WIDE_USER_ID ? 'Tout le clan' : `<@${event.userId}>`;
-  const clan = clanName ? `**${clanLabel(clanName)}**` : 'clan supprimé';
+export function formatFeedLine(event: ClanPointsFeedEvent, clanName: string | null, locale: BotLocale = 'fr'): string {
+  const who = event.userId === CLAN_WIDE_USER_ID ? m.x3_clanfeed_whole_clan({}, { locale }) : `<@${event.userId}>`;
+  const clan = clanName ? `**${clanLabel(clanName)}**` : m.x3_clanfeed_deleted_clan_lower({}, { locale });
   const credit = event.credit && event.credit > 0
-    ? ` (dont ${event.credit.toLocaleString('fr-FR')} à crédit)`
+    ? ` ${m.x3_clanfeed_credit_part({ amount: event.credit.toLocaleString(numLocale(locale)) }, { locale })}`
     : '';
   // Une mise entièrement à crédit est journalisée à zéro : seule sa part à crédit a un sens.
-  const amount = event.amount === 0 && credit ? '±0' : signed(event.amount);
+  const amount = event.amount === 0 && credit ? '±0' : signed(event.amount, locale);
 
-  return `\`${amount}\`${credit} · ${who} · ${clan} · ${feedSourceLabel(event.source)}`;
+  return `\`${amount}\`${credit} · ${who} · ${clan} · ${feedSourceLabel(event.source, locale)}`;
 }
 
 /**
@@ -115,6 +121,7 @@ export function summarizeFeed(
   clanNames: Map<string, string>,
   dropped = 0,
   limit = MESSAGE_CONTENT_LIMIT,
+  locale: BotLocale = 'fr',
 ): string {
   type SourceGroup = { total: number; members: Map<string, number> };
   const byClan = new Map<string, { total: number; sources: Map<string, SourceGroup> }>();
@@ -131,13 +138,13 @@ export function summarizeFeed(
   }
 
   const total = events.length + dropped;
-  const header = `**${total.toLocaleString('fr-FR')} mouvements de points de clan**`
-    + (dropped > 0 ? ` (${dropped.toLocaleString('fr-FR')} non détaillés)` : '');
+  const header = m.x3_clanfeed_summary_header({ total: total.toLocaleString(numLocale(locale)) }, { locale })
+    + (dropped > 0 ? ` ${m.x3_clanfeed_summary_undetailed({ count: dropped.toLocaleString(numLocale(locale)) }, { locale })}` : '');
   const clans = [...byClan.entries()].sort(([, a], [, b]) => b.total - a.total);
 
   const titles = new Map(clans.map(([clanId, clan]) => [
     clanId,
-    `**${clanNames.has(clanId) ? clanLabel(clanNames.get(clanId)!, 80) : 'Clan supprimé'} · ${signed(clan.total)}**`,
+    `**${clanNames.has(clanId) ? clanLabel(clanNames.get(clanId)!, 80) : m.x3_clanfeed_deleted_clan({}, { locale })} · ${signed(clan.total, locale)}**`,
   ]));
   const titlesLength = [...titles.values()].reduce((sum, title) => sum + title.length + 3, 0);
   // Marge pour la ligne « … et N autres clans » quand tout ne rentre pas.
@@ -149,28 +156,28 @@ export function summarizeFeed(
     const sources = [...clan.sources.entries()].sort(([, a], [, b]) => b.total - a.total);
 
     for (const [source, group] of sources) {
-      segments.push({ text: `${feedSourceLabel(source)} · \`${signed(group.total)}\``, member: false });
+      segments.push({ text: `${feedSourceLabel(source, locale)} · \`${signed(group.total, locale)}\``, member: false });
       [...group.members.entries()]
         .sort(([, a], [, b]) => b - a)
         .forEach(([userId, amount], index) => {
-          const who = userId === CLAN_WIDE_USER_ID ? 'Tout le clan' : `<@${userId}>`;
-          segments.push({ text: `${who} \`${signed(amount)}\``, member: true, sameLine: index > 0 });
+          const who = userId === CLAN_WIDE_USER_ID ? m.x3_clanfeed_whole_clan({}, { locale }) : `<@${userId}>`;
+          segments.push({ text: `${who} \`${signed(amount, locale)}\``, member: true, sameLine: index > 0 });
         });
     }
 
-    return `${titles.get(clanId)!}\n${fitClanBlock(segments, budget)}`;
+    return `${titles.get(clanId)!}\n${fitClanBlock(segments, budget, locale)}`;
   });
 
   let message = header;
   let shown = 0;
   for (const block of blocks) {
     const hiddenAfter = blocks.length - shown - 1;
-    const tail = hiddenAfter > 0 ? `\n\n… et ${hiddenAfter} autres clans` : '';
+    const tail = hiddenAfter > 0 ? `\n\n${m.x3_clanfeed_more_clans({ count: hiddenAfter }, { locale })}` : '';
     if (`${message}\n\n${block}${tail}`.length > limit) break;
     message = `${message}\n\n${block}`;
     shown += 1;
   }
-  if (shown < blocks.length) message += `\n\n… et ${blocks.length - shown} autres clans`;
+  if (shown < blocks.length) message += `\n\n${m.x3_clanfeed_more_clans({ count: blocks.length - shown }, { locale })}`;
 
   return message;
 }
@@ -183,8 +190,8 @@ export type Segment = { text: string; member: boolean; sameLine?: boolean };
  * La coupe tombe toujours entre deux segments, jamais au milieu : une mention tronquée
  * s'affiche en texte brut dans Discord. Seuls les membres écartés sont comptés.
  */
-export function fitClanBlock(segments: Segment[], limit: number): string {
-  const suffix = (hidden: number) => (hidden > 0 ? `\n… et ${hidden} autres` : '');
+export function fitClanBlock(segments: Segment[], limit: number, locale: BotLocale = 'fr'): string {
+  const suffix = (hidden: number) => (hidden > 0 ? `\n${m.x3_clanfeed_more_members({ count: hidden }, { locale })}` : '');
   const totalMembers = segments.filter((segment) => segment.member).length;
 
   let value = '';

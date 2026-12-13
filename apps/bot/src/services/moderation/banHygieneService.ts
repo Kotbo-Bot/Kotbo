@@ -23,6 +23,8 @@ import { logger } from '../../utils/logger.js';
 import { queueAuditLog } from '../../utils/auditLogger.js';
 import { notifyMany } from '../notifications/notifyService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale } from '../../utils/i18n.js';
 
 const SCAN_PAGE_SIZE = 1000;
 const MAX_LISTED_IN_EMBED = 15;
@@ -105,30 +107,32 @@ async function notifyStaff(
     .slice(0, MAX_LISTED_IN_EMBED)
     .map((d) => `• \`${d.userId}\`${d.userTag ? ` (${d.userTag})` : ''}`)
     .join('\n');
-  const overflow = fresh.length > MAX_LISTED_IN_EMBED ? `\n… et ${fresh.length - MAX_LISTED_IN_EMBED} autre(s).` : '';
+  const guild = await client.guilds.fetch(guildId).catch(() => null);
+  const locale = await resolveGuildLocale(guildId, guild?.preferredLocale);
+  const o = { locale };
+  const overflow = fresh.length > MAX_LISTED_IN_EMBED ? `\n${m.x7_banhygiene_overflow({ count: fresh.length - MAX_LISTED_IN_EMBED }, o)}` : '';
 
   const embed = new EmbedBuilder()
-    .setTitle('🧹 Hygiène des bans - comptes supprimés détectés')
+    .setTitle(m.x7_banhygiene_embed_title({}, o))
     .setColor(0x5865f2)
     .setDescription(
-      `${fresh.length} compte(s) banni(s) ont été **supprimés par Discord** et ne pourront jamais revenir.\n\n${listed}${overflow}\n\nDébannir ces comptes rend la liste de bans plus lisible, sans aucun risque.`,
+      m.x7_banhygiene_embed_description({ count: fresh.length, listed, overflow }, o),
     )
-    .addFields({ name: 'Total nettoyable', value: `${totalPending} compte(s)`, inline: true })
+    .addFields({ name: m.x7_banhygiene_field_total({}, o), value: m.x7_banhygiene_field_total_value({ count: totalPending }, o), inline: true })
     .setTimestamp();
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId('banhygiene:purge')
-      .setLabel(`Nettoyer la liste (${totalPending})`)
+      .setLabel(m.x7_banhygiene_button_purge({ count: totalPending }, o))
       .setStyle(ButtonStyle.Primary)
       .setEmoji('🧹'),
     new ButtonBuilder()
       .setCustomId('banhygiene:ignore')
-      .setLabel('Ignorer')
+      .setLabel(m.x7_banhygiene_button_ignore({}, o))
       .setStyle(ButtonStyle.Secondary),
   );
 
-  const guild = await client.guilds.fetch(guildId).catch(() => null);
   const channel = guild
     ? await resolveEventLogChannel(guild, 'security_ban_hygiene', 'BanHygiene', {
       fallbackChannelId: guildConfig?.verificationLogChannelId,
@@ -146,11 +150,11 @@ async function notifyStaff(
     where: { guildId, grade: { in: ['Manager', 'Admin', 'Administrateur', 'Fondateur', 'Direction'] } },
   }).catch(() => []);
 
-  await notifyMany(managers.map((m) => m.userId), {
+  await notifyMany(managers.map((mgr) => mgr.userId), {
     guildId,
     kind: 'moderation.ban_hygiene',
-    title: '🧹 Comptes bannis supprimés détectés',
-    message: `${fresh.length} compte(s) banni(s) sont des comptes supprimés par Discord. La liste de bans peut être nettoyée.`,
+    title: m.x7_banhygiene_notif_title({}, o),
+    message: m.x7_banhygiene_notif_message({ count: fresh.length }, o),
     link: '/sanctions',
     dm: false,
   });
@@ -187,6 +191,8 @@ export async function handleBanHygieneButton(interaction: ButtonInteraction): Pr
   }
 
   await interaction.deferUpdate();
+  const locale = await getEffectiveLocale(interaction);
+  const o = { locale };
 
   const pending = await prisma.banHygieneRecord.findMany({
     where: { guildId, unbannedAt: null },
@@ -195,7 +201,7 @@ export async function handleBanHygieneButton(interaction: ButtonInteraction): Pr
   let cleaned = 0;
   for (const record of pending) {
     const ok = await interaction.guild.members
-      .unban(record.userId, `Hygiène des bans : compte supprimé par Discord (nettoyage par @${interaction.user.tag})`)
+      .unban(record.userId, m.x7_banhygiene_unban_reason({ tag: interaction.user.tag }, o))
       .then(() => true)
       .catch(() => false);
 
@@ -219,7 +225,7 @@ export async function handleBanHygieneButton(interaction: ButtonInteraction): Pr
   });
 
   await interaction.editReply({
-    content: `🧹 Nettoyage terminé : **${cleaned}** compte(s) supprimé(s) retiré(s) de la liste de bans${cleaned < pending.length ? ` (${pending.length - cleaned} déjà absents)` : ''}.`,
+    content: m.x7_banhygiene_done({ cleaned, absent: cleaned < pending.length ? m.x7_banhygiene_done_absent({ count: pending.length - cleaned }, o) : '' }, o),
     embeds: [],
     components: [],
   }).catch(() => null);

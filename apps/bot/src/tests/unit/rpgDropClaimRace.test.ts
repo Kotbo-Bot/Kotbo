@@ -70,6 +70,7 @@ function click(userId: string) {
     isButton: () => true,
     customId: `rpg_drop_claim:${DROP_ID}`,
     guildId: GUILD_ID,
+    guildLocale: 'fr',
     user: { id: userId },
     deferUpdate: mock(async () => undefined),
     followUp: mock(async (_payload: { content: string }) => undefined),

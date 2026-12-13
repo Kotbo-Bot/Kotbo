@@ -19,6 +19,9 @@ const SRC = join(import.meta.dir, '..');
  * stores/botLocale.svelte.ts.
  */
 const TRANSLATED = [
+  'lib/api/admin.ts',
+  'lib/api/adminAnalytics.ts',
+  'lib/api/adminInsights.ts',
   'lib/api/clearanceLevels.ts',
   'lib/api/client.ts',
   'lib/api/content.ts',
@@ -198,6 +201,7 @@ const TRANSLATED = [
   'lib/components/tickets/TicketProperties.svelte',
   'lib/components/tutoring/TutoringPrograms.svelte',
   'lib/stores/confirmDialog.svelte.ts',
+  'lib/wrapped/announceAdmin.ts',
   'lib/wrapped/recap.ts',
   'pages/ActivityLog.svelte',
   'pages/AdminLockRequests.svelte',

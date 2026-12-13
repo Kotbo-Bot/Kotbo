@@ -180,8 +180,8 @@ async function executeContext(interaction: MessageContextMenuCommandInteraction)
     await interaction.editReply({
       embeds: [
         successEmbed(
-          '📄 Transcription avec contexte générée',
-          `La transcription de **${transcriptData.count}** message(s) se terminant par le message sélectionné a été créée avec succès.\n\n🌐 [Consulter la transcription](${publicLink})`
+          m.x1_msgtranscript_ctx_title({}, { locale }),
+          m.x1_msgtranscript_ctx_desc({count: transcriptData.count, link: publicLink}, { locale })
         ),
       ],
     });
@@ -190,8 +190,8 @@ async function executeContext(interaction: MessageContextMenuCommandInteraction)
     await interaction.editReply({
       embeds: [
         errorEmbed(
-          'Erreur de transcription',
-          'Une erreur est survenue lors de la transcription des messages.'
+          m.x1_msgtranscript_err_title({}, { locale }),
+          m.x1_msgtranscript_err_desc({}, { locale })
         ),
       ],
     });

@@ -1,6 +1,8 @@
 import { EmbedBuilder, type Client } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 // Retours envoyés depuis le dashboard : statuts, droits d'accès et MP.
 
@@ -11,13 +13,16 @@ export const FEEDBACK_TYPES = ['retour', 'bloquage', 'suggestion', 'autre'] as c
 
 export const FEEDBACK_MESSAGE_MAX = 2000;
 
-const STATUS_LABELS: Record<FeedbackStatus, string> = {
-  NEW: 'Nouveau',
-  ACKNOWLEDGED: 'Pris en compte',
-  PLANNED: 'Prévu',
-  DONE: 'Fait',
-  DECLINED: 'Refusé',
-};
+function statusLabel(status: FeedbackStatus, locale: BotLocale): string {
+  const opt = { locale };
+  switch (status) {
+    case 'NEW': return m.x10_feedback_status_new({}, opt);
+    case 'ACKNOWLEDGED': return m.x10_feedback_status_acknowledged({}, opt);
+    case 'PLANNED': return m.x10_feedback_status_planned({}, opt);
+    case 'DONE': return m.x10_feedback_status_done({}, opt);
+    case 'DECLINED': return m.x10_feedback_status_declined({}, opt);
+  }
+}
 
 const STATUS_COLORS: Record<FeedbackStatus, number> = {
   NEW: 0x3b82f6,
@@ -70,13 +75,15 @@ export function notifyFeedbackAuthor(
   client: Client,
   feedback: { id: string; userId: string; message: string },
   update: { status?: FeedbackStatus; reply?: string },
+  locale: BotLocale = 'fr',
 ): Promise<boolean> {
+  const opt = { locale };
   const embed = new EmbedBuilder()
-    .setTitle(update.status ? `📬 Ton retour est : ${STATUS_LABELS[update.status]}` : '💬 Réponse à ton retour')
+    .setTitle(update.status ? m.x10_feedback_dm_title_status({ status: statusLabel(update.status, locale) }, opt) : m.x10_feedback_dm_title_reply({}, opt))
     .setColor(update.status ? STATUS_COLORS[update.status] : 0x3b82f6)
-    .setDescription(update.reply ?? 'Le statut de ton retour a changé.')
-    .addFields({ name: 'Ton retour', value: feedback.message.slice(0, 300) })
-    .setFooter({ text: 'Tu peux répondre depuis le dashboard, dans Mes retours.' });
+    .setDescription(update.reply ?? m.x10_feedback_dm_status_changed({}, opt))
+    .addFields({ name: m.x10_feedback_dm_field_feedback({}, opt), value: feedback.message.slice(0, 300) })
+    .setFooter({ text: m.x10_feedback_dm_footer({}, opt) });
   return sendDm(client, feedback.userId, embed);
 }
 
@@ -86,12 +93,14 @@ export async function notifyFeedbackAdmins(
   feedback: { id: string },
   author: string,
   reply: string,
+  locale: BotLocale = 'fr',
 ): Promise<void> {
+  const opt = { locale };
   const embed = new EmbedBuilder()
-    .setTitle('💬 Réponse sur un retour')
+    .setTitle(m.x10_feedback_admin_title({}, opt))
     .setColor(0x3b82f6)
     .setDescription(reply)
-    .addFields({ name: 'Auteur', value: author.slice(0, 100) })
-    .setFooter({ text: `Retour ${feedback.id}` });
+    .addFields({ name: m.x10_feedback_admin_field_author({}, opt), value: author.slice(0, 100) })
+    .setFooter({ text: m.x10_feedback_admin_footer({ id: feedback.id }, opt) });
   for (const adminId of await listGlobalAdminIds()) await sendDm(client, adminId, embed);
 }

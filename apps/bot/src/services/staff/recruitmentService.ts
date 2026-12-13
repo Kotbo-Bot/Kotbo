@@ -11,7 +11,8 @@ import { notify } from '../notifications/notifyService.js';
 import { logger } from '../../utils/logger.js';
 import { COLORS } from '../../utils/embeds.js';
 import { createTicketWorkspace, type TicketPanelTypeConfig } from '../features/ticketService.js';
-import { resolveGuildLocale } from '../../utils/i18n.js';
+import { getEffectiveLocale, resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { recordAcceptedCandidature, syncRecruitmentFormAvailability } from './recruitmentPanelService.js';
 
 // ============================================================================
@@ -211,14 +212,15 @@ export async function createCandidature(
       }
     });
 
-    await Promise.all(managers.map(m => {
-      const isAdmin = ['Admin', 'Administrateur', 'Fondateur', 'Direction'].includes(m.grade);
+    const locale = await resolveGuildLocale(guildId, options?.client?.guilds.cache.get(guildId)?.preferredLocale);
+    await Promise.all(managers.map(manager => {
+      const isAdmin = ['Admin', 'Administrateur', 'Fondateur', 'Direction'].includes(manager.grade);
       return notify({
         guildId,
-        userId: m.userId,
+        userId: manager.userId,
         kind: 'recruitment.application_received',
-        title: isAdmin ? 'ALERTE : Nouveau Formulaire Recrutement' : 'Nouvelle candidature',
-        message: `Une nouvelle candidature a été reçue de ${candidature.username}.`,
+        title: isAdmin ? m.y2_rec_new_title_admin({}, { locale }) : m.y2_rec_new_title({}, { locale }),
+        message: m.y2_rec_new_message({ user: String(candidature.username) }, { locale }),
         severity: isAdmin ? 'WARNING' : 'INFO',
         link: '/recruitment',
         groupKey: 'recruitment.application_received',
@@ -251,18 +253,19 @@ async function notifyStaffServerNewCandidature(
   if (!channel) return;
 
   const mainGuildName = client.guilds.cache.get(guildId)?.name ?? guildId;
+  const locale = await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
   const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:5173';
 
   const embed = new EmbedBuilder()
-    .setTitle('📥 Nouvelle candidature')
+    .setTitle(m.y2_rec_embed_title({}, { locale }))
     .setColor(COLORS.info)
     .addFields(
-      { name: 'Candidat', value: candidature.username ?? 'Inconnu', inline: true },
-      { name: 'Discord', value: candidature.discordId ? `<@${candidature.discordId}> (${candidature.discordId})` : 'Non fourni', inline: true },
-      { name: 'Reçue le', value: `<t:${Math.floor(candidature.createdAt.getTime() / 1000)}:f>`, inline: true },
-      { name: 'Dossier', value: `[Consulter sur le dashboard](${dashboardUrl.replace(/\/$/, '')}/recruitment)`, inline: false },
+      { name: m.y2_rec_candidate({}, { locale }), value: candidature.username ?? m.y2_rec_unknown({}, { locale }), inline: true },
+      { name: 'Discord', value: candidature.discordId ? `<@${candidature.discordId}> (${candidature.discordId})` : m.y2_rec_not_provided({}, { locale }), inline: true },
+      { name: m.y2_rec_received_at({}, { locale }), value: `<t:${Math.floor(candidature.createdAt.getTime() / 1000)}:f>`, inline: true },
+      { name: m.y2_rec_file({}, { locale }), value: m.y2_rec_view_dashboard({ url: `${dashboardUrl.replace(/\/$/, '')}/recruitment` }, { locale }), inline: false },
     )
-    .setFooter({ text: `Depuis ${mainGuildName} · Candidature ${candidature.id}` })
+    .setFooter({ text: m.y2_rec_embed_footer({ guild: mainGuildName, id: candidature.id }, { locale }) })
     .setTimestamp();
 
   await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
@@ -336,12 +339,16 @@ export async function approveCandidature(
   // Une candidature de moins en attente : le poste peut rouvrir.
   await syncRecruitmentFormAvailability(updated.customFormId);
 
+  const locale = await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
+
   await notify({
     guildId,
     userId: targetDiscordUserId,
     kind: 'recruitment.application_accepted',
-    title: 'Candidature validée',
-    message: `Votre candidature passe à l'étape « ${firstStep.name} ».${ticketChannelId ? ' Un ticket a été ouvert.' : ''}`,
+    title: m.y2_rec_validated_title({}, { locale }),
+    message: ticketChannelId
+      ? m.y2_rec_validated_ticket({ step: firstStep.name }, { locale })
+      : m.y2_rec_validated({ step: firstStep.name }, { locale }),
     severity: 'SUCCESS',
     link: '/recruitment',
     actorId: processedByUserId,
@@ -364,9 +371,11 @@ async function openStepTicket(
   const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
   if (!discordGuild) throw new Error('Serveur Discord introuvable');
 
+  const locale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
+
   // Get the target member
   const targetMember = await discordGuild.members.fetch(targetDiscordUserId).catch(() => null);
-  const pseudo = targetMember?.displayName || candidature.username || 'candidat';
+  const pseudo = targetMember?.displayName || candidature.username || m.y2_rec_candidate_default({}, { locale });
 
   // Entretien sur le serveur staff lié si configuré, sinon sur le serveur principal.
   // Ce lien décide aussi, plus bas, si `createTicketWorkspace` doit router le
@@ -382,7 +391,7 @@ async function openStepTicket(
   // lequel l'équipe n'a ni contrôle ni trace.
   const ticketType: TicketPanelTypeConfig = {
     id: 'recruitment-interview',
-    label: 'Recrutement',
+    label: m.y2_rec_ticket_label({}, { locale }),
     mode: 'CHANNEL',
     staffServerChannel: !!staffLink,
     staffServerCategoryId: staffLink?.staffRecruitmentCategoryId ?? null,
@@ -392,15 +401,13 @@ async function openStepTicket(
     requireApproval: false,
   };
 
-  const locale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
-
   const { ticketId } = await createTicketWorkspace(client, {
     guild: discordGuild,
     user: { id: targetDiscordUserId, username: pseudo },
     ticketType,
     guildConfig: guild,
-    reason: `Recrutement : ${stepName}`,
-    description: `${stepName} pour la candidature de ${pseudo} (ID: ${candidatureId}).`,
+    reason: m.y2_rec_ticket_reason({ step: stepName }, { locale }),
+    description: m.y2_rec_ticket_desc({ step: stepName, user: pseudo, id: candidatureId }, { locale }),
     locale,
     // La suite ecrit dans le salon : sans place, mieux vaut une erreur
     // franche qu'une candidature avancee sans son salon.
@@ -416,16 +423,16 @@ async function openStepTicket(
     // Détail de la candidature, en plus de l'accueil générique du ticket
     const embed = new EmbedBuilder()
       .setColor(0x5865f2)
-      .setTitle(`📋 Recrutement - ${pseudo}`)
-      .setDescription(`Ce ticket a été créé pour l'étape « ${stepName} » de **${pseudo}**.\n\nCandidat : <@${targetDiscordUserId}>\nDate de candidature : <t:${Math.floor(new Date(candidature.createdAt).getTime() / 1000)}:f>`)
-      .setFooter({ text: `Kotbo · Recrutement · ID: ${candidatureId}` })
+      .setTitle(m.y2_rec_ticket_title({ user: pseudo }, { locale }))
+      .setDescription(m.y2_rec_ticket_embed({ step: stepName, user: pseudo, userId: targetDiscordUserId, ts: Math.floor(new Date(candidature.createdAt).getTime() / 1000) }, { locale }))
+      .setFooter({ text: m.y2_rec_ticket_footer({ id: candidatureId }, { locale }) })
       .setTimestamp();
 
     await ticketChannel.send({ embeds: [embed], allowedMentions: { parse: [] } });
 
     // Send the mention + availability message
     await ticketChannel.send({
-      content: `<@${targetDiscordUserId}> 🎉 **Bienvenue dans ton ticket de recrutement !**\n\nTa candidature passe à l'étape « ${stepName} ». Merci de **donner tes disponibilités** à l'équipe de recrutement.\n\nIndique les jours et horaires qui te conviennent le mieux. 📅`,
+      content: m.y2_rec_ticket_welcome({ userId: targetDiscordUserId, step: stepName }, { locale }),
     });
   }
 
@@ -460,14 +467,15 @@ export async function rejectCandidature(
   await syncRecruitmentFormAvailability(result.customFormId);
 
   if (candidature.discordId) {
+    const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale);
     await notify({
       guildId,
       userId: candidature.discordId,
       kind: 'recruitment.application_rejected',
-      title: 'Candidature refusée',
+      title: m.y2_rec_rejected_title({}, { locale }),
       message: reason
-        ? `Votre candidature sur **${discordGuild?.name ?? guildId}** a été refusée.\n\n**Raison :** ${reason}`
-        : `Votre candidature sur **${discordGuild?.name ?? guildId}** a été refusée. Aucune raison spécifique n'a été communiquée.`,
+        ? m.y2_rec_rejected_reason({ guild: discordGuild?.name ?? guildId, reason }, { locale })
+        : m.y2_rec_rejected_no_reason({ guild: discordGuild?.name ?? guildId }, { locale }),
       severity: 'ERROR',
       link: '/recruitment',
       actorId: processedByUserId,
@@ -503,6 +511,8 @@ export async function completeOral(
   // Le parcours a pu être raccourci depuis : on ne dépasse pas sa dernière étape.
   const stepIndex = Math.min(candidature.stepIndex, Math.max(0, steps.length - 1));
   const stepName = steps[stepIndex]?.name ?? 'Étude de la candidature';
+  const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale);
+  const stepLabel = steps[stepIndex]?.name ?? m.y2_rec_step_default({}, { locale });
 
   if (result === 'FAILED') {
     // Calculate reapply date (1 month from now)
@@ -515,11 +525,11 @@ export async function completeOral(
         guildId,
         userId: candidature.discordId,
         kind: 'recruitment.application_rejected',
-        title: `${stepName} : non concluant`,
+        title: m.y2_rec_step_failed_title({ step: stepLabel }, { locale }),
         message:
-          `L'étape « ${stepName} » sur **${discordGuild?.name ?? guildId}** n'a malheureusement pas été concluante.\n\n` +
-          (reason ? `**Raison :** ${reason}\n\n` : '') +
-          `Vous pourrez re-candidater à partir du <t:${reapplyTimestamp}:f> (<t:${reapplyTimestamp}:R>).`,
+          m.y2_rec_step_failed({ step: stepLabel, guild: discordGuild?.name ?? guildId }, { locale }) +
+          (reason ? m.y2_rec_step_failed_reason({ reason }, { locale }) : '') +
+          m.y2_rec_reapply({ ts: reapplyTimestamp }, { locale }),
         severity: 'ERROR',
         link: '/recruitment',
         actorId: processedByUserId,
@@ -559,8 +569,8 @@ export async function completeOral(
         guildId,
         userId: candidature.discordId,
         kind: 'recruitment.application_accepted',
-        title: 'Candidature : étape suivante',
-        message: `Vous passez à l'étape « ${next.name} » sur **${discordGuild?.name ?? guildId}**.`,
+        title: m.y2_rec_next_title({}, { locale }),
+        message: m.y2_rec_next_message({ step: next.name, guild: discordGuild?.name ?? guildId }, { locale }),
         severity: 'SUCCESS',
         link: '/recruitment',
         actorId: processedByUserId,
@@ -727,14 +737,15 @@ async function hireCandidate(
   await recordAcceptedCandidature(updated.customFormId);
 
   if (candidature.discordId) {
+    const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale);
     await notify({
       guildId,
       userId: candidature.discordId,
       kind: 'recruitment.promoted',
-      title: offStaff ? 'Candidature acceptée' : 'Promotion Staff !',
+      title: offStaff ? m.y2_rec_accepted_title({}, { locale }) : m.y2_rec_promoted_title({}, { locale }),
       message: offStaff
-        ? `Félicitations ! Vous rejoignez « ${pole.name} » en tant que ${gradeName}.`
-        : `Félicitations ! Vous rejoignez l'équipe en tant que ${gradeName}.`,
+        ? m.y2_rec_joined_pole({ pole: pole.name, grade: gradeName }, { locale })
+        : m.y2_rec_joined_team({ grade: gradeName }, { locale }),
       severity: 'SUCCESS',
       link: '/',
       actorId: processedByUserId,
@@ -808,12 +819,13 @@ export async function assignTutor(candidatureId: string, tutorUserId: string) {
   });
 
   // Notifier le tuteur
+  const locale = await resolveGuildLocale(candidature.guildId);
   await notify({
     guildId: candidature.guildId,
     userId: tutorUserId,
     kind: 'recruitment.tutor_assigned',
-    title: 'Nouveau tutoré assigné',
-    message: `Vous avez été assigné comme tuteur pour ${candidature.username}.`,
+    title: m.y2_rec_tutor_title({}, { locale }),
+    message: m.y2_rec_tutor_message({ user: String(candidature.username) }, { locale }),
     link: '/recruitment',
   }).catch(() => null);
 
@@ -874,16 +886,17 @@ export async function handleRecruitmentButton(
 
   if (!candidatureId) return;
 
+  const locale = await getEffectiveLocale(interaction);
   const candidature = await prisma.recruitmentCandidature.findUnique({ where: { id: candidatureId } });
   if (!candidature) {
-    await interaction.reply({ content: '❌ Candidature introuvable.', ephemeral: true });
+    await interaction.reply({ content: m.y2_rec_not_found({}, { locale }), ephemeral: true });
     return;
   }
 
   if (action === 'claim') {
     const embed = new EmbedBuilder()
       .setColor(0x57f287)
-      .setDescription(`🙋 Ce ticket a été pris en charge par <@${interaction.user.id}>.`)
+      .setDescription(m.y2_rec_claimed({ userId: interaction.user.id }, { locale }))
       .setTimestamp();
     await interaction.reply({ embeds: [embed] });
   }
@@ -902,9 +915,9 @@ export async function handleRecruitmentButton(
 
     const embed = new EmbedBuilder()
       .setColor(0x5865f2)
-      .setTitle(`📋 Informations - ${candidature.username || 'Candidat'}`)
+      .setTitle(m.y2_rec_info_title({ user: candidature.username || m.y2_rec_candidate({}, { locale }) }, { locale }))
       .addFields(fields)
-      .setFooter({ text: `Candidature ID: ${candidatureId}` })
+      .setFooter({ text: m.y2_rec_info_footer({ id: candidatureId }, { locale }) })
       .setTimestamp();
 
     await interaction.reply({ embeds: [embed], ephemeral: true });
@@ -922,7 +935,7 @@ export async function handleRecruitmentButton(
 
     const embed = new EmbedBuilder()
       .setColor(0xfee75c)
-      .setDescription(`🔒 Ticket fermé par <@${interaction.user.id}>.`)
+      .setDescription(m.y2_rec_closed({ userId: interaction.user.id }, { locale }))
       .setTimestamp();
 
     await interaction.reply({ embeds: [embed] });
@@ -931,7 +944,7 @@ export async function handleRecruitmentButton(
   else if (action === 'delete') {
     const embed = new EmbedBuilder()
       .setColor(0xed4245)
-      .setDescription(`🗑️ Ce ticket sera supprimé dans 5 secondes...`);
+      .setDescription(m.y2_rec_deleting({}, { locale }));
 
     await interaction.reply({ embeds: [embed] });
 

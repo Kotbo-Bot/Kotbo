@@ -18,7 +18,9 @@ import {
 } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError, UserFacingError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 /**
  * Staff Simulator - orchestration d'une session d'entraînement.
@@ -161,34 +163,34 @@ const KIND_STYLE: Record<string, { emoji: string; label: string }> = {
  * d'une exclusion propose directement ses durées, ce qui évite un modal
  * supplémentaire et garde le temps de réaction représentatif.
  */
-export function buildActionRows(sessionId: string, stepIndex: number): ActionRowBuilder<ButtonBuilder>[] {
+export function buildActionRows(sessionId: string, stepIndex: number, locale: BotLocale = 'fr'): ActionRowBuilder<ButtonBuilder>[] {
   const prefix = `sim:${sessionId}:${stepIndex}`;
 
   const primary = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`${prefix}:IGNORE`).setLabel('Ignorer').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(`${prefix}:DELETE`).setLabel('Supprimer').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(`${prefix}:WARN`).setLabel('Avertir').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`${prefix}:REPLY`).setLabel('Répondre').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`${prefix}:IGNORE`).setLabel(m.x9_sim_btn_ignore({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`${prefix}:DELETE`).setLabel(m.x9_sim_btn_delete({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`${prefix}:WARN`).setLabel(m.x9_sim_btn_warn({}, { locale })).setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`${prefix}:REPLY`).setLabel(m.x9_sim_btn_reply({}, { locale })).setStyle(ButtonStyle.Primary),
   );
 
   const mutes = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ...MUTE_CHOICES.map((minutes) =>
       new ButtonBuilder()
         .setCustomId(`${prefix}:MUTE:${minutes}`)
-        .setLabel(minutes >= 1440 ? `Mute ${minutes / 1440} j` : `Mute ${minutes} min`)
+        .setLabel(minutes >= 1440 ? m.x9_sim_btn_mute_days({ n: minutes / 1440 }, { locale }) : m.x9_sim_btn_mute_min({ n: minutes }, { locale }))
         .setStyle(ButtonStyle.Secondary)),
   );
 
   const severe = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`${prefix}:KICK`).setLabel('Expulser').setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(`${prefix}:BAN`).setLabel('Bannir').setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(`${prefix}:ESCALATE`).setLabel('Escalader').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`${prefix}:KICK`).setLabel(m.x9_sim_btn_kick({}, { locale })).setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(`${prefix}:BAN`).setLabel(m.x9_sim_btn_ban({}, { locale })).setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(`${prefix}:ESCALATE`).setLabel(m.x9_sim_btn_escalate({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   return [primary, mutes, severe];
 }
 
-async function getSimulationWebhook(channel: TextChannel, client: Client): Promise<Webhook | null> {
+async function getSimulationWebhook(channel: TextChannel, client: Client, locale: BotLocale): Promise<Webhook | null> {
   try {
     const existing = await channel.fetchWebhooks();
     const found = existing.find((w) => w.owner?.id === client.user?.id && w.name === WEBHOOK_NAME);
@@ -196,7 +198,7 @@ async function getSimulationWebhook(channel: TextChannel, client: Client): Promi
 
     return await channel.createWebhook({
       name: WEBHOOK_NAME,
-      reason: 'Injection des incidents du simulateur de modération',
+      reason: m.x9_sim_webhook_reason({}, { locale }),
     });
   } catch (error) {
     logger.error('Simulation', `Webhook impossible dans ${channel.id}:`, error);
@@ -208,7 +210,7 @@ async function getSimulationWebhook(channel: TextChannel, client: Client): Promi
 // SESSIONS
 // ============================================================================
 
-export class SimulationError extends UserFacingError {}
+export class SimulationError extends LocalizedError {}
 
 /** Une seule session à la fois par personne, pour ne pas mélanger les réponses. */
 async function assertNoRunningSession(guildId: string, traineeId: string): Promise<void> {
@@ -216,7 +218,7 @@ async function assertNoRunningSession(guildId: string, traineeId: string): Promi
     where: { guildId, traineeId, status: 'RUNNING' },
   });
   if (running) {
-    throw new SimulationError('Une session est déjà en cours. Terminez-la avant d\'en lancer une autre.');
+    throw new SimulationError((locale) => m.x9_sim_err_running({}, { locale }));
   }
 }
 
@@ -228,20 +230,20 @@ export async function startSession(
   channelId: string,
 ): Promise<string> {
   const config = await getSimulationConfig(guild.id);
-  if (!config.enabled) throw new SimulationError('Le simulateur est désactivé sur ce serveur.');
+  if (!config.enabled) throw new SimulationError((locale) => m.x9_sim_err_disabled({}, { locale }));
 
   // Garde-fou central : hors du bac à sable, aucune injection n'est possible.
   if (!config.testChannelId || config.testChannelId !== channelId) {
-    throw new SimulationError('Les simulations ne peuvent démarrer que dans le salon de test configuré.');
+    throw new SimulationError((locale) => m.x9_sim_err_channel({}, { locale }));
   }
 
   const scenario = await prisma.simulationScenario.findFirst({
     where: { id: scenarioId, guildId: guild.id, enabled: true },
   });
-  if (!scenario) throw new SimulationError('Scénario introuvable ou désactivé.');
+  if (!scenario) throw new SimulationError((locale) => m.x9_sim_err_scenario({}, { locale }));
 
   const steps = scenario.steps as unknown as ScenarioStep[];
-  if (steps.length === 0) throw new SimulationError('Ce scénario ne contient aucune étape.');
+  if (steps.length === 0) throw new SimulationError((locale) => m.x9_sim_err_no_steps({}, { locale }));
 
   await assertNoRunningSession(guild.id, trainee.id);
 
@@ -277,13 +279,14 @@ async function runScenario(client: Client, guild: Guild, sessionId: string, step
   const channel = guild.channels.cache.get(session.channelId) as TextChannel | undefined;
   if (!channel) return;
 
-  const webhook = await getSimulationWebhook(channel, client);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const webhook = await getSimulationWebhook(channel, client, locale);
   if (!webhook) {
     await prisma.simulationSession.update({
       where: { id: sessionId },
       data: { status: 'ABANDONED', completedAt: new Date() },
     });
-    await channel.send('❌ Impossible de créer le webhook nécessaire à la simulation.').catch(() => null);
+    await channel.send(m.x9_sim_webhook_failed({}, { locale })).catch(() => null);
     return;
   }
 
@@ -310,7 +313,7 @@ async function runScenario(client: Client, guild: Guild, sessionId: string, step
         // Un exercice ne notifie personne : les scénarios de raid contiennent
         // justement des @everyone et des mentions de rôle.
         allowedMentions: { parse: [] },
-        components: buildActionRows(sessionId, index),
+        components: buildActionRows(sessionId, index, locale),
       });
 
       await prisma.simulationAnswer.create({
@@ -366,7 +369,7 @@ export async function recordAnswer(
 
   if (!session || session.status !== 'RUNNING') return null;
   if (session.traineeId !== traineeId) {
-    throw new SimulationError('Cette session appartient à un autre modérateur.');
+    throw new SimulationError((locale) => m.x9_sim_err_other_mod({}, { locale }));
   }
 
   const answer = await prisma.simulationAnswer.findUnique({
@@ -462,15 +465,16 @@ async function postReport(
   const channel = guild?.channels.cache.get(channelId) as TextChannel | undefined;
   if (!channel) return;
 
+  const locale = await resolveGuildLocale(guildId, guild?.preferredLocale);
   const embed = new EmbedBuilder()
     .setColor(scoreColor(report.scorePercent))
-    .setTitle('🎓 Rapport de simulation')
-    .setDescription(`Formation de **${traineeName}**`)
+    .setTitle(m.x9_sim_report_title({}, { locale }))
+    .setDescription(m.x9_sim_report_desc({ name: traineeName }, { locale }))
     .addFields(
-      { name: 'Score', value: `**${report.scorePercent} %** (${report.totalPoints}/${report.maxPoints})`, inline: true },
-      { name: 'Temps de réaction moyen', value: `${Math.round(report.averageResponseMs / 1000)} s`, inline: true },
+      { name: m.x9_sim_report_score({}, { locale }), value: `**${report.scorePercent} %** (${report.totalPoints}/${report.maxPoints})`, inline: true },
+      { name: m.x9_sim_report_avg_time({}, { locale }), value: `${Math.round(report.averageResponseMs / 1000)} s`, inline: true },
       {
-        name: 'Détail',
+        name: m.x9_sim_report_detail({}, { locale }),
         value: `✅ ${report.correctCount} · 🟠 ${report.partialCount} · ❌ ${report.missedCount}`,
         inline: true,
       },
@@ -478,7 +482,7 @@ async function postReport(
 
   if (report.advice.length > 0) {
     embed.addFields({
-      name: 'Conseils',
+      name: m.x9_sim_report_advice({}, { locale }),
       value: report.advice.slice(0, 5).map((a) => `• ${a}`).join('\n').slice(0, 1024),
     });
   }

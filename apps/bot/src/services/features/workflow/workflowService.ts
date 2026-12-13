@@ -19,6 +19,8 @@ import { matchesTriggerChannelFilter } from './channelFilter.js';
 import { matchesTriggerRoleFilter } from './roleFilter.js';
 import { matchesTriggerReactionFilter } from './reactionFilter.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
+import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 /**
  * Orchestration des workflows : déclenchement depuis le bus d'événements,
@@ -358,11 +360,11 @@ export async function getWorkflow(guildId: string, id: string) {
 // DÉCLENCHEMENT
 // ============================================================================
 
-const AEGIS_CATEGORY_LABELS: Record<string, string> = {
-  TOXIC: 'Propos toxiques',
-  HARASSMENT: 'Harcèlement',
-  CONFLICT: 'Escalade de conflit',
-  DISTRESS: 'Détresse',
+const AEGIS_CATEGORY_LABELS: Record<string, (locale: BotLocale) => string> = {
+  TOXIC: (locale) => m.y1_workflow_aegis_toxic({}, { locale }),
+  HARASSMENT: (locale) => m.y1_workflow_aegis_harassment({}, { locale }),
+  CONFLICT: (locale) => m.y1_workflow_aegis_conflict({}, { locale }),
+  DISTRESS: (locale) => m.y1_workflow_aegis_distress({}, { locale }),
 };
 
 function sanctionTypeLabel(type: string): string {
@@ -882,11 +884,12 @@ export async function buildTriggerOutputs(
       const member = await memberOf(payload.userId);
       if (!member) return null;
       const category = String(payload.category ?? '');
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
       return {
         member,
         channel: channelOf(payload.channelId),
         category,
-        categoryLabel: AEGIS_CATEGORY_LABELS[category] ?? category,
+        categoryLabel: AEGIS_CATEGORY_LABELS[category]?.(locale) ?? category,
         score: typeof payload.score === 'number' ? payload.score : 0,
         isToxic: category === 'TOXIC',
         isHarassment: category === 'HARASSMENT',
@@ -900,9 +903,10 @@ export async function buildTriggerOutputs(
       const member = await memberOf(payload.userId);
       if (!member) return null;
       const isCaptcha = payload.method === 'CAPTCHA';
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
       return {
         member,
-        methodLabel: isCaptcha ? 'Captcha' : 'Vérification de sécurité',
+        methodLabel: isCaptcha ? 'Captcha' : m.y1_workflow_method_security_check({}, { locale }),
         isCaptcha,
       };
     }
@@ -1500,11 +1504,7 @@ async function alertWorkflowFailure(
   try {
     // Import dynamique : le service de notifications tire l'API, qui
     // importe ce fichier.
-    const [{ notify, dashboardLink }, { resolveGuildLocale }, m] = await Promise.all([
-      import('../../notifications/notifyService.js'),
-      import('../../../utils/i18n.js'),
-      import('../../../lib/paraglide/messages.js'),
-    ]);
+    const { notify, dashboardLink } = await import('../../notifications/notifyService.js');
     const locale = await resolveGuildLocale(guildId);
     await notify({
       guildId,

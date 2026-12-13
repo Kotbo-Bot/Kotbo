@@ -9,6 +9,8 @@
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { checkLevelUp, getFishBook } from '../economyService.js';
 import { firstKillRoleProblem } from './rpgFirstKillService.js';
 import {
@@ -85,16 +87,17 @@ export async function saveFishBookReward(
   input: FishBookRewardInput,
 ): Promise<FishBookReward> {
   const reward = normalizeFishBookReward(input);
+  const locale = await resolveGuildLocale(guildId);
 
   if (reward.itemName && !(await findRewardItem(guildId, reward.itemName))) {
-    throw new Error(`L'objet « ${reward.itemName} » n'existe pas dans le catalogue.`);
+    throw new Error(m.x5_dungeon_unknown_item({ name: reward.itemName }, { locale }));
   }
   await assertGuildTitle(guildId, reward.titleId);
   if (reward.roleId) {
     const guild = client ? client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) : null;
-    if (!guild) throw new Error('Serveur introuvable.');
+    if (!guild) throw new Error(m.x5_guild_not_found({}, { locale }));
     const role = guild.roles.cache.get(reward.roleId) ?? await guild.roles.fetch(reward.roleId).catch(() => null);
-    const problem = firstKillRoleProblem(guild, role);
+    const problem = firstKillRoleProblem(guild, role, locale);
     if (problem) throw new Error(problem);
   }
 
@@ -129,7 +132,7 @@ async function grantRole(client: Client, guildId: string, userId: string, roleId
   }
   const member = await guild.members.fetch(userId).catch(() => null);
   if (!member) return null;
-  await member.roles.add(role, `Carnet de pêche : palier ${tier}`);
+  await member.roles.add(role, m.x5_fishbook_role_reason({ tier }, { locale: await resolveGuildLocale(guildId) }));
   return role.id;
 }
 
@@ -201,13 +204,14 @@ export async function claimFishBookRewards(
     });
 
     if (reward.clanPoints > 0) {
+      const locale = await resolveGuildLocale(guildId);
       const team = await settle('Points de clan', () => awardRpgTeamPoints({
         client,
         guildId,
         userId,
         amount: reward.clanPoints,
         source: 'RPG_FISHBOOK',
-        reason: `Carnet de pêche : ${tier}`,
+        reason: m.x5_fishbook_points_reason({ tier }, { locale }),
       }));
       payout.teamPoints = team?.amount ?? 0;
       payout.toGuild = team?.toGuild ?? false;

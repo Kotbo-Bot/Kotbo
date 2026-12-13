@@ -48,6 +48,7 @@ import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 export const THREAD_PANEL_PREFIX = 'tpanel';
 
@@ -336,7 +337,7 @@ export async function createPanelThread(p: {
     components: starterComponents(button, locale),
     allowedMentions: { users: [member.id], roles: button.mentionRoleIds },
   };
-  const reason = `Panneau de discussion « ${panel.data.name} » (${member.user.tag})`;
+  const reason = m.y6_tpanel_reason_open({ name: panel.data.name, tag: member.user.tag }, { locale });
   const autoArchiveDuration = button.archiveMinutes as ThreadAutoArchiveDuration;
 
   let thread: AnyThreadChannel;
@@ -578,7 +579,7 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
 
   const panel = await loadThreadPanel(record.guildId, record.panelId);
   const button = panel?.data.buttons.find((b) => b.id === record.buttonId) ?? null;
-  const reason = `${THREAD_ACTION_LABELS[action][0]} par ${member.user.tag} (panneau de discussion)`;
+  const reason = m.y6_tpanel_reason_action({ action: tr(locale, THREAD_ACTION_LABELS[action][0], THREAD_ACTION_LABELS[action][1]), tag: member.user.tag }, { locale });
   const update = (data: Partial<Pick<PanelThread, 'ownerId' | 'trustedIds' | 'bannedIds' | 'closedAt'>>) =>
     prisma.panelThread.update({ where: { threadId: thread.id }, data });
 

@@ -4,23 +4,28 @@
  * sanctions, donc indirectement du registre des commandes).
  */
 
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
+
 export const EXPIRY_ACTIONS = ['ALERT', 'WARN', 'TIMEOUT', 'NONE'] as const;
 export type ExpiryAction = (typeof EXPIRY_ACTIONS)[number];
 
 /** Ce qui arrive sans reponse, en pied du message. Null quand rien n'arrive. */
-export function expiryNotice(action: string, hours: number): string | null {
+export function expiryNotice(action: string, hours: number, locale: BotLocale = 'fr'): string | null {
+  const o = { locale };
   const consequence: Record<string, string> = {
-    ALERT: 'la modération en sera avertie',
-    WARN: 'un avertissement sera appliqué',
-    TIMEOUT: 'une exclusion temporaire de 24 h sera appliquée',
+    ALERT: m.x7_convocation_expiry_alert({}, o),
+    WARN: m.x7_convocation_expiry_warn({}, o),
+    TIMEOUT: m.x7_convocation_expiry_timeout({}, o),
   };
-  return consequence[action] ? `Sans réponse sous ${hours} h, ${consequence[action]}.` : null;
+  return consequence[action] ? m.x7_convocation_expiry_notice({ hours, consequence: consequence[action] }, o) : null;
 }
 
 /** Ligne « Accusé de réception » du message de convocation. */
-export function ackLine(c: { status: string; acknowledgedAt: Date | null }): string {
-  if (c.status === 'CLOSED') return '🔒 Convocation close';
-  if (c.acknowledgedAt) return `✅ Reçu <t:${Math.floor(c.acknowledgedAt.getTime() / 1000)}:R>`;
-  if (c.status === 'EXPIRED') return '⌛ Délai dépassé sans réponse';
-  return '⏳ En attente';
+export function ackLine(c: { status: string; acknowledgedAt: Date | null }, locale: BotLocale = 'fr'): string {
+  const o = { locale };
+  if (c.status === 'CLOSED') return m.x7_convocation_ack_closed({}, o);
+  if (c.acknowledgedAt) return m.x7_convocation_ack_received({ time: Math.floor(c.acknowledgedAt.getTime() / 1000) }, o);
+  if (c.status === 'EXPIRED') return m.x7_convocation_ack_expired({}, o);
+  return m.x7_convocation_ack_pending({}, o);
 }

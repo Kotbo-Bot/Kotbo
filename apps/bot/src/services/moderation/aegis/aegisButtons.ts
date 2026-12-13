@@ -3,13 +3,15 @@
  * l'aiguilleur des interactions avant d'arriver ici.
  */
 import { MessageFlags, type ButtonInteraction } from 'discord.js';
+import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { parseAegisButton } from './aegisAlerts.js';
 import { confirmDetection, dismissDetection, unslowDetection } from './aegisActions.js';
 
-const DONE: Record<string, string> = {
-  confirm: '✅ Décision enregistrée.',
-  dismiss: '✅ Faux positif enregistré, ce que le bot avait fait est défait.',
-  unslow: '✅ Mode lent levé.',
+const DONE: Record<string, (locale: BotLocale) => string> = {
+  confirm: (locale) => m.y3_aegisbtn_confirm({}, { locale }),
+  dismiss: (locale) => m.y3_aegisbtn_dismiss({}, { locale }),
+  unslow: (locale) => m.y3_aegisbtn_unslow({}, { locale }),
 };
 
 export async function handleAegisButton(interaction: ButtonInteraction): Promise<void> {
@@ -27,5 +29,5 @@ export async function handleAegisButton(interaction: ButtonInteraction): Promise
         ? await dismissDetection(interaction.guild, route.detectionId, actor)
         : await unslowDetection(interaction.guild, route.detectionId, actor);
 
-  await interaction.editReply({ content: result.ok ? DONE[route.action]! : `❌ ${result.error}` });
+  await interaction.editReply({ content: result.ok ? DONE[route.action]!(await resolveGuildLocale(interaction.guild.id, interaction.guild.preferredLocale)) : `❌ ${result.error}` });
 }

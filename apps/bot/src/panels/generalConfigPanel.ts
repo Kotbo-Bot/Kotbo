@@ -18,6 +18,8 @@ import {
 import prisma from '../utils/db.js';
 import { errorEmbed } from '../utils/embeds.js';
 import { acknowledgeInteraction, renderPanelTarget } from '../utils/interactionResponses.js';
+import { getEffectiveLocale, type BotLocale } from '../utils/i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 type PanelInteraction =
   | ChatInputCommandInteraction
@@ -26,20 +28,20 @@ type PanelInteraction =
   | ChannelSelectMenuInteraction
   | ModalSubmitInteraction;
 
-function formatToggleState(enabled: boolean): string {
-  return enabled ? '🟢 Activé' : '⚪ Désactivé';
+function formatToggleState(enabled: boolean, locale: BotLocale): string {
+  return enabled ? m.x2_gcp_toggle_on({}, { locale }) : m.x2_gcp_toggle_off({}, { locale });
 }
 
-function formatChannel(channelId?: string | null, fallback = 'Aucun'): string {
+function formatChannel(channelId: string | null | undefined, locale: BotLocale, fallback = m.x2_gcp_none({}, { locale })): string {
   return channelId ? `<#${channelId}>` : fallback;
 }
 
-function formatRole(roleId?: string | null, fallback = 'Aucun'): string {
+function formatRole(roleId: string | null | undefined, locale: BotLocale, fallback = m.x2_gcp_none({}, { locale })): string {
   return roleId ? `<@&${roleId}>` : fallback;
 }
 
-function formatDigestFrequency(frequency: string): string {
-  return frequency === 'WEEKLY' ? 'Hebdomadaire' : 'Quotidien';
+function formatDigestFrequency(frequency: string, locale: BotLocale): string {
+  return frequency === 'WEEKLY' ? m.x2_gcp_digest_weekly({}, { locale }) : m.x2_gcp_digest_daily({}, { locale });
 }
 
 export async function sendMainConfigPanel(
@@ -47,14 +49,15 @@ export async function sendMainConfigPanel(
   guildId: string
 ): Promise<void> {
   await acknowledgeInteraction(interaction);
+  const locale = await getEffectiveLocale(interaction);
   const guild = await prisma.guild.findUnique({
     where: { id: guildId },
     include: { feeds: { select: { enabled: true } } },
   });
-  
+
   if (!guild) {
     await renderPanelTarget(interaction, {
-      embeds: [errorEmbed('Erreur', 'Serveur non trouvé dans la base de données')],
+      embeds: [errorEmbed(m.x2_gcp_error_title({}, { locale }), m.x2_gcp_guild_missing({}, { locale }))],
       flags: 64,
     });
     return;
@@ -62,56 +65,80 @@ export async function sendMainConfigPanel(
 
   const feedCount = guild.feeds.length;
   const activeFeeds = guild.feeds.filter((feed) => feed.enabled).length;
+  const notConfigured = m.x2_gcp_not_configured_plain({}, { locale });
 
   const embed = new EmbedBuilder()
     .setColor(0x5865f2)
-    .setTitle('🧭 Dashboard de configuration Kotbo')
-    .setDescription("Vue d'ensemble du serveur. Ouvre une section ci-dessous pour ajuster un module précis.")
+    .setTitle(m.x2_gcp_main_title({}, { locale }))
+    .setDescription(m.x2_gcp_main_desc({}, { locale }))
     .addFields(
       {
-        name: "📰 Flux d'actualité",
-        value: `RSS : ${activeFeeds}/${feedCount}\nYouTube : ${formatToggleState(guild.youtubeEnabled)}\nDigest : ${formatToggleState(guild.digestEnabled)}\nTraduction : ${formatToggleState(guild.translationEnabled)}`,
+        name: m.x2_gcp_main_news_name({}, { locale }),
+        value: m.x2_gcp_main_news_value({
+          active: activeFeeds,
+          total: feedCount,
+          youtube: formatToggleState(guild.youtubeEnabled, locale),
+          digest: formatToggleState(guild.digestEnabled, locale),
+          translation: formatToggleState(guild.translationEnabled, locale),
+        }, { locale }),
         inline: true,
       },
       {
-        name: '🚨 Automatisations',
-        value: `Police du code : ${formatToggleState(guild.codePoliceEnabled)}\nReleases GitHub : ${formatToggleState(guild.githubReleasesEnabled)}\nLogs avancés : ${formatChannel(guild.logChannelId, 'Non configuré')}`,
+        name: m.x2_gcp_main_auto_name({}, { locale }),
+        value: m.x2_gcp_main_auto_value({
+          codePolice: formatToggleState(guild.codePoliceEnabled, locale),
+          github: formatToggleState(guild.githubReleasesEnabled, locale),
+          logs: formatChannel(guild.logChannelId, locale, notConfigured),
+        }, { locale }),
         inline: true,
       },
       {
-        name: '📌 Salons & accès',
-        value: `Public : ${formatChannel(guild.publicChannelId)}\nDigest : ${formatChannel(guild.digestChannelId ?? guild.publicChannelId)}\nYouTube : ${formatChannel(guild.youtubeChannelId ?? guild.nathanChannelId)}\nLogs : ${formatChannel(guild.logChannelId, 'Non configuré')}\n\n/status : ${guild.statusCheckChannelId ? `<#${guild.statusCheckChannelId}>` : 'Aucune restriction'}`,
+        name: m.x2_gcp_main_channels_name({}, { locale }),
+        value: m.x2_gcp_main_channels_value({
+          public: formatChannel(guild.publicChannelId, locale),
+          digest: formatChannel(guild.digestChannelId ?? guild.publicChannelId, locale),
+          youtube: formatChannel(guild.youtubeChannelId ?? guild.nathanChannelId, locale),
+          logs: formatChannel(guild.logChannelId, locale, notConfigured),
+          status: guild.statusCheckChannelId ? `<#${guild.statusCheckChannelId}>` : m.x2_gcp_no_restriction({}, { locale }),
+        }, { locale }),
         inline: true,
       },
       {
-        name: '📦 Releases GitHub',
+        name: m.x2_gcp_main_github_name({}, { locale }),
         value: guild.githubReleasesEnabled
-          ? `${guild.githubRepositories.length} dépôt${guild.githubRepositories.length > 1 ? 's' : ''}\nSalon : ${formatChannel(guild.githubReleasesChannelId, 'Non configuré')}`
-          : 'Désactivé',
+          ? m.x2_gcp_main_github_value({
+            count: guild.githubRepositories.length,
+            plural: guild.githubRepositories.length > 1 ? 's' : '',
+            channel: formatChannel(guild.githubReleasesChannelId, locale, notConfigured),
+          }, { locale })
+          : m.x2_gcp_disabled_plain({}, { locale }),
         inline: true,
       },
       {
-        name: '🛡️ Encadrement',
-        value: `Rôle modérateur : ${formatRole(guild.moderatorRoleId)}\nFréquence digest : ${formatDigestFrequency(guild.digestFrequency)}`,
+        name: m.x2_gcp_main_staff_name({}, { locale }),
+        value: m.x2_gcp_main_staff_value({
+          role: formatRole(guild.moderatorRoleId, locale),
+          frequency: formatDigestFrequency(guild.digestFrequency, locale),
+        }, { locale }),
         inline: true,
       }
     )
-    .setFooter({ text: 'Kotbo · Tableau de bord de configuration' })
+    .setFooter({ text: m.x2_gcp_main_footer({}, { locale }) })
     .setTimestamp();
 
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('config:feeds').setLabel('📰 Flux').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('cfg:section:code-police').setLabel('🚨 Code').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:section:github-releases').setLabel('📦 GitHub').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:section:status').setLabel('🌐 /status').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:feeds').setLabel(m.x2_gcp_btn_feeds({}, { locale })).setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('cfg:section:code-police').setLabel(m.x2_gcp_btn_code({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('cfg:section:github-releases').setLabel(m.x2_gcp_btn_github({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('cfg:section:status').setLabel(m.x2_gcp_btn_status({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('config:channels').setLabel('📌 Salons').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:section:advanced-logs').setLabel('🧾 Logs').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:set_mod_role').setLabel('🛡️ Rôle mod').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:set_yt_channel').setLabel('📺 Salon YT').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:refresh').setLabel('🔄 Actualiser').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:channels').setLabel(m.x2_gcp_btn_channels({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('cfg:section:advanced-logs').setLabel(m.x2_gcp_btn_logs({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:set_mod_role').setLabel(m.x2_gcp_btn_mod_role({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:set_yt_channel').setLabel(m.x2_gcp_btn_yt_channel({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('cfg:refresh').setLabel(m.x2_gcp_btn_refresh({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   await renderPanelTarget(interaction, {
@@ -125,6 +152,7 @@ export async function sendNewsConfigSectionPanel(
   guildId: string
 ): Promise<void> {
   await acknowledgeInteraction(interaction);
+  const locale = await getEffectiveLocale(interaction);
   const guild = await prisma.guild.findUnique({
     where: { id: guildId },
     include: { feeds: true },
@@ -132,7 +160,7 @@ export async function sendNewsConfigSectionPanel(
 
   if (!guild) {
     await renderPanelTarget(interaction, {
-      embeds: [errorEmbed('Erreur', 'Serveur non trouvé dans la base de données')],
+      embeds: [errorEmbed(m.x2_gcp_error_title({}, { locale }), m.x2_gcp_guild_missing({}, { locale }))],
       flags: 64,
     });
     return;
@@ -142,54 +170,54 @@ export async function sendNewsConfigSectionPanel(
 
   const embed = new EmbedBuilder()
     .setColor(0x3a86ff)
-    .setTitle("📰 Flux d'actualité - Menu de section")
-    .setDescription('Choisis une fonctionnalité pour ouvrir son panneau détaillé.')
+    .setTitle(m.x2_gcp_news_title({}, { locale }))
+    .setDescription(m.x2_gcp_news_desc({}, { locale }))
     .addFields(
       {
-        name: '📡 Flux RSS',
-        value: `${activeFeeds}/${guild.feeds.length} actifs`,
+        name: m.x2_gcp_news_rss_name({}, { locale }),
+        value: m.x2_gcp_news_rss_value({ active: activeFeeds, total: guild.feeds.length }, { locale }),
         inline: true,
       },
       {
-        name: '▶️ YouTube',
-        value: guild.youtubeEnabled ? '✅ Activé' : '❌ Désactivé',
+        name: m.x2_gcp_news_youtube_name({}, { locale }),
+        value: guild.youtubeEnabled ? m.x2_gcp_enabled_check({}, { locale }) : m.x2_gcp_disabled_cross({}, { locale }),
         inline: true,
       },
       {
-        name: '📅 Digest',
-        value: guild.digestEnabled ? `✅ ${guild.digestTime}` : '❌ Désactivé',
+        name: m.x2_gcp_news_digest_name({}, { locale }),
+        value: guild.digestEnabled ? `✅ ${guild.digestTime}` : m.x2_gcp_disabled_cross({}, { locale }),
         inline: true,
       },
       {
-        name: '🌐 Traduction',
-        value: guild.translationEnabled ? `✅ -> ${guild.defaultTranslateTo}` : '❌ Désactivée',
+        name: m.x2_gcp_news_translation_name({}, { locale }),
+        value: guild.translationEnabled ? `✅ -> ${guild.defaultTranslateTo}` : m.x2_gcp_news_translation_off({}, { locale }),
         inline: true,
       },
       {
-        name: '🛡️ Modération News',
-        value: guild.moderatorRoleId ? `<@&${guild.moderatorRoleId}>` : 'Administrateurs uniquement',
+        name: m.x2_gcp_news_moderation_name({}, { locale }),
+        value: guild.moderatorRoleId ? `<@&${guild.moderatorRoleId}>` : m.x2_gcp_news_admins_only({}, { locale }),
         inline: true,
       },
       {
-        name: '📺 Salon YouTube',
-        value: guild.youtubeChannelId ? `<#${guild.youtubeChannelId}>` : 'Par défaut',
+        name: m.x2_gcp_news_yt_channel_name({}, { locale }),
+        value: guild.youtubeChannelId ? `<#${guild.youtubeChannelId}>` : m.x2_gcp_news_default({}, { locale }),
         inline: true,
       },
     )
     .setTimestamp();
 
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('config:feeds').setLabel('📡 Flux RSS').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('config:youtube_panel').setLabel('▶️ YouTube').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:digest').setLabel('📅 Digest').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:translation').setLabel('🌐 Traduction').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:feeds').setLabel(m.x2_gcp_news_btn_rss({}, { locale })).setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('config:youtube_panel').setLabel(m.x2_gcp_news_btn_youtube({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:digest').setLabel(m.x2_gcp_news_btn_digest({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:translation').setLabel(m.x2_gcp_news_btn_translation({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('config:keywords').setLabel('🔑 Mots-clés').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:set_mod_role').setLabel('🛡️ Rôle Mod').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:set_yt_channel').setLabel('📺 Salon YT').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:back:main').setLabel('← Menu général').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:keywords').setLabel(m.x2_gcp_news_btn_keywords({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:set_mod_role').setLabel(m.x2_gcp_news_btn_mod_role({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('config:set_yt_channel').setLabel(m.x2_gcp_btn_yt_channel({}, { locale })).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('cfg:back:main').setLabel(m.x2_gcp_news_btn_back({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   await renderPanelTarget(interaction, {
@@ -203,44 +231,45 @@ export async function sendCodePoliceConfig(
   guildId: string
 ): Promise<void> {
   await acknowledgeInteraction(interaction);
+  const locale = await getEffectiveLocale(interaction);
   const guild = await prisma.guild.findUnique({ where: { id: guildId } });
   if (!guild) return;
 
   const embed = new EmbedBuilder()
     .setColor(0xff006e)
-    .setTitle('🚨 Police du code')
-    .setDescription('Détecte les messages qui ressemblent à du code brut et les reformate automatiquement pour les rendre lisibles.')
+    .setTitle(m.x2_gcp_cp_title({}, { locale }))
+    .setDescription(m.x2_gcp_cp_desc({}, { locale }))
     .addFields(
       {
-        name: 'Statut',
-        value: guild.codePoliceEnabled ? '🟢 **Activée**' : '⚪ **Désactivée**',
+        name: m.x2_gcp_cp_status_name({}, { locale }),
+        value: guild.codePoliceEnabled ? m.x2_gcp_cp_status_on({}, { locale }) : m.x2_gcp_cp_status_off({}, { locale }),
         inline: true,
       },
       {
-        name: 'Détection',
-        value: 'Cherche les mots-clés de code et la syntaxe typique des langages courants.',
+        name: m.x2_gcp_cp_detection_name({}, { locale }),
+        value: m.x2_gcp_cp_detection_value({}, { locale }),
         inline: true,
       },
       {
-        name: 'Action',
-        value: "Le message est reposté dans un bloc de code puis l'original est supprimé.",
+        name: m.x2_gcp_cp_action_name({}, { locale }),
+        value: m.x2_gcp_cp_action_value({}, { locale }),
         inline: false,
       },
       {
-        name: 'Bon réflexe',
-        value: 'Ajoute trois backticks autour du code ou précise le langage pour une coloration syntaxique plus propre.',
+        name: m.x2_gcp_cp_tip_name({}, { locale }),
+        value: m.x2_gcp_cp_tip_value({}, { locale }),
         inline: false,
       }
     );
 
   const toggleBtn = new ButtonBuilder()
     .setCustomId('cfg:toggle:code-police')
-    .setLabel(guild.codePoliceEnabled ? 'Désactiver la police' : 'Activer la police')
+    .setLabel(guild.codePoliceEnabled ? m.x2_gcp_cp_btn_disable({}, { locale }) : m.x2_gcp_cp_btn_enable({}, { locale }))
     .setStyle(guild.codePoliceEnabled ? ButtonStyle.Danger : ButtonStyle.Success);
 
   const backBtn = new ButtonBuilder()
     .setCustomId('cfg:back:main')
-    .setLabel('← Tableau de bord')
+    .setLabel(m.x2_gcp_btn_back_dashboard({}, { locale }))
     .setStyle(ButtonStyle.Secondary);
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(toggleBtn, backBtn);
@@ -256,6 +285,7 @@ export async function sendGitHubReleasesConfig(
   guildId: string
 ): Promise<void> {
   await acknowledgeInteraction(interaction);
+  const locale = await getEffectiveLocale(interaction);
   const guild = await prisma.guild.findUnique({ where: { id: guildId } });
   if (!guild) return;
 
@@ -263,21 +293,21 @@ export async function sendGitHubReleasesConfig(
 
   const embed = new EmbedBuilder()
     .setColor(0x8338ec)
-    .setTitle('📦 Configuration - Releases GitHub')
-    .setDescription('Notifications de nouvelles releases GitHub')
+    .setTitle(m.x2_gcp_gh_title({}, { locale }))
+    .setDescription(m.x2_gcp_gh_desc({}, { locale }))
     .addFields(
       {
-        name: 'Statut',
-        value: guild.githubReleasesEnabled ? '✅ **Activé**' : '❌ **Désactivé**',
+        name: m.x2_gcp_cp_status_name({}, { locale }),
+        value: guild.githubReleasesEnabled ? m.x2_gcp_gh_status_on({}, { locale }) : m.x2_gcp_gh_status_off({}, { locale }),
         inline: false,
       },
       {
-        name: 'Canal',
-        value: guild.githubReleasesChannelId ? `<#${guild.githubReleasesChannelId}>` : '❌ Non configuré',
+        name: m.x2_gcp_gh_channel_name({}, { locale }),
+        value: guild.githubReleasesChannelId ? `<#${guild.githubReleasesChannelId}>` : m.x2_gcp_not_configured_cross({}, { locale }),
         inline: false,
       },
       {
-        name: `Dépôts surveillés (${guild.githubRepositories.length})`,
+        name: m.x2_gcp_gh_repos_name({ count: guild.githubRepositories.length }, { locale }),
         value: `• ${repoList}`,
         inline: false,
       }
@@ -285,27 +315,27 @@ export async function sendGitHubReleasesConfig(
 
   const toggleBtn = new ButtonBuilder()
     .setCustomId('cfg:toggle:github-releases')
-    .setLabel(guild.githubReleasesEnabled ? 'Désactiver' : 'Activer')
+    .setLabel(guild.githubReleasesEnabled ? m.x2_gcp_gh_btn_disable({}, { locale }) : m.x2_gcp_gh_btn_enable({}, { locale }))
     .setStyle(guild.githubReleasesEnabled ? ButtonStyle.Danger : ButtonStyle.Success);
 
   const reposBtn = new ButtonBuilder()
     .setCustomId('cfg:modal:github-releases:repos')
-    .setLabel('📚 Gérer les dépôts')
+    .setLabel(m.x2_gcp_gh_btn_repos({}, { locale }))
     .setStyle(ButtonStyle.Primary);
 
   const clearChannelBtn = new ButtonBuilder()
     .setCustomId('cfg:clear:github-releases:channel')
-    .setLabel('🧹 Retirer le salon')
+    .setLabel(m.x2_gcp_gh_btn_clear_channel({}, { locale }))
     .setStyle(ButtonStyle.Danger);
 
   const backBtn = new ButtonBuilder()
     .setCustomId('cfg:back:main')
-    .setLabel('← Retour')
+    .setLabel(m.x2_gcp_btn_back({}, { locale }))
     .setStyle(ButtonStyle.Secondary);
 
   const channelSelect = new ChannelSelectMenuBuilder()
     .setCustomId('cfg:select:github-releases:channel')
-    .setPlaceholder('Choisir le salon des releases GitHub')
+    .setPlaceholder(m.x2_gcp_gh_select_placeholder({}, { locale }))
     .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
     .setMinValues(1)
     .setMaxValues(1);
@@ -321,37 +351,38 @@ export async function sendGitHubReleasesConfig(
 
 export async function sendStatusConfig(interaction: PanelInteraction, guildId: string): Promise<void> {
   await acknowledgeInteraction(interaction);
+  const locale = await getEffectiveLocale(interaction);
   const guild = await prisma.guild.findUnique({ where: { id: guildId } });
   if (!guild) return;
 
   const embed = new EmbedBuilder()
     .setColor(0x06d6a0)
-    .setTitle('🌐 Configuration - Vérificateur de statut')
-    .setDescription('Personnalise le comportement de la commande /status')
+    .setTitle(m.x2_gcp_status_title({}, { locale }))
+    .setDescription(m.x2_gcp_status_desc({}, { locale }))
     .addFields(
       {
-        name: 'Salon autorisé (optionnel)',
-        value: guild.statusCheckChannelId ? `<#${guild.statusCheckChannelId}>` : 'Aucune restriction',
+        name: m.x2_gcp_status_channel_name({}, { locale }),
+        value: guild.statusCheckChannelId ? `<#${guild.statusCheckChannelId}>` : m.x2_gcp_no_restriction({}, { locale }),
         inline: false,
       },
       {
-        name: 'Comportement',
+        name: m.x2_gcp_status_behavior_name({}, { locale }),
         value: guild.statusCheckChannelId
-          ? 'La commande /status est limitée à ce salon.'
-          : 'La commande /status est utilisable dans tous les salons.',
+          ? m.x2_gcp_status_limited({}, { locale })
+          : m.x2_gcp_status_anywhere({}, { locale }),
         inline: false,
       },
     );
 
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('cfg:clear:status:channel').setLabel('🧹 Retirer la restriction').setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId('cfg:back:main').setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('cfg:clear:status:channel').setLabel(m.x2_gcp_status_btn_clear({}, { locale })).setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId('cfg:back:main').setLabel(m.x2_gcp_btn_back({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   const row2 = new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
     new ChannelSelectMenuBuilder()
       .setCustomId('cfg:select:status:channel')
-      .setPlaceholder('Choisir le salon autorisé pour /status')
+      .setPlaceholder(m.x2_gcp_status_select_placeholder({}, { locale }))
       .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setMinValues(1)
       .setMaxValues(1),
@@ -365,6 +396,7 @@ export async function sendStatusConfig(interaction: PanelInteraction, guildId: s
 
 export async function sendAdvancedLogsConfig(interaction: PanelInteraction, guildId: string): Promise<void> {
   await acknowledgeInteraction(interaction);
+  const locale = await getEffectiveLocale(interaction);
   const guild = await prisma.guild.findUnique({ where: { id: guildId } });
   if (!guild) return;
 
@@ -372,24 +404,24 @@ export async function sendAdvancedLogsConfig(interaction: PanelInteraction, guil
 
   const embed = new EmbedBuilder()
     .setColor(0x1d3557)
-    .setTitle('🧾 Configuration - Logs avancés')
-    .setDescription('Journalisation détaillée des événements Discord : suppression/édition de messages, vocal, arrivées et départs.')
+    .setTitle(m.x2_gcp_logs_title({}, { locale }))
+    .setDescription(m.x2_gcp_logs_desc({}, { locale }))
     .addFields(
       {
-        name: 'Salon de logs',
-        value: guild.logChannelId ? `<#${guild.logChannelId}>` : '❌ Non configuré',
+        name: m.x2_gcp_logs_channel_name({}, { locale }),
+        value: guild.logChannelId ? `<#${guild.logChannelId}>` : m.x2_gcp_not_configured_cross({}, { locale }),
         inline: false,
       },
       {
-        name: 'Événements couverts',
-        value: '• Message supprimé (auteur, salon, contenu, pièces jointes, acteur probable)\n• Message modifié (avant/après)\n• Connexion/déconnexion/changement de salon vocal avec durée\n• Arrivée/départ des membres',
+        name: m.x2_gcp_logs_events_name({}, { locale }),
+        value: m.x2_gcp_logs_events_value({}, { locale }),
         inline: false,
       },
       {
-        name: 'Statut',
+        name: m.x2_gcp_cp_status_name({}, { locale }),
         value: isEnabled
-          ? '🟢 Actif (les logs sont envoyés dans le salon sélectionné)'
-          : '⚪ Inactif (sélectionne un salon pour activer)',
+          ? m.x2_gcp_logs_active({}, { locale })
+          : m.x2_gcp_logs_inactive({}, { locale }),
         inline: false,
       },
     );
@@ -397,15 +429,15 @@ export async function sendAdvancedLogsConfig(interaction: PanelInteraction, guil
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId('cfg:clear:advanced-logs:channel')
-      .setLabel('🧹 Retirer le salon de logs')
+      .setLabel(m.x2_gcp_logs_btn_clear({}, { locale }))
       .setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId('cfg:back:main').setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('cfg:back:main').setLabel(m.x2_gcp_btn_back({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   const row2 = new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
     new ChannelSelectMenuBuilder()
       .setCustomId('cfg:select:advanced-logs:channel')
-      .setPlaceholder('Choisir le salon des logs avancés')
+      .setPlaceholder(m.x2_gcp_logs_select_placeholder({}, { locale }))
       .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setMinValues(1)
       .setMaxValues(1),
@@ -417,12 +449,12 @@ export async function sendAdvancedLogsConfig(interaction: PanelInteraction, guil
   });
 }
 
-export async function buildSetReposModal(): Promise<ModalBuilder> {
+export async function buildSetReposModal(locale: BotLocale): Promise<ModalBuilder> {
   return new ModalBuilder()
     .setCustomId('cfg:modal:github-releases:repos')
-    .setTitle('Configurer les dépôts GitHub')
+    .setTitle(m.x2_gcp_modal_title({}, { locale }))
     .addLabelComponents(
-      new LabelBuilder().setLabel('Dépôts (un par ligne)').setTextInputComponent(new TextInputBuilder()
+      new LabelBuilder().setLabel(m.x2_gcp_modal_label({}, { locale })).setTextInputComponent(new TextInputBuilder()
         .setCustomId('repos')
         .setStyle(TextInputStyle.Paragraph)
         .setPlaceholder('facebook/react\ndocker/compose\nmicrosoft/typescript')

@@ -153,8 +153,8 @@ async function findGuildItem(client: Prisma.TransactionClient, guildId: string, 
 
 async function findOwnedDungeon(guildId: string, dungeonId: string): Promise<RpgDungeon> {
   const dungeon = await prisma.rpgDungeon.findUnique({ where: { id: dungeonId } });
-  if (!dungeon) throw new DungeonError('Donjon introuvable.', 404);
-  if (dungeon.guildId !== guildId) throw new DungeonError('Ce donjon appartient à un autre serveur.', 403);
+  if (!dungeon) throw new DungeonError(m.x5_dungeon_not_found({}, { locale: await resolveGuildLocale(guildId) }), 404);
+  if (dungeon.guildId !== guildId) throw new DungeonError(m.x5_dungeon_other_guild({}, { locale: await resolveGuildLocale(guildId) }), 403);
   return dungeon;
 }
 
@@ -164,17 +164,18 @@ export async function saveGuildDungeon(
   input: DungeonInput,
   dungeonId?: string,
 ): Promise<{ dungeon: RpgDungeon; created: boolean }> {
-  const normalized = normalizeDungeonInput(input);
+  const locale = await resolveGuildLocale(guildId);
+  const normalized = normalizeDungeonInput(input, locale);
   if (!normalized.ok) throw new DungeonError(normalized.error, 400);
   const data = normalized.value;
 
   const bosses = await loadGuildBosses(guildId);
   const unknown = data.bossNames.find((bossName) => !bosses.has(bossName));
-  if (unknown) throw new DungeonError(`« ${unknown} » n'est pas un boss du bestiaire de ce serveur.`, 400);
+  if (unknown) throw new DungeonError(m.x5_dungeon_unknown_boss({ name: unknown }, { locale }), 400);
 
   for (const itemName of [data.completionItemName, data.firstClearItemName]) {
     if (itemName && !(await findGuildItem(prisma, guildId, itemName))) {
-      throw new DungeonError(`L'objet « ${itemName} » n'existe pas dans le catalogue.`, 400);
+      throw new DungeonError(m.x5_dungeon_unknown_item({ name: itemName }, { locale }), 400);
     }
   }
   for (const titleId of [data.completionTitleId, data.firstClearTitleId]) {
@@ -189,12 +190,12 @@ export async function saveGuildDungeon(
   }
 
   const twin = await prisma.rpgDungeon.findUnique({ where: { guildId_name: { guildId, name: data.name } }, select: { id: true } });
-  if (twin && twin.id !== dungeonId) throw new DungeonError(`Un donjon de ce serveur se nomme déjà « ${data.name} ».`, 409);
+  if (twin && twin.id !== dungeonId) throw new DungeonError(m.x5_dungeon_name_taken({ name: data.name }, { locale }), 409);
 
   if (!dungeonId) {
     const count = await prisma.rpgDungeon.count({ where: { guildId } });
     if (count >= DUNGEONS_PER_GUILD_MAX) {
-      throw new DungeonError(`Un serveur ne peut pas avoir plus de ${DUNGEONS_PER_GUILD_MAX} donjons.`, 400);
+      throw new DungeonError(m.x5_dungeon_max_per_guild({ max: DUNGEONS_PER_GUILD_MAX }, { locale }), 400);
     }
     return { dungeon: await prisma.rpgDungeon.create({ data: { guildId, ...data } }), created: true };
   }
@@ -564,8 +565,9 @@ async function settleDungeonClear(
 
   const { completionTitleId, completionRoleId } = dungeon;
   const chestTitle = completionTitleId ? await settle('Titre du coffre', () => grantTitle(profileId, completionTitleId)) : null;
+  const locale = await resolveGuildLocale(guildId);
   const chestRoleId = completionRoleId
-    ? await settle('Rôle du coffre', () => grantRpgRewardRole(client, guildId, userId, completionRoleId, `Donjon terminé : ${dungeon.name}`))
+    ? await settle('Rôle du coffre', () => grantRpgRewardRole(client, guildId, userId, completionRoleId, m.x5_dungeon_chest_role_reason({ name: dungeon.name }, { locale })))
     : null;
   const firstClear = await settle('Premier vainqueur', () => claimDungeonFirstClear(client, guildId, userId, profileId, dungeon));
 
@@ -632,7 +634,8 @@ async function claimDungeonFirstClear(
     result.titleName = title?.name ?? null;
   }
   if (firstClearRoleId) {
-    result.roleId = await settle('Rôle', () => grantRpgRewardRole(client, guildId, userId, firstClearRoleId, `Premier vainqueur du donjon : ${dungeon.name}`));
+    const locale = await resolveGuildLocale(guildId);
+    result.roleId = await settle('Rôle', () => grantRpgRewardRole(client, guildId, userId, firstClearRoleId, m.x5_dungeon_first_clear_role_reason({ name: dungeon.name }, { locale })));
   }
 
   await announceDungeonFirstClear(client, guildId, userId, dungeon, result).catch((err) => {

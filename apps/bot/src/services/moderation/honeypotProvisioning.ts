@@ -12,7 +12,7 @@ import {
   type OverwriteResolvable,
   type TextChannel,
 } from 'discord.js';
-import type { BotLocale } from '../../utils/i18n.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import prisma from '../../utils/db.js';
 import { formatMinutes } from './autoSanction.js';
@@ -32,35 +32,37 @@ export type HoneypotNoticeConfig = {
 const TIMEOUT_MAX_MIN = 28 * 24 * 60;
 
 /** Ce qui attend l'auteur d'un message, dit avec la sanction réellement configurée. */
-export function honeypotConsequence(cfg: Pick<HoneypotNoticeConfig, 'honeypotSanction' | 'honeypotDurationMin'>): string {
+export function honeypotConsequence(cfg: Pick<HoneypotNoticeConfig, 'honeypotSanction' | 'honeypotDurationMin'>, locale: BotLocale = 'fr'): string {
+  const o = { locale };
   const d = cfg.honeypotDurationMin;
   switch (cfg.honeypotSanction) {
     case 'BAN':
-      return d ? `**un bannissement de ${formatMinutes(d)}**` : '**un bannissement immédiat et définitif**, sans possibilité de débannissement';
+      return d ? m.x7_honeypot_conseq_ban_timed({ duration: formatMinutes(d) }, o) : m.x7_honeypot_conseq_ban_forever({}, o);
     case 'SOFTBAN':
-      return "**une expulsion du serveur** et la suppression de tes messages des 7 derniers jours";
+      return m.x7_honeypot_conseq_softban({}, o);
     case 'KICK':
-      return '**une expulsion du serveur**';
+      return m.x7_honeypot_conseq_kick({}, o);
     case 'JAIL':
-      return d ? `**une mise en quarantaine de ${formatMinutes(d)}**` : '**une mise en quarantaine définitive**';
+      return d ? m.x7_honeypot_conseq_jail_timed({ duration: formatMinutes(d) }, o) : m.x7_honeypot_conseq_jail_forever({}, o);
     case 'WARN':
-      return '**un avertissement** inscrit à ton casier';
+      return m.x7_honeypot_conseq_warn({}, o);
     default:
-      return `**une exclusion temporaire de ${formatMinutes(Math.min(d ?? TIMEOUT_MAX_MIN, TIMEOUT_MAX_MIN))}**`;
+      return m.x7_honeypot_conseq_timeout({ duration: formatMinutes(Math.min(d ?? TIMEOUT_MAX_MIN, TIMEOUT_MAX_MIN)) }, o);
   }
 }
 
-export function honeypotNoticeEmbed(cfg: HoneypotNoticeConfig): EmbedBuilder {
+export function honeypotNoticeEmbed(cfg: HoneypotNoticeConfig, locale: BotLocale = 'fr'): EmbedBuilder {
+  const o = { locale };
   const grace = cfg.honeypotGraceSeconds > 0
-    ? `\n\nSi tu écris ici par erreur, un bouton te laissera ${cfg.honeypotGraceSeconds >= 60 ? `${cfg.honeypotGraceSeconds / 60} min` : `${cfg.honeypotGraceSeconds} s`} pour le signaler.`
+    ? m.x7_honeypot_grace({ delay: cfg.honeypotGraceSeconds >= 60 ? m.x7_honeypot_grace_min({ n: cfg.honeypotGraceSeconds / 60 }, o) : m.x7_honeypot_grace_sec({ n: cfg.honeypotGraceSeconds }, o) }, o)
     : '';
   const embed = new EmbedBuilder()
-    .setTitle("N'ÉCRIS PAS DANS CE SALON, MÊME POUR RIGOLER")
-    .setDescription(`Ce salon sert à piéger les robots de spam. Tout message envoyé ici entraîne ${honeypotConsequence(cfg)}.${grace}`)
+    .setTitle(m.x7_honeypot_title({}, o))
+    .setDescription(m.x7_honeypot_description({ consequence: honeypotConsequence(cfg, locale), grace }, o))
     .setColor(0xEE5555)
-    .setFooter({ text: 'Système de protection Kotbo' });
+    .setFooter({ text: m.x7_honeypot_footer({}, o) });
   if (cfg.honeypotShowCount) {
-    embed.addFields({ name: 'Comptes piégés', value: cfg.honeypotCatchCount.toLocaleString('fr-FR'), inline: true });
+    embed.addFields({ name: m.x7_honeypot_field_caught({}, o), value: cfg.honeypotCatchCount.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US'), inline: true });
   }
   return embed;
 }
@@ -89,7 +91,8 @@ export async function refreshHoneypotNotice(guild: Guild, opts: { createIfMissin
   const channel = guild.channels.cache.get(cfg.honeypotChannelId);
   if (!channel || channel.type !== ChannelType.GuildText) return;
 
-  const payload = { embeds: [honeypotNoticeEmbed(cfg)], allowedMentions: { parse: [] } };
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const payload = { embeds: [honeypotNoticeEmbed(cfg, locale)], allowedMentions: { parse: [] } };
   let notice: Message | null = cfg.honeypotNoticeMessageId
     ? await channel.messages.fetch(cfg.honeypotNoticeMessageId).catch(() => null)
     : null;
@@ -152,9 +155,10 @@ export async function provisionHoneypotChannel(guild: Guild, input: {
     where: { id: guild.id },
     select: { honeypotSanction: true, honeypotDurationMin: true, honeypotGraceSeconds: true, honeypotShowCount: true, honeypotCatchCount: true },
   }).catch(() => null);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const notice = await channel
     .send({
-      embeds: [honeypotNoticeEmbed(cfg ?? { honeypotSanction: 'TIMEOUT', honeypotDurationMin: null, honeypotGraceSeconds: 0, honeypotShowCount: false, honeypotCatchCount: 0 })],
+      embeds: [honeypotNoticeEmbed(cfg ?? { honeypotSanction: 'TIMEOUT', honeypotDurationMin: null, honeypotGraceSeconds: 0, honeypotShowCount: false, honeypotCatchCount: 0 }, locale)],
       allowedMentions: { parse: [] },
     })
     .catch(() => null);

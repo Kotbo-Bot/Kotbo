@@ -1,4 +1,6 @@
 import prisma from '../../utils/db.js';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 export type CodePoliceRuleCategory = 'SIGNAL' | 'DANGER' | 'LANGUAGE_FEEDBACK';
 export type CodePoliceMatchType = 'EXACT' | 'REGEX';
@@ -69,12 +71,12 @@ function hasDiscordMentions(content: string): boolean {
   return /<@!?\d+>|<@&\d+>|<#\d+>|@everyone|@here/.test(content);
 }
 
-function detectDangerousPatterns(content: string, rules: CodePoliceRule[]): CodeRisk[] {
+function detectDangerousPatterns(content: string, rules: CodePoliceRule[], locale: BotLocale = 'fr'): CodeRisk[] {
   return rules
     .filter((rule) => rule.category === 'DANGER' && matchesRule(content, rule))
     .map((rule) => ({
       level: rule.severity,
-      title: `Pattern dangereux détecté : ${rule.label}`,
+      title: m.x7_codepolice_danger_title({ label: rule.label }, { locale }),
       feedback: rule.feedback,
     }));
 }
@@ -108,14 +110,15 @@ function detectLanguage(content: string, rules: CodePoliceRule[]): CodeLanguage 
   return genericScore > 0 ? 'generic' : 'generic';
 }
 
-function detectLoopRisks(content: string): CodeRisk[] {
+function detectLoopRisks(content: string, locale: BotLocale = 'fr'): CodeRisk[] {
+  const o = { locale };
   const risks: CodeRisk[] = [];
 
   if (/\bwhile\s*\(\s*true\s*\)/i.test(content) || /\bfor\s*\(\s*;\s*;\s*\)/i.test(content)) {
     risks.push({
       level: 'WARNING',
-      title: 'Boucle potentiellement infinie',
-      feedback: "Ajoute une condition d'arrêt claire ou une limite d'itérations pour éviter un blocage.",
+      title: m.x7_codepolice_loop_title({}, o),
+      feedback: m.x7_codepolice_loop_feedback({}, o),
     });
   }
 
@@ -142,8 +145,8 @@ function detectLoopRisks(content: string): CodeRisk[] {
     if (hasSelfCall && !hasBaseCase) {
       risks.push({
         level: 'WARNING',
-        title: `Récursion potentiellement sans cas de sortie : ${name}`,
-        feedback: "La fonction semble s'appeler elle-même sans garde visible. Ajoute un cas de base explicite pour stopper la récursion.",
+        title: m.x7_codepolice_recursion_title({ name }, o),
+        feedback: m.x7_codepolice_recursion_feedback({}, o),
       });
       break;
     }
@@ -152,24 +155,24 @@ function detectLoopRisks(content: string): CodeRisk[] {
   return risks;
 }
 
-function buildLanguageAdvice(language: CodeLanguage, rules: CodePoliceRule[]): string {
+function buildLanguageAdvice(language: CodeLanguage, rules: CodePoliceRule[], locale: BotLocale): string {
   const adviceRule = rules.find((rule) => rule.category === 'LANGUAGE_FEEDBACK' && rule.language === language);
   const genericRule = rules.find((rule) => rule.category === 'LANGUAGE_FEEDBACK' && rule.language === 'generic');
-  return adviceRule?.feedback ?? genericRule?.feedback ?? 'Bonne pratique : ajoute un cas de sortie clair, borne les itérations et valide toutes les entrées.';
+  return adviceRule?.feedback ?? genericRule?.feedback ?? m.x7_codepolice_default_advice({}, { locale });
 }
 
-function buildFeedbackLines(analysis: CodeAnalysis, rules: CodePoliceRule[]): string[] {
+function buildFeedbackLines(analysis: CodeAnalysis, rules: CodePoliceRule[], locale: BotLocale): string[] {
   const lines: string[] = [];
 
   if (analysis.signals.length > 0) {
-    lines.push(`Indices détectés : ${analysis.signals.join(', ')}.`);
+    lines.push(m.x7_codepolice_signals({ signals: analysis.signals.join(', ') }, { locale }));
   }
 
   for (const risk of analysis.risks) {
     lines.push(`${risk.title} - ${risk.feedback}`);
   }
 
-  lines.push(buildLanguageAdvice(analysis.language, rules));
+  lines.push(buildLanguageAdvice(analysis.language, rules, locale));
   return lines;
 }
 
@@ -217,10 +220,10 @@ export async function loadCodePoliceRules(guildId: string): Promise<CodePoliceRu
   return rules;
 }
 
-export function analyzeCodeContent(content: string, rules: CodePoliceRule[]): CodeAnalysis {
+export function analyzeCodeContent(content: string, rules: CodePoliceRule[], locale: BotLocale = 'fr'): CodeAnalysis {
   const trimmed = content.trim();
   const signals = summarizeSignalHits(trimmed, rules);
-  const risks = [...detectDangerousPatterns(trimmed, rules), ...detectLoopRisks(trimmed)];
+  const risks = [...detectDangerousPatterns(trimmed, rules, locale), ...detectLoopRisks(trimmed, locale)];
   const language = detectLanguage(trimmed, rules);
 
   const keywordHits = signals.length;
@@ -259,41 +262,43 @@ export function isAlreadyFormatted(content: string): boolean {
   return /```[\s\S]*?```/.test(content) || /`[^`]*`/.test(content);
 }
 
-export function buildCorrectedMessage(authorTag: string, content: string, analysis: CodeAnalysis, rules: CodePoliceRule[]): string {
+export function buildCorrectedMessage(authorTag: string, content: string, analysis: CodeAnalysis, rules: CodePoliceRule[], locale: BotLocale = 'fr'): string {
+  const o = { locale };
   const adviceByLanguage: Record<CodeLanguage, string> = {
-    javascript: 'Sur Discord, utilise les blocs de code (```js) et ajoute un garde explicite avant toute boucle ou récursion.',
-    python: "Sur Discord, utilise les blocs de code (```python) et pense à ajouter un cas de base si la fonction s'appelle elle-même.",
-    sql: 'Sur Discord, utilise les blocs de code (```sql) et évite la concaténation directe: préfère des requêtes paramétrées.',
-    shell: "Sur Discord, utilise les blocs de code (```bash) et vérifie chaque commande avant de l'exécuter.",
-    html: "Sur Discord, utilise les blocs de code (```html) et vérifie l'échappement des données injectées.",
-    java: "Sur Discord, utilise les blocs de code (```java) et ajoute une condition d'arrêt claire pour les boucles/récursions.",
-    cpp: 'Sur Discord, utilise les blocs de code (```cpp) et vérifie les bornes des boucles ainsi que les accès sensibles.',
-    generic: 'Sur Discord, utilise les blocs de code (```) pour une meilleure lisibilité. Ajoute aussi le langage si possible, par exemple ```js ou ```python.',
+    javascript: m.x7_codepolice_advice_javascript({}, o),
+    python: m.x7_codepolice_advice_python({}, o),
+    sql: m.x7_codepolice_advice_sql({}, o),
+    shell: m.x7_codepolice_advice_shell({}, o),
+    html: m.x7_codepolice_advice_html({}, o),
+    java: m.x7_codepolice_advice_java({}, o),
+    cpp: m.x7_codepolice_advice_cpp({}, o),
+    generic: m.x7_codepolice_advice_generic({}, o),
   };
 
-  const header = `${authorTag}, voici ton message avec une meilleure mise en forme :`;
+  const header = m.x7_codepolice_corrected_header({ author: authorTag }, o);
   const maxContentLength = 1500;
   const shortenedContent = content.length > maxContentLength
-    ? `${content.slice(0, maxContentLength)}\n…(message tronqué pour rester lisible)`
+    ? `${content.slice(0, maxContentLength)}\n${m.x7_codepolice_truncated({}, o)}`
     : content;
-  const feedbackLines = buildFeedbackLines(analysis, rules);
+  const feedbackLines = buildFeedbackLines(analysis, rules, locale);
   const advice = adviceByLanguage[analysis.language] ?? adviceByLanguage.generic;
 
   return [
     header,
     wrapInCodeFence(shortenedContent),
-    feedbackLines.length > 0 ? `🧩 **Feedback sécurité / qualité :**\n- ${feedbackLines.join('\n- ')}` : null,
-    `💡 **Conseil :** ${advice}`,
+    feedbackLines.length > 0 ? `${m.x7_codepolice_feedback_title({}, o)}\n- ${feedbackLines.join('\n- ')}` : null,
+    m.x7_codepolice_advice_line({ advice }, o),
   ].filter(Boolean).join('\n\n');
 }
 
-export function buildSafetyWarning(authorTag: string, analysis: CodeAnalysis, rules: CodePoliceRule[]): string {
-  const lines = buildFeedbackLines(analysis, rules);
-  const languageTag = analysis.language === 'generic' ? 'ce code' : analysis.language;
+export function buildSafetyWarning(authorTag: string, analysis: CodeAnalysis, rules: CodePoliceRule[], locale: BotLocale = 'fr'): string {
+  const o = { locale };
+  const lines = buildFeedbackLines(analysis, rules, locale);
+  const languageTag = analysis.language === 'generic' ? m.x7_codepolice_this_code({}, o) : analysis.language;
 
   return [
-    `${authorTag}, je n'ai pas reformatté ${languageTag} car il contient des motifs de sécurité sensibles.`,
-    lines.length > 0 ? `🛑 **Motifs détectés :**\n- ${lines.join('\n- ')}` : null,
-    "Si tu veux, je peux t'aider à le transformer en version sûre et bornée.",
+    m.x7_codepolice_safety_intro({ author: authorTag, language: languageTag }, o),
+    lines.length > 0 ? `${m.x7_codepolice_safety_patterns({}, o)}\n- ${lines.join('\n- ')}` : null,
+    m.x7_codepolice_safety_offer({}, o),
   ].filter(Boolean).join('\n\n');
 }

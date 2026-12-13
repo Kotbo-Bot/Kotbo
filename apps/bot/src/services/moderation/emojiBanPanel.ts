@@ -16,6 +16,8 @@ import { kotboContainer, truncate } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import prisma from '../../utils/db.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { autoSanctionLabel, type AutoSanction } from './autoSanction.js';
 import {
   customEmojiUrl,
@@ -34,6 +36,7 @@ export const EMOJI_BAN_PERMISSION = PermissionFlagsBits.ManageGuild;
 type Item = { kind: EmojiBanKind; key: string; name: string; iconUrl: string | null; display: string };
 type Session = {
   guildId: string;
+  locale: BotLocale;
   invokerId: string;
   items: Item[];
   queue: number[];
@@ -51,19 +54,23 @@ function newSession(session: Omit<Session, 'at'>): string {
 }
 
 /** Sanctions proposées : action + durée en minutes. */
-const PRESETS: { value: string; action: AutoSanction; durationMin: number | null; label: string }[] = [
-  { value: 'DELETE', action: 'DELETE', durationMin: null, label: 'Supprimer le message seulement' },
-  { value: 'WARN', action: 'WARN', durationMin: null, label: 'Supprimer + avertissement' },
-  { value: 'TIMEOUT:10', action: 'TIMEOUT', durationMin: 10, label: 'Supprimer + timeout 10 min' },
-  { value: 'TIMEOUT:60', action: 'TIMEOUT', durationMin: 60, label: 'Supprimer + timeout 1 h' },
-  { value: 'TIMEOUT:1440', action: 'TIMEOUT', durationMin: 1440, label: 'Supprimer + timeout 1 j' },
-  { value: 'JAIL', action: 'JAIL', durationMin: null, label: 'Supprimer + quarantaine' },
-  { value: 'KICK', action: 'KICK', durationMin: null, label: 'Supprimer + expulsion' },
-  { value: 'SOFTBAN', action: 'SOFTBAN', durationMin: null, label: 'Supprimer + softban' },
-  { value: 'BAN', action: 'BAN', durationMin: null, label: 'Supprimer + bannissement' },
-];
+function presets(locale: BotLocale): { value: string; action: AutoSanction; durationMin: number | null; label: string }[] {
+  const o = { locale };
+  return [
+    { value: 'DELETE', action: 'DELETE', durationMin: null, label: m.x7_emojiban_preset_delete({}, o) },
+    { value: 'WARN', action: 'WARN', durationMin: null, label: m.x7_emojiban_preset_warn({}, o) },
+    { value: 'TIMEOUT:10', action: 'TIMEOUT', durationMin: 10, label: m.x7_emojiban_preset_timeout_10m({}, o) },
+    { value: 'TIMEOUT:60', action: 'TIMEOUT', durationMin: 60, label: m.x7_emojiban_preset_timeout_1h({}, o) },
+    { value: 'TIMEOUT:1440', action: 'TIMEOUT', durationMin: 1440, label: m.x7_emojiban_preset_timeout_1d({}, o) },
+    { value: 'JAIL', action: 'JAIL', durationMin: null, label: m.x7_emojiban_preset_jail({}, o) },
+    { value: 'KICK', action: 'KICK', durationMin: null, label: m.x7_emojiban_preset_kick({}, o) },
+    { value: 'SOFTBAN', action: 'SOFTBAN', durationMin: null, label: m.x7_emojiban_preset_softban({}, o) },
+    { value: 'BAN', action: 'BAN', durationMin: null, label: m.x7_emojiban_preset_ban({}, o) },
+  ];
+}
 
-async function collectItems(message: Message<true>): Promise<Item[]> {
+async function collectItems(message: Message<true>, locale: BotLocale): Promise<Item[]> {
+  const o = { locale };
   const items: Item[] = [];
   const sources = new Map<string, number>();
   const addSource = (guildId: string | null) => {
@@ -76,10 +83,10 @@ async function collectItems(message: Message<true>): Promise<Item[]> {
     addSource(emojiSourceGuildId(message.client, e.id));
   }
   for (const char of extractUnicodeEmojis(message.content)) {
-    items.push({ kind: 'UNICODE', key: char, name: char, iconUrl: null, display: `${char} (emoji Discord)` });
+    items.push({ kind: 'UNICODE', key: char, name: char, iconUrl: null, display: m.x7_emojiban_display_unicode({ char }, o) });
   }
   for (const s of message.stickers.values()) {
-    items.push({ kind: 'STICKER', key: s.id, name: s.name, iconUrl: s.url, display: `Sticker **${s.name}**` });
+    items.push({ kind: 'STICKER', key: s.id, name: s.name, iconUrl: s.url, display: m.x7_emojiban_display_sticker({ name: s.name }, o) });
     addSource(await stickerSourceGuildId(message, s.id));
   }
 
@@ -93,43 +100,45 @@ async function collectItems(message: Message<true>): Promise<Item[]> {
       const shown = isPublicGuildRecord(message.client, record);
       const name = shown ? record.name : guildId;
       const iconUrl = shown ? live?.iconURL() ?? null : null;
-      items.push({ kind: 'SOURCE_GUILD', key: guildId, name, iconUrl, display: `Tous les emojis et stickers de **${name}**` });
+      items.push({ kind: 'SOURCE_GUILD', key: guildId, name, iconUrl, display: m.x7_emojiban_display_source({ name }, o) });
     }
   }
   return items.slice(0, 25);
 }
 
-function errorPanel(text: string) {
-  return kotboContainer({ color: 'danger', title: '❌ Action impossible', fields: [text] });
+function errorPanel(text: string, locale: BotLocale) {
+  return kotboContainer({ color: 'danger', title: m.x7_emojiban_error_title({}, { locale }), fields: [text] });
 }
 
 /** Étape 1, appelée par l'action du registre. */
 export async function buildEmojiBanPicker(message: Message<true>, invokerId: string) {
-  const items = await collectItems(message);
+  const locale = await resolveGuildLocale(message.guildId, message.guild.preferredLocale);
+  const o = { locale };
+  const items = await collectItems(message, locale);
   if (items.length === 0) {
-    return kotboContainer({ color: 'warning', title: '🚫 Interdire des emojis', fields: ["Ce message ne contient ni emoji ni sticker."] });
+    return kotboContainer({ color: 'warning', title: m.x7_emojiban_empty_title({}, o), fields: [m.x7_emojiban_empty_body({}, o)] });
   }
 
-  const token = newSession({ guildId: message.guildId, invokerId, items, queue: [], results: [] });
+  const token = newSession({ guildId: message.guildId, locale, invokerId, items, queue: [], results: [] });
   const select = new StringSelectMenuBuilder()
     .setCustomId(`emojiban:pick:${token}`)
-    .setPlaceholder('Choisis ce qu\'il faut interdire...')
+    .setPlaceholder(m.x7_emojiban_pick_placeholder({}, o))
     .setMinValues(1)
     .setMaxValues(items.length)
     .addOptions(items.map((item, i) => ({
-      label: truncate(item.kind === 'SOURCE_GUILD' ? `Serveur : ${item.name}` : item.kind === 'STICKER' ? `Sticker : ${item.name}` : item.kind === 'EMOJI' ? `:${item.name}:` : item.name, 100),
+      label: truncate(item.kind === 'SOURCE_GUILD' ? m.x7_emojiban_label_server({ name: item.name }, o) : item.kind === 'STICKER' ? m.x7_emojiban_label_sticker({ name: item.name }, o) : item.kind === 'EMOJI' ? `:${item.name}:` : item.name, 100),
       value: String(i),
-      description: { EMOJI: 'Emoji personnalisé', UNICODE: 'Emoji Discord', STICKER: 'Sticker', SOURCE_GUILD: 'Tous ses emojis et stickers' }[item.kind],
+      description: { EMOJI: m.x7_emojiban_desc_emoji({}, o), UNICODE: m.x7_emojiban_desc_unicode({}, o), STICKER: m.x7_emojiban_desc_sticker({}, o), SOURCE_GUILD: m.x7_emojiban_desc_source({}, o) }[item.kind],
     })));
 
   return kotboContainer({
     color: 'primary',
-    title: '🚫 Interdire des emojis et stickers',
+    title: m.x7_emojiban_picker_title({}, o),
     fields: [
       items.map((item, i) => `**${i + 1}.** ${item.display}`).join('\n'),
       separator({ divider: true, spacing: 'small' }),
       actionRow(select),
-      '-# Tu choisiras ensuite la sanction de chaque élément.',
+      m.x7_emojiban_picker_hint({}, o),
     ],
   });
 }
@@ -137,38 +146,40 @@ export async function buildEmojiBanPicker(message: Message<true>, invokerId: str
 async function sanctionStep(session: Session, token: string) {
   const index = session.queue[0]!;
   const item = session.items[index]!;
+  const o = { locale: session.locale };
   const existing = await prisma.emojiBanRule.findUnique({
     where: { guildId_kind_key: { guildId: session.guildId, kind: item.kind, key: item.key } },
     select: { action: true, durationMin: true },
   });
   const select = new StringSelectMenuBuilder()
     .setCustomId(`emojiban:act:${token}`)
-    .setPlaceholder('Sanction pour cet élément...')
+    .setPlaceholder(m.x7_emojiban_sanction_placeholder({}, o))
     .addOptions([
-      ...PRESETS.map((p) => ({ label: p.label, value: p.value })),
-      { label: 'Ne pas interdire', value: 'SKIP' },
+      ...presets(session.locale).map((p) => ({ label: p.label, value: p.value })),
+      { label: m.x7_emojiban_skip({}, o), value: 'SKIP' },
     ]);
 
   return kotboContainer({
     color: 'primary',
-    title: '🚫 Choisis la sanction',
+    title: m.x7_emojiban_sanction_title({}, o),
     fields: [
       `${item.display}`,
-      existing ? `-# Déjà interdit : ${autoSanctionLabel(existing.action as AutoSanction, existing.durationMin)}. Ton choix remplace la règle.` : '',
+      existing ? m.x7_emojiban_already({ sanction: autoSanctionLabel(existing.action as AutoSanction, existing.durationMin) }, o) : '',
       separator({ divider: true, spacing: 'small' }),
       actionRow(select),
-      `-# Élément ${session.results.length + 1} sur ${session.results.length + session.queue.length}`,
+      m.x7_emojiban_progress({ index: session.results.length + 1, total: session.results.length + session.queue.length }, o),
     ].filter(Boolean),
   });
 }
 
 function summary(session: Session) {
+  const o = { locale: session.locale };
   return kotboContainer({
     color: 'success',
-    title: '✅ Règles enregistrées',
+    title: m.x7_emojiban_summary_title({}, o),
     fields: [
-      session.results.join('\n') || 'Aucun élément interdit.',
-      '-# Retrouve et modifie ces règles dans le dashboard, module Automod.',
+      session.results.join('\n') || m.x7_emojiban_summary_none({}, o),
+      m.x7_emojiban_summary_hint({}, o),
     ],
   });
 }
@@ -181,11 +192,11 @@ export async function handleEmojiBanSelect(interaction: StringSelectMenuInteract
 
   await interaction.deferUpdate();
   if (!session || Date.now() - session.at > SESSION_TTL_MS || session.guildId !== interaction.guildId) {
-    await interaction.editReply(v2Message(errorPanel('Ce panneau a expiré. Relance l\'action depuis le clic droit.')));
+    await interaction.editReply(v2Message(errorPanel(m.x7_emojiban_expired({}, { locale: session?.locale ?? 'en' }), session?.locale ?? 'en')));
     return;
   }
   if (session.invokerId !== interaction.user.id || !interaction.member.permissions.has(EMOJI_BAN_PERMISSION)) {
-    await interaction.editReply(v2Message(errorPanel("Tu n'as pas la permission nécessaire pour cette action.")));
+    await interaction.editReply(v2Message(errorPanel(m.x7_emojiban_no_permission({}, { locale: session.locale }), session.locale)));
     return;
   }
   session.at = Date.now();
@@ -197,15 +208,15 @@ export async function handleEmojiBanSelect(interaction: StringSelectMenuInteract
     } else if (step === 'act') {
       const index = session.queue.shift();
       const item = index === undefined ? undefined : session.items[index];
-      const preset = PRESETS.find((p) => p.value === interaction.values[0]);
+      const preset = presets(session.locale).find((p) => p.value === interaction.values[0]);
       if (item && preset) {
         const rule = await upsertEmojiBan(session.guildId, {
           kind: item.kind, key: item.key, name: item.name, iconUrl: item.iconUrl,
           action: preset.action, durationMin: preset.durationMin, createdBy: interaction.user.id,
-        });
-        session.results.push('error' in rule ? `❌ ${item.display} : ${rule.error}` : `🚫 ${item.display} → ${preset.label}`);
+        }, session.locale);
+        session.results.push('error' in rule ? `❌ ${item.display} : ${rule.error}` : m.x7_emojiban_result_banned({ display: item.display, label: preset.label }, { locale: session.locale }));
       } else if (item) {
-        session.results.push(`➖ ${item.display} : non interdit`);
+        session.results.push(m.x7_emojiban_result_skipped({ display: item.display }, { locale: session.locale }));
       }
     }
 
@@ -217,6 +228,6 @@ export async function handleEmojiBanSelect(interaction: StringSelectMenuInteract
     }
   } catch (error) {
     logger.error('EmojiBan', 'Panneau en échec', error);
-    await interaction.editReply(v2Message(errorPanel(publicErrorMessage(error, 'Une erreur inattendue est survenue.'))));
+    await interaction.editReply(v2Message(errorPanel(publicErrorMessage(error, m.x7_emojiban_unexpected({}, { locale: session.locale })), session.locale)));
   }
 }

@@ -38,6 +38,8 @@ import { logger } from '../../utils/logger.js';
 import { kotboContainer, COLORS_RAW } from '../../utils/embeds.js';
 import { getPlanDefinition, normalizePlanKey } from '@kotbo/contracts';
 import { planForPriceId } from './stripeService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 /**
  * Fenêtre d'envoi, en jours avant l'échéance.
@@ -59,8 +61,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 const RENEWING_STATUSES = ['active', 'trialing'];
 
-function formatDate(date: Date): string {
-  return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+function formatDate(date: Date, locale: BotLocale = 'fr'): string {
+  return date.toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 /**
@@ -87,19 +89,13 @@ interface RenewalTarget {
 }
 
 /** Contenu de l'avis, identique en message privé et en salon. */
-function noticeContent(target: RenewalTarget, periodEnd: Date) {
+function noticeContent(target: RenewalTarget, periodEnd: Date, locale: BotLocale) {
   const definition = getPlanDefinition(normalizePlanKey(target.plan));
   return {
     color: COLORS_RAW.info,
-    title: 'Votre abonnement Kotbo se reconduit bientôt',
-    body:
-      `L'abonnement **${definition.name}** de ce serveur arrive à échéance le **${formatDate(periodEnd)}**.\n\n`
-      + `Sauf résiliation de votre part avant cette date, il **se reconduira automatiquement** pour une nouvelle `
-      + `année, au tarif alors en vigueur.\n\n`
-      + `Vous n'avez rien à faire pour continuer. Si vous préférez ne pas reconduire, la résiliation se fait en `
-      + `quelques clics depuis la page **Facturation** de votre tableau de bord, à tout moment d'ici l'échéance. `
-      + `Votre accès resterait alors ouvert jusqu'au ${formatDate(periodEnd)}.`,
-    footer: 'Information préalable à reconduction — art. L215-1 du code de la consommation',
+    title: m.x3_renewal_title({}, { locale }),
+    body: m.x3_renewal_body({ plan: definition.name, date: formatDate(periodEnd, locale) }, { locale }),
+    footer: m.x3_renewal_footer({}, { locale }),
   };
 }
 
@@ -112,7 +108,8 @@ function noticeContent(target: RenewalTarget, periodEnd: Date) {
  * d'administration Discord. Le propriétaire ne sert que de repli.
  */
 async function sendNotice(client: Client, target: RenewalTarget, periodEnd: Date): Promise<void> {
-  const content = noticeContent(target, periodEnd);
+  const locale = await resolveGuildLocale(target.id, client.guilds.cache.get(target.id)?.preferredLocale);
+  const content = noticeContent(target, periodEnd, locale);
   const message = v2Message(
     kotboContainer({
       color: content.color,

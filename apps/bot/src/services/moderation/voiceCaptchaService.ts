@@ -8,6 +8,10 @@ import { logger } from '../../utils/logger.js';
 import { annoncerIntentionVocale } from './voiceIntentRegistry.js';
 import type { RaidProtectionConfig } from '@prisma/client';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+
+const guildUiLocale = (guild: Guild) => resolveGuildLocale(guild.id, guild.preferredLocale);
 
 export const VOICE_CODE_LENGTH = 5;
 
@@ -236,37 +240,38 @@ export type VoiceReadiness =
  * silencieusement côté membre, sans que rien n'alerte l'administrateur.
  */
 export async function checkVoiceReadiness(guild: Guild, config: RaidProtectionConfig): Promise<VoiceReadiness> {
-  if (!config.captchaVoiceChannelId) return { ok: false, reason: 'aucun salon vocal configuré' };
+  const uiLocale = await guildUiLocale(guild);
+  if (!config.captchaVoiceChannelId) return { ok: false, reason: m.x9_vcaptcha_no_voice_channel({}, { locale: uiLocale }) };
 
   const locale = normalizeVoiceLocale(config.captchaVoiceLocale);
   if (!isVoicePackAvailable(locale)) {
-    return { ok: false, reason: `pack audio ${locale} absent ou incomplet` };
+    return { ok: false, reason: m.x9_vcaptcha_pack_missing({ locale }, { locale: uiLocale }) };
   }
 
   const channel = await guild.channels.fetch(config.captchaVoiceChannelId).catch(() => null);
-  if (!channel?.isVoiceBased()) return { ok: false, reason: 'salon vocal introuvable' };
+  if (!channel?.isVoiceBased()) return { ok: false, reason: m.x9_vcaptcha_channel_not_found({}, { locale: uiLocale }) };
 
   const me = guild.members.me;
-  if (!me) return { ok: false, reason: 'membre bot indisponible' };
+  if (!me) return { ok: false, reason: m.x9_vcaptcha_bot_unavailable({}, { locale: uiLocale }) };
 
   const botPermissions = channel.permissionsFor(me);
   const required: Array<[bigint, string]> = [
-    [PermissionFlagsBits.ViewChannel, 'Voir le salon'],
-    [PermissionFlagsBits.Connect, 'Se connecter'],
-    [PermissionFlagsBits.Speak, 'Parler'],
+    [PermissionFlagsBits.ViewChannel, m.x9_vcaptcha_perm_view({}, { locale: uiLocale })],
+    [PermissionFlagsBits.Connect, m.x9_vcaptcha_perm_connect({}, { locale: uiLocale })],
+    [PermissionFlagsBits.Speak, m.x9_vcaptcha_perm_speak({}, { locale: uiLocale })],
     // Sert à éjecter le membre du salon dès son code énoncé, et à en sortir
     // quiconque s'y glisserait hors de son tour.
-    [PermissionFlagsBits.MoveMembers, 'Déplacer les membres'],
+    [PermissionFlagsBits.MoveMembers, m.x9_vcaptcha_perm_move({}, { locale: uiLocale })],
     // Nécessaire pour poser puis retirer l'autorisation individuelle qui ouvre
     // le salon au seul membre dont c'est le tour.
-    [PermissionFlagsBits.ManageRoles, 'Gérer les permissions'],
+    [PermissionFlagsBits.ManageRoles, m.x9_vcaptcha_perm_manage_roles({}, { locale: uiLocale })],
   ];
   const missingBot = required.filter(([flag]) => !botPermissions?.has(flag)).map(([, label]) => label);
   if (missingBot.length) {
-    return { ok: false, reason: `permissions bot manquantes sur le salon vocal : ${missingBot.join(', ')}` };
+    return { ok: false, reason: m.x9_vcaptcha_bot_perms_missing({ list: missingBot.join(', ') }, { locale: uiLocale }) };
   }
 
-  const roleCheck = checkUnverifiedRoleAccess(channel, config);
+  const roleCheck = checkUnverifiedRoleAccess(channel, config, uiLocale);
   if (!roleCheck.ok) return roleCheck;
 
   return { ok: true, channel };
@@ -280,25 +285,26 @@ export async function checkVoiceReadiness(guild: Guild, config: RaidProtectionCo
  */
 export function checkUnverifiedRoleAccess(
   channel: VoiceBasedChannel,
-  config: RaidProtectionConfig
+  config: RaidProtectionConfig,
+  uiLocale: BotLocale = 'fr'
 ): { ok: true } | { ok: false; reason: string } {
-  if (!config.captchaUnverifiedRoleId) return { ok: false, reason: 'aucun rôle non-vérifié configuré' };
+  if (!config.captchaUnverifiedRoleId) return { ok: false, reason: m.x9_vcaptcha_no_role({}, { locale: uiLocale }) };
 
   const role = channel.guild.roles.cache.get(config.captchaUnverifiedRoleId);
-  if (!role) return { ok: false, reason: 'rôle non-vérifié introuvable' };
+  if (!role) return { ok: false, reason: m.x9_vcaptcha_role_not_found({}, { locale: uiLocale }) };
 
   const rolePermissions = channel.permissionsFor(role);
   if (!rolePermissions?.has(PermissionFlagsBits.ViewChannel)) {
     return {
       ok: false,
-      reason: `le rôle @${role.name} ne voit pas le salon vocal : il ne pourra jamais le rejoindre`,
+      reason: m.x9_vcaptcha_role_cannot_see({ role: role.name }, { locale: uiLocale }),
     };
   }
 
   if (rolePermissions.has(PermissionFlagsBits.Connect)) {
     return {
       ok: false,
-      reason: `le rôle @${role.name} peut rejoindre le salon vocal librement : retire-lui « Se connecter » sur ce salon, le bot l'accorde individuellement le temps de chaque tour`,
+      reason: m.x9_vcaptcha_role_can_join({ role: role.name }, { locale: uiLocale }),
     };
   }
 
@@ -317,16 +323,17 @@ export type EnqueueResult =
  */
 export async function enqueueMember(member: GuildMember, config: RaidProtectionConfig): Promise<EnqueueResult> {
   const guildId = member.guild.id;
+  const uiLocale = await guildUiLocale(member.guild);
 
   if (isQueued(guildId, member.id)) {
-    return { ok: false, reason: 'déjà en file' };
+    return { ok: false, reason: m.x9_vcaptcha_already_queued({}, { locale: uiLocale }) };
   }
 
   const readiness = await checkVoiceReadiness(member.guild, config);
   if (!readiness.ok) return { ok: false, reason: readiness.reason };
 
   if (getQueueLength(guildId) >= config.captchaVoiceQueueLimit) {
-    return { ok: false, reason: 'file saturée' };
+    return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
 
   const session = await prisma.captchaSession.findFirst({
@@ -335,16 +342,16 @@ export async function enqueueMember(member: GuildMember, config: RaidProtectionC
   });
   // Une session déjà basculée sur l'image n'est pas éligible : son code est tiré
   // dans l'alphabet image, que le pack vocal ne couvre pas entièrement.
-  if (!session) return { ok: false, reason: 'aucune vérification vocale en cours' };
+  if (!session) return { ok: false, reason: m.x9_vcaptcha_no_session({}, { locale: uiLocale }) };
 
   // Section critique : aucun await jusqu'au push, sinon un clic concurrent
   // s'intercale. Les deux contrôles sont refaits ici, ceux d'avant les requêtes
   // n'étant que des raccourcis pour éviter un aller-retour en base inutile.
-  if (isQueued(guildId, member.id)) return { ok: false, reason: 'déjà en file' };
+  if (isQueued(guildId, member.id)) return { ok: false, reason: m.x9_vcaptcha_already_queued({}, { locale: uiLocale }) };
 
   const queue = queueFor(guildId);
   if (queue.length >= config.captchaVoiceQueueLimit) {
-    return { ok: false, reason: 'file saturée' };
+    return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
   queue.push({ userId: member.id, sessionId: session.id, code: session.code, enqueuedAt: Date.now() });
 
@@ -366,7 +373,7 @@ export function dequeueMember(guildId: string, userId: string): void {
 async function openChannelFor(channel: VoiceBasedChannel, userId: string): Promise<boolean> {
   try {
     await channel.permissionOverwrites.edit(userId, { Connect: true, ViewChannel: true }, {
-      reason: 'Captcha vocal : tour du membre',
+      reason: m.x9_vcaptcha_reason_turn({}, { locale: await guildUiLocale(channel.guild) }),
     });
     return true;
   } catch (err) {
@@ -376,7 +383,7 @@ async function openChannelFor(channel: VoiceBasedChannel, userId: string): Promi
 }
 
 async function closeChannelFor(channel: VoiceBasedChannel, userId: string): Promise<void> {
-  await channel.permissionOverwrites.delete(userId, 'Captcha vocal : fin du tour').catch((err) => {
+  await channel.permissionOverwrites.delete(userId, m.x9_vcaptcha_reason_turn_end({}, { locale: await guildUiLocale(channel.guild) })).catch((err) => {
     logger.warn('VoiceCaptcha', `Retrait de l'autorisation impossible pour ${userId}`, err);
   });
 }
@@ -598,7 +605,7 @@ async function runTurn(
       const oublierSortie = annoncerIntentionVocale(guildId, member.id, 'disconnect', {
         libelle: 'Kotbo (captcha vocal — code énoncé)',
       });
-      await member.voice.disconnect('Captcha vocal : code énoncé').catch(() => oublierSortie());
+      await member.voice.disconnect(m.x9_vcaptcha_reason_code_spoken({}, { locale: await guildUiLocale(member.guild) })).catch(() => oublierSortie());
     }
     await closeChannelFor(channel, member.id);
     await waitFor(BETWEEN_MEMBERS_MS);
@@ -649,13 +656,14 @@ async function notifyTurn(member: GuildMember, config: RaidProtectionConfig, voi
   const channel = await captchaChannel(member.guild, config);
   if (!channel) return;
 
+  const uiLocale = await guildUiLocale(member.guild);
   const sent = await channel.send({
-    content: `🔊 ${member}, c'est ton tour : rejoins <#${voiceChannel.id}> dans les **${Math.round(JOIN_WINDOW_MS / 1000)} secondes**. Tu y seras seul, le bot t'énoncera ton code.\n`
+    content: m.x9_vcaptcha_turn_notice({ member: String(member), channel: voiceChannel.id, seconds: Math.round(JOIN_WINDOW_MS / 1000) }, { locale: uiLocale })
       // La fenêtre de réécoute sur place n'existe que si personne n'attend
       // derrière : ne la promettre que dans ce cas.
       + (getQueueLength(member.guild.id) > 1
-        ? '🔁 Mal entendu ? Le bouton **Répéter le code** te remet en file pour une nouvelle énonciation.'
-        : `🔁 Mal entendu ? Reste dans le salon et clique **Répéter le code** dans les **${Math.round(REPLAY_GRACE_MS / 1000)} secondes** qui suivent.`),
+        ? m.x9_vcaptcha_turn_replay_queue({}, { locale: uiLocale })
+        : m.x9_vcaptcha_turn_replay_stay({ seconds: Math.round(REPLAY_GRACE_MS / 1000) }, { locale: uiLocale })),
   }).catch(() => null);
 
   if (sent) setTimeout(() => sent.delete().catch(() => null), JOIN_WINDOW_MS + 30_000);
@@ -666,7 +674,7 @@ async function notifyMissedTurn(member: GuildMember, config: RaidProtectionConfi
   if (!channel) return;
 
   const sent = await channel.send({
-    content: `⏭️ ${member}, tu n'as pas rejoint le salon vocal à temps. Reclique sur le bouton quand tu es prêt.`,
+    content: m.x9_vcaptcha_missed_turn({ member: String(member) }, { locale: await guildUiLocale(member.guild) }),
   }).catch(() => null);
 
   if (sent) setTimeout(() => sent.delete().catch(() => null), 60_000);
@@ -680,6 +688,7 @@ async function notifyMissedTurn(member: GuildMember, config: RaidProtectionConfi
  * salon, remise en file sinon.
  */
 export async function replayCode(member: GuildMember): Promise<EnqueueResult> {
+  const uiLocale = await guildUiLocale(member.guild);
   // Encore dans le salon, dans sa fenêtre de réécoute : on lui réénonce sur
   // place plutôt que de le renvoyer au bout de la file.
   const waiter = replayWaiters.get(member.guild.id);
@@ -691,19 +700,19 @@ export async function replayCode(member: GuildMember): Promise<EnqueueResult> {
   // Son tour est en cours, mais son budget de réécoute sur place est épuisé :
   // « déjà en file » serait faux, il est dans le salon.
   if (currentTurns.get(member.guild.id) === member.id) {
-    return { ok: false, reason: 'limite de réécoutes atteinte pour ce tour' };
+    return { ok: false, reason: m.x9_vcaptcha_replay_limit({}, { locale: uiLocale }) };
   }
 
   const config = await getRaidProtectionConfig(member.guild.id);
-  if (!config) return { ok: false, reason: 'configuration introuvable' };
+  if (!config) return { ok: false, reason: m.x9_vcaptcha_config_not_found({}, { locale: uiLocale }) };
 
-  if (isQueued(member.guild.id, member.id)) return { ok: false, reason: 'déjà en file' };
+  if (isQueued(member.guild.id, member.id)) return { ok: false, reason: m.x9_vcaptcha_already_queued({}, { locale: uiLocale }) };
 
   const readiness = await checkVoiceReadiness(member.guild, config);
   if (!readiness.ok) return { ok: false, reason: readiness.reason };
 
   if (getQueueLength(member.guild.id) >= config.captchaVoiceQueueLimit) {
-    return { ok: false, reason: 'file saturée' };
+    return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
 
   // Le mode doit être contrôlé : une session déjà basculée sur l'image porte un
@@ -714,14 +723,14 @@ export async function replayCode(member: GuildMember): Promise<EnqueueResult> {
     where: { guildId: member.guild.id, userId: member.id, status: 'PENDING', mode: 'VOICE' },
     orderBy: { createdAt: 'desc' },
   });
-  if (!session) return { ok: false, reason: 'aucune vérification vocale en cours' };
+  if (!session) return { ok: false, reason: m.x9_vcaptcha_no_session({}, { locale: uiLocale }) };
 
   // Section critique : aucun await jusqu'au push, voir queueFor.
-  if (isQueued(member.guild.id, member.id)) return { ok: false, reason: 'déjà en file' };
+  if (isQueued(member.guild.id, member.id)) return { ok: false, reason: m.x9_vcaptcha_already_queued({}, { locale: uiLocale }) };
 
   const queue = queueFor(member.guild.id);
   if (queue.length >= config.captchaVoiceQueueLimit) {
-    return { ok: false, reason: 'file saturée' };
+    return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
   // awaitingTurn distingue le membre qui n'a jamais entendu son code, dont le
   // chrono doit démarrer à l'énonciation, de la simple répétition.
@@ -787,7 +796,7 @@ export async function sweepStaleOverwrites(client: Client): Promise<void> {
     for (const overwrite of channel.permissionOverwrites.cache.values()) {
       if (overwrite.type !== OverwriteType.Member) continue;
       if (!knownIds.has(overwrite.id)) continue;
-      await overwrite.delete('Captcha vocal : nettoyage au démarrage').catch(() => null);
+      await overwrite.delete(m.x9_vcaptcha_reason_startup_cleanup({}, { locale: await guildUiLocale(guild) })).catch(() => null);
     }
 
     for (const member of channel.members.values()) {
@@ -796,7 +805,7 @@ export async function sweepStaleOverwrites(client: Client): Promise<void> {
       const oublierNettoyage = annoncerIntentionVocale(guildId, member.id, 'disconnect', {
         libelle: 'Kotbo (captcha vocal — nettoyage au démarrage)',
       });
-      await member.voice.disconnect('Captcha vocal : nettoyage au démarrage').catch(() => oublierNettoyage());
+      await member.voice.disconnect(m.x9_vcaptcha_reason_startup_cleanup({}, { locale: await guildUiLocale(guild) })).catch(() => oublierNettoyage());
     }
   }
 }
@@ -853,6 +862,6 @@ export async function handleVoiceStateUpdate(oldState: VoiceState, newState: Voi
     const oublierTour = annoncerIntentionVocale(guild.id, member.id, 'disconnect', {
       libelle: "Kotbo (captcha vocal — ce n'est pas son tour)",
     });
-    await member.voice.disconnect('Captcha vocal : ce n\'est pas ton tour').catch(() => oublierTour());
+    await member.voice.disconnect(m.x9_vcaptcha_reason_not_your_turn({}, { locale: await guildUiLocale(guild) })).catch(() => oublierTour());
   }
 }

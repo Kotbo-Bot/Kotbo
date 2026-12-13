@@ -14,6 +14,8 @@ import {
   type Message,
 } from 'discord.js';
 import { COLORS } from '../../utils/embeds.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { kotboEventBus } from '@kotbo/core';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 
@@ -39,8 +41,6 @@ type StaffSatisfactionRow = {
   _count: { rating: number };
 };
 
-/** Question par défaut : la colonne reste vide tant que le serveur n'a rien personnalisé. */
-export const DEFAULT_SATISFACTION_COMMENT_QUESTION = 'Avez-vous des commentaires à ajouter ?';
 export const SATISFACTION_COMMENT_MAX_LENGTH = 500;
 /** Bornes du délai d'expiration du bouton « Ajouter un commentaire », en secondes. */
 const COMMENT_TIMEOUT_MIN = 30;
@@ -89,7 +89,8 @@ export function sanitizeSatisfactionComment(raw: string): string {
     .slice(0, SATISFACTION_COMMENT_MAX_LENGTH);
 }
 
-export async function getSatisfactionCommentConfig(guildId: string): Promise<SatisfactionCommentConfig> {
+/** La question par défaut suit la langue : la colonne reste vide tant que le serveur n'a rien personnalisé. */
+export async function getSatisfactionCommentConfig(guildId: string, locale: BotLocale = 'fr'): Promise<SatisfactionCommentConfig> {
   const guild = await prismaRead.guild.findUnique({
     where: { id: guildId },
     select: {
@@ -101,7 +102,7 @@ export async function getSatisfactionCommentConfig(guildId: string): Promise<Sat
 
   return {
     enabled: guild?.ticketSatisfactionCommentEnabled ?? true,
-    question: guild?.ticketSatisfactionCommentQuestion?.trim() || DEFAULT_SATISFACTION_COMMENT_QUESTION,
+    question: guild?.ticketSatisfactionCommentQuestion?.trim() || m.y6_tsat_default_question({}, { locale }),
     timeoutSeconds: clampCommentTimeout(guild?.ticketSatisfactionCommentTimeout ?? DEFAULT_COMMENT_TIMEOUT),
   };
 }
@@ -210,11 +211,12 @@ export async function sendSatisfactionSurvey(client: Client, guildId: string, ti
     });
     if (existing) return;
 
+    const locale = await resolveGuildLocale(guildId);
     const embed = new EmbedBuilder()
       .setColor(COLORS.primary)
-      .setTitle('📋 Votre avis compte !')
-      .setDescription('Votre ticket vient d\'être résolu. Comment évaluez-vous la qualité du support reçu ?')
-      .setFooter({ text: `Kotbo • Ticket #${ticketId.slice(-6)}` })
+      .setTitle(m.y6_tsat_survey_title({}, { locale }))
+      .setDescription(m.y6_tsat_survey_desc({}, { locale }))
+      .setFooter({ text: m.y6_tsat_survey_footer({ id: ticketId.slice(-6) }, { locale }) })
       .setTimestamp();
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -304,26 +306,26 @@ export async function recordSatisfactionComment(guildId: string, ticketId: strin
 }
 
 /** Embed + boutons proposant la question facultative, une fois la note enregistrée. */
-export function buildCommentPrompt(guildId: string, ticketId: string, rating: number, config: SatisfactionCommentConfig) {
+export function buildCommentPrompt(guildId: string, ticketId: string, rating: number, config: SatisfactionCommentConfig, locale: BotLocale = 'fr') {
   const embed = new EmbedBuilder()
     .setColor(COLORS.success)
-    .setTitle('Merci pour votre retour !')
+    .setTitle(m.y6_tsat_thanks_title({}, { locale }))
     .setDescription(
-      `Vous avez donné la note ${RATING_EMOJIS[rating] ?? ''} **${rating}/5**.\n\n`
+      `${m.y6_tsat_rated({ emoji: RATING_EMOJIS[rating] ?? '', rating }, { locale })}\n\n`
       + `**${config.question}**\n`
-      + `-# Facultatif - vous pouvez répondre dans les ${config.timeoutSeconds} secondes, ou simplement ignorer ce message.`,
+      + m.y6_tsat_prompt_optional({ seconds: config.timeoutSeconds }, { locale }),
     )
     .setTimestamp();
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`satcomment:${guildId}:${ticketId}`)
-      .setLabel('Ajouter un commentaire')
+      .setLabel(m.y6_tsat_add_comment({}, { locale }))
       .setEmoji('💬')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`satskip:${guildId}:${ticketId}`)
-      .setLabel('Non merci')
+      .setLabel(m.y6_tsat_skip({}, { locale }))
       .setStyle(ButtonStyle.Secondary),
   );
 
@@ -331,15 +333,15 @@ export function buildCommentPrompt(guildId: string, ticketId: string, rating: nu
 }
 
 /** Embed final, sans bouton : note seule, commentaire envoyé, ou question expirée. */
-export function buildSatisfactionDoneEmbed(rating: number, comment?: string | null): EmbedBuilder {
+export function buildSatisfactionDoneEmbed(rating: number, comment?: string | null, locale: BotLocale = 'fr'): EmbedBuilder {
   const embed = new EmbedBuilder()
     .setColor(COLORS.success)
-    .setTitle('Merci pour votre retour !')
-    .setDescription(`Vous avez donné la note ${RATING_EMOJIS[rating] ?? ''} **${rating}/5**.`)
+    .setTitle(m.y6_tsat_thanks_title({}, { locale }))
+    .setDescription(m.y6_tsat_rated({ emoji: RATING_EMOJIS[rating] ?? '', rating }, { locale }))
     .setTimestamp();
 
   if (comment) {
-    embed.addFields({ name: 'Votre commentaire', value: comment.slice(0, 1024) });
+    embed.addFields({ name: m.y6_tsat_your_comment({}, { locale }), value: comment.slice(0, 1024) });
   }
   return embed;
 }
@@ -394,6 +396,7 @@ export function scheduleCommentPromptExpiry(
   userId: string,
   fallbackRating: number,
   timeoutSeconds: number,
+  locale: BotLocale = 'fr',
 ): void {
   const timer = setTimeout(() => {
     void (async () => {
@@ -407,7 +410,7 @@ export function scheduleCommentPromptExpiry(
         if (stored && !stored.commentPromptExpiresAt) return;
 
         await message.edit({
-          embeds: [buildSatisfactionDoneEmbed(stored?.rating ?? fallbackRating, stored?.comment)],
+          embeds: [buildSatisfactionDoneEmbed(stored?.rating ?? fallbackRating, stored?.comment, locale)],
           components: [],
         });
       } catch {
@@ -455,8 +458,9 @@ export async function expirePendingCommentPrompts(client: Client): Promise<numbe
 
       if (channel?.isTextBased()) {
         const message = await channel.messages.fetch(row.commentPromptMessageId!).catch(() => null);
+        const locale = await resolveGuildLocale(row.guildId);
         await message?.edit({
-          embeds: [buildSatisfactionDoneEmbed(row.rating, row.comment)],
+          embeds: [buildSatisfactionDoneEmbed(row.rating, row.comment, locale)],
           components: [],
         }).catch(() => null);
       }
@@ -474,12 +478,12 @@ export async function expirePendingCommentPrompts(client: Client): Promise<numbe
   return closed;
 }
 
-export function buildCommentModal(guildId: string, ticketId: string, config: SatisfactionCommentConfig): ModalBuilder {
+export function buildCommentModal(guildId: string, ticketId: string, config: SatisfactionCommentConfig, locale: BotLocale = 'fr'): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(`satcomment_modal:${guildId}:${ticketId}`)
-    .setTitle('Votre commentaire')
+    .setTitle(m.y6_tsat_your_comment({}, { locale }))
     .addLabelComponents(
-      new LabelBuilder().setLabel(config.question.length <= 45 ? config.question : 'Votre commentaire').setTextInputComponent(new TextInputBuilder()
+      new LabelBuilder().setLabel(config.question.length <= 45 ? config.question : m.y6_tsat_your_comment({}, { locale })).setTextInputComponent(new TextInputBuilder()
         .setCustomId('comment')
         .setPlaceholder(config.question.slice(0, 100))
         .setStyle(TextInputStyle.Paragraph)
@@ -770,30 +774,30 @@ export function buildSatisfactionReviewEmbed(review: {
   author: SatisfactionPerson | null;
   staffId: string | null;
   anonymous: boolean;
-}): EmbedBuilder {
+}, locale: BotLocale = 'fr'): EmbedBuilder {
   const embed = new EmbedBuilder()
     .setColor(RATING_COLORS[review.rating] ?? COLORS.primary)
-    .setTitle('Nouvel avis de satisfaction')
+    .setTitle(m.y6_tsat_review_title({}, { locale }))
     .setDescription(`${RATING_EMOJIS[review.rating] ?? ''} ${ratingStars(review.rating)} **${review.rating}/5**`)
     .addFields(
       {
-        name: 'Auteur',
-        value: review.anonymous ? '*Membre anonyme*' : `<@${review.userId}>`,
+        name: m.y6_tsat_author({}, { locale }),
+        value: review.anonymous ? m.y6_tsat_anonymous({}, { locale }) : `<@${review.userId}>`,
         inline: true,
       },
       {
-        name: 'Staff',
-        value: review.staffId ? `<@${review.staffId}>` : '*Non attribué*',
+        name: m.y6_tsat_staff({}, { locale }),
+        value: review.staffId ? `<@${review.staffId}>` : m.y6_tsat_unassigned({}, { locale }),
         inline: true,
       },
       {
-        name: 'Commentaire',
+        name: m.y6_tsat_comment({}, { locale }),
         // Le commentaire est déjà assaini au stockage (mentions neutralisées,
         // 500 caractères max) : rien à refaire ici.
-        value: review.comment || '*Aucun commentaire*',
+        value: review.comment || m.y6_tsat_no_comment({}, { locale }),
       },
     )
-    .setFooter({ text: `Kotbo · Ticket #${review.ticketId.slice(-6)}` })
+    .setFooter({ text: m.y6_tsat_review_footer({ id: review.ticketId.slice(-6) }, { locale }) })
     .setTimestamp();
 
   if (!review.anonymous && review.author) {
@@ -880,7 +884,7 @@ async function publishSatisfactionReviewOnce(
       author: people.get(userId) ?? null,
       staffId: stored.staffId,
       anonymous: config.anonymous,
-    });
+    }, await resolveGuildLocale(guildId));
 
     // Le salon a pu changer entre la note et le commentaire : on n'édite que si
     // le message publié se trouve bien dans le salon actuellement configuré.

@@ -6,6 +6,9 @@
  * l'identité du membre vit dans `censorService.ts`.
  */
 
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
+
 export type CensorKind = 'word' | 'link' | 'invite';
 
 export interface CensorRange {
@@ -25,11 +28,11 @@ const GRAWLIX_MAX = 16;
 /** Une invitation l'emporte sur un lien, un lien sur un mot. */
 const KIND_PRIORITY: Record<CensorKind, number> = { word: 0, link: 1, invite: 2 };
 
-const KIND_LABEL: Record<CensorKind, string | null> = {
-  word: null,
-  link: '*(lien censuré)*',
-  invite: '*(invitation censurée)*',
-};
+function kindLabel(kind: CensorKind, locale: BotLocale): string | null {
+  if (kind === 'link') return m.x7_censorship_link_label({}, { locale });
+  if (kind === 'invite') return m.x7_censorship_invite_label({}, { locale });
+  return null;
+}
 
 /** Mots-clés des règles natives Kotbo, repris ici pour retrouver chaque occurrence. */
 export const LINK_KEYWORDS = ['*http://*', '*https://*'];
@@ -151,13 +154,14 @@ export function censorContent(
   content: string,
   ranges: CensorRange[],
   random: () => number = Math.random,
+  locale: BotLocale = 'fr',
 ): string {
   const merged = mergeRanges(ranges);
   let out = content;
 
   for (let i = merged.length - 1; i >= 0; i--) {
     const { start, end, kind } = merged[i];
-    const label = KIND_LABEL[kind];
+    const label = kindLabel(kind, locale);
     const mask = `\`${grawlix(end - start, random)}\`${label ? ` ${label}` : ''}`;
     out = out.slice(0, start) + mask + out.slice(end);
   }

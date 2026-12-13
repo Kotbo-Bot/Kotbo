@@ -16,6 +16,7 @@ import {
   addGroupMember,
   getGroup,
   inspectRelayPermissions,
+  relayPermissionLabel,
   listGroupsForGuild,
   removeGroup,
   removeGroupMember,
@@ -194,8 +195,8 @@ function describePermissionIssues(group: LinkGroup, interaction: ChatInputComman
     if (issue.channelMissing) return m.lnk_perm_channel_missing({ channel }, { locale });
 
     const parts: string[] = [];
-    if (issue.bot.length > 0) parts.push(m.lnk_perm_bot({ perms: issue.bot.map((p) => p.label).join(', ') }, { locale }));
-    if (issue.everyone.length > 0) parts.push(m.lnk_perm_everyone({ perms: issue.everyone.map((p) => p.label).join(', ') }, { locale }));
+    if (issue.bot.length > 0) parts.push(m.lnk_perm_bot({ perms: issue.bot.map((p) => relayPermissionLabel(p, locale)).join(', ') }, { locale }));
+    if (issue.everyone.length > 0) parts.push(m.lnk_perm_everyone({ perms: issue.everyone.map((p) => relayPermissionLabel(p, locale)).join(', ') }, { locale }));
 
     return m.lnk_perm_missing({ channel, parts: parts.join(' ; ') }, { locale });
   });
@@ -325,6 +326,7 @@ async function handleAccept(interaction: ChatInputCommandInteraction, locale: Bo
     updateTopic: true,
     includeTopicLink: true,
     client: interaction.client,
+    locale,
   });
 
   if ('error' in result) {
@@ -373,6 +375,7 @@ async function handleSameServer(interaction: ChatInputCommandInteraction, locale
     updateTopic,
     includeTopicLink,
     client: interaction.client,
+    locale,
   });
 
   if ('error' in result) {
@@ -425,6 +428,7 @@ async function handleDirect(interaction: ChatInputCommandInteraction, locale: Bo
     updateTopic: interaction.options.getBoolean('update-topic') ?? true,
     includeTopicLink: interaction.options.getBoolean('topic-link') ?? true,
     client: interaction.client,
+    locale,
   });
 
   if ('error' in result) {
@@ -470,6 +474,7 @@ async function handleAddMember(interaction: ChatInputCommandInteraction, locale:
     mode: readMode(interaction.options.getString('participation')),
     relayMode: (interaction.options.getString('mode') ?? 'WEBHOOK') as 'WEBHOOK' | 'EMBED',
     client: interaction.client,
+    locale,
   });
 
   if ('error' in result) {

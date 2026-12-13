@@ -8,7 +8,7 @@ import { errorContainer, kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import prisma from '../../utils/db.js';
 import { separator, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { fetchExternal } from '../../utils/http.js';
 
@@ -19,25 +19,25 @@ function getStatusEmoji(code: number): string {
   return E.error;
 }
 
-function getStatusLabel(code: number): string {
-  const labels: Record<number, string> = {
-    200: 'OK',
-    201: 'Créé',
-    204: 'Aucun contenu',
-    301: 'Déplacé définitivement',
-    302: 'Trouvé',
-    304: 'Non modifié',
-    400: 'Requête incorrecte',
-    401: 'Non autorisé',
-    403: 'Interdit',
-    404: 'Introuvable',
-    429: 'Trop de requêtes',
-    500: 'Erreur interne du serveur',
-    502: 'Passerelle invalide',
-    503: 'Service indisponible',
-    504: "Délai d'attente de la passerelle dépassé",
+function getStatusLabel(code: number, locale: BotLocale): string {
+  const labels: Record<number, () => string> = {
+    200: () => 'OK',
+    201: () => m.x1_status_lbl_201({}, { locale }),
+    204: () => m.x1_status_lbl_204({}, { locale }),
+    301: () => m.x1_status_lbl_301({}, { locale }),
+    302: () => m.x1_status_lbl_302({}, { locale }),
+    304: () => m.x1_status_lbl_304({}, { locale }),
+    400: () => m.x1_status_lbl_400({}, { locale }),
+    401: () => m.x1_status_lbl_401({}, { locale }),
+    403: () => m.x1_status_lbl_403({}, { locale }),
+    404: () => m.x1_status_lbl_404({}, { locale }),
+    429: () => m.x1_status_lbl_429({}, { locale }),
+    500: () => m.x1_status_lbl_500({}, { locale }),
+    502: () => m.x1_status_lbl_502({}, { locale }),
+    503: () => m.x1_status_lbl_503({}, { locale }),
+    504: () => m.x1_status_lbl_504({}, { locale }),
   };
-  return labels[code] ?? 'Statut inconnu';
+  return labels[code]?.() ?? m.x1_status_lbl_unknown({}, { locale });
 }
 
 const meta = getCommandMetadata('c6_status');
@@ -57,6 +57,7 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const urlInput = interaction.options.getString('url', true);
+  const locale = await getEffectiveLocale(interaction);
 
   const guildId = interaction.guildId;
   if (guildId) {
@@ -68,7 +69,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     if (guild?.statusCheckChannelId && interaction.channelId !== guild.statusCheckChannelId) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        errorContainer('Canal non autorisé', `La commande /status est limitée à <#${guild.statusCheckChannelId}> sur ce serveur.`),
+        errorContainer(m.x1_status_wrong_channel_title({}, { locale }), m.x1_status_wrong_channel_body({id: guild.statusCheckChannelId}, { locale })),
       ));
       return;
     }
@@ -83,7 +84,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   } catch {
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      errorContainer('URL invalide', "La URL fournie n'est pas valide"),
+      errorContainer(m.x1_status_bad_url_title({}, { locale }), m.x1_status_bad_url_body({}, { locale })),
     ));
     return;
   }
@@ -104,31 +105,31 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     const latency = Date.now() - startTime;
 
     const emoji = getStatusEmoji(response.status);
-    const label = getStatusLabel(response.status);
+    const label = getStatusLabel(response.status, locale);
 
     await interaction.reply(v2Message(
       kotboContainer({
         color: 'info',
-        title: `${E.link} Vérification du statut`,
+        title: `${E.link} ${m.x1_status_title({}, { locale })}`,
         fields: [
           separator({ divider: true, spacing: 'small' }),
-          `**URL**\n${url.hostname}`,
-          `**Code HTTP**\n${emoji} **${response.status}** ${label}`,
-          `**Latence**\n${E.clock} ${latency}ms`,
+          `${m.x1_status_url({}, { locale })}\n${url.hostname}`,
+          `${m.x1_status_http_code({}, { locale })}\n${emoji} **${response.status}** ${label}`,
+          `${m.x1_status_latency({}, { locale })}\n${E.clock} ${latency}ms`,
         ],
       }),
     ));
   } catch (error) {
     const isTimeout = error instanceof Error && error.name === 'AbortError';
     const message = isTimeout
-      ? 'Timeout après 5 secondes - le serveur ne répond pas'
+      ? m.x1_status_timeout({}, { locale })
       : error instanceof Error
         ? error.message
-        : 'Impossible de se connecter';
+        : m.x1_status_connect_fail({}, { locale });
 
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      errorContainer('Erreur de connexion', message),
+      errorContainer(m.x1_status_conn_error_title({}, { locale }), message),
     ));
   }
 }

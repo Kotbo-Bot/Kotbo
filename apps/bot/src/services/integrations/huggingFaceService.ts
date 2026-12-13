@@ -11,6 +11,8 @@ import prisma from '../../utils/db.js';
 import { baseEmbed, truncate } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { FALLBACK_LOCALE, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { sendFollowAlert } from './socialDelivery.js';
 import { resolveFollowMessage } from './socialTemplates.js';
 import { itemsSince, type FetchLike } from './githubService.js';
@@ -26,7 +28,11 @@ export type HuggingFaceKind = (typeof HF_KINDS)[number];
 type RepoKind = Exclude<HuggingFaceKind, 'AUTHOR'>;
 
 const API_SEGMENT: Record<RepoKind, string> = { MODEL: 'models', DATASET: 'datasets', SPACE: 'spaces' };
-const KIND_LABEL: Record<RepoKind, string> = { MODEL: 'modèle', DATASET: 'dataset', SPACE: 'space' };
+function kindLabel(kind: RepoKind, locale: BotLocale): string {
+  if (kind === 'MODEL') return m.y1_hf_kind_model({}, { locale });
+  if (kind === 'DATASET') return m.y1_hf_kind_dataset({}, { locale });
+  return m.y1_hf_kind_space({}, { locale });
+}
 
 export type HfCommit = {
   id: string;
@@ -140,6 +146,7 @@ export async function huggingFaceTargetExists(
 export function buildHfCommitsAlert(
   follow: Pick<HuggingFaceFollow, 'kind' | 'target' | 'message'>,
   commits: readonly HfCommit[],
+  locale: BotLocale = FALLBACK_LOCALE,
 ) {
   const kind = follow.kind as RepoKind;
   const repoUrl = huggingFaceUrl(kind, follow.target);
@@ -147,12 +154,12 @@ export function buildHfCommitsAlert(
   const commitUrl = (c: HfCommit) => `${repoUrl}/commit/${c.id}`;
   const vars = { title: latest.title, channel: follow.target, url: commitUrl(latest), author: latest.authors?.[0]?.user ?? null };
   const fallback = commits.length === 1
-    ? `🤗 Nouveau commit sur le ${KIND_LABEL[kind]} **${follow.target}**`
-    : `🤗 ${commits.length} nouveaux commits sur le ${KIND_LABEL[kind]} **${follow.target}**`;
+    ? m.y1_hf_commit_one({ kind: kindLabel(kind, locale), target: follow.target }, { locale })
+    : m.y1_hf_commits_many({ count: commits.length, kind: kindLabel(kind, locale), target: follow.target }, { locale });
 
   const lines = commits.slice(0, MAX_COMMITS_LISTED).map((c) =>
     `[\`${c.id.slice(0, 7)}\`](${commitUrl(c)}) ${truncate(c.title, 80)}${c.authors?.[0] ? ` - ${c.authors[0].user}` : ''}`);
-  if (commits.length > MAX_COMMITS_LISTED) lines.push(`… et ${commits.length - MAX_COMMITS_LISTED} autres`);
+  if (commits.length > MAX_COMMITS_LISTED) lines.push(m.y1_hf_more({ count: commits.length - MAX_COMMITS_LISTED }, { locale }));
 
   const embed = baseEmbed(HF_COLOR)
     .setAuthor({ name: follow.target, url: repoUrl })
@@ -166,6 +173,7 @@ export function buildHfNewRepoAlert(
   follow: Pick<HuggingFaceFollow, 'target' | 'message'>,
   repo: HfRepo,
   kind: RepoKind,
+  locale: BotLocale = FALLBACK_LOCALE,
 ) {
   const url = huggingFaceUrl(kind, repo.id);
   const vars = { title: repo.id, channel: follow.target, url, author: follow.target };
@@ -173,9 +181,9 @@ export function buildHfNewRepoAlert(
     .setAuthor({ name: follow.target, url: huggingFaceUrl('AUTHOR', follow.target) })
     .setTitle(truncate(repo.id, 256))
     .setURL(url)
-    .setDescription(`Nouveau ${KIND_LABEL[kind]} publié sur Hugging Face.`);
+    .setDescription(m.y1_hf_new_desc({ kind: kindLabel(kind, locale) }, { locale }));
   return {
-    content: resolveFollowMessage(follow.message, `🤗 **${follow.target}** a publié un nouveau ${KIND_LABEL[kind]} : ${repo.id}`, vars),
+    content: resolveFollowMessage(follow.message, m.y1_hf_new_content({ target: follow.target, kind: kindLabel(kind, locale), id: repo.id }, { locale }), vars),
     embeds: [embed],
   };
 }
@@ -217,6 +225,10 @@ export async function checkHuggingFaceFollows(client: Client, fetchImpl: FetchLi
 
 type HubGetter = <T>(path: string) => Promise<{ ok: true; data: T } | { ok: false; status: number }>;
 
+function followLocale(client: Client, follow: FollowWithGuild): Promise<BotLocale> {
+  return resolveGuildLocale(follow.guildId, client.guilds.cache.get(follow.guildId)?.preferredLocale);
+}
+
 async function processRepoFollow(client: Client, follow: FollowWithGuild, get: HubGetter): Promise<void> {
   const kind = follow.kind as RepoKind;
   if (!API_SEGMENT[kind]) return;
@@ -231,7 +243,7 @@ async function processRepoFollow(client: Client, follow: FollowWithGuild, get: H
   if (follow.lastCommitId) {
     const fresh = itemsSince(res.data, (c) => c.id === follow.lastCommitId);
     if (fresh.length > 0) {
-      await sendFollowAlert(client, follow, follow.guild.publicChannelId, buildHfCommitsAlert(follow, fresh), 'HuggingFaceService');
+      await sendFollowAlert(client, follow, follow.guild.publicChannelId, buildHfCommitsAlert(follow, fresh, await followLocale(client, follow)), 'HuggingFaceService');
     }
   }
   await prisma.huggingFaceFollow.update({ where: { id: follow.id }, data: { lastCommitId: latest } });
@@ -261,7 +273,7 @@ async function processAuthorFollow(client: Client, follow: FollowWithGuild, get:
   if (fresh.length === 0) return;
 
   for (const { repo, kind } of fresh) {
-    await sendFollowAlert(client, follow, follow.guild.publicChannelId, buildHfNewRepoAlert(follow, repo, kind), 'HuggingFaceService');
+    await sendFollowAlert(client, follow, follow.guild.publicChannelId, buildHfNewRepoAlert(follow, repo, kind, await followLocale(client, follow)), 'HuggingFaceService');
   }
   await prisma.huggingFaceFollow.update({ where: { id: follow.id }, data: { lastCreatedAt: new Date(newest) } });
 }

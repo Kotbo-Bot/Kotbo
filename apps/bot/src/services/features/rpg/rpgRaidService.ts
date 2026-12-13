@@ -15,6 +15,8 @@ import type { Client, GuildMember } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { awardRpgGuildXp, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile } from '../economyService.js';
 import { loadEffectiveStats } from '../combatService.js';
 import { loadAvailableSkills } from '../combatService.js';
@@ -517,19 +519,20 @@ type GrantResolution =
  */
 async function resolveAssaultGrant(guildId: string, userId: string, amount: number): Promise<GrantResolution> {
   const wanted = Math.max(0, Math.trunc(Number(amount)) || 0);
-  if (wanted === 0) return { ok: false, reason: "Cette potion ne rend aucun assaut de raid." };
+  const locale = await resolveGuildLocale(guildId);
+  if (wanted === 0) return { ok: false, reason: m.y2_raid_potion_empty({}, { locale }) };
 
   const raid = await getOpenRaid(guildId);
   if (!raid || raid.closesAt.getTime() <= Date.now()) {
-    return { ok: false, reason: "Aucun raid n'est en cours : cette potion ne se boit que pendant une fenêtre ouverte." };
+    return { ok: false, reason: m.y2_raid_potion_no_raid({}, { locale }) };
   }
 
   const max = raid.boughtAssaultsMax;
-  if (max === 0) return { ok: false, reason: "Ce serveur n'autorise pas d'assauts supplémentaires." };
+  if (max === 0) return { ok: false, reason: m.y2_raid_no_extra({}, { locale }) };
 
   const left = Math.max(0, max - await boughtAssaults(raid.id, userId));
   if (left === 0) {
-    return { ok: false, reason: `Vous avez déjà acheté vos ${max} assauts supplémentaires pour ce raid.` };
+    return { ok: false, reason: m.y2_raid_extra_spent({ max }, { locale }) };
   }
 
   return { ok: true, raidId: raid.id, grant: Math.min(wanted, left), left, max };
@@ -597,7 +600,7 @@ export async function grantRaidAssaults(guildId: string, userId: string, amount:
 export type RaidTeamIdentity = RpgTeamIdentity;
 export const resolveRaidTeam = resolveRpgTeam;
 
-async function getOrCreateTeam(raid: { id: string; healthPerMember: number; healthFloor: number; healthCap: number }, identity: RaidTeamIdentity) {
+async function getOrCreateTeam(raid: { id: string; guildId: string; healthPerMember: number; healthFloor: number; healthCap: number }, identity: RaidTeamIdentity) {
   const existing = await prisma.rpgRaidTeam.findUnique({
     where: { raidId_teamKey: { raidId: raid.id, teamKey: identity.key } },
   });
@@ -627,7 +630,10 @@ async function getOrCreateTeam(raid: { id: string; healthPerMember: number; heal
     const team = await prisma.rpgRaidTeam.findUnique({
       where: { raidId_teamKey: { raidId: raid.id, teamKey: identity.key } },
     });
-    if (!team) throw new RaidError("L'équipe n'a pas pu rejoindre le raid.", 500);
+    if (!team) {
+      const locale = await resolveGuildLocale(raid.guildId);
+      throw new RaidError(m.y2_raid_team_failed({}, { locale }), 500);
+    }
     return team;
   }
 }

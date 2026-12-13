@@ -15,6 +15,7 @@ import { EmbedBuilder, type Client, type Guild, type Message } from 'discord.js'
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 import {
   createPendingTicketRequest,
   createTicketWorkspace,
@@ -69,7 +70,7 @@ export async function openTicketFromSite(
 
   const ticketType = resolveTicketPanelType(configRecord, input.typeId);
   const member = await guild.members.fetch(viewer.userId).catch(() => null);
-  if (!canOpenTicketType(configRecord, ticketType.id, [...(member?.roles.cache.keys() ?? [])])) return { ok: false, error: 'failed', detail: '⛔ Ce type de ticket est réservé à certains rôles.' };
+  if (!canOpenTicketType(configRecord, ticketType.id, [...(member?.roles.cache.keys() ?? [])])) return { ok: false, error: 'failed', detail: m.x9_site_ticket_type_restricted({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }) };
   const verdict = await checkMemberTicketQuota({ guildId: guild.id, userId: viewer.userId, quotas: resolveTicketQuotas(configRecord, ticketType) });
   if (!verdict.ok) return { ok: false, error: verdict.kind !== 'COOLDOWN' && verdict.kind !== 'PERIOD' && verdict.blocking?.status === 'PENDING' ? 'pending' : 'quota' };
 

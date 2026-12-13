@@ -13,6 +13,8 @@
  * couper le partage d'un côté, quitter le réseau ou sortir de sa cellule le
  * ferme aussitôt.
  */
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 /** Entrée d'historique quand le référent du réseau change. */
 export const NETWORK_REFERENT_EVENT = 'NETWORK_REFERENT';
@@ -82,7 +84,6 @@ export function networkReferentAllowed(state: {
 }
 
 /** Message privé au référent désigné : aucun contenu du dossier, seulement où le lire. */
-export function networkReferentText(caseGuildName: string): string {
-  return `La cellule de suivi de ${caseGuildName} vous confie le suivi d'un dossier en tant que référent du réseau. `
-    + 'Ouvrez-le depuis la cellule de suivi de votre serveur, dans le dashboard (Dossiers du réseau).';
+export function networkReferentText(caseGuildName: string, locale: BotLocale = 'fr'): string {
+  return m.x10_wb_network_referent_text({ guildName: caseGuildName }, { locale });
 }

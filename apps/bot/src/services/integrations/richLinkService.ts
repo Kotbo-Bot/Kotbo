@@ -31,6 +31,8 @@ import { cache } from '../../utils/cache.js';
 import { fetchExternal } from '../../utils/http.js';
 import { githubGet } from './githubService.js';
 import { decodeXmlEntities, fetchChannelAvatar, resolveYoutubeChannel } from './youtubeService.js';
+import { type BotLocale, resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 export interface RichLinkTarget {
   kind: string;
@@ -55,10 +57,10 @@ interface Provider {
   hosts: string[];
   /** Segments du chemin → identifiants validés, ou `null` si le lien n'est pas pour lui. */
   match(parts: string[]): string[] | null;
-  load(...args: string[]): Promise<RichLinkCard | null>;
+  load(locale: BotLocale, ...args: string[]): Promise<RichLinkCard | null>;
 }
 
-const count = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString('fr-FR');
+const count = (n: number | string | null | undefined, locale: BotLocale) => (Number(n) || 0).toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US');
 // Texte venu de l'extérieur : sans crochets, pas de lien masqué `[discord.com](piège)`.
 const plain = (text: string | null | undefined, max = 600) =>
   decodeXmlEntities(text ?? '').replace(/[[\]]/g, '').trim().slice(0, max);
@@ -103,7 +105,7 @@ const tiktokShort = (code?: string) => (code && /^[\w-]{4,20}$/.test(code) ? [`h
 const tiktokQueue = pLimit(1);
 let tiktokNextAt = 0;
 
-async function loadTiktok(url: string): Promise<RichLinkCard | null> {
+async function loadTiktok(locale: BotLocale, url: string): Promise<RichLinkCard | null> {
   type Payload = { data?: {
     title?: string; cover?: string; images?: string[];
     play_count?: number; digg_count?: number; comment_count?: number; share_count?: number;
@@ -122,10 +124,10 @@ async function loadTiktok(url: string): Promise<RichLinkCard | null> {
     title: `${plain(d.author.nickname)} (@${plain(d.author.unique_id)})`,
     url,
     body: plain(d.title, 1000),
-    stats: `❤️ **${count(d.digg_count)}** · 💬 **${count(d.comment_count)}** · 🔁 **${count(d.share_count)}** · 👁️ **${count(d.play_count)}**`,
+    stats: `❤️ **${count(d.digg_count, locale)}** · 💬 **${count(d.comment_count, locale)}** · 🔁 **${count(d.share_count, locale)}** · 👁️ **${count(d.play_count, locale)}**`,
     images: (d.images?.length ? d.images : [d.cover]).filter(https).slice(0, 4),
     attachImages: true,
-    openLabel: 'Ouvrir TikTok',
+    openLabel: m.y3_richlink_open({ site: 'TikTok' }, { locale }),
   };
 }
 
@@ -135,7 +137,7 @@ const PROVIDERS: Provider[] = [
     hosts: ['github.com'],
     match: (p) => p.length === 4 && githubOwner(p[0]) && SLUG.test(p[1]) && (p[2] === 'issues' || p[2] === 'pull') && DIGITS.test(p[3])
       ? [p[0], p[1], p[3]] : null,
-    async load(owner, repo, number) {
+    async load(locale, owner, repo, number) {
       type Payload = {
         title: string; html_url: string; state: string; body: string | null; comments: number;
         user: { login: string; avatar_url: string } | null; labels: { name: string }[];
@@ -144,15 +146,15 @@ const PROVIDERS: Provider[] = [
       const res = await githubGet<Payload>(`/repos/${owner}/${repo}/issues/${number}`);
       if (!res.ok) return null;
       const i = res.data;
-      const state = i.pull_request?.merged_at ? '🟣 Fusionnée' : i.state === 'open' ? '🟢 Ouverte' : '🔴 Fermée';
+      const state = i.pull_request?.merged_at ? m.y3_richlink_merged({}, { locale }) : i.state === 'open' ? m.y3_richlink_opened({}, { locale }) : m.y3_richlink_closed({}, { locale });
       return {
         title: `${plain(i.title, 200)} · ${owner}/${repo}#${number}`,
         url: i.html_url,
-        meta: join(i.pull_request ? 'Pull request' : 'Issue', state, i.user && `par ${i.user.login}`, date(i.created_at)),
+        meta: join(i.pull_request ? 'Pull request' : 'Issue', state, i.user && m.y3_richlink_by({ user: i.user.login }, { locale }), date(i.created_at)),
         body: plain(i.body, 400),
-        stats: join(`💬 **${count(i.comments)}** commentaires`, ...i.labels.slice(0, 5).map((l) => `\`${plain(l.name, 40).replace(/`/g, '')}\``)),
+        stats: join(m.y3_richlink_comments({ count: count(i.comments, locale) }, { locale }), ...i.labels.slice(0, 5).map((l) => `\`${plain(l.name, 40).replace(/`/g, '')}\``)),
         thumbnail: i.user?.avatar_url,
-        openLabel: 'Ouvrir GitHub',
+        openLabel: m.y3_richlink_open({ site: 'GitHub' }, { locale }),
       };
     },
   },
@@ -160,7 +162,7 @@ const PROVIDERS: Provider[] = [
     kind: 'github_repo',
     hosts: ['github.com'],
     match: (p) => (p.length === 2 && githubOwner(p[0]) && SLUG.test(p[1]) ? [p[0], p[1].replace(/\.git$/, '')] : null),
-    async load(owner, repo) {
+    async load(locale, owner, repo) {
       type Payload = {
         full_name: string; html_url: string; description: string | null; language: string | null;
         license: { spdx_id: string | null } | null; topics?: string[]; pushed_at: string | null;
@@ -175,10 +177,10 @@ const PROVIDERS: Provider[] = [
         title: plain(r.full_name),
         url: r.html_url,
         body: plain(r.description),
-        meta: join(license, r.language, r.pushed_at && `Dernier push ${date(r.pushed_at)}`, ...(r.topics ?? []).slice(0, 5).map((t) => `#${plain(t)}`)),
-        stats: `⭐ **${count(r.stargazers_count)}** étoiles · 🍴 **${count(r.forks_count)}** forks · **${count(r.open_issues_count)}** issues et PR ouvertes`,
+        meta: join(license, r.language, r.pushed_at && m.y3_richlink_last_push({ date: date(r.pushed_at) ?? '' }, { locale }), ...(r.topics ?? []).slice(0, 5).map((t) => `#${plain(t)}`)),
+        stats: m.y3_richlink_repo_stats({ stars: count(r.stargazers_count, locale), forks: count(r.forks_count, locale), issues: count(r.open_issues_count, locale) }, { locale }),
         thumbnail: r.owner.avatar_url,
-        openLabel: 'Ouvrir GitHub',
+        openLabel: m.y3_richlink_open({ site: 'GitHub' }, { locale }),
       };
     },
   },
@@ -186,7 +188,7 @@ const PROVIDERS: Provider[] = [
     kind: 'github_user',
     hosts: ['github.com'],
     match: (p) => (p.length === 1 && githubOwner(p[0]) ? [p[0]] : null),
-    async load(login) {
+    async load(locale, login) {
       type Payload = {
         login: string; name: string | null; html_url: string; bio: string | null;
         avatar_url: string; followers: number; public_repos: number;
@@ -198,9 +200,9 @@ const PROVIDERS: Provider[] = [
         title: u.name ? `${plain(u.name)} (${u.login})` : u.login,
         url: u.html_url,
         body: plain(u.bio),
-        stats: `👥 **${count(u.followers)}** abonnés · 📚 **${count(u.public_repos)}** dépôts`,
+        stats: m.y3_richlink_user_stats({ followers: count(u.followers, locale), repos: count(u.public_repos, locale) }, { locale }),
         thumbnail: u.avatar_url,
-        openLabel: 'Ouvrir GitHub',
+        openLabel: m.y3_richlink_open({ site: 'GitHub' }, { locale }),
       };
     },
   },
@@ -208,7 +210,7 @@ const PROVIDERS: Provider[] = [
     kind: 'tweet',
     hosts: ['x.com', 'twitter.com'],
     match: (p) => (p[1] === 'status' && DIGITS.test(p[2] ?? '') ? [p[2]] : null),
-    async load(id) {
+    async load(locale, id) {
       type Payload = { tweet?: {
         text: string; likes: number; replies: number; retweets: number;
         author: { name: string; screen_name: string };
@@ -220,12 +222,12 @@ const PROVIDERS: Provider[] = [
         title: `${plain(tweet.author.name)} (@${plain(tweet.author.screen_name)})`,
         url: `https://x.com/${encodeURIComponent(tweet.author.screen_name)}/status/${id}`,
         body: plain(tweet.text, 1500),
-        stats: `❤️ **${count(tweet.likes)}** · 💬 **${count(tweet.replies)}** · 🔁 **${count(tweet.retweets)}**`,
+        stats: `❤️ **${count(tweet.likes, locale)}** · 💬 **${count(tweet.replies, locale)}** · 🔁 **${count(tweet.retweets, locale)}**`,
         images: [
-          ...(tweet.media?.photos ?? []).map((m) => m.url),
-          ...(tweet.media?.videos ?? []).map((m) => m.thumbnail_url),
+          ...(tweet.media?.photos ?? []).map((x) => x.url),
+          ...(tweet.media?.videos ?? []).map((x) => x.thumbnail_url),
         ].filter(https).slice(0, 4),
-        openLabel: 'Ouvrir X',
+        openLabel: m.y3_richlink_open({ site: 'X' }, { locale }),
       };
     },
   },
@@ -234,7 +236,7 @@ const PROVIDERS: Provider[] = [
     hosts: ['bsky.app'],
     match: (p) => p.length === 4 && p[0] === 'profile' && /^[\w.:-]{3,100}$/.test(p[1]) && p[2] === 'post' && /^[a-z0-9]{5,20}$/i.test(p[3])
       ? [p[1], p[3]] : null,
-    async load(actor, rkey) {
+    async load(locale, actor, rkey) {
       type Image = { fullsize?: string };
       type Payload = { thread?: { post?: {
         author: { handle: string; displayName?: string };
@@ -251,12 +253,12 @@ const PROVIDERS: Provider[] = [
         title: `${plain(post.author.displayName || post.author.handle)} (@${plain(post.author.handle)})`,
         url: `https://bsky.app/profile/${actor}/post/${rkey}`,
         body: plain(post.record?.text, 1500),
-        stats: `❤️ **${count(post.likeCount)}** · 💬 **${count(post.replyCount)}** · 🔁 **${count(post.repostCount)}**`,
+        stats: `❤️ **${count(post.likeCount, locale)}** · 💬 **${count(post.replyCount, locale)}** · 🔁 **${count(post.repostCount, locale)}**`,
         images: [
-          ...(post.embed?.images ?? post.embed?.media?.images ?? []).map((m) => m.fullsize),
+          ...(post.embed?.images ?? post.embed?.media?.images ?? []).map((x) => x.fullsize),
           post.embed?.thumbnail,
         ].filter(https).slice(0, 4),
-        openLabel: 'Ouvrir Bluesky',
+        openLabel: m.y3_richlink_open({ site: 'Bluesky' }, { locale }),
       };
     },
   },
@@ -271,7 +273,7 @@ const PROVIDERS: Provider[] = [
       if (!['p', 'reel', 'reels', 'tv'].includes(type) || !/^[\w-]{5,40}$/.test(code ?? '')) return null;
       return [type === 'reels' ? 'reel' : type, code];
     },
-    async load(type, code) {
+    async load(locale, type, code) {
       type Payload = { title?: string; author_name?: string; thumbnail_url?: string };
       const url = `https://www.instagram.com/${type}/${code}/`;
       const d = await getJson<Payload>(`https://i.instagram.com/api/v1/oembed/?url=${encodeURIComponent(url)}`);
@@ -282,7 +284,7 @@ const PROVIDERS: Provider[] = [
         body: plain(d.title, 1000),
         images: [d.thumbnail_url].filter(https),
         attachImages: true,
-        openLabel: 'Ouvrir Instagram',
+        openLabel: m.y3_richlink_open({ site: 'Instagram' }, { locale }),
       };
     },
   },
@@ -295,7 +297,7 @@ const PROVIDERS: Provider[] = [
       if (p.length === 2 && p[0] === 'channel' && /^UC[\w-]{22}$/.test(p[1])) return [p[1]];
       return null;
     },
-    async load(ref) {
+    async load(locale, ref) {
       // Avec la clé, un seul appel rend le nom, la description, l'avatar et les chiffres.
       type Payload = { items?: {
         id: string;
@@ -314,9 +316,9 @@ const PROVIDERS: Provider[] = [
           title: plain(item.snippet?.title || ref),
           url: `https://www.youtube.com/channel/${item.id}`,
           body: plain(item.snippet?.description, 400),
-          stats: s && `👥 **${count(s.subscriberCount)}** abonnés · 🎬 **${count(s.videoCount)}** vidéos · 👁️ **${count(s.viewCount)}** vues`,
+          stats: s && m.y3_richlink_channel_stats({ subscribers: count(s.subscriberCount, locale), videos: count(s.videoCount, locale), views: count(s.viewCount, locale) }, { locale }),
           thumbnail: [t?.high?.url, t?.medium?.url, t?.default?.url].find(https),
-          openLabel: 'Ouvrir YouTube',
+          openLabel: m.y3_richlink_open({ site: 'YouTube' }, { locale }),
         };
       }
       // Sans clé (ou quota épuisé) : pages publiques, donc ni description ni chiffres.
@@ -326,7 +328,7 @@ const PROVIDERS: Provider[] = [
         title: plain(channel.channelName),
         url: `https://www.youtube.com/channel/${channel.channelId}`,
         thumbnail: (await fetchChannelAvatar(channel.channelId)) ?? undefined,
-        openLabel: 'Ouvrir YouTube',
+        openLabel: m.y3_richlink_open({ site: 'YouTube' }, { locale }),
       };
     },
   },
@@ -334,16 +336,16 @@ const PROVIDERS: Provider[] = [
     kind: 'steam',
     hosts: ['store.steampowered.com'],
     match: (p) => (p[0] === 'app' && DIGITS.test(p[1] ?? '') ? [p[1]] : null),
-    async load(id) {
+    async load(locale, id) {
       type Payload = Record<string, { success: boolean; data?: {
         name: string; short_description?: string; header_image?: string; is_free?: boolean;
         price_overview?: { final_formatted?: string; discount_percent?: number };
         release_date?: { date?: string }; recommendations?: { total?: number }; metacritic?: { score?: number };
         genres?: { description: string }[];
       } }>;
-      const g = (await getJson<Payload>(`https://store.steampowered.com/api/appdetails?appids=${id}&l=french&cc=fr&filters=basic,price_overview,release_date,recommendations,metacritic,genres`))?.[id]?.data;
+      const g = (await getJson<Payload>(`https://store.steampowered.com/api/appdetails?appids=${id}&l=${locale === 'fr' ? 'french' : 'english'}&cc=fr&filters=basic,price_overview,release_date,recommendations,metacritic,genres`))?.[id]?.data;
       if (!g) return null;
-      const price = g.is_free ? 'Gratuit' : g.price_overview?.final_formatted;
+      const price = g.is_free ? m.y3_richlink_free({}, { locale }) : g.price_overview?.final_formatted;
       const discount = g.price_overview?.discount_percent ? ` (−${g.price_overview.discount_percent} %)` : '';
       return {
         title: plain(g.name),
@@ -352,11 +354,11 @@ const PROVIDERS: Provider[] = [
         body: plain(g.short_description),
         stats: join(
           price && `💶 **${plain(price)}**${discount}`,
-          g.recommendations?.total ? `👍 **${count(g.recommendations.total)}** recommandations` : null,
+          g.recommendations?.total ? m.y3_richlink_recommendations({ count: count(g.recommendations.total, locale) }, { locale }) : null,
           g.metacritic?.score ? `Metacritic **${g.metacritic.score}**` : null,
         ),
         images: [g.header_image].filter(https),
-        openLabel: 'Ouvrir Steam',
+        openLabel: m.y3_richlink_open({ site: 'Steam' }, { locale }),
       };
     },
   },
@@ -367,7 +369,7 @@ const PROVIDERS: Provider[] = [
       const name = p.slice(1, p[1]?.startsWith('@') ? 3 : 2).join('/');
       return p[0] === 'package' && name.length <= 214 && NPM_NAME.test(name) ? [name] : null;
     },
-    async load(name) {
+    async load(locale, name) {
       type Payload = { name: string; version: string; description?: string; license?: string };
       const [pkg, dl] = await Promise.all([
         getJson<Payload>(`https://registry.npmjs.org/${name.replace('/', '%2f')}/latest`),
@@ -379,8 +381,8 @@ const PROVIDERS: Provider[] = [
         url: `https://www.npmjs.com/package/${name}`,
         meta: join(`v${plain(pkg.version, 40)}`, typeof pkg.license === 'string' && plain(pkg.license, 40)),
         body: plain(pkg.description),
-        stats: `📦 **${count(dl?.downloads)}** téléchargements cette semaine`,
-        openLabel: 'Ouvrir npm',
+        stats: m.y3_richlink_weekly_downloads({ count: count(dl?.downloads, locale) }, { locale }),
+        openLabel: m.y3_richlink_open({ site: 'npm' }, { locale }),
       };
     },
   },
@@ -388,7 +390,7 @@ const PROVIDERS: Provider[] = [
     kind: 'pypi',
     hosts: ['pypi.org'],
     match: (p) => (p[0] === 'project' && SLUG.test(p[1] ?? '') ? [p[1]] : null),
-    async load(name) {
+    async load(locale, name) {
       type Payload = { info?: { name: string; version: string; summary?: string; license?: string; license_expression?: string; requires_python?: string } };
       const info = (await getJson<Payload>(`https://pypi.org/pypi/${name}/json`))?.info;
       if (!info) return null;
@@ -397,7 +399,7 @@ const PROVIDERS: Provider[] = [
         url: `https://pypi.org/project/${name}/`,
         meta: join(`v${plain(info.version, 40)}`, plain(info.license_expression || info.license, 40), info.requires_python && `Python ${plain(info.requires_python, 40)}`),
         body: plain(info.summary),
-        openLabel: 'Ouvrir PyPI',
+        openLabel: m.y3_richlink_open({ site: 'PyPI' }, { locale }),
       };
     },
   },
@@ -405,17 +407,17 @@ const PROVIDERS: Provider[] = [
     kind: 'crate',
     hosts: ['crates.io'],
     match: (p) => (p[0] === 'crates' && SLUG.test(p[1] ?? '') ? [p[1]] : null),
-    async load(name) {
+    async load(locale, name) {
       type Payload = { crate?: { name: string; description?: string; downloads?: number; max_stable_version?: string; default_version?: string; updated_at?: string } };
       const c = (await getJson<Payload>(`https://crates.io/api/v1/crates/${name}?include=`))?.crate;
       if (!c) return null;
       return {
         title: plain(c.name),
         url: `https://crates.io/crates/${name}`,
-        meta: join((c.max_stable_version ?? c.default_version) && `v${plain(c.max_stable_version ?? c.default_version, 40)}`, c.updated_at && `Mise à jour ${date(c.updated_at)}`),
+        meta: join((c.max_stable_version ?? c.default_version) && `v${plain(c.max_stable_version ?? c.default_version, 40)}`, c.updated_at && m.y3_richlink_updated({ date: date(c.updated_at) ?? '' }, { locale })),
         body: plain(c.description),
-        stats: `📦 **${count(c.downloads)}** téléchargements`,
-        openLabel: 'Ouvrir crates.io',
+        stats: m.y3_richlink_downloads({ count: count(c.downloads, locale) }, { locale }),
+        openLabel: m.y3_richlink_open({ site: 'crates.io' }, { locale }),
       };
     },
   },
@@ -423,16 +425,16 @@ const PROVIDERS: Provider[] = [
     kind: 'huggingface',
     hosts: ['huggingface.co'],
     match: (p) => (p.length === 2 && SLUG.test(p[0]) && SLUG.test(p[1]) && !HF_RESERVED.has(p[0].toLowerCase()) ? [p[0], p[1]] : null),
-    async load(org, model) {
+    async load(locale, org, model) {
       type Payload = { id: string; downloads?: number; likes?: number; pipeline_tag?: string; library_name?: string; lastModified?: string };
-      const m = await getJson<Payload>(`https://huggingface.co/api/models/${org}/${model}?expand[]=downloads&expand[]=likes&expand[]=pipeline_tag&expand[]=library_name&expand[]=lastModified`);
-      if (!m?.id) return null;
+      const data = await getJson<Payload>(`https://huggingface.co/api/models/${org}/${model}?expand[]=downloads&expand[]=likes&expand[]=pipeline_tag&expand[]=library_name&expand[]=lastModified`);
+      if (!data?.id) return null;
       return {
-        title: plain(m.id),
+        title: plain(data.id),
         url: `https://huggingface.co/${org}/${model}`,
-        meta: join(plain(m.pipeline_tag, 60), plain(m.library_name, 60), m.lastModified && `Mis à jour ${date(m.lastModified)}`),
-        stats: `📥 **${count(m.downloads)}** téléchargements sur 30 jours · ❤️ **${count(m.likes)}**`,
-        openLabel: 'Ouvrir Hugging Face',
+        meta: join(plain(data.pipeline_tag, 60), plain(data.library_name, 60), data.lastModified && m.y3_richlink_model_updated({ date: date(data.lastModified) ?? '' }, { locale })),
+        stats: m.y3_richlink_model_stats({ downloads: count(data.downloads, locale), likes: count(data.likes, locale) }, { locale }),
+        openLabel: m.y3_richlink_open({ site: 'Hugging Face' }, { locale }),
       };
     },
   },
@@ -440,7 +442,7 @@ const PROVIDERS: Provider[] = [
     kind: 'stackoverflow',
     hosts: ['stackoverflow.com'],
     match: (p) => (p[0] === 'questions' && DIGITS.test(p[1] ?? '') ? [p[1]] : null),
-    async load(id) {
+    async load(locale, id) {
       type Payload = { items?: { title: string; link: string; score: number; answer_count: number; view_count: number; is_answered: boolean; tags?: string[] }[] };
       // Sans clé : 300 appels par jour et par IP. Avec : 10 000.
       const key = process.env.STACKEXCHANGE_KEY;
@@ -449,9 +451,9 @@ const PROVIDERS: Provider[] = [
       return {
         title: plain(q.title, 200),
         url: `https://stackoverflow.com/questions/${id}`,
-        meta: join(q.is_answered ? '✅ Résolue' : 'Sans réponse acceptée', ...(q.tags ?? []).slice(0, 5).map((t) => `#${plain(t, 40)}`)),
-        stats: `▲ **${count(q.score)}** · 💬 **${count(q.answer_count)}** réponses · 👁️ **${count(q.view_count)}** vues`,
-        openLabel: 'Ouvrir Stack Overflow',
+        meta: join(q.is_answered ? m.y3_richlink_solved({}, { locale }) : m.y3_richlink_unsolved({}, { locale }), ...(q.tags ?? []).slice(0, 5).map((t) => `#${plain(t, 40)}`)),
+        stats: m.y3_richlink_question_stats({ score: count(q.score, locale), answers: count(q.answer_count, locale), views: count(q.view_count, locale) }, { locale }),
+        openLabel: m.y3_richlink_open({ site: 'Stack Overflow' }, { locale }),
       };
     },
   },
@@ -491,11 +493,11 @@ const CARD_TTL_S = 30 * 60;
 const MISS_TTL_S = 2 * 60;
 const MISS = { miss: true } as const;
 
-export async function loadRichLinkCard(target: RichLinkTarget): Promise<RichLinkCard | null> {
+export async function loadRichLinkCard(target: RichLinkTarget, locale: BotLocale = 'fr'): Promise<RichLinkCard | null> {
   const provider = PROVIDERS.find((p) => p.kind === target.kind)!;
-  const key = `richlink:${target.kind}:${target.args.join(':')}`;
+  const key = `richlink:${locale}:${target.kind}:${target.args.join(':')}`;
   const hit = await cache.wrap<RichLinkCard | typeof MISS | null>(key, CARD_TTL_S, async () => {
-    const card = await loadQueue(() => provider.load(...target.args));
+    const card = await loadQueue(() => provider.load(locale, ...target.args));
     if (!card) await cache.set(key, MISS, MISS_TTL_S);
     return card;
   });
@@ -562,7 +564,7 @@ export async function handleRichLink(message: Message): Promise<void> {
   if (now - (lastCardAt.get(message.guildId) ?? 0) < GUILD_COOLDOWN_MS) return;
   lastCardAt.set(message.guildId, now);
 
-  let card = await loadRichLinkCard(target);
+  let card = await loadRichLinkCard(target, await resolveGuildLocale(message.guildId, message.guild.preferredLocale));
   if (!card) return;
 
   const files: AttachmentBuilder[] = [];

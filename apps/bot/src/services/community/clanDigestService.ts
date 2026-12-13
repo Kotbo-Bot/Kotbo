@@ -21,12 +21,14 @@ import {
   DIGEST_WINDOW_DAYS,
   type ClanWeekStats,
 } from './clanDigestPolicy.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
-const SOURCE_LABELS: Record<string, string> = {
-  XP: 'Progression',
-  ADMIN: 'Attribué par le staff',
-  DROP: 'Drops',
-  RPG: 'RPG',
+const SOURCE_LABELS: Record<string, (locale: BotLocale) => string> = {
+  XP: (locale) => m.x3_clandigest_src_xp({}, { locale }),
+  ADMIN: (locale) => m.x3_clandigest_src_admin({}, { locale }),
+  DROP: (locale) => m.x3_clandigest_src_drop({}, { locale }),
+  RPG: (locale) => m.x3_clandigest_src_rpg({}, { locale }),
 };
 
 /**
@@ -60,33 +62,39 @@ function rankMove(stats: ClanWeekStats): string {
   return gained > 0 ? ` (▲ ${gained})` : ` (▼ ${Math.abs(gained)})`;
 }
 
-function buildDigestEmbed(clanName: string, stats: ClanWeekStats, weekKey: string, total: number): EmbedBuilder {
+function ordinalSuffixEn(rank: number): string {
+  const mod100 = rank % 100;
+  if (mod100 >= 11 && mod100 <= 13) return 'th';
+  return ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[rank % 10] ?? 'th';
+}
+
+function buildDigestEmbed(clanName: string, stats: ClanWeekStats, weekKey: string, total: number, locale: BotLocale): EmbedBuilder {
   const embed = new EmbedBuilder()
-    .setTitle(`Bilan de la semaine - ${clanName}`)
-    .setDescription(`Semaine du ${weekKey} · solde de **${stats.points.toLocaleString('fr-FR')}** points`)
+    .setTitle(m.x3_clandigest_title({ clan: clanName }, { locale }))
+    .setDescription(m.x3_clandigest_description({ week: weekKey, points: stats.points.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US') }, { locale }))
     .setColor(0x6366F1)
     .addFields({
-      name: 'Classement',
-      value: `**${stats.rank}${stats.rank === 1 ? 'er' : 'e'}** sur ${total}${rankMove(stats)}`,
+      name: m.x3_clandigest_rank_name({}, { locale }),
+      value: m.x3_clandigest_rank_value({ rank: `${stats.rank}${locale === 'fr' ? (stats.rank === 1 ? 'er' : 'e') : ordinalSuffixEn(stats.rank)}`, total, move: rankMove(stats) }, { locale }),
       inline: true,
     })
     .setTimestamp();
 
   if (stats.contributors.length > 0) {
     embed.addFields({
-      name: 'Ils ont porté le clan',
+      name: m.x3_clandigest_carried_name({}, { locale }),
       value: joinFieldEntries(
-        stats.contributors.map((entry, index) => `**${index + 1}.** <@${entry.userId}> · ${entry.points.toLocaleString('fr-FR')}`),
-        { more: (count) => `… et ${count} autres` },
+        stats.contributors.map((entry, index) => `**${index + 1}.** <@${entry.userId}> · ${entry.points.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')}`),
+        { more: (count) => m.x3_clandigest_more({ count }, { locale }) },
       ),
     });
   }
 
   if (stats.bySource.length > 0) {
     embed.addFields({
-      name: 'D\'où viennent les points',
+      name: m.x3_clandigest_sources_name({}, { locale }),
       value: stats.bySource
-        .map((entry) => `${SOURCE_LABELS[entry.source] ?? entry.source} · ${entry.points.toLocaleString('fr-FR')}`)
+        .map((entry) => `${SOURCE_LABELS[entry.source]?.(locale) ?? entry.source} · ${entry.points.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')}`)
         .join('\n'),
     });
   }
@@ -134,8 +142,9 @@ async function publishClanDigest(
 
   // Aucune mention : le bilan arrive au milieu d'une conversation, il s'y ajoute sans
   // interrompre personne.
+  const locale = await resolveGuildLocale(clan.guildId, discordGuild.preferredLocale);
   await channel.send({
-    embeds: [buildDigestEmbed(clan.name, stats, weekKey, total)],
+    embeds: [buildDigestEmbed(clan.name, stats, weekKey, total, locale)],
     allowedMentions: { parse: [] },
   });
 

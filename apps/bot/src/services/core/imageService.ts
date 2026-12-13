@@ -1,8 +1,12 @@
+import * as m from '../../lib/paraglide/messages.js';
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import prisma from '../../utils/db.js';
 import { ensureCanvasFonts, canvasFont } from '../../utils/canvasFonts.js';
 import { BRAND } from '../../utils/brandPalette.js';
 import { xpForLevel, type LevelCurve } from '@kotbo/shared';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+
+const intl = (locale: BotLocale) => (locale === 'fr' ? 'fr-FR' : 'en-US');
 
 
 // ─────────────────────────────────────────────────────────────
@@ -201,7 +205,8 @@ async function drawCircularAvatar(ctx: SKRSContext2D, url: string, x: number, y:
 // ─────────────────────────────────────────────────────────────
 // generateStatsImage - News/RSS Stats
 // ─────────────────────────────────────────────────────────────
-export async function generateStatsImage(guildId: string): Promise<Buffer> {
+export async function generateStatsImage(guildId: string, localeArg?: BotLocale): Promise<Buffer> {
+  const locale = localeArg ?? await resolveGuildLocale(guildId);
   ensureCanvasFonts();
   const W = 1000, H = 650;
   const canvas = createCanvas(W, H);
@@ -232,11 +237,11 @@ export async function generateStatsImage(guildId: string): Promise<Buffer> {
   // Header
   ctx.fillStyle = BRAND.textPrimary;
   ctx.font = canvasFont(30, 'bold');
-  ctx.fillText('Kotbo News - Statistiques', 40, 48);
+  ctx.fillText(m.x4_image_news_stats_title({}, { locale }), 40, 48);
 
   ctx.fillStyle = BRAND.textMuted;
   ctx.font = canvasFont(13, 'normal');
-  ctx.fillText(now.toLocaleDateString('fr-FR', {
+  ctx.fillText(now.toLocaleDateString(intl(locale), {
     weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
   }), 40, 70);
 
@@ -244,11 +249,11 @@ export async function generateStatsImage(guildId: string): Promise<Buffer> {
 
   // KPIs
   const cards = [
-    { label: "Aujourd'hui", value: String(todayApproved), color: BRAND.green },
-    { label: 'Cette semaine', value: String(weekApproved), color: BRAND.blurple },
-    { label: 'Total validées', value: String(totalApproved), color: BRAND.yellow },
-    { label: 'Abonnés DM', value: String(totalSubs), color: BRAND.pink },
-    { label: 'Flux actifs', value: `${activeFeeds}/${feeds.length}`, color: BRAND.cyan },
+    { label: m.x4_image_today({}, { locale }), value: String(todayApproved), color: BRAND.green },
+    { label: m.x4_image_this_week({}, { locale }), value: String(weekApproved), color: BRAND.blurple },
+    { label: m.x4_image_total_approved({}, { locale }), value: String(totalApproved), color: BRAND.yellow },
+    { label: m.x4_image_dm_subscribers({}, { locale }), value: String(totalSubs), color: BRAND.pink },
+    { label: m.x4_image_active_feeds({}, { locale }), value: `${activeFeeds}/${feeds.length}`, color: BRAND.cyan },
   ];
 
   const cardW = 168, cardH = 90, cardY = 100, cardGap = 16;
@@ -270,7 +275,7 @@ export async function generateStatsImage(guildId: string): Promise<Buffer> {
 
   ctx.fillStyle = BRAND.textSecondary;
   ctx.font = canvasFont(16, 'bold');
-  ctx.fillText('Top Flux RSS', chartX, chartY);
+  ctx.fillText(m.x4_image_top_rss({}, { locale }), chartX, chartY);
 
   const topFeeds = [...feeds].sort((a, b) => b.items.length - a.items.length).slice(0, 7);
   const maxVal = Math.max(...topFeeds.map(f => f.items.length), 1);
@@ -301,7 +306,7 @@ export async function generateStatsImage(guildId: string): Promise<Buffer> {
 
   ctx.fillStyle = '#3A3A3A';
   ctx.font = canvasFont(16, 'bold');
-  ctx.fillText('Abonnés par flux', rightX, rightY);
+  ctx.fillText(m.x4_image_subs_per_feed({}, { locale }), rightX, rightY);
 
   const topBySubs = [...feeds].sort((a, b) => b.subscribers.length - a.subscribers.length).slice(0, 8);
   for (let i = 0; i < topBySubs.length; i++) {
@@ -325,7 +330,7 @@ export async function generateStatsImage(guildId: string): Promise<Buffer> {
   }
 
   drawBottomBar(ctx, W, H);
-  drawFooter(ctx, W, H, 'Kotbo • RSS & YouTube', `${activeFeeds} flux actifs  •  ${totalApproved} articles`);
+  drawFooter(ctx, W, H, 'Kotbo • RSS & YouTube', m.x4_image_stats_footer({ feeds: activeFeeds, articles: totalApproved }, { locale }));
 
   return canvas.toBuffer('image/png');
 }
@@ -341,7 +346,9 @@ export async function generateWeeklyRecapImage(
     interestScore?: number | null;
     feed?: { name?: string | null; category?: string | null } | null;
   }>,
+  localeArg?: BotLocale,
 ): Promise<Buffer> {
+  const locale = localeArg ?? await resolveGuildLocale(guildId);
   ensureCanvasFonts();
   const itemX = 50;
   const itemW = 900;
@@ -364,7 +371,7 @@ export async function generateWeeklyRecapImage(
 
   ctx.fillStyle = BRAND.chalk;
   ctx.font = canvasFont(30, 'bold');
-  ctx.fillText('Récap hebdo', 50, 80);
+  ctx.fillText(m.x4_image_weekly_recap({}, { locale }), 50, 80);
 
   // Hand-drawn arrow
   drawChalkLine(ctx, 340, 72, 380, 72, BRAND.yellow, 2);
@@ -380,7 +387,7 @@ export async function generateWeeklyRecapImage(
   ctx.fillText('> WEEKLY RECAP', 50, 140);
 
   const now = new Date();
-  const dateStr = now.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+  const dateStr = now.toLocaleDateString(intl(locale), { day: '2-digit', month: 'long', year: 'numeric' });
   ctx.fillStyle = BRAND.textMuted;
   ctx.font = '16px monospace';
   ctx.fillText(`[TIMESTAMP: ${dateStr.toUpperCase()}]`, 50, 170);
@@ -433,7 +440,7 @@ export async function generateWeeklyRecapImage(
 
     ctx.fillStyle = '#6A6A6A';
     ctx.font = canvasFont(13, 'normal');
-    const sourceLabel = `${item.feed?.name ?? '?'} · ${item.feed?.category ?? 'Général'}`;
+    const sourceLabel = `${item.feed?.name ?? '?'} · ${item.feed?.category ?? m.x4_image_general({}, { locale })}`;
     ctx.fillText(sourceLabel, -itemW / 2 + 70, 18);
 
     if (item.interestScore) {
@@ -455,9 +462,9 @@ export async function generateWeeklyRecapImage(
   ctx.fillStyle = BRAND.chalkDim;
   ctx.font = canvasFont(13, 'normal');
   ctx.textAlign = 'left';
-  ctx.fillText(`Kotbo · ${items.length} articles cette semaine`, 50, footerTextY);
+  ctx.fillText(m.x4_image_weekly_footer({ count: items.length }, { locale }), 50, footerTextY);
   ctx.textAlign = 'right';
-  ctx.fillText('Récap hebdo', W - 50, footerTextY);
+  ctx.fillText(m.x4_image_weekly_recap({}, { locale }), W - 50, footerTextY);
   ctx.textAlign = 'left';
 
   return canvas.toBuffer('image/png');
@@ -471,6 +478,7 @@ export async function generateMemberStatsImage(
   periodDays: number,
   stats: { totalMessages: number; totalVoice: number; activeDays: number; peakDayMessages: number },
   dailyData: { date: string; messages: number; voice: number }[],
+  locale: BotLocale = 'fr',
 ): Promise<Buffer> {
   ensureCanvasFonts();
   const W = 800, H = 520;
@@ -484,17 +492,17 @@ export async function generateMemberStatsImage(
 
   ctx.fillStyle = BRAND.textPrimary;
   ctx.font = canvasFont(26, 'bold');
-  ctx.fillText(`Profil d'activité · ${truncate(userName, 24)}`, 40, 46);
+  ctx.fillText(m.x4_image_member_title({ name: truncate(userName, 24) }, { locale }), 40, 46);
 
   ctx.fillStyle = BRAND.textMuted;
   ctx.font = canvasFont(14, 'normal');
-  ctx.fillText(`Les ${periodDays} derniers jours`, 40, 68);
+  ctx.fillText(m.x4_image_last_days({ days: periodDays }, { locale }), 40, 68);
 
   // KPIs
   const kpis = [
-    { label: 'Messages', value: stats.totalMessages.toLocaleString('fr-FR'), color: BRAND.blurple },
-    { label: 'Vocal (min)', value: stats.totalVoice.toLocaleString('fr-FR'), color: BRAND.green },
-    { label: 'Jours actifs', value: String(stats.activeDays), color: BRAND.yellow },
+    { label: m.x4_image_messages({}, { locale }), value: stats.totalMessages.toLocaleString(intl(locale)), color: BRAND.blurple },
+    { label: m.x4_image_voice_min({}, { locale }), value: stats.totalVoice.toLocaleString(intl(locale)), color: BRAND.green },
+    { label: m.x4_image_active_days({}, { locale }), value: String(stats.activeDays), color: BRAND.yellow },
   ];
 
   const kpiW = 200, kpiH = 75, kpiGap = 20;
@@ -526,7 +534,7 @@ export async function generateMemberStatsImage(
       }
 
       const val = Math.round(maxVal - (maxVal * i) / 4);
-      ctx.fillText(val.toLocaleString('fr-FR'), chartX - 10, y + 4);
+      ctx.fillText(val.toLocaleString(intl(locale)), chartX - 10, y + 4);
     }
     ctx.textAlign = 'left';
 
@@ -576,7 +584,7 @@ export async function generateMemberStatsImage(
         const dateParts = dataPoint.date.split('-');
         if (dateParts.length === 3) {
           const d = new Date(Number(dateParts[0]), Number(dateParts[1]) - 1, Number(dateParts[2]));
-          const formattedDate = d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+          const formattedDate = d.toLocaleDateString(intl(locale), { day: '2-digit', month: 'short' });
           ctx.fillText(formattedDate, x, chartY + chartH + 8);
         }
       }
@@ -587,16 +595,16 @@ export async function generateMemberStatsImage(
     roundRect(ctx, chartX + chartW - 200, chartY + 12, 8, 8, 2, BRAND.blurple);
     ctx.fillStyle = BRAND.chalk;
     ctx.font = canvasFont(11, 'normal');
-    ctx.fillText('Messages', chartX + chartW - 188, chartY + 20);
+    ctx.fillText(m.x4_image_messages({}, { locale }), chartX + chartW - 188, chartY + 20);
 
     roundRect(ctx, chartX + chartW - 110, chartY + 12, 8, 8, 2, BRAND.green);
     ctx.fillStyle = BRAND.chalk;
-    ctx.fillText('Vocal', chartX + chartW - 98, chartY + 20);
+    ctx.fillText(m.x4_image_voice({}, { locale }), chartX + chartW - 98, chartY + 20);
   } else {
     ctx.fillStyle = BRAND.textMuted;
     ctx.font = canvasFont(16, 'normal');
     ctx.textAlign = 'center';
-    ctx.fillText('Aucune donnée pour cette période', chartX + chartW / 2, chartY + chartH / 2);
+    ctx.fillText(m.x4_image_no_data({}, { locale }), chartX + chartW / 2, chartY + chartH / 2);
     ctx.textAlign = 'left';
   }
 
@@ -612,6 +620,7 @@ export async function generateLeaderboardImage(
   type: 'messages' | 'voice' | 'mixed' | 'xp',
   periodDays: number,
   curve?: LevelCurve,
+  locale: BotLocale = 'fr',
 ): Promise<Buffer> {
   ensureCanvasFonts();
   const W = 720, H = 820;
@@ -630,12 +639,12 @@ export async function generateLeaderboardImage(
   // Title
   ctx.fillStyle = BRAND.textPrimary;
   ctx.font = canvasFont(30, 'bold');
-  const typeLabel = type === 'messages' ? 'Messages' : type === 'voice' ? 'Vocal' : type === 'xp' ? 'XP & Niveaux' : 'Activité Mixte';
+  const typeLabel = type === 'messages' ? m.x4_image_messages({}, { locale }) : type === 'voice' ? m.x4_image_voice({}, { locale }) : type === 'xp' ? m.x4_image_xp_levels({}, { locale }) : m.x4_image_mixed_activity({}, { locale });
   ctx.fillText(`Top 10 - ${typeLabel}`, 40, 55);
 
   ctx.fillStyle = BRAND.textMuted;
   ctx.font = canvasFont(15, 'normal');
-  const subTitle = type === 'xp' ? "Classement global d'expérience" : `Les ${periodDays} derniers jours`;
+  const subTitle = type === 'xp' ? m.x4_image_global_xp_ranking({}, { locale }) : m.x4_image_last_days({ days: periodDays }, { locale });
   ctx.fillText(subTitle, 40, 80);
 
   drawSeparatorLine(ctx, 40, 98, W - 80);
@@ -680,7 +689,7 @@ export async function generateLeaderboardImage(
     // Level badge first, then name
     let nameStartX = 130;
     if (member.level !== undefined) {
-      const lvlText = `Niv.${member.level}`;
+      const lvlText = m.x4_image_level_short({ level: member.level }, { locale });
       ctx.font = canvasFont(11, 'bold');
       const lvlW = ctx.measureText(lvlText).width + 12;
       roundRect(ctx, nameStartX, y + 12, lvlW, 20, 3, BRAND.postItYellow);
@@ -726,14 +735,14 @@ export async function generateLeaderboardImage(
     ctx.textAlign = 'right';
     let scoreFmt: string;
     if (type === 'voice') scoreFmt = `${Math.floor(member.score / 60)}h ${member.score % 60}m`;
-    else if (type === 'xp') scoreFmt = `${member.score.toLocaleString('fr-FR')} XP`;
-    else scoreFmt = member.score.toLocaleString('fr-FR');
+    else if (type === 'xp') scoreFmt = `${member.score.toLocaleString(intl(locale))} XP`;
+    else scoreFmt = member.score.toLocaleString(intl(locale));
     ctx.fillText(scoreFmt, W - 48, y + 32);
     ctx.textAlign = 'left';
   }
 
   drawBottomBar(ctx, W, H);
-  drawFooter(ctx, W, H, 'Kotbo Analytics', `${topMembers.length} membres classés`);
+  drawFooter(ctx, W, H, 'Kotbo Analytics', m.x4_image_ranked_members({ count: topMembers.length }, { locale }));
 
   return canvas.toBuffer('image/png');
 }
@@ -745,6 +754,7 @@ export async function generateServerStatsImage(
   guildName: string,
   periodDays: number,
   stats: { totalMessages: number; totalVoice: number; newMembers: number; activeMembers: number; totalMembers: number },
+  locale: BotLocale = 'fr',
 ): Promise<Buffer> {
   ensureCanvasFonts();
   const W = 800, H = 480;
@@ -759,20 +769,20 @@ export async function generateServerStatsImage(
 
   ctx.fillStyle = BRAND.textPrimary;
   ctx.font = canvasFont(28, 'bold');
-  ctx.fillText(`Stats Serveur · ${truncate(guildName, 28)}`, 40, 50);
+  ctx.fillText(m.x4_image_server_title({ name: truncate(guildName, 28) }, { locale }), 40, 50);
 
   ctx.fillStyle = BRAND.textMuted;
   ctx.font = canvasFont(15, 'normal');
-  ctx.fillText(`Les ${periodDays} derniers jours`, 40, 76);
+  ctx.fillText(m.x4_image_last_days({ days: periodDays }, { locale }), 40, 76);
 
   drawSeparatorLine(ctx, 40, 92, W - 80);
 
   // KPIs - 2x2 grid
   const kpis = [
-    { label: 'Messages', value: stats.totalMessages.toLocaleString('fr-FR'), color: BRAND.blurple },
-    { label: 'Vocal (min)', value: stats.totalVoice.toLocaleString('fr-FR'), color: BRAND.green },
-    { label: 'Nouveaux membres', value: `+${stats.newMembers}`, color: BRAND.yellow },
-    { label: 'Total membres', value: stats.totalMembers.toLocaleString('fr-FR'), color: BRAND.pink },
+    { label: m.x4_image_messages({}, { locale }), value: stats.totalMessages.toLocaleString(intl(locale)), color: BRAND.blurple },
+    { label: m.x4_image_voice_min({}, { locale }), value: stats.totalVoice.toLocaleString(intl(locale)), color: BRAND.green },
+    { label: m.x4_image_new_members({}, { locale }), value: `+${stats.newMembers}`, color: BRAND.yellow },
+    { label: m.x4_image_total_members({}, { locale }), value: stats.totalMembers.toLocaleString(intl(locale)), color: BRAND.pink },
   ];
 
   const kpiW = 340, kpiH = 100, kpiGap = 20;
@@ -794,7 +804,7 @@ export async function generateServerStatsImage(
 
   ctx.fillStyle = BRAND.chalk;
   ctx.font = canvasFont(15, 'bold');
-  ctx.fillText(`${stats.activeMembers} membres actifs sur cette période`, 65, statusY + 26);
+  ctx.fillText(m.x4_image_active_members({ count: stats.activeMembers }, { locale }), 65, statusY + 26);
 
   drawBottomBar(ctx, W, H);
   return canvas.toBuffer('image/png');
@@ -820,7 +830,9 @@ export async function generateProfileCard(options: {
   booster?: string;
   isPrivate?: boolean;
   curve?: LevelCurve;
+  locale?: BotLocale;
 }): Promise<Buffer> {
+  const locale = options.locale ?? 'fr';
   ensureCanvasFonts();
   const W = 934, H = 520;
   const canvas = createCanvas(W, H);
@@ -889,7 +901,7 @@ export async function generateProfileCard(options: {
     ctx.fillStyle = BRAND.chalkDim;
     ctx.font = canvasFont(11, 'bold');
     ctx.textAlign = 'center';
-    ctx.fillText('RANG', W - 80, avatarCY - 22);
+    ctx.fillText(m.x4_image_rank({}, { locale }), W - 80, avatarCY - 22);
     ctx.fillStyle = BRAND.chalk;
     ctx.font = canvasFont(30, 'bold');
     ctx.fillText(rankLabel, W - 80, avatarCY + 10);
@@ -909,9 +921,9 @@ export async function generateProfileCard(options: {
   // Stats Grid (3 cards)
   const statsY = contentY + 48;
   const statCards = [
-    { label: 'Messages', value: options.messageCount.toLocaleString('fr-FR'), color: BRAND.blurple },
-    { label: 'Vocal', value: options.voiceTime, color: BRAND.green },
-    { label: 'Niveau', value: options.level !== undefined ? String(options.level) : '-', color: BRAND.pink },
+    { label: m.x4_image_messages({}, { locale }), value: options.messageCount.toLocaleString(intl(locale)), color: BRAND.blurple },
+    { label: m.x4_image_voice({}, { locale }), value: options.voiceTime, color: BRAND.green },
+    { label: m.x4_image_level({}, { locale }), value: options.level !== undefined ? String(options.level) : '-', color: BRAND.pink },
   ];
 
   const statW = 195, statH = 72, statGap = 16;
@@ -941,13 +953,13 @@ export async function generateProfileCard(options: {
 
     ctx.fillStyle = BRAND.textMuted;
     ctx.font = canvasFont(12, 'bold');
-    ctx.fillText(`Niv. ${options.level}`, xpBarX, xpBarY + xpBarH + 16);
+    ctx.fillText(m.x4_image_level_spaced({ level: options.level }, { locale }), xpBarX, xpBarY + xpBarH + 16);
     ctx.textAlign = 'right';
     const xpNeeded = nextXp - prevXp || 1;
     // Bornée au palier : au niveau maximum d'une guilde plafonnée, l'XP monte
     // encore alors que le palier suivant n'existe plus.
     const xpInLevel = Math.min(Math.max(0, options.xp - prevXp), xpNeeded);
-    ctx.fillText(`${xpInLevel.toLocaleString('fr-FR')} / ${xpNeeded.toLocaleString('fr-FR')} XP`, xpBarX + xpBarW, xpBarY + xpBarH + 16);
+    ctx.fillText(`${xpInLevel.toLocaleString(intl(locale))} / ${xpNeeded.toLocaleString(intl(locale))} XP`, xpBarX + xpBarW, xpBarY + xpBarH + 16);
     ctx.textAlign = 'left';
   }
 
@@ -956,7 +968,7 @@ export async function generateProfileCard(options: {
     const rolesY = H - 75;
     ctx.fillStyle = BRAND.chalkDim;
     ctx.font = canvasFont(12, 'bold');
-    ctx.fillText('Rôles', 40, rolesY);
+    ctx.fillText(m.x4_image_roles({}, { locale }), 40, rolesY);
 
     // Chalk underline under "Rôles"
     drawChalkLine(ctx, 40, rolesY + 4, 80, rolesY + 4, BRAND.chalkDim, 1);
@@ -992,14 +1004,14 @@ export async function generateProfileCard(options: {
     ctx.fillStyle = BRAND.chalkDim;
     ctx.font = canvasFont(11, 'normal');
     ctx.textAlign = 'right';
-    ctx.fillText(`Membre depuis ${options.joinedAt}`, W - 40, H - 16);
+    ctx.fillText(m.x4_image_member_since({ date: options.joinedAt }, { locale }), W - 40, H - 16);
     ctx.textAlign = 'left';
   }
 
   // Branding
   ctx.fillStyle = BRAND.chalkDim;
   ctx.font = canvasFont(11, 'normal');
-  ctx.fillText('Kotbo · Profil communautaire', 40, H - 16);
+  ctx.fillText(m.x4_image_community_profile({}, { locale }), 40, H - 16);
 
   drawBottomBar(ctx, W, H);
   return canvas.toBuffer('image/png');

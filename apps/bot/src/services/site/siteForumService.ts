@@ -32,6 +32,8 @@ import { slugify } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { openSecret, sealSecret } from '../../utils/secretBox.js';
 import { publishGuildSignal } from './siteLive.js';
 import { getSiteByGuild } from './siteService.js';
@@ -96,7 +98,8 @@ async function ensureWebhook(client: Client, channelId: string, current: { webho
     const hooks = await channel.fetchWebhooks().catch(() => null);
     if (hooks?.has(current.webhookId)) return { webhookId: current.webhookId, webhookToken: current.webhookToken };
   }
-  const hook = await channel.createWebhook({ name: 'Kotbo · site', reason: 'Forum du site communautaire' }).catch(() => null);
+  const reason = m.x9_site_forum_webhook_reason({}, { locale: await resolveGuildLocale(channel.guild.id, channel.guild.preferredLocale) });
+  const hook = await channel.createWebhook({ name: 'Kotbo · site', reason }).catch(() => null);
   if (!hook?.token) throw new ForumError('webhook_failed');
   return { webhookId: hook.id, webhookToken: sealSecret(hook.token) };
 }
@@ -167,7 +170,8 @@ export async function deleteForumCategory(client: Client, guildId: string, id: s
     await cache.delete(channelCacheKey(category.channelId));
     if (category.webhookId) {
       const hook = await client.fetchWebhook(category.webhookId).catch(() => null);
-      await hook?.delete('Forum du site supprimé').catch(() => null);
+      const reason = m.x9_site_forum_deleted_reason({}, { locale: await resolveGuildLocale(guildId) });
+      await hook?.delete(reason).catch(() => null);
     }
   }
   publishGuildSignal(guildId, 'forum:index');

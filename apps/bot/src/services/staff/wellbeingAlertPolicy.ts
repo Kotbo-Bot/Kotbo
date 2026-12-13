@@ -1,4 +1,6 @@
 /** Alertes de la cellule de suivi : événements, textes et consultation inhabituelle, sans accès à la base ni à Discord. */
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 import { PURGE_NOTICE_DAYS } from './wellbeingRetentionPolicy.js';
 
 /**
@@ -65,66 +67,68 @@ export interface AlertContext {
  * Texte d'une alerte. Il nomme l'auteur et le geste, jamais le contenu d'un
  * dossier ni la personne concernée : l'alerte peut partir dans un salon.
  */
-export function alertText(event: WellbeingAlertEvent, ctx: AlertContext): string {
+export function alertText(event: WellbeingAlertEvent, ctx: AlertContext, locale: BotLocale = 'fr'): string {
   const actor = `<@${ctx.actorId}>`;
+  const opt = { locale };
   switch (event) {
     case 'BREAK_GLASS': {
-      const until = ctx.expiresAt ? ` jusqu'à <t:${Math.floor(ctx.expiresAt.getTime() / 1000)}:R>` : '';
+      const until = ctx.expiresAt ? ` ${m.x10_wb_alert_until({ ts: Math.floor(ctx.expiresAt.getTime() / 1000) }, opt)}` : '';
+      const reason = ctx.reason ?? m.x10_wb_alert_reason_unspecified({}, opt);
       if (ctx.stage === 'requested') {
-        return `Cellule de suivi : ${actor} demande un accès d'urgence, à valider par une autre personne de la direction ou de la cellule. Motif : ${ctx.reason ?? 'non précisé'}`;
+        return m.x10_wb_alert_break_glass_requested({ actor, reason }, opt);
       }
-      if (ctx.stage === 'rejected') return `Cellule de suivi : demande d'accès d'urgence refusée par ${actor}.`;
-      if (ctx.stage === 'ended') return `Cellule de suivi : accès d'urgence terminé par ${actor}.`;
-      if (ctx.stage === 'approved') return `Cellule de suivi : accès d'urgence validé par ${actor}${until}.`;
-      return `Cellule de suivi : accès d'urgence activé par ${actor}${until}. Motif : ${ctx.reason ?? 'non précisé'}`;
+      if (ctx.stage === 'rejected') return m.x10_wb_alert_break_glass_rejected({ actor }, opt);
+      if (ctx.stage === 'ended') return m.x10_wb_alert_break_glass_ended({ actor }, opt);
+      if (ctx.stage === 'approved') return m.x10_wb_alert_break_glass_approved({ actor, until }, opt);
+      return m.x10_wb_alert_break_glass_activated({ actor, until, reason }, opt);
     }
     case 'EMERGENCY_READ':
-      return `Cellule de suivi : ${actor} consulte ${ctx.caseCount ?? 0} dossier(s) sous accès d'urgence.`;
+      return m.x10_wb_alert_emergency_read({ actor, count: ctx.caseCount ?? 0 }, opt);
     case 'TEAM_READ':
-      return `Cellule de suivi : ${actor} consulte ${ctx.caseCount ?? 0} dossier(s).`;
+      return m.x10_wb_alert_team_read({ actor, count: ctx.caseCount ?? 0 }, opt);
     case 'CASE_CHANGE':
-      return `Cellule de suivi : un dossier a été ${ctx.action ?? 'modifié'} par ${actor}.`;
+      return m.x10_wb_alert_case_change({ action: ctx.action ?? m.x10_wb_alert_action_default({}, opt), actor }, opt);
     case 'CONFIG_CHANGE':
-      return `Cellule de suivi : configuration modifiée par ${actor}.`;
+      return m.x10_wb_alert_config_change({ actor }, opt);
     case 'REPORT':
-      if (ctx.followUp) return 'Cellule de suivi : nouveau message reçu sur un signalement, avec son code de suivi.';
+      if (ctx.followUp) return m.x10_wb_alert_report_follow_up({}, opt);
       return ctx.anonymous
-        ? 'Cellule de suivi : nouveau signalement anonyme reçu depuis Discord.'
-        : `Cellule de suivi : nouveau signalement de ${actor} reçu depuis Discord.`;
+        ? m.x10_wb_alert_report_anonymous({}, opt)
+        : m.x10_wb_alert_report_named({ actor }, opt);
     case 'MEMBERSHIP_CHANGE': {
       const target = `<@${ctx.targetId ?? ''}>`;
       // L'audit Discord ne nomme pas toujours l'auteur.
-      const author = ctx.actorId ? actor : 'un auteur inconnu';
-      const group = ctx.scope === 'direction' ? 'la direction' : 'la cellule';
-      if (ctx.change === 'removed') return `Cellule de suivi : ${author} a retiré ${target} de ${group} (rôle Discord).`;
+      const author = ctx.actorId ? actor : m.x10_wb_alert_unknown_author({}, opt);
+      const group = ctx.scope === 'direction' ? m.x10_wb_alert_group_direction({}, opt) : m.x10_wb_alert_group_team({}, opt);
+      if (ctx.change === 'removed') return m.x10_wb_alert_membership_removed({ author, target, group }, opt);
       return ctx.reverted
-        ? `Cellule de suivi : ${author} a donné à ${target} un rôle de ${group} ; ajout annulé, seul le propriétaire du serveur peut le faire.`
-        : `Cellule de suivi : ${author} a ajouté ${target} à ${group} (rôle Discord).`;
+        ? m.x10_wb_alert_membership_reverted({ author, target, group }, opt)
+        : m.x10_wb_alert_membership_added({ author, target, group }, opt);
     }
     case 'DISSOLUTION': {
-      if (ctx.stage === 'dissolution_cancelled') return `Cellule de suivi : la désactivation de la cellule a été annulée par ${actor}.`;
-      if (ctx.stage === 'dissolution_applied') return 'Cellule de suivi : la cellule est désactivée, comme demandé il y a 24 heures.';
+      if (ctx.stage === 'dissolution_cancelled') return m.x10_wb_alert_dissolution_cancelled({ actor }, opt);
+      if (ctx.stage === 'dissolution_applied') return m.x10_wb_alert_dissolution_applied({}, opt);
       const until = ctx.expiresAt ? ` <t:${Math.floor(ctx.expiresAt.getTime() / 1000)}:R>` : '';
-      return `Cellule de suivi : ${actor} a demandé la désactivation de la cellule. Elle prendra effet${until} ; le propriétaire peut l'annuler d'ici là.`;
+      return m.x10_wb_alert_dissolution_requested({ actor, until }, opt);
     }
     case 'UNUSUAL_ACCESS':
-      return `Cellule de suivi : ${actor} a ouvert ${ctx.caseCount ?? 0} dossiers ou fiches en ${UNUSUAL_ACCESS_WINDOW_MS / 60_000} minutes. Vérifiez que c'est attendu.`;
+      return m.x10_wb_alert_unusual_access({ actor, count: ctx.caseCount ?? 0, minutes: UNUSUAL_ACCESS_WINDOW_MS / 60_000 }, opt);
     case 'PURGE_SOON':
       if (ctx.noteCount !== undefined) {
-        return `Cellule de suivi : ${ctx.noteCount} note(s) de fiche seront effacées dans ${PURGE_NOTICE_DAYS} jours. Prolongez-les depuis le dashboard, avec un motif, pour les garder.`;
+        return m.x10_wb_alert_purge_notes({ count: ctx.noteCount, days: PURGE_NOTICE_DAYS }, opt);
       }
-      return `Cellule de suivi : ${ctx.caseCount ?? 0} dossier(s) fermé(s) seront effacés dans ${PURGE_NOTICE_DAYS} jours. Prolongez-les depuis le dashboard pour les garder.`;
+      return m.x10_wb_alert_purge_cases({ count: ctx.caseCount ?? 0, days: PURGE_NOTICE_DAYS }, opt);
     case 'REMINDER':
       if (ctx.reminder === 'follow_up') {
-        return `Cellule de suivi : un dossier résolu il y a ${ctx.days ?? 0} jour(s) attend une prise de nouvelles.`;
+        return m.x10_wb_alert_reminder_follow_up({ days: ctx.days ?? 0 }, opt);
       }
       return ctx.reminder === 'stale'
-        ? `Cellule de suivi : un dossier critique est sans activité depuis ${ctx.days ?? 0} jour(s).`
-        : 'Cellule de suivi : un dossier arrive à son échéance de suivi.';
+        ? m.x10_wb_alert_reminder_stale({ days: ctx.days ?? 0 }, opt)
+        : m.x10_wb_alert_reminder_review({}, opt);
     case 'DISTRESS':
-      return 'Cellule de suivi : un message aux mots de détresse a été repéré. Il attend dans les signaux de la page Suivi confidentiel.';
+      return m.x10_wb_alert_distress({}, opt);
     case 'SANCTION_SIGNAL':
-      return `Cellule de suivi : ${actor} vient de sanctionner une personne suivie par la cellule. Le référent est prévenu.`;
+      return m.x10_wb_alert_sanction_signal({ actor }, opt);
   }
 }
 
@@ -165,8 +169,8 @@ export function cleanMentionIds(input: unknown): string[] {
 }
 
 /** Message privé à un collègue mentionné : qui l'appelle, rien du dossier. */
-export function mentionText(actorId: string): string {
-  return `Cellule de suivi : <@${actorId}> vous signale une note dans un dossier. Ouvrez la page Suivi confidentiel du dashboard pour la lire.`;
+export function mentionText(actorId: string, locale: BotLocale = 'fr'): string {
+  return m.x10_wb_alert_mention({ actorId }, { locale });
 }
 
 // ── Aperçu des alertes ─────────────────────────────────────────────────────
@@ -176,13 +180,13 @@ export function mentionText(actorId: string): string {
  * Discord deviennent des noms lisibles et les dates relatives une durée,
  * pour l'afficher dans le dashboard.
  */
-export function alertPreviews(actorLabel: string, now: Date): Record<WellbeingAlertEvent, string> {
+export function alertPreviews(actorLabel: string, now: Date, locale: BotLocale = 'fr'): Record<WellbeingAlertEvent, string> {
   const ctx: AlertContext = {
     actorId: 'ACTOR',
     caseCount: 3,
-    reason: 'Enquête sur un signalement',
+    reason: m.x10_wb_alert_preview_reason({}, { locale }),
     expiresAt: new Date(now.getTime() + 2 * 60 * 60 * 1000),
-    action: 'modifié',
+    action: m.x10_wb_alert_preview_action({}, { locale }),
     reminder: 'review',
     days: 7,
     targetId: 'TARGET',
@@ -191,7 +195,7 @@ export function alertPreviews(actorLabel: string, now: Date): Record<WellbeingAl
   };
   const readable = (text: string) => text
     .replace(/<@ACTOR>/g, `@${actorLabel}`)
-    .replace(/<@TARGET>/g, '@membre')
-    .replace(/<t:\d+:R>/g, 'dans 2 heures');
-  return Object.fromEntries(WELLBEING_ALERT_EVENTS.map((event) => [event, readable(alertText(event, ctx))])) as Record<WellbeingAlertEvent, string>;
+    .replace(/<@TARGET>/g, `@${m.x10_wb_alert_preview_member({}, { locale })}`)
+    .replace(/<t:\d+:R>/g, m.x10_wb_alert_preview_in_two_hours({}, { locale }));
+  return Object.fromEntries(WELLBEING_ALERT_EVENTS.map((event) => [event, readable(alertText(event, ctx, locale))])) as Record<WellbeingAlertEvent, string>;
 }

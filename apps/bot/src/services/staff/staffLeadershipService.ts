@@ -23,8 +23,21 @@ import { formatGuildDateTime, formatInTimezone } from '../../utils/timezone.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { pickAbsenceSuperiors } from './absenceSuperiors.js';
 import { syncDoingListItemFromTask } from './doingListTaskSync.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
+/** Langue des messages d'équipe d'un serveur (notifications, annonces, raisons d'audit). */
+const staffLocale = (guildId: string, client?: Client): Promise<BotLocale> => {
+  let discord = client;
+  try {
+    discord ??= getClient();
+  } catch {
+    // Client pas encore prêt : la langue enregistrée du serveur suffit.
+  }
+  return resolveGuildLocale(guildId, discord?.guilds?.cache.get(guildId)?.preferredLocale);
+};
+
 type AbsenceMutableStatus = 'PENDING' | 'ACKNOWLEDGED' | 'APPROVED' | 'REJECTED' | 'CANCELED' | 'ENDED';
 
 export const getAbsences = async (guildId: string) => {
@@ -82,9 +95,9 @@ export const absenceNeedsApproval = (metadata: unknown): boolean =>
 
 export const ABSENCE_DECISION_PREFIX = 'absence:decide:';
 
-const absenceDecisionButtons = (absenceId: string) => [
-  new ButtonBuilder().setCustomId(`${ABSENCE_DECISION_PREFIX}${absenceId}:APPROVED`).setLabel('Valider').setStyle(ButtonStyle.Success),
-  new ButtonBuilder().setCustomId(`${ABSENCE_DECISION_PREFIX}${absenceId}:REJECTED`).setLabel('Refuser').setStyle(ButtonStyle.Danger),
+const absenceDecisionButtons = (absenceId: string, locale: BotLocale) => [
+  new ButtonBuilder().setCustomId(`${ABSENCE_DECISION_PREFIX}${absenceId}:APPROVED`).setLabel(m.y6_staff_absence_approve({}, { locale })).setStyle(ButtonStyle.Success),
+  new ButtonBuilder().setCustomId(`${ABSENCE_DECISION_PREFIX}${absenceId}:REJECTED`).setLabel(m.y6_staff_absence_reject({}, { locale })).setStyle(ButtonStyle.Danger),
 ];
 
 const getAbsenceFeatureConfig = async (guildId: string) => {
@@ -149,41 +162,43 @@ const sendAbsenceDiscordRelay = async (params: {
 
   if (targetChannelIds.size === 0 && !webhookUrl) return;
 
+  const locale = await staffLocale(params.guildId);
+  const none = m.y6_staff_none({}, { locale });
   const requesterName = getAbsenceDisplayName(params.requester, params.absence.staffUserId);
-  const superiorName = getAbsenceDisplayName(params.superior, params.absence.superiorUserId ?? 'Aucun');
-  const durationLabel = formatAbsenceDuration(params.absence.startDate, params.absence.endDate ?? undefined);
+  const superiorName = getAbsenceDisplayName(params.superior, params.absence.superiorUserId ?? none);
+  const durationLabel = formatAbsenceDuration(params.absence.startDate, params.absence.endDate ?? undefined, locale);
   const isFinite = !!params.absence.endDate;
   const roleMention = params.featureConfig.notificationRoleId ? `<@&${params.featureConfig.notificationRoleId}>` : '';
 
   const embed = new EmbedBuilder()
-    .setTitle('📣 Absence staff déclarée')
+    .setTitle(m.y6_staff_relay_title({}, { locale }))
     .setDescription(
       [
-        `**Staff :** <@${params.absence.staffUserId}>`,
-        `**Supérieur notifié :** ${params.absence.superiorUserId ? `<@${params.absence.superiorUserId}>` : 'Aucun'}`,
-        `**Type :** ${params.absence.type || 'Absence'}`,
+        m.y6_staff_relay_staff({ user: `<@${params.absence.staffUserId}>` }, { locale }),
+        m.y6_staff_relay_superior({ user: params.absence.superiorUserId ? `<@${params.absence.superiorUserId}>` : none }, { locale }),
+        m.y6_staff_relay_type({ type: params.absence.type || m.y6_staff_absence_word({}, { locale }) }, { locale }),
       ].join('\n')
     )
     .addFields(
-      { name: 'Nom affiché', value: requesterName, inline: true },
-      { name: 'Durée', value: durationLabel, inline: true },
+      { name: m.y6_staff_field_display_name({}, { locale }), value: requesterName, inline: true },
+      { name: m.y6_staff_field_duration({}, { locale }), value: durationLabel, inline: true },
       {
-        name: 'Période',
+        name: m.y6_staff_field_period({}, { locale }),
         value: isFinite
-          ? `${formatAbsenceDate(params.absence.startDate)}\n→ ${formatAbsenceDate(params.absence.endDate!)}`
-          : `${formatAbsenceDate(params.absence.startDate)}\n→ Indéterminée`,
+          ? `${formatAbsenceDate(params.absence.startDate, locale)}\n→ ${formatAbsenceDate(params.absence.endDate!, locale)}`
+          : `${formatAbsenceDate(params.absence.startDate, locale)}\n→ ${m.y6_staff_indefinite({}, { locale })}`,
         inline: false,
       },
-      { name: 'Motif', value: params.absence.reason || 'Aucun motif fourni', inline: false },
-      { name: 'Message complémentaire', value: params.absence.message || 'Aucun', inline: false },
-      { name: 'Supérieur', value: superiorName, inline: true },
-      { name: 'Référence', value: params.absence.id, inline: true },
+      { name: m.y6_staff_field_reason({}, { locale }), value: params.absence.reason || m.y6_staff_no_reason({}, { locale }), inline: false },
+      { name: m.y6_staff_field_message({}, { locale }), value: params.absence.message || none, inline: false },
+      { name: m.y6_staff_field_superior({}, { locale }), value: superiorName, inline: true },
+      { name: m.y6_staff_field_reference({}, { locale }), value: params.absence.id, inline: true },
     )
     .setColor('#5865F2')
     .setTimestamp(new Date())
-    .setFooter({ text: 'Kotbo • Relai notifications absences' });
+    .setFooter({ text: m.y6_staff_relay_footer({}, { locale }) });
 
-  const content = roleMention ? `📣 Nouvelle absence staff ${roleMention}` : '📣 Nouvelle absence staff';
+  const content = roleMention ? `${m.y6_staff_relay_content({}, { locale })} ${roleMention}` : m.y6_staff_relay_content({}, { locale });
 
   // Send to Discord channels if configured
   if (targetChannelIds.size > 0) {
@@ -286,9 +301,7 @@ export const createAbsence = async (
   if (requester) {
     const candidates = await getAbsenceSuperiorCandidates(params.guildId, requester.userId);
     if (!candidates.some((c) => c.userId === params.superiorUserId)) {
-      throw new UserFacingError(
-        "Ce destinataire ne peut pas recevoir ton absence : choisis ton tuteur, le fondateur ou un staff de grade égal ou supérieur au tien.",
-      );
+      throw new UserFacingError(m.y6_staff_absence_bad_recipient({}, { locale: await staffLocale(params.guildId) }));
     }
   }
 
@@ -324,20 +337,28 @@ export const createAbsence = async (
     logger.warn('StaffLeadership', `Impossible d'envoyer le relai Discord d'absence: ${String(error)}`);
   });
 
+  const locale = await staffLocale(params.guildId);
+  const summary = {
+    name: getAbsenceDisplayName(requester, params.staffMemberId),
+    type: params.type,
+    duration: formatAbsenceDuration(params.startDate, params.endDate, locale),
+    reason: params.reason,
+  };
+
   // Notifier le responsable (superiorUserId)
   if (params.superiorUserId && featureConfig?.enabled !== false) {
     await notify({
       guildId: params.guildId,
       userId: params.superiorUserId,
       kind: 'planning.absence_pending',
-      title: needsApproval ? 'Absence à valider' : "Validation d'absence en attente",
-      message: `Une absence a été soumise par ${getAbsenceDisplayName(requester, params.staffMemberId)}. Type: ${params.type}. Durée: ${formatAbsenceDuration(params.startDate, params.endDate)}. Motif: ${params.reason}.`,
+      title: needsApproval ? m.y6_staff_notif_to_approve({}, { locale }) : m.y6_staff_notif_pending({}, { locale }),
+      message: m.y6_staff_notif_submitted_by(summary, { locale }),
       severity: 'WARNING',
       link: '/planning',
       actorId: params.staffMemberId,
       data: { absenceId: absence.id },
       // Le supérieur choisi valide ou refuse depuis son MP.
-      ...(needsApproval ? { dm: true, buttons: absenceDecisionButtons(absence.id) } : { dm: featureConfig?.notifyViaDM ?? true }),
+      ...(needsApproval ? { dm: true, buttons: absenceDecisionButtons(absence.id, locale) } : { dm: featureConfig?.notifyViaDM ?? true }),
     }).catch(() => null);
   }
 
@@ -355,8 +376,8 @@ export const createAbsence = async (
       {
         guildId: params.guildId,
         kind: 'planning.absence_requested',
-        title: 'Nouvelle absence demandée',
-        message: `Une absence a été soumise. Staff: ${getAbsenceDisplayName(requester, params.staffMemberId)}. Type: ${params.type}. Durée: ${formatAbsenceDuration(params.startDate, params.endDate)}. Motif: ${params.reason}.`,
+        title: m.y6_staff_notif_requested({}, { locale }),
+        message: m.y6_staff_notif_submitted(summary, { locale }),
         link: '/planning',
         actorId: params.staffMemberId,
         groupKey: 'planning.absence_requested',
@@ -376,15 +397,16 @@ export const getAbsenceById = async (guildId: string, absenceId: string) => {
   });
 };
 
-const formatAbsenceDate = (date: Date) => {
-  return new Intl.DateTimeFormat('fr-FR', {
+const formatAbsenceDate = (date: Date, locale: BotLocale) => {
+  return new Intl.DateTimeFormat(locale === 'fr' ? 'fr-FR' : 'en-GB', {
     dateStyle: 'full',
     timeStyle: 'short',
   }).format(date);
 };
 
-const formatAbsenceDuration = (startDate: Date, endDate?: Date) => {
-  if (!endDate) return 'Indéterminée';
+const formatAbsenceDuration = (startDate: Date, endDate: Date | undefined, locale: BotLocale) => {
+  if (!endDate) return m.y6_staff_indefinite({}, { locale });
+  const dayUnit = m.y6_staff_day_unit({}, { locale });
 
   const durationMs = Math.max(endDate.getTime() - startDate.getTime(), 0);
   const totalHours = durationMs / (1000 * 60 * 60);
@@ -402,10 +424,10 @@ const formatAbsenceDuration = (startDate: Date, endDate?: Date) => {
   const remainingHours = Math.round((totalHours - days * 24) * 10) / 10;
 
   if (remainingHours <= 0) {
-    return `${days} j`;
+    return `${days} ${dayUnit}`;
   }
 
-  return `${days} j ${Number.isInteger(remainingHours) ? remainingHours.toFixed(0) : remainingHours.toFixed(1)} h`;
+  return `${days} ${dayUnit} ${Number.isInteger(remainingHours) ? remainingHours.toFixed(0) : remainingHours.toFixed(1)} h`;
 };
 
 const getAbsenceDisplayName = (member: Record<string, unknown> | null | undefined, fallback: string): string => {
@@ -459,12 +481,13 @@ export const updateAbsenceStatus = async (
     include: { staffMember: true }
   });
   if (absence && absence.staffMember.userId !== decisionByUserId) {
+    const locale = await staffLocale(absence.guildId);
     await notify({
       guildId: absence.guildId,
       userId: absence.staffMember.userId,
       kind: 'planning.absence_decided',
-      title: 'Mise à jour de votre absence',
-      message: `Votre absence a été marquée comme: ${status}.`,
+      title: m.y6_staff_notif_updated_title({}, { locale }),
+      message: m.y6_staff_notif_updated({ status }, { locale }),
       severity: status === 'APPROVED' ? 'SUCCESS' : (status === 'REJECTED' ? 'ERROR' : 'INFO'),
       link: '/planning',
       actorId: decisionByUserId,
@@ -482,19 +505,21 @@ export const handleAbsenceDecisionButton = async (interaction: ButtonInteraction
   const [absenceId, status] = interaction.customId.slice(ABSENCE_DECISION_PREFIX.length).split(':');
   if (!absenceId || (status !== 'APPROVED' && status !== 'REJECTED')) return;
   const absence = await prisma.staffAbsence.findUnique({ where: { id: absenceId }, select: { guildId: true, status: true, superiorUserId: true } });
+  // Le bouton vit en MP : la langue suit le serveur de l'absence.
+  const locale = absence ? await staffLocale(absence.guildId, interaction.client) : getLocale(interaction);
   if (!absence || absence.superiorUserId !== interaction.user.id) {
-    await interaction.reply({ content: "Cette absence n'est pas à toi de la valider.", flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y6_staff_absence_not_yours({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
   if (absence.status !== 'PENDING') {
     await interaction.update({ components: [] });
-    await interaction.followUp({ content: 'Cette absence a déjà été traitée.', flags: [MessageFlags.Ephemeral] });
+    await interaction.followUp({ content: m.y6_staff_absence_handled({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
   await updateAbsenceStatus(absence.guildId, absenceId, status, interaction.user.id);
   broadcastDashboardStateChange(absence.guildId, 'absence_decided');
   await interaction.update({
-    content: status === 'APPROVED' ? '✅ Absence validée.' : '❌ Absence refusée.',
+    content: status === 'APPROVED' ? m.y6_staff_absence_approved({}, { locale }) : m.y6_staff_absence_rejected({}, { locale }),
     components: [],
   });
 };
@@ -566,16 +591,17 @@ export const createMeeting = async (
    */
   timezone?: string | null,
 ) => {
+  const locale = await staffLocale(guildId, client);
   try {
     // Discord refuse un événement planifié dans le passé, et une fin qui
     // précède son début. Le contrôle vit ici parce que les trois portes
     // d'entrée - dashboard, /meeting, MCP - passent toutes par cette fonction :
     // ailleurs, il aurait fallu l'écrire trois fois et il en manquait deux.
     if (scheduledAt.getTime() <= Date.now()) {
-      throw new MeetingValidationError('La réunion doit être planifiée dans le futur : Discord refuse un événement déjà passé.');
+      throw new MeetingValidationError(m.y6_staff_meeting_past({}, { locale }));
     }
     if (endedAt && endedAt.getTime() <= scheduledAt.getTime()) {
-      throw new MeetingValidationError('La fin de la réunion doit être postérieure à son début.');
+      throw new MeetingValidationError(m.y6_staff_meeting_end_before({}, { locale }));
     }
 
     // 1. Récupération de la configuration Discord pour la guilde
@@ -591,35 +617,35 @@ export const createMeeting = async (
     const voiceChannelId = guildConfig?.meetingVoiceChannelId;
 
     if (!announcementChannelId || !voiceChannelId) {
-      throw new MeetingValidationError('Configurez les salons de réunion (annonce + vocal/conférence) dans la configuration staff avant de créer une réunion.');
+      throw new MeetingValidationError(m.y6_staff_meeting_no_channels({}, { locale }));
     }
 
     // 2. Récupération de la guilde et des salons Discord
     const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
     if (!discordGuild) {
-      throw new MeetingValidationError("Impossible d'accéder au serveur Discord pour créer la réunion.");
+      throw new MeetingValidationError(m.y6_staff_meeting_no_guild({}, { locale }));
     }
 
     const announcementChannel = await fetchGuildChannel(client, guildId, announcementChannelId);
     if (!announcementChannel || (announcementChannel.type !== ChannelType.GuildText && announcementChannel.type !== ChannelType.GuildAnnouncement)) {
-      throw new MeetingValidationError("Le salon d'annonce configuré est introuvable ou n'est pas un salon texte/annonces.");
+      throw new MeetingValidationError(m.y6_staff_meeting_bad_announce({}, { locale }));
     }
 
     const voiceChannel = await fetchGuildChannel(client, guildId, voiceChannelId);
     if (!voiceChannel || (voiceChannel.type !== ChannelType.GuildVoice && voiceChannel.type !== ChannelType.GuildStageVoice)) {
-      throw new MeetingValidationError('Le salon vocal/conférence configuré est introuvable ou invalide.');
+      throw new MeetingValidationError(m.y6_staff_meeting_bad_voice({}, { locale }));
     }
 
     // 3. Création de l'événement programmé Discord
     const scheduledEvent = await discordGuild.scheduledEvents.create({
       name: title.trim().slice(0, 100),
-      description: (description?.trim() || 'Réunion staff Kotbo').slice(0, 1000),
+      description: (description?.trim() || m.y6_staff_meeting_default_desc({}, { locale })).slice(0, 1000),
       scheduledStartTime: scheduledAt,
       scheduledEndTime: endedAt || new Date(scheduledAt.getTime() + 60 * 60 * 1000), // +1h par défaut
       privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
       entityType: GuildScheduledEventEntityType.Voice,
       channel: voiceChannel.id,
-      reason: `Création via dashboard par ${createdByUserId}`,
+      reason: m.y6_staff_meeting_create_reason({ user: createdByUserId }, { locale }),
     });
 
     // 4. Création de l'enregistrement en base de données
@@ -640,20 +666,20 @@ export const createMeeting = async (
 
     // 5. Envoi du message d'annonce avec boutons de présence
     const embed = new EmbedBuilder()
-      .setTitle(`📅 Nouvelle Réunion : ${title}`)
-      .setDescription(description || 'Aucune description fournie.')
+      .setTitle(m.y6_staff_meeting_new_title({ title }, { locale }))
+      .setDescription(description || m.y6_staff_meeting_no_desc({}, { locale }))
       .addFields(
-        { name: 'Date & Heure', value: `<t:${Math.floor(scheduledAt.getTime() / 1000)}:F> (<t:${Math.floor(scheduledAt.getTime() / 1000)}:R>)`, inline: false },
-        { name: 'Lieu', value: `<#${voiceChannel.id}>`, inline: true },
-        { name: 'Organisateur', value: `<@${createdByUserId}>`, inline: true }
+        { name: m.y6_staff_meeting_date({}, { locale }), value: `<t:${Math.floor(scheduledAt.getTime() / 1000)}:F> (<t:${Math.floor(scheduledAt.getTime() / 1000)}:R>)`, inline: false },
+        { name: m.y6_staff_meeting_place({}, { locale }), value: `<#${voiceChannel.id}>`, inline: true },
+        { name: m.y6_staff_meeting_organizer({}, { locale }), value: `<@${createdByUserId}>`, inline: true }
       )
       .setColor('#5865F2')
       .setTimestamp(scheduledAt);
 
-    const row = buildMeetingRsvpRow(meeting.id);
+    const row = buildMeetingRsvpRow(meeting.id, locale);
 
     const announcementMessage = await announcementChannel.send({
-      content: '📢 **Nouvelle réunion staff planifiée !** @everyone',
+      content: `${m.y6_staff_meeting_announce({}, { locale })} @everyone`,
       embeds: [embed],
       components: [row]
     });
@@ -676,14 +702,14 @@ export const createMeeting = async (
     // affiche tel quel : on formate dans le fuseau ou l'organisateur a saisi,
     // repli sur celui du serveur. `Intl` retomberait sinon sur UTC.
     const meetingTimeLabel = timezone
-      ? formatInTimezone(scheduledAt, timezone)
-      : await formatGuildDateTime(guildId, scheduledAt);
+      ? formatInTimezone(scheduledAt, timezone, locale)
+      : await formatGuildDateTime(guildId, scheduledAt, locale);
     
     await notifyMany(staff.map(m => m.userId), {
       guildId,
       kind: 'planning.meeting_scheduled',
-      title: 'Nouvelle réunion planifiée',
-      message: `La réunion "${title}" a été planifiée pour le ${meetingTimeLabel}.`,
+      title: m.y6_staff_meeting_notif_title({}, { locale }),
+      message: m.y6_staff_meeting_notif({ title, time: meetingTimeLabel }, { locale }),
       link: '/planning',
     });
 
@@ -697,7 +723,7 @@ export const createMeeting = async (
     return { ...meeting, discordMessageId: announcementMessage.id };
 
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Configurez')) {
+    if (error instanceof MeetingValidationError) {
       logger.warn('StaffLeadership', `Erreur de configuration lors de la création de la réunion: ${error.message}`);
     } else {
       logger.error('StaffLeadership', `Erreur lors de la création de la réunion: ${error instanceof Error ? error.message : error}`);
@@ -838,7 +864,7 @@ export const deleteMeeting = async (
       await prisma.notification.deleteMany({
         where: {
           guildId,
-          title: 'Nouvelle réunion planifiée',
+          title: { in: [m.y6_staff_meeting_notif_title({}, { locale: 'fr' }), m.y6_staff_meeting_notif_title({}, { locale: 'en' })] },
           message: { contains: `"${meeting.title}"` },
           link: '/planning'
         }
@@ -932,18 +958,18 @@ function buildMeetingAnnouncementEmbed(meeting: {
   createdByUserId: string;
   voiceChannelId: string | null;
   presences?: { status: string; note: string | null; staffMember: { userId: string } }[];
-}): EmbedBuilder {
+}, locale: BotLocale): EmbedBuilder {
   const scheduledSec = Math.floor(meeting.scheduledAt.getTime() / 1000);
   const embed = new EmbedBuilder()
-    .setTitle(`📅 Réunion : ${meeting.title}`)
-    .setDescription(meeting.description || 'Aucune description fournie.')
+    .setTitle(m.y6_staff_meeting_title({ title: meeting.title }, { locale }))
+    .setDescription(meeting.description || m.y6_staff_meeting_no_desc({}, { locale }))
     .setColor('#5865F2')
     .setTimestamp(meeting.scheduledAt);
 
   embed.addFields(
-    { name: 'Date & Heure', value: `<t:${scheduledSec}:F> (<t:${scheduledSec}:R>)`, inline: false },
-    { name: 'Lieu', value: meeting.voiceChannelId ? `<#${meeting.voiceChannelId}>` : 'Non défini', inline: true },
-    { name: 'Organisateur', value: `<@${meeting.createdByUserId}>`, inline: true }
+    { name: m.y6_staff_meeting_date({}, { locale }), value: `<t:${scheduledSec}:F> (<t:${scheduledSec}:R>)`, inline: false },
+    { name: m.y6_staff_meeting_place({}, { locale }), value: meeting.voiceChannelId ? `<#${meeting.voiceChannelId}>` : m.y6_staff_meeting_no_place({}, { locale }), inline: true },
+    { name: m.y6_staff_meeting_organizer({}, { locale }), value: `<@${meeting.createdByUserId}>`, inline: true }
   );
 
   if (meeting.presences) {
@@ -952,8 +978,8 @@ function buildMeetingAnnouncementEmbed(meeting: {
     const absentCount = meeting.presences.filter(p => p.status === 'ABSENT').length;
 
     embed.addFields({
-      name: '📊 État des présences',
-      value: `✅ **Présents:** ${presentCount}\n⏳ **Excusés:** ${excusedCount}\n❌ **Absents:** ${absentCount}`,
+      name: m.y6_staff_meeting_attendance({}, { locale }),
+      value: m.y6_staff_meeting_counts({ present: presentCount, excused: excusedCount, absent: absentCount }, { locale }),
       inline: false
     });
 
@@ -963,8 +989,10 @@ function buildMeetingAnnouncementEmbed(meeting: {
 
     if (excuses.length > 0) {
       embed.addFields({
-        name: '📝 Justifications',
-        value: joinFieldEntries(excuses, { more: (count) => `… et ${count} autre${count > 1 ? 's' : ''}` }),
+        name: m.y6_staff_meeting_excuses({}, { locale }),
+        value: joinFieldEntries(excuses, {
+          more: (count) => count > 1 ? m.y6_staff_more_many({ count }, { locale }) : m.y6_staff_more_one({ count }, { locale }),
+        }),
         inline: false,
       });
     }
@@ -978,21 +1006,21 @@ function buildMeetingAnnouncementEmbed(meeting: {
  * En Components V2, les boutons vivent dans `components` : toute édition de
  * l'annonce doit les repasser sinon ils disparaissent.
  */
-function buildMeetingRsvpRow(meetingId: string): ActionRowBuilder<ButtonBuilder> {
+function buildMeetingRsvpRow(meetingId: string, locale: BotLocale): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`meeting_rsvp:${meetingId}:PRESENT`)
-      .setLabel('Présent')
+      .setLabel(m.y6_staff_rsvp_present({}, { locale }))
       .setStyle(ButtonStyle.Success)
       .setEmoji('✅'),
     new ButtonBuilder()
       .setCustomId(`meeting_rsvp:${meetingId}:EXCUSED`)
-      .setLabel("S'excuser")
+      .setLabel(m.y6_staff_rsvp_excused({}, { locale }))
       .setStyle(ButtonStyle.Primary)
       .setEmoji('⏳'),
     new ButtonBuilder()
       .setCustomId(`meeting_rsvp:${meetingId}:ABSENT`)
-      .setLabel('Absent')
+      .setLabel(m.y6_staff_rsvp_absent({}, { locale }))
       .setStyle(ButtonStyle.Danger)
       .setEmoji('❌')
   );
@@ -1025,10 +1053,11 @@ export const updateMeetingAnnouncement = async (client: Client, meetingId: strin
   const message = await channel.messages.fetch(meeting.discordMessageId).catch(() => null);
   if (!message) return;
 
-  const embed = buildMeetingAnnouncementEmbed(meeting);
+  const locale = await staffLocale(meeting.guildId, client);
+  const embed = buildMeetingAnnouncementEmbed(meeting, locale);
   // On repasse les boutons RSVP : en Components V2 une édition sans `components`
   // efface les boutons de présence.
-  await message.edit({ embeds: [embed], components: [buildMeetingRsvpRow(meeting.id)] });
+  await message.edit({ embeds: [embed], components: [buildMeetingRsvpRow(meeting.id, locale)] });
 };
 
 export const syncMeetingPresencesWithAbsences = async (client: Client, meetingId: string) => {
@@ -1104,6 +1133,8 @@ export const createManagerNote = async (
   const author = await prisma.staffMember.findUnique({ where: { id: authorUserId } });
   const target = await prisma.staffMember.findUnique({ where: { id: staffUserId } });
 
+  const locale = await staffLocale(guildId);
+
   // Les rapports structurés sont aussi copiés sur le serveur staff lié ; une simple note reste privée.
   const client = getClient();
   if (client && (category !== 'NOTE' || note.title)) {
@@ -1113,7 +1144,7 @@ export const createManagerNote = async (
       category,
       content,
       targetName: target?.displayName || target?.username || staffUserId,
-      authorName: author?.displayName || author?.username || 'Un manager',
+      authorName: author?.displayName || author?.username || m.y6_staff_a_manager({}, { locale }),
     }).catch((err) => logger.warn('StaffReport', 'Miroir du rapport interne impossible', err));
   }
 
@@ -1122,8 +1153,8 @@ export const createManagerNote = async (
       guildId,
       userId: target.userId,
       kind: 'staff.manager_note',
-      title: 'Nouvelle note de management',
-      message: `Une nouvelle note a été ajoutée à votre dossier par ${author?.displayName || 'un manager'}.`,
+      title: m.y6_staff_note_title({}, { locale }),
+      message: m.y6_staff_note_message({ author: author?.displayName || m.y6_staff_a_manager_lower({}, { locale }) }, { locale }),
       link: `/profile/${target.userId}`,
       actorId: author?.userId,
     }).catch(() => null);
@@ -1188,11 +1219,12 @@ export const createPoll = async (
     where: { guildId }
   });
 
-  await notifyMany(staff.map(m => m.userId), {
+  const locale = await staffLocale(guildId);
+  await notifyMany(staff.map(s => s.userId), {
     guildId,
     kind: 'staff.poll_created',
-    title: 'Nouveau sondage staff',
-    message: `Un nouveau sondage est disponible : "${title}".`,
+    title: m.y6_staff_poll_title({}, { locale }),
+    message: m.y6_staff_poll_message({ title }, { locale }),
     link: '/staff-management/polls',
     data: { pollId: poll.id },
   });
@@ -1261,11 +1293,12 @@ export const upsertProcedure = async (
 
     // Notifier tout le staff (dashboard seulement, comme avant la refonte)
     const staff = await prisma.staffMember.findMany({ where: { guildId }, select: { userId: true } });
-    await notifyMany(staff.map(m => m.userId), {
+    const locale = await staffLocale(guildId);
+    await notifyMany(staff.map(s => s.userId), {
       guildId,
       kind: 'staff.procedure_published',
-      title: 'Nouvelle procédure disponible',
-      message: `Une nouvelle procédure intitulée "${title}" a été ajoutée. Veuillez en prendre connaissance.`,
+      title: m.y6_staff_procedure_title({}, { locale }),
+      message: m.y6_staff_procedure_message({ title }, { locale }),
       link: '/procedures',
       dm: false,
     });
@@ -1400,11 +1433,12 @@ export const processMeetingNotifications = async () => {
       
       if (!hasStartNotification) {
         // Envoyer les notifications de début
+        const locale = await staffLocale(meeting.guildId);
         await notifyMany(meeting.presences.map(p => p.staffMember.userId), {
           guildId: meeting.guildId,
           kind: 'planning.meeting_started',
-          title: '📅 Réunion en cours',
-          message: `La réunion ${meeting.title} commence maintenant!`,
+          title: m.y6_staff_meeting_started_title({}, { locale }),
+          message: m.y6_staff_meeting_started({ title: meeting.title }, { locale }),
           link: `/planning?id=${meeting.id}`,
         });
         
@@ -1443,11 +1477,12 @@ export const processMeetingNotifications = async () => {
       
       if (!hasEndNotification && meeting.status === 'SCHEDULED') {
         // Envoyer les notifications de fin
+        const locale = await staffLocale(meeting.guildId);
         await notifyMany(meeting.presences.map(p => p.staffMember.userId), {
           guildId: meeting.guildId,
           kind: 'planning.meeting_ended',
-          title: '📅 Réunion terminée',
-          message: `La réunion ${meeting.title} est terminée.`,
+          title: m.y6_staff_meeting_ended_title({}, { locale }),
+          message: m.y6_staff_meeting_ended({ title: meeting.title }, { locale }),
           link: `/planning?id=${meeting.id}`,
         });
         
@@ -1816,7 +1851,7 @@ export const createCall = async (
         type,
         parent: categoryId,
         permissionOverwrites,
-        reason: `Appel staff planifié par ${createdByUserId}`
+        reason: m.y6_staff_call_create_reason({ user: createdByUserId }, { locale: await staffLocale(guildId, client) })
       });
 
       finalChannelId = newChannel.id;
@@ -1854,12 +1889,13 @@ export const createCall = async (
       where: { id: { in: finalInviteeCUIDs } }
     });
 
-    const timeLabel = await formatGuildDateTime(guildId, scheduledAt);
+    const locale = await staffLocale(guildId, client);
+    const timeLabel = await formatGuildDateTime(guildId, scheduledAt, locale);
     await notifyMany(inviteeStaff.map(m => m.userId), {
       guildId,
       kind: 'planning.call_scheduled',
-      title: 'Nouvel appel planifié',
-      message: `Vous êtes invité à l'appel "${title}" planifié pour le ${timeLabel}.`,
+      title: m.y6_staff_call_title({}, { locale }),
+      message: m.y6_staff_call_message({ title, time: timeLabel }, { locale }),
       link: '/planning',
     });
 
@@ -1926,7 +1962,7 @@ export const updateCall = async (
     if (discordGuild) {
       const channel = await discordGuild.channels.fetch(updatedCall.discordChannelId).catch(() => null);
       if (channel) {
-        await channel.delete('Appel terminé. Nettoyage du salon temporaire.').catch(() => null);
+        await channel.delete(m.y6_staff_call_ended_reason({}, { locale: await staffLocale(guildId, client) })).catch(() => null);
       }
     }
   }
@@ -1943,7 +1979,7 @@ export const deleteCall = async (client: Client, guildId: string, id: string) =>
     if (discordGuild) {
       const channel = await discordGuild.channels.fetch(call.discordChannelId).catch(() => null);
       if (channel) {
-        await channel.delete('Appel supprimé.').catch(() => null);
+        await channel.delete(m.y6_staff_call_deleted_reason({}, { locale: await staffLocale(guildId, client) })).catch(() => null);
       }
     }
   }
@@ -2048,12 +2084,13 @@ export const createTask = async (
   });
 
   if (task.assignee.userId !== createdByUserId) {
+    const locale = await staffLocale(guildId);
     await notify({
       guildId,
       userId: task.assignee.userId,
       kind: 'planning.task_assigned',
-      title: 'Nouvelle tâche assignée',
-      message: `Vous avez reçu une nouvelle tâche : "${title}" (Priorité: ${priority}).`,
+      title: m.y6_staff_task_title({}, { locale }),
+      message: m.y6_staff_task_message({ title, priority }, { locale }),
       link: '/planning',
       actorId: task.creator?.userId,
       data: { taskId: task.id },

@@ -10,6 +10,8 @@ import {
   registerSoftbanSanction,
 } from './sanctionService.js';
 import { archiveScoreFilter } from './sanctionArchiveService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 export type Actor = {
   id: string;
@@ -96,7 +98,8 @@ export async function getNextTierInfo(params: {
   });
 
   if (!table) {
-    throw new Error(`Le tableau de sanction "${params.tableName}" n'existe pas.`);
+    const locale = await resolveGuildLocale(params.guildId);
+    throw new Error(m.x8_sanctiontable_table_missing({ name: params.tableName }, { locale }));
   }
 
   let targetLevel = 1;
@@ -154,10 +157,10 @@ export async function applyProgressiveSanction(params: {
     bypassLevel: params.bypassLevel,
   });
 
+  const locale = await resolveGuildLocale(params.guildId, params.guild.preferredLocale);
   const cleanReason = params.reason?.trim();
-  const actionReason = cleanReason
-    ? `[Tableau: ${table.name} - Tier T${targetLevel}] ${cleanReason}`
-    : `[Tableau: ${table.name} - Tier T${targetLevel}]`;
+  const tierTag = m.x8_sanctiontable_tier_tag({ table: table.name, level: targetLevel }, { locale });
+  const actionReason = cleanReason ? `${tierTag} ${cleanReason}` : tierTag;
   const customReason = tier?.customReason
     ? (cleanReason ? `${tier.customReason} | ${cleanReason}` : tier.customReason)
     : actionReason;
@@ -196,10 +199,10 @@ export async function applyProgressiveSanction(params: {
     }
     case SanctionType.TIMEOUT: {
       if (!params.member) {
-        throw new Error('Le membre doit être présent sur le serveur pour appliquer un timeout.');
+        throw new Error(m.x8_sanctiontable_member_required_timeout({}, { locale }));
       }
       if (!params.member.moderatable) {
-        throw new Error('Le bot ne peut pas appliquer de timeout à ce membre (hiérarchie des rôles).');
+        throw new Error(m.x8_sanctiontable_cannot_timeout({}, { locale }));
       }
       const durationMs = (tier.durationSeconds ?? 3600) * 1000;
       sanction = await registerTimeoutSanction({
@@ -215,12 +218,12 @@ export async function applyProgressiveSanction(params: {
     }
     case SanctionType.KICK: {
       if (!params.member) {
-        throw new Error('Le membre doit être présent sur le serveur pour être exclu (kick).');
+        throw new Error(m.x8_sanctiontable_member_required_kick({}, { locale }));
       }
       if (!params.member.kickable) {
-        throw new Error('Le bot ne peut pas exclure ce membre (hiérarchie des rôles).');
+        throw new Error(m.x8_sanctiontable_cannot_kick({}, { locale }));
       }
-      await params.member.kick(`${customReason} | Modérateur: ${params.moderator.tag}`);
+      await params.member.kick(`${customReason} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`);
       sanction = await registerKickSanction({
         guildId: params.guildId,
         target: params.target,
@@ -232,11 +235,11 @@ export async function applyProgressiveSanction(params: {
     }
     case SanctionType.TEMP_BAN: {
       if (params.member && !params.member.bannable) {
-        throw new Error('Le bot ne peut pas bannir ce membre (hiérarchie des rôles).');
+        throw new Error(m.x8_sanctiontable_cannot_ban({}, { locale }));
       }
       const durationMs = (tier.durationSeconds ?? 86400) * 1000;
       await params.guild.members.ban(params.target.id, {
-        reason: `${customReason} | Modérateur: ${params.moderator.tag}`,
+        reason: `${customReason} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`,
       });
       sanction = await registerBanSanction({
         guildId: params.guildId,
@@ -250,10 +253,10 @@ export async function applyProgressiveSanction(params: {
     }
     case SanctionType.BAN: {
       if (params.member && !params.member.bannable) {
-        throw new Error('Le bot ne peut pas bannir ce membre (hiérarchie des rôles).');
+        throw new Error(m.x8_sanctiontable_cannot_ban({}, { locale }));
       }
       await params.guild.members.ban(params.target.id, {
-        reason: `${customReason} | Modérateur: ${params.moderator.tag}`,
+        reason: `${customReason} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`,
       });
       sanction = await registerBanSanction({
         guildId: params.guildId,
@@ -266,15 +269,15 @@ export async function applyProgressiveSanction(params: {
     }
     case SanctionType.SOFTBAN: {
       if (params.member && !params.member.bannable) {
-        throw new Error('Le bot ne peut pas softban ce membre (hiérarchie des rôles).');
+        throw new Error(m.x8_sanctiontable_cannot_softban({}, { locale }));
       }
       // Ban for messages deletion
       await params.guild.members.ban(params.target.id, {
         deleteMessageSeconds: 7 * 24 * 60 * 60,
-        reason: `${customReason} | Softban par ${params.moderator.tag}`,
+        reason: `${customReason} | ${m.x8_sanctiontable_softban_by({ tag: params.moderator.tag }, { locale })}`,
       });
       // Unban immediately
-      await params.guild.members.unban(params.target.id, `Softban (re-déban automatique) | Modérateur: ${params.moderator.tag}`);
+      await params.guild.members.unban(params.target.id, `${m.x8_sanctiontable_softban_unban({}, { locale })} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`);
       sanction = await registerSoftbanSanction({
         guildId: params.guildId,
         target: params.target,
@@ -285,7 +288,7 @@ export async function applyProgressiveSanction(params: {
       break;
     }
     default: {
-      throw new Error(`Type de sanction inconnu: ${tier.action}`);
+      throw new Error(m.x8_sanctiontable_unknown_type({ action: tier.action }, { locale }));
     }
   }
 

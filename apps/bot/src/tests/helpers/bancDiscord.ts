@@ -917,7 +917,7 @@ const EN = JSON.parse(readFileSync(path.join(dossierMessages, 'en.json'), 'utf8'
 const nu = (s: string) => s.replace(/<a?:\w+:\d+>/g, '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 
 /** Noms des membres du banc : un texte égal à l'un d'eux n'est pas une fuite de langue (membre « cible », cf. `/dc`). */
-const NOMS_DE_FIXTURE = new Set(['cible']);
+const NOMS_DE_FIXTURE = new Set(['cible', 'inconnu']);
 
 function empreintes(source: Record<string, unknown>, autre: Record<string, unknown>) {
   const valeursAutre = new Set(Object.values(autre).filter((x): x is string => typeof x === 'string').map(nu));

@@ -1,8 +1,10 @@
 import { Client, Message } from 'discord.js';
 import { kotboEventBus, type FunGameKey } from '@kotbo/core';
 import prisma from '../../utils/db.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { logger } from '../../utils/logger.js';
 import { recordCountingMistake, recordCountingSuccess, scheduleCountingStatus } from './countingStatsService.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 /**
  * Gets or creates the Fun Game State for a guild.
@@ -64,6 +66,10 @@ export async function resetGuessNumber(guildId: string) {
   });
 }
 
+function messageLocale(message: Message): Promise<BotLocale> {
+  return resolveGuildLocale(message.guildId, message.guild?.preferredLocale);
+}
+
 /**
  * Avertit d'une erreur sans réinitialiser l'état du jeu : supprime le message
  * fautif et prévient son auteur, le temps que quelqu'un d'autre reprenne
@@ -103,12 +109,13 @@ export async function handleCountingMessage(message: Message, guildId: string, p
   if (num !== nextNumber) {
     await recordCountingMistake(guildId, message.author.id);
     scheduleCountingStatus(message.client, guildId, message.channelId);
+    const locale = await messageLocale(message);
     if (punitiveMode) {
       await resetCounting(guildId);
       await message.react('❌').catch(() => null);
-      await message.reply(`❌ **Chiffre incorrect !** ${message.author} a ruiné le comptage à **${gameState.countingCurrent}**. On recommence à 0 !`).catch(() => null);
+      await message.reply(m.y1_fun_counting_wrong_reset({ user: `${message.author}`, count: gameState.countingCurrent }, { locale })).catch(() => null);
     } else {
-      await warnMistakeWithoutReset(message, `❌ ${message.author}, tu t'es trompé ! Le prochain nombre est **${nextNumber}**.`);
+      await warnMistakeWithoutReset(message, m.y1_fun_counting_wrong({ user: `${message.author}`, next: nextNumber }, { locale }));
     }
     return;
   }
@@ -117,12 +124,13 @@ export async function handleCountingMessage(message: Message, guildId: string, p
   if (gameState.countingLastUserId === message.author.id) {
     await recordCountingMistake(guildId, message.author.id);
     scheduleCountingStatus(message.client, guildId, message.channelId);
+    const locale = await messageLocale(message);
     if (punitiveMode) {
       await resetCounting(guildId);
       await message.react('❌').catch(() => null);
-      await message.reply(`❌ **Double comptage !** Vous ne pouvez pas compter deux fois de suite. Le comptage est réinitialisé à 0 !`).catch(() => null);
+      await message.reply(m.y1_fun_counting_twice_reset({}, { locale })).catch(() => null);
     } else {
-      await warnMistakeWithoutReset(message, `❌ ${message.author}, tu t'es trompé ! Tu ne peux pas compter deux fois de suite. Le prochain nombre reste **${nextNumber}**.`);
+      await warnMistakeWithoutReset(message, m.y1_fun_counting_twice({ user: `${message.author}`, next: nextNumber }, { locale }));
     }
     return;
   }
@@ -139,7 +147,7 @@ export async function handleCountingMessage(message: Message, guildId: string, p
   });
 
   if (advanced === 0) {
-    await warnMistakeWithoutReset(message, `❌ ${message.author}, quelqu'un a été plus rapide ! Le comptage continue sans toi.`);
+    await warnMistakeWithoutReset(message, m.y1_fun_counting_too_slow({ user: `${message.author}` }, { locale: await messageLocale(message) }));
     return;
   }
 
@@ -154,7 +162,7 @@ export async function handleCountingMessage(message: Message, guildId: string, p
     if (!message.channel.isSendable()) {
       return;
     }
-    await message.channel.send(`🎉 **Palier exceptionnel !** Nous avons atteint **${nextNumber}** ! Bravo à tous ! 👑`).catch(() => null);
+    await message.channel.send(m.y1_fun_counting_milestone({ number: nextNumber }, { locale: await messageLocale(message) })).catch(() => null);
   } else if (nextNumber % 10 === 0) {
     await message.react('⭐').catch(() => null);
   }
@@ -179,7 +187,8 @@ export async function handleOneWordStoryMessage(message: Message, guildId: strin
     if (!message.channel.isSendable()) {
       return;
     }
-    const warnMsg = await message.channel.send(`❌ ${message.author}, un seul mot à la fois et vous ne pouvez pas jouer deux fois de suite !`).catch(() => null);
+    const locale = await messageLocale(message);
+    const warnMsg = await message.channel.send(m.y1_fun_story_invalid({ user: `${message.author}` }, { locale })).catch(() => null);
     if (warnMsg) {
       setTimeout(() => {
         warnMsg.delete().catch(() => null);
@@ -247,7 +256,8 @@ export async function handleGuessNumberMessage(message: Message, guildId: string
     });
 
     await message.react('🎉').catch(() => null);
-    await message.reply(`🎉 **Félicitations ${message.author} !** Tu as deviné le nombre mystère qui était **${target}** ! Un nouveau nombre mystère a été généré (entre 1 et 1000).`).catch(() => null);
+    const locale = await messageLocale(message);
+    await message.reply(m.y1_fun_guess_won({ user: `${message.author}`, target }, { locale })).catch(() => null);
     publishGameWon(message, guildId, 'guess_number', String(target));
   }
 }
@@ -311,18 +321,20 @@ export async function handleWordChainMessage(message: Message, guildId: string, 
   const wrongLetter = requiredLetter !== null && normalized[0] !== requiredLetter;
 
   if (sameUserTwice || wrongLetter) {
+    const locale = await messageLocale(message);
+    const letter = requiredLetter?.toUpperCase() ?? '';
     if (punitiveMode) {
       await resetWordChain(guildId);
       await message.react('❌').catch(() => null);
       const reason = sameUserTwice
-        ? 'vous ne pouvez pas jouer deux fois de suite'
-        : `le mot devait commencer par « ${requiredLetter?.toUpperCase()} »`;
-      await message.reply(`❌ **Chaîne brisée !** ${message.author}, ${reason}. On recommence !`).catch(() => null);
+        ? m.y1_fun_chain_twice_formal({}, { locale })
+        : m.y1_fun_chain_letter({ letter }, { locale });
+      await message.reply(m.y1_fun_chain_broken({ user: `${message.author}`, reason }, { locale })).catch(() => null);
     } else {
       const reason = sameUserTwice
-        ? 'tu ne peux pas jouer deux fois de suite'
-        : `le mot devait commencer par « ${requiredLetter?.toUpperCase()} »`;
-      await warnMistakeWithoutReset(message, `❌ ${message.author}, tu t'es trompé ! ${reason}.`);
+        ? m.y1_fun_chain_twice_casual({}, { locale })
+        : m.y1_fun_chain_letter({ letter }, { locale });
+      await warnMistakeWithoutReset(message, m.y1_fun_chain_wrong({ user: `${message.author}`, reason }, { locale }));
     }
     return;
   }
@@ -413,10 +425,12 @@ export async function resetEmojiRiddle(guildId: string) {
  * Publie le rébus en cours dans son salon : l'indice n'est stocké qu'en base,
  * les joueurs ne le voient que par ce message.
  */
-export async function announceEmojiRiddle(client: Client, channelId: string, emojis: string) {
+export async function announceEmojiRiddle(client: Client, channelId: string, emojis: string, locale?: BotLocale) {
   const channel = await client.channels.fetch(channelId).catch(() => null);
   if (!channel?.isSendable()) return;
-  await channel.send(`🧩 **Nouveau rébus !** Quelle expression se cache derrière ${emojis} ?`).catch(() => null);
+  const guild = 'guild' in channel ? channel.guild : null;
+  const lang = locale ?? (await resolveGuildLocale(guild?.id, guild?.preferredLocale));
+  await channel.send(m.y1_fun_riddle_new({ emojis }, { locale: lang })).catch(() => null);
 }
 
 /**
@@ -452,7 +466,8 @@ export async function handleEmojiRiddleMessage(message: Message, guildId: string
   const previousClue = gameState.emojiRiddleEmojis;
   const nextState = await resetEmojiRiddle(guildId);
   await message.react('🎉').catch(() => null);
-  await message.reply(`🎉 **Bravo ${message.author} !** Le rébus ${previousClue} voulait dire **${answers[0]}** ! Nouveau rébus : ${nextState.emojiRiddleEmojis}`).catch(() => null);
+  const locale = await messageLocale(message);
+  await message.reply(m.y1_fun_riddle_won({ user: `${message.author}`, clue: previousClue, answer: answers[0], next: nextState.emojiRiddleEmojis ?? '' }, { locale })).catch(() => null);
   publishGameWon(message, guildId, 'emoji_riddle', answers[0]);
 }
 
@@ -467,7 +482,8 @@ export async function handleNeverSayMessage(message: Message) {
 
   await message.delete().catch(() => null);
   if (!message.channel.isSendable()) return;
-  const warnMsg = await message.channel.send(`❌ ${message.author}, interdit de dire « oui » ou « non » ici !`).catch(() => null);
+  const locale = await messageLocale(message);
+  const warnMsg = await message.channel.send(m.y1_fun_never_say({ user: `${message.author}` }, { locale })).catch(() => null);
   if (warnMsg) {
     setTimeout(() => {
       warnMsg.delete().catch(() => null);
@@ -500,7 +516,8 @@ export async function handleEmojiOnlyMessage(message: Message) {
 
   await message.delete().catch(() => null);
   if (!message.channel.isSendable()) return;
-  const warnMsg = await message.channel.send(`❌ ${message.author}, seuls les emojis sont autorisés ici !`).catch(() => null);
+  const locale = await messageLocale(message);
+  const warnMsg = await message.channel.send(m.y1_fun_emoji_only({ user: `${message.author}` }, { locale })).catch(() => null);
   if (warnMsg) {
     setTimeout(() => {
       warnMsg.delete().catch(() => null);

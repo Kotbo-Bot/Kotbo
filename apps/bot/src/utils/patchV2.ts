@@ -4,6 +4,8 @@ import { E } from './emojis.js';
 import { getCurrentInstance } from './instanceContext.js';
 import { getClient } from './client.js';
 import { getGuildContext, type GuildContext } from './guildContext.js';
+import type { BotLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 const COLORS_RAW = {
   primary: 0x5865f2,
@@ -376,7 +378,19 @@ interface RowLike {
   toJSON?: () => { components?: ComponentLike[] };
 }
 
-function appendSendFromButton(transformed: unknown): unknown {
+// Lecture synchrone : attendre ici décalerait l'envoi du MP d'un cycle (rafales de MP uniques).
+// shortcut: ignore le choix explicite `Guild.language`, suit la langue Discord du serveur ; à reprendre si le MP doit suivre le réglage.
+function dmLocale(guildId: string | undefined): BotLocale {
+  try {
+    const preferred = guildId ? getClient().guilds.cache.get(guildId)?.preferredLocale : null;
+    // Langue inconnue (cache froid, MP hors serveur) : le français, comme avant cette passe.
+    return preferred ? (preferred.toLowerCase().startsWith('fr') ? 'fr' : 'en') : 'fr';
+  } catch {
+    return 'fr';
+  }
+}
+
+function appendSendFromButton(transformed: unknown, locale: BotLocale): unknown {
   if (typeof transformed === 'string') {
     transformed = { content: transformed };
   } else if (!transformed || typeof transformed !== 'object') {
@@ -406,7 +420,8 @@ function appendSendFromButton(transformed: unknown): unknown {
     return transformed;
   }
 
-  let serverName = 'serveur';
+  const fallbackName = m.y3_patch_server_fallback({}, { locale });
+  let serverName: string = fallbackName;
   try {
     const context = getGuildContext();
     if (context?.guildName) {
@@ -420,7 +435,7 @@ function appendSendFromButton(transformed: unknown): unknown {
     } else {
       const instance = getCurrentInstance();
       if (instance) {
-        serverName = instance.brandName || instance.name || 'serveur';
+        serverName = instance.brandName || instance.name || fallbackName;
       }
     }
   } catch {
@@ -428,7 +443,7 @@ function appendSendFromButton(transformed: unknown): unknown {
     try {
       const instance = getCurrentInstance();
       if (instance) {
-        serverName = instance.brandName || instance.name || 'serveur';
+        serverName = instance.brandName || instance.name || fallbackName;
       }
     } catch {
       // ignore
@@ -437,7 +452,7 @@ function appendSendFromButton(transformed: unknown): unknown {
 
   const button = new discord.ButtonBuilder()
     .setCustomId('mpsay_server_origin_auto')
-    .setLabel(`Envoyé depuis : ${serverName}`)
+    .setLabel(m.y3_patch_sent_from({ server: serverName }, { locale }))
     .setStyle(discord.ButtonStyle.Secondary)
     .setDisabled(true);
 
@@ -498,7 +513,7 @@ for (const patch of patches) {
       }
 
       if ((patch.target as unknown) === discord.User || (patch.target as unknown) === discord.DMChannel) {
-        transformed = appendSendFromButton(transformed);
+        transformed = appendSendFromButton(transformed, dmLocale(getGuildContext()?.guildId));
       }
 
       return (original as (...args: unknown[]) => unknown).call(this, transformed, ...args);

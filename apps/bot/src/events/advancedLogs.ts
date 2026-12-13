@@ -42,6 +42,8 @@ import { recordMemberIdentityChange } from '../services/moderation/memberHistory
 import { pronounsFromRoles } from '../api/shared/pronouns.js';
 import { pickRecentAuditEntry } from './auditEntryMatch.js';
 import { attribuerLot, creerRegroupeurLots, type ReleveAudit } from './voiceAuditAttribution.js';
+import { plainMessage, resolveGuildLocale, type BotLocale, type PlainMessageKey } from '../utils/i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 type MessageSnapshot = {
   guildId: string;
@@ -405,12 +407,12 @@ function parseTimestamp(value: string | number | Date | null): number | null {
   return Number.isNaN(time) ? null : time;
 }
 
-function safeTag(member: { user?: { tag?: string; username?: string } } | null, id: string): string {
-  return member?.user?.tag ?? member?.user?.username ?? `Utilisateur ${id}`;
+function safeTag(member: { user?: { tag?: string; username?: string } } | null, id: string, locale: BotLocale): string {
+  return member?.user?.tag ?? member?.user?.username ?? m.y5_advancedLogs_user_fallback({ id: id }, { locale });
 }
 
-function formatDurationUntil(untilTimestamp: number | null): string {
-  if (!untilTimestamp) return 'Aucune durée';
+function formatDurationUntil(untilTimestamp: number | null, locale: BotLocale): string {
+  if (!untilTimestamp) return m.y5_advancedLogs_no_duration({}, { locale });
   return `<t:${Math.floor(untilTimestamp / 1000)}:F> (<t:${Math.floor(untilTimestamp / 1000)}:R>)`;
 }
 
@@ -549,16 +551,15 @@ async function resolveUsedInviteOnJoin(guild: Guild): Promise<InviteSnapshot | n
   return usedInvite;
 }
 
-function formatInviteCreator(invite: { inviterId: string | null; inviterTag: string | null }): string {
-  if (!invite.inviterId) return 'Inconnu';
-  const tag = invite.inviterTag ?? `Utilisateur ${invite.inviterId}`;
+function formatInviteCreator(invite: { inviterId: string | null; inviterTag: string | null }, locale: BotLocale): string {
+  if (!invite.inviterId) return m.y5_advancedLogs_unknown({}, { locale });
+  const tag = invite.inviterTag ?? m.y5_advancedLogs_user_fallback({ id: invite.inviterId }, { locale });
   return `${tag} (<@${invite.inviterId}>)`;
 }
 
-async function resolveUserTag(client: Client, userId: string): Promise<string> {
+async function resolveUserTag(client: Client, userId: string, locale: BotLocale): Promise<string> {
   const user = await client.users.fetch(userId).catch(() => null);
-  if (!user) return `Utilisateur ${userId}`;
-  return user.tag ?? user.username ?? `Utilisateur ${userId}`;
+  return user?.tag ?? user?.username ?? m.y5_advancedLogs_user_fallback({ id: userId }, { locale });
 }
 
 function snapshotStickers(message: Message | PartialMessage): StickerSnapshot[] {
@@ -610,7 +611,7 @@ async function resolveAuditEntry(
     const executor = matching?.executor;
     return {
       // L'identifiant suit le pseudo jusqu'au journal : l'auteur y devient cliquable.
-      executor: executor ? { tag: executor.tag ?? executor.username ?? `Utilisateur ${executor.id}`, id: executor.id } : null,
+      executor: executor ? { tag: executor.tag ?? executor.username ?? m.y5_advancedLogs_user_fallback({ id: executor.id }, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }), id: executor.id } : null,
       reason: matching?.reason ?? null,
     };
   } catch {
@@ -667,7 +668,7 @@ async function auteurAuditVocal(
   }
   const auteurId = await lireAuteursAuditVocal(cle, { guild, type, salonId, botId: client.user?.id });
   if (!auteurId) return null;
-  const tag = await resolveUserTag(client, auteurId);
+  const tag = await resolveUserTag(client, auteurId, await resolveGuildLocale(guild.id, guild.preferredLocale));
   return { valeur: formatUser(auteurId, tag), nom: tag };
 }
 
@@ -689,12 +690,13 @@ async function resolveMessageDeleteActor(
   guild: Guild,
   message: Message | PartialMessage,
   snapshot: MessageSnapshot | null,
+  locale: BotLocale,
 ): Promise<LogActor> {
   const authorId = snapshot?.authorId ?? message.author?.id;
   const authorTag = snapshot?.authorTag ?? message.author?.tag;
 
   if (!authorId || !authorTag) {
-    return { display: 'Inconnu', name: null, id: null };
+    return { display: m.y5_advancedLogs_unknown({}, { locale }), name: null, id: null };
   }
 
   // Aucune entree d'audit : personne d'autre que l'auteur n'a touche au message.
@@ -727,7 +729,7 @@ async function resolveMessageDeleteActor(
       return selfDelete;
     }
 
-    const executorName = matching.executor.tag ?? matching.executor.username ?? `Utilisateur ${executorId}`;
+    const executorName = matching.executor.tag ?? matching.executor.username ?? m.y5_advancedLogs_user_fallback({ id: executorId }, { locale });
     return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
   } catch {
     return selfDelete;
@@ -744,6 +746,7 @@ async function resolveBulkDeleteActor(
   guild: Guild,
   channelId: string,
   deletedCount: number,
+  locale: BotLocale,
 ): Promise<LogActor> {
   try {
     const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageBulkDelete, limit: 6 });
@@ -764,11 +767,11 @@ async function resolveBulkDeleteActor(
 
     const executor = matching?.executor;
     const executorId = executor?.id;
-    if (!executor || !executorId) return { display: 'Inconnu', name: null, id: null };
-    const executorName = executor.tag ?? executor.username ?? `Utilisateur ${executorId}`;
+    if (!executor || !executorId) return { display: m.y5_advancedLogs_unknown({}, { locale }), name: null, id: null };
+    const executorName = executor.tag ?? executor.username ?? m.y5_advancedLogs_user_fallback({ id: executorId }, { locale });
     return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
   } catch {
-    return { display: 'Inconnu', name: null, id: null };
+    return { display: m.y5_advancedLogs_unknown({}, { locale }), name: null, id: null };
   }
 }
 
@@ -777,15 +780,16 @@ function buildBulkDeleteEmbed(
   deletedCount: number,
   deletedBy: string,
   authorPreview: string,
+  o: { locale: BotLocale },
 ): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(0xbc4749)
-    .setTitle('🧹 Suppression de messages en masse')
+    .setTitle(m.y5_advancedLogs_bulk_title({}, o))
     .addFields(
-      { name: 'Salon', value: `<#${channelId}>`, inline: true },
-      { name: 'Messages supprimés', value: `${deletedCount}`, inline: true },
-      { name: 'Supprimé par', value: deletedBy, inline: true },
-      { name: 'Auteurs estimés', value: authorPreview, inline: false },
+      { name: m.y5_advancedLogs_channel({}, o), value: `<#${channelId}>`, inline: true },
+      { name: m.y5_advancedLogs_deleted_count({}, o), value: `${deletedCount}`, inline: true },
+      { name: m.y5_advancedLogs_deleted_by({}, o), value: deletedBy, inline: true },
+      { name: m.y5_advancedLogs_estimated_authors({}, o), value: authorPreview, inline: false },
     )
     .setTimestamp();
 }
@@ -793,21 +797,22 @@ function buildBulkDeleteEmbed(
 function buildMessageDeleteEmbed(
   snapshot: MessageSnapshot,
   deletedBy: string,
+  o: { locale: BotLocale },
 ): EmbedBuilder {
-  const content = snapshot.content.trim().length > 0 ? truncate(snapshot.content, 1000) : '_Aucun texte_';
+  const content = snapshot.content.trim().length > 0 ? truncate(snapshot.content, 1000) : m.y5_advancedLogs_no_text({}, o);
   const attachments = snapshot.attachments.length > 0
     ? truncate(snapshot.attachments.slice(0, 5).map((url) => `• ${url}`).join('\n'), 1000)
-    : '_Aucune pièce jointe_';
+    : m.y5_advancedLogs_no_attachment({}, o);
 
   const embed = new EmbedBuilder()
     .setColor(0xe63946)
-    .setTitle('🗑️ Message supprimé')
+    .setTitle(m.y5_advancedLogs_delete_title({}, o))
     .addFields(
-      { name: 'Salon', value: `<#${snapshot.channelId}>`, inline: true },
-      { name: 'Auteur', value: formatUser(snapshot.authorId, snapshot.authorTag), inline: true },
-      { name: 'Supprimé par', value: deletedBy, inline: true },
-      { name: 'Contenu', value: content, inline: false },
-      { name: 'Pièces jointes', value: attachments, inline: false },
+      { name: m.y5_advancedLogs_channel({}, o), value: `<#${snapshot.channelId}>`, inline: true },
+      { name: m.y5_advancedLogs_author({}, o), value: formatUser(snapshot.authorId, snapshot.authorTag), inline: true },
+      { name: m.y5_advancedLogs_deleted_by({}, o), value: deletedBy, inline: true },
+      { name: m.y5_advancedLogs_content({}, o), value: content, inline: false },
+      { name: m.y5_advancedLogs_attachments({}, o), value: attachments, inline: false },
     )
     .setTimestamp();
 
@@ -816,7 +821,7 @@ function buildMessageDeleteEmbed(
   const stickers = snapshot.stickers ?? [];
   if (stickers.length > 0) {
     embed.addFields({
-      name: stickers.length > 1 ? 'Autocollants' : 'Autocollant',
+      name: stickers.length > 1 ? m.y5_advancedLogs_stickers({}, o) : m.y5_advancedLogs_sticker({}, o),
       value: stickers.slice(0, 5).map((sticker) => `• [${sticker.name}](${sticker.url})`).join('\n'),
       inline: false,
     });
@@ -836,18 +841,19 @@ function buildMessageEditEmbed(
   channelId: string,
   authorId: string,
   authorTag: string,
+  o: { locale: BotLocale },
 ): EmbedBuilder {
-  const before = beforeContent.trim().length > 0 ? truncate(beforeContent, 900) : '_Aucun texte_';
-  const after = afterContent.trim().length > 0 ? truncate(afterContent, 900) : '_Aucun texte_';
+  const before = beforeContent.trim().length > 0 ? truncate(beforeContent, 900) : m.y5_advancedLogs_no_text({}, o);
+  const after = afterContent.trim().length > 0 ? truncate(afterContent, 900) : m.y5_advancedLogs_no_text({}, o);
 
   return new EmbedBuilder()
     .setColor(0xf4a261)
-    .setTitle('✏️ Message modifié')
+    .setTitle(m.y5_advancedLogs_edit_title({}, o))
     .addFields(
-      { name: 'Salon', value: `<#${channelId}>`, inline: true },
-      { name: 'Auteur', value: formatUser(authorId, authorTag), inline: true },
-      { name: 'Avant', value: before, inline: false },
-      { name: 'Après', value: after, inline: false },
+      { name: m.y5_advancedLogs_channel({}, o), value: `<#${channelId}>`, inline: true },
+      { name: m.y5_advancedLogs_author({}, o), value: formatUser(authorId, authorTag), inline: true },
+      { name: m.y5_advancedLogs_before({}, o), value: before, inline: false },
+      { name: m.y5_advancedLogs_after({}, o), value: after, inline: false },
     )
     .setTimestamp();
 }
@@ -857,8 +863,9 @@ function buildVoiceEmbed(
   member: GuildMember | null,
   userId: string,
   fields: Array<{ name: string; value: string; inline?: boolean }>,
+  o: { locale: BotLocale },
 ): EmbedBuilder {
-  const userTag = member?.user.tag ?? `Utilisateur ${userId}`;
+  const userTag = member?.user.tag ?? m.y5_advancedLogs_user_fallback({ id: userId }, o);
 
   return new EmbedBuilder()
     .setColor(0x457b9d)
@@ -872,54 +879,66 @@ function buildMemberEmbed(
   title: string,
   color: number,
   member: { id: string; user: { tag: string; createdTimestamp: number }; guild: Guild },
+  o: { locale: BotLocale },
 ): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(color)
     .setTitle(title)
     .setDescription(formatUser(member.id, member.user.tag))
     .addFields(
-      { name: 'Compte créé', value: `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>`, inline: true },
-      { name: 'Membre', value: `${member.guild.memberCount}`, inline: true },
+      { name: m.y5_advancedLogs_account_created({}, o), value: `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>`, inline: true },
+      { name: m.y5_advancedLogs_member({}, o), value: `${member.guild.memberCount}`, inline: true },
     )
     .setTimestamp();
 }
 
-const CHANNEL_TYPE_LABELS: Partial<Record<ChannelType, string>> = {
-  [ChannelType.GuildText]: 'Texte',
-  [ChannelType.GuildVoice]: 'Vocal',
-  [ChannelType.GuildCategory]: 'Catégorie',
-  [ChannelType.GuildAnnouncement]: 'Annonces',
-  [ChannelType.GuildStageVoice]: 'Conférence',
-  [ChannelType.GuildForum]: 'Forum',
-  [ChannelType.GuildMedia]: 'Médias',
+const CHANNEL_TYPE_KEYS: Partial<Record<ChannelType, PlainMessageKey>> = {
+  [ChannelType.GuildText]: 'y5_advancedLogs_type_text',
+  [ChannelType.GuildVoice]: 'y5_advancedLogs_type_voice',
+  [ChannelType.GuildCategory]: 'y5_advancedLogs_category',
+  [ChannelType.GuildAnnouncement]: 'y5_advancedLogs_type_announcement',
+  [ChannelType.GuildStageVoice]: 'y5_advancedLogs_type_stage',
+  [ChannelType.GuildForum]: 'y5_advancedLogs_type_forum',
+  [ChannelType.GuildMedia]: 'y5_advancedLogs_type_media',
 };
 
-function buildChannelEventEmbed(icon: string, action: 'créé' | 'supprimé' | 'modifié', color: number, channel: GuildBasedChannel, details: string): EmbedBuilder {
+function channelTypeLine(type: ChannelType, o: { locale: BotLocale }): string {
+  const typeKey = CHANNEL_TYPE_KEYS[type];
+  return m.y5_advancedLogs_type_line({ type: typeKey ? plainMessage(typeKey)({}, o) : String(type) }, o);
+}
+
+const CHANNEL_TITLE_KEYS = {
+  created: ['y5_advancedLogs_category_created', 'y5_advancedLogs_channel_created'],
+  deleted: ['y5_advancedLogs_category_deleted', 'y5_advancedLogs_channel_deleted'],
+  updated: ['y5_advancedLogs_category_updated', 'y5_advancedLogs_channel_updated'],
+} as const satisfies Record<string, readonly PlainMessageKey[]>;
+
+function buildChannelEventEmbed(icon: string, action: 'created' | 'deleted' | 'updated', color: number, channel: GuildBasedChannel, details: string, o: { locale: BotLocale }): EmbedBuilder {
   // Une catégorie n'est pas un salon, et sa mention `<#id>` ne mène nulle part.
   const isCategory = channel.type === ChannelType.GuildCategory;
   return new EmbedBuilder()
     .setColor(color)
-    .setTitle(`${icon} ${isCategory ? `Catégorie ${action}e` : `Salon ${action}`}`)
+    .setTitle(`${icon} ${plainMessage(CHANNEL_TITLE_KEYS[action][isCategory ? 0 : 1])({}, o)}`)
     .addFields(
-      { name: isCategory ? 'Catégorie' : 'Salon', value: isCategory ? channel.name : formatChannelName(channel), inline: false },
+      { name: isCategory ? m.y5_advancedLogs_category({}, o) : m.y5_advancedLogs_channel({}, o), value: isCategory ? channel.name : formatChannelName(channel), inline: false },
       // EmbedBuilder lève une exception au-delà de 1024 caractères.
-      { name: 'Détails', value: truncate(details, 1024), inline: false },
+      { name: m.y5_advancedLogs_details({}, o), value: truncate(details, 1024), inline: false },
     )
     .setTimestamp();
 }
 
-function buildRoleEventEmbed(title: string, color: number, role: Role, details: string): EmbedBuilder {
+function buildRoleEventEmbed(title: string, color: number, role: Role, details: string, o: { locale: BotLocale }): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(color)
     .setTitle(title)
     .addFields(
-      { name: 'Rôle', value: `<@&${role.id}> (${role.name})`, inline: false },
-      { name: 'Détails', value: details, inline: false },
+      { name: m.y5_advancedLogs_role({}, o), value: `<@&${role.id}> (${role.name})`, inline: false },
+      { name: m.y5_advancedLogs_details({}, o), value: details, inline: false },
     )
     .setTimestamp();
 }
 
-function summarizePermissionChanges(previous: string[], current: string[]): string {
+function summarizePermissionChanges(previous: string[], current: string[], o: { locale: BotLocale }): string {
   const previousSet = new Set(previous);
   const currentSet = new Set(current);
 
@@ -933,12 +952,12 @@ function summarizePermissionChanges(previous: string[], current: string[]): stri
     if (!currentSet.has(permission)) removed.push(permission);
   }
 
-  const addedPreview = added.length > 0 ? added.slice(0, 12).join(', ') : 'Aucune';
-  const removedPreview = removed.length > 0 ? removed.slice(0, 12).join(', ') : 'Aucune';
-  return `Ajoutées: ${addedPreview}\nRetirées: ${removedPreview}`;
+  const addedPreview = added.length > 0 ? added.slice(0, 12).join(', ') : m.y5_advancedLogs_none_f({}, o);
+  const removedPreview = removed.length > 0 ? removed.slice(0, 12).join(', ') : m.y5_advancedLogs_none_f({}, o);
+  return m.y5_advancedLogs_permission_changes({ added: addedPreview, removed: removedPreview }, o);
 }
 
-function summarizeMemberRoleChanges(oldMember: GuildMember, newMember: GuildMember): string | null {
+function summarizeMemberRoleChanges(oldMember: GuildMember, newMember: GuildMember, o: { locale: BotLocale }): string | null {
   const oldRoleIds = new Set(oldMember.roles.cache.keys());
   const newRoleIds = new Set(newMember.roles.cache.keys());
 
@@ -947,14 +966,17 @@ function summarizeMemberRoleChanges(oldMember: GuildMember, newMember: GuildMemb
 
   if (added.length === 0 && removed.length === 0) return null;
 
-  return `Rôles ajoutés: ${formatRoleMentions(added)}\nRôles retirés: ${formatRoleMentions(removed)}`;
+  return m.y5_advancedLogs_role_changes({ added: formatRoleMentions(added, o), removed: formatRoleMentions(removed, o) }, o);
 }
 
-function formatRoleMentions(roles: Role[]): string {
-  if (roles.length === 0) return 'Aucun';
+function formatRoleMentions(roles: Role[], o: { locale: BotLocale }): string {
+  if (roles.length === 0) return m.y5_advancedLogs_none_m({}, o);
   const shown = roles.slice(0, MAX_ROLE_MENTIONS_PREVIEW).map((role) => `<@&${role.id}>`).join(', ');
   const hidden = roles.length - MAX_ROLE_MENTIONS_PREVIEW;
-  return hidden > 0 ? `${shown}, … et ${hidden} autre${hidden > 1 ? 's' : ''}` : shown;
+  if (hidden <= 0) return shown;
+  return hidden > 1
+    ? m.y5_advancedLogs_more_many({ shown, count: hidden }, o)
+    : m.y5_advancedLogs_more_one({ shown, count: hidden }, o);
 }
 
 function buildModerationEmbed(
@@ -965,15 +987,16 @@ function buildModerationEmbed(
   moderatorId: string,
   moderatorTag: string,
   reason: string,
-  extraFields: Array<{ name: string; value: string; inline?: boolean }> = [],
+  extraFields: Array<{ name: string; value: string; inline?: boolean }>,
+  o: { locale: BotLocale },
 ): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(color)
     .setTitle(title)
     .addFields(
-      { name: 'Membre ciblé', value: formatUser(targetId, targetTag), inline: true },
-      { name: 'Modérateur', value: formatUser(moderatorId, moderatorTag), inline: true },
-      { name: 'Raison', value: reason.trim() || 'Aucune raison fournie', inline: false },
+      { name: m.y5_advancedLogs_target_member({}, o), value: formatUser(targetId, targetTag), inline: true },
+      { name: m.y5_advancedLogs_moderator({}, o), value: formatUser(moderatorId, moderatorTag), inline: true },
+      { name: m.y5_advancedLogs_reason({}, o), value: reason.trim() || m.y5_advancedLogs_no_reason({}, o), inline: false },
       ...extraFields,
     )
     .setTimestamp();
@@ -1021,9 +1044,10 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     messageSnapshotStore.delete(message.id);
 
-    const deletedBy = await resolveMessageDeleteActor(message.guild, message, snapshot);
-    const embed = buildMessageDeleteEmbed(snapshot, deletedBy.display);
-    const components = [buildMemberCaseActionRow(snapshot.authorId)];
+    const o = { locale: await resolveGuildLocale(message.guild.id, message.guild.preferredLocale) };
+    const deletedBy = await resolveMessageDeleteActor(message.guild, message, snapshot, o.locale);
+    const embed = buildMessageDeleteEmbed(snapshot, deletedBy.display, o);
+    const components = [buildMemberCaseActionRow(snapshot.authorId, o.locale)];
     await sendLogEmbed(message.guild, embed, 'message_delete', components, logActor(deletedBy), [message.channelId]);
   });
 
@@ -1040,12 +1064,14 @@ export function registerAdvancedLogsListener(client: Client): void {
       return;
     }
 
+    const o = { locale: await resolveGuildLocale(newMessage.guild.id, newMessage.guild.preferredLocale) };
     const embed = buildMessageEditEmbed(
       previousContent,
       newContent,
       snapshot.channelId,
       snapshot.authorId,
       snapshot.authorTag,
+      o,
     );
 
     messageSnapshotStore.set(newMessage.id, {
@@ -1059,7 +1085,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       createdAt: Date.now(),
     });
 
-    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId]);
+    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId, o.locale)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId]);
   });
 
   client.on(Events.MessageBulkDelete, async (messages, channel) => {
@@ -1088,13 +1114,15 @@ export function registerAdvancedLogsListener(client: Client): void {
       .map(([author, count]) => `• ${author}: ${count}`)
       .join('\n');
 
-    const deletedBy = await resolveBulkDeleteActor(guild, channelId, total);
+    const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+    const deletedBy = await resolveBulkDeleteActor(guild, channelId, total, o.locale);
 
     const embed = buildBulkDeleteEmbed(
       channelId,
       total,
       deletedBy.display,
-      preview.length > 0 ? preview : 'Auteur non déterminé (messages non présents en cache).',
+      preview.length > 0 ? preview : m.y5_advancedLogs_bulk_unknown_author({}, o),
+      o,
     );
 
     await sendLogEmbed(guild, embed, 'message_bulk_delete', undefined, logActor(deletedBy), [channelId]);
@@ -1114,9 +1142,10 @@ export function registerAdvancedLogsListener(client: Client): void {
         channelId: newState.channelId,
       });
 
-      const embed = buildVoiceEmbed('🔊 Connexion vocale', member, userId, [
-        { name: 'Salon', value: `<#${newState.channelId}>`, inline: true },
-      ]);
+      const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+      const embed = buildVoiceEmbed(m.y5_advancedLogs_voice_join({}, o), member, userId, [
+        { name: m.y5_advancedLogs_channel({}, o), value: `<#${newState.channelId}>`, inline: true },
+      ], o);
 
       if (member) {
         void touchMemberVoiceJoin({
@@ -1130,7 +1159,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         });
       }
 
-      await sendLogEmbed(guild, embed, 'voice_join', [buildMemberCaseActionRow(userId)], { tag: safeTag(member, userId), id: userId }, [newState.channelId]);
+      await sendLogEmbed(guild, embed, 'voice_join', [buildMemberCaseActionRow(userId, o.locale)], { tag: safeTag(member, userId, o.locale), id: userId }, [newState.channelId]);
       return;
     }
 
@@ -1143,10 +1172,11 @@ export function registerAdvancedLogsListener(client: Client): void {
       const previousChannelId = oldState.channelId ?? session?.channelId;
       if (!previousChannelId) return;
 
-      const embed = buildVoiceEmbed('🔇 Déconnexion vocale', member, userId, [
-        { name: 'Salon', value: `<#${previousChannelId}>`, inline: true },
-        { name: 'Temps en vocal', value: duration, inline: true },
-      ]);
+      const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+      const embed = buildVoiceEmbed(m.y5_advancedLogs_voice_leave({}, o), member, userId, [
+        { name: m.y5_advancedLogs_channel({}, o), value: `<#${previousChannelId}>`, inline: true },
+        { name: m.y5_advancedLogs_voice_time({}, o), value: duration, inline: true },
+      ], o);
 
       if (member) {
         void touchMemberVoiceLeave({
@@ -1177,8 +1207,8 @@ export function registerAdvancedLogsListener(client: Client): void {
       const qui = auteurDepart
         ? { valeur: auteurDepart.libelle, nom: auteurDepart.libelle }
         : await auteurAuditVocal(client, guild, AuditLogEvent.MemberDisconnect, null, 'voice_leave');
-      if (qui) embed.addFields({ name: 'Déconnecté par', value: qui.valeur, inline: true });
-      await sendLogEmbed(guild, embed, 'voice_leave', [buildMemberCaseActionRow(userId)], qui?.nom ?? null, [previousChannelId]);
+      if (qui) embed.addFields({ name: m.y5_advancedLogs_disconnected_by({}, o), value: qui.valeur, inline: true });
+      await sendLogEmbed(guild, embed, 'voice_leave', [buildMemberCaseActionRow(userId, o.locale)], qui?.nom ?? null, [previousChannelId]);
       return;
     }
 
@@ -1192,11 +1222,12 @@ export function registerAdvancedLogsListener(client: Client): void {
         channelId: newState.channelId,
       });
 
-      const embed = buildVoiceEmbed('🔁 Changement de salon vocal', member, userId, [
-        { name: 'Depuis', value: `<#${oldState.channelId}>`, inline: true },
-        { name: 'Vers', value: `<#${newState.channelId}>`, inline: true },
-        { name: 'Temps dans le salon précédent', value: duration, inline: false },
-      ]);
+      const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+      const embed = buildVoiceEmbed(m.y5_advancedLogs_voice_move({}, o), member, userId, [
+        { name: m.y5_advancedLogs_from({}, o), value: `<#${oldState.channelId}>`, inline: true },
+        { name: m.y5_advancedLogs_to({}, o), value: `<#${newState.channelId}>`, inline: true },
+        { name: m.y5_advancedLogs_previous_time({}, o), value: duration, inline: false },
+      ], o);
 
       if (member) {
         void touchMemberVoiceLeave({
@@ -1227,8 +1258,8 @@ export function registerAdvancedLogsListener(client: Client): void {
       const quiMove = auteurDeplacement
         ? { valeur: auteurDeplacement.libelle, nom: auteurDeplacement.libelle }
         : await auteurAuditVocal(client, guild, AuditLogEvent.MemberMove, newState.channelId, 'voice_move');
-      if (quiMove) embed.addFields({ name: 'Déplacé par', value: quiMove.valeur, inline: true });
-      await sendLogEmbed(guild, embed, 'voice_move', [buildMemberCaseActionRow(userId)], quiMove?.nom ?? null, [oldState.channelId, newState.channelId]);
+      if (quiMove) embed.addFields({ name: m.y5_advancedLogs_moved_by({}, o), value: quiMove.valeur, inline: true });
+      await sendLogEmbed(guild, embed, 'voice_move', [buildMemberCaseActionRow(userId, o.locale)], quiMove?.nom ?? null, [oldState.channelId, newState.channelId]);
     }
   });
 
@@ -1239,6 +1270,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     let isInviteSuspended = false;
     let isCreatorSuspended = false;
     let suspensionReason = '';
+    const o = { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) };
 
     if (usedInvite) {
       // 1. Check if the invitation code itself is suspended
@@ -1249,7 +1281,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
       if (dbInvite?.isSuspended) {
         isInviteSuspended = true;
-        suspensionReason = "Code d'invitation suspendu";
+        suspensionReason = m.y5_advancedLogs_invite_suspended({}, o);
       }
 
       // 2. Check if the inviter (creator) is globally suspended in the guild
@@ -1266,7 +1298,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
         if (dbSuspendedInviter) {
           isCreatorSuspended = true;
-          suspensionReason = dbSuspendedInviter.reason || "Créateur d'invitations suspendu";
+          suspensionReason = dbSuspendedInviter.reason || m.y5_advancedLogs_inviter_suspended({}, o);
         }
       }
     }
@@ -1274,7 +1306,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     if (isInviteSuspended || isCreatorSuspended) {
       logger.info('Sécurité', `Expulsion automatique du membre ${member.user.tag} (${member.id}) : ${suspensionReason}`);
 
-      const kickReason = `[Kotbo Sécurité] ${suspensionReason}`;
+      const kickReason = m.y5_advancedLogs_kick_reason({ reason: suspensionReason }, o);
 
       // Kick member immediately
       await member.kick(kickReason).catch((error) => {
@@ -1283,15 +1315,15 @@ export function registerAdvancedLogsListener(client: Client): void {
 
       // Send a high-quality rich security embed in logs
       const embed = new EmbedBuilder()
-        .setTitle('🚫 Arrivée Bloquée - Expulsion Automatique')
+        .setTitle(m.y5_advancedLogs_blocked_title({}, o))
         .setColor(0xd90429) // Deep crimson red
         .setThumbnail(member.user.displayAvatarURL({ size: 256 }) || null)
-        .setDescription(`Le membre **${member.user.tag}** (<@${member.id}>) a été automatiquement exclu dès son arrivée suite à une politique de sécurité.`)
+        .setDescription(m.y5_advancedLogs_blocked_desc({ tag: member.user.tag, id: member.id }, o))
         .addFields(
-          { name: 'Motif du blocage', value: suspensionReason, inline: false },
-          { name: "Code d'invitation utilisé", value: usedInvite?.code ? `\`${usedInvite.code}\`` : 'Inconnu', inline: true },
-          { name: "Créateur de l'invite", value: usedInvite ? formatInviteCreator(usedInvite) : 'Inconnu', inline: true },
-          { name: 'ID du créateur', value: usedInvite?.inviterId ? `\`${usedInvite.inviterId}\`` : 'Inconnu', inline: true }
+          { name: m.y5_advancedLogs_block_reason({}, o), value: suspensionReason, inline: false },
+          { name: m.y5_advancedLogs_used_code({}, o), value: usedInvite?.code ? `\`${usedInvite.code}\`` : m.y5_advancedLogs_unknown({}, o), inline: true },
+          { name: m.y5_advancedLogs_invite_creator({}, o), value: usedInvite ? formatInviteCreator(usedInvite, o.locale) : m.y5_advancedLogs_unknown({}, o), inline: true },
+          { name: m.y5_advancedLogs_creator_id_long({}, o), value: usedInvite?.inviterId ? `\`${usedInvite.inviterId}\`` : m.y5_advancedLogs_unknown({}, o), inline: true }
         )
         .setTimestamp()
         .setFooter({ text: 'Kotbo Security Suite', iconURL: member.guild.iconURL() || undefined });
@@ -1347,24 +1379,25 @@ export function registerAdvancedLogsListener(client: Client): void {
     const isVeryYoung = accountAgeDays < 3; // Warning if < 3 days
 
     const base = buildMemberEmbed(
-      isVeryYoung ? '⚠️ Nouveau compte détecté !' : '✅ Membre connecté au serveur',
+      isVeryYoung ? m.y5_advancedLogs_new_account_title({}, o) : m.y5_advancedLogs_joined_title({}, o),
       isVeryYoung ? 0xea4335 : 0x2a9d8f,
-      member
+      member,
+      o,
     );
-    const inviteCode = usedInvite?.code ?? 'Inconnue / vanity / impossible à détecter';
-    const inviter = usedInvite ? formatInviteCreator(usedInvite) : 'Inconnu';
+    const inviteCode = usedInvite?.code ?? m.y5_advancedLogs_invite_undetected({}, o);
+    const inviter = usedInvite ? formatInviteCreator(usedInvite, o.locale) : m.y5_advancedLogs_unknown({}, o);
 
     const embed = EmbedBuilder.from(base).addFields(
-      { name: 'Invite utilisée', value: inviteCode, inline: true },
-      { name: "Créateur de l'invite", value: inviter, inline: true },
-      { name: 'Âge du compte', value: accountAgeDays === 0 ? "Moins d'un jour" : `${accountAgeDays} jours`, inline: true },
+      { name: m.y5_advancedLogs_used_invite({}, o), value: inviteCode, inline: true },
+      { name: m.y5_advancedLogs_invite_creator({}, o), value: inviter, inline: true },
+      { name: m.y5_advancedLogs_account_age({}, o), value: accountAgeDays === 0 ? m.y5_advancedLogs_under_day({}, o) : m.y5_advancedLogs_days({ count: accountAgeDays }, o), inline: true },
     );
 
     if (isVeryYoung) {
-      embed.setDescription(`⚠️ Ce compte a été créé il y a seulement **${accountAgeDays} jours**. Soyez vigilant.`);
+      embed.setDescription(m.y5_advancedLogs_young_desc({ days: accountAgeDays }, o));
     }
 
-    await sendLogEmbed(member.guild, embed, 'member_join', [buildMemberCaseActionRow(member.id)]);
+    await sendLogEmbed(member.guild, embed, 'member_join', [buildMemberCaseActionRow(member.id, o.locale)]);
   });
 
   client.on(Events.GuildMemberRemove, async (member) => {
@@ -1387,49 +1420,51 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     const stayDuration = member.joinedAt ? Date.now() - member.joinedAt.getTime() : null;
     const stayDurationDays = stayDuration ? Math.floor(stayDuration / (1000 * 60 * 60 * 24)) : null;
+    const o = { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) };
     const stayDurationFmt = stayDurationDays !== null
-      ? (stayDurationDays === 0 ? "Moins d'un jour" : `${stayDurationDays} jours`)
-      : 'Inconnu';
+      ? (stayDurationDays === 0 ? m.y5_advancedLogs_under_day({}, o) : m.y5_advancedLogs_days({ count: stayDurationDays }, o))
+      : m.y5_advancedLogs_unknown({}, o);
 
     void recordInvitedMemberLeave(member.guild.id, member.id);
 
     const embed = buildMemberEmbed(
-      '👋 Membre déconnecté du serveur',
+      m.y5_advancedLogs_left_title({}, o),
       0x8d99ae,
       {
         id: member.id,
         user: {
-          tag: member.user?.tag ?? member.user?.username ?? `Utilisateur ${member.id}`,
+          tag: member.user?.tag ?? member.user?.username ?? m.y5_advancedLogs_user_fallback({ id: member.id }, o),
           createdTimestamp: member.user?.createdTimestamp ?? Date.now(),
         },
         guild: member.guild,
       },
+      o,
     ).addFields(
       {
-        name: "Invite d'arrivée",
-        value: joinedInvite?.code ?? 'Inconnue (pas détectée pendant cette session bot)',
+        name: m.y5_advancedLogs_join_invite({}, o),
+        value: joinedInvite?.code ?? m.y5_advancedLogs_join_invite_unknown({}, o),
         inline: true,
       },
       {
-        name: "Créateur de l'invite",
+        name: m.y5_advancedLogs_invite_creator({}, o),
         value: joinedInvite
-          ? formatInviteCreator({ inviterId: joinedInvite.inviterId, inviterTag: joinedInvite.inviterTag })
-          : 'Inconnu',
+          ? formatInviteCreator({ inviterId: joinedInvite.inviterId, inviterTag: joinedInvite.inviterTag }, o.locale)
+          : m.y5_advancedLogs_unknown({}, o),
         inline: true,
       },
       {
-        name: 'Durée de présence',
+        name: m.y5_advancedLogs_stay({}, o),
         value: stayDurationFmt,
         inline: true,
       },
       {
-        name: 'ID créateur',
-        value: joinedInvite?.inviterId ?? 'Inconnu',
+        name: m.y5_advancedLogs_creator_id({}, o),
+        value: joinedInvite?.inviterId ?? m.y5_advancedLogs_unknown({}, o),
         inline: true,
       },
     );
 
-    await sendLogEmbed(member.guild, embed, 'member_leave', [buildMemberCaseActionRow(member.id)]);
+    await sendLogEmbed(member.guild, embed, 'member_leave', [buildMemberCaseActionRow(member.id, o.locale)]);
   });
 
   client.on(Events.MessageReactionAdd, async (reaction, user) => {
@@ -1475,12 +1510,14 @@ export function registerAdvancedLogsListener(client: Client): void {
   client.on(Events.ChannelCreate, async (channel) => {
     if (!isGuildNamedChannel(channel)) return;
 
+    const o = { locale: await resolveGuildLocale(channel.guild.id, channel.guild.preferredLocale) };
     const embed = buildChannelEventEmbed(
       '🧱',
-      'créé',
+      'created',
       0x2a9d8f,
       channel,
-      `Type: ${CHANNEL_TYPE_LABELS[channel.type] ?? channel.type}`,
+      channelTypeLine(channel.type, o),
+      o,
     );
     const executor = await resolveAuditExecutorName(channel.guild, AuditLogEvent.ChannelCreate, channel.id);
     await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', undefined, executor);
@@ -1489,12 +1526,14 @@ export function registerAdvancedLogsListener(client: Client): void {
   client.on(Events.ChannelDelete, async (channel) => {
     if (!isGuildNamedChannel(channel)) return;
 
+    const o = { locale: await resolveGuildLocale(channel.guild.id, channel.guild.preferredLocale) };
     const embed = buildChannelEventEmbed(
       '🗑️',
-      'supprimé',
+      'deleted',
       0xe63946,
       channel,
-      `Type: ${CHANNEL_TYPE_LABELS[channel.type] ?? channel.type}`,
+      channelTypeLine(channel.type, o),
+      o,
     );
     const executor = await resolveAuditExecutorName(channel.guild, AuditLogEvent.ChannelDelete, channel.id);
     await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', undefined, executor);
@@ -1516,19 +1555,20 @@ export function registerAdvancedLogsListener(client: Client): void {
       }
     }
 
+    const o = { locale: await resolveGuildLocale(newChannel.guild.id, newChannel.guild.preferredLocale) };
     const details: string[] = [];
     if (oldChannel.name !== newChannel.name) {
-      details.push(`Nom: ${oldChannel.name} -> ${newChannel.name}`);
+      details.push(m.y5_advancedLogs_name_change({ before: oldChannel.name, after: newChannel.name }, o));
     }
 
     if ('topic' in oldChannel && 'topic' in newChannel && oldChannel.topic !== newChannel.topic) {
       // Un sujet va jusqu'à 1024 caractères (4096 pour un forum) : on borne
       // chacun pour que l'ancien et le nouveau tiennent ensemble dans le champ.
-      details.push(`Sujet: ${truncate(oldChannel.topic ?? 'Aucun', 350)} -> ${truncate(newChannel.topic ?? 'Aucun', 350)}`);
+      details.push(m.y5_advancedLogs_topic_change({ before: truncate(oldChannel.topic ?? m.y5_advancedLogs_none_m({}, o), 350), after: truncate(newChannel.topic ?? m.y5_advancedLogs_none_m({}, o), 350) }, o));
     }
 
     if ('nsfw' in oldChannel && 'nsfw' in newChannel && oldChannel.nsfw !== newChannel.nsfw) {
-      details.push(`NSFW: ${oldChannel.nsfw ? 'Oui' : 'Non'} -> ${newChannel.nsfw ? 'Oui' : 'Non'}`);
+      details.push(`NSFW: ${oldChannel.nsfw ? m.y5_advancedLogs_yes({}, o) : m.y5_advancedLogs_no({}, o)} -> ${newChannel.nsfw ? m.y5_advancedLogs_yes({}, o) : m.y5_advancedLogs_no({}, o)}`);
     }
 
     if (
@@ -1541,10 +1581,11 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     const embed = buildChannelEventEmbed(
       '🛠️',
-      'modifié',
+      'updated',
       0xf4a261,
       newChannel,
-      details.length > 0 ? details.join('\n') : 'Modification détectée.',
+      details.length > 0 ? details.join('\n') : m.y5_advancedLogs_change_detected({}, o),
+      o,
     );
 
     const executor = await resolveAuditExecutorName(newChannel.guild, AuditLogEvent.ChannelUpdate, newChannel.id);
@@ -1552,38 +1593,41 @@ export function registerAdvancedLogsListener(client: Client): void {
   });
 
   client.on(Events.GuildRoleCreate, async (role) => {
-    const embed = buildRoleEventEmbed('🆕 Rôle créé', 0x2a9d8f, role, `Couleur: #${role.color.toString(16).padStart(6, '0')}`);
+    const o = { locale: await resolveGuildLocale(role.guild.id, role.guild.preferredLocale) };
+    const embed = buildRoleEventEmbed(m.y5_advancedLogs_role_created({}, o), 0x2a9d8f, role, m.y5_advancedLogs_color({ color: role.color.toString(16).padStart(6, '0') }, o), o);
     const executor = await resolveAuditExecutorName(role.guild, AuditLogEvent.RoleCreate, role.id);
     await sendLogEmbed(role.guild, embed, 'role_lifecycle', undefined, executor);
   });
 
   client.on(Events.GuildRoleDelete, async (role) => {
-    const embed = buildRoleEventEmbed('🗑️ Rôle supprimé', 0xe63946, role, `Couleur: #${role.color.toString(16).padStart(6, '0')}`);
+    const o = { locale: await resolveGuildLocale(role.guild.id, role.guild.preferredLocale) };
+    const embed = buildRoleEventEmbed(m.y5_advancedLogs_role_deleted({}, o), 0xe63946, role, m.y5_advancedLogs_color({ color: role.color.toString(16).padStart(6, '0') }, o), o);
     const executor = await resolveAuditExecutorName(role.guild, AuditLogEvent.RoleDelete, role.id);
     await sendLogEmbed(role.guild, embed, 'role_lifecycle', undefined, executor);
   });
 
   client.on(Events.GuildRoleUpdate, async (oldRole, newRole) => {
+    const o = { locale: await resolveGuildLocale(newRole.guild.id, newRole.guild.preferredLocale) };
     const changes: string[] = [];
 
-    if (oldRole.name !== newRole.name) changes.push(`Nom: ${oldRole.name} -> ${newRole.name}`);
+    if (oldRole.name !== newRole.name) changes.push(m.y5_advancedLogs_name_change({ before: oldRole.name, after: newRole.name }, o));
     if (oldRole.color !== newRole.color) {
       changes.push(
-        `Couleur: #${oldRole.color.toString(16).padStart(6, '0')} -> #${newRole.color.toString(16).padStart(6, '0')}`,
+        m.y5_advancedLogs_color_change({ before: oldRole.color.toString(16).padStart(6, '0'), after: newRole.color.toString(16).padStart(6, '0') }, o),
       );
     }
-    if (oldRole.hoist !== newRole.hoist) changes.push(`Affiché séparément: ${oldRole.hoist ? 'Oui' : 'Non'} -> ${newRole.hoist ? 'Oui' : 'Non'}`);
+    if (oldRole.hoist !== newRole.hoist) changes.push(m.y5_advancedLogs_hoist_change({ before: oldRole.hoist ? m.y5_advancedLogs_yes({}, o) : m.y5_advancedLogs_no({}, o), after: newRole.hoist ? m.y5_advancedLogs_yes({}, o) : m.y5_advancedLogs_no({}, o) }, o));
     if (oldRole.mentionable !== newRole.mentionable) {
-      changes.push(`Mentionnable: ${oldRole.mentionable ? 'Oui' : 'Non'} -> ${newRole.mentionable ? 'Oui' : 'Non'}`);
+      changes.push(m.y5_advancedLogs_mentionable_change({ before: oldRole.mentionable ? m.y5_advancedLogs_yes({}, o) : m.y5_advancedLogs_no({}, o), after: newRole.mentionable ? m.y5_advancedLogs_yes({}, o) : m.y5_advancedLogs_no({}, o) }, o));
     }
 
     if (oldRole.permissions.bitfield !== newRole.permissions.bitfield) {
-      changes.push(summarizePermissionChanges(oldRole.permissions.toArray(), newRole.permissions.toArray()));
+      changes.push(summarizePermissionChanges(oldRole.permissions.toArray(), newRole.permissions.toArray(), o));
     }
 
     if (changes.length === 0) return;
 
-    const embed = buildRoleEventEmbed('🛠️ Rôle modifié', 0xf4a261, newRole, changes.join('\n'));
+    const embed = buildRoleEventEmbed(m.y5_advancedLogs_role_updated({}, o), 0xf4a261, newRole, changes.join('\n'), o);
     const executor = await resolveAuditExecutorName(newRole.guild, AuditLogEvent.RoleUpdate, newRole.id);
     await sendLogEmbed(newRole.guild, embed, 'role_lifecycle', undefined, executor);
   });
@@ -1595,7 +1639,8 @@ export function registerAdvancedLogsListener(client: Client): void {
       logger.warn('Casier', `Impossible de synchroniser le profil du membre ${newMember.id}: ${String(error)}`);
     });
 
-    const roleChanges = summarizeMemberRoleChanges(oldMember, newMember);
+    const o = { locale: await resolveGuildLocale(newMember.guild.id, newMember.guild.preferredLocale) };
+    const roleChanges = summarizeMemberRoleChanges(oldMember, newMember, o);
     if (roleChanges) {
       const oldPronouns = pronounsFromRoles([...oldMember.roles.cache.values()]);
       const newPronouns = pronounsFromRoles([...newMember.roles.cache.values()]);
@@ -1607,43 +1652,43 @@ export function registerAdvancedLogsListener(client: Client): void {
         logger.warn('StaffManagement', `Impossible de synchroniser l'organigramme pour ${newMember.id}: ${String(error)}`);
       });
 
-      const memberTag = safeTag(newMember, newMember.id);
+      const memberTag = safeTag(newMember, newMember.id, o.locale);
       const embed = new EmbedBuilder()
         .setColor(0x6d597a)
-        .setTitle('🧷 Rôles membre modifiés')
+        .setTitle(m.y5_advancedLogs_member_roles_title({}, o))
         .addFields(
-          { name: 'Membre', value: formatUser(newMember.id, memberTag), inline: false },
-          { name: 'Changements', value: roleChanges, inline: false },
+          { name: m.y5_advancedLogs_member({}, o), value: formatUser(newMember.id, memberTag), inline: false },
+          { name: m.y5_advancedLogs_changes({}, o), value: roleChanges, inline: false },
         )
         .setTimestamp();
 
       // La raison d'audit dit d'où vient le changement : menu de rôles par réaction,
       // sanction, ou motif saisi par le staff dans Discord.
       const roleAudit = await resolveAuditEntry(newMember.guild, AuditLogEvent.MemberRoleUpdate, newMember.id);
-      if (roleAudit.reason) embed.addFields({ name: 'Raison', value: roleAudit.reason.slice(0, 1024), inline: false });
-      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id)], roleAudit.executor);
+      if (roleAudit.reason) embed.addFields({ name: m.y5_advancedLogs_reason({}, o), value: roleAudit.reason.slice(0, 1024), inline: false });
+      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id, o.locale)], roleAudit.executor);
     }
 
     const oldTimeout = oldMember.communicationDisabledUntilTimestamp ?? null;
     const newTimeout = newMember.communicationDisabledUntilTimestamp ?? null;
     if (oldTimeout !== newTimeout) {
-      const memberTag = safeTag(newMember, newMember.id);
+      const memberTag = safeTag(newMember, newMember.id, o.locale);
       const title = newTimeout && newTimeout > Date.now()
-        ? (oldTimeout ? '⏱️ Timeout modifié' : '⏱️ Timeout appliqué')
-        : '✅ Timeout retiré';
+        ? (oldTimeout ? m.y5_advancedLogs_timeout_changed({}, o) : m.y5_advancedLogs_timeout_applied({}, o))
+        : m.y5_advancedLogs_timeout_removed({}, o);
 
       const embed = new EmbedBuilder()
         .setColor(newTimeout && newTimeout > Date.now() ? 0xe9c46a : 0x2a9d8f)
         .setTitle(title)
         .addFields(
-          { name: 'Membre', value: formatUser(newMember.id, memberTag), inline: false },
-          { name: 'Ancienne échéance', value: formatDurationUntil(oldTimeout), inline: true },
-          { name: 'Nouvelle échéance', value: formatDurationUntil(newTimeout), inline: true },
+          { name: m.y5_advancedLogs_member({}, o), value: formatUser(newMember.id, memberTag), inline: false },
+          { name: m.y5_advancedLogs_old_deadline({}, o), value: formatDurationUntil(oldTimeout, o.locale), inline: true },
+          { name: m.y5_advancedLogs_new_deadline({}, o), value: formatDurationUntil(newTimeout, o.locale), inline: true },
         )
         .setTimestamp();
 
       const timeoutExecutor = await resolveAuditExecutorName(newMember.guild, AuditLogEvent.MemberUpdate, newMember.id);
-      await sendLogEmbed(newMember.guild, embed, 'member_timeout', [buildMemberCaseActionRow(newMember.id)], timeoutExecutor);
+      await sendLogEmbed(newMember.guild, embed, 'member_timeout', [buildMemberCaseActionRow(newMember.id, o.locale)], timeoutExecutor);
     }
   });
 
@@ -1666,52 +1711,59 @@ export function registerAdvancedLogsListener(client: Client): void {
       return;
     }
 
-    const moderatorTag = await resolveUserTag(client, executorId);
-    const targetTag = await resolveUserTag(client, targetId);
-    const reason = entry.reason?.trim() ?? 'Aucune raison fournie';
+    const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+    const moderatorTag = await resolveUserTag(client, executorId, o.locale);
+    const targetTag = await resolveUserTag(client, targetId, o.locale);
+    const reason = entry.reason?.trim() ?? m.y5_advancedLogs_no_reason({}, o);
 
     void touchSanctionTargetIdentity({ guildId: guild.id, userId: targetId, userTag: targetTag }).catch(() => null);
     void touchSanctionTargetIdentity({ guildId: guild.id, userId: executorId, userTag: moderatorTag }).catch(() => null);
 
     if (entry.action === AuditLogEvent.MemberKick) {
       const embed = buildModerationEmbed(
-        '🥾 Expulsion (kick)',
+        m.y5_advancedLogs_kick_title({}, o),
         0xf77f00,
         targetId,
         targetTag,
         executorId,
         moderatorTag,
         reason,
+        [],
+        o,
       );
-      await sendLogEmbed(guild, embed, 'moderation_kick', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_kick', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
       return;
     }
 
     if (entry.action === AuditLogEvent.MemberBanAdd) {
       const embed = buildModerationEmbed(
-        '🔨 Bannissement',
+        m.y5_advancedLogs_ban_title({}, o),
         0xd62828,
         targetId,
         targetTag,
         executorId,
         moderatorTag,
         reason,
+        [],
+        o,
       );
-      await sendLogEmbed(guild, embed, 'moderation_ban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_ban', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
       return;
     }
 
     if (entry.action === AuditLogEvent.MemberBanRemove) {
       const embed = buildModerationEmbed(
-        '🟢 Débannissement',
+        m.y5_advancedLogs_unban_title({}, o),
         0x2a9d8f,
         targetId,
         targetTag,
         executorId,
         moderatorTag,
         reason,
+        [],
+        o,
       );
-      await sendLogEmbed(guild, embed, 'moderation_unban', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_unban', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
       return;
     }
 
@@ -1721,11 +1773,11 @@ export function registerAdvancedLogsListener(client: Client): void {
         const change = entry.changes.find((c) => c.key === cle);
         return change ? (change.new ? oui : non) : null;
       };
-      const micro = etat('mute', '🔇 Coupé', '🎙️ Rétabli');
-      const casque = etat('deaf', '🔕 Sourdine imposée', '🔔 Sourdine retirée');
+      const micro = etat('mute', m.y5_advancedLogs_mic_muted({}, o), m.y5_advancedLogs_mic_restored({}, o));
+      const casque = etat('deaf', m.y5_advancedLogs_deafened({}, o), m.y5_advancedLogs_undeafened({}, o));
       if (micro || casque) {
         const embed = buildModerationEmbed(
-          '🎙️ Micro / sourdine serveur',
+          m.y5_advancedLogs_voice_mod_title({}, o),
           0x457b9d,
           targetId,
           targetTag,
@@ -1733,12 +1785,13 @@ export function registerAdvancedLogsListener(client: Client): void {
           moderatorTag,
           reason,
           [
-            ...(micro ? [{ name: 'Micro', value: micro, inline: true }] : []),
-            ...(casque ? [{ name: 'Casque', value: casque, inline: true }] : []),
+            ...(micro ? [{ name: m.y5_advancedLogs_mic({}, o), value: micro, inline: true }] : []),
+            ...(casque ? [{ name: m.y5_advancedLogs_headset({}, o), value: casque, inline: true }] : []),
           ],
+          o,
         );
         // Un modérateur peut se couper le micro : Discord refuse deux `custom_id` identiques.
-        const casiers = [...new Set([targetId, executorId])].map((id) => buildMemberCaseActionRow(id));
+        const casiers = [...new Set([targetId, executorId])].map((id) => buildMemberCaseActionRow(id, o.locale));
         await sendLogEmbed(guild, embed, 'voice_moderation', casiers, { tag: moderatorTag, id: executorId });
       }
 
@@ -1749,8 +1802,8 @@ export function registerAdvancedLogsListener(client: Client): void {
       const newUntil = parseTimestamp((timeoutChange.new ?? null) as string | number | Date | null);
 
       const timeoutTitle = newUntil && newUntil > Date.now()
-        ? (oldUntil ? '⏱️ Timeout mis à jour' : '⏱️ Timeout appliqué')
-        : '✅ Timeout retiré';
+        ? (oldUntil ? m.y5_advancedLogs_timeout_updated({}, o) : m.y5_advancedLogs_timeout_applied({}, o))
+        : m.y5_advancedLogs_timeout_removed({}, o);
 
       const embed = buildModerationEmbed(
         timeoutTitle,
@@ -1761,12 +1814,13 @@ export function registerAdvancedLogsListener(client: Client): void {
         moderatorTag,
         reason,
         [
-          { name: 'Ancienne échéance', value: formatDurationUntil(oldUntil), inline: true },
-          { name: 'Nouvelle échéance', value: formatDurationUntil(newUntil), inline: true },
+          { name: m.y5_advancedLogs_old_deadline({}, o), value: formatDurationUntil(oldUntil, o.locale), inline: true },
+          { name: m.y5_advancedLogs_new_deadline({}, o), value: formatDurationUntil(newUntil, o.locale), inline: true },
         ],
+        o,
       );
 
-      await sendLogEmbed(guild, embed, 'moderation_timeout', [buildMemberCaseActionRow(targetId), buildMemberCaseActionRow(executorId)], { tag: moderatorTag, id: executorId });
+      await sendLogEmbed(guild, embed, 'moderation_timeout', [buildMemberCaseActionRow(targetId, o.locale), buildMemberCaseActionRow(executorId, o.locale)], { tag: moderatorTag, id: executorId });
     }
   });
 
@@ -1776,8 +1830,9 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     const idsToResolve = [payload.oldGuildId, payload.newGuildId].filter((id): id is string => Boolean(id));
     const serverNames = idsToResolve.length > 0 ? await getKnownGuildNames(client, idsToResolve) : new Map<string, string>();
+    const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
     const formatTag = (tag: string | null, gId: string | null) => {
-      if (!tag) return 'Aucun';
+      if (!tag) return m.y5_advancedLogs_none_m({}, o);
       const serverName = gId ? (serverNames.get(gId) ?? gId) : null;
       return serverName ? `**${tag}** (${serverName})` : `**${tag}**`;
     };
@@ -1800,22 +1855,28 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     if (!(await isLogEventEnabled(payload.guildId, 'member_tag_update'))) return;
 
+    const titleLabel = !payload.oldTag && payload.newTag
+      ? m.y5_advancedLogs_tag_added({}, o)
+      : payload.oldTag && !payload.newTag
+        ? m.y5_advancedLogs_tag_removed({}, o)
+        : m.y5_advancedLogs_tag_changed({}, o);
+
     const color = !payload.newTag ? 0xe76f51 : payload.isOwnGuild ? 0x2a9d8f : 0x5865f2;
     const badgeUrl = guildTagBadgeUrl(payload.newGuildId, payload.newBadge)
       ?? guildTagBadgeUrl(payload.oldGuildId, payload.oldBadge);
 
     const embed = new EmbedBuilder()
       .setColor(color)
-      .setTitle(`🏷️ ${actionLabel}`)
+      .setTitle(`🏷️ ${titleLabel}`)
       .setDescription(`<@${payload.userId}> (\`${payload.userId}\`)`)
       .addFields(
-        { name: 'Ancien tag', value: formatTag(payload.oldTag, payload.oldGuildId), inline: true },
-        { name: 'Nouveau tag', value: formatTag(payload.newTag, payload.newGuildId), inline: true },
+        { name: m.y5_advancedLogs_old_tag({}, o), value: formatTag(payload.oldTag, payload.oldGuildId), inline: true },
+        { name: m.y5_advancedLogs_new_tag({}, o), value: formatTag(payload.newTag, payload.newGuildId), inline: true },
       )
       .setTimestamp();
 
     if (badgeUrl) embed.setThumbnail(badgeUrl);
-    await sendLogEmbed(guild, embed, 'member_tag_update', [buildMemberCaseActionRow(payload.userId)], { tag: payload.userTag, id: payload.userId });
+    await sendLogEmbed(guild, embed, 'member_tag_update', [buildMemberCaseActionRow(payload.userId, o.locale)], { tag: payload.userTag, id: payload.userId });
   });
 
   logger.success('Logs', 'Écouteur de logs avancés enregistré');

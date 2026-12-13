@@ -248,9 +248,9 @@ async function replyError(interaction: ChatInputCommandInteraction | UserContext
 }
 
 /** Compte rendu d'une sanction appliquée, avec un repli sans boutons si Discord les refuse. */
-async function sendAppliedReport(interaction: ChatInputCommandInteraction<'cached'>, embed: EmbedBuilder, targetUserId: string) {
+async function sendAppliedReport(interaction: ChatInputCommandInteraction<'cached'>, embed: EmbedBuilder, targetUserId: string, locale?: Locale) {
   await interaction
-    .editReply({ embeds: [embed], components: [buildMemberCaseActionRow(targetUserId)] })
+    .editReply({ embeds: [embed], components: [buildMemberCaseActionRow(targetUserId, locale)] })
     .catch(() => interaction.editReply({ embeds: [embed] }).catch(() => null));
 }
 
@@ -378,7 +378,7 @@ async function buildSanctionListView(guildId: string, targetUserId: string, targ
       const absoluteIndex = safePageIndex * SANCTION_PAGE_SIZE + index + 1;
       const reason = sanitizeReason(sanction.reason, locale);
       const moderatorLabel = sanction.moderatorTag ?? `<@${sanction.moderatorUserId}>`;
-      const durationLabel = sanction.durationSeconds ? ` · ${formatDurationFr(sanction.durationSeconds * 1000)}` : '';
+      const durationLabel = sanction.durationSeconds ? ` · ${formatDurationFr(sanction.durationSeconds * 1000, locale)}` : '';
       const expiryLabel = sanction.expiresAt ? `\n${m.b1_sanction_line_end({ date: `<t:${Math.floor(sanction.expiresAt.getTime() / 1000)}:R>` }, { locale })}` : '';
 
       return [
@@ -419,7 +419,7 @@ async function buildSanctionListView(guildId: string, targetUserId: string, targ
       .setDisabled(safePageIndex >= totalPages - 1 || finalList.total === 0),
   );
 
-  const caseRow = buildMemberCaseActionRow(targetUserId);
+  const caseRow = buildMemberCaseActionRow(targetUserId, locale);
 
   return { embed, row, caseRow, pageIndex: safePageIndex, totalPages };
 }
@@ -573,7 +573,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
             ...scoreFields,
           ),
         ],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
 
       await notifyModeratorDashboardReportReminder(interaction, {
@@ -618,13 +618,13 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       await interaction.editReply({
         embeds: [
           successEmbed(m.b1_timeout_applied_title({}, { locale }), m.b1_timeout_applied_desc({ user: `${targetUser}` }, { locale })).addFields(
-            { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs), inline: true },
+            { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs, locale), inline: true },
             { name: m.b1_reason({}, { locale }), value: reason, inline: false },
             { name: m.b1_auto_followup({}, { locale }), value: m.b1_auto_followup_value({}, { locale }), inline: false },
             { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
           ),
         ],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
 
       await notifyModeratorDashboardReportReminder(interaction, {
@@ -675,12 +675,12 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       await interaction.editReply({
         embeds: [
           successEmbed(m.b1_jail_applied_title({}, { locale }), m.b1_jail_applied_desc({ user: `${targetUser}` }, { locale })).addFields(
-            { name: m.b1_duration({}, { locale }), value: durationMs ? formatDurationFr(durationMs) : m.b1_jail_permanent({}, { locale }), inline: true },
+            { name: m.b1_duration({}, { locale }), value: durationMs ? formatDurationFr(durationMs, locale) : m.b1_jail_permanent({}, { locale }), inline: true },
             { name: m.b1_reason({}, { locale }), value: reason, inline: false },
             { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
           ),
         ],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
 
       await notifyModeratorDashboardReportReminder(interaction, {
@@ -692,8 +692,8 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
     if (subcommand === 'unjail') {
       const released = await releaseJail(interaction.client, interaction.guildId, targetUser.id, {
-        note: `Quarantaine levée par ${interaction.user.tag}.`,
-        auditReason: `Quarantaine levée | Modération: ${interaction.user.tag}`,
+        note: m.x1_sanction_jail_release_note({mod: interaction.user.tag}, { locale }),
+        auditReason: m.x1_sanction_jail_release_audit({mod: interaction.user.tag}, { locale }),
       });
       if (!released) {
         await replyError(interaction, m.b1_action_impossible({}, { locale }), m.b1_unjail_none({}, { locale }));
@@ -701,7 +701,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       }
       await interaction.editReply({
         embeds: [successEmbed(m.b1_unjail_done_title({}, { locale }), m.b1_unjail_done_desc({ user: `${targetUser}` }, { locale }))],
-        components: [buildMemberCaseActionRow(targetUser.id)],
+        components: [buildMemberCaseActionRow(targetUser.id, locale)],
       });
       return;
     }
@@ -721,13 +721,13 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       // Le lien de contestation doit partir avant l'expulsion : ensuite le
       // membre ne partage plus forcément de serveur avec le bot.
       await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.KICK).catch(() => false);
-      await targetMember.kick(`${reason} | Modération: ${interaction.user.tag}`);
+      await targetMember.kick(m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Kick', () =>
         registerKickSanction({ guildId: interaction.guildId, target, moderator, reason, client: interaction.client }));
 
       const embed = successEmbed(m.b1_kick_done_title({}, { locale }), m.b1_kick_done_desc({ user: targetUser.tag }, { locale })).addFields({ name: m.b1_reason({}, { locale }), value: reason });
       if (!sanction) embed.addFields({ name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }) });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -749,13 +749,13 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       // Le DM avec le lien d'appel doit partir avant le ban : une fois banni,
       // l'utilisateur ne partage plus forcément de serveur avec le bot.
       await sendBanAppealNotificationDM(interaction.client, interaction.guildId, targetUser.id).catch(() => false);
-      await runGuildBan(interaction.guild, targetUser.id, `${reason} | Modération: ${interaction.user.tag}`);
+      await runGuildBan(interaction.guild, targetUser.id, m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Ban', () =>
         registerBanSanction({ guildId: interaction.guildId, target, moderator, reason, client: interaction.client }));
 
       const embed = successEmbed(m.b1_ban_done_title({}, { locale }), m.b1_ban_done_desc({ user: targetUser.tag }, { locale })).addFields({ name: m.b1_reason({}, { locale }), value: reason });
       if (!sanction) embed.addFields({ name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }) });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -782,7 +782,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       }
 
       await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.TEMP_BAN).catch(() => false);
-      await runGuildBan(interaction.guild, targetUser.id, `${reason} | Modération: ${interaction.user.tag}`);
+      await runGuildBan(interaction.guild, targetUser.id, m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Tempban', () =>
         registerBanSanction({
           guildId: interaction.guildId,
@@ -794,14 +794,14 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
         }));
 
       const embed = successEmbed(m.b1_tempban_done_title({}, { locale }), m.b1_tempban_done_desc({ user: targetUser.tag }, { locale })).addFields(
-        { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs), inline: true },
+        { name: m.b1_duration({}, { locale }), value: formatDurationFr(durationMs, locale), inline: true },
         { name: m.b1_reason({}, { locale }), value: reason, inline: false },
       );
       // C'est l'inscription au casier qui programme le débannissement : sans elle, il n'aura pas lieu.
       embed.addFields(sanction
         ? { name: m.b1_auto_unban({}, { locale }), value: `<t:${Math.floor((sanction.expiresAt?.getTime() ?? Date.now()) / 1000)}:F>`, inline: false }
         : { name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_tempban_desc({}, { locale }), inline: false });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -825,13 +825,13 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       // 1. Bannir le membre avec suppression des messages de 7 jours (604800 secondes)
       await interaction.guild.members.ban(targetUser.id, {
         deleteMessageSeconds: 7 * 24 * 60 * 60,
-        reason: `${reason} | Softban par ${interaction.user.tag}`
+        reason: m.x1_sanction_softban_ban_reason({reason, mod: interaction.user.tag}, { locale })
       });
 
       // 2. Débannir le membre immédiatement. S'il reste banni, le modérateur doit le savoir :
       // un message d'erreur générique lui ferait croire que rien n'a été appliqué.
       try {
-        await interaction.guild.members.unban(targetUser.id, `Softban (re-déban automatique) | Modération: ${interaction.user.tag}`);
+        await interaction.guild.members.unban(targetUser.id, m.x1_sanction_softban_unban_reason({mod: interaction.user.tag}, { locale }));
       } catch (err) {
         logger.error('Sanction', `Softban sur ${interaction.guildId} : débannissement en échec:`, err);
         await interaction.editReply({
@@ -857,7 +857,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       embed.addFields(sanction
         ? { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false }
         : { name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }), inline: false });
-      await sendAppliedReport(interaction, embed, targetUser.id);
+      await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
         await notifyModeratorDashboardReportReminder(interaction, {
@@ -917,7 +917,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       await interaction
         .editReply({
           embeds: [embed],
-          components: [buildMemberCaseActionRow(targetUser.id)],
+          components: [buildMemberCaseActionRow(targetUser.id, locale)],
         })
         // Repli sans composants : Discord refuse le message entier si un bouton
         // le gêne, or le compte rendu vaut mieux que rien.
@@ -993,7 +993,7 @@ async function autocomplete(interaction: AutocompleteInteraction) {
       const locale = await getEffectiveLocale(interaction);
       const choices = table.tiers.map((tier) => {
         const actionLabel = tierActionLabel(tier.action, tier.weight, locale);
-        const durationLabel = tier.durationSeconds ? ` (${formatDurationFr(tier.durationSeconds * 1000)})` : '';
+        const durationLabel = tier.durationSeconds ? ` (${formatDurationFr(tier.durationSeconds * 1000, locale)})` : '';
         const name = `T${tier.level} - ${actionLabel}${durationLabel}`;
         return {
           name,

@@ -7,8 +7,18 @@
  * configuration donnée.
  */
 
+import * as m from '../../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../../utils/i18n.js';
 import type { RecentMessage, SpamEvaluationContext, SpamSignal } from './types.js';
 import { containsInvite, containsUrl, detectUnicodeObfuscation, normalizeContent, similarity } from './normalize.js';
+
+/**
+ * Langue des libellés de signaux : le contexte peut porter une `locale` ajoutée
+ * par l'appelant (le moteur reste pur), sinon on garde le français historique.
+ */
+function signalLocale(ctx: SpamEvaluationContext): BotLocale {
+  return (ctx as { locale?: BotLocale }).locale ?? 'fr';
+}
 
 /**
  * Un message court n'a pas besoin d'être tapé longtemps : « ok » peut partir
@@ -55,8 +65,8 @@ export function signalNoTyping(ctx: SpamEvaluationContext): SpamSignal | null {
   return {
     type: 'no_typing',
     score: 40,
-    label: 'Message posté sans indicateur de frappe',
-    detail: `${ctx.content.length} caractères, aucune frappe observée dans les ${TYPING_MAX_AGE_MS / 1000} s précédentes`,
+    label: m.x8_spam_no_typing_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_no_typing_detail({ length: ctx.content.length, seconds: TYPING_MAX_AGE_MS / 1000 }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -87,8 +97,8 @@ export function signalPasteBurst(ctx: SpamEvaluationContext): SpamSignal | null 
   return {
     type: 'paste_burst',
     score: charsPerSecond >= INSTANT_PASTE_CHARS_PER_SECOND ? 35 : 25,
-    label: 'Gros message collé sans temps de frappe',
-    detail: `${ctx.content.length} caractères après ${(typingMs / 1000).toFixed(1)} s de frappe (${Math.round(charsPerSecond)} car./s)`,
+    label: m.x8_spam_paste_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_paste_detail({ length: ctx.content.length, seconds: (typingMs / 1000).toFixed(1), rate: Math.round(charsPerSecond) }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -103,8 +113,8 @@ export function signalInhumanRate(ctx: SpamEvaluationContext): SpamSignal | null
   return {
     type: 'inhuman_rate',
     score: perSecond >= 3 ? 50 : 35,
-    label: 'Débit de messages inhumain',
-    detail: `${recent.length + 1} messages en 3 s`,
+    label: m.x8_spam_rate_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_rate_detail({ count: recent.length + 1 }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -135,8 +145,8 @@ export function signalRegularIntervals(ctx: SpamEvaluationContext): SpamSignal |
   return {
     type: 'regular_intervals',
     score: 32,
-    label: 'Intervalles de publication réguliers',
-    detail: `${gaps.length} intervalles, écart-type ${Math.round(stdDev)} ms pour une moyenne de ${Math.round(mean)} ms`,
+    label: m.x8_spam_intervals_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_intervals_detail({ count: gaps.length, stdDev: Math.round(stdDev), mean: Math.round(mean) }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -164,8 +174,8 @@ export function signalCrossChannelBurst(ctx: SpamEvaluationContext, normalized: 
   return {
     type: 'cross_channel_burst',
     score: Math.min(75, 55 + extra * 10),
-    label: 'Même message diffusé dans plusieurs salons',
-    detail: `${channels.size} salons en ${ctx.tuning.windowSeconds} s`,
+    label: m.x8_spam_cross_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_cross_detail({ count: channels.size, seconds: ctx.tuning.windowSeconds }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -188,16 +198,16 @@ export function signalNearDuplicate(ctx: SpamEvaluationContext, normalized: stri
     return {
       type: 'repeat_identical',
       score: Math.min(55, 28 + exact * 9),
-      label: 'Message identique répété',
-      detail: `${exact + 1} occurrences en ${ctx.tuning.windowSeconds} s`,
+      label: m.x8_spam_identical_label({}, { locale: signalLocale(ctx) }),
+      detail: m.x8_spam_identical_detail({ count: exact + 1, seconds: ctx.tuning.windowSeconds }, { locale: signalLocale(ctx) }),
     };
   }
 
   return {
     type: 'near_duplicate',
     score: Math.min(50, 26 + total * 8),
-    label: 'Messages quasi identiques répétés',
-    detail: `${total + 1} variantes en ${ctx.tuning.windowSeconds} s`,
+    label: m.x8_spam_near_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_near_detail({ count: total + 1, seconds: ctx.tuning.windowSeconds }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -211,8 +221,8 @@ export function signalAttachmentFlood(ctx: SpamEvaluationContext): SpamSignal | 
   return {
     type: 'attachment_flood',
     score: Math.min(45, 22 + withAttachments * 8),
-    label: 'Rafale de pièces jointes',
-    detail: `${withAttachments + 1} messages avec fichier en ${ctx.tuning.windowSeconds} s`,
+    label: m.x8_spam_attach_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_attach_detail({ count: withAttachments + 1, seconds: ctx.tuning.windowSeconds }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -224,8 +234,8 @@ export function signalMentionBurst(ctx: SpamEvaluationContext): SpamSignal | nul
   return {
     type: 'mention_burst',
     score: ctx.mentionCount >= 10 ? 45 : 26,
-    label: 'Mentions en masse',
-    detail: `${ctx.mentionCount} mentions dans un seul message`,
+    label: m.x8_spam_mention_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_mention_detail({ count: ctx.mentionCount }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -244,7 +254,7 @@ export function signalEveryoneAttempt(ctx: SpamEvaluationContext): SpamSignal | 
   return {
     type: 'everyone_attempt',
     score: 28,
-    label: 'Tentative de mention globale sans permission',
+    label: m.x8_spam_everyone_label({}, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -252,13 +262,13 @@ export function signalEveryoneAttempt(ctx: SpamEvaluationContext): SpamSignal | 
 export function signalUnicodeObfuscation(ctx: SpamEvaluationContext): SpamSignal | null {
   if (!ctx.tuning.contentEnabled) return null;
 
-  const result = detectUnicodeObfuscation(ctx.content);
+  const result = detectUnicodeObfuscation(ctx.content, signalLocale(ctx));
   if (!result.detected) return null;
 
   return {
     type: 'unicode_obfuscation',
     score: 32,
-    label: 'Contenu volontairement obfusqué',
+    label: m.x8_spam_obfus_label({}, { locale: signalLocale(ctx) }),
     detail: result.reason,
   };
 }
@@ -272,8 +282,8 @@ export function signalInviteLink(ctx: SpamEvaluationContext): SpamSignal | null 
   return {
     type: 'invite_link',
     score: 26,
-    label: 'Invitation Discord postée par un compte sans historique',
-    detail: `${ctx.trust.messageCount} messages connus`,
+    label: m.x8_spam_invite_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_invite_detail({ count: ctx.trust.messageCount }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -285,8 +295,8 @@ export function signalFirstMessageLink(ctx: SpamEvaluationContext): SpamSignal |
   return {
     type: 'first_message_link',
     score: 34,
-    label: 'Lien dès les premiers messages',
-    detail: `message n°${ctx.trust.messageCount + 1} du membre`,
+    label: m.x8_spam_firstlink_label({}, { locale: signalLocale(ctx) }),
+    detail: m.x8_spam_firstlink_detail({ number: ctx.trust.messageCount + 1 }, { locale: signalLocale(ctx) }),
   };
 }
 
@@ -301,8 +311,10 @@ export function signalLinkFromNewcomer(ctx: SpamEvaluationContext): SpamSignal |
   return {
     type: 'link_from_newcomer',
     score: youngAccount ? 38 : 24,
-    label: 'Lien posté par une arrivée récente',
-    detail: youngAccount ? 'compte de moins de 7 jours, arrivé il y a moins de 24 h' : 'arrivé il y a moins de 24 h',
+    label: m.x8_spam_newcomer_label({}, { locale: signalLocale(ctx) }),
+    detail: youngAccount
+      ? m.x8_spam_newcomer_detail_young({}, { locale: signalLocale(ctx) })
+      : m.x8_spam_newcomer_detail({}, { locale: signalLocale(ctx) }),
   };
 }
 

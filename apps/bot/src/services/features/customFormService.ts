@@ -6,10 +6,12 @@ import { logger } from '../../utils/logger.js';
 import { handleFormTrigger } from './autoResponseService.js';
 import { labelFormAnswers } from './customFormAnswers.js';
 import { refreshRecruitmentPanels, syncRecruitmentFormAvailability } from '../staff/recruitmentPanelService.js';
-import { decideFormClosure, FORM_CLOSURE_MESSAGES, formClosure, isFormClosure } from './formClosure.js';
+import { decideFormClosure, formClosure, formClosureMessage, isFormClosure } from './formClosure.js';
 import { registerParticipant, replyRegistrationOutcome, type RegistrationOutcome } from './customEventRegistration.js';
 import { assertFreeQuota } from '../system/freeQuota.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 
 // ============================================================================
@@ -211,10 +213,11 @@ const FORM_LIMITS = { maxSubmissionsPerUser: true, closesAt: true, maxSubmission
 export async function formClosedMessage(
   form: { id: string; closesAt: Date | null; maxSubmissions: number | null },
   db: Prisma.TransactionClient = prisma,
+  locale: BotLocale = 'fr',
 ): Promise<string | null> {
   const submissions = form.maxSubmissions === null ? 0 : await db.customFormSubmission.count({ where: { formId: form.id } });
   const closure = formClosure(form, submissions, new Date());
-  return closure && FORM_CLOSURE_MESSAGES[closure];
+  return closure && formClosureMessage(closure, locale);
 }
 
 /**
@@ -283,13 +286,15 @@ export async function submitCustomForm(
   const counted = limits !== null && (limits.maxSubmissions !== null || limits.maxSubmissionsPerUser !== null);
   const check = async (db: Prisma.TransactionClient) => {
     if (!limits) return;
-    const closed = await formClosedMessage({ id: formId, ...limits }, db);
+    const closed = await formClosedMessage({ id: formId, ...limits }, db, await resolveGuildLocale(guildId));
     if (closed) throw new UserFacingError(closed);
     if (!limits.maxSubmissionsPerUser) return;
-    if (!userId || !identityVerified) throw new UserFacingError('Connectez-vous avec Discord pour répondre à ce formulaire.');
+    if (!userId || !identityVerified) {
+      throw new UserFacingError(m.y2_cf_sign_in({}, { locale: await resolveGuildLocale(guildId) }));
+    }
     const count = await db.customFormSubmission.count({ where: { formId, userId } });
     if (count >= limits.maxSubmissionsPerUser) {
-      throw new UserFacingError(`Vous avez déjà répondu ${count} fois à ce formulaire : c'est le maximum autorisé.`);
+      throw new UserFacingError(m.y2_cf_limit({ count }, { locale: await resolveGuildLocale(guildId) }));
     }
   };
 
@@ -356,13 +361,15 @@ async function processCustomFormSubmissionSideEffects(
           const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
           const channel = discordGuild?.channels.cache.get(guildConfig.recruitmentLogChannelId);
           if (channel?.isSendable()) {
+            const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale);
+            const none = m.y2_cf_not_provided({}, { locale });
             await channel.send({
               embeds: [{
-                title: '📋 Nouvelle candidature reçue (Formulaire Autonome)',
-                description: `Formulaire: **${form.name}**\n\nDiscord: ${userId ? `<@${userId}>` : 'Non renseigné'}\nNom: ${username || 'Non renseigné'}`,
+                title: m.y2_cf_app_title({}, { locale }),
+                description: m.y2_cf_app_desc({ form: form.name, discord: userId ? `<@${userId}>` : none, name: username || none }, { locale }),
                 color: 0x6366f1,
                 timestamp: new Date().toISOString(),
-                footer: { text: `Candidature ID: ${candidature.id}` },
+                footer: { text: m.y2_cf_app_footer({ id: candidature.id }, { locale }) },
               }],
             });
           }
@@ -432,7 +439,8 @@ export async function getCustomFormSubmissions(formId: string, guildId: string, 
 export function buildFormModal(
   formId: string,
   eventId: string,
-  structure: CustomFormStructure
+  structure: CustomFormStructure,
+  locale: BotLocale = 'fr',
 ): ModalBuilder {
   const modal = new ModalBuilder()
     .setCustomId(`custom-form-modal:${formId}:${eventId}`)
@@ -459,7 +467,7 @@ export function buildFormModal(
   // Si aucun champ texte, ajouter un champ par défaut
   if (textFields.length === 0) {
     modal.addLabelComponents(
-      new LabelBuilder().setLabel('Votre message').setTextInputComponent(new TextInputBuilder()
+      new LabelBuilder().setLabel(m.y2_cf_your_message({}, { locale })).setTextInputComponent(new TextInputBuilder()
         .setCustomId('default_response')
         .setStyle(TextInputStyle.Paragraph)
         .setRequired(true))
@@ -527,7 +535,7 @@ export async function handleFormModalSubmit(
 
   if (outcome) return replyRegistrationOutcome(interaction, eventId, outcome);
   return interaction.reply({
-    content: '✅ Votre inscription a bien été enregistrée ! Merci.',
+    content: m.y2_cf_registered({}, { locale: await getEffectiveLocale(interaction) }),
     ephemeral: true,
   });
 }
@@ -552,7 +560,7 @@ export async function handleDirectRegistration(
   } catch (err) {
     logger.error('CustomFormService', 'Error registering participant:', err);
     return interaction.reply({
-      content: "❌ Une erreur est survenue lors de l'inscription.",
+      content: m.y2_cf_register_failed({}, { locale: await getEffectiveLocale(interaction) }),
       ephemeral: true,
     });
   }

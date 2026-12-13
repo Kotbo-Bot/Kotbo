@@ -1,6 +1,8 @@
 import type { Client } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 /** Au-delà de MAX demandes par modérateur dans la fenêtre, on refuse et on alerte. */
 export const VERIFICATION_SPAM_WINDOW_MS = 10 * 60 * 1000;
@@ -10,7 +12,13 @@ export const VERIFICATION_SPAM_MAX = 5;
 export const VERIFICATION_GLOBAL_MAX_PER_HOUR = 5;
 const HOUR_MS = 60 * 60 * 1000;
 
-export const VERIFICATION_SPAM_MESSAGE = '🚫 Vous avez un peu abusé, veuillez réessayer plus tard.';
+/** Message de refus pour abus, dans la langue demandée. */
+export function verificationSpamMessage(locale: BotLocale): string {
+  return m.x8_verifguard_spam_message({}, { locale });
+}
+
+/** Version française, conservée pour les appelants qui n'ont pas encore de langue. */
+export const VERIFICATION_SPAM_MESSAGE = verificationSpamMessage('fr');
 
 // shortcut: compteurs en mémoire, perdus au redémarrage et non partagés entre processus ; passer à Redis si le bot est shardé.
 const attempts = new Map<string, number[]>();
@@ -66,11 +74,13 @@ export async function isVerificationRequestSpam(
 }
 
 /** « 3 j », « 5 h », « 12 min » : la durée d'attente restante, arrondie vers le haut. */
-export function formatWait(ms: number): string {
+export function formatWait(ms: number, locale: BotLocale = 'fr'): string {
   const minutes = Math.max(1, Math.ceil(ms / 60000));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return m.x8_verifguard_wait_minutes({ count: minutes }, { locale });
   const hours = Math.ceil(minutes / 60);
-  return hours < 48 ? `${hours} h` : `${Math.ceil(hours / 24)} j`;
+  return hours < 48
+    ? m.x8_verifguard_wait_hours({ count: hours }, { locale })
+    : m.x8_verifguard_wait_days({ count: Math.ceil(hours / 24) }, { locale });
 }
 
 export type VerificationEligibility =
@@ -88,8 +98,9 @@ export type VerificationEligibility =
  */
 export async function checkVerificationEligibility(
   client: Client,
-  params: { guildId: string; guildName: string; userId: string; moderatorTag: string },
+  params: { guildId: string; guildName: string; userId: string; moderatorTag: string; locale?: BotLocale },
 ): Promise<VerificationEligibility> {
+  const locale = params.locale ?? (await resolveGuildLocale(params.guildId));
   const { getVerificationHistory } = await import('./securityVerificationService.js');
   const history = await getVerificationHistory(params.guildId, params.userId);
 
@@ -97,7 +108,7 @@ export async function checkVerificationEligibility(
     return {
       allowed: false,
       reason: 'PENDING',
-      message: 'Une demande de vérification est déjà en cours pour ce membre.',
+      message: m.x8_verifguard_pending({}, { locale }),
       cooldownUntil: history.cooldownUntil,
     };
   }
@@ -105,7 +116,7 @@ export async function checkVerificationEligibility(
     return {
       allowed: false,
       reason: 'WEEKLY',
-      message: `Une vérification a déjà été demandée pour ce membre cette semaine. Réessayez dans ${formatWait(history.cooldownUntil.getTime() - Date.now())}.`,
+      message: m.x8_verifguard_weekly({ wait: formatWait(history.cooldownUntil.getTime() - Date.now(), locale) }, { locale }),
       cooldownUntil: history.cooldownUntil,
     };
   }
@@ -127,7 +138,7 @@ export async function checkVerificationEligibility(
         ],
       );
     }
-    return { allowed: false, reason: 'GLOBAL', message: VERIFICATION_SPAM_MESSAGE, cooldownUntil: null };
+    return { allowed: false, reason: 'GLOBAL', message: verificationSpamMessage(locale), cooldownUntil: null };
   }
 
   return { allowed: true };
