@@ -12,7 +12,7 @@ import {
 } from 'discord.js';
 import { COLORS_RAW, kotboContainer, truncate } from '../../utils/embeds.js';
 import { separator, v2Message } from '@arcscord/components';
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { publicErrorMessage, localizedErrorMessage } from '../../utils/publicError.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -551,6 +551,27 @@ const messageActions: MessageAction[] = [
 // ─────────────────────────────────────────────────────────────
 
 const userActions: UserAction[] = [
+  {
+    id: 'reverify',
+    scope: 'user',
+    label: 'Envoyer au captcha',
+    emoji: '🔁',
+    description: 'Retire ses rôles, rendus une fois vérifié',
+    category: 'Modération',
+    permission: PermissionFlagsBits.ModerateMembers,
+    allowSelf: false,
+    async run(ctx) {
+      const locale = await resolveGuildLocale(ctx.guild.id, ctx.guild.preferredLocale);
+      try {
+        const { reverifyMember } = await import('../moderation/reverifyService.js');
+        const target = await ctx.guild.members.fetch(ctx.targetId);
+        await reverifyMember(target, ctx.invoker);
+        return info(m.rv_title({}, { locale }), m.rv_done({ member: `${target}` }, { locale }));
+      } catch (err) {
+        return fail(m.rv_title({}, { locale }), localizedErrorMessage(err, locale, m.rv_error({}, { locale })));
+      }
+    },
+  },
   {
     id: 'rank',
     scope: 'user',

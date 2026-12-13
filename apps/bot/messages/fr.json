@@ -6326,5 +6326,19 @@
   "spam_pub_sanction_timeout": "exclusion temporaire ({duree})",
   "spam_pub_sanction_ban": "bannissement",
   "spam_pub_duration_minutes": "{count} min",
-  "spam_pub_duration_hours": "{count} h"
+  "spam_pub_duration_hours": "{count} h",
+  "rv_cmd_name": "reverify",
+  "rv_cmd_description": "Renvoie un membre au captcha ; ses rôles reviennent une fois vérifié",
+  "rv_opt_member_name": "membre",
+  "rv_opt_member_description": "Membre à revérifier",
+  "rv_title": "Captcha",
+  "rv_done": "{member} a été renvoyé au captcha. Ses rôles reviendront une fois vérifié.",
+  "rv_error": "Impossible de renvoyer ce membre au captcha.",
+  "rv_bot": "Un bot ne peut pas résoudre de captcha.",
+  "rv_self": "Tu ne peux pas t'envoyer toi-même au captcha.",
+  "rv_hierarchy": "Ce membre est au niveau de ton rôle le plus haut, ou au-dessus.",
+  "rv_not_configured": "Le captcha n'est pas entièrement configuré (activation, salon et rôle non vérifié).",
+  "rv_unmanageable": "Kotbo ne peut pas gérer ce membre ou le rôle non vérifié. Vérifie la place de son rôle et la permission Gérer les rôles.",
+  "rv_jailed": "Ce membre est en quarantaine. Libère-le d'abord.",
+  "rv_reminder": "{role} votre vérification est encore en attente : terminez-la pour accéder au serveur."
 }

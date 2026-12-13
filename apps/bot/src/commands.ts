@@ -93,6 +93,7 @@ import { messageHubContextCommand, userHubContextCommand } from './commands/cont
 import { protectionCommand } from './commands/admin/protection.js';
 import { shieldCommand } from './commands/admin/shield.js';
 import { bypassCommand } from './commands/admin/bypass.js';
+import { reverifyCommand } from './commands/moderation/reverify.js';
 import { auditCommand } from './commands/admin/audit.js';
 import { reportCommand, reportMessageContextCommand, reportUserContextCommand } from './commands/moderation/report.js';
 import { modRecapCommand } from './commands/moderation/modrecap.js';
@@ -210,6 +211,7 @@ export const commands: SlashCommandDefinition[] = [
   protectionCommand,
   shieldCommand,
   bypassCommand,
+  reverifyCommand,
   auditCommand,
   reportCommand,
   modRecapCommand,
@@ -306,6 +308,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [protectionCommand, 'raid_protection'],
   [shieldCommand, 'raid_protection'],
   [bypassCommand, 'automod'],
+  [reverifyCommand, 'raid_protection'],
   [requestVerificationCommand, 'security_verification'],
   [requestVerificationContextCommand, 'security_verification'],
   [transcriptCommand, 'logs'],

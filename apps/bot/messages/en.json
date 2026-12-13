@@ -6326,5 +6326,19 @@
   "spam_pub_sanction_timeout": "temporary timeout ({duree})",
   "spam_pub_sanction_ban": "ban",
   "spam_pub_duration_minutes": "{count} min",
-  "spam_pub_duration_hours": "{count} h"
+  "spam_pub_duration_hours": "{count} h",
+  "rv_cmd_name": "reverify",
+  "rv_cmd_description": "Send a member back to the captcha; roles return once verified",
+  "rv_opt_member_name": "member",
+  "rv_opt_member_description": "Member to verify again",
+  "rv_title": "Captcha",
+  "rv_done": "{member} was sent back to the captcha. Their roles return once verified.",
+  "rv_error": "The member could not be sent back to the captcha.",
+  "rv_bot": "Bots cannot solve a captcha.",
+  "rv_self": "You cannot send yourself to the captcha.",
+  "rv_hierarchy": "This member is at or above your highest role.",
+  "rv_not_configured": "The captcha is not fully set up (enabled, channel and unverified role).",
+  "rv_unmanageable": "Kotbo cannot manage this member or the unverified role. Check its role position and the Manage Roles permission.",
+  "rv_jailed": "This member is in quarantine. Release them first.",
+  "rv_reminder": "{role} your verification is still pending: complete it to access the server."
 }
