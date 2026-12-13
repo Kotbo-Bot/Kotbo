@@ -77,6 +77,8 @@
   let ticketAutoClaimOnReply = $state(false);
   let ticketInactivityEnabled = $state(false);
   let ticketInactivityHours = $state(24);
+  let ticketInactivityCloseEnabled = $state(false);
+  let ticketInactivityCloseHours = $state(24);
   let ticketStaffReminderEnabled = $state(false);
   let ticketStaffReminderMinutes = $state(60);
   let ticketStaffReminderTarget = $state('TICKET');
@@ -193,6 +195,8 @@
     ticketAutoClaimOnReply,
     ticketInactivityEnabled,
     ticketInactivityHours,
+    ticketInactivityCloseEnabled,
+    ticketInactivityCloseHours,
     ticketInactivityMessage,
     ticketStaffReminderEnabled,
     ticketStaffReminderMinutes,
@@ -279,6 +283,8 @@
     ticketAutoClaimOnReply = savedSettingsConfig.ticketAutoClaimOnReply;
     ticketInactivityEnabled = savedSettingsConfig.ticketInactivityEnabled;
     ticketInactivityHours = savedSettingsConfig.ticketInactivityHours;
+    ticketInactivityCloseEnabled = savedSettingsConfig.ticketInactivityCloseEnabled;
+    ticketInactivityCloseHours = savedSettingsConfig.ticketInactivityCloseHours;
     ticketInactivityMessage = savedSettingsConfig.ticketInactivityMessage;
     ticketStaffReminderEnabled = savedSettingsConfig.ticketStaffReminderEnabled;
     ticketStaffReminderMinutes = savedSettingsConfig.ticketStaffReminderMinutes;
@@ -649,6 +655,8 @@
     ticketInactivityEnabled = config.ticketInactivityEnabled !== undefined ? config.ticketInactivityEnabled : false;
     ticketInactivityHours = config.ticketInactivityHours !== undefined ? config.ticketInactivityHours : 24;
     ticketInactivityMessage = config.ticketInactivityMessage || '';
+    ticketInactivityCloseEnabled = config.ticketInactivityCloseEnabled === true;
+    ticketInactivityCloseHours = config.ticketInactivityCloseHours ?? 24;
     ticketStaffReminderEnabled = config.ticketStaffReminderEnabled === true;
     ticketStaffReminderMinutes = config.ticketStaffReminderMinutes ?? 60;
     ticketStaffReminderTarget = config.ticketStaffReminderTarget ?? 'TICKET';
@@ -793,6 +801,8 @@
           ticketAutoClaimOnReply,
           ticketInactivityEnabled,
           ticketInactivityHours,
+          ticketInactivityCloseEnabled,
+          ticketInactivityCloseHours,
           ticketInactivityMessage,
           ticketStaffReminderEnabled,
           ticketStaffReminderMinutes,
@@ -1176,6 +1186,12 @@
                 <ListRow stacked label={m.e1_tickets_inactivity_message_label()}>
                   <FormTextarea id="tkc-inactivity-message" ariaLabel={m.e1_tickets_inactivity_message_label()} bind:value={ticketInactivityMessage} placeholder={m.e1_tickets_inactivity_ph({ user: '{user}' })} className="w-full h-20" />
                 </ListRow>
+                <ListRow label={m.tkr_close_enable()} description={m.tkr_close_desc()}>
+                  <ToggleSwitch checked={ticketInactivityCloseEnabled} onToggle={(v) => (ticketInactivityCloseEnabled = v)} ariaLabel={m.tkr_close_enable()} />
+                </ListRow>
+                {#if ticketInactivityCloseEnabled}
+                  {@render numberRow(m.tkr_close_delay(), 'tkc-inactivity-close-hours', ticketInactivityCloseHours, (v) => (ticketInactivityCloseHours = v), 1, 168, m.tkc2_unit_h())}
+                {/if}
               {/if}
             </ListGroup>
             <ListGroup title={m.tkc2_group_staff_reminder()}>

@@ -3225,6 +3225,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "ticketAutoClaimOnReply": false,
     "ticketInactivityEnabled": false,
     "ticketInactivityHours": 24,
+    "ticketInactivityCloseEnabled": false,
+    "ticketInactivityCloseHours": 24,
     "ticketInactivityMessage": "Bonjour {user}, votre ticket est inactif depuis un moment. N'hésitez pas à y répondre si vous avez toujours besoin d'aide !",
     "ticketStaffReminderEnabled": false,
     "ticketStaffReminderMinutes": 60,
