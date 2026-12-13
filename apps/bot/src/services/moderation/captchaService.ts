@@ -265,7 +265,11 @@ export async function releaseFrozenCaptchas(guild: Guild): Promise<number> {
  * À l'arrivée d'un membre : applique le rôle non-vérifié, crée la session et
  * envoie le défi (image ou vocal) dans le salon de vérification.
  */
-export async function startCaptchaChallenge(member: GuildMember, config: RaidProtectionConfig, opts: { frozen?: boolean } = {}): Promise<void> {
+export async function startCaptchaChallenge(
+  member: GuildMember,
+  config: RaidProtectionConfig,
+  opts: { frozen?: boolean; reverify?: { roleIds: string[]; reason: string } } = {},
+): Promise<void> {
   if (member.user.bot) return;
 
   // Sans salon ni rôle, le captcha ne peut rien faire. Rester muet ici laisse
@@ -300,6 +304,21 @@ export async function startCaptchaChallenge(member: GuildMember, config: RaidPro
     logger.error('Captcha', `Impossible d'ajouter le rôle non-vérifié à ${member.id}`, err);
   });
 
+  // Rôles encore retenus par une session en cours de ce passage : ils suivent la
+  // nouvelle, sinon un second envoi au captcha les perdrait.
+  const pending = await prisma.captchaSession.findFirst({
+    where: {
+      guildId: member.guild.id,
+      userId: member.id,
+      status: { in: ['PENDING', 'FROZEN'] },
+      reverify: true,
+      createdAt: { gte: member.joinedAt ?? new Date(0) },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  const held = [...new Set([...(pending?.heldRoleIds ?? []), ...(opts.reverify?.roleIds ?? [])])];
+  const reverify = opts.reverify || pending ? { reverify: true, heldRoleIds: held } : {};
+
   // Expire les sessions précédentes du membre
   await prisma.captchaSession.updateMany({
     where: { guildId: member.guild.id, userId: member.id, status: { in: ['PENDING', 'FROZEN'] } },
@@ -317,6 +336,7 @@ export async function startCaptchaChallenge(member: GuildMember, config: RaidPro
         status: 'FROZEN',
         mode: 'IMAGE',
         expiresAt: new Date(Date.now() + FROZEN_SESSION_MS),
+        ...reverify,
       },
     });
     return;
@@ -336,8 +356,14 @@ export async function startCaptchaChallenge(member: GuildMember, config: RaidPro
       // En vocal le chrono ne démarre qu'au tour du membre (voir announceTurn).
       awaitingTurn: useVoice,
       expiresAt: new Date(Date.now() + config.captchaTimeoutMinutes * 60 * 1000),
+      ...reverify,
     },
   });
+
+  // Après la création de la session : la liste est écrite avant d'être retirée.
+  if (opts.reverify?.roleIds.length) {
+    await member.roles.remove(opts.reverify.roleIds, opts.reverify.reason);
+  }
 
   await sendChallenge(member, config, session);
 }
@@ -693,6 +719,8 @@ export function formatSolveDuration(ms: number): string {
  * reparti avec l'échéance : on le retrouve à partir d'elle.
  */
 function solveStartedAt(session: CaptchaSession, config: RaidProtectionConfig): number {
+  // Un renvoi au captcha voit son échéance repoussée : seule la création fait foi.
+  if (session.reverify) return session.createdAt.getTime();
   return Math.max(session.createdAt.getTime(), session.expiresAt.getTime() - config.captchaTimeoutMinutes * 60 * 1000);
 }
 
@@ -733,7 +761,19 @@ async function completeCaptcha(member: GuildMember, session: CaptchaSession, con
     await member.roles.remove(config.captchaUnverifiedRoleId, 'Captcha réussi').catch(() => null);
   }
 
-  if (granted) {
+  if (granted && session.heldRoleIds.length) {
+    const ceiling = member.guild.members.me?.roles.highest.position ?? 0;
+    const roles = session.heldRoleIds.filter((id) => {
+      const role = member.guild.roles.cache.get(id);
+      return role && !role.managed && role.position < ceiling;
+    });
+    await member.roles.add(roles, 'Captcha réussi : rôles rendus').catch((err) => {
+      logger.error('Captcha', `Rôles non rendus à ${member.id} sur ${member.guild.id} : ${session.heldRoleIds.join(', ')}`, err);
+    });
+  }
+
+  // Un renvoi au captcha n'est pas une arrivée : ni rôles de retour, ni parcours d'accueil.
+  if (granted && !session.reverify) {
     await restorePersistedRoles(member, config).catch((err) => {
       logger.error('Captcha', `Restauration des rôles impossible pour ${member.id}`, err);
     });
@@ -834,9 +874,16 @@ export async function expireOverdueCaptchaSessions(client: Client): Promise<void
   // awaitingTurn : le membre patiente dans la file vocale et n'a pas encore
   // entendu son code. L'expulser pour un délai qu'il ne maîtrise pas ferait de
   // la file d'attente une machine à sanctionner les membres légitimes.
+  // Un membre renvoyé au captcha n'est jamais expulsé pour avoir tardé : le défi reste ouvert.
+  const guildIds = [...client.guilds.cache.keys()];
+  await prisma.captchaSession.updateMany({
+    where: { status: 'PENDING', reverify: true, expiresAt: { lte: new Date() }, guildId: { in: guildIds } },
+    data: { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
+  });
+
   const overdue = await prisma.captchaSession.findMany({
     // Ce shard seul : expirée par un autre, sans expulsion ni retrait de rôle, la session bloquerait le membre.
-    where: { status: 'PENDING', awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: [...client.guilds.cache.keys()] } },
+    where: { status: 'PENDING', reverify: false, awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: guildIds } },
     take: 100,
   });
 

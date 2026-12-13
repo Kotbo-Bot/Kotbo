@@ -397,6 +397,7 @@ model Guild {
   giveawayTemplates GiveawayTemplate[]
   giveawayConfigPresets GiveawayConfigPreset[]
   welcomeConfig WelcomeConfig?
+  welcomeMessages WelcomeMessage[]
   welcomeExperiments WelcomeExperiment[]
   welcomeThreadConfig WelcomeThreadConfig?
   reactionRoleMenus ReactionRoleMenu[]
@@ -1116,6 +1117,8 @@ model WelcomeConfig {
   welcomePingMember      Boolean  @default(true)
   /// Boutons lien : [{ label, url, emoji }], 5 au plus.
   welcomeButtons         Json     @default("[]")
+  /// Supprime la bienvenue si le membre repart dans les 24 h.
+  welcomeDeleteOnLeave   Boolean  @default(false)
 
   leaveEnabled   Boolean @default(false)
   leaveChannelId String?
@@ -1329,4 +1332,19 @@ model TempVoiceChannel {
   // la fois ; sans index, chacune de ces lectures parcourt toute la table.
   @@index([guildId])
   @@map("temp_voice_channels")
+}
+
+/// Message de bienvenue encore supprimable si le membre repart vite.
+model WelcomeMessage {
+  guildId   String
+  userId    String
+  channelId String
+  messageId String
+  createdAt DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId])
+  @@index([guildId, createdAt])
+  @@map("welcome_messages")
 }

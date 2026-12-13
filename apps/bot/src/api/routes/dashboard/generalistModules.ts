@@ -1604,6 +1604,7 @@ export function createGeneralistModulesRouter(client: Client) {
         welcomeCardColor?: string | null;
         welcomeExtraMessages?: string[];
         welcomePingMember?: boolean;
+        welcomeDeleteOnLeave?: boolean;
         welcomeButtons?: unknown;
         leaveEnabled?: boolean;
         leaveChannelId?: string | null;
@@ -1653,6 +1654,7 @@ export function createGeneralistModulesRouter(client: Client) {
             ? body.welcomeExtraMessages.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.slice(0, 2000)).slice(0, MAX_WELCOME_TEXTS - 1)
             : undefined,
           welcomePingMember: typeof body.welcomePingMember === 'boolean' ? body.welcomePingMember : undefined,
+          welcomeDeleteOnLeave: typeof body.welcomeDeleteOnLeave === 'boolean' ? body.welcomeDeleteOnLeave : undefined,
           welcomeButtons: body.welcomeButtons === undefined ? undefined : parseWelcomeButtons(body.welcomeButtons).slice(0, MAX_WELCOME_BUTTONS),
           leaveEnabled: body.leaveEnabled,
           leaveChannelId: body.leaveChannelId,

@@ -14,6 +14,7 @@
     welcomeCardColor: string | null;
     welcomeExtraMessages: string[];
     welcomePingMember: boolean;
+    welcomeDeleteOnLeave: boolean;
     welcomeButtons: WelcomeButton[];
   };
 
@@ -81,6 +82,14 @@
         <p class="text-xs text-on-surface-variant">{m.wa_ping_hint()}</p>
       </div>
       <ToggleSwitch checked={config.welcomePingMember} onToggle={(v: boolean) => (config.welcomePingMember = v)} {disabled} />
+    </div>
+
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <p class="text-sm font-semibold text-on-surface">{m.wa_delete_on_leave()}</p>
+        <p class="text-xs text-on-surface-variant">{m.wa_delete_on_leave_hint()}</p>
+      </div>
+      <ToggleSwitch checked={config.welcomeDeleteOnLeave} onToggle={(v: boolean) => (config.welcomeDeleteOnLeave = v)} {disabled} />
     </div>
 
     <Field label={m.wa_texts_label()} hint={m.wa_texts_hint()}>

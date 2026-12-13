@@ -551,6 +551,8 @@ export async function registerCrons(client: Client): Promise<void> {
     'raid-protection-locks-renew': async () => {
       const { renewActiveLocks } = await import('../services/moderation/raidProtectionService.js');
       await renewActiveLocks(client);
+      const { runCaptchaReminders } = await import('../services/moderation/captchaReminder.js');
+      await runCaptchaReminders(client);
     },
     'welcome-thread-cleanup': async () => {
       const { cleanupInactiveWelcomeThreads } = await import('../services/features/welcomeThreadService.js');
@@ -1134,6 +1136,8 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('raid-protection-locks-renew', async () => {
       const { renewActiveLocks } = await import('../services/moderation/raidProtectionService.js');
       await renewActiveLocks(client);
+      const { runCaptchaReminders } = await import('../services/moderation/captchaReminder.js');
+      await runCaptchaReminders(client);
     });
   });
 

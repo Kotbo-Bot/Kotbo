@@ -22,6 +22,14 @@ export interface PlaceholderContext {
   roleCount?: number;
 }
 
+/**
+ * Membres sans les bots.
+ * shortcut: seuls les bots en cache sont déduits ; un fetch des membres si un grand serveur voit un total trop haut.
+ */
+export function humanCount(guild: Guild): number {
+  return guild.memberCount - (guild.members?.cache.filter((member) => member.user.bot).size ?? 0);
+}
+
 const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
   // Guild-level
   '{server}': (ctx) => ctx.guild.name,
@@ -29,6 +37,7 @@ const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
   '{memberCount}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
   '{membres}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
   '{members}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
+  '{server.human_count}': (ctx) => String(humanCount(ctx.guild)),
   '{botCount}': (ctx) => String(ctx.botCount ?? 0),
   '{bots}': (ctx) => String(ctx.botCount ?? 0),
   '{onlineCount}': (ctx) => String(ctx.onlineCount ?? 0),

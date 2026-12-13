@@ -10,6 +10,9 @@ model RaidProtectionConfig {
   captchaUnverifiedRoleId String? // Rôle @Non-vérifié appliqué à l'arrivée
   captchaVerifiedRoleId   String? // Rôle accordé une fois le captcha réussi
   captchaTimeoutMinutes   Int     @default(10) // Délai avant expiration (kick)
+  /// Jours de relance du rôle non vérifié (0 = dimanche), à 18 h heure du serveur.
+  captchaReminderDays     Int[]   @default([])
+  captchaReminderLastDate String?
   captchaMaxAttempts      Int     @default(3)
   captchaFailAction       String  @default("KICK") // KICK | BAN
   captchaLogChannelId     String?
@@ -380,6 +383,10 @@ model CaptchaSession {
   // Le membre attend son tour dans la file vocale : son chrono n'a pas démarré
   // et le cron d'expiration doit l'ignorer, sinon la file expulse les légitimes.
   awaitingTurn Boolean @default(false)
+
+  /// Membre renvoyé au captcha par un modérateur : ses rôles retirés, rendus à la réussite.
+  reverify    Boolean  @default(false)
+  heldRoleIds String[] @default([])
 
   createdAt DateTime @default(now())
   expiresAt DateTime

@@ -3438,6 +3438,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "welcomeExtraMessages": [],
     "welcomePingMember": true,
     "welcomeButtons": [],
+    "welcomeDeleteOnLeave": false,
     "leaveEnabled": false,
     "leaveChannelId": null,
     "leaveMessage": "Au revoir {user}... 😢",
@@ -3527,6 +3528,13 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "generatorChannelId": null,
     "writeExceptions": null,
     "visibility": null,
+    "createdAt": "__NOW__"
+  },
+  "WelcomeMessage": {
+    "guildId": "",
+    "userId": "",
+    "channelId": "",
+    "messageId": "",
     "createdAt": "__NOW__"
   },
   "LevelingSeason": {
@@ -4055,6 +4063,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "captchaUnverifiedRoleId": null,
     "captchaVerifiedRoleId": null,
     "captchaTimeoutMinutes": 10,
+    "captchaReminderDays": [],
+    "captchaReminderLastDate": null,
     "captchaMaxAttempts": 3,
     "captchaFailAction": "KICK",
     "captchaLogChannelId": null,
@@ -4245,6 +4255,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "keypad": null,
     "input": "",
     "awaitingTurn": false,
+    "reverify": false,
+    "heldRoleIds": [],
     "createdAt": "__NOW__",
     "expiresAt": "__NOW__"
   },
