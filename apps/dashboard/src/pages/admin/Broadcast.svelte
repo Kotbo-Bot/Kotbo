@@ -72,6 +72,12 @@
   let thumbnailUrl = $state("");
   let imageUrl = $state("");
   let footerText = $state("Système d'annonce globale Kotbo");
+  // Version anglaise obligatoire : elle part dans le salon EN, suivi par les serveurs non FR.
+  const DEFAULT_TITLE_EN = "📢 Kotbo Global Announcement";
+  const DEFAULT_FOOTER_EN = "Kotbo global announcement system";
+  let titleEn = $state(DEFAULT_TITLE_EN);
+  let messageEn = $state("");
+  let footerEn = $state(DEFAULT_FOOTER_EN);
   let scheduleEnabled = $state(false);
   let scheduledAt = $state("");
   let pollEnabled = $state(false);
@@ -111,6 +117,10 @@
   let sourceGuildId = $state("");
   let sourceChannelId = $state("");
   let savingSource = $state(false);
+  let sourceChannelEn = $state<BroadcastSourceConfig | null>(null);
+  let sourceGuildIdEn = $state("");
+  let sourceChannelIdEn = $state("");
+  let savingSourceEn = $state(false);
   let subscribingAll = $state(false);
   let subscribingGuildId = $state<string | null>(null);
   let subscribeSummary = $state<BroadcastSubscribeAllSummary | null>(null);
@@ -172,6 +182,9 @@
   const titleOver = $derived(title.length > 256);
   const messageOver = $derived(message.length > 4000);
   const footerOver = $derived(footerText.length > 2048);
+  const enOver = $derived(
+    titleEn.length > 256 || messageEn.length > 4000 || footerEn.length > 2048,
+  );
 
   const scheduleInvalid = $derived(
     scheduleEnabled &&
@@ -196,6 +209,8 @@
 
   const canSend = $derived(
     message.trim().length > 0 &&
+      messageEn.trim().length > 0 &&
+      !enOver &&
       !titleOver &&
       !messageOver &&
       !footerOver &&
@@ -207,6 +222,9 @@
 
   const canSendReason = $derived.by(() => {
     if (!message.trim()) return "Renseignez un message pour pouvoir diffuser";
+    if (!messageEn.trim())
+      return "Renseignez la version anglaise de l’annonce (obligatoire)";
+    if (enOver) return "La version anglaise dépasse une limite Discord";
     if (titleOver) return "Le titre dépasse la limite de 256 caractères";
     if (messageOver) return "Le message dépasse la limite de 4000 caractères";
     if (footerOver)
@@ -352,6 +370,9 @@
       sourceChannel = channelData?.sourceChannel ?? null;
       sourceGuildId = sourceChannel?.guildId ?? "";
       sourceChannelId = sourceChannel?.channelId ?? "";
+      sourceChannelEn = channelData?.sourceChannelEn ?? null;
+      sourceGuildIdEn = sourceChannelEn?.guildId ?? "";
+      sourceChannelIdEn = sourceChannelEn?.channelId ?? "";
       mediaLibrary = media ?? { media: [], usedBytes: 0, quotaBytes: 0 };
       templates = tpl?.templates ?? [];
     } catch (err) {
@@ -561,6 +582,9 @@
     thumbnailUrl = "";
     imageUrl = "";
     footerText = "Système d'annonce globale Kotbo";
+    titleEn = DEFAULT_TITLE_EN;
+    messageEn = "";
+    footerEn = DEFAULT_FOOTER_EN;
     scheduleEnabled = false;
     scheduledAt = "";
     pollEnabled = false;
@@ -615,6 +639,13 @@
       thumbnailUrl: thumbnailUrl.trim() || undefined,
       imageUrl: imageUrl.trim() || undefined,
       footerText: footerText.trim() || undefined,
+      translations: {
+        en: {
+          title: titleEn.trim() || undefined,
+          message: messageEn.trim(),
+          footerText: footerEn.trim() || undefined,
+        },
+      },
       pollOptions: pollEnabled ? cleanPollOptions : undefined,
       pollClosesAt:
         (pollEnabled || feedbackEnabled) && pollClosesAt
@@ -748,6 +779,9 @@
     thumbnailUrl = log.thumbnailUrl ?? "";
     imageUrl = log.imageUrl ?? "";
     footerText = log.footerText ?? "";
+    titleEn = log.translations?.en?.title ?? DEFAULT_TITLE_EN;
+    messageEn = log.translations?.en?.message ?? "";
+    footerEn = log.translations?.en?.footerText ?? DEFAULT_FOOTER_EN;
     if ("pollOptions" in log && log.pollOptions?.length) {
       pollEnabled = true;
       pollOptions = [...log.pollOptions];
@@ -867,6 +901,36 @@
       toast.error(err instanceof Error ? err.message : m.abc_config_error());
     } finally {
       savingSource = false;
+    }
+  }
+
+  const sourceGuildEn = $derived(
+    guilds.find((g) => g.id === sourceGuildIdEn) ?? null,
+  );
+  const sourceAnnouncementChannelsEn = $derived(
+    (sourceGuildEn?.channels ?? []).filter((ch) => ch.type === 5),
+  );
+
+  async function saveSourceChannelEn(clear = false) {
+    savingSourceEn = true;
+    try {
+      const res = await setBroadcastSource(
+        clear ? null : sourceGuildIdEn,
+        clear ? null : sourceChannelIdEn,
+        "en",
+      );
+      sourceChannelEn = res.sourceChannel;
+      if (!res.sourceChannel) {
+        sourceGuildIdEn = "";
+        sourceChannelIdEn = "";
+      }
+      if (res.subscribeSummary) subscribeSummary = res.subscribeSummary;
+      await reloadAll();
+      toast.success(m.abc_source_saved());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : m.abc_config_error());
+    } finally {
+      savingSourceEn = false;
     }
   }
 
@@ -1427,6 +1491,32 @@
                     {footerOver
                     ? 'border-error/50'
                     : 'border-field-border focus:border-primary/60'}"
+                />
+              </div>
+
+              <!-- Version anglaise (obligatoire) -->
+              <div class="space-y-3 rounded-xl border border-outline-variant/25 p-3">
+                <p class="text-xs font-semibold text-on-surface-variant">
+                  Version anglaise (obligatoire) — envoyée aux serveurs non francophones
+                </p>
+                <input
+                  bind:value={titleEn}
+                  aria-label="Titre anglais"
+                  placeholder={DEFAULT_TITLE_EN}
+                  class="w-full h-10 px-3 rounded-xl bg-surface-container-low/70 border border-field-border text-sm text-on-surface focus:outline-none focus:border-primary/60"
+                />
+                <textarea
+                  bind:value={messageEn}
+                  rows="6"
+                  aria-label="Message anglais"
+                  placeholder="Write the announcement in English."
+                  class="w-full px-3 py-2.5 rounded-xl bg-surface-container-low/70 border text-sm text-on-surface leading-relaxed resize-y focus:outline-none focus:border-primary/60
+                    {messageEn.length > 4000 ? 'border-error/50' : 'border-field-border'}"
+                ></textarea>
+                <input
+                  bind:value={footerEn}
+                  aria-label="Pied de page anglais"
+                  class="w-full h-10 px-3 rounded-xl bg-surface-container-low/70 border border-field-border text-sm text-on-surface focus:outline-none focus:border-primary/60"
                 />
               </div>
 
@@ -2119,7 +2209,60 @@
   {:else if activeTab === "channels"}
     <div class="space-y-4">
       <AdminCard
-        title="Salon d'annonces source (Diffusion Discord)"
+        title="Salon d'annonces source EN (serveurs non francophones)"
+        description="Les serveurs qui ne sont pas marqués FR suivent ce salon (version anglaise de l'annonce). Sans salon EN, tous les serveurs suivent le salon FR."
+      >
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <select
+            bind:value={sourceGuildIdEn}
+            aria-label="Serveur source EN"
+            onchange={() => {
+              sourceChannelIdEn = "";
+            }}
+            disabled={savingSourceEn}
+            class="w-full h-9 px-2.5 rounded-lg bg-surface-container-low/70 border border-field-border text-xs text-on-surface focus:outline-none focus:border-primary/60 disabled:opacity-50"
+          >
+            <option value="">— Sélectionner un serveur —</option>
+            {#each guilds as g (g.id)}
+              <option value={g.id}>{g.name}</option>
+            {/each}
+          </select>
+          <select
+            bind:value={sourceChannelIdEn}
+            aria-label="Salon d'annonces EN"
+            disabled={savingSourceEn || !sourceGuildIdEn}
+            class="w-full h-9 px-2.5 rounded-lg bg-surface-container-low/70 border border-field-border text-xs text-on-surface focus:outline-none focus:border-primary/60 disabled:opacity-50"
+          >
+            <option value="">— Sélectionner un salon d'annonces —</option>
+            {#each sourceAnnouncementChannelsEn as ch (ch.id)}
+              <option value={ch.id}>#{ch.name}{ch.category ? ` · ${ch.category}` : ""}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={savingSourceEn || !sourceGuildIdEn || !sourceChannelIdEn}
+            onclick={() => saveSourceChannelEn()}
+          >
+            {savingSourceEn ? "Enregistrement…" : "Enregistrer le salon EN"}
+          </Button>
+          {#if sourceChannelEn}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={savingSourceEn}
+              onclick={() => saveSourceChannelEn(true)}
+            >
+              Retirer
+            </Button>
+          {/if}
+        </div>
+      </AdminCard>
+
+      <AdminCard
+        title="Salon d'annonces source FR (Diffusion Discord)"
         description="Configurez le salon d'annonces Discord depuis lequel Discord diffusera automatiquement les annonces aux serveurs abonnés."
       >
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
