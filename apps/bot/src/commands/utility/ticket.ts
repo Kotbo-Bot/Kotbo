@@ -2,7 +2,7 @@ import { staffOnly } from '../../services/staff/staffScope.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import { ActionRowBuilder, SlashCommandBuilder, type ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags, TextChannel, Role, User, type GuildMember, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
-import { canManageTicket, findActiveTicketBlacklist, renameTicketChannel, renameChannelToOpen, closeTicket, logTicketEvent, ticketBlacklistMessage, applyTicketLockState } from '../../services/features/ticketService.js';
+import { listTicketPanelTypes, canManageTicket, findActiveTicketBlacklist, renameTicketChannel, renameChannelToOpen, closeTicket, logTicketEvent, ticketBlacklistMessage, applyTicketLockState } from '../../services/features/ticketService.js';
 import {
   archiveTicket,
   DELETION_LOCK_DURATIONS,
@@ -13,6 +13,8 @@ import {
   unarchiveTicket,
   unlockTicketDeletion,
 } from '../../services/features/ticketLifecycleService.js';
+import { moveTicketToType, pauseTicket, PAUSE_DURATIONS, requestTicketClose, resumeTicket, setStaffNote, STAFF_NOTE_MAX_LENGTH } from '../../services/features/ticketCloseRequestService.js';
+import { sendSatisfactionSurvey } from '../../services/features/ticketSatisfactionService.js';
 import { buildMemberCasePanel } from '../../services/moderation/memberCaseService.js';
 import { ACTIVE_TICKET_STATUSES } from '../../services/features/ticketQuotaService.js';
 import { generateTranscript } from '../../services/features/transcriptService.js';
@@ -148,6 +150,79 @@ const data = new SlashCommandBuilder()
           .setDescriptionLocalizations({ fr: m.c7_ticket_remove_opt_cible_desc({}, { locale: 'fr' }) })
           .setRequired(true)
       )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('close-request')
+      .setDescription(m.c7_ticket_closerequest_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_closerequest_desc({}, { locale: 'fr' }) })
+      .addIntegerOption((option) =>
+        option
+          .setName('delai')
+          .setDescription(m.c7_ticket_closerequest_opt_delai_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_closerequest_opt_delai_desc({}, { locale: 'fr' }) })
+          .setMinValue(1)
+          .setMaxValue(168)
+      )
+      .addStringOption((option) =>
+        option
+          .setName('raison')
+          .setDescription(m.c7_ticket_closerequest_opt_raison_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_closerequest_opt_raison_desc({}, { locale: 'fr' }) })
+          .setMaxLength(400)
+      )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('pause')
+      .setDescription(m.c7_ticket_pause_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_pause_desc({}, { locale: 'fr' }) })
+      .addStringOption((option) =>
+        option
+          .setName('duree')
+          .setDescription(m.c7_ticket_pause_opt_duree_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_pause_opt_duree_desc({}, { locale: 'fr' }) })
+          .addChoices(...Object.keys(PAUSE_DURATIONS).map((key) => ({ name: key, value: key })))
+      )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('resume')
+      .setDescription(m.c7_ticket_resume_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_resume_desc({}, { locale: 'fr' }) })
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('note')
+      .setDescription(m.c7_ticket_note_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_note_desc({}, { locale: 'fr' }) })
+      .addStringOption((option) =>
+        option
+          .setName('texte')
+          .setDescription(m.c7_ticket_note_opt_texte_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_note_opt_texte_desc({}, { locale: 'fr' }) })
+          .setMaxLength(STAFF_NOTE_MAX_LENGTH)
+      )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('move')
+      .setDescription(m.c7_ticket_move_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_move_desc({}, { locale: 'fr' }) })
+      .addStringOption((option) =>
+        option
+          .setName('type')
+          .setDescription(m.c7_ticket_move_opt_type_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_move_opt_type_desc({}, { locale: 'fr' }) })
+          .setRequired(true)
+          .setAutocomplete(true)
+      )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('rate')
+      .setDescription(m.c7_ticket_rate_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_rate_desc({}, { locale: 'fr' }) })
   );
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -613,6 +688,67 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
+  // ─── Pilotage du ticket par le staff : demande de fermeture, pause, note, type, enquête ───
+  if (['close-request', 'pause', 'resume', 'note', 'move', 'rate'].includes(subcommand)) {
+    if (!isStaff) {
+      await interaction.reply({ content: m.c7_ticket_access_err_staff_only({}, { locale }), flags: [MessageFlags.Ephemeral] });
+      return;
+    }
+    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    const actor = { id: interaction.user.id, username: interaction.user.username };
+    try {
+      if (subcommand === 'close-request') {
+        await requestTicketClose(interaction.client, ticket, actor, {
+          reason: interaction.options.getString('raison'),
+          autoHours: interaction.options.getInteger('delai'),
+        });
+        await interaction.editReply({ content: m.c7_ticket_closerequest_success({}, { locale }) });
+      } else if (subcommand === 'pause') {
+        const until = await pauseTicket(ticket.id, interaction.options.getString('duree') ?? 'indefinite', actor.id);
+        await interaction.editReply({
+          content: until
+            ? m.c7_ticket_pause_success({ until: `<t:${Math.floor(until.getTime() / 1000)}:f>` }, { locale })
+            : m.c7_ticket_pause_success_indefinite({}, { locale }),
+        });
+      } else if (subcommand === 'resume') {
+        await resumeTicket(ticket.id);
+        await interaction.editReply({ content: m.c7_ticket_resume_success({}, { locale }) });
+      } else if (subcommand === 'note') {
+        const text = interaction.options.getString('texte');
+        if (text === null) {
+          await interaction.editReply({
+            content: ticket.staffNote
+              ? m.c7_ticket_note_show({
+                  by: ticket.staffNoteById ?? '?',
+                  at: ticket.staffNoteAt ? `<t:${Math.floor(ticket.staffNoteAt.getTime() / 1000)}:f>` : '',
+                  note: ticket.staffNote,
+                }, { locale })
+              : m.c7_ticket_note_empty({}, { locale }),
+            allowedMentions: { parse: [] },
+          });
+        } else {
+          const cleared = text.trim() === '-';
+          await setStaffNote(ticket.id, cleared ? '' : text, actor.id);
+          await interaction.editReply({ content: cleared ? m.c7_ticket_note_cleared({}, { locale }) : m.c7_ticket_note_saved({}, { locale }) });
+        }
+      } else if (subcommand === 'move') {
+        const target = listTicketPanelTypes(guildConfig).find((type) => type.id === interaction.options.getString('type', true));
+        if (!target) {
+          await interaction.editReply({ content: m.c7_ticket_move_err_unknown_type({}, { locale }) });
+          return;
+        }
+        await moveTicketToType(interaction.client, ticket, target);
+        await interaction.editReply({ content: m.c7_ticket_move_success({ type: target.label }, { locale }) });
+      } else {
+        await sendSatisfactionSurvey(interaction.client, ticket.guildId, ticket.id, ticket.userId, actor.id);
+        await interaction.editReply({ content: m.c7_ticket_rate_success({}, { locale }) });
+      }
+    } catch (error: unknown) {
+      await interaction.editReply({ content: `❌ ${publicErrorMessage(error, m.c7_ticket_unknown_error({}, { locale }))}` });
+    }
+    return;
+  }
+
   if (subcommand !== 'rename') {
     await interaction.reply({
       content: m.c7_ticket_err_unknown_subcommand({}, { locale }),
@@ -804,4 +940,19 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
   await interaction.showModal(modal);
 }
 
-export const ticketCommand = { data, execute } satisfies SlashCommandDefinition;
+/** Propose les types de ticket du serveur pour `/ticket move`. */
+async function autocomplete(interaction: import('discord.js').AutocompleteInteraction): Promise<void> {
+  const guildConfig = interaction.guildId
+    ? await prisma.guild.findUnique({ where: { id: interaction.guildId } }).catch(() => null)
+    : null;
+  const query = interaction.options.getFocused().toLowerCase();
+  const matches = guildConfig
+    ? listTicketPanelTypes(guildConfig)
+        .filter((type) => type.label.toLowerCase().includes(query))
+        .slice(0, 25)
+        .map((type) => ({ name: type.label.slice(0, 100), value: type.id }))
+    : [];
+  await interaction.respond(matches).catch(() => null);
+}
+
+export const ticketCommand = { data, execute, autocomplete } satisfies SlashCommandDefinition;
