@@ -107,7 +107,7 @@ export const dashboardAuth = createMiddleware(async (c, next) => {
  * qui referait l'audit et compterait deux fois le rate limit.
  */
 /** Segments dont les écritures changent le planning : les pages ouvertes se rechargent. */
-const PLANNING_SEGMENTS = new Set(['absences', 'calls', 'meetings', 'tasks', 'reminders', 'testing-periods', 'doing-lists']);
+const PLANNING_SEGMENTS = new Set(['absences', 'calls', 'date-polls', 'meetings', 'tasks', 'reminders', 'testing-periods', 'doing-lists']);
 
 export function guildRoute(client: Client, options: { invalidateCache?: boolean } = {}) {
   const invalidate = options.invalidateCache ?? true;

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from 'hono';
 import type { Client } from 'discord.js';
 import { isSiteModuleKey } from '@kotbo/shared';
+import { readCustomEventSettings } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { cache } from '../../../../utils/cache.js';
 import { logger } from '../../../../utils/logger.js';
@@ -328,6 +329,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
             const { tournamentRegistrationBlocker } = await import('../../../../services/features/tournament/tournamentService.js');
             if (readTournamentSettings(event.config).teamSize > 1 || (await tournamentRegistrationBlocker(event))) return c.json({ error: m.site_err_event_closed({}, o) }, 409);
           }
+          if (event.type === 'CUSTOM' && readCustomEventSettings(event.config).teamSize > 1) return c.json({ error: m.site_err_event_closed({}, o) }, 409);
           const created = await prisma.customEventRegistration
             .create({ data: { eventId: event.id, guildId, userId: viewer.userId, username: viewer.username, userTag: viewer.username } })
             .then(() => true)

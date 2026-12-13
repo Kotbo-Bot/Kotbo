@@ -61,6 +61,7 @@ import { createReputationRouter } from '../../routes/dashboard/reputation.js';
 import { createBirthdaysRouter } from '../../routes/dashboard/birthdays.js';
 import { createAbsencesRouter } from '../../routes/dashboard/leadership/absences.js';
 import { createMeetingsRouter } from '../../routes/dashboard/leadership/meetings.js';
+import { createDatePollsRouter } from '../../routes/dashboard/leadership/datePolls.js';
 import { createCallsRouter } from '../../routes/dashboard/leadership/calls.js';
 import { createTasksRouter } from '../../routes/dashboard/leadership/tasks.js';
 import { createTestingPeriodsRouter } from '../../routes/dashboard/leadership/testingPeriods.js';
@@ -161,6 +162,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createTestingPeriodsRouter(client));
   router.route('/', createTasksRouter(client));
   router.route('/', createCallsRouter(client));
+  router.route('/', createDatePollsRouter(client));
   router.route('/', createMeetingsRouter(client));
   router.route('/', createAbsencesRouter(client));
   router.route('/', createReputationRouter(client));
