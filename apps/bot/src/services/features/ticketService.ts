@@ -2242,6 +2242,7 @@ function publishTicketCreated(ticket: Ticket, channelId: string | null): void {
     ticketTypeId: ticket.ticketTypeId,
     ticketTypeLabel: ticket.ticketTypeLabel,
     subject: ticket.reason,
+    anonymous: ticket.isAnonymous,
     timestamp: Date.now(),
   });
   broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
@@ -2252,6 +2253,9 @@ const LIFECYCLE_EVENTS = {
   REOPENED: 'ticket:reopened',
   DELETED: 'ticket:deleted',
   ARCHIVED: 'ticket:archived',
+  UNCLAIMED: 'ticket:unclaimed',
+  UPDATED: 'ticket:updated',
+  RENAMED: 'ticket:updated',
 } as const;
 
 /** Relaie aux abonnés (webhooks sortants, workflows) les changements d'état que `logTicketEvent` journalise. */
@@ -2270,6 +2274,28 @@ export function publishTicketLifecycle(action: string, ticket: Record<string, un
     ticketTypeId: str(ticket.ticketTypeId),
     ticketTypeLabel: str(ticket.ticketTypeLabel),
     subject: str(ticket.reason) ?? '',
+    anonymous: ticket.isAnonymous === true,
+    priority: str(ticket.priority) ?? undefined,
+    tags: Array.isArray(ticket.tags) ? (ticket.tags as string[]) : undefined,
+    timestamp: Date.now(),
+  });
+}
+
+/** `ticket.updated` pour un appelant qui n'a que l'identifiant : relit le ticket après l'écriture. */
+export async function publishTicketUpdated(ticketId: string, actorId: string): Promise<void> {
+  const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
+  if (ticket) publishTicketLifecycle('UPDATED', { ...ticket }, actorId);
+}
+
+export function publishTicketMessage(ticket: Ticket, messageId: string, authorId: string): void {
+  kotboEventBus.publish('ticket:message', {
+    guildId: ticket.guildId,
+    ticketId: ticket.id,
+    messageId,
+    authorId,
+    userId: ticket.userId,
+    anonymous: ticket.isAnonymous,
+    channelId: ticketGuildChannelId(ticket),
     timestamp: Date.now(),
   });
 }
@@ -3539,6 +3565,7 @@ export async function relayDmToThread(client: Client, message: Message): Promise
     // Le message du membre arrive par MP : le relais est signé du bot, le
     // suivi du tour de parole ne le verrait pas passer.
     await prisma.ticket.update({ where: { id: ticket.id }, data: { lastMemberMessageAt: message.createdAt } }).catch(() => null);
+    publishTicketMessage(ticket, message.id, message.author.id);
 
     await message.react('✅').catch(() => null);
   } catch (err) {
@@ -3631,6 +3658,8 @@ export async function recordTicketTurn(message: Message): Promise<void> {
     where: { guildId: message.guildId, userId: { not: message.author.id }, status: { in: ['OPEN', 'CLAIMED'] }, ...inTicket },
     data: { lastStaffMessageAt: message.createdAt },
   });
+  const ticket = await prisma.ticket.findFirst({ where: { guildId: message.guildId, ...inTicket } });
+  if (ticket) publishTicketMessage(ticket, message.id, message.author.id);
 }
 
 export async function autoClaimTicketOnStaffMessage(client: Client, message: Message): Promise<void> {
@@ -4098,6 +4127,7 @@ export async function closeTicket(
     ticketTypeLabel: updatedTicket.ticketTypeLabel,
     subject: updatedTicket.reason,
     openedAt: updatedTicket.createdAt.getTime(),
+    anonymous: updatedTicket.isAnonymous,
     timestamp: Date.now(),
   });
 

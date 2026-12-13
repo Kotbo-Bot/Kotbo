@@ -251,7 +251,7 @@ export async function setStaffNote(ticketId: string, note: string, actorId: stri
  * nouveau type. shortcut: les permissions du salon ne sont pas réécrites, le staff
  * du nouveau type n'y accède que si sa catégorie le lui ouvre ; à reprendre si besoin.
  */
-export async function moveTicketToType(client: Client, ticket: Ticket, type: TicketPanelTypeConfig): Promise<void> {
+export async function moveTicketToType(client: Client, ticket: Ticket, type: TicketPanelTypeConfig, actorId: string): Promise<void> {
   await prisma.ticket.update({
     where: { id: ticket.id },
     data: {
@@ -261,6 +261,8 @@ export async function moveTicketToType(client: Client, ticket: Ticket, type: Tic
       staffRoleId: type.staffRoleId ?? ticket.staffRoleId,
     },
   });
+  const { publishTicketUpdated } = await import('./ticketService.js');
+  await publishTicketUpdated(ticket.id, actorId);
   const channelId = ticketGuildChannelId(ticket);
   if (ticket.mode !== 'CHANNEL' || !type.categoryId || !channelId) return;
   const channel = await client.channels.fetch(channelId).catch(() => null);

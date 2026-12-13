@@ -229,7 +229,11 @@ export async function applyMacroActions(params: {
   if (macro.setTicketTypeId) {
     await prisma.ticket
       .update({ where: { id: ticket.id }, data: { ticketTypeId: macro.setTicketTypeId } })
-      .then(() => applied.push(`type → ${macro.setTicketTypeId}`))
+      .then(async () => {
+        applied.push(`type → ${macro.setTicketTypeId}`);
+        const { publishTicketUpdated } = await import('./ticketService.js');
+        await publishTicketUpdated(ticket.id, params.actor.id);
+      })
       .catch((err) => logger.error('TicketMacro', `Requalification impossible (${macro.id})`, err));
   }
 

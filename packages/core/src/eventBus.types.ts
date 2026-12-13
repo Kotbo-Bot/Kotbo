@@ -249,6 +249,8 @@ export interface ChannelDeleteEvent {
 
 // ── Ticket Events ───────────────────────────────────────────────
 export interface TicketCreatedEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
   guildId: string;
   ticketId: string;
   userId: string;
@@ -262,6 +264,8 @@ export interface TicketCreatedEvent {
 }
 
 export interface TicketClosedEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
   guildId: string;
   ticketId: string;
   userId: string;
@@ -279,6 +283,8 @@ export interface TicketClosedEvent {
 
 /** Changement d'état d'un ticket : prise en charge, réouverture, suppression, archivage. */
 export interface TicketLifecycleEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
   guildId: string;
   ticketId: string;
   userId: string;
@@ -290,11 +296,38 @@ export interface TicketLifecycleEvent {
   ticketTypeId: string | null;
   ticketTypeLabel: string | null;
   subject: string;
+  priority?: string;
+  tags?: string[];
+  timestamp: number;
+}
+
+/** Message écrit dans un ticket. Le texte n'est jamais transporté. */
+export interface TicketMessageEvent {
+  guildId: string;
+  ticketId: string;
+  messageId: string;
+  authorId: string;
+  /** Auteur du ticket, pour savoir s'il a écrit le message. */
+  userId: string;
+  anonymous: boolean;
+  channelId: string | null;
+  timestamp: number;
+}
+
+export interface TicketParticipantEvent {
+  guildId: string;
+  ticketId: string;
+  targetId: string;
+  targetType: 'user' | 'role';
+  actorId: string;
+  channelId: string | null;
   timestamp: number;
 }
 
 /** Première note laissée au sondage de satisfaction d'un ticket. */
 export interface TicketRatedEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
   guildId: string;
   ticketId: string;
   userId: string;
@@ -700,6 +733,11 @@ export interface KotboEventMap {
   'ticket:reopened': TicketLifecycleEvent;
   'ticket:deleted': TicketLifecycleEvent;
   'ticket:archived': TicketLifecycleEvent;
+  'ticket:unclaimed': TicketLifecycleEvent;
+  'ticket:updated': TicketLifecycleEvent;
+  'ticket:message': TicketMessageEvent;
+  'ticket:participant_added': TicketParticipantEvent;
+  'ticket:participant_removed': TicketParticipantEvent;
   'level:up': LevelUpEvent;
   'member:birthday': MemberBirthdayEvent;
   'thread:create': ThreadCreateEvent;

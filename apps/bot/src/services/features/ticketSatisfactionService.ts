@@ -242,7 +242,7 @@ export async function recordSatisfaction(guildId: string, ticketId: string, user
       where: { id: ticketId },
       select: {
         claimedById: true, mode: true, staffServerGuildId: true, channelId: true, threadId: true,
-        ticketTypeLabel: true, reason: true, userId: true, username: true,
+        ticketTypeLabel: true, reason: true, userId: true, username: true, isAnonymous: true,
       },
     });
     const resolvedStaffId = staffId ?? ticket?.claimedById ?? undefined;
@@ -273,6 +273,7 @@ export async function recordSatisfaction(guildId: string, ticketId: string, user
         channelId: ticketGuildChannelId(ticket),
         ticketTypeLabel: ticket.ticketTypeLabel,
         subject: ticket.reason,
+        anonymous: ticket.isAnonymous,
         timestamp: Date.now(),
       });
     }

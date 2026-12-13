@@ -74,6 +74,11 @@ Le journal du dashboard garde chaque tentative 30 jours, avec le corps envoyé e
 | `ticket.reopened` | Un ticket fermé est rouvert |
 | `ticket.deleted` | Un ticket est supprimé |
 | `ticket.archived` | Un ticket est archivé |
+| `ticket.unclaimed` | Un ticket est remis en file, sans responsable |
+| `ticket.updated` | Priorité, étiquettes, type ou nom changent |
+| `ticket.message_created` | Un message est écrit (identifiants seulement, non compris dans `*`) |
+| `ticket.participant_added` | Un membre ou un rôle est ajouté au ticket |
+| `ticket.participant_removed` | Un membre ou un rôle est retiré du ticket |
 | `ticket.rated` | Un membre note le support reçu |
 | `form.submitted` | Une réponse est envoyée à un formulaire |
 | `suggestion.created` | Une suggestion est proposée |

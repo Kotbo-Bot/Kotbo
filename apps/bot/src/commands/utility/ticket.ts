@@ -1,4 +1,5 @@
 import { staffOnly } from '../../services/staff/staffScope.js';
+import { kotboEventBus } from '@kotbo/core';
 import type { SlashCommandDefinition } from '../../commands.js';
 import { ActionRowBuilder, SlashCommandBuilder, type ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags, TextChannel, Role, User, type GuildMember, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
@@ -617,6 +618,10 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         AttachFiles: true,
       });
 
+      kotboEventBus.publish('ticket:participant_added', {
+        guildId: ticket.guildId, ticketId: ticket.id, targetId, targetType: target instanceof Role ? 'role' : 'user',
+        actorId: interaction.user.id, channelId: channel.id, timestamp: Date.now(),
+      });
       const isRole = target instanceof Role;
       const mentionString = isRole ? `<@&${targetId}>` : `<@${targetId}>`;
 
@@ -669,6 +674,10 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     try {
       await channel.permissionOverwrites.delete(targetId);
 
+      kotboEventBus.publish('ticket:participant_removed', {
+        guildId: ticket.guildId, ticketId: ticket.id, targetId, targetType: target instanceof Role ? 'role' : 'user',
+        actorId: interaction.user.id, channelId: channel.id, timestamp: Date.now(),
+      });
       const isRole = target instanceof Role;
       const mentionString = isRole ? `<@&${targetId}>` : `<@${targetId}>`;
 
@@ -737,7 +746,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           await interaction.editReply({ content: m.c7_ticket_move_err_unknown_type({}, { locale }) });
           return;
         }
-        await moveTicketToType(interaction.client, ticket, target);
+        await moveTicketToType(interaction.client, ticket, target, actor.id);
         await interaction.editReply({ content: m.c7_ticket_move_success({ type: target.label }, { locale }) });
       } else {
         await sendSatisfactionSurvey(interaction.client, ticket.guildId, ticket.id, ticket.userId, actor.id);
