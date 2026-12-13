@@ -9735,5 +9735,15 @@
   "y6_clink_poll_footer": "Relayed poll • {mode}",
   "y6_clink_poll_multi": "Multiple choice",
   "y6_clink_poll_single": "Single choice",
-  "y6_clink_poll_expires": "Expires"
+  "y6_clink_poll_expires": "Expires",
+  "y4_setupJourney_installed_label": "Kotbo added to the server",
+  "y4_setupJourney_installed_why": "Done: the bot is on the server and this dashboard is linked to it.",
+  "y4_setupJourney_security_why": "AutoMod and anti-raid filters. One protection level sets them all at once.",
+  "y4_setupJourney_detail_category": "category",
+  "y4_setupJourney_detail_staff_role": "staff role",
+  "y4_setupJourney_detail_panel_channel": "panel channel",
+  "y4_sticky_webhook_create_reason": "Sticky message under a custom identity",
+  "y4_sticky_webhook_delete_reason": "Sticky deleted or switched back to the bot identity",
+  "y6_tpanel_reason_open": "Discussion panel “{name}” ({tag})",
+  "y6_tpanel_reason_action": "{action} by {tag} (discussion panel)"
 }

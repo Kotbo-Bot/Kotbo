@@ -128,7 +128,7 @@ async function renderUnknownGuild(interaction: BaseInteraction, locale: BotLocal
 // ─── Accueil ─────────────────────────────────────────────────────────────────
 
 async function renderHome(interaction: BaseInteraction, guildId: string, locale: BotLocale): Promise<void> {
-  const journey = await computeSetupJourney(guildId);
+  const journey = await computeSetupJourney(guildId, locale);
   if (!journey) return renderUnknownGuild(interaction, locale);
 
   const steps = actionableSteps(journey.steps);
@@ -250,7 +250,7 @@ async function renderStep(
   key: string,
   notice?: string,
 ): Promise<void> {
-  const journey = await computeSetupJourney(guildId);
+  const journey = await computeSetupJourney(guildId, locale);
   if (!journey) return renderUnknownGuild(interaction, locale);
 
   const steps = actionableSteps(journey.steps);

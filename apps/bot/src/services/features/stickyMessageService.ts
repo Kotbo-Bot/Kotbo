@@ -24,7 +24,9 @@ import {
   type TextChannel,
 } from 'discord.js';
 import type { StickyMessage } from '@prisma/client';
+import * as m from '../../lib/paraglide/messages.js';
 import prisma from '../../utils/db.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
 import { resolvePlaceholders } from '../../utils/placeholders.js';
@@ -227,7 +229,7 @@ async function ensureStickyWebhook(
     if (token && hooks?.has(sticky.webhookId)) return new WebhookClient({ id: sticky.webhookId, token });
   }
 
-  const hook = await channel.createWebhook({ name: 'Kotbo · sticky', reason: 'Message sticky sous identité personnalisée' }).catch(() => null);
+  const hook = await channel.createWebhook({ name: 'Kotbo · sticky', reason: m.y4_sticky_webhook_create_reason({}, { locale: await resolveGuildLocale(channel.guild.id, channel.guild.preferredLocale) }) }).catch(() => null);
   if (!hook?.token) return null;
   await prisma.stickyMessage.update({
     where: { id: sticky.id },
@@ -424,7 +426,8 @@ export async function clearStickyMessage(client: Client, sticky: StickyMessage):
 export async function deleteStickyWebhook(sticky: StickyMessage): Promise<void> {
   const webhook = storedWebhook(sticky);
   if (!webhook) return;
-  await webhook.delete('Sticky supprimé ou repassé sous l’identité du bot').catch(() => null);
+  const locale = await resolveGuildLocale(sticky.guildId);
+  await webhook.delete(m.y4_sticky_webhook_delete_reason({}, { locale })).catch(() => null);
   webhook.destroy();
 }
 

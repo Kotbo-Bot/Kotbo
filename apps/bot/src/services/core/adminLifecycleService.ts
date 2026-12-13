@@ -104,7 +104,7 @@ export async function pickReminder(
 
   const sinceSetup = now.getTime() - guild.onboardingCompletedAt.getTime();
   if (!sent.has('next_step') && sinceSetup >= 7 * DAY_MS && sinceSetup <= 45 * DAY_MS) {
-    const journey = await computeSetupJourney(guild.id);
+    const journey = await computeSetupJourney(guild.id, locale);
     const step = journey?.steps.find((s) => !s.done && s.key !== 'timezone' && s.key !== 'installed');
     if (step) {
       return {

@@ -9735,5 +9735,15 @@
   "y6_clink_poll_footer": "Sondage relayé • {mode}",
   "y6_clink_poll_multi": "Choix multiples",
   "y6_clink_poll_single": "Choix unique",
-  "y6_clink_poll_expires": "Expire"
+  "y6_clink_poll_expires": "Expire",
+  "y4_setupJourney_installed_label": "Kotbo ajouté au serveur",
+  "y4_setupJourney_installed_why": "C'est fait : le bot est sur le serveur et ce tableau de bord y est relié.",
+  "y4_setupJourney_security_why": "Filtres AutoMod et anti-raid. Un niveau de protection les règle tous d'un coup.",
+  "y4_setupJourney_detail_category": "catégorie",
+  "y4_setupJourney_detail_staff_role": "rôle du staff",
+  "y4_setupJourney_detail_panel_channel": "salon du panneau",
+  "y4_sticky_webhook_create_reason": "Message sticky sous identité personnalisée",
+  "y4_sticky_webhook_delete_reason": "Sticky supprimé ou repassé sous l’identité du bot",
+  "y6_tpanel_reason_open": "Panneau de discussion « {name} » ({tag})",
+  "y6_tpanel_reason_action": "{action} par {tag} (panneau de discussion)"
 }
