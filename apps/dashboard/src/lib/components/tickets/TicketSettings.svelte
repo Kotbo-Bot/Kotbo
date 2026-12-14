@@ -42,6 +42,7 @@
   import SettingsStatusBar, { type Essential } from './settings/SettingsStatusBar.svelte';
   import TicketTypeEditor, { type TicketTypeDraft, type TypeEditorDefaults } from './settings/TicketTypeEditor.svelte';
   import TranscriptStoragePanel from './TranscriptStoragePanel.svelte';
+  import TicketGithubPanel from './TicketGithubPanel.svelte';
   import TicketAiKeyPanel from './TicketAiKeyPanel.svelte';
 
   let {
@@ -176,7 +177,7 @@
   type SectionId =
     | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity' | 'hours' | 'ai' | 'kb'
     | 'embed' | 'welcome' | 'recording' | 'satisfaction'
-    | 'archive' | 'storage' | 'external' | 'types';
+    | 'archive' | 'storage' | 'github' | 'external' | 'types';
 
   let activeSection = $state<SectionId>('channels');
   /** Écrans étroits : la liste des sections, puis la section choisie. */
@@ -1027,6 +1028,7 @@
       items: [
         { id: 'archive', icon: 'archive', label: m.e1_tickets_cfg_archive_title(), badge: ticketArchiveCategoryId || ticketHistoryPanelEnabled ? activeBadge : undefined },
         { id: 'storage', icon: 'archive', label: m.tks_section_title() },
+        { id: 'github', icon: 'link', label: m.tkgh_section_title() },
         { id: 'external', icon: 'link', label: m.tkc2_external_title(), badge: ticketWebFormEnabled || ticketInboundEmailEnabled ? activeBadge : undefined },
       ],
     },
@@ -1498,6 +1500,9 @@
                 </ListRow>
               {/if}
             </ListGroup>
+          {:else if activeSection === 'github'}
+            {@render head(m.tkgh_section_title(), m.tkgh_section_desc())}
+            <TicketGithubPanel />
           {:else if activeSection === 'storage'}
             {@render head(m.tks_section_title(), m.tks_section_desc())}
             <TranscriptStoragePanel />
