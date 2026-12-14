@@ -48,6 +48,7 @@
           class:bg-primary-container={selected === name}
           onclick={() => onpick(name)}
         >
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- tracés Lucide du JSON embarqué, jamais saisis par un utilisateur -->
           <svg viewBox="0 0 24 24" class="size-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html icons[name]}</svg>
         </button>
       {/each}

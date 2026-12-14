@@ -89,7 +89,7 @@ export type ClickResult = WorkflowRunResult[] | 'timeout' | 'busy';
 const CLICK_LOCK_MAX_MS = 120_000;
 
 /** Clics en cours, avec leur jeton : un double-clic ne relance pas les automatisations. */
-const inFlight = new Map<string, { token: symbol; since: number }>();
+const inFlight = new Map<string, { token: symbol; until: number }>();
 
 /**
  * Lance les automatisations d'un clic et attend leur issue au plus `waitMs`.
@@ -104,10 +104,11 @@ export async function runClickOnce(
   maxHoldMs = CLICK_LOCK_MAX_MS,
 ): Promise<ClickResult> {
   const held = inFlight.get(lock);
-  if (held && Date.now() - held.since < maxHoldMs) return 'busy';
+  // L'échéance est celle du détenteur : un appelant plus patient ne rend pas un verrou expiré à nouveau valide.
+  if (held && Date.now() < held.until) return 'busy';
 
   const token = Symbol(lock);
-  inFlight.set(lock, { token, since: Date.now() });
+  inFlight.set(lock, { token, until: Date.now() + maxHoldMs });
   // Un traitement expiré qui finit tard ne doit pas libérer le verrou de celui qui l'a remplacé.
   const release = () => {
     if (inFlight.get(lock)?.token === token) inFlight.delete(lock);

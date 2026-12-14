@@ -96,7 +96,7 @@
                   <span class="rounded bg-surface-container px-1.5 py-0.5 text-2xs text-on-surface-variant">{REASONS[reason]()}</span>
                 {/each}
                 {#if role.blocksSanctions}
-                  <span class="rounded bg-warning/10 px-1.5 py-0.5 text-2xs text-warning">{m.rhx_blocks_sanctions()}</span>
+                  <span class="rounded bg-warning/10 px-1.5 py-0.5 text-2xs text-on-warning-container">{m.rhx_blocks_sanctions()}</span>
                 {/if}
               </span>
             </li>

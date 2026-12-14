@@ -118,6 +118,7 @@ const CATEGORY_META: Record<string, { label: string; description: string }> = {
 /** Toutes les sources de données interrogées, regroupées par catégorie. */
 const STATIC_SOURCES: GdprSource[] = [
   // ── Identité & profil ──────────────────────────────────────────
+  { category: 'identity', key: 'welcomeMessage', label: 'Messages de bienvenue récents', model: 'welcomeMessage', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberProfile', label: 'Profils membre', model: 'memberProfile', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberProfileHistory', label: 'Historique de profil', model: 'memberProfileHistory', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberLevel', label: 'Niveaux', model: 'memberLevel', where: ({ discordId }) => ({ userId: discordId }) },
@@ -294,6 +295,8 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'staff', key: 'staffBlacklist', label: 'Liste noire staff', model: 'staffBlacklist', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffResignation', label: 'Démissions', model: 'staffResignation', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffTask', label: 'Tâches staff', model: 'staffTask', where: ({ staffIds }) => ({ OR: [{ assigneeId: { in: staffIds } }, { creatorId: { in: staffIds } }] }) },
+  { category: 'staff', key: 'datePoll', label: 'Sondages de date créés', model: 'datePoll', where: ({ staffIds }) => ({ creatorId: { in: staffIds } }), project: projectListMembership({ inviteeIds: 'invited' }) },
+  { category: 'staff', key: 'datePollVote', label: 'Votes aux sondages de date', model: 'datePollVote', where: ({ staffIds }) => ({ userId: { in: staffIds } }) },
   { category: 'staff', key: 'staffCall', label: 'Appels staff créés', model: 'staffCall', where: ({ staffIds }) => ({ creatorId: { in: staffIds } }) },
   { category: 'staff', key: 'staffCallInvitee', label: 'Invitations à des appels', model: 'staffCallInvitee', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffReminder', label: 'Rappels personnels', model: 'staffReminder', where: ({ discordId }) => ({ userId: discordId }) },

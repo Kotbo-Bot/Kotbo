@@ -121,6 +121,7 @@
     welcomeCardColor: null as string | null,
     welcomeExtraMessages: [] as string[],
     welcomePingMember: true,
+    welcomeDeleteOnLeave: false,
     welcomeButtons: [] as { label: string; url: string; emoji: string }[],
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -131,6 +132,7 @@
       welcomeCardColor: c.welcomeCardColor ?? null,
       welcomeExtraMessages: [...(c.welcomeExtraMessages ?? [])],
       welcomePingMember: c.welcomePingMember ?? true,
+      welcomeDeleteOnLeave: c.welcomeDeleteOnLeave ?? false,
       welcomeButtons: (Array.isArray(c.welcomeButtons) ? c.welcomeButtons : []).map((b: { label?: string; url?: string; emoji?: string | null }) => ({
         label: b.label ?? '', url: b.url ?? '', emoji: b.emoji ?? '',
       })),
@@ -874,7 +876,7 @@
                   placeholder={m.announcements_welcome_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
-                <p class="text-2xs text-on-surface-variant ml-2">{m.wa_created_var({ name: '{user.created}' })}</p>
+                <p class="text-2xs text-on-surface-variant ml-2">{m.wa_created_var({ name: '{user.created}' })} {m.wa_human_var({ name: '{server.human_count}' })}</p>
                 <div class="pt-1">
                   <Button size="sm" icon="edit" onclick={() => (showAppearance = true)}>{m.wa_open()}</Button>
                 </div>

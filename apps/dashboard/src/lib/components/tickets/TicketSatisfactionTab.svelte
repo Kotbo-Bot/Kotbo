@@ -341,7 +341,7 @@
   {#if loading && !overview}
     <AnalyticsSkeleton />
   {:else if !overview || (overview.global.totalResponses === 0 && overview.byStaff.length === 0)}
-    <EmptyState icon="smile" title={m.e1_tickets_sat_empty()} description={m.tks2_empty_desc()} />
+    <EmptyState icon="smile" title={m.e1_tickets_sat_empty()} description={m.tks2_empty_desc()} reason="accumulating" />
   {:else}
     <div class="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
       <!-- Note moyenne et répartition : chaque ligne filtre le fil d'avis. -->

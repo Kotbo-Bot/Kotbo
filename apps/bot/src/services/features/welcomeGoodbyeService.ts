@@ -13,7 +13,7 @@ import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
 import { fetchExternal } from '../../utils/http.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
-import { resolvePlaceholders, type PlaceholderMember } from '../../utils/placeholders.js';
+import { humanCount, resolvePlaceholders, type PlaceholderMember } from '../../utils/placeholders.js';
 import { assertWebhookUrlReachable } from '../integrations/outgoingWebhookSecurity.js';
 import { sniffImage } from '../site/siteUploads.js';
 import type { ExperimentVariant } from './welcomeExperimentMath.js';
@@ -145,13 +145,38 @@ export async function handleGuildMemberAdd(member: GuildMember, _client: Client,
 
     // Un emoji de bouton supprimé fait refuser tout le message par Discord :
     // un second envoi sans emojis vaut mieux qu'un accueil perdu.
-    const sent = await channel.send(buildWelcomeMessage(config, member, text, card, true)).catch(() => null);
+    let sent = await channel.send(buildWelcomeMessage(config, member, text, card, true)).catch(() => null);
     if (!sent && parseWelcomeButtons(config.welcomeButtons).some((b) => b.emoji)) {
-      await channel.send(buildWelcomeMessage(config, member, text, card, false)).catch(() => null);
+      sent = await channel.send(buildWelcomeMessage(config, member, text, card, false)).catch(() => null);
     }
+    if (sent && config.welcomeDeleteOnLeave) await rememberWelcome(member, sent.channelId, sent.id);
   } catch (err) {
     logger.error('WelcomeGoodbyeService', `Erreur lors de l'arrivée du membre ${member.id}:`, err);
   }
+}
+
+const QUICK_LEAVE_MS = 24 * 60 * 60 * 1000;
+
+async function rememberWelcome(member: GuildMember, channelId: string, messageId: string): Promise<void> {
+  const guildId = member.guild.id;
+  await prisma.welcomeMessage.deleteMany({ where: { guildId, createdAt: { lt: new Date(Date.now() - QUICK_LEAVE_MS) } } });
+  await prisma.welcomeMessage.upsert({
+    where: { guildId_userId: { guildId, userId: member.id } },
+    create: { guildId, userId: member.id, channelId, messageId },
+    update: { channelId, messageId, createdAt: new Date() },
+  });
+}
+
+/** Retire la bienvenue d'un membre reparti dans les 24 h. */
+async function deleteRecentWelcome(member: DepartedMember): Promise<void> {
+  const key = { guildId_userId: { guildId: member.guild.id, userId: member.id } };
+  const welcome = await prisma.welcomeMessage.findUnique({ where: key });
+  if (!welcome) return;
+  if (Date.now() - welcome.createdAt.getTime() < QUICK_LEAVE_MS) {
+    const channel = member.guild.channels.cache.get(welcome.channelId);
+    if (channel?.isTextBased()) await channel.messages.delete(welcome.messageId).catch(() => null);
+  }
+  await prisma.welcomeMessage.delete({ where: key }).catch(() => null);
 }
 
 /**
@@ -160,6 +185,7 @@ export async function handleGuildMemberAdd(member: GuildMember, _client: Client,
 export async function handleGuildMemberRemove(member: DepartedMember, _client: Client) {
   try {
     const config = await getOrCreateWelcomeConfig(member.guild.id);
+    if (config.welcomeDeleteOnLeave) await deleteRecentWelcome(member);
     if (!config.leaveEnabled || !config.leaveChannelId) return;
 
     const channel = member.guild.channels.cache.get(config.leaveChannelId);
@@ -380,7 +406,7 @@ export async function generateWelcomeCard(
 
   ctx.fillStyle = palette.subtitle;
   ctx.font = canvasFont(14);
-  ctx.fillText(`Membre #${member.guild.memberCount} sur ${member.guild.name.toUpperCase()}`, W / 2, 265);
+  ctx.fillText(`Membre #${humanCount(member.guild)} sur ${member.guild.name.toUpperCase()}`, W / 2, 265);
   ctx.textAlign = 'left';
 
   return canvas.toBuffer('image/png');

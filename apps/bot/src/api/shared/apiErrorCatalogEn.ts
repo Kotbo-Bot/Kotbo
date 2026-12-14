@@ -1217,6 +1217,22 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   '« attachmentCopy » doit être un booléen': '"attachmentCopy" must be a boolean',
   '« categoryChannels » doit être un objet': '"categoryChannels" must be an object',
   'La durée d\'exclusion doit être comprise entre 1 minute et 28 jours': 'The timeout duration must be between 1 minute and 28 days',
+  'roleId et data sont requis': 'roleId and data are required',
+  'Format non supporté. Utilisez PNG, JPEG ou WEBP': 'Unsupported format. Use PNG, JPEG or WEBP',
+  'Ce serveur n\'a pas les icônes de rôle : Discord les réserve aux serveurs boostés niveau 2': 'This server has no role icons: Discord reserves them for level 2 boosted servers',
+  'Le bot n\'a pas la permission « Gérer les rôles » sur ce serveur': 'The bot lacks the "Manage Roles" permission on this server',
+  'Ce rôle est géré par Discord ou placé au-dessus du rôle du bot : il ne peut pas être modifié': 'This role is managed by Discord or sits above the bot\'s role: it can\'t be edited',
+  'Identifiant invalide': 'Invalid ID',
+  'Emoji introuvable': 'Emoji not found',
+  'Réservé au staff': 'Staff only',
+  'Article introuvable': 'Article not found',
+  'Titre obligatoire': 'Title is required',
+  'Tous les créneaux doivent être dans le futur': 'All slots must be in the future',
+  'Seul le créateur peut clore ce sondage': 'Only the creator can close this poll',
+  'Créneau invalide': 'Invalid slot',
+  'Ce sondage est déjà clos': 'This poll is already closed',
+  'Le titre est obligatoire': 'The title is required',
+  'Le contenu est obligatoire': 'The content is required',
 };
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */
@@ -1458,4 +1474,5 @@ export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
   'Durée de mémoire des messages invalide ({0} h)': 'Invalid message memory duration ({0} h)',
   'Famille de journaux inconnue : {0}': 'Unknown log family: {0}',
   'Le message public est limité à {0} caractères': 'The public message is limited to {0} characters',
+  'Propose entre {0} et {1} créneaux': 'Pick between {0} and {1} slots',
 };

@@ -14,6 +14,7 @@
     welcomeCardColor: string | null;
     welcomeExtraMessages: string[];
     welcomePingMember: boolean;
+    welcomeDeleteOnLeave: boolean;
     welcomeButtons: WelcomeButton[];
   };
 
@@ -50,23 +51,29 @@
 <Modal bind:open title={m.wa_title()} subtitle={m.wa_subtitle()} size="lg">
   <div class="space-y-6">
     <Field label={m.wa_layout_label()} hint={m.wa_layout_hint()}>
-      <Segmented label={m.wa_layout_label()} options={layouts} value={config.welcomeLayout} onchange={(v) => (config.welcomeLayout = v)} />
+      {#snippet children(_id, describedBy)}
+        <div role="group" aria-label={m.wa_layout_label()} aria-describedby={describedBy}>
+          <Segmented label={m.wa_layout_label()} options={layouts} value={config.welcomeLayout} onchange={(v) => (config.welcomeLayout = v)} />
+        </div>
+      {/snippet}
     </Field>
 
     <Field label={m.wa_bg_label()} hint={m.wa_bg_hint()}>
-      <div class="flex flex-wrap items-center gap-3">
-        <Segmented label={m.wa_bg_label()} options={backgrounds} value={config.welcomeCardBackground} onchange={(v) => (config.welcomeCardBackground = v)} />
-        {#if config.welcomeCardBackground === 'CUSTOM'}
-          <input
-            type="color"
-            aria-label={m.wa_bg_custom()}
-            value={config.welcomeCardColor ?? '#5865f2'}
-            oninput={(e) => (config.welcomeCardColor = e.currentTarget.value)}
-            class="h-9 w-14 rounded-lg border border-field-border bg-transparent"
-            {disabled}
-          />
-        {/if}
-      </div>
+      {#snippet children(_id, describedBy)}
+        <div role="group" aria-label={m.wa_bg_label()} aria-describedby={describedBy} class="flex flex-wrap items-center gap-3">
+          <Segmented label={m.wa_bg_label()} options={backgrounds} value={config.welcomeCardBackground} onchange={(v) => (config.welcomeCardBackground = v)} />
+          {#if config.welcomeCardBackground === 'CUSTOM'}
+            <input
+              type="color"
+              aria-label={m.wa_bg_custom()}
+              value={config.welcomeCardColor ?? '#5865f2'}
+              oninput={(e) => (config.welcomeCardColor = e.currentTarget.value)}
+              class="h-9 w-14 rounded-lg border border-field-border bg-transparent"
+              {disabled}
+            />
+          {/if}
+        </div>
+      {/snippet}
     </Field>
 
     <div class="flex items-center justify-between gap-4">
@@ -77,50 +84,62 @@
       <ToggleSwitch checked={config.welcomePingMember} onToggle={(v: boolean) => (config.welcomePingMember = v)} {disabled} />
     </div>
 
-    <Field label={m.wa_texts_label()} hint={m.wa_texts_hint()}>
-      <div class="space-y-2">
-        {#each config.welcomeExtraMessages as _, index (index)}
-          <div class="flex gap-2">
-            <textarea
-              class="{inputClass} h-20 resize-none"
-              aria-label={m.wa_text_n({ n: index + 2 })}
-              value={config.welcomeExtraMessages[index]}
-              oninput={(e) => setText(index, e.currentTarget.value)}
-              {disabled}
-            ></textarea>
-            <Button size="sm" variant="ghost" icon="trash" {disabled}
-              onclick={() => (config.welcomeExtraMessages = config.welcomeExtraMessages.filter((_, i) => i !== index))}>
-              {m.common_delete()}
-            </Button>
-          </div>
-        {/each}
-        {#if config.welcomeExtraMessages.length < MAX_TEXTS}
-          <Button size="sm" icon="plus" {disabled} onclick={() => (config.welcomeExtraMessages = [...config.welcomeExtraMessages, ''])}>
-            {m.wa_text_add()}
-          </Button>
-        {/if}
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <p class="text-sm font-semibold text-on-surface">{m.wa_delete_on_leave()}</p>
+        <p class="text-xs text-on-surface-variant">{m.wa_delete_on_leave_hint()}</p>
       </div>
+      <ToggleSwitch checked={config.welcomeDeleteOnLeave} onToggle={(v: boolean) => (config.welcomeDeleteOnLeave = v)} {disabled} />
+    </div>
+
+    <Field label={m.wa_texts_label()} hint={m.wa_texts_hint()}>
+      {#snippet children(_id, describedBy)}
+        <div role="group" aria-label={m.wa_texts_label()} aria-describedby={describedBy} class="space-y-2">
+          {#each config.welcomeExtraMessages as _, index (index)}
+            <div class="flex gap-2">
+              <textarea
+                class="{inputClass} h-20 resize-none"
+                aria-label={m.wa_text_n({ n: index + 2 })}
+                value={config.welcomeExtraMessages[index]}
+                oninput={(e) => setText(index, e.currentTarget.value)}
+                {disabled}
+              ></textarea>
+              <Button size="sm" variant="ghost" icon="trash" {disabled}
+                onclick={() => (config.welcomeExtraMessages = config.welcomeExtraMessages.filter((_, i) => i !== index))}>
+                {m.common_delete()}
+              </Button>
+            </div>
+          {/each}
+          {#if config.welcomeExtraMessages.length < MAX_TEXTS}
+            <Button size="sm" icon="plus" {disabled} onclick={() => (config.welcomeExtraMessages = [...config.welcomeExtraMessages, ''])}>
+              {m.wa_text_add()}
+            </Button>
+          {/if}
+        </div>
+      {/snippet}
     </Field>
 
     <Field label={m.wa_buttons_label()} hint={m.wa_buttons_hint()}>
-      <div class="space-y-2">
-        {#each config.welcomeButtons as _, index (index)}
-          <div class="grid grid-cols-[4.5rem_1fr_1.6fr_auto] gap-2 items-center">
-            <input class={inputClass} aria-label={m.wa_button_emoji()} placeholder="🎉" maxlength="64" value={config.welcomeButtons[index].emoji} oninput={(e) => setButton(index, { emoji: e.currentTarget.value })} {disabled} />
-            <input class={inputClass} aria-label={m.wa_button_label()} placeholder={m.wa_button_label()} maxlength="80" value={config.welcomeButtons[index].label} oninput={(e) => setButton(index, { label: e.currentTarget.value })} {disabled} />
-            <input class={inputClass} aria-label={m.wa_button_url()} placeholder="https://" type="url" value={config.welcomeButtons[index].url} oninput={(e) => setButton(index, { url: e.currentTarget.value })} {disabled} />
-            <Button size="sm" variant="ghost" icon="trash" {disabled}
-              onclick={() => (config.welcomeButtons = config.welcomeButtons.filter((_, i) => i !== index))}>
-              {m.common_delete()}
+      {#snippet children(_id, describedBy)}
+        <div role="group" aria-label={m.wa_buttons_label()} aria-describedby={describedBy} class="space-y-2">
+          {#each config.welcomeButtons as _, index (index)}
+            <div class="grid grid-cols-[4.5rem_1fr_1.6fr_auto] gap-2 items-center">
+              <input class={inputClass} aria-label={m.wa_button_emoji()} placeholder="🎉" maxlength="64" value={config.welcomeButtons[index].emoji} oninput={(e) => setButton(index, { emoji: e.currentTarget.value })} {disabled} />
+              <input class={inputClass} aria-label={m.wa_button_label()} placeholder={m.wa_button_label()} maxlength="80" value={config.welcomeButtons[index].label} oninput={(e) => setButton(index, { label: e.currentTarget.value })} {disabled} />
+              <input class={inputClass} aria-label={m.wa_button_url()} placeholder="https://" type="url" value={config.welcomeButtons[index].url} oninput={(e) => setButton(index, { url: e.currentTarget.value })} {disabled} />
+              <Button size="sm" variant="ghost" icon="trash" {disabled}
+                onclick={() => (config.welcomeButtons = config.welcomeButtons.filter((_, i) => i !== index))}>
+                {m.common_delete()}
+              </Button>
+            </div>
+          {/each}
+          {#if config.welcomeButtons.length < MAX_BUTTONS}
+            <Button size="sm" icon="plus" {disabled} onclick={() => (config.welcomeButtons = [...config.welcomeButtons, { label: '', url: '', emoji: '' }])}>
+              {m.wa_button_add()}
             </Button>
-          </div>
-        {/each}
-        {#if config.welcomeButtons.length < MAX_BUTTONS}
-          <Button size="sm" icon="plus" {disabled} onclick={() => (config.welcomeButtons = [...config.welcomeButtons, { label: '', url: '', emoji: '' }])}>
-            {m.wa_button_add()}
-          </Button>
-        {/if}
-      </div>
+          {/if}
+        </div>
+      {/snippet}
     </Field>
   </div>
 </Modal>
