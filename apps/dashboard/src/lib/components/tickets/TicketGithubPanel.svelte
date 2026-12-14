@@ -9,7 +9,7 @@
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { dashboardFetch } from '../../api';
   import { errorMessage } from '@kotbo/shared';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import FormInput from '../FormInput.svelte';
   import { Button, Callout, ListGroup, ListRow } from '../ui';
 
@@ -89,7 +89,7 @@
   /** Lu dans le script : le typage ne suit pas le rétrécissement dans le contenu d'un composant. */
   const testError = $derived(testResult && 'error' in testResult ? testResult.error : '');
 
-  const stamp = (iso: string) => new Date(iso).toLocaleString();
+  const stamp = (iso: string) => new Date(iso).toLocaleString(dateLocale());
 
   $effect(() => {
     void authStore.selectedGuildId;
