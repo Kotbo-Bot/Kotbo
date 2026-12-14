@@ -15,6 +15,7 @@ import {
   unlockTicketDeletion,
 } from '../../services/features/ticketLifecycleService.js';
 import { moveTicketToType, pauseTicket, PAUSE_DURATIONS, requestTicketClose, resumeTicket, setStaffNote, STAFF_NOTE_MAX_LENGTH } from '../../services/features/ticketCloseRequestService.js';
+import { createTicketIssue } from '../../services/features/ticketGithubService.js';
 import { runTicketAi, translateForTicket } from '../../services/features/ticketAiService.js';
 import { sendSatisfactionSurvey } from '../../services/features/ticketSatisfactionService.js';
 import { buildMemberCasePanel } from '../../services/moderation/memberCaseService.js';
@@ -223,6 +224,27 @@ const data = new SlashCommandBuilder()
           .setDescriptionLocalizations({ fr: m.c7_ticket_move_opt_type_desc({}, { locale: 'fr' }) })
           .setRequired(true)
           .setAutocomplete(true)
+      )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('issue')
+      .setDescription(m.c7_ticket_issue_desc({}, { locale: 'en' }))
+      .setDescriptionLocalizations({ fr: m.c7_ticket_issue_desc({}, { locale: 'fr' }) })
+      .addStringOption((option) =>
+        option
+          .setName('titre')
+          .setDescription(m.c7_ticket_issue_opt_titre_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_issue_opt_titre_desc({}, { locale: 'fr' }) })
+          .setRequired(true)
+          .setMaxLength(200)
+      )
+      .addStringOption((option) =>
+        option
+          .setName('resume')
+          .setDescription(m.c7_ticket_issue_opt_resume_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_issue_opt_resume_desc({}, { locale: 'fr' }) })
+          .setMaxLength(1500)
       )
   )
   .addSubcommand((subcommand) =>
@@ -737,6 +759,26 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   }
 
   // ─── Pilotage du ticket par le staff : demande de fermeture, pause, note, type, enquête ───
+  if (subcommand === 'issue') {
+    if (!isStaff) {
+      await interaction.reply({ content: m.c7_ticket_access_err_staff_only({}, { locale }), flags: [MessageFlags.Ephemeral] });
+      return;
+    }
+    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    try {
+      // Le titre et le résumé viennent du staff : rien du ticket n'est recopié dans une issue qui peut être publique.
+      const issue = await createTicketIssue({
+        ticket, locale,
+        title: interaction.options.getString('titre', true),
+        summary: interaction.options.getString('resume') ?? '',
+      });
+      await interaction.editReply({ content: m.tkg_created({ number: issue.number, url: issue.url }, { locale }), allowedMentions: { parse: [] } });
+    } catch (error: unknown) {
+      await interaction.editReply({ content: `❌ ${publicErrorMessage(error, m.c7_ticket_unknown_error({}, { locale }))}` });
+    }
+    return;
+  }
+
   if (subcommand === 'summarize' || subcommand === 'draft' || subcommand === 'translate') {
     if (!isStaff) {
       await interaction.reply({ content: m.c7_ticket_access_err_staff_only({}, { locale }), flags: [MessageFlags.Ephemeral] });

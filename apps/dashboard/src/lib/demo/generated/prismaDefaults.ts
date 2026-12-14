@@ -3242,6 +3242,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "ticketSupportHours": null,
     "ticketOutOfHoursMode": "NOTICE",
     "ticketAiEnabled": false,
+    "ticketAiApiKeyEnc": null,
+    "ticketAiAutoReplyEnabled": false,
     "ticketKbSuggestEnabled": false,
     "ticketInactivityMessage": "Bonjour {user}, votre ticket est inactif depuis un moment. N'hésitez pas à y répondre si vous avez toujours besoin d'aide !",
     "ticketStaffReminderEnabled": false,
