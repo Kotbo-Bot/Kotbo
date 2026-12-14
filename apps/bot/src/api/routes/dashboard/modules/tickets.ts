@@ -1,4 +1,5 @@
 /** Routes dashboard du module `tickets`. */
+import { registerGithubRoutes } from './ticketGithubRoutes.js';
 import { registerAiKeyRoutes } from './ticketAiKeyRoutes.js';
 import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes.js';
 import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
@@ -711,6 +712,7 @@ export function createTicketsRouter(client: Client) {
 
   registerTranscriptStorageRoutes(router, base, gate, client);
   registerAiKeyRoutes(router, base, gate, client);
+  registerGithubRoutes(router, base, gate, client);
 
   // ── Base de connaissances : mêmes droits et même forme que les macros ──────
   router.get(`${base}/tickets/articles`, ...gate, async (c) => {
