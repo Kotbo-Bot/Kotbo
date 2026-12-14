@@ -65,6 +65,9 @@ model Ticket {
   inactivityAlertAt   DateTime?
   // Une seule reponse automatique par ticket, meme si l'evenement d'ouverture est rejoue.
   aiAutoReplyAt       DateTime?
+  // Issue GitHub creee depuis ce ticket : une seule, pour ne pas doubler le travail.
+  githubIssueNumber   Int?
+  githubIssueUrl      String?
   // Dernière relance du staff (membre resté sans réponse) et leur nombre :
   // une relance par attente, le compteur alimente les statistiques.
   staffReminderSentAt DateTime?
@@ -322,6 +325,29 @@ model TicketTranscriptStorage {
   updatedAt DateTime @updatedAt
 
   @@map("ticket_transcript_storages")
+}
+
+/// Depot GitHub du serveur : le staff y cree une issue depuis un ticket. Le jeton
+/// est chiffre (secretBox) et ne ressort jamais.
+model TicketGithubIntegration {
+  guildId  String   @id
+  /// "proprietaire/depot".
+  repo     String
+  tokenEnc String
+  /// Etiquettes posees sur chaque issue creee.
+  labels   String[] @default([])
+
+  issuesCreated Int       @default(0)
+  lastOkAt      DateTime?
+  lastError     String?
+  lastErrorAt   DateTime?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ticket_github_integrations")
 }
 
 /// Signature d'un membre du staff, collee sous ses macros et ses reponses de
