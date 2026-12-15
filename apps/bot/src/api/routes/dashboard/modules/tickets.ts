@@ -121,6 +121,10 @@ const TICKET_CONFIG_SELECT = {
   ticketApprovalChannelId: true,
   ticketArchiveCategoryId: true,
   ticketArchiveKeepOpenerView: true,
+  ticketTranscriptEnd: true,
+  ticketTranscriptSkipClosed: true,
+  ticketTranscriptDmOpener: true,
+  ticketTranscriptDmStaff: true,
   ticketHistoryPanelEnabled: true,
   ticketSelfReopenEnabled: true,
   ticketSelfDeleteEnabled: true,
@@ -425,6 +429,10 @@ export function createTicketsRouter(client: Client) {
       ticketApprovalChannelId?: string | null;
       ticketArchiveCategoryId?: string | null;
       ticketArchiveKeepOpenerView?: unknown;
+      ticketTranscriptEnd?: unknown;
+      ticketTranscriptSkipClosed?: unknown;
+      ticketTranscriptDmOpener?: unknown;
+      ticketTranscriptDmStaff?: unknown;
       ticketHistoryPanelEnabled?: unknown;
       ticketSelfReopenEnabled?: unknown;
       ticketSelfDeleteEnabled?: unknown;
@@ -550,6 +558,11 @@ export function createTicketsRouter(client: Client) {
           ticketApprovalChannelId: body.ticketApprovalChannelId || null,
           ticketArchiveCategoryId: body.ticketArchiveCategoryId || null,
           ticketArchiveKeepOpenerView: body.ticketArchiveKeepOpenerView === true,
+          // Absents d'un enregistrement partiel : conservés (les MP sont actifs par défaut).
+          ...('ticketTranscriptEnd' in body ? { ticketTranscriptEnd: body.ticketTranscriptEnd === 'CLOSE' ? 'CLOSE' : 'DELETION' } : {}),
+          ...('ticketTranscriptSkipClosed' in body ? { ticketTranscriptSkipClosed: body.ticketTranscriptSkipClosed === true } : {}),
+          ...('ticketTranscriptDmOpener' in body ? { ticketTranscriptDmOpener: body.ticketTranscriptDmOpener !== false } : {}),
+          ...('ticketTranscriptDmStaff' in body ? { ticketTranscriptDmStaff: body.ticketTranscriptDmStaff !== false } : {}),
           // Ces deux-la sont actifs par defaut : `!== false` et non `=== true`,
           // pour qu'un formulaire qui ne les renvoie pas ne les eteigne pas.
           ticketHistoryPanelEnabled: body.ticketHistoryPanelEnabled !== false,
@@ -1580,8 +1593,10 @@ export function createTicketsRouter(client: Client) {
       const ch = client.channels.cache.get(ticket.channelId);
       if (ch && ch instanceof TextChannel) {
         const { generateTranscript } = await import('../../../../services/features/transcriptService.js');
-        const transcriptData = await generateTranscript(ch);
-        
+        const { ticketTranscriptFilter, transcriptDmRecipients } = await import('../../../../services/features/ticketTranscriptOptions.js');
+        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
+        const transcriptData = await generateTranscript(ch, guildConfig ? ticketTranscriptFilter(ticket, guildConfig) : undefined);
+
         await prisma.ticket.update({
           where: { id: ticketId },
           data: {
@@ -1591,20 +1606,18 @@ export function createTicketsRouter(client: Client) {
           }
         });
 
-        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
         const { getDashboardUrl } = await import('../../../shared.js');
         const dashboardUrl = getDashboardUrl();
         const publicLink = `${dashboardUrl}/transcripts/${transcriptData.id}`;
         
-        const usersToDm = new Set<string>();
-        if (ticket.userId) usersToDm.add(ticket.userId);
-        if (ticket.claimedById) usersToDm.add(ticket.claimedById);
-        if (ticket.closedById) usersToDm.add(ticket.closedById);
-        if (user.userId) usersToDm.add(user.userId);
-        
+        // Sans configuration lisible, on garde le comportement historique : tout le monde est prévenu.
+        const usersToDm = guildConfig
+          ? transcriptDmRecipients(ticket, guildConfig, user.userId)
+          : new Set([ticket.userId, ticket.claimedById, ticket.closedById, user.userId].filter((id): id is string => !!id));
+
         const serverName = getGuildName(client, guildId);
         const { notifyMany } = await import('../../../../services/notifications/notifyService.js');
-        await notifyMany(usersToDm, {
+        if (usersToDm.size > 0) await notifyMany(usersToDm, {
           guildId,
           kind: 'tickets.update',
           title: 'Transcription de ticket',
