@@ -442,6 +442,7 @@ model Guild {
   guildDailyStats GuildDailyStat[]
   guildHourlyStats GuildHourlyStat[]
   channelDailyStats ChannelDailyStat[]
+  channelRecords GuildChannelRecord[]
   memberDailyStats MemberDailyStat[]
   memberHourlyStats MemberHourlyStat[]
   memberGainDailyStats MemberGainDailyStat[]
