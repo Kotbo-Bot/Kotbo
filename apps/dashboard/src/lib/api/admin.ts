@@ -1059,3 +1059,35 @@ export async function importFeaturePages(): Promise<{ created: number; published
   if (!response.ok) throw await featurePageError(response, 'Erreur lors de l’import des pages');
   return response.json();
 }
+
+// ── Clés du widget personnel de l'admin ─────────────────────────────────────
+
+export interface AdminWidgetKey {
+  id: string;
+  name: string;
+  displayKey: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export async function fetchAdminWidgetKeys(): Promise<AdminWidgetKey[]> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/widget-keys`);
+  if (!response.ok) throw new Error('Erreur chargement des clés');
+  return (await response.json()).keys;
+}
+
+/** La clé en clair n'est renvoyée qu'ici, à la création. */
+export async function createAdminWidgetKey(name: string): Promise<AdminWidgetKey & { fullKey: string }> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/widget-keys`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  if (!response.ok) throw new Error('Erreur création de la clé');
+  return response.json();
+}
+
+export async function revokeAdminWidgetKey(id: string): Promise<void> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/widget-keys/${id}`, { method: 'DELETE' });
+  if (!response.ok) throw new Error('Erreur révocation de la clé');
+}
