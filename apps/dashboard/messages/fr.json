@@ -21996,6 +21996,21 @@
   "wr_s_cl_trend_STABLE": "stable",
   "wr_s_cl_trend": "Tendance",
   "wr_s_ro_lead": "Le plus donné : {role}",
+  "wr_s_tr_talk_lead": "Les trophées de la parole",
+  "wr_s_tr_share_lead": "Les trophées du partage",
+  "wr_s_tr_markdown": "le fan de markdown",
+  "wr_s_tr_mentions": "le spammeur de mentions",
+  "wr_s_tr_replies": "le spammeur de réponses",
+  "wr_s_tr_commands": "le GOAT des commandes",
+  "wr_s_tr_gifs": "le roi du GIF",
+  "wr_s_tr_links": "le roi du lien",
+  "wr_s_tr_role_changes": "le plus de changements de rôles",
+  "wr_s_tr_most_roles": "le plus de rôles aujourd’hui",
+  "wr_s_un_lead": "Les oubliés de {guild}",
+  "wr_s_un_unit": " jamais utilisés",
+  "wr_s_un_after": "emojis et stickers du serveur sans un seul usage cette année",
+  "wr_s_un_lonely_emoji": "l’emoji solitaire : utilisé une seule fois",
+  "wr_s_un_lonely_sticker": "le sticker solitaire : utilisé une seule fois",
   "wr_s_ro_unit": " fois",
   "wr_s_st_lead": "Le staff a résolu",
   "wr_s_st_after": "tickets. Première réponse en {n} min, en médiane.",
@@ -23626,7 +23641,10 @@
   "studio_label_prefix": "Préfixe des emojis",
   "studio_hint_prefix": "Les emojis s'appelleront préfixe_0, préfixe_1…",
   "studio_label_color": "Couleur du texte",
-  "studio_label_background": "Couleur du fond",
+  "studio_label_background": "Couleur du fond",
+
+
+
   "studio_label_font": "Police",
   "studio_slots": "{count} emoji(s) à créer · {free} emplacement(s) libre(s)",
   "studio_no_room": "Il n'y a pas assez d'emplacements libres sur ce serveur.",

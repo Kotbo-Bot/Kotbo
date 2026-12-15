@@ -21996,6 +21996,21 @@
   "wr_s_cl_trend_STABLE": "steady",
   "wr_s_cl_trend": "Trend",
   "wr_s_ro_lead": "Most given: {role}",
+  "wr_s_tr_talk_lead": "The talk trophies",
+  "wr_s_tr_share_lead": "The sharing trophies",
+  "wr_s_tr_markdown": "the markdown fan",
+  "wr_s_tr_mentions": "the mention spammer",
+  "wr_s_tr_replies": "the reply spammer",
+  "wr_s_tr_commands": "the command GOAT",
+  "wr_s_tr_gifs": "the GIF king",
+  "wr_s_tr_links": "the link king",
+  "wr_s_tr_role_changes": "the most role changes",
+  "wr_s_tr_most_roles": "the most roles today",
+  "wr_s_un_lead": "The forgotten of {guild}",
+  "wr_s_un_unit": " never used",
+  "wr_s_un_after": "server emojis and stickers without a single use this year",
+  "wr_s_un_lonely_emoji": "the lonely emoji: used only once",
+  "wr_s_un_lonely_sticker": "the lonely sticker: used only once",
   "wr_s_ro_unit": " times",
   "wr_s_st_lead": "The staff resolved",
   "wr_s_st_after": "tickets. First response in {n} min, median.",
@@ -23626,7 +23641,10 @@
   "studio_label_prefix": "Emoji prefix",
   "studio_hint_prefix": "Emojis will be named prefix_0, prefix_1…",
   "studio_label_color": "Text color",
-  "studio_label_background": "Background color",
+  "studio_label_background": "Background color",
+
+
+
   "studio_label_font": "Font",
   "studio_slots": "{count} emoji(s) to create · {free} free slot(s)",
   "studio_no_room": "This server doesn't have enough free emoji slots.",
