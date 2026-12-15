@@ -13,8 +13,9 @@
   import EmojiRowTool from '../lib/components/studio/EmojiRowTool.svelte';
   import RoleIconEditor from '../lib/components/studio/RoleIconEditor.svelte';
   import EmojiLibrary from '../lib/components/studio/EmojiLibrary.svelte';
+  import EmojiCatalogTab from '../lib/components/studio/EmojiCatalogTab.svelte';
 
-  type Tool = 'badge' | 'text' | 'role' | 'library';
+  type Tool = 'badge' | 'text' | 'role' | 'emojis' | 'library';
 
   let tool = $state<Tool>('badge');
 </script>
@@ -28,6 +29,7 @@
       { id: 'badge', label: m.studio_tab_badge() },
       { id: 'text', label: m.studio_tab_text() },
       { id: 'role', label: m.studio_tab_role() },
+      { id: 'emojis', label: m.studio_tab_emojis() },
       { id: 'library', label: m.studio_tab_library() },
     ]}
     class="mb-4"
@@ -38,6 +40,8 @@
     {#key tool}<EmojiRowTool mode={tool} />{/key}
   {:else if tool === 'role'}
     <RoleIconEditor />
+  {:else if tool === 'emojis'}
+    <EmojiCatalogTab />
   {:else}
     <EmojiLibrary />
   {/if}
