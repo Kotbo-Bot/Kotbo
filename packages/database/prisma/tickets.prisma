@@ -50,6 +50,9 @@ model Ticket {
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   closedAt      DateTime?
+  // Périodes passées closes puis rouvertes, `[{ from, to }]` en ISO : la
+  // transcription peut en écarter les messages (`ticketTranscriptSkipClosed`).
+  closedSpans   Json         @default("[]")
   // Premier message d'une autre personne que l'auteur : sert au délai de première réponse.
   firstResponseAt DateTime?
   firstResponderId String?

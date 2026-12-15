@@ -634,6 +634,13 @@ model Guild {
   ticketArchiveCategoryId     String?
   // L'auteur garde-t-il l'accès en lecture à son ticket une fois archivé ?
   ticketArchiveKeepOpenerView Boolean  @default(false)
+  // Transcription : jusqu'où elle remonte (`DELETION` = tout le salon jusqu'à la
+  // suppression, `CLOSE` = jusqu'à la dernière fermeture), si les messages postés
+  // pendant une période close puis rouverte en sont exclus, et qui la reçoit en MP.
+  ticketTranscriptEnd         String   @default("DELETION")
+  ticketTranscriptSkipClosed  Boolean  @default(false)
+  ticketTranscriptDmOpener    Boolean  @default(true)
+  ticketTranscriptDmStaff     Boolean  @default(true)
   // Panneau « Mes anciens tickets » sous l'embed d'ouverture : le membre y
   // retrouve ses tickets clos, leur transcription, et peut demander une
   // réouverture ou la suppression définitive.
