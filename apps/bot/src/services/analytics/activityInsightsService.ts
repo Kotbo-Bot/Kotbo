@@ -25,6 +25,7 @@ import {
   type AnalyticsScope,
   type DateRange,
 } from './contentAnalyticsService.js';
+import { getChannelIdentities } from './channelRegistryService.js';
 import { BucketZoner, ZONE_MARGIN_DAYS, shiftKey } from './zonedBuckets.js';
 
 export type ActivityMetric = 'messages' | 'voice';
@@ -157,6 +158,8 @@ async function anomalyDrivers(
         GROUP BY "dateKey", "channelId"
       `;
 
+  const forgotten = [...new Set(rows.map((r) => channelParent(guild, r.channelId)))].filter((id) => !guild?.channels.cache.has(id));
+  const known = await getChannelIdentities(guildId, forgotten);
   return anomalies.map((a) => {
     if (a.direction !== 'up' || (users && a.metric === 'voiceMinutes')) return { ...a, driver: null };
     const field = a.metric === 'messages' ? 'messages' : 'voiceMinutes';
@@ -172,7 +175,7 @@ async function anomalyDrivers(
     if (!top || total === 0) return { ...a, driver: null };
     return {
       ...a,
-      driver: { channelId: top[0], name: guild?.channels.cache.get(top[0])?.name ?? null, share: Math.round((top[1] / total) * 1000) / 10 },
+      driver: { channelId: top[0], name: guild?.channels.cache.get(top[0])?.name ?? known.get(top[0])?.name ?? null, share: Math.round((top[1] / total) * 1000) / 10 },
     };
   });
 }
@@ -283,6 +286,10 @@ export interface RankingItem {
   /** Mini-courbe, 30 points au plus. */
   spark: number[];
   deleted?: boolean;
+  /** Vocal temporaire : qui l'a créé, même après sa suppression. */
+  tempVoice?: boolean;
+  ownerId?: string | null;
+  ownerName?: string | null;
 }
 
 export const RANKING_MAX = 500;
@@ -450,17 +457,21 @@ async function channelRankings(client: Client, guildId: string, range: DateRange
     }
   }
 
+  // Les vocaux temporaires disparaissent de Discord : la mémoire des salons garde leur nom et leur propriétaire.
+  const known = await getChannelIdentities(guildId, top.map(([id]) => id));
   const items: RankingItem[] = top.map(([id, value]) => {
     const channel = guild?.channels.cache.get(id);
+    const identity = known.get(id);
     return {
       id,
-      name: channel?.name ?? null,
+      name: channel?.name ?? identity?.name ?? null,
       avatarUrl: null,
       value,
       previous: prevMap.get(id) ?? 0,
       share: share(value, total),
       spark: bucketize(sparks.get(id) ?? new Array<number>(days.length).fill(0)),
       ...(channel ? {} : { deleted: true }),
+      ...(identity?.isTempVoice ? { tempVoice: true, ownerId: identity.ownerId, ownerName: identity.ownerName } : {}),
     };
   });
   return { total, prevTotal, items };
@@ -534,12 +545,13 @@ export async function getActivityBreakdown(
     byGroup.get(id)!.forEach((v, i) => { other[i] = (other[i] ?? 0) + v; });
   }
 
+  const known = await getChannelIdentities(guildId, kept.map(([id]) => id).filter((id) => id !== NONE));
   return {
     available: true as const,
     dates: days,
     groups: kept.map(([id, total]) => ({
       id: id === NONE ? null : id,
-      name: id === NONE ? null : (guild?.channels.cache.get(id)?.name ?? null),
+      name: id === NONE ? null : (guild?.channels.cache.get(id)?.name ?? known.get(id)?.name ?? null),
       total,
       values: byGroup.get(id)!,
     })),

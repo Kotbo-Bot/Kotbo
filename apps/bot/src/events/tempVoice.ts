@@ -49,6 +49,7 @@ import { E } from '../utils/emojis.js';
 import { RENAME_TIMEOUT_MS, settleWithin } from '../utils/discord.js';
 import { cache, getCachedGuild } from '../utils/cache.js';
 import { annoncerIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
+import { recordChannel } from '../services/analytics/channelRegistryService.js';
 import {
   buildCreationOverwrites,
   CHANNEL_PATCHES,
@@ -3521,6 +3522,8 @@ async function createTempChannel(
   await prisma.tempVoiceChannel
     .create({ data: ligneSalon })
     .catch((err: unknown) => logger.error('TempVoice', "Erreur lors de l'enregistrement du salon temporaire :", err));
+  // Mémoire des salons : le propriétaire survit à la suppression du vocal.
+  await recordChannel(tempChannel, { id: member.id, name: member.displayName });
 
   if (reglages) {
     if (reglages.modeEcriture) {

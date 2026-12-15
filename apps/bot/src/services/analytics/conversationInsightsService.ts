@@ -15,6 +15,7 @@
 import { Prisma } from '@prisma/client';
 import { ChannelType, type Client, type Guild } from 'discord.js';
 import { prismaRead } from '../../utils/db.js';
+import { fillForgottenNames } from './channelRegistryService.js';
 import { addDays, dayKeys, hasUserScope, scopeSql, type AnalyticsScope, type DateRange } from './contentAnalyticsService.js';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -128,11 +129,14 @@ export async function getResponseTimes(client: Client, guildId: string, range: D
       const s = summary(counts);
       return { dateKey, medianSec: s.medianSec, unansweredRate: s.unansweredRate, turns: s.turns };
     }),
-    channels: [...folded.entries()]
-      .map(([channelId, counts]) => ({ channelId, name: guild?.channels.cache.get(channelId)?.name ?? null, ...summary(counts) }))
-      .filter((c) => c.turns > 0)
-      .sort((a, b) => b.turns - a.turns)
-      .slice(0, 50),
+    channels: await fillForgottenNames(
+      guildId,
+      [...folded.entries()]
+        .map(([channelId, counts]) => ({ channelId, name: guild?.channels.cache.get(channelId)?.name ?? null, ...summary(counts) }))
+        .filter((c) => c.turns > 0)
+        .sort((a, b) => b.turns - a.turns)
+        .slice(0, 50),
+    ),
   };
 }
 
