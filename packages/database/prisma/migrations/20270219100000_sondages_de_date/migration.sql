@@ -1,4 +1,5 @@
-CREATE TABLE "date_polls" (
+-- Rejouable.
+CREATE TABLE IF NOT EXISTS "date_polls" (
     "id" TEXT NOT NULL,
     "guildId" TEXT NOT NULL,
     "title" TEXT NOT NULL,
@@ -14,7 +15,7 @@ CREATE TABLE "date_polls" (
     CONSTRAINT "date_polls_pkey" PRIMARY KEY ("id")
 );
 
-CREATE TABLE "date_poll_votes" (
+CREATE TABLE IF NOT EXISTS "date_poll_votes" (
     "id" TEXT NOT NULL,
     "pollId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -23,7 +24,9 @@ CREATE TABLE "date_poll_votes" (
     CONSTRAINT "date_poll_votes_pkey" PRIMARY KEY ("id")
 );
 
-CREATE INDEX "date_polls_guildId_status_idx" ON "date_polls"("guildId", "status");
-CREATE UNIQUE INDEX "date_poll_votes_pollId_userId_key" ON "date_poll_votes"("pollId", "userId");
+CREATE INDEX IF NOT EXISTS "date_polls_guildId_status_idx" ON "date_polls"("guildId", "status");
+CREATE UNIQUE INDEX IF NOT EXISTS "date_poll_votes_pollId_userId_key" ON "date_poll_votes"("pollId", "userId");
+ALTER TABLE "date_polls" DROP CONSTRAINT IF EXISTS "date_polls_guildId_fkey";
 ALTER TABLE "date_polls" ADD CONSTRAINT "date_polls_guildId_fkey" FOREIGN KEY ("guildId") REFERENCES "guilds"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "date_poll_votes" DROP CONSTRAINT IF EXISTS "date_poll_votes_pollId_fkey";
 ALTER TABLE "date_poll_votes" ADD CONSTRAINT "date_poll_votes_pollId_fkey" FOREIGN KEY ("pollId") REFERENCES "date_polls"("id") ON DELETE CASCADE ON UPDATE CASCADE;
