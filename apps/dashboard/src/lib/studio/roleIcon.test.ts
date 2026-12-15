@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildRoleIconSvg, defaultShape, escapeXml, filterIcons, newLayer, solid } from './roleIcon';
+import { buildRoleIconSvg, defaultShape, escapeXml, filterIcons, newLayer, solid, type RoleShape } from './roleIcon';
 import { crc32, zipStore } from './zip';
 
 const icons = { crown: '<path d="M0 0"/>' };
@@ -55,5 +55,20 @@ describe('zip', () => {
     expect(v.getUint32(0, true)).toBe(0x04034b50);
     expect(v.getUint32(zip.length - 22, true)).toBe(0x06054b50);
     expect(v.getUint16(zip.length - 22 + 10, true)).toBe(1);
+  });
+
+  test('les nouvelles formes produisent un contour', () => {
+    const shapes: RoleShape[] = ['flower', 'seal', 'crest', 'shieldWide', 'shieldRound', 'banner', 'triangle'];
+    for (const type of shapes) {
+      const svg = buildRoleIconSvg({ ...defaultShape(), type }, [], icons);
+      expect(svg).toMatch(/<(polygon|path) /);
+    }
+  });
+
+  test("largeur, hauteur et rotation de la forme ajoutent une transformation, sinon rien", () => {
+    expect(buildRoleIconSvg(defaultShape(), [], icons)).not.toContain('scale(');
+    const svg = buildRoleIconSvg({ ...defaultShape(), width: 60, height: 120, rotation: 15 }, [], icons);
+    expect(svg).toContain('rotate(15)');
+    expect(svg).toContain('scale(0.6 1.2)');
   });
 });
