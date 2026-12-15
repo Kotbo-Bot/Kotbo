@@ -14124,6 +14124,7 @@
   "anx_top_channels_empty": "Aucun message sur la période.",
   "anx_rankings_title": "Classements",
   "anx_channel_deleted": "Salon supprimé",
+  "anx_channel_owner": "{name} · de {owner}",
   "anx_backfill_title": "Rattrapage de l'historique en cours",
   "anx_backfill_desc": "Kotbo relit les messages déjà journalisés : {processed} sur {total}. Les chiffres vont encore monter.",
   "anx_content_rank_basis_channel": "Les classements (emojis, stickers, sites) suivent le salon choisi ; le filtre rôle ou staff ne s'y applique pas.",

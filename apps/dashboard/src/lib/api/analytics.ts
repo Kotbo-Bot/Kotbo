@@ -331,6 +331,8 @@ export interface ActivityRankingItem {
   share: number;
   spark: number[];
   deleted?: boolean;
+  tempVoice?: boolean;
+  ownerName?: string | null;
 }
 
 export interface ActivityRankings {

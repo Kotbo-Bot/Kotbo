@@ -14124,6 +14124,7 @@
   "anx_top_channels_empty": "No messages in this period.",
   "anx_rankings_title": "Rankings",
   "anx_channel_deleted": "Deleted channel",
+  "anx_channel_owner": "{name} · by {owner}",
   "anx_backfill_title": "Catching up on history",
   "anx_backfill_desc": "Kotbo is reading already logged messages: {processed} of {total}. Numbers will keep going up.",
   "anx_content_rank_basis_channel": "Rankings (emojis, stickers, sites) follow the selected channel; the role or staff filter doesn't apply to them.",
