@@ -65,6 +65,21 @@ model BannedInstance {
   @@map("banned_instances")
 }
 
+/// Clé de lecture du widget personnel de l'admin (`GET /api/public/admin-widget`).
+/// Seul le hash est gardé : la clé en clair n'est montrée qu'une fois, à la création.
+model AdminWidgetKey {
+  id         String    @id @default(cuid())
+  name       String
+  keyHash    String    @unique
+  displayKey String
+  createdBy  String
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@map("admin_widget_keys")
+}
+
 model BotErrorLog {
   id String @id @default(cuid())
   message String

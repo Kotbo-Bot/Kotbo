@@ -907,6 +907,10 @@
               load={() => import("./pages/admin/Config.svelte")}
             />
             <LazyRoute
+              path="/admin/widget"
+              load={() => import("./pages/admin/Widget.svelte")}
+            />
+            <LazyRoute
               path="/admin/activation"
               load={() => import("./pages/admin/Activation.svelte")}
             />
