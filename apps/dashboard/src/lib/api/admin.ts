@@ -1072,7 +1072,7 @@ export interface AdminWidgetKey {
 
 export async function fetchAdminWidgetKeys(): Promise<AdminWidgetKey[]> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/widget-keys`);
-  if (!response.ok) throw new Error('Erreur chargement des clés');
+  if (!response.ok) throw new Error(m.adm_err_widget_keys_load());
   return (await response.json()).keys;
 }
 
@@ -1083,11 +1083,11 @@ export async function createAdminWidgetKey(name: string): Promise<AdminWidgetKey
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
   });
-  if (!response.ok) throw new Error('Erreur création de la clé');
+  if (!response.ok) throw new Error(m.adm_err_widget_key_create());
   return response.json();
 }
 
 export async function revokeAdminWidgetKey(id: string): Promise<void> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/widget-keys/${id}`, { method: 'DELETE' });
-  if (!response.ok) throw new Error('Erreur révocation de la clé');
+  if (!response.ok) throw new Error(m.adm_err_widget_key_revoke());
 }

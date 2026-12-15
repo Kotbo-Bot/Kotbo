@@ -13,6 +13,7 @@
   import AdminShell from '../../lib/components/admin/AdminShell.svelte';
   import AdminCard from '../../lib/components/admin/AdminCard.svelte';
   import { Button, Callout, Field } from '../../lib/components/ui';
+  import { formatDate, relativeTime } from '../../lib/components/admin/format';
 
   let keys = $state<AdminWidgetKey[]>([]);
   let loading = $state(true);
@@ -81,8 +82,6 @@ Affiche les trois gros chiffres en haut, puis les plus gros serveurs payants, et
     }
   }
 
-  const date = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR') : 'jamais');
-
   onMount(load);
 </script>
 
@@ -108,7 +107,7 @@ Affiche les trois gros chiffres en haut, puis les plus gros serveurs payants, et
   {#if fresh}
     <AdminCard title="À donner à Claude" icon="Copy" tone="warning">
       <p class="text-xs text-on-surface-variant mb-3">La clé n'est affichée qu'une fois : copie le texte ci-dessous avant de quitter la page.</p>
-      <textarea readonly rows="14" class="input w-full font-mono text-xs" value={prompt}></textarea>
+      <textarea readonly rows="14" aria-label="Texte à donner à Claude" class="input w-full font-mono text-xs" value={prompt}></textarea>
       <div class="flex gap-2 mt-3">
         <Button variant="primary" icon="Copy" onclick={() => copy(prompt, 'Texte copié')}>Copier le texte</Button>
         <Button variant="secondary" onclick={() => (fresh = null)}>J'ai copié, masquer</Button>
@@ -128,7 +127,7 @@ Affiche les trois gros chiffres en haut, puis les plus gros serveurs payants, et
             <div class="min-w-0">
               <p class="text-sm font-semibold text-on-surface truncate">{key.name}</p>
               <p class="text-2xs text-on-surface-variant font-mono">
-                {key.displayKey} · créée le {date(key.createdAt)} · utilisée {date(key.lastUsedAt)}
+                {key.displayKey} · créée le {formatDate(key.createdAt)} · utilisée {relativeTime(key.lastUsedAt)}
               </p>
             </div>
             <Button size="sm" variant="danger" onclick={() => revoke(key)}>Révoquer</Button>
