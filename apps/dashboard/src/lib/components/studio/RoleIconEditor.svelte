@@ -22,7 +22,6 @@
   import { MAX_IMAGE_BYTES, downloadBlob, readImageAsDataUrl, svgToPng } from '../../studio/render';
   import SectionCard from '../SectionCard.svelte';
   import Button from '../ui/Button.svelte';
-  import Callout from '../ui/Callout.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import FormColorPicker from '../FormColorPicker.svelte';
   import FillEditor from './FillEditor.svelte';
@@ -237,7 +236,7 @@
   }
 </script>
 
-<div class="grid gap-4 lg:h-[calc(100dvh-15rem)] lg:min-h-[34rem] lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+<div class="grid gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-[34rem] lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
   <section class="section-card flex min-h-0 flex-col gap-3 p-4">
     <Segmented
       stretch
@@ -402,8 +401,8 @@
   <div class="grid min-h-0 content-start gap-4 overflow-y-auto pr-1">
     <SectionCard title={m.studio_preview()}>
       <!-- Le canvas montre l'image finale ; les cadres par-dessus ne servent qu'à saisir un calque. -->
-      <div class="flex justify-center rounded-md p-4" style="background: repeating-conic-gradient(#8883 0% 25%, transparent 0% 50%) 50% / 20px 20px">
-        <div bind:this={canvas} class="relative aspect-square w-full max-w-72 touch-none select-none">
+      <div class="flex justify-center rounded-md p-3" style="background: repeating-conic-gradient(#8883 0% 25%, transparent 0% 50%) 50% / 20px 20px">
+        <div bind:this={canvas} class="relative aspect-square w-full max-w-56 touch-none select-none">
           {#if previewSrc}<img src={previewSrc} alt={m.studio_preview()} width={ICON_SIZE} height={ICON_SIZE} class="pointer-events-none size-full" draggable="false" />{/if}
           {#if guideX}<div class="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-error"></div>{/if}
           {#if guideY}<div class="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-error"></div>{/if}
@@ -451,23 +450,20 @@
 
     <SectionCard title={m.studio_export()}>
       <div class="grid gap-3">
-        <Button icon="copy" onclick={download}>{m.studio_download_png()}</Button>
-
-        <label class="grid gap-1 text-sm">
+        <label class="grid gap-1 text-sm font-medium">
           {m.studio_pick_role()}
           <select class="input w-full" bind:value={roleId}>
             <option value="">—</option>
             {#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
           </select>
         </label>
-        <Button variant="primary" loading={busy} disabled={!roleId || busy || !svg} onclick={applyToRole}>{m.studio_apply_role()}</Button>
-        <Callout variant="info">{m.studio_role_requirement()}</Callout>
-
-        <label class="grid gap-1 text-sm">
-          {m.studio_emoji_name()}
-          <input class="input w-full" maxlength="32" bind:value={emojiName} />
-        </label>
-        <Button loading={busy} disabled={busy || !svg} onclick={sendAsEmoji}>{m.studio_send_emoji()}</Button>
+        <Button variant="primary" fullWidth loading={busy} disabled={!roleId || busy || !svg} onclick={applyToRole}>{m.studio_apply_role()}</Button>
+        <p class="text-xs text-on-surface-variant">{m.studio_role_requirement()}</p>
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t pt-3">
+          <input class="input w-full" maxlength="32" aria-label={m.studio_emoji_name()} placeholder={m.studio_emoji_name()} bind:value={emojiName} />
+          <Button loading={busy} disabled={busy || !svg} onclick={sendAsEmoji}>{m.studio_send_emoji()}</Button>
+        </div>
+        <Button icon="copy" fullWidth onclick={download}>{m.studio_download_png()}</Button>
       </div>
     </SectionCard>
   </div>
