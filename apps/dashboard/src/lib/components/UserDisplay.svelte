@@ -14,7 +14,7 @@
    * tag ouvre la fiche du serveur du tag. `onClick={null}` fige la photo et le pseudo ; pose
    * dans un bouton ou un lien, le composant le detecte et ne capte aucun clic.
    */
-  import { memberAvatarSrc } from '../discordMedia';
+  import { memberAvatarSrc, localInitialAvatar } from '../discordMedia';
   import { memberIdentities } from '../stores/memberIdentities.svelte';
   import ServerTagPill from './ServerTagPill.svelte';
   import BoosterBadge from './BoosterBadge.svelte';
@@ -93,6 +93,12 @@
   // preferable a une ligne vide, et le title porte l'id dans tous les cas.
   const label = $derived(name?.trim() || known?.displayName || userId || '-');
   const avatarSrc = $derived(memberAvatarSrc(avatarUrl ?? known?.avatarUrl ?? null, label, userId));
+  // Photo en erreur (404, lien expire) : repli sur l'avatar a initiales.
+  const initialsSrc = $derived(localInitialAvatar(label, userId));
+  function onImgError(e: Event) {
+    const img = e.currentTarget as HTMLImageElement;
+    if (img.src !== initialsSrc) img.src = initialsSrc;
+  }
   const at = $derived(username || known?.username || null);
   const shownTag = $derived(tag ? (serverTag === undefined ? known?.serverTag : serverTag) ?? null : null);
   const boostingSince = $derived(boost ? known?.boostingSince ?? null : null);
@@ -124,13 +130,14 @@
     {#if clickable}
       <!-- Doublon souris du pseudo, deja atteignable au clavier : hors de l'ordre de tabulation. -->
       <button type="button" tabindex="-1" aria-hidden="true" class="shrink-0" onclick={() => handler?.(userId!)}>
-        <img src={avatarSrc} alt="" loading="lazy" class="{AVATAR_CLASSES[size]} object-cover bg-surface-container" />
+        <img src={avatarSrc} alt="" loading="lazy" onerror={onImgError} class="{AVATAR_CLASSES[size]} object-cover bg-surface-container" />
       </button>
     {:else}
       <img
         src={avatarSrc}
         alt=""
         loading="lazy"
+        onerror={onImgError}
         class="{AVATAR_CLASSES[size]} shrink-0 object-cover bg-surface-container"
       />
     {/if}
