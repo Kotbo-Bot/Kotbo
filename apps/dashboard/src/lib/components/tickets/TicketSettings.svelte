@@ -132,6 +132,10 @@
   let ticketApprovalChannelId = $state('');
   let ticketArchiveCategoryId = $state('');
   let ticketArchiveKeepOpenerView = $state(false);
+  let ticketTranscriptEnd = $state<'DELETION' | 'CLOSE'>('DELETION');
+  let ticketTranscriptSkipClosed = $state(false);
+  let ticketTranscriptDmOpener = $state(true);
+  let ticketTranscriptDmStaff = $state(true);
   let ticketHistoryPanelEnabled = $state(true);
   let ticketSelfReopenEnabled = $state(true);
   let ticketSelfDeleteEnabled = $state(false);
@@ -255,6 +259,10 @@
     ticketApprovalChannelId,
     ticketArchiveCategoryId,
     ticketArchiveKeepOpenerView,
+    ticketTranscriptEnd,
+    ticketTranscriptSkipClosed,
+    ticketTranscriptDmOpener,
+    ticketTranscriptDmStaff,
     ticketHistoryPanelEnabled,
     ticketSelfReopenEnabled,
     ticketSelfDeleteEnabled,
@@ -348,6 +356,10 @@
     ticketApprovalChannelId = savedSettingsConfig.ticketApprovalChannelId;
     ticketArchiveCategoryId = savedSettingsConfig.ticketArchiveCategoryId;
     ticketArchiveKeepOpenerView = savedSettingsConfig.ticketArchiveKeepOpenerView;
+    ticketTranscriptEnd = savedSettingsConfig.ticketTranscriptEnd;
+    ticketTranscriptSkipClosed = savedSettingsConfig.ticketTranscriptSkipClosed;
+    ticketTranscriptDmOpener = savedSettingsConfig.ticketTranscriptDmOpener;
+    ticketTranscriptDmStaff = savedSettingsConfig.ticketTranscriptDmStaff;
     ticketHistoryPanelEnabled = savedSettingsConfig.ticketHistoryPanelEnabled;
     ticketSelfReopenEnabled = savedSettingsConfig.ticketSelfReopenEnabled;
     ticketSelfDeleteEnabled = savedSettingsConfig.ticketSelfDeleteEnabled;
@@ -725,6 +737,11 @@
     ticketApprovalChannelId = config.ticketApprovalChannelId || '';
     ticketArchiveCategoryId = config.ticketArchiveCategoryId || '';
     ticketArchiveKeepOpenerView = config.ticketArchiveKeepOpenerView === true;
+    ticketTranscriptEnd = config.ticketTranscriptEnd === 'CLOSE' ? 'CLOSE' : 'DELETION';
+    ticketTranscriptSkipClosed = config.ticketTranscriptSkipClosed === true;
+    // Envoyés par défaut côté serveur : `!== false` pour une config lue avant migration.
+    ticketTranscriptDmOpener = config.ticketTranscriptDmOpener !== false;
+    ticketTranscriptDmStaff = config.ticketTranscriptDmStaff !== false;
     // Actifs par defaut cote serveur : `!== false` pour qu'une config lue
     // avant migration ne les affiche pas eteints.
     ticketHistoryPanelEnabled = config.ticketHistoryPanelEnabled !== false;
@@ -822,6 +839,10 @@
           ticketApprovalChannelId,
           ticketArchiveCategoryId,
           ticketArchiveKeepOpenerView,
+          ticketTranscriptEnd,
+          ticketTranscriptSkipClosed,
+          ticketTranscriptDmOpener,
+          ticketTranscriptDmStaff,
           ticketHistoryPanelEnabled,
           ticketSelfReopenEnabled,
           ticketSelfDeleteEnabled,
@@ -1505,6 +1526,30 @@
             <TicketGithubPanel />
           {:else if activeSection === 'storage'}
             {@render head(m.tks_section_title(), m.tks_section_desc())}
+            <ListGroup title={m.tkt_group_range()}>
+              <ListRow stacked label={m.tkt_end_label()} description={m.tkt_end_desc()}>
+                <Segmented
+                  label={m.tkt_end_label()}
+                  options={[
+                    { value: 'DELETION', label: m.tkt_end_deletion() },
+                    { value: 'CLOSE', label: m.tkt_end_close() },
+                  ]}
+                  value={ticketTranscriptEnd}
+                  onchange={(v) => (ticketTranscriptEnd = v)}
+                />
+              </ListRow>
+              <ListRow label={m.tkt_skip_closed()} description={m.tkt_skip_closed_desc()}>
+                <ToggleSwitch checked={ticketTranscriptSkipClosed} onToggle={(v) => (ticketTranscriptSkipClosed = v)} ariaLabel={m.tkt_skip_closed()} />
+              </ListRow>
+            </ListGroup>
+            <ListGroup title={m.tkt_group_dm()} footer={m.tkt_dm_footer()}>
+              <ListRow label={m.tkt_dm_opener()} description={m.tkt_dm_opener_desc()}>
+                <ToggleSwitch checked={ticketTranscriptDmOpener} onToggle={(v) => (ticketTranscriptDmOpener = v)} ariaLabel={m.tkt_dm_opener()} />
+              </ListRow>
+              <ListRow label={m.tkt_dm_staff()} description={m.tkt_dm_staff_desc()}>
+                <ToggleSwitch checked={ticketTranscriptDmStaff} onToggle={(v) => (ticketTranscriptDmStaff = v)} ariaLabel={m.tkt_dm_staff()} />
+              </ListRow>
+            </ListGroup>
             <TranscriptStoragePanel />
           {:else if activeSection === 'archive'}
             {@render head(m.e1_tickets_cfg_archive_title(), m.e1_tickets_cfg_archive_desc(), ticketArchiveCategoryId || ticketHistoryPanelEnabled ? m.e1_tickets_active_badge() : '')}
