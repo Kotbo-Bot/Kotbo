@@ -77,6 +77,7 @@
       "dependencies": {
         "@arcscord/discord-ui-core": "0.3.1",
         "@arcscord/discord-ui-svelte": "0.1.1",
+        "@fontsource/host-grotesk": "^5.3.1",
         "@fontsource/inter": "^5.3.0",
         "@fontsource/jetbrains-mono": "^5.3.0",
         "@fontsource/manrope": "^5.3.0",
@@ -307,6 +308,8 @@
     "@floating-ui/dom": ["@floating-ui/dom@1.8.0", "", { "dependencies": { "@floating-ui/core": "^1.8.0", "@floating-ui/utils": "^0.2.12" } }, "sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
+
+    "@fontsource/host-grotesk": ["@fontsource/host-grotesk@5.3.1", "", {}, "sha512-xpsRPbm1u2hd6H4vIlJiIutKoQsQh6NbQyhUsFBVc8qgI5k84Ro0lfV33H8JldXHkk4+PD8N62b/SECBFAB2wQ=="],
 
     "@fontsource/inter": ["@fontsource/inter@5.3.0", "", {}, "sha512-RofMylZmjlJEfELXeNHFWBRcSs75rGU/6bV2S2jfnvv/3rPXPGe0LgUJTklcHZ9lM4OZmAVFhcJPnACfb91A3g=="],
 

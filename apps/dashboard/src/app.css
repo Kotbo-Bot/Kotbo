@@ -1,3 +1,8 @@
+@import "@fontsource/host-grotesk/latin-400.css";
+@import "@fontsource/host-grotesk/latin-500.css";
+@import "@fontsource/host-grotesk/latin-600.css";
+@import "@fontsource/host-grotesk/latin-700.css";
+@import "@fontsource/host-grotesk/latin-800.css";
 @import "@fontsource/sn-pro/latin-400.css";
 @import "@fontsource/sn-pro/latin-500.css";
 @import "@fontsource/sn-pro/latin-600.css";
@@ -115,9 +120,9 @@
   --text-2xs: 0.6875rem;
   --text-body-sm: 0.8125rem;
 
-  --font-headline: "SN Pro", "Outfit", "Inter", system-ui, -apple-system, sans-serif;
-  --font-body: "SN Pro", "Inter", system-ui, -apple-system, sans-serif;
-  --font-label: "SN Pro", "Manrope", "Inter", system-ui, -apple-system, sans-serif;
+  --font-headline: "Host Grotesk", "Host Grotesk Placeholder", sans-serif;
+  --font-body: "Host Grotesk", "Host Grotesk Placeholder", sans-serif;
+  --font-label: "Host Grotesk", "Host Grotesk Placeholder", sans-serif;
 
   --radius-DEFAULT: 0.375rem;
   --radius-lg: 0.5rem;

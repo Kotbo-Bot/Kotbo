@@ -36,7 +36,7 @@ export interface CardSpec {
 
 const W = 1080;
 const H = 1920;
-const FONT = '"SN Pro", Inter, system-ui, sans-serif';
+const FONT = '"Host Grotesk", sans-serif';
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
