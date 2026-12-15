@@ -58,7 +58,7 @@
   let busy = $state(false);
   let block = $state('');
 
-  const free = $derived(slots ? slots.slots.total - slots.slots.staticUsed : null);
+  const free = $derived(slots?.slots ? slots.slots.total - slots.slots.staticUsed : null);
   const notEnoughRoom = $derived(free !== null && tiles.length > free);
 
   onMount(async () => {

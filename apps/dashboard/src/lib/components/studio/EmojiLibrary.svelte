@@ -72,7 +72,7 @@
   <EmptyState title={m.studio_lib_empty()} description={m.studio_lib_empty_desc()} reason="instruction" />
 {:else}
   <div class="grid gap-4">
-    {#if set}
+    {#if set?.slots}
       <p class="text-sm text-on-surface-variant">{m.studio_lib_slots({ used: set.slots.staticUsed, total: set.slots.total })}</p>
     {/if}
 
