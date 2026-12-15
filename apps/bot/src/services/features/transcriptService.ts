@@ -248,8 +248,11 @@ export function embedToApiShape(embed: Embed, guild?: Guild): ParsedTranscriptEm
   };
 }
 
-/** Transcrit tout l'historique d'un salon et l'enregistre en base. */
-export async function generateTranscript(channel: TextChannel): Promise<{ id: string; url: string; count: number }> {
+/** Transcrit l'historique d'un salon (ou la part que `keep` retient) et l'enregistre en base. */
+export async function generateTranscript(
+  channel: TextChannel,
+  keep?: (message: Message) => boolean,
+): Promise<{ id: string; url: string; count: number }> {
   logger.info('Transcript', `Génération de la transcription pour #${channel.name} (${channel.id})...`);
   
   // 1. Fetch ALL messages in chronological order
@@ -267,7 +270,7 @@ export async function generateTranscript(channel: TextChannel): Promise<{ id: st
   // Reverse so they are in chronological order (oldest to newest)
   allMessages.reverse();
 
-  return generateTranscriptFromMessages(channel, allMessages);
+  return generateTranscriptFromMessages(channel, keep ? allMessages.filter(keep) : allMessages);
 }
 
 /**

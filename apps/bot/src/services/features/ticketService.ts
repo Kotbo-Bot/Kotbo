@@ -20,6 +20,7 @@ import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { COLORS, COLORS_RAW, successEmbed, errorEmbed, v2 } from '../../utils/embeds.js';
 import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { generateTranscript } from './transcriptService.js';
+import { ticketTranscriptFilter, transcriptDmRecipients, withClosedSpan } from './ticketTranscriptOptions.js';
 import { beginTicketOpening, endTicketOpening, showRecordingNotice } from './ticketRecordingNotice.js';
 import { resolveExecutor } from '../analytics/auditDiffService.js';
 import { buildMemberCasePanel } from '../moderation/memberCaseService.js';
@@ -1999,6 +2000,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
         closedById: null,
         closedByName: null,
         closedAt: null,
+        closedSpans: withClosedSpan(ticket),
         archivedById: null,
         archivedByName: null,
         archivedAt: null,
@@ -2181,7 +2183,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
     try {
       // 1. Générer la transcription
-      const transcriptData = await generateTranscript(ticketChannel);
+      const transcriptData = await generateTranscript(ticketChannel, ticketTranscriptFilter(ticket, guildConfig));
 
       // 2. Enregistrer la transcription et fermer le ticket en BDD
       await prisma.ticket.update({
@@ -2199,14 +2201,10 @@ export async function handleTicketButton(client: Client, customId: string, inter
       
       await logTicketEvent(client, guildConfig, 'DELETED', ticket, user, publicLink);
 
-      // 4. Envoyer en MP aux personnes concernées (créateur, staff claim, staff close, staff delete) sans doublons
-      const usersToDm = new Set<string>();
-      if (ticket.userId) usersToDm.add(ticket.userId);
-      if (ticket.claimedById) usersToDm.add(ticket.claimedById);
-      if (ticket.closedById) usersToDm.add(ticket.closedById);
-      if (user.id) usersToDm.add(user.id);
-      
-      await notifyMany(usersToDm, {
+      // 4. Envoyer en MP selon les réglages (créateur, staff claim / close / delete), sans doublons
+      const usersToDm = transcriptDmRecipients(ticket, guildConfig, user.id);
+
+      if (usersToDm.size > 0) await notifyMany(usersToDm, {
         guildId: guild.id,
         kind: 'tickets.update',
         title: 'Transcription de ticket',

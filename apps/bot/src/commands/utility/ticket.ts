@@ -21,6 +21,7 @@ import { sendSatisfactionSurvey } from '../../services/features/ticketSatisfacti
 import { buildMemberCasePanel } from '../../services/moderation/memberCaseService.js';
 import { ACTIVE_TICKET_STATUSES } from '../../services/features/ticketQuotaService.js';
 import { generateTranscript } from '../../services/features/transcriptService.js';
+import { ticketTranscriptFilter, withClosedSpan } from '../../services/features/ticketTranscriptOptions.js';
 import { successEmbed } from '../../utils/embeds.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
@@ -565,6 +566,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         closedById: null,
         closedByName: null,
         closedAt: null,
+        closedSpans: withClosedSpan(ticket),
       },
     });
 
@@ -612,7 +614,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const transcriptData = await generateTranscript(channel);
+      const transcriptData = await generateTranscript(channel, ticketTranscriptFilter(ticket, guildConfig));
 
       await prisma.ticket.update({
         where: { id: ticket.id },

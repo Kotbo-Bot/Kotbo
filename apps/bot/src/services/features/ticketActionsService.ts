@@ -25,6 +25,7 @@ import {
   resolveTicketPanelType,
 } from './ticketService.js';
 import { canOpenTicketType } from './ticketRoles.js';
+import { withClosedSpan } from './ticketTranscriptOptions.js';
 import { beginTicketOpening, endTicketOpening } from './ticketRecordingNotice.js';
 import { checkMemberTicketQuota, resolveTicketQuotas } from './ticketQuotaService.js';
 
@@ -174,6 +175,7 @@ export async function reopenTicket(client: Client, ticket: Ticket, actor: Ticket
       closedById: null,
       closedByName: null,
       closedAt: null,
+      closedSpans: withClosedSpan(ticket),
       archivedById: null,
       archivedByName: null,
       archivedAt: null,

@@ -18,6 +18,7 @@ import { COLORS } from '../../utils/embeds.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { generateTranscript, type ParsedTranscriptMessage } from './transcriptService.js';
 import { loadTranscriptMessages } from './transcriptReader.js';
+import { ticketTranscriptFilter } from './ticketTranscriptOptions.js';
 import { resolveReopenMax } from './ticketQuotaService.js';
 
 /**
@@ -210,7 +211,7 @@ export async function archiveTicket(
     // La transcription est refaite a l'archivage : le salon a pu vivre apres sa
     // fermeture, et une archive doit refleter son dernier etat.
     try {
-      const transcript = await generateTranscript(channel);
+      const transcript = await generateTranscript(channel, ticketTranscriptFilter(ticket, guildConfig));
       transcriptId = transcript.id;
     } catch (err) {
       logger.error('Ticket', `Archivage : transcription impossible pour ${ticketId}:`, err);
