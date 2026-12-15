@@ -191,6 +191,22 @@ export interface WrappedMemberSnapshot {
 // Wrapped serveur
 // ---------------------------------------------------------------------------
 
+export interface WrappedTrophy<K extends string> {
+  key: K;
+  person: WrappedPerson;
+  count: number;
+}
+
+export interface WrappedUnusedKind {
+  /** Éléments du serveur et part jamais utilisée sur l'année. */
+  total: number;
+  never: number;
+  /** Quelques éléments jamais utilisés : `value` s'affiche comme un emoji ; `name` pour les stickers. */
+  sample: Array<{ id: string; name: string }>;
+  /** Le seul élément utilisé exactement une fois, s'il y en a un. */
+  lonely: { id: string; name: string } | null;
+}
+
 export interface WrappedServerSlides {
   intro: { members: number };
   activity: {
@@ -229,6 +245,15 @@ export interface WrappedServerSlides {
     emotions: Array<{ key: 'joy' | 'neutral' | 'surprise' | 'sad' | 'anger' | 'fear'; percent: number }> | null;
   };
   roles: { top: Array<{ roleId: string; name: string; color: string; count: number }> };
+  /** Trophées de la parole : un gagnant par catégorie, jamais de contenu, bots et anciens membres écartés. */
+  trophiesTalk: { items: Array<WrappedTrophy<'markdown' | 'mentions' | 'replies' | 'commands'>> };
+  /** Trophées du partage et des rôles. */
+  trophiesShare: { items: Array<WrappedTrophy<'gifs' | 'links' | 'roleChanges' | 'mostRoles'>> };
+  /** Emojis et stickers du serveur jamais utilisés, et le « solitaire » (utilisé une seule fois). */
+  unusedAssets: {
+    emojis: WrappedUnusedKind;
+    stickers: WrappedUnusedKind;
+  };
   staffSummary: { ticketsResolved: number; firstResponseMedianMinutes: number | null; staffCount: number; poles: number };
   kotboMoved: Record<string, never>;
   kotboUsed: { items: Array<{ key: 'shield' | 'quests' | 'tickets' | 'site' | 'giveaways'; count: number }> };
@@ -324,7 +349,7 @@ export const WRAPPED_SLIDE_PRIORITY = {
   },
   server: {
     intro: 0, activity: 1, recordDay: 3, podium: 2, highlights: 3, eventsGiveaways: 4, rpg: 5, reactions: 5,
-    markdown: 6, climate: 4, roles: 6, staffSummary: 4, kotboMoved: 7, kotboUsed: 8, end: 0,
+    markdown: 6, climate: 4, roles: 6, trophiesTalk: 3, trophiesShare: 4, unusedAssets: 5, staffSummary: 4, kotboMoved: 7, kotboUsed: 8, end: 0,
   },
   global: { servers: 1, totals: 1, topServer: 2, personality: 0 },
   staff: { teamReport: 1, firstResponse: 2, promotions: 3, absences: 3, arrivals: 4, meetingsTasks: 4, mvp: 2 },
