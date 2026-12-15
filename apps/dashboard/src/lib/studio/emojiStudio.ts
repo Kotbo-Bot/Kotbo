@@ -101,6 +101,19 @@ export function defaultBadge(): BadgeStyle {
   };
 }
 
+/** Style « tag de serveur » : petite pastille sombre, icône colorée, quatre lettres. */
+export function tagBadge(): BadgeStyle {
+  return {
+    ...defaultBadge(),
+    text: 'JAAJ',
+    uppercase: true,
+    radius: 30,
+    bgFill: solid('#1f2330'),
+    fill: solid('#ffffff'),
+    icon: { enabled: true, name: 'gem', fill: solid('#5b8cff'), position: 'left', filled: true },
+  };
+}
+
 export function defaultGlyph(): GlyphStyle {
   return {
     text: 'Kotbo',

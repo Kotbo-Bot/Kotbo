@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { badgeBodyPath, buildBadgeSvg, buildGlyphSvgs, defaultBadge, defaultGlyph, groupEmojis, badgeTileCount, mentionBlock, textGlyphs, tileNames, MAX_TILES } from './emojiStudio';
+import { badgeBodyPath, buildBadgeSvg, buildGlyphSvgs, defaultBadge, defaultGlyph, groupEmojis, tagBadge, badgeTileCount, mentionBlock, textGlyphs, tileNames, MAX_TILES } from './emojiStudio';
 
 describe('emojiStudio', () => {
   test('une tuile par caractère visible, espaces ignorés', () => {
@@ -57,5 +57,13 @@ describe('emojiStudio', () => {
     expect(svgs).toHaveLength(3);
     expect(svgs[0]).not.toContain('<rect');
     expect(buildGlyphSvgs({ ...defaultGlyph(), bgEnabled: true })[0]).toContain('<rect');
+  });
+
+  test('le style tag garde un texte court, une icône colorée et un fond sombre', () => {
+    const tag = tagBadge();
+    expect(tag.text.length).toBeLessThanOrEqual(4);
+    expect(tag.icon.enabled).toBe(true);
+    expect(tag.icon.fill.a).not.toBe(tag.fill.a);
+    expect(tag.bgFill.a).toBe('#1f2330');
   });
 });

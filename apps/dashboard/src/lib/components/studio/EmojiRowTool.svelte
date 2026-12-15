@@ -17,6 +17,7 @@
     defaultBadge,
     defaultGlyph,
     mentionBlock,
+    tagBadge,
     tileNames,
     type BadgeStyle,
     type Cap,
@@ -100,6 +101,12 @@
     });
   });
 
+  /** Un seul clic pour retrouver le look d'un tag de serveur Discord. */
+  function applyTag() {
+    badge = tagBadge();
+    prefix = 'tag';
+  }
+
   async function create() {
     if (busy || tiles.length === 0) return;
     busy = true;
@@ -149,6 +156,12 @@
 
 <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
   <div class="grid content-start gap-4">
+    {#if mode === 'badge'}
+      <SectionCard title={m.studio_tag_title()} description={m.studio_tag_desc()}>
+        <Button size="sm" onclick={applyTag}>{m.studio_tag_apply()}</Button>
+      </SectionCard>
+    {/if}
+
     <SectionCard title={m.studio_text_title()}>
       <div class="grid gap-3">
         {#if mode === 'badge'}
