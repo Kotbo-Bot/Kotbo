@@ -281,6 +281,10 @@ export async function evaluateGuildGate(
     && parts[4] === 'calls'
     && method === 'POST';
 
+  // Rappels perso : chaque route n'écrit que les lignes de l'appelant
+  // (deleteReminder refuse le rappel d'un autre).
+  const isReminderAction = parts[4] === 'reminders' && (method === 'POST' || method === 'DELETE');
+
   // Sondages de date : tout le staff les crée et y vote ; date-polls.ts revérifie l'appartenance au staff.
   const isDatePollAction = parts[4] === 'date-polls';
 
@@ -341,7 +345,7 @@ export async function evaluateGuildGate(
     ? { ...access, canManageSettings: true }
     : access;
 
-  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isPersonalPreferenceAction && !isOwnWidgetAction) {
+  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction) {
     return deny(403, { error: 'Action réservée aux administrateurs du dashboard.' });
   }
 
