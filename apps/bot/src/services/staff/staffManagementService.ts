@@ -16,6 +16,7 @@ import { PermissionFlagsBits, type GuildMember } from 'discord.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { isStaffSeparatorStyle } from '@kotbo/shared';
 import { UserFacingError } from '../../utils/userFacingError.js';
+import { planStaffRoles } from './staffGradeRoles.js';
 
 /**
  * Service de gestion du personnel staff
@@ -381,70 +382,17 @@ export const syncStaffDiscordRoles = async (
       return;
     }
 
-    const sameName = staffRoles.filter(r => r.name.toLowerCase() === gradeName.toLowerCase());
-    // Homonymes entre hiérarchies : on prend celui de la hiérarchie demandée, jamais le premier venu.
-    const targetStaffRole = sameName.find(r => hierarchyId && r.hierarchyId === hierarchyId)
-      ?? (sameName.length === 1 ? sameName[0] : undefined);
-    const targetRoleId = targetStaffRole?.discordRoleId;
-
-    const memberHierarchyIds = new Set((staffMember?.hierarchyGrades ?? []).map(g => g.hierarchyId));
-    if (hierarchyId) memberHierarchyIds.add(hierarchyId);
-    const targetPoleRoleIds = new Set(
-      staffHierarchies
-        .filter(h => h.enabled && h.poleRoleId && memberHierarchyIds.has(h.id))
-        .map(h => h.poleRoleId!)
-    );
-
-    // Un pôle hors staff (bénévoles) ne donne ni rôle staff ni rôle d'essai.
-    const offStaff = new Set(staffHierarchies.filter(h => !h.isStaff).map(h => h.id));
-    const isStaffPerson = !offStaff.has(targetStaffRole?.hierarchyId ?? '')
-      || (staffMember?.hierarchyGrades ?? []).some(g => !offStaff.has(g.hierarchyId));
-    // Grades hors staff tenus en parallèle d'un grade staff (ou l'inverse) : leur rôle reste.
-    const parallelRoleIds = (staffMember?.hierarchyGrades ?? [])
-      .filter(g => offStaff.has(g.hierarchyId) && g.hierarchyId !== targetStaffRole?.hierarchyId)
-      .map(g => staffRoles.find(r => r.hierarchyId === g.hierarchyId && r.name === g.grade)?.discordRoleId)
-      .filter((id): id is string => !!id);
-
-    // Roles to add
-    const rolesToAdd: string[] = [...parallelRoleIds];
-    if (targetRoleId) rolesToAdd.push(targetRoleId);
-    if (isStaffPerson && guildConfig.baseStaffRoleId) rolesToAdd.push(guildConfig.baseStaffRoleId);
-    for (const poleRoleId of targetPoleRoleIds) {
-      if (!rolesToAdd.includes(poleRoleId)) rolesToAdd.push(poleRoleId);
-    }
-
-    // If grade is a test grade (contains 'test' or 'helper' case insensitive), add testStaffRoleId
-    const isTestGrade = gradeName.toLowerCase().includes('test') || gradeName.toLowerCase().includes('helper');
-    if (isStaffPerson && isTestGrade && guildConfig.testStaffRoleId) {
-      rolesToAdd.push(guildConfig.testStaffRoleId);
-    }
-
-    // Roles to remove
-    const rolesToRemove: string[] = [];
+    const { add: rolesToAdd, remove: rolesToRemove } = planStaffRoles({
+      gradeName,
+      hierarchyId,
+      memberGrades: staffMember?.hierarchyGrades ?? [],
+      staffRoles,
+      hierarchies: staffHierarchies,
+      baseStaffRoleId: guildConfig.baseStaffRoleId,
+      testStaffRoleId: guildConfig.testStaffRoleId,
+      formerStaffRoleId: guildConfig.formerStaffRoleId,
+    });
     
-    // Remove other grade-specific roles
-    for (const r of staffRoles) {
-      if (r.discordRoleId && r.discordRoleId !== targetRoleId && !targetPoleRoleIds.has(r.discordRoleId) && !parallelRoleIds.includes(r.discordRoleId)) {
-        rolesToRemove.push(r.discordRoleId);
-      }
-    }
-
-    // Retirer les rôles de pôle des hiérarchies dont le membre ne fait plus partie
-    for (const h of staffHierarchies) {
-      if (h.poleRoleId && !targetPoleRoleIds.has(h.poleRoleId) && (!targetRoleId || h.poleRoleId !== targetRoleId)) {
-        rolesToRemove.push(h.poleRoleId);
-      }
-    }
-
-    // If it's not a test grade anymore, remove testStaffRoleId
-    if ((!isTestGrade || !isStaffPerson) && guildConfig.testStaffRoleId) {
-      rolesToRemove.push(guildConfig.testStaffRoleId);
-    }
-    if (!isStaffPerson && guildConfig.baseStaffRoleId) rolesToRemove.push(guildConfig.baseStaffRoleId);
-
-    // De retour dans le staff : il n'est plus « ancien staff »
-    if (isStaffPerson && guildConfig.formerStaffRoleId) rolesToRemove.push(guildConfig.formerStaffRoleId);
-
     // Filter out roles that member already has / doesn't have to avoid unnecessary Discord API calls
     const currentRoleIds = discordMember.roles.cache.map(r => r.id);
     const finalRolesToRemove = rolesToRemove.filter(id => currentRoleIds.includes(id));
