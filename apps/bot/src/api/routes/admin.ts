@@ -97,6 +97,8 @@ import { handleAdminWrappedRoutes } from './admin/wrapped.js';
 import { handleAdminWrappedAnnounceRoutes } from './admin/wrappedAnnounce.js';
 import { handleAdminAegisTrainingRoutes } from './admin/aegisTraining.js';
 import { handleAdminFeaturePageRoutes } from './admin/featurePages.js';
+import { parseBotStatus } from '../../services/system/botPresence.js';
+import { loadBotStatus, saveBotStatus } from '../../services/system/botPresenceService.js';
 
 import { fail, readBody, requestIp, send } from '../hono/dashboard/kit.js';
 
@@ -1064,6 +1066,20 @@ export async function handleAdminRoutes(
         }
 
       }
+    }
+  }
+
+  // GET/PUT /api/admin/bot-status - statuts du bot principal, appliqués en 15 s au plus
+  if (parts[2] === 'bot-status' && parts.length === 3 && (method === 'GET' || method === 'PUT')) {
+    try {
+      if (method === 'GET') return reply(c, 200, await loadBotStatus());
+      const settings = parseBotStatus(await readBody<unknown>(c));
+      if (!settings) return reply(c, 400, { error: 'Réglage de statut invalide.' });
+      await saveBotStatus(settings);
+      await audit({ action: 'bot_status.update', summary: `Statuts du bot modifiés (${settings.entries.length})` });
+      return reply(c, 200, settings);
+    } catch (err) {
+      return fail(c, err, 'Impossible de gérer les statuts du bot. Réessaie.', 'AdminAPI');
     }
   }
 

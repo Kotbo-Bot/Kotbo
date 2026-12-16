@@ -253,6 +253,34 @@ export async function updateMaintenanceConfig(maintenance: boolean) {
   return response.json();
 }
 
+export interface BotStatusEntry {
+  type: 'CUSTOM' | 'PLAYING' | 'WATCHING' | 'LISTENING' | 'COMPETING' | 'STREAMING';
+  text: string;
+  url?: string;
+}
+
+export interface BotStatusSettings {
+  status: 'ONLINE' | 'IDLE' | 'DND' | 'INVISIBLE';
+  intervalSeconds: number;
+  entries: BotStatusEntry[];
+}
+
+export async function fetchBotStatus(): Promise<BotStatusSettings> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/bot-status`, { method: 'GET' });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function updateBotStatus(settings: BotStatusSettings): Promise<BotStatusSettings> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/bot-status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
 /** Erreurs identiques (même message, même source), regroupées par le bot. */
 export interface BotErrorGroup {
   /** Une ligne du groupe : c'est elle qui désigne le groupe dans les requêtes. */

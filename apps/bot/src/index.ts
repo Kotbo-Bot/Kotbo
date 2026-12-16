@@ -17,7 +17,6 @@ import {
   Collection,
   Events,
   Options,
-  ActivityType,
   ApplicationCommandType,
   MessageFlags,
   PermissionFlagsBits,
@@ -35,7 +34,7 @@ import { customBotOnlyGuild, refreshGuildOwnership, servesGuild, startGuildOwner
 import { adoptOrphanedCustomBotGuild, adoptOrphanedCustomBotGuilds } from './services/system/customBotInstance.js';
 import { refreshCustomDomains } from './services/system/customDomain.js';
 import { startGlobalFlagsSync } from './utils/globalFlags.js';
-import { presenceFrom } from './services/system/customBotProfile.js';
+import { startBotPresence } from './services/system/botPresenceService.js';
 import { queueAuditLog } from './utils/auditLogger.js';
 import { notifyInteractionFailure, replyOrFollowUp } from './utils/interactionResponses.js';
 import { interactionFailureMessage } from './utils/failureKind.js';
@@ -415,16 +414,12 @@ client.once(Events.ClientReady, async (c) => {
       await foreign.leave().catch((err) => logger.warn('CustomBot', `Départ de ${foreign.id} impossible :`, err));
     }
   }
-  // Le bot perso d'un serveur (instance `cb-<serveur>`) prend le statut choisi sur sa page Identité.
-  const customBotConfig = currentInstance.slug.startsWith('cb-')
-    ? await prisma.customBotConfig.findUnique({ where: { guildId: currentInstance.slug.slice(3) } }).catch(() => null)
-    : null;
-  if (customBotConfig) {
-    c.user.setPresence(presenceFrom(customBotConfig));
-  } else {
-    const activityPrefix = isWhiteLabelInstance() ? `${currentInstance.brandName} | ` : '';
-    c.user.setActivity(`${activityPrefix}/help | v${botPackageJson.version}`, { type: ActivityType.Playing });
-  }
+  startBotPresence(c, {
+    isDefault: !isWhiteLabelInstance(),
+    slug: currentInstance.slug,
+    brandName: currentInstance.brandName,
+    version: botPackageJson.version,
+  });
 
   // S'assure que les colonnes/tables ajoutees recemment existent en base
   await ensureDashboardSchemaPatches();

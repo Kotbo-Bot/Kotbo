@@ -46,6 +46,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'banned_word.cleanup': 'Mots interdits dédoublonnés',
   'banned_word.update': 'Mot interdit modifié',
   'banned_word.delete': 'Mot interdit supprimé',
+  'bot_status.update': 'Statuts du bot modifiés',
   'maintenance.enable': 'Maintenance activée',
   'maintenance.disable': 'Maintenance désactivée',
   'errors.purge': 'Erreurs purgées',
