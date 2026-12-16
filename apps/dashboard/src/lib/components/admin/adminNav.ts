@@ -86,7 +86,6 @@ export const ADMIN_SPACES: AdminSpace[] = [
       { path: '/admin/shards', label: 'Shards' },
       { path: '/admin/performance', label: 'Performances' },
       { path: '/admin/config', label: 'Erreurs et maintenance' },
-      { path: '/admin/widget', label: 'Widget mobile' },
       { path: '/admin/audit', label: 'Journal d’audit' },
     ],
   },

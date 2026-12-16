@@ -95,7 +95,6 @@ import { handleAdminWrappedRoutes } from './admin/wrapped.js';
 import { handleAdminWrappedAnnounceRoutes } from './admin/wrappedAnnounce.js';
 import { handleAdminAegisTrainingRoutes } from './admin/aegisTraining.js';
 import { handleAdminFeaturePageRoutes } from './admin/featurePages.js';
-import { handleAdminWidgetKeyRoutes } from './admin/widgetKeys.js';
 
 import { fail, readBody, requestIp, send } from '../hono/dashboard/kit.js';
 
@@ -185,10 +184,6 @@ export async function handleAdminRoutes(
 
   if (parts[2] === 'feature-pages') {
     return handleAdminFeaturePageRoutes(c, parts, user);
-  }
-
-  if (parts[2] === 'widget-keys') {
-    return handleAdminWidgetKeyRoutes(c, parts, user);
   }
 
   // GET /api/admin/health/series - Historique de sante pour les courbes
