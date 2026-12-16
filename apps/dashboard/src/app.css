@@ -1916,5 +1916,5 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 /* Liste à choix multiples : la boîte porte déjà l'anneau de focus, celui du
    champ interne s'y ajoutait et dessinait une double sélection. */
 .kotbo-mselect__input:focus-visible {
-  box-shadow: none;
+  box-shadow: none !important;
 }
