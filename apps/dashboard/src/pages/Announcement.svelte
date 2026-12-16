@@ -836,7 +836,6 @@
                     bind:value={config.welcomeChannelId} 
                     options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
                     placeholder={m.announcements_select_channel_placeholder()} 
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -872,7 +871,7 @@
                 <textarea
                   id="wMsg"
                   bind:value={config.welcomeMessage}
-                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-28 resize-none"
+                  class="input h-28 resize-none"
                   placeholder={m.announcements_welcome_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
@@ -903,7 +902,7 @@
                       type="url" 
                       bind:value={config.welcomeImageUrl} 
                       placeholder="https://example.com/background.png"
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                   </div>
@@ -944,7 +943,6 @@
                     bind:value={config.leaveChannelId} 
                     options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
                     placeholder={m.announcements_select_channel_placeholder()} 
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -980,7 +978,7 @@
                 <textarea 
                   id="lMsg"
                   bind:value={config.leaveMessage} 
-                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-28 resize-none"
+                  class="input h-28 resize-none"
                   placeholder={m.announcements_leave_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
@@ -1021,7 +1019,6 @@
                     bind:value={config.boostChannelId} 
                     options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
                     placeholder={m.announcements_select_channel_placeholder()} 
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -1057,7 +1054,7 @@
                 <textarea 
                   id="bMsg"
                   bind:value={config.boostMessage} 
-                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-28 resize-none"
+                  class="input h-28 resize-none"
                   placeholder={m.announcements_boost_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
@@ -1084,7 +1081,7 @@
                       type="url" 
                       bind:value={config.boostImageUrl} 
                       placeholder="https://example.com/boost-background.png"
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                   </div>
@@ -1141,7 +1138,6 @@
                     ...availableRoles.map(r => ({ id: r.id, name: r.name }))
                   ]} 
                   placeholder={m.announcements_autorole_select_role_placeholder()} 
-                  className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                   disabled={!canManageSettings}
                 />
               </div>
@@ -1180,7 +1176,6 @@
                     bind:value={config.tagAutoRoleId}
                     options={availableRoles.map(r => ({ id: r.id, name: r.name }))}
                     placeholder={m.announcements_autorole_select_role_placeholder()}
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -1221,7 +1216,7 @@
                     maxlength="100"
                     bind:value={config.statusScanKeyword}
                     placeholder={m.announcements_autorole_status_keyword_placeholder()}
-                    class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                    class="input"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -1232,7 +1227,7 @@
                     id="statusScope"
                     bind:value={config.statusScanScope}
                     disabled={!canManageSettings}
-                    class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                    class="input"
                   >
                     <option value="STATUS">{m.announcements_autorole_status_scope_status()}</option>
                     <option value="ACTIVITY">{m.announcements_autorole_status_scope_activity()}</option>
@@ -1250,7 +1245,6 @@
                       ...availableRoles.map(r => ({ id: r.id, name: r.name }))
                     ]}
                     placeholder={m.announcements_autorole_select_role_placeholder()}
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                   <p class="text-2xs text-on-surface-variant/40 ml-2">{m.announcements_autorole_status_role_hint()}</p>
@@ -1320,7 +1314,6 @@
                         bind:value={threadConfig.channelId}
                         options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))}
                         placeholder={m.announcements_select_channel_placeholder()}
-                        className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                         disabled={!canManageSettings}
                       />
                     </div>
@@ -1354,7 +1347,7 @@
                       type="text"
                       bind:value={threadConfig.threadNameTemplate}
                       placeholder={m.bot_welcome_thread_name({ username: '{username}' }, bot())}
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                   </div>
@@ -1408,7 +1401,7 @@
                           max="720"
                           step="1"
                           bind:value={threadConfig.inactivityDeleteHours}
-                          class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                          class="input"
                           disabled={!canManageSettings}
                         />
                       </div>
@@ -1428,7 +1421,7 @@
                           type="text"
                           bind:value={threadConfig.webhookName}
                           placeholder="Kotbo"
-                          class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                          class="input"
                           disabled={!canManageSettings}
                         />
                       </div>
@@ -1439,7 +1432,7 @@
                           type="url"
                           bind:value={threadConfig.webhookAvatarUrl}
                           placeholder="https://example.com/avatar.png"
-                          class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                          class="input"
                           disabled={!canManageSettings}
                         />
                       </div>
@@ -1493,7 +1486,7 @@
                               type="text"
                               bind:value={threadConfig.menuPlaceholder}
                               placeholder={m.announcements_thread_placeholder_default()}
-                              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                              class="input"
                               disabled={!canManageSettings}
                             />
                           </div>
@@ -1506,7 +1499,7 @@
                             type="text"
                             bind:value={threadConfig.embedTitle}
                             placeholder={m.bot_welcome_embed_title({ server: '{server}' }, bot())}
-                            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                            class="input"
                             disabled={!canManageSettings}
                           />
                         </div>
@@ -1516,7 +1509,7 @@
                           <textarea
                             id="menuEmbedDesc"
                             bind:value={threadConfig.embedDescription}
-                            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-24 resize-none"
+                            class="input h-24 resize-none"
                             disabled={!canManageSettings}
                           ></textarea>
                         </div>
@@ -1665,7 +1658,7 @@
                         bind:value={step.content}
                         placeholder={m.announcements_thread_message_content_placeholder()}
                         maxlength="2000"
-                        class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-20 resize-none"
+                        class="input h-20 resize-none"
                         disabled={!canManageSettings}
                       ></textarea>
 
@@ -1875,7 +1868,6 @@
                                 bind:value={page.roleId}
                                 options={availableRoles.map(r => ({ id: r.id, name: `@${r.name}` }))}
                                 placeholder={m.announcements_autorole_select_role_placeholder()}
-                                className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-primary/30 transition-all"
                                 disabled={!canManageSettings}
                               />
                             </div>
@@ -1945,7 +1937,6 @@
                                 bind:value={page.linkChannelId}
                                 options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))}
                                 placeholder={m.announcements_select_channel_placeholder()}
-                                className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-primary/30 transition-all"
                                 disabled={!canManageSettings}
                               />
                             </div>

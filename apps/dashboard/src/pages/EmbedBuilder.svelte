@@ -339,7 +339,6 @@
               bind:value={targetChannelId} 
               options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
               placeholder={m.embed_builder_channel_ph()} 
-              className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
               disabled={!canManageSettings}
             />
           </div>
@@ -351,7 +350,7 @@
               type="text" 
               bind:value={targetMessageId} 
               placeholder={m.embed_builder_msg_id_ph()}
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all text-on-surface"
+              class="input"
               disabled={!canManageSettings}
             />
           </div>
