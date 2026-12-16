@@ -183,10 +183,7 @@ export function createPublicStatsRouter(client: Client) {
       }
     }
 
-    if (!isAllowed) {
-      logger.warn('StatsAPI', `Rejected request due to invalid origin: ${origin || 'none'} (referer: ${referer || 'none'})`);
-      return c.json({ error: 'Access forbidden: unauthorized origin' }, 403);
-    }
+    // Hors origine Kotbo : seuls les totaux sont servis (pas de détail par serveur ni par instance).
 
     // 2. Iframe / Clickjacking Prevention
     // Reject direct loading in frame/iframe
@@ -241,6 +238,11 @@ export function createPublicStatsRouter(client: Client) {
         memberCount: f.memberCount,
         description: f.description,
       }));
+
+      if (!isAllowed) {
+        c.header('Cache-Control', 'public, max-age=300');
+        return c.json({ totalGuilds, totalUsers, bots: [], servers: [] }, 200);
+      }
 
       return c.json({
         totalGuilds,
