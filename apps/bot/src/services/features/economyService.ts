@@ -1,12 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { withoutCoinGain } from '../analytics/coinGainTracking.js';
 import prisma from '../../utils/db.js';
-import { DEFAULT_WORK_REWARD, rollReward, workCooldownMs, workSalary } from '@kotbo/shared';
+import { DEFAULT_WORK_REWARD, rollReward, rpgRules, workCooldownMs, workSalary, type RpgRules } from '@kotbo/shared';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { logger } from '../../utils/logger.js';
 import { isShopItemAvailable, normalizeRpgGuildLevel, type ShopModuleState } from './economyPolicy.js';
 import { seedRpgContent } from './rpg/rpgSeedService.js';
-import { STAT_POINTS_PER_LEVEL } from './rpg/rpgProgressionService.js';
 import { SKILL_POINTS_PER_LEVEL } from './rpg/rpgSkillTree.js';
 import { loadGuildPerksForMember } from './rpg/rpgGuildBuildingService.js';
 import { discountedPrice } from './rpg/rpgGuildBuildings.js';
@@ -63,6 +62,11 @@ export const RPG_BONUS_MAX_ENERGY_CAP = 2_000_000;
 /** Énergie max d'un joueur : celle du serveur, plus ce qu'il a gagné. */
 export function playerMaxEnergy(config: { maxEnergy: number }, profile: { bonusMaxEnergy?: number | null }): number {
   return config.maxEnergy + Math.max(0, profile.bonusMaxEnergy ?? 0);
+}
+
+/** Règles du RPG du serveur (arène, coûts des services, progression), bornées. */
+export async function getRpgRules(guildId: string): Promise<RpgRules> {
+  return rpgRules(await getOrCreateEconomyConfig(guildId));
 }
 
 /**
@@ -269,6 +273,7 @@ export async function checkLevelUp(guildId: string, userId: string) {
   const AUTO_STATS_INCREASE = 1;
   const MAX_HEALTH_INCREASE = 8;
   const MAX_LEVELS_PER_CALL = 100; // garde-fou contre une boucle infinie sur données corrompues
+  const { statPointsPerLevel } = await getRpgRules(guildId);
 
   // Tout s'écrit par incrément, sous condition que le niveau n'ait pas bougé depuis la
   // lecture : réécrire l'XP et les stats lues effaçait un gain d'XP ou un point investi
@@ -302,7 +307,7 @@ export async function checkLevelUp(guildId: string, userId: string) {
         attack: { increment: AUTO_STATS_INCREASE * gained },
         defense: { increment: AUTO_STATS_INCREASE * gained },
         speed: { increment: AUTO_STATS_INCREASE * gained },
-        statPoints: { increment: STAT_POINTS_PER_LEVEL * gained },
+        statPoints: { increment: statPointsPerLevel * gained },
         // Deux monnaies de progression distinctes : les points de caractéristiques montent
         // les stats de base, les points de compétence achètent des nœuds d'arbre. Les
         // confondre ferait de l'arbre un second curseur de statistiques.

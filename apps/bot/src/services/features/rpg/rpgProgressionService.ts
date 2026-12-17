@@ -10,7 +10,8 @@
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { trackMemberGain } from '../../analytics/analyticsService.js';
-import { CLASS_UNLOCK_LEVEL, getRpgClass, isRpgClassId, type RpgClassId } from './rpgClasses.js';
+import { getRpgClass, isRpgClassId, type RpgClassId } from './rpgClasses.js';
+import { getRpgRules } from '../economyService.js';
 import { MAX_UPGRADE_LEVEL, upgradeCost, upgradeSuccessChance } from './rpgStats.js';
 import { getWornInstance, getWornInstances, writeWornProgression } from './rpgItemInstanceService.js';
 import { addInventoryQuantity, freePlainCopies, lockRpgProfile, takeInventoryQuantity, takeItemInstance } from './rpgInventoryWrites.js';
@@ -49,9 +50,6 @@ export { SLOT_ITEM_FIELD, slotForItemType, type EquipmentSlot } from './rpgEquip
 
 export type AllocatableStat = 'attack' | 'defense' | 'speed' | 'maxHealth';
 
-/** Points de caractéristiques accordés à chaque niveau gagné. */
-export const STAT_POINTS_PER_LEVEL = 3;
-
 /** Un point investi dans les PV vaut plusieurs PV, sinon l'option ne vaut jamais le coup. */
 export const MAX_HEALTH_PER_POINT = 8;
 
@@ -61,20 +59,19 @@ export const MAX_HEALTH_PER_POINT = 8;
 
 /**
  * Fixe la classe du personnage. Le premier choix est gratuit ; en changer ensuite coûte
- * `RECLASS_COST` pour que la décision garde du poids sans être définitive.
+ * `reclassCost` (réglé par serveur) pour que la décision garde du poids sans être définitive.
  */
-export const RECLASS_COST = 2_500;
-
 export async function chooseRpgClass(guildId: string, userId: string, classId: string) {
   if (!isRpgClassId(classId)) throw new LocalizedError((locale) => m.rpg_err_class_unknown({}, { locale }));
 
-  const profile = await prisma.rpgProfile.findUnique({
-    where: { guildId_userId: { guildId, userId } },
-  });
+  const [profile, { classUnlockLevel, reclassCost }] = await Promise.all([
+    prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } } }),
+    getRpgRules(guildId),
+  ]);
   if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
-  if (profile.level < CLASS_UNLOCK_LEVEL) {
-    throw new LocalizedError((locale) => m.rpg_err_class_locked({ level: CLASS_UNLOCK_LEVEL, current: profile.level }, { locale }));
+  if (profile.level < classUnlockLevel) {
+    throw new LocalizedError((locale) => m.rpg_err_class_locked({ level: classUnlockLevel, current: profile.level }, { locale }));
   }
   if (profile.className === classId) {
     throw new LocalizedError((locale) => m.rpg_err_class_same({}, { locale }));
@@ -84,8 +81,8 @@ export async function chooseRpgClass(guildId: string, userId: string, classId: s
   // Un bon de reconversion paie le changement à la place des pièces, et passe en premier :
   // le joueur l'a acheté pour ça.
   const voucher = isReclass && profile.reclassVouchers > 0;
-  if (isReclass && !voucher && profile.balance < RECLASS_COST) {
-    throw new LocalizedError((locale) => m.rpg_err_reclass_cost({ cost: RECLASS_COST, balance: profile.balance }, { locale }));
+  if (isReclass && !voucher && profile.balance < reclassCost) {
+    throw new LocalizedError((locale) => m.rpg_err_reclass_cost({ cost: reclassCost, balance: profile.balance }, { locale }));
   }
 
   // Garde atomique sur le solde (ou les bons) : deux changements simultanés ne peuvent pas
@@ -95,10 +92,10 @@ export async function chooseRpgClass(guildId: string, userId: string, classId: s
       ? { id: profile.id, className: null }
       : voucher
         ? { id: profile.id, reclassVouchers: { gte: 1 }, className: profile.className }
-        : { id: profile.id, balance: { gte: RECLASS_COST }, className: profile.className },
+        : { id: profile.id, balance: { gte: reclassCost }, className: profile.className },
     data: {
       className: classId,
-      ...(voucher ? { reclassVouchers: { decrement: 1 } } : isReclass ? { balance: { decrement: RECLASS_COST } } : {}),
+      ...(voucher ? { reclassVouchers: { decrement: 1 } } : isReclass ? { balance: { decrement: reclassCost } } : {}),
     },
   });
 
@@ -115,7 +112,7 @@ export async function chooseRpgClass(guildId: string, userId: string, classId: s
 
   return {
     rpgClass: getRpgClass(classId)!,
-    cost: isReclass && !voucher ? RECLASS_COST : 0,
+    cost: isReclass && !voucher ? reclassCost : 0,
     voucher,
     refundedSkillPoints,
   };

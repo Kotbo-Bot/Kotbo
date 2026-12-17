@@ -34,6 +34,9 @@ export function toForm(source: BirthdaySettings): BirthdayForm {
   };
 }
 
+/** Boost offert : 0 (aucun) ou le multiplicateur saisi, que l'API borne. */
+const xpBoostGift = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : 0);
+
 const gift = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0);
 
 export function toSettings(form: BirthdayForm): BirthdaySettings {
@@ -54,6 +57,7 @@ export function toSettings(form: BirthdayForm): BirthdaySettings {
     calendarChannelId: form.calendarChannelId || null,
     giftCoins: gift(form.giftCoins),
     giftXp: gift(form.giftXp),
+    giftXpBoost: xpBoostGift(form.giftXpBoost),
     giftRoleId: form.giftRoleId || null,
     giftItemId: form.giftItemId || null,
     memberGifts: form.memberGifts,
@@ -71,7 +75,7 @@ export type BirthdayTab = 'overview' | 'announcement' | 'rewards' | 'members';
 /** Champs réglés par chaque onglet, pour signaler celui qui a changé. */
 const TAB_FIELDS: Record<Exclude<BirthdayTab, 'overview'>, Array<keyof BirthdaySettings>> = {
   announcement: ['channelId', 'announceHour', 'message', 'extraMessages', 'groupMessage', 'embedEnabled', 'embedColor', 'imageUrl', 'wishButton', 'dmEnabled', 'dmMessage'],
-  rewards: ['roleId', 'giftCoins', 'giftXp', 'giftRoleId', 'giftItemId', 'memberGifts'],
+  rewards: ['roleId', 'giftCoins', 'giftXp', 'giftXpBoost', 'giftRoleId', 'giftItemId', 'memberGifts'],
   members: ['calendarChannelId', 'reminderChannelId'],
 };
 

@@ -18,13 +18,13 @@ import { loadAvailableSkills, loadEffectiveStats } from '../combatService.js';
 import { computeAttack } from './rpgCombatMath.js';
 import type { EffectiveStats } from './rpgStats.js';
 import type { RpgSkill } from './rpgClasses.js';
+import type { RpgRules } from '@kotbo/shared';
+import { getRpgRules } from '../economyService.js';
 import {
-  ARENA_COOLDOWN_MS,
-  ARENA_ENERGY_COST,
   ARENA_MAX_TURNS,
-  ARENA_MIN_LEVEL,
   ARENA_START_RATING,
   applyRating,
+  arenaCooldownMs,
   arenaReward,
   arenaTier,
   canEnterArena,
@@ -38,6 +38,13 @@ import * as m from '../../../lib/paraglide/messages.js';
 
 /** Erreur attendue : elle se dit au joueur, elle ne part pas au journal. */
 export class ArenaError extends LocalizedError {}
+
+/** Règles de l'arène du serveur ; refuse si le serveur l'a fermée. */
+async function openArenaRules(guildId: string): Promise<RpgRules> {
+  const rules = await getRpgRules(guildId);
+  if (!rules.arenaEnabled) throw new ArenaError((locale) => m.rpg_err_arena_closed({}, { locale }));
+  return rules;
+}
 
 const PROFILE_FOR_DUEL = {
   id: true, guildId: true, userId: true, rpgGuildId: true,
@@ -193,6 +200,7 @@ export type ArenaState = {
 };
 
 export async function getArenaState(guildId: string, userId: string): Promise<ArenaState> {
+  const rules = await openArenaRules(guildId);
   const profile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
     select: { level: true, energy: true },
@@ -208,7 +216,7 @@ export async function getArenaState(guildId: string, userId: string): Promise<Ar
       select: { userId: true, rating: true, bestRating: true, wins: true, losses: true, streak: true, lastMatchAt: true },
     }),
     prisma.rpgProfile.findMany({
-      where: { guildId, level: { gte: ARENA_MIN_LEVEL } },
+      where: { guildId, level: { gte: rules.arenaMinLevel } },
       select: { userId: true, level: true },
     }),
     prisma.rpgArenaMatch.findMany({
@@ -233,7 +241,7 @@ export async function getArenaState(guildId: string, userId: string): Promise<Ar
     record: toRecordView(record),
     rank: ranked.findIndex((entry) => entry.userId === userId) + 1,
     totalRanked: ranked.length,
-    opponents: eligibleOpponents(userId, record.rating, pool)
+    opponents: eligibleOpponents(userId, record.rating, pool, rules.arenaMinLevel)
       .slice(0, 25)
       .map((opponent) => ({ ...opponent, tier: arenaTier(opponent.rating) })),
     leaderboard: ranked.slice(0, 10).map(toRecordView),
@@ -243,9 +251,9 @@ export async function getArenaState(guildId: string, userId: string): Promise<Ar
       ratingChange: match.ratingChange,
       at: match.createdAt,
     })),
-    entry: canEnterArena(profile, record.lastMatchAt, new Date()),
-    energyCost: ARENA_ENERGY_COST,
-    minLevel: ARENA_MIN_LEVEL,
+    entry: canEnterArena(profile, record.lastMatchAt, rules, new Date()),
+    energyCost: rules.arenaEnergyCost,
+    minLevel: rules.arenaMinLevel,
   };
 }
 
@@ -271,6 +279,8 @@ export type DuelOutcome = {
  */
 export async function fightArenaDuel(guildId: string, userId: string, opponentId: string): Promise<DuelOutcome> {
   if (opponentId === userId) throw new ArenaError((locale) => m.rpg_err_arena_self({}, { locale }));
+  const rules = await openArenaRules(guildId);
+  const { arenaMinLevel, arenaEnergyCost } = rules;
 
   const [challengerProfile, opponentProfile] = await Promise.all([
     prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } }, select: PROFILE_FOR_DUEL }),
@@ -279,8 +289,8 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
 
   if (!challengerProfile) throw new ArenaError((locale) => m.rpg_err_profile_missing({}, { locale }));
   if (!opponentProfile) throw new ArenaError((locale) => m.rpg_err_arena_opponent_no_profile({}, { locale }));
-  if (opponentProfile.level < ARENA_MIN_LEVEL) {
-    throw new ArenaError((locale) => m.rpg_err_arena_opponent_level({ level: ARENA_MIN_LEVEL }, { locale }));
+  if (opponentProfile.level < arenaMinLevel) {
+    throw new ArenaError((locale) => m.rpg_err_arena_opponent_level({ level: arenaMinLevel }, { locale }));
   }
 
   const [challengerRecord, opponentRecord] = await Promise.all([
@@ -288,21 +298,21 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
     getOrCreateArenaRecord(guildId, opponentId),
   ]);
 
-  const entry = canEnterArena(challengerProfile, challengerRecord.lastMatchAt, new Date());
+  const entry = canEnterArena(challengerProfile, challengerRecord.lastMatchAt, rules, new Date());
   if (!entry.ok) {
-    if (entry.reason === 'level') throw new ArenaError((locale) => m.rpg_err_arena_level({ level: ARENA_MIN_LEVEL }, { locale }));
-    if (entry.reason === 'energy') throw new ArenaError((locale) => m.rpg_err_arena_energy({ cost: ARENA_ENERGY_COST }, { locale }));
+    if (entry.reason === 'level') throw new ArenaError((locale) => m.rpg_err_arena_level({ level: arenaMinLevel }, { locale }));
+    if (entry.reason === 'energy') throw new ArenaError((locale) => m.rpg_err_arena_energy({ cost: arenaEnergyCost }, { locale }));
     throw new ArenaError((locale) => m.rpg_err_arena_cooldown({ seconds: Math.ceil((entry.retryInMs ?? 0) / 1000) }, { locale }));
   }
 
   // Débit d'énergie ET verrou de cooldown en une seule écriture conditionnelle.
   const lockedAt = new Date();
   const spent = await prisma.rpgProfile.updateMany({
-    where: { id: challengerProfile.id, energy: { gte: ARENA_ENERGY_COST } },
-    data: { energy: { decrement: ARENA_ENERGY_COST } },
+    where: { id: challengerProfile.id, energy: { gte: arenaEnergyCost } },
+    data: { energy: { decrement: arenaEnergyCost } },
   });
   if (spent.count === 0) {
-    throw new ArenaError((locale) => m.rpg_err_arena_energy({ cost: ARENA_ENERGY_COST }, { locale }));
+    throw new ArenaError((locale) => m.rpg_err_arena_energy({ cost: arenaEnergyCost }, { locale }));
   }
 
   const locked = await prisma.rpgArenaRecord.updateMany({
@@ -310,7 +320,7 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
       id: challengerRecord.id,
       OR: [
         { lastMatchAt: null },
-        { lastMatchAt: { lte: new Date(lockedAt.getTime() - ARENA_COOLDOWN_MS) } },
+        { lastMatchAt: { lte: new Date(lockedAt.getTime() - arenaCooldownMs(rules)) } },
       ],
     },
     data: { lastMatchAt: lockedAt },
@@ -320,7 +330,7 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
     // n'a pas eu lieu.
     await prisma.rpgProfile.update({
       where: { id: challengerProfile.id },
-      data: { energy: { increment: ARENA_ENERGY_COST } },
+      data: { energy: { increment: arenaEnergyCost } },
     }).catch(() => null);
     throw new ArenaError((locale) => m.rpg_err_arena_busy({}, { locale }));
   }

@@ -1104,6 +1104,15 @@ export async function registerCrons(client: Client): Promise<void> {
     });
   });
 
+  // Boosts d'XP : annonces de début et de fin, sur chaque shard pour les
+  // serveurs qu'il voit (il faut voir le serveur pour écrire dans son salon).
+  cron.schedule('* * * * *', async () => {
+    await runLocalSweep('xp-boosts', async () => {
+      const { announceXpBoosts } = await import('../services/progression/xpBoostService.js');
+      await announceXpBoosts(client);
+    });
+  });
+
   // 📈 Rappel de bump: envoi dès que la fenêtre est ouverte (toutes les minutes)
   cron.schedule('* * * * *', async () => {
     await runLocalSweep('bump-reminders', async () => {

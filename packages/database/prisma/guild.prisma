@@ -392,6 +392,7 @@ model Guild {
   memberLevels MemberLevel[]
   levelRoleRewards LevelRoleReward[]
   levelConfig LevelConfig?
+  xpBoosts XpBoost[]
   giveaways Giveaway[]
   giveawayConfig GiveawayConfig?
   giveawayTemplates GiveawayTemplate[]

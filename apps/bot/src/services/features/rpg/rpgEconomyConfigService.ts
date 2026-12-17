@@ -44,6 +44,7 @@ import { MARKETPLACE_TAX_RANGE } from '../../economy/marketplacePolicy.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
 import {
   clampEconomyInt,
+  clampRpgRuleInputs,
   DAILY_COOLDOWN_HOURS_RANGE,
   ECONOMY_REWARD_RANGE,
   WORK_COOLDOWN_MINUTES_RANGE,
@@ -83,6 +84,15 @@ export type EconomySettingsInput = {
   bossCooldownMin?: number;
   huntEnergyPercent?: number;
   huntCooldownPercent?: number;
+  arenaEnabled?: boolean;
+  arenaMinLevel?: number;
+  arenaEnergyCost?: number;
+  arenaCooldownMin?: number;
+  reclassCost?: number;
+  respecCost?: number;
+  disenchantCost?: number;
+  classUnlockLevel?: number;
+  statPointsPerLevel?: number;
   firstKillAnnounce?: string;
   firstKillChannelId?: string | null;
   maxEnergy?: number;
@@ -295,6 +305,8 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
       bossCooldownMin: clampOptional(body.bossCooldownMin, BOSS_COOLDOWN_MIN_RANGE),
       huntEnergyPercent: clampOptional(body.huntEnergyPercent, HUNT_ENERGY_PERCENT_RANGE),
       huntCooldownPercent: clampOptional(body.huntCooldownPercent, HUNT_COOLDOWN_PERCENT_RANGE),
+      arenaEnabled: body.arenaEnabled,
+      ...clampRpgRuleInputs(body),
       firstKillAnnounce: body.firstKillAnnounce,
       firstKillChannelId: body.firstKillChannelId,
       maxEnergy: body.maxEnergy,

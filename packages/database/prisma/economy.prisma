@@ -35,6 +35,24 @@ model EconomyConfig {
   huntEnergyPercent    Int   @default(150)
   huntCooldownPercent  Int   @default(200)
 
+  // Arène PvP : ouverte ou non, niveau d'entrée, énergie par duel et attente entre
+  // deux duels. Les valeurs par défaut sont celles d'avant les réglages.
+  arenaEnabled         Boolean @default(true)
+  arenaMinLevel        Int   @default(5)
+  arenaEnergyCost      Int   @default(20)
+  arenaCooldownMin     Int   @default(5)
+
+  // Prix des services du personnage : changer de classe, réinitialiser l'arbre de
+  // compétences, retirer un enchantement.
+  reclassCost          Int   @default(2500)
+  respecCost           Int   @default(1500)
+  disenchantCost       Int   @default(750)
+
+  // Progression : niveau du choix de classe, points de statistiques par niveau gagné
+  // (sans effet rétroactif sur les niveaux déjà atteints).
+  classUnlockLevel     Int   @default(5)
+  statPointsPerLevel   Int   @default(3)
+
   // Annonce du premier joueur à vaincre une créature : NONE, BOSSES (boss seulement,
   // pour ne pas inonder le salon des dizaines de monstres ordinaires) ou ALL.
   firstKillAnnounce    String  @default("NONE")

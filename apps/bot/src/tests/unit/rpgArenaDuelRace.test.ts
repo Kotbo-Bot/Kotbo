@@ -27,6 +27,8 @@ async function verrouiller(tx: object, id: string): Promise<void> {
 }
 
 const tables = {
+  // Configuration sans réglage du RPG : les règles d'origine s'appliquent.
+  economyConfig: { findUnique: mock(async () => ({})) },
   rpgProfile: {
     findUnique: mock(async ({ where }: { where: { guildId_userId: { userId: string } } }) => ({
       id: `profil-${where.guildId_userId.userId}`,

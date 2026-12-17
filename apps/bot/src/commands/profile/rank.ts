@@ -9,6 +9,7 @@ import {
 } from 'discord.js';
 import { getMemberRankData, generateRankCard } from '../../services/progression/levelingService.js';
 import { refreshAchievementsInBackground } from '../../services/progression/achievementService.js';
+import { getActiveXpBoost, xpBoostRankLine } from '../../services/progression/xpBoostService.js';
 import { extractTrackingInfo, resolveModuleFromCommand, wrapModuleTracking } from '../../utils/moduleTracking.js';
 import { kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
@@ -64,7 +65,10 @@ async function executeInternal(interaction: ChatInputCommandInteraction): Promis
   }
 
   try {
-    const rankData = await getMemberRankData(guildId, targetUser.id);
+    const [rankData, boost] = await Promise.all([
+      getMemberRankData(guildId, targetUser.id),
+      getActiveXpBoost(guildId, targetUser.id).catch(() => null),
+    ]);
     refreshAchievementsInBackground(targetUser.id);
     const imageBuffer = await generateRankCard(member, rankData.level, rankData.xp, rankData.rank, locale);
     const attachment = new AttachmentBuilder(imageBuffer, { name: 'rank-card.png' });
@@ -80,6 +84,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction): Promis
           color: 'primary',
           fields: [
             mediaGallery({ items: [{ media: { url: 'attachment://rank-card.png' } }] }),
+            ...(boost ? [`-# ${xpBoostRankLine(boost, locale)}`] : []),
             ...(isOwnCard
               ? [actionRow(
                 new ButtonBuilder()

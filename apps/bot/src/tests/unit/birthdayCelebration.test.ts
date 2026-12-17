@@ -48,6 +48,7 @@ const dmSend = mock(async (_options: { content: string }) => {
   return {};
 });
 const creditBalance = mock(async () => 0);
+const createXpBoost = mock(async (_guildId: string, _input: unknown, _by: string) => ({ id: 'boost' }));
 const calendarSend = mock(async (_options: unknown) => ({ id: CALENDAR_MESSAGE_ID }));
 const calendarEdit = mock(async (_options: unknown) => ({ id: CALENDAR_MESSAGE_ID }));
 const calendarSave = mock(async (_args: unknown) => ({}));
@@ -147,6 +148,7 @@ mockerModule('../../services/features/economyService', {
   getOrCreateRpgProfile: async () => ({ id: 'profil' }),
 });
 mockerModule('../../services/progression/levelingService', { addXp: async () => undefined });
+mockerModule('../../services/progression/xpBoostService', { createXpBoost });
 mockerModule('../../services/moderation/memberIdentityService', { getMemberIdentities: async () => new Map() });
 mockerModule('../../services/features/birthdayCalendarImage', { renderBirthdayCalendar: async () => Buffer.alloc(0) });
 
@@ -226,6 +228,7 @@ beforeEach(() => {
   staffSend.mockClear();
   dmSend.mockClear();
   creditBalance.mockClear();
+  createXpBoost.mockClear();
   findMany.mockClear();
 });
 
@@ -322,6 +325,27 @@ describe('celebrateBirthdays', () => {
   test('sans réglage, aucun message privé', async () => {
     await sweep(NOW);
     expect(dmSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('boost d\'XP offert', () => {
+  test('un boost personnel de 24 heures, sans annonce, offert une seule fois', async () => {
+    config.giftXpBoost = 2;
+    await sweep(NOW);
+    await sweep(new Date(NOW.getTime() + 5 * MINUTES));
+
+    expect(createXpBoost).toHaveBeenCalledTimes(1);
+    const [guildId, input] = createXpBoost.mock.calls[0]! as [string, { multiplier: number; startsAt: Date; endsAt: Date; userId: string; announceChannelId: string | null }, string];
+    expect(guildId).toBe(GUILD_ID);
+    expect(input.multiplier).toBe(2);
+    expect(input.userId).toBe(USER_ID);
+    expect(input.announceChannelId).toBeNull();
+    expect(input.endsAt.getTime() - input.startsAt.getTime()).toBe(24 * 60 * MINUTES);
+  });
+
+  test('sans réglage, aucun boost', async () => {
+    await sweep(NOW);
+    expect(createXpBoost).not.toHaveBeenCalled();
   });
 });
 

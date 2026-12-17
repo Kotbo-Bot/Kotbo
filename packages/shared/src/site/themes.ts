@@ -265,12 +265,15 @@ export function relativeLuminance(hex: string): number {
   return 0.2126 * channel(parseInt(m[1], 16)) + 0.7152 * channel(parseInt(m[2], 16)) + 0.0722 * channel(parseInt(m[3], 16));
 }
 
+/** Rapport de contraste WCAG entre deux couleurs `#rrggbb`, de 1 à 21, quel que soit leur ordre. */
+export function contrastRatio(a: string, b: string): number {
+  const [light, dark] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 /** Noir ou blanc, selon ce qui contraste le mieux avec le fond donné. */
 export function readableOn(hex: string): string {
-  const l = relativeLuminance(hex);
-  const contrastWhite = 1.05 / (l + 0.05);
-  const contrastBlack = (l + 0.05) / 0.05;
-  return contrastBlack >= contrastWhite ? '#0b0b0f' : '#ffffff';
+  return contrastRatio(hex, '#000000') >= contrastRatio(hex, '#ffffff') ? '#0b0b0f' : '#ffffff';
 }
 
 /** Variables CSS d'une palette, sans accolades. */

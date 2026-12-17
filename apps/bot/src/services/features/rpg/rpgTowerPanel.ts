@@ -26,6 +26,7 @@ import { truncate } from '../../../utils/embeds.js';
 import { rankEmoji } from '../../../utils/emojis.js';
 import { getEffectiveLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
+import { rpgRules } from '@kotbo/shared';
 import { getOrCreateEconomyConfig } from '../economyService.js';
 import { combatHpBar, gaugeNumber, icon, rarityIcon, RPG_COLORS } from './rpgIcons.js';
 import {
@@ -1158,7 +1159,7 @@ export async function buildTowerHomeView(client: Client | null, guildId: string,
     : m.tower_home_mode_compressed({}, { locale });
   const skills = preview.skills.length > 0
     ? preview.skills.map((skill) => `${skill.emoji} ${skill.name}`).join(' · ')
-    : m.tower_home_no_skills({}, { locale });
+    : m.tower_home_no_skills({ level: rpgRules(economy).classUnlockLevel }, { locale });
 
   textBlock(container, [
     `### ${m.tower_home_entry_title({}, { locale })}`,

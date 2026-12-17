@@ -5,7 +5,8 @@ import { Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { defaultLevelUpMessage, getOrCreateLevelConfig, updateMemberLevelRoles, getXpForLevel, getLevelFromXp, getGuildLevelCurve, invalidateLevelConfigCache, levelCurveFromConfig, resyncGuildLevels, countCurveImpact, invalidateLevelRewardsCache, getRoleResyncStatus, startRoleResync, stopRoleResync } from '../../../services/progression/levelingService.js';
-import { HATE_SYMBOLS, clampXp, normalizeLevelCurve } from '@kotbo/shared';
+import { HATE_SYMBOLS, clampXp, normalizeLevelCurve, parseXpBoostInput, XP_BOOST_MAX_DAYS, XP_BOOST_MAX_MULTIPLIER, type XpBoostError } from '@kotbo/shared';
+import { createXpBoost, listXpBoosts, stopOrDeleteXpBoost } from '../../../services/progression/xpBoostService.js';
 import { externalLevelsJob, forgetExternalLevels, isLevelImportSource, type ExternalLevel } from '../../../services/progression/levelImportSources.js';
 import { extractLeaderboardWithLlm, type LlmImportInput } from '../../../services/progression/levelImportLlm.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
@@ -197,6 +198,12 @@ async function withNewRolesCreated(
     releaseProvisionLock(lockKey);
   }
 }
+
+const XP_BOOST_ERRORS: Record<XpBoostError, string> = {
+  BAD_MULTIPLIER: `Le multiplicateur doit être compris entre 1,1 et ${XP_BOOST_MAX_MULTIPLIER}`,
+  BAD_PERIOD: 'La fin du boost doit suivre son début',
+  TOO_LONG: `Un boost dure au plus ${XP_BOOST_MAX_DAYS} jours`,
+};
 
 export function createGeneralistModulesRouter(client: Client) {
   const router = new Hono();
@@ -784,6 +791,44 @@ export function createGeneralistModulesRouter(client: Client) {
     } catch (err) {
       logger.error('LevelingAPI', 'Error deleting reward:', err);
       return fail(c, err, 'Erreur lors de la suppression de la récompense', 'LevelingAPI');
+    }
+  });
+
+  router.get(`${base}/leveling/boosts`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      return send(c, { boosts: await listXpBoosts(guildId) });
+    } catch (err) {
+      logger.error('LevelingAPI', 'Error listing XP boosts:', err);
+      return fail(c, err, 'Erreur lors du chargement des boosts d\'XP', 'LevelingAPI');
+    }
+  });
+
+  router.post(`${base}/leveling/boosts`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const body = await readBody<Record<string, unknown>>(c);
+      const parsed = parseXpBoostInput(body ?? {}, new Date());
+      if (!parsed.ok) return send(c, { error: XP_BOOST_ERRORS[parsed.error] }, 400);
+      const boost = await createXpBoost(guildId, parsed.value, c.var.dashboardUser.userId);
+      return send(c, { boost });
+    } catch (err) {
+      logger.error('LevelingAPI', 'Error creating XP boost:', err);
+      return fail(c, err, 'Erreur lors de la création du boost d\'XP', 'LevelingAPI');
+    }
+  });
+
+  // Un boost en cours s'arrête (sa fin est annoncée) ; les autres sont supprimés.
+  router.delete(`${base}/leveling/boosts/:boostId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      if (!(await stopOrDeleteXpBoost(guildId, c.req.param('boostId')))) {
+        return send(c, { error: 'Boost d\'XP introuvable' }, 404);
+      }
+      return send(c, { success: true });
+    } catch (err) {
+      logger.error('LevelingAPI', 'Error stopping XP boost:', err);
+      return fail(c, err, 'Erreur lors de l\'arrêt du boost d\'XP', 'LevelingAPI');
     }
   });
 

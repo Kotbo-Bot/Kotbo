@@ -1,4 +1,8 @@
 import { m } from '../i18n';
+import { buildCustomSurfaceVars, type CustomThemeColors } from '../customTheme';
+
+export { buildCustomSurfaceVars, type CustomThemeColors };
+
 export type ThemeId =
   | 'light'
   | 'dark'
@@ -393,14 +397,6 @@ export const ACCENT_COLORS: Record<AccentColorId, { hex: string; light: AccentVa
 
 // ─── Custom theme ───────────────────────────────────────────────────
 
-export interface CustomThemeColors {
-  background: string;
-  surface: string;
-  text: string;
-  surfaceContainer: string;
-  mode: ThemeMode;
-}
-
 const DEFAULT_CUSTOM_COLORS: CustomThemeColors = {
   background: '#09090b',
   surface: '#1c1c1f',
@@ -408,54 +404,6 @@ const DEFAULT_CUSTOM_COLORS: CustomThemeColors = {
   surfaceContainer: '#27272a',
   mode: 'dark',
 };
-
-function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
-  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!m) return null;
-  return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
-}
-
-function lighten(hex: string, amount: number): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return hex;
-  const r = Math.min(255, Math.round(rgb.r + (255 - rgb.r) * amount));
-  const g = Math.min(255, Math.round(rgb.g + (255 - rgb.g) * amount));
-  const b = Math.min(255, Math.round(rgb.b + (255 - rgb.b) * amount));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
-
-function darken(hex: string, amount: number): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return hex;
-  const r = Math.max(0, Math.round(rgb.r * (1 - amount)));
-  const g = Math.max(0, Math.round(rgb.g * (1 - amount)));
-  const b = Math.max(0, Math.round(rgb.b * (1 - amount)));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
-
-export function buildCustomSurfaceVars(colors: CustomThemeColors): Record<string, string> {
-  const isDark = colors.mode === 'dark';
-  const mix = isDark ? lighten : darken;
-  const textSecondary = isDark ? darken(colors.text, 0.35) : lighten(colors.text, 0.35);
-  const outline = isDark ? lighten(colors.background, 0.25) : darken(colors.background, 0.25);
-
-  return {
-    '--background': colors.background,
-    '--surface': colors.background,
-    '--on-background': colors.text,
-    '--on-surface': colors.text,
-    '--surface-container-lowest': isDark ? lighten(colors.background, 0.04) : '#ffffff',
-    '--surface-container-low': isDark ? lighten(colors.background, 0.02) : darken(colors.background, 0.02),
-    '--surface-container': colors.surfaceContainer,
-    '--surface-container-high': mix(colors.surfaceContainer, 0.15),
-    '--surface-container-highest': mix(colors.surfaceContainer, 0.35),
-    '--on-surface-variant': textSecondary,
-    '--outline': outline,
-    '--outline-variant': isDark ? lighten(colors.background, 0.1) : darken(colors.background, 0.1),
-    '--surface-hover': isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)',
-    '--surface-selection': isDark ? 'rgba(129,140,248,0.08)' : 'rgba(99,102,241,0.06)',
-  };
-}
 
 // ─── Store ──────────────────────────────────────────────────────────
 

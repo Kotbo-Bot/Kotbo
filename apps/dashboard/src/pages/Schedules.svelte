@@ -20,8 +20,12 @@
     createSchedule,
     updateSchedule,
     deleteSchedule,
-    runScheduleNow
+    runScheduleNow,
+    fetchGiveawayTemplates,
+    type GiveawayTemplate
   } from '../lib/api';
+  import Button from '../lib/components/ui/Button.svelte';
+  import { XP_BOOST_MAX_MULTIPLIER, XP_BOOST_MIN_MULTIPLIER, XP_BOOST_TASK_MAX_HOURS, isScheduledTaskType, missingScheduledTaskTarget, scheduledTaskTargets } from '@kotbo/shared';
 
   const createAction = createAsyncActionState();
   const updateAction = createAsyncActionState();
@@ -41,6 +45,9 @@
     messageEmbed?: { title?: string; description?: string; color?: string; imageUrl?: string } | null;
     allowMentions?: boolean;
     runOnce?: boolean;
+    giveawayTemplateId?: string | null;
+    xpBoostMultiplier?: number | null;
+    xpBoostHours?: number | null;
   };
   let schedules = $state<Schedule[]>([]);
   let showCreateModal = $state(false);
@@ -62,6 +69,16 @@
   let formEmbedImageUrl = $state('');
   let formAllowMentions = $state(false);
   let formRunOnce = $state(false);
+  // Type LAUNCH_GIVEAWAY : modèle lancé ; le salon devient facultatif.
+  let formTemplateId = $state<string | null>(null);
+  let giveawayTemplates = $state<GiveawayTemplate[]>([]);
+  // Type LAUNCH_XP_BOOST : multiplicateur et durée ; le boost porte le nom de la tâche.
+  let formXpMultiplier = $state(2);
+  let formXpHours = $state(48);
+  // Fermeture et réouverture : le message facultatif posté après l'action.
+  const isNoticeType = (type: string) => type === 'CHANNEL_LOCK' || type === 'CHANNEL_UNLOCK';
+
+  const formTargets = $derived(isScheduledTaskType(formType) ? scheduledTaskTargets(formType) : null);
 
   const canManageSchedules = $derived(
     !!dashboardStore.state.access?.canManageSettings
@@ -81,8 +98,14 @@
   ]);
 
   onMount(async () => {
-    await loadSchedules();
+    await Promise.all([loadSchedules(), loadGiveawayTemplates()]);
   });
+
+  // Les modèles servent au choix du formulaire et au nom affiché sur les cartes.
+  // Module des giveaways éteint ou fermé : la liste reste vide, sans bloquer la page.
+  async function loadGiveawayTemplates() {
+    giveawayTemplates = (await fetchGiveawayTemplates().catch(() => null))?.templates ?? [];
+  }
 
   async function loadSchedules() {
     loading = true;
@@ -117,6 +140,9 @@
     formEmbedImageUrl = '';
     formAllowMentions = false;
     formRunOnce = false;
+    formTemplateId = null;
+    formXpMultiplier = 2;
+    formXpHours = 48;
     showCreateModal = true;
   }
 
@@ -133,6 +159,9 @@
     formEmbedImageUrl = schedule.messageEmbed?.imageUrl || '';
     formAllowMentions = schedule.allowMentions === true;
     formRunOnce = schedule.runOnce === true;
+    formTemplateId = schedule.giveawayTemplateId ?? null;
+    formXpMultiplier = schedule.xpBoostMultiplier ?? 2;
+    formXpHours = schedule.xpBoostHours ?? 48;
 
     // Detect frequency type
     const foundFreq = frequencies.find(f => f.value === schedule.cron);
@@ -153,8 +182,19 @@
       return;
     }
 
-    if (formType !== 'SERVER_BACKUP' && !formTargetId) {
+    const missing = isScheduledTaskType(formType)
+      ? missingScheduledTaskTarget({ type: formType, targetId: formTargetId, giveawayTemplateId: formTemplateId, xpBoostMultiplier: Number(formXpMultiplier), xpBoostHours: Number(formXpHours) })
+      : null;
+    if (missing === 'channel') {
       createAction.setError(m.schedules_err_target_required());
+      return;
+    }
+    if (missing === 'giveawayTemplate') {
+      createAction.setError(m.schedules_err_template_required());
+      return;
+    }
+    if (missing === 'xpBoost') {
+      createAction.setError(m.schedules_err_xp_boost({ min: String(XP_BOOST_MIN_MULTIPLIER), max: String(XP_BOOST_MAX_MULTIPLIER), hours: String(XP_BOOST_TASK_MAX_HOURS) }));
       return;
     }
 
@@ -170,7 +210,11 @@
       name: formName,
       type: formType,
       cron: formCron,
-      targetId: formType === 'SERVER_BACKUP' ? null : formTargetId,
+      targetId: formTargets?.channel === 'none' ? null : formTargetId,
+      giveawayTemplateId: formTargets?.giveawayTemplate ? formTemplateId : null,
+      xpBoostMultiplier: formTargets?.xpBoost ? Number(formXpMultiplier) : null,
+      xpBoostHours: formTargets?.xpBoost ? Number(formXpHours) : null,
+      ...(isNoticeType(formType) ? { message: formMessage } : {}),
       enabled: isEditing ? selectedSchedule?.enabled : true,
       ...(formType === 'SEND_MESSAGE'
         ? {
@@ -249,8 +293,21 @@
       case 'SERVER_BACKUP': return m.schedules_type_server_backup();
       case 'DATA_EXPORT': return m.schedules_type_data_export();
       case 'SEND_MESSAGE': return m.schx_type_message();
+      case 'LAUNCH_GIVEAWAY': return m.schedules_type_launch_giveaway();
+      case 'CHANNEL_LOCK': return m.schedules_type_channel_lock();
+      case 'CHANNEL_UNLOCK': return m.schedules_type_channel_unlock();
+      case 'LAUNCH_XP_BOOST': return m.schedules_type_xp_boost();
       default: return type;
     }
+  }
+
+  /** Salon facultatif : la ligne « salon » n'apparaît sur la carte que s'il est choisi. */
+  const channelIsOptional = (type: string) => isScheduledTaskType(type) && scheduledTaskTargets(type).channel === 'optional';
+  const formatMultiplier = (value: number) => new Intl.NumberFormat(dateLocale(), { maximumFractionDigits: 2 }).format(value);
+
+  function templateName(templateId: string | null | undefined): string {
+    if (!templateId) return m.schedules_template_deleted();
+    return giveawayTemplates.find((t) => t.id === templateId)?.name ?? templateId;
   }
 
   function formatCron(cronExp: string): string {
@@ -277,6 +334,7 @@
   featureKey="settings"
 >
   {#snippet actions()}
+    <Button href="/planning" variant="ghost" size="sm" icon="calendar">{m.schedules_open_planning()}</Button>
     {#if canManageSchedules}
       <ActionButton onClick={openCreateModal} variant="primary" label={m.schedules_btn_new()} icon="plus" />
     {/if}
@@ -329,7 +387,19 @@
                 <div class="text-primary/70 shrink-0"><Papicon icon="clock" size={16} /></div>
                 <span class="truncate">{m.schedules_freq_label({ freq: formatCron(schedule.cron) })}</span>
               </div>
-              {#if schedule.type !== 'SERVER_BACKUP'}
+              {#if schedule.type === 'LAUNCH_GIVEAWAY'}
+                <div class="flex items-center gap-2">
+                  <div class="text-primary/70 shrink-0"><Papicon icon="sparkles" size={16} /></div>
+                  <span class="truncate">{m.schedules_template_label({ name: templateName(schedule.giveawayTemplateId) })}</span>
+                </div>
+              {/if}
+              {#if schedule.type === 'LAUNCH_XP_BOOST' && schedule.xpBoostMultiplier && schedule.xpBoostHours}
+                <div class="flex items-center gap-2">
+                  <div class="text-primary/70 shrink-0"><Papicon icon="Zap" size={16} /></div>
+                  <span class="truncate">{m.schedules_xp_boost_label({ multiplier: formatMultiplier(schedule.xpBoostMultiplier), hours: String(schedule.xpBoostHours) })}</span>
+                </div>
+              {/if}
+              {#if schedule.type !== 'SERVER_BACKUP' && (!channelIsOptional(schedule.type) || schedule.targetId)}
                 <div class="flex items-center gap-2">
                   <div class="text-primary/70 shrink-0"><Papicon icon="hash" size={16} /></div>
                   <span class="truncate">{m.schedules_target_channel_label({ channel: getChannelName(schedule.targetId) })}</span>
@@ -405,11 +475,65 @@
         <option value="SERVER_BACKUP">{m.schedules_form_type_backup_option()}</option>
         <option value="DATA_EXPORT">{m.schedules_form_type_export_option()}</option>
         <option value="SEND_MESSAGE">{m.schx_type_message()}</option>
+        <option value="LAUNCH_GIVEAWAY">{m.schedules_type_launch_giveaway()}</option>
+        <option value="CHANNEL_LOCK">{m.schedules_type_channel_lock()}</option>
+        <option value="CHANNEL_UNLOCK">{m.schedules_type_channel_unlock()}</option>
+        <option value="LAUNCH_XP_BOOST">{m.schedules_type_xp_boost()}</option>
       </FormSelect>
     </div>
 
+    <!-- Modèle de giveaway -->
+    {#if formTargets?.giveawayTemplate}
+      <div class="space-y-2">
+        <span class="block text-xs font-semibold text-on-surface-variant ml-2">{m.schedules_form_giveaway_template()}</span>
+        {#if giveawayTemplates.length > 0}
+          <SearchableSelect
+            id="schedule-giveaway-template"
+            bind:value={formTemplateId}
+            options={giveawayTemplates.map((t) => ({ id: t.id, name: t.name }))}
+            placeholder={m.schedules_form_giveaway_template_placeholder()}
+            className="w-full"
+          />
+        {:else}
+          <p class="text-xs text-on-surface-variant ml-2">
+            {m.schedules_no_templates()}
+            <a href="/giveaways" class="text-primary underline underline-offset-2">{m.schedules_no_templates_link()}</a>
+          </p>
+        {/if}
+      </div>
+    {/if}
+
+    <!-- Boost d'XP -->
+    {#if formTargets?.xpBoost}
+      <div class="grid grid-cols-2 gap-3">
+        <label class="space-y-2">
+          <span class="block text-xs font-semibold text-on-surface-variant ml-2">{m.schedules_xp_boost_multiplier()}</span>
+          <input
+            type="number"
+            bind:value={formXpMultiplier}
+            min={XP_BOOST_MIN_MULTIPLIER}
+            max={XP_BOOST_MAX_MULTIPLIER}
+            step="0.1"
+            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+          />
+        </label>
+        <label class="space-y-2">
+          <span class="block text-xs font-semibold text-on-surface-variant ml-2">{m.schedules_xp_boost_hours()}</span>
+          <input
+            type="number"
+            bind:value={formXpHours}
+            min="1"
+            max={XP_BOOST_TASK_MAX_HOURS}
+            step="1"
+            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+          />
+        </label>
+        <p class="col-span-2 text-2xs text-on-surface-variant ml-2">{m.schedules_xp_boost_hint()}</p>
+      </div>
+    {/if}
+
     <!-- Salon Discord cible -->
-    {#if formType !== 'SERVER_BACKUP'}
+    {#if formTargets?.channel !== 'none'}
       <div class="space-y-2">
         <span class="block text-xs font-semibold text-on-surface-variant ml-2">{m.schedules_form_target_channel()}</span>
         <SearchableSelect
@@ -419,6 +543,28 @@
           placeholder={m.schedules_form_target_channel_placeholder()}
           className="w-full"
         />
+        {#if formType === 'LAUNCH_GIVEAWAY'}
+          <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_giveaway_channel_hint()}</p>
+        {:else if formType === 'CHANNEL_LOCK'}
+          <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_lock_hint()}</p>
+        {:else if formType === 'CHANNEL_UNLOCK'}
+          <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_unlock_hint()}</p>
+        {:else if formType === 'LAUNCH_XP_BOOST'}
+          <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_xp_boost_channel_hint()}</p>
+        {/if}
+      </div>
+    {/if}
+
+    <!-- Message après la fermeture ou la réouverture -->
+    {#if isNoticeType(formType)}
+      <div class="space-y-2">
+        <span class="block text-xs font-semibold text-on-surface-variant ml-2">{m.schedules_notice_label()}</span>
+        <FormTextarea ariaLabel={m.schedules_notice_label()}
+          bind:value={formMessage}
+          placeholder={formType === 'CHANNEL_LOCK' ? m.schedules_notice_lock_ph() : m.schedules_notice_unlock_ph()}
+          className="w-full h-20"
+        />
+        <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_notice_hint()}</p>
       </div>
     {/if}
 
