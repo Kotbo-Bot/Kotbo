@@ -28,6 +28,7 @@
   import SimpleModeToggle from '../lib/components/SimpleModeToggle.svelte';
   import SimpleModeNotice from '../lib/components/SimpleModeNotice.svelte';
   import LevelingPresetPicker from '../lib/components/LevelingPresetPicker.svelte';
+  import LevelingXpBoosts from '../lib/components/LevelingXpBoosts.svelte';
   import { createSimpleModePreference, nearestStep } from '../lib/simpleMode.svelte';
   import {
     CURVE_EXPONENT_STEPS,
@@ -1516,6 +1517,8 @@
         </div>
 
       </section>
+
+      <LevelingXpBoosts channels={availableChannels} disabled={!canManageSettings} />
 
       <!-- Blacklist commune aux modules de progression -->
       <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">

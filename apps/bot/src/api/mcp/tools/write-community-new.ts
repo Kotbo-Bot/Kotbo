@@ -14,13 +14,20 @@ import { sanitizeCustomCss, sanitizeFormTheme } from '../../../utils/formCustomi
 import { Prisma } from '@prisma/client';
 import { ChannelType, EmbedBuilder } from 'discord.js';
 import { z } from 'zod';
-import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES } from '@kotbo/shared';
+import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES, isScheduledTaskType } from '@kotbo/shared';
 import { type McpToolContext, err, ok, resolveChannel, toolError } from '../toolkit.js';
 
 import { assertFirstKillRole } from '../../../services/features/rpg/rpgFirstKillService.js';
 import { regexProblem } from '../../../utils/safeRegex.js';
-import { reloadScheduleAcrossShards } from '../../../services/system/scheduleService.js';
+import { reloadScheduleAcrossShards, scheduledTaskTargetError } from '../../../services/system/scheduleService.js';
 import nodeCron from 'node-cron';
+
+/**
+ * Types de tâches planifiées ouverts au MCP : tous, sauf l'envoi de message,
+ * dont les outils ne portent ni le texte ni l'embed.
+ */
+const MCP_SCHEDULED_TASK_TYPES = ['CHANNEL_RESET', 'SERVER_BACKUP', 'DATA_EXPORT', 'LAUNCH_GIVEAWAY', 'CHANNEL_LOCK', 'CHANNEL_UNLOCK'] as const;
+const scheduledTaskTypeDescription = 'LAUNCH_GIVEAWAY lance un modèle de giveaway (giveaway_template_id), dans target_id ou à défaut le salon du modèle ; CHANNEL_LOCK et CHANNEL_UNLOCK ferment et rouvrent le salon target_id (l\'ouverture ne lève que les fermetures planifiées)';
 const questObjective = z.enum(RPG_QUEST_OBJECTIVES);
 const questConditionsSchema = z.record(z.string(), z.unknown()).optional().describe(
   'Filtres : channelIds, excludeChannelIds, categoryIds, roleIds, excludeRoleIds, minLength, keywords[], requireAttachment, requireLink, requireMention, weekdays[0-6], hourFrom, hourTo',
@@ -523,16 +530,21 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
         description: 'Crée une tâche planifiée automatique récurrente.',
         inputSchema: {
           name: z.string().describe('Nom de la tâche'),
-          type: z.enum(['CHANNEL_RESET', 'SERVER_BACKUP', 'DATA_EXPORT']),
+          type: z.enum(MCP_SCHEDULED_TASK_TYPES).describe(scheduledTaskTypeDescription),
           cron: z.string().describe('Expression Cron standard (ex: "0 0 * * *" pour tous les minuits)'),
           target_id: z.string().optional().describe('ID Discord cible (ex: salon)'),
+          giveaway_template_id: z.string().optional().describe('ID du modèle de giveaway, pour LAUNCH_GIVEAWAY'),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ name, type, cron, target_id, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ name, type, cron, target_id, giveaway_template_id, key_name }) => {
         try {
           if (!nodeCron.validate(cron)) return err('Expression Cron invalide');
+
+          const giveawayTemplateId = type === 'LAUNCH_GIVEAWAY' ? giveaway_template_id || null : null;
+          const targetError = await scheduledTaskTargetError(guildId, { type, targetId: target_id || null, giveawayTemplateId });
+          if (targetError) return err(targetError);
 
           const task = await prisma.scheduledTask.create({
             data: {
@@ -541,6 +553,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
               type,
               cron,
               targetId: target_id || null,
+              giveawayTemplateId,
               enabled: true,
             }
           });
@@ -1044,22 +1057,37 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
         inputSchema: {
           task_id: z.string().describe('ID de la tâche à modifier'),
           name: z.string().optional(),
-          type: z.enum(['CHANNEL_RESET', 'SERVER_BACKUP', 'DATA_EXPORT']).optional(),
+          type: z.enum(MCP_SCHEDULED_TASK_TYPES).optional().describe(scheduledTaskTypeDescription),
           cron: z.string().optional().describe('Expression Cron standard'),
           target_id: z.string().optional().describe('ID Discord cible (ex: salon)'),
+          giveaway_template_id: z.string().optional().describe('ID du modèle de giveaway, pour LAUNCH_GIVEAWAY'),
           enabled: z.boolean().optional(),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ task_id, name, type, cron, target_id, enabled, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ task_id, name, type, cron, target_id, giveaway_template_id, enabled, key_name }) => {
         try {
           const existing = await prisma.scheduledTask.findFirst({ where: { id: task_id, guildId } });
           if (!existing) return err('Tâche planifiée introuvable');
 
           if (cron !== undefined && !nodeCron.validate(cron)) return err('Expression Cron invalide');
 
-          const updateData: Prisma.ScheduledTaskUncheckedUpdateInput = {};
+          // Jugée sur la tâche telle qu'elle sera ; une tâche éteinte peut rester incomplète.
+          const nextType = type ?? existing.type;
+          const nextTemplateId = nextType === 'LAUNCH_GIVEAWAY'
+            ? (giveaway_template_id !== undefined ? giveaway_template_id || null : existing.giveawayTemplateId)
+            : null;
+          if (isScheduledTaskType(nextType) && (enabled ?? existing.enabled)) {
+            const targetError = await scheduledTaskTargetError(guildId, {
+              type: nextType,
+              targetId: target_id !== undefined ? target_id || null : existing.targetId,
+              giveawayTemplateId: nextTemplateId,
+            });
+            if (targetError) return err(targetError);
+          }
+
+          const updateData: Prisma.ScheduledTaskUncheckedUpdateInput = { giveawayTemplateId: nextTemplateId };
           if (name !== undefined) updateData.name = name;
           if (type !== undefined) updateData.type = type;
           if (cron !== undefined) updateData.cron = cron;

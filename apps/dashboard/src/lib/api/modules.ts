@@ -61,6 +61,27 @@ export async function deleteLevelingReward(rewardId: string, guildId = authStore
   return dashboardMutation(`/leveling/rewards/${rewardId}`, { method: 'DELETE', guildId, errorContext: 'API Error (Delete Leveling Reward):' });
 }
 
+export interface XpBoostDraft {
+  multiplier: number;
+  startsAt: string | null;
+  endsAt: string;
+  label: string;
+  announceChannelId: string | null;
+}
+
+export async function fetchXpBoosts(guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/leveling/boosts', { method: 'GET', guildId, silent: true, errorContext: 'API Error (XP Boosts):' });
+}
+
+export async function createXpBoost(draft: XpBoostDraft, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/leveling/boosts', { method: 'POST', successMessage: m.api_ok_create_xp_boost(), payload: draft, guildId, errorContext: 'API Error (Create XP Boost):' });
+}
+
+/** Arrête un boost en cours, supprime un boost à venir ou terminé. */
+export async function stopXpBoost(boostId: string, guildId = authStore.selectedGuildId) {
+  return dashboardMutation(`/leveling/boosts/${boostId}`, { method: 'DELETE', guildId, errorContext: 'API Error (Stop XP Boost):' });
+}
+
 /**
  * Lecture par IA de captures ou de texte d'un classement tiers (offre Plus).
  * Ne fait que rendre des lignes au format de l'import : rien n'est écrit.

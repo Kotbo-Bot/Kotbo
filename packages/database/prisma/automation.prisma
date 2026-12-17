@@ -2,7 +2,7 @@ model ScheduledTask {
   id              String   @id @default(cuid())
   guildId         String
   name            String
-  type            String   // "CHANNEL_RESET", "SERVER_BACKUP", "DATA_EXPORT", "SEND_MESSAGE"
+  type            String   // Voir SCHEDULED_TASK_TYPES dans @kotbo/shared
   cron            String   // Expression Cron (ex: "0 0 * * *")
   enabled         Boolean  @default(true)
   targetId        String?  // ID Discord cible (ex. ID du salon)
@@ -23,12 +23,20 @@ model ScheduledTask {
   /// redeclencherait chaque annee.
   runOnce         Boolean  @default(false)
 
+  // ── Type LAUNCH_GIVEAWAY ───────────────────────────────────────────────────
+  /// Modele de concours lance a chaque execution ; `targetId`, s'il est pose,
+  /// remplace son salon. Modele supprime : le lien repasse a nul et la tache
+  /// echoue en le disant, au lieu de lancer autre chose.
+  giveawayTemplateId String?
+  giveawayTemplate   GiveawayTemplate? @relation(fields: [giveawayTemplateId], references: [id], onDelete: SetNull)
+
   guild           Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   @@index([guildId])
+  @@index([giveawayTemplateId])
   @@map("scheduled_tasks")
 }
 

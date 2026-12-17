@@ -20,8 +20,11 @@
     createSchedule,
     updateSchedule,
     deleteSchedule,
-    runScheduleNow
+    runScheduleNow,
+    fetchGiveawayTemplates,
+    type GiveawayTemplate
   } from '../lib/api';
+  import { isScheduledTaskType, missingScheduledTaskTarget, scheduledTaskTargets } from '@kotbo/shared';
 
   const createAction = createAsyncActionState();
   const updateAction = createAsyncActionState();
@@ -41,6 +44,7 @@
     messageEmbed?: { title?: string; description?: string; color?: string; imageUrl?: string } | null;
     allowMentions?: boolean;
     runOnce?: boolean;
+    giveawayTemplateId?: string | null;
   };
   let schedules = $state<Schedule[]>([]);
   let showCreateModal = $state(false);
@@ -62,6 +66,11 @@
   let formEmbedImageUrl = $state('');
   let formAllowMentions = $state(false);
   let formRunOnce = $state(false);
+  // Type LAUNCH_GIVEAWAY : modèle lancé ; le salon devient facultatif.
+  let formTemplateId = $state<string | null>(null);
+  let giveawayTemplates = $state<GiveawayTemplate[]>([]);
+
+  const formTargets = $derived(isScheduledTaskType(formType) ? scheduledTaskTargets(formType) : null);
 
   const canManageSchedules = $derived(
     !!dashboardStore.state.access?.canManageSettings
@@ -81,8 +90,14 @@
   ]);
 
   onMount(async () => {
-    await loadSchedules();
+    await Promise.all([loadSchedules(), loadGiveawayTemplates()]);
   });
+
+  // Les modèles servent au choix du formulaire et au nom affiché sur les cartes.
+  // Module des giveaways éteint ou fermé : la liste reste vide, sans bloquer la page.
+  async function loadGiveawayTemplates() {
+    giveawayTemplates = (await fetchGiveawayTemplates().catch(() => null))?.templates ?? [];
+  }
 
   async function loadSchedules() {
     loading = true;
@@ -117,6 +132,7 @@
     formEmbedImageUrl = '';
     formAllowMentions = false;
     formRunOnce = false;
+    formTemplateId = null;
     showCreateModal = true;
   }
 
@@ -133,6 +149,7 @@
     formEmbedImageUrl = schedule.messageEmbed?.imageUrl || '';
     formAllowMentions = schedule.allowMentions === true;
     formRunOnce = schedule.runOnce === true;
+    formTemplateId = schedule.giveawayTemplateId ?? null;
 
     // Detect frequency type
     const foundFreq = frequencies.find(f => f.value === schedule.cron);
@@ -153,8 +170,15 @@
       return;
     }
 
-    if (formType !== 'SERVER_BACKUP' && !formTargetId) {
+    const missing = isScheduledTaskType(formType)
+      ? missingScheduledTaskTarget({ type: formType, targetId: formTargetId, giveawayTemplateId: formTemplateId })
+      : null;
+    if (missing === 'channel') {
       createAction.setError(m.schedules_err_target_required());
+      return;
+    }
+    if (missing === 'giveawayTemplate') {
+      createAction.setError(m.schedules_err_template_required());
       return;
     }
 
@@ -170,7 +194,8 @@
       name: formName,
       type: formType,
       cron: formCron,
-      targetId: formType === 'SERVER_BACKUP' ? null : formTargetId,
+      targetId: formTargets?.channel === 'none' ? null : formTargetId,
+      giveawayTemplateId: formTargets?.giveawayTemplate ? formTemplateId : null,
       enabled: isEditing ? selectedSchedule?.enabled : true,
       ...(formType === 'SEND_MESSAGE'
         ? {
@@ -249,8 +274,16 @@
       case 'SERVER_BACKUP': return m.schedules_type_server_backup();
       case 'DATA_EXPORT': return m.schedules_type_data_export();
       case 'SEND_MESSAGE': return m.schx_type_message();
+      case 'LAUNCH_GIVEAWAY': return m.schedules_type_launch_giveaway();
+      case 'CHANNEL_LOCK': return m.schedules_type_channel_lock();
+      case 'CHANNEL_UNLOCK': return m.schedules_type_channel_unlock();
       default: return type;
     }
+  }
+
+  function templateName(templateId: string | null | undefined): string {
+    if (!templateId) return m.schedules_template_deleted();
+    return giveawayTemplates.find((t) => t.id === templateId)?.name ?? templateId;
   }
 
   function formatCron(cronExp: string): string {
@@ -329,7 +362,13 @@
                 <div class="text-primary/70 shrink-0"><Papicon icon="clock" size={16} /></div>
                 <span class="truncate">{m.schedules_freq_label({ freq: formatCron(schedule.cron) })}</span>
               </div>
-              {#if schedule.type !== 'SERVER_BACKUP'}
+              {#if schedule.type === 'LAUNCH_GIVEAWAY'}
+                <div class="flex items-center gap-2">
+                  <div class="text-primary/70 shrink-0"><Papicon icon="sparkles" size={16} /></div>
+                  <span class="truncate">{m.schedules_template_label({ name: templateName(schedule.giveawayTemplateId) })}</span>
+                </div>
+              {/if}
+              {#if schedule.type !== 'SERVER_BACKUP' && (schedule.type !== 'LAUNCH_GIVEAWAY' || schedule.targetId)}
                 <div class="flex items-center gap-2">
                   <div class="text-primary/70 shrink-0"><Papicon icon="hash" size={16} /></div>
                   <span class="truncate">{m.schedules_target_channel_label({ channel: getChannelName(schedule.targetId) })}</span>
@@ -405,11 +444,35 @@
         <option value="SERVER_BACKUP">{m.schedules_form_type_backup_option()}</option>
         <option value="DATA_EXPORT">{m.schedules_form_type_export_option()}</option>
         <option value="SEND_MESSAGE">{m.schx_type_message()}</option>
+        <option value="LAUNCH_GIVEAWAY">{m.schedules_type_launch_giveaway()}</option>
+        <option value="CHANNEL_LOCK">{m.schedules_type_channel_lock()}</option>
+        <option value="CHANNEL_UNLOCK">{m.schedules_type_channel_unlock()}</option>
       </FormSelect>
     </div>
 
+    <!-- Modèle de giveaway -->
+    {#if formTargets?.giveawayTemplate}
+      <div class="space-y-2">
+        <span class="block text-xs font-semibold text-on-surface-variant ml-2">{m.schedules_form_giveaway_template()}</span>
+        {#if giveawayTemplates.length > 0}
+          <SearchableSelect
+            id="schedule-giveaway-template"
+            bind:value={formTemplateId}
+            options={giveawayTemplates.map((t) => ({ id: t.id, name: t.name }))}
+            placeholder={m.schedules_form_giveaway_template_placeholder()}
+            className="w-full"
+          />
+        {:else}
+          <p class="text-xs text-on-surface-variant ml-2">
+            {m.schedules_no_templates()}
+            <a href="/giveaways" class="text-primary underline underline-offset-2">{m.schedules_no_templates_link()}</a>
+          </p>
+        {/if}
+      </div>
+    {/if}
+
     <!-- Salon Discord cible -->
-    {#if formType !== 'SERVER_BACKUP'}
+    {#if formTargets?.channel !== 'none'}
       <div class="space-y-2">
         <span class="block text-xs font-semibold text-on-surface-variant ml-2">{m.schedules_form_target_channel()}</span>
         <SearchableSelect
@@ -419,6 +482,13 @@
           placeholder={m.schedules_form_target_channel_placeholder()}
           className="w-full"
         />
+        {#if formType === 'LAUNCH_GIVEAWAY'}
+          <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_giveaway_channel_hint()}</p>
+        {:else if formType === 'CHANNEL_LOCK'}
+          <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_lock_hint()}</p>
+        {:else if formType === 'CHANNEL_UNLOCK'}
+          <p class="text-2xs text-on-surface-variant ml-2">{m.schedules_unlock_hint()}</p>
+        {/if}
       </div>
     {/if}
 
