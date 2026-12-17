@@ -135,3 +135,43 @@ export function presenceFrom(config: CustomBotPresence): { status: PresenceStatu
   }
   return { status: STATUS[config.botStatus || 'ONLINE'] ?? 'online', activities };
 }
+
+const FIELD_LABELS: Record<string, string> = {
+  enabled: 'Bot personnalisé',
+  botToken: 'Token',
+  botClientId: 'ID client',
+  botClientSecret: 'Secret client',
+  botName: 'Nom',
+  botAvatarUrl: 'Avatar',
+  botBannerUrl: 'Bannière',
+  botBio: 'Bio',
+  botStatus: 'Statut',
+  activityType: "Type d'activité",
+  activityText: "Texte d'activité",
+  activityUrl: "Lien d'activité",
+  customDashboardUrl: 'Domaine',
+  customDomainOnly: 'Accès réservé au domaine',
+};
+const SECRET_FIELDS = new Set(['botToken', 'botClientSecret']);
+
+function auditValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return 'aucun';
+  if (typeof value === 'boolean') return value ? 'activé' : 'désactivé';
+  const text = String(value);
+  return text.startsWith('data:') ? 'image importée' : `« ${text} »`;
+}
+
+/** Une ligne « champ : avant → après » par réglage modifié, pour le journal staff. Les secrets ne sortent jamais. */
+export function describeConfigChanges(before: object | null, update: Record<string, unknown>): string[] {
+  const previous = (before ?? {}) as Record<string, unknown>;
+  return Object.entries(FIELD_LABELS).flatMap(([field, label]) => {
+    if (!(field in update)) return [];
+    const from = previous[field] ?? null;
+    const to = update[field] ?? null;
+    if (from === to) return [];
+    if (SECRET_FIELDS.has(field)) return [`${label} : ${to === null ? 'supprimé' : from === null ? 'ajouté' : 'remplacé'}`];
+    // Deux images importées successives se liraient « image importée → image importée ».
+    if (String(to).startsWith('data:')) return [`${label} : nouvelle image importée`];
+    return [`${label} : ${auditValue(from)} → ${auditValue(to)}`];
+  });
+}

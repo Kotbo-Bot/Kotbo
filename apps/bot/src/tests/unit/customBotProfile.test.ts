@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseDataImage, presenceFrom } from '../../services/system/customBotProfile.js';
+import { describeConfigChanges, parseDataImage, presenceFrom } from '../../services/system/customBotProfile.js';
 
 const PNG_HEADER = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
 
@@ -23,5 +23,15 @@ describe('statut du bot', () => {
   test("l'URL ne sert qu'au streaming", () => {
     const { activities } = presenceFrom({ activityType: 'WATCHING', activityText: 'le serveur', activityUrl: 'https://twitch.tv/x' });
     expect(activities[0].url).toBeUndefined();
+  });
+});
+
+describe('describeConfigChanges', () => {
+  test('liste les champs modifiés avec avant et après, sans exposer les secrets', () => {
+    const lines = describeConfigChanges(
+      { botName: 'Kotbo', botBio: 'salut', botToken: 'ancien-chiffre' },
+      { botName: 'Bobby', botBio: 'salut', botToken: 'nouveau-chiffre', botAvatarUrl: 'data:image/png;base64,AAAA' },
+    );
+    expect(lines).toEqual(['Token : remplacé', 'Nom : « Kotbo » → « Bobby »', 'Avatar : nouvelle image importée']);
   });
 });
