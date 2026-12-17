@@ -49,10 +49,11 @@ export function createMeetingsRouter(client: Client) {
   const router = new Hono();
   const base = '/api/dashboard/guilds/:guildId';
   // Écrire demande « Configurer » sur la section Réunions, supprimer « Supprimer ».
+  // « Modérer » suffit à changer le statut (démarrer, terminer) ; répondre pour soi est libre.
   const meetingWriteAccess = createMiddleware(async (c, next) => {
     const method = c.req.method;
     const access = c.var.effectiveAccess;
-    if (method !== 'GET' && !access.canManageSettings) {
+    if (method !== 'GET' && !access.canManageSettings && !c.req.path.endsWith('/rsvp')) {
       const guildId = c.req.param('guildId')!;
       const userId = c.var.dashboardUser.userId;
       const guild = client.guilds.cache.get(guildId)
@@ -63,9 +64,11 @@ export function createMeetingsRouter(client: Client) {
       const roleIds = member ? member.roles.cache.map((role) => role.id) : [];
       const featureAccess = await resolveFeatureAccessMap(client, guildId, access, userId, roleIds);
       const meetingAccess = featureAccess.meetings;
+      const body = method === 'PATCH' ? await readBody<Record<string, unknown>>(c) : null;
+      const statusOnly = !!body && Object.keys(body).join() === 'status';
       const isAllowed = method === 'DELETE'
         ? meetingAccess?.canDelete
-        : meetingAccess?.canConfigure;
+        : meetingAccess?.canConfigure || (statusOnly && meetingAccess?.canModerate);
 
       if (!isAllowed) return send(c, { error: 'Action de gestion des réunions non autorisée.' }, 403);
     }

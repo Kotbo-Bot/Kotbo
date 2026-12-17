@@ -82,6 +82,9 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   ranked: 'prestige',
   marketplace: 'marketplace',
   quests: 'quests',
+  economy: 'economy',
+  fun: 'fun',
+  birthdays: 'birthdays',
   giveaways: 'giveaways',
   'reaction-roles': 'reaction_roles',
   // Recrutement, Appels de ban et l'editeur d'evenements listent les
