@@ -23,7 +23,7 @@ export function registerDashboardAccessTools(ctx: McpToolContext) {
   /**
    * Roles staff qui n'ont pas de regle sur la fonctionnalite, donc ceux que la
    * bascule en liste blanche vient d'exclure. Meme perimetre que la matrice du
-   * dashboard : les grades de la hierarchie, plus le role moderateur.
+   * dashboard : les grades de la hierarchie, plus les roles moderateur, staff de base et essai.
    */
   const listExcludedStaffRoles = async (rules: Array<{ roleId: string }>) => {
     const [declared, guildConfig] = await Promise.all([
@@ -31,13 +31,16 @@ export function registerDashboardAccessTools(ctx: McpToolContext) {
         where: { guildId, enabled: true, discordRoleId: { not: null } },
         select: { discordRoleId: true },
       }),
-      prisma.guild.findUnique({ where: { id: guildId }, select: { moderatorRoleId: true } }),
+      prisma.guild.findUnique({ where: { id: guildId }, select: { moderatorRoleId: true, baseStaffRoleId: true, testStaffRoleId: true } }),
     ]);
 
     const staffRoleIds = new Set(
-      [...declared.map((role) => role.discordRoleId), guildConfig?.moderatorRoleId].filter(
-        (roleId): roleId is string => !!roleId
-      )
+      [
+        ...declared.map((role) => role.discordRoleId),
+        guildConfig?.moderatorRoleId,
+        guildConfig?.baseStaffRoleId,
+        guildConfig?.testStaffRoleId,
+      ].filter((roleId): roleId is string => !!roleId)
     );
 
     const covered = new Set(rules.map((rule) => rule.roleId));

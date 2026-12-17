@@ -527,7 +527,7 @@ export type DashboardState = {
   discordVoiceChannels: DashboardChannel[];
   discordCategories: DashboardChannel[];
   discordRoles: DashboardRole[];
-  /** Roles Discord rattaches a la hierarchie staff, role moderateur inclus. */
+  /** Roles Discord rattaches a la hierarchie staff ; roles moderateur, staff de base et essai inclus. */
   staffRoleIds: string[];
   moderatorRoleId: string;
   sanctionAlertChannelId: string;

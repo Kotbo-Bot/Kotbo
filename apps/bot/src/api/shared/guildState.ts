@@ -726,13 +726,15 @@ export const getGuildState = async (
     .map(({ id, name, mention, permissions, position, color }) => ({ id, name, mention, permissions, position, color }));
 
   // Roles Discord qui donnent effectivement acces au dashboard : ceux rattaches
-  // a un grade de la hierarchie staff, plus le role moderateur, qui ouvre
-  // l'acces sans passer par elle. Poser une regle sur un autre role n'aurait
+  // a un grade de la hierarchie staff, les roles staff de base et a l'essai, plus
+  // le role moderateur, qui ouvre l'acces sans passer par elle. Poser une regle sur un autre role n'aurait
   // aucun effet, l'interface n'a donc pas a les proposer.
   const staffRoleIds = overview ? [] : [...new Set(
     [
       ...declaredStaffRoles.map((role) => role.discordRoleId),
       guild.moderatorRoleId,
+      guild.baseStaffRoleId,
+      guild.testStaffRoleId,
     ].filter((roleId): roleId is string => !!roleId),
   )];
 
