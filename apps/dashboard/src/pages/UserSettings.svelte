@@ -12,7 +12,8 @@
   import { toast } from '../lib/stores/toast.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
+  import { customThemeContrastIssues, type ContrastPair } from '../lib/customTheme';
   import { desktopPermission, requestDesktopPermission, sendTestNotification } from '../lib/notificationAlerts';
   import { playNotificationSound, type NotificationTone } from '../lib/notificationSounds';
 
@@ -46,6 +47,22 @@
 
   const customColors = $state<CustomThemeColors>({ ...themeStore.customColors });
   let showCustomEditor = $state(false);
+
+  // Jugé sur les couleurs en cours d'édition, avant « Appliquer », et sur
+  // l'accent tel qu'il sera posé dans le mode choisi.
+  const contrastIssues = $derived(customThemeContrastIssues(
+    customColors,
+    ACCENT_COLORS[userPrefs.prefs.accentColor]?.[customColors.mode]['--primary-color'] ?? '',
+  ));
+  const contrastMessages: Record<ContrastPair, (values: { ratio: string; min: string }) => string> = {
+    text: m.us_contrast_text,
+    panel: m.us_contrast_panel,
+    secondaryText: m.us_contrast_secondary,
+    accent: m.us_contrast_accent,
+  };
+  // Arrondi vers le bas : 4,46 affiché « 4,5 » contredirait le seuil de 4,5 qu'il rate.
+  const formatRatio = (value: number) =>
+    new Intl.NumberFormat(dateLocale(), { maximumFractionDigits: 1 }).format(Math.floor(value * 10) / 10);
 
   function handleToggle<K extends keyof typeof userPrefs.prefs>(key: K, value: (typeof userPrefs.prefs)[K]) {
     userPrefs.set(key, value);
@@ -352,6 +369,25 @@
                 {/each}
               </div>
               <p class="text-2xs text-on-surface-variant">{m.us_accent_note()}</p>
+
+              <div role="status" class="rounded-lg px-3 py-2.5 text-xs {contrastIssues.length ? 'bg-warning/15 text-on-warning-container' : 'bg-success/15 text-on-success-container'}">
+                {#if contrastIssues.length}
+                  <ul class="space-y-1">
+                    {#each contrastIssues as issue (issue.pair)}
+                      <li class="flex items-start gap-2">
+                        <Papicon icon="alert-triangle" size={14} class="mt-0.5 shrink-0" />
+                        <span>{contrastMessages[issue.pair]({ ratio: formatRatio(issue.ratio), min: formatRatio(issue.min) })}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                  <p class="mt-1.5 pl-5.5">{m.us_contrast_hint()}</p>
+                {:else}
+                  <p class="flex items-center gap-2">
+                    <Papicon icon="check-circle" size={14} class="shrink-0" />
+                    <span>{m.us_contrast_ok()}</span>
+                  </p>
+                {/if}
+              </div>
 
               <!-- Aperçu -->
               <div class="rounded-lg overflow-hidden border border-outline-variant">
