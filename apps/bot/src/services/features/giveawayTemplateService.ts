@@ -7,7 +7,9 @@
  * création, sur Discord comme sur le dashboard.
  */
 import { Prisma } from '@prisma/client';
+import type { Client } from 'discord.js';
 import prisma from '../../utils/db.js';
+import { createGiveaway } from './giveawayService.js';
 import { normalizeAppearancePatch, type GiveawayAppearance } from './giveawayAppearance.js';
 import { normalizeConditions, type GiveawayCondition } from './giveawayConditions.js';
 
@@ -269,4 +271,43 @@ export async function updateGiveawayTemplate(
 export async function deleteGiveawayTemplate(guildId: string, templateId: string): Promise<boolean> {
   const deleted = await prisma.giveawayTemplate.deleteMany({ where: { id: templateId, guildId } });
   return deleted.count > 0;
+}
+
+/**
+ * Lance un concours tel que le modèle le décrit, sans retouche : c'est ce que
+ * fait une tâche planifiée, qui n'a personne pour compléter la saisie.
+ * `channelId` remplace le salon du modèle ; à défaut des deux, rien ne part.
+ * `createGiveaway` refait les contrôles (module actif, salon inscriptible, lot).
+ */
+export async function launchGiveawayTemplate(
+  client: Client,
+  guildId: string,
+  templateId: string,
+  channelId: string | null,
+): Promise<{ id: string }> {
+  const row = await prisma.giveawayTemplate.findFirst({ where: { id: templateId, guildId } });
+  if (!row) throw new Error('Modèle de giveaway introuvable sur ce serveur.');
+  const template = toTemplate(row as unknown as TemplateRow);
+
+  const targetChannelId = channelId ?? template.channelId;
+  if (!targetChannelId) throw new Error(`Le modèle « ${template.name} » n'a pas de salon : choisissez-en un dans la tâche.`);
+
+  return createGiveaway(
+    client,
+    guildId,
+    targetChannelId,
+    template.prize,
+    template.winnerCount,
+    template.durationMinutes,
+    template.description ?? undefined,
+    template.rpgXp,
+    template.rpgCoins,
+    template.rpgItemId,
+    template.needValidation,
+    null,
+    template.styleOverrides,
+    template.ignoreBonuses,
+    template.createDiscordEvent,
+    template.conditions ?? undefined,
+  );
 }

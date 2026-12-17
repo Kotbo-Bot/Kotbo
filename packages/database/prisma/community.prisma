@@ -294,6 +294,9 @@ model GiveawayTemplate {
   guild  Guild                 @relation(fields: [guildId], references: [id], onDelete: Cascade)
   preset GiveawayConfigPreset? @relation(fields: [presetId], references: [id], onDelete: SetNull)
 
+  /// Taches planifiees qui lancent ce modele.
+  scheduledTasks ScheduledTask[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

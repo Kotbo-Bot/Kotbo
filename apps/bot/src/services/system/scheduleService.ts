@@ -4,8 +4,32 @@ import { ScheduledTask } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isInstanceBlocked } from './instanceBlock.js';
+import { missingScheduledTaskTarget, type ScheduledTaskType } from '@kotbo/shared';
+import { isLockable, lockChannel, unlockChannel, type LockableChannel } from '../moderation/lockdownService.js';
 
 const activeCronJobs = new Map<string, cron.ScheduledTask>();
+
+const MISSING_TARGET_ERRORS = {
+  channel: 'Choisissez le salon de cette tâche',
+  giveawayTemplate: 'Choisissez le modèle de giveaway à lancer',
+} as const;
+
+/**
+ * Refuse une tâche qui échouerait à l'heure dite : cible manquante, ou modèle
+ * de giveaway d'un autre serveur. Renvoie le message d'erreur, sinon `null`.
+ */
+export async function scheduledTaskTargetError(
+  guildId: string,
+  task: { type: ScheduledTaskType; targetId: string | null; giveawayTemplateId: string | null },
+): Promise<string | null> {
+  const missing = missingScheduledTaskTarget(task);
+  if (missing) return MISSING_TARGET_ERRORS[missing];
+  if (task.type === 'LAUNCH_GIVEAWAY' && task.giveawayTemplateId) {
+    const template = await prisma.giveawayTemplate.findFirst({ where: { id: task.giveawayTemplateId, guildId }, select: { id: true } });
+    if (!template) return 'Modèle de giveaway introuvable sur ce serveur';
+  }
+  return null;
+}
 
 export async function initializeScheduler(client: Client): Promise<void> {
   logger.info('Scheduler', 'Initialisation du service de planification...');
@@ -160,6 +184,49 @@ async function sendScheduledMessage(guild: Guild, schedule: ScheduledTask): Prom
   });
 }
 
+/**
+ * Début de la raison posée sur les verrous des tâches planifiées. L'ouverture
+ * planifiée ne lève que ceux-là : un salon fermé par la modération pendant un
+ * raid ne doit pas rouvrir parce qu'il est huit heures.
+ */
+export const SCHEDULED_LOCK_REASON = 'Tâche planifiée';
+
+async function fetchLockableTarget(guild: Guild, schedule: ScheduledTask): Promise<LockableChannel> {
+  if (!schedule.targetId) throw new Error('Salon cible manquant');
+  const channel = await guild.channels.fetch(schedule.targetId).catch(() => null);
+  if (!channel || channel.isThread() || !isLockable(channel)) {
+    throw new Error(`Salon ${schedule.targetId} introuvable ou impossible à verrouiller`);
+  }
+  return channel;
+}
+
+/** Ferme le salon en gardant son état d'origine, que l'ouverture rendra à l'identique. */
+async function lockScheduledChannel(client: Client, guild: Guild, schedule: ScheduledTask): Promise<void> {
+  const channel = await fetchLockableTarget(guild, schedule);
+  const outcome = await lockChannel(channel, client.user!.id, `${SCHEDULED_LOCK_REASON} : ${schedule.name}`);
+  // `already` : déjà fermé, par une tâche ou par la modération ; rien à faire.
+  if (outcome === 'failed') {
+    throw new Error(`Verrouillage refusé sur ${channel.id} : il faut au bot la permission Gérer les rôles dans ce salon`);
+  }
+}
+
+/** Rouvre le salon, seulement s'il a été fermé par une tâche planifiée. */
+async function unlockScheduledChannel(client: Client, guild: Guild, schedule: ScheduledTask): Promise<void> {
+  if (!schedule.targetId) throw new Error('Salon cible manquant');
+  const lock = await prisma.channelLockdown.findUnique({
+    where: { guildId_channelId: { guildId: guild.id, channelId: schedule.targetId } },
+    select: { reason: true, lockedById: true },
+  });
+  if (!lock) return;
+  if (lock.lockedById !== client.user!.id || !lock.reason?.startsWith(SCHEDULED_LOCK_REASON)) {
+    logger.warn('Scheduler', `Salon ${schedule.targetId} fermé par la modération : la tâche "${schedule.name}" le laisse fermé`);
+    return;
+  }
+  if (await unlockChannel(guild, schedule.targetId) === 'failed') {
+    throw new Error(`Déverrouillage refusé sur ${schedule.targetId}`);
+  }
+}
+
 export async function executeSchedule(client: Client, scheduleId: string): Promise<void> {
   const schedule = await prisma.scheduledTask.findUnique({
     where: { id: scheduleId }
@@ -260,6 +327,14 @@ export async function executeSchedule(client: Client, scheduleId: string): Promi
       });
     } else if (schedule.type === 'SEND_MESSAGE') {
       await sendScheduledMessage(guild, schedule);
+    } else if (schedule.type === 'LAUNCH_GIVEAWAY') {
+      if (!schedule.giveawayTemplateId) throw new Error('Modèle de giveaway supprimé : choisissez-en un autre pour cette tâche');
+      const { launchGiveawayTemplate } = await import('../features/giveawayTemplateService.js');
+      await launchGiveawayTemplate(client, guild.id, schedule.giveawayTemplateId, schedule.targetId);
+    } else if (schedule.type === 'CHANNEL_LOCK') {
+      await lockScheduledChannel(client, guild, schedule);
+    } else if (schedule.type === 'CHANNEL_UNLOCK') {
+      await unlockScheduledChannel(client, guild, schedule);
     } else {
       throw new Error(`Type de tâche planifiée inconnu : ${schedule.type}`);
     }
