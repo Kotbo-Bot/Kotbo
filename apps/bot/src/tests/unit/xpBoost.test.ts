@@ -8,6 +8,7 @@ import {
   XP_BOOST_MAX_MULTIPLIER,
   activeXpBoostMultiplier,
   effectiveXpMultiplier,
+  memberXpBoostMultiplier,
   parseXpBoostInput,
   xpBoostStatus,
 } from '@kotbo/shared';
@@ -89,5 +90,23 @@ describe('multiplicateur effectif', () => {
   test('une valeur de rôle invalide ou inférieure à 1 ne réduit rien', () => {
     expect(effectiveXpMultiplier(['vip'], { vip: 'x' }, 1)).toBe(1);
     expect(effectiveXpMultiplier(['vip'], { vip: 0.5 }, 2)).toBe(2);
+  });
+});
+
+describe('boost personnel', () => {
+  const guildWide = { multiplier: 1.5, startsAt: new Date(inHours(-1)), endsAt: new Date(inHours(1)), userId: null };
+  const birthday = { multiplier: 2, startsAt: new Date(inHours(-1)), endsAt: new Date(inHours(23)), userId: 'alice' };
+
+  test('le boost d\'un membre ne vaut que pour lui', () => {
+    expect(memberXpBoostMultiplier([guildWide, birthday], 'alice', now)).toBe(2);
+    expect(memberXpBoostMultiplier([guildWide, birthday], 'bob', now)).toBe(1.5);
+  });
+
+  test('boost du serveur et boost personnel ne se cumulent pas : le plus fort l\'emporte', () => {
+    expect(memberXpBoostMultiplier([{ ...guildWide, multiplier: 3 }, birthday], 'alice', now)).toBe(3);
+  });
+
+  test('le multiplicateur du serveur ignore les boosts personnels', () => {
+    expect(activeXpBoostMultiplier([guildWide, birthday], now)).toBe(1.5);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Tournois et loteries vus par le planning : à quelle date ils tombent, et ce
+ * Tournois, loteries et boosts d'XP vus par le planning : à quelle date ils tombent, et ce
  * que la fiche en montre. Sans accès à la base, pour se tester seul.
  */
 import type { PlanningExtra } from './planningExtrasService.js';
@@ -63,5 +63,33 @@ export function lotteryPlanningItem(l: LotteryPlanningRow, range: Range): Planni
     href: '/lotteries',
     externalUrl: null,
     meta: { status: l.status, tickets: l.ticketCount },
+  };
+}
+
+export interface XpBoostPlanningRow {
+  id: string;
+  label: string | null;
+  multiplier: number;
+  startsAt: Date;
+  endsAt: Date;
+  announceChannelId: string | null;
+}
+
+/**
+ * Sur toute sa période, comme un événement. Sans nom, le titre reste vide :
+ * le dashboard le compose avec le multiplicateur, dans la langue de la page.
+ */
+export function xpBoostPlanningItem(b: XpBoostPlanningRow, range: Range): PlanningExtra | null {
+  if (!inRange(range, b.startsAt, b.endsAt)) return null;
+  return {
+    kind: 'xp_boost',
+    id: b.id,
+    title: b.label ?? '',
+    start: b.startsAt.toISOString(),
+    end: b.endsAt.toISOString(),
+    description: null,
+    href: '/leveling/gains',
+    externalUrl: null,
+    meta: { multiplier: b.multiplier, channelId: b.announceChannelId },
   };
 }

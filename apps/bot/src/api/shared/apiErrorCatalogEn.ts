@@ -470,6 +470,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Indique d\'abord si les messages peuvent servir à entraîner le modèle d\'AegisAI': 'First say whether the messages may be used to train the AegisAI model',
   'Indique la raison de ton absence': 'Give the reason for your absence',
   'Indique un adversaire : les défis ouverts à tous ne sont pas activés ici': 'Name an opponent: challenges open to everyone aren\'t enabled here',
+  'Indiquez le multiplicateur et la durée du boost d\'XP': 'Give the XP boost multiplier and duration',
   'Indiquez pourquoi cette note doit être gardée plus longtemps': 'Say why this note must be kept longer',
   'Infraction introuvable sur ce serveur': 'Infraction not found on this server',
   'Introuvable sur Hugging Face, ou privé': 'Not found on Hugging Face, or private',

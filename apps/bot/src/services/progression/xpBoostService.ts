@@ -3,7 +3,7 @@
  * création et arrêt depuis le dashboard, annonces de début et de fin.
  */
 import type { Client } from 'discord.js';
-import { activeXpBoostMultiplier, xpBoostStatus, type XpBoostInput, type XpBoostPeriod } from '@kotbo/shared';
+import { memberXpBoostMultiplier, xpBoostStatus, type XpBoostInput, type XpBoostPeriod } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
@@ -14,39 +14,46 @@ import { fetchGuildChannel } from '../../utils/panelMessage.js';
 
 const cacheKey = (guildId: string) => `guild:${guildId}:xp_boosts`;
 
-/** Boosts en cours ou à venir, en cache : chaque message d'un membre le consulte. */
-async function loadPendingBoosts(guildId: string, now: Date): Promise<XpBoostPeriod[]> {
-  const cached = await cache.get<{ multiplier: number; startsAt: string; endsAt: string }[]>(cacheKey(guildId));
+type CachedBoost = { multiplier: number; startsAt: string; endsAt: string; userId: string | null };
+
+/**
+ * Boosts en cours ou à venir, du serveur et personnels, en cache : chaque
+ * message d'un membre le consulte. Les boosts personnels sont ceux des
+ * anniversaires du jour, quelques lignes au plus.
+ */
+export async function getPendingXpBoosts(guildId: string, now = new Date()): Promise<XpBoostPeriod[]> {
+  const cached = await cache.get<CachedBoost[]>(cacheKey(guildId));
   const rows = cached ?? (await prisma.xpBoost.findMany({
     where: { guildId, endsAt: { gt: now } },
-    select: { multiplier: true, startsAt: true, endsAt: true },
-  })).map((row) => ({ multiplier: row.multiplier, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() }));
+    select: { multiplier: true, startsAt: true, endsAt: true, userId: true },
+  })).map((row) => ({ multiplier: row.multiplier, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(), userId: row.userId }));
   if (!cached) await cache.set(cacheKey(guildId), rows, 60);
   // Le cache passe par du JSON : les dates reviennent en texte.
-  return rows.map((row) => ({ multiplier: row.multiplier, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt) }));
+  return rows.map((row) => ({ multiplier: row.multiplier, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt), userId: row.userId }));
 }
 
-/** Multiplicateur du boost en cours, 1 sans boost. */
-export async function getActiveXpBoostMultiplier(guildId: string, now = new Date()): Promise<number> {
-  return activeXpBoostMultiplier(await loadPendingBoosts(guildId, now), now);
+/** Multiplicateur du boost qui s'applique au membre, 1 sans boost. */
+export async function getMemberXpBoostMultiplier(guildId: string, userId: string, now = new Date()): Promise<number> {
+  return memberXpBoostMultiplier(await getPendingXpBoosts(guildId, now), userId, now);
 }
 
-/** Boost en cours le plus fort, pour l'afficher (`/rank`). */
-export async function getActiveXpBoost(guildId: string, now = new Date()): Promise<XpBoostPeriod | null> {
-  const active = (await loadPendingBoosts(guildId, now)).filter((boost) => xpBoostStatus(boost, now) === 'active');
+/** Boost en cours le plus fort pour ce membre, du serveur ou le sien, pour l'afficher (`/rank`). */
+export async function getActiveXpBoost(guildId: string, userId: string, now = new Date()): Promise<XpBoostPeriod | null> {
+  const active = (await getPendingXpBoosts(guildId, now))
+    .filter((boost) => (!boost.userId || boost.userId === userId) && xpBoostStatus(boost, now) === 'active');
   return active.reduce<XpBoostPeriod | null>((best, boost) => (!best || boost.multiplier > best.multiplier ? boost : best), null);
 }
 
-/** Boosts à venir, en cours et terminés depuis moins de 30 jours. */
+/** Boosts du serveur à venir, en cours et terminés depuis moins de 30 jours (sans les boosts personnels). */
 export async function listXpBoosts(guildId: string, now = new Date()) {
   return prisma.xpBoost.findMany({
-    where: { guildId, endsAt: { gt: new Date(now.getTime() - 30 * 86_400_000) } },
+    where: { guildId, userId: null, endsAt: { gt: new Date(now.getTime() - 30 * 86_400_000) } },
     orderBy: { startsAt: 'desc' },
     take: 50,
   });
 }
 
-export async function createXpBoost(guildId: string, input: XpBoostInput, createdById: string) {
+export async function createXpBoost(guildId: string, input: XpBoostInput & { userId?: string | null }, createdById: string) {
   const boost = await prisma.xpBoost.create({ data: { guildId, ...input, createdById } });
   await cache.delete(cacheKey(guildId));
   return boost;
@@ -57,7 +64,7 @@ export async function createXpBoost(guildId: string, input: XpBoostInput, create
  * la fin) ; un boost à venir ou terminé est supprimé. `false` : introuvable.
  */
 export async function stopOrDeleteXpBoost(guildId: string, boostId: string, now = new Date()): Promise<boolean> {
-  const boost = await prisma.xpBoost.findFirst({ where: { id: boostId, guildId } });
+  const boost = await prisma.xpBoost.findFirst({ where: { id: boostId, guildId, userId: null } });
   if (!boost) return false;
   if (xpBoostStatus(boost, now) === 'active') {
     await prisma.xpBoost.update({ where: { id: boostId }, data: { endsAt: now } });
@@ -74,10 +81,11 @@ function formatMultiplier(value: number, locale: BotLocale): string {
 
 /** Ligne affichée sous la carte de `/rank` pendant un boost. */
 export function xpBoostRankLine(boost: XpBoostPeriod, locale: BotLocale): string {
-  return m.lvl_boost_rank_line({
+  const values = {
     multiplier: formatMultiplier(boost.multiplier, locale),
     end: `<t:${Math.floor(boost.endsAt.getTime() / 1000)}:R>`,
-  }, { locale });
+  };
+  return boost.userId ? m.lvl_boost_rank_line_birthday(values, { locale }) : m.lvl_boost_rank_line(values, { locale });
 }
 
 async function announce(client: Client, boost: { guildId: string; announceChannelId: string | null }, content: string): Promise<void> {

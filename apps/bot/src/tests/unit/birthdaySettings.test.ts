@@ -111,6 +111,15 @@ describe('parseBirthdaySettingsPatch', () => {
     expect(parseBirthdaySettingsPatch({ giftCoins: -1 }, GUILD)).toEqual({ error: 'BAD_GIFT' });
     expect(parseBirthdaySettingsPatch({ giftXp: BIRTHDAY_GIFT_MAX + 1 }, GUILD)).toEqual({ error: 'BAD_GIFT' });
   });
+
+  test('le boost d\'XP offert vaut 0 (aucun) ou un multiplicateur de boost, arrondi au centième', () => {
+    expect(parseBirthdaySettingsPatch({ giftXpBoost: 2 }, GUILD)).toEqual({ patch: { giftXpBoost: 2 } });
+    expect(parseBirthdaySettingsPatch({ giftXpBoost: 1.504 }, GUILD)).toEqual({ patch: { giftXpBoost: 1.5 } });
+    expect(parseBirthdaySettingsPatch({ giftXpBoost: 0 }, GUILD)).toEqual({ patch: { giftXpBoost: 0 } });
+    expect(parseBirthdaySettingsPatch({ giftXpBoost: 1 }, GUILD)).toEqual({ error: 'BAD_GIFT' });
+    expect(parseBirthdaySettingsPatch({ giftXpBoost: 9 }, GUILD)).toEqual({ error: 'BAD_GIFT' });
+    expect(parseBirthdaySettingsPatch({ giftXpBoost: '2' }, GUILD)).toEqual({ error: 'BAD_GIFT' });
+  });
 });
 
 describe('parseBirthdaySettingsPatch, cadeaux', () => {

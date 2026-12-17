@@ -13,6 +13,8 @@ export interface XpBoostPeriod {
   multiplier: number;
   startsAt: Date;
   endsAt: Date;
+  /** Boost personnel (cadeau d'anniversaire) ; absent ou nul : tout le serveur. */
+  userId?: string | null;
 }
 
 export interface XpBoostInput extends XpBoostPeriod {
@@ -63,11 +65,20 @@ export function xpBoostStatus(boost: XpBoostPeriod, now: Date): 'upcoming' | 'ac
   return now.getTime() < boost.endsAt.getTime() ? 'active' : 'ended';
 }
 
-/** Deux boosts qui se chevauchent ne se cumulent pas : le plus fort s'applique. */
-export function activeXpBoostMultiplier(boosts: readonly XpBoostPeriod[], now: Date): number {
+function strongestActive(boosts: readonly XpBoostPeriod[], now: Date, applies: (boost: XpBoostPeriod) => boolean): number {
   return boosts
-    .filter((boost) => xpBoostStatus(boost, now) === 'active')
+    .filter((boost) => applies(boost) && xpBoostStatus(boost, now) === 'active')
     .reduce((best, boost) => Math.max(best, boost.multiplier), 1);
+}
+
+/** Boost du serveur. Deux boosts qui se chevauchent ne se cumulent pas : le plus fort s'applique. */
+export function activeXpBoostMultiplier(boosts: readonly XpBoostPeriod[], now: Date): number {
+  return strongestActive(boosts, now, (boost) => !boost.userId);
+}
+
+/** Boost d'un membre : celui du serveur ou le sien, le plus fort des deux, sans cumul. */
+export function memberXpBoostMultiplier(boosts: readonly XpBoostPeriod[], userId: string, now: Date): number {
+  return strongestActive(boosts, now, (boost) => !boost.userId || boost.userId === userId);
 }
 
 /**

@@ -5,6 +5,7 @@
  * Ces réglages ne concernent que le serveur : aucune date de membre ne passe
  * par ici, chaque membre saisit la sienne depuis Discord.
  */
+import { XP_BOOST_MAX_MULTIPLIER, XP_BOOST_MIN_MULTIPLIER } from '../leveling/xpBoost.js';
 
 export const BIRTHDAY_MESSAGE_MAX = 1000;
 
@@ -46,6 +47,8 @@ export interface BirthdaySettings {
   calendarChannelId: string | null;
   giftCoins: number;
   giftXp: number;
+  /** Boost d'XP personnel pendant 24 heures le jour J ; 0 : aucun. */
+  giftXpBoost: number;
   /** Rôle gardé, offert le jour de l'anniversaire. */
   giftRoleId: string | null;
   /** Objet de boutique (`RpgItem`) offert le jour de l'anniversaire. */
@@ -71,6 +74,7 @@ export const DEFAULT_BIRTHDAY_SETTINGS: BirthdaySettings = {
   calendarChannelId: null,
   giftCoins: 0,
   giftXp: 0,
+  giftXpBoost: 0,
   giftRoleId: null,
   giftItemId: null,
   memberGifts: false,
@@ -159,6 +163,15 @@ function readRoleId(value: unknown, guildId: string): string | null {
   throw new SettingsError('BAD_ROLE');
 }
 
+/** 0 : pas de boost ; sinon un multiplicateur de boost, au centième. */
+function readXpBoost(value: unknown): number {
+  if (value === 0) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new SettingsError('BAD_GIFT');
+  const multiplier = Math.round(value * 100) / 100;
+  if (multiplier < XP_BOOST_MIN_MULTIPLIER || multiplier > XP_BOOST_MAX_MULTIPLIER) throw new SettingsError('BAD_GIFT');
+  return multiplier;
+}
+
 function readItemId(value: unknown): string | null {
   if (value === null || value === '') return null;
   if (typeof value === 'string' && /^[\w-]{1,64}$/.test(value)) return value;
@@ -184,6 +197,7 @@ const READERS: Readers = {
   calendarChannelId: readId,
   giftCoins: (value) => readInt(value, 0, BIRTHDAY_GIFT_MAX, 'BAD_GIFT'),
   giftXp: (value) => readInt(value, 0, BIRTHDAY_GIFT_MAX, 'BAD_GIFT'),
+  giftXpBoost: readXpBoost,
   giftRoleId: readRoleId,
   giftItemId: readItemId,
   memberGifts: readToggle,

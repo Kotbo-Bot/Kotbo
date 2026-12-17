@@ -45,6 +45,8 @@ model BirthdayConfig {
   /// Cadeau versé le jour de l'anniversaire, si l'économie ou le leveling tournent.
   giftCoins Int @default(0)
   giftXp    Int @default(0)
+  /// Boost d'XP personnel pendant 24 heures le jour J ; 0 = aucun.
+  giftXpBoost Float @default(0)
   /// Rôle gardé et objet de boutique offerts par le serveur le jour J.
   giftRoleId String?
   giftItemId String?

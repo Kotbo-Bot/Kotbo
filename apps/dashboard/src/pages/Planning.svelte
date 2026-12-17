@@ -164,6 +164,7 @@
     "giveaway",
     "tournament",
     "lottery",
+    "xp_boost",
     "schedule",
     "testing_end",
     "sanction_end",
@@ -228,6 +229,11 @@
       calendar: m.planning_cal_lotteries,
       icon: "ticket",
     },
+    xp_boost: {
+      label: m.planning_type_xp_boost,
+      calendar: m.planning_cal_xp_boosts,
+      icon: "Zap",
+    },
     schedule: {
       label: m.planning_type_schedule,
       calendar: m.planning_cal_schedules,
@@ -249,6 +255,7 @@
     giveaway: m.planning_extra_open_giveaways,
     tournament: m.planning_extra_open_tournaments,
     lottery: m.planning_extra_open_lotteries,
+    xp_boost: m.planning_extra_open_xp_boosts,
     schedule: m.planning_extra_open_schedules,
     testing_end: m.planning_extra_open_tutoring,
     sanction_end: m.planning_extra_open_sanctions,
@@ -286,6 +293,10 @@
     CHANNEL_RESET: m.planning_schedule_type_channel_reset,
     SERVER_BACKUP: m.planning_schedule_type_server_backup,
     DATA_EXPORT: m.planning_schedule_type_data_export,
+    LAUNCH_GIVEAWAY: m.schedules_type_launch_giveaway,
+    CHANNEL_LOCK: m.schedules_type_channel_lock,
+    CHANNEL_UNLOCK: m.schedules_type_channel_unlock,
+    LAUNCH_XP_BOOST: m.schedules_type_xp_boost,
   };
   const isServerKind = (type: string): type is ServerKind =>
     (SERVER_TYPES as string[]).includes(type);
@@ -601,6 +612,9 @@
     };
   }
 
+  const formatBoostMultiplier = (value: unknown) =>
+    new Intl.NumberFormat(dateLocale(), { maximumFractionDigits: 2 }).format(Number(value));
+
   /** Un element du serveur : une fin de giveaway ou une publication tient sur une demi-heure, un evenement ou un tournoi sur une heure. */
   function extraToEvent(x: PlanningExtra): CalendarEvent {
     const start = new Date(x.start);
@@ -614,7 +628,10 @@
         );
     return {
       id: x.id,
-      title: x.title,
+      // Un boost sans nom se lit par son multiplicateur, composé dans la langue de la page.
+      title: x.kind === "xp_boost" && !x.title
+        ? m.planning_xp_boost_title({ multiplier: formatBoostMultiplier(x.meta.multiplier) })
+        : x.title,
       start,
       end,
       type: x.kind,
@@ -730,6 +747,7 @@
     giveaway: "giveaways",
     tournament: "tournaments",
     lottery: "lottery",
+    xp_boost: "leveling",
     schedule: "settings",
     testing_end: "tutoring",
     sanction_end: "sanctions",
@@ -3909,6 +3927,19 @@
               })}</span
             >
           </div>
+        {:else if type === "xp_boost"}
+          <p
+            class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"
+          >
+            <span class="badge badge-info"
+              >{m.planning_xp_boost_title({ multiplier: formatBoostMultiplier(raw.meta.multiplier) })}</span
+            >
+            {#if raw.meta.channelId}<span
+                >{m.planning_xp_boost_announced_in({
+                  channel: channelName(String(raw.meta.channelId)),
+                })}</span
+              >{/if}
+          </p>
         {:else if type === "schedule"}
           <p
             class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"

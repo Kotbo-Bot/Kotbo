@@ -9,7 +9,8 @@ model ScheduledTask {
   lastRun         DateTime?
 
   // ── Type SEND_MESSAGE ──────────────────────────────────────────────────────
-  /// Texte poste dans le salon cible.
+  /// Texte poste dans le salon cible. Pour CHANNEL_LOCK et CHANNEL_UNLOCK :
+  /// message facultatif poste apres la fermeture ou la reouverture.
   message         String?
   /// Embed facultatif : { title, description, color, imageUrl }. Un message
   /// peut n'avoir que l'un ou l'autre, mais pas ni l'un ni l'autre.
@@ -29,6 +30,12 @@ model ScheduledTask {
   /// echoue en le disant, au lieu de lancer autre chose.
   giveawayTemplateId String?
   giveawayTemplate   GiveawayTemplate? @relation(fields: [giveawayTemplateId], references: [id], onDelete: SetNull)
+
+  // ── Type LAUNCH_XP_BOOST ───────────────────────────────────────────────────
+  /// Boost d'XP lance a chaque execution, pour `xpBoostHours` heures ; son nom
+  /// est celui de la tache, `targetId` le salon des annonces (facultatif).
+  xpBoostMultiplier  Float?
+  xpBoostHours       Int?
 
   guild           Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
 

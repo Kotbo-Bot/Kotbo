@@ -10,7 +10,7 @@ import { executeSchedule, reloadScheduleAcrossShards, scheduledTaskTargetError }
 
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { assertFreeQuota } from '../../../services/system/freeQuota.js';
-import { isScheduledTaskType } from '@kotbo/shared';
+import { isScheduledTaskType, scheduledXpBoostFields } from '@kotbo/shared';
 
 type ScheduleBody = {
   name?: string;
@@ -23,6 +23,8 @@ type ScheduleBody = {
   allowMentions?: boolean;
   runOnce?: boolean;
   giveawayTemplateId?: string | null;
+  xpBoostMultiplier?: number | null;
+  xpBoostHours?: number | null;
 };
 
 /** Texte du message programme. Vide = pas de texte, l'embed peut suffire. */
@@ -99,7 +101,8 @@ export function createSchedulesRouter(client: Client) {
       }
 
       const giveawayTemplateId = body.type === 'LAUNCH_GIVEAWAY' ? body.giveawayTemplateId || null : null;
-      const targetError = await scheduledTaskTargetError(guildId, { type: body.type, targetId: body.targetId || null, giveawayTemplateId });
+      const xpBoost = scheduledXpBoostFields(body.type, body.xpBoostMultiplier, body.xpBoostHours);
+      const targetError = await scheduledTaskTargetError(guildId, { type: body.type, targetId: body.targetId || null, giveawayTemplateId, ...xpBoost });
       if (targetError) return send(c, { error: targetError }, 400);
 
       await assertFreeQuota(guildId, 'scheduledTasks', () => prisma.scheduledTask.count({ where: { guildId } }));
@@ -117,6 +120,7 @@ export function createSchedulesRouter(client: Client) {
           allowMentions: body.allowMentions === true,
           runOnce: body.runOnce === true,
           giveawayTemplateId,
+          ...xpBoost,
         },
       });
 
@@ -179,10 +183,15 @@ export function createSchedulesRouter(client: Client) {
         ? (body.giveawayTemplateId !== undefined ? body.giveawayTemplateId || null : existing.giveawayTemplateId)
         : null;
       const nextTargetId = body.targetId !== undefined ? body.targetId || null : existing.targetId;
+      const nextXpBoost = scheduledXpBoostFields(
+        nextType,
+        body.xpBoostMultiplier !== undefined ? body.xpBoostMultiplier : existing.xpBoostMultiplier,
+        body.xpBoostHours !== undefined ? body.xpBoostHours : existing.xpBoostHours,
+      );
       // Une tâche éteinte peut rester incomplète : on doit pouvoir couper une
       // tâche cassée, elle sera jugée au moment de la rallumer.
       const targetError = (body.enabled ?? existing.enabled)
-        ? await scheduledTaskTargetError(guildId, { type: nextType, targetId: nextTargetId, giveawayTemplateId: nextTemplateId })
+        ? await scheduledTaskTargetError(guildId, { type: nextType, targetId: nextTargetId, giveawayTemplateId: nextTemplateId, ...nextXpBoost })
         : null;
       if (targetError) return send(c, { error: targetError }, 400);
 
@@ -199,6 +208,7 @@ export function createSchedulesRouter(client: Client) {
           allowMentions: body.allowMentions !== undefined ? body.allowMentions === true : undefined,
           runOnce: body.runOnce !== undefined ? body.runOnce === true : undefined,
           giveawayTemplateId: nextTemplateId,
+          ...nextXpBoost,
         },
       });
 

@@ -83,7 +83,7 @@ export type AbsenceSuperior = {
 };
 
 export type PlanningExtra = {
-  kind: 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
+  kind: 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'xp_boost' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
   id: string;
   title: string;
   start: string;

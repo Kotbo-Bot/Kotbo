@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { lotteryPlanningItem, tournamentPlanningItem } from '../../services/staff/planningServerItems.js';
+import { lotteryPlanningItem, tournamentPlanningItem, xpBoostPlanningItem } from '../../services/staff/planningServerItems.js';
 
 const range = { start: new Date('2027-03-01T00:00:00.000Z'), end: new Date('2027-03-31T23:59:59.000Z') };
 const day = (d: number, h = 18) => new Date(Date.UTC(2027, 2, d, h));
@@ -56,5 +56,26 @@ describe('loteries dans le planning', () => {
   test('annulée ou hors de la période : absente', () => {
     expect(lotteryPlanningItem({ ...lottery, status: 'CANCELLED' }, range)).toBeNull();
     expect(lotteryPlanningItem({ ...lottery, endsAt: new Date('2027-04-02T18:00:00.000Z') }, range)).toBeNull();
+  });
+});
+
+describe('boosts d\'XP dans le planning', () => {
+  const boost = { id: 'b1', label: 'Week-end double' as string | null, multiplier: 2, startsAt: day(6, 0), endsAt: day(8, 0), announceChannelId: null as string | null };
+
+  test('sur toute sa période, avec son multiplicateur', () => {
+    expect(xpBoostPlanningItem(boost, range)).toEqual({
+      kind: 'xp_boost', id: 'b1', title: 'Week-end double', start: day(6, 0).toISOString(), end: day(8, 0).toISOString(),
+      description: null, href: '/leveling/gains', externalUrl: null,
+      meta: { multiplier: 2, channelId: null },
+    });
+  });
+
+  test('sans nom : le titre reste vide, le dashboard affiche le multiplicateur', () => {
+    expect(xpBoostPlanningItem({ ...boost, label: null }, range)).toMatchObject({ title: '' });
+  });
+
+  test('commencé avant la période et encore en cours : présent ; terminé avant : absent', () => {
+    expect(xpBoostPlanningItem({ ...boost, startsAt: new Date('2027-02-27T00:00:00.000Z') }, range)).not.toBeNull();
+    expect(xpBoostPlanningItem({ ...boost, startsAt: new Date('2027-02-20T00:00:00.000Z'), endsAt: new Date('2027-02-22T00:00:00.000Z') }, range)).toBeNull();
   });
 });
