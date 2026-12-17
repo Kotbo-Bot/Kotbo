@@ -6482,5 +6482,11 @@
   "evt_team_captain_accepted": "{member} a rejoint ton équipe pour « {title} ».",
   "evt_team_captain_declined": "{member} a refusé ton invitation pour « {title} ».",
   "ntf_date_poll_title": "📅 Sondage de date",
-  "ntf_date_poll_body": "Indique tes disponibilités pour « {title} » dans le Planning."
+  "ntf_date_poll_body": "Indique tes disponibilités pour « {title} » dans le Planning.",
+  "feedback_btn_claim": "Je m'en occupe",
+  "feedback_btn_done": "Fait",
+  "feedback_btn_claimed_by": "Pris en charge par {name}",
+  "feedback_btn_done_by": "Fait par {name}",
+  "feedback_btn_admin_only": "Réservé aux admins Kotbo.",
+  "feedback_btn_taken": "Ce retour est déjà pris en charge ou traité."
 }

@@ -28,7 +28,7 @@ for (const ext of ['ts', 'js']) {
 const { DASHBOARD_ACCESS_ADMIN } = await import('../../api/shared.js');
 mockDashboardGate(DASHBOARD_ACCESS_ADMIN, { userId: AUTEUR_ID, username: 'Auteur' });
 const { createReportFeedbackRouter } = await import('../../api/routes/feedback.js');
-const { cleanFeedbackText, canAccessFeedback, isFeedbackStatus } = await import('../../services/system/feedbackService.js');
+const { cleanFeedbackText, canAccessFeedback, isFeedbackStatus, feedbackButtons } = await import('../../services/system/feedbackService.js');
 
 const dms: Array<{ to: string; embed: { toJSON(): { title?: string } } }> = [];
 const client = {
@@ -109,5 +109,17 @@ describe('administration des retours', () => {
     expect(dms).toHaveLength(1);
     expect(dms[0]!.to).toBe(AUTEUR_ID);
     expect(dms[0]!.embed.toJSON().title).toContain('Prévu');
+  });
+});
+
+describe('boutons de suivi du MP', () => {
+  const boutons = (status: string, by?: string) =>
+    feedbackButtons(FEEDBACK_ID, status, by).toJSON().components as Array<{ label?: string; disabled?: boolean }>;
+
+  test('un retour pris en charge affiche qui, et reste à clore', () => {
+    expect(boutons('NEW').map((b) => b.disabled)).toEqual([false, false]);
+    expect(boutons('ACKNOWLEDGED', 'Alex')[0]).toMatchObject({ label: 'Pris en charge par Alex', disabled: true });
+    expect(boutons('ACKNOWLEDGED', 'Alex')[1]!.disabled).toBe(false);
+    expect(boutons('DONE', 'Alex')).toHaveLength(1);
   });
 });

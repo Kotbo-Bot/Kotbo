@@ -35,6 +35,7 @@ import { parseDurationToMs, recordAppliedSanction, registerBanSanction, register
 import { publicErrorMessage } from '../utils/publicError.js';
 import { runSanctionCleanup, type CleanupSanctionType } from '../services/moderation/sanctionCleanupService.js';
 import { APPROVAL_PREFIX, decideApproval } from '../api/mcp/staffApproval.js';
+import { FEEDBACK_BUTTON_PREFIX, handleFeedbackButton } from '../services/system/feedbackService.js';
 
 
 /** Modal de saisie de raison (et durée pour timeout) partagé entre le select historique et les boutons rapides du casier. */
@@ -108,6 +109,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (!interaction.isButton()) return;
 
   const { customId, guildId, user } = interaction;
+
+  // ── Retours du dashboard : prise en charge depuis le MP des admins ──
+  if (customId.startsWith(FEEDBACK_BUTTON_PREFIX)) {
+    await handleFeedbackButton(interaction);
+    return;
+  }
 
   // ── Approbation staff d'une action critique demandée par l'agent MCP ──
   // Seul un administrateur du serveur décide ; la décision est lue plus tard par `consumeApproval`.

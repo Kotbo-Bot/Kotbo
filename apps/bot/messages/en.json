@@ -6482,5 +6482,11 @@
   "evt_team_captain_accepted": "{member} joined your team for “{title}”.",
   "evt_team_captain_declined": "{member} declined your invitation for “{title}”.",
   "ntf_date_poll_title": "📅 Date poll",
-  "ntf_date_poll_body": "Share your availability for “{title}” in the Planning."
+  "ntf_date_poll_body": "Share your availability for “{title}” in the Planning.",
+  "feedback_btn_claim": "I'm on it",
+  "feedback_btn_done": "Done",
+  "feedback_btn_claimed_by": "Claimed by {name}",
+  "feedback_btn_done_by": "Done by {name}",
+  "feedback_btn_admin_only": "Kotbo admins only.",
+  "feedback_btn_taken": "This feedback is already claimed or handled."
 }

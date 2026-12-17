@@ -13,6 +13,7 @@ import { recordAdminAudit } from '../../services/system/adminAuditService.js';
 import {
   canAccessFeedback,
   cleanFeedbackText,
+  feedbackButtons,
   isFeedbackStatus,
   listGlobalAdminIds,
   notifyFeedbackAdmins,
@@ -123,7 +124,7 @@ export function createReportFeedbackRouter(client: Client) {
         try {
           const adminUser = await client.users.fetch(adminId).catch(() => null);
           if (adminUser) {
-            await adminUser.send({ embeds: [embed] });
+            await adminUser.send({ embeds: [embed], components: saved ? [feedbackButtons(saved.id)] : [] });
             sentCount++;
           } else {
             logger.warn('ReportFeedback', `Impossible de trouver l'administrateur avec l'ID ${adminId}`);
