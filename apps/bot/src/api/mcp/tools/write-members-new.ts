@@ -15,7 +15,7 @@ import { type McpToolContext, SNOWFLAKE, err, ok, resolveMember, toolError } fro
 import { RPG_ITEM_RARITIES, RPG_ITEM_TYPES, type RpgItemPayload } from '@kotbo/contracts';
 import { saveGuildShopItem } from '../../../services/features/rpg/rpgShopItemService.js';
 import { ANNOUNCE_MODE_VALUES, updateEconomySettings } from '../../../services/features/rpg/rpgEconomyConfigService.js';
-import { XP_BOOST_MAX_DAYS, XP_BOOST_MAX_MULTIPLIER, XP_BOOST_MIN_MULTIPLIER, parseXpBoostInput, xpBoostStatus, type XpBoostError, DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE } from '@kotbo/shared';
+import { XP_BOOST_MAX_DAYS, XP_BOOST_MAX_MULTIPLIER, XP_BOOST_MIN_MULTIPLIER, parseXpBoostInput, xpBoostStatus, type XpBoostError, DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, RPG_RULE_RANGES, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE, type RpgRuleKey } from '@kotbo/shared';
 import { RAID_TEAM_MODES } from '../../../services/features/rpg/rpgRaidPolicy.js';
 import { FIRST_KILL_ANNOUNCE_MODES } from '../../../services/features/rpg/rpgBestiaryPolicy.js';
 import { setGamblingState } from '../../../services/features/gamblingCommandsService.js';
@@ -26,6 +26,8 @@ const nonNegative = z.number().int().min(0);
 const announceMode = z.enum(ANNOUNCE_MODE_VALUES);
 
 const rewardAmount = z.number().int().min(ECONOMY_REWARD_RANGE.min).max(ECONOMY_REWARD_RANGE.max);
+const rpgRule = (key: RpgRuleKey, description: string) =>
+  z.number().int().min(RPG_RULE_RANGES[key].min).max(RPG_RULE_RANGES[key].max).describe(description);
 
 /** Mêmes noms et mêmes bornes de saisie que la page Économie du dashboard. */
 const economySettingsSchema = z.object({
@@ -49,6 +51,15 @@ const economySettingsSchema = z.object({
   bossCooldownMin: nonNegative.describe('Délai entre deux boss, même différents, en minutes (0 = enchaînement libre)'),
   huntEnergyPercent: z.number().int().min(100).max(500).describe("Énergie d'une traque, en % d'un combat ordinaire (100 = même coût)"),
   huntCooldownPercent: z.number().int().min(100).max(1000).describe("Délai après une traque, en % du délai de combat (100 = même délai)"),
+  arenaEnabled: z.boolean().describe("Arène PvP ouverte ; fermée, elle disparaît du menu du RPG"),
+  arenaMinLevel: rpgRule('arenaMinLevel', "Niveau minimum pour lancer un duel d'arène ou y être choisi"),
+  arenaEnergyCost: rpgRule('arenaEnergyCost', "Énergie dépensée par duel d'arène (0 = gratuit)"),
+  arenaCooldownMin: rpgRule('arenaCooldownMin', 'Attente entre deux duels, en minutes (0 = aucune)'),
+  reclassCost: rpgRule('reclassCost', 'Prix d\'un changement de classe (le premier choix reste gratuit)'),
+  respecCost: rpgRule('respecCost', "Prix d'une remise à zéro de l'arbre de compétences"),
+  disenchantCost: rpgRule('disenchantCost', "Prix du retrait d'un enchantement"),
+  classUnlockLevel: rpgRule('classUnlockLevel', "Niveau du choix de classe, qui ouvre aussi l'arbre de compétences"),
+  statPointsPerLevel: rpgRule('statPointsPerLevel', 'Points de statistiques par niveau gagné (sans effet rétroactif)'),
   firstKillAnnounce: z.enum(FIRST_KILL_ANNOUNCE_MODES).describe("Annonce du premier vainqueur : NONE, BOSSES (boss et donjons) ou ALL. Seules les premières victoires qui versent une prime sont annoncées"),
   firstKillChannelId: z.string().nullable().describe("Salon d'annonce du premier vainqueur"),
   maxEnergy: z.number().int().min(1),

@@ -21,16 +21,9 @@ import type { RpgClassId, RpgSkill } from './rpgClasses.js';
 /** Points d'arbre accordés à chaque niveau gagné. */
 export const SKILL_POINTS_PER_LEVEL = 1;
 
-/**
- * Niveau à partir duquel l'arbre s'ouvre.
- *
- * Il suit le choix de classe : les branches sont propres à une classe, un arbre sans
- * classe n'aurait rien à afficher.
- */
-export const SKILL_TREE_UNLOCK_LEVEL = 5;
-
-/** Coût en pièces d'une remise à zéro de l'arbre. Les points sont intégralement rendus. */
-export const RESPEC_COST = 1_500;
+// L'arbre s'ouvre avec le choix de classe (`classUnlockLevel`) : ses branches sont
+// propres à une classe. Le prix d'une remise à zéro est `respecCost`. Les deux sont
+// réglés par serveur (`rpgRules` de `@kotbo/shared`).
 
 /**
  * Bonus accordés par un nœud, POUR UN RANG.

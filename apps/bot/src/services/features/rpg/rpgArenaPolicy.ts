@@ -10,18 +10,23 @@
  * jouable sur un Discord, où deux joueurs sont rarement présents en même temps.
  */
 
+import type { RpgRules } from '@kotbo/shared';
+
 /** Points de départ de tout nouveau combattant. */
 export const ARENA_START_RATING = 1000;
 
 /** Plancher de classement : perdre ne doit pas enfermer un joueur dans une spirale. */
 export const ARENA_RATING_FLOOR = 100;
 
-/** Niveau minimum pour entrer dans l'arène, aligné sur le choix de classe. */
-export const ARENA_MIN_LEVEL = 5;
+/**
+ * Niveau d'entrée, énergie par duel et attente entre deux duels : réglés par serveur
+ * (`rpgRules` de `@kotbo/shared`).
+ */
+export type ArenaEntryRules = Pick<RpgRules, 'arenaMinLevel' | 'arenaEnergyCost' | 'arenaCooldownMin'>;
 
-/** Énergie dépensée par duel, et temps d'attente entre deux. */
-export const ARENA_ENERGY_COST = 20;
-export const ARENA_COOLDOWN_MS = 5 * 60 * 1000;
+export function arenaCooldownMs(rules: Pick<RpgRules, 'arenaCooldownMin'>): number {
+  return rules.arenaCooldownMin * 60 * 1000;
+}
 
 /** Écart de classement maximal entre deux adversaires proposés. */
 export const ARENA_RATING_WINDOW = 250;
@@ -98,15 +103,17 @@ export type ArenaEntryCheck =
 export function canEnterArena(
   challenger: { level: number; energy: number },
   lastMatchAt: Date | null,
+  rules: ArenaEntryRules,
   now: Date = new Date(),
 ): ArenaEntryCheck {
-  if (challenger.level < ARENA_MIN_LEVEL) return { ok: false, reason: 'level' };
-  if (challenger.energy < ARENA_ENERGY_COST) return { ok: false, reason: 'energy' };
+  if (challenger.level < rules.arenaMinLevel) return { ok: false, reason: 'level' };
+  if (challenger.energy < rules.arenaEnergyCost) return { ok: false, reason: 'energy' };
 
   if (lastMatchAt) {
     const elapsed = now.getTime() - lastMatchAt.getTime();
-    if (elapsed < ARENA_COOLDOWN_MS) {
-      return { ok: false, reason: 'cooldown', retryInMs: ARENA_COOLDOWN_MS - elapsed };
+    const cooldown = arenaCooldownMs(rules);
+    if (elapsed < cooldown) {
+      return { ok: false, reason: 'cooldown', retryInMs: cooldown - elapsed };
     }
   }
 
@@ -131,9 +138,10 @@ export function eligibleOpponents(
   challengerId: string,
   challengerRating: number,
   candidates: ArenaCandidate[],
+  minLevel: number,
 ): ArenaCandidate[] {
   const pool = candidates.filter(
-    (candidate) => candidate.userId !== challengerId && candidate.level >= ARENA_MIN_LEVEL,
+    (candidate) => candidate.userId !== challengerId && candidate.level >= minLevel,
   );
 
   const inWindow = pool.filter(

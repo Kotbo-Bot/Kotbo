@@ -8,7 +8,10 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { completeModuleMock } from '../helpers/moduleMock.js';
-import { RESPEC_COST, pointsSpent } from '../../services/features/rpg/rpgSkillTree.js';
+import { DEFAULT_RPG_RULES } from '@kotbo/shared';
+import { pointsSpent } from '../../services/features/rpg/rpgSkillTree.js';
+
+const RESPEC_COST = DEFAULT_RPG_RULES.respecCost;
 
 const GUILD_ID = 'guilde-rpg';
 const USER_ID = 'membre-rpg';
@@ -35,6 +38,8 @@ const nodesOf = (rpgProfileId: string) => unlocks
   .map(({ nodeId, rank }) => ({ nodeId, rank }));
 
 const models = {
+  // Configuration sans réglage du RPG : les règles d'origine s'appliquent.
+  economyConfig: { findUnique: mock(async () => ({})) },
   rpgProfile: {
     findUnique: mock(async ({ where, include }: {
       where: { guildId_userId: { guildId: string; userId: string } };
