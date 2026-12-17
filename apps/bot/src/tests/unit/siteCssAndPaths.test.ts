@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
+  contrastRatio,
   normalizeSiteNavigation,
   prepareSiteCss,
   readableOn,
@@ -161,5 +162,13 @@ describe('thèmes', () => {
   test('texte sur accent lisible', () => {
     expect(readableOn('#ffff00')).toBe('#0b0b0f');
     expect(readableOn('#1e1b4b')).toBe('#ffffff');
+  });
+
+  test('rapport de contraste WCAG, dans un sens comme dans l\'autre', () => {
+    expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 2);
+    expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21, 2);
+    expect(contrastRatio('#3a7bd5', '#3a7bd5')).toBeCloseTo(1, 5);
+    // Le gris le plus clair qui passe encore 4,5:1 sur blanc.
+    expect(contrastRatio('#767676', '#ffffff')).toBeCloseTo(4.54, 2);
   });
 });
