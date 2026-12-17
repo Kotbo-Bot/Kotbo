@@ -50,6 +50,7 @@ import {
 import {
   getOrCreateRpgProfile,
   getOrCreateEconomyConfig,
+  getRpgRules,
   claimDaily,
   startTravel,
   resolveTravel,
@@ -79,8 +80,8 @@ import {
   playerMaxEnergy,
   xpRequiredForLevel,
 } from './economyService.js';
+import { rpgRules } from '@kotbo/shared';
 import {
-  CLASS_UNLOCK_LEVEL,
   RPG_CLASS_LIST,
   getRpgClass,
 } from './rpg/rpgClasses.js';
@@ -107,7 +108,7 @@ import {
 } from './rpg/rpgCharacterCard.js';
 import { formatEnchant, type EnchantStack } from './rpg/rpgEnchantments.js';
 import { listItemInstances, type ItemProgression } from './rpg/rpgItemInstanceService.js';
-import { SKILL_TREE_UNLOCK_LEVEL, getSkillNode } from './rpg/rpgSkillTree.js';
+import { getSkillNode } from './rpg/rpgSkillTree.js';
 import { discountedPrice, type GuildPerks } from './rpg/rpgGuildBuildings.js';
 import {
   ArenaError,
@@ -136,13 +137,11 @@ import {
   type SkillTreeState,
 } from './rpg/rpgSkillTreeService.js';
 import {
-  DISENCHANT_COST,
   applyEnchantScroll,
   getEnchantAltarState,
   removeEnchant,
 } from './rpg/rpgEnchantService.js';
 import {
-  RECLASS_COST,
   allocateStatPoint,
   chooseRpgClass,
   craftRecipe,
@@ -702,7 +701,7 @@ async function buildHubContainer(
     `${config.currencyEmoji} **${profile.balance}** ${config.currencyName}`,
     rpgClass
       ? `${rpgClass.emoji} **${rpgClass.name}**`
-      : `${icon('rpgEnchant')} ${m.rpg_profile_class_none({ level: CLASS_UNLOCK_LEVEL }, { locale })}`,
+      : `${icon('rpgEnchant')} ${m.rpg_profile_class_none({ level: rpgRules(config).classUnlockLevel }, { locale })}`,
     profile.rpgGuild
       ? `${profile.rpgGuild.emoji} **${truncate(profile.rpgGuild.name, 30)}** · ${icon('coins')} ${profile.rpgGuild.treasury}`
       : `${icon('rpgGuild')} ${m.rpg_profile_guild_none({}, { locale })}`,
@@ -741,7 +740,7 @@ async function buildHubContainer(
  * `value` est le nom de section lu par `renderSection`, sauf `pay` et `sell`
  * qui ouvrent une fenêtre de saisie.
  */
-function hubNavOptions(locale: Locale, isAdmin: boolean): { label: string; value: string; description?: string; emoji: string }[] {
+function hubNavOptions(locale: Locale, isAdmin: boolean, arenaOpen: boolean): { label: string; value: string; description?: string; emoji: string }[] {
   const options = [
     { label: m.rpg_hub_btn_quests({}, { locale }), value: 'quests', description: m.rpg_hub_nav_quests_desc({}, { locale }), emoji: icon('rpgMap') },
     { label: m.rpg_hub_btn_campaign({}, { locale }), value: 'campaign', description: m.rpg_hub_nav_campaign_desc({}, { locale }), emoji: icon('rpgKey') },
@@ -758,7 +757,7 @@ function hubNavOptions(locale: Locale, isAdmin: boolean): { label: string; value
     { label: m.rpg_hub_btn_guild({}, { locale }), value: 'guild', description: m.rpg_hub_nav_guild_desc({}, { locale }), emoji: icon('rpgGuild') },
     { label: m.rpg_hub_btn_guilds({}, { locale }), value: 'guilds', description: m.rpg_hub_nav_guilds_desc({}, { locale }), emoji: icon('rpgClan') },
     { label: m.rpg_hub_btn_village({}, { locale }), value: 'village', description: m.rpg_hub_nav_village_desc({}, { locale }), emoji: '🏘️' },
-    { label: m.rpg_hub_btn_arena({}, { locale }), value: 'arena', description: m.rpg_hub_nav_arena_desc({}, { locale }), emoji: '⚔️' },
+    ...(arenaOpen ? [{ label: m.rpg_hub_btn_arena({}, { locale }), value: 'arena', description: m.rpg_hub_nav_arena_desc({}, { locale }), emoji: '⚔️' }] : []),
     { label: m.rpg_war_title({}, { locale }), value: 'clanwar', description: m.rpg_hub_nav_war_desc({}, { locale }), emoji: icon('rpgWar') },
     { label: m.rpg_hub_btn_pay({}, { locale }), value: 'pay', description: m.rpg_hub_nav_pay_desc({}, { locale }), emoji: icon('rpgPay') },
     { label: m.rpg_hub_btn_sell({}, { locale }), value: 'sell', description: m.rpg_hub_nav_sell_desc({}, { locale }), emoji: icon('rpgSell') },
@@ -772,11 +771,11 @@ function hubNavOptions(locale: Locale, isAdmin: boolean): { label: string; value
   return options;
 }
 
-function hubNavRow(ownerId: string, locale: Locale, isAdmin: boolean): ActionRowBuilder<StringSelectMenuBuilder> {
+function hubNavRow(ownerId: string, locale: Locale, isAdmin: boolean, arenaOpen: boolean): ActionRowBuilder<StringSelectMenuBuilder> {
   const select = new StringSelectMenuBuilder()
     .setCustomId(`rpg:navsel:${ownerId}`)
     .setPlaceholder(m.rpg_hub_nav_placeholder({}, { locale }))
-    .addOptions(hubNavOptions(locale, isAdmin).map((option) => ({
+    .addOptions(hubNavOptions(locale, isAdmin, arenaOpen).map((option) => ({
       label: truncate(option.label, 100),
       value: option.value,
       description: optionDescription(option.description),
@@ -813,6 +812,7 @@ function buildHubButtons(
   isAdmin: boolean,
   blackMarketOpen: boolean,
   raidOpen: boolean,
+  arenaOpen: boolean,
   tracked: { id: string; name: string } | null,
 ): PanelRow[] {
   // Ce qui se joue : le tour de jeu, dans l'ordre où on l'enchaîne.
@@ -872,7 +872,7 @@ function buildHubButtons(
 
   carried.unshift(...played.splice(BUTTONS_PER_ROW));
 
-  return [...buttonRows(played), ...buttonRows(carried), hubNavRow(ownerId, locale, isAdmin)];
+  return [...buttonRows(played), ...buttonRows(carried), hubNavRow(ownerId, locale, isAdmin, arenaOpen)];
 }
 
 export async function buildHubView(
@@ -887,11 +887,12 @@ export async function buildHubView(
   if (viewer.id !== target.id) {
     return { embeds: [], components: [], container, files };
   }
-  const [blackMarket, raid, potions, hunter] = await Promise.all([
+  const [blackMarket, raid, potions, hunter, rules] = await Promise.all([
     getBlackMarketState(guildId),
     getRaidState(guildId),
     quickDrinkRow(guildId, viewer.id, locale, 'hub'),
     prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId: viewer.id } }, select: { trackedMonsterId: true, level: true } }),
+    getRpgRules(guildId),
   ]);
   const tracked = hunter ? await loadTrackedMonster(guildId, viewer.id, hunter.trackedMonsterId, hunter.level) : null;
   if (tracked) {
@@ -902,7 +903,7 @@ export async function buildHubView(
   return {
     embeds: [],
     components: [
-      ...buildHubButtons(viewer.id, locale, viewerIsAdmin, Boolean(blackMarket.session), raid.enabled && raid.open !== null, tracked),
+      ...buildHubButtons(viewer.id, locale, viewerIsAdmin, Boolean(blackMarket.session), raid.enabled && raid.open !== null, rules.arenaEnabled, tracked),
       ...(potions ? [potions] : []),
     ],
     container,
@@ -6824,10 +6825,11 @@ const STAT_ALLOCATIONS: { stat: AllocatableStat; emoji: string; label: (locale: 
 async function buildCharacterView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
   const profile = await getOrCreateRpgProfile(guildId, ownerId);
   const rpgClass = getRpgClass(profile.className);
-  const [skills, stats, ownedTitles] = await Promise.all([
+  const [skills, stats, ownedTitles, { classUnlockLevel, reclassCost }] = await Promise.all([
     loadAvailableSkills(profile),
     loadEffectiveStats(profile),
     listOwnedTitles(profile.id),
+    getRpgRules(guildId),
   ]);
 
   const hasPoints = profile.statPoints > 0;
@@ -6839,7 +6841,7 @@ async function buildCharacterView(guildId: string, ownerId: string, locale: Loca
       `## ${icon('rpgCharacter')} ${m.rpg_character_title({}, { locale })}\n`
       + (rpgClass
         ? `${rpgClass.emoji} **${rpgClass.name}** — *${rpgClass.description}*`
-        : m.rpg_character_no_class_desc({ level: CLASS_UNLOCK_LEVEL }, { locale })),
+        : m.rpg_character_no_class_desc({ level: classUnlockLevel }, { locale })),
     ),
   );
 
@@ -6933,7 +6935,7 @@ async function buildCharacterView(guildId: string, ownerId: string, locale: Loca
   const titleRow = titleSelectRow(ownerId, profile.activeTitleId, ownedTitles, 'character', locale);
   if (titleRow) components.push(titleRow);
 
-  if (profile.level >= CLASS_UNLOCK_LEVEL) {
+  if (profile.level >= classUnlockLevel) {
     components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`rpg:classselect:${ownerId}`)
@@ -6942,7 +6944,7 @@ async function buildCharacterView(guildId: string, ownerId: string, locale: Loca
             ? m.rpg_character_class_placeholder({}, { locale })
             : profile.reclassVouchers > 0
               ? m.rpg_character_reclass_voucher_placeholder({ count: profile.reclassVouchers }, { locale })
-              : m.rpg_character_reclass_placeholder({ cost: RECLASS_COST }, { locale }),
+              : m.rpg_character_reclass_placeholder({ cost: reclassCost }, { locale }),
         )
         .addOptions(
           RPG_CLASS_LIST.map((entry) => ({
@@ -7045,7 +7047,7 @@ async function buildSkillTreeView(guildId: string, ownerId: string, locale: Loca
     .setColor(RPG_COLORS.hub);
 
   if (!state.open) {
-    embed.setDescription(m.rpg_skilltree_locked_desc({ level: SKILL_TREE_UNLOCK_LEVEL }, { locale }));
+    embed.setDescription(m.rpg_skilltree_locked_desc({ level: state.unlockLevel }, { locale }));
     return { embeds: [embed], components: [backRow(ownerId, locale)] };
   }
 
@@ -7334,7 +7336,10 @@ async function buildEnchantView(
   locale: Locale,
   selectedScrollId?: string,
 ): Promise<PanelView> {
-  const state = await getEnchantAltarState(guildId, ownerId);
+  const [state, { disenchantCost }] = await Promise.all([
+    getEnchantAltarState(guildId, ownerId),
+    getRpgRules(guildId),
+  ]);
 
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_enchant_title({}, { locale }))
@@ -7431,8 +7436,8 @@ async function buildEnchantView(
   if (removable.length > 0) {
     const removeSelect = new StringSelectMenuBuilder()
       .setCustomId(`rpg:enchantremove:${ownerId}`)
-      .setPlaceholder(m.rpg_enchant_remove_placeholder({ cost: DISENCHANT_COST }, { locale }))
-      .setDisabled(state.balance < DISENCHANT_COST);
+      .setPlaceholder(m.rpg_enchant_remove_placeholder({ cost: disenchantCost }, { locale }))
+      .setDisabled(state.balance < disenchantCost);
 
     removable.slice(0, 25).forEach(({ piece, stack }) => {
       removeSelect.addOptions({

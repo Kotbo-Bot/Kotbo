@@ -1,7 +1,7 @@
 /**
  * Classes de personnage et compétences actives.
  *
- * La classe est choisie à partir de `CLASS_UNLOCK_LEVEL` et donne trois choses :
+ * La classe est choisie à partir de `classUnlockLevel` (réglé par serveur) et donne trois choses :
  *  - un profil de statistiques (multiplicateurs appliqués aux stats de base) ;
  *  - un passif permanent qui modifie le combat ;
  *  - deux compétences actives débloquées par niveau, utilisables en combat.
@@ -9,8 +9,6 @@
  * Tout est déclaratif : le moteur de combat lit ces données, il ne connaît aucune classe
  * en particulier. Ajouter une classe ne demande donc aucune modification du combat.
  */
-
-export const CLASS_UNLOCK_LEVEL = 5;
 
 export type RpgClassId = 'WARRIOR' | 'RANGER' | 'MAGE';
 
