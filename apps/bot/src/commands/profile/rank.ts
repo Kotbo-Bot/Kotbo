@@ -67,7 +67,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction): Promis
   try {
     const [rankData, boost] = await Promise.all([
       getMemberRankData(guildId, targetUser.id),
-      getActiveXpBoost(guildId).catch(() => null),
+      getActiveXpBoost(guildId, targetUser.id).catch(() => null),
     ]);
     refreshAchievementsInBackground(targetUser.id);
     const imageBuffer = await generateRankCard(member, rankData.level, rankData.xp, rankData.rank, locale);

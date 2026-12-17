@@ -122,6 +122,7 @@ function describeConfig(config: BirthdaySettings): string {
     `rappel : ${config.reminderChannelId ?? 'aucun'}`,
     `calendrier : ${config.calendarChannelId ?? 'aucun'}`,
     `cadeau : ${config.giftCoins} pièces, ${config.giftXp} XP`,
+    `boost d'XP offert : ${config.giftXpBoost > 0 ? `x${config.giftXpBoost}` : 'aucun'}`,
     `rôle offert : ${config.giftRoleId ?? 'aucun'}`,
     `objet offert : ${config.giftItemId ?? 'aucun'}`,
     `dons entre membres : ${config.memberGifts ? 'oui' : 'non'}`,

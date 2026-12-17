@@ -1,4 +1,4 @@
-import { Client, EmbedBuilder, type ColorResolvable, type Guild } from 'discord.js';
+import { Client, EmbedBuilder, type ColorResolvable, type Guild, type GuildBasedChannel } from 'discord.js';
 import cron from 'node-cron';
 import { ScheduledTask } from '@prisma/client';
 import prisma from '../../utils/db.js';
@@ -12,6 +12,7 @@ const activeCronJobs = new Map<string, cron.ScheduledTask>();
 const MISSING_TARGET_ERRORS = {
   channel: 'Choisissez le salon de cette tâche',
   giveawayTemplate: 'Choisissez le modèle de giveaway à lancer',
+  xpBoost: 'Indiquez le multiplicateur et la durée du boost d\'XP',
 } as const;
 
 /**
@@ -20,7 +21,13 @@ const MISSING_TARGET_ERRORS = {
  */
 export async function scheduledTaskTargetError(
   guildId: string,
-  task: { type: ScheduledTaskType; targetId: string | null; giveawayTemplateId: string | null },
+  task: {
+    type: ScheduledTaskType;
+    targetId: string | null;
+    giveawayTemplateId: string | null;
+    xpBoostMultiplier?: number | null;
+    xpBoostHours?: number | null;
+  },
 ): Promise<string | null> {
   const missing = missingScheduledTaskTarget(task);
   if (missing) return MISSING_TARGET_ERRORS[missing];
@@ -200,6 +207,20 @@ async function fetchLockableTarget(guild: Guild, schedule: ScheduledTask): Promi
   return channel;
 }
 
+/**
+ * Message facultatif de la tâche, posté après la fermeture ou la réouverture.
+ * Le verrou laisse au bot le droit d'écrire. Jamais de mention : le réglage
+ * n'existe que pour l'envoi de message. Un envoi refusé ne fait pas échouer la
+ * tâche : le salon a bien été fermé ou rouvert.
+ */
+async function postChannelNotice(channel: GuildBasedChannel | null, schedule: ScheduledTask): Promise<void> {
+  const content = schedule.message?.trim();
+  if (!content || !channel?.isSendable()) return;
+  await channel.send({ content, allowedMentions: { parse: [] } }).catch((err: unknown) => {
+    logger.warn('Scheduler', `Message de la tâche "${schedule.name}" refusé dans ${schedule.targetId} :`, err);
+  });
+}
+
 /** Ferme le salon en gardant son état d'origine, que l'ouverture rendra à l'identique. */
 async function lockScheduledChannel(client: Client, guild: Guild, schedule: ScheduledTask): Promise<void> {
   const channel = await fetchLockableTarget(guild, schedule);
@@ -208,6 +229,7 @@ async function lockScheduledChannel(client: Client, guild: Guild, schedule: Sche
   if (outcome === 'failed') {
     throw new Error(`Verrouillage refusé sur ${channel.id} : il faut au bot la permission Gérer les rôles dans ce salon`);
   }
+  if (outcome === 'locked') await postChannelNotice(channel, schedule);
 }
 
 /** Rouvre le salon, seulement s'il a été fermé par une tâche planifiée. */
@@ -222,9 +244,30 @@ async function unlockScheduledChannel(client: Client, guild: Guild, schedule: Sc
     logger.warn('Scheduler', `Salon ${schedule.targetId} fermé par la modération : la tâche "${schedule.name}" le laisse fermé`);
     return;
   }
-  if (await unlockChannel(guild, schedule.targetId) === 'failed') {
+  const outcome = await unlockChannel(guild, schedule.targetId);
+  if (outcome === 'failed') {
     throw new Error(`Déverrouillage refusé sur ${schedule.targetId}`);
   }
+  if (outcome === 'unlocked') {
+    await postChannelNotice(await guild.channels.fetch(schedule.targetId).catch(() => null), schedule);
+  }
+}
+
+/** Lance un boost d'XP qui porte le nom de la tâche, pour sa durée. */
+async function launchScheduledXpBoost(client: Client, guild: Guild, schedule: ScheduledTask): Promise<void> {
+  const { xpBoostMultiplier: multiplier, xpBoostHours: hours } = schedule;
+  if (missingScheduledTaskTarget({ type: 'LAUNCH_XP_BOOST', targetId: schedule.targetId, giveawayTemplateId: null, xpBoostMultiplier: multiplier, xpBoostHours: hours })) {
+    throw new Error(MISSING_TARGET_ERRORS.xpBoost);
+  }
+  const startsAt = new Date();
+  const { createXpBoost } = await import('../progression/xpBoostService.js');
+  await createXpBoost(guild.id, {
+    multiplier: multiplier!,
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + hours! * 3_600_000),
+    label: schedule.name,
+    announceChannelId: schedule.targetId,
+  }, client.user!.id);
 }
 
 export async function executeSchedule(client: Client, scheduleId: string): Promise<void> {
@@ -331,6 +374,8 @@ export async function executeSchedule(client: Client, scheduleId: string): Promi
       if (!schedule.giveawayTemplateId) throw new Error('Modèle de giveaway supprimé : choisissez-en un autre pour cette tâche');
       const { launchGiveawayTemplate } = await import('../features/giveawayTemplateService.js');
       await launchGiveawayTemplate(client, guild.id, schedule.giveawayTemplateId, schedule.targetId);
+    } else if (schedule.type === 'LAUNCH_XP_BOOST') {
+      await launchScheduledXpBoost(client, guild, schedule);
     } else if (schedule.type === 'CHANNEL_LOCK') {
       await lockScheduledChannel(client, guild, schedule);
     } else if (schedule.type === 'CHANNEL_UNLOCK') {

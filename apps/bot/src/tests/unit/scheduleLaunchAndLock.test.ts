@@ -1,5 +1,6 @@
 /**
- * Tâches planifiées « Lancer un giveaway », « Fermer un salon » et « Ouvrir un salon ».
+ * Tâches planifiées « Lancer un giveaway », « Lancer un boost d'XP », « Fermer un salon »
+ * et « Ouvrir un salon ».
  *
  * Le giveaway part d'un modèle ; la fermeture s'appuie sur le verrouillage de la
  * modération, qui garde l'état d'origine du salon pour le rendre à l'identique.
@@ -30,9 +31,13 @@ mock.module('../../services/moderation/lockdownService.js', () => ({
   isLockable: () => true,
 }));
 
+const createXpBoost = mock(async () => ({ id: 'boost-1' }));
+mock.module('../../services/progression/xpBoostService.js', () => ({ createXpBoost }));
+
 const { executeSchedule, SCHEDULED_LOCK_REASON } = await import('../../services/system/scheduleService.js');
 
-const channel = { id: 'chan-1', isThread: () => false };
+const send = mock(async () => ({}));
+const channel = { id: 'chan-1', isThread: () => false, isSendable: () => true, send };
 const guild = { id: 'guild-1', name: 'Serveur', channels: { fetch: mock(async () => channel) } };
 const client = { user: { id: 'bot-1' }, guilds: { cache: new Map([['guild-1', guild]]) } } as never;
 
@@ -44,6 +49,8 @@ function task(overrides: Record<string, unknown>) {
     cron: '0 23 * * *',
     targetId: 'chan-1',
     giveawayTemplateId: null,
+    message: null,
+    allowMentions: false,
     runOnce: false,
     enabled: true,
     ...overrides,
@@ -51,7 +58,7 @@ function task(overrides: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  for (const fn of [mockDb.scheduledTask.update, mockDb.channelLockdown.findUnique, launchGiveawayTemplate, lockChannel, unlockChannel]) {
+  for (const fn of [mockDb.scheduledTask.update, mockDb.channelLockdown.findUnique, launchGiveawayTemplate, lockChannel, unlockChannel, createXpBoost, send]) {
     fn.mockClear();
   }
 });
@@ -69,6 +76,29 @@ describe('lancer un giveaway', () => {
     await expect(executeSchedule(client, 'task-1')).rejects.toThrow();
     expect(launchGiveawayTemplate).not.toHaveBeenCalled();
     expect(mockDb.scheduledTask.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('lancer un boost d\'XP', () => {
+  test('crée un boost au nom de la tâche, pour sa durée, annoncé dans son salon', async () => {
+    mockDb.scheduledTask.findUnique.mockResolvedValueOnce(task({ type: 'LAUNCH_XP_BOOST', name: 'Week-end double', xpBoostMultiplier: 2, xpBoostHours: 48 }));
+    const before = Date.now();
+    await executeSchedule(client, 'task-1');
+    expect(createXpBoost).toHaveBeenCalledTimes(1);
+    const [guildId, input, createdById] = createXpBoost.mock.calls[0] as unknown as [string, { multiplier: number; startsAt: Date; endsAt: Date; label: string; announceChannelId: string }, string];
+    expect(guildId).toBe('guild-1');
+    expect(createdById).toBe('bot-1');
+    expect(input.multiplier).toBe(2);
+    expect(input.label).toBe('Week-end double');
+    expect(input.announceChannelId).toBe('chan-1');
+    expect(input.startsAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(input.endsAt.getTime() - input.startsAt.getTime()).toBe(48 * 3_600_000);
+  });
+
+  test('échoue sans rien créer quand le multiplicateur ou la durée manque', async () => {
+    mockDb.scheduledTask.findUnique.mockResolvedValueOnce(task({ type: 'LAUNCH_XP_BOOST', xpBoostMultiplier: null, xpBoostHours: 48 }));
+    await expect(executeSchedule(client, 'task-1')).rejects.toThrow();
+    expect(createXpBoost).not.toHaveBeenCalled();
   });
 });
 
@@ -104,5 +134,30 @@ describe('fermer et ouvrir un salon', () => {
     await executeSchedule(client, 'task-1');
     expect(unlockChannel).not.toHaveBeenCalled();
     expect(mockDb.scheduledTask.update).toHaveBeenCalled();
+  });
+
+  test('le message de la tâche est posté après la fermeture, sans mention', async () => {
+    mockDb.scheduledTask.findUnique.mockResolvedValueOnce(task({ type: 'CHANNEL_LOCK', message: '  Le salon ferme pour la nuit.  ' }));
+    await executeSchedule(client, 'task-1');
+    expect(send).toHaveBeenCalledWith({ content: 'Le salon ferme pour la nuit.', allowedMentions: { parse: [] } });
+  });
+
+  test('aucun message quand le salon était déjà fermé', async () => {
+    mockDb.scheduledTask.findUnique.mockResolvedValueOnce(task({ type: 'CHANNEL_LOCK', message: 'Le salon ferme pour la nuit.' }));
+    lockChannel.mockResolvedValueOnce('already');
+    await executeSchedule(client, 'task-1');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test('le message de réouverture suit la levée du verrou, et pas un salon resté fermé', async () => {
+    mockDb.scheduledTask.findUnique.mockResolvedValueOnce(task({ type: 'CHANNEL_UNLOCK', message: 'Bonjour, le salon est ouvert.' }));
+    mockDb.channelLockdown.findUnique.mockResolvedValueOnce({ reason: `${SCHEDULED_LOCK_REASON} : Fermeture de nuit`, lockedById: 'bot-1' });
+    await executeSchedule(client, 'task-1');
+    expect(send).toHaveBeenCalledTimes(1);
+
+    mockDb.scheduledTask.findUnique.mockResolvedValueOnce(task({ type: 'CHANNEL_UNLOCK', message: 'Bonjour, le salon est ouvert.' }));
+    mockDb.channelLockdown.findUnique.mockResolvedValueOnce({ reason: 'Raid en cours', lockedById: 'mod-1' });
+    await executeSchedule(client, 'task-1');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

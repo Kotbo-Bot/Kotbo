@@ -780,6 +780,9 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "messageEmbed": null,
     "allowMentions": false,
     "runOnce": false,
+    "giveawayTemplateId": null,
+    "xpBoostMultiplier": null,
+    "xpBoostHours": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -1073,6 +1076,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "calendarKey": null,
     "giftCoins": 0,
     "giftXp": 0,
+    "giftXpBoost": 0,
     "giftRoleId": null,
     "giftItemId": null,
     "memberGifts": false,
@@ -3650,6 +3654,20 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
+  "XpBoost": {
+    "id": "",
+    "guildId": "",
+    "multiplier": 0,
+    "startsAt": "__NOW__",
+    "endsAt": "__NOW__",
+    "label": null,
+    "userId": null,
+    "announceChannelId": null,
+    "startAnnouncedAt": null,
+    "endAnnouncedAt": null,
+    "createdById": null,
+    "createdAt": "__NOW__"
+  },
   "Lottery": {
     "id": "",
     "guildId": "",
@@ -4710,7 +4728,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "price": 0,
     "listPrice": 0,
     "promoCodeId": null,
-    "status": "// Payée, en attente de la décision du staff (offre soumise à validation).",
+    "status": "PENDING",
     "source": "",
     "note": null,
     "decidedBy": null,

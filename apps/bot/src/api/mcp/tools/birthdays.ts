@@ -9,6 +9,7 @@
 import {
   BIRTHDAY_EXTRA_MESSAGES_MAX,
   BIRTHDAY_GIFT_MAX,
+  XP_BOOST_MAX_MULTIPLIER,
   BIRTHDAY_MESSAGE_MAX,
   parseBirthdaySettingsPatch,
 } from '@kotbo/shared';
@@ -91,6 +92,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         calendar_channel_id: CHANNEL.describe('Salon du calendrier du mois (ID)'),
         gift_coins: z.number().int().min(0).max(BIRTHDAY_GIFT_MAX).optional(),
         gift_xp: z.number().int().min(0).max(BIRTHDAY_GIFT_MAX).optional(),
+        gift_xp_boost: z.number().min(0).max(XP_BOOST_MAX_MULTIPLIER).optional().describe(`Boost d'XP personnel de 24 h le jour J (1,1 à ${XP_BOOST_MAX_MULTIPLIER}) ; 0 : aucun`),
         gift_role_id: z.string().nullable().optional().describe("Rôle gardé, offert le jour de l'anniversaire (ID)"),
         gift_item_id: z.string().nullable().optional().describe('Objet de boutique offert le jour de l\'anniversaire (ID)'),
         member_gifts: z.boolean().optional().describe('Les membres offrent de leurs pièces depuis l\'annonce'),
@@ -116,6 +118,7 @@ export function registerBirthdayTools(ctx: McpToolContext) {
         calendar_channel_id: 'calendarChannelId',
         gift_coins: 'giftCoins',
         gift_xp: 'giftXp',
+        gift_xp_boost: 'giftXpBoost',
         gift_role_id: 'giftRoleId',
         gift_item_id: 'giftItemId',
         member_gifts: 'memberGifts',

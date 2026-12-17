@@ -108,6 +108,8 @@ model XpBoost {
   /// Exclue : a cette heure, le boost est termine.
   endsAt     DateTime
   label      String?
+  /// Boost personnel (cadeau d'anniversaire) ; nul = tout le serveur.
+  userId     String?
 
   /// Salon des annonces de debut et de fin ; nul = pas d'annonce.
   announceChannelId String?

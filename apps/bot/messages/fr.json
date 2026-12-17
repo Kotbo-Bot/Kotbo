@@ -1131,6 +1131,7 @@
   "lvl_boost_start": "Chaque gain d'XP est multiplié par {multiplier} jusqu'au {end}.",
   "lvl_boost_end": "Le boost d'XP x{multiplier} est terminé : les gains reviennent à la normale.",
   "lvl_boost_rank_line": "Boost d'XP x{multiplier} en cours, fin {end}.",
+  "lvl_boost_rank_line_birthday": "Boost d'anniversaire x{multiplier} en cours, fin {end}.",
   "b5_rank_edit_button": "Modifier ma carte",
   "b5_casier_name": "casier",
   "b5_casier_description": "📁 Ouvre le casier utilisateur complet",

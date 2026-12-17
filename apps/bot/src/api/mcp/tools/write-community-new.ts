@@ -14,7 +14,7 @@ import { sanitizeCustomCss, sanitizeFormTheme } from '../../../utils/formCustomi
 import { Prisma } from '@prisma/client';
 import { ChannelType, EmbedBuilder } from 'discord.js';
 import { z } from 'zod';
-import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES, isScheduledTaskType } from '@kotbo/shared';
+import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES, XP_BOOST_TASK_MAX_HOURS, isScheduledTaskType, scheduledXpBoostFields } from '@kotbo/shared';
 import { type McpToolContext, err, ok, resolveChannel, toolError } from '../toolkit.js';
 
 import { assertFirstKillRole } from '../../../services/features/rpg/rpgFirstKillService.js';
@@ -26,8 +26,10 @@ import nodeCron from 'node-cron';
  * Types de tâches planifiées ouverts au MCP : tous, sauf l'envoi de message,
  * dont les outils ne portent ni le texte ni l'embed.
  */
-const MCP_SCHEDULED_TASK_TYPES = ['CHANNEL_RESET', 'SERVER_BACKUP', 'DATA_EXPORT', 'LAUNCH_GIVEAWAY', 'CHANNEL_LOCK', 'CHANNEL_UNLOCK'] as const;
-const scheduledTaskTypeDescription = 'LAUNCH_GIVEAWAY lance un modèle de giveaway (giveaway_template_id), dans target_id ou à défaut le salon du modèle ; CHANNEL_LOCK et CHANNEL_UNLOCK ferment et rouvrent le salon target_id (l\'ouverture ne lève que les fermetures planifiées)';
+const MCP_SCHEDULED_TASK_TYPES = ['CHANNEL_RESET', 'SERVER_BACKUP', 'DATA_EXPORT', 'LAUNCH_GIVEAWAY', 'CHANNEL_LOCK', 'CHANNEL_UNLOCK', 'LAUNCH_XP_BOOST'] as const;
+/** Types dont le message (`notice`) est posté après l'action, dans le salon visé. */
+const isChannelNoticeType = (type: string) => type === 'CHANNEL_LOCK' || type === 'CHANNEL_UNLOCK';
+const scheduledTaskTypeDescription = 'LAUNCH_GIVEAWAY lance un modèle de giveaway (giveaway_template_id), dans target_id ou à défaut le salon du modèle ; CHANNEL_LOCK et CHANNEL_UNLOCK ferment et rouvrent le salon target_id (l\'ouverture ne lève que les fermetures planifiées, notice est posté après) ; LAUNCH_XP_BOOST lance un boost d\'XP nommé comme la tâche (xp_boost_multiplier, xp_boost_hours), annoncé dans target_id s\'il est donné';
 const questObjective = z.enum(RPG_QUEST_OBJECTIVES);
 const questConditionsSchema = z.record(z.string(), z.unknown()).optional().describe(
   'Filtres : channelIds, excludeChannelIds, categoryIds, roleIds, excludeRoleIds, minLength, keywords[], requireAttachment, requireLink, requireMention, weekdays[0-6], hourFrom, hourTo',
@@ -534,16 +536,20 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           cron: z.string().describe('Expression Cron standard (ex: "0 0 * * *" pour tous les minuits)'),
           target_id: z.string().optional().describe('ID Discord cible (ex: salon)'),
           giveaway_template_id: z.string().optional().describe('ID du modèle de giveaway, pour LAUNCH_GIVEAWAY'),
+          xp_boost_multiplier: z.number().optional().describe('Multiplicateur du boost (1,1 à 5), pour LAUNCH_XP_BOOST'),
+          xp_boost_hours: z.number().int().optional().describe(`Durée du boost en heures (1 à ${XP_BOOST_TASK_MAX_HOURS}), pour LAUNCH_XP_BOOST`),
+          notice: z.string().max(2000).optional().describe('Message posté dans le salon après la fermeture ou la réouverture (CHANNEL_LOCK, CHANNEL_UNLOCK) ; vide pour aucun'),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ name, type, cron, target_id, giveaway_template_id, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ name, type, cron, target_id, giveaway_template_id, xp_boost_multiplier, xp_boost_hours, notice, key_name }) => {
         try {
           if (!nodeCron.validate(cron)) return err('Expression Cron invalide');
 
           const giveawayTemplateId = type === 'LAUNCH_GIVEAWAY' ? giveaway_template_id || null : null;
-          const targetError = await scheduledTaskTargetError(guildId, { type, targetId: target_id || null, giveawayTemplateId });
+          const xpBoost = scheduledXpBoostFields(type, xp_boost_multiplier, xp_boost_hours);
+          const targetError = await scheduledTaskTargetError(guildId, { type, targetId: target_id || null, giveawayTemplateId, ...xpBoost });
           if (targetError) return err(targetError);
 
           const task = await prisma.scheduledTask.create({
@@ -554,6 +560,8 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
               cron,
               targetId: target_id || null,
               giveawayTemplateId,
+              ...xpBoost,
+              message: isChannelNoticeType(type) ? notice?.trim() || null : null,
               enabled: true,
             }
           });
@@ -1061,12 +1069,15 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           cron: z.string().optional().describe('Expression Cron standard'),
           target_id: z.string().optional().describe('ID Discord cible (ex: salon)'),
           giveaway_template_id: z.string().optional().describe('ID du modèle de giveaway, pour LAUNCH_GIVEAWAY'),
+          xp_boost_multiplier: z.number().optional().describe('Multiplicateur du boost (1,1 à 5), pour LAUNCH_XP_BOOST'),
+          xp_boost_hours: z.number().int().optional().describe(`Durée du boost en heures (1 à ${XP_BOOST_TASK_MAX_HOURS}), pour LAUNCH_XP_BOOST`),
+          notice: z.string().max(2000).optional().describe('Message posté dans le salon après la fermeture ou la réouverture (CHANNEL_LOCK, CHANNEL_UNLOCK) ; vide pour aucun'),
           enabled: z.boolean().optional(),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ task_id, name, type, cron, target_id, giveaway_template_id, enabled, key_name }) => {
+      guard('WRITE_COMMUNITY', async ({ task_id, name, type, cron, target_id, giveaway_template_id, xp_boost_multiplier, xp_boost_hours, notice, enabled, key_name }) => {
         try {
           const existing = await prisma.scheduledTask.findFirst({ where: { id: task_id, guildId } });
           if (!existing) return err('Tâche planifiée introuvable');
@@ -1078,16 +1089,25 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
           const nextTemplateId = nextType === 'LAUNCH_GIVEAWAY'
             ? (giveaway_template_id !== undefined ? giveaway_template_id || null : existing.giveawayTemplateId)
             : null;
+          const nextXpBoost = isScheduledTaskType(nextType)
+            ? scheduledXpBoostFields(
+              nextType,
+              xp_boost_multiplier !== undefined ? xp_boost_multiplier : existing.xpBoostMultiplier,
+              xp_boost_hours !== undefined ? xp_boost_hours : existing.xpBoostHours,
+            )
+            : { xpBoostMultiplier: null, xpBoostHours: null };
           if (isScheduledTaskType(nextType) && (enabled ?? existing.enabled)) {
             const targetError = await scheduledTaskTargetError(guildId, {
               type: nextType,
               targetId: target_id !== undefined ? target_id || null : existing.targetId,
               giveawayTemplateId: nextTemplateId,
+              ...nextXpBoost,
             });
             if (targetError) return err(targetError);
           }
 
-          const updateData: Prisma.ScheduledTaskUncheckedUpdateInput = { giveawayTemplateId: nextTemplateId };
+          const updateData: Prisma.ScheduledTaskUncheckedUpdateInput = { giveawayTemplateId: nextTemplateId, ...nextXpBoost };
+          if (notice !== undefined && isChannelNoticeType(nextType)) updateData.message = notice.trim() || null;
           if (name !== undefined) updateData.name = name;
           if (type !== undefined) updateData.type = type;
           if (cron !== undefined) updateData.cron = cron;

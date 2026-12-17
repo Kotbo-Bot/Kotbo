@@ -37,7 +37,7 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/clan|bettor/, 'clans'],
   [/season/, 'seasons'],
   [/reputation/, 'reputation'],
-  [/leveling|level_role|_xp$|^get_member_level$|^get_leaderboard$/, 'leveling'],
+  [/leveling|level_role|_xp$|xp_boost|^get_member_level$|^get_leaderboard$/, 'leveling'],
   [/suggestion/, 'suggestions'],
   [/starboard/, 'starboard'],
   [/custom_form/, 'custom_forms'],

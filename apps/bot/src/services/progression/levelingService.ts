@@ -38,7 +38,7 @@ import {
 import { creditRpFromXp } from './ranked/rankedService.js';
 import { visiblePresenceStatus } from '../core/presencePrivacyService.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
-import { getActiveXpBoostMultiplier } from './xpBoostService.js';
+import { getMemberXpBoostMultiplier } from './xpBoostService.js';
 import { kotboEventBus } from '@kotbo/core';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
@@ -673,7 +673,7 @@ export async function handleTextXp(guildId: string, userId: string, client: Clie
     xpCooldowns.set(cooldownKey, now + (config.cooldownSeconds * 1000));
 
     // Meilleur multiplicateur de rôle, multiplié par le boost d'XP en cours
-    const multiplier = effectiveXpMultiplier(member.roles.cache.keys(), config.xpMultipliers, await getActiveXpBoostMultiplier(guildId).catch(() => 1));
+    const multiplier = effectiveXpMultiplier(member.roles.cache.keys(), config.xpMultipliers, await getMemberXpBoostMultiplier(guildId, userId).catch(() => 1));
 
     // Bonus selon la longueur du message (plus le message est long, plus le gain est élevé)
     const lengthFactor = computeLengthBonusFactor(
