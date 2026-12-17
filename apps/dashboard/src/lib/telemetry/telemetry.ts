@@ -21,10 +21,10 @@ import {
   type DashboardTelemetryEntry,
   type DashboardTelemetryEvent,
 } from '@kotbo/contracts';
+import { API_BASE_URL } from '../api/base';
 import { authStore } from '../stores/auth.svelte';
 import type { TelemetryPage } from './pageKey';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '');
 const ENDPOINT = `${API_BASE_URL}/api/dashboard/telemetry`;
 const FLUSH_INTERVAL_MS = 30_000;
 const TICK_MS = 5_000;

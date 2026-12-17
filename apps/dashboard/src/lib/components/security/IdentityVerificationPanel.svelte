@@ -11,6 +11,7 @@
   import { authStore } from '../../stores/auth.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { toast } from '../../stores/toast.svelte';
+  import { API_BASE_URL } from '../../api/base';
   import { fetchVerificationConfig, updateVerificationConfig, updateModuleStatus } from '../../api';
   import Papicon from '../Papicon.svelte';
   import Button from '../ui/Button.svelte';
@@ -135,7 +136,7 @@
     if (!verifConfig?.verificationChannelId || !authStore.selectedGuildId) return;
     deployingEmbed = true;
     try {
-      const res = await fetch(`${(import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '')}/api/verify/${authStore.selectedGuildId}/deploy`, {
+      const res = await fetch(`${API_BASE_URL}/api/verify/${authStore.selectedGuildId}/deploy`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
         body: JSON.stringify({ channelId: verifConfig.verificationChannelId }),
       });

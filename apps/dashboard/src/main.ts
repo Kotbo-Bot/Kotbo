@@ -11,11 +11,11 @@ import './lib/kotboUiBridge'
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
+import { API_BASE_URL } from './lib/api/base'
 
 if (import.meta.env.VITE_DEMO !== '1') {
   const nativeFetch = window.fetch.bind(window)
-  const configuredApiUrl = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '')
-  const apiOrigin = configuredApiUrl ? new URL(configuredApiUrl, window.location.origin).origin : window.location.origin
+  const apiOrigin = new URL(API_BASE_URL || '/', window.location.origin).origin
 
   window.fetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
     const requestUrl = input instanceof Request ? input.url : new URL(String(input), window.location.origin).href
