@@ -1,5 +1,5 @@
 /**
- * Lecture et purge du journal des erreurs non rattrapées du bot (`BotErrorLog`).
+ * Lecture et purge du journal des erreurs du bot (`BotErrorLog`, alimenté par `utils/errorCapture`).
  *
  * Une même panne se répète à chaque message ou à chaque tour de cron : la
  * liste brute des cinquante dernières lignes montrait cinquante fois la même

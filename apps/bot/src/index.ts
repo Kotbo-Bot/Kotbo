@@ -26,6 +26,7 @@ import {
   type Interaction,
 } from 'discord.js';
 import { logger } from './utils/logger.js';
+import { installErrorCapture, drainErrors, requeueErrors } from './utils/errorCapture.js';
 import { explainLoginError } from './utils/discordLoginError.js';
 import { ensureDashboardSchemaPatches } from './utils/schemaPatches.js';
 import { parseInstanceIdFromArgs, setCurrentInstance, getCurrentInstance, isWhiteLabelInstance } from './utils/instanceContext.js';
@@ -140,6 +141,7 @@ import { isProgressionBlocked, PROGRESSION_MODULES } from './services/progressio
 import { scopeClientToModule } from './services/core/moduleScope.js';
 import { reconcileGuildCommands } from './services/core/commandDeployment.js';
 
+installErrorCapture();
 initBotSentry();
 startEventLoopLagMonitor();
 
@@ -1080,7 +1082,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
 // IN-MEMORY BUFFERS FOR PERFORMANCE
 // ============================================================================
 const commandUsageBuffer = new Map<string, number>();
-let errorLogBuffer: Array<{ message: string, stack: string | null, source: string }> = [];
 
 async function flushIndexBuffers() {
   // Flush Command Usage
@@ -1108,8 +1109,7 @@ async function flushIndexBuffers() {
   }
 
   // Flush Error Logs
-  const errorsToInsert = [...errorLogBuffer];
-  errorLogBuffer = [];
+  const errorsToInsert = drainErrors();
   if (errorsToInsert.length > 0) {
     try {
       await prisma.botErrorLog.createMany({
@@ -1117,11 +1117,18 @@ async function flushIndexBuffers() {
       });
     } catch (e) {
       // Re-queue entries so they can be retried on next flush
-      errorLogBuffer.unshift(...errorsToInsert);
+      requeueErrors(errorsToInsert);
       logger.error('System', 'Erreur lors du flush des bot error logs', e);
     }
   }
 }
+
+// Le journal reçoit toutes les erreurs : on ne garde que 30 jours.
+setInterval(() => {
+  prisma.botErrorLog
+    .deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 24 * 3_600_000) } } })
+    .catch((e) => logger.error('System', 'Erreur lors de la purge des bot error logs', e));
+}, 3_600_000).unref();
 
 const FLUSH_INTERVAL_MS = Number.parseInt(process.env.FLUSH_INTERVAL_MS ?? '10000', 10) || 10000;
 const flushInterval = setInterval(() => {
@@ -1179,15 +1186,6 @@ if (!token) {
   process.exit(1);
 }
 
-// Global Error Logging for Dashboard (buffered)
-function logErrorToDb(error: Error, source: string) {
-  errorLogBuffer.push({
-    message: error.message || 'Erreur inconnue',
-    stack: error.stack?.substring(0, 4000) || null,
-    source
-  });
-}
-
 // Une exception isolée venant d'un écouteur Discord (souvent une requête qui
 // échoue pour un seul serveur) ne justifie pas de tuer le shard : le faire
 // coupait le bot sur tous les autres serveurs, et le redémarrage rejouait
@@ -1199,8 +1197,7 @@ let uncaughtWindowStart = 0;
 let uncaughtWindowCount = 0;
 
 process.on('uncaughtException', (error) => {
-  logger.error('System', 'Uncaught Exception:', error);
-  logErrorToDb(error, 'uncaughtException');
+  logger.error('uncaughtException', error);
 
   const now = Date.now();
   if (now - uncaughtWindowStart > UNCAUGHT_BURST_WINDOW_MS) {
@@ -1215,9 +1212,8 @@ process.on('uncaughtException', (error) => {
   }
 });
 
-process.on('unhandledRejection', (reason, promise) => {
-  logger.error('System', 'Unhandled Rejection at:', promise, 'reason:', reason);
-  logErrorToDb(reason instanceof Error ? reason : new Error(String(reason)), 'unhandledRejection');
+process.on('unhandledRejection', (reason) => {
+  logger.error('unhandledRejection', reason);
 });
 
 client.login(token).catch((error) => {

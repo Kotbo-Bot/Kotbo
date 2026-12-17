@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Journal des erreurs non rattrapées du bot.
+   * Journal des erreurs du bot (tout ce qui sort en erreur dans la console).
    *
    * Une même panne se répète à chaque message : la liste brute des cinquante
    * dernières lignes la montrait cinquante fois et masquait les autres. Les

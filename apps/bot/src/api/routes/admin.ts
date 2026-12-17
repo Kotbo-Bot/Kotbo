@@ -1122,7 +1122,7 @@ export async function handleAdminRoutes(
     }
   }
 
-  // Journal des erreurs non rattrapées du bot (voir `botErrorLogService`)
+  // Journal des erreurs du bot (voir `botErrorLogService`)
   //   GET    /api/admin/errors?view=groups            groupes d'erreurs identiques
   //   GET    /api/admin/errors?group=:id&cursor=&limit occurrences d'un groupe (de tout le journal sans `group`)
   //   DELETE /api/admin/errors?group=:id              purge un groupe (tout le journal sans `group`)
