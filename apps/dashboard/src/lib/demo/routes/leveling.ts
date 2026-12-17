@@ -130,6 +130,35 @@ export function registerLevelingRoutes(): void {
     return { success: true };
   });
 
+  // Boosts d'XP : un boost de démonstration en cours, créations gardées en mémoire.
+  const xpBoostsSeed = () => [{
+    id: 'boost-demo',
+    guildId: '900000000000000001',
+    multiplier: 2,
+    startsAt: new Date(Date.now() - 3_600_000).toISOString(),
+    endsAt: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+    label: null,
+    announceChannelId: null,
+  }];
+  route('GET', '/api/dashboard/guilds/:id/leveling/boosts', () => ({ boosts: demoDb.get('leveling-xp-boosts', xpBoostsSeed) }));
+  route('POST', '/api/dashboard/guilds/:id/leveling/boosts', ({ body }) => {
+    const boost = {
+      id: `boost-${Date.now()}`,
+      guildId: '900000000000000001',
+      multiplier: Number(body?.multiplier ?? 2),
+      startsAt: body?.startsAt || new Date().toISOString(),
+      endsAt: body?.endsAt ?? new Date(Date.now() + 86_400_000).toISOString(),
+      label: body?.label || null,
+      announceChannelId: body?.announceChannelId ?? null,
+    };
+    demoDb.update('leveling-xp-boosts', xpBoostsSeed, (list) => [boost, ...list]);
+    return { boost };
+  });
+  route('DELETE', '/api/dashboard/guilds/:id/leveling/boosts/:boostId', ({ params }) => {
+    demoDb.update('leveling-xp-boosts', xpBoostsSeed, (list) => list.filter((b) => b.id !== params.boostId));
+    return { success: true };
+  });
+
   // GET /api/dashboard/guilds/:id/leveling/role-resync
   route('GET', '/api/dashboard/guilds/:id/leveling/role-resync', () => ({
     running: false,
