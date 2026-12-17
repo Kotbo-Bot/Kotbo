@@ -181,6 +181,20 @@ function buildNativeActions(action: string, timeoutSec: number, logChannelId: st
 }
 
 /**
+ * Règle à mettre à jour : la nôtre, sinon, pour les types que Discord limite à
+ * une règle par serveur, celle déjà en place (on la reprend sous notre nom).
+ * La suppression, elle, ne vise jamais que les règles portant notre nom.
+ */
+export function findNativeRule<T extends { name: string; triggerType: AutoModerationRuleTriggerType }>(
+  rules: { find(fn: (rule: T) => boolean): T | undefined },
+  name: string,
+  triggerType: AutoModerationRuleTriggerType,
+): T | undefined {
+  const unique = triggerType !== AutoModerationRuleTriggerType.Keyword;
+  return rules.find(r => r.name === name) ?? (unique ? rules.find(r => r.triggerType === triggerType) : undefined);
+}
+
+/**
  * Synchronise les configurations AutoMod avec les règles natives de Discord
  */
 export async function syncDiscordAutoModRules(client: Client, guildId: string, config: AutoModConfig) {
@@ -255,7 +269,11 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
       const existing = existingRules.find(r => r.name === ruleName);
       if (existing) {
         logger.info('AutoModService', `Suppression de la règle native Discord "${ruleName}" pour ${guild.name}`);
-        await existing.delete('Configuration modifiée dans le dashboard').catch(e => {
+        await existing.delete('Configuration modifiée dans le dashboard').catch(async e => {
+          // 200006 : sur un serveur communautaire, la règle de mentions ne peut qu'être désactivée.
+          if (e.code === 200006) return existing.setEnabled(false, 'Configuration modifiée dans le dashboard');
+          throw e;
+        }).catch(e => {
           logger.error('AutoModService', `Erreur lors de la suppression de la règle "${ruleName}" :`, e);
         });
       }
@@ -273,7 +291,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
 
     // 1. Règle Anti-Spam
     if (config.spamEnabled) {
-      const existingSpam = existingRules.find(r => r.name === ruleNames.spam);
+      const existingSpam = findNativeRule(existingRules, ruleNames.spam, AutoModerationRuleTriggerType.Spam);
       const actions: AutoModerationActionOptions[] = [
         {
           type: AutoModerationActionType.BlockMessage,
@@ -319,7 +337,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
 
     // 2. Règle Anti-Mentions
     if (config.mentionsEnabled) {
-      const existingMentions = existingRules.find(r => r.name === ruleNames.mentions);
+      const existingMentions = findNativeRule(existingRules, ruleNames.mentions, AutoModerationRuleTriggerType.MentionSpam);
       const actions: AutoModerationActionOptions[] = [
         {
           type: AutoModerationActionType.BlockMessage,
@@ -475,7 +493,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
 
     // 5. Règle Profanity Filter (KeywordPreset)
     if (config.profanityEnabled) {
-      const existingProfanity = existingRules.find(r => r.name === ruleNames.profanity);
+      const existingProfanity = findNativeRule(existingRules, ruleNames.profanity, AutoModerationRuleTriggerType.KeywordPreset);
       const actions = buildNativeActions(config.profanityAction, config.profanityTimeoutSec, logChannelId, "Message bloqué par l'AutoMod Kotbo (Contenu inapproprié détecté).");
 
       const presets: AutoModerationRuleKeywordPresetType[] = [];
@@ -673,9 +691,10 @@ export async function syncDiscordAutoModProfileRule(client: Client, guildId: str
       exemptChannels: []
     };
 
-    if (existingRule) {
+    const target = findNativeRule(existingRules, ruleName, 6 as AutoModerationRuleTriggerType);
+    if (target) {
       logger.info('AutoModService', `Mise à jour de la règle native Discord "${ruleName}" pour ${guild.name}`);
-      await existingRule.edit(ruleData).catch(err => {
+      await target.edit(ruleData).catch(err => {
         logger.error('AutoModService', `Erreur lors de la modification de la règle "${ruleName}" :`, err);
       });
     } else {
