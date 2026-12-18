@@ -15,6 +15,7 @@ import {
   resolveChannelHealthAlert,
   splitChannel,
   archiveChannel,
+  restoreArchivedChannel,
   fetchDiscordChannels,
 } from '../lib/api';
 import { toast } from '../lib/stores/toast.svelte';
@@ -47,7 +48,8 @@ type HealthAlert = {
   analysisPeriod: number;
   createdAt: string;
 };
-type HealthData = { config?: HealthConfig | null; pendingAlerts: HealthAlert[]; history: HealthAlert[] };
+type ArchivedChannel = { channelId: string; channelName: string; archivedAt: string };
+type HealthData = { config?: HealthConfig | null; pendingAlerts: HealthAlert[]; history: HealthAlert[]; archives?: ArchivedChannel[] };
 type AnalysisRow = {
   channelId: string;
   channelName: string;
@@ -66,6 +68,7 @@ let analysisLoading = $state(false);
 let configDraft = $state<HealthConfig | null>(null);
 let savedConfig = $state<HealthConfig | null>(null);
 let savingConfig = $state(false);
+let restoringId = $state<string | null>(null);
 let availableChannels: Array<{ id: string; name: string; type: string }> = $state([]);
 const healthTabs = ['accueil', 'overview', 'alerts', 'config'] as const;
 const DEFAULT_TAB = 'accueil';
@@ -249,6 +252,21 @@ async function handleArchive(channelId: string) {
     }
   } catch (e) {
     toast.error(errorMessage(e) || m.channel_health_err_archive());
+  }
+}
+
+async function handleRestore(channelId: string) {
+  restoringId = channelId;
+  try {
+    const result = await restoreArchivedChannel(channelId);
+    if (result?.ok) {
+      toast.success(m.channel_health_channel_restored_toast());
+      await load();
+    }
+  } catch (e) {
+    toast.error(errorMessage(e) || m.channel_health_err_restore());
+  } finally {
+    restoringId = null;
   }
 }
 
@@ -513,6 +531,38 @@ onMount(async () => {
           </div>
         </div>
       {/if}
+    {/if}
+
+    {#if data?.archives?.length}
+      <h3 class="text-base font-semibold flex items-center gap-2.5 mb-2 mt-8">
+        <Papicon icon="archive" size={18} />
+        {m.channel_health_archives_heading()}
+      </h3>
+      <p class="text-sm text-on-surface-variant mb-4">{m.channel_health_archives_desc()}</p>
+      <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl divide-y divide-outline-variant/10">
+        {#each data.archives as archive (archive.channelId)}
+          <div class="flex items-center justify-between gap-4 px-5 py-3">
+            <div class="min-w-0">
+              <button
+                type="button"
+                class="text-sm font-semibold text-on-surface hover:text-primary transition-colors truncate"
+                onclick={() => channelDetailsModal.show(archive.channelId, archive.channelName)}
+                title={m.channel_health_open_details()}
+              >#{archive.channelName}</button>
+              <p class="text-xs text-on-surface-variant">
+                {m.channel_health_archived_on({ date: new Date(archive.archivedAt).toLocaleDateString(dateLocale()) })}
+              </p>
+            </div>
+            <button
+              class="btn btn-primary"
+              disabled={restoringId !== null}
+              onclick={() => handleRestore(archive.channelId)}
+            >
+              {m.channel_health_action_restore()}
+            </button>
+          </div>
+        {/each}
+      </div>
     {/if}
   {/if}
 

@@ -113,3 +113,26 @@ model ChannelHealthAlert {
   @@index([guildId, createdAt])
   @@map("channel_health_alerts")
 }
+
+// Ce qu'était un salon avant que Kotbo l'archive : de quoi le remettre tel quel.
+// Une ligne par salon ; un nouvel archivage remplace la précédente.
+model ChannelHealthArchive {
+  guildId     String
+  channelId   String
+  channelName String
+
+  previousParentId     String?
+  previousPosition     Int     @default(0)
+  // [{ id, type, allow, deny }], permissions en texte (bitfields).
+  permissionOverwrites Json    @default("[]")
+
+  archivedAt DateTime  @default(now())
+  restoredAt DateTime?
+  restoredBy String?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, channelId])
+  @@index([guildId, restoredAt])
+  @@map("channel_health_archives")
+}

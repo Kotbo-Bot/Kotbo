@@ -6,6 +6,7 @@ import { getDateKey } from './analyticsService.js';
 import { BucketZoner } from './zonedBuckets.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { parseArchivedOverwrites, restorableOverwrites, serializeOverwrites } from './channelArchiveSnapshot.js';
 
 // ============================================================================
 // TYPES
@@ -232,6 +233,8 @@ export async function archiveChannel(
   const config = await prisma.channelHealthConfig.findUnique({ where: { guildId } });
   if (!config) return false;
 
+  let snapshotSaved = false;
+  let moved = false;
   try {
     let archiveCategory: CategoryChannel | null = null;
     if (config.archiveCategoryId) {
@@ -258,7 +261,32 @@ export async function archiveChannel(
       }
     }
 
+    // Déjà dans les archives : relever son état écraserait celui d'origine.
+    if (channel.parentId === archiveCategory.id) return true;
+
+    // Relevé avant le déplacement : `setParent` aligne les permissions du
+    // salon sur celles de la catégorie d'archivage. Enregistré d'abord, pour
+    // qu'un salon déplacé ait toujours de quoi être restauré.
+    const snapshot = {
+      channelName: channel.name,
+      previousParentId: channel.parentId,
+      // Rang parmi les salons de sa catégorie, celui qu'attend `setPosition`.
+      previousPosition: channel.position,
+      permissionOverwrites: serializeOverwrites(channel.permissionOverwrites.cache.values()),
+      archivedAt: new Date(),
+      restoredAt: null,
+      restoredBy: null,
+    };
+
+    await prisma.channelHealthArchive.upsert({
+      where: { guildId_channelId: { guildId, channelId } },
+      create: { guildId, channelId, ...snapshot },
+      update: snapshot,
+    });
+    snapshotSaved = true;
+
     await channel.setParent(archiveCategory.id, { reason: 'Channel Health Monitor: archivage automatique' });
+    moved = true;
 
     await channel.permissionOverwrites.edit(guild.roles.everyone, {
       SendMessages: false,
@@ -271,8 +299,73 @@ export async function archiveChannel(
     return true;
   } catch (error) {
     logger.error('ChannelHealth', `Erreur lors de l'archivage de ${channel.name}:`, error);
+    // Resté à sa place : il ne doit pas figurer parmi les salons archivés.
+    if (snapshotSaved && !moved) {
+      await prisma.channelHealthArchive.deleteMany({ where: { guildId, channelId } }).catch(() => undefined);
+    }
     return false;
   }
+}
+
+export type RestoreArchivedChannelResult = 'restored' | 'not_found' | 'channel_gone' | 'failed';
+
+/**
+ * Remet un salon archivé par Kotbo dans sa catégorie d'origine, à sa place,
+ * avec les permissions qu'il avait avant. Sa catégorie supprimée entre-temps,
+ * il revient hors catégorie.
+ */
+export async function restoreArchivedChannel(
+  client: Client,
+  guildId: string,
+  channelId: string,
+  userId: string,
+): Promise<RestoreArchivedChannelResult> {
+  const archive = await prisma.channelHealthArchive.findFirst({
+    where: { guildId, channelId, restoredAt: null },
+  });
+  if (!archive) return 'not_found';
+
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return 'failed';
+
+  const channel = guild.channels.cache.get(channelId) as TextChannel | undefined;
+  if (!channel) {
+    await prisma.channelHealthArchive.deleteMany({ where: { guildId, channelId } });
+    return 'channel_gone';
+  }
+
+  const parentId = archive.previousParentId;
+  const parent = parentId && guild.channels.cache.get(parentId)?.type === ChannelType.GuildCategory ? parentId : null;
+
+  try {
+    // Sans `position` ici : discord.js la réglerait avant le changement de
+    // catégorie, donc parmi les salons des archives.
+    await channel.edit({
+      parent,
+      lockPermissions: false,
+      permissionOverwrites: restorableOverwrites(
+        parseArchivedOverwrites(archive.permissionOverwrites),
+        (roleId) => guild.roles.cache.has(roleId),
+      ),
+      reason: 'Channel Health Monitor: restauration du salon archivé',
+    });
+  } catch (error) {
+    logger.error('ChannelHealth', `Erreur lors de la restauration de ${channel.name}:`, error);
+    return 'failed';
+  }
+
+  // Le salon est revenu ; une place approximative ne vaut pas un échec.
+  await channel.setPosition(archive.previousPosition, { reason: 'Channel Health Monitor: restauration du salon archivé' })
+    .catch((error) => logger.warn('ChannelHealth', `Place de ${channel.name} non rétablie:`, error));
+
+  await prisma.channelHealthArchive.updateMany({
+    where: { guildId, channelId },
+    data: { restoredAt: new Date(), restoredBy: userId },
+  });
+
+  await channel.send({ content: 'Ce salon a été sorti des archives par le staff.' }).catch(() => undefined);
+
+  return 'restored';
 }
 
 // ============================================================================
@@ -302,6 +395,15 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
         { status: 'PENDING' },
         { status: 'APPLIED', createdAt: { gte: recentCutoff } },
       ];
+
+      // Un salon restauré a été jugé utile par le staff : il n'est pas
+      // reproposé à l'archivage avant une période d'analyse complète.
+      const recentlyRestored = new Set(
+        (await prismaRead.channelHealthArchive.findMany({
+          where: { guildId, restoredAt: { gte: recentCutoff } },
+          select: { channelId: true },
+        })).map((archive) => archive.channelId),
+      );
 
       for (const ch of summary.overloaded) {
         const existing = await prismaRead.channelHealthAlert.findFirst({
@@ -342,6 +444,8 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
       }
 
       for (const ch of [...summary.dead, ...summary.underused]) {
+        if (recentlyRestored.has(ch.channelId)) continue;
+
         const existing = await prismaRead.channelHealthAlert.findFirst({
           where: {
             guildId,
@@ -381,8 +485,10 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
         });
       }
 
-      // Notification digest
-      if (config.alertChannelId) {
+      // L'analyse tourne chaque nuit, le récap seulement le jour choisi, dans
+      // le fuseau du serveur.
+      const today = new BucketZoner(await resolveGuildTimezone(guildId)).fromDate(new Date()).weekday;
+      if (config.alertChannelId && config.weeklyDigestEnabled && config.weeklyDigestDay === today) {
         await sendHealthDigest(client, guildId, summary, config.alertChannelId);
       }
 
@@ -467,7 +573,7 @@ async function sendHealthDigest(
 // ============================================================================
 
 export async function getChannelHealthDashboardData(guildId: string) {
-  const [config, alerts, recentAlerts] = await Promise.all([
+  const [config, alerts, recentAlerts, archives] = await Promise.all([
     prismaRead.channelHealthConfig.findUnique({ where: { guildId } }),
     prismaRead.channelHealthAlert.findMany({
       where: { guildId, status: 'PENDING' },
@@ -479,9 +585,15 @@ export async function getChannelHealthDashboardData(guildId: string) {
       orderBy: { createdAt: 'desc' },
       take: 100,
     }),
+    prismaRead.channelHealthArchive.findMany({
+      where: { guildId, restoredAt: null },
+      orderBy: { archivedAt: 'desc' },
+      take: 100,
+      select: { channelId: true, channelName: true, archivedAt: true },
+    }),
   ]);
 
-  return { config, pendingAlerts: alerts, history: recentAlerts };
+  return { config, pendingAlerts: alerts, history: recentAlerts, archives };
 }
 
 export async function resolveHealthAlert(
@@ -507,6 +619,58 @@ export async function resolveHealthAlert(
   } catch {
     return false;
   }
+}
+
+export type ApplyHealthAlertResult = 'applied' | 'not_found' | 'not_pending' | 'failed';
+
+/**
+ * « Appliquer » une alerte en attente : archive ou découpe vraiment le salon,
+ * puis la marque appliquée. L'alerte est réservée avant l'action, pour qu'un
+ * double clic ne découpe pas deux fois ; si l'action échoue, elle redevient à
+ * traiter.
+ */
+export async function applyHealthAlert(
+  client: Client,
+  guildId: string,
+  alertId: string,
+  userId: string,
+  note?: string,
+): Promise<ApplyHealthAlertResult> {
+  const alert = await prisma.channelHealthAlert.findFirst({ where: { id: alertId, guildId } });
+  if (!alert) return 'not_found';
+
+  const { count } = await prisma.channelHealthAlert.updateMany({
+    where: { id: alertId, guildId, status: 'PENDING' },
+    data: { status: 'APPLIED', resolvedBy: userId, resolvedAt: new Date(), resolvedNote: note },
+  });
+  if (count === 0) return 'not_pending';
+
+  let done = true;
+  let resultChannelId: string | null = null;
+  try {
+    if (alert.type === 'ARCHIVE_SUGGESTED') {
+      done = await archiveChannel(client, guildId, alert.channelId);
+    } else if (alert.type === 'SPLIT_SUGGESTED') {
+      resultChannelId = await createSplitChannel(client, guildId, alert.channelId);
+      done = resultChannelId !== null;
+    }
+  } catch (error) {
+    logger.error('ChannelHealth', `Erreur en appliquant l'alerte ${alertId}:`, error);
+    done = false;
+  }
+
+  if (!done) {
+    await prisma.channelHealthAlert.updateMany({
+      where: { id: alertId, guildId },
+      data: { status: 'PENDING', resolvedBy: null, resolvedAt: null, resolvedNote: null },
+    });
+    return 'failed';
+  }
+
+  if (resultChannelId) {
+    await prisma.channelHealthAlert.updateMany({ where: { id: alertId, guildId }, data: { resultChannelId } });
+  }
+  return 'applied';
 }
 
 export async function upsertChannelHealthConfig(
