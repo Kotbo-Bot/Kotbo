@@ -28,6 +28,7 @@ import { expectBotNickname, isBotNicknameEcho } from '../../services/features/wo
 import type { MemberValue } from '../../services/features/workflow/values';
 import { ticketGuildChannelId } from '../../services/features/ticketGuildChannel';
 import { labelFormAnswers } from '../../services/features/customFormAnswers';
+import { newTimeoutUntil, stoppedBoosting } from '../../events/memberUpdateReading';
 
 function makeEffects() {
   const calls: string[] = [];
@@ -938,5 +939,49 @@ describe('déclencheurs des modules Loterie, Twitch, Boutique, Appels, Recruteme
     const graph = compileRecipe(recipe);
     expect(hasBlockingIssue(validateGraph(graph))).toBe(false);
     expect(decompileGraph(graph)).toEqual(recipe);
+  });
+});
+
+describe('déclencheurs Discord : fin de boost, exclusion, épingle, invitation, post de forum', () => {
+  const tokens = (type: string) => contextTokens(type).map((token) => token.path);
+  const expected: Array<[type: string, event: string, paths: string[]]> = [
+    ['OnMemberUnboost', 'member:unboost', ['member.displayName', 'boostCount']],
+    ['OnMemberTimedOut', 'member:timeout', ['member.displayName', 'minutes']],
+    ['OnMessagePinned', 'message:pinned', ['member.displayName', 'message.content', 'channel.name']],
+    ['OnInviteCreated', 'invite:create', ['member.displayName', 'inviteCode', 'channel.name', 'maxUses', 'hours']],
+  ];
+
+  test.each(expected)('%s écoute %s et expose ses valeurs', (type, event, paths) => {
+    expect(getNodeDef(type)).toMatchObject({ category: 'trigger', event });
+    expect(tokens(type)).toEqual(expect.arrayContaining(paths));
+  });
+
+  test('épingle et invitation se filtrent par salon, pas la fin de boost ni l\'exclusion', () => {
+    const filterable = (type: string) => getNodeDef(type)?.config?.some((field) => field.key === 'channelIds') ?? false;
+    expect(filterable('OnMessagePinned')).toBe(true);
+    expect(filterable('OnInviteCreated')).toBe(true);
+    expect(filterable('OnMemberUnboost')).toBe(false);
+    expect(filterable('OnMemberTimedOut')).toBe(false);
+  });
+
+  test('un fil créé dit s\'il est un post de forum et porte ses tags', () => {
+    expect(tokens('OnThreadCreated')).toEqual(expect.arrayContaining(['tags', 'isForumPost']));
+  });
+});
+
+describe('lecture des mises à jour de membre', () => {
+  const now = 1_000_000;
+  test('une exclusion posée part, une exclusion prolongée ou déjà échue non', () => {
+    expect(newTimeoutUntil(null, now + 60_000, now)).toBe(now + 60_000);
+    expect(newTimeoutUntil(now - 1, now + 60_000, now)).toBe(now + 60_000);
+    expect(newTimeoutUntil(now + 30_000, now + 60_000, now)).toBeNull();
+    expect(newTimeoutUntil(null, now - 1, now)).toBeNull();
+    expect(newTimeoutUntil(null, null, now)).toBeNull();
+  });
+
+  test('la fin de boost se lit à la disparition de la date de boost', () => {
+    expect(stoppedBoosting(new Date(now), null)).toBe(true);
+    expect(stoppedBoosting(null, null)).toBe(false);
+    expect(stoppedBoosting(new Date(now), new Date(now))).toBe(false);
   });
 });

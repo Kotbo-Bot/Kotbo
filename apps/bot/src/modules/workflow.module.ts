@@ -99,6 +99,12 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     await dispatchEvent(client, payload.guildId, 'voice:move', { ...payload, channelId: payload.toChannelId } as never);
   }, MODULE_NAME);
 
+  for (const event of ['member:unboost', 'member:timeout', 'message:pinned', 'invite:create'] as const) {
+    subscribeForModule('workflows', event, async (payload) => {
+      await dispatchEvent(client, payload.guildId, event, payload as never);
+    }, MODULE_NAME);
+  }
+
   subscribeForModule('workflows', 'thread:create', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'thread:create', payload as never);
   }, MODULE_NAME);

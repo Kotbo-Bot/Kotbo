@@ -1090,7 +1090,7 @@ const TRIGGERS: NodeDef[] = [
     label: 'Fil créé',
     category: 'trigger',
     description:
-      "Se déclenche quand un membre crée un fil ou un post de forum. Les fils créés par un bot ne comptent pas. Le filtre de salons porte sur le salon ou le forum parent.",
+      "Se déclenche quand un membre crée un fil ou un post de forum. Les fils créés par un bot ne comptent pas. Le filtre de salons porte sur le salon ou le forum parent. Les tags sont ceux choisis à la création d'un post de forum, séparés par des virgules.",
     event: 'thread:create',
     inputs: [],
     outputs: [
@@ -1098,6 +1098,8 @@ const TRIGGERS: NodeDef[] = [
       { id: 'thread', label: 'Fil', type: 'Channel' },
       { id: 'member', label: 'Créateur', type: 'Member' },
       { id: 'channel', label: 'Salon parent', type: 'Channel' },
+      { id: 'tags', label: 'Tags du post', type: 'String' },
+      { id: 'isForumPost', label: 'Post de forum', type: 'Boolean' },
     ],
     config: [CHANNEL_FILTER_FIELD],
   },
@@ -1146,6 +1148,68 @@ const TRIGGERS: NodeDef[] = [
       { id: 'member', label: 'Membre', type: 'Member' },
       { id: 'boostCount', label: 'Boosts du serveur', type: 'Number' },
     ],
+  },
+  {
+    type: 'OnMemberUnboost',
+    label: 'Fin de boost',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre cesse de booster le serveur (boost retiré ou abonnement Nitro arrivé à terme). Le nombre de boosts est celui que le bot connaît à cet instant.",
+    event: 'member:unboost',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'boostCount', label: 'Boosts du serveur', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnMemberTimedOut',
+    label: 'Exclusion temporaire posée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre est exclu temporairement, depuis Discord, par un autre bot ou par Kotbo (une sanction Kotbo déclenche aussi « Sanction appliquée »). Une exclusion prolongée alors qu'elle court encore ne compte pas ; sa levée relève de « Sanction levée ».",
+    event: 'member:timeout',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'minutes', label: 'Durée (min)', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnMessagePinned',
+    label: 'Message épinglé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre épingle un message, d'après l'avis d'épingle que Discord publie dans le salon. Les épingles faites par un bot ne comptent pas. « Membre » est celui qui épingle.",
+    event: 'message:pinned',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Épinglé par', type: 'Member' },
+      { id: 'message', label: 'Message épinglé', type: 'Message' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
+    type: 'OnInviteCreated',
+    label: 'Invitation créée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre crée une invitation vers le serveur. Les invitations créées par un bot, Kotbo compris, ne comptent pas. Une durée de 0 heure signifie une invitation permanente, 0 utilisation une invitation sans limite.",
+    event: 'invite:create',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Créée par', type: 'Member' },
+      { id: 'inviteCode', label: "Code d'invitation", type: 'String' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'maxUses', label: 'Utilisations maximum', type: 'Number' },
+      { id: 'hours', label: 'Durée (h)', type: 'Number' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
   },
   {
     /**

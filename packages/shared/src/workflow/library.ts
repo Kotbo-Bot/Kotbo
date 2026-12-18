@@ -240,6 +240,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: "Remercier l'auteur de l'invitation et lui donner des pièces.",
   },
   {
+    type: 'OnInviteCreated',
+    sentence: 'Quand un membre crée une invitation',
+    short: 'Invitation créée',
+    group: 'members',
+    icon: 'Send',
+    example: 'Noter dans les logs qui invite, vers quel salon et pour combien de temps.',
+  },
+  {
     type: 'OnNicknameChanged',
     sentence: "Quand le surnom d'un membre change",
     short: 'Surnom',
@@ -262,6 +270,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'members',
     icon: 'Sparkles',
     example: 'Remercier publiquement le membre et lui donner un rôle de booster.',
+  },
+  {
+    type: 'OnMemberUnboost',
+    sentence: 'Quand un membre arrête de booster le serveur',
+    short: 'Fin de boost',
+    group: 'members',
+    icon: 'Sparkles',
+    example: 'Retirer le rôle de booster et ses avantages.',
   },
   {
     type: 'OnMemberTenure',
@@ -318,6 +334,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'messages',
     icon: 'Pen',
     example: 'Recopier l\'ancien et le nouveau texte dans le salon de logs.',
+  },
+  {
+    type: 'OnMessagePinned',
+    sentence: 'Quand un message est épinglé',
+    short: 'Message épinglé',
+    group: 'messages',
+    icon: 'Pin',
+    example: 'Relayer le message épinglé dans le salon des annonces importantes.',
   },
   {
     type: 'OnThreadCreated',
@@ -574,6 +598,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'moderation',
     icon: 'Shield',
     example: 'Journaliser le débannissement et noter la levée sur la fiche du membre.',
+  },
+  {
+    type: 'OnMemberTimedOut',
+    sentence: 'Quand un membre est exclu temporairement',
+    short: 'Exclusion posée',
+    group: 'moderation',
+    icon: 'Clock',
+    example: 'Prévenir le staff quand une exclusion est posée à la main depuis Discord.',
   },
   {
     type: 'OnChannelCreated',

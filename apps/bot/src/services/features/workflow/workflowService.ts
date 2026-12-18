@@ -1,7 +1,7 @@
 import { isModulePaused } from '@kotbo/contracts';
 import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, type WorkflowGraph } from '@kotbo/shared';
 import { currentCascadeDepth, runWithCascadeDepth } from '@kotbo/core';
-import type { Client, Guild } from 'discord.js';
+import { ChannelType, type Client, type Guild } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -368,6 +368,19 @@ const AEGIS_CATEGORY_LABELS: Record<string, string> = {
 
 function sanctionTypeLabel(type: string): string {
   return Object.hasOwn(SANCTION_TYPE_LABELS, type) ? SANCTION_TYPE_LABELS[type] : type;
+}
+
+/**
+ * Post de forum : tags choisis à la création, en clair. Un fil ordinaire n'en a
+ * pas. Le forum parent garde la liste des tags disponibles.
+ */
+function forumPostOf(guild: Guild, threadId: unknown): { tags: string; isForumPost: boolean } {
+  const thread = typeof threadId === 'string' ? guild.channels.cache.get(threadId) : undefined;
+  const parent = thread?.isThread() ? thread.parent : null;
+  if (!thread?.isThread() || parent?.type !== ChannelType.GuildForum) return { tags: '', isForumPost: false };
+  const names = new Map(parent.availableTags.map((tag) => [tag.id, tag.name]));
+  const tags = thread.appliedTags.map((id) => names.get(id)).filter((name): name is string => Boolean(name));
+  return { tags: tags.join(', '), isForumPost: true };
 }
 
 /**
@@ -1113,7 +1126,7 @@ export async function buildTriggerOutputs(
       // Un fil créé par un bot, dont celui qu'ouvre l'action « Créer un fil »,
       // relancerait l'automatisation sur son propre fil.
       if (!member || member.isBot || !thread) return null;
-      return { thread, member, channel: channelOf(payload.channelId) };
+      return { thread, member, channel: channelOf(payload.channelId), ...forumPostOf(guild, payload.threadId) };
     }
 
     case 'OnNicknameChanged': {
@@ -1126,10 +1139,43 @@ export async function buildTriggerOutputs(
       };
     }
 
-    case 'OnMemberBoost': {
+    case 'OnMemberBoost':
+    case 'OnMemberUnboost': {
       const member = await memberOf(payload.userId);
       if (!member) return null;
       return { member, boostCount: guild.premiumSubscriptionCount ?? 0 };
+    }
+
+    case 'OnMemberTimedOut': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      const until = Number(payload.until ?? 0);
+      return { member, minutes: Math.max(0, Math.round((until - Date.now()) / 60_000)) };
+    }
+
+    case 'OnMessagePinned': {
+      const member = await memberOf(payload.userId);
+      if (!member || member.isBot) return null;
+      return {
+        member,
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+        channel: channelOf(payload.channelId),
+      };
+    }
+
+    // Le pont écarte les bots qu'il reconnaît ; un auteur absent du cache se
+    // révèle ici.
+    case 'OnInviteCreated': {
+      const member = await memberOf(payload.inviterId);
+      if (!member || member.isBot) return null;
+      const maxAge = Number(payload.maxAge ?? 0);
+      return {
+        member,
+        inviteCode: String(payload.code ?? ''),
+        channel: channelOf(payload.channelId),
+        maxUses: Number(payload.maxUses ?? 0),
+        hours: Math.round(maxAge / 3600),
+      };
     }
 
     case 'OnChannelCreated':

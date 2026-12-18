@@ -230,6 +230,46 @@ export interface ThreadCreateEvent {
   timestamp: number;
 }
 
+/** Un membre cesse de booster le serveur. */
+export interface MemberUnboostEvent {
+  guildId: string;
+  userId: string;
+  timestamp: number;
+}
+
+/** Une exclusion temporaire vient d'être posée (pas prolongée). */
+export interface MemberTimeoutEvent {
+  guildId: string;
+  userId: string;
+  /** Échéance de l'exclusion, en millisecondes. */
+  until: number;
+  timestamp: number;
+}
+
+/** Un membre épingle un message : Discord publie alors un avis d'épingle dans le salon. */
+export interface MessagePinnedEvent {
+  guildId: string;
+  channelId: string;
+  /** Message épinglé. */
+  messageId: string;
+  /** Membre qui a épinglé (auteur de l'avis). */
+  userId: string;
+  timestamp: number;
+}
+
+/** Une invitation vers le serveur est créée par un membre. */
+export interface InviteCreateEvent {
+  guildId: string;
+  channelId: string | null;
+  code: string;
+  inviterId: string;
+  /** 0 pour une invitation sans limite d'utilisations. */
+  maxUses: number;
+  /** Durée de validité en secondes, 0 pour une invitation permanente. */
+  maxAge: number;
+  timestamp: number;
+}
+
 // ── Channel Events ──────────────────────────────────────────────
 export interface ChannelCreateEvent {
   guildId: string;
@@ -900,6 +940,10 @@ export interface KotboEventMap {
   'level:up': LevelUpEvent;
   'member:birthday': MemberBirthdayEvent;
   'thread:create': ThreadCreateEvent;
+  'member:unboost': MemberUnboostEvent;
+  'member:timeout': MemberTimeoutEvent;
+  'message:pinned': MessagePinnedEvent;
+  'invite:create': InviteCreateEvent;
   'channel:create': ChannelCreateEvent;
   'channel:delete': ChannelDeleteEvent;
   'role:create': RoleCreateEvent;

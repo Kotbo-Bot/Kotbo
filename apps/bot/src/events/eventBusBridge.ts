@@ -9,10 +9,11 @@
  * only see plain typed objects, making them portable to a multi-process setup.
  */
 
-import { Events, MessageFlags, type Client, type Message, type PartialMessage, type VoiceState, type GuildMember } from 'discord.js';
+import { Events, MessageFlags, MessageType, type Client, type Message, type PartialMessage, type VoiceState, type GuildMember } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
 import { logger } from '../utils/logger.js';
 import { admitJoiningMember, wasRefusedOnArrival } from '../services/moderation/joinAdmissionService.js';
+import { newTimeoutUntil, stoppedBoosting } from './memberUpdateReading.js';
 
 const voiceJoinTimestamps = new Map<string, number>();
 
@@ -50,6 +51,19 @@ export function registerEventBusBridge(client: Client): void {
       isInteraction: !!message.interaction || !!message.interactionMetadata || message.flags.has(MessageFlags.Ephemeral),
       timestamp: message.createdTimestamp,
     });
+
+    // Avis d'épingle : son auteur est celui qui épingle, sa référence le message
+    // épinglé. Une épingle posée par un bot ne compte pas.
+    const pinnedId = message.reference?.messageId;
+    if (message.type === MessageType.ChannelPinnedMessage && pinnedId && !message.author.bot) {
+      kotboEventBus.publish('message:pinned', {
+        guildId: message.guildId,
+        channelId: message.channelId,
+        messageId: pinnedId,
+        userId: message.author.id,
+        timestamp: message.createdTimestamp,
+      });
+    }
   });
 
   // ── MessageDelete ─────────────────────────────────────────────
@@ -184,6 +198,24 @@ export function registerEventBusBridge(client: Client): void {
       });
     }
 
+    const timeoutUntil = newTimeoutUntil(
+      oldMember.communicationDisabledUntilTimestamp,
+      newMember.communicationDisabledUntilTimestamp,
+      Date.now(),
+    );
+    if (timeoutUntil !== null) {
+      kotboEventBus.publish('member:timeout', {
+        guildId: newMember.guild.id,
+        userId: newMember.id,
+        until: timeoutUntil,
+        timestamp: Date.now(),
+      });
+    }
+
+    if (stoppedBoosting(oldMember.premiumSince, newMember.premiumSince)) {
+      kotboEventBus.publish('member:unboost', { guildId: newMember.guild.id, userId: newMember.id, timestamp: Date.now() });
+    }
+
     const addedRoles = newMember.roles.cache
       .filter(r => !oldMember.roles.cache.has(r.id))
       .map(r => r.id);
@@ -281,6 +313,24 @@ export function registerEventBusBridge(client: Client): void {
       channelId: thread.parentId ?? thread.id,
       threadId: thread.id,
       creatorId: thread.ownerId ?? null,
+      timestamp: Date.now(),
+    });
+  });
+
+  // ── InviteCreate ──────────────────────────────────────────────
+  // Les invitations créées par un bot (Kotbo compris) ne sont pas publiées.
+  client.on(Events.InviteCreate, (invite) => {
+    const guildId = invite.guild?.id;
+    const inviterId = invite.inviterId ?? invite.inviter?.id;
+    if (!guildId || !inviterId || invite.inviter?.bot) return;
+
+    kotboEventBus.publish('invite:create', {
+      guildId,
+      channelId: invite.channelId ?? null,
+      code: invite.code,
+      inviterId,
+      maxUses: invite.maxUses ?? 0,
+      maxAge: invite.maxAge ?? 0,
       timestamp: Date.now(),
     });
   });
