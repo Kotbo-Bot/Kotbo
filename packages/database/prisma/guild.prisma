@@ -907,6 +907,7 @@ model Guild {
   // Channel Health Monitor
   channelHealthConfig ChannelHealthConfig?
   channelHealthAlerts ChannelHealthAlert[]
+  channelHealthArchives ChannelHealthArchive[]
 
   // Pulse - Server Health Score
   pulseSnapshots PulseSnapshot[]

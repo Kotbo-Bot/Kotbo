@@ -29,3 +29,7 @@ export async function splitChannel(channelId: string, guildId = authStore.select
 export async function archiveChannel(channelId: string, guildId = authStore.selectedGuildId) {
   return dashboardRequest('/channel-health/archive', { method: 'POST', payload: { channelId }, guildId, errorContext: 'API Error (Archive Channel):' });
 }
+
+export async function restoreArchivedChannel(channelId: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/channel-health/archives/${channelId}/restore`, { method: 'POST', guildId, errorContext: 'API Error (Restore Channel):' });
+}

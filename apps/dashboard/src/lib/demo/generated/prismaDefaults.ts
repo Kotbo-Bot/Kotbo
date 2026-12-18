@@ -1394,6 +1394,17 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
+  "ChannelHealthArchive": {
+    "guildId": "",
+    "channelId": "",
+    "channelName": "",
+    "previousParentId": null,
+    "previousPosition": 0,
+    "permissionOverwrites": [],
+    "archivedAt": "__NOW__",
+    "restoredAt": null,
+    "restoredBy": null
+  },
   "ChannelLink": {
     "id": "",
     "sourceGuildId": "",
