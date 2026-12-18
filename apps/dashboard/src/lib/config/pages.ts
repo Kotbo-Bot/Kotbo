@@ -161,7 +161,7 @@ export const levelingItems: PageConfig[] = [
   { get name() { return m.nav_prestige(); },            icon: "crown",         href: "/prestige",         featureKey: "prestige", beta: false, wip: false },
   { get name() { return m.nav_seasons(); },             icon: "flag",          href: "/seasons",          featureKey: "seasons", beta: false, wip: false },
   { get name() { return m.nav_reputation(); },          icon: "award",         href: "/reputation",       featureKey: "reputation", beta: false, wip: false },
-  { get name() { return m.nav_clans(); },               icon: "castle",        href: "/clans",            featureKey: "clans", beta: false, wip: false },
+  { get name() { return m.nav_clans(); },               icon: "hammer",        href: "/clans",            featureKey: "clans", beta: false, wip: false },
   { get name() { return m.nav_drops(); },               icon: "arrow-down-box", href: "/drops",            featureKey: "drops", beta: false, wip: false },
 ];
 
