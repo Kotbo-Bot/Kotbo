@@ -11,6 +11,7 @@
  */
 
 import { EmbedBuilder, type Client, type Guild, type GuildMember } from 'discord.js';
+import { kotboEventBus } from '@kotbo/core';
 import { withoutCoinGain } from '../analytics/coinGainTracking.js';
 import { Prisma, type ShopOffer, type ShopOrder, type ShopPromoCode } from '@prisma/client';
 import {
@@ -506,6 +507,17 @@ export async function decideShopOrder(client: Client, guildId: string, orderId: 
 
   if (!approve) {
     await refundOrder(order, motive || 'refused', staffId);
+    kotboEventBus.publish('shop:order-refused', {
+      guildId,
+      orderId: order.id,
+      offerName: order.offerName,
+      buyerId: order.buyerId,
+      recipientId: order.recipientId,
+      staffId,
+      price: order.price,
+      reason: motive,
+      timestamp: Date.now(),
+    });
     await notifyOrderDecision(client, order, false, motive);
     signalShop(guildId, order.buyerId, order.recipientId);
     return { ...order, status: 'REFUSED' };
@@ -752,6 +764,15 @@ async function notifyOrderDecision(client: Client, order: ShopOrder, approved: b
 }
 
 async function afterCompletion(client: Client, guildId: string, logChannelId: string | null, order: ShopOrder): Promise<void> {
+  kotboEventBus.publish('shop:order-completed', {
+    guildId,
+    orderId: order.id,
+    offerName: order.offerName,
+    buyerId: order.buyerId,
+    recipientId: order.recipientId,
+    price: order.price,
+    timestamp: Date.now(),
+  });
   const locale = await localeOf(client, guildId);
   if (order.recipientId !== order.buyerId) {
     await notifyShopMember(order.guildId, order.recipientId, {

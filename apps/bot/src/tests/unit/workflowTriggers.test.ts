@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   availableConditions,
+  BAN_APPEAL_DECISION_LABELS,
   compileRecipe,
   contextTokens,
   decompileGraph,
@@ -888,5 +889,54 @@ describe('déclencheurs Vérification réussie et Alerte AegisAI', () => {
   test('la vérification distingue le captcha du parcours web', () => {
     expect(contextTokens('OnVerificationPassed').map((token) => token.path)).toEqual(expect.arrayContaining(['member.displayName', 'methodLabel']));
     expect(keys('OnVerificationPassed')).toContain('verification.isCaptcha');
+  });
+});
+
+describe('déclencheurs des modules Loterie, Twitch, Boutique, Appels, Recrutement, Absences et Événements', () => {
+  const tokens = (type: string) => contextTokens(type).map((token) => token.path);
+  const expected: Array<[type: string, event: string, module: string, paths: string[]]> = [
+    ['OnLotteryTicketsBought', 'lottery:tickets-bought', 'lottery', ['member.displayName', 'lottery', 'tickets', 'held', 'total']],
+    ['OnLotteryWinner', 'lottery:winner', 'lottery', ['member.displayName', 'lottery', 'rank', 'prize']],
+    ['OnStreamStarted', 'twitch:live-started', 'twitch', ['streamer', 'title', 'game', 'link']],
+    ['OnStreamEnded', 'twitch:live-ended', 'twitch', ['streamer', 'title', 'minutes', 'link']],
+    ['OnShopPurchase', 'shop:order-completed', 'economy', ['member.displayName', 'buyer.displayName', 'offer', 'price']],
+    ['OnShopOrderRefused', 'shop:order-refused', 'economy', ['member.displayName', 'staff.displayName', 'offer', 'price', 'reason']],
+    ['OnBanAppealSubmitted', 'ban-appeal:submitted', 'ban_appeals', ['member.displayName', 'sanctions']],
+    ['OnBanAppealDecided', 'ban-appeal:decided', 'ban_appeals', ['member.displayName', 'staff.displayName', 'decisionLabel', 'reason']],
+    ['OnCandidatureAccepted', 'recruitment:hired', 'recruitment', ['member.displayName', 'staff.displayName', 'grade']],
+    ['OnCandidatureRejected', 'recruitment:rejected', 'recruitment', ['member.displayName', 'staff.displayName', 'reason']],
+    ['OnStaffAbsenceApproved', 'absence:approved', 'absences', ['member.displayName', 'absenceType', 'reason', 'startDate', 'endDate']],
+    ['OnStaffAbsenceEnded', 'absence:ended', 'absences', ['member.displayName', 'absenceType', 'reason']],
+    ['OnEventRegistered', 'event:registered', 'events', ['member.displayName', 'event', 'registrations', 'maxEntries']],
+    ['OnEventPublished', 'event:published', 'events', ['event', 'channel.name']],
+  ];
+
+  test.each(expected)('%s écoute %s, dépend du module %s et expose ses valeurs', (type, event, module, paths) => {
+    expect(getNodeDef(type)).toMatchObject({ category: 'trigger', event, module });
+    expect(tokens(type)).toEqual(expect.arrayContaining(paths));
+  });
+
+  test('un événement du bus ne réveille qu\'un seul déclencheur', () => {
+    const events = NODE_CATALOG.filter((node) => node.category === 'trigger' && node.event).map((node) => node.event);
+    for (const [, event] of expected) expect(events.filter((other) => other === event)).toHaveLength(1);
+  });
+
+  test('la décision d\'un appel se lit en clair et se teste par des booléens', () => {
+    expect(BAN_APPEAL_DECISION_LABELS).toEqual({ ACCEPTED: 'Accepté', DENIED: 'Refusé', DENIED_PERMANENT: 'Refusé définitivement' });
+    const ports = getNodeDef('OnBanAppealDecided')?.outputs.map((port) => port.id) ?? [];
+    expect(ports).toEqual(expect.arrayContaining(['isAccepted', 'isDenied', 'isPermanent']));
+  });
+
+  test('une recette « gagnant de la loterie » se compile et se relit à l\'identique', () => {
+    const recipe: Recipe = {
+      trigger: { type: 'OnLotteryWinner' },
+      steps: [{
+        id: 'log', kind: 'action', action: 'SendLogMessage',
+        values: { text: { from: 'text', template: '{lottery} : {member.displayName} gagne {prize} (rang {rank})' } },
+      }],
+    };
+    const graph = compileRecipe(recipe);
+    expect(hasBlockingIssue(validateGraph(graph))).toBe(false);
+    expect(decompileGraph(graph)).toEqual(recipe);
   });
 });

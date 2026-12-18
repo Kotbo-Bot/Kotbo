@@ -192,6 +192,22 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     }, MODULE_NAME);
   }
 
+  // Loterie, Twitch, boutique, appels, recrutement, absences et événements :
+  // chaque service publie une fois l'action menée à son terme.
+  for (const event of [
+    'lottery:tickets-bought', 'lottery:winner',
+    'twitch:live-started', 'twitch:live-ended',
+    'shop:order-completed', 'shop:order-refused',
+    'ban-appeal:submitted', 'ban-appeal:decided',
+    'recruitment:hired', 'recruitment:rejected',
+    'absence:approved', 'absence:ended',
+    'event:registered', 'event:published',
+  ] as const) {
+    subscribeForModule('workflows', event, async (payload) => {
+      await dispatchEvent(client, payload.guildId, event, payload as never);
+    }, MODULE_NAME);
+  }
+
   subscribeForModule('workflows', 'bet:resolved', async (payload) => {
     await dispatchEvent(client, payload.guildId, 'bet:resolved', payload as never);
   }, MODULE_NAME);

@@ -41,6 +41,7 @@ import {
   type LotteryPrize,
   type LotteryPublishBlocker,
 } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { COLORS, joinFieldEntries } from '../../utils/embeds.js';
@@ -487,6 +488,41 @@ function checkLimits(lottery: LotteryRow, held: number, tickets: number, ticketC
   if (blocker) throw new LotteryPurchaseRefused(BLOCKER_REFUSALS[blocker]);
 }
 
+/** Tickets comptés pour un membre : un workflow peut le remercier ou suivre la loterie. */
+function publishTicketsBought(lottery: LotteryRow, userId: string, tickets: number, counts: { held: number; total: number }): void {
+  kotboEventBus.publish('lottery:tickets-bought', {
+    guildId: lottery.guildId,
+    lotteryId: lottery.id,
+    title: lottery.title,
+    userId,
+    tickets,
+    held: counts.held,
+    total: counts.total,
+    timestamp: Date.now(),
+  });
+}
+
+/** Un gagnant par rang, lot en clair dans la langue du serveur. */
+async function publishWinners(lotteryId: string, winners: readonly WinnerRow[]): Promise<void> {
+  const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId }, select: { id: true, guildId: true, title: true } });
+  if (!lottery || winners.length === 0) return;
+  const locale = await resolveGuildLocale(lottery.guildId);
+  const prizes = readStoredLotteryPrizes(winners.map((winner) => winner.prize));
+  const labels = await labelsFor(lottery.guildId, itemIdsOf([], prizes));
+  for (const winner of winners) {
+    const [prize] = readStoredLotteryPrizes([winner.prize]);
+    kotboEventBus.publish('lottery:winner', {
+      guildId: lottery.guildId,
+      lotteryId: lottery.id,
+      title: lottery.title,
+      userId: winner.userId,
+      rank: winner.rank,
+      prize: prize ? lotteryPrizeLabel(prize, labels, locale) : '',
+      timestamp: Date.now(),
+    });
+  }
+}
+
 /**
  * Prend les tickets d'une offre payée sur Discord (pièces, objets) ou gratuite, en une
  * transaction : verrou, plafond, paiement, journal. Un refus annule le tout.
@@ -680,6 +716,7 @@ async function handleBuy(interaction: ButtonInteraction, lotteryId: string, offe
       return m.lottery_request_sent({ tickets: formatNumber(offer.tickets, locale), cost: offer.label }, { locale });
     }
     const { held, total } = await purchaseTickets(lottery, offer, interaction.user.id);
+    publishTicketsBought(lottery, interaction.user.id, offer.tickets, { held, total });
     scheduleLotteryRefresh(interaction.client, lottery.id);
     return m.lottery_buy_success({
       held: formatNumber(held, locale),
@@ -756,8 +793,8 @@ async function notifyRequestDecision(client: Client, lottery: LotteryRow, userId
 }
 
 /** Compte les tickets d'un billet accepté, sous le verrou de la loterie, plafonds revérifiés. */
-async function acceptRequest(lottery: LotteryRow, request: { id: string; userId: string; tickets: number }, staffId: string): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+async function acceptRequest(lottery: LotteryRow, request: { id: string; userId: string; tickets: number }, staffId: string): Promise<{ held: number; total: number }> {
+  return prisma.$transaction(async (tx) => {
     const open = await tx.lottery.updateMany({
       where: { id: lottery.id, status: 'OPEN' },
       data: { ticketCount: { increment: request.tickets } },
@@ -779,6 +816,7 @@ async function acceptRequest(lottery: LotteryRow, request: { id: string; userId:
     });
     if (lotteryMemberLimitReached(entry.tickets, request.tickets, lottery.maxTicketsPerMember)) throw new LotteryPurchaseRefused('limit');
     await tx.lotteryEntry.update({ where: { id: entry.id }, data: { tickets: { increment: request.tickets } } });
+    return { held: entry.tickets + request.tickets, total: ticketCount };
   });
 }
 
@@ -800,7 +838,7 @@ export async function decideLotteryRequest(
 
   if (accept) {
     try {
-      await acceptRequest(lottery, request, staffId);
+      publishTicketsBought(lottery, request.userId, request.tickets, await acceptRequest(lottery, request, staffId));
     } catch (error) {
       if (!(error instanceof LotteryPurchaseRefused)) throw error;
       if (error.reason === 'closed' || error.reason === 'limit' || error.reason === 'sold_out') return error.reason;
@@ -932,6 +970,10 @@ export async function drawLottery(client: Client, lotteryId: string, random: () 
   for (const winner of pending) await settleWinner(client, winner);
   await refreshLotteryMessage(client, lotteryId);
   await announceLotteryResults(client, lotteryId);
+  const winners = await prisma.lotteryWinner.findMany({ where: { lotteryId }, orderBy: { rank: 'asc' } });
+  await publishWinners(lotteryId, winners).catch((error: unknown) => {
+    logger.warn('Lottery', `Gagnants de la loterie ${lotteryId} non transmis aux workflows:`, error);
+  });
   await expireRequestNotices(client, lotteryId).catch((error: unknown) => {
     logger.warn('Lottery', `Demandes closes de la loterie ${lotteryId} non mises à jour:`, error);
   });
@@ -1165,6 +1207,9 @@ export async function rerollLotteryWinner(
   if (winner.prizeKind !== 'CUSTOM') await settleWinner(client, winner);
   await refreshLotteryMessage(client, lotteryId);
   await announceReplacement(client, winner);
+  await publishWinners(lotteryId, [winner]).catch((error: unknown) => {
+    logger.warn('Lottery', `Nouveau gagnant de la loterie ${lotteryId} non transmis aux workflows:`, error);
+  });
   return 'rerolled';
 }
 

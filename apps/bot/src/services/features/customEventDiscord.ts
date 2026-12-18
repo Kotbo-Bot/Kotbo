@@ -13,6 +13,7 @@ import {
 } from 'discord.js';
 import type { Event } from '@prisma/client';
 import { readCustomEventSettings } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { COLORS } from '../../utils/embeds.js';
 import { resolveEmojiShortcodes } from '../../utils/emojis.js';
@@ -181,5 +182,12 @@ export async function publishCustomEventAnnouncement(client: Client, eventId: st
   if (messageId) await deleteAnnouncement(client, event.guildId, event.announcementChannelId, event.announcementMessageId);
 
   logger.info('EventService', `Annonce publiee pour l evenement CUSTOM ${eventId}`);
+  kotboEventBus.publish('event:published', {
+    guildId: published.guildId,
+    eventId,
+    title: published.title,
+    channelId: messageId ? published.announcementChannelId : null,
+    timestamp: Date.now(),
+  });
   return { event: published, messageId };
 }

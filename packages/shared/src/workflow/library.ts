@@ -117,7 +117,7 @@ export function tokensOfType(triggerType: string, type: PortDataType): ContextTo
 // DÉCLENCHEURS
 // ============================================================================
 
-export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'tournaments' | 'fun' | 'server';
+export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'tournaments' | 'events' | 'shop' | 'staff' | 'streams' | 'fun' | 'server';
 
 export interface TriggerPresentation {
   type: string;
@@ -142,6 +142,10 @@ export const TRIGGER_GROUP_LABELS: Record<TriggerGroup, string> = {
   community: 'Clans et paris',
   giveaways: 'Concours',
   tournaments: 'Tournois',
+  events: 'Événements',
+  shop: 'Boutique',
+  staff: 'Staff et recrutement',
+  streams: 'Lives Twitch',
   fun: 'Mini-jeux',
   server: 'Structure du serveur',
 };
@@ -602,6 +606,118 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'server',
     icon: 'UserCross',
     example: 'Écrire dans les logs le nom du rôle supprimé.',
+  },
+  {
+    type: 'OnLotteryTicketsBought',
+    sentence: 'Quand un membre prend des tickets de loterie',
+    short: 'Tickets pris',
+    group: 'giveaways',
+    icon: 'Coins',
+    example: 'Remercier le membre en privé et lui rappeler ses chances.',
+  },
+  {
+    type: 'OnLotteryWinner',
+    sentence: 'Quand un membre gagne une loterie',
+    short: 'Gagnant de loterie',
+    group: 'giveaways',
+    icon: 'Gift',
+    example: 'Donner le rôle Chanceux au gagnant et le féliciter dans le salon général.',
+  },
+  {
+    type: 'OnStreamStarted',
+    sentence: 'Quand un live Twitch commence',
+    short: 'Live lancé',
+    group: 'streams',
+    icon: 'Mic',
+    example: 'Ouvrir le salon de discussion du live et prévenir le rôle Viewers.',
+  },
+  {
+    type: 'OnStreamEnded',
+    sentence: 'Quand un live Twitch se termine',
+    short: 'Live terminé',
+    group: 'streams',
+    icon: 'Clock',
+    example: 'Fermer le salon du live et remercier les spectateurs.',
+  },
+  {
+    type: 'OnShopPurchase',
+    sentence: 'Quand un achat en boutique est livré',
+    short: 'Achat livré',
+    group: 'shop',
+    icon: 'Coins',
+    example: 'Remercier l\'acheteur et prévenir le staff pour une offre à remettre à la main.',
+  },
+  {
+    type: 'OnShopOrderRefused',
+    sentence: 'Quand le staff refuse une commande',
+    short: 'Commande refusée',
+    group: 'shop',
+    icon: 'UserCross',
+    example: 'Expliquer le refus au membre en privé, avec le motif.',
+  },
+  {
+    type: 'OnBanAppealSubmitted',
+    sentence: 'Quand un appel de sanction est déposé',
+    short: 'Appel déposé',
+    group: 'moderation',
+    icon: 'FileText',
+    example: 'Prévenir les modérateurs dans le salon du staff.',
+  },
+  {
+    type: 'OnBanAppealDecided',
+    sentence: 'Quand un appel de sanction est tranché',
+    short: 'Appel tranché',
+    group: 'moderation',
+    icon: 'Shield',
+    example: 'Noter la décision dans le salon de logs, avec le motif.',
+  },
+  {
+    type: 'OnCandidatureAccepted',
+    sentence: 'Quand un candidat est recruté',
+    short: 'Recrue',
+    group: 'staff',
+    icon: 'UserPlus',
+    example: 'Présenter la recrue dans le salon du staff et lui ouvrir un fil d\'accueil.',
+  },
+  {
+    type: 'OnCandidatureRejected',
+    sentence: 'Quand une candidature est refusée',
+    short: 'Candidature refusée',
+    group: 'staff',
+    icon: 'UserCross',
+    example: 'Retirer le rôle Candidat et garder une trace dans les logs.',
+  },
+  {
+    type: 'OnStaffAbsenceApproved',
+    sentence: 'Quand une absence du staff est validée',
+    short: 'Absence validée',
+    group: 'staff',
+    icon: 'Clock',
+    example: 'Retirer le rôle de garde et prévenir l\'équipe des dates.',
+  },
+  {
+    type: 'OnStaffAbsenceEnded',
+    sentence: 'Quand une absence du staff se termine',
+    short: 'Retour d\'absence',
+    group: 'staff',
+    icon: 'User',
+    example: 'Rendre le rôle de garde et souhaiter un bon retour.',
+  },
+  {
+    type: 'OnEventRegistered',
+    sentence: 'Quand un membre s\'inscrit à un événement',
+    short: 'Inscription',
+    group: 'events',
+    icon: 'Plus',
+    example: 'Donner le rôle Participant pour ouvrir le salon de l\'événement.',
+  },
+  {
+    type: 'OnEventPublished',
+    sentence: 'Quand un événement est publié',
+    short: 'Événement publié',
+    group: 'events',
+    icon: 'Send',
+    example: 'Relayer l\'annonce dans un autre salon et prévenir le staff animation.',
   },
 ];
 

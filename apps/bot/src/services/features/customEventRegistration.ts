@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, type ButtonInteraction, type Client, type RepliableInteraction } from 'discord.js';
 import { Prisma } from '@prisma/client';
 import { customEventBlocker, isCustomEventReminderDue, readCustomEventSettings } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
@@ -64,6 +65,24 @@ export async function registerParticipant(input: {
     });
     const { maxEntries, teamSize } = readCustomEventSettings(event.config);
     return { status: 'registered', count: count + 1, maxEntries: isCustom ? maxEntries : 0, teamSize: isCustom ? teamSize : 1 };
+  });
+}
+
+/**
+ * Transmet aux workflows une inscription acquise. À appeler une fois l'inscription
+ * définitive : avec un formulaire, après l'enregistrement des réponses.
+ */
+export async function publishEventRegistration(eventId: string, guildId: string, userId: string, outcome: Extract<RegistrationOutcome, { status: 'registered' }>): Promise<void> {
+  const event = await prisma.event.findUnique({ where: { id: eventId }, select: { title: true } });
+  if (!event) return;
+  kotboEventBus.publish('event:registered', {
+    guildId,
+    eventId,
+    title: event.title,
+    userId,
+    registrations: outcome.count,
+    maxEntries: outcome.maxEntries,
+    timestamp: Date.now(),
   });
 }
 

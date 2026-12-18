@@ -680,6 +680,165 @@ export interface TournamentFinishedEvent {
   timestamp: number;
 }
 
+/** Un membre prend des tickets d'une loterie, ou le staff accepte sa demande de billet libre. */
+export interface LotteryTicketsBoughtEvent {
+  guildId: string;
+  lotteryId: string;
+  title: string;
+  userId: string;
+  tickets: number;
+  /** Tickets du membre après l'achat. */
+  held: number;
+  /** Tickets en jeu après l'achat. */
+  total: number;
+  timestamp: number;
+}
+
+/** Un rang d'une loterie a son gagnant : au tirage, ou à un nouveau tirage de ce rang. */
+export interface LotteryWinnerEvent {
+  guildId: string;
+  lotteryId: string;
+  title: string;
+  userId: string;
+  rank: number;
+  /** Lot en clair, dans la langue du serveur. */
+  prize: string;
+  timestamp: number;
+}
+
+/** Une chaîne Twitch suivie passe en live (alerte publiée). */
+export interface TwitchLiveStartedEvent {
+  guildId: string;
+  streamerName: string;
+  title: string;
+  game: string;
+  url: string;
+  timestamp: number;
+}
+
+/** La fin d'un live annoncé est confirmée. */
+export interface TwitchLiveEndedEvent {
+  guildId: string;
+  streamerName: string;
+  title: string;
+  /** 0 quand le début du live est inconnu. */
+  minutes: number;
+  url: string;
+  timestamp: number;
+}
+
+/** Une commande de la boutique est livrée, tout de suite ou après validation. */
+export interface ShopOrderCompletedEvent {
+  guildId: string;
+  orderId: string;
+  offerName: string;
+  buyerId: string;
+  recipientId: string;
+  price: number;
+  timestamp: number;
+}
+
+/** Le staff refuse une commande de la boutique en attente ; l'acheteur est remboursé. */
+export interface ShopOrderRefusedEvent {
+  guildId: string;
+  orderId: string;
+  offerName: string;
+  buyerId: string;
+  recipientId: string;
+  staffId: string;
+  price: number;
+  reason: string;
+  timestamp: number;
+}
+
+/** Un membre conteste une ou plusieurs sanctions. */
+export interface BanAppealSubmittedEvent {
+  guildId: string;
+  appealId: string;
+  userId: string;
+  userTag: string;
+  sanctionCount: number;
+  timestamp: number;
+}
+
+/** Le staff tranche un appel de sanction. */
+export interface BanAppealDecidedEvent {
+  guildId: string;
+  appealId: string;
+  userId: string;
+  userTag: string;
+  staffId: string;
+  decision: 'ACCEPTED' | 'DENIED' | 'DENIED_PERMANENT';
+  reason: string;
+  timestamp: number;
+}
+
+/** Une candidature aboutit : le candidat entre dans l'annuaire du staff. */
+export interface RecruitmentHiredEvent {
+  guildId: string;
+  candidatureId: string;
+  userId: string;
+  /** Absent quand la recrue est faite sans décideur connu. */
+  staffId: string | null;
+  grade: string;
+  timestamp: number;
+}
+
+/** Le staff refuse une candidature, d'emblée ou après une étape non concluante. */
+export interface RecruitmentRejectedEvent {
+  guildId: string;
+  candidatureId: string;
+  userId: string;
+  staffId: string | null;
+  reason: string;
+  timestamp: number;
+}
+
+/** Une absence du staff est validée, ou déclarée sur un serveur qui ne demande pas de validation. */
+export interface AbsenceApprovedEvent {
+  guildId: string;
+  absenceId: string;
+  userId: string;
+  absenceType: string;
+  reason: string;
+  startDate: string;
+  /** null pour une absence sans date de fin. */
+  endDate: string | null;
+  timestamp: number;
+}
+
+/** Une absence du staff validée est close ou annulée. */
+export interface AbsenceEndedEvent {
+  guildId: string;
+  absenceId: string;
+  userId: string;
+  absenceType: string;
+  reason: string;
+  timestamp: number;
+}
+
+/** Un membre s'inscrit à un événement. */
+export interface EventRegisteredEvent {
+  guildId: string;
+  eventId: string;
+  title: string;
+  userId: string;
+  registrations: number;
+  /** 0 pour un événement sans limite de places. */
+  maxEntries: number;
+  timestamp: number;
+}
+
+/** Un événement personnalisé est publié. */
+export interface EventPublishedEvent {
+  guildId: string;
+  eventId: string;
+  title: string;
+  /** null quand l'événement est publié sans annonce dans un salon. */
+  channelId: string | null;
+  timestamp: number;
+}
+
 /** Un membre vient d'être payé pour une quête personnelle. */
 export interface QuestCompletedEvent {
   guildId: string;
@@ -762,6 +921,20 @@ export interface KotboEventMap {
   'tournament:started': TournamentStartedEvent;
   'tournament:match-played': TournamentMatchPlayedEvent;
   'tournament:finished': TournamentFinishedEvent;
+  'lottery:tickets-bought': LotteryTicketsBoughtEvent;
+  'lottery:winner': LotteryWinnerEvent;
+  'twitch:live-started': TwitchLiveStartedEvent;
+  'twitch:live-ended': TwitchLiveEndedEvent;
+  'shop:order-completed': ShopOrderCompletedEvent;
+  'shop:order-refused': ShopOrderRefusedEvent;
+  'ban-appeal:submitted': BanAppealSubmittedEvent;
+  'ban-appeal:decided': BanAppealDecidedEvent;
+  'recruitment:hired': RecruitmentHiredEvent;
+  'recruitment:rejected': RecruitmentRejectedEvent;
+  'absence:approved': AbsenceApprovedEvent;
+  'absence:ended': AbsenceEndedEvent;
+  'event:registered': EventRegisteredEvent;
+  'event:published': EventPublishedEvent;
 }
 
 export type KotboEventName = keyof KotboEventMap;
