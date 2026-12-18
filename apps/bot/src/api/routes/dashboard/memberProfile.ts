@@ -51,7 +51,7 @@ export function createMemberProfileRouter(client: Client) {
       const timezone = await resolveViewTimezone(c.req.query('tz') ?? null, guildId);
       const aegisUsed = await prisma.aegisConfig.count({ where: { guildId } }).catch(() => 0);
       const [summary, insights, climate] = await Promise.all([
-        getMemberSummary(guildId, userId),
+        getMemberSummary(guildId, userId, timezone),
         getMemberInsights(guildId, userId, days, timezone).catch((err) => {
           logger.warn('MemberProfileAPI', `Statistiques de ${userId} indisponibles :`, err);
           return null;

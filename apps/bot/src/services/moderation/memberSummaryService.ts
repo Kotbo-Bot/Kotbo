@@ -8,6 +8,7 @@
  */
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { buildKeyDates, type MemberKeyDate } from './memberKeyDates.js';
 
 export type SignalTone = 'info' | 'warning' | 'danger';
 
@@ -29,6 +30,7 @@ export interface MemberSummary {
   community: { suggestions: number; forms: number; giveawayWins: number };
   joins: number;
   signals: MemberSignal[];
+  keyDates: MemberKeyDate[];
 }
 
 const DAY = 86_400_000;
@@ -78,13 +80,14 @@ export function buildSignals(input: SignalInputs): MemberSignal[] {
   return signals;
 }
 
-export async function getMemberSummary(guildId: string, userId: string): Promise<MemberSummary> {
+/** `timeZone` : fuseau dans lequel se comptent les jours des dates à retenir. */
+export async function getMemberSummary(guildId: string, userId: string, timeZone: string): Promise<MemberSummary> {
   const now = Date.now();
 
-  const [profile, level, reputation, economy, invited, support, community, moderation, joins] = await Promise.all([
+  const [profile, level, reputation, economy, invited, support, community, moderation, joins, birthday, sanctionEnd] = await Promise.all([
     safe('profil', null, () => prisma.memberProfile.findUnique({
       where: { guildId_userId: { guildId, userId } },
-      select: { accountCreatedAt: true, guildJoinedAt: true, isSuspectedDC: true },
+      select: { accountCreatedAt: true, guildJoinedAt: true, guildLeftAt: true, isSuspectedDC: true },
     })),
     safe('niveau', null, async () => {
       const row = await prisma.memberLevel.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { level: true, xp: true } });
@@ -145,6 +148,16 @@ export async function getMemberSummary(guildId: string, userId: string): Promise
       return { activeSanctions, recentWarns, pendingReports, linkedAccounts };
     }),
     safe('arrivées', 0, () => prisma.memberInvite.count({ where: { guildId, userId } })),
+    // Visible du staff même sans l'accord du membre pour le calendrier public.
+    safe('anniversaire', null, () => prisma.memberBirthday.findUnique({
+      where: { guildId_userId: { guildId, userId } },
+      select: { day: true, month: true },
+    })),
+    safe('fin de sanction', null, () => prisma.sanction.findFirst({
+      where: { guildId, targetUserId: userId, status: 'ACTIVE', archivedAt: null, expiresAt: { gt: new Date(now) } },
+      orderBy: { expiresAt: 'asc' },
+      select: { type: true, expiresAt: true },
+    })),
   ]);
 
   const leftWithinWeek = invited.filter((row) => row.leftAt && row.leftAt.getTime() - row.joinedAt.getTime() < 7 * DAY).length;
@@ -166,6 +179,14 @@ export async function getMemberSummary(guildId: string, userId: string): Promise
       joins,
       invitedLeftWithinWeek: leftWithinWeek,
       invitedTotal: invites.total,
+    }),
+    keyDates: buildKeyDates({
+      now: new Date(now),
+      timeZone,
+      // Parti du serveur : son anniversaire d'arrivée ne se fête plus.
+      joinedAt: profile?.guildLeftAt ? null : profile?.guildJoinedAt ?? null,
+      birthday,
+      sanctionEnd: sanctionEnd?.expiresAt ? { type: sanctionEnd.type, at: sanctionEnd.expiresAt } : null,
     }),
   };
 }

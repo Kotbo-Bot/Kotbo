@@ -32,6 +32,7 @@ import { sendBanAppealNotificationDM } from '../../../services/moderation/banApp
 
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { getCachedFeatureAccess } from './featureGate.js';
+import { hasMemberSearchFilters, parseMemberSearchFilters } from '../../../services/core/memberSearchFilters.js';
 declare module 'hono' {
   interface ContextVariableMap {
     memberFeatureAccess: FeatureAccessMap;
@@ -589,6 +590,11 @@ export function createMembersRouter(client: Client) {
       const sortOrder = c.req.query('sortOrder') ?? 'desc';
       const serverStatus = c.req.query('serverStatus') ?? 'on_server';
       const botFilter = c.req.query('botFilter') ?? 'human';
+      const filters = parseMemberSearchFilters({
+        role: c.req.query('role'),
+        joinedWithinDays: c.req.query('joinedWithinDays'),
+        inactiveDays: c.req.query('inactiveDays'),
+      }, new Date());
 
       const validSortFields = ['lastSeenAt', 'messageCount', 'guildJoinedAt'] as const;
       const finalSortBy = (validSortFields as readonly string[]).includes(sortBy)
@@ -618,6 +624,7 @@ export function createMembersRouter(client: Client) {
         sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
         serverStatus: serverStatusMap[serverStatus],
         botFilter: botFilterMap[botFilter] ?? 'exclude',
+        ...filters,
       });
 
       // Compteurs globaux
@@ -680,8 +687,10 @@ export function createMembersRouter(client: Client) {
         };
       });
 
-      // Fallback Discord : si la recherche DB ne trouve rien, chercher sur Discord
-      if (members.length === 0 && searchQuery && discordGuild && serverStatus !== 'left') {
+      // Fallback Discord : si la recherche DB ne trouve rien, chercher sur Discord.
+      // Pas avec un filtre de rôle, d'arrivée ou d'activité : Discord ne les
+      // appliquerait pas et la liste montrerait des membres qui n'y répondent pas.
+      if (members.length === 0 && searchQuery && discordGuild && serverStatus !== 'left' && !hasMemberSearchFilters(filters)) {
         const discordResults = await discordGuild.members.search({ query: searchQuery, limit }).catch(() => null);
         if (discordResults && discordResults.size > 0) {
           const fallbackOptOuts = await findPresenceOptOuts(guildId, [...discordResults.keys()]);

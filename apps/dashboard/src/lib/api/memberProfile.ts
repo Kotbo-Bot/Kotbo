@@ -35,7 +35,14 @@ export interface MemberSummary {
   community: { suggestions: number; forms: number; giveawayWins: number };
   joins: number;
   signals: MemberSignal[];
+  /** Dates à retenir, de la plus proche à la plus lointaine. `on` : jour AAAA-MM-JJ. */
+  keyDates?: MemberKeyDate[];
 }
+
+export type MemberKeyDate =
+  | { kind: 'join_anniversary'; on: string; inDays: number; years: number }
+  | { kind: 'birthday'; on: string; inDays: number }
+  | { kind: 'sanction_end'; on: string; inDays: number; sanctionType: string; at: string };
 
 export interface MemberRankEntry {
   value: number;

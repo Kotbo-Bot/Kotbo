@@ -4,6 +4,7 @@
   import { canViewFeature } from '../lib/permissions.svelte';
   import { router } from 'tinro';
   import { authStore } from '../lib/stores/auth.svelte';
+  import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { dashboardFetch, fetchMemberProgressionExport } from '../lib/api';
   import MemberProfile from '../lib/components/members/MemberProfile.svelte';
   import ExportDropdown from '../lib/components/analytics/ExportDropdown.svelte';
@@ -92,13 +93,25 @@
   let sortOrder = $state<'asc' | 'desc'>('desc');
   let botFilter = $state<'human' | 'bot' | 'all'>('human');
   let serverStatus = $state<'on_server' | 'left' | 'all'>('on_server');
+  // Chaines vides : filtre inactif. `role` vaut un identifiant de role ou `none`.
+  let roleFilter = $state('');
+  let joinedWithinDays = $state('');
+  let inactiveDays = $state('');
   let searchRequestId = 0;
   let filtersOpen = $state(false);
+
+  /** Roles du serveur, du plus haut au plus bas, sans @everyone. */
+  const roleOptions = $derived(
+    [...dashboardStore.state.discordRoles]
+      .filter((role) => role.id !== authStore.selectedGuildId)
+      .sort((a, b) => (b.position ?? 0) - (a.position ?? 0)),
+  );
 
   // Ecarts au reglage par defaut, comptes sur le bouton « Filtres » : un filtre
   // replie ne doit pas pouvoir vider la liste sans qu'on le voie.
   const activeFilterCount = $derived(
-    (botFilter !== 'human' ? 1 : 0) + (serverStatus !== 'on_server' ? 1 : 0) + (limit !== 24 ? 1 : 0),
+    (botFilter !== 'human' ? 1 : 0) + (serverStatus !== 'on_server' ? 1 : 0) + (limit !== 24 ? 1 : 0)
+      + (roleFilter ? 1 : 0) + (joinedWithinDays ? 1 : 0) + (inactiveDays ? 1 : 0),
   );
 
 
@@ -158,6 +171,9 @@
         botFilter,
         serverStatus,
       });
+      if (roleFilter) params.set('role', roleFilter);
+      if (joinedWithinDays) params.set('joinedWithinDays', joinedWithinDays);
+      if (inactiveDays) params.set('inactiveDays', inactiveDays);
 
       const response = await dashboardFetch(`/members/search?${params.toString()}`);
 
@@ -215,6 +231,9 @@
     sortOrder = 'desc';
     botFilter = 'human';
     serverStatus = 'on_server';
+    roleFilter = '';
+    joinedWithinDays = '';
+    inactiveDays = '';
     limit = 24;
     page = 1;
     void search(true);
@@ -369,6 +388,42 @@
             { value: 'on_server', label: m.mb_status_present() },
             { value: 'left', label: m.mb_status_left() },
             { value: 'all', label: m.common_all() },
+          ]}
+        />
+        <label class="flex items-center gap-2 text-xs text-on-surface-variant">
+          {m.mb_filter_role_label()}
+          <select
+            value={roleFilter}
+            onchange={(event) => changeFilter((v) => { roleFilter = v; }, (event.currentTarget as HTMLSelectElement).value)}
+            class="h-8 max-w-48 rounded-md border border-field-border bg-surface-container-low px-2 text-xs text-on-surface outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <option value="">{m.common_all()}</option>
+            <option value="none">{m.mb_filter_role_none()}</option>
+            {#each roleOptions as role (role.id)}
+              <option value={role.id}>@{role.name}</option>
+            {/each}
+          </select>
+        </label>
+        <FilterPills
+          label={m.mb_filter_joined_label()}
+          value={joinedWithinDays}
+          onchange={(value) => changeFilter((v) => { joinedWithinDays = v; }, value)}
+          options={[
+            { value: '', label: m.common_all() },
+            { value: '7', label: m.mb_filter_days({ count: 7 }) },
+            { value: '30', label: m.mb_filter_days({ count: 30 }) },
+            { value: '90', label: m.mb_filter_days({ count: 90 }) },
+          ]}
+        />
+        <FilterPills
+          label={m.mb_filter_inactive_label()}
+          value={inactiveDays}
+          onchange={(value) => changeFilter((v) => { inactiveDays = v; }, value)}
+          options={[
+            { value: '', label: m.common_all() },
+            { value: '30', label: m.mb_filter_days({ count: 30 }) },
+            { value: '90', label: m.mb_filter_days({ count: 90 }) },
+            { value: '180', label: m.mb_filter_days({ count: 180 }) },
           ]}
         />
         <label class="flex items-center gap-2 text-xs text-on-surface-variant">
