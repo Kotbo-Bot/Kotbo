@@ -161,7 +161,7 @@ export const levelingItems: PageConfig[] = [
   { get name() { return m.nav_prestige(); },            icon: "crown",         href: "/prestige",         featureKey: "prestige", beta: false, wip: false },
   { get name() { return m.nav_seasons(); },             icon: "flag",          href: "/seasons",          featureKey: "seasons", beta: false, wip: false },
   { get name() { return m.nav_reputation(); },          icon: "award",         href: "/reputation",       featureKey: "reputation", beta: false, wip: false },
-  { get name() { return m.nav_clans(); },               icon: "hammer",        href: "/clans",            featureKey: "clans", beta: false, wip: false },
+  { get name() { return m.nav_clans(); },               icon: "swords",        href: "/clans",            featureKey: "clans", beta: false, wip: false },
   { get name() { return m.nav_drops(); },               icon: "arrow-down-box", href: "/drops",            featureKey: "drops", beta: false, wip: false },
 ];
 
@@ -170,7 +170,7 @@ export const economyItems: PageConfig[] = [
   // fois, il ne releve donc d'aucun onglet de la page, et c'est par la qu'on commence.
   { get name() { return m.nav_economy_quick_setup(); }, icon: "sparkles", href: "/economy-setup",    featureKey: "economy",  beta: false, wip: false, hidden: true },
   { get name() { return m.nav_economy(); },      icon: "coins",         href: "/economy",          featureKey: "economy",  beta: false, wip: false },
-  { get name() { return m.nav_rpg(); },          icon: "sword",         href: "/rpg",              featureKey: "economy",  beta: false, wip: false },
+  { get name() { return m.nav_rpg(); },          icon: "gamepad-2",     href: "/rpg",              featureKey: "economy",  beta: false, wip: false },
   { get name() { return m.nav_marketplace(); },              icon: "shopping-bag",  href: "/marketplace",      featureKey: "marketplace",  beta: false, wip: false },
   { get name() { return m.nav_quests(); },              icon: "target",        href: "/quests",           featureKey: "quests",  beta: false, wip: false },
 ];
@@ -231,7 +231,7 @@ export const configItems: PageConfig[] = [
   { get name() { return m.nav_commands(); },           icon: "terminal",      href: "/command-access",       featureKey: "commands", beta: false, wip: false },
   { get name() { return m.nav_backups(); },         icon: "archive",        href: "/backups",              featureKey: "settings", beta: false, wip: false },
   { get name() { return m.nav_schedules(); },      icon: "clock",         href: "/schedules",            featureKey: "settings", beta: false, wip: false },
-  { get name() { return m.nav_public_pages(); },    icon: "layout-template", href: "/public-pages",         featureKey: "settings", beta: false, wip: false },
+  { get name() { return m.nav_public_pages(); },    icon: "panel-left-open", href: "/public-pages",         featureKey: "settings", beta: false, wip: false },
 ];
 
 /** Ce qui relie Kotbo a l'exterieur : agents, services tiers, autres serveurs. */
