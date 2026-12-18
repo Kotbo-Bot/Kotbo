@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import pLimit from 'p-limit';
 import { createMiddleware } from 'hono/factory';
-import { DiscordAPIError, RESTJSONErrorCodes, type Guild, type GuildMember, Client } from 'discord.js';
+import { DiscordAPIError, PermissionFlagsBits, RESTJSONErrorCodes, type Guild, type GuildMember, Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { notifyMany } from '../../../services/notifications/notifyService.js';
 import { logger } from '../../../utils/logger.js';
@@ -33,6 +33,9 @@ import { sendBanAppealNotificationDM } from '../../../services/moderation/banApp
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { getCachedFeatureAccess } from './featureGate.js';
 import { hasMemberSearchFilters, parseMemberSearchFilters } from '../../../services/core/memberSearchFilters.js';
+import { BULK_ROLE_ERRORS, bulkRoleRefusal, parseBulkRoleRequest, runBulkRole } from '../../../services/core/bulkMemberRoles.js';
+import { roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
+import { cellRoleIds } from '../../../services/staff/wellbeingRoles.js';
 declare module 'hono' {
   interface ContextVariableMap {
     memberFeatureAccess: FeatureAccessMap;
@@ -741,6 +744,76 @@ export function createMembersRouter(client: Client) {
     } catch (err) {
       logger.error('MembersAPI', `Error building member case for ${userId}:`, err);
       return fail(c, err, 'Erreur lors de la construction du dossier membre', 'MembersAPI');
+    }
+  });
+
+  /** Ajout ou retrait d'un rôle aux membres cochés dans la liste. */
+  router.post(`${base}/members/bulk-roles`, ...gate, async (c) => {
+    const canModerateMembers = c.var.effectiveAccess.canManageSettings
+      || (c.var.effectiveAccess.canModerateContent && c.var.memberFeatureAccess?.members?.canModerate !== false)
+      || c.var.memberFeatureAccess?.members?.canModerate === true;
+    if (!canModerateMembers) {
+      return send(c, { error: 'Action de modération non autorisée.' }, 403);
+    }
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    const request = parseBulkRoleRequest(await readBody(c));
+    if ('error' in request) {
+      return send(c, { error: BULK_ROLE_ERRORS[request.error], code: request.error }, 400);
+    }
+    const discordGuild = client.guilds.cache.get(guildId);
+    if (!discordGuild) {
+      return send(c, { error: 'Serveur Discord introuvable.' }, 404);
+    }
+    const role = discordGuild.roles.cache.get(request.roleId);
+    if (!role) {
+      return send(c, { error: 'Rôle introuvable' }, 404);
+    }
+
+    try {
+      const actorMember = await discordGuild.members.fetch(user.userId).catch(() => null);
+      const refusal = bulkRoleRefusal(request.action, {
+        id: role.id,
+        isEveryone: role.id === guildId,
+        managed: role.managed,
+        grantsAdministrator: roleGrantsAdministrator(role.permissions.bitfield),
+        position: role.position,
+      }, {
+        isOwner: discordGuild.ownerId === user.userId,
+        canManageRoles: actorMember?.permissions.has(PermissionFlagsBits.ManageRoles) ?? false,
+        highestPosition: actorMember?.roles.highest.position ?? -1,
+        botHighestPosition: discordGuild.members.me?.roles.highest.position ?? -1,
+        cellRoleIds: await cellRoleIds(guildId),
+      });
+      if (refusal) {
+        return send(c, { error: BULK_ROLE_ERRORS[refusal], code: refusal }, 403);
+      }
+
+      const verb = request.action === 'add' ? 'Ajout' : 'Retrait';
+      const reason = `${verb} groupé depuis le dashboard par ${user.username ?? user.userId}`;
+      const result = await runBulkRole(request.action, request.userIds, {
+        fetch: (id) => discordGuild.members.fetch(id).catch(() => null),
+        hasRole: (member) => member.roles.cache.has(role.id),
+        apply: async (member) => {
+          if (request.action === 'add') await member.roles.add(role, reason);
+          else await member.roles.remove(role, reason);
+        },
+      });
+
+      await safePushAudit(guildId, {
+        user: auditUserOf(c),
+        action: `${verb} groupé d'un rôle`,
+        context: getGuildName(client, guildId),
+        module: 'Membres',
+        eventType: 'Manuel',
+        details: `Rôle ${role.name} (${role.id}) : ${result.done} modifié(s), ${result.skipped} inchangé(s), ${result.failed} en échec, sur ${request.userIds.length} membre(s) sélectionné(s).`,
+        channelId: null,
+      }, 'MembersAPI');
+
+      return send(c, { ok: true, ...result });
+    } catch (err) {
+      logger.error('MembersAPI', 'Error applying bulk role change:', err);
+      return fail(c, err, 'Erreur lors de la modification des rôles', 'MembersAPI');
     }
   });
 

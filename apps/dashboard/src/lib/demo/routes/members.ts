@@ -458,6 +458,18 @@ export function registerMembersRoutes(): void {
     return { items, nextBefore: null };
   });
 
+  // POST /api/dashboard/guilds/:id/members/bulk-roles
+  route('POST', '/api/dashboard/guilds/:id/members/bulk-roles', ({ body }) => {
+    const userIds: string[] = Array.isArray(body?.userIds) ? body.userIds : [];
+    const people = userIds.map((id) => MEMBERS.find((p) => p.id === id)).filter((p): p is DemoPerson => Boolean(p));
+    const roleId = String(body?.roleId ?? '');
+    const changed = people.filter((p) => p.roles.includes(roleId) === (body?.action === 'remove'));
+    for (const person of changed) {
+      person.roles = body?.action === 'remove' ? person.roles.filter((id) => id !== roleId) : [...person.roles, roleId];
+    }
+    return { ok: true, done: changed.length, skipped: userIds.length - changed.length, failed: 0 };
+  });
+
   // POST /api/dashboard/guilds/:id/members/:userId/actions
   route('POST', '/api/dashboard/guilds/:id/members/:userId/actions', ({ params, body }) => {
     const userId = params.userId;

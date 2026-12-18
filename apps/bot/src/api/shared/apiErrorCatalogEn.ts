@@ -1266,6 +1266,17 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Préfixe invalide': 'Invalid prefix',
   'Région invalide': 'Invalid region',
   'Transcription trop volumineuse': 'Transcript too large',
+  // Ajout ou retrait groupé d'un rôle (bulkMemberRoles.ts).
+  'Action invalide : ajouter ou retirer un rôle': 'Invalid action: add or remove a role',
+  'Rôle invalide': 'Invalid role',
+  '50 membres au plus à la fois': '50 members at most at a time',
+  'Il faut la permission Discord de gérer les rôles': 'You need the Discord permission to manage roles',
+  'Le rôle @everyone ne se donne ni ne se retire': 'The @everyone role can\'t be given or removed',
+  'Ce rôle est géré par une intégration Discord': 'This role is managed by a Discord integration',
+  'Ce rôle donne la permission Administrateur : il se donne membre par membre': 'This role grants the Administrator permission: give it one member at a time',
+  'Ce rôle donne accès à la cellule de suivi : seul le propriétaire du serveur peut le donner ou le retirer, depuis Discord': 'This role gives access to the wellbeing unit: only the server owner can give or remove it, from Discord',
+  'Ce rôle est placé au niveau du vôtre ou au-dessus': 'This role is at the same level as yours or above',
+  'Ce rôle est placé au niveau de celui du bot ou au-dessus': 'This role is at the same level as the bot\'s or above',
 };
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */
