@@ -1,4 +1,5 @@
 import { type Client } from 'discord.js';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { buildTwitchEmbed, buildTwitchEndedEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
@@ -356,6 +357,24 @@ async function closeLiveAnnouncement(client: Client, follow: TwitchFollowWithGui
   }
 }
 
+function channelUrl(streamerName: string): string {
+  return `https://twitch.tv/${streamerName}`;
+}
+
+/** Fin confirmée : la durée part du début annoncé par Twitch jusqu'à la coupure. */
+function publishLiveEnded(follow: TwitchFollowWithGuild): void {
+  const { liveStartedAt, offlineAt } = follow;
+  const minutes = liveStartedAt && offlineAt ? Math.max(0, Math.round((offlineAt.getTime() - liveStartedAt.getTime()) / 60_000)) : 0;
+  kotboEventBus.publish('twitch:live-ended', {
+    guildId: follow.guildId,
+    streamerName: follow.streamerName,
+    title: follow.liveTitle ?? '',
+    minutes,
+    url: channelUrl(follow.streamerName),
+    timestamp: Date.now(),
+  });
+}
+
 async function processFollow(
   client: Client,
   follow: TwitchFollowWithGuild,
@@ -371,6 +390,7 @@ async function processFollow(
       }).catch((e: Error) => logger.error('TwitchService', "Mise a jour de l'abonnement impossible:", e));
     } else if (isLiveEndConfirmed(follow, new Date())) {
       await closeLiveAnnouncement(client, follow);
+      publishLiveEnded(follow);
       await prisma.twitchChannelFollow.update({
         where: { id: follow.id },
         data: { liveMessageId: null, liveChannelId: null },
@@ -439,4 +459,13 @@ async function processFollow(
       ...(stream.user_id ? { streamerId: stream.user_id } : {}),
     },
   }).catch((e: Error) => logger.error('TwitchService', "Mise a jour de l'abonnement impossible:", e));
+
+  kotboEventBus.publish('twitch:live-started', {
+    guildId: follow.guildId,
+    streamerName: stream.user_name || follow.streamerName,
+    title: stream.title,
+    game: stream.game_name ?? '',
+    url: channelUrl(follow.streamerName),
+    timestamp: Date.now(),
+  });
 }

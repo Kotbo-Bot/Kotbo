@@ -58,6 +58,16 @@ export const STARBOARD_REMOVAL_LABELS: Record<string, string> = {
   SOURCE_DELETED: "Message d'origine supprimé",
 };
 
+/**
+ * Libellé affiché de la décision d'un appel de sanction, exposé par le port
+ * « Décision ». Les clés sont celles de l'événement `ban-appeal:decided`.
+ */
+export const BAN_APPEAL_DECISION_LABELS: Record<string, string> = {
+  ACCEPTED: 'Accepté',
+  DENIED: 'Refusé',
+  DENIED_PERMANENT: 'Refusé définitivement',
+};
+
 const EXEC_IN: PortDef = { id: 'exec', label: '', type: 'Exec' };
 const EXEC_OUT: PortDef = { id: 'next', label: '', type: 'Exec' };
 
@@ -1080,7 +1090,7 @@ const TRIGGERS: NodeDef[] = [
     label: 'Fil créé',
     category: 'trigger',
     description:
-      "Se déclenche quand un membre crée un fil ou un post de forum. Les fils créés par un bot ne comptent pas. Le filtre de salons porte sur le salon ou le forum parent.",
+      "Se déclenche quand un membre crée un fil ou un post de forum. Les fils créés par un bot ne comptent pas. Le filtre de salons porte sur le salon ou le forum parent. Les tags sont ceux choisis à la création d'un post de forum, séparés par des virgules.",
     event: 'thread:create',
     inputs: [],
     outputs: [
@@ -1088,6 +1098,8 @@ const TRIGGERS: NodeDef[] = [
       { id: 'thread', label: 'Fil', type: 'Channel' },
       { id: 'member', label: 'Créateur', type: 'Member' },
       { id: 'channel', label: 'Salon parent', type: 'Channel' },
+      { id: 'tags', label: 'Tags du post', type: 'String' },
+      { id: 'isForumPost', label: 'Post de forum', type: 'Boolean' },
     ],
     config: [CHANNEL_FILTER_FIELD],
   },
@@ -1138,6 +1150,68 @@ const TRIGGERS: NodeDef[] = [
     ],
   },
   {
+    type: 'OnMemberUnboost',
+    label: 'Fin de boost',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre cesse de booster le serveur (boost retiré ou abonnement Nitro arrivé à terme). Le nombre de boosts est celui que le bot connaît à cet instant.",
+    event: 'member:unboost',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'boostCount', label: 'Boosts du serveur', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnMemberTimedOut',
+    label: 'Exclusion temporaire posée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre est exclu temporairement, depuis Discord, par un autre bot ou par Kotbo (une sanction Kotbo déclenche aussi « Sanction appliquée »). Une exclusion prolongée alors qu'elle court encore ne compte pas ; sa levée relève de « Sanction levée ».",
+    event: 'member:timeout',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'minutes', label: 'Durée (min)', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnMessagePinned',
+    label: 'Message épinglé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre épingle un message, d'après l'avis d'épingle que Discord publie dans le salon. Les épingles faites par un bot ne comptent pas. « Membre » est celui qui épingle.",
+    event: 'message:pinned',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Épinglé par', type: 'Member' },
+      { id: 'message', label: 'Message épinglé', type: 'Message' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
+    type: 'OnInviteCreated',
+    label: 'Invitation créée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre crée une invitation vers le serveur. Les invitations créées par un bot, Kotbo compris, ne comptent pas. Une durée de 0 heure signifie une invitation permanente, 0 utilisation une invitation sans limite.",
+    event: 'invite:create',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Créée par', type: 'Member' },
+      { id: 'inviteCode', label: "Code d'invitation", type: 'String' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'maxUses', label: 'Utilisations maximum', type: 'Number' },
+      { id: 'hours', label: 'Durée (h)', type: 'Number' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
     /**
      * Comme la planification, ni l'un ni l'autre ne vient du bus : un balayage
      * les lance, et le nom d'événement ne sert qu'à indexer la table.
@@ -1173,6 +1247,248 @@ const TRIGGERS: NodeDef[] = [
     ],
     config: [
       { key: 'days', label: 'Jours', type: 'number', defaultValue: 30, min: 1, max: MAX_MEMBER_DAYS },
+    ],
+  },
+  {
+    type: 'OnLotteryTicketsBought',
+    label: 'Tickets de loterie pris',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre prend des tickets d'une loterie, ou quand le staff accepte sa demande de billet libre. Une demande en attente ou refusée ne déclenche rien.",
+    event: 'lottery:tickets-bought',
+    module: 'lottery',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'lottery', label: 'Loterie', type: 'String' },
+      { id: 'tickets', label: 'Tickets pris', type: 'Number' },
+      { id: 'held', label: 'Tickets du membre', type: 'Number' },
+      { id: 'total', label: 'Tickets en jeu', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnLotteryWinner',
+    label: "Gagnant d'une loterie",
+    category: 'trigger',
+    description:
+      "Se déclenche pour chaque gagnant au tirage d'une loterie, et pour le nouveau gagnant quand le staff tire de nouveau un rang. Le lot peut être encore en cours de remise.",
+    event: 'lottery:winner',
+    module: 'lottery',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Gagnant', type: 'Member' },
+      { id: 'lottery', label: 'Loterie', type: 'String' },
+      { id: 'rank', label: 'Rang', type: 'Number' },
+      { id: 'prize', label: 'Lot', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStreamStarted',
+    label: 'Live Twitch lancé',
+    category: 'trigger',
+    description:
+      "Se déclenche une fois par live, quand une chaîne Twitch suivie passe en live. Le streamer n'est pas forcément membre du serveur : son nom est un texte.",
+    event: 'twitch:live-started',
+    module: 'twitch',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'streamer', label: 'Streamer', type: 'String' },
+      { id: 'title', label: 'Titre du live', type: 'String' },
+      { id: 'game', label: 'Jeu', type: 'String' },
+      { id: 'link', label: 'Lien de la chaîne', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStreamEnded',
+    label: 'Live Twitch terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand la fin d'un live annoncé est confirmée, quelques minutes après la coupure (une courte coupure ne compte pas). Un live dont l'alerte n'a pas pu être publiée ne déclenche rien.",
+    event: 'twitch:live-ended',
+    module: 'twitch',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'streamer', label: 'Streamer', type: 'String' },
+      { id: 'title', label: 'Titre du live', type: 'String' },
+      { id: 'minutes', label: 'Durée (min)', type: 'Number' },
+      { id: 'link', label: 'Lien de la chaîne', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnShopPurchase',
+    label: 'Achat en boutique',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une commande de la boutique est livrée : tout de suite, ou une fois validée par le staff. « Membre » est celui qui reçoit l'offre, l'acheteur quand ce n'est pas un cadeau. Les renouvellements d'abonnement ne comptent pas.",
+    event: 'shop:order-completed',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Bénéficiaire', type: 'Member' },
+      { id: 'buyer', label: 'Acheteur', type: 'Member' },
+      { id: 'offer', label: 'Offre', type: 'String' },
+      { id: 'price', label: 'Prix payé', type: 'Number' },
+      { id: 'isGift', label: 'Cadeau', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnShopOrderRefused',
+    label: 'Commande refusée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le staff refuse une commande de la boutique en attente de validation ; l'acheteur est remboursé. Une livraison impossible ne compte pas.",
+    event: 'shop:order-refused',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Bénéficiaire', type: 'Member' },
+      { id: 'staff', label: 'Refusée par', type: 'Member' },
+      { id: 'offer', label: 'Offre', type: 'String' },
+      { id: 'price', label: 'Prix remboursé', type: 'Number' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnBanAppealSubmitted',
+    label: 'Appel de sanction déposé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre conteste une ou plusieurs sanctions depuis la page d'appel. Un membre banni n'est plus sur le serveur : seuls son nom et son identifiant sont connus.",
+    event: 'ban-appeal:submitted',
+    module: 'ban_appeals',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'sanctions', label: 'Sanctions contestées', type: 'Number' },
+    ],
+  },
+  {
+    /**
+     * Les booléens servent aux conditions « l'appel est … » : comparer le libellé
+     * à un texte fixe ne se relirait pas.
+     */
+    type: 'OnBanAppealDecided',
+    label: 'Appel de sanction tranché',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le staff accepte ou refuse un appel de sanction. Un membre banni n'est plus sur le serveur : seuls son nom et son identifiant sont connus.",
+    event: 'ban-appeal:decided',
+    module: 'ban_appeals',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'staff', label: 'Tranché par', type: 'Member' },
+      { id: 'decisionLabel', label: 'Décision', type: 'String' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+      { id: 'isAccepted', label: 'Accepté', type: 'Boolean' },
+      { id: 'isDenied', label: 'Refusé', type: 'Boolean' },
+      { id: 'isPermanent', label: 'Refus définitif', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnCandidatureAccepted',
+    label: 'Candidat recruté',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une candidature aboutit : le candidat entre dans l'annuaire du staff avec son grade. Les étapes intermédiaires (entretien, ticket) ne déclenchent rien.",
+    event: 'recruitment:hired',
+    module: 'recruitment',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Recrue', type: 'Member' },
+      { id: 'staff', label: 'Traitée par', type: 'Member' },
+      { id: 'grade', label: 'Grade', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnCandidatureRejected',
+    label: 'Candidature refusée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le staff refuse une candidature, d'emblée ou après une étape non concluante. Un candidat absent du serveur ne déclenche rien ; un refus automatique non plus.",
+    event: 'recruitment:rejected',
+    module: 'recruitment',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Candidat', type: 'Member' },
+      { id: 'staff', label: 'Refusée par', type: 'Member' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStaffAbsenceApproved',
+    label: 'Absence du staff validée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une absence du staff est validée, ou dès sa déclaration quand le serveur ne demande pas de validation. L'absence peut commencer plus tard : ses dates sont fournies.",
+    event: 'absence:approved',
+    module: 'absences',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre du staff', type: 'Member' },
+      { id: 'absenceType', label: "Type d'absence", type: 'String' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+      { id: 'startDate', label: 'Début', type: 'String' },
+      { id: 'endDate', label: 'Fin prévue', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStaffAbsenceEnded',
+    label: 'Absence du staff terminée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une absence du staff validée est close ou annulée. Une absence qui atteint simplement sa date de fin ne déclenche rien tant que personne ne la clôt.",
+    event: 'absence:ended',
+    module: 'absences',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre du staff', type: 'Member' },
+      { id: 'absenceType', label: "Type d'absence", type: 'String' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnEventRegistered',
+    label: 'Inscription à un événement',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre s'inscrit à un événement, par le bouton ou par le formulaire d'inscription. Une inscription refusée (complet, clos) ne déclenche rien.",
+    event: 'event:registered',
+    module: 'events',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'event', label: 'Événement', type: 'String' },
+      { id: 'registrations', label: 'Inscrits', type: 'Number' },
+      { id: 'maxEntries', label: 'Places (0 = sans limite)', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnEventPublished',
+    label: 'Événement publié',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un événement personnalisé est publié, à la main ou à l'heure programmée. Sans annonce dans un salon, le salon est vide.",
+    event: 'event:published',
+    module: 'events',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'event', label: 'Événement', type: 'String' },
+      { id: 'channel', label: "Salon d'annonce", type: 'Channel' },
     ],
   },
 ];

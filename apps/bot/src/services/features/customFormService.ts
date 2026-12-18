@@ -7,7 +7,7 @@ import { handleFormTrigger } from './autoResponseService.js';
 import { labelFormAnswers } from './customFormAnswers.js';
 import { refreshRecruitmentPanels, syncRecruitmentFormAvailability } from '../staff/recruitmentPanelService.js';
 import { decideFormClosure, FORM_CLOSURE_MESSAGES, formClosure, isFormClosure } from './formClosure.js';
-import { registerParticipant, replyRegistrationOutcome, type RegistrationOutcome } from './customEventRegistration.js';
+import { publishEventRegistration, registerParticipant, replyRegistrationOutcome, type RegistrationOutcome } from './customEventRegistration.js';
 import { assertFreeQuota } from '../system/freeQuota.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
@@ -525,7 +525,10 @@ export async function handleFormModalSubmit(
     }
   }
 
-  if (outcome) return replyRegistrationOutcome(interaction, eventId, outcome);
+  if (outcome) {
+    if (outcome.status === 'registered') await publishEventRegistration(eventId, guildId, userId, outcome).catch((err: unknown) => logger.warn('CustomFormService', `Inscription à ${eventId} non transmise aux workflows:`, err));
+    return replyRegistrationOutcome(interaction, eventId, outcome);
+  }
   return interaction.reply({
     content: '✅ Votre inscription a bien été enregistrée ! Merci.',
     ephemeral: true,
@@ -548,6 +551,7 @@ export async function handleDirectRegistration(
       username: interaction.user.username,
       userTag: interaction.user.tag,
     });
+    if (outcome.status === 'registered') await publishEventRegistration(eventId, interaction.guildId!, interaction.user.id, outcome).catch((err: unknown) => logger.warn('CustomFormService', `Inscription à ${eventId} non transmise aux workflows:`, err));
     return await replyRegistrationOutcome(interaction, eventId, outcome);
   } catch (err) {
     logger.error('CustomFormService', 'Error registering participant:', err);

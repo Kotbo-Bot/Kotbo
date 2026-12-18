@@ -12,7 +12,9 @@ import {
   MessageFlags,
   type ButtonInteraction,
 } from 'discord.js';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
+import { absenceTransitionEvent, type AbsenceStatusName } from './absenceTransitions.js';
 import { logger } from '../../utils/logger.js';
 import { joinFieldEntries, truncate } from '../../utils/embeds.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
@@ -258,6 +260,31 @@ export const getAbsenceSuperiorCandidates = async (guildId: string, requesterUse
   });
 };
 
+/** Transmet aux workflows une absence qui vient d'être validée ou terminée. */
+async function publishAbsenceTransition(absenceId: string, previous: AbsenceStatusName | null, next: AbsenceStatusName): Promise<void> {
+  const kind = absenceTransitionEvent(previous, next);
+  if (!kind) return;
+  const absence = await prisma.staffAbsence.findUnique({ where: { id: absenceId }, include: { staffMember: { select: { userId: true } } } });
+  if (!absence) return;
+  const common = {
+    guildId: absence.guildId,
+    absenceId: absence.id,
+    userId: absence.staffMember.userId,
+    absenceType: absence.type,
+    reason: absence.reason,
+    timestamp: Date.now(),
+  };
+  if (kind === 'approved') {
+    kotboEventBus.publish('absence:approved', {
+      ...common,
+      startDate: absence.startDate.toISOString(),
+      endDate: absence.endDate?.toISOString() ?? null,
+    });
+  } else {
+    kotboEventBus.publish('absence:ended', common);
+  }
+}
+
 export const createAbsence = async (
   params: {
     guildId: string;
@@ -312,6 +339,9 @@ export const createAbsence = async (
       // Réglage « les absences doivent être validées » : en attente jusqu'à la décision.
       status: needsApproval ? 'PENDING' : 'ACKNOWLEDGED'
     }
+  });
+  await publishAbsenceTransition(absence.id, null, absence.status).catch((error) => {
+    logger.warn('StaffLeadership', `Absence ${absence.id} non transmise aux workflows: ${String(error)}`);
   });
 
   await sendAbsenceDiscordRelay({
@@ -441,6 +471,7 @@ export const updateAbsenceStatus = async (
   decisionNote?: string
 ) => {
   const now = new Date();
+  const before = await prisma.staffAbsence.findUnique({ where: { id, guildId }, select: { status: true } });
   const result = await prisma.staffAbsence.update({
     where: { id, guildId },
     data: {
@@ -452,6 +483,11 @@ export const updateAbsenceStatus = async (
       endedAt: status === 'ENDED' || status === 'CANCELED' ? now : null,
     }
   });
+  if (before) {
+    await publishAbsenceTransition(id, before.status, status).catch((error) => {
+      logger.warn('StaffLeadership', `Absence ${id} non transmise aux workflows: ${String(error)}`);
+    });
+  }
 
   // Notifier le demandeur
   const absence = await prisma.staffAbsence.findUnique({
@@ -510,7 +546,8 @@ export const closeAbsence = async (
   endedByUserId: string,
   closeNote?: string
 ) => {
-  return prisma.staffAbsence.update({
+  const before = await prisma.staffAbsence.findUnique({ where: { id: absenceId }, select: { status: true } });
+  const closed = await prisma.staffAbsence.update({
     where: { id: absenceId },
     data: {
       status: 'ENDED',
@@ -521,6 +558,12 @@ export const closeAbsence = async (
       decidedAt: new Date(),
     },
   });
+  if (before) {
+    await publishAbsenceTransition(absenceId, before.status, 'ENDED').catch((error) => {
+      logger.warn('StaffLeadership', `Absence ${absenceId} non transmise aux workflows: ${String(error)}`);
+    });
+  }
+  return closed;
 };
 
 export const getMeetings = async (guildId: string) => {

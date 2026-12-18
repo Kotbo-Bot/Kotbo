@@ -2,6 +2,7 @@ import { cache } from '../../utils/cache.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { staffOnly } from './staffScope.js';
 import { parseRecruitmentFlow, recruitmentSteps } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import type { Prisma } from '@prisma/client';
 import type { CandidatureStatus } from '@prisma/client';
 import { type ButtonInteraction, type Client, EmbedBuilder, TextChannel } from 'discord.js';
@@ -437,6 +438,19 @@ async function openStepTicket(
 // REJECT  → Send DM with reason
 // ============================================================================
 
+/** Refus d'une candidature : sans compte Discord connu, aucun workflow n'a de candidat à viser. */
+function publishRejection(guildId: string, candidatureId: string, userId: string | null, staffId: string | undefined, reason: string): void {
+  if (!userId) return;
+  kotboEventBus.publish('recruitment:rejected', {
+    guildId,
+    candidatureId,
+    userId,
+    staffId: staffId ?? null,
+    reason,
+    timestamp: Date.now(),
+  });
+}
+
 export async function rejectCandidature(
   client: Client,
   guildId: string,
@@ -458,6 +472,7 @@ export async function rejectCandidature(
     },
   });
   await syncRecruitmentFormAvailability(result.customFormId);
+  publishRejection(guildId, candidatureId, candidature.discordId, processedByUserId, reason ?? '');
 
   if (candidature.discordId) {
     await notify({
@@ -526,7 +541,7 @@ export async function completeOral(
       }).catch(() => null);
     }
 
-    return await prisma.recruitmentCandidature.update({
+    const rejected = await prisma.recruitmentCandidature.update({
       where: { id: candidatureId },
       data: {
         oralResult: 'FAILED',
@@ -537,6 +552,8 @@ export async function completeOral(
         processedByUserId: processedByUserId || null,
       },
     });
+    publishRejection(guildId, candidatureId, candidature.discordId, processedByUserId, rejected.rejectionReason ?? '');
+    return rejected;
   }
 
   const next = steps[stepIndex + 1];
@@ -725,6 +742,14 @@ async function hireCandidate(
   await cache.invalidateGuild(guildId);
   logger.success('Recruitment', `Candidature ${candidatureId} APPROVED → StaffMember ${staffMember.id} créé (${gradeName})`);
   await recordAcceptedCandidature(updated.customFormId);
+  kotboEventBus.publish('recruitment:hired', {
+    guildId,
+    candidatureId,
+    userId: candidature.discordId,
+    staffId: processedByUserId ?? null,
+    grade: gradeName,
+    timestamp: Date.now(),
+  });
 
   if (candidature.discordId) {
     await notify({

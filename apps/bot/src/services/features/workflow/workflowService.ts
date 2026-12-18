@@ -1,7 +1,7 @@
 import { isModulePaused } from '@kotbo/contracts';
-import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, SUGGESTION_STATUS_LABELS, type WorkflowGraph } from '@kotbo/shared';
+import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, type WorkflowGraph } from '@kotbo/shared';
 import { currentCascadeDepth, runWithCascadeDepth } from '@kotbo/core';
-import type { Client, Guild } from 'discord.js';
+import { ChannelType, type Client, type Guild } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -368,6 +368,19 @@ const AEGIS_CATEGORY_LABELS: Record<string, string> = {
 
 function sanctionTypeLabel(type: string): string {
   return Object.hasOwn(SANCTION_TYPE_LABELS, type) ? SANCTION_TYPE_LABELS[type] : type;
+}
+
+/**
+ * Post de forum : tags choisis à la création, en clair. Un fil ordinaire n'en a
+ * pas. Le forum parent garde la liste des tags disponibles.
+ */
+function forumPostOf(guild: Guild, threadId: unknown): { tags: string; isForumPost: boolean } {
+  const thread = typeof threadId === 'string' ? guild.channels.cache.get(threadId) : undefined;
+  const parent = thread?.isThread() ? thread.parent : null;
+  if (!thread?.isThread() || parent?.type !== ChannelType.GuildForum) return { tags: '', isForumPost: false };
+  const names = new Map(parent.availableTags.map((tag) => [tag.id, tag.name]));
+  const tags = thread.appliedTags.map((id) => names.get(id)).filter((name): name is string => Boolean(name));
+  return { tags: tags.join(', '), isForumPost: true };
 }
 
 /**
@@ -762,6 +775,137 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnLotteryTicketsBought': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        lottery: String(payload.title ?? ''),
+        tickets: Number(payload.tickets ?? 0),
+        held: Number(payload.held ?? 0),
+        total: Number(payload.total ?? 0),
+      };
+    }
+
+    // Les gagnants sont tirés parmi les membres présents : un absent ne déclenche rien.
+    case 'OnLotteryWinner': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        lottery: String(payload.title ?? ''),
+        rank: Number(payload.rank ?? 0),
+        prize: String(payload.prize ?? ''),
+      };
+    }
+
+    case 'OnStreamStarted':
+      return {
+        streamer: String(payload.streamerName ?? ''),
+        title: String(payload.title ?? ''),
+        game: String(payload.game ?? ''),
+        link: String(payload.url ?? ''),
+      };
+
+    case 'OnStreamEnded':
+      return {
+        streamer: String(payload.streamerName ?? ''),
+        title: String(payload.title ?? ''),
+        minutes: Number(payload.minutes ?? 0),
+        link: String(payload.url ?? ''),
+      };
+
+    // Le bénéficiaire reçoit l'offre : sans lui, rien à lui donner ni à lui dire.
+    case 'OnShopPurchase': {
+      const member = await memberOf(payload.recipientId);
+      if (!member) return null;
+      return {
+        member,
+        buyer: await memberOf(payload.buyerId),
+        offer: String(payload.offerName ?? ''),
+        price: Number(payload.price ?? 0),
+        isGift: payload.buyerId !== payload.recipientId,
+      };
+    }
+
+    case 'OnShopOrderRefused': {
+      const member = await memberOf(payload.recipientId);
+      if (!member) return null;
+      return {
+        member,
+        staff: await memberOf(payload.staffId),
+        offer: String(payload.offerName ?? ''),
+        price: Number(payload.price ?? 0),
+        reason: String(payload.reason ?? ''),
+      };
+    }
+
+    // Le membre banni n'est plus sur le serveur : on reconstitue le minimum.
+    case 'OnBanAppealSubmitted':
+      return {
+        member: await memberOrDeparted(payload.userId, payload.userTag),
+        sanctions: Number(payload.sanctionCount ?? 0),
+      };
+
+    case 'OnBanAppealDecided': {
+      const decision = String(payload.decision ?? '');
+      return {
+        member: await memberOrDeparted(payload.userId, payload.userTag),
+        staff: await memberOf(payload.staffId),
+        decisionLabel: Object.hasOwn(BAN_APPEAL_DECISION_LABELS, decision) ? BAN_APPEAL_DECISION_LABELS[decision] : decision,
+        reason: String(payload.reason ?? ''),
+        isAccepted: decision === 'ACCEPTED',
+        isDenied: decision === 'DENIED' || decision === 'DENIED_PERMANENT',
+        isPermanent: decision === 'DENIED_PERMANENT',
+      };
+    }
+
+    case 'OnCandidatureAccepted': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return { member, staff: await memberOf(payload.staffId), grade: String(payload.grade ?? '') };
+    }
+
+    case 'OnCandidatureRejected': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return { member, staff: await memberOf(payload.staffId), reason: String(payload.reason ?? '') };
+    }
+
+    case 'OnStaffAbsenceApproved': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      const timeZone = await resolveGuildTimezone(guild.id);
+      const day = (value: unknown) => (typeof value === 'string' && value ? new Date(value).toLocaleDateString('fr-FR', { timeZone }) : '');
+      return {
+        member,
+        absenceType: String(payload.absenceType ?? ''),
+        reason: String(payload.reason ?? ''),
+        startDate: day(payload.startDate),
+        endDate: day(payload.endDate),
+      };
+    }
+
+    case 'OnStaffAbsenceEnded': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return { member, absenceType: String(payload.absenceType ?? ''), reason: String(payload.reason ?? '') };
+    }
+
+    case 'OnEventRegistered': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        event: String(payload.title ?? ''),
+        registrations: Number(payload.registrations ?? 0),
+        maxEntries: Number(payload.maxEntries ?? 0),
+      };
+    }
+
+    case 'OnEventPublished':
+      return { event: String(payload.title ?? ''), channel: channelOf(payload.channelId) };
+
     case 'OnMemberBirthday': {
       const member = await memberOf(payload.userId);
       return member ? { member } : null;
@@ -982,7 +1126,7 @@ export async function buildTriggerOutputs(
       // Un fil créé par un bot, dont celui qu'ouvre l'action « Créer un fil »,
       // relancerait l'automatisation sur son propre fil.
       if (!member || member.isBot || !thread) return null;
-      return { thread, member, channel: channelOf(payload.channelId) };
+      return { thread, member, channel: channelOf(payload.channelId), ...forumPostOf(guild, payload.threadId) };
     }
 
     case 'OnNicknameChanged': {
@@ -995,10 +1139,43 @@ export async function buildTriggerOutputs(
       };
     }
 
-    case 'OnMemberBoost': {
+    case 'OnMemberBoost':
+    case 'OnMemberUnboost': {
       const member = await memberOf(payload.userId);
       if (!member) return null;
       return { member, boostCount: guild.premiumSubscriptionCount ?? 0 };
+    }
+
+    case 'OnMemberTimedOut': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      const until = Number(payload.until ?? 0);
+      return { member, minutes: Math.max(0, Math.round((until - Date.now()) / 60_000)) };
+    }
+
+    case 'OnMessagePinned': {
+      const member = await memberOf(payload.userId);
+      if (!member || member.isBot) return null;
+      return {
+        member,
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+        channel: channelOf(payload.channelId),
+      };
+    }
+
+    // Le pont écarte les bots qu'il reconnaît ; un auteur absent du cache se
+    // révèle ici.
+    case 'OnInviteCreated': {
+      const member = await memberOf(payload.inviterId);
+      if (!member || member.isBot) return null;
+      const maxAge = Number(payload.maxAge ?? 0);
+      return {
+        member,
+        inviteCode: String(payload.code ?? ''),
+        channel: channelOf(payload.channelId),
+        maxUses: Number(payload.maxUses ?? 0),
+        hours: Math.round(maxAge / 3600),
+      };
     }
 
     case 'OnChannelCreated':

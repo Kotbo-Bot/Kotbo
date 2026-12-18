@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   availableConditions,
+  BAN_APPEAL_DECISION_LABELS,
   compileRecipe,
   contextTokens,
   decompileGraph,
@@ -27,6 +28,7 @@ import { expectBotNickname, isBotNicknameEcho } from '../../services/features/wo
 import type { MemberValue } from '../../services/features/workflow/values';
 import { ticketGuildChannelId } from '../../services/features/ticketGuildChannel';
 import { labelFormAnswers } from '../../services/features/customFormAnswers';
+import { newTimeoutUntil, stoppedBoosting } from '../../events/memberUpdateReading';
 
 function makeEffects() {
   const calls: string[] = [];
@@ -888,5 +890,98 @@ describe('déclencheurs Vérification réussie et Alerte AegisAI', () => {
   test('la vérification distingue le captcha du parcours web', () => {
     expect(contextTokens('OnVerificationPassed').map((token) => token.path)).toEqual(expect.arrayContaining(['member.displayName', 'methodLabel']));
     expect(keys('OnVerificationPassed')).toContain('verification.isCaptcha');
+  });
+});
+
+describe('déclencheurs des modules Loterie, Twitch, Boutique, Appels, Recrutement, Absences et Événements', () => {
+  const tokens = (type: string) => contextTokens(type).map((token) => token.path);
+  const expected: Array<[type: string, event: string, module: string, paths: string[]]> = [
+    ['OnLotteryTicketsBought', 'lottery:tickets-bought', 'lottery', ['member.displayName', 'lottery', 'tickets', 'held', 'total']],
+    ['OnLotteryWinner', 'lottery:winner', 'lottery', ['member.displayName', 'lottery', 'rank', 'prize']],
+    ['OnStreamStarted', 'twitch:live-started', 'twitch', ['streamer', 'title', 'game', 'link']],
+    ['OnStreamEnded', 'twitch:live-ended', 'twitch', ['streamer', 'title', 'minutes', 'link']],
+    ['OnShopPurchase', 'shop:order-completed', 'economy', ['member.displayName', 'buyer.displayName', 'offer', 'price']],
+    ['OnShopOrderRefused', 'shop:order-refused', 'economy', ['member.displayName', 'staff.displayName', 'offer', 'price', 'reason']],
+    ['OnBanAppealSubmitted', 'ban-appeal:submitted', 'ban_appeals', ['member.displayName', 'sanctions']],
+    ['OnBanAppealDecided', 'ban-appeal:decided', 'ban_appeals', ['member.displayName', 'staff.displayName', 'decisionLabel', 'reason']],
+    ['OnCandidatureAccepted', 'recruitment:hired', 'recruitment', ['member.displayName', 'staff.displayName', 'grade']],
+    ['OnCandidatureRejected', 'recruitment:rejected', 'recruitment', ['member.displayName', 'staff.displayName', 'reason']],
+    ['OnStaffAbsenceApproved', 'absence:approved', 'absences', ['member.displayName', 'absenceType', 'reason', 'startDate', 'endDate']],
+    ['OnStaffAbsenceEnded', 'absence:ended', 'absences', ['member.displayName', 'absenceType', 'reason']],
+    ['OnEventRegistered', 'event:registered', 'events', ['member.displayName', 'event', 'registrations', 'maxEntries']],
+    ['OnEventPublished', 'event:published', 'events', ['event', 'channel.name']],
+  ];
+
+  test.each(expected)('%s écoute %s, dépend du module %s et expose ses valeurs', (type, event, module, paths) => {
+    expect(getNodeDef(type)).toMatchObject({ category: 'trigger', event, module });
+    expect(tokens(type)).toEqual(expect.arrayContaining(paths));
+  });
+
+  test('un événement du bus ne réveille qu\'un seul déclencheur', () => {
+    const events = NODE_CATALOG.filter((node) => node.category === 'trigger' && node.event).map((node) => node.event);
+    for (const [, event] of expected) expect(events.filter((other) => other === event)).toHaveLength(1);
+  });
+
+  test('la décision d\'un appel se lit en clair et se teste par des booléens', () => {
+    expect(BAN_APPEAL_DECISION_LABELS).toEqual({ ACCEPTED: 'Accepté', DENIED: 'Refusé', DENIED_PERMANENT: 'Refusé définitivement' });
+    const ports = getNodeDef('OnBanAppealDecided')?.outputs.map((port) => port.id) ?? [];
+    expect(ports).toEqual(expect.arrayContaining(['isAccepted', 'isDenied', 'isPermanent']));
+  });
+
+  test('une recette « gagnant de la loterie » se compile et se relit à l\'identique', () => {
+    const recipe: Recipe = {
+      trigger: { type: 'OnLotteryWinner' },
+      steps: [{
+        id: 'log', kind: 'action', action: 'SendLogMessage',
+        values: { text: { from: 'text', template: '{lottery} : {member.displayName} gagne {prize} (rang {rank})' } },
+      }],
+    };
+    const graph = compileRecipe(recipe);
+    expect(hasBlockingIssue(validateGraph(graph))).toBe(false);
+    expect(decompileGraph(graph)).toEqual(recipe);
+  });
+});
+
+describe('déclencheurs Discord : fin de boost, exclusion, épingle, invitation, post de forum', () => {
+  const tokens = (type: string) => contextTokens(type).map((token) => token.path);
+  const expected: Array<[type: string, event: string, paths: string[]]> = [
+    ['OnMemberUnboost', 'member:unboost', ['member.displayName', 'boostCount']],
+    ['OnMemberTimedOut', 'member:timeout', ['member.displayName', 'minutes']],
+    ['OnMessagePinned', 'message:pinned', ['member.displayName', 'message.content', 'channel.name']],
+    ['OnInviteCreated', 'invite:create', ['member.displayName', 'inviteCode', 'channel.name', 'maxUses', 'hours']],
+  ];
+
+  test.each(expected)('%s écoute %s et expose ses valeurs', (type, event, paths) => {
+    expect(getNodeDef(type)).toMatchObject({ category: 'trigger', event });
+    expect(tokens(type)).toEqual(expect.arrayContaining(paths));
+  });
+
+  test('épingle et invitation se filtrent par salon, pas la fin de boost ni l\'exclusion', () => {
+    const filterable = (type: string) => getNodeDef(type)?.config?.some((field) => field.key === 'channelIds') ?? false;
+    expect(filterable('OnMessagePinned')).toBe(true);
+    expect(filterable('OnInviteCreated')).toBe(true);
+    expect(filterable('OnMemberUnboost')).toBe(false);
+    expect(filterable('OnMemberTimedOut')).toBe(false);
+  });
+
+  test('un fil créé dit s\'il est un post de forum et porte ses tags', () => {
+    expect(tokens('OnThreadCreated')).toEqual(expect.arrayContaining(['tags', 'isForumPost']));
+  });
+});
+
+describe('lecture des mises à jour de membre', () => {
+  const now = 1_000_000;
+  test('une exclusion posée part, une exclusion prolongée ou déjà échue non', () => {
+    expect(newTimeoutUntil(null, now + 60_000, now)).toBe(now + 60_000);
+    expect(newTimeoutUntil(now - 1, now + 60_000, now)).toBe(now + 60_000);
+    expect(newTimeoutUntil(now + 30_000, now + 60_000, now)).toBeNull();
+    expect(newTimeoutUntil(null, now - 1, now)).toBeNull();
+    expect(newTimeoutUntil(null, null, now)).toBeNull();
+  });
+
+  test('la fin de boost se lit à la disparition de la date de boost', () => {
+    expect(stoppedBoosting(new Date(now), null)).toBe(true);
+    expect(stoppedBoosting(null, null)).toBe(false);
+    expect(stoppedBoosting(new Date(now), new Date(now))).toBe(false);
   });
 });
