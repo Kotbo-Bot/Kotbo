@@ -1,7 +1,8 @@
 /** Garde d'écriture des réunions : la vraie route, seuls les droits et les services sont simulés. */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Client } from 'discord.js';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
@@ -24,14 +25,14 @@ for (const ext of ['ts', 'js']) {
   }));
 }
 mockModule('api/hono/dashboard/kit', {
-  guildRoute: () => [async (c: any, next: () => Promise<void>) => {
+  guildRoute: () => [async (c: Context, next: () => Promise<void>) => {
     c.set('effectiveAccess', { canManageSettings: false });
     c.set('dashboardUser', { userId: 'member-1', username: 'membre' });
     await next();
   }],
-  readBody: async (c: any) => c.req.json(),
+  readBody: async (c: Context) => c.req.json(),
   auditUserOf: () => 'membre',
-  send: (c: any, body: unknown, status = 200) => c.json(body, status),
+  send: (c: Context, body: object, status: ContentfulStatusCode = 200) => c.json(body, status),
 });
 mockModule('services/staff/staffLeadershipService', { updateMeeting: async () => ({ status: 'IN_PROGRESS' }) });
 

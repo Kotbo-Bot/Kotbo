@@ -5,6 +5,7 @@ import path from 'node:path';
 let rows: Array<{ dateKey: string; messages: number }> = [];
 const mockDb = {
   $queryRaw: async () => rows,
+  guildChannelRecord: { findMany: async () => [] },
   guildDailyStat: { findMany: async () => [], aggregate: async () => ({ _sum: {} }) },
 };
 const dbPath = path.resolve(import.meta.dir, '../../utils/db.ts');

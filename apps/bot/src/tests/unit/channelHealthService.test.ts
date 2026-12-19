@@ -90,7 +90,7 @@ const prismaMock = {
       const row = archives.find((archive) => archive.guildId === key.guildId && archive.channelId === key.channelId);
       if (row) return Object.assign(row, update);
       // Valeurs par défaut du schéma, comme le ferait Prisma.
-      const created = { restoredAt: null, restoredBy: null, ...create };
+      const created = { ...create, restoredAt: create.restoredAt ?? null, restoredBy: create.restoredBy ?? null };
       archives.push(created);
       return created;
     }),
