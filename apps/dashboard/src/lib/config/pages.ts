@@ -18,6 +18,8 @@ export interface PageConfig {
    * atteint depuis un hub (les configurations rapides, depuis Prise en main).
    */
   hidden?: boolean;
+  /** Groupe Studio : réservé aux admins (l'outil écrit sur le serveur). */
+  adminOnly?: boolean;
   /**
    * Couronne du menu, pour les pages dont l'offre ne se lit pas dans le
    * registre des modules (verrou porté par l'API) ou qui sont bridées en
@@ -195,7 +197,6 @@ export const communityItems: PageConfig[] = [
 export const communicationItems: PageConfig[] = [
   { get name() { return m.nav_announcements(); }, icon: "megaphone",    href: "/announcement",     featureKey: "welcome_goodbye", beta: false, wip: false },
   { get name() { return m.nav_campaigns(); },       icon: "send",         href: "/campaigns",        featureKey: "campaigns", beta: true, wip: false },
-  { get name() { return m.nav_embeds(); },              icon: "file-plus",     href: "/embed-builder",    featureKey: "embed_builder", beta: false, wip: false },
   { get name() { return m.nav_regulation(); },           icon: "book",          href: "/regulation",       featureKey: "regulation", beta: false, wip: false },
   { get name() { return m.nav_news(); },    icon: "rss",           href: "/news",             featureKey: "news", beta: false, wip: false },
   { get name() { return m.nav_social_networks(); },     icon: "share-2",       href: "/social-networks",  featureKey: "social_networks", beta: false, wip: false },
@@ -244,7 +245,8 @@ export const integrationItems: PageConfig[] = [
 // Outils de fabrication, sans réglage de module : leur propre groupe plutôt
 // qu'une ligne de plus dans un groupe qui en compte déjà sept.
 export const studioItems: PageConfig[] = [
-  { get name() { return m.nav_studio(); },              icon: "palette",       href: "/studio",               featureKey: "settings", beta: true, wip: false },
+  { get name() { return m.nav_studio(); },              icon: "palette",       href: "/studio",               featureKey: "settings", beta: true, wip: false, adminOnly: true },
+  { get name() { return m.nav_embeds(); },              icon: "file-plus",     href: "/embed-builder",    featureKey: "embed_builder", beta: false, wip: false },
 ];
 
 export const otherPages: PageConfig[] = [

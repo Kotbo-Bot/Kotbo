@@ -248,9 +248,10 @@ class NavigationStore {
     this.isAdmin ? integrationItems.filter(this.#isReachable) : [],
   );
 
-  // Écrire sur le serveur (créer des emplacements d'emojis) : réservé aux admins,
-  // comme la route qu'il appelle.
-  readonly #visibleStudio = $derived(this.isAdmin && !this.isStaffServer ? studioItems.filter(this.#isReachable) : []);
+  // `adminOnly` : les outils qui écrivent sur le serveur, comme les routes qu'ils appellent.
+  readonly #visibleStudio = $derived(
+    this.isStaffServer ? [] : studioItems.filter((item) => this.#isReachable(item) && (!item.adminOnly || this.isAdmin)),
+  );
 
   /** Navigation groups in reading order, empty groups removed. */
   readonly groups = $derived.by((): NavGroup[] => {
