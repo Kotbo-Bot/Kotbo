@@ -14,13 +14,15 @@
  *     `acquisition_alert_states` pour ne jamais spammer les administrateurs.
  */
 
-import type { Client } from 'discord.js';
+import type { Client, MessageCreateOptions } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isWhiteLabelInstance } from '../../utils/instanceContext.js';
 import { getAlertThresholds } from './adminAnalyticsService.js';
 import { getDashboardOrigin } from '../../api/shared/core.js';
+import { resolveExternalGuild } from '../core/serverTagService.js';
+import { buildChurnAlert, loadChurnedGuild } from './churnAlert.js';
 
 // Couleurs standardisées Kotbo
 const COLOR_CRITICAL = 0xED4245; // Rouge vif
@@ -47,10 +49,17 @@ async function loadAlertStates(keys: string[]): Promise<Map<string, { lastFiredA
   return new Map(states.map((state) => [state.key, { lastFiredAt: state.lastFiredAt }]));
 }
 
+/** Vrai nom du serveur, même quand le bot n'y est plus. */
+async function guildNameOf(client: Client, guildId: string): Promise<string> {
+  const resolved = await resolveExternalGuild(client, guildId).catch(() => null);
+  return resolved?.name ?? `Serveur ${guildId}`;
+}
+
 /**
  * Transmet un embed d'alerte à tous les administrateurs globaux et au propriétaire.
  */
-export async function notifyBotAdmins(client: Client, embed: EmbedBuilder): Promise<number> {
+export async function notifyBotAdmins(client: Client, message: EmbedBuilder | MessageCreateOptions): Promise<number> {
+  const payload: MessageCreateOptions = message instanceof EmbedBuilder ? { embeds: [message] } : message;
   const ownerId = process.env.DISCORD_CLIENT_OWNER_ID;
   const adminsFromDb = await prisma.globalAdmin.findMany({
     select: { userId: true },
@@ -72,7 +81,8 @@ export async function notifyBotAdmins(client: Client, embed: EmbedBuilder): Prom
     try {
       const user = await client.users.fetch(adminId).catch(() => null);
       if (user) {
-        await user.send({ embeds: [embed] });
+        // Copie : `send` est patché et ajoute une rangée au contenu reçu.
+        await user.send({ ...payload, components: payload.components ? [...payload.components] : undefined });
         sent++;
       }
     } catch (err) {
@@ -120,7 +130,7 @@ export async function runAcquisitionAlertsCheck(client: Client): Promise<void> {
         continue;
       }
 
-      const guildName = client.guilds.cache.get(g.id)?.name ?? `Serveur ${g.id}`;
+      const guildName = await guildNameOf(client, g.id);
       const embed = new EmbedBuilder()
         .setTitle('🚨 Alerte Facturation : Abonnement impayé')
         .setColor(COLOR_CRITICAL)
@@ -175,19 +185,8 @@ export async function runAcquisitionAlertsCheck(client: Client): Promise<void> {
       const alertKey = `alert:large_churn:${c.guildId}`;
       if (churnStates.has(alertKey)) continue;
 
-      const guildName = client.guilds.cache.get(c.guildId)?.name ?? `Serveur ${c.guildId}`;
-      const embed = new EmbedBuilder()
-        .setTitle('📉 Alerte Churn : Départ d\'un grand serveur')
-        .setColor(COLOR_WARNING)
-        .setDescription(`Le serveur **${guildName}** (\`${c.guildId}\`) de **${c.memberCount} membres** a quitté Kotbo ou résilié son offre.`)
-        .addFields(
-          { name: 'Ancienne offre', value: `\`${c.plan}\``, inline: true },
-          { name: 'Membres', value: `${c.memberCount}`, inline: true },
-          { name: 'Raison enregistrée', value: c.churnReason ?? 'Non spécifiée', inline: true },
-        )
-        .setTimestamp();
-
-      const delivered = await notifyBotAdmins(client, embed);
+      const departed = await loadChurnedGuild(client, c.guildId);
+      const delivered = await notifyBotAdmins(client, buildChurnAlert({ ...departed, ...c }, dashboard));
       if (delivered > 0) {
         await prisma.acquisitionAlertState.upsert({
           where: { key: alertKey },
@@ -286,7 +285,7 @@ export async function runAcquisitionAlertsCheck(client: Client): Promise<void> {
       if (trialStates.has(alertKey)) continue;
 
       const remainingHours = t.trialEndsAt ? Math.max(0, Math.round((t.trialEndsAt.getTime() - now.getTime()) / 3600000)) : 0;
-      const guildName = client.guilds.cache.get(t.guildId)?.name ?? `Serveur ${t.guildId}`;
+      const guildName = await guildNameOf(client, t.guildId);
 
       const embed = new EmbedBuilder()
         .setTitle('⏳ Fin d\'essai gratuit imminente')
