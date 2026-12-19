@@ -7,7 +7,7 @@ import prisma from '../../../utils/db.js';
 import { cache } from '../../../utils/cache.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { parseDiscordMarkdown } from '../../../api/shared/markdown.js';
-import { attrs, cls, esc, truncate } from '../siteHtml.js';
+import { attrs, cls, esc, iconHtml, truncate } from '../siteHtml.js';
 import { listPublishedPages } from '../siteService.js';
 import { avatar, emptyState, formatNumber, timeTag, type BlockContext, type BlockRegistry } from './blockContext.js';
 
@@ -149,7 +149,7 @@ async function renderStaff(ctx: BlockContext, config: Record<string, unknown>): 
     .map((group) => {
       const heading = group.name || (groups.length > 1 ? m.site_staff_other({}, { locale: ctx.locale }) : '');
       const title = heading
-        ? `<h3 class="group-title"${attrs({ style: group.color ? `--group:${group.color}` : null })}>${group.icon ? `<span aria-hidden="true">${esc(group.icon)}</span> ` : ''}${esc(heading)}</h3>`
+        ? `<h3 class="group-title"${attrs({ style: group.color ? `--group:${group.color}` : null })}>${group.icon ? `<span aria-hidden="true">${iconHtml(group.icon)}</span> ` : ''}${esc(heading)}</h3>`
         : '';
       if (layout === 'org') {
         // Un palier par grade, du plus élevé au plus bas.

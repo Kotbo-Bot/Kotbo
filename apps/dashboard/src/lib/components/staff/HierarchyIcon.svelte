@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import Papicon from '../Papicon.svelte';
+  import { customEmojiSegments } from '../../emojiParser';
 
   const {
     icon = null,
@@ -13,7 +14,8 @@
   }: { icon?: string | null; color?: string | null; size?: number } = $props();
 
   const isIconName = $derived(!!icon && /^[A-Za-z][\w-]*$/.test(icon));
-  const tint = $derived(color || 'var(--primary-color)');
+  const custom = $derived(customEmojiSegments(icon).find((segment) => segment.type === 'emoji'));
+  const tint =$derived(color || 'var(--primary-color)');
 </script>
 
 <span
@@ -25,6 +27,8 @@
     <Papicon icon="layers" size={Math.round(size * 0.5)} />
   {:else if isIconName}
     <Papicon {icon} size={Math.round(size * 0.5)} />
+  {:else if custom}
+    <img src={custom.url} alt="" width={Math.round(size * 0.6)} height={Math.round(size * 0.6)} />
   {:else}
     <span style="font-size: {Math.round(size * 0.5)}px; line-height: 1;">{icon}</span>
   {/if}

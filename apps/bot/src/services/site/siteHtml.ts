@@ -19,6 +19,14 @@ export function esc(value: unknown): string {
   return String(value).replace(/[&<>"']/g, (ch) => ESCAPES[ch]);
 }
 
+/** Icône saisie librement : un emoji personnalisé Discord `<:nom:id>` devient une image, le reste du texte. */
+export function iconHtml(icon: string): string {
+  const custom = /^<(a?):\w{2,32}:(\d{15,25})>$/.exec(icon.trim());
+  if (!custom) return esc(icon);
+  const ext = custom[1] ? 'gif' : 'webp';
+  return `<img src="https://cdn.discordapp.com/emojis/${custom[2]}.${ext}?size=48" alt="" width="18" height="18" style="display:inline-block;vertical-align:-0.2em">`;
+}
+
 /** Construit une liste d'attributs ; les valeurs fausses sont omises. */
 export function attrs(values: Record<string, string | number | boolean | null | undefined>): string {
   const out: string[] = [];

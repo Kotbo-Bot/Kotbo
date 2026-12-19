@@ -4,6 +4,7 @@
    * sommaire, case de grille. Les valeurs sont relues à travers la même
    * normalisation que le serveur avant d'être rendues à l'éditeur.
    */
+  import HierarchyIcon from '../../staff/HierarchyIcon.svelte';
   import {
     normalizeModuleConfig,
     parseSiteVideo,
@@ -263,7 +264,8 @@
           {#each catalog?.hierarchies ?? [] as hierarchy (hierarchy.id)}
             <label class="flex items-center gap-2 text-body-sm text-on-surface">
               <input type="checkbox" checked={((config.hierarchyIds as string[]) ?? []).includes(hierarchy.id)} onchange={() => (config.hierarchyIds = toggleIn(config.hierarchyIds, hierarchy.id))} />
-              {hierarchy.icon ?? ''} {hierarchy.name}
+              {#if hierarchy.icon}<HierarchyIcon icon={hierarchy.icon} size={20} />{/if}
+              {hierarchy.name}
             </label>
           {/each}
         </fieldset>
