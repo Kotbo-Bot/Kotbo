@@ -26,6 +26,7 @@
   import FormColorPicker from '../FormColorPicker.svelte';
   import FillEditor from './FillEditor.svelte';
   import IconPicker from './IconPicker.svelte';
+  import ShadowEditor from './ShadowEditor.svelte';
 
   const SHAPES: RoleShape[] = [
     'none', 'circle', 'rounded', 'flower', 'seal', 'scallop', 'shield', 'crest', 'shieldWide', 'shieldRound', 'banner', 'hexagon', 'diamond', 'star', 'triangle',
@@ -99,7 +100,7 @@
   }
 
   function duplicate(layer: Layer) {
-    const copy = { ...layer, id: Math.random().toString(36).slice(2, 8), fill: { ...layer.fill }, x: layer.x + 12, y: layer.y + 12 };
+    const copy = { ...layer, id: Math.random().toString(36).slice(2, 8), fill: { ...layer.fill }, shadowStyle: { ...layer.shadowStyle }, x: layer.x + 12, y: layer.y + 12 };
     layers = [...layers, copy];
     selectedId = copy.id;
   }
@@ -390,7 +391,7 @@
               </label>
               <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={selected.filled} />{m.studio_layer_filled()}</label>
             {/if}
-            <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={selected.shadow} />{m.studio_layer_shadow()}</label>
+            <ShadowEditor bind:enabled={selected.shadow} bind:spec={selected.shadowStyle} max={32} />
             <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={selected.flipX} />{m.studio_layer_flip()}</label>
           </div>
         {/if}

@@ -77,3 +77,11 @@ test('peint les icônes disco en aplat, sans trait', () => {
   const svg = buildRoleIconSvg(defaultShape(), [newLayer('icon', { name: 'disco-001' })], { 'disco-001': '<svg/>' });
   expect(svg).toContain('fill="#ffffff" stroke="none"><svg/>');
 });
+
+test("l'ombre réglée arrive dans le SVG, autour du calque et non de son repère", async () => {
+  const { newLayer: layer, defaultShape: shape, buildRoleIconSvg: build } = await import('@kotbo/shared/studio');
+  const l = layer('icon', { id: 'z', shadow: true, shadowStyle: { color: '#ff0000', opacity: 80, blur: 2, x: -5, y: 7 } });
+  const svg = build(shape(), [l], { crown: '<path d="M0 0"/>' });
+  expect(svg).toContain('dx="-5" dy="7" stdDeviation="2" flood-color="#ff0000" flood-opacity="0.8"');
+  expect(svg).toContain('<g filter="url(#s-z)"><g ');
+});

@@ -34,6 +34,19 @@ export interface ShapeSpec {
   rotation: number;
 }
 
+export interface ShadowSpec {
+  color: string;
+  /** En %. */
+  opacity: number;
+  blur: number;
+  x: number;
+  y: number;
+}
+
+/** Zone large : un décalage ou un flou poussé à fond ne doit pas être rogné par le filtre. */
+export const shadowFilter = (id: string, s: ShadowSpec) =>
+  `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="${s.x}" dy="${s.y}" stdDeviation="${s.blur}" flood-color="${escapeXml(s.color)}" flood-opacity="${s.opacity / 100}"/></filter>`;
+
 export interface Layer {
   id: string;
   kind: 'icon' | 'text' | 'image';
@@ -54,6 +67,7 @@ export interface Layer {
   strokeWidth: number;
   filled: boolean;
   shadow: boolean;
+  shadowStyle: ShadowSpec;
   flipX: boolean;
   opacity: number;
 }
@@ -80,6 +94,7 @@ export function newLayer(kind: Layer['kind'], patch: Partial<Layer> = {}): Layer
     strokeWidth: 2,
     filled: false,
     shadow: false,
+    shadowStyle: { color: '#000000', opacity: 45, blur: 8, x: 0, y: 8 },
     flipX: false,
     opacity: 100,
     ...patch,
@@ -187,12 +202,12 @@ export function iconPaint(name: string, color: string, filled: boolean, strokeWi
 
 function layerMarkup(layer: Layer, icons: IconSet): { defs: string; body: string } {
   const gid = `g-${layer.id}`;
-  const defs = gradientDef(gid, layer.fill) + (layer.shadow ? `<filter id="s-${layer.id}" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#000" flood-opacity="0.45"/></filter>` : '');
+  const defs = gradientDef(gid, layer.fill) + (layer.shadow ? shadowFilter(`s-${layer.id}`, layer.shadowStyle) : '');
   const color = paint(gid, layer.fill);
   const cx = ICON_SIZE / 2 + layer.x;
   const cy = ICON_SIZE / 2 + layer.y;
   const flip = layer.flipX ? -1 : 1;
-  const common = `opacity="${Math.min(100, Math.max(0, layer.opacity)) / 100}"${layer.shadow ? ` filter="url(#s-${layer.id})"` : ''}`;
+  const common = `opacity="${Math.min(100, Math.max(0, layer.opacity)) / 100}"`;
 
   if (layer.kind === 'icon') {
     const inner = icons[layer.name];
@@ -228,7 +243,11 @@ export function placeShape(shape: ShapeSpec, markup: string): string {
 }
 
 export function buildRoleIconSvg(shape: ShapeSpec, layers: Layer[], icons: IconSet, size = ICON_SIZE): string {
-  const parts = layers.map((l) => layerMarkup(l, icons));
+  // L'ombre enveloppe le calque : réglée en px du cadre, elle ne suit ni son échelle ni sa rotation.
+  const parts = layers.map((l) => {
+    const part = layerMarkup(l, icons);
+    return l.shadow && part.body ? { ...part, body: `<g filter="url(#s-${l.id})">${part.body}</g>` } : part;
+  });
   const shapeFill = paint('shape-fill', shape.fill);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${ICON_SIZE} ${ICON_SIZE}"><defs>${gradientDef('shape-fill', shape.fill)}${parts.map((p) => p.defs).join('')}</defs>${placeShape(shape, shapeMarkup(shape, shapeFill))}${parts.map((p) => p.body).join('')}</svg>`;
 }

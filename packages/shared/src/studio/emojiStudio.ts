@@ -7,7 +7,7 @@
  * le dessin en PNG et la découpe sont dans render.ts, l'envoi passe par
  * `uploadGuildEmoji`.
  */
-import { escapeXml, gradientDef, iconPaint, paint, solid, type FillSpec, type IconSet } from './roleIcon.js';
+import { escapeXml, gradientDef, iconPaint, paint, shadowFilter, solid, type FillSpec, type IconSet, type ShadowSpec } from './roleIcon.js';
 
 /** Côté d'une tuile. Discord réduit à 48 px à l'affichage : 128 reste net sur écran dense. */
 export const TILE = 128;
@@ -53,6 +53,7 @@ interface TextLook {
   italic: boolean;
   fill: FillSpec;
   shadow: boolean;
+  shadowStyle: ShadowSpec;
 }
 
 export interface BadgeStyle extends TextLook {
@@ -81,6 +82,8 @@ export interface GlyphStyle extends TextLook {
   sizePct: number;
 }
 
+const defaultTextShadow = (): ShadowSpec => ({ color: '#000000', opacity: 50, blur: 3, x: 0, y: 3 });
+
 export function defaultBadge(): BadgeStyle {
   return {
     text: 'Kotbo.fr',
@@ -89,6 +92,7 @@ export function defaultBadge(): BadgeStyle {
     italic: false,
     fill: solid('#ffffff'),
     shadow: false,
+    shadowStyle: defaultTextShadow(),
     uppercase: false,
     letterSpacing: 0,
     bgFill: solid('#5865f2'),
@@ -122,6 +126,7 @@ export function defaultGlyph(): GlyphStyle {
     italic: false,
     fill: { mode: 'gradient', a: '#5865f2', b: '#eb459e', angle: 90 },
     shadow: false,
+    shadowStyle: defaultTextShadow(),
     outlineColor: '#000000',
     outlineWidth: 0,
     bgEnabled: false,
@@ -134,9 +139,6 @@ export function defaultGlyph(): GlyphStyle {
 
 const textAttrs = (s: TextLook, size: number) =>
   `font-family="${escapeXml(s.font)}" font-weight="${s.weight}" font-style="${s.italic ? 'italic' : 'normal'}" font-size="${size}"`;
-
-const shadowFilter = (id: string) =>
-  `<filter id="${id}" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity="0.5"/></filter>`;
 
 /** Contour du badge sur [0,w]×[top,top+h], selon la forme des extrémités. */
 export function badgeBodyPath(cap: Cap, w: number, top: number, h: number, radius: number): string {
@@ -217,7 +219,7 @@ export function buildBadgeSvg(style: BadgeStyle, textWidth: number, icons: IconS
     items.push(icon(x));
   }
 
-  const defs = gradientDef('bg-fill', style.bgFill) + gradientDef('text-fill', style.fill) + gradientDef('icon-fill', style.icon.fill) + (style.shadow ? shadowFilter('shadow') : '');
+  const defs = gradientDef('bg-fill', style.bgFill) + gradientDef('text-fill', style.fill) + gradientDef('icon-fill', style.icon.fill) + (style.shadow ? shadowFilter('shadow', style.shadowStyle) : '');
   const stroke = style.borderWidth > 0 ? `stroke="${escapeXml(style.borderColor)}" stroke-width="${style.borderWidth}" stroke-linejoin="round"` : '';
   // La bordure est dessinée dedans : une bordure qui déborde serait rognée à la coupe des tuiles.
   const inset = style.borderWidth / 2;
@@ -228,7 +230,7 @@ export function buildBadgeSvg(style: BadgeStyle, textWidth: number, icons: IconS
 
 /** Une lettre par tuile, centrée. */
 export function buildGlyphSvgs(style: GlyphStyle): string[] {
-  const defs = gradientDef('text-fill', style.fill) + gradientDef('bg-fill', style.bgFill) + (style.shadow ? shadowFilter('shadow') : '');
+  const defs = gradientDef('text-fill', style.fill) + gradientDef('bg-fill', style.bgFill) + (style.shadow ? shadowFilter('shadow', style.shadowStyle) : '');
   const size = Math.round((TILE * Math.min(100, Math.max(30, style.sizePct))) / 100);
   return textGlyphs(style.text).map((glyph) => {
     const bg = style.bgEnabled ? `<rect width="${TILE}" height="${TILE}" fill="${paint('bg-fill', style.bgFill)}"/>` : '';

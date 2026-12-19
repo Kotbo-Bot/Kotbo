@@ -33,6 +33,7 @@
   import FormColorPicker from '../FormColorPicker.svelte';
   import FillEditor from './FillEditor.svelte';
   import IconPicker from './IconPicker.svelte';
+  import ShadowEditor from './ShadowEditor.svelte';
 
   let { mode }: { mode: 'badge' | 'text' } = $props();
 
@@ -267,7 +268,7 @@
             <input type="range" min="0" max="12" class="w-full" bind:value={badge.borderWidth} />
           </label>
         </div>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.shadow} />{m.studio_layer_shadow()}</label>
+        <ShadowEditor bind:enabled={badge.shadow} bind:spec={badge.shadowStyle} />
       {:else if mode === 'badge'}
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.icon.enabled} />{m.studio_icon_enabled()}</label>
       {#if badge.icon.enabled}
@@ -303,7 +304,7 @@
       {:else}
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.bgEnabled} />{m.studio_bg_enabled()}</label>
         {#if glyph.bgEnabled}<FillEditor label={m.studio_label_background()} bind:fill={glyph.bgFill} />{/if}
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.shadow} />{m.studio_layer_shadow()}</label>
+        <ShadowEditor bind:enabled={glyph.shadow} bind:spec={glyph.shadowStyle} />
       {/if}
     </div>
   </section>
