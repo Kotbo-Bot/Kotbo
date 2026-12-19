@@ -4651,6 +4651,8 @@
   "mcm_no_data": "No data",
   "mcm_dc_title": "Suspected alt account",
   "mcm_dc_desc": "This account was flagged as a possible alt account automatically when it joined.",
+  "mcm_dc_open_report": "View report",
+  "da_report_unavailable": "No alt account report is available for this member.",
   "mcm_account_info": "Account information",
   "mcm_identity_seniority": "Identity & seniority",
   "mcm_account_age": "Account age",

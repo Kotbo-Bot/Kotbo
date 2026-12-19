@@ -4651,6 +4651,8 @@
   "mcm_no_data": "Aucune donnée",
   "mcm_dc_title": "Suspicion de double compte",
   "mcm_dc_desc": "Ce compte a été identifié comme un potentiel double compte automatique lors de son arrivée.",
+  "mcm_dc_open_report": "Voir le rapport",
+  "da_report_unavailable": "Aucun rapport de double compte n'est disponible pour ce membre.",
   "mcm_account_info": "Informations compte",
   "mcm_identity_seniority": "Identité et ancienneté",
   "mcm_account_age": "Âge du compte",

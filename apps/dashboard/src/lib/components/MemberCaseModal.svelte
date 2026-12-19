@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { router } from 'tinro';
   import MemberTag from './MemberTag.svelte';
   import BoosterBadge from './BoosterBadge.svelte';
   import HintTip from './economy/HintTip.svelte';
@@ -996,6 +997,20 @@
 
 
 
+  async function copyUserId() {
+    try {
+      await navigator.clipboard.writeText(userId);
+      toast.success(m.mp_id_copied());
+    } catch {
+      /* presse-papiers refusé : rien d'utile à dire */
+    }
+  }
+
+  function openAltReport(event: MouseEvent) {
+    onClose(event);
+    router.goto(`/security/accounts/detections?report=${encodeURIComponent(userId)}`);
+  }
+
   function getPresenceLabel(status: string | null | undefined) {
     if (!status) return m.mcm_presence_offline();
     const s = status.toLowerCase();
@@ -1361,6 +1376,10 @@
             {/if}
 {/snippet}
 
+{#snippet copyIdButton()}
+  <Button size="sm" variant="ghost" icon="copy" title={m.mp_copy_id()} aria-label={m.mp_copy_id()} onclick={copyUserId} />
+{/snippet}
+
 <FicheShell
   open={open && canViewMembers}
   onClose={(event) => onClose(event as MouseEvent)}
@@ -1374,7 +1393,7 @@
     <img src={avatarSrc} alt="" class="h-11 w-11 shrink-0 rounded-full object-cover" />
   {/snippet}
   {#snippet rail()}
-    <FicheCard banner={caseData?.profile?.bannerUrl} {pictures} title={displayName} subtitle={handle} badges={caseData ? identityBadges : undefined} facts={identityFacts} />
+    <FicheCard banner={caseData?.profile?.bannerUrl} {pictures} title={displayName} subtitle={handle} badges={caseData ? identityBadges : undefined} facts={identityFacts} titleAction={userId ? copyIdButton : undefined} />
 
     {#if canModerateMembers && caseData}
       <section class="section-card space-y-2 p-4" aria-labelledby="mc-actions">
@@ -1491,7 +1510,15 @@
       {:else}
           <div class="min-w-0 space-y-4">
             {#if caseData?.isSuspectedDC}
-              <Callout variant="danger" icon="alert-octagon" title={m.mcm_dc_title()}>{m.mcm_dc_desc()}</Callout>
+              <Callout variant="danger" icon="alert-octagon" title={m.mcm_dc_title()}>
+                {m.mcm_dc_desc()}
+                {#snippet actions()}
+                  <!-- Le rapport vit sur le serveur sélectionné : pas de lien depuis la fiche d'un autre serveur. -->
+                  {#if !caseGuildId && canViewFeature('double_accounts')}
+                    <Button size="sm" icon="shield-alert" onclick={openAltReport}>{m.mcm_dc_open_report()}</Button>
+                  {/if}
+                {/snippet}
+              </Callout>
             {/if}
 
             {#if preview && LAZY_SECTIONS.includes(tab)}

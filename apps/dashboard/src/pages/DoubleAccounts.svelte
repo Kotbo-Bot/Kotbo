@@ -181,6 +181,19 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     }
   }
 
+  // Lien « Voir le rapport » de la fiche membre : ?report=<userId>.
+  $effect(() => {
+    void $router.url;
+    const userId = new URLSearchParams(window.location.search).get('report');
+    if (!userId || loadingDetections) return;
+    untrack(() => {
+      const detection = detections.find((d) => d.id === userId);
+      if (detection) openReport(detection);
+      else if (!detectionsError) toast.info(m.da_report_unavailable());
+      router.goto('/security/accounts/detections', true);
+    });
+  });
+
   const detectionStats = $derived({
     total: detections.length,
     onServer: detections.filter(d => d.isOnServer).length,

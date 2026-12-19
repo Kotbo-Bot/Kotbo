@@ -15,6 +15,7 @@
     title,
     subtitle = '',
     badges,
+    titleAction,
     facts = [],
   }: {
     banner?: string | null;
@@ -25,6 +26,7 @@
     title: string;
     subtitle?: string;
     badges?: Snippet;
+    titleAction?: Snippet;
     facts?: FicheFact[];
   } = $props();
 </script>
@@ -46,7 +48,10 @@
       </div>
     {/if}
     <div class="min-w-0">
-      <h2 class="identity__title">{title}</h2>
+      <div class="flex items-center gap-1.5">
+        <h2 class="identity__title min-w-0">{title}</h2>
+        {@render titleAction?.()}
+      </div>
       {#if subtitle}<p class="identity__subtitle">{subtitle}</p>{/if}
     </div>
     {#if badges}<div class="flex flex-wrap items-center gap-1.5">{@render badges()}</div>{/if}
