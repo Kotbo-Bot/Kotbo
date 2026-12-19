@@ -36,6 +36,8 @@
 
   let loading = $state(true);
   let loadingMore = $state(false);
+  let totals = $state({ entries: 0, failed: 0, actors: 0 });
+  let exporting = $state(false);
 
   let search = $state('');
   let actionFilter = $state('');
@@ -54,16 +56,18 @@
     { value: 0, label: 'Tout' },
   ];
 
+  const filters = () => ({
+    search: search.trim() || undefined,
+    action: actionFilter || undefined,
+    outcome: outcomeFilter === 'ALL' ? undefined : (outcomeFilter as 'OK' | 'FAILED'),
+    sinceHours: windowHours || undefined,
+  });
+
   async function load() {
     loading = true;
     try {
-      const result = await fetchAdminAudit({
-        search: search.trim() || undefined,
-        action: actionFilter || undefined,
-        outcome: outcomeFilter === 'ALL' ? undefined : (outcomeFilter as 'OK' | 'FAILED'),
-        sinceHours: windowHours || undefined,
-        limit: 60,
-      });
+      const result = await fetchAdminAudit({ ...filters(), limit: 60 });
+      totals = result?.totals ?? { entries: 0, failed: 0, actors: 0 };
       entries = result?.entries ?? [];
       nextCursor = result?.nextCursor ?? null;
     } catch (err) {
@@ -77,14 +81,7 @@
     if (!nextCursor || loadingMore) return;
     loadingMore = true;
     try {
-      const result = await fetchAdminAudit({
-        search: search.trim() || undefined,
-        action: actionFilter || undefined,
-        outcome: outcomeFilter === 'ALL' ? undefined : (outcomeFilter as 'OK' | 'FAILED'),
-        sinceHours: windowHours || undefined,
-        limit: 60,
-        cursor: nextCursor,
-      });
+      const result = await fetchAdminAudit({ ...filters(), limit: 60, cursor: nextCursor });
       entries = [...entries, ...(result?.entries ?? [])];
       nextCursor = result?.nextCursor ?? null;
     } catch (err) {
@@ -136,10 +133,6 @@
     windowHours = hours;
     void load();
   }
-
-  // ── Dérivés ───────────────────────────────────────────────────────────────
-  const failedCount = $derived(entries.filter((entry) => entry.outcome === 'FAILED').length);
-  const actorCount = $derived(new Set(entries.map((entry) => entry.actorId)).size);
 
   const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
@@ -195,11 +188,29 @@
     detailOpen = true;
   }
 
-  /** Export CSV de la fenêtre affichée, pour archivage ou analyse externe. */
-  function exportCsv() {
+  /** Export CSV de toute la fenêtre filtrée, pour archivage ou analyse externe. */
+  async function exportCsv() {
+    exporting = true;
+    const all: AdminAuditEntry[] = [];
+    try {
+      const query = filters();
+      let cursor: string | undefined;
+      do {
+        const page = await fetchAdminAudit({ ...query, limit: 200, cursor });
+        all.push(...page.entries);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+    } catch (err) {
+      // Un export tronqué passerait pour une archive complète : on n'écrit rien.
+      toast.error(err instanceof Error ? err.message : m.d7_loading_error());
+      return;
+    } finally {
+      exporting = false;
+    }
+
     const header = ['date', 'action', 'auteur', 'cible', 'resultat', 'resume', 'ip'];
     const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-    const rows = entries.map((entry) => [
+    const rows = all.map((entry) => [
       entry.createdAt,
       entry.action,
       entry.actorName ?? entry.actorId,
@@ -216,7 +227,7 @@
     link.download = `kotbo-audit-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    toast.success(m.aaud_exported({ count: entries.length }));
+    toast.success(m.aaud_exported({ count: all.length }));
   }
 </script>
 
@@ -227,6 +238,7 @@
   {#snippet actions()}
     <Button
       icon="Download"
+      loading={exporting}
       disabled={entries.length === 0}
       disabledReason={m.common_reason_select_one()}
       onclick={exportCsv}
@@ -242,9 +254,9 @@
     onchange={() => {}}
     label="Indicateurs du journal d’audit"
     metrics={[
-      { id: 'entries', label: 'Entrées affichées', value: fmtNumber(entries.length), color: SERIES[0] },
-      { id: 'failed', label: 'Échecs', value: fmtNumber(failedCount), color: SERIES[3] },
-      { id: 'actors', label: 'Auteurs distincts', value: fmtNumber(actorCount), color: SERIES[1] },
+      { id: 'entries', label: 'Entrées', value: fmtNumber(totals.entries), color: SERIES[0] },
+      { id: 'failed', label: 'Échecs', value: fmtNumber(totals.failed), color: SERIES[3] },
+      { id: 'actors', label: 'Auteurs distincts', value: fmtNumber(totals.actors), color: SERIES[1] },
       { id: 'types', label: 'Types d’action', value: fmtNumber(actionTypes.length), color: SERIES[2] },
     ]}
   />
