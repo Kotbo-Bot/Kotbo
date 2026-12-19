@@ -9579,6 +9579,7 @@
   "recruit_script_step4": "Paste this script",
   "recruit_script_step5": "Save ({mod}+S)",
   "recruit_script_step6": "Add a trigger: onSubmit > From form > On form submit",
+  "recruit_script_step_key": "Replace YOUR_API_KEY with the full API key. Lost it? Regenerate it, then reopen this script.",
   "recruit_script_copied": "Script copied!",
   "recruit_copy_btn": "Copy",
   "recruit_close_btn": "Close",

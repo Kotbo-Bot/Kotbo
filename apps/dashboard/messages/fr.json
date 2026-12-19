@@ -9579,6 +9579,7 @@
   "recruit_script_step4": "Colle ce script",
   "recruit_script_step5": "Enregistre ({mod}+S)",
   "recruit_script_step6": "Ajoute un déclencheur : onSubmit > From form > On form submit",
+  "recruit_script_step_key": "Remplace YOUR_API_KEY par la clé API complète. Tu ne l'as plus ? Régénère-la puis rouvre ce script.",
   "recruit_script_copied": "Script copié",
   "recruit_copy_btn": "Copier",
   "recruit_close_btn": "Fermer",
