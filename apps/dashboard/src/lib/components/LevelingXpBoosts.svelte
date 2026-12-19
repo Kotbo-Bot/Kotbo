@@ -75,7 +75,7 @@
       announceChannelId: form.announceChannelId || null,
     };
     const check = parseXpBoostInput(draft, new Date());
-    if (!check.ok) {
+    if ('error' in check) {
       error = ERROR_MESSAGES[check.error]();
       return;
     }
@@ -101,7 +101,7 @@
     return channel ? channelDisplayName(channel) : null;
   };
   const STATUS_LABEL = { active: () => m.lv_boost_status_active(), upcoming: () => m.lv_boost_status_upcoming(), ended: () => m.lv_boost_status_ended() };
-  const STATUS_CLASS = { active: 'bg-success/15 text-success', upcoming: 'bg-primary/10 text-primary', ended: 'bg-surface-container-high text-on-surface-variant' };
+  const STATUS_CLASS = { active: 'bg-success/15 text-on-success-container', upcoming: 'bg-primary/10 text-primary', ended: 'bg-surface-container-high text-on-surface-variant' };
 </script>
 
 <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">
