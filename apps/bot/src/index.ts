@@ -478,9 +478,12 @@ client.once(Events.ClientReady, async (c) => {
   registerEventBusBridge(client);
 
   // Persiste les fiches des serveurs connus et ecoute les changements de tag
-  for (const g of c.guilds.cache.values()) {
-    void recordBotGuildSnapshot(g, true);
-  }
+  // Un par un : lancés ensemble, ces upserts occupaient tout le pool Postgres au démarrage.
+  void (async () => {
+    for (const g of c.guilds.cache.values()) {
+      await recordBotGuildSnapshot(g, true).catch((err) => logger.warn('ServerTag', `Fiche du serveur ${g.id} non enregistrée`, err));
+    }
+  })();
   void warmGuildNameCache();
   setInterval(() => {
     void cleanupExpiredExternalGuilds();
