@@ -51,6 +51,11 @@ const mockDb = {
     findUnique: mock(() => Promise.resolve(null)),
     upsert: mock(() => Promise.resolve({})),
   },
+  botErrorResolution: {
+    findMany: mock(() => Promise.resolve<unknown[]>([])),
+    upsert: mock(() => Promise.resolve({})),
+    deleteMany: mock(() => Promise.resolve({ count: 0 })),
+  },
   botErrorLog: {
     findMany: mock(() => Promise.resolve<unknown[]>([])),
     findUnique: mock(() => Promise.resolve<unknown>(null)),
@@ -1538,6 +1543,15 @@ describe('Journal des erreurs du bot', () => {
     mockDb.botErrorLog.deleteMany.mockClear();
   });
 
+  test('un groupe marqué corrigé est enregistré avec la version', async () => {
+    mockDb.botErrorLog.findUnique.mockResolvedValueOnce(GROUPE);
+    const res = await adminRequest('POST', '/api/admin/errors/resolve?group=erreur-3');
+    expect(res.statusCode).toBe(200);
+    const [call] = mockDb.botErrorResolution.upsert.mock.calls.at(-1) as unknown as [{ create: Record<string, unknown> }];
+    expect(call.create).toMatchObject({ ...GROUPE, resolvedBy: ADMIN_ID });
+    expect(String(call.create.version)).toMatch(/^\d+\.\d+/);
+  });
+
   test('les erreurs identiques sont regroupées, la plus récente en tête', async () => {
     mockDb.botErrorLog.groupBy.mockResolvedValueOnce([{
       ...GROUPE,
@@ -1553,6 +1567,8 @@ describe('Journal des erreurs du bot', () => {
       count: 3,
       firstAt: '2026-11-01T10:00:00.000Z',
       lastAt: '2026-11-02T10:00:00.000Z',
+      status: 'open',
+      fixedIn: null,
     }]);
   });
 

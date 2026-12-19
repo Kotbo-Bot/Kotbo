@@ -272,6 +272,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'engagement', key: 'broadcastPollVote', label: 'Votes aux sondages diffusés', model: 'broadcastPollVote', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'feedback', label: 'Retours envoyés depuis le dashboard', model: 'feedback', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'feedbackMessage', label: 'Réponses dans les retours', model: 'feedbackMessage', where: ({ discordId }) => ({ authorId: discordId }) },
+  { category: 'engagement', key: 'botErrorLog', label: 'Erreurs techniques survenues pendant tes actions (30 jours)', model: 'botErrorLog', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'broadcastFeedback', label: 'Avis laissés sur les annonces diffusées', model: 'broadcastFeedback', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'eventQuizResponse', label: 'Réponses aux quiz', model: 'eventQuizResponse', where: ({ discordId }) => ({ participant: { userId: discordId } }) },
   { category: 'engagement', key: 'eventCtfSolve', label: 'Épreuves CTF résolues', model: 'eventCtfSolve', where: ({ discordId }) => ({ participant: { userId: discordId } }) },

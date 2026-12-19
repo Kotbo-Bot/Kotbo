@@ -4,11 +4,14 @@
  */
 import { format } from 'node:util';
 import { setErrorSink } from './logger.js';
+import { errorContext } from './errorContext.js';
 
 export interface CapturedError {
   message: string;
   stack: string | null;
   source: string;
+  guildId: string | null;
+  userId: string | null;
 }
 
 // Borne la mémoire quand la base est injoignable ou qu'une erreur boucle.
@@ -36,6 +39,8 @@ export function captureError(source: string, message: string, error?: Error): vo
     message: title,
     stack: (title === full ? stack : `${full}\n${stack}`).slice(0, 4000) || null,
     source,
+    guildId: errorContext.getStore()?.guildId ?? null,
+    userId: errorContext.getStore()?.userId ?? null,
   });
 }
 

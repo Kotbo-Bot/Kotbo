@@ -27,6 +27,7 @@ import {
 } from 'discord.js';
 import { logger } from './utils/logger.js';
 import { installErrorCapture, drainErrors, requeueErrors } from './utils/errorCapture.js';
+import { announceRegressions } from './services/system/errorResolutionService.js';
 import { explainLoginError } from './utils/discordLoginError.js';
 import { ensureDashboardSchemaPatches } from './utils/schemaPatches.js';
 import { parseInstanceIdFromArgs, setCurrentInstance, getCurrentInstance, isWhiteLabelInstance } from './utils/instanceContext.js';
@@ -127,6 +128,7 @@ import { registerWellbeingWatch } from './events/wellbeingWatch.js';
 import { registerTicketsBusSubscribers } from './modules/tickets.module.js';
 import { ensureGuildRows, registerGuildArrival } from './utils/activation.js';
 import { resolveEventGuildId } from './utils/eventGuild.js';
+import { errorContext, resolveEventUserId } from './utils/errorContext.js';
 import { initializeAutoBackupForAllGuilds, initializeAutoBackup, stopAutoBackup } from './services/system/autoBackupService.js';
 import {
   commands as slashCommandDefinitions,
@@ -245,7 +247,11 @@ client.emit = function (eventName: string | symbol, ...args: unknown[]) {
   const guildId = resolveEventGuildId(args);
   if (guildId && !servesGuild(guildId, getCurrentInstance())) return false;
 
-  return originalEmit.call(client, eventName, ...args);
+  // Les erreurs levées pendant le traitement portent ce serveur et cette personne.
+  return errorContext.run(
+    { guildId, userId: resolveEventUserId(args) },
+    () => originalEmit.call(client, eventName, ...args),
+  );
 };
 
 if (!client.shard || client.shard.ids.includes(0)) {
@@ -1120,6 +1126,7 @@ async function flushIndexBuffers() {
       await prisma.botErrorLog.createMany({
         data: errorsToInsert
       });
+      void announceRegressions(client, errorsToInsert);
     } catch (e) {
       // Re-queue entries so they can be retried on next flush
       requeueErrors(errorsToInsert);

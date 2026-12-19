@@ -70,9 +70,28 @@ model BotErrorLog {
   message String
   stack String?
   source String? // ex: "Command /algo", "Event messageCreate"
+  // Contexte de l'événement ou de la requête en cours, quand il y en a un.
+  guildId String?
+  userId  String?
   createdAt DateTime @default(now())
 
+  @@index([guildId, createdAt])
   @@map("bot_error_logs")
+}
+
+// Groupe d'erreurs déclaré corrigé. Survit à la purge des lignes, pour
+// reconnaître la panne si elle revient.
+model BotErrorResolution {
+  /// Empreinte de (message, source) : le message est trop long pour un index.
+  fingerprint String    @id
+  message     String
+  source      String?
+  version     String
+  resolvedBy  String
+  resolvedAt  DateTime  @default(now())
+  regressedAt DateTime?
+
+  @@map("bot_error_resolutions")
 }
 
 model BotGlobalConfig {

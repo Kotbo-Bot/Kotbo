@@ -81,12 +81,15 @@ import { ensureAdminHealthSampling, getAdminHealthSeries } from '../../services/
 import { collectUserData } from '../../services/system/gdprExportService.js';
 import { buildGdprZip } from '../../services/system/gdprZip.js';
 import {
+  getErrorStats,
   errorPageSize,
   listErrorGroups,
   listErrorOccurrences,
   purgeErrors,
   resolveErrorGroup,
 } from '../../services/system/botErrorLogService.js';
+import { markErrorResolved, reopenError } from '../../services/system/errorResolutionService.js';
+import botPackageJson from '../../../package.json';
 import { listLinkedGroups } from '../../services/moderation/adminLinkedAccountsService.js';
 import { MIN_TEXT_LENGTH, parseMessageQuery, searchMessagesEverywhere } from '../../services/analytics/adminMessageSearchService.js';
 import { MIN_USER_QUERY_LENGTH, searchUsersEverywhere } from '../../services/analytics/adminUserSearchService.js';
@@ -103,6 +106,7 @@ import { loadBotStatus, saveBotStatus } from '../../services/system/botPresenceS
 import { fail, readBody, requestIp, send } from '../hono/dashboard/kit.js';
 
 const reply = (c: Context, status: number, data: unknown) => send(c, data, status);
+const BOT_VERSION: string = botPackageJson.version;
 /**
  * `readJsonBody` refuse (415) toute requête sans Content-Type JSON. Les endpoints
  * dont le corps est facultatif s'en servent pour ne le lire que s'il existe, et
@@ -1126,6 +1130,35 @@ export async function handleAdminRoutes(
   //   GET    /api/admin/errors?view=groups            groupes d'erreurs identiques
   //   GET    /api/admin/errors?group=:id&cursor=&limit occurrences d'un groupe (de tout le journal sans `group`)
   //   DELETE /api/admin/errors?group=:id              purge un groupe (tout le journal sans `group`)
+  // POST | DELETE /api/admin/errors/resolve?group=:id  marque un groupe corrigé, ou le rouvre
+  if (parts[2] === 'errors' && parts[3] === 'resolve' && parts.length === 4 && (method === 'POST' || method === 'DELETE')) {
+    try {
+      const groupId = url.searchParams.get('group');
+      const group = groupId ? await resolveErrorGroup(groupId) : null;
+      if (!group) return reply(c, 404, { error: "Ce groupe d'erreurs n'existe plus." });
+      if (method === 'POST') await markErrorResolved(group, BOT_VERSION, user.userId);
+      else await reopenError(group);
+      await audit({
+        action: method === 'POST' ? 'errors.resolve' : 'errors.reopen',
+        summary: method === 'POST' ? `Erreur marquée corrigée en ${BOT_VERSION} : ${group.message}` : `Erreur rouverte : ${group.message}`,
+      });
+      return reply(c, 200, { success: true });
+    } catch (err) {
+      return fail(c, err, 'Erreur de base de données');
+    }
+
+  }
+
+  // GET /api/admin/errors?view=stats  par jour, par source, nouvelles depuis le démarrage
+  if (parts[2] === 'errors' && parts.length === 3 && method === 'GET' && url.searchParams.get('view') === 'stats') {
+    try {
+      return reply(c, 200, await getErrorStats());
+    } catch (err) {
+      return fail(c, err, 'Erreur de base de données');
+    }
+
+  }
+
   if (parts[2] === 'errors' && parts.length === 3 && (method === 'GET' || method === 'DELETE')) {
     try {
       const groupId = url.searchParams.get('group');

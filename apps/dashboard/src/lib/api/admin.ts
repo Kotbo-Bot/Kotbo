@@ -290,9 +290,20 @@ export interface BotErrorGroup {
   count: number;
   firstAt: string;
   lastAt: string;
+  status: 'open' | 'resolved' | 'regressed';
+  fixedIn: string | null;
+}
+
+export interface BotErrorStats {
+  days: { date: string; count: number }[];
+  sources: { source: string | null; count: number }[];
+  newSinceStart: number;
+  startedAt: string;
 }
 
 export interface BotErrorOccurrence {
+  guildId: string | null;
+  userId: string | null;
   id: string;
   message: string;
   stack: string | null;
@@ -315,6 +326,19 @@ export async function fetchBotErrorOccurrences(
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/errors?${params.toString()}`, { method: 'GET' });
   if (!response.ok) throw new Error('Erreur chargement des occurrences');
   return response.json();
+}
+
+export async function fetchBotErrorStats(): Promise<BotErrorStats> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/errors?view=stats`, { method: 'GET' });
+  if (!response.ok) throw new Error('Erreur chargement des statistiques');
+  return response.json();
+}
+
+/** Marque un groupe corrigé dans la version courante, ou le rouvre. */
+export async function setBotErrorResolved(groupId: string, resolved: boolean) {
+  const query = new URLSearchParams({ group: groupId }).toString();
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/errors/resolve?${query}`, { method: resolved ? 'POST' : 'DELETE' });
+  if (!response.ok) throw new Error('Impossible de changer le statut');
 }
 
 /** Purge un groupe, ou tout le journal sans groupe. */
@@ -896,6 +920,8 @@ export interface AdminAuditQuery {
 export async function fetchAdminAudit(query: AdminAuditQuery = {}): Promise<{
   entries: AdminAuditEntry[];
   nextCursor: string | null;
+  /** Sur toute la fenêtre filtrée ; absent des pages suivantes. */
+  totals?: { entries: number; failed: number; actors: number };
 }> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
