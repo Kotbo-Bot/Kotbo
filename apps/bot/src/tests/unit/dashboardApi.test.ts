@@ -1289,6 +1289,25 @@ describe('Modular Routers Unit Tests', () => {
       expect(data.reason).toBe('missing_credentials');
     });
 
+    test('Le script Google Forms n\'embarque jamais la clé masquée et vise l\'URL publique', async () => {
+      mockDb.guild.findUnique.mockResolvedValue({ id: '1122334455667788' });
+      mockDb.dashboardFeatureConfig.findMany.mockResolvedValue([]);
+      Object.assign(mockDb, {
+        recruitmentForm: { findFirst: mock(async () => ({ id: 'f1', name: 'Staff', apiKeyId: 'k1' })) },
+        aPIKey: { findUnique: mock(async () => ({ id: 'k1', displayKey: 'abcd...wxyz' })) },
+      });
+
+      const res = await createDashboardRouter(mockClient).request(
+        '/api/dashboard/guilds/1122334455667788/recruitment/forms/f1/script',
+        { headers: authenticatedHeaders({ 'x-forwarded-proto': 'https' }) },
+      );
+      expect(res.status).toBe(200);
+      const { script } = await res.json() as { script: string };
+      expect(script).toContain("'Authorization': 'Bearer YOUR_API_KEY'");
+      expect(script).not.toContain('abcd...wxyz');
+      expect(script).toContain("UrlFetchApp.fetch('https://");
+    });
+
     test('Requires user authentication for general guild settings', async () => {
       const res = await createDashboardRouter(mockClient).request('/api/dashboard/guilds/1122334455667788/state');
       expect(res.status).toBe(401);

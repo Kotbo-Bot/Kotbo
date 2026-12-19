@@ -459,6 +459,8 @@
   let showScriptModal = $state(false);
   let selectedForm = $state<RecruitmentForm | null>(null);
   let generatedScript = $state('');
+  // Clés créées depuis l'ouverture de la page : le serveur ne peut plus les redonner ensuite.
+  const freshKeys: Record<string, string> = {};
   let newlyGeneratedKey = $state('');
   let showKeyModal = $state(false);
   let keyCopied = $state(false);
@@ -520,6 +522,7 @@
       const data = await res.json();
       newlyGeneratedKey = data.apiKey?.key || data.apiKey || '';
       showKeyModal = !!newlyGeneratedKey;
+      if (newlyGeneratedKey) freshKeys[data.form.id] = newlyGeneratedKey;
       showCreateModal = false;
       newFormName = '';
       newFormDescription = '';
@@ -544,6 +547,7 @@
       const res = await dashboardFetch(`/recruitment/forms/${formId}/regenerate-key`, { method: 'POST' });
       if (!res.ok) throw new Error(m.recruit_err_regen());
       newlyGeneratedKey = (await res.json()).apiKey;
+      freshKeys[formId] = newlyGeneratedKey;
       showKeyModal = true;
       await fetchForms();
       return true;
@@ -555,7 +559,8 @@
     try {
       const res = await dashboardFetch(`/recruitment/forms/${form.id}/script`);
       if (!res.ok) throw new Error(m.recruit_err_script());
-      generatedScript = (await res.json()).script;
+      const { script } = await res.json();
+      generatedScript = freshKeys[form.id] ? script.replace('YOUR_API_KEY', freshKeys[form.id]) : script;
       showScriptModal = true;
     } catch (err) {
       toast.error(errorMessage(err));
@@ -1035,6 +1040,9 @@
         <li>{m.recruit_script_step4()}</li>
         <li>{m.recruit_script_step5({ mod: modKey })}</li>
         <li>{m.recruit_script_step6()}</li>
+        {#if generatedScript.includes('YOUR_API_KEY')}
+          <li>{m.recruit_script_step_key()}</li>
+        {/if}
       </ol>
     </Callout>
     <pre class="bg-surface-container rounded-lg p-4 text-2xs font-mono overflow-x-auto whitespace-pre-wrap text-on-surface max-h-[40vh] overflow-y-auto">{generatedScript}</pre>
