@@ -29,6 +29,7 @@
   import SectionCard from '../SectionCard.svelte';
   import Button from '../ui/Button.svelte';
   import Callout from '../ui/Callout.svelte';
+  import Segmented from '../ui/Segmented.svelte';
   import FormColorPicker from '../FormColorPicker.svelte';
   import FillEditor from './FillEditor.svelte';
   import IconPicker from './IconPicker.svelte';
@@ -56,6 +57,8 @@
   let previews = $state<string[]>([]);
   let slots = $state<GuildEmojiSet | null>(null);
   let busy = $state(false);
+  type Step = 'main' | 'look' | 'extra';
+  let step = $state<Step>('main');
   let block = $state('');
 
   const free = $derived(slots?.slots ? slots.slots.total - slots.slots.staticUsed : null);
@@ -154,16 +157,28 @@
   }
 </script>
 
-<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-  <div class="grid content-start gap-4">
-    {#if mode === 'badge'}
-      <SectionCard title={m.studio_tag_title()} description={m.studio_tag_desc()}>
-        <Button size="sm" onclick={applyTag}>{m.studio_tag_apply()}</Button>
-      </SectionCard>
-    {/if}
+<div class="grid gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-[34rem] lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+  <section class="section-card flex min-h-0 flex-col gap-3 p-4">
+    <Segmented
+      stretch
+      label={mode === 'badge' ? m.studio_tab_badge() : m.studio_tab_text()}
+      value={step}
+      onchange={(v) => (step = v)}
+      options={[
+        { value: 'main', label: m.studio_step_text() },
+        { value: 'look', label: mode === 'badge' ? m.studio_step_shape() : m.studio_step_style() },
+        { value: 'extra', label: mode === 'badge' ? m.studio_step_badge_icon() : m.studio_step_background() },
+      ]}
+    />
 
-    <SectionCard title={m.studio_text_title()}>
-      <div class="grid gap-3">
+    <div class="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto pr-1">
+      {#if step === 'main'}
+        {#if mode === 'badge'}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-on-surface-variant">{m.studio_tag_desc()}</p>
+            <Button size="sm" onclick={applyTag}>{m.studio_tag_apply()}</Button>
+          </div>
+        {/if}
         {#if mode === 'badge'}
           <label class="grid gap-1 text-sm">
             {m.studio_label_badge_text()}
@@ -175,143 +190,125 @@
             <input class="input w-full" maxlength="12" bind:value={glyph.text} />
           </label>
         {/if}
-        <label class="grid gap-1 text-sm">
-          {m.studio_label_prefix()}
-          <input class="input w-full" maxlength="24" bind:value={prefix} aria-describedby="studio-prefix-hint" />
-          <span id="studio-prefix-hint" class="text-xs text-on-surface-variant">{m.studio_hint_prefix()}</span>
-        </label>
         {#if mode === 'badge'}
-          <div class="grid grid-cols-2 gap-3">
-            <label class="grid gap-1 text-sm">
-              {m.studio_label_font()}
-              <select class="input w-full" bind:value={badge.font}>
-                {#each FONTS as f (f)}<option value={f}>{f.split(',')[0].replaceAll("'", '')}</option>{/each}
-              </select>
-            </label>
-            <label class="grid gap-1 text-sm">
-              {m.studio_label_weight()}
-              <select class="input w-full" bind:value={badge.weight}>
-                <option value={400}>{m.studio_weight_regular()}</option>
-                <option value={700}>{m.studio_weight_bold()}</option>
-                <option value={900}>{m.studio_weight_black()}</option>
-              </select>
-            </label>
-          </div>
-          <div class="flex flex-wrap gap-4 text-sm">
-            <label class="flex items-center gap-2"><input type="checkbox" bind:checked={badge.uppercase} />{m.studio_uppercase()}</label>
-            <label class="flex items-center gap-2"><input type="checkbox" bind:checked={badge.italic} />{m.studio_italic()}</label>
-          </div>
+        <div class="grid grid-cols-2 gap-3">
           <label class="grid gap-1 text-sm">
-            {m.studio_letter_spacing({ value: badge.letterSpacing })}
-            <input type="range" min="-4" max="20" class="w-full" bind:value={badge.letterSpacing} />
-          </label>
-          <FillEditor label={m.studio_text_color()} bind:fill={badge.fill} />
-        {:else}
-          <div class="grid grid-cols-2 gap-3">
-            <label class="grid gap-1 text-sm">
-              {m.studio_label_font()}
-              <select class="input w-full" bind:value={glyph.font}>
-                {#each FONTS as f (f)}<option value={f}>{f.split(',')[0].replaceAll("'", '')}</option>{/each}
-              </select>
-            </label>
-            <label class="grid gap-1 text-sm">
-              {m.studio_label_weight()}
-              <select class="input w-full" bind:value={glyph.weight}>
-                <option value={400}>{m.studio_weight_regular()}</option>
-                <option value={700}>{m.studio_weight_bold()}</option>
-                <option value={900}>{m.studio_weight_black()}</option>
-              </select>
-            </label>
-          </div>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.italic} />{m.studio_italic()}</label>
-          <label class="grid gap-1 text-sm">
-            {m.studio_glyph_size({ value: glyph.sizePct })}
-            <input type="range" min="30" max="100" class="w-full" bind:value={glyph.sizePct} />
-          </label>
-          <FillEditor label={m.studio_text_color()} bind:fill={glyph.fill} />
-          <div class="grid grid-cols-2 gap-3">
-            <label class="grid gap-1 text-sm">
-              {m.studio_outline_color()}
-              <FormColorPicker bind:value={glyph.outlineColor} />
-            </label>
-            <label class="grid gap-1 text-sm">
-              {m.studio_outline_width({ value: glyph.outlineWidth })}
-              <input type="range" min="0" max="16" class="w-full" bind:value={glyph.outlineWidth} />
-            </label>
-          </div>
-        {/if}
-      </div>
-    </SectionCard>
-
-    {#if mode === 'badge'}
-      <SectionCard title={m.studio_badge_shape()}>
-        <div class="grid gap-3">
-          <label class="grid gap-1 text-sm">
-            {m.studio_cap()}
-            <select class="input w-full" bind:value={badge.cap}>
-              {#each CAPS as c (c)}<option value={c}>{capLabels[c]()}</option>{/each}
+            {m.studio_label_font()}
+            <select class="input w-full" bind:value={badge.font}>
+              {#each FONTS as f (f)}<option value={f}>{f.split(',')[0].replaceAll("'", '')}</option>{/each}
             </select>
           </label>
-          {#if badge.cap === 'round'}
-            <label class="grid gap-1 text-sm">
-              {m.studio_label_radius({ value: badge.radius })}
-              <input type="range" min="0" max="100" class="w-full" bind:value={badge.radius} />
-            </label>
-          {/if}
           <label class="grid gap-1 text-sm">
-            {m.studio_badge_height({ value: badge.heightPct })}
-            <input type="range" min="40" max="100" class="w-full" bind:value={badge.heightPct} />
+            {m.studio_label_weight()}
+            <select class="input w-full" bind:value={badge.weight}>
+              <option value={400}>{m.studio_weight_regular()}</option>
+              <option value={700}>{m.studio_weight_bold()}</option>
+              <option value={900}>{m.studio_weight_black()}</option>
+            </select>
           </label>
-          <FillEditor label={m.studio_label_background()} bind:fill={badge.bgFill} />
-          <div class="grid grid-cols-2 gap-3">
-            <label class="grid gap-1 text-sm">
-              {m.studio_border_color()}
-              <FormColorPicker bind:value={badge.borderColor} />
-            </label>
-            <label class="grid gap-1 text-sm">
-              {m.studio_border_width({ value: badge.borderWidth })}
-              <input type="range" min="0" max="12" class="w-full" bind:value={badge.borderWidth} />
-            </label>
-          </div>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.shadow} />{m.studio_layer_shadow()}</label>
         </div>
-      </SectionCard>
+        <div class="flex flex-wrap gap-4 text-sm">
+          <label class="flex items-center gap-2"><input type="checkbox" bind:checked={badge.uppercase} />{m.studio_uppercase()}</label>
+          <label class="flex items-center gap-2"><input type="checkbox" bind:checked={badge.italic} />{m.studio_italic()}</label>
+        </div>
+        <label class="grid gap-1 text-sm">
+          {m.studio_letter_spacing({ value: badge.letterSpacing })}
+          <input type="range" min="-4" max="20" class="w-full" bind:value={badge.letterSpacing} />
+        </label>
+        <FillEditor label={m.studio_text_color()} bind:fill={badge.fill} />
+        {:else}
+        <div class="grid grid-cols-2 gap-3">
+          <label class="grid gap-1 text-sm">
+            {m.studio_label_font()}
+            <select class="input w-full" bind:value={glyph.font}>
+              {#each FONTS as f (f)}<option value={f}>{f.split(',')[0].replaceAll("'", '')}</option>{/each}
+            </select>
+          </label>
+          <label class="grid gap-1 text-sm">
+            {m.studio_label_weight()}
+            <select class="input w-full" bind:value={glyph.weight}>
+              <option value={400}>{m.studio_weight_regular()}</option>
+              <option value={700}>{m.studio_weight_bold()}</option>
+              <option value={900}>{m.studio_weight_black()}</option>
+            </select>
+          </label>
+        </div>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.italic} />{m.studio_italic()}</label>
+        <label class="grid gap-1 text-sm">
+          {m.studio_glyph_size({ value: glyph.sizePct })}
+          <input type="range" min="30" max="100" class="w-full" bind:value={glyph.sizePct} />
+        </label>
+        {/if}
+      {:else if mode === 'badge' && step === 'look'}
+        <label class="grid gap-1 text-sm">
+          {m.studio_cap()}
+          <select class="input w-full" bind:value={badge.cap}>
+            {#each CAPS as c (c)}<option value={c}>{capLabels[c]()}</option>{/each}
+          </select>
+        </label>
+        {#if badge.cap === 'round'}
+          <label class="grid gap-1 text-sm">
+            {m.studio_label_radius({ value: badge.radius })}
+            <input type="range" min="0" max="100" class="w-full" bind:value={badge.radius} />
+          </label>
+        {/if}
+        <label class="grid gap-1 text-sm">
+          {m.studio_badge_height({ value: badge.heightPct })}
+          <input type="range" min="40" max="100" class="w-full" bind:value={badge.heightPct} />
+        </label>
+        <FillEditor label={m.studio_label_background()} bind:fill={badge.bgFill} />
+        <div class="grid grid-cols-2 gap-3">
+          <label class="grid gap-1 text-sm">
+            {m.studio_border_color()}
+            <FormColorPicker bind:value={badge.borderColor} />
+          </label>
+          <label class="grid gap-1 text-sm">
+            {m.studio_border_width({ value: badge.borderWidth })}
+            <input type="range" min="0" max="12" class="w-full" bind:value={badge.borderWidth} />
+          </label>
+        </div>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.shadow} />{m.studio_layer_shadow()}</label>
+      {:else if mode === 'badge'}
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.icon.enabled} />{m.studio_icon_enabled()}</label>
+      {#if badge.icon.enabled}
+        <div class="grid grid-cols-2 gap-3">
+          <label class="grid gap-1 text-sm">
+            {m.studio_icon_position()}
+            <select class="input w-full" bind:value={badge.icon.position}>
+              <option value="left">{m.studio_pos_left()}</option>
+              <option value="right">{m.studio_pos_right()}</option>
+              <option value="both">{m.studio_pos_both()}</option>
+            </select>
+          </label>
+          <label class="mt-6 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.icon.filled} />{m.studio_layer_filled()}</label>
+        </div>
+        <FillEditor label={m.studio_layer_color()} bind:fill={badge.icon.fill} />
+        <Button size="sm" onclick={() => (iconPickerOpen = !iconPickerOpen)}>{m.studio_icon_choose({ name: badge.icon.name })}</Button>
+        {#if iconPickerOpen}
+          <IconPicker {icons} selected={badge.icon.name} onpick={(name) => (badge.icon.name = name)} />
+        {/if}
+      {/if}
+      {:else if step === 'look'}
+        <FillEditor label={m.studio_text_color()} bind:fill={glyph.fill} />
+        <div class="grid grid-cols-2 gap-3">
+          <label class="grid gap-1 text-sm">
+            {m.studio_outline_color()}
+            <FormColorPicker bind:value={glyph.outlineColor} />
+          </label>
+          <label class="grid gap-1 text-sm">
+            {m.studio_outline_width({ value: glyph.outlineWidth })}
+            <input type="range" min="0" max="16" class="w-full" bind:value={glyph.outlineWidth} />
+          </label>
+        </div>
+      {:else}
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.bgEnabled} />{m.studio_bg_enabled()}</label>
+        {#if glyph.bgEnabled}<FillEditor label={m.studio_label_background()} bind:fill={glyph.bgFill} />{/if}
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.shadow} />{m.studio_layer_shadow()}</label>
+      {/if}
+    </div>
+  </section>
 
-      <SectionCard title={m.studio_badge_icon()}>
-        <div class="grid gap-3">
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.icon.enabled} />{m.studio_icon_enabled()}</label>
-          {#if badge.icon.enabled}
-            <div class="grid grid-cols-2 gap-3">
-              <label class="grid gap-1 text-sm">
-                {m.studio_icon_position()}
-                <select class="input w-full" bind:value={badge.icon.position}>
-                  <option value="left">{m.studio_pos_left()}</option>
-                  <option value="right">{m.studio_pos_right()}</option>
-                  <option value="both">{m.studio_pos_both()}</option>
-                </select>
-              </label>
-              <label class="mt-6 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.icon.filled} />{m.studio_layer_filled()}</label>
-            </div>
-            <FillEditor label={m.studio_layer_color()} bind:fill={badge.icon.fill} />
-            <Button size="sm" onclick={() => (iconPickerOpen = !iconPickerOpen)}>{m.studio_icon_choose({ name: badge.icon.name })}</Button>
-            {#if iconPickerOpen}
-              <IconPicker {icons} selected={badge.icon.name} onpick={(name) => (badge.icon.name = name)} />
-            {/if}
-          {/if}
-        </div>
-      </SectionCard>
-    {:else}
-      <SectionCard title={m.studio_background()}>
-        <div class="grid gap-3">
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.bgEnabled} />{m.studio_bg_enabled()}</label>
-          {#if glyph.bgEnabled}<FillEditor label={m.studio_label_background()} bind:fill={glyph.bgFill} />{/if}
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.shadow} />{m.studio_layer_shadow()}</label>
-        </div>
-      </SectionCard>
-    {/if}
-  </div>
-
-  <div class="grid content-start gap-4 lg:sticky lg:top-4">
+  <div class="grid min-h-0 content-start gap-4 overflow-y-auto pr-1">
     <SectionCard title={m.studio_preview()}>
       <!-- Fond Discord sombre, tuiles collées : c'est le rendu réel dans un message. -->
       <div class="flex min-h-24 items-center overflow-x-auto rounded-md bg-[#313338] p-4">
@@ -320,22 +317,28 @@
       <p class="mt-2 text-xs text-on-surface-variant">{m.studio_slots({ count: tiles.length, free: free ?? '—' })}</p>
       {#if notEnoughRoom}<Callout variant="warning" class="mt-3">{m.studio_no_room()}</Callout>{/if}
       {#if slots && !slots.canUpload}<Callout variant="warning" class="mt-3">{m.studio_no_permission()}</Callout>{/if}
+    </SectionCard>
 
-      <div class="mt-4 flex flex-wrap gap-2">
-        <Button variant="primary" icon="plus" loading={busy} disabled={busy || tiles.length === 0 || notEnoughRoom || slots?.canUpload === false} onclick={create}>
+    <SectionCard title={m.studio_export()}>
+      <div class="grid gap-3">
+        <label class="grid gap-1 text-sm">
+          {m.studio_label_prefix()}
+          <input class="input w-full" maxlength="24" bind:value={prefix} aria-describedby="studio-prefix-hint" />
+          <span id="studio-prefix-hint" class="text-xs text-on-surface-variant">{m.studio_hint_prefix()}</span>
+        </label>
+        <Button variant="primary" icon="plus" fullWidth loading={busy} disabled={busy || tiles.length === 0 || notEnoughRoom || slots?.canUpload === false} onclick={create}>
           {m.studio_create({ count: tiles.length })}
         </Button>
-        <Button icon="copy" disabled={tiles.length === 0} onclick={downloadZip}>{m.studio_download_zip()}</Button>
-        <Button icon="copy" disabled={tiles.length === 0} onclick={downloadStrip}>{m.studio_download_strip()}</Button>
-      </div>
-
+        <Button icon="copy" fullWidth disabled={tiles.length === 0} onclick={downloadZip}>{m.studio_download_zip()}</Button>
+        <Button icon="copy" fullWidth disabled={tiles.length === 0} onclick={downloadStrip}>{m.studio_download_strip()}</Button>
       {#if block}
-        <div class="mt-4 grid gap-2">
+        <div class="grid gap-2">
           <code class="block break-all rounded-md bg-surface-container p-3 text-xs">{block}</code>
           <div><Button size="sm" icon="copy" onclick={copy}>{m.studio_copy()}</Button></div>
           <p class="text-xs text-on-surface-variant">{m.studio_where_to_use()}</p>
         </div>
       {/if}
+      </div>
     </SectionCard>
   </div>
 </div>
