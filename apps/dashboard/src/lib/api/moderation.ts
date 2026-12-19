@@ -327,6 +327,8 @@ export async function updateChannelsManagementConfig(
     honeypotGraceSeconds?: number;
     honeypotDurationMin?: number | null;
     honeypotShowCount?: boolean;
+    honeypotNoticeTitle?: string;
+    honeypotNoticeDesc?: string;
     createHoneypotChannel?: boolean;
     wordStatsEnabled?: boolean;
   },

@@ -137,6 +137,7 @@
   let ticketTranscriptDmOpener = $state(true);
   let ticketTranscriptDmStaff = $state(true);
   let ticketHistoryPanelEnabled = $state(true);
+  let ticketPanelShowTypes = $state(true);
   let ticketSelfReopenEnabled = $state(true);
   let ticketSelfDeleteEnabled = $state(false);
   // ── Quotas tickets : chaque interrupteur commande, la valeur est un seuil.
@@ -264,6 +265,7 @@
     ticketTranscriptDmOpener,
     ticketTranscriptDmStaff,
     ticketHistoryPanelEnabled,
+    ticketPanelShowTypes,
     ticketSelfReopenEnabled,
     ticketSelfDeleteEnabled,
     ticketQuotaOpenEnabled,
@@ -361,6 +363,7 @@
     ticketTranscriptDmOpener = savedSettingsConfig.ticketTranscriptDmOpener;
     ticketTranscriptDmStaff = savedSettingsConfig.ticketTranscriptDmStaff;
     ticketHistoryPanelEnabled = savedSettingsConfig.ticketHistoryPanelEnabled;
+    ticketPanelShowTypes = savedSettingsConfig.ticketPanelShowTypes;
     ticketSelfReopenEnabled = savedSettingsConfig.ticketSelfReopenEnabled;
     ticketSelfDeleteEnabled = savedSettingsConfig.ticketSelfDeleteEnabled;
     ticketQuotaOpenEnabled = savedSettingsConfig.ticketQuotaOpenEnabled;
@@ -745,6 +748,7 @@
     // Actifs par defaut cote serveur : `!== false` pour qu'une config lue
     // avant migration ne les affiche pas eteints.
     ticketHistoryPanelEnabled = config.ticketHistoryPanelEnabled !== false;
+    ticketPanelShowTypes = config.ticketPanelShowTypes !== false;
     ticketSelfReopenEnabled = config.ticketSelfReopenEnabled !== false;
     ticketSelfDeleteEnabled = config.ticketSelfDeleteEnabled === true;
     ticketQuotaOpenEnabled = config.ticketQuotaOpenEnabled === true;
@@ -844,6 +848,7 @@
           ticketTranscriptDmOpener,
           ticketTranscriptDmStaff,
           ticketHistoryPanelEnabled,
+          ticketPanelShowTypes,
           ticketSelfReopenEnabled,
           ticketSelfDeleteEnabled,
           ticketQuotaOpenEnabled,
@@ -1410,12 +1415,20 @@
                     {ticketEmbedType === 'BUTTONS' ? m.e1_tickets_interaction_buttons_desc() : m.e1_tickets_interaction_dropdown_desc()}
                   </span>
                 </div>
+                <div class="flex items-center justify-between gap-4">
+                  <div>
+                    <span class={labelClass}>{m.tkp_show_types()}</span>
+                    <span class="block text-2xs text-on-surface-variant">{m.tkp_show_types_desc()}</span>
+                  </div>
+                  <ToggleSwitch checked={ticketPanelShowTypes} onToggle={(v) => (ticketPanelShowTypes = v)} ariaLabel={m.tkp_show_types()} />
+                </div>
               </div>
               <div class="xl:sticky xl:top-20 xl:self-start">
                 <span class={labelClass}>{m.tk_preview()}</span>
                 <DiscordEmbedPreview
                   title={ticketEmbedTitle || m.e1_tickets_default_embed_title()}
-                  body={ticketEmbedDesc || m.e1_tickets_default_embed_desc()}
+                  body={(ticketEmbedDesc || m.e1_tickets_default_embed_desc()) +
+                    (ticketPanelShowTypes ? '\n\n' + ticketTypes.map((t) => `${t.emoji || '📩'} **${t.label}** - ${t.description ?? ''}`).join('\n') : '')}
                   color={ticketEmbedColor || '#5865F2'}
                   footer={ticketEmbedFooter || undefined}
                   image={ticketEmbedImage}

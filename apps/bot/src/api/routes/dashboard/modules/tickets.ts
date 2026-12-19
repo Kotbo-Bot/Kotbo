@@ -126,6 +126,7 @@ const TICKET_CONFIG_SELECT = {
   ticketTranscriptDmOpener: true,
   ticketTranscriptDmStaff: true,
   ticketHistoryPanelEnabled: true,
+  ticketPanelShowTypes: true,
   ticketSelfReopenEnabled: true,
   ticketSelfDeleteEnabled: true,
   ticketQuotaOpenEnabled: true,
@@ -434,6 +435,7 @@ export function createTicketsRouter(client: Client) {
       ticketTranscriptDmOpener?: unknown;
       ticketTranscriptDmStaff?: unknown;
       ticketHistoryPanelEnabled?: unknown;
+      ticketPanelShowTypes?: unknown;
       ticketSelfReopenEnabled?: unknown;
       ticketSelfDeleteEnabled?: unknown;
       ticketQuotaOpenEnabled?: unknown;
@@ -566,6 +568,7 @@ export function createTicketsRouter(client: Client) {
           // Ces deux-la sont actifs par defaut : `!== false` et non `=== true`,
           // pour qu'un formulaire qui ne les renvoie pas ne les eteigne pas.
           ticketHistoryPanelEnabled: body.ticketHistoryPanelEnabled !== false,
+          ticketPanelShowTypes: body.ticketPanelShowTypes !== false,
           ticketSelfReopenEnabled: body.ticketSelfReopenEnabled !== false,
           ticketSelfDeleteEnabled: body.ticketSelfDeleteEnabled === true,
           ...('ticketWebFormEnabled' in body ? { ticketWebFormEnabled: body.ticketWebFormEnabled === true } : {}),

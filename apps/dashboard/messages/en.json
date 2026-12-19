@@ -24122,5 +24122,11 @@
   "admin_support_owners": "Recognised automatically ({count}):",
   "admin_support_owners_unavailable": "Owner list unavailable right now.",
   "admin_support_save": "Save",
-  "admin_support_saved": "Support server saved."
+  "admin_support_saved": "Support server saved.",
+  "tkp_show_types": "Show the list of ticket types",
+  "tkp_show_types_desc": "Adds one line per type under the description: emoji, name and description. Send the panel again to apply.",
+  "cmx_hp_notice_title": "Warning title",
+  "cmx_hp_notice_desc": "Warning text",
+  "cmx_hp_notice_default": "Leave empty for the default text",
+  "cmx_hp_notice_hint": "{sanction} is replaced by the configured sanction."
 }

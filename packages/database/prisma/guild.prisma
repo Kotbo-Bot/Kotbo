@@ -650,6 +650,8 @@ model Guild {
   // retrouve ses tickets clos, leur transcription, et peut demander une
   // réouverture ou la suppression définitive.
   ticketHistoryPanelEnabled   Boolean  @default(true)
+  // Liste des types de ticket sous le texte du panneau d'ouverture.
+  ticketPanelShowTypes        Boolean  @default(true)
   // Le membre peut-il demander lui-même la réouverture d'un de ses tickets ?
   ticketSelfReopenEnabled     Boolean  @default(true)
   // Le membre peut-il supprimer définitivement l'un de ses anciens tickets ?
@@ -745,6 +747,9 @@ model Guild {
   honeypotNoticeMessageId String?
   honeypotShowCount       Boolean  @default(false)
   honeypotCatchCount      Int      @default(0)
+  // Texte de l'avertissement écrit par le serveur ; null = texte par défaut.
+  honeypotNoticeTitle     String?
+  honeypotNoticeDesc      String?
 
   // Backup system
   backups ServerBackup[]

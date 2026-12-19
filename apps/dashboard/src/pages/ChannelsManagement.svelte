@@ -385,6 +385,8 @@
     honeypotGraceSeconds: 0,
     honeypotDurationMin: null as number | null,
     honeypotShowCount: false,
+    honeypotNoticeTitle: '',
+    honeypotNoticeDesc: '',
   });
 
   // Lu au chargement, affiché à côté de l'option : pas un réglage.
@@ -434,6 +436,8 @@
     honeypotGraceSeconds: 0,
     honeypotDurationMin: null as number | null,
     honeypotShowCount: false,
+    honeypotNoticeTitle: '',
+    honeypotNoticeDesc: '',
   })));
 
   /**
@@ -1070,6 +1074,8 @@
         config.honeypotGraceSeconds = res.honeypotGraceSeconds ?? 0;
         config.honeypotDurationMin = res.honeypotDurationMin ?? null;
         config.honeypotShowCount = res.honeypotShowCount ?? false;
+        config.honeypotNoticeTitle = res.honeypotNoticeTitle ?? '';
+        config.honeypotNoticeDesc = res.honeypotNoticeDesc ?? '';
         honeypotCatchCount = res.honeypotCatchCount ?? 0;
         savedConfig = JSON.parse(JSON.stringify(config));
       }
@@ -1130,6 +1136,8 @@
         honeypotGraceSeconds: config.honeypotGraceSeconds,
         honeypotDurationMin: config.honeypotDurationMin,
         honeypotShowCount: config.honeypotShowCount,
+        honeypotNoticeTitle: config.honeypotNoticeTitle,
+        honeypotNoticeDesc: config.honeypotNoticeDesc,
       });
 
       // `res.error` d'abord : la route nomme le champ qu'elle refuse
@@ -3464,6 +3472,28 @@
                   onToggle={(v) => (config.honeypotShowCount = v)}
                   ariaLabel={m.cmx_hp_show_count()}
                 />
+              </div>
+
+              <div class="space-y-1.5">
+                <label for="honeypot-notice-title" class="text-xs font-bold text-on-surface/80 block">{m.cmx_hp_notice_title()}</label>
+                <input
+                  id="honeypot-notice-title"
+                  type="text"
+                  maxlength="256"
+                  bind:value={config.honeypotNoticeTitle}
+                  placeholder={m.cmx_hp_notice_default()}
+                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-xs outline-none focus:ring-1 focus:ring-primary/30"
+                />
+                <label for="honeypot-notice-desc" class="text-xs font-bold text-on-surface/80 block pt-2">{m.cmx_hp_notice_desc()}</label>
+                <textarea
+                  id="honeypot-notice-desc"
+                  rows="4"
+                  maxlength="2000"
+                  bind:value={config.honeypotNoticeDesc}
+                  placeholder={m.cmx_hp_notice_default()}
+                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-xs outline-none focus:ring-1 focus:ring-primary/30"
+                ></textarea>
+                <p class="text-2xs text-on-surface-variant mt-1">{m.cmx_hp_notice_hint({ sanction: '{sanction}' })}</p>
               </div>
 
               {#if config.honeypotSanction === 'KICK' || config.honeypotSanction === 'SOFTBAN'}

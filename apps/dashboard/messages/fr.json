@@ -24122,5 +24122,11 @@
   "admin_support_owners": "Reconnus automatiquement ({count}) :",
   "admin_support_owners_unavailable": "Liste des propriétaires indisponible pour le moment.",
   "admin_support_save": "Enregistrer",
-  "admin_support_saved": "Serveur de support enregistré."
+  "admin_support_saved": "Serveur de support enregistré.",
+  "tkp_show_types": "Afficher la liste des types de ticket",
+  "tkp_show_types_desc": "Ajoute sous la description une ligne par type : emoji, nom et description. Renvoie le panneau pour appliquer.",
+  "cmx_hp_notice_title": "Titre de l'avertissement",
+  "cmx_hp_notice_desc": "Texte de l'avertissement",
+  "cmx_hp_notice_default": "Laisser vide pour le texte par défaut",
+  "cmx_hp_notice_hint": "{sanction} est remplacé par la sanction configurée."
 }

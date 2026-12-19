@@ -27,6 +27,8 @@ export type HoneypotNoticeConfig = {
   honeypotGraceSeconds: number;
   honeypotShowCount: boolean;
   honeypotCatchCount: number;
+  honeypotNoticeTitle?: string | null;
+  honeypotNoticeDesc?: string | null;
 };
 
 const TIMEOUT_MAX_MIN = 28 * 24 * 60;
@@ -54,9 +56,13 @@ export function honeypotNoticeEmbed(cfg: HoneypotNoticeConfig): EmbedBuilder {
   const grace = cfg.honeypotGraceSeconds > 0
     ? `\n\nSi tu écris ici par erreur, un bouton te laissera ${cfg.honeypotGraceSeconds >= 60 ? `${cfg.honeypotGraceSeconds / 60} min` : `${cfg.honeypotGraceSeconds} s`} pour le signaler.`
     : '';
+  // Texte du serveur s'il en a écrit un ; la phrase du délai reste ajoutée, le bouton en dépend.
+  const body = cfg.honeypotNoticeDesc
+    ? cfg.honeypotNoticeDesc.replaceAll('{sanction}', honeypotConsequence(cfg))
+    : `Ce salon sert à piéger les robots de spam. Tout message envoyé ici entraîne ${honeypotConsequence(cfg)}.`;
   const embed = new EmbedBuilder()
-    .setTitle("N'ÉCRIS PAS DANS CE SALON, MÊME POUR RIGOLER")
-    .setDescription(`Ce salon sert à piéger les robots de spam. Tout message envoyé ici entraîne ${honeypotConsequence(cfg)}.${grace}`)
+    .setTitle(cfg.honeypotNoticeTitle || "N'ÉCRIS PAS DANS CE SALON, MÊME POUR RIGOLER")
+    .setDescription(`${body.slice(0, 4096 - grace.length)}${grace}`)
     .setColor(0xEE5555)
     .setFooter({ text: 'Système de protection Kotbo' });
   if (cfg.honeypotShowCount) {
@@ -83,6 +89,8 @@ export async function refreshHoneypotNotice(guild: Guild, opts: { createIfMissin
       honeypotGraceSeconds: true,
       honeypotShowCount: true,
       honeypotCatchCount: true,
+      honeypotNoticeTitle: true,
+      honeypotNoticeDesc: true,
     },
   });
   if (!cfg?.honeypotEnabled || !cfg.honeypotChannelId) return;
@@ -150,7 +158,7 @@ export async function provisionHoneypotChannel(guild: Guild, input: {
   // (refreshHoneypotNotice) ; d'ici là, celle par défaut.
   const cfg = await prisma.guild.findUnique({
     where: { id: guild.id },
-    select: { honeypotSanction: true, honeypotDurationMin: true, honeypotGraceSeconds: true, honeypotShowCount: true, honeypotCatchCount: true },
+    select: { honeypotSanction: true, honeypotDurationMin: true, honeypotGraceSeconds: true, honeypotShowCount: true, honeypotCatchCount: true, honeypotNoticeTitle: true, honeypotNoticeDesc: true },
   }).catch(() => null);
   const notice = await channel
     .send({
