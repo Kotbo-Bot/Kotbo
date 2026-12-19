@@ -52,7 +52,6 @@
   let glyph = $state<GlyphStyle>(defaultGlyph());
   let prefix = $state('kotbo');
   let icons = $state<IconSet | null>(null);
-  let iconPickerOpen = $state(false);
 
   let tiles = $state<HTMLCanvasElement[]>([]);
   let previews = $state<string[]>([]);
@@ -168,15 +167,14 @@
       options={[
         { value: 'main', label: m.studio_step_text() },
         { value: 'look', label: mode === 'badge' ? m.studio_step_shape() : m.studio_step_style() },
-        { value: 'extra', label: mode === 'badge' ? m.studio_step_badge_icon() : m.studio_step_background() },
+        ...(mode === 'badge' ? [{ value: 'extra' as const, label: m.studio_step_badge_icon() }] : []),
       ]}
     />
 
     <div class="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto pr-1">
       {#if step === 'main'}
         {#if mode === 'badge'}
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-xs text-on-surface-variant">{m.studio_tag_desc()}</p>
+          <div>
             <Button size="sm" onclick={applyTag}>{m.studio_tag_apply()}</Button>
           </div>
         {/if}
@@ -284,10 +282,7 @@
           <label class="mt-6 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={badge.icon.filled} />{m.studio_layer_filled()}</label>
         </div>
         <FillEditor label={m.studio_layer_color()} bind:fill={badge.icon.fill} />
-        <Button size="sm" onclick={() => (iconPickerOpen = !iconPickerOpen)}>{m.studio_icon_choose({ name: badge.icon.name })}</Button>
-        {#if iconPickerOpen}
-          <IconPicker {icons} selected={badge.icon.name} onpick={(name) => (badge.icon.name = name)} />
-        {/if}
+        <IconPicker {icons} selected={badge.icon.name} onpick={(name) => (badge.icon.name = name)} />
       {/if}
       {:else if step === 'look'}
         <FillEditor label={m.studio_text_color()} bind:fill={glyph.fill} />
@@ -301,7 +296,6 @@
             <input type="range" min="0" max="16" class="w-full" bind:value={glyph.outlineWidth} />
           </label>
         </div>
-      {:else}
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={glyph.bgEnabled} />{m.studio_bg_enabled()}</label>
         {#if glyph.bgEnabled}<FillEditor label={m.studio_label_background()} bind:fill={glyph.bgFill} />{/if}
         <ShadowEditor bind:enabled={glyph.shadow} bind:spec={glyph.shadowStyle} />
