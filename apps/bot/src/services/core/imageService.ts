@@ -1,8 +1,8 @@
-import { loadImage } from '@napi-rs/canvas';
+import { loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import { xpForLevel, type LevelCurve } from '@kotbo/shared';
 import {
   OG_ACCENT, ROW_GAP, ROW_H, STAT_PAD, UI,
-  createStatCanvas, drawAreaChart, drawSectionTitle, drawStatFooter, drawStatHeader, drawStatList, drawStatTile,
+  createStatCanvas, drawAreaChart, drawAvatar, drawSectionTitle, drawStatFooter, drawStatHeader, drawStatList, drawStatTile,
   fitText, font, hexToRgba, roundRect, type StatRow,
 } from './statCard.js';
 
@@ -17,8 +17,9 @@ const LABELS = {
     empty: 'Aucune donnée pour cette période', activity: 'Activité',
     top: 'Classement', messagesTop: 'Messages', voiceTop: 'Vocal', mixedTop: 'Activité mixte', xpTop: 'XP et niveaux',
     global: "Classement global d'expérience", level: 'Niv.', ranked: (n: number) => `${n} membres classés`,
-    topStats: 'Statistiques principales', newMembers: 'Arrivées', members: 'Membres', activeMembers: 'Membres actifs',
-    topMessages: 'Messages', topVoice: 'Vocal', topEmojis: 'Emojis du serveur',
+    topStats: 'Statistiques', newMembers: 'Arrivées', members: 'Membres', activeMembers: 'Membres actifs',
+    topMessages: 'Les plus bavards', topVoice: 'Les plus présents en vocal', topEmojis: 'Emojis du serveur',
+    topChannels: 'Salons les plus actifs', topVoiceChannels: 'Vocaux les plus fréquentés',
     rank: 'Rang', joined: (d: string) => `Membre depuis ${d}`, roles: 'Rôles', levelLabel: 'Niveau',
   },
   en: {
@@ -27,8 +28,9 @@ const LABELS = {
     empty: 'No data for this period', activity: 'Activity',
     top: 'Leaderboard', messagesTop: 'Messages', voiceTop: 'Voice', mixedTop: 'Mixed activity', xpTop: 'XP and levels',
     global: 'All-time experience ranking', level: 'Lv.', ranked: (n: number) => `${n} ranked members`,
-    topStats: 'Top statistics', newMembers: 'Joins', members: 'Members', activeMembers: 'Active members',
-    topMessages: 'Messages', topVoice: 'Voice', topEmojis: 'Server emojis',
+    topStats: 'Statistics', newMembers: 'Joins', members: 'Members', activeMembers: 'Active members',
+    topMessages: 'Top chatters', topVoice: 'Most time in voice', topEmojis: 'Server emojis',
+    topChannels: 'Most active channels', topVoiceChannels: 'Busiest voice channels',
     rank: 'Rank', joined: (d: string) => `Member since ${d}`, roles: 'Roles', levelLabel: 'Level',
   },
 } as const;
@@ -121,50 +123,173 @@ export interface ServerTops {
   emojis: StatRow[];
 }
 
+/** Cadre titré d'une case de la grille. */
+function drawPanel(ctx: SKRSContext2D, title: string, x: number, y: number, w: number, h: number) {
+  roundRect(ctx, x, y, w, h, 18, UI.card, UI.border);
+  ctx.fillStyle = UI.textMuted;
+  ctx.font = font(14, 'semibold');
+  ctx.fillText(fitText(ctx, title, w - 40), x + 20, y + 30);
+}
+
+function drawEmpty(ctx: SKRSContext2D, label: string, x: number, y: number) {
+  ctx.fillStyle = UI.textFaint;
+  ctx.font = font(14, 'medium');
+  ctx.fillText(label, x, y);
+}
+
+/** Courbe seule, sans axes : la tendance, le chiffre est écrit au-dessus. */
+function drawSparkline(ctx: SKRSContext2D, values: number[], x: number, y: number, w: number, h: number) {
+  if (values.length < 2) return;
+  const max = Math.max(1, ...values);
+  const trace = () => {
+    ctx.beginPath();
+    values.forEach((v, i) => {
+      const px = x + (i * w) / (values.length - 1);
+      const py = y + h - (v / max) * h;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+  };
+  const fill = ctx.createLinearGradient(0, y, 0, y + h);
+  fill.addColorStop(0, hexToRgba(OG_ACCENT, 0.35));
+  fill.addColorStop(1, hexToRgba(OG_ACCENT, 0));
+  trace();
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  trace();
+  ctx.strokeStyle = OG_ACCENT;
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+/** Trois marches : le premier au centre, plus haut. */
+async function drawPodium(ctx: SKRSContext2D, rows: StatRow[], x: number, bottom: number, w: number) {
+  const colors = ['#fbbf24', '#d4d4d8', '#d97706'];
+  const heights = [92, 66, 48];
+  const slot = w / 3;
+  for (const [position, rank] of [1, 0, 2].entries()) {
+    const row = rows[rank];
+    if (!row) continue;
+    const cx = x + slot * position + slot / 2;
+    const top = bottom - heights[rank]!;
+    const r = rank === 0 ? 34 : 28;
+    const color = colors[rank]!;
+    roundRect(ctx, cx - slot / 2 + 6, top, slot - 12, heights[rank]!, 12, hexToRgba(color, 0.14));
+    ctx.textAlign = 'center';
+    ctx.fillStyle = color;
+    ctx.font = font(rank === 0 ? 40 : 30, 'title');
+    ctx.fillText(String(rank + 1), cx, top + heights[rank]! / 2 + (rank === 0 ? 14 : 11));
+    ctx.fillStyle = UI.text;
+    ctx.font = font(15, 'semibold');
+    ctx.fillText(fitText(ctx, row.label, slot - 16), cx, top - 30);
+    ctx.fillStyle = UI.textMuted;
+    ctx.font = font(13, 'medium');
+    ctx.fillText(row.value, cx, top - 11);
+    ctx.textAlign = 'left';
+    ctx.beginPath();
+    ctx.arc(cx, top - 58 - r + 6, r + 3, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    await drawAvatar(ctx, row.avatarUrl ?? null, row.label, cx, top - 58 - r + 6, r);
+  }
+}
+
+/** Salons en barres proportionnelles au premier. */
+function drawBars(ctx: SKRSContext2D, rows: StatRow[], x: number, y: number, w: number, color: string) {
+  rows.forEach((row, i) => {
+    const top = y + i * 44;
+    ctx.fillStyle = UI.text;
+    ctx.font = font(15, 'semibold');
+    ctx.textAlign = 'right';
+    ctx.fillText(row.value, x + w, top + 14);
+    const valueW = ctx.measureText(row.value).width;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = UI.textSecondary;
+    ctx.font = font(15, 'medium');
+    ctx.fillText(fitText(ctx, row.label, w - valueW - 16), x, top + 14);
+    roundRect(ctx, x, top + 23, w, 7, 4, UI.cardRaised);
+    roundRect(ctx, x, top + 23, Math.max(7, w * Math.min(1, row.progress ?? 0)), 7, 4, color);
+  });
+}
+
 export async function generateServerStatsImage(
   guildName: string,
   periodDays: number,
   stats: { totalMessages: number; totalVoice: number; newMembers: number; activeMembers: number; totalMembers: number },
+  dailyMessages: number[],
   tops: ServerTops,
   iconUrl?: string | null,
   locale: StatImageLocale = 'fr',
 ): Promise<Buffer> {
   const l = LABELS[locale];
-  const W = 840;
-  const block = 3 * ROW_H + 2 * ROW_GAP;
-  const emojiH = tops.emojis.length ? tops.emojis.length * (ROW_H + ROW_GAP) + 40 : 0;
-  const H = 228 + (block + 56) * 2 + emojiH + 40;
+  const W = 1000;
+  const emojiH = tops.emojis.length ? 84 : 0;
+  const H = 900 + emojiH + 44;
   const { canvas, ctx } = createStatCanvas(W, H);
-  await drawStatHeader(ctx, W, guildName, l.topStats, iconUrl);
+  await drawStatHeader(ctx, W, guildName, `${l.topStats} · ${l.lastDays(periodDays)}`, iconUrl);
 
-  const tiles = [
+  drawPanel(ctx, l.messages, 32, 120, 620, 260);
+  ctx.fillStyle = UI.text;
+  ctx.font = font(52, 'title');
+  ctx.fillText(fmt(stats.totalMessages, locale), 52, 204);
+  drawSparkline(ctx, dailyMessages, 52, 230, 580, 130);
+
+  [
     [l.members, fmt(stats.totalMembers, locale)],
     [l.newMembers, `+${fmt(stats.newMembers, locale)}`],
     [l.activeMembers, fmt(stats.activeMembers, locale)],
-    [l.messages, fmt(stats.totalMessages, locale)],
     [l.voice, formatVoice(stats.totalVoice)],
-  ] as const;
-  const tileW = (W - STAT_PAD * 2 - 48) / 5;
-  tiles.forEach(([label, value], i) => drawStatTile(ctx, label, value, STAT_PAD + i * (tileW + 12), 116, tileW));
+  ].forEach(([label, value], i) => drawStatTile(ctx, label!, value!, 664 + (i % 2) * 158, 120 + Math.floor(i / 2) * 136, 146, 124));
 
-  const colW = (W - STAT_PAD * 2 - 12) / 2;
-  const right = STAT_PAD + colW + 12;
-  let y = 250;
-  for (const [title, members, channels] of [
-    [l.topMessages, tops.messageMembers, tops.messageChannels],
-    [l.topVoice, tops.voiceMembers, tops.voiceChannels],
+  drawPanel(ctx, l.topMessages, 32, 392, 560, 300);
+  if (tops.messageMembers.length) await drawPodium(ctx, tops.messageMembers, 48, 676, 528);
+  else drawEmpty(ctx, l.empty, 52, 460);
+
+  drawPanel(ctx, l.topVoice, 604, 392, 364, 300);
+  if (!tops.voiceMembers.length) drawEmpty(ctx, l.empty, 624, 460);
+  for (const [i, row] of tops.voiceMembers.entries()) {
+    const cy = 468 + i * 82;
+    await drawAvatar(ctx, row.avatarUrl ?? null, row.label, 650, cy, 26);
+    ctx.fillStyle = UI.textSecondary;
+    ctx.font = font(15, 'medium');
+    ctx.fillText(fitText(ctx, row.label, 252), 692, cy - 5);
+    ctx.fillStyle = VOICE_COLOR;
+    ctx.font = font(22, 'title');
+    ctx.fillText(row.value, 692, cy + 22);
+  }
+
+  for (const [x, title, rows, color] of [
+    [32, l.topChannels, tops.messageChannels, OG_ACCENT],
+    [506, l.topVoiceChannels, tops.voiceChannels, VOICE_COLOR],
   ] as const) {
-    drawSectionTitle(ctx, title, STAT_PAD, y);
-    await drawStatList(ctx, members, STAT_PAD, y + 16, colW, l.empty);
-    await drawStatList(ctx, channels, right, y + 16, colW, l.empty);
-    y += block + 56;
-  }
-  if (tops.emojis.length) {
-    drawSectionTitle(ctx, l.topEmojis, STAT_PAD, y);
-    await drawStatList(ctx, tops.emojis, STAT_PAD, y + 16, W - STAT_PAD * 2, l.empty);
+    drawPanel(ctx, title, x, 704, 462, 188);
+    if (rows.length) drawBars(ctx, rows, x + 20, 748, 422, color);
+    else drawEmpty(ctx, l.empty, x + 20, 772);
   }
 
-  drawStatFooter(ctx, W, H, `${l.lastDays(periodDays)} · UTC`);
+  if (tops.emojis.length) {
+    drawPanel(ctx, l.topEmojis, 32, 904, 936, 72);
+    let x = 260;
+    for (const emoji of tops.emojis) {
+      const image = emoji.avatarUrl ? await loadImage(emoji.avatarUrl).catch(() => null) : null;
+      if (image) ctx.drawImage(image, x, 924, 32, 32);
+      ctx.fillStyle = UI.textSecondary;
+      ctx.font = font(15, 'medium');
+      const name = fitText(ctx, emoji.label, 130);
+      ctx.fillText(name, x + 40, 945);
+      const nameW = ctx.measureText(name).width;
+      ctx.fillStyle = UI.text;
+      ctx.font = font(15, 'semibold');
+      ctx.fillText(emoji.value, x + 50 + nameW, 945);
+      x += 236;
+    }
+  }
+
+  drawStatFooter(ctx, W, H, 'UTC');
   return canvas.toBuffer('image/png');
 }
 

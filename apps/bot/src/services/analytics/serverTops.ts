@@ -53,7 +53,7 @@ export async function getServerTops(guild: Guild, sinceKey: string, currentChann
     rows
       .filter((r) => r.total > 0 && isListable(guild, r.channelId, currentChannelId))
       .slice(0, 3)
-      .map((r) => ({ label: `#${guild.channels.cache.get(r.channelId)!.name}`, value: format(r.total) }));
+      .map((r, _, list) => ({ label: `#${guild.channels.cache.get(r.channelId)!.name}`, value: format(r.total), progress: r.total / list[0]!.total }));
   const count = (n: number) => n.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US');
 
   return {

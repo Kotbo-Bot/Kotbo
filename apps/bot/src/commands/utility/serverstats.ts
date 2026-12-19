@@ -84,6 +84,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const imageBuffer = await generateServerStatsImage(guildName, periodDays, {
     totalMessages, totalVoice, newMembers, activeMembers, totalMembers,
   },
+    [...dailyStats].sort((a, b) => a.dateKey.localeCompare(b.dateKey)).map((d) => d.messagesCount),
     await getServerTops(interaction.guild!, startDateKey, interaction.channelId, await getEffectiveLocale(interaction)),
     interaction.guild?.iconURL({ extension: 'png', size: 128 }),
     await getEffectiveLocale(interaction));

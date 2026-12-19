@@ -57,6 +57,25 @@ export function drawSectionTitle(ctx: SKRSContext2D, label: string, x: number, y
   ctx.fillText(label, x + 14, y);
 }
 
+export async function drawAvatar(ctx: SKRSContext2D, url: string | null, label: string, cx: number, cy: number, r: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = UI.cardRaised;
+  ctx.fill();
+  ctx.clip();
+  const image = url ? await loadImage(url).catch(() => null) : null;
+  if (image) ctx.drawImage(image, cx - r, cy - r, r * 2, r * 2);
+  else {
+    ctx.fillStyle = UI.textSecondary;
+    ctx.font = font(Math.round(r * 0.9), 'semibold');
+    ctx.textAlign = 'center';
+    ctx.fillText((label.replace(/^[@#]/, '')[0] ?? '?').toUpperCase(), cx, cy + r * 0.33);
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+}
+
 export async function drawStatRow(ctx: SKRSContext2D, row: StatRow, rank: number | null, x: number, y: number, w: number) {
   roundRect(ctx, x, y, w, ROW_H, 12, UI.card);
   let cursor = x + 16;
@@ -73,22 +92,7 @@ export async function drawStatRow(ctx: SKRSContext2D, row: StatRow, rank: number
   }
 
   if (row.avatarUrl !== undefined) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cursor + 15, y + ROW_H / 2, 15, 0, Math.PI * 2);
-    ctx.fillStyle = UI.cardRaised;
-    ctx.fill();
-    ctx.clip();
-    const image = row.avatarUrl ? await loadImage(row.avatarUrl).catch(() => null) : null;
-    if (image) ctx.drawImage(image, cursor, y + ROW_H / 2 - 15, 30, 30);
-    else {
-      ctx.fillStyle = UI.textSecondary;
-      ctx.font = font(14, 'semibold');
-      ctx.textAlign = 'center';
-      ctx.fillText((row.label.replace(/^[@#]/, '')[0] ?? '?').toUpperCase(), cursor + 15, y + ROW_H / 2 + 5);
-      ctx.textAlign = 'left';
-    }
-    ctx.restore();
+    await drawAvatar(ctx, row.avatarUrl, row.label, cursor + 15, y + ROW_H / 2, 15);
     cursor += 40;
   }
 
@@ -143,14 +147,14 @@ export async function drawStatList(
 }
 
 /** Tuile d'un chiffre clé, 92 px de haut. */
-export function drawStatTile(ctx: SKRSContext2D, label: string, value: string, x: number, y: number, w: number) {
-  roundRect(ctx, x, y, w, 92, 14, UI.card, UI.border);
+export function drawStatTile(ctx: SKRSContext2D, label: string, value: string, x: number, y: number, w: number, h = 92) {
+  roundRect(ctx, x, y, w, h, 14, UI.card, UI.border);
   ctx.fillStyle = UI.textMuted;
   ctx.font = font(14, 'medium');
   ctx.fillText(fitText(ctx, label, w - 32), x + 16, y + 30);
   ctx.fillStyle = UI.text;
   ctx.font = font(30, 'title');
-  ctx.fillText(fitText(ctx, value, w - 32), x + 16, y + 70);
+  ctx.fillText(fitText(ctx, value, w - 32), x + 16, y + h - 22);
 }
 
 export function drawStatFooter(ctx: SKRSContext2D, width: number, height: number, left: string) {
