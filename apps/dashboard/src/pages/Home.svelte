@@ -3035,7 +3035,7 @@
             {#if pulse && pulse.history.length > 1}
               {@const linePath = smoothPulsePath(pulse.history)}
               <div
-                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
+                class="pointer-events-none relative -mx-5 max-md:-mx-3.5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg
@@ -3330,7 +3330,7 @@
             {#if climate && climate.history.length > 1}
               {@const cPath = smoothPulsePath(climate.history)}
               <div
-                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
+                class="pointer-events-none relative -mx-5 max-md:-mx-3.5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg
