@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { getDashboardOrigin, CORS_EXTRA_ORIGINS, isKotboPublicOrigin } from '../../shared.js';
 import { getAllInstances } from '../../../utils/instanceResolver.js';
 import { isCustomDomainOrigin } from '../../../services/system/customDomain.js';
@@ -12,6 +12,20 @@ function isAllowedDevOrigin(candidate: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** En-têtes de sécurité par défaut : ceux que la route a posés l'emportent. */
+function setSecurityHeaders(c: Context): void {
+  const fallback = (name: string, value: string) => {
+    if (!c.res.headers.has(name)) c.header(name, value);
+  };
+  fallback('Content-Security-Policy', "default-src 'self';");
+  // `frame-ancestors` dit déjà qui peut encadrer la page ; `DENY` casserait les widgets.
+  if (!c.res.headers.get('Content-Security-Policy')?.includes('frame-ancestors')) fallback('X-Frame-Options', 'DENY');
+  fallback('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  fallback('X-Content-Type-Options', 'nosniff');
+  fallback('Referrer-Policy', 'strict-origin-when-cross-origin');
+  fallback('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
 }
 
 /**
@@ -78,18 +92,14 @@ export function dashboardCors(): MiddlewareHandler {
     c.header('Access-Control-Expose-Headers', 'ETag, X-Rank-Card-Preview');
     c.header('Access-Control-Max-Age', '86400');
 
-    // Sécurité
-    c.header('Content-Security-Policy', "default-src 'self';");
-    c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-    c.header('X-Frame-Options', 'DENY');
-    c.header('X-Content-Type-Options', 'nosniff');
-    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
-    c.header('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
-
     if (c.req.method === 'OPTIONS') {
+      setSecurityHeaders(c);
       return c.body(null, 204);
     }
 
     await next();
+    // Après la route : posés avant, Hono les recopiait par-dessus les siens
+    // (CSP des sites communautaires, widgets intégrables, fichiers).
+    setSecurityHeaders(c);
   };
 }

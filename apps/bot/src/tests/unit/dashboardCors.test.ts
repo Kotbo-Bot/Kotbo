@@ -18,6 +18,9 @@ describe('dashboardCors', () => {
       headers: { 'Content-Type': 'application/json' },
     }),
   );
+  const csp = "default-src 'none'; img-src https:; frame-ancestors *";
+  app.get('/api/site/page', () => new Response('<p></p>', { headers: { 'Content-Security-Policy': csp } }));
+  app.get('/api/site/context', (c) => c.body('<p></p>', 200, { 'Content-Security-Policy': csp }));
 
   test('reflects dash.kotbo.fr origin in Access-Control-Allow-Origin', async () => {
     const res = await app.request('/api/public/stats', {
@@ -71,5 +74,15 @@ describe('dashboardCors', () => {
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://beta.kotbo.fr');
     expect(res.headers.get('Access-Control-Allow-Credentials')).toBe('true');
     expect(res.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'self';");
+  });
+
+  // Régression : la CSP commune écrasait celle des sites (avatars et appels à l'API bloqués).
+  test('keeps the Content-Security-Policy set by the route', async () => {
+    for (const path of ['/api/site/page', '/api/site/context']) {
+      const res = await app.request(path);
+      expect(res.headers.get('Content-Security-Policy')).toBe(csp);
+      expect(res.headers.get('X-Frame-Options')).toBeNull();
+    }
   });
 });
