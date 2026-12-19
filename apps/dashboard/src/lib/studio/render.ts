@@ -1,5 +1,5 @@
 /** Rendu navigateur : SVG → PNG, téléchargement. Séparé de roleIcon.ts pour que celui-ci reste testable sans DOM. */
-import { ICON_SIZE } from './roleIcon';
+import { ICON_SIZE } from '@kotbo/shared/studio';
 
 /** Discord refuse au-delà de 256 Ko, pour les emojis comme pour les icônes de rôle. */
 export const MAX_IMAGE_BYTES = 256 * 1024;

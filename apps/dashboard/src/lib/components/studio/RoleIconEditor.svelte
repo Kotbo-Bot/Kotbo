@@ -18,7 +18,7 @@
     type Layer,
     type RoleShape,
     type ShapeSpec,
-  } from '../../studio/roleIcon';
+  } from '@kotbo/shared/studio';
   import { MAX_IMAGE_BYTES, downloadBlob, readImageAsDataUrl, svgToPng } from '../../studio/render';
   import SectionCard from '../SectionCard.svelte';
   import Button from '../ui/Button.svelte';
@@ -72,7 +72,7 @@
   const role = $derived(roles.find((r) => r.id === roleId));
 
   onMount(async () => {
-    icons = (await import('../../studio/lucideIcons.json')).default as IconSet;
+    icons = (await import('@kotbo/shared/studio/icons.json')).default as IconSet;
   });
 
   function addLayer(kind: Layer['kind'], patch: Partial<Layer> = {}) {

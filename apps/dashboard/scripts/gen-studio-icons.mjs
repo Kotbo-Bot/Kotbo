@@ -7,7 +7,9 @@ import { dirname, join } from 'node:path';
 const require = createRequire(import.meta.url);
 // `exports` interdit package.json : on part du point d'entrée, qui est dans dist/.
 const dir = join(dirname(require.resolve('lucide-svelte')), 'icons');
-const out = {};
+const target = new URL('../../../packages/shared/src/studio/lucideIcons.json', import.meta.url);
+// Les `disco-*` ne viennent pas de Lucide : on les reprend du fichier existant.
+const out = Object.fromEntries(Object.entries(JSON.parse(readFileSync(target, 'utf8'))).filter(([k]) => k.startsWith('disco-')));
 for (const file of readdirSync(dir)) {
   if (!file.endsWith('.svelte')) continue;
   const match = readFileSync(join(dir, file), 'utf8').match(/^const iconNode = (\[.*\]);$/m);
@@ -17,5 +19,5 @@ for (const file of readdirSync(dir)) {
     .map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).filter(([k]) => k !== 'key').map(([k, v]) => `${k}="${v}"`).join(' ')}/>`)
     .join('');
 }
-writeFileSync(new URL('../src/lib/studio/lucideIcons.json', import.meta.url), JSON.stringify(out));
+writeFileSync(target, JSON.stringify(out));
 console.log(Object.keys(out).length, 'icônes');

@@ -22,8 +22,8 @@
     type BadgeStyle,
     type Cap,
     type GlyphStyle,
-  } from '../../studio/emojiStudio';
-  import type { IconSet } from '../../studio/roleIcon';
+  } from '@kotbo/shared/studio';
+  import type { IconSet } from '@kotbo/shared/studio';
   import { canvasToPng, downloadBlob, measureText, sliceTiles, svgToCanvas, tileToFile } from '../../studio/render';
   import { zipStore } from '../../studio/zip';
   import SectionCard from '../SectionCard.svelte';
@@ -62,7 +62,7 @@
   const notEnoughRoom = $derived(free !== null && tiles.length > free);
 
   onMount(async () => {
-    icons = (await import('../../studio/lucideIcons.json')).default as IconSet;
+    icons = (await import('@kotbo/shared/studio/icons.json')).default as IconSet;
   });
 
   async function refreshSlots() {

@@ -7,7 +7,7 @@
  * le dessin en PNG et la découpe sont dans render.ts, l'envoi passe par
  * `uploadGuildEmoji`.
  */
-import { escapeXml, gradientDef, paint, solid, type FillSpec, type IconSet } from './roleIcon';
+import { escapeXml, gradientDef, iconPaint, paint, solid, type FillSpec, type IconSet } from './roleIcon.js';
 
 /** Côté d'une tuile. Discord réduit à 48 px à l'affichage : 128 reste net sur écran dense. */
 export const TILE = 128;
@@ -201,7 +201,7 @@ export function buildBadgeSvg(style: BadgeStyle, textWidth: number, icons: IconS
   const items: string[] = [];
   const icon = (at: number) => {
     const k = iconSize / 24;
-    return `<g transform="translate(${at} ${TILE / 2 - iconSize / 2}) scale(${k})" fill="${style.icon.filled ? paint('icon-fill', style.icon.fill) : 'none'}" stroke="${paint('icon-fill', style.icon.fill)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[style.icon.name]}</g>`;
+    return `<g transform="translate(${at} ${TILE / 2 - iconSize / 2}) scale(${k})" ${iconPaint(style.icon.name, paint('icon-fill', style.icon.fill), style.icon.filled, 2)}>${icons[style.icon.name]}</g>`;
   };
   if (hasIcon && style.icon.position !== 'right') {
     items.push(icon(x));

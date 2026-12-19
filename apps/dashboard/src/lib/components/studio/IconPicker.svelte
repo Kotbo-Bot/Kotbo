@@ -1,7 +1,7 @@
 <script lang="ts">
-  /** Bibliothèque d'icônes (Lucide) : recherche, catégories, pagination. */
+  /** Bibliothèque d'icônes (Lucide et aplats `disco-*`) : recherche, catégories, pagination. */
   import { m } from '../../i18n';
-  import { ICON_CATEGORIES, filterIcons, type IconSet } from '../../studio/roleIcon';
+  import { ICON_CATEGORIES, filterIcons, type IconSet } from '@kotbo/shared/studio';
 
   let { icons, selected = '', onpick }: { icons: IconSet | null; selected?: string; onpick: (name: string) => void } = $props();
 
@@ -14,7 +14,7 @@
     'cat', 'dog', 'paw-print', 'bird', 'fish', 'leaf', 'flower-2', 'snowflake', 'coffee', 'pizza', 'cake', 'flag',
   ];
   const categoryLabels: Record<string, () => string> = {
-    gaming: m.studio_catname_gaming, discord: m.studio_catname_discord, nature: m.studio_catname_nature, animal: m.studio_catname_animal,
+    illustrated: m.studio_catname_illustrated, gaming: m.studio_catname_gaming, discord: m.studio_catname_discord, nature: m.studio_catname_nature, animal: m.studio_catname_animal,
     food: m.studio_catname_food, tech: m.studio_catname_tech, design: m.studio_catname_design, sport: m.studio_catname_sport,
     sign: m.studio_catname_sign, shape: m.studio_catname_shape,
   };
@@ -72,8 +72,8 @@
           class:bg-surface-selection={selected === name}
           onclick={() => onpick(name)}
         >
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -- tracés Lucide du JSON embarqué, jamais saisis par un utilisateur -->
-          <svg viewBox="0 0 24 24" class="size-full" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html icons[name]}</svg>
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- tracés du JSON embarqué, jamais saisis par un utilisateur -->
+          <svg viewBox="0 0 24 24" class="size-full" fill={name.startsWith('disco-') ? 'currentColor' : 'none'} stroke={name.startsWith('disco-') ? 'none' : 'currentColor'} stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html icons[name]}</svg>
         </button>
       {/each}
     </div>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildRoleIconSvg, defaultShape, escapeXml, filterIcons, newLayer, solid, type RoleShape } from './roleIcon';
+import { buildRoleIconSvg, defaultShape, escapeXml, filterIcons, newLayer, solid, type RoleShape } from '@kotbo/shared/studio';
 import { crc32, zipStore } from './zip';
 
 const icons = { crown: '<path d="M0 0"/>' };
@@ -71,4 +71,9 @@ describe('zip', () => {
     expect(svg).toContain('rotate(15)');
     expect(svg).toContain('scale(0.6 1.2)');
   });
+});
+
+test('peint les icônes disco en aplat, sans trait', () => {
+  const svg = buildRoleIconSvg(defaultShape(), [newLayer('icon', { name: 'disco-001' })], { 'disco-001': '<svg/>' });
+  expect(svg).toContain('fill="#ffffff" stroke="none"><svg/>');
 });

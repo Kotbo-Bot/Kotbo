@@ -179,6 +179,12 @@ export function shapeMarkup(shape: ShapeSpec, fillRef: string): string {
 /** Icônes Lucide chargées à la demande : nom -> balisage interne. */
 export type IconSet = Record<string, string>;
 
+/** Les icônes `disco-*` sont des aplats, les Lucide des traits. */
+export function iconPaint(name: string, color: string, filled: boolean, strokeWidth: number): string {
+  if (name.startsWith('disco-')) return `fill="${color}" stroke="none"`;
+  return `fill="${filled ? color : 'none'}" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"`;
+}
+
 function layerMarkup(layer: Layer, icons: IconSet): { defs: string; body: string } {
   const gid = `g-${layer.id}`;
   const defs = gradientDef(gid, layer.fill) + (layer.shadow ? `<filter id="s-${layer.id}" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#000" flood-opacity="0.45"/></filter>` : '');
@@ -194,7 +200,7 @@ function layerMarkup(layer: Layer, icons: IconSet): { defs: string; body: string
     const k = layer.size / 24;
     return {
       defs,
-      body: `<g ${common} transform="translate(${cx} ${cy}) rotate(${layer.rotation}) scale(${k * flip} ${k}) translate(-12 -12)" fill="${layer.filled ? color : 'none'}" stroke="${color}" stroke-width="${layer.strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${inner}</g>`,
+      body: `<g ${common} transform="translate(${cx} ${cy}) rotate(${layer.rotation}) scale(${k * flip} ${k}) translate(-12 -12)" ${iconPaint(layer.name, color, layer.filled, layer.strokeWidth)}>${inner}</g>`,
     };
   }
   if (layer.kind === 'text') {
@@ -229,6 +235,7 @@ export function buildRoleIconSvg(shape: ShapeSpec, layers: Layer[], icons: IconS
 
 /** Catégories de recherche : mots-clés sur les noms Lucide (le paquet n'en fournit pas). */
 export const ICON_CATEGORIES: Record<string, string[]> = {
+  illustrated: ['disco-'],
   gaming: ['sword', 'shield', 'gamepad', 'trophy', 'crown', 'skull', 'ghost', 'dice', 'puzzle', 'target', 'axe', 'bomb', 'wand', 'castle', 'medal', 'flame'],
   discord: ['hash', 'message', 'mic', 'headphones', 'volume', 'bot', 'at-sign', 'users', 'user', 'bell', 'megaphone', 'video'],
   nature: ['leaf', 'tree', 'flower', 'sun', 'moon', 'cloud', 'snowflake', 'mountain', 'waves', 'droplet', 'wind', 'sprout', 'star'],

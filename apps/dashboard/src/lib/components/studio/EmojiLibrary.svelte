@@ -11,7 +11,7 @@
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { deleteGuildEmoji, fetchGuildEmojis, setRoleIcon, type GuildEmojiSet } from '../../api';
-  import { groupEmojis, mentionBlock, type LibraryEmoji } from '../../studio/emojiStudio';
+  import { groupEmojis, mentionBlock, type LibraryEmoji } from '@kotbo/shared/studio';
   import { canvasToPng, imageToCanvas } from '../../studio/render';
   import SectionCard from '../SectionCard.svelte';
   import Button from '../ui/Button.svelte';

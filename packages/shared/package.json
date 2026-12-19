@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./studio": "./src/studio/index.ts",
+    "./studio/icons.json": "./src/studio/lucideIcons.json"
   }
 }

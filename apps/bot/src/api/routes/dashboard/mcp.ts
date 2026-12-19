@@ -61,7 +61,7 @@ export function createMcpKeysRouter(client: Client) {
     try {
       const body = await readBody<{ tone?: string }>(c);
       if (typeof body?.tone !== 'string' || body.tone.length > MCP_TONE_MAX) {
-        return send(c, { error: `Le champ "tone" est requis (${MCP_TONE_MAX} caractères au plus).` }, 400);
+        return send(c, { error: `Texte requis (${MCP_TONE_MAX} caractères au plus).` }, 400);
       }
       const tone = body.tone.trim();
       await prisma.guild.update({ where: { id: c.req.param('guildId') }, data: { mcpTone: tone || null } });

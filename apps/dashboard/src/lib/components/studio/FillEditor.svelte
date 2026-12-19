@@ -2,7 +2,7 @@
   /** Couleur unie ou dégradé : le même réglage sert à la forme, aux icônes et au texte. */
   import { m } from '../../i18n';
   import FormColorPicker from '../FormColorPicker.svelte';
-  import type { FillSpec } from '../../studio/roleIcon';
+  import type { FillSpec } from '@kotbo/shared/studio';
 
   let { fill = $bindable(), label }: { fill: FillSpec; label: string } = $props();
 </script>

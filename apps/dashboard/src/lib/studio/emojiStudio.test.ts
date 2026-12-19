@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { badgeBodyPath, buildBadgeSvg, buildGlyphSvgs, defaultBadge, defaultGlyph, groupEmojis, tagBadge, badgeTileCount, mentionBlock, textGlyphs, tileNames, MAX_TILES } from './emojiStudio';
+import { badgeBodyPath, buildBadgeSvg, buildGlyphSvgs, defaultBadge, defaultGlyph, groupEmojis, tagBadge, badgeTileCount, mentionBlock, textGlyphs, tileNames, MAX_TILES } from '@kotbo/shared/studio';
 
 describe('emojiStudio', () => {
   test('une tuile par caractère visible, espaces ignorés', () => {
