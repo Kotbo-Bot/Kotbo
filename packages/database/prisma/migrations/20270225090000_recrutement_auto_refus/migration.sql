@@ -1,1 +1,1 @@
-ALTER TABLE "Guild" ADD COLUMN "recruitmentAutoReject" JSONB;
+ALTER TABLE "guilds" ADD COLUMN IF NOT EXISTS "recruitmentAutoReject" JSONB;
