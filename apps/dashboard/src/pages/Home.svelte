@@ -37,7 +37,7 @@
   import { canViewFeature } from "../lib/permissions.svelte";
   import { HOME_WIDGET_ACCESS } from "@kotbo/contracts";
   import { brandingStore } from "../lib/stores/branding.svelte";
-  import { TOPGG_VOTE_URL } from "../lib/config/links";
+  import { SUPPORT_SERVER_URL, TOPGG_VOTE_URL } from "../lib/config/links";
 
   interface LayoutItem {
     id: string;
@@ -1639,6 +1639,16 @@
               {m.home_customize()}
             </Button>
             {#if brandingStore.loaded && !brandingStore.isWhiteLabel}
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="discord"
+                href={SUPPORT_SERVER_URL}
+                target="_blank"
+                title={m.navbar_support_server()}
+              >
+                {$isMobile ? m.home_support_short() : m.navbar_support_server()}
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"

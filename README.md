@@ -10,6 +10,8 @@
 
 > **Kotbo** est un bot Discord d'administration, de veille technologique et de gestion communautaire de dernière génération. Il centralise la veille (RSS, YouTube, GitHub), la modération avancée, un système de gestion RH du personnel (staff), la détection de doubles comptes, un module de tickets de support complet et des défis de code journaliers.
 
+**💬 Besoin d’aide ? [Rejoins le serveur de support](https://discord.gg/Anh9ed9WRz)** : questions, bugs et idées.
+
 ---
 
 ![License](https://img.shields.io/badge/License-Source--Available-orange)

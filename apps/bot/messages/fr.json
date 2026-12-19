@@ -65,6 +65,7 @@
   "help_home_welcome": "Bienvenue dans le centre d'aide de **Kotbo** !\nSélectionnez une catégorie ci-dessous ou cliquez sur 🔍 pour rechercher.",
   "help_commands_available": "{count} commandes disponibles",
   "help_select_category_placeholder": "📁 Choisir une catégorie...",
+  "help_btn_support": "Serveur de support",
   "help_btn_search": "Rechercher",
   "help_btn_home": "Accueil",
   "help_no_commands_in_category": "*Aucune commande dans cette catégorie.*",
