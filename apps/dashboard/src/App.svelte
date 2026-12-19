@@ -1361,6 +1361,10 @@
               load={() => import("./pages/Studio.svelte")}
             />
             <LazyRoute
+              path="/stickers"
+              load={() => import("./pages/Stickers.svelte")}
+            />
+            <LazyRoute
               path="/banners"
               load={() => import("./pages/Banners.svelte")}
             />

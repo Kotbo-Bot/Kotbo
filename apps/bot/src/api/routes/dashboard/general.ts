@@ -24,6 +24,7 @@ import { getGuildLanguageState, normalizeLocale } from '../../../utils/i18n.js';
 import { DEFAULT_TIMEZONE, isValidTimezone, listSupportedTimezones, normalizeTimezone } from '@kotbo/contracts';
 import { rerenderPersistentPanels } from '../../../services/core/panelRerenderService.js';
 import { dashboardAuth, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
+import { decodePng } from '../../../services/studio/pngInput.js';
 import {
   canFinishOnboardingWithoutPayment,
   isOnboardingFeatureEnabled,
@@ -39,6 +40,7 @@ import { getGuildName, resolveAdminAccess, resolveDashboardAccess, getGuildState
 const GUILD_EMOJI_MAX_BYTES = 256 * 1024;
 const GUILD_EMOJI_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const GUILD_ROLE_ICON_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const GUILD_STICKER_MAX_BYTES = 512 * 1024;
 
 /**
  * Fuseau de lecture choisi par un utilisateur, ou `null` pour « suivre le
@@ -585,6 +587,48 @@ export function createGuildGeneralRouter(client: Client) {
       const apiMessage = err instanceof DiscordAPIError ? err.message : null;
       logger.error('GeneralAPI', `Error creating emoji for ${guildId}:`, err);
       return send(c, { error: apiMessage ?? "Erreur lors de la création de l'emoji" }, apiMessage ? 400 : 500);
+    }
+  });
+
+  // GET|POST /api/dashboard/guilds/:guildId/stickers : places disponibles et ajout depuis le Studio.
+  router.on(['GET', 'POST'], `${base}/stickers`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const access = c.var.effectiveAccess;
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+    const canExpress = guild.members.me?.permissions.has(PermissionFlagsBits.ManageGuildExpressions) === true;
+    const state = async () => ({
+      used: (await guild.stickers.fetch()).size,
+      total: [5, 15, 30, 60][guild.premiumTier] ?? 5,
+      canUpload: access.canManageSettings && canExpress,
+    });
+
+    try {
+      if (c.req.method === 'GET') return send(c, await state());
+      if (!access.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+
+      const body = await readBody<{ name?: string; tags?: string; data?: string }>(c);
+      const name = (body?.name ?? '').trim();
+      const tags = (body?.tags ?? '').trim();
+      if (name.length < 2 || name.length > 30 || tags.length < 2 || tags.length > 200) {
+        return send(c, { error: 'Nom (2 à 30 caractères) et emoji associé requis.' }, 400);
+      }
+      const png = decodePng(body?.data ?? '', GUILD_STICKER_MAX_BYTES);
+      if (!png) return send(c, { error: 'Sticker invalide : PNG de 512 Ko maximum.' }, 400);
+      if (!canExpress) return send(c, { error: "Le bot n'a pas la permission « Gérer les expressions » sur ce serveur." }, 403);
+
+      await guild.stickers.create({
+        file: { attachment: png, name: 'sticker.png' },
+        name,
+        tags,
+        reason: `Sticker ajouté depuis le dashboard par ${c.var.dashboardUser.userId}`,
+      });
+      return send(c, await state(), 201);
+    } catch (err) {
+      // Places saturées, emoji refusé : le message de Discord dit quoi faire.
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error handling stickers for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? 'Erreur lors de la gestion des stickers' }, apiMessage ? 400 : 500);
     }
   });
 

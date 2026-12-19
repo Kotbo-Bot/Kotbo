@@ -445,6 +445,30 @@ export async function setRoleIcon(roleId: string, image: Blob, guildId = authSto
   return !!result;
 }
 
+export type GuildStickerSet = { used: number; total: number; canUpload: boolean };
+
+export async function fetchGuildStickers(guildId = authStore.selectedGuildId): Promise<GuildStickerSet | null> {
+  return dashboardRequest('/stickers', { guildId, silent: true, errorContext: 'API Error (Guild Stickers):' });
+}
+
+/** Ajoute un sticker PNG au serveur ; l'erreur de l'API dit quoi corriger. */
+export async function uploadGuildSticker(
+  image: Blob,
+  name: string,
+  tags: string,
+  guildId = authStore.selectedGuildId,
+): Promise<GuildStickerSet> {
+  const result = await dashboardRequest('/stickers', {
+    method: 'POST',
+    payload: { name, tags, data: await readFileAsBase64(image) },
+    guildId,
+    silent: true,
+    errorContext: 'API Error (Guild Sticker Upload):',
+  });
+  if (!result) throw new Error(m.studio_failed());
+  return result as GuildStickerSet;
+}
+
 /** Ramène un nom de fichier ou une saisie libre à ce que Discord accepte. */
 export function sanitizeEmojiName(raw: string): string {
   return raw

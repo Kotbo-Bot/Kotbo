@@ -24057,5 +24057,16 @@
   "banner_use_in_message": "Utiliser dans un message",
   "banner_download": "Télécharger le PNG",
   "banner_attached": "Bannière jointe au message.",
-  "banner_remove": "Retirer la bannière"
+  "banner_remove": "Retirer la bannière",
+  "nav_stickers": "Stickers",
+  "sticker_title": "Stickers",
+  "sticker_desc": "Crée un sticker et ajoute-le au serveur.",
+  "sticker_image": "Image",
+  "sticker_name": "Nom du sticker",
+  "sticker_tag": "Emoji associé",
+  "sticker_create": "Ajouter au serveur",
+  "sticker_created": "Sticker ajouté au serveur.",
+  "sticker_slots": "{used} stickers sur {total} utilisés",
+  "sticker_full": "Plus de place : supprime un sticker dans Discord ou booste le serveur.",
+  "sticker_too_big": "Image trop lourde : Discord limite les stickers à 512 Ko."
 }
