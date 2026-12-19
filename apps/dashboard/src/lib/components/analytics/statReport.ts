@@ -22,6 +22,8 @@ export interface ReportItem {
   label: string;
   value: string;
   sub?: string;
+  /** `<#salon>` ou `<@membre>` : remplace le nom dans le texte copié ou envoyé. */
+  mention?: string;
   /** Ouvre la fiche correspondante. */
   open?: { kind: 'member' | 'channel'; id: string; name: string | null };
 }
@@ -43,6 +45,8 @@ export interface StatReport {
   next?: string[];
   /** Rien à chiffrer : une phrase dit pourquoi. */
   note?: string;
+  /** Noms cités par les constats → mention Discord, pour le texte copié. */
+  refs?: Record<string, string>;
 }
 
 export interface ReportRequest {
@@ -77,10 +81,12 @@ const list = (title: string, items: ReportItem[]) => ({ title, items });
 const item = (id: string, label: string, value: string | number, sub?: string): ReportItem => ({ id, label, value: typeof value === 'number' ? num(value) : value, sub });
 const member = (id: string, name: string | null, value: string | number, sub?: string): ReportItem => ({
   ...item(id, name ?? m.an_member_fallback(), value, sub),
+  mention: `<@${id}>`,
   open: { kind: 'member', id, name },
 });
 const channel = (id: string, name: string | null, value: string | number, sub?: string): ReportItem => ({
   ...item(id, `#${name ?? id}`, value, sub),
+  mention: `<#${id}>`,
   open: { kind: 'channel', id, name },
 });
 const empty = (note: string): StatReport => ({ facts: [], lists: [], note });
@@ -130,6 +136,7 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
 
   const facts: ReportFact[] = [];
   const insights: string[] = [];
+  const refs: Record<string, string> = {};
   const cmp = metric === 'messages' || metric === 'voiceMinutes' || metric === 'activeMembers' ? k[metric] : null;
   if (cmp) insights.push(...trend(metricLabel(metric), cmp.value, cmp.previous));
   if (summary) {
@@ -159,6 +166,7 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
       insights.push(m.anx_ins_weekday({ day: means[0]!.name, value: format(means[0]!.value) }));
     }
     for (const a of (data.anomalies ?? []).filter((a) => a.metric === metric).slice(-2)) {
+      if (a.driver) refs[`#${a.driver.name ?? a.driver.channelId}`] = `<#${a.driver.channelId}>`;
       const driver = a.driver ? m.anx_ins_driver({ name: a.driver.name ?? a.driver.channelId, share: fmtNumber(Math.round(a.driver.share)) }) : '';
       insights.push((a.direction === 'up' ? m.anx_ins_peak : m.anx_ins_dip)({ day: day(a.dateKey), value: format(a.value), expected: format(a.expected), driver }));
       facts.push(fact(a.direction === 'up' ? m.anx_ask_unusual_up() : m.anx_ask_unusual_down(), format(a.value), `${day(a.dateKey)} · ${m.anx_ask_usual({ value: format(a.expected) })}`));
@@ -175,7 +183,12 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
   for (const ranking of rankings) {
     const top = ranking?.items.length && ranking.items.length >= 3 ? ranking.items[0]! : null;
     const share = top ? Math.round((top.value / Math.max(1, ranking!.total)) * 100) : 0;
-    if (top && share >= 25) insights.push(m.anx_ins_concentration({ name: ranking!.dimension === 'channels' ? `#${top.name ?? top.id}` : (top.name ?? m.an_member_fallback()), share: fmtNumber(share) }));
+    if (top && share >= 25) {
+      const channels = ranking!.dimension === 'channels';
+      const name = channels ? `#${top.name ?? top.id}` : (top.name ?? m.an_member_fallback());
+      refs[name] = channels ? `<#${top.id}>` : `<@${top.id}>`;
+      insights.push(m.anx_ins_concentration({ name, share: fmtNumber(share) }));
+    }
   }
   if (parsed.perDay && dates.length <= 31) {
     lists.unshift(list(m.anx_ask_by_day(), data.series.map((d) => item(d.dateKey, day(d.dateKey), format(read(d)))).reverse()));
@@ -200,6 +213,7 @@ async function activityReport({ view, parsed, query }: ReportRequest): Promise<S
     headline,
     chart: dates.length > 1 ? { label: metricLabel(metric), dates, values, previous: parsed.compare ? data.series.map(readPrevious) : undefined, format } : undefined,
     insights: insights.slice(0, 4),
+    refs,
     facts,
     // « Qui parle le plus » : le classement passe devant le détail jour par jour.
     lists: parsed.top ? [...lists].sort((a, b) => Number(b.title !== m.anx_ask_by_day()) - Number(a.title !== m.anx_ask_by_day())) : lists,
@@ -300,7 +314,7 @@ async function networkReport({ query }: ReportRequest): Promise<StatReport> {
   return {
     headline: fact(m.anx_net_links(), t.links),
     facts: [fact(m.anx_net_members(), t.members), fact(m.anx_net_reciprocity(), pctOrDash(t.reciprocity)), fact(m.anx_net_isolated(), t.isolatedCount)],
-    lists: [list(m.anx_net_pairs(), data.pairs.slice(0, 5).map((p) => item(`${p.a.userId}-${p.b.userId}`, `${p.a.name ?? m.an_member_fallback()} · ${p.b.name ?? m.an_member_fallback()}`, p.replies + p.mentions, m.anx_net_pair_counts({ replies: p.replies, mentions: p.mentions }))))],
+    lists: [list(m.anx_net_pairs(), data.pairs.slice(0, 5).map((p) => ({ ...item(`${p.a.userId}-${p.b.userId}`, `${p.a.name ?? m.an_member_fallback()} · ${p.b.name ?? m.an_member_fallback()}`, p.replies + p.mentions, m.anx_net_pair_counts({ replies: p.replies, mentions: p.mentions })), mention: `<@${p.a.userId}> · <@${p.b.userId}>` })))],
   };
 }
 
@@ -512,19 +526,6 @@ const BUILDERS: Record<string, Builder> = {
     return { headline: fact(m.anx_tab_reports(), schedules.filter((s) => s.enabled).length), facts: [], lists: [] };
   },
 };
-
-/** Le rapport en texte brut, à coller dans un salon ou un message. */
-export function reportToText(title: string, report: StatReport): string {
-  const lines = [title, ''];
-  if (report.headline) lines.push(`${report.headline.label} : ${report.headline.value}${report.headline.sub ? ` (${report.headline.sub})` : ''}`);
-  for (const line of report.insights ?? []) lines.push(`- ${line}`);
-  for (const f of report.facts) lines.push(`${f.label} : ${f.value}${f.sub ? ` (${f.sub})` : ''}`);
-  for (const section of report.lists.filter((l) => l.items.length)) {
-    lines.push('', `${section.title} :`);
-    section.items.forEach((it, i) => lines.push(`${i + 1}. ${it.label} : ${it.value}`));
-  }
-  return lines.join('\n').trim();
-}
 
 const FOLLOW_UPS: Record<string, string[]> = {
   overview: ['weekly', 'pulse', 'growth'],

@@ -48,7 +48,7 @@ function truncate(text: string, limit: number): string {
 }
 
 /** Découpe un texte en morceaux de `limit` caractères max, sur une coupure propre. */
-function splitText(text: string, limit: number): string[] {
+export function splitText(text: string, limit: number): string[] {
   const chunks: string[] = [];
   let rest = text.trim();
 

@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { Client, Routes, type Guild, type GuildMember } from 'discord.js';
+import { Client, PermissionFlagsBits, Routes, type Guild, type GuildMember } from 'discord.js';
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { cache } from '../../../utils/cache.js';
@@ -25,6 +25,7 @@ import { canViewFeatureSection } from './featureGate.js';
 import { applyFreeAnalyticsLimits } from './analyticsFreeTier.js';
 import { FREE_ANALYTICS_ASKS_PER_MONTH } from '@kotbo/contracts';
 import { getGuildPlan } from '../../../services/system/planService.js';
+import { splitText } from '../../../services/staff/regulationService.js';
 
 export type LiveGuildCounts = {
   totalMembers: number;
@@ -136,6 +137,39 @@ export function createAnalyticsRouter(client: Client) {
       return send(c, { error: 'plan_required', message: `Le plan Gratuit permet ${limit} questions par mois : passe à Plus pour en poser sans limite.` }, 402);
     }
     return send(c, { used: count, limit });
+  });
+
+  // POST /api/dashboard/guilds/:guildId/analytics/share : le mini rapport Ctrl J posté par le bot.
+  router.post(`${base}/analytics/share`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    try {
+      if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Action réservée aux administrateurs du dashboard.' }, 403);
+      const body = await readBody<{ channelId?: unknown; content?: unknown; image?: unknown }>(c);
+      const content = typeof body?.content === 'string' ? body.content.trim() : '';
+      const image = typeof body?.image === 'string' ? body.image : '';
+      const prefix = 'data:image/png;base64,';
+      if (typeof body?.channelId !== 'string' || !content || content.length > 8000 || (image && (!image.startsWith(prefix) || image.length > 4_000_000))) {
+        return send(c, { error: 'Message invalide' }, 400);
+      }
+      const guild = client.guilds.cache.get(guildId);
+      const channel = guild?.channels.cache.get(body.channelId);
+      if (!guild || !channel?.isTextBased()) return send(c, { error: 'Salon introuvable' }, 404);
+      // La personne ne fait pas écrire le bot là où elle ne peut pas écrire elle-même.
+      const author = await guild.members.fetch(c.var.dashboardUser.userId).catch(() => null);
+      if (author && !channel.permissionsFor(author).has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
+        return send(c, { error: "Tu n'as pas le droit d'écrire dans ce salon." }, 403);
+      }
+      const parts = splitText(content, 2000);
+      for (const [i, part] of parts.entries()) {
+        const files = image && i === parts.length - 1 ? [{ attachment: Buffer.from(image.slice(prefix.length), 'base64'), name: 'rapport.png' }] : [];
+        // Les mentions s'affichent sans notifier personne.
+        await channel.send({ content: part, files, allowedMentions: { parse: [] } });
+      }
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('AnalyticsAPI', 'POST share error:', err);
+      return fail(c, err, "Envoi impossible : vérifie que le bot peut écrire dans ce salon.", 'AnalyticsAPI');
+    }
   });
 
   // POST /api/dashboard/guilds/:guildId/analytics/rescan-members
