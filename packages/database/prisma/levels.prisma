@@ -126,3 +126,20 @@ model XpBoost {
   @@index([endsAt])
   @@map("xp_boosts")
 }
+
+// Rôle qui suit l'activité : donné au-dessus du seuil sur la période, retiré en dessous.
+model ActivityRole {
+  id             String   @id @default(cuid())
+  guildId        String
+  roleId         String
+  metric         String   @default("messages") // messages | voice (minutes)
+  threshold      Int
+  periodDays     Int      @default(7)
+  removeInactive Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, roleId])
+  @@map("activity_roles")
+}

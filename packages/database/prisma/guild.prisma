@@ -394,6 +394,7 @@ model Guild {
   clanDebtSnapshots ClanDebtSnapshot[]
   memberLevels MemberLevel[]
   levelRoleRewards LevelRoleReward[]
+  activityRoles    ActivityRole[]
   levelConfig LevelConfig?
   xpBoosts XpBoost[]
   giveaways Giveaway[]

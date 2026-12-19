@@ -68,6 +68,7 @@ import { registerMessageSnipeListener } from './events/messageSnipe.js';
 import { registerAuditEventsListener } from './events/auditEvents.js';
 import { registerAnalyticsTrackers } from './events/analyticsTrackers.js';
 import { registerStatsChannelListener } from './events/stats.js';
+import { registerActivityRoleScheduler } from './services/progression/activityRoleService.js';
 import { registerFunEventsListener } from './events/funEvents.js';
 import { registerGiveawayEventsListener } from './events/giveawayEvents.js';
 import { registerMeetingEvents } from './events/meetingEvents.js';
@@ -543,6 +544,7 @@ client.once(Events.ClientReady, async (c) => {
   registerStarboardListener(scopeClientToModule(client, 'starboard'));
   registerReputationListener(scopeClientToModule(client, 'reputation'));
   registerReactionRoleListener(scopeClientToModule(client, 'reaction_roles'));
+  registerActivityRoleScheduler(client);
   registerConvocationListener(scopeClientToModule(client, 'sanctions'));
   registerHoneypotListener(scopeClientToModule(client, 'automod'));
   registerMessageLoggingListener(scopeClientToModule(client, 'logs'));

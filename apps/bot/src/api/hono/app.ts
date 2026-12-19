@@ -28,6 +28,7 @@ import { createSiteRenderRouter } from './routes/public/siteRender.js';
 import { createSiteApiRouter } from './routes/public/siteApi.js';
 import { createSiteAdminRouter } from './routes/siteAdmin.js';
 import { createShopAdminRouter } from './routes/shopAdmin.js';
+import { createActivityRolesRouter } from './routes/activityRoles.js';
 import { createAdminSitesRouter } from './routes/adminSites.js';
 import { logger } from '../../utils/logger.js';
 import { createDashboardRouter } from './dashboard/index.js';
@@ -119,6 +120,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.route('/', createSiteApiRouter(client));
   app.route('/', createSiteAdminRouter(client));
   app.route('/', createShopAdminRouter(client));
+  app.route('/', createActivityRolesRouter(client));
   app.route('/', createAdminSitesRouter(client));
   // Console admin (/api/admin/*) : après les routeurs admin spécialisés, qui passent la main via next().
   app.route('/', createAdminRouter(client));

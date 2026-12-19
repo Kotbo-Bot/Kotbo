@@ -9,6 +9,7 @@
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
+  import ActivityRolesPanel from '../lib/components/ActivityRolesPanel.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
@@ -536,6 +537,8 @@
   featureKey="reaction_roles"
 >
   <InlineFeedback state={actionState} />
+
+  <ActivityRolesPanel canEdit={canManageSettings} />
 
   {#if loading}
     <div class="space-y-4">
