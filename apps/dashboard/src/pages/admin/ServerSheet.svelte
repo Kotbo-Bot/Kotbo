@@ -58,6 +58,16 @@
     void load();
   });
 
+  const TIMELINE_KIND = {
+    admin: { label: 'Admin Kotbo', tone: 'primary' },
+    staff: { label: 'Staff du serveur', tone: 'info' },
+    error: { label: 'Erreur', tone: 'danger' },
+    billing: { label: 'Facturation', tone: 'success' },
+    feedback: { label: 'Retour', tone: 'warning' },
+  } as const;
+  let timelineKind = $state('');
+  const timeline = $derived((sheet?.timeline ?? []).filter((entry) => !timelineKind || entry.kind === timelineKind));
+
   function changeDays(value: string) {
     days = value;
     void load();
@@ -226,7 +236,7 @@
         { value: 'members', label: 'Membres' },
         { value: 'setup', label: 'Modules et accès', count: enabledModules.length },
         { value: 'moderation', label: 'Modération' },
-        { value: 'journal', label: 'Journal', count: sheet?.audit?.length ?? 0 },
+        { value: 'journal', label: 'Journal', count: sheet?.timeline?.length ?? 0 },
       ]}
     />
     <FilterPills
@@ -529,22 +539,28 @@
       </AdminCard>
     </div>
   {:else}
-    <AdminCard title="Ce que l’équipe Kotbo a fait sur ce serveur" description="Les quinze dernières actions admin qui le visent">
+    <AdminCard title="Chronologie du serveur" description="Actions admin, changements du staff, erreurs, facturation et retours">
       {#snippet actions()}
-        <a href="/admin/audit" class="text-body-sm font-semibold text-primary hover:underline">Journal complet</a>
+        <a href="/admin/audit" class="text-body-sm font-semibold text-primary hover:underline">Journal d’audit</a>
       {/snippet}
-      {#if (sheet.audit ?? []).length === 0}
-        <p class="text-body-sm text-on-surface-variant">Aucune action admin n’a visé ce serveur.</p>
+      <div class="mb-4">
+        <FilterPills
+          label="Origine"
+          value={timelineKind}
+          onchange={(value) => (timelineKind = value)}
+          options={[{ value: '', label: 'Tout' }, ...Object.entries(TIMELINE_KIND).map(([value, kind]) => ({ value, label: kind.label }))]}
+        />
+      </div>
+      {#if timeline.length === 0}
+        <p class="text-body-sm text-on-surface-variant">Rien à afficher pour ce serveur.</p>
       {:else}
         <ul class="space-y-3.5">
-          {#each sheet.audit ?? [] as entry (entry.id)}
+          {#each timeline as entry (entry.id)}
             <li class="flex items-start gap-3">
-              <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 {entry.outcome === 'OK' ? 'bg-success' : 'bg-error'}"></span>
+              <AdminBadge label={TIMELINE_KIND[entry.kind].label} tone={entry.failed ? 'danger' : TIMELINE_KIND[entry.kind].tone} size="sm" />
               <div class="min-w-0">
-                <p class="text-sm text-on-surface leading-snug">{entry.summary}</p>
-                <p class="text-xs text-on-surface-variant mt-0.5">
-                  {entry.actorName ?? entry.actorId} · <span class="font-mono">{entry.action}</span> · {relativeTime(entry.createdAt)}
-                </p>
+                <p class="text-sm text-on-surface leading-snug wrap-break-word">{entry.title}</p>
+                <p class="text-xs text-on-surface-variant mt-0.5 wrap-break-word">{entry.detail} · {relativeTime(entry.at)}</p>
               </div>
             </li>
           {/each}

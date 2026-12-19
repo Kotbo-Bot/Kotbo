@@ -10,6 +10,7 @@ import type { Client } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { getAegisQueueStats } from '../moderation/aegis/aegisQueue.js';
 import { getKnownGuildNames, resolveExternalGuild } from '../core/serverTagService.js';
+import { loadGuildTimeline } from './guildTimeline.js';
 
 const DAY_MS = 86_400_000;
 
@@ -379,7 +380,7 @@ export async function getGuildSheet(client: Client, guildId: string, days: numbe
   const range = { gte: keys[0], lte: keys[keys.length - 1] };
   const since = new Date(Date.now() - days * DAY_MS);
 
-  const [detail, db, daily, hourly, byChannel, modules, fleet, content, aegisConfig, aegisHourly, aegisKinds, visionReviews, visionHashes, visionLists, audit] = await Promise.all([
+  const [detail, db, daily, hourly, byChannel, modules, fleet, content, aegisConfig, aegisHourly, aegisKinds, visionReviews, visionHashes, visionLists, timeline] = await Promise.all([
     collectGuildDetail(client, guildId),
     prisma.guild.findUnique({
       where: { id: guildId },
@@ -408,12 +409,7 @@ export async function getGuildSheet(client: Client, guildId: string, days: numbe
     prisma.visionReview.groupBy({ by: ['status'], where: { guildId, createdAt: { gte: since } }, _count: { _all: true } }),
     prisma.scamImageHash.count({ where: { guildId } }),
     prisma.visionList.count({ where: { guildId } }),
-    prisma.adminAuditLog.findMany({
-      where: { targetId: guildId },
-      orderBy: { createdAt: 'desc' },
-      take: 15,
-      select: { id: true, action: true, summary: true, outcome: true, actorName: true, actorId: true, createdAt: true },
-    }),
+    loadGuildTimeline(guildId),
   ]);
 
   if (!detail && !db) return null;
@@ -544,7 +540,7 @@ export async function getGuildSheet(client: Client, guildId: string, days: numbe
       images: visionHashes,
       reviews: Object.fromEntries(visionReviews.map((row) => [row.status, row._count._all])),
     },
-    audit: audit.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
+    timeline,
   };
 }
 
