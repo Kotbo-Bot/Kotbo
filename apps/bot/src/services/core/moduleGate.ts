@@ -49,8 +49,8 @@ export type ModuleStates = Record<string, boolean>;
  */
 const cacheKeyFor = (guildId: string) => `guild:${guildId}:module_states`;
 
-/** Court : une bascule doit se voir presque tout de suite même sans invalidation. */
-const CACHE_TTL_SECONDS = 30;
+/** Les écritures invalident (cf. `utils/moduleStateWrites`) : le TTL n'est qu'un filet. */
+const CACHE_TTL_SECONDS = 300;
 
 /**
  * Requêtes en vol, par serveur. Un pic de messages sur un gros serveur
@@ -63,7 +63,14 @@ const inFlight = new Map<string, Promise<ModuleStates>>();
  * Durée pendant laquelle une valeur périmée reste servable en attendant son
  * rechargement. Au-delà, on repasse par un chargement bloquant.
  */
-const STALE_TTL_SECONDS = 300;
+const STALE_TTL_SECONDS = 3600;
+
+/**
+ * Date de la dernière invalidation : un chargement commencé avant elle porte
+ * l'ancien état, même s'il se termine après.
+ */
+const invalidatedAt = new Map<string, number>();
+let allInvalidatedAt = 0;
 
 /**
  * Enveloppe horodatée, volontairement dupliquée depuis `utils/cache` plutôt
@@ -204,9 +211,10 @@ export async function getModuleStates(guildId: string): Promise<ModuleStates> {
     const pending = inFlight.get(guildId);
     if (pending) return pending;
 
+    const startedAt = Date.now();
     const promise = loadModuleStates(guildId)
       .then(async (states) => {
-        await cache.set(key, { __swr: 1, v: states, t: Date.now() }, STALE_TTL_SECONDS);
+        await cache.set(key, { __swr: 1, v: states, t: startedAt }, STALE_TTL_SECONDS);
         return states;
       })
       .catch((err) => {
@@ -228,7 +236,7 @@ export async function getModuleStates(guildId: string): Promise<ModuleStates> {
   };
 
   const stored = await cache.get<StatesEnvelope>(key);
-  if (isStatesEnvelope(stored)) {
+  if (isStatesEnvelope(stored) && stored.t > Math.max(invalidatedAt.get(guildId) ?? 0, allInvalidatedAt)) {
     if (Date.now() - stored.t < CACHE_TTL_SECONDS * 1000) return stored.v;
 
     // Périmé : on sert la valeur connue et on recharge derrière. `load` ne
@@ -269,8 +277,14 @@ export async function areModulesEnabled(
 }
 
 export async function invalidateModuleStates(guildId: string): Promise<void> {
+  invalidatedAt.set(guildId, Date.now());
   inFlight.delete(guildId);
   await cache.delete(cacheKeyFor(guildId));
+}
+
+export function invalidateAllModuleStates(): void {
+  allInvalidatedAt = Date.now();
+  inFlight.clear();
 }
 
 /**

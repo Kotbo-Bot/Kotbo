@@ -7,6 +7,7 @@ import pg from 'pg';
 import { queryMetricsExtension, trackQueryPool } from '../observability/queryMetrics.js';
 import { isSynced, redirectGuildIds, resolveDataGuild } from '../services/network/networkScope.js';
 import { coinGainExtension } from '../services/analytics/coinGainTracking.js';
+import { moduleStateWritesExtension } from './moduleStateWrites.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -42,6 +43,7 @@ function withInstrumentation(client: PrismaClient): PrismaClient {
   return client
     .$extends(queryMetricsExtension)
     .$extends(networkScopeExtension(client))
+    .$extends(moduleStateWritesExtension)
     .$extends(coinGainExtension((where) => client.rpgProfile.findFirst({ where, select: { guildId: true, userId: true } }))) as unknown as PrismaClient;
 }
 
