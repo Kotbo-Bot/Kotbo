@@ -14117,6 +14117,8 @@
   "anx_ask_unpin": "Unpin",
   "anx_ask_copy": "Copy summary",
   "anx_ask_copied": "Summary copied",
+  "anx_ask_image": "Copy image",
+  "anx_ask_image_copied": "Image copied",
   "anx_ask_send": "Send to a channel",
   "anx_ask_send_channel": "Channel",
   "anx_ask_send_confirm": "Send with the bot",

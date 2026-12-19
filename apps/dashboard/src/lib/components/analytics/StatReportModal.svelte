@@ -144,22 +144,26 @@
     return canvas;
   }
 
-  async function copySummary() {
-    if (!report) return;
-    const text = summary(report);
-    const image = chartImage();
+  // Deux boutons : Discord ignore le texte dès que le presse-papiers contient aussi une image.
+  async function copy(write: () => Promise<void>, done: () => string) {
     try {
-      // Navigateur sans image dans le presse-papiers : le texte seul passe quand même.
-      const rich = image && typeof ClipboardItem !== 'undefined'
-        ? await navigator.clipboard
-            .write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'image/png': new Promise<Blob>((resolve, reject) => image.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob'))), 'image/png')) })])
-            .then(() => true, () => false)
-        : false;
-      if (!rich) await navigator.clipboard.writeText(text);
-      toast.success(m.anx_ask_copied());
+      await write();
+      toast.success(done());
     } catch {
       toast.error(m.common_error());
     }
+  }
+
+  function copySummary() {
+    if (report) void copy(() => navigator.clipboard.writeText(summary(report!)), m.anx_ask_copied);
+  }
+
+  function copyImage() {
+    const image = chartImage();
+    if (!image) return void toast.error(m.common_error());
+    // La promesse passe telle quelle à ClipboardItem : Safari refuse une écriture différée.
+    const png = new Promise<Blob>((resolve, reject) => image.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob'))), 'image/png'));
+    void copy(() => navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]), m.anx_ask_image_copied);
   }
 
   async function send() {
@@ -329,6 +333,9 @@
   {#snippet footer()}
     <Button variant="ghost" icon="star" onclick={onpin}>{pinned ? m.anx_ask_unpin() : m.anx_ask_pin()}</Button>
     <Button variant="ghost" icon="copy" disabled={!report} onclick={copySummary}>{m.anx_ask_copy()}</Button>
+    {#if report?.chart}
+      <Button variant="ghost" icon="image" onclick={copyImage}>{m.anx_ask_image()}</Button>
+    {/if}
     {#if dashboardStore.state.access?.canManageSettings}
       <Button variant="ghost" icon="send" disabled={!report} onclick={() => (sharing = !sharing)}>{m.anx_ask_send()}</Button>
     {/if}
