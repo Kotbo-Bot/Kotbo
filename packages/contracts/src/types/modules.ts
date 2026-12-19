@@ -783,7 +783,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'Palette',
     defaultEnabled: true,
     apiSegments: ['embeds'],
-    paths: ['/embed-builder'],
+    paths: ['/embed-builder', '/banners'],
   },
   {
     key: 'translation',

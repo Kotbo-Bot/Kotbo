@@ -12,6 +12,7 @@
   import Skeleton from '../lib/components/Skeleton.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import { sendOrUpdateEmbed } from '../lib/api';
+  import { takePendingBanner } from '../lib/studio/pendingBanner.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { Embed, type EmbedView, type MessageEntities } from '@arcscord/discord-ui-svelte';
@@ -85,7 +86,7 @@
     };
   }
 
-  let embed = $state<EmbedModel>(emptyEmbed());
+  let embed = $state<EmbedModel>({ ...emptyEmbed(), imageUrl: takePendingBanner(authStore.selectedGuildId) });
   let content = $state('');
 
   // ── Aperçu, rendu par @arcscord/discord-ui ─────────────────────────────
@@ -149,7 +150,8 @@
       id: crypto.randomUUID(),
       name,
       createdAt: new Date().toISOString(),
-      embed: cloneEmbed(embed),
+      // Une bannière jointe (data URL) ferait déborder le stockage du navigateur.
+      embed: { ...cloneEmbed(embed), ...(embed.imageUrl.startsWith('data:') ? { imageUrl: '' } : {}) },
       content: content || undefined,
       targetChannelId: targetChannelId || undefined,
       targetMessageId: targetMessageId.trim() || undefined,
@@ -476,6 +478,12 @@
 
           <div class="space-y-1.5">
             <label for="embedImage" class="text-2xs font-bold text-on-surface-variant ml-2 uppercase">{m.embed_builder_image_label()}</label>
+            {#if embed.imageUrl.startsWith('data:')}
+              <div id="embedImage" class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>{m.banner_attached()}</span>
+                <button type="button" class="text-xs font-bold text-primary underline" onclick={() => (embed.imageUrl = '')}>{m.banner_remove()}</button>
+              </div>
+            {:else}
             <input 
               id="embedImage"
               type="url" 
@@ -484,6 +492,7 @@
               class="w-full bg-surface-container-high/40 border border-field-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               disabled={!canManageSettings}
             />
+            {/if}
           </div>
         </div>
 

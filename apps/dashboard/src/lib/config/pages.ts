@@ -247,6 +247,7 @@ export const integrationItems: PageConfig[] = [
 export const studioItems: PageConfig[] = [
   { get name() { return m.nav_studio(); },              icon: "palette",       href: "/studio",               featureKey: "settings", beta: true, wip: false, adminOnly: true },
   { get name() { return m.nav_embeds(); },              icon: "file-plus",     href: "/embed-builder",    featureKey: "embed_builder", beta: false, wip: false },
+  { get name() { return m.nav_banners(); },             icon: "image",         href: "/banners",              featureKey: "embed_builder", beta: true, wip: false },
 ];
 
 export const otherPages: PageConfig[] = [

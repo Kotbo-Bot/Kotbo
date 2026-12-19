@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 'discord.js';
+import { AttachmentBuilder, Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 'discord.js';
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { defaultLevelUpMessage, getOrCreateLevelConfig, updateMemberLevelRoles, getXpForLevel, getLevelFromXp, getGuildLevelCurve, invalidateLevelConfigCache, levelCurveFromConfig, resyncGuildLevels, countCurveImpact, invalidateLevelRewardsCache, getRoleResyncStatus, startRoleResync, stopRoleResync } from '../../../services/progression/levelingService.js';
@@ -66,6 +66,7 @@ import { normalizeConfessionCooldown } from '../../../services/features/confessi
 import { checkRateLimit, getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
 import { acquireProvisionLock, ensureTextChannel, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../services/core/channelProvisioningService.js';
 import { fetchAllMembers } from '../../../utils/discord.js';
+import { decodePng } from '../../../services/studio/pngInput.js';
 import { resolveEmojiShortcodes } from '../../../utils/emojis.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -75,6 +76,9 @@ import { cache } from '../../../utils/cache.js';
 import { publicErrorMessage } from '../../../utils/publicError.js';
 import { regexProblem } from '../../../utils/safeRegex.js';
 import { MAX_WELCOME_BUTTONS, MAX_WELCOME_TEXTS, CARD_BACKGROUNDS, WELCOME_LAYOUTS, normalizeHexColor, parseWelcomeButtons } from '../../../services/features/welcomeAppearance.js';
+
+const BANNER_FILE = 'banner.png';
+const BANNER_MAX_BYTES = 8 * 1024 * 1024;
 const LEADERBOARD_PAGE_SIZE = 25;
 /** Plafond des profils retenus par une recherche, avant pagination. */
 const LEADERBOARD_SEARCH_LIMIT = 500;
@@ -2831,6 +2835,7 @@ export function createGeneralistModulesRouter(client: Client) {
 
       // Construire l'embed Discord si fourni
       const embed = new EmbedBuilder();
+      let banner: AttachmentBuilder | null = null;
       let hasEmbedData = false;
 
       if (body.embed) {
@@ -2838,7 +2843,15 @@ export function createGeneralistModulesRouter(client: Client) {
         if (body.embed.description) { embed.setDescription(body.embed.description); hasEmbedData = true; }
         if (body.embed.color) { embed.setColor(body.embed.color as ColorResolvable); hasEmbedData = true; }
         if (body.embed.thumbnailUrl) { embed.setThumbnail(body.embed.thumbnailUrl); hasEmbedData = true; }
-        if (body.embed.imageUrl) { embed.setImage(body.embed.imageUrl); hasEmbedData = true; }
+        if (body.embed.imageUrl) {
+          if (body.embed.imageUrl.startsWith('data:')) {
+            const png = decodePng(body.embed.imageUrl, BANNER_MAX_BYTES);
+            if (!png) return send(c, { error: 'Bannière invalide : PNG de 8 Mo maximum.' }, 400);
+            banner = new AttachmentBuilder(png, { name: BANNER_FILE });
+          }
+          embed.setImage(banner ? `attachment://${BANNER_FILE}` : body.embed.imageUrl);
+          hasEmbedData = true;
+        }
         if (body.embed.url) { embed.setURL(body.embed.url); hasEmbedData = true; }
         if (body.embed.timestamp) {
           embed.setTimestamp(body.embed.timestamp === true ? new Date() : new Date(body.embed.timestamp));
@@ -2881,6 +2894,7 @@ export function createGeneralistModulesRouter(client: Client) {
       const messageOptions = {
         content: body.content || undefined,
         embeds: hasEmbedData ? [embed] : undefined,
+        files: banner ? [banner] : undefined,
         // Comme /say : le bot écrit à la place de l'auteur, il ne notifie donc
         // @everyone et les rôles que si l'auteur en a lui-même le droit ici.
         allowedMentions: author && channel.permissionsFor(author).has(PermissionFlagsBits.MentionEveryone)
@@ -2893,7 +2907,9 @@ export function createGeneralistModulesRouter(client: Client) {
         // Tenter de modifier un message existant
         const msg = await channel.messages.fetch(body.messageId).catch(() => null);
         if (msg) {
-          messageSent = await msg.edit(messageOptions).catch(() => null);
+          // L'ancienne bannière partirait en image orpheline sous le message.
+          const attachments = [...msg.attachments.values()].filter((a) => a.name !== BANNER_FILE);
+          messageSent = await msg.edit({ ...messageOptions, attachments }).catch(() => null);
         }
       }
 

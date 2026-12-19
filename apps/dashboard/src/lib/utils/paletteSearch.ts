@@ -39,6 +39,7 @@ const PAGE_KEYWORDS: Record<string, string> = {
   '/reaction-roles': 'roles reaction boutons auto-roles',
   '/starboard': 'etoiles star hall of fame',
   '/embed-builder': 'embed message builder',
+  '/banners': 'banniere banner affiche image annonce giveaway evenement recrutement',
   '/studio': 'emoji badge tag icone role icon createur',
   '/regulation': 'reglement regles rules charte',
   '/news': 'flux rss actu youtube twitch',

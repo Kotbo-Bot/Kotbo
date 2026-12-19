@@ -752,6 +752,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Menu de rôles introuvable': 'Role menu not found',
   'Message du quiz introuvable sur Discord': 'The quiz message was not found on Discord',
   'Message et targetTime sont obligatoires': 'Message and targetTime are required',
+  'Bannière invalide : PNG de 8 Mo maximum.': 'Invalid banner: PNG, 8 MB maximum.',
   'Message introuvable': 'Message not found',
   'Message privé impossible : le membre les a peut-être fermés': 'Couldn\'t send a direct message: the member may have closed them',
   'Message requis': 'A message is required',
