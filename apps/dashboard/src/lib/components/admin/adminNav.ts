@@ -34,6 +34,7 @@ export const ADMIN_SPACES: AdminSpace[] = [
       { path: '/admin/whitelabel', label: 'Marque blanche' },
       { path: '/admin/instances', label: 'Self-host' },
       { path: '/admin/wrapped', label: 'Wrapped 2026' },
+      { path: '/admin/support-server', label: 'Serveur de support' },
     ],
   },
   {
