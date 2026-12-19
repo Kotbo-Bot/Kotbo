@@ -18,6 +18,8 @@ import {
   clampStepDelay,
   getOrCreateWelcomeThreadConfig,
 } from '../../../services/features/welcomeThreadService.js';
+import { getOrCreateWelcomeConfig } from '../../../services/features/welcomeGoodbyeService.js';
+import { MAX_WELCOME_TEXTS, WELCOME_LAYOUTS } from '../../../services/features/welcomeAppearance.js';
 import { type McpToolContext, err, ok, resolveChannel, toolError } from '../toolkit.js';
 
 const ACTION_TYPES = ['EMBED', 'ROLE', 'LINK'] as const;
@@ -113,6 +115,9 @@ export function checkExclusiveGroups(
 
   return { ok: true, warnings };
 }
+
+// Un texte d'accueil est renvoyé à chaque arrivée : pas de ping de masse écrit par une IA.
+const joinText = z.string().max(2000).refine((text) => !/@everyone|@here|<@&\d+>/.test(text), 'Les mentions @everyone, @here et de rôle ne sont pas autorisées ici.');
 
 export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
@@ -227,8 +232,43 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   const PLACEHOLDER_HINT =
     'Placeholders disponibles : {user}, {username}, {displayName}, {server}, {memberCount}.';
 
+  // Accueil & départ : les messages postés à l'arrivée, au départ et au boost.
+  // Les rôles automatiques restent au dashboard.
+  const welcomeSnapshot = async () => {
+    const config = await getOrCreateWelcomeConfig(guildId);
+    return ok({
+      welcome: {
+        enabled: config.welcomeEnabled,
+        channelId: config.welcomeChannelId,
+        message: config.welcomeMessage,
+        extraMessages: config.welcomeExtraMessages,
+        imageEnabled: config.welcomeImageEnabled,
+        layout: config.welcomeLayout,
+        pingMember: config.welcomePingMember,
+      },
+      leave: { enabled: config.leaveEnabled, channelId: config.leaveChannelId, message: config.leaveMessage },
+      boost: { enabled: config.boostEnabled, channelId: config.boostChannelId, message: config.boostMessage },
+    });
+  };
+
   // ── Lecture ────────────────────────────────────────────────────────────────
   if (shouldRegister('READ_COMMUNITY')) {
+    server.registerTool(
+      'get_welcome_config',
+      {
+        description: "Lit la configuration « Accueil & départ » : messages d'arrivée, de départ et de boost, avec leurs salons.",
+        inputSchema: {},
+        _meta: toolMeta,
+      },
+      guard('READ_COMMUNITY', async () => {
+        try {
+          return await welcomeSnapshot();
+        } catch (e) {
+          return toolError(e);
+        }
+      })
+    );
+
     server.registerTool(
       'get_welcome_thread_config',
       {
@@ -248,6 +288,71 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   }
 
   if (!shouldRegister('WRITE_COMMUNITY')) return;
+
+  server.registerTool(
+    'update_welcome_config',
+    {
+      description:
+        "Modifie « Accueil & départ » : texte, salon et activation des messages d'arrivée, de départ et de boost. Seuls les champs fournis changent. " +
+        PLACEHOLDER_HINT,
+      inputSchema: {
+        welcome_enabled: z.boolean().optional(),
+        welcome_channel: z.string().optional().describe('ID, #mention ou nom du salon'),
+        welcome_message: joinText.optional().describe("Message d'arrivée principal"),
+        welcome_extra_messages: z.array(joinText.min(1)).max(MAX_WELCOME_TEXTS - 1).optional()
+          .describe('Variantes tirées au hasard avec le principal ; remplace la liste'),
+        welcome_image_enabled: z.boolean().optional().describe('Carte de bienvenue en image'),
+        welcome_layout: z.enum(WELCOME_LAYOUTS).optional(),
+        welcome_ping_member: z.boolean().optional(),
+        leave_enabled: z.boolean().optional(),
+        leave_channel: z.string().optional(),
+        leave_message: joinText.optional(),
+        boost_enabled: z.boolean().optional(),
+        boost_channel: z.string().optional(),
+        boost_message: joinText.optional(),
+        key_name: z.string().optional(),
+      },
+      _meta: toolMeta,
+    },
+    guard('WRITE_COMMUNITY', async (args) => {
+      try {
+        const channelIds: { welcomeChannelId?: string; leaveChannelId?: string; boostChannelId?: string } = {};
+        for (const [field, raw] of [
+          ['welcomeChannelId', args.welcome_channel],
+          ['leaveChannelId', args.leave_channel],
+          ['boostChannelId', args.boost_channel],
+        ] as const) {
+          if (raw === undefined) continue;
+          const resolved = resolveChannel(guildId, client, raw);
+          if (!resolved.ok) return resolved.response;
+          channelIds[field] = resolved.channel.id;
+        }
+
+        await getOrCreateWelcomeConfig(guildId);
+        await prisma.welcomeConfig.update({
+          where: { guildId },
+          data: {
+            ...channelIds,
+            welcomeEnabled: args.welcome_enabled,
+            welcomeMessage: args.welcome_message,
+            welcomeExtraMessages: args.welcome_extra_messages,
+            welcomeImageEnabled: args.welcome_image_enabled,
+            welcomeLayout: args.welcome_layout,
+            welcomePingMember: args.welcome_ping_member,
+            leaveEnabled: args.leave_enabled,
+            leaveMessage: args.leave_message,
+            boostEnabled: args.boost_enabled,
+            boostMessage: args.boost_message,
+          },
+        });
+
+        await audit(args.key_name, 'Accueil & départ modifié MCP', 'Accueil & départ', Object.keys(args).filter((k) => k !== 'key_name').join(', '));
+        return await welcomeSnapshot();
+      } catch (e) {
+        return toolError(e);
+      }
+    })
+  );
 
   // ── Configuration ──────────────────────────────────────────────────────────
   server.registerTool(
