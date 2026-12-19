@@ -739,6 +739,32 @@ describe('Modular Routers Unit Tests', () => {
       expect(unknownRes.statusCode).toBe(400);
     });
 
+    test('OAuth authorize accepts a key id as client_id only toward a known callback, with that very key', async () => {
+      const keyId = 'cmrmhfy9800sb7oqn6r98qzg7';
+      const callback = 'https://claude.ai/api/mcp/auth_callback';
+      mockMcpKeyService.findActiveMcpKeyById.mockImplementation(() => Promise.resolve({ id: keyId } as unknown));
+      const authorize = async (method: 'GET' | 'POST', redirectUri: string, pastedKeyId = keyId) => {
+        mockMcpKeyService.verifyMcpKey.mockImplementation(() => Promise.resolve({ id: pastedKeyId, permissions: [] } as unknown));
+        const params = new URLSearchParams({ client_id: keyId, redirect_uri: redirectUri, code_challenge: 'abc' });
+        const base = '/api/mcp/112233445566778899/oauth/authorize';
+        const req = createMockRequest(method === 'GET'
+          ? { method, url: `${base}?${params}` }
+          : { method, url: base, body: `${params}&api_key=mcp_test` });
+        const res = createMockResponse();
+        const url = new URL(req.url!, 'http://localhost');
+        await handleMCPRoutes(req as IncomingMessage & { bodyText?: string }, res, splitPath(url.pathname), url, mockClient);
+        return res;
+      };
+
+      expect((await authorize('GET', callback)).statusCode).toBe(200);
+      expect((await authorize('GET', 'https://evil.example/cb')).statusCode).toBe(400);
+      expect((await authorize('POST', 'https://evil.example/cb')).statusCode).toBe(400);
+      expect((await authorize('POST', callback)).statusCode).toBe(302);
+      expect((await authorize('POST', callback, 'another-key')).statusCode).toBe(200);
+      mockMcpKeyService.findActiveMcpKeyById.mockImplementation(() => Promise.resolve(null));
+      mockMcpKeyService.verifyMcpKey.mockImplementation(() => Promise.resolve(null));
+    });
+
     test('OAuth authorize page lets the form redirect back to the client callback', async () => {
       const registeredId = await registerOAuthClient('http://localhost:33418/callback');
       const req = createMockRequest({

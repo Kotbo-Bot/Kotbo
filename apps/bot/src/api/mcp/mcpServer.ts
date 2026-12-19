@@ -7,7 +7,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { JWT_SECRET, splitPath } from '../shared.js';
-import { getActiveMcpKeyById, verifyMcpKey, verifyMcpKeyByClientCredentials } from './mcpKeyService.js';
+import { findActiveMcpKeyById, getActiveMcpKeyById, verifyMcpKey, verifyMcpKeyByClientCredentials } from './mcpKeyService.js';
 import { registerMcpTools } from './mcpTools.js';
 import { getGuildPlan } from '../../services/system/planService.js';
 import { logger } from '../../utils/logger.js';
@@ -267,14 +267,25 @@ function redirectFormActionSource(redirectUri: string): string | null {
 
 const MAX_REDIRECT_URIS_PER_CLIENT = 10;
 
+/** Retours admis pour un client saisi à la main (client_id = identifiant de clé) : sans enregistrement, la liste est figée. */
+const MANUAL_CLIENT_CALLBACKS = new Set([
+  'https://claude.ai/api/mcp/auth_callback',
+  'https://claude.com/api/mcp/auth_callback',
+]);
+
 /**
- * `redirect_uri` reçu à l'autorisation : il doit être l'une des URI déclarées
- * à l'enregistrement du client, à l'identique. Sans cela, n'importe qui
- * pourrait envoyer le code d'un administrateur vers son propre serveur.
+ * `redirect_uri` reçu à l'autorisation : l'une des URI déclarées à
+ * l'enregistrement du client, à l'identique, ou pour un client saisi à la main
+ * un retour connu (ou la boucle locale). Sans cela, n'importe qui pourrait
+ * envoyer le code d'un administrateur vers son propre serveur.
  */
-function redirectUriRegisteredFor(clientId: string, redirectUri: string): boolean {
+async function redirectUriAllowedFor(clientId: string, redirectUri: string, guildId: string): Promise<boolean> {
   const registered = lookupClient(clientId);
-  return Boolean(registered && registered.redirectUris.includes(redirectUri));
+  if (registered) return registered.redirectUris.includes(redirectUri);
+
+  const dest = new URL(redirectUri);
+  const trusted = MANUAL_CLIENT_CALLBACKS.has(redirectUri) || (dest.protocol === 'http:' && LOOPBACK_HOSTS.has(dest.hostname));
+  return trusted && Boolean(await findActiveMcpKeyById(clientId, guildId));
 }
 
 function authPageCsp(redirectSource: string): string {
@@ -964,7 +975,7 @@ export async function handleMCPRoutes(
       return true;
     }
 
-    if (!redirectUriRegisteredFor(clientId, redirectUri)) {
+    if (!(await redirectUriAllowedFor(clientId, redirectUri, guildId))) {
       mcpLog(req, 'authorize_get_unregistered_redirect', { guildId, clientId, redirectUri }, 'warn');
       json(res, 400, { error: 'invalid_request', error_description: 'client_id inconnu ou redirect_uri non enregistrée : enregistre le client via /oauth/register' });
       return true;
@@ -997,7 +1008,7 @@ export async function handleMCPRoutes(
       return true;
     }
 
-    if (!redirectUriRegisteredFor(client_id, redirect_uri)) {
+    if (!(await redirectUriAllowedFor(client_id, redirect_uri, guildId))) {
       mcpLog(req, 'authorize_post_unregistered_redirect', { guildId, clientId: client_id, redirectUri: redirect_uri }, 'warn');
       json(res, 400, { error: 'invalid_request', error_description: 'client_id inconnu ou redirect_uri non enregistrée' });
       return true;
@@ -1005,7 +1016,8 @@ export async function handleMCPRoutes(
 
     const cleanApiKey = api_key.trim();
     const mcpKey = await verifyMcpKey(cleanApiKey, guildId, client);
-    if (!mcpKey) {
+    // Client saisi à la main : la clé collée doit être celle que désigne le client_id.
+    if (!mcpKey || (!lookupClient(client_id) && mcpKey.id !== client_id)) {
       mcpLog(req, 'authorize_post_bad_key', { guildId, clientId: client_id, redirectUri: redirect_uri });
       const clientName = lookupClient(client_id)?.clientName ?? 'Agent IA';
       res.setHeader('Content-Security-Policy', authPageCsp(redirectSource));
