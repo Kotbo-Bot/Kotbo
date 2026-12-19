@@ -675,6 +675,68 @@ export function createGuildGeneralRouter(client: Client) {
     }
   });
 
+  // POST /api/dashboard/guilds/:guildId/studio/role-color
+  router.post(`${base}/studio/role-color`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+
+    const body = await readBody<{ roleId?: string; color?: string }>(c);
+    const roleId = body?.roleId ?? '';
+    const color = body?.color ?? '';
+    if (!/^\d{17,20}$/.test(roleId) || !/^#[0-9a-f]{6}$/i.test(color)) return send(c, { error: 'roleId et color sont requis.' }, 400);
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les rôles » sur ce serveur." }, 403);
+    }
+    const role = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
+    if (!role) return send(c, { error: 'Rôle introuvable.' }, 404);
+    if (!role.editable) return send(c, { error: "Ce rôle est géré par Discord ou placé au-dessus du rôle du bot : il ne peut pas être modifié." }, 400);
+
+    try {
+      await role.edit({ colors: { primaryColor: parseInt(color.slice(1), 16) }, reason: `Couleur changée depuis le Studio par ${c.var.dashboardUser.userId}` });
+      return send(c, { ok: true });
+    } catch (err) {
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error setting role color for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? 'Erreur lors du changement de couleur' }, apiMessage ? 400 : 500);
+    }
+  });
+
+  // POST /api/dashboard/guilds/:guildId/studio/channel-names
+  router.post(`${base}/studio/channel-names`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+
+    const body = await readBody<{ channels?: Array<{ id?: string; name?: string }> }>(c);
+    const list = Array.isArray(body?.channels) ? body.channels : [];
+    const valid = list.length > 0 && list.length <= 50
+      && list.every((item) => /^\d{17,20}$/.test(item?.id ?? '') && typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 100);
+    if (!valid) return send(c, { error: 'Liste de salons invalide : 1 à 50 salons nommés.' }, 400);
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les salons » sur ce serveur." }, 403);
+    }
+
+    const failed: string[] = [];
+    for (const item of list as Array<{ id: string; name: string }>) {
+      // Le cache du serveur borne le renommage à ses propres salons.
+      const channel = guild.channels.cache.get(item.id);
+      if (!channel || channel.isThread()) {
+        failed.push(item.id);
+        continue;
+      }
+      // Discord limite à deux renommages par salon en dix minutes et fait alors patienter : on n'attend pas.
+      const renamed = await Promise.race([
+        channel.setName(item.name, `Renommé depuis le Studio par ${c.var.dashboardUser.userId}`).then(() => true, () => false),
+        new Promise<boolean>((resolve) => setTimeout(resolve, 8000, false)),
+      ]);
+      if (!renamed) failed.push(item.id);
+    }
+    return send(c, { failed });
+  });
+
   // DELETE /api/dashboard/guilds/:guildId/emojis/:emojiId
   //
   // Le Studio crée plusieurs emojis d'un coup ; sans cette route, une tuile

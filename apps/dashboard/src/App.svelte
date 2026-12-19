@@ -228,7 +228,7 @@
     if (path.startsWith("/doing-lists")) return "doing_lists";
     if (path.startsWith("/meetings")) return "meetings";
     if (path.startsWith("/absences")) return "absences";
-    if (path.startsWith("/planning")) return "absences";
+    if (path.startsWith("/planning") || path.startsWith("/posters")) return "absences";
     if (path.startsWith("/leveling")) return "leveling";
     if (path.startsWith("/economy") || path.startsWith("/rpg")) return "economy";
     if (path.startsWith("/giveaways")) return "giveaways";
@@ -1363,6 +1363,18 @@
             <LazyRoute
               path="/stickers"
               load={() => import("./pages/Stickers.svelte")}
+            />
+            <LazyRoute
+              path="/posters"
+              load={() => import("./pages/Posters.svelte")}
+            />
+            <LazyRoute
+              path="/role-colors"
+              load={() => import("./pages/RoleColors.svelte")}
+            />
+            <LazyRoute
+              path="/channel-names"
+              load={() => import("./pages/ChannelNames.svelte")}
             />
             <LazyRoute
               path="/banners"

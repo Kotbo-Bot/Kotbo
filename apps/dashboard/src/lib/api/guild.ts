@@ -469,6 +469,30 @@ export async function uploadGuildSticker(
   return result as GuildStickerSet;
 }
 
+export async function setRoleColor(roleId: string, color: string, guildId = authStore.selectedGuildId): Promise<boolean> {
+  const result = await dashboardRequest('/studio/role-color', {
+    method: 'POST',
+    payload: { roleId, color },
+    guildId,
+    errorContext: 'API Error (Role Color):',
+  });
+  return !!result;
+}
+
+/** Renomme des salons ; rend ceux que Discord a refusés, ou `null` si la requête a échoué. */
+export async function renameChannels(
+  channels: Array<{ id: string; name: string }>,
+  guildId = authStore.selectedGuildId,
+): Promise<string[] | null> {
+  const result = await dashboardRequest('/studio/channel-names', {
+    method: 'POST',
+    payload: { channels },
+    guildId,
+    errorContext: 'API Error (Channel Names):',
+  });
+  return (result as { failed?: string[] } | null)?.failed ?? null;
+}
+
 /** Ramène un nom de fichier ou une saisie libre à ce que Discord accepte. */
 export function sanitizeEmojiName(raw: string): string {
   return raw

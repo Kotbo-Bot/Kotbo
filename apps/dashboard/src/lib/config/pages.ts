@@ -247,6 +247,9 @@ export const integrationItems: PageConfig[] = [
 export const studioItems: PageConfig[] = [
   { get name() { return m.nav_studio(); },              icon: "palette",       href: "/studio",               featureKey: "settings", beta: true, wip: false, adminOnly: true },
   { get name() { return m.nav_stickers(); },            icon: "sticker",       href: "/stickers",             featureKey: "settings", beta: true, wip: false, adminOnly: true },
+  { get name() { return m.nav_posters(); },             icon: "camera",        href: "/posters",              featureKey: "absences", beta: true, wip: false },
+  { get name() { return m.nav_role_colors(); },         icon: "pipette",       href: "/role-colors",          featureKey: "settings", beta: true, wip: false, adminOnly: true },
+  { get name() { return m.nav_channel_names(); },       icon: "type",          href: "/channel-names",        featureKey: "settings", beta: true, wip: false, adminOnly: true },
   { get name() { return m.nav_embeds(); },              icon: "file-plus",     href: "/embed-builder",    featureKey: "embed_builder", beta: false, wip: false },
   { get name() { return m.nav_banners(); },             icon: "image",         href: "/banners",              featureKey: "embed_builder", beta: true, wip: false },
 ];
