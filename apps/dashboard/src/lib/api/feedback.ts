@@ -119,5 +119,8 @@ export const fetchAdminFeedbacks = (filters: { status?: string; type?: string } 
   if (filters.type) params.set('type', filters.type);
   return feedbackJson<{ feedbacks: AdminFeedbackSummary[] }>(`/api/admin/feedback?${params.toString()}`);
 };
+export const setFeedbackStatusBulk = (ids: string[], status: FeedbackStatus) =>
+  feedbackJson<{ updated: number }>('/api/admin/feedback/bulk-status', post({ ids, status }));
+
 export const setFeedbackStatus = (id: string, status: FeedbackStatus, message?: string) =>
   feedbackJson<{ feedback: AdminFeedbackSummary }>(`/api/admin/feedback/${id}/status`, post({ status, message }));

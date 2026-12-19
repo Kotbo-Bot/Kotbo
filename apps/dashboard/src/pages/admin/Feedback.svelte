@@ -9,12 +9,14 @@
   import { onMount } from 'svelte';
   import { m } from '../../lib/i18n';
   import { toast } from '../../lib/stores/toast.svelte';
+  import { confirmDialog } from '../../lib/stores/confirmDialog.svelte';
   import {
     FEEDBACK_STATUS_ORDER,
     fetchAdminFeedbacks,
     fetchFeedback,
     replyToFeedback,
     setFeedbackStatus,
+    setFeedbackStatusBulk,
     type AdminFeedbackSummary,
     type FeedbackDetail,
     type FeedbackStatus,
@@ -50,8 +52,29 @@
   let reply = $state('');
   let busy = $state(false);
 
+  let selected = $state<string[]>([]);
+  const allSelected = $derived(feedbacks.length > 0 && selected.length === feedbacks.length);
+
+  async function applyToSelection(status: FeedbackStatus) {
+    if (busy || selected.length === 0) return;
+    const question = `Passer ${selected.length} retour${selected.length > 1 ? 's' : ''} à « ${STATUS[status].label} » ?`;
+    if (!(await confirmDialog.danger(question, 'Chaque auteur dont le statut change est prévenu en MP.', 'Appliquer'))) return;
+    busy = true;
+    try {
+      const { updated } = await setFeedbackStatusBulk(selected, status);
+      toast.success(`${updated} retour${updated > 1 ? 's' : ''} mis à jour`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : m.toast_change_failed());
+    } finally {
+      busy = false;
+    }
+  }
+
   async function load() {
     loading = true;
+    // La sélection ne survit pas à un rechargement : on n'agit jamais sur des lignes masquées.
+    selected = [];
     try {
       feedbacks = (await fetchAdminFeedbacks({ status: statusFilter || undefined, type: typeFilter || undefined })).feedbacks;
     } catch (err) {
@@ -153,9 +176,35 @@
       reason="nothing-matches"
     />
   {:else}
+    <div class="flex flex-wrap items-center gap-3">
+      <label class="inline-flex items-center gap-2 text-xs font-medium text-on-surface">
+        <input
+          type="checkbox"
+          checked={allSelected}
+          indeterminate={selected.length > 0 && !allSelected}
+          onchange={() => (selected = allSelected ? [] : feedbacks.map((item) => item.id))}
+        />
+        {selected.length === 0 ? 'Tout sélectionner' : `${selected.length} sélectionné${selected.length > 1 ? 's' : ''}`}
+      </label>
+      {#if selected.length > 0}
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Statut à appliquer à la sélection">
+          {#each FEEDBACK_STATUS_ORDER as status (status)}
+            <Button size="sm" disabled={busy} onclick={() => applyToSelection(status)}>{STATUS[status].label}</Button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
     <ul class="space-y-1.5">
       {#each feedbacks as item (item.id)}
-        <li>
+        <li class="flex items-start gap-3">
+          <input
+            type="checkbox"
+            class="mt-4 shrink-0"
+            value={item.id}
+            bind:group={selected}
+            aria-label="Sélectionner le retour de {item.username}"
+          />
           <button
             type="button"
             onclick={() => openDetail(item.id)}

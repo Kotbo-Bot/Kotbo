@@ -218,6 +218,37 @@ export function createReportFeedbackRouter(client: Client) {
     return send(c, { feedbacks });
   });
 
+  // Même changement de statut sur une sélection de retours.
+  router.post('/api/admin/feedback/bulk-status', dashboardAuth, async (c) => {
+    const user = c.var.dashboardUser;
+    if (!(await resolveAdminAccess(client, user.userId))) return send(c, { error: 'Accès administrateur requis' }, 403);
+    const body = await readBody<{ ids?: unknown; status?: unknown }>(c);
+    const ids = Array.isArray(body?.ids) ? body.ids : [];
+    const status = body?.status;
+    if (ids.length === 0 || ids.length > 200 || !ids.every((id): id is string => typeof id === 'string' && FEEDBACK_ID.test(id)) || !isFeedbackStatus(status)) {
+      return send(c, { error: 'Payload invalide' }, 400);
+    }
+
+    const changed = await prisma.feedback.findMany({ where: { id: { in: ids }, status: { not: status } } });
+    if (changed.length > 0) {
+      await prisma.feedback.updateMany({ where: { id: { in: changed.map((feedback) => feedback.id) } }, data: { status } });
+      // Les MP partent en arrière-plan : 200 envois ne doivent pas bloquer la réponse.
+      void (async () => {
+        for (const feedback of changed) await notifyFeedbackAuthor(client, feedback, { status });
+      })().catch((err) => logger.warn('ReportFeedback', 'Notification groupée interrompue :', err));
+      void recordAdminAudit({
+        actorId: user.userId,
+        actorName: user.username ?? null,
+        action: 'feedback.status',
+        targetType: 'feedback',
+        summary: `${changed.length} retour(s) passé(s) à ${status}`,
+        metadata: { ids: changed.map((feedback) => feedback.id) },
+        ip: requestIp(c),
+      });
+    }
+    return send(c, { updated: changed.length });
+  });
+
   router.post('/api/admin/feedback/:id/status', dashboardAuth, async (c) => {
     const user = c.var.dashboardUser;
     if (!(await resolveAdminAccess(client, user.userId))) return send(c, { error: 'Accès administrateur requis' }, 403);
