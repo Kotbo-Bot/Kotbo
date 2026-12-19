@@ -17,7 +17,21 @@ export type XlsxSheet = {
  * Excel refuse les onglets de plus de 31 caracteres et les caracteres \ / * ? : [ ].
  */
 function sanitizeSheetName(name: string): string {
-  return name.replace(/[\\/*?:[\]]/g, '_').slice(0, 31) || 'sheet';
+  return name.replace(/[\\/*?:[\]]/g, '_').slice(0, 28) || 'sheet';
+}
+
+/**
+ * Excel refuse les cellules de plus de 32767 caracteres : la suite passe dans des
+ * colonnes « cle (2) », « cle (3) ». 16383 points de code tiennent toujours dans la limite.
+ */
+export function splitLongCells(row: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(row).flatMap(([key, value]) =>
+      typeof value === 'string' && value.length > 32767
+        ? value.match(/.{1,16383}/gsu)!.map((part, i) => [i ? `${key} (${i + 1})` : key, part])
+        : [[key, value]],
+    ),
+  );
 }
 
 /**
@@ -36,8 +50,9 @@ export async function downloadXlsx(fileName: string, sheets: XlsxSheet[]): Promi
   for (const sheet of usable) {
     XLSX.utils.book_append_sheet(
       workbook,
-      XLSX.utils.json_to_sheet(sheet.rows),
+      XLSX.utils.json_to_sheet(sheet.rows.map(splitLongCells)),
       sanitizeSheetName(sheet.name),
+      true, // deux noms identiques une fois coupes sont numerotes au lieu de lever une erreur
     );
   }
 
