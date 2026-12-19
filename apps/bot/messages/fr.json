@@ -6493,5 +6493,13 @@
   "recruit_auto_reject_age": "Ta candidature a été refusée automatiquement : tu as indiqué avoir {age} ans et l'âge minimum pour rejoindre l'équipe est de {min} ans.",
   "recruit_auto_reject_mic": "Ta candidature a été refusée automatiquement : un microphone fonctionnel est obligatoire pour l'entretien oral et la modération vocale.",
   "recruit_auto_reject_length": "Ta candidature a été refusée automatiquement : ta réponse au champ « {field} » est trop courte ({length} caractères, {min} minimum).",
-  "b5_invites_opt_genuine": "Ignorer départs, retours, auto-invitations et comptes récents"
+  "b5_invites_opt_genuine": "Ignorer départs, retours, auto-invitations et comptes récents",
+  "support_status_title": "Statut de Kotbo",
+  "support_status_operational": "Tout fonctionne",
+  "support_status_degraded": "Service perturbé",
+  "support_status_maintenance": "Maintenance en cours",
+  "support_status_updated": "Mis à jour {time}",
+  "support_status_shards": "Shards en ligne",
+  "support_status_latency": "Latence",
+  "support_status_servers": "Serveurs"
 }

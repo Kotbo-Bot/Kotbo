@@ -37,6 +37,7 @@ import { adoptOrphanedCustomBotGuild, adoptOrphanedCustomBotGuilds } from './ser
 import { refreshCustomDomains } from './services/system/customDomain.js';
 import { startGlobalFlagsSync } from './utils/globalFlags.js';
 import { startBotPresence } from './services/system/botPresenceService.js';
+import { startSupportServerSync } from './services/system/supportServerService.js';
 import { queueAuditLog } from './utils/auditLogger.js';
 import { notifyInteractionFailure, replyOrFollowUp } from './utils/interactionResponses.js';
 import { interactionFailureMessage } from './utils/failureKind.js';
@@ -429,6 +430,7 @@ client.once(Events.ClientReady, async (c) => {
     brandName: currentInstance.brandName,
     version: botPackageJson.version,
   });
+  if (!isWhiteLabelInstance()) startSupportServerSync(client);
 
   // S'assure que les colonnes/tables ajoutees recemment existent en base
   await ensureDashboardSchemaPatches();

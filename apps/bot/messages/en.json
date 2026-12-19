@@ -6493,5 +6493,13 @@
   "recruit_auto_reject_age": "Your application was automatically rejected: you stated that you are {age} and the minimum age to join the team is {min}.",
   "recruit_auto_reject_mic": "Your application was automatically rejected: a working microphone is required for the voice interview and voice moderation.",
   "recruit_auto_reject_length": "Your application was automatically rejected: your answer to \"{field}\" is too short ({length} characters, {min} minimum).",
-  "b5_invites_opt_genuine": "Ignore leavers, rejoins, self-invites and new accounts"
+  "b5_invites_opt_genuine": "Ignore leavers, rejoins, self-invites and new accounts",
+  "support_status_title": "Kotbo status",
+  "support_status_operational": "All systems operational",
+  "support_status_degraded": "Degraded service",
+  "support_status_maintenance": "Maintenance in progress",
+  "support_status_updated": "Updated {time}",
+  "support_status_shards": "Shards online",
+  "support_status_latency": "Latency",
+  "support_status_servers": "Servers"
 }

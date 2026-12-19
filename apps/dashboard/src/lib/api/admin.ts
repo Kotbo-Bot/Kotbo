@@ -281,6 +281,41 @@ export async function updateBotStatus(settings: BotStatusSettings): Promise<BotS
   return response.json();
 }
 
+export interface SupportServerSettings {
+  guildId: string | null;
+  statusChannelId: string | null;
+  betaRoleId: string | null;
+  betaUserIds: string[];
+  premiumRoleId: string | null;
+  premiumUserIds: string[];
+}
+
+export interface SupportServerView {
+  settings: SupportServerSettings;
+  channels: { id: string; name: string }[];
+  roles: { id: string; name: string; assignable: boolean }[];
+  unreachable: boolean;
+  betaUsers: { id: string; name: string | null }[];
+  premiumOwners: { id: string; name: string | null }[] | null;
+}
+
+export async function fetchSupportServer(guildId?: string): Promise<SupportServerView> {
+  const query = guildId ? `?guildId=${encodeURIComponent(guildId)}` : '';
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/support-server${query}`, { method: 'GET' });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function updateSupportServer(settings: SupportServerSettings): Promise<SupportServerSettings> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/support-server`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
 /** Erreurs identiques (même message, même source), regroupées par le bot. */
 export interface BotErrorGroup {
   /** Une ligne du groupe : c'est elle qui désigne le groupe dans les requêtes. */

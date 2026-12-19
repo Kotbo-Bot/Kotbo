@@ -100,6 +100,7 @@ import { handleAdminWrappedRoutes } from './admin/wrapped.js';
 import { handleAdminWrappedAnnounceRoutes } from './admin/wrappedAnnounce.js';
 import { handleAdminAegisTrainingRoutes } from './admin/aegisTraining.js';
 import { handleAdminFeaturePageRoutes } from './admin/featurePages.js';
+import { handleAdminSupportServerRoutes } from './admin/supportServer.js';
 import { parseBotStatus } from '../../services/system/botPresence.js';
 import { loadBotStatus, saveBotStatus } from '../../services/system/botPresenceService.js';
 
@@ -188,6 +189,10 @@ export async function handleAdminRoutes(
 
   if (parts[2] === 'aegis') {
     return handleAdminAegisTrainingRoutes(c, parts, client, user);
+  }
+
+  if (parts[2] === 'support-server') {
+    return handleAdminSupportServerRoutes(c, parts, url, client, user);
   }
 
   if (parts[2] === 'feature-pages') {
