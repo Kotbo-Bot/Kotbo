@@ -299,7 +299,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
         welcome_enabled: z.boolean().optional(),
         welcome_channel: z.string().optional().describe('ID, #mention ou nom du salon'),
         welcome_message: joinText.optional().describe("Message d'arrivée principal"),
-        welcome_extra_messages: z.array(joinText.min(1)).max(MAX_WELCOME_TEXTS - 1).optional()
+        welcome_extra_messages: z.array(joinText).max(MAX_WELCOME_TEXTS - 1).optional()
           .describe('Variantes tirées au hasard avec le principal ; remplace la liste'),
         welcome_image_enabled: z.boolean().optional().describe('Carte de bienvenue en image'),
         welcome_layout: z.enum(WELCOME_LAYOUTS).optional(),
@@ -335,7 +335,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
             ...channelIds,
             welcomeEnabled: args.welcome_enabled,
             welcomeMessage: args.welcome_message,
-            welcomeExtraMessages: args.welcome_extra_messages,
+            welcomeExtraMessages: args.welcome_extra_messages?.filter((text) => text.trim()),
             welcomeImageEnabled: args.welcome_image_enabled,
             welcomeLayout: args.welcome_layout,
             welcomePingMember: args.welcome_ping_member,
