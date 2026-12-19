@@ -338,6 +338,7 @@
   let calendarData = $state<CalendarData>(emptyCalendarData());
   // Journee en cours pour toute l'equipe, quel que soit le filtre ou la periode affichee.
   let todayData = $state<CalendarData>(emptyCalendarData());
+  let upcomingMeetings = $state<PlanningItem[]>([]);
   let extras = $state<PlanningExtra[]>([]);
   let todayExtras = $state<PlanningExtra[]>([]);
   // Absences de toute l'equipe sur la periode, pour l'alerte de couverture.
@@ -854,6 +855,10 @@
       Math.round((start.getTime() - Date.now()) / 60000),
     );
     if (minutes === 0) return m.planning_next_now();
+    if (minutes >= 24 * 60) {
+      const days = Math.round((new Date(start).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+      return new Intl.RelativeTimeFormat(dateLocale(), { numeric: "auto" }).format(days, "day");
+    }
     return m.planning_next_in({
       delay: minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`,
     });
@@ -967,12 +972,17 @@
     start.setHours(0, 0, 0, 0);
     const end = new Date(start);
     end.setHours(23, 59, 59, 999);
+    // shortcut: le bandeau annonce les réunions à 14 jours au plus, élargir si elles se posent plus tôt.
+    const horizon = new Date(end);
+    horizon.setDate(horizon.getDate() + 14);
     try {
-      const [data, extra] = await Promise.all([
+      const [data, extra, upcoming] = await Promise.all([
         fetchStaffCalendarData(start, end),
         fetchPlanningExtras(start, end).catch(() => null),
+        fetchStaffCalendarData(start, horizon).catch(() => null),
       ]);
       todayData = normalize(data);
+      if (upcoming) upcomingMeetings = normalize(upcoming).meetings;
       // Les taches planifiees restent dans le calendrier : la journee montre ce qui implique des gens.
       todayExtras = (extra?.items ?? []).filter((x) => x.kind !== "schedule");
     } catch (e) {
@@ -2526,7 +2536,7 @@
     const forget = () => (localAnswers = { ...localAnswers, [id]: undefined });
     deferred.run({
       text: status === "PRESENT" ? m.planning_undo_present({ title: raw.title }) : m.planning_undo_absent({ title: raw.title }),
-      seconds: 3,
+      seconds: 5,
       apply: () => (localAnswers = { ...localAnswers, [id]: status }),
       commit: async () => {
         const ok = !!(await rsvpMeeting(id, status));
@@ -2558,19 +2568,25 @@
   }
 
   const invite = $derived(
-    todayData.meetings
+    upcomingMeetings
       .filter((x) => canAnswer(x) && !answerOf(x) && new Date(x.scheduledAt).getTime() > clock && (snoozed[x.id] ?? 0) <= clock)
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0] ?? null,
   );
 
-  function remindLater(raw: PlanningItem, delay: "15m" | "1h" | "3h" | "before") {
+  /** Heure seule pour aujourd'hui, précédée du jour sinon. */
+  const formatMoment = (date: Date) =>
+    date.toDateString() === new Date().toDateString()
+      ? formatTime(date)
+      : `${date.toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" })} ${formatTime(date)}`;
+
+  function remindLater(raw: PlanningItem, delay: "15m" | "1h" | "3h" | "1d" | "before") {
     const startsAt = new Date(raw.scheduledAt).getTime();
-    const wanted = delay === "before" ? startsAt - 15 * 60000 : Date.now() + { "15m": 15, "1h": 60, "3h": 180 }[delay] * 60000;
+    const wanted = delay === "before" ? startsAt - 15 * 60000 : Date.now() + { "15m": 15, "1h": 60, "3h": 180, "1d": 1440 }[delay] * 60000;
     // Jamais apres le debut de la reunion.
     const at = Math.max(Date.now() + 60000, Math.min(wanted, startsAt - 60000));
     const id = raw.id;
     deferred.run({
-      text: m.planning_undo_remind({ time: formatTime(new Date(at)) }),
+      text: m.planning_undo_remind({ time: formatMoment(new Date(at)) }),
       seconds: 3,
       apply: () => snooze(id, at),
       commit: async () => {
@@ -2898,7 +2914,7 @@
       {compact}
       title={next.title}
       countdown={formatCountdown(new Date(next.scheduledAt))}
-      detail={`${formatTime(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
+      detail={`${formatMoment(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
       answer={null}
       onAnswer={(a) => answerLater(next, a)}
       onRemind={(delay) => remindLater(next, delay)}

@@ -4,6 +4,30 @@
   import { m } from '../../i18n';
   import { deferred } from '../../planning/deferred.svelte';
 
+  /** Glisser vers le bas range la notification : l'action part tout de suite, sans être annulée. */
+  let from: number | null = null;
+  let drag = $state(0);
+  function down(event: PointerEvent) {
+    from = event.button === 0 ? event.clientY : null;
+    drag = 0;
+  }
+  function move(event: PointerEvent) {
+    if (from === null) return;
+    const dy = Math.max(0, event.clientY - from);
+    // Capturé seulement une fois le geste engagé : un simple appui sur « Annuler » reste un clic.
+    if (dy > 8) (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    drag = dy > 8 ? dy : 0;
+  }
+  function up() {
+    from = null;
+    if (drag > 36) void deferred.flush();
+    else drag = 0;
+  }
+  function cancel() {
+    from = null;
+    drag = 0;
+  }
+
   /** Seul le focus clavier suspend le décompte : un clic ou un survol ne le fige pas. */
   function onfocus(event: FocusEvent) {
     if ((event.currentTarget as HTMLElement).matches(':focus-visible')) deferred.hold();
@@ -16,7 +40,17 @@
 <div use:portal role="status" class="zone">
   {#if deferred.current}
     {#key deferred.current.id}
-      <div class="toast" class:leaving={deferred.current.leaving}>
+      <!-- Le geste est un raccourci : au clavier, « Annuler » et le décompte suffisent. -->
+      <div
+        class="toast"
+        role="presentation"
+        class:leaving={deferred.current.leaving}
+        style:translate="0 {drag}px"
+        onpointerdown={down}
+        onpointermove={move}
+        onpointerup={up}
+        onpointercancel={cancel}
+      >
         <span class="text">{deferred.current.text}</span>
         <button
           type="button"
@@ -64,6 +98,8 @@
     font-size: 0.8125rem;
     box-shadow: 0 14px 34px -12px color-mix(in srgb, black 35%, transparent);
     pointer-events: auto;
+    touch-action: none;
+    user-select: none;
     animation: toast-in 0.42s cubic-bezier(0.3, 1.4, 0.5, 1);
   }
   .toast.leaving {
