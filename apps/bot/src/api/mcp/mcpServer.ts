@@ -9,6 +9,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { JWT_SECRET, splitPath } from '../shared.js';
 import { findActiveMcpKeyById, getActiveMcpKeyById, verifyMcpKey, verifyMcpKeyByClientCredentials } from './mcpKeyService.js';
 import { registerMcpTools } from './mcpTools.js';
+import { BASE_INSTRUCTIONS } from './guides.js';
 import { getGuildPlan } from '../../services/system/planService.js';
 import { logger } from '../../utils/logger.js';
 import { GENERIC_ERROR_MESSAGE, publicErrorMessage } from '../../utils/publicError.js';
@@ -431,7 +432,7 @@ function sendToolsListCompat(server: McpServer, parsedBody: unknown, res: McpRes
   }));
 }
 
-function sendInitializeCompat(parsedBody: unknown, res: McpRes) {
+function sendInitializeCompat(parsedBody: unknown, res: McpRes, instructions: string) {
   res.setHeader('Content-Type', 'application/json');
   res.statusCode = 200;
   res.end(JSON.stringify({
@@ -446,7 +447,7 @@ function sendInitializeCompat(parsedBody: unknown, res: McpRes) {
         name: 'kotbo',
         version: '1.0.0',
       },
-      instructions: 'Kotbo exposes Discord server tools through MCP.',
+      instructions,
     },
   }));
 }
@@ -1355,7 +1356,7 @@ export async function handleMCPRoutes(
         protocolVersion: initializeProtocolVersion(parsedBody),
         clientInfo: initializeClientInfo(parsedBody),
       });
-      sendInitializeCompat(parsedBody, res);
+      sendInitializeCompat(parsedBody, res, BASE_INSTRUCTIONS);
       mcpLog(req, 'mcp_jsonrpc_response', { guildId, keyId, method: jsonRpcMethod(parsedBody), statusCode: res.statusCode });
       return true;
     }
