@@ -83,6 +83,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     periodDays,
     { totalMessages, totalVoice, activeDays, peakDayMessages },
     dailyStats.map(d => ({ date: d.dateKey, messages: d.messagesCount, voice: d.voiceMinutes })),
+    locale,
   );
 
   const attachment = new AttachmentBuilder(imageBuffer, { name: 'stats.png' });

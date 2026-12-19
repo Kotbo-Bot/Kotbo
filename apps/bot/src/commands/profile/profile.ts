@@ -9,7 +9,7 @@ import { getGuildLevelCurve, getMemberRankData } from '../../services/progressio
 import { kotboContainer, truncate } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { actionRow, ContainerChild, mediaGallery, separator, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('c5_profile');
@@ -165,6 +165,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       roles: profile.rolesSnapshot.slice(0, 10),
       booster: boosterLabel,
       curve: await getGuildLevelCurve(guildId),
+      locale: await getEffectiveLocale(interaction),
     });
 
     const attachment = new AttachmentBuilder(imageBuffer, { name: 'profile.png' });

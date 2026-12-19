@@ -199,7 +199,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       }),
     ));
   } else {
-    const imageBuffer = await generateLeaderboardImage(formattedTopMembers, type, periodDays, curve);
+    const imageBuffer = await generateLeaderboardImage(formattedTopMembers, type, periodDays, curve, await getEffectiveLocale(interaction));
     const attachment = new AttachmentBuilder(imageBuffer, { name: 'leaderboard.png' });
 
     await interaction.editReply({

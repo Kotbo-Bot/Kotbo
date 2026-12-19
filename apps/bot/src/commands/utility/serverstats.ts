@@ -10,7 +10,9 @@ import { generateServerStatsImage } from '../../services/core/imageService.js';
 import { kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { mediaGallery, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getServerTops } from '../../services/analytics/serverTops.js';
+import { shiftDateKey } from '../../services/analytics/dateKeys.js';
+import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('c6_serverstats');
@@ -60,10 +62,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   await interaction.deferReply();
 
   const periodDays = interaction.options.getInteger('periode') ?? 30;
-  const now = new Date();
-  const startDate = new Date();
-  startDate.setDate(now.getDate() - periodDays);
-  const startDateKey = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`;
+  const startDateKey = shiftDateKey(-(periodDays - 1));
 
   const dailyStats = await prisma.guildDailyStat.findMany({
     where: { guildId, dateKey: { gte: startDateKey } },
@@ -84,7 +83,10 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   const imageBuffer = await generateServerStatsImage(guildName, periodDays, {
     totalMessages, totalVoice, newMembers, activeMembers, totalMembers,
-  });
+  },
+    await getServerTops(interaction.guild!, startDateKey, interaction.channelId, await getEffectiveLocale(interaction)),
+    interaction.guild?.iconURL({ extension: 'png', size: 128 }),
+    await getEffectiveLocale(interaction));
 
   const attachment = new AttachmentBuilder(imageBuffer, { name: 'serverstats.png' });
 
