@@ -6491,5 +6491,6 @@
   "feedback_btn_taken": "Ce retour est déjà pris en charge ou traité.",
   "recruit_auto_reject_age": "Ta candidature a été refusée automatiquement : tu as indiqué avoir {age} ans et l'âge minimum pour rejoindre l'équipe est de {min} ans.",
   "recruit_auto_reject_mic": "Ta candidature a été refusée automatiquement : un microphone fonctionnel est obligatoire pour l'entretien oral et la modération vocale.",
-  "recruit_auto_reject_length": "Ta candidature a été refusée automatiquement : ta réponse au champ « {field} » est trop courte ({length} caractères, {min} minimum)."
+  "recruit_auto_reject_length": "Ta candidature a été refusée automatiquement : ta réponse au champ « {field} » est trop courte ({length} caractères, {min} minimum).",
+  "b5_invites_opt_genuine": "Ignorer départs, retours, auto-invitations et comptes récents"
 }

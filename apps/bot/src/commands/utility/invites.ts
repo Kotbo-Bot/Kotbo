@@ -46,6 +46,11 @@ const data = new SlashCommandBuilder()
       .setName('leaderboard')
       .setDescription(m.b5_invites_leaderboard_desc({}, { locale: 'en' }))
       .setDescriptionLocalizations({ fr: m.b5_invites_leaderboard_desc({}, { locale: 'fr' }) })
+      .addBooleanOption(option =>
+        option
+          .setName('sans_suspectes')
+          .setDescription(m.b5_invites_opt_genuine({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.b5_invites_opt_genuine({}, { locale: 'fr' }) }))
   )
   .addSubcommand(sub =>
     localized(sub, 'b5_invites_create')
@@ -333,7 +338,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     await interaction.editReply({ embeds: [embed] });
   } else if (subcommand === 'leaderboard') {
-    const leaderboard = await getInviteLeaderboard(guildId);
+    const leaderboard = await getInviteLeaderboard(guildId, 10, interaction.options.getBoolean('sans_suspectes') ?? false);
 
     if (leaderboard.length === 0) {
       await interaction.editReply({

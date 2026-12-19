@@ -255,7 +255,43 @@ export async function markInviteAsDeleted(code: string): Promise<void> {
 /**
  * Récupère le classement des meilleurs inviteurs
  */
-export async function getInviteLeaderboard(guildId: string, limit = 10): Promise<InviteStats[]> {
+const YOUNG_ACCOUNT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Arrivées qui ne devraient pas compter pour un recruteur : parti, auto-invitation,
+ * retour d'un ancien membre, ou compte de moins de 7 jours (date lue dans l'id Discord).
+ */
+export function filterGenuineJoins<T extends { userId: string; inviterId: string | null; joinedAt: Date; leftAt: Date | null }>(joins: T[]): T[] {
+  const seen = new Set<string>();
+  return [...joins]
+    .sort((a, b) => a.joinedAt.getTime() - b.joinedAt.getTime())
+    .filter((join) => {
+      const rejoin = seen.has(join.userId);
+      seen.add(join.userId);
+      const createdAt = Number(BigInt(join.userId) >> 22n) + 1_420_070_400_000;
+      return !rejoin && !join.leftAt && join.userId !== join.inviterId && join.joinedAt.getTime() - createdAt >= YOUNG_ACCOUNT_MS;
+    });
+}
+
+async function getGenuineLeaderboard(guildId: string, limit: number): Promise<InviteStats[]> {
+  const joins = await prisma.memberInvite.findMany({
+    where: { guildId },
+    select: { userId: true, inviterId: true, inviterTag: true, joinedAt: true, leftAt: true },
+  });
+  const byInviter = new Map<string, InviteStats>();
+  for (const join of filterGenuineJoins(joins)) {
+    if (!join.inviterId) continue;
+    const stats = byInviter.get(join.inviterId)
+      ?? { inviterId: join.inviterId, inviterTag: join.inviterTag ?? 'Inconnu', totalJoined: 0, totalLeft: 0, totalStayed: 0 };
+    stats.totalJoined++;
+    stats.totalStayed++;
+    byInviter.set(join.inviterId, stats);
+  }
+  return [...byInviter.values()].sort((a, b) => b.totalStayed - a.totalStayed).slice(0, limit);
+}
+
+export async function getInviteLeaderboard(guildId: string, limit = 10, excludeSuspicious = false): Promise<InviteStats[]> {
+  if (excludeSuspicious) return getGenuineLeaderboard(guildId, limit);
   const stats = await prisma.memberInvite.groupBy({
     by: ['inviterId', 'inviterTag'],
     where: {

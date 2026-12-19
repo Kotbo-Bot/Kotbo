@@ -6491,5 +6491,6 @@
   "feedback_btn_taken": "This feedback is already claimed or handled.",
   "recruit_auto_reject_age": "Your application was automatically rejected: you stated that you are {age} and the minimum age to join the team is {min}.",
   "recruit_auto_reject_mic": "Your application was automatically rejected: a working microphone is required for the voice interview and voice moderation.",
-  "recruit_auto_reject_length": "Your application was automatically rejected: your answer to \"{field}\" is too short ({length} characters, {min} minimum)."
+  "recruit_auto_reject_length": "Your application was automatically rejected: your answer to \"{field}\" is too short ({length} characters, {min} minimum).",
+  "b5_invites_opt_genuine": "Ignore leavers, rejoins, self-invites and new accounts"
 }
