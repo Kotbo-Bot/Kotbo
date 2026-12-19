@@ -9745,5 +9745,13 @@
   "y4_sticky_webhook_create_reason": "Message sticky sous identité personnalisée",
   "y4_sticky_webhook_delete_reason": "Sticky supprimé ou repassé sous l’identité du bot",
   "y6_tpanel_reason_open": "Panneau de discussion « {name} » ({tag})",
-  "y6_tpanel_reason_action": "{action} par {tag} (panneau de discussion)"
+  "y6_tpanel_reason_action": "{action} par {tag} (panneau de discussion)",
+  "support_status_title": "Statut de Kotbo",
+  "support_status_operational": "Tout fonctionne",
+  "support_status_degraded": "Service perturbé",
+  "support_status_maintenance": "Maintenance en cours",
+  "support_status_updated": "Mis à jour {time}",
+  "support_status_shards": "Shards en ligne",
+  "support_status_latency": "Latence",
+  "support_status_servers": "Serveurs"
 }

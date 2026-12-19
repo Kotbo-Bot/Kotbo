@@ -85,6 +85,7 @@ import { initBotSentry, captureException } from './observability/sentry.js';
 import { startEventLoopLagMonitor } from './observability/eventLoopLag.js';
 import { initRedis, assertRedisConnection } from './infra/redis.js';
 import { startBackgroundQueueWorker } from './infra/queues/backgroundQueue.js';
+import { startSupportServerSync } from './services/system/supportServerService.js';
 import botPackageJson from '../package.json';
 import { registerLevelingListener } from './events/levelingEvents.js';
 import { startVoiceCoPresenceSampling } from './services/analytics/voiceCoPresenceService.js';
@@ -424,6 +425,7 @@ client.once(Events.ClientReady, async (c) => {
     const activityPrefix = isWhiteLabelInstance() ? `${currentInstance.brandName} | ` : '';
     c.user.setActivity(`${activityPrefix}/help | v${botPackageJson.version}`, { type: ActivityType.Playing });
   }
+  if (!isWhiteLabelInstance()) startSupportServerSync(client);
 
   // S'assure que les colonnes/tables ajoutees recemment existent en base
   await ensureDashboardSchemaPatches();

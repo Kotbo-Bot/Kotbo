@@ -944,6 +944,10 @@
               load={() => import("./pages/admin/Achievements.svelte")}
             />
             <LazyRoute
+              path="/admin/support-server"
+              load={() => import("./pages/admin/SupportServer.svelte")}
+            />
+            <LazyRoute
               path="/admin/feature-pages"
               load={() => import("./pages/admin/FeaturePages.svelte")}
             />
