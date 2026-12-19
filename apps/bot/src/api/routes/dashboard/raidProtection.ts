@@ -16,7 +16,7 @@ import {
 import { enableInviteEmergency, disableInviteEmergency, approveInviteRequest, rejectInviteRequest } from '../../../services/moderation/inviteGuardService.js';
 import { handleReportDecision, getReportStats } from '../../../services/moderation/reportService.js';
 import { runSecurityAudit, applyAuditFix, applySafeAuditFixes } from '../../../services/moderation/securityAuditService.js';
-import { resolveGuildLocale } from '../../../utils/i18n.js';
+import { normalizeLocale, resolveGuildLocale } from '../../../utils/i18n.js';
 import {
   getSpamConfig,
   upsertSpamConfig,
@@ -71,6 +71,11 @@ const PATCHABLE_FIELDS = [
   'inviteGuardEnabled', 'inviteRequireUnitary', 'inviteValidationEnabled',
   'inviteSpamThreshold', 'inviteSpamWindowSec', 'inviteAlertChannelId', 'inviteBypassRoleIds',
 ] as const;
+
+// Le rapport s'affiche sur le dashboard : langue de qui regarde, pas celle du serveur.
+async function viewerLocale(acceptLanguage: string | undefined, guild: { id: string; preferredLocale: string }) {
+  return normalizeLocale(acceptLanguage) ?? resolveGuildLocale(guild.id, guild.preferredLocale);
+}
 
 export function createRaidProtectionRouter(client: Client) {
   const router = new Hono();
@@ -643,7 +648,7 @@ export function createRaidProtectionRouter(client: Client) {
         return send(c, { error: 'Serveur introuvable' }, 404);
       }
       const deep = (c.req.query('deep') ?? null) !== '0';
-      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+      const locale = await viewerLocale(c.req.header('accept-language'), guild);
       const report = await runSecurityAudit(guild, { deep, locale });
       return send(c, { report });
     } catch (err) {
@@ -667,7 +672,7 @@ export function createRaidProtectionRouter(client: Client) {
         return send(c, { error: 'Serveur introuvable' }, 404);
       }
 
-      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+      const locale = await viewerLocale(c.req.header('accept-language'), guild);
       const outcome = await applyAuditFix(guild, findingId, `Correctif d'audit appliqué par ${auditUser}`, locale);
       if (!outcome.ok) {
         return send(c, { error: outcome.message }, 400);
@@ -705,7 +710,7 @@ export function createRaidProtectionRouter(client: Client) {
         return send(c, { error: 'Serveur introuvable' }, 404);
       }
 
-      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+      const locale = await viewerLocale(c.req.header('accept-language'), guild);
       const { applied, failed } = await applySafeAuditFixes(
         guild,
         `Correctifs d'audit appliques en lot par ${auditUser}`,
