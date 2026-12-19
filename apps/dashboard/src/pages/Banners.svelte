@@ -90,6 +90,8 @@
             { value: 'embed', label: m.banner_format_embed() },
             { value: 'event', label: m.banner_format_event() },
             { value: 'server', label: m.banner_format_server() },
+            { value: 'icon', label: m.banner_format_icon() },
+            { value: 'splash', label: m.banner_format_splash() },
           ]}
         />
         <label class="grid gap-1 text-sm">

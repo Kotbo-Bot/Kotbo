@@ -24068,5 +24068,9 @@
   "sticker_created": "Sticker added to the server.",
   "sticker_slots": "{used} of {total} stickers used",
   "sticker_full": "No room left: delete a sticker in Discord or boost the server.",
-  "sticker_too_big": "Image too large: Discord caps stickers at 512 KB."
+  "sticker_too_big": "Image too large: Discord caps stickers at 512 KB.",
+  "banner_format_icon": "Icon",
+  "banner_format_splash": "Invite splash",
+  "gif_speed": "Speed",
+  "gif_download": "Download GIF"
 }

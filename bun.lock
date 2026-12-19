@@ -109,6 +109,7 @@
         "chart.js": "4.5.1",
         "chartjs-plugin-gradient": "^0.6.5",
         "emojibase-data": "17.0.0",
+        "gifenc": "^1.0.3",
         "lucide-svelte": "^1.0.1",
         "monaco-editor": "^0.55.1",
         "react": "19.3.1",

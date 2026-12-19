@@ -24068,5 +24068,9 @@
   "sticker_created": "Sticker ajouté au serveur.",
   "sticker_slots": "{used} stickers sur {total} utilisés",
   "sticker_full": "Plus de place : supprime un sticker dans Discord ou booste le serveur.",
-  "sticker_too_big": "Image trop lourde : Discord limite les stickers à 512 Ko."
+  "sticker_too_big": "Image trop lourde : Discord limite les stickers à 512 Ko.",
+  "banner_format_icon": "Icône",
+  "banner_format_splash": "Fond d'invitation",
+  "gif_speed": "Vitesse",
+  "gif_download": "Télécharger le GIF"
 }

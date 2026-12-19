@@ -5,6 +5,8 @@ export const BANNER_SIZES = {
   embed: { width: 1200, height: 400 },
   event: { width: 1600, height: 640 },
   server: { width: 960, height: 540 },
+  icon: { width: 512, height: 512 },
+  splash: { width: 1920, height: 1080 },
 } as const;
 export type BannerSize = keyof typeof BANNER_SIZES;
 

@@ -15,11 +15,12 @@
   import EmojiRowTool from '../lib/components/studio/EmojiRowTool.svelte';
   import RoleIconEditor from '../lib/components/studio/RoleIconEditor.svelte';
   import EmojiLibrary from '../lib/components/studio/EmojiLibrary.svelte';
+  import GifTool from '../lib/components/studio/GifTool.svelte';
   import EmojiCatalogTab from '../lib/components/studio/EmojiCatalogTab.svelte';
   import { fetchGuildEmojis, type GuildEmojiSet } from '../lib/api';
   import { authStore } from '../lib/stores/auth.svelte';
 
-  type Tool = 'badge' | 'text' | 'role' | 'emojis' | 'library';
+  type Tool = 'badge' | 'text' | 'role' | 'gif' | 'emojis' | 'library';
 
   let tool = $state<Tool>('badge');
   let slots = $state<GuildEmojiSet['slots'] | null>(null);
@@ -44,6 +45,7 @@
           { value: 'badge', label: m.studio_tab_badge() },
           { value: 'text', label: m.studio_tab_text() },
           { value: 'role', label: m.studio_tab_role() },
+          { value: 'gif', label: 'GIF' },
           { value: 'emojis', label: m.studio_tab_emojis() },
           { value: 'library', label: m.studio_tab_library() },
         ]}
@@ -65,6 +67,8 @@
       {#key tool}<EmojiRowTool mode={tool} />{/key}
     {:else if tool === 'role'}
       <RoleIconEditor />
+    {:else if tool === 'gif'}
+      <GifTool />
     {:else if tool === 'emojis'}
       <EmojiCatalogTab />
     {:else}

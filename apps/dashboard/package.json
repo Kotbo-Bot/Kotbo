@@ -35,6 +35,7 @@
     "vite": "8.3.8"
   },
   "dependencies": {
+    "gifenc": "^1.0.3",
     "@arcscord/discord-ui-core": "0.3.1",
     "@arcscord/discord-ui-svelte": "0.1.1",
     "@fontsource/host-grotesk": "^5.3.1",
