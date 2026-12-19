@@ -3,7 +3,6 @@
   import { m } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
   import EmojiPanel from '../EmojiPanel.svelte';
-  import SectionCard from '../SectionCard.svelte';
 
   async function copy(value: string) {
     await navigator.clipboard.writeText(value);
@@ -11,9 +10,9 @@
   }
 </script>
 
-<SectionCard title={m.studio_tab_emojis()}>
-  <p class="mb-3 text-sm text-on-surface-variant">{m.studio_emojis_hint()}</p>
-  <div class="max-w-xl overflow-hidden rounded-lg border border-outline-variant">
-    <EmojiPanel onpick={copy} />
+<section class="section-card flex h-[calc(100dvh-12rem)] min-h-[34rem] flex-col gap-3 p-4">
+  <p class="text-sm text-on-surface-variant">{m.studio_emojis_hint()}</p>
+  <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-outline-variant">
+    <EmojiPanel fill onpick={copy} />
   </div>
-</SectionCard>
+</section>
