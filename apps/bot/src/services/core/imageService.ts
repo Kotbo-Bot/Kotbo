@@ -2,7 +2,7 @@ import { loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import { xpForLevel, type LevelCurve } from '@kotbo/shared';
 import {
   OG_ACCENT, ROW_GAP, ROW_H, STAT_PAD, UI,
-  createStatCanvas, drawAreaChart, drawAvatar, drawSectionTitle, drawStatFooter, drawStatHeader, drawStatList, drawStatTile,
+  createStatCanvas, drawAreaChart, drawAvatar, drawSectionTitle, drawStatFooter, drawStatHeader, drawStatRow, drawStatTile,
   fitText, font, hexToRgba, roundRect, type StatRow,
 } from './statCard.js';
 
@@ -106,11 +106,22 @@ export async function generateLeaderboardImage(
   });
 
   const W = 720;
-  const listH = Math.max(1, rows.length) * (ROW_H + ROW_GAP) - ROW_GAP;
-  const H = 120 + listH + 56;
+  const rest = rows.slice(3);
+  const restH = rest.length ? rest.length * (ROW_H + ROW_GAP) + 4 : 0;
+  const H = 120 + 252 + restH + 56;
   const { canvas, ctx } = createStatCanvas(W, H);
   await drawStatHeader(ctx, W, `${l.top} · ${typeLabel}`, subtitle);
-  await drawStatList(ctx, rows, STAT_PAD, 120, W - STAT_PAD * 2, l.empty);
+
+  // Les trois premiers sur le podium, la suite en lignes.
+  roundRect(ctx, STAT_PAD, 120, W - STAT_PAD * 2, 252, 18, UI.card, UI.border);
+  if (rows.length) {
+    const podium = rows.slice(0, 3).map((row) => ({ ...row, value: row.badge ? `${row.value} · ${row.badge}` : row.value }));
+    await drawPodium(ctx, podium, STAT_PAD + 16, 356, W - STAT_PAD * 2 - 32);
+  } else drawEmpty(ctx, l.empty, STAT_PAD + 20, 152);
+  for (const [i, row] of rest.entries()) {
+    await drawStatRow(ctx, row, i + 4, STAT_PAD, 384 + i * (ROW_H + ROW_GAP), W - STAT_PAD * 2);
+  }
+
   drawStatFooter(ctx, W, H, l.ranked(topMembers.length));
   return canvas.toBuffer('image/png');
 }

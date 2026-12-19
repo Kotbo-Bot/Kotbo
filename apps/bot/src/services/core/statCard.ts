@@ -123,29 +123,6 @@ export async function drawStatRow(ctx: SKRSContext2D, row: StatRow, rank: number
   }
 }
 
-/** Colonne de lignes classées ; renvoie la hauteur occupée. */
-export async function drawStatList(
-  ctx: SKRSContext2D,
-  rows: StatRow[],
-  x: number,
-  y: number,
-  w: number,
-  emptyLabel: string,
-  ranked = true,
-): Promise<number> {
-  if (rows.length === 0) {
-    roundRect(ctx, x, y, w, ROW_H, 12, UI.card);
-    ctx.fillStyle = UI.textFaint;
-    ctx.font = font(15, 'medium');
-    ctx.fillText(fitText(ctx, emptyLabel, w - 32), x + 16, y + 31);
-    return ROW_H;
-  }
-  for (const [index, row] of rows.entries()) {
-    await drawStatRow(ctx, row, ranked ? index + 1 : null, x, y + index * (ROW_H + ROW_GAP), w);
-  }
-  return rows.length * (ROW_H + ROW_GAP) - ROW_GAP;
-}
-
 /** Tuile d'un chiffre clé, 92 px de haut. */
 export function drawStatTile(ctx: SKRSContext2D, label: string, value: string, x: number, y: number, w: number, h = 92) {
   roundRect(ctx, x, y, w, h, 14, UI.card, UI.border);
