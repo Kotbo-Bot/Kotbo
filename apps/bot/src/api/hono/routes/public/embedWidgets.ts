@@ -49,13 +49,13 @@ export function createPublicEmbedWidgetsRouter(client: Client) {
     const discordGuild = client.guilds.cache.get(guildId);
     const dbGuild = await prisma.guild.findUnique({
       where: { id: guildId },
-      select: { id: true, name: true },
+      select: { id: true },
     });
     if (!discordGuild && !dbGuild) {
       return c.text('Serveur introuvable', 404);
     }
 
-    const serverName = discordGuild?.name ?? dbGuild?.name ?? 'Serveur Discord';
+    const serverName = discordGuild?.name ?? 'Serveur Discord';
     const iconUrl = discordGuild?.iconURL({ size: 64, extension: 'png' }) ?? null;
 
     const palette = theme === 'light'
