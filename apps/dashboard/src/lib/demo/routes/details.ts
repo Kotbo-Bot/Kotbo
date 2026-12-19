@@ -215,5 +215,5 @@ export function registerDetailRoutes(): void {
     forms: [{ id: 'form-recrutement', guildId: DEMO_GUILD_ID, name: 'Candidature modérateur', description: 'Rejoins l’équipe de modération.', isActive: true, isRecruitment: true, requiresDiscordAuth: true, hierarchyId: 'hier-moderation', hierarchy: { id: 'hier-moderation', name: 'Modération', color: '#5865f2', icon: '🛡️' }, _count: { submissions: 6, events: 0 }, createdAt: ago(20 * DAY), updatedAt: ago(2 * DAY) }],
   }));
   route('GET', `${G}/recruitment/forms/templates`, () => ({ templates: [] }));
-  route('PATCH', `${G}/recruitment/config`, ({ body }) => ({ ok: true, recruitmentAutoRejectEnabled: body?.recruitmentAutoRejectEnabled ?? true }));
+  route('PATCH', `${G}/recruitment/config`, ({ body }) => ({ ok: true, ...body }));
 }

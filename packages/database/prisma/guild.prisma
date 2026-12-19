@@ -49,6 +49,7 @@ model Guild {
 
   recruitmentCategoryId  String?
   recruitmentLogChannelId String?
+  recruitmentAutoReject   Json? // Regles d'auto-refus ; null : valeurs par defaut
 
   digestEnabled    Boolean         @default(false)
   digestFrequency  DigestFrequency @default(DAILY)

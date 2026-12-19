@@ -6488,5 +6488,8 @@
   "feedback_btn_claimed_by": "Claimed by {name}",
   "feedback_btn_done_by": "Done by {name}",
   "feedback_btn_admin_only": "Kotbo admins only.",
-  "feedback_btn_taken": "This feedback is already claimed or handled."
+  "feedback_btn_taken": "This feedback is already claimed or handled.",
+  "recruit_auto_reject_age": "Your application was automatically rejected: you stated that you are {age} and the minimum age to join the team is {min}.",
+  "recruit_auto_reject_mic": "Your application was automatically rejected: a working microphone is required for the voice interview and voice moderation.",
+  "recruit_auto_reject_length": "Your application was automatically rejected: your answer to \"{field}\" is too short ({length} characters, {min} minimum)."
 }

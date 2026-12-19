@@ -40,7 +40,8 @@ import {
 } from '@kotbo/contracts';
 import { getModuleStates } from '../../services/core/moduleGate.js';
 import { canFinishOnboardingWithoutPayment, isOnboardingFeatureEnabled } from '../../services/core/onboardingGate.js';
-import { getGuildName, getOrCreateRuntime, isRecruitmentAutoRejectEnabled, resolveAdminAccess } from './core.js';
+import { getGuildName, getOrCreateRuntime, resolveAdminAccess } from './core.js';
+import { parseAutoRejectRules } from '@kotbo/shared';
 import { withoutUnusableRoles } from '../../services/core/dashboardAccessRoles.js';
 import type { AuditEntry, CommandCatalogEntry, DashboardAccess, DashboardChannel, DashboardState, FeatureAccess, FeatureAccessMap, ModuleItem, ModuleStatus, RegulationRuleItem } from './core.js';
 
@@ -802,7 +803,7 @@ export const getGuildState = async (
     socialNetworksEnabled: moduleStates.social_networks !== false,
     recruitmentCategoryId: guild.recruitmentCategoryId ?? '',
     recruitmentLogChannelId: guild.recruitmentLogChannelId ?? '',
-    recruitmentAutoRejectEnabled: isRecruitmentAutoRejectEnabled(guildId),
+    recruitmentAutoReject: parseAutoRejectRules(guild.recruitmentAutoReject),
     modules,
     moduleStates,
     discordChannels,

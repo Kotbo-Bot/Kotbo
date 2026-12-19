@@ -1,3 +1,4 @@
+import type { AutoRejectRules } from '@kotbo/shared';
 import { staffOnly } from '../../services/staff/staffScope.js';
 import { type IncomingMessage, ServerResponse } from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -519,7 +520,7 @@ export type DashboardState = {
   funPunitiveMode: boolean;
   recruitmentCategoryId: string;
   recruitmentLogChannelId: string;
-  recruitmentAutoRejectEnabled: boolean;
+  recruitmentAutoReject: AutoRejectRules;
   modules: ModuleItem[];
   /** Etat brut de chaque module, pour le filtrage de la navigation. */
   moduleStates: Record<string, boolean>;
@@ -610,12 +611,6 @@ export const DEFAULT_SEVERITY_BY_MODULE: Array<{ module: string; level: Severity
 
 export const DEFAULT_MESSAGE_TEMPLATE =
   '🔔 {titre}\n\n{resume}\n\nSource: {source}\nAuteur: {auteur}\n\nPublié automatiquement par Kotbo.';
-
-export const recruitmentAutoRejectEnabledByGuild = new Map<string, boolean>();
-
-export const isRecruitmentAutoRejectEnabled = (guildId: string) => {
-  return recruitmentAutoRejectEnabledByGuild.get(guildId) ?? true;
-};
 
 export const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 export const nowIso = () => new Date().toISOString();

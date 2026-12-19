@@ -6488,5 +6488,8 @@
   "feedback_btn_claimed_by": "Pris en charge par {name}",
   "feedback_btn_done_by": "Fait par {name}",
   "feedback_btn_admin_only": "Réservé aux admins Kotbo.",
-  "feedback_btn_taken": "Ce retour est déjà pris en charge ou traité."
+  "feedback_btn_taken": "Ce retour est déjà pris en charge ou traité.",
+  "recruit_auto_reject_age": "Ta candidature a été refusée automatiquement : tu as indiqué avoir {age} ans et l'âge minimum pour rejoindre l'équipe est de {min} ans.",
+  "recruit_auto_reject_mic": "Ta candidature a été refusée automatiquement : un microphone fonctionnel est obligatoire pour l'entretien oral et la modération vocale.",
+  "recruit_auto_reject_length": "Ta candidature a été refusée automatiquement : ta réponse au champ « {field} » est trop courte ({length} caractères, {min} minimum)."
 }

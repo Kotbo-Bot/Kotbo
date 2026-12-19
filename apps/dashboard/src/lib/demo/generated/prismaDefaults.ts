@@ -3101,6 +3101,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "onDutyRoleId": null,
     "recruitmentCategoryId": null,
     "recruitmentLogChannelId": null,
+    "recruitmentAutoReject": null,
     "digestEnabled": false,
     "digestFrequency": "DAILY",
     "digestTime": "08:00",

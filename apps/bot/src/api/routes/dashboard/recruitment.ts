@@ -4,7 +4,8 @@ import { CandidatureStatus } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
-import { verifyRecruitmentWebhookAuth, isRecruitmentAutoRejectEnabled, recruitmentAutoRejectEnabledByGuild } from '../../shared.js';
+import { verifyRecruitmentWebhookAuth } from '../../shared.js';
+import { parseAutoRejectRules } from '@kotbo/shared';
 import {
   getCandidatures,
   createCandidature,
@@ -44,10 +45,7 @@ export function createRecruitmentRouter(client: Client) {
         ? ((body.data as Record<string, unknown>) ?? body)
         : (body ?? {});
 
-      const result = await createCandidature(guildId, payload, {
-        autoRejectEnabled: isRecruitmentAutoRejectEnabled(guildId),
-        client,
-      });
+      const result = await createCandidature(guildId, payload, { client });
       return send(c, result, 201);
     } catch (err) {
       logger.error('RecruitmentAPI', 'Error creating candidature:', err);
@@ -115,29 +113,30 @@ export function createRecruitmentRouter(client: Client) {
       const body = await readBody<{
         recruitmentCategoryId?: string | null;
         recruitmentLogChannelId?: string | null;
-        recruitmentAutoRejectEnabled?: boolean;
+        recruitmentAutoReject?: unknown;
       }>(c);
 
       const recruitmentCategoryId = body?.recruitmentCategoryId?.trim() || null;
       const recruitmentLogChannelId = body?.recruitmentLogChannelId?.trim() || null;
+
+      const recruitmentAutoReject = body?.recruitmentAutoReject
+        ? parseAutoRejectRules(body.recruitmentAutoReject)
+        : undefined;
 
       await prisma.guild.update({
         where: { id: guildId },
         data: {
           recruitmentCategoryId,
           recruitmentLogChannelId,
+          recruitmentAutoReject: recruitmentAutoReject && { ...recruitmentAutoReject },
         }
       });
-
-      if (typeof body?.recruitmentAutoRejectEnabled === 'boolean') {
-        recruitmentAutoRejectEnabledByGuild.set(guildId, body.recruitmentAutoRejectEnabled);
-      }
 
       return send(c, {
         ok: true,
         recruitmentCategoryId,
         recruitmentLogChannelId,
-        recruitmentAutoRejectEnabled: isRecruitmentAutoRejectEnabled(guildId),
+        ...(recruitmentAutoReject && { recruitmentAutoReject }),
       });
     } catch (err) {
       logger.error('RecruitmentAPI', 'Error updating recruitment config:', err);
