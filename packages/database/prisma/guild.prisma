@@ -18,6 +18,8 @@ model Guild {
 
 
   configChannelId String?
+  // Style d'écriture voulu par le serveur, transmis aux IA branchées en MCP.
+  mcpTone String?
   regulationChannelId String?
   regulationMessageId String?
   // Le règlement peut dépasser les limites de taille d'un message Discord : il est

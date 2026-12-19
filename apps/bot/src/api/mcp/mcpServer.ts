@@ -9,7 +9,8 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { JWT_SECRET, splitPath } from '../shared.js';
 import { findActiveMcpKeyById, getActiveMcpKeyById, verifyMcpKey, verifyMcpKeyByClientCredentials } from './mcpKeyService.js';
 import { registerMcpTools } from './mcpTools.js';
-import { BASE_INSTRUCTIONS } from './guides.js';
+import prisma from '../../utils/db.js';
+import { BASE_INSTRUCTIONS, withServerTone } from './guides.js';
 import { getGuildPlan } from '../../services/system/planService.js';
 import { logger } from '../../utils/logger.js';
 import { GENERIC_ERROR_MESSAGE, publicErrorMessage } from '../../utils/publicError.js';
@@ -1356,7 +1357,9 @@ export async function handleMCPRoutes(
         protocolVersion: initializeProtocolVersion(parsedBody),
         clientInfo: initializeClientInfo(parsedBody),
       });
-      sendInitializeCompat(parsedBody, res, BASE_INSTRUCTIONS);
+      // Le ton n'est lu qu'avec une clé valide : une sonde anonyme n'apprend rien du serveur.
+      const tone = keyId ? (await prisma.guild.findUnique({ where: { id: guildId }, select: { mcpTone: true } }))?.mcpTone : null;
+      sendInitializeCompat(parsedBody, res, withServerTone(BASE_INSTRUCTIONS, tone));
       mcpLog(req, 'mcp_jsonrpc_response', { guildId, keyId, method: jsonRpcMethod(parsedBody), statusCode: res.statusCode });
       return true;
     }

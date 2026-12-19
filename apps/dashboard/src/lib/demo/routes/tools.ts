@@ -213,6 +213,12 @@ export function registerToolsRoutes(): void {
   });
 
   const keys = list('mcp-keys', mcpSeed);
+  let mcpTone = '';
+  route('GET', `${G}/mcp-tone`, () => ({ tone: mcpTone, max: 1000 }));
+  route('PUT', `${G}/mcp-tone`, ({ body }) => {
+    mcpTone = String((body as { tone?: string } | undefined)?.tone ?? '').trim();
+    return { tone: mcpTone, max: 1000 };
+  });
   route('GET', `${G}/mcp-keys`, () => keys.all().filter((k) => k.isActive));
   route('POST', `${G}/mcp-keys`, ({ body }) => {
     if (!body?.name?.trim()) return new Response(JSON.stringify({ error: 'Le champ "name" est requis.' }), { status: 400 });

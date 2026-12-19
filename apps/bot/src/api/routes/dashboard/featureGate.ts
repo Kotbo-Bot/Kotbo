@@ -49,6 +49,7 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   // le Centre de gestion donne la fonctionnalite.
   'mcp-keys': 'mcp_integrations',
   'mcp-logs': 'mcp_integrations',
+  'mcp-tone': 'mcp_integrations',
   'nickname-moderation': 'nickname_moderation',
   'tag-automod': 'raid_protection',
   detections: 'double_accounts',
