@@ -178,7 +178,7 @@
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     align-items: stretch;
-    padding: 0.125rem 0 env(safe-area-inset-bottom);
+    padding: 0.125rem 0 var(--mobile-safe-bottom);
     border-top: 1px solid var(--outline-variant);
     background: color-mix(in srgb, var(--surface-container-lowest) 88%, transparent);
     transition: transform 200ms ease, opacity 200ms ease;
