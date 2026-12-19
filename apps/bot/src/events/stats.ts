@@ -3,6 +3,7 @@ import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
 import { resolvePlaceholders, type PlaceholderContext } from '../utils/placeholders.js';
 import { fetchAllMembers, settleWithin, RENAME_TIMEOUT_MS } from '../utils/discord.js';
+import { resolveCounterPlaceholders } from '../services/analytics/counterPlaceholders.js';
 import { readStatsConfig } from '../services/analytics/statsConfig.js';
 import * as m from '../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../utils/i18n.js';
@@ -75,6 +76,7 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
     select: {
       statsEnabled: true,
       statsConfig: true,
+      timezone: true,
     }
   });
 
@@ -98,7 +100,14 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
   let botsCount = 0;
   let roleCount = 0;
 
-  let needsFetch = Boolean(config.botChannelId || (config.roleChannelId && config.roleTargetId));
+  // Un même nom peut combiner plusieurs compteurs : on regarde aussi les variables écrites.
+  const templates = [
+    config.memberTemplate, config.botTemplate, config.roleTemplate, config.channelTemplate,
+    config.categoryTemplate, config.activityTemplate, ...(config.customStats ?? []).map((c) => c.template),
+  ].join(' ');
+
+  let needsFetch = Boolean(config.botChannelId || (config.roleChannelId && config.roleTargetId))
+    || /\{(bots|botCount|online|onlineCount|enLigne)\}/.test(templates);
   if (!needsFetch && Array.isArray(config.customStats)) {
     needsFetch = config.customStats.some((c) => c.enabled && (c.type === 'role' || c.type === 'online' || c.type === 'bots'));
   }
@@ -120,7 +129,7 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
   const boostCount = guild.premiumSubscriptionCount || 0;
 
   let activityCount = 0;
-  if (config.activityChannelId || (Array.isArray(config.customStats) && config.customStats.some((c) => c.enabled && c.type === 'activity'))) {
+  if (config.activityChannelId || /\{(actifs|activityCount)\}/.test(templates) || (Array.isArray(config.customStats) && config.customStats.some((c) => c.enabled && c.type === 'activity'))) {
     activityCount = await prisma.memberProfile.count({
       where: {
         guildId,
@@ -154,11 +163,14 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
     const isRenameable = channel instanceof VoiceChannel || channel instanceof CategoryChannel;
     if (!isRenameable) return;
 
-    const expectedName = resolvePlaceholders(template, {
+    const counted = await resolveCounterPlaceholders(
+      template, guild, { locale, timeZone: guildConfig.timezone }, (customGoal ?? 0) - count,
+    );
+    const expectedName = resolvePlaceholders(counted, {
       ...baseCtx,
       count,
       goal: customGoal,
-    });
+    }).slice(0, 100);
 
     if (channel.name !== expectedName && !pendingRenames.has(channelId)) {
       pendingRenames.add(channelId);

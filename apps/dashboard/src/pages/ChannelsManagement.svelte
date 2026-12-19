@@ -2101,6 +2101,7 @@
                         />
                         <p class="text-2xs text-on-surface-variant/40 mt-1">
                           {m.cm_count_placeholder_hint({ code: '{count}' })}
+                          {m.cm_counter_variables({ list: '{online} {bots} {vocal} {boosts} {restant} {messages7j} {invites} {topchatter} {topinviter} {topemoji} {date} {heure} {rebours:2026-12-31T20:00Z}' })}
                           {#if custom.type === 'goal'}
                             {m.cm_goal_placeholder_hint({ code: '{goal}' })}
                           {/if}
