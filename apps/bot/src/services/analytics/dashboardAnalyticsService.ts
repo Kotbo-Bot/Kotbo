@@ -418,7 +418,8 @@ export const getGrowthAndRetention = async (guildId: string, options: { days?: n
       guildId,
       dateKey: { gte: startKey, lte: endKey }
     },
-    orderBy: { dateKey: 'asc' }
+    orderBy: { dateKey: 'asc' },
+    select: { dateKey: true, membersJoined: true, membersLeft: true, activeMembers: true, totalMembers: true },
   });
 
   // Calculate cumulative net growth (joins - leaves)
