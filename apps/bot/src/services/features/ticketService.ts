@@ -10,6 +10,7 @@ import { buildOpeningSuggestion, takePendingOpening } from './ticketKbService.js
 import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticketSupportHours.js';
 import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import { approvalsComplete, normalizeApprovalsRequired } from './ticketHelpdesk.js';
+import { fieldVisible } from './ticketTypeInput.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -96,6 +97,8 @@ export type TicketFormField = {
   required?: boolean;
   placeholder?: string;
   choices?: string[];
+  /** Question posée seulement si la réponse à `fieldId` (menu ou boutons plus haut) est l'une de `equals`. */
+  showIf?: { fieldId: string; equals: string[] } | null;
   // Les questions personnalisees ecrivent `maxLength`, les champs d'un type `max_length`.
   maxLength?: number;
   minLength?: number;
@@ -4475,7 +4478,10 @@ async function setupInteractiveTicketQuestions(
   );
   if (postFields.length === 0) return;
 
+  // Réponses déjà données : elles décident des questions suivantes.
+  const answers: Record<string, string> = {};
   for (const f of postFields) {
+    if (!fieldVisible(f, answers)) continue;
     try {
       if (f.style === 'SELECT') {
         const choices = Array.isArray(f.choices) ? f.choices : [];
@@ -4497,6 +4503,7 @@ async function setupInteractiveTicketQuestions(
 
         if (collected && collected.isStringSelectMenu()) {
           const value = collected.values[0];
+          if (value) answers[f.id] = value;
           await collected.update({
             content: `✅ **${f.label}** : **${value}**`,
             components: []
@@ -4529,6 +4536,7 @@ async function setupInteractiveTicketQuestions(
 
         if (collected && collected.isButton()) {
           const clickedLabel = choices[parseInt(collected.customId.split(':')[4])];
+          if (clickedLabel) answers[f.id] = clickedLabel;
           await collected.update({
             content: `✅ **${f.label}** : **${clickedLabel}**`,
             components: []

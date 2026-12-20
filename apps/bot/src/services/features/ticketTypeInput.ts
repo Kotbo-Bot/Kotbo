@@ -29,6 +29,27 @@ export const inheritedFlag = (value: unknown): boolean | null => {
   return null;
 };
 
+/** `{ fieldId, equals }` valide, ou `null` : la question est alors posée à tous. */
+const cleanShowIf = (value: unknown, answerableIds: Set<string>): { fieldId: string; equals: string[] } | null => {
+  if (!value || typeof value !== 'object') return null;
+  const { fieldId, equals } = value as Record<string, unknown>;
+  if (typeof fieldId !== 'string' || !answerableIds.has(fieldId) || !Array.isArray(equals)) return null;
+  const values = equals.map((v) => String(v ?? '').trim().slice(0, 100)).filter((v) => v.length > 0).slice(0, 25);
+  return values.length > 0 ? { fieldId, equals: values } : null;
+};
+
+/**
+ * Une question conditionnelle n'est posée que si la réponse donnée plus haut
+ * figure parmi celles attendues. Une question sautée n'a pas de réponse : celles
+ * qui en dépendent sont sautées à leur tour.
+ */
+export const fieldVisible = (field: { showIf?: unknown }, answers: Record<string, string>): boolean => {
+  const condition = field.showIf as { fieldId?: unknown; equals?: unknown } | null | undefined;
+  if (!condition || typeof condition.fieldId !== 'string' || !Array.isArray(condition.equals) || condition.equals.length === 0) return true;
+  const answer = answers[condition.fieldId];
+  return answer !== undefined && condition.equals.includes(answer);
+};
+
 /**
  * Questions personnalisees d'un type de ticket. Le dashboard envoie de la
  * saisie libre : on borne ici tout ce que Discord refuse a l'ouverture
@@ -38,6 +59,8 @@ export const inheritedFlag = (value: unknown): boolean | null => {
 export const customFormFields = (value: unknown): Array<Record<string, unknown>> | null => {
   if (!Array.isArray(value)) return null;
   const usedIds = new Set<string>();
+  // Seules les réponses à un menu ou à des boutons placés plus haut peuvent conditionner une question.
+  const answerableIds = new Set<string>();
   return value
     .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
     .map((item, index: number) => {
@@ -55,8 +78,11 @@ export const customFormFields = (value: unknown): Array<Record<string, unknown>>
       let id = requestedId || `field_${index + 1}`;
       while (usedIds.has(id)) id = `${id}_${index + 1}`;
       usedIds.add(id);
+      const showIf = cleanShowIf(item.showIf, answerableIds);
+      if (style === 'SELECT' || style === 'RADIO') answerableIds.add(id);
       return {
         id,
+        showIf,
         label: typeof item.label === 'string' ? item.label.trim().slice(0, 45) : '',
         placeholder: typeof item.placeholder === 'string' ? item.placeholder.trim().slice(0, 100) : '',
         style,

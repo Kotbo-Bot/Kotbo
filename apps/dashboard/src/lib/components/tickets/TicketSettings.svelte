@@ -489,6 +489,8 @@
         style: field.style,
         required: field.required !== false,
         choices: field.style === 'SELECT' || field.style === 'RADIO' ? parseChoices(field.choicesString) : [],
+        // Une condition incomplète (question visée sans réponse choisie) équivaut à aucune condition.
+        showIf: field.showIfField && field.showIfValue ? { fieldId: field.showIfField, equals: [field.showIfValue] } : null,
       })),
     }));
   }
@@ -563,6 +565,8 @@
         required: boolean;
         choices?: string[];
         choicesString?: string;
+        showIfField?: string;
+        showIfValue?: string;
       }>
     };
   }
@@ -617,6 +621,8 @@
                 required: f.required !== false,
                 choices: Array.isArray(f.choices) ? f.choices : [],
                 choicesString: Array.isArray(f.choices) ? f.choices.join(', ') : '',
+                showIfField: f.showIf?.fieldId ?? '',
+                showIfValue: f.showIf?.equals?.[0] ?? '',
               }))
             : [],
         }));
