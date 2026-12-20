@@ -20,7 +20,7 @@ type Counters = Partial<Record<(typeof HOURLY_COLUMNS)[number], number>>;
 
 const hourly = new Map<string, Counters>();
 const members = new Map<string, Counters>();
-const topicRows = new Map<string, { messages: number; toxic: number }>();
+const topicRows = new Map<string, { messages: number }>();
 let timer: ReturnType<typeof setInterval> | null = null;
 
 export type AegisObservation = {
@@ -75,14 +75,13 @@ export function recordAegisObservation(obs: AegisObservation): void {
 }
 
 /** Un bloc classé : ses messages vont à chacun de ses sujets, plus `_all` qui sert de dénominateur. */
-export function recordAegisTopics(obs: { guildId: string; channelId: string; at: Date; topics: string[]; messages: number; toxic: number }): void {
+export function recordAegisTopics(obs: { guildId: string; channelId: string; at: Date; topics: string[]; messages: number }): void {
   ensureFlusher();
   const dateKey = obs.at.toISOString().slice(0, 10);
   for (const topic of ['_all', ...new Set(obs.topics)]) {
     const key = [obs.guildId, dateKey, obs.channelId, topic].join(SEP);
-    const cur = topicRows.get(key) ?? { messages: 0, toxic: 0 };
+    const cur = topicRows.get(key) ?? { messages: 0 };
     cur.messages += obs.messages;
-    cur.toxic += obs.toxic;
     topicRows.set(key, cur);
   }
   if (topicRows.size >= 20_000) void flushAegisStats();
@@ -97,7 +96,7 @@ const TOPIC_TARGET: BulkTarget = {
     { name: 'channelId', type: 'text' },
     { name: 'topic', type: 'text' },
   ],
-  counterColumns: ['messages', 'toxic'],
+  counterColumns: ['messages'],
 };
 
 const HOURLY_TARGET: BulkTarget = {
@@ -142,7 +141,7 @@ export async function flushAegisStats(): Promise<void> {
   inFlight = (async () => {
     const hourlyRows = drain(hourly, HOURLY_COLUMNS, 2);
     const memberRows = drain(members, MEMBER_COLUMNS, null);
-    const topics = drain(topicRows, ['messages', 'toxic'], null);
+    const topics = drain(topicRows, ['messages'], null);
     await flushBulk(TOPIC_TARGET, topics);
     await flushBulk(HOURLY_TARGET, hourlyRows);
     await flushBulk(MEMBER_TARGET, memberRows);

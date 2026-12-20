@@ -155,6 +155,22 @@ export class AegisClient {
     return parsed;
   }
 
+  /** Toxicité seule (Kotoxi). */
+  async analyze(text: string, save: boolean): Promise<ToxicityResult> {
+    const body = await this.post('analyze', { text, save });
+    const parsed = parseToxicityResponse(body);
+    if (!parsed) throw this.malformed('analyze', body);
+    return parsed;
+  }
+
+  /** Émotion seule (Kotémote). Rien n'est enregistré côté API. */
+  async emotion(text: string): Promise<EmotionResult> {
+    const body = await this.post('emotion', { text });
+    const parsed = parseEmotionResponse(body);
+    if (!parsed) throw this.malformed('emotion', body);
+    return parsed;
+  }
+
   /**
    * Sujets du message (3 au plus). Appel facultatif : ses échecs n'ouvrent pas
    * le circuit et ne freinent pas la file, la modération passe avant.

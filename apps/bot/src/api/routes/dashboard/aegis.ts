@@ -45,6 +45,8 @@ function defaultConfig(guildId: string) {
     analyzeNicknames: false,
     analyzeTickets: true,
     ticketPriorityBoost: false,
+    analyzeToxicity: true,
+    analyzeEmotions: true,
     analyzeTopics: true,
     conflictEnabled: false,
     conflictWindowSec: 120,
@@ -200,13 +202,13 @@ export function createAegisRouter(client: Client) {
     // Même règle que les messages : partagé pour l'entraînement seulement si
     // le serveur l'a accepté (Vie privée).
     const save = config.trainingConsent === true;
-    const [scan, topics] = await Promise.all([scanText(text, save, config.autoThreshold), classifyTopics(text)]);
+    const [scan, topics] = await Promise.all([scanText(text, save, config.autoThreshold, { toxicity: true, emotion: true }), classifyTopics(text)]);
     return send(c, {
       text,
       toxicity: scan.toxicity,
       emotion: scan.emotion,
       topics,
-      decision: decideToxicity(scan.toxicity, config, false),
+      decision: decideToxicity(scan.toxicity!, config, false),
       saved: save,
     });
   });

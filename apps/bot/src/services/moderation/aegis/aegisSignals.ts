@@ -146,7 +146,7 @@ export class CooldownGate {
 export const TOPIC_BLOCK = { maxMessages: 8, maxChars: 450, idleMs: 5 * 60_000 };
 
 /** `at` : date du message ; `seen` : son arrivée ici, qui mesure le silence. */
-export type TopicMessage = { authorId: string; text: string; toxic: boolean; at: number; seen?: number };
+export type TopicMessage = { authorId: string; text: string; at: number; seen?: number };
 export type TopicBlock = { key: string; messages: TopicMessage[] };
 
 /** Le texte envoyé à `/topic` : les auteurs deviennent A, B, C dans l'ordre d'arrivée. */

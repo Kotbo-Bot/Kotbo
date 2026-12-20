@@ -21,7 +21,7 @@ describe('sujets AegisAI', () => {
 
   test('regroupe les messages en blocs de conversation', () => {
     const windows = new TopicWindows();
-    const msg = (authorId: string, text: string, at: number) => ({ authorId, text, toxic: false, at });
+    const msg = (authorId: string, text: string, at: number) => ({ authorId, text, at });
     for (let i = 0; i < 7; i += 1) expect(windows.push('k', msg('u1', 'salut', i))).toEqual([]);
     expect(windows.push('k', msg('u2', 'yo', 7))[0]!.messages).toHaveLength(8);
 
@@ -44,17 +44,17 @@ describe('sujets AegisAI', () => {
   });
 
   test('classe les sujets, leur part et le sujet de chaque salon', () => {
-    const row = (dateKey: string, channelId: string, topic: string, messages: number, toxic = 0) => ({ dateKey, channelId, topic, messages, toxic });
+    const row = (dateKey: string, channelId: string, topic: string, messages: number) => ({ dateKey, channelId, topic, messages });
     const out = summarizeTopics(
       [
-        row('2026-01-01', 'a', '_all', 10), row('2026-01-01', 'a', 'bavardage', 8), row('2026-01-01', 'a', 'sport', 2, 1),
+        row('2026-01-01', 'a', '_all', 10), row('2026-01-01', 'a', 'bavardage', 8), row('2026-01-01', 'a', 'sport', 2),
         row('2026-01-02', 'a', '_all', 10), row('2026-01-02', 'a', 'musique', 3), row('2026-01-02', 'a', 'sport', 2),
       ],
       [{ topic: '_all', messages: 10 }, { topic: 'sport', messages: 1 }],
       ['2026-01-01', '2026-01-02'],
     );
     expect(out.classified).toBe(20);
-    expect(out.items.find((t) => t.topic === 'sport')).toMatchObject({ messages: 4, share: 20, previousShare: 10, toxicRate: 25, spark: [2, 2] });
+    expect(out.items.find((t) => t.topic === 'sport')).toMatchObject({ messages: 4, share: 20, previousShare: 10, spark: [2, 2] });
     expect(out.byChannel.get('a')).toBe('sport');
   });
 });

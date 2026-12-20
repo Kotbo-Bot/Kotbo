@@ -105,14 +105,14 @@ function series(keys: string[], byDay: Map<string, AggRow>) {
   });
 }
 
-type TopicRow = { dateKey: string; channelId: string; topic: string; messages: number; toxic: number };
+type TopicRow = { dateKey: string; channelId: string; topic: string; messages: number };
 
 /** Classement des sujets, leur courbe et le sujet principal de chaque salon. Pur, pour les tests. */
 export function summarizeTopics(rows: TopicRow[], previous: Array<{ topic: string; messages: number }>, days: string[]) {
   const dayIndex = new Map(days.map((d, i) => [d, i]));
   const prevTotal = previous.find((r) => r.topic === '_all')?.messages ?? 0;
   const prevMessages = new Map(previous.map((r) => [r.topic, r.messages]));
-  const byTopic = new Map<string, { messages: number; toxic: number; spark: number[] }>();
+  const byTopic = new Map<string, { messages: number; spark: number[] }>();
   const byChannel = new Map<string, { topic: string; messages: number }>();
   const channelTotals = new Map<string, number>();
   let classified = 0;
@@ -122,9 +122,8 @@ export function summarizeTopics(rows: TopicRow[], previous: Array<{ topic: strin
       classified += row.messages;
       continue;
     }
-    const entry = byTopic.get(row.topic) ?? { messages: 0, toxic: 0, spark: days.map(() => 0) };
+    const entry = byTopic.get(row.topic) ?? { messages: 0, spark: days.map(() => 0) };
     entry.messages += row.messages;
-    entry.toxic += row.toxic;
     const i = dayIndex.get(row.dateKey);
     if (i !== undefined) entry.spark[i]! += row.messages;
     byTopic.set(row.topic, entry);
@@ -144,7 +143,6 @@ export function summarizeTopics(rows: TopicRow[], previous: Array<{ topic: strin
         messages: t.messages,
         share: pct(t.messages, classified),
         previousShare: pct(prevMessages.get(topic) ?? 0, prevTotal),
-        toxicRate: pct(t.toxic, t.messages),
         spark: t.spark,
       }))
       .sort((a, b) => b.messages - a.messages),
@@ -189,7 +187,7 @@ export async function getClimateAnalytics(client: Client, guildId: string, range
     }),
     prismaRead.aegisTopicDailyStat.findMany({
       where: { guildId, dateKey: { gte: range.start, lte: range.end } },
-      select: { dateKey: true, channelId: true, topic: true, messages: true, toxic: true },
+      select: { dateKey: true, channelId: true, topic: true, messages: true },
     }),
     prismaRead.aegisTopicDailyStat.groupBy({
       by: ['topic'],
@@ -244,14 +242,17 @@ export async function getClimateAnalytics(client: Client, guildId: string, range
     daily: series(days, byDay),
     previousDaily: series(prevDays, byPrevDay),
     heatmap,
-    topics: { classified: topics.classified, items: topics.items },
+    topics: {
+      classified: topics.classified,
+      items: topics.items,
+      channels: [...topics.byChannel].map(([channelId, topic]) => ({ channelId, name: guild?.channels.cache.get(channelId)?.name ?? null, topic })),
+    },
     channels: channelRows.map((raw) => {
       const row = normalize(raw);
       return {
         channelId: row.channelId,
         name: guild?.channels.cache.get(row.channelId)?.name ?? null,
         ...summarize(row),
-        topic: topics.byChannel.get(row.channelId) ?? null,
         spark: sparks.get(row.channelId) ?? days.map(() => 0),
       };
     }),
