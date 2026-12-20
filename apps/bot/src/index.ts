@@ -25,6 +25,7 @@ import {
   type Guild,
   type Interaction,
 } from 'discord.js';
+import { supportRow } from './utils/supportButton.js';
 import { logger } from './utils/logger.js';
 import { installErrorCapture, drainErrors, requeueErrors } from './utils/errorCapture.js';
 import { announceRegressions } from './services/system/errorResolutionService.js';
@@ -738,7 +739,7 @@ client.on(Events.GuildCreate, async (guild) => {
       (c) => c.isTextBased() && c.permissionsFor(guild.members.me!)?.has('SendMessages')
     );
 
-    if (channel && channel.isTextBased()) {
+    {
       const embed = successEmbed(
         'Kotbo est en place',
         `Merci d'avoir invité **Kotbo** sur **${guild.name}** !
@@ -753,7 +754,11 @@ client.on(Events.GuildCreate, async (guild) => {
 
 `        + `🌐 **Votre site est déjà prêt.** Kotbo l'a composé d'après votre serveur : il vous attend en aperçu privé dans la section Site du tableau de bord.`
       );
-      await channel.send({ embeds: [embed] }).catch(() => null);
+      const payload = { embeds: [embed], components: [supportRow(guild.preferredLocale)] };
+      if (channel && channel.isTextBased()) await channel.send(payload).catch(() => null);
+      // MP au propriétaire : il ne lit pas forcément le salon où Kotbo écrit. Échec silencieux (MP fermés).
+      const owner = await guild.fetchOwner().catch(() => null);
+      await owner?.send(payload).catch(() => null);
     }
   }
 });
