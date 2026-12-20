@@ -607,7 +607,12 @@
     const end =
       type !== "task" && raw.endedAt
         ? new Date(raw.endedAt)
-        : new Date(start.getTime() + fallback);
+        : new Date(
+            start.getTime() +
+              (type === "task" && raw.durationMinutes
+                ? raw.durationMinutes * 60000
+                : fallback),
+          );
     return {
       id: raw.id,
       title: raw.title,
@@ -2083,14 +2088,14 @@
     );
   }
 
-  async function shiftTask(task: PlanningItem, direction: 1 | -1) {
-    if (!task.dueDate) return;
-    const dueDate = new Date(
-      new Date(task.dueDate).getTime() + direction * shiftStep * 60000,
-    ).toISOString();
+  async function resizeTask(task: PlanningItem, direction: 1 | -1) {
+    const durationMinutes = Math.max(
+      15,
+      Math.min(24 * 60, (task.durationMinutes ?? 60) + direction * shiftStep),
+    );
     await optimistic(
-      () => patchLocal("task", task.id, (raw) => ({ ...raw, dueDate })),
-      () => updateTask(task.id, { dueDate }),
+      () => patchLocal("task", task.id, (raw) => ({ ...raw, durationMinutes })),
+      () => updateTask(task.id, { durationMinutes }),
       (err) => toast.error(errorMessage(err) || m.planning_err_move()),
     );
   }
@@ -4504,14 +4509,14 @@
         size="sm"
         aria-label={m.planning_shift_earlier({ step: stepLabel(shiftStep) })}
         title={m.planning_shift_earlier({ step: stepLabel(shiftStep) })}
-        onclick={() => shiftTask(raw, -1)}>−{stepLabel(shiftStep)}</Button
+        onclick={() => resizeTask(raw, -1)}>−{stepLabel(shiftStep)}</Button
       >
       <Button
         variant="ghost"
         size="sm"
         aria-label={m.planning_shift_later({ step: stepLabel(shiftStep) })}
         title={m.planning_shift_later({ step: stepLabel(shiftStep) })}
-        onclick={() => shiftTask(raw, 1)}>+{stepLabel(shiftStep)}</Button
+        onclick={() => resizeTask(raw, 1)}>+{stepLabel(shiftStep)}</Button
       >
     </span>
   {/if}

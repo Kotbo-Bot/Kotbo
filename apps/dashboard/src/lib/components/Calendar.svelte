@@ -41,6 +41,7 @@
     endDate?: string | null;
     endedAt?: string | null;
     dueDate?: string | null;
+    durationMinutes?: number | null;
     leftAt?: string | null;
     timezone?: string | null;
     isIndefinite?: boolean;

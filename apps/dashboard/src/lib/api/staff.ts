@@ -237,7 +237,7 @@ export async function createTask(payload: { title: string; description?: string 
   return dashboardRequest('/tasks', { method: 'POST', successMessage: m.api_ok_create_task(), payload, guildId });
 }
 
-export async function updateTask(taskId: string, payload: { title?: string; description?: string | null; status?: string; priority?: string; dueDate?: string | null; assigneeId?: string }, guildId = authStore.selectedGuildId) {
+export async function updateTask(taskId: string, payload: { title?: string; description?: string | null; status?: string; priority?: string; dueDate?: string | null; durationMinutes?: number; assigneeId?: string }, guildId = authStore.selectedGuildId) {
   return dashboardRequest(`/tasks/${taskId}`, { method: 'PATCH', successMessage: m.api_ok_update_task(), payload, guildId });
 }
 
