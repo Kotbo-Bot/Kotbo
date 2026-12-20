@@ -611,20 +611,20 @@ function climate(days: number) {
     })),
     topics: {
       classified: current.analyzed,
-      items: ([['jeux_video', 31, 1.4], ['bavardage', 24, 0.9], ['serveur', 11, 0.6], ['musique', 8, 0.3], ['pop_culture', 7, 0.5], ['programmation', 5, 0.2]] as const)
-        .map(([topic, share, toxicRate], i) => ({
+      items: ([['jeux_video', 31], ['bavardage', 24], ['serveur', 11], ['musique', 8], ['pop_culture', 7], ['programmation', 5]] as const)
+        .map(([topic, share], i) => ({
           topic,
           messages: Math.round((current.analyzed * share) / 100),
           share,
           previousShare: share + (i % 2 ? 1.2 : -1.6),
-          toxicRate,
           spark: daily.map((d) => Math.round((d.analyzed * share) / 100)),
         })),
+      channels: channelMessages(days).slice(0, 6).map(({ channel }, i) => ({ channelId: channel.id, name: channel.name, topic: ['jeux_video', 'musique', 'serveur', 'pop_culture', 'programmation', 'jeux_video'][i]! })),
     },
     channels: channelMessages(days).slice(0, 6).map(({ channel, messages }, i) => {
       const share = messages / total;
       const list = daily.map((d) => ({ ...d, analyzed: Math.round(d.analyzed * share), toxic: Math.round(d.toxic * share * (i === 1 ? 2.4 : 0.8)), severe: 0 }));
-      return { ...climateSummary(list), channelId: channel.id, name: channel.name, topic: ['bavardage', 'jeux_video', 'musique', 'serveur', 'pop_culture', 'programmation'][i]!, spark: list.map((d) => d.toxic) };
+      return { ...climateSummary(list), channelId: channel.id, name: channel.name, spark: list.map((d) => d.toxic) };
     }).sort((a, b) => b.toxic - a.toxic),
     members: memberTotals(days).slice(0, 6).map((t, i) => {
       const analyzed = Math.round(t.messages * 0.92);

@@ -132,6 +132,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "analyzeNicknames": false,
     "analyzeTickets": true,
     "ticketPriorityBoost": false,
+    "analyzeToxicity": true,
+    "analyzeEmotions": true,
     "analyzeTopics": true,
     "conflictEnabled": false,
     "conflictWindowSec": 120,
@@ -220,7 +222,6 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "channelId": "",
     "topic": "",
     "messages": 0,
-    "toxic": 0,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
