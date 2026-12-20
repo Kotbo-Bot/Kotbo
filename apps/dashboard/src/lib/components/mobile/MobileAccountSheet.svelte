@@ -14,7 +14,7 @@
   import { userPrefs } from '../../stores/userPreferences.svelte';
   import { brandingStore } from '../../stores/branding.svelte';
   import { SUPPORT_SERVER_URL, TOPGG_VOTE_URL } from '../../config/links';
-  import BottomSheet from './BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
 
   /**

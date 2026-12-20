@@ -11,6 +11,7 @@ export function syncKotboUiConfig(): void {
     locale: () => dateLocale(),
     messages: {
       common_close: m.common_close,
+      sheet_resize: m.fiche_resize,
       common_cancel: m.common_cancel,
       common_confirm: m.common_confirm,
       common_apply: m.ppan_apply,

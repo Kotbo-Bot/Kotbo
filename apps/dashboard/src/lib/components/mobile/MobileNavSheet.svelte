@@ -10,7 +10,7 @@
   import { authStore } from '../../stores/auth.svelte';
   import { wrappedStore } from '../../stores/wrapped.svelte';
   import WrappedLogo from '../wrapped/WrappedLogo.svelte';
-  import BottomSheet from './BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
 
   const open = $derived(mobileNav.sheet === 'nav');
