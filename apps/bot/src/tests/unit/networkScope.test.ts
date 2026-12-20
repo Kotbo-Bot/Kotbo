@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LOCAL_MODELS, isSynced, redirectGuildIds, resolveDataGuild } from '../../services/network/networkScope.js';
+import { LOCAL_MODELS, isSynced, redirectGuildIds, resolveDataGuild, stampOrigin } from '../../services/network/networkScope.js';
 
 const resolve = async (id: string) => (id === 'sub' ? 'primary' : id);
 
@@ -65,5 +65,21 @@ describe('LOCAL_MODELS', () => {
     // La composition de la cellule est propre à chaque serveur : partager les
     // dossiers ouvrirait ceux du principal à la cellule d'un sous-serveur.
     expect(isSynced('WellbeingCase')).toBe(false);
+  });
+});
+
+describe('stampOrigin', () => {
+  test('marque le serveur demandeur sur create, createMany et upsert', () => {
+    expect(stampOrigin({ data: { guildId: 'sub', x: 1 } }, 'create') as unknown).toEqual({ data: { guildId: 'sub', x: 1, originGuildId: 'sub' } });
+    expect(stampOrigin({ data: [{ guildId: 'a' }, { guildId: 'b' }] }, 'createMany') as unknown)
+      .toEqual({ data: [{ guildId: 'a', originGuildId: 'a' }, { guildId: 'b', originGuildId: 'b' }] });
+    expect(stampOrigin({ where: {}, create: { guildId: 'sub' }, update: {} }, 'upsert') as unknown)
+      .toEqual({ where: {}, create: { guildId: 'sub', originGuildId: 'sub' }, update: {} });
+  });
+
+  test('respecte une origine déjà fournie et ignore les lectures', () => {
+    expect(stampOrigin({ data: { guildId: 'sub', originGuildId: 'x' } }, 'create') as unknown).toEqual({ data: { guildId: 'sub', originGuildId: 'x' } });
+    const where = { where: { guildId: 'sub' } };
+    expect(stampOrigin(where, 'findMany')).toBe(where);
   });
 });

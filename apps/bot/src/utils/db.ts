@@ -5,7 +5,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { queryMetricsExtension, trackQueryPool } from '../observability/queryMetrics.js';
-import { isSynced, redirectGuildIds, resolveDataGuild } from '../services/network/networkScope.js';
+import { isSynced, redirectGuildIds, resolveDataGuild, stampOrigin } from '../services/network/networkScope.js';
 import { coinGainExtension } from '../services/analytics/coinGainTracking.js';
 import { moduleStateWritesExtension } from './moduleStateWrites.js';
 
@@ -59,6 +59,11 @@ function networkScopeExtension(base: PrismaClient) {
       .map((m) => m.name)
       .filter(isSynced),
   );
+  const originModels = new Set(
+    Prisma.dmmf.datamodel.models
+      .filter((m) => m.fields.some((f) => f.name === 'originGuildId' && f.kind === 'scalar'))
+      .map((m) => m.name),
+  );
   const lookupPrimary = async (guildId: string): Promise<string | null> => {
     const row = await base.guildNetworkMember.findFirst({
       where: { guildId },
@@ -75,9 +80,10 @@ function networkScopeExtension(base: PrismaClient) {
     name: 'networkScope',
     query: {
       $allModels: {
-        async $allOperations({ model, args, query }) {
+        async $allOperations({ model, operation, args, query }) {
           if (!syncedModels.has(model)) return query(args);
-          return query(await redirectGuildIds(args, resolve));
+          const stamped = (originModels.has(model) ? stampOrigin(args as object, operation) : args) as typeof args;
+          return query(await redirectGuildIds(stamped, resolve));
         },
       },
     },

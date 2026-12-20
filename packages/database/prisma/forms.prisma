@@ -76,6 +76,8 @@ model CustomFormSubmission {
   id        String     @id @default(cuid())
   formId    String
   guildId   String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   userId    String?    // Discord user ID (si soumis via bouton Discord)
   username  String?
   userTag   String?

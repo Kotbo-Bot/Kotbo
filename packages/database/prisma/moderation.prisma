@@ -121,6 +121,8 @@ model Sanction {
   id String @id @default(cuid())
 
   guildId String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   type SanctionType
   status SanctionStatus @default(ACTIVE)
 

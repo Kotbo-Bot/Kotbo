@@ -239,6 +239,7 @@ export function createRecruitmentFormsRouter(client: Client) {
           skip: offset,
           select: {
             id: true,
+            originGuildId: true,
             discordId: true,
             username: true,
             email: true,

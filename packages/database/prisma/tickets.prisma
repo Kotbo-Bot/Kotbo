@@ -28,6 +28,8 @@ enum TicketStatus {
 model Ticket {
   id            String       @id @default(cuid())
   guildId       String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   channelId     String?      @unique
   mode          String       @default("CHANNEL") // "CHANNEL", "DM", "THREAD"
   threadId      String?      @unique

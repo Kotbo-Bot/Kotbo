@@ -1085,6 +1085,7 @@ export function createTicketsRouter(client: Client) {
           take: limit + 1,
           select: {
             id: true,
+            originGuildId: true,
             userId: true,
             username: true,
             reason: true,

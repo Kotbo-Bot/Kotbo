@@ -494,6 +494,7 @@ export const getGuildState = async (
     archiveReason: entry.archiveReason ?? null,
     appealable: entry.appealable,
     appealLockReason: entry.appealLockReason ?? null,
+    originGuildId: entry.originGuildId ?? null,
   }));
 
   const mappedSanctionReports: SanctionReportItem[] = sanctionReports.map((entry) => ({

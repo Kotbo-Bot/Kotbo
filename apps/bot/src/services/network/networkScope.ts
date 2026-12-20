@@ -115,6 +115,27 @@ export async function redirectGuildIds<T>(args: T, resolve: Resolve): Promise<T>
   return apply(args, map) as T;
 }
 
+const stamp = (row: unknown): unknown =>
+  isPlainObject(row) && typeof row.guildId === 'string' && row.originGuildId === undefined
+    ? { ...row, originGuildId: row.guildId }
+    : row;
+
+/**
+ * Sur les modèles qui portent `originGuildId`, une création note le serveur
+ * demandeur avant la redirection : c'est lui qu'afficheront les listes du réseau.
+ * shortcut: seules les créations avec `guildId` en clair sont marquées (pas la forme `guild: { connect }`).
+ */
+export function stampOrigin<T>(args: T, operation: string): T {
+  if (!isPlainObject(args)) return args;
+  if (operation === 'create') return { ...args, data: stamp(args.data) } as T;
+  if (operation === 'createMany' || operation === 'createManyAndReturn') {
+    const data = Array.isArray(args.data) ? args.data.map(stamp) : stamp(args.data);
+    return { ...args, data } as T;
+  }
+  if (operation === 'upsert') return { ...args, create: stamp(args.create) } as T;
+  return args;
+}
+
 const TTL_MS = 30_000;
 const cache = new Map<string, { to: string; at: number }>();
 
