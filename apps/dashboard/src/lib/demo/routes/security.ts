@@ -137,6 +137,7 @@ export function registerSecurityRoutes(): void {
       text,
       toxicity: score.toxicity,
       emotion: { label: score.emotion, score: score.emotionScore },
+      topics: null,
       decision: points >= config.autoThreshold ? 'auto' : points >= config.reviewThreshold ? 'review' : 'none',
       saved: false,
     };

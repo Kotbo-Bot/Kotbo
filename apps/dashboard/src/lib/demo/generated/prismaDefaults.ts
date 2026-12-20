@@ -130,6 +130,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "analyzeNicknames": false,
     "analyzeTickets": true,
     "ticketPriorityBoost": false,
+    "analyzeTopics": true,
     "conflictEnabled": false,
     "conflictWindowSec": 120,
     "conflictMessageThreshold": 4,
@@ -208,6 +209,16 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "fear": 0,
     "surprise": 0,
     "neutral": 0,
+    "createdAt": "__NOW__",
+    "updatedAt": "__NOW__"
+  },
+  "AegisTopicDailyStat": {
+    "guildId": "",
+    "dateKey": "",
+    "channelId": "",
+    "topic": "",
+    "messages": 0,
+    "toxic": 0,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
