@@ -253,7 +253,7 @@
           <p class="px-4 py-4 text-body-sm text-on-surface-variant">{m.aegis_topics_empty()}</p>
         {:else}
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="data-table" aria-label={m.aegis_topics_title()}>
               <thead>
                 <tr>
                   <th scope="col">{m.aegis_col_topic()}</th>
