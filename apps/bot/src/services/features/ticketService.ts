@@ -2269,6 +2269,12 @@ type TicketWorkspaceResult = {
  * Annoncer un identifiant introuvable cote guilde ferait echouer les abonnes
  * qui le resolvent.
  */
+/** Attribution automatique à l'ouverture, si le serveur l'a activée. Une panne ne doit jamais empêcher le ticket d'exister. */
+async function autoAssign(client: Client, ticket: Ticket): Promise<void> {
+  const { autoAssignTicket } = await import('./ticketAutoAssignService.js');
+  await autoAssignTicket(client, ticket).catch((err: unknown) => logger.error('Ticket', `Attribution automatique impossible (${ticket.id})`, err));
+}
+
 function publishTicketCreated(ticket: Ticket, channelId: string | null): void {
   kotboEventBus.publish('ticket:created', {
     guildId: ticket.guildId,
@@ -2599,6 +2605,7 @@ async function buildTicketWorkspace(
     await logTicketEvent(client, guildConfig, 'OPENED', ticket, user);
     await handleTicketTrigger(guildId, user.id, ticketType.id, reason, description, client, ticket.id);
     publishTicketCreated(ticket, null);
+    await autoAssign(client, ticket);
 
     client.users.fetch(user.id).then(dmUser => {
       if (dmUser) setupInteractiveTicketQuestions(client, dmUser, user.id, ticketType, guildConfig).catch(console.error);
@@ -2682,6 +2689,7 @@ async function buildTicketWorkspace(
     await logTicketEvent(client, guildConfig, 'OPENED', ticket, user);
     await handleTicketTrigger(guildId, user.id, ticketType.id, reason, description, client, ticket.id);
     publishTicketCreated(ticket, thread.id);
+    await autoAssign(client, ticket);
 
     if (!lockUntilClaim) {
       setupInteractiveTicketQuestions(client, thread, user.id, ticketType, guildConfig).catch(console.error);
@@ -2820,6 +2828,7 @@ async function buildTicketWorkspace(
     await logTicketEvent(client, guildConfig, 'OPENED', ticket, user);
     await handleTicketTrigger(guildId, user.id, ticketType.id, reason, description, client, ticket.id);
     publishTicketCreated(ticket, onStaffServer ? null : ticketChannel.id);
+    await autoAssign(client, ticket);
 
     // Les questions interactives attendent des reponses de l'auteur : les
     // poser dans un salon verrouille ne ferait qu'accumuler des expirations.

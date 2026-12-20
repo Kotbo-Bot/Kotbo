@@ -11,6 +11,7 @@ import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
+import { absentUserIds } from '../staff/absenceStatus.js';
 import { notPausedWhere } from './ticketCloseRequestService.js';
 import { computeSla, raisePriority, slaAlertDue, type SlaAlert } from './ticketHelpdesk.js';
 import { resolveTicketRoles } from './ticketRoles.js';
@@ -44,6 +45,7 @@ export async function checkTicketSla(client: Client): Promise<void> {
     });
     if (due.length === 0) continue;
 
+    const absent = await absentUserIds(config.id, due.flatMap(({ ticket }) => (ticket.claimedById ? [ticket.claimedById] : [])));
     const locale = await resolveGuildLocale(config.id, client.guilds.cache.get(config.id)?.preferredLocale ?? null);
     for (const { ticket, alert } of due) {
       const channelId = ticket.channelId ?? ticket.threadId;
@@ -54,14 +56,17 @@ export async function checkTicketSla(client: Client): Promise<void> {
       const roles = resolveTicketRoles(config, ticket);
       // Le dépassement remonte aux superviseurs, sinon aux rôles prévenus à l'ouverture ; l'avertissement reste au responsable du ticket.
       const roleIds = alert.stage === 'breach' && roles.supervisors.length > 0 ? [...roles.supervisors, ...roles.ping] : roles.ping;
-      const userIds = ticket.claimedById ? [ticket.claimedById] : [];
-      const target = [...userIds.map((id) => `<@${id}>`), ...(ticket.claimedById && alert.stage === 'warn' ? [] : roleIds.map((id) => `<@&${id}>`))].join(' ');
+      // Un responsable en absence ne reçoit rien : le rôle prend le relais.
+      const owner = ticket.claimedById && !absent.has(ticket.claimedById) ? ticket.claimedById : null;
+      const userIds = owner ? [owner] : [];
+      const mentionRoles = !(owner && alert.stage === 'warn');
+      const target = [...userIds.map((id) => `<@${id}>`), ...(mentionRoles ? roleIds.map((id) => `<@&${id}>`) : [])].join(' ');
 
       const raised = alert.stage === 'breach' && config.ticketSlaEscalatePriority ? raisePriority(ticket.priority) : null;
       const sent = await channel
         .send({
           content: alertText(alert, { target, member: `<@${ticket.userId}>`, raised: raised && raised !== ticket.priority ? raised : null }, locale),
-          allowedMentions: { users: userIds, roles: ticket.claimedById && alert.stage === 'warn' ? [] : roleIds },
+          allowedMentions: { users: userIds, roles: mentionRoles ? roleIds : [] },
         })
         .then(() => true)
         .catch((error: unknown) => {

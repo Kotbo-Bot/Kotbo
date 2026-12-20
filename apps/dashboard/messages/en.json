@@ -10201,6 +10201,8 @@
   "e1_tickets_overclaim_superior": "Higher or equal grade",
   "e1_tickets_autoclaim_label": "Auto-claim on reply",
   "e1_tickets_autoclaim_desc": "As soon as a staff member writes in an open ticket, it is automatically claimed by them.",
+  "tkaa_label": "Automatically assign new tickets",
+  "tkaa_desc": "The ticket goes to the staff member with the fewest open tickets. Members on leave (Absences module) and those at their ticket limit are skipped; with no candidate, the ticket stays unassigned.",
   "e1_tickets_sec_embed_title": "Embed customisation",
   "e1_tickets_sec_embed_desc": "Title, description, colour and button text",
   "e1_tickets_field_title": "Title",

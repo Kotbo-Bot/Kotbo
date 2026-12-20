@@ -169,6 +169,17 @@ export function raisePriority(priority: string): TicketPriority {
   return TICKET_PRIORITIES[Math.min(index + 1, TICKET_PRIORITIES.length - 1)]!;
 }
 
+/**
+ * Celui qui a le moins de tickets en cours ; à charge égale, le tirage départage
+ * pour ne pas toujours charger le même. `null` sans candidat.
+ */
+export function pickAssignee(candidates: string[], load: Map<string, number>, random: () => number = Math.random): string | null {
+  if (candidates.length === 0) return null;
+  const least = Math.min(...candidates.map((id) => load.get(id) ?? 0));
+  const tied = candidates.filter((id) => (load.get(id) ?? 0) === least);
+  return tied[Math.floor(random() * tied.length)] ?? null;
+}
+
 // ── Vues de la boîte de réception ───────────────────────
 
 export const INBOX_VIEWS = ['open', 'unassigned', 'mine', 'waiting_staff', 'breached', 'pending', 'closed', 'all'] as const;

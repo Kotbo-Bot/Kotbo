@@ -4,6 +4,7 @@ import {
   normalizePriority,
   normalizeTags,
   normalizeView,
+  pickAssignee,
   raisePriority,
   slaAlertDue,
   staffReminderDue,
@@ -172,4 +173,24 @@ describe('alertes SLA', () => {
 });
 
 const alertText = (alert: ReturnType<typeof slaAlertDue>) => (alert ? `${alert.stage}/${alert.kind}` : null);
+
+describe('attribution automatique', () => {
+  test('choisit le moins chargé', () => {
+    expect(pickAssignee(['a', 'b', 'c'], new Map([['a', 3], ['b', 1], ['c', 2]]))).toBe('b');
+  });
+
+  test('un membre sans ticket compte pour zéro', () => {
+    expect(pickAssignee(['a', 'b'], new Map([['a', 2]]))).toBe('b');
+  });
+
+  test('à égalité, le tirage départage parmi les ex æquo seulement', () => {
+    const load = new Map([['a', 1], ['b', 1], ['c', 5]]);
+    expect(pickAssignee(['a', 'b', 'c'], load, () => 0)).toBe('a');
+    expect(pickAssignee(['a', 'b', 'c'], load, () => 0.99)).toBe('b');
+  });
+
+  test('personne à qui confier le ticket', () => {
+    expect(pickAssignee([], new Map())).toBeNull();
+  });
+});
 

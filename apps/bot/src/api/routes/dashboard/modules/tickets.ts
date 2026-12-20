@@ -99,6 +99,7 @@ const TICKET_CONFIG_SELECT = {
   ticketAllowOverclaim: true,
   ticketOverclaimPermission: true,
   ticketAutoClaimOnReply: true,
+  ticketAutoAssignEnabled: true,
   ticketInactivityEnabled: true,
   ticketInactivityHours: true,
   ticketInactivityMessage: true,
@@ -429,6 +430,7 @@ export function createTicketsRouter(client: Client) {
       ticketSatisfactionLogAnonymous?: unknown;
       ticketOverclaimPermission?: unknown;
       ticketAutoClaimOnReply?: unknown;
+      ticketAutoAssignEnabled?: unknown;
       ticketLockUntilClaim?: unknown;
       ticketApprovalEnabled?: unknown;
       ticketApprovalChannelId?: string | null;
@@ -534,6 +536,7 @@ export function createTicketsRouter(client: Client) {
           ticketAllowOverclaim: typeof body.ticketAllowOverclaim === 'boolean' ? body.ticketAllowOverclaim : true,
           ticketOverclaimPermission: typeof body.ticketOverclaimPermission === 'string' ? body.ticketOverclaimPermission : 'ANY',
           ticketAutoClaimOnReply: body.ticketAutoClaimOnReply === true,
+          ...('ticketAutoAssignEnabled' in body ? { ticketAutoAssignEnabled: body.ticketAutoAssignEnabled === true } : {}),
           ticketInactivityEnabled: typeof body.ticketInactivityEnabled === 'boolean' ? body.ticketInactivityEnabled : false,
           ticketInactivityHours: body.ticketInactivityHours !== undefined ? Number(body.ticketInactivityHours) : 24,
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',

@@ -78,6 +78,7 @@
   let ticketReplyProfiles = $state<{ id: string; name: string; avatarUrl: string | null }[]>([]);
   let ticketOverclaimPermission = $state('ANY');
   let ticketAutoClaimOnReply = $state(false);
+  let ticketAutoAssignEnabled = $state(false);
   let ticketInactivityEnabled = $state(false);
   let ticketInactivityHours = $state(24);
   let ticketInactivityCloseEnabled = $state(false);
@@ -239,6 +240,7 @@
     ticketReplyProfiles,
     ticketOverclaimPermission,
     ticketAutoClaimOnReply,
+    ticketAutoAssignEnabled,
     ticketInactivityEnabled,
     ticketInactivityHours,
     ticketInactivityCloseEnabled,
@@ -340,6 +342,7 @@
     ticketReplyProfiles = savedSettingsConfig.ticketReplyProfiles.map((p) => ({ ...p }));
     ticketOverclaimPermission = savedSettingsConfig.ticketOverclaimPermission;
     ticketAutoClaimOnReply = savedSettingsConfig.ticketAutoClaimOnReply;
+    ticketAutoAssignEnabled = savedSettingsConfig.ticketAutoAssignEnabled;
     ticketInactivityEnabled = savedSettingsConfig.ticketInactivityEnabled;
     ticketInactivityHours = savedSettingsConfig.ticketInactivityHours;
     ticketInactivityCloseEnabled = savedSettingsConfig.ticketInactivityCloseEnabled;
@@ -724,6 +727,7 @@
     ticketReplyProfiles = Array.isArray(config.ticketReplyProfiles) ? config.ticketReplyProfiles.map((p) => ({ ...p })) : [];
     ticketOverclaimPermission = config.ticketOverclaimPermission || 'ANY';
     ticketAutoClaimOnReply = config.ticketAutoClaimOnReply === true;
+    ticketAutoAssignEnabled = config.ticketAutoAssignEnabled === true;
     ticketInactivityEnabled = config.ticketInactivityEnabled !== undefined ? config.ticketInactivityEnabled : false;
     ticketInactivityHours = config.ticketInactivityHours !== undefined ? config.ticketInactivityHours : 24;
     ticketInactivityMessage = config.ticketInactivityMessage || '';
@@ -892,6 +896,7 @@
           ticketReplyProfiles: ticketReplyProfiles.filter((p) => p.name.trim()),
           ticketOverclaimPermission,
           ticketAutoClaimOnReply,
+          ticketAutoAssignEnabled,
           ticketInactivityEnabled,
           ticketInactivityHours,
           ticketInactivityCloseEnabled,
@@ -1178,6 +1183,9 @@
                   {/if}
                   <ListRow label={m.e1_tickets_autoclaim_label()} description={m.e1_tickets_autoclaim_desc()}>
                     <ToggleSwitch checked={ticketAutoClaimOnReply} onToggle={(v) => (ticketAutoClaimOnReply = v)} ariaLabel={m.e1_tickets_autoclaim_label()} />
+                  </ListRow>
+                  <ListRow label={m.tkaa_label()} description={m.tkaa_desc()}>
+                    <ToggleSwitch checked={ticketAutoAssignEnabled} onToggle={(v) => (ticketAutoAssignEnabled = v)} ariaLabel={m.tkaa_label()} />
                   </ListRow>
                 </ListGroup>
 

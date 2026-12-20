@@ -3275,6 +3275,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "ticketReplyProfiles": null,
     "ticketOverclaimPermission": "ANY",
     "ticketAutoClaimOnReply": false,
+    "ticketAutoAssignEnabled": false,
     "ticketInactivityEnabled": false,
     "ticketInactivityHours": 24,
     "ticketInactivityCloseEnabled": false,

@@ -15,6 +15,7 @@ import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { notifyMany } from '../notifications/notifyService.js';
+import { absentUserIds } from '../staff/absenceStatus.js';
 import { notPausedWhere } from './ticketCloseRequestService.js';
 import { staffReminderDue } from './ticketHelpdesk.js';
 
@@ -45,7 +46,10 @@ export async function checkTicketStaffReminders(client: Client): Promise<void> {
     const discordGuild = client.guilds.cache.get(config.id);
     const locale = await resolveGuildLocale(config.id, discordGuild?.preferredLocale ?? null);
 
-    for (const ticket of due) {
+    const absent = await absentUserIds(config.id, due.flatMap((t) => (t.claimedById ? [t.claimedById] : [])));
+    for (const dueTicket of due) {
+      // Un responsable en absence ne reçoit rien : le rôle prend le relais.
+      const ticket = { ...dueTicket, claimedById: dueTicket.claimedById && !absent.has(dueTicket.claimedById) ? dueTicket.claimedById : null };
       const ticketChannelId = ticket.channelId ?? ticket.threadId;
       if (!ticketChannelId) continue;
       const roles = resolveTicketRoles(config, ticket);

@@ -544,6 +544,8 @@ model Guild {
   // Le premier message d'un staff dans un ticket OPEN vaut prise en charge :
   // evite l'oubli du bouton « Prendre en charge » avant d'intervenir.
   ticketAutoClaimOnReply      Boolean  @default(false)
+  // Un nouveau ticket est confié au membre du staff le moins chargé, absents exclus.
+  ticketAutoAssignEnabled     Boolean  @default(false)
   ticketInactivityEnabled     Boolean  @default(false)
   ticketInactivityHours       Int      @default(24)
   // Fermeture d'office : `ticketInactivityCloseHours` heures après la relance, sans
