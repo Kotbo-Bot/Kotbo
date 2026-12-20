@@ -478,6 +478,7 @@ model Guild {
   aegisDetections       AegisDetection[]
   aegisHourlyStats      AegisHourlyStat[]
   aegisMemberDailyStats AegisMemberDailyStat[]
+  aegisTopicDailyStats  AegisTopicDailyStat[]
 
   memberInvites MemberInvite[]
   guildInvites  GuildInvite[]

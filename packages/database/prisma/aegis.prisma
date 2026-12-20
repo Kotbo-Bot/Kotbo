@@ -42,6 +42,7 @@ model AegisConfig {
   analyzeNicknames    Boolean @default(false)
   analyzeTickets      Boolean @default(true)
   ticketPriorityBoost Boolean @default(false) // colère ou détresse forte de l'auteur → priorité HIGH
+  analyzeTopics       Boolean @default(true) // sujets des messages (`/topic`), agrégés par salon
 
   // Escalade : messages toxiques ou en colère d'au moins deux membres dans un
   // salon, sur une fenêtre courte → mode lent temporaire + alerte.
@@ -181,4 +182,25 @@ model AegisMemberDailyStat {
   @@id([guildId, dateKey, userId])
   @@index([guildId, userId, dateKey])
   @@map("aegis_member_daily_stats")
+}
+
+// Sujets des messages, par jour et salon. Jamais par membre : le modèle classe
+// aussi la santé, la politique ou la sexualité. `topic` = "_all" compte tous
+// les messages classés (dénominateur des parts).
+model AegisTopicDailyStat {
+  guildId   String
+  dateKey   String // YYYY-MM-DD (UTC)
+  channelId String
+  topic     String
+
+  messages Int @default(0)
+  toxic    Int @default(0) // au-dessus du seuil de revue
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([guildId, dateKey, channelId, topic])
+  @@map("aegis_topic_daily_stats")
 }
