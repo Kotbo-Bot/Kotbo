@@ -14,7 +14,7 @@ import { getAegisSendConfig, type AegisRuntimeConfig } from './aegisConfig.js';
 import { isLate, type AegisJob } from './aegisQueue.js';
 import { recordAegisObservation, recordAegisTopics } from './aegisStats.js';
 import { chunkText, textFingerprint } from './aegisText.js';
-import { ConflictTracker, CooldownGate, HarassmentTracker, decideToxicity, isDistress, isHeated } from './aegisSignals.js';
+import { ConflictTracker, CooldownGate, HarassmentTracker, TopicWindows, decideToxicity, formatTopicBlock, isDistress, isHeated, type TopicBlock, type TopicMessage } from './aegisSignals.js';
 import { handleToxic } from './aegisActions.js';
 import { checkLongHarassment, raiseConflict, raiseDistress, raiseHarassment, updateTicketMood } from './aegisModules.js';
 
@@ -99,6 +99,34 @@ export async function classifyTopics(text: string): Promise<string[] | null> {
   }
 }
 
+const topicWindows = new TopicWindows();
+let topicSweeper: ReturnType<typeof setInterval> | null = null;
+
+async function recordTopicBlock({ key, messages }: TopicBlock): Promise<void> {
+  const topics = await classifyTopics(formatTopicBlock(messages));
+  if (!topics) return;
+  const [guildId, , statsChannelId] = key.split(':');
+  recordAegisTopics({
+    guildId: guildId!,
+    channelId: statsChannelId!,
+    at: new Date(messages[0]!.at),
+    topics,
+    messages: messages.length,
+    toxic: messages.filter((m) => m.toxic).length,
+  });
+}
+
+function collectTopic(job: AegisJob, message: TopicMessage): void {
+  if (!topicSweeper) {
+    topicSweeper = setInterval(() => {
+      for (const block of topicWindows.sweep(Date.now())) void recordTopicBlock(block);
+    }, 60_000);
+    topicSweeper.unref?.();
+  }
+  // Un fil a sa propre conversation, comptée sur son salon parent.
+  for (const block of topicWindows.push(`${job.guildId}:${job.channelId}:${job.statsChannelId}`, message)) void recordTopicBlock(block);
+}
+
 // ── Modules ─────────────────────────────────────────────────────────────────
 
 const conflicts = new ConflictTracker();
@@ -168,9 +196,6 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
     return;
   }
 
-  // En parallèle de la note : les sujets ne la retardent pas.
-  const topicsPromise = config.analyzeTopics && job.countStats && job.source === 'MESSAGE' ? classifyTopics(job.text) : null;
-
   let scan: ScanResult | undefined;
   let fallbackHit = false;
   try {
@@ -197,15 +222,9 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
     });
   }
 
-  const topics = await topicsPromise;
-  if (topics) {
-    recordAegisTopics({
-      guildId: job.guildId,
-      channelId: job.statsChannelId,
-      at: new Date(job.enqueuedAt),
-      topics,
-      toxic: toxicity !== undefined && toxicity * 100 >= config.reviewThreshold,
-    });
+  if (config.analyzeTopics && job.countStats && job.source === 'MESSAGE') {
+    const toxic = toxicity !== undefined && toxicity * 100 >= config.reviewThreshold;
+    collectTopic(job, { authorId: job.authorId, text: job.text, toxic, at: job.enqueuedAt });
   }
 
   const client = discordClient;

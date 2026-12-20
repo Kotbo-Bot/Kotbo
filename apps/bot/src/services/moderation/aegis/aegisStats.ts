@@ -74,15 +74,15 @@ export function recordAegisObservation(obs: AegisObservation): void {
   if (hourly.size + members.size >= 20_000) void flushAegisStats();
 }
 
-/** Un message classé : une ligne par sujet, plus `_all` qui sert de dénominateur. */
-export function recordAegisTopics(obs: { guildId: string; channelId: string; at: Date; topics: string[]; toxic: boolean }): void {
+/** Un bloc classé : ses messages vont à chacun de ses sujets, plus `_all` qui sert de dénominateur. */
+export function recordAegisTopics(obs: { guildId: string; channelId: string; at: Date; topics: string[]; messages: number; toxic: number }): void {
   ensureFlusher();
   const dateKey = obs.at.toISOString().slice(0, 10);
   for (const topic of ['_all', ...new Set(obs.topics)]) {
     const key = [obs.guildId, dateKey, obs.channelId, topic].join(SEP);
     const cur = topicRows.get(key) ?? { messages: 0, toxic: 0 };
-    cur.messages += 1;
-    if (obs.toxic) cur.toxic += 1;
+    cur.messages += obs.messages;
+    cur.toxic += obs.toxic;
     topicRows.set(key, cur);
   }
   if (topicRows.size >= 20_000) void flushAegisStats();

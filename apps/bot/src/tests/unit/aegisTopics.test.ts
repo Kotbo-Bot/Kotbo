@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { AegisClient, parseTopicResponse } from '../../services/moderation/aegis/aegisClient.js';
 import { summarizeTopics } from '../../services/moderation/aegis/aegisInsights.js';
+import { TopicWindows, formatTopicBlock } from '../../services/moderation/aegis/aegisSignals.js';
 
 describe('sujets AegisAI', () => {
   test('lit la réponse et refuse ce qui n’est pas un sujet', () => {
@@ -15,6 +16,21 @@ describe('sujets AegisAI', () => {
     for (let i = 0; i < 10; i += 1) await expect(client.topic('bonjour')).rejects.toThrow();
     expect(client.status().circuit).toBe('closed');
     expect(client.takeWindow().overloaded).toBe(0);
+  });
+
+  test('regroupe les messages en blocs de conversation', () => {
+    const windows = new TopicWindows();
+    const msg = (authorId: string, text: string, at: number) => ({ authorId, text, toxic: false, at });
+    for (let i = 0; i < 7; i += 1) expect(windows.push('k', msg('u1', 'salut', i))).toEqual([]);
+    expect(windows.push('k', msg('u2', 'yo', 7))[0]!.messages).toHaveLength(8);
+
+    windows.push('k', msg('u1', 'un\nbuild', 10));
+    windows.push('k', msg('u2', 'redstone', 11));
+    const [idle] = windows.push('k', msg('u1', 'plus tard', 11 + 5 * 60_000 + 1));
+    expect(formatTopicBlock(idle!.messages)).toBe('A: un build\nB: redstone');
+
+    expect(windows.push('k', msg('u1', 'x'.repeat(2000), idle!.messages[0]!.at + 400_000))[0]!.messages).toHaveLength(1);
+    expect(windows.sweep(Date.now())[0]!.messages[0]!.text).toHaveLength(450);
   });
 
   test('classe les sujets, leur part et le sujet de chaque salon', () => {
