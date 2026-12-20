@@ -95,9 +95,17 @@ describe('embedToV2', () => {
       url: 'https://discord.com/channels/1/2/3',
     }));
 
-    expect(text).toContain('**[📜 Reglement publie](https://discord.com/channels/1/2/3)**');
+    expect(text).toContain('**📜 [Reglement publie](https://discord.com/channels/1/2/3)**');
     expect(text).not.toContain('### [');
     expect(text).not.toContain('### **[');
+  });
+
+  test.each([
+    ['⚠️ Alerte 🎉', '⚠️ [Alerte](https://exemple.test) 🎉'],
+    ['<:ktb:123> Titre', '<:ktb:123> [Titre](https://exemple.test)'],
+    ['Niveau 2 🚀 atteint', '[Niveau 2](https://exemple.test) 🚀 atteint'],
+  ])('aucun emoji dans le libelle du lien : %s', (title, attendu) => {
+    expect(containerText(embedToV2({ title, url: 'https://exemple.test' }))).toContain(attendu);
   });
 
   test('garde l emoji hors du libelle et rend l auteur cliquable', () => {

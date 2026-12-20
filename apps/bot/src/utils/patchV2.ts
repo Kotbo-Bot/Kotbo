@@ -19,6 +19,10 @@ const EMOJI_PREFIX_REGEX = /^(?:<a?:\w+:\d+>|[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD
 
 const SAFE_LINK_URL = /^https?:\/\/[^\s<>]+$/i;
 
+const EMOJI = String.raw`(?:<a?:\w+:\d+>|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D)*)`;
+/** Emojis de tête, premier segment de texte, reste (à partir de l'emoji suivant). */
+const LINK_LABEL_PARTS = new RegExp(String.raw`^((?:${EMOJI}|\s)*)((?:(?!\s*${EMOJI}).)+)(.*)$`, 'su');
+
 /**
  * Lien markdown masqué, sans chevrons intérieurs que Discord n'interprète pas
  * dans les parenthèses de lien [texte](url). Les parenthèses de l'URL sont
@@ -31,7 +35,10 @@ function markdownLink(label: string, url: unknown): string {
   if (!SAFE_LINK_URL.test(href)) return label;
   // Les crochets du libellé et les parenthèses de l'URL casseraient la syntaxe markdown.
   const safeHref = href.replace(/\(/g, '%28').replace(/\)/g, '%29');
-  return `[${label.replace(/[[\]]/g, '\\$&')}](${safeHref})`;
+  // Discord affiche la syntaxe brute si le libellé contient un emoji : le lien ne couvre que le texte.
+  const [, before, text, after] = label.match(LINK_LABEL_PARTS) ?? [];
+  if (!text) return label;
+  return `${before}[${text.replace(/[[\]]/g, '\\$&')}](${safeHref})${after}`;
 }
 
 function getEmojiForTitle(title: string): string | null {
