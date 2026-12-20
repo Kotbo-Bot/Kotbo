@@ -40,7 +40,7 @@
   import TicketSections from '../lib/components/tickets/TicketSections.svelte';
   import { TICKET_SECTIONS, sectionOf, tabForSection } from '../lib/ticketSections';
   import { swipeBack } from '../lib/actions/swipeBack';
-  import { swipeable } from '../lib/components/analytics/swipe';
+  import { swipeable } from '@kotbo/ui';
   import { conversationOf, conversationViews, EMPTY_CONVERSATION, type DiscordApiMessage, type DiscordConversation } from '../lib/discordConversation';
   // Navigation & Tabs
   const ticketsTabs = ['tickets', 'performance', 'transcripts', 'satisfaction', 'macros', 'blacklist', 'config'] as const;

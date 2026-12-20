@@ -1,7 +1,7 @@
 <!-- Sections balayables : la voisine est réellement rendue à côté, les deux pages glissent ensemble. -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { swipeable, type SwipeOptions } from '../analytics/swipe';
+  import { swipeable, type SwipeOptions } from '@kotbo/ui';
 
   const {
     swipe,

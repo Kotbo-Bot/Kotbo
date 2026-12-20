@@ -24,7 +24,7 @@
   import ExportModal from "../lib/components/analytics/ExportModal.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
   import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
-  import { swipeable } from "../lib/components/analytics/swipe";
+  import { swipeable } from '@kotbo/ui';
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
   import AnalyticsSkeleton from "../lib/components/analytics/AnalyticsSkeleton.svelte";
   import OverviewSection from "../lib/components/analytics/OverviewSection.svelte";
