@@ -24135,5 +24135,6 @@
   "cmx_hp_notice_title": "Titre de l'avertissement",
   "cmx_hp_notice_desc": "Texte de l'avertissement",
   "cmx_hp_notice_default": "Laisser vide pour le texte par défaut",
-  "cmx_hp_notice_hint": "{sanction} est remplacé par la sanction configurée."
+  "cmx_hp_notice_hint": "{sanction} est remplacé par la sanction configurée.",
+  "admin_feedback_bulk_done": "Retours mis à jour : {count}"
 }

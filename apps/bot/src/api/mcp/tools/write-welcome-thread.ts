@@ -335,7 +335,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
             ...channelIds,
             welcomeEnabled: args.welcome_enabled,
             welcomeMessage: args.welcome_message,
-            welcomeExtraMessages: args.welcome_extra_messages?.filter((text) => text.trim()),
+            welcomeExtraMessages: args.welcome_extra_messages?.filter((text: string) => text.trim()),
             welcomeImageEnabled: args.welcome_image_enabled,
             welcomeLayout: args.welcome_layout,
             welcomePingMember: args.welcome_ping_member,

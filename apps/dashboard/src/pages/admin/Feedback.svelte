@@ -62,7 +62,7 @@
     busy = true;
     try {
       const { updated } = await setFeedbackStatusBulk(selected, status);
-      toast.success(`${updated} retour${updated > 1 ? 's' : ''} mis à jour`);
+      toast.success(m.admin_feedback_bulk_done({ count: updated }));
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : m.toast_change_failed());

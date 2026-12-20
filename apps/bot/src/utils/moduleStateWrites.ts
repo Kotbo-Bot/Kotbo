@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- args Prisma dynamiques */
 /**
  * Toute écriture Prisma qui peut changer l'état d'un module invalide le cache de
  * `moduleGate`. Branché sur le client (`db.ts`) plutôt que sur chaque appelant :

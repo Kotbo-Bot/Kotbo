@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- doubles de test */
 import { describe, expect, test } from 'bun:test';
 import { registerWriteWelcomeThreadTools } from '../../api/mcp/tools/write-welcome-thread.js';
 

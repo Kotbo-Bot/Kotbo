@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- doubles de test */
 import { describe, expect, test } from 'bun:test';
 import { ChannelType, MessageFlags } from 'discord.js';
 import { registerWriteMessagesTools } from '../../api/mcp/tools/write-messages.js';

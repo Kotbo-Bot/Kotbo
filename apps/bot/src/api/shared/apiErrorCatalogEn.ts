@@ -70,6 +70,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Ajoute au moins un mot à tester': 'Add at least one word to test',
   'Ajoute au moins une capture ou du texte à lire': 'Add at least one screenshot or some text to read',
   'Alerte introuvable': 'Alert not found',
+  'Avis introuvable': 'Review not found',
   'Amélioration invalide': 'Invalid upgrade',
   'Appel introuvable': 'Appeal not found',
   'Arrête le test avant de le supprimer': 'Stop the test before deleting it',

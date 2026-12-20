@@ -25,7 +25,7 @@ for (const ext of ['ts', 'js']) {
   }));
 }
 mockModule('api/hono/dashboard/kit', {
-  guildRoute: () => [async (c: Context, next: () => Promise<void>) => {
+  guildRoute: () => [async (c: Context<{ Variables: Record<string, unknown> }>, next: () => Promise<void>) => {
     c.set('effectiveAccess', { canManageSettings: false });
     c.set('dashboardUser', { userId: 'member-1', username: 'membre' });
     await next();

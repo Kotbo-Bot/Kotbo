@@ -24135,5 +24135,6 @@
   "cmx_hp_notice_title": "Warning title",
   "cmx_hp_notice_desc": "Warning text",
   "cmx_hp_notice_default": "Leave empty for the default text",
-  "cmx_hp_notice_hint": "{sanction} is replaced by the configured sanction."
+  "cmx_hp_notice_hint": "{sanction} is replaced by the configured sanction.",
+  "admin_feedback_bulk_done": "Feedback updated: {count}"
 }
