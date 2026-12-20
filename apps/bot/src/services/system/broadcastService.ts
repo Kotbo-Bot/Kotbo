@@ -418,6 +418,10 @@ export async function finalizeBroadcast(
 }
 
 export const BROADCAST_SOURCE_CHANNEL_KEY = 'BROADCAST_SOURCE_CHANNEL';
+/** Salon source des serveurs non francophones ; absent = tout le monde suit le salon français. */
+export const BROADCAST_SOURCE_CHANNEL_EN_KEY = 'BROADCAST_SOURCE_CHANNEL_EN';
+export type BroadcastSourceLang = 'fr' | 'en';
+const sourceKey = (lang: BroadcastSourceLang) => (lang === 'en' ? BROADCAST_SOURCE_CHANNEL_EN_KEY : BROADCAST_SOURCE_CHANNEL_KEY);
 
 export interface BroadcastSourceConfig {
   guildId: string;
@@ -444,6 +448,7 @@ export interface BroadcastSubscribeAllSummary {
 }
 
 interface CachedSubscription {
+  sourceChannelId: string;
   guildName: string;
   channelId: string;
   channelName: string | null;
@@ -454,20 +459,11 @@ const SUBSCRIPTION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const RETRY_COOLDOWN_MS = 30 * 60 * 1000;
 const SYNC_BATCH_SIZE = 10;
 
-let trackedSourceChannelId: string | null = null;
 const confirmedSubscriptions = new Map<string, CachedSubscription>();
 const failedSubscriptionRetryAt = new Map<string, number>();
 let subscriptionSyncRunning = false;
 
-function ensureCacheSource(sourceChannelId: string): void {
-  if (trackedSourceChannelId === sourceChannelId) return;
-  trackedSourceChannelId = sourceChannelId;
-  confirmedSubscriptions.clear();
-  failedSubscriptionRetryAt.clear();
-}
-
-export function resetBroadcastSubscriptionCache(sourceChannelId: string | null = null): void {
-  trackedSourceChannelId = sourceChannelId;
+export function resetBroadcastSubscriptionCache(): void {
   confirmedSubscriptions.clear();
   failedSubscriptionRetryAt.clear();
 }
@@ -484,12 +480,18 @@ async function collectAllGuildIds(client: Client): Promise<string[]> {
   return [...new Set(guildIds)];
 }
 
+/** Serveurs abonnables : tous sauf ceux qui portent un salon source. */
+async function collectFollowerGuildIds(client: Client, sources: BroadcastSources): Promise<string[]> {
+  const owners = new Set([sources.fr?.guildId, sources.en?.guildId]);
+  return (await collectAllGuildIds(client)).filter((id) => !owners.has(id));
+}
+
 export async function countBroadcastGuilds(client: Client): Promise<number> {
   return (await collectAllGuildIds(client)).length;
 }
 
-export async function getBroadcastSourceConfig(): Promise<BroadcastSourceConfig | null> {
-  const row = await prisma.botGlobalConfig.findUnique({ where: { key: BROADCAST_SOURCE_CHANNEL_KEY } });
+export async function getBroadcastSourceConfig(lang: BroadcastSourceLang = 'fr'): Promise<BroadcastSourceConfig | null> {
+  const row = await prisma.botGlobalConfig.findUnique({ where: { key: sourceKey(lang) } });
   if (!row?.value) return null;
   try {
     const parsed = JSON.parse(row.value) as Partial<BroadcastSourceConfig>;
@@ -502,19 +504,51 @@ export async function getBroadcastSourceConfig(): Promise<BroadcastSourceConfig 
   return null;
 }
 
-export async function setBroadcastSourceConfig(config: BroadcastSourceConfig | null): Promise<void> {
+export interface BroadcastSources { fr: BroadcastSourceConfig | null; en: BroadcastSourceConfig | null }
+
+export async function getBroadcastSources(): Promise<BroadcastSources> {
+  const [fr, en] = await Promise.all([getBroadcastSourceConfig('fr'), getBroadcastSourceConfig('en')]);
+  return { fr, en };
+}
+
+async function guildPreferredLocale(client: Client, guildId: string): Promise<string | null> {
+  if (!client.shard) return client.guilds.cache.get(guildId)?.preferredLocale ?? null;
+  const found = await client.shard.broadcastEval((c, ctx) => c.guilds.cache.get(ctx.guildId)?.preferredLocale ?? null, { context: { guildId } });
+  return found.find((l) => l) ?? null;
+}
+
+/**
+ * Salon source qu'un serveur doit suivre : l'anglais s'il n'est pas marque FR
+ * (meme cascade que `pickBroadcastLocale`) et qu'un salon EN existe, le francais sinon.
+ * `null` si le serveur est celui qui porte cette source (il ne se suit pas lui-meme).
+ */
+async function pickSourceForGuild(client: Client, guildId: string, sources: BroadcastSources): Promise<BroadcastSourceConfig | null> {
+  let source = sources.fr;
+  if (sources.en) {
+    const language = (await prisma.guild.findUnique({ where: { id: guildId }, select: { language: true } }))?.language;
+    const locale = pickBroadcastLocale(language, language === 'fr' || language === 'en' ? null : await guildPreferredLocale(client, guildId));
+    if (locale === 'en') source = sources.en;
+  }
+  return source && source.guildId !== guildId ? source : null;
+}
+
+export async function getBroadcastSourceForGuild(client: Client, guildId: string): Promise<BroadcastSourceConfig | null> {
+  return pickSourceForGuild(client, guildId, await getBroadcastSources());
+}
+
+export async function setBroadcastSourceConfig(config: BroadcastSourceConfig | null, lang: BroadcastSourceLang = 'fr'): Promise<void> {
   if (!config) {
-    await prisma.botGlobalConfig.deleteMany({ where: { key: BROADCAST_SOURCE_CHANNEL_KEY } });
-    resetBroadcastSubscriptionCache(null);
+    await prisma.botGlobalConfig.deleteMany({ where: { key: sourceKey(lang) } });
+    resetBroadcastSubscriptionCache();
     return;
   }
   const value = JSON.stringify({ guildId: config.guildId, channelId: config.channelId });
   await prisma.botGlobalConfig.upsert({
-    where: { key: BROADCAST_SOURCE_CHANNEL_KEY },
+    where: { key: sourceKey(lang) },
     update: { value },
-    create: { key: BROADCAST_SOURCE_CHANNEL_KEY, value },
+    create: { key: sourceKey(lang), value },
   });
-  resetBroadcastSubscriptionCache(config.channelId);
+  resetBroadcastSubscriptionCache();
 }
 
 /** Verifie que le salon source existe, est un salon d'annonce (type 5) et reste accessible au bot. */
@@ -845,7 +879,9 @@ export async function deliverBroadcastViaSource(
     footerText: string;
     hasPoll?: boolean;
     feedbackLabel?: string | null;
+    translations?: BroadcastTranslations | null;
   },
+  sourceEn: BroadcastSourceConfig | null = null,
 ): Promise<DeliveryResult[]> {
   const updatesUrl = buildUpdatesPageUrl(params.broadcastId);
   const linkLabel = params.hasPoll
@@ -855,19 +891,19 @@ export async function deliverBroadcastViaSource(
       : '📋 Voir sur le dashboard';
 
   // S'assurer avant le crosspost que chaque serveur connu est abonne au salon source.
-  const followerDeliveries = await ensureFollowerDeliveries(client, source);
+  const followerDeliveries = await ensureFollowerDeliveries(client, { fr: source, en: sourceEn });
   const sourceDelivery = await sendAndCrosspostSource(client, source, params, updatesUrl, linkLabel);
 
-  if (sourceDelivery.status === 'SENT') {
-    return [sourceDelivery, ...followerDeliveries];
-  }
+  // Salon EN : la variante anglaise (le texte de base si elle manque) ; son echec ne bloque pas le francais.
+  const enDelivery = sourceEn
+    ? await sendAndCrosspostSource(client, sourceEn, { ...params, ...pickBroadcastText(params, params.translations, 'en') }, updatesUrl, linkLabel)
+    : null;
+  const sent = enDelivery ? [sourceDelivery, enDelivery] : [sourceDelivery];
+
+  if (sourceDelivery.status === 'SENT') return [...sent, ...followerDeliveries];
   return [
-    sourceDelivery,
-    ...followerDeliveries.map((d) => ({
-      ...d,
-      status: 'FAILED' as const,
-      reason: sourceDelivery.reason,
-    })),
+    ...sent,
+    ...followerDeliveries.map((d) => ({ ...d, status: 'FAILED' as const, reason: sourceDelivery.reason })),
   ];
 }
 
@@ -1123,8 +1159,9 @@ export async function changeGuildBroadcastChannel(
   guildId: string,
   channelId: string,
 ): Promise<{ ok: true; oldFollowKept: boolean } | { ok: false; error: string }> {
-  const source = await getBroadcastSourceConfig();
-  if (source?.guildId === guildId) {
+  const sources = await getBroadcastSources();
+  const source = await pickSourceForGuild(client, guildId, sources);
+  if (!source && sources.fr) {
     return { ok: false, error: 'Ce serveur publie les annonces : son salon source se règle côté administration.' };
   }
   const previous = (await prisma.guild.findUnique({ where: { id: guildId }, select: { broadcastChannelId: true } }))?.broadcastChannelId;
@@ -1159,8 +1196,6 @@ export async function subscribeGuildToBroadcastSource(
   sourceChannelId: string,
   explicitChannelId?: string | null,
 ): Promise<BroadcastSubscribeResult> {
-  ensureCacheSource(sourceChannelId);
-
   const dbGuild = await prisma.guild.findUnique({
     where: { id: guildId },
     select: {
@@ -1227,6 +1262,7 @@ export async function subscribeGuildToBroadcastSource(
       }).catch(() => {});
     }
     confirmedSubscriptions.set(guildId, {
+      sourceChannelId,
       guildName: resolved.guildName,
       channelId: resolved.channelId,
       channelName: resolved.channelName,
@@ -1264,6 +1300,12 @@ export async function subscribeGuildToBroadcastSource(
       reason: 'Abonnement aux annonces globales Kotbo',
     });
 
+    // Changement de langue : on quitte l'ancien salon source, sinon l'annonce arrive dans les deux langues.
+    const previousSource = dbGuild?.broadcastFollowedSourceId;
+    if (previousSource && previousSource !== sourceChannelId) {
+      await unfollowChannel(client, resolved.channelId, previousSource);
+    }
+
     await prisma.guild.upsert({
       where: { id: guildId },
       update: {
@@ -1280,6 +1322,7 @@ export async function subscribeGuildToBroadcastSource(
     }
 
     confirmedSubscriptions.set(guildId, {
+      sourceChannelId,
       guildName: resolved.guildName,
       channelId: resolved.channelId,
       channelName: resolved.channelName,
@@ -1311,16 +1354,17 @@ export async function subscribeGuildToBroadcastSource(
 
 async function ensureFollowerDeliveries(
   client: Client,
-  source: BroadcastSourceConfig,
+  sources: BroadcastSources,
 ): Promise<DeliveryResult[]> {
-  ensureCacheSource(source.channelId);
-  const guildIds = (await collectAllGuildIds(client)).filter((id) => id !== source.guildId);
+  const guildIds = await collectFollowerGuildIds(client, sources);
   const now = Date.now();
   const out: DeliveryResult[] = [];
 
   for (const guildId of guildIds) {
+    const source = await pickSourceForGuild(client, guildId, sources);
+    if (!source) continue;
     const cached = confirmedSubscriptions.get(guildId);
-    if (cached && now - cached.verifiedAt < SUBSCRIPTION_CACHE_TTL_MS) {
+    if (cached && cached.sourceChannelId === source.channelId && now - cached.verifiedAt < SUBSCRIPTION_CACHE_TTL_MS) {
       out.push({
         guildId,
         guildName: cached.guildName,
@@ -1355,13 +1399,10 @@ async function ensureFollowerDeliveries(
 /** Abonne tous les serveurs connus du bot au salon d'annonces source configure. */
 export async function subscribeAllGuildsToBroadcastSource(
   client: Client,
-  sourceChannelId: string,
-  options?: { sourceGuildId?: string; maxImmediate?: number },
+  options?: { maxImmediate?: number },
 ): Promise<BroadcastSubscribeAllSummary> {
-  ensureCacheSource(sourceChannelId);
-  const effectiveSourceGuildId = options?.sourceGuildId ?? (await getBroadcastSourceConfig())?.guildId ?? null;
-  const allIds = await collectAllGuildIds(client);
-  const targetIds = effectiveSourceGuildId ? allIds.filter((id) => id !== effectiveSourceGuildId) : allIds;
+  const sources = await getBroadcastSources();
+  const targetIds = await collectFollowerGuildIds(client, sources);
   const batch = options?.maxImmediate && targetIds.length > options.maxImmediate
     ? targetIds.slice(0, options.maxImmediate)
     : targetIds;
@@ -1370,7 +1411,8 @@ export async function subscribeAllGuildsToBroadcastSource(
 
   // Traitement sequentiel : `client.rest` gere le rate-limit Discord sans saturer les webhooks.
   for (const guildId of batch) {
-    results.push(await subscribeGuildToBroadcastSource(client, guildId, sourceChannelId));
+    const source = await pickSourceForGuild(client, guildId, sources);
+    if (source) results.push(await subscribeGuildToBroadcastSource(client, guildId, source.channelId));
   }
 
   return {
@@ -1386,8 +1428,8 @@ export async function subscribeAllGuildsToBroadcastSource(
 
 /** Abonne automatiquement un serveur nouvellement rejoint si un salon source est configure. */
 export async function subscribeGuildIfBroadcastSourceConfigured(client: Client, guildId: string): Promise<void> {
-  const source = await getBroadcastSourceConfig();
-  if (!source || guildId === source.guildId) return;
+  const source = await pickSourceForGuild(client, guildId, await getBroadcastSources());
+  if (!source) return;
   const res = await subscribeGuildToBroadcastSource(client, guildId, source.channelId);
   if (res.status === 'SUBSCRIBED') {
     logger.info('Broadcast', `Serveur ${res.guildName} (${guildId}) abonné automatiquement au salon source (${res.channelName ?? res.channelId}).`);
@@ -1407,13 +1449,11 @@ export async function syncPendingBroadcastSubscriptions(
   if (subscriptionSyncRunning) return { checked: 0, subscribed: 0 };
   subscriptionSyncRunning = true;
   try {
-    const source = await getBroadcastSourceConfig();
-    if (!source) return { checked: 0, subscribed: 0 };
+    const sources = await getBroadcastSources();
+    if (!sources.fr) return { checked: 0, subscribed: 0 };
 
-    ensureCacheSource(source.channelId);
     const now = Date.now();
-    const guildIds = (await collectAllGuildIds(client)).filter((id) => id !== source.guildId);
-    const pendingIds = guildIds.filter((id) => {
+    const pendingIds = (await collectFollowerGuildIds(client, sources)).filter((id) => {
       const cached = confirmedSubscriptions.get(id);
       if (cached && now - cached.verifiedAt < SUBSCRIPTION_CACHE_TTL_MS) return false;
       const retryAt = failedSubscriptionRetryAt.get(id);
@@ -1424,6 +1464,8 @@ export async function syncPendingBroadcastSubscriptions(
     let subscribed = 0;
     const batch = pendingIds.slice(0, batchSize);
     for (const guildId of batch) {
+      const source = await pickSourceForGuild(client, guildId, sources);
+      if (!source) continue;
       const res = await subscribeGuildToBroadcastSource(client, guildId, source.channelId);
       if (res.status === 'SUBSCRIBED') subscribed++;
     }
@@ -1464,7 +1506,7 @@ export function startBroadcastScheduler(client: Client): () => void {
         if (claimed.count === 0) continue;
 
         try {
-          const sourceConfig = await getBroadcastSourceConfig();
+          const { fr: sourceConfig, en: sourceEn } = await getBroadcastSources();
           if (!sourceConfig) throw new Error(NO_BROADCAST_SOURCE_MESSAGE);
           const conflict = sourceModeConflict({
             target: broadcast.target as BroadcastTarget,
@@ -1483,7 +1525,8 @@ export function startBroadcastScheduler(client: Client): () => void {
             footerText: broadcast.footerText ?? DEFAULT_BROADCAST_FOOTER,
             hasPoll: broadcast.pollOptions.length > 0,
             feedbackLabel: broadcast.feedbackLabel,
-          });
+            translations: broadcast.translations as BroadcastTranslations | null,
+          }, sourceEn);
           const { successCount } = await finalizeBroadcast(broadcast.id, deliveries, deliveries.length);
           await markBroadcastMediaUsed([broadcast.imageUrl, broadcast.thumbnailUrl]);
           if (successCount > 0) {
