@@ -33,6 +33,8 @@ export interface AegisConfig {
   analyzeNicknames: boolean;
   analyzeTickets: boolean;
   ticketPriorityBoost: boolean;
+  analyzeToxicity: boolean;
+  analyzeEmotions: boolean;
   analyzeTopics: boolean;
   conflictEnabled: boolean;
   conflictWindowSec: number;
@@ -201,9 +203,10 @@ export interface ClimateAnalytics {
   heatmap: Array<Array<{ analyzed: number; toxic: number; anger: number }>>;
   topics: {
     classified: number;
-    items: Array<{ topic: string; messages: number; share: number | null; previousShare: number | null; toxicRate: number | null; spark: number[] }>;
+    items: Array<{ topic: string; messages: number; share: number | null; previousShare: number | null; spark: number[] }>;
+    channels: Array<{ channelId: string; name: string | null; topic: string }>;
   };
-  channels: Array<ClimateSummary & { channelId: string; name: string | null; topic: string | null; spark: number[] }>;
+  channels: Array<ClimateSummary & { channelId: string; name: string | null; spark: number[] }>;
   members: Array<{ userId: string; name: string | null; avatar: string | null; analyzed: number; toxic: number; toxicRate: number | null; avgToxicity: number | null }>;
   detections: { byKind: Record<string, number>; byStatus: Record<string, number>; total: number; falsePositiveRate: number | null };
 }

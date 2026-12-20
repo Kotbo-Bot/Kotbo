@@ -24233,7 +24233,7 @@
   "aegis_col_share": "Part",
   "aegis_col_change": "Évolution",
   "aegis_topics_points": "{value} pt",
-  "aegis_topics_setting": "Sujets des conversations",
+  "aegis_topics_setting": "Sujets (Kotopic)",
   "aegis_topics_setting_desc": "Classe les conversations par sujet pour Analytics, sans suivi par membre.",
   "aegis_topic_jeux_video": "Jeux vidéo",
   "aegis_topic_jeux_societe_jdr": "Jeux de société et JDR",
@@ -24264,5 +24264,15 @@
   "aegis_topic_serveur": "Vie du serveur",
   "aegis_topic_presentations_accueil": "Présentations et accueil",
   "aegis_topic_bavardage": "Bavardage",
-  "aegis_topic_autre": "Autre"
+  "aegis_topic_autre": "Autre",
+  "aegis_models_title": "Modèles",
+  "aegis_models_desc": "Trois modèles indépendants : chacun s’active et se lit à part.",
+  "aegis_model_toxicity": "Toxicité (Kotoxi)",
+  "aegis_model_toxicity_desc": "Note les messages et déclenche la modération.",
+  "aegis_model_emotions": "Émotions (Kotémote)",
+  "aegis_model_emotions_desc": "Climat des échanges et alertes de détresse.",
+  "aegis_view_label": "Modèle affiché",
+  "aegis_view_toxicity": "Toxicité",
+  "aegis_view_emotions": "Émotions",
+  "aegis_view_topics": "Sujets"
 }

@@ -326,6 +326,20 @@
         </div>
 
         <div class="col">
+          <SectionCard title={m.aegis_models_title()} description={m.aegis_models_desc()} icon="sparkles">
+            <div class="rows">
+              <SettingsRow label={m.aegis_model_toxicity()} description={m.aegis_model_toxicity_desc()}>
+                <ToggleSwitch checked={config.analyzeToxicity} onToggle={(v: boolean) => (config!.analyzeToxicity = v)} disabled={!canEdit} ariaLabel={m.aegis_model_toxicity()} />
+              </SettingsRow>
+              <SettingsRow label={m.aegis_model_emotions()} description={m.aegis_model_emotions_desc()}>
+                <ToggleSwitch checked={config.analyzeEmotions} onToggle={(v: boolean) => (config!.analyzeEmotions = v)} disabled={!canEdit} ariaLabel={m.aegis_model_emotions()} />
+              </SettingsRow>
+              <SettingsRow label={m.aegis_topics_setting()} description={m.aegis_topics_setting_desc()}>
+                <ToggleSwitch checked={config.analyzeTopics} onToggle={(v: boolean) => (config!.analyzeTopics = v)} disabled={!canEdit} ariaLabel={m.aegis_topics_setting()} />
+              </SettingsRow>
+            </div>
+          </SectionCard>
+
           <SectionCard title={m.aegis_scope_title()} description={m.aegis_scope_desc()} icon="search">
             <div class="rows">
               <SettingsRow label={m.aegis_messages()} description={m.aegis_messages_desc()}>
@@ -341,9 +355,6 @@
               {/if}
               <SettingsRow label={m.aegis_exempt_scope()} description={m.aegis_exempt_scope_desc()}>
                 <ToggleSwitch checked={config.analyzeExempt} onToggle={(v: boolean) => (config!.analyzeExempt = v)} disabled={!canEdit} ariaLabel={m.aegis_exempt_scope()} />
-              </SettingsRow>
-              <SettingsRow label={m.aegis_topics_setting()} description={m.aegis_topics_setting_desc()}>
-                <ToggleSwitch checked={config.analyzeTopics} onToggle={(v: boolean) => (config!.analyzeTopics = v)} disabled={!canEdit} ariaLabel={m.aegis_topics_setting()} />
               </SettingsRow>
               <SettingsRow label={m.aegis_edits()} description={m.aegis_edits_desc()}>
                 <ToggleSwitch checked={config.analyzeEdits} onToggle={(v: boolean) => (config!.analyzeEdits = v)} disabled={!canEdit} ariaLabel={m.aegis_edits()} />
