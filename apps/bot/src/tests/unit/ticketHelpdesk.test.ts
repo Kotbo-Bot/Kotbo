@@ -3,6 +3,8 @@ import {
   computeSla,
   normalizePriority,
   normalizeTags,
+  approvalsComplete,
+  normalizeApprovalsRequired,
   normalizeView,
   pickAssignee,
   raisePriority,
@@ -191,6 +193,23 @@ describe('attribution automatique', () => {
 
   test('personne à qui confier le ticket', () => {
     expect(pickAssignee([], new Map())).toBeNull();
+  });
+});
+
+describe('validation à plusieurs', () => {
+  test('le nombre d\'accords reste entre 1 et 3', () => {
+    expect(normalizeApprovalsRequired(2)).toBe(2);
+    expect(normalizeApprovalsRequired(0)).toBe(1);
+    expect(normalizeApprovalsRequired(99)).toBe(3);
+    expect(normalizeApprovalsRequired('x')).toBe(1);
+    expect(normalizeApprovalsRequired(2.9)).toBe(2);
+  });
+
+  test('complète seulement avec assez de personnes distinctes', () => {
+    expect(approvalsComplete(['a'], 2)).toBe(false);
+    expect(approvalsComplete(['a', 'a'], 2)).toBe(false);
+    expect(approvalsComplete(['a', 'b'], 2)).toBe(true);
+    expect(approvalsComplete(['a'], 1)).toBe(true);
   });
 });
 

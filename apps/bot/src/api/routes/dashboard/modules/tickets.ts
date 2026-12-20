@@ -5,6 +5,7 @@ import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes
 import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
 import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
 import { UserFacingError } from '../../../../utils/userFacingError.js';
+import { normalizeApprovalsRequired } from '../../../../services/features/ticketHelpdesk.js';
 import { listTicketPanelTypes, publishTicketLifecycle } from '../../../../services/features/ticketService.js';
 import { Hono, type Context } from 'hono';
 import { validateSiteSlug } from '@kotbo/shared';
@@ -123,6 +124,7 @@ const TICKET_CONFIG_SELECT = {
   ticketLockUntilClaim: true,
   ticketApprovalEnabled: true,
   ticketApprovalChannelId: true,
+  ticketApprovalsRequired: true,
   ticketArchiveCategoryId: true,
   ticketArchiveKeepOpenerView: true,
   ticketTranscriptEnd: true,
@@ -434,6 +436,7 @@ export function createTicketsRouter(client: Client) {
       ticketLockUntilClaim?: unknown;
       ticketApprovalEnabled?: unknown;
       ticketApprovalChannelId?: string | null;
+      ticketApprovalsRequired?: unknown;
       ticketArchiveCategoryId?: string | null;
       ticketArchiveKeepOpenerView?: unknown;
       ticketTranscriptEnd?: unknown;
@@ -568,6 +571,7 @@ export function createTicketsRouter(client: Client) {
           ticketLockUntilClaim: body.ticketLockUntilClaim === true,
           ticketApprovalEnabled: body.ticketApprovalEnabled === true,
           ticketApprovalChannelId: body.ticketApprovalChannelId || null,
+          ...('ticketApprovalsRequired' in body ? { ticketApprovalsRequired: normalizeApprovalsRequired(body.ticketApprovalsRequired) } : {}),
           ticketArchiveCategoryId: body.ticketArchiveCategoryId || null,
           ticketArchiveKeepOpenerView: body.ticketArchiveKeepOpenerView === true,
           // Absents d'un enregistrement partiel : conservés (les MP sont actifs par défaut).

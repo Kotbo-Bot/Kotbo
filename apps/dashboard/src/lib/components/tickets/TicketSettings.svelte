@@ -132,6 +132,7 @@
   let ticketLockUntilClaim = $state(false);
   let ticketApprovalEnabled = $state(false);
   let ticketApprovalChannelId = $state('');
+  let ticketApprovalsRequired = $state(1);
   let ticketArchiveCategoryId = $state('');
   let ticketArchiveKeepOpenerView = $state(false);
   let ticketTranscriptEnd = $state<'DELETION' | 'CLOSE'>('DELETION');
@@ -264,6 +265,7 @@
     ticketLockUntilClaim,
     ticketApprovalEnabled,
     ticketApprovalChannelId,
+    ticketApprovalsRequired,
     ticketArchiveCategoryId,
     ticketArchiveKeepOpenerView,
     ticketTranscriptEnd,
@@ -366,6 +368,7 @@
     ticketLockUntilClaim = savedSettingsConfig.ticketLockUntilClaim;
     ticketApprovalEnabled = savedSettingsConfig.ticketApprovalEnabled;
     ticketApprovalChannelId = savedSettingsConfig.ticketApprovalChannelId;
+    ticketApprovalsRequired = savedSettingsConfig.ticketApprovalsRequired;
     ticketArchiveCategoryId = savedSettingsConfig.ticketArchiveCategoryId;
     ticketArchiveKeepOpenerView = savedSettingsConfig.ticketArchiveKeepOpenerView;
     ticketTranscriptEnd = savedSettingsConfig.ticketTranscriptEnd;
@@ -752,6 +755,7 @@
     ticketLockUntilClaim = config.ticketLockUntilClaim === true;
     ticketApprovalEnabled = config.ticketApprovalEnabled === true;
     ticketApprovalChannelId = config.ticketApprovalChannelId || '';
+    ticketApprovalsRequired = Number(config.ticketApprovalsRequired) || 1;
     ticketArchiveCategoryId = config.ticketArchiveCategoryId || '';
     ticketArchiveKeepOpenerView = config.ticketArchiveKeepOpenerView === true;
     ticketTranscriptEnd = config.ticketTranscriptEnd === 'CLOSE' ? 'CLOSE' : 'DELETION';
@@ -857,6 +861,7 @@
           ticketLockUntilClaim,
           ticketApprovalEnabled,
           ticketApprovalChannelId,
+          ticketApprovalsRequired,
           ticketArchiveCategoryId,
           ticketArchiveKeepOpenerView,
           ticketTranscriptEnd,
@@ -1225,6 +1230,13 @@
                 <ListRow stacked label={m.e1_tickets_approval_channel()} description={m.e1_tickets_approval_channel_hint()}>
                   <SearchableSelect bind:value={ticketApprovalChannelId} options={channelOptions} placeholder={m.e1_tickets_approval_channel_ph()} className="w-full" />
                   {@render missing(ticketApprovalChannelId, discordChannels)}
+                </ListRow>
+                <ListRow label={m.tkap_required_label()} description={m.tkap_required_desc()}>
+                  <FormSelect id="tkc-approvals-required" ariaLabel={m.tkap_required_label()} value={String(ticketApprovalsRequired)} onchange={(e) => (ticketApprovalsRequired = Number((e.currentTarget as HTMLSelectElement).value))} className="w-40">
+                    <option value="1">{m.tkap_option_one()}</option>
+                    <option value="2">{m.tkap_option_n({ count: 2 })}</option>
+                    <option value="3">{m.tkap_option_n({ count: 3 })}</option>
+                  </FormSelect>
                 </ListRow>
               {/if}
             </ListGroup>

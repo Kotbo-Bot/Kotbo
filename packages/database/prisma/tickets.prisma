@@ -93,6 +93,8 @@ model Ticket {
   reviewedById     String?
   reviewedByName   String?
   reviewedAt       DateTime?
+  // Validateurs déjà passés quand le serveur exige plusieurs accords.
+  approvedBy       String[]  @default([])
   rejectionReason  String?
 
   // ── File d'attente (limite Discord atteinte) ──────────────────────────────

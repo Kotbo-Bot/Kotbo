@@ -3303,6 +3303,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "ticketLockUntilClaim": false,
     "ticketApprovalEnabled": false,
     "ticketApprovalChannelId": null,
+    "ticketApprovalsRequired": 1,
     "ticketQuotaOpenEnabled": false,
     "ticketQuotaOpenMax": 1,
     "ticketQuotaCooldownEnabled": false,

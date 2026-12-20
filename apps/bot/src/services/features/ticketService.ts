@@ -9,6 +9,7 @@ import { kotboEventBus } from '@kotbo/core';
 import { buildOpeningSuggestion, takePendingOpening } from './ticketKbService.js';
 import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticketSupportHours.js';
 import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
+import { approvalsComplete, normalizeApprovalsRequired } from './ticketHelpdesk.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -1895,7 +1896,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
     try {
       const result = await approvePendingTicket(client, guild, guildConfig, ticket, { id: user.id, username: user.username });
-      await interaction.editReply({ content: `✅ Demande validée. ${result.userMessage}` });
+      await interaction.editReply({ content: result.complete ? `✅ Demande validée. ${result.userMessage}` : result.userMessage });
     } catch (err) {
       await interaction.editReply({ content: approvalErrorMessage(err) });
     }
@@ -2901,6 +2902,7 @@ export async function createPendingTicketRequest(
   params: Omit<TicketWorkspaceParams, 'existingTicketId'>,
 ): Promise<TicketWorkspaceResult> {
   const { guild, user, ticketType, guildConfig, reason, description } = params;
+  const approvalsRequired = normalizeApprovalsRequired(guildConfig.ticketApprovalsRequired);
 
   const reviewChannelId = guildConfig.ticketApprovalChannelId || guildConfig.ticketLogChannelId;
   const reviewChannel = reviewChannelId
@@ -2935,7 +2937,7 @@ export async function createPendingTicketRequest(
 
   const message = await reviewChannel.send({
     content: roleMentions(roles.ping) ?? undefined,
-    embeds: [buildTicketReviewEmbed(ticket)],
+    embeds: [buildTicketReviewEmbed(ticket, { by: [], required: approvalsRequired })],
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(`ticket:approve:${ticket.id}`).setLabel('Valider').setStyle(ButtonStyle.Success).setEmoji('✅'),
@@ -2998,13 +3000,35 @@ export async function approvePendingTicket(
   guildConfig: GuildConfig,
   ticket: Ticket,
   reviewer: { id: string; username: string },
-): Promise<{ userMessage: string; ticketId: string | null }> {
+): Promise<{ userMessage: string; ticketId: string | null; complete: boolean }> {
   if (ticket.status !== 'PENDING') throw new TicketReviewError('⚠️ Cette demande a déjà été traitée.');
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+
+  // Plusieurs accords exigés : chacun s'ajoute à la liste, le dernier déclenche la création.
+  const required = normalizeApprovalsRequired(guildConfig.ticketApprovalsRequired);
+  if (required > 1) {
+    const { count } = await prisma.ticket.updateMany({
+      where: { id: ticket.id, status: 'PENDING', NOT: { approvedBy: { has: reviewer.id } } },
+      data: { approvedBy: { push: reviewer.id } },
+    });
+    if (count !== 1) {
+      const current = await prisma.ticket.findUnique({ where: { id: ticket.id }, select: { status: true, approvedBy: true } });
+      throw new TicketReviewError(current?.status === 'PENDING' && current.approvedBy.includes(reviewer.id)
+        ? m.tka_review_already_approved({}, { locale })
+        : '⚠️ Cette demande a déjà été traitée.');
+    }
+    // Relue après l'écriture : deux validateurs simultanés voient chacun les deux accords, aucun ne croit être l'avant-dernier.
+    const { approvedBy } = (await prisma.ticket.findUnique({ where: { id: ticket.id }, select: { approvedBy: true } })) ?? { approvedBy: [] };
+    if (!approvalsComplete(approvedBy, required)) {
+      await refreshReviewProgress(client, ticket, approvedBy, required);
+      return { userMessage: m.tka_review_recorded({ count: approvedBy.length, required }, { locale }), ticketId: null, complete: false };
+    }
+  }
+
   if (!(await reservePendingTicket(ticket.id, reviewer))) throw new TicketReviewError('⚠️ Cette demande a déjà été traitée.');
 
   const ticketType = resolveTicketPanelType(guildConfig, ticket.ticketTypeId);
   const opener = await client.users.fetch(ticket.userId).catch(() => null);
-  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   let result: Awaited<ReturnType<typeof createTicketWorkspace>>;
   try {
@@ -3041,7 +3065,21 @@ export async function approvePendingTicket(
   }).catch(() => null);
 
   broadcastDashboardStateChange(guild.id, 'tickets_updated');
-  return { userMessage: result.userMessage, ticketId: result.ticketId };
+  return { userMessage: result.userMessage, ticketId: result.ticketId, complete: true };
+}
+
+/** Met à jour le compteur d'accords sur la carte de validation, boutons et mentions inchangés. */
+async function refreshReviewProgress(
+  client: Client,
+  ticket: { id: string; reviewChannelId: string | null; reviewMessageId: string | null; userId: string; username: string; reason: string; description: string; ticketTypeLabel: string | null },
+  approvedBy: string[],
+  required: number,
+): Promise<void> {
+  if (!ticket.reviewChannelId || !ticket.reviewMessageId) return;
+  const channel = await client.channels.fetch(ticket.reviewChannelId).catch(() => null);
+  if (!channel || !(channel instanceof TextChannel)) return;
+  const message = await channel.messages.fetch(ticket.reviewMessageId).catch(() => null);
+  await message?.edit({ embeds: [buildTicketReviewEmbed(ticket, { by: approvedBy, required })], allowedMentions: { parse: [] } }).catch(() => null);
 }
 
 /** Refuse une demande de ticket en attente et prévient le membre en MP. */
@@ -3118,8 +3156,8 @@ function buildTicketReviewEmbed(ticket: {
   reason: string;
   description: string;
   ticketTypeLabel: string | null;
-}): EmbedBuilder {
-  return new EmbedBuilder()
+}, approvals?: { by: string[]; required: number }): EmbedBuilder {
+  const embed = new EmbedBuilder()
     .setTitle('🕒 Demande de ticket en attente')
     .setDescription(`<@${ticket.userId}> (${ticket.username}) demande l'ouverture d'un ticket.`)
     .setColor(COLORS.warning as ColorResolvable)
@@ -3130,6 +3168,11 @@ function buildTicketReviewEmbed(ticket: {
     ])
     .setTimestamp()
     .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
+  // Une seule validation exigée : la carte reste celle d'avant.
+  if (approvals && approvals.required > 1) {
+    embed.addFields([{ name: m.tka_review_progress_title({ count: approvals.by.length, required: approvals.required }), value: approvals.by.map((id) => `<@${id}>`).join(', ') || '-' }]);
+  }
+  return embed;
 }
 
 /**

@@ -180,6 +180,19 @@ export function pickAssignee(candidates: string[], load: Map<string, number>, ra
   return tied[Math.floor(random() * tied.length)] ?? null;
 }
 
+export const APPROVALS_MAX = 3;
+
+/** Nombre d'accords exigés, ramené à 1..3 : une valeur absurde ne doit jamais bloquer toutes les demandes. */
+export function normalizeApprovalsRequired(value: unknown): number {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) ? Math.min(APPROVALS_MAX, Math.max(1, n)) : 1;
+}
+
+/** La demande a ses accords : des personnes distinctes, au moins autant que le serveur en exige. */
+export function approvalsComplete(approvedBy: string[], required: number): boolean {
+  return new Set(approvedBy).size >= normalizeApprovalsRequired(required);
+}
+
 // ── Vues de la boîte de réception ───────────────────────
 
 export const INBOX_VIEWS = ['open', 'unassigned', 'mine', 'waiting_staff', 'breached', 'pending', 'closed', 'all'] as const;
