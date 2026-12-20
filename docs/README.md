@@ -20,6 +20,25 @@ Documentation technique et fonctionnelle du bot Kotbo.
 - [`pages-publiques.md`](./pages-publiques.md) - Classements, clans et giveaways
   publics : coque commune et personnalisation de l'apparence par serveur.
 
+## Modules fonctionnels
+
+- [`tickets.md`](./tickets.md) - Tickets : types, attribution, validation,
+  transfert, base de connaissances, IA, transcriptions, intégrations.
+  L'API REST est dans [`api-tickets.md`](./api-tickets.md).
+- [`tournois-loteries-evenements.md`](./tournois-loteries-evenements.md) -
+  Tournois, loteries et événements (avent, chasse aux œufs, événements Discord).
+- [`moderation-securite.md`](./moderation-securite.md) - Sanctions, AutoMod,
+  antispam, vérification, Kotbo Vision, Jail, invitations, journaux.
+- [`staff-planning-recrutement.md`](./staff-planning-recrutement.md) - Grades,
+  pôles, absences, planning, recrutement, tutorat, listes de suivi.
+- [`bien-etre.md`](./bien-etre.md) - Suivi confidentiel (`/confidentiel`) :
+  accès, signalements, dossiers, chiffrement, RGPD.
+- [`analytics-studio-communaute.md`](./analytics-studio-communaute.md) -
+  Analytics v3, images de stats, Studio, anniversaires, économie, quêtes,
+  onboarding. Stickers : [`studio-stickers.md`](./studio-stickers.md).
+- [`plateforme-reseaux-licence-api.md`](./plateforme-reseaux-licence-api.md) -
+  API Hono, réseaux de serveurs, facturation, licence auto-hébergée.
+
 ## Dashboard, accès et intégrations
 
 - [`kotbo-ui.md`](./kotbo-ui.md) - Bibliothèque partagée **Kotbo-UI (`@kotbo/ui`)**
