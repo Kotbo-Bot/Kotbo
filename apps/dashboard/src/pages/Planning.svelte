@@ -445,6 +445,11 @@
   // ── Fiche complete ──────────────────────────────────────
   let detailModalOpen = $state(false);
   let currentItemDetail = $state<CalendarEvent | null>(null);
+  let taskEdit = $state<{ title: string; description: string } | null>(null);
+  const SHIFT_STEPS = [15, 30, 60, 120, 240];
+  let shiftStep = $state(Number(readPref("kotbo.planning.shiftStep", "60")));
+  const stepLabel = (min: number) =>
+    min % 60 === 0 ? `${min / 60} h` : `${min} min`;
   let newReminderTime = $state("");
   let newReminderMessage = $state("");
   let newReminderChannel = $state("DM");
@@ -596,7 +601,7 @@
     }
     const startRaw = type === "task" ? raw.dueDate : raw.scheduledAt;
     const start = startRaw ? new Date(startRaw) : new Date();
-    const fallback = type === "meeting" ? 3600000 : 1800000;
+    const fallback = type === "meeting" || type === "task" ? 3600000 : 1800000;
     const end =
       type !== "task" && raw.endedAt
         ? new Date(raw.endedAt)
@@ -1117,6 +1122,7 @@
     rsvpNote = "";
     if ($isPhone) myDayOpen = false;
     currentItemDetail = event;
+    taskEdit = null;
     newReminderMessage = "";
     newReminderTime = "";
     detailModalOpen = true;
@@ -1772,6 +1778,15 @@
         writePref("kotbo.planning.weekend", showWeekend);
       },
     },
+    {
+      label: m.planning_shift_step_menu({ step: stepLabel(shiftStep) }),
+      icon: "clock",
+      onselect: () => {
+        shiftStep =
+          SHIFT_STEPS[(SHIFT_STEPS.indexOf(shiftStep) + 1) % SHIFT_STEPS.length] ?? 60;
+        writePref("kotbo.planning.shiftStep", String(shiftStep));
+      },
+    },
     ...(isAdmin
       ? [
           {
@@ -2063,6 +2078,30 @@
       () =>
         patchLocal("task", task.id, (raw) => ({ ...raw, status: nextStatus })),
       () => updateTask(task.id, { status: nextStatus }),
+    );
+  }
+
+  async function shiftTask(task: PlanningItem, direction: 1 | -1) {
+    if (!task.dueDate) return;
+    const dueDate = new Date(
+      new Date(task.dueDate).getTime() + direction * shiftStep * 60000,
+    ).toISOString();
+    await optimistic(
+      () => patchLocal("task", task.id, (raw) => ({ ...raw, dueDate })),
+      () => updateTask(task.id, { dueDate }),
+      (err) => toast.error(errorMessage(err) || m.planning_err_move()),
+    );
+  }
+
+  async function saveTaskEdit() {
+    const id = currentItemDetail?.raw?.id;
+    const title = taskEdit?.title.trim();
+    if (!id || !title || !taskEdit) return;
+    const change = { title, description: taskEdit.description.trim() || null };
+    taskEdit = null;
+    await optimistic(
+      () => patchLocal("task", id, (raw) => ({ ...raw, ...change })),
+      () => updateTask(id, change),
     );
   }
 
@@ -3820,15 +3859,18 @@
               >
             {/if}
           </div>
-          <Button
-            size="sm"
-            icon={raw.status === "COMPLETED" ? "rotate-ccw" : "check"}
-            onclick={() => toggleTaskCompletion(raw)}
-          >
-            {raw.status === "COMPLETED"
-              ? m.planning_task_mark_todo()
-              : m.planning_task_mark_done()}
-          </Button>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              icon={raw.status === "COMPLETED" ? "rotate-ccw" : "check"}
+              onclick={() => toggleTaskCompletion(raw)}
+            >
+              {raw.status === "COMPLETED"
+                ? m.planning_task_mark_todo()
+                : m.planning_task_mark_done()}
+            </Button>
+            {@render shiftControls(raw)}
+          </div>
         {:else if type === "absence"}
           {@const status = ABSENCE_STATUS[raw.status]}
           <div class="flex flex-wrap items-center gap-2">
@@ -4447,6 +4489,27 @@
   </Modal>
 {/if}
 
+{#snippet shiftControls(raw: PlanningItem)}
+  {#if raw.dueDate}
+    <span class="inline-flex items-center gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={m.planning_shift_earlier({ step: stepLabel(shiftStep) })}
+        title={m.planning_shift_earlier({ step: stepLabel(shiftStep) })}
+        onclick={() => shiftTask(raw, -1)}>−{stepLabel(shiftStep)}</Button
+      >
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={m.planning_shift_later({ step: stepLabel(shiftStep) })}
+        title={m.planning_shift_later({ step: stepLabel(shiftStep) })}
+        onclick={() => shiftTask(raw, 1)}>+{stepLabel(shiftStep)}</Button
+      >
+    </span>
+  {/if}
+{/snippet}
+
 <!-- ===== Fiche complete ===== -->
 <Modal
   open={detailModalOpen && !!currentItemDetail}
@@ -4467,9 +4530,47 @@
           >{@render bar(type)} {TYPE_META[type]?.label() ?? type}</span
         >
         <span>{formatSpan(detail.start, detail.end, type)}</span>
+        {#if type === "task"}{@render shiftControls(raw)}{/if}
       </div>
 
-      {#if raw.description || raw.reason}
+      {#if type === "task" && taskEdit}
+        <form
+          class="space-y-3"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void saveTaskEdit();
+          }}
+        >
+          <Field label={m.meetings_field_title_label()} required>
+            {#snippet children(id, describedBy)}
+              <input
+                {id}
+                aria-describedby={describedBy}
+                class="input"
+                bind:value={taskEdit!.title}
+              />
+            {/snippet}
+          </Field>
+          <Field label={m.planning_task_description()}>
+            {#snippet children(id, describedBy)}
+              <textarea
+                {id}
+                aria-describedby={describedBy}
+                class="input min-h-24"
+                bind:value={taskEdit!.description}
+              ></textarea>
+            {/snippet}
+          </Field>
+          <div class="flex justify-end gap-2">
+            <Button variant="ghost" onclick={() => (taskEdit = null)}
+              >{m.planning_task_edit_cancel()}</Button
+            >
+            <Button type="submit" disabled={!taskEdit.title.trim()}
+              >{m.planning_task_edit_save()}</Button
+            >
+          </div>
+        </form>
+      {:else if raw.description || raw.reason}
         {#if type === "meeting"}
           {@const preview = toPreviewMarkdown(raw.description || "", {
             mentions: false,
@@ -4636,15 +4737,6 @@
           {/if}
           <DoingListPin module="tasks" sourceId={raw.id} />
         </div>
-        <Button
-          size="sm"
-          icon={raw.status === "COMPLETED" ? "rotate-ccw" : "check"}
-          onclick={() => toggleTaskCompletion(raw)}
-        >
-          {raw.status === "COMPLETED"
-            ? m.planning_task_mark_todo()
-            : m.planning_task_mark_done()}
-        </Button>
       {/if}
 
       {#if type === "absence"}
@@ -4822,6 +4914,16 @@
         }}>{m.pln_m_back_to_todo()}</Button
       >
     {/if}
+    {#if currentItemDetail?.type === "task" && !taskEdit}
+      <Button
+        icon="edit-2"
+        onclick={() =>
+          (taskEdit = {
+            title: currentItemDetail!.raw!.title ?? "",
+            description: currentItemDetail!.raw!.description ?? "",
+          })}>{m.planning_detail_edit()}</Button
+      >
+    {/if}
     {#if currentItemDetail?.type === "meeting" && canManageMeetings}
       <Button
         icon="edit-2"
@@ -4834,6 +4936,18 @@
     <Button variant="ghost" onclick={() => (detailModalOpen = false)}
       >{m.planning_detail_close()}</Button
     >
+    {#if currentItemDetail?.type === "task" && !taskEdit}
+      {@const task = currentItemDetail.raw!}
+      <Button
+        variant="primary"
+        icon={task.status === "COMPLETED" ? "rotate-ccw" : "check"}
+        onclick={() => toggleTaskCompletion(task)}
+      >
+        {task.status === "COMPLETED"
+          ? m.planning_task_mark_todo()
+          : m.planning_task_mark_done()}
+      </Button>
+    {/if}
   {/snippet}
 </Modal>
 
