@@ -113,6 +113,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "trainingConsentById": null,
     "trainingConsentAt": null,
     "trainingSync": null,
+    "analyzedUntil": null,
+    "historySync": null,
     "reviewThreshold": 80,
     "autoThreshold": 95,
     "autoAction": "DELETE_AND_WARN",
