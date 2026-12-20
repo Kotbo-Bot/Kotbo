@@ -26,6 +26,10 @@ export interface FunnelStatsResult {
   steps: FunnelStepData[];
   previousSteps?: FunnelStepData[];
   sources: Record<string, { visits: number; joins: number; paid: number }>;
+  /** Visites uniques par canal d'arrivée. */
+  referrers?: Record<string, number>;
+  /** Installations dont la provenance est inconnue. */
+  unattributedJoins?: number;
   campaigns: Record<string, { clicks: number; joins: number; paid: number }>;
   contents: Record<string, { clicks: number; joins: number; paid: number }>;
 }
