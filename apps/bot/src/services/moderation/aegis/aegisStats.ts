@@ -20,6 +20,7 @@ type Counters = Partial<Record<(typeof HOURLY_COLUMNS)[number], number>>;
 
 const hourly = new Map<string, Counters>();
 const members = new Map<string, Counters>();
+const topicRows = new Map<string, { messages: number; toxic: number }>();
 let timer: ReturnType<typeof setInterval> | null = null;
 
 export type AegisObservation = {
@@ -73,6 +74,32 @@ export function recordAegisObservation(obs: AegisObservation): void {
   if (hourly.size + members.size >= 20_000) void flushAegisStats();
 }
 
+/** Un message classé : une ligne par sujet, plus `_all` qui sert de dénominateur. */
+export function recordAegisTopics(obs: { guildId: string; channelId: string; at: Date; topics: string[]; toxic: boolean }): void {
+  ensureFlusher();
+  const dateKey = obs.at.toISOString().slice(0, 10);
+  for (const topic of ['_all', ...new Set(obs.topics)]) {
+    const key = [obs.guildId, dateKey, obs.channelId, topic].join(SEP);
+    const cur = topicRows.get(key) ?? { messages: 0, toxic: 0 };
+    cur.messages += 1;
+    if (obs.toxic) cur.toxic += 1;
+    topicRows.set(key, cur);
+  }
+  if (topicRows.size >= 20_000) void flushAegisStats();
+}
+
+const TOPIC_TARGET: BulkTarget = {
+  label: 'AegisTopicDailyStats',
+  table: 'aegis_topic_daily_stats',
+  keys: [
+    { name: 'guildId', type: 'text' },
+    { name: 'dateKey', type: 'text' },
+    { name: 'channelId', type: 'text' },
+    { name: 'topic', type: 'text' },
+  ],
+  counterColumns: ['messages', 'toxic'],
+};
+
 const HOURLY_TARGET: BulkTarget = {
   label: 'AegisHourlyStats',
   table: 'aegis_hourly_stats',
@@ -96,7 +123,7 @@ const MEMBER_TARGET: BulkTarget = {
   counterColumns: MEMBER_COLUMNS,
 };
 
-function drain(map: Map<string, Counters>, columns: readonly string[], intKeyIndex: number | null): BulkRow[] {
+function drain(map: Map<string, Partial<Record<string, number>>>, columns: readonly string[], intKeyIndex: number | null): BulkRow[] {
   const rows: BulkRow[] = [];
   for (const [key, data] of map) {
     const keys: Array<string | number> = key.split(SEP);
@@ -115,6 +142,8 @@ export async function flushAegisStats(): Promise<void> {
   inFlight = (async () => {
     const hourlyRows = drain(hourly, HOURLY_COLUMNS, 2);
     const memberRows = drain(members, MEMBER_COLUMNS, null);
+    const topics = drain(topicRows, ['messages', 'toxic'], null);
+    await flushBulk(TOPIC_TARGET, topics);
     await flushBulk(HOURLY_TARGET, hourlyRows);
     await flushBulk(MEMBER_TARGET, memberRows);
   })()

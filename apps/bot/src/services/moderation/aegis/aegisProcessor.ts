@@ -12,7 +12,7 @@ import { containsBannedWord, loadBannedWords } from '../bannedWordsService.js';
 import { AegisUnavailableError, getAegisClient, type EmotionResult, type ScanResult } from './aegisClient.js';
 import { getAegisSendConfig, type AegisRuntimeConfig } from './aegisConfig.js';
 import { isLate, type AegisJob } from './aegisQueue.js';
-import { recordAegisObservation } from './aegisStats.js';
+import { recordAegisObservation, recordAegisTopics } from './aegisStats.js';
 import { chunkText, textFingerprint } from './aegisText.js';
 import { ConflictTracker, CooldownGate, HarassmentTracker, decideToxicity, isDistress, isHeated } from './aegisSignals.js';
 import { handleToxic } from './aegisActions.js';
@@ -73,6 +73,30 @@ export async function scanText(text: string, save: boolean, autoThreshold: numbe
   }
   remember(key, result!);
   return result!;
+}
+
+// ── Sujets ──────────────────────────────────────────────────────────────────
+
+const TOPIC_PAUSE_MS = 60_000;
+const topicCache = new Map<string, string[]>();
+let topicsPausedUntil = 0;
+
+/** Sujets d'un texte, ou null si `/topic` ne répond pas (mis en pause une minute). */
+export async function classifyTopics(text: string): Promise<string[] | null> {
+  const key = textFingerprint(text);
+  const hit = topicCache.get(key);
+  if (hit) return hit;
+  if (Date.now() < topicsPausedUntil) return null;
+  try {
+    const topics = await getAegisClient().topic(chunkText(text)[0] ?? text);
+    topicCache.set(key, topics);
+    if (topicCache.size > RESULT_MAX) topicCache.delete(topicCache.keys().next().value!);
+    return topics;
+  } catch (error) {
+    topicsPausedUntil = Date.now() + TOPIC_PAUSE_MS;
+    if (!(error instanceof AegisUnavailableError)) logger.warn('AegisAI', 'Sujets indisponibles :', error);
+    return null;
+  }
 }
 
 // ── Modules ─────────────────────────────────────────────────────────────────
@@ -144,6 +168,9 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
     return;
   }
 
+  // En parallèle de la note : les sujets ne la retardent pas.
+  const topicsPromise = config.analyzeTopics && job.countStats && job.source === 'MESSAGE' ? classifyTopics(job.text) : null;
+
   let scan: ScanResult | undefined;
   let fallbackHit = false;
   try {
@@ -167,6 +194,17 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
       emotion: emotion?.label,
       reviewThreshold: config.reviewThreshold,
       autoThreshold: config.autoThreshold,
+    });
+  }
+
+  const topics = await topicsPromise;
+  if (topics) {
+    recordAegisTopics({
+      guildId: job.guildId,
+      channelId: job.statsChannelId,
+      at: new Date(job.enqueuedAt),
+      topics,
+      toxic: toxicity !== undefined && toxicity * 100 >= config.reviewThreshold,
     });
   }
 

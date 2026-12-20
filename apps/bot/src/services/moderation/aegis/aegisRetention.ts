@@ -29,6 +29,7 @@ export async function pruneAegisData(): Promise<void> {
   const cutoff = dateKeyDaysAgo(STATS_DAYS);
   const hourly = await prisma.aegisHourlyStat.deleteMany({ where: { dateKey: { lt: cutoff } } });
   const members = await prisma.aegisMemberDailyStat.deleteMany({ where: { dateKey: { lt: cutoff } } });
+  await prisma.aegisTopicDailyStat.deleteMany({ where: { dateKey: { lt: cutoff } } });
   if (excerpts + detections.count + hourly.count + members.count > 0) {
     logger.info('AegisAI', `Purge : ${excerpts} extrait(s) effacé(s), ${detections.count} détection(s), ${hourly.count + members.count} agrégat(s).`);
   }
