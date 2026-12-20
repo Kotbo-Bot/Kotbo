@@ -44,10 +44,16 @@ async function buildLeaderboardData(guildId: string, type: string, periodDays: n
     startDate.setDate(now.getDate() - periodDays);
     const startDateKey = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`;
 
+    // Pour un classement par une seule colonne, la base ne renvoie que les dix
+    // premiers au lieu de tous les membres actifs de la période. Le score
+    // combiné (messages + 2 x vocal) ne se trie pas en SQL ici : il reste complet.
     const dailyStats = await prisma.memberDailyStat.groupBy({
       by: ['userId'],
       where: { guildId, dateKey: { gte: startDateKey } },
       _sum: { messagesCount: true, voiceMinutes: true },
+      ...(type === 'messages' ? { orderBy: { _sum: { messagesCount: 'desc' as const } }, take: 10 }
+        : type === 'voice' ? { orderBy: { _sum: { voiceMinutes: 'desc' as const } }, take: 10 }
+        : {}),
     });
 
     const sorted = dailyStats.map((stat) => {
