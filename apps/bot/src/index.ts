@@ -89,6 +89,7 @@ import { broadcastDashboardEventAcrossShards } from './api/shared/sharding.js';
 import { initBotSentry, captureException } from './observability/sentry.js';
 import { startEventLoopLagMonitor } from './observability/eventLoopLag.js';
 import { initRedis, assertRedisConnection } from './infra/redis.js';
+import { claimTick } from './infra/singleRun.js';
 import { startBackgroundQueueWorker } from './infra/queues/backgroundQueue.js';
 import botPackageJson from '../package.json';
 import { registerLevelingListener } from './events/levelingEvents.js';
@@ -501,7 +502,7 @@ client.once(Events.ClientReady, async (c) => {
   })();
   void warmGuildNameCache();
   setInterval(() => {
-    void cleanupExpiredExternalGuilds();
+    void claimTick('externalGuilds.cleanup', 23 * 60 * 60 * 1000).then((ok) => ok && cleanupExpiredExternalGuilds());
   }, 24 * 60 * 60 * 1000).unref();
 
   client.on(Events.GuildUpdate, (_oldGuild, newGuild) => {

@@ -3,6 +3,7 @@ import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
 import { admitJoiningMember } from '../services/moderation/joinAdmissionService.js';
 import { sendVerificationDM, cleanupExpiredVerifications } from '../services/moderation/securityVerificationService.js';
+import { claimTick } from '../infra/singleRun.js';
 
 const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:5173';
 
@@ -37,6 +38,7 @@ export function registerSecurityVerificationListener(client: Client) {
   // Cleanup expired verifications every 6 hours
   setInterval(async () => {
     try {
+      if (!(await claimTick('securityVerification.cleanup', 5 * 60 * 60 * 1000))) return;
       const count = await cleanupExpiredVerifications();
       if (count > 0) {
         logger.info('SecurityVerif', `${count} vérifications expirées nettoyées.`);
