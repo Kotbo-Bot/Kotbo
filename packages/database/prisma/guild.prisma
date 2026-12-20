@@ -827,6 +827,7 @@ model Guild {
   staffTasks StaffTask[]
   staffCalls StaffCall[]
   datePolls DatePoll[]
+  staffAvailabilities StaffAvailability[]
   callPermissionConfig CallPermissionConfig?
 
   mcpApiKeys McpApiKey[]
