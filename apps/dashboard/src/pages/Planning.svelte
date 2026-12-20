@@ -70,6 +70,7 @@
   } from "@kotbo/contracts";
   import TimezoneHint from "../lib/components/TimezoneHint.svelte";
   import DatePolls from "../lib/components/planning/DatePolls.svelte";
+  import Availability from "../lib/components/planning/Availability.svelte";
   import EventPosterModal from "../lib/components/planning/EventPosterModal.svelte";
   import { STATUS as TOURNAMENT_STATUS } from "../lib/components/tournaments/tournamentLabels";
   import Papicon from "../lib/components/Papicon.svelte";
@@ -414,6 +415,7 @@
 
   let creationModalOpen = $state(false);
   let pollsOpen = $state(false);
+  let availOpen = $state(false);
   let selectedStartDate = $state(new Date());
   let selectedEndDate = $state(new Date(Date.now() + 3600000));
   // Fuseau choisi pour la reunion en cours de creation ; remis a `null` a chaque ouverture.
@@ -3474,6 +3476,7 @@
             {/if}
             </div>
             <Button size="sm" variant="secondary" icon="calendar-days" onclick={() => (pollsOpen = true)}>{m.dpoll_open()}</Button>
+            <Button size="sm" variant="secondary" icon="clock" onclick={() => (availOpen = true)}>{m.avail_open()}</Button>
             <Button size="sm" variant="primary" icon="plus" aria-label={m.planning_new_event()} title={m.planning_new_event()} onclick={() => openFullCreate()}>{m.planning_new_short()}</Button>
           </div>
         </div>
@@ -4101,6 +4104,10 @@
     </div>
   {/if}
 </AnchoredPopover>
+
+<Modal bind:open={availOpen} title={m.avail_title()} size="lg">
+  <Availability staff={allStaff} {myId} />
+</Modal>
 
 <Modal bind:open={pollsOpen} title={m.dpoll_title()} size="lg">
   <DatePolls staff={allStaff} {myId} canManage={canManageSettings} onChange={() => void loadData()} />

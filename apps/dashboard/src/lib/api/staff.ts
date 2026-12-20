@@ -392,3 +392,11 @@ export async function closeDatePoll(pollId: string, slot: string, guildId = auth
 export async function deleteDatePoll(pollId: string, guildId = authStore.selectedGuildId) {
   return dashboardMutation(`/date-polls/${pollId}`, { method: 'DELETE', guildId });
 }
+
+export async function fetchStaffAvailability(guildId = authStore.selectedGuildId): Promise<{ availabilities: { userId: string; cells: number[] }[] }> {
+  return dashboardRequest('/staff-availability', { method: 'GET', guildId, silent: true });
+}
+
+export async function saveStaffAvailability(cells: number[], guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/staff-availability', { method: 'PUT', payload: { cells }, guildId });
+}
