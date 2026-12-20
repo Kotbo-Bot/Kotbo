@@ -549,6 +549,36 @@
   const threadStepsDirty = $derived(JSON.stringify(threadSteps) !== JSON.stringify(savedThreadSteps));
   const threadPagesDirty = $derived(JSON.stringify(threadPages) !== JSON.stringify(savedThreadPages));
 
+  // Une seule barre flottante pour les trois blocs du thread d'accueil.
+  $effect(() => {
+    const dirty = threadConfigDirty || threadStepsDirty || threadPagesDirty;
+    untrack(() => {
+      if (dirty && canManageSettings) {
+        unsavedChanges.register({
+          id: 'announcement-thread',
+          label: m.announcements_page_title(),
+          onSave: async () => {
+            if (threadConfigDirty && !(await saveThreadConfig())) return false;
+            if (threadStepsDirty && !(await saveThreadSteps())) return false;
+            if (threadPagesDirty && !(await saveThreadPages())) return false;
+            return true;
+          },
+          onReset: () => {
+            threadConfig = { ...savedThreadConfig };
+            threadSteps = savedThreadSteps.map((s) => ({ ...s }));
+            threadPages = savedThreadPages.map((p) => ({ ...p }));
+          }
+        });
+      } else if (!dirty) {
+        unsavedChanges.release('announcement-thread');
+      }
+    });
+  });
+
+  onDestroy(() => {
+    unsavedChanges.release('announcement-thread');
+  });
+
   onMount(async () => {
     threadLoading = true;
     try {
@@ -1601,17 +1631,6 @@
                   </div>
                 </div>
               {/if}
-
-              <div class="flex justify-end pt-4 border-t border-outline-variant/10">
-                <ActionButton
-                  onClick={saveThreadConfig}
-                  variant="primary"
-                  icon="Check"
-                  label={threadActionState.state.loading ? m.announcements_saving() : m.announcements_thread_save_settings_btn()}
-                  disabled={!canManageSettings || !threadConfigDirty || threadActionState.state.loading}
-                  className="px-8 py-3 rounded-xl shadow-sm shadow-primary/20"
-                />
-              </div>
             </section>
 
             <!-- Steps builder -->
@@ -1704,17 +1723,6 @@
                   {/each}
                 </div>
               {/if}
-
-              <div class="flex justify-end pt-4 border-t border-outline-variant/10">
-                <ActionButton
-                  onClick={saveThreadSteps}
-                  variant="primary"
-                  icon="Check"
-                  label={threadActionState.state.loading ? m.announcements_saving() : m.announcements_thread_save_sequence_btn()}
-                  disabled={!canManageSettings || !threadStepsDirty || threadActionState.state.loading}
-                  className="px-8 py-3 rounded-xl shadow-sm shadow-primary/20"
-                />
-              </div>
             </section>
 
             <!-- Menu pages builder -->
@@ -1961,17 +1969,6 @@
                   {/each}
                 </div>
               {/if}
-
-              <div class="flex justify-end pt-4 border-t border-outline-variant/10">
-                <ActionButton
-                  onClick={saveThreadPages}
-                  variant="primary"
-                  icon="Check"
-                  label={threadActionState.state.loading ? m.announcements_saving() : m.announcements_thread_save_pages_btn()}
-                  disabled={!canManageSettings || !threadPagesDirty || threadActionState.state.loading}
-                  className="px-8 py-3 rounded-xl shadow-sm shadow-primary/20"
-                />
-              </div>
             </section>
           </div>
         {/if}
