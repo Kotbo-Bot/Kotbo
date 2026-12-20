@@ -1003,7 +1003,10 @@ async function reportSuspectedDC(
       .setStyle(ButtonStyle.Secondary),
   );
 
-  await logChannel.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } });
+  // Un salon devenu inaccessible ne doit pas faire sauter la notification des managers ni la quarantaine.
+  await logChannel.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } }).catch((error) => {
+    logger.warn('DCDetection', `Alerte non envoyée dans ${member.guild.id} pour ${member.id}: ${String(error)}`);
+  });
 }
 
 // ─── Interactions boutons Discord ─────────────────────────────────────────────
