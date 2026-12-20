@@ -1190,7 +1190,18 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "message": "",
     "stack": null,
     "source": null,
+    "guildId": null,
+    "userId": null,
     "createdAt": "__NOW__"
+  },
+  "BotErrorResolution": {
+    "fingerprint": "",
+    "message": "",
+    "source": null,
+    "version": "",
+    "resolvedBy": "",
+    "resolvedAt": "__NOW__",
+    "regressedAt": null
   },
   "BotGlobalConfig": {
     "key": "",
@@ -3051,6 +3062,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "id": "",
     "formId": "",
     "guildId": "",
+    "originGuildId": null,
     "userId": null,
     "username": null,
     "userTag": null,
@@ -3095,6 +3107,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "crossServerSanctionsEnabled": true,
     "instanceId": null,
     "configChannelId": null,
+    "mcpTone": null,
     "regulationChannelId": null,
     "regulationMessageId": null,
     "regulationMessageIds": [],
@@ -3382,9 +3395,9 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "honeypotDurationMin": null,
     "honeypotNoticeMessageId": null,
     "honeypotShowCount": false,
+    "honeypotCatchCount": 0,
     "honeypotNoticeTitle": null,
     "honeypotNoticeDesc": null,
-    "honeypotCatchCount": 0,
     "funEnabled": false,
     "funCountingChannelId": null,
     "funOneWordStoryChannelId": null,
@@ -3711,6 +3724,16 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "createdById": null,
     "createdAt": "__NOW__"
   },
+  "ActivityRole": {
+    "id": "",
+    "guildId": "",
+    "roleId": "",
+    "metric": "messages",
+    "threshold": 0,
+    "periodDays": 7,
+    "removeInactive": true,
+    "createdAt": "__NOW__"
+  },
   "Lottery": {
     "id": "",
     "guildId": "",
@@ -3898,6 +3921,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
   "Sanction": {
     "id": "",
     "guildId": "",
+    "originGuildId": null,
     "type": "WARN",
     "status": "ACTIVE",
     "targetUserId": "",
@@ -4033,6 +4057,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "status": "PENDING",
     "priority": "MEDIUM",
     "dueDate": null,
+    "durationMinutes": null,
     "assigneeId": "",
     "creatorId": "",
     "createdAt": "__NOW__",
@@ -4615,6 +4640,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
   "RecruitmentCandidature": {
     "id": "",
     "guildId": "",
+    "originGuildId": null,
     "discordId": null,
     "username": null,
     "email": null,
@@ -5211,6 +5237,13 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "id": "",
     "updatedAt": "__NOW__",
     "createdAt": "__NOW__"
+  },
+  "StaffAvailability": {
+    "id": "",
+    "guildId": "",
+    "userId": "",
+    "cells": [],
+    "updatedAt": "__NOW__"
   },
   "StaffEvaluation": {
     "id": "",
@@ -5841,6 +5874,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
   "Ticket": {
     "id": "",
     "guildId": "",
+    "originGuildId": null,
     "channelId": null,
     "mode": "CHANNEL",
     "threadId": null,
@@ -5887,6 +5921,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "reviewedById": null,
     "reviewedByName": null,
     "reviewedAt": null,
+    "approvedBy": [],
     "rejectionReason": null,
     "queuedAt": null,
     "queueScope": null,
