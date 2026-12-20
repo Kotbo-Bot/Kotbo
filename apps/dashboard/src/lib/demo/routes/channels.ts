@@ -273,6 +273,23 @@ export function registerChannelsRoutes(): void {
   route('POST', `${G}/channels-management/sticky/:channelId/repost`, () => ({ ok: true, messageId: demoId() }));
 
   const temp = () => demoDb.get('temp-voice-channels', tempChannelsSeed);
+  route('GET', `${G}/channels-management/temp-voice/stats`, () => {
+    const perDay = Array.from({ length: 30 }, (_, i) => ({
+      date: new Date(Date.now() - (29 - i) * 86_400_000).toISOString().slice(0, 10),
+      count: 3 + ((i * 7) % 11),
+    }));
+    const created = perDay.reduce((sum, d) => sum + d.count, 0);
+    return {
+      days: 30,
+      created,
+      creators: 42,
+      avgMinutes: 74,
+      voiceMinutes: created * 96,
+      perDay,
+      topCreators: temp().map((c, i) => ({ id: c.creatorId, name: c.creatorName, count: 24 - i * 5 })),
+      categories: [{ name: 'Vocaux', count: created - 31 }, { name: 'Gaming', count: 31 }],
+    };
+  });
   route('GET', `${G}/channels-management/temp-voice/channels`, () => temp());
   route('PATCH', `${G}/channels-management/temp-voice/channels/:channelId`, ({ params, body }) => {
     if (body?.action === 'DELETE') {

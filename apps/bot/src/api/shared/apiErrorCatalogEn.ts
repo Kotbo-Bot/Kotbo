@@ -19,6 +19,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Accès refusé': 'Access denied',
   'Accès refusé - droits administrateur requis': 'Access denied: administrator rights required',
   'Accès refusé au dashboard pour ce serveur': 'You don\'t have access to this server\'s dashboard',
+  'Erreur lors du chargement des statistiques des salons temporaires.': 'Could not load the temporary channel statistics.',
   'Accès refusé à ces statistiques staff': 'You don\'t have access to these staff statistics',
   'Accès refusé. Décision d\'absence non autorisée': 'Access denied. You can\'t decide on absences',
   'Accès refusé. L\'import est réservé aux administrateurs': 'Access denied. Only administrators can import',

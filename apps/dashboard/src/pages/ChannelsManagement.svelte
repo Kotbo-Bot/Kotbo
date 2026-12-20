@@ -12,6 +12,7 @@
   import Papicon from '../lib/components/Papicon.svelte';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import TempVoicePolicyEditor from '../lib/components/TempVoicePolicyEditor.svelte';
+  import TempVoiceStatsView from '../lib/components/TempVoiceStatsView.svelte';
   import AutoThreadPanel from '../lib/components/channels/AutoThreadPanel.svelte';
   import ThreadPanelsPanel from '../lib/components/channels/ThreadPanelsPanel.svelte';
   import { ToggleSwitch } from '../lib/components/ui';
@@ -2173,6 +2174,7 @@
               { id: 'permissions', label: m.cm_tv_tab_permissions(), icon: 'lock' },
               { id: 'panel', label: m.cm_tv_tab_panel(), icon: 'grid' },
               { id: 'active', label: m.cm_tv_tab_active(), icon: 'user', badge: activeTempChannels.length || undefined },
+              { id: 'stats', label: m.cm_tv_tab_stats(), icon: 'bar-chart' },
             ]}
             active={tvSub}
             onchange={(id) => { tvSub = id as typeof tvSub; }}
@@ -2641,6 +2643,9 @@
         {/if}
 
         {#if config.tempVoiceEnabled}
+          {#if tvSub === 'stats'}
+            <TempVoiceStatsView />
+          {/if}
           {#if tvSub === 'active'}
           <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">
             <div class="flex items-center justify-between border-b border-outline-variant/10 pb-4">

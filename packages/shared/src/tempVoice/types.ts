@@ -94,3 +94,16 @@ export const TEMP_VOICE_HANDOVER_DELAY_BOUNDS = { min: 10, max: 300 } as const;
 export const TEMP_VOICE_OWNER_MENTION_PLACEMENTS = ['panel', 'message', 'none'] as const;
 export type TempVoiceOwnerMentionPlacement = (typeof TEMP_VOICE_OWNER_MENTION_PLACEMENTS)[number];
 export const TEMP_VOICE_OWNER_MENTION_DEFAULT: TempVoiceOwnerMentionPlacement = 'panel';
+
+/** Réponse de `GET /channels-management/temp-voice/stats`. */
+export interface TempVoiceStats {
+  days: number;
+  created: number;
+  creators: number;
+  /** Durée de vie moyenne des salons fermés ; `null` s'il n'y en a aucun. */
+  avgMinutes: number | null;
+  voiceMinutes: number;
+  perDay: Array<{ date: string; count: number }>;
+  topCreators: Array<{ id: string; name: string | null; count: number }>;
+  categories: Array<{ name: string | null; count: number }>;
+}

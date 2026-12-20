@@ -3,6 +3,9 @@ import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import type { StickyInput } from '../../../../services/features/stickyMessageService.js';
 import { updateGuildStats } from '../../../../events/stats.js';
+import { getTempVoiceStats } from '../../../../services/analytics/tempVoiceStats.js';
+import { getGuildPlan } from '../../../../services/system/planService.js';
+import { FREE_ANALYTICS_DAYS } from '@kotbo/contracts';
 import { readStatsConfig } from '../../../../services/analytics/statsConfig.js';
 import { cache } from '../../../../utils/cache.js';
 import prisma from '../../../../utils/db.js';
@@ -1266,6 +1269,16 @@ export function createChannelsManagementRouter(client: Client) {
     } catch (err) {
       logger.error('ChannelsManagementAPI', 'POST sticky repost error:', err);
       return fail(c, err, 'Erreur lors du renvoi du message sticky', 'ChannelsManagementAPI');
+    }
+  });
+
+  router.get(`${base}/channels-management/temp-voice/stats`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const days = (await getGuildPlan(guildId)) === 'FREE' ? FREE_ANALYTICS_DAYS : 30;
+      return send(c, await getTempVoiceStats(guildId, days));
+    } catch (err) {
+      return fail(c, err, 'Erreur lors du chargement des statistiques des salons temporaires.', 'ChannelsManagementAPI');
     }
   });
 
