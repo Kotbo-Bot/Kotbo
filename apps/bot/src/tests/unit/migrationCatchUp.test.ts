@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
 import { planMigrationCatchUp } from '../../utils/migrationCatchUpPlan';
 
 const replayable = (name: string) => ({ name, sql: `-- Rejouable.\nALTER TABLE "t" ADD COLUMN IF NOT EXISTS "${name}" TEXT;` });
@@ -25,6 +27,15 @@ describe('rattrapage des migrations au lancement', () => {
   test('une migration à usage unique déjà appliquée ne bloque pas la suite', () => {
     const plan = planMigrationCatchUp([oneShot('a'), replayable('b')], new Set(['a']));
     expect(plan.replay.map((file) => file.name)).toEqual(['b']);
+  });
+
+  // Une seule migration sans marqueur arrête le rattrapage de toutes les suivantes.
+  test('toute migration depuis 20270225 est marquée rejouable', () => {
+    const dir = join(import.meta.dir, '../../../../../packages/database/prisma/migrations');
+    const files = readdirSync(dir)
+      .filter((name) => /^\d{14}_/.test(name) && name >= '20270225090000')
+      .map((name) => ({ name, sql: readFileSync(join(dir, name, 'migration.sql'), 'utf8') }));
+    expect(planMigrationCatchUp(files, new Set()).blockedBy).toBeNull();
   });
 
   test('le marqueur doit ouvrir le fichier, pas apparaître plus bas', () => {

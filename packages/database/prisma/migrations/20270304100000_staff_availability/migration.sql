@@ -1,3 +1,4 @@
+-- Rejouable.
 -- Disponibilités hebdomadaires du staff (grille de dispos du Planning).
 CREATE TABLE IF NOT EXISTS "staff_availabilities" (
     "id" TEXT NOT NULL,
