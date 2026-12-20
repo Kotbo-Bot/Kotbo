@@ -200,6 +200,10 @@ const client = new Client({
   makeCache: Options.cacheWithLimits({
     ...Options.DefaultMakeCacheSettings,
     MessageManager: 40,
+    // Jamais lus depuis le cache (bans et stages : aucun `.cache` ; réactions : starboard refetch).
+    GuildBanManager: 0,
+    StageInstanceManager: 0,
+    ReactionUserManager: 0,
   }),
   sweepers: {
     ...Options.DefaultSweeperSettings,
