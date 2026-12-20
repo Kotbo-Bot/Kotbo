@@ -470,7 +470,7 @@ export function createUserRouter(client: Client) {
         resolveAdminAccess(client, user.userId),
         prisma.staffServerLink.findMany({
           where: { enabled: true },
-          select: { mainGuildId: true, staffGuildId: true },
+          select: { mainGuildId: true, staffGuildId: true, separateStaffPages: true },
         }),
         user.discordToken
           ? fetchOAuthGuilds(user.discordToken, forceFresh).catch((err) => {
@@ -489,10 +489,12 @@ export function createUserRouter(client: Client) {
         accessLevel: Exclude<DashboardAccessLevel, 'none'>;
         isStaffServer: boolean;
         pairedGuildId: string | null;
+        separateStaffPages: boolean;
         billingAccess: boolean;
       }> = [];
 
       const staffGuildToMain = new Map(staffLinks.map((l) => [l.staffGuildId, l.mainGuildId]));
+      const separatePagesByStaffGuild = new Map(staffLinks.map((l) => [l.staffGuildId, l.separateStaffPages]));
       const mainGuildToStaff = new Map(staffLinks.map((l) => [l.mainGuildId, l.staffGuildId]));
 
       const oauthById = new Map((oauthGuilds ?? []).map((guild) => [guild.id, guild]));
@@ -598,6 +600,7 @@ export function createUserRouter(client: Client) {
           accessLevel,
           isStaffServer: staffGuildToMain.has(guildId),
           pairedGuildId: staffGuildToMain.get(guildId) ?? mainGuildToStaff.get(guildId) ?? null,
+          separateStaffPages: separatePagesByStaffGuild.get(guildId) ?? false,
           // Même règle que `requireBillingAccess` : un payeur connu est seul à
           // la gérer ; le staff ne la voit que si le serveur l'a ouverte.
           billingAccess: billing?.billingOwnerId

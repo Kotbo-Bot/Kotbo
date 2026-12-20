@@ -35,6 +35,7 @@
     staffRecruitmentCategoryId?: string | null;
     onboardingInviteEnabled?: boolean;
     recruitmentOnStaffServer?: boolean;
+    separateStaffPages?: boolean;
     roleMappings: Array<{
       id: string;
       mainRoleName?: string | null;
@@ -447,6 +448,16 @@
                           <ToggleSwitch
                             checked={!!link.recruitmentOnStaffServer}
                             onToggle={(checked) => handleConfigChange(link.id, 'recruitmentOnStaffServer', checked)}
+                          />
+                        </div>
+                        <div class="flex items-center justify-between">
+                          <div>
+                            <p class="text-xs font-medium text-on-surface">{m.staff_server_toggle_separate_pages_title()}</p>
+                            <p class="text-2xs text-on-surface-variant/40">{m.staff_server_toggle_separate_pages_desc()}</p>
+                          </div>
+                          <ToggleSwitch
+                            checked={!!link.separateStaffPages}
+                            onToggle={(checked) => handleConfigChange(link.id, 'separateStaffPages', checked)}
                           />
                         </div>
                       </div>

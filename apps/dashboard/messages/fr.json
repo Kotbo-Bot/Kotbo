@@ -8517,6 +8517,8 @@
   "staff_server_toggle_onboarding_desc": "Envoie une invitation au serveur staff en DM au premier rôle staff obtenu",
   "staff_server_toggle_recruitment_title": "Entretiens de recrutement sur le serveur staff",
   "staff_server_toggle_recruitment_desc": "Crée les salons d'entretien sur le serveur staff plutôt qu'ici",
+  "staff_server_toggle_separate_pages_title": "Pages Équipe séparées sur le serveur staff",
+  "staff_server_toggle_separate_pages_desc": "Planning, recrutement, etc. propres au serveur staff, sans renvoi vers ceux du principal",
   "staff_server_modal_create_title": "Lier un serveur staff",
   "staff_server_field_staff_guild_id": "ID du serveur staff",
   "staff_server_hint_bot_present": "Le bot doit être présent sur ce serveur.",

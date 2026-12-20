@@ -41,6 +41,8 @@ export type SessionGuild = {
   isStaffServer: boolean;
   /** Serveur relie, quand celui-ci est un serveur d'equipe. */
   pairedGuildId: string | null;
+  /** Le serveur d'equipe garde ses propres pages Equipe (planning, recrutement...) au lieu de celles du principal. */
+  separateStaffPages?: boolean;
   /** Le compte peut ouvrir la facturation de ce serveur. */
   billingAccess: boolean;
 };

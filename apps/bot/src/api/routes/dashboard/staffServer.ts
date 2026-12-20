@@ -212,7 +212,7 @@ export function createStaffServerRouter(client: Client) {
       const allowedFields = [
         'syncMode', 'simpleStaffRoleId', 'mainLogChannelId', 'staffLogChannelId', 'enabled',
         'modlogMirrorChannelId', 'sanctionReportChannelId', 'internalReportChannelId', 'recruitmentAlertChannelId',
-        'recruitmentOnStaffServer', 'staffRecruitmentCategoryId',
+        'recruitmentOnStaffServer', 'separateStaffPages', 'staffRecruitmentCategoryId',
         'onboardingInviteEnabled', 'onboardingInviteChannelId', 'offboardingAlertChannelId',
       ];
       const updateData: Record<string, unknown> = {};

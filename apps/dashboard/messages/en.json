@@ -8517,6 +8517,8 @@
   "staff_server_toggle_onboarding_desc": "Sends a DM invite to the staff server upon receiving the first staff role",
   "staff_server_toggle_recruitment_title": "Recruitment interviews on staff server",
   "staff_server_toggle_recruitment_desc": "Creates interview channels on the staff server instead of here",
+  "staff_server_toggle_separate_pages_title": "Separate team pages on the staff server",
+  "staff_server_toggle_separate_pages_desc": "Planning, recruitment, etc. specific to the staff server, with no redirect to the main server's",
   "staff_server_modal_create_title": "Link a staff server",
   "staff_server_field_staff_guild_id": "Staff server ID",
   "staff_server_hint_bot_present": "The bot must be present on this server.",
