@@ -85,6 +85,7 @@
   type SupportSlot = { day: number; from: string; to: string };
   let ticketSupportHours = $state<SupportSlot[]>([]);
   let ticketOutOfHoursMode = $state<'NOTICE' | 'BLOCK'>('NOTICE');
+  let ticketOutOfHoursMessage = $state('');
   let ticketAiEnabled = $state(false);
   let ticketKbSuggestEnabled = $state(false);
   let ticketAiAutoReplyEnabled = $state(false);
@@ -242,6 +243,7 @@
     ticketInactivityCloseHours,
     ticketSupportHours,
     ticketOutOfHoursMode,
+    ticketOutOfHoursMessage,
     ticketAiEnabled,
     ticketKbSuggestEnabled,
     ticketAiAutoReplyEnabled,
@@ -340,6 +342,7 @@
     ticketInactivityCloseHours = savedSettingsConfig.ticketInactivityCloseHours;
     ticketSupportHours = savedSettingsConfig.ticketSupportHours.map((s: SupportSlot) => ({ ...s }));
     ticketOutOfHoursMode = savedSettingsConfig.ticketOutOfHoursMode;
+    ticketOutOfHoursMessage = savedSettingsConfig.ticketOutOfHoursMessage;
     ticketAiEnabled = savedSettingsConfig.ticketAiEnabled;
     ticketKbSuggestEnabled = savedSettingsConfig.ticketKbSuggestEnabled;
     ticketAiAutoReplyEnabled = savedSettingsConfig.ticketAiAutoReplyEnabled;
@@ -722,6 +725,7 @@
     ticketInactivityCloseHours = config.ticketInactivityCloseHours ?? 24;
     ticketSupportHours = Array.isArray(config.ticketSupportHours) ? config.ticketSupportHours : [];
     ticketOutOfHoursMode = config.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE';
+    ticketOutOfHoursMessage = config.ticketOutOfHoursMessage || '';
     ticketAiEnabled = config.ticketAiEnabled === true;
     ticketKbSuggestEnabled = config.ticketKbSuggestEnabled === true;
     ticketAiAutoReplyEnabled = config.ticketAiAutoReplyEnabled === true;
@@ -884,6 +888,7 @@
           ticketInactivityCloseHours,
           ticketSupportHours,
           ticketOutOfHoursMode,
+          ticketOutOfHoursMessage,
           ticketAiEnabled,
           ticketKbSuggestEnabled,
           ticketAiAutoReplyEnabled,
@@ -1326,6 +1331,9 @@
                     <option value="NOTICE">{m.tkh_mode_notice()}</option>
                     <option value="BLOCK">{m.tkh_mode_block()}</option>
                   </FormSelect>
+                </ListRow>
+                <ListRow stacked label={m.tkh_message_label()} description={m.tkh_message_desc({ next: '{next}', relative: '{relative}' })}>
+                  <FormTextarea id="tkc-hours-message" ariaLabel={m.tkh_message_label()} bind:value={ticketOutOfHoursMessage} placeholder={m.tkh_message_ph({ next: '{next}', relative: '{relative}' })} className="w-full h-24" />
                 </ListRow>
               </ListGroup>
             {/if}

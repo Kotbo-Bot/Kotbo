@@ -104,6 +104,7 @@ const TICKET_CONFIG_SELECT = {
   ticketInactivityCloseHours: true,
   ticketSupportHours: true,
   ticketOutOfHoursMode: true,
+  ticketOutOfHoursMessage: true,
   ticketAiEnabled: true,
   ticketAiAutoReplyEnabled: true,
   ticketKbSuggestEnabled: true,
@@ -411,6 +412,7 @@ export function createTicketsRouter(client: Client) {
       ticketInactivityCloseHours?: unknown;
       ticketSupportHours?: unknown;
       ticketOutOfHoursMode?: unknown;
+      ticketOutOfHoursMessage?: unknown;
       ticketAiEnabled?: unknown;
       ticketAiAutoReplyEnabled?: unknown;
       ticketKbSuggestEnabled?: unknown;
@@ -539,6 +541,7 @@ export function createTicketsRouter(client: Client) {
             ? { ticketSupportHours: (sanitizeSupportHours(body.ticketSupportHours) as unknown as Prisma.InputJsonValue) ?? Prisma.JsonNull }
             : {}),
           ...('ticketOutOfHoursMode' in body ? { ticketOutOfHoursMode: body.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE' } : {}),
+          ...('ticketOutOfHoursMessage' in body ? { ticketOutOfHoursMessage: String(body.ticketOutOfHoursMessage ?? '').trim().slice(0, 1000) } : {}),
           ...('ticketInactivityCloseHours' in body ? { ticketInactivityCloseHours: quotaNumber(body.ticketInactivityCloseHours, 24, 168) } : {}),
           ...('ticketStaffReminderEnabled' in body ? { ticketStaffReminderEnabled: body.ticketStaffReminderEnabled === true } : {}),
           ...('ticketStaffReminderMinutes' in body ? { ticketStaffReminderMinutes: quotaNumber(body.ticketStaffReminderMinutes, 60, 7 * 24 * 60) } : {}),

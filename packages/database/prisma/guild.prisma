@@ -554,6 +554,9 @@ model Guild {
   // Hors horaires : `NOTICE` prévient le membre, `BLOCK` refuse l'ouverture.
   ticketSupportHours     Json?
   ticketOutOfHoursMode   String @default("NOTICE")
+  // Texte propre au serveur pour le membre qui écrit hors horaires ({next}, {relative}).
+  // Vide = message par défaut du bot.
+  ticketOutOfHoursMessage String @default("")
   // Résumé et brouillon par IA des tickets : le contenu part chez le fournisseur du modèle.
   ticketAiEnabled        Boolean @default(false)
   // Cle API Anthropic du serveur, chiffree (secretBox) : les appels d'IA sont alors factures

@@ -60,7 +60,7 @@ export function supportStatus(slots: SupportSlot[], timezone: string, now = new 
   return next ? { open: false, nextOpening: next.start } : { open: true };
 }
 
-type HoursConfig = { ticketSupportHours?: unknown; timezone?: unknown };
+type HoursConfig = { ticketSupportHours?: unknown; timezone?: unknown; ticketOutOfHoursMessage?: unknown };
 
 /** Prochaine ouverture quand le support est fermé, sinon `null` (ou sans horaires). */
 export function closedUntil(config: HoursConfig, now = new Date()): Date | null {
@@ -89,15 +89,23 @@ export function formatSupportHours(config: HoursConfig, locale: BotLocale, now =
   return `**${m.tkh_heading({}, { locale })}**\n${lines.join('\n')}`;
 }
 
+/** Texte du serveur avec {next} et {relative} remplacés, ou `null` s'il n'en a pas écrit. */
+function customMessage(config: HoursConfig, next: Date): string | null {
+  const text = typeof config.ticketOutOfHoursMessage === 'string' ? config.ticketOutOfHoursMessage.trim() : '';
+  return text ? text.replaceAll('{next}', stamp(next, 'F')).replaceAll('{relative}', stamp(next, 'R')) : null;
+}
+
 /** Message au membre qui écrit hors horaires. */
 export function outOfHoursNotice(config: HoursConfig, locale: BotLocale, now = new Date()): string | null {
   const next = closedUntil(config, now);
-  return next ? m.tkh_closed_notice({ next: stamp(next, 'F'), relative: stamp(next, 'R') }, { locale }) : null;
+  if (!next) return null;
+  return customMessage(config, next) ?? m.tkh_closed_notice({ next: stamp(next, 'F'), relative: stamp(next, 'R') }, { locale });
 }
 
 /** Refus d'ouverture quand le serveur bloque hors horaires, sinon `null`. */
 export function outOfHoursRefusal(config: HoursConfig & { ticketOutOfHoursMode?: unknown }, locale: BotLocale, now = new Date()): string | null {
   if (config.ticketOutOfHoursMode !== 'BLOCK') return null;
   const next = closedUntil(config, now);
-  return next ? m.tkh_closed_refusal({ next: stamp(next, 'F'), relative: stamp(next, 'R') }, { locale }) : null;
+  if (!next) return null;
+  return customMessage(config, next) ?? m.tkh_closed_refusal({ next: stamp(next, 'F'), relative: stamp(next, 'R') }, { locale });
 }
