@@ -21,6 +21,8 @@ export interface TicketSla {
 /** Ligne de la boîte de réception, telle que la renvoie `GET /tickets`. */
 export interface InboxTicket {
   id: string;
+  /** Serveur du réseau où le ticket a été ouvert. */
+  originGuildId?: string | null;
   userId: string;
   username: string;
   reason: string;

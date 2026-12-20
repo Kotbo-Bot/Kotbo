@@ -17,6 +17,7 @@
   import ModulePage from '../lib/components/ModulePage.svelte';
   import RefreshButton from '../lib/components/RefreshButton.svelte';
   import ActionButton from '../lib/components/ActionButton.svelte';
+  import OriginBadge from '../lib/components/ui/OriginBadge.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import FormInput from '../lib/components/FormInput.svelte';
   import ReportRuleSelector from '../lib/components/sanctions/ReportRuleSelector.svelte';
@@ -1350,6 +1351,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 >
                   @{entry.targetTag}
                 </button>
+                <div class="mt-1"><OriginBadge guildId={entry.originGuildId} /></div>
                 {#if entry.groupId}
                   <span class="mt-1 block text-2xs font-semibold text-on-surface-variant"
                     title={entry.groupTargets.map((t) => `@${t.tag ?? t.userId}`).join(', ')}>

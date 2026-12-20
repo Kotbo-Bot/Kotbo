@@ -11,6 +11,7 @@
   import { focusSearchOnShortcut } from '../../searchShortcut';
   import { onDestroy, onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
+  import OriginBadge from '../ui/OriginBadge.svelte';
   import SearchSheet from '../mobile/SearchSheet.svelte';
   import { m, dateLocale } from '../../i18n';
   import { isPhone } from '../../stores/media.svelte';
@@ -240,6 +241,7 @@
           <span class="text-2xs shrink-0 tabular-nums {isBreached(ticket) ? 'text-error font-semibold' : 'text-on-surface-variant'}" title={new Date(ticket.createdAt).toLocaleString(dateLocale())}>{ago(ticket.lastMemberMessageAt ?? ticket.createdAt)}</span>
         </span>
         <span class="block text-body-sm text-on-surface-variant truncate">{subject(ticket)}</span>
+        <OriginBadge guildId={ticket.originGuildId} />
         {#if $isPhone}
           <span class="inbox-pills">
             <span class="inbox-pill {STATUS_PILL[ticket.status] ?? ''}">{STATUS_LABEL[ticket.status]?.() ?? ticket.status}</span>

@@ -19,6 +19,7 @@ export interface SortOption {
 
 export interface Sanction {
   id: string;
+  originGuildId?: string | null;
   createdAt: string;
   type: string;
   targetTag: string;
