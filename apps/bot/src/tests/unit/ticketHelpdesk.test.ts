@@ -4,6 +4,8 @@ import {
   normalizePriority,
   normalizeTags,
   normalizeView,
+  raisePriority,
+  slaAlertDue,
   staffReminderDue,
   viewWhere,
   waitingOn,
@@ -131,3 +133,43 @@ describe('vues', () => {
     expect(viewWhere('waiting_staff', ctx)).toMatchObject({ OR: [{ lastStaffMessageAt: null }, { lastMemberMessageAt: { gt: 'FIELD' } }] });
   });
 });
+
+describe('alertes SLA', () => {
+  const sla = { firstResponseMinutes: 60, resolutionHours: null };
+  const base = { status: 'OPEN', createdAt: at('2026-12-14T08:00:00Z'), firstResponseAt: null, closedAt: null, lastMemberMessageAt: null, lastStaffMessageAt: null };
+  const fresh = { slaWarnedAt: null, slaBreachedAt: null };
+  const alertAt = (iso: string, marks = fresh, ticket = base) => slaAlertDue(computeSla(ticket, sla, at(iso)), marks, at(iso));
+
+  test('rien tant que l\'objectif est loin', () => {
+    expect(alertText(alertAt('2026-12-14T08:10:00Z'))).toBeNull();
+  });
+
+  test('avertit à l\'approche de l\'échéance, une seule fois', () => {
+    expect(alertText(alertAt('2026-12-14T08:50:00Z'))).toBe('warn/first_response');
+    expect(alertAt('2026-12-14T08:55:00Z', { slaWarnedAt: at('2026-12-14T08:50:00Z'), slaBreachedAt: null })).toBeNull();
+  });
+
+  test('signale le dépassement, même sans avertissement préalable, puis se tait', () => {
+    expect(alertText(alertAt('2026-12-14T09:30:00Z'))).toBe('breach/first_response');
+    expect(alertAt('2026-12-14T10:00:00Z', { slaWarnedAt: null, slaBreachedAt: at('2026-12-14T09:30:00Z') })).toBeNull();
+  });
+
+  test('une réponse tardive déjà donnée n\'est pas un dépassement en cours', () => {
+    const answered = { ...base, firstResponseAt: at('2026-12-14T10:00:00Z') };
+    expect(alertAt('2026-12-14T12:00:00Z', fresh, answered)).toBeNull();
+  });
+
+  test('un vieux dépassement n\'est pas signalé à l\'activation des alertes', () => {
+    expect(alertAt('2026-12-16T08:00:00Z')).toBeNull();
+  });
+
+  test('la priorité monte d\'un cran et plafonne à URGENT', () => {
+    expect(raisePriority('LOW')).toBe('NORMAL');
+    expect(raisePriority('HIGH')).toBe('URGENT');
+    expect(raisePriority('URGENT')).toBe('URGENT');
+    expect(raisePriority('n\'importe quoi')).toBe('HIGH');
+  });
+});
+
+const alertText = (alert: ReturnType<typeof slaAlertDue>) => (alert ? `${alert.stage}/${alert.kind}` : null);
+

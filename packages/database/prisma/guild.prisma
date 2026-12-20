@@ -628,6 +628,10 @@ model Guild {
   // de réception n'affiche alors ni compte à rebours ni dépassement.
   ticketSlaFirstResponseMinutes Int?
   ticketSlaResolutionHours      Int?
+  // Alertes SLA : prévient les responsables quand l'échéance approche, puis quand
+  // elle est franchie ; le dépassement monte aussi la priorité d'un cran.
+  ticketSlaAlertsEnabled        Boolean @default(false)
+  ticketSlaEscalatePriority     Boolean @default(true)
 
   // Avertissement d'enregistrement, montré au membre (lui seul) avant la
   // création de son ticket : conservation, transcription à la fermeture,

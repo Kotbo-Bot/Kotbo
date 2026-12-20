@@ -17,6 +17,7 @@ import { initializeDatabaseBackup } from '../services/system/databaseBackupServi
 import { processCloseRequests, processInactivityClosures } from '../services/features/ticketCloseRequestService.js';
 import { checkTicketInactivity } from '../services/features/ticketService.js';
 import { checkTicketStaffReminders } from '../services/features/ticketStaffReminder.js';
+import { checkTicketSla } from '../services/features/ticketSlaService.js';
 import { checkExpiredGiveaways } from '../services/features/giveawayService.js';
 import { refreshAllAutoLeaderboards } from '../services/progression/leaderboardService.js';
 import { pruneOldMessageLogs } from './messageLogging.js';
@@ -237,6 +238,7 @@ export async function registerCrons(client: Client): Promise<void> {
       logger.debug('Cron', "Vérification de l'inactivité des tickets...");
       await checkTicketInactivity(client);
       await checkTicketStaffReminders(client);
+      await checkTicketSla(client);
       await processCloseRequests(client);
       await processInactivityClosures(client);
     },
@@ -1267,6 +1269,7 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('ticket-inactivity', async () => {
       await checkTicketInactivity(client);
       await checkTicketStaffReminders(client);
+      await checkTicketSla(client);
       await processCloseRequests(client);
       await processInactivityClosures(client);
     });

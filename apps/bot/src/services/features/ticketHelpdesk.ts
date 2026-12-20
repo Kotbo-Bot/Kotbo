@@ -134,6 +134,41 @@ export function computeSla(ticket: SlaFields, config: SlaConfig, now = new Date(
   return { firstResponse, resolution, worst };
 }
 
+export interface SlaAlert {
+  stage: 'warn' | 'breach';
+  kind: 'first_response' | 'resolution';
+}
+
+/** Un dépassement plus ancien n'est plus signalé : activer les alertes ne doit pas réveiller tout l'arriéré. */
+export const SLA_BREACH_ALERT_WINDOW_MS = 24 * 3_600_000;
+
+/**
+ * Alerte à envoyer maintenant, ou `null`. Un palier ne part qu'une fois par ticket ;
+ * un dépassement déjà constaté (réponse tardive) ne compte pas, seul celui qui court.
+ */
+export function slaAlertDue(
+  sla: TicketSla,
+  ticket: { slaWarnedAt: Date | null; slaBreachedAt: Date | null },
+  now = new Date(),
+): SlaAlert | null {
+  if (ticket.slaBreachedAt) return null;
+  const clocks = [['first_response', sla.firstResponse], ['resolution', sla.resolution]] as const;
+  for (const [kind, c] of clocks) {
+    if (c?.status === 'breached' && !c.completedAt && now.getTime() - new Date(c.dueAt).getTime() <= SLA_BREACH_ALERT_WINDOW_MS) {
+      return { stage: 'breach', kind };
+    }
+  }
+  if (ticket.slaWarnedAt) return null;
+  for (const [kind, c] of clocks) if (c?.status === 'at_risk') return { stage: 'warn', kind };
+  return null;
+}
+
+/** Priorité au cran supérieur, plafonnée à URGENT. */
+export function raisePriority(priority: string): TicketPriority {
+  const index = TICKET_PRIORITIES.indexOf(normalizePriority(priority) ?? 'NORMAL');
+  return TICKET_PRIORITIES[Math.min(index + 1, TICKET_PRIORITIES.length - 1)]!;
+}
+
 // ── Vues de la boîte de réception ───────────────────────
 
 export const INBOX_VIEWS = ['open', 'unassigned', 'mine', 'waiting_staff', 'breached', 'pending', 'closed', 'all'] as const;

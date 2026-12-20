@@ -66,6 +66,8 @@ const TICKET_CONFIG_SELECT = {
   ticketRecordingNoticeText: true,
   ticketSlaFirstResponseMinutes: true,
   ticketSlaResolutionHours: true,
+  ticketSlaAlertsEnabled: true,
+  ticketSlaEscalatePriority: true,
   ticketCategoryId: true,
   ticketLogChannelId: true,
   ticketStaffRoleId: true,
@@ -454,6 +456,8 @@ export function createTicketsRouter(client: Client) {
       ticketQuotaReopenMax?: unknown;
       ticketSlaFirstResponseMinutes?: unknown;
       ticketSlaResolutionHours?: unknown;
+      ticketSlaAlertsEnabled?: unknown;
+      ticketSlaEscalatePriority?: unknown;
       ticketRecordingNoticeEnabled?: unknown;
       ticketRecordingNoticeSeconds?: unknown;
       ticketRecordingNoticeText?: unknown;
@@ -605,6 +609,8 @@ export function createTicketsRouter(client: Client) {
           // qu'un ancien ecran qui ne les connait pas ne les efface pas.
           ...('ticketSlaFirstResponseMinutes' in body ? { ticketSlaFirstResponseMinutes: slaTarget(body.ticketSlaFirstResponseMinutes, 7 * 24 * 60) } : {}),
           ...('ticketSlaResolutionHours' in body ? { ticketSlaResolutionHours: slaTarget(body.ticketSlaResolutionHours, 30 * 24) } : {}),
+          ...('ticketSlaAlertsEnabled' in body ? { ticketSlaAlertsEnabled: body.ticketSlaAlertsEnabled === true } : {}),
+          ...('ticketSlaEscalatePriority' in body ? { ticketSlaEscalatePriority: body.ticketSlaEscalatePriority !== false } : {}),
           // Avertissement d'enregistrement : même règle, écrit seulement s'il est envoyé.
           ...(typeof body.ticketRecordingNoticeEnabled === 'boolean' ? { ticketRecordingNoticeEnabled: body.ticketRecordingNoticeEnabled } : {}),
           ...('ticketRecordingNoticeSeconds' in body ? { ticketRecordingNoticeSeconds: noticeSeconds(body.ticketRecordingNoticeSeconds) } : {}),

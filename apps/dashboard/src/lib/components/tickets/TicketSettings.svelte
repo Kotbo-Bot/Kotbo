@@ -157,6 +157,8 @@
   // Objectifs de service, en minutes et en heures ; vide = pas d'objectif.
   let ticketSlaFirstResponseMinutes = $state<number | null>(null);
   let ticketSlaResolutionHours = $state<number | null>(null);
+  let ticketSlaAlertsEnabled = $state(false);
+  let ticketSlaEscalatePriority = $state(true);
   // Avertissement d'enregistrement montré avant la création d'un ticket.
   let ticketRecordingNoticeEnabled = $state(true);
   let ticketRecordingNoticeSeconds = $state(10);
@@ -284,6 +286,8 @@
     ticketQuotaReopenMax,
     ticketSlaFirstResponseMinutes,
     ticketSlaResolutionHours,
+    ticketSlaAlertsEnabled,
+    ticketSlaEscalatePriority,
     ticketRecordingNoticeEnabled,
     ticketRecordingNoticeSeconds,
     ticketRecordingNoticeText,
@@ -395,6 +399,8 @@
     ticketWelcomeFooter = savedSettingsConfig.ticketWelcomeFooter;
     ticketSlaFirstResponseMinutes = savedSettingsConfig.ticketSlaFirstResponseMinutes ?? null;
     ticketSlaResolutionHours = savedSettingsConfig.ticketSlaResolutionHours ?? null;
+    ticketSlaAlertsEnabled = savedSettingsConfig.ticketSlaAlertsEnabled;
+    ticketSlaEscalatePriority = savedSettingsConfig.ticketSlaEscalatePriority;
     ticketRecordingNoticeEnabled = savedSettingsConfig.ticketRecordingNoticeEnabled;
     ticketRecordingNoticeSeconds = savedSettingsConfig.ticketRecordingNoticeSeconds;
     ticketRecordingNoticeText = savedSettingsConfig.ticketRecordingNoticeText;
@@ -769,6 +775,8 @@
     ticketQuotaReopenMax = config.ticketQuotaReopenMax ?? 3;
     ticketSlaFirstResponseMinutes = config.ticketSlaFirstResponseMinutes ?? null;
     ticketSlaResolutionHours = config.ticketSlaResolutionHours ?? null;
+    ticketSlaAlertsEnabled = config.ticketSlaAlertsEnabled === true;
+    ticketSlaEscalatePriority = config.ticketSlaEscalatePriority !== false;
     // Actif par défaut côté serveur : `!== false`, comme l'historique.
     ticketRecordingNoticeEnabled = config.ticketRecordingNoticeEnabled !== false;
     ticketRecordingNoticeSeconds = config.ticketRecordingNoticeSeconds ?? 10;
@@ -869,6 +877,8 @@
           ticketQuotaReopenMax,
           ticketSlaFirstResponseMinutes: ticketSlaFirstResponseMinutes || null,
           ticketSlaResolutionHours: ticketSlaResolutionHours || null,
+          ticketSlaAlertsEnabled,
+          ticketSlaEscalatePriority,
           ticketRecordingNoticeEnabled,
           ticketRecordingNoticeSeconds,
           ticketRecordingNoticeText: ticketRecordingNoticeText.trim() || null,
@@ -1269,6 +1279,18 @@
                 </div>
               </ListRow>
             </ListGroup>
+            {#if ticketSlaFirstResponseMinutes || ticketSlaResolutionHours}
+              <ListGroup title={m.tksla_group()}>
+                <ListRow label={m.tksla_enable()} description={m.tksla_enable_desc()}>
+                  <ToggleSwitch checked={ticketSlaAlertsEnabled} onToggle={(v) => (ticketSlaAlertsEnabled = v)} ariaLabel={m.tksla_enable()} />
+                </ListRow>
+                {#if ticketSlaAlertsEnabled}
+                  <ListRow label={m.tksla_escalate()} description={m.tksla_escalate_desc()}>
+                    <ToggleSwitch checked={ticketSlaEscalatePriority} onToggle={(v) => (ticketSlaEscalatePriority = v)} ariaLabel={m.tksla_escalate()} />
+                  </ListRow>
+                {/if}
+              </ListGroup>
+            {/if}
           {:else if activeSection === 'inactivity'}
             {@render head(m.e1_tickets_sec_inactivity_title(), m.e1_tickets_sec_inactivity_desc(), ticketInactivityEnabled || ticketStaffReminderEnabled ? m.e1_tickets_active_badge() : '')}
             <ListGroup title={m.tkc2_group_member_reminder()}>

@@ -77,6 +77,9 @@ model Ticket {
   // une relance par attente, le compteur alimente les statistiques.
   staffReminderSentAt DateTime?
   staffReminderCount  Int      @default(0)
+  // Alertes SLA déjà envoyées (une seule fois par palier et par ticket).
+  slaWarnedAt         DateTime?
+  slaBreachedAt       DateTime?
   isAnonymous         Boolean  @default(false)
   staffServerGuildId  String?  // Si relay sur serveur staff, l'ID du serveur staff
 
