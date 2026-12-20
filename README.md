@@ -96,6 +96,7 @@ Kotbo est architecturé sous forme de monorepo moderne géré par **Bun** :
 
 ### 🌐 Réseaux de serveurs
 - **Page Réseau** : un sous-serveur rejoint le principal avec une fusion sans perte, sous un seul abonnement. Le serveur staff lié hérite de l'offre du principal.
+- **Serveur staff lié** : les pages Équipe (planning, recrutement…) ouvrent par défaut celles du serveur principal. Le réglage « Pages Équipe séparées » du lien (Configuration → Serveur staff) donne au serveur staff les siennes, sans renvoi vers l'autre serveur.
 
 ### 🤖 Automatisations & MCP
 - **Automatisations** : classements du mois et d'XP dans les textes, embeds enrichis (vignette, image, pied de page) aussi en message privé, conditions sur la photo de profil et le score de risque, déclencheurs « Vérification réussie » et « Alerte AegisAI ». Voir [`docs/automatisations-embeds-classements.md`](./docs/automatisations-embeds-classements.md).
