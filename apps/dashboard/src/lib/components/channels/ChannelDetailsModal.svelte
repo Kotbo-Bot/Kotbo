@@ -13,6 +13,7 @@
   import FicheNav from '../fiche/FicheNav.svelte';
   import FicheCard, { type FicheFact, type FichePicture } from '../fiche/FicheCard.svelte';
   import FicheChart from '../fiche/FicheChart.svelte';
+  import ChannelAutoClean from './ChannelAutoClean.svelte';
   import { flatTabs, groupTabs } from '../../fiche/groups';
   import { Button, Callout, FilterPills, SectionCard, type FilterOption } from '../ui';
   import { fmtMinutes, fmtNumber, SERIES } from '../analytics/analyticsFormat';
@@ -112,6 +113,7 @@
   let activeTab = $state<ChannelTab>('resume');
   let activeMetric = $state('messages');
 
+  const canManageSettings = $derived(!!dashboardStore.state.access?.canManageSettings);
   const isOpen = $derived(channelDetailsModal.open);
   const channelId = $derived(channelDetailsModal.channelId);
   const displayName = $derived(details?.channel?.name ?? channelDetailsModal.channelName ?? channelId ?? '');
@@ -782,6 +784,10 @@
             {/if}
           </SectionCard>
         </div>
+
+        {#if canManageSettings && details.channel && details.channel.type !== 'thread'}
+          <ChannelAutoClean channelId={details.channelId} channelName={details.channel.name} />
+        {/if}
 
         <SectionCard title={m.chd_audit_title()} description={m.chd_audit_subtitle()} flush>
           {#if details.auditTrail.length > 0}
