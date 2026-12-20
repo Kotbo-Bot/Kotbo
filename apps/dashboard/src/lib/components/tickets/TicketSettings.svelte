@@ -513,7 +513,7 @@
   type RawTicketType = Partial<Omit<TicketTypeDraft, 'lockUntilClaim' | 'requireApproval' | 'formCustomFields'>> & {
     lockUntilClaim?: unknown;
     requireApproval?: unknown;
-    formCustomFields?: Partial<TicketTypeDraft['formCustomFields'][number]>[];
+    formCustomFields?: (Partial<TicketTypeDraft['formCustomFields'][number]> & { showIf?: { fieldId: string; equals: string[] } | null })[];
   };
 
   /** Réponse de GET /tickets/config. */

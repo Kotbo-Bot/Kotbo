@@ -160,6 +160,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_16rem]" role="application" aria-label={m.sticker_canvas()} tabindex="0" onkeydown={onKey}>
   <div class="grid content-start gap-3">
     <div class="flex flex-wrap gap-2">

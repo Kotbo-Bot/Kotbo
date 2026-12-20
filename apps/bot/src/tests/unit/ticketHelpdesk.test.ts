@@ -139,8 +139,8 @@ describe('vues', () => {
 
 describe('alertes SLA', () => {
   const sla = { firstResponseMinutes: 60, resolutionHours: null };
-  const base = { status: 'OPEN', createdAt: at('2026-12-14T08:00:00Z'), firstResponseAt: null, closedAt: null, lastMemberMessageAt: null, lastStaffMessageAt: null };
-  const fresh = { slaWarnedAt: null, slaBreachedAt: null };
+  const base = { status: 'OPEN', createdAt: at('2026-12-14T08:00:00Z'), firstResponseAt: null as Date | null, closedAt: null, lastMemberMessageAt: null, lastStaffMessageAt: null };
+  const fresh = { slaWarnedAt: null as Date | null, slaBreachedAt: null as Date | null };
   const alertAt = (iso: string, marks = fresh, ticket = base) => slaAlertDue(computeSla(ticket, sla, at(iso)), marks, at(iso));
 
   test('rien tant que l\'objectif est loin', () => {

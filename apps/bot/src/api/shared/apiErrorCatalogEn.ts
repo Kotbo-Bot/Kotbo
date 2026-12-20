@@ -143,6 +143,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Catégorie de rapport invalide': 'Invalid report category',
   'Catégorie introuvable': 'Category not found',
   'Catégorie invalide': 'Invalid category',
+  'Catégorie inconnue': 'Unknown category',
+  'Disponibilités invalides.': 'Invalid availability.',
   'Ce bestiaire est vide': 'This bestiary is empty',
   'Ce boss appartient à un autre serveur': 'This boss belongs to another server',
   'Ce code d\'activation a déjà été utilisé ou est désactivé': 'This activation code has already been used or is disabled',

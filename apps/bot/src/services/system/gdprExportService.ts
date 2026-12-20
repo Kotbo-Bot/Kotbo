@@ -289,6 +289,7 @@ const STATIC_SOURCES: GdprSource[] = [
   // Les tables staff référencent selon les cas l'ID Discord ou l'ID cuid du
   // StaffMember. On interroge donc l'ensemble des identifiants connus.
   { category: 'staff', key: 'dashboardFeatureUserAccess', label: 'Accès au dashboard accordés à titre personnel', model: 'dashboardFeatureUserAccess', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'staff', key: 'staffAvailability', label: 'Disponibilités', model: 'staffAvailability', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'staff', key: 'staffMember', label: 'Fiches staff', model: 'staffMember', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'staff', key: 'staffActivity', label: 'Activité staff', model: 'staffActivity', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffVoiceSession', label: 'Sessions vocales staff', model: 'staffVoiceSession', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
