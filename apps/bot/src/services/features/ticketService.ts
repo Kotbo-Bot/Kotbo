@@ -2298,6 +2298,7 @@ const LIFECYCLE_EVENTS = {
   ARCHIVED: 'ticket:archived',
   UNCLAIMED: 'ticket:unclaimed',
   UPDATED: 'ticket:updated',
+  TRANSFERRED: 'ticket:updated',
   RENAMED: 'ticket:updated',
 } as const;
 
@@ -3811,7 +3812,7 @@ export async function logTicketEvent(
   client: Client,
   guildConfig: Record<string, unknown>,
   action: 'OPENED' | 'CLAIMED' | 'CLOSED' | 'REOPENED' | 'DELETED' | 'RENAMED'
-    | 'ARCHIVED' | 'UNARCHIVED' | 'LOCKED' | 'UNLOCKED',
+    | 'ARCHIVED' | 'UNARCHIVED' | 'LOCKED' | 'UNLOCKED' | 'TRANSFERRED',
   ticket: Record<string, unknown>,
   executor: { id: string; username?: string; tag?: string },
   transcriptLink?: string,
@@ -3958,6 +3959,19 @@ export async function logTicketEvent(
           { name: 'Levé par', value: `<@${executor.id}>`, inline: true },
         ]);
       break;
+
+    case 'TRANSFERRED': {
+      const locale = await resolveGuildLocale(String(ticket.guildId), 'preferredLocale' in source ? source.preferredLocale : null);
+      embed
+        .setTitle(m.tkx_log_title({}, { locale }))
+        .setDescription(m.tkx_log_desc({ channel: `<#${ticket.channelId}>`, actor: `<@${executor.id}>` }, { locale }))
+        .setColor(COLORS.primary as ColorResolvable)
+        .addFields([
+          { name: m.tkx_log_field_creator({}, { locale }), value: `<@${ticket.userId}>`, inline: true },
+          { name: m.tkx_log_field_transfer({}, { locale }), value: transcriptLink || '-', inline: true },
+        ]);
+      break;
+    }
 
     case 'RENAMED':
       embed

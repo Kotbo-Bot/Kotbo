@@ -5,7 +5,7 @@ import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes
 import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
 import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
 import { UserFacingError } from '../../../../utils/userFacingError.js';
-import { publishTicketLifecycle } from '../../../../services/features/ticketService.js';
+import { listTicketPanelTypes, publishTicketLifecycle } from '../../../../services/features/ticketService.js';
 import { Hono, type Context } from 'hono';
 import { validateSiteSlug } from '@kotbo/shared';
 import { createMiddleware } from 'hono/factory';
@@ -1378,6 +1378,28 @@ export function createTicketsRouter(client: Client) {
       if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('TicketsAPI', `Error claiming ticket: ${errorMessage(err)}`);
       return send(c, { error: 'Erreur lors de la prise en charge du ticket' }, 500);
+    }
+  });
+
+  // Transfert vers une autre catégorie (un autre type de ticket) : droits du salon, prise en charge et annonce suivent.
+  router.post(`${base}/tickets/:ticketId/transfer`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    try {
+      const ticket = await prisma.ticket.findFirst({ where: { id: c.req.param('ticketId'), guildId } });
+      if (!ticket) return send(c, { error: 'Ticket introuvable' }, 404);
+      const body = (await readBody<{ typeId?: unknown; reason?: unknown }>(c)) ?? {};
+      const config = await prisma.guild.findUnique({ where: { id: guildId } });
+      const target = config ? listTicketPanelTypes(config as unknown as Record<string, unknown>).find((type) => type.id === body.typeId) : undefined;
+      if (!target) return send(c, { error: 'Catégorie inconnue' }, 400);
+
+      const { transferTicket } = await import('../../../../services/features/ticketTransferService.js');
+      const updated = await transferTicket(client, ticket, target, { id: user.userId, username: user.username ?? user.userId }, typeof body.reason === 'string' ? body.reason : null);
+      return send(c, updated);
+    } catch (err: unknown) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
+      logger.error('TicketsAPI', `Error transferring ticket: ${errorMessage(err)}`);
+      return send(c, { error: 'Erreur lors du transfert du ticket' }, 500);
     }
   });
 

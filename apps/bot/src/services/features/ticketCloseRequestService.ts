@@ -17,7 +17,6 @@ import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import type { TicketPanelTypeConfig } from './ticketService.js';
 
 async function guildLocale(client: Client, guildId: string) {
   return resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale ?? null);
@@ -244,31 +243,4 @@ export async function setStaffNote(ticketId: string, note: string, actorId: stri
       : { staffNote: null, staffNoteById: null, staffNoteAt: null },
   });
   return text || null;
-}
-
-/**
- * Change le type d'un ticket et, en mode salon, le range dans la catégorie du
- * nouveau type. shortcut: les permissions du salon ne sont pas réécrites, le staff
- * du nouveau type n'y accède que si sa catégorie le lui ouvre ; à reprendre si besoin.
- */
-export async function moveTicketToType(client: Client, ticket: Ticket, type: TicketPanelTypeConfig, actorId: string): Promise<void> {
-  await prisma.ticket.update({
-    where: { id: ticket.id },
-    data: {
-      ticketTypeId: type.id,
-      ticketTypeLabel: type.label,
-      categoryId: type.categoryId ?? ticket.categoryId,
-      staffRoleId: type.staffRoleId ?? ticket.staffRoleId,
-    },
-  });
-  const { publishTicketUpdated } = await import('./ticketService.js');
-  await publishTicketUpdated(ticket.id, actorId);
-  const channelId = ticketGuildChannelId(ticket);
-  if (ticket.mode !== 'CHANNEL' || !type.categoryId || !channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (channel && 'setParent' in channel && typeof channel.setParent === 'function') {
-    await channel.setParent(type.categoryId, { lockPermissions: false }).catch((err: unknown) => {
-      logger.warn('Ticket', `Déplacement du salon impossible (${ticket.id})`, err);
-    });
-  }
 }

@@ -14,7 +14,8 @@ import {
   unarchiveTicket,
   unlockTicketDeletion,
 } from '../../services/features/ticketLifecycleService.js';
-import { moveTicketToType, pauseTicket, PAUSE_DURATIONS, requestTicketClose, resumeTicket, setStaffNote, STAFF_NOTE_MAX_LENGTH } from '../../services/features/ticketCloseRequestService.js';
+import { pauseTicket, PAUSE_DURATIONS, requestTicketClose, resumeTicket, setStaffNote, STAFF_NOTE_MAX_LENGTH } from '../../services/features/ticketCloseRequestService.js';
+import { TRANSFER_REASON_MAX_LENGTH, transferTicket } from '../../services/features/ticketTransferService.js';
 import { createTicketIssue } from '../../services/features/ticketGithubService.js';
 import { runTicketAi, translateForTicket } from '../../services/features/ticketAiService.js';
 import { sendSatisfactionSurvey } from '../../services/features/ticketSatisfactionService.js';
@@ -225,6 +226,13 @@ const data = new SlashCommandBuilder()
           .setDescriptionLocalizations({ fr: m.c7_ticket_move_opt_type_desc({}, { locale: 'fr' }) })
           .setRequired(true)
           .setAutocomplete(true)
+      )
+      .addStringOption((option) =>
+        option
+          .setName('raison')
+          .setDescription(m.c7_ticket_move_opt_raison_desc({}, { locale: 'en' }))
+          .setDescriptionLocalizations({ fr: m.c7_ticket_move_opt_raison_desc({}, { locale: 'fr' }) })
+          .setMaxLength(TRANSFER_REASON_MAX_LENGTH)
       )
   )
   .addSubcommand((subcommand) =>
@@ -859,7 +867,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           await interaction.editReply({ content: m.c7_ticket_move_err_unknown_type({}, { locale }) });
           return;
         }
-        await moveTicketToType(interaction.client, ticket, target, actor.id);
+        await transferTicket(interaction.client, ticket, target, actor, interaction.options.getString('raison'));
         await interaction.editReply({ content: m.c7_ticket_move_success({ type: target.label }, { locale }) });
       } else {
         await sendSatisfactionSurvey(interaction.client, ticket.guildId, ticket.id, ticket.userId, actor.id);
