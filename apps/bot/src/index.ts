@@ -502,7 +502,7 @@ client.once(Events.ClientReady, async (c) => {
   })();
   void warmGuildNameCache();
   setInterval(() => {
-    void claimTick('externalGuilds.cleanup', 23 * 60 * 60 * 1000).then((ok) => ok && cleanupExpiredExternalGuilds());
+    void claimTick('externalGuilds.cleanup', 23 * 60 * 60 * 1000).then((ok) => { if (ok) void cleanupExpiredExternalGuilds(); });
   }, 24 * 60 * 60 * 1000).unref();
 
   client.on(Events.GuildUpdate, (_oldGuild, newGuild) => {
