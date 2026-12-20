@@ -720,6 +720,7 @@
       }
 
       const res = await updateWelcomeThreadPages(threadPages.map((p) => ({
+        id: p.localId,
         label: p.label.trim(),
         emoji: p.emoji.trim() || null,
         summary: p.summary?.trim() || null,

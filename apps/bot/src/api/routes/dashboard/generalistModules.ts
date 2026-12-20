@@ -1906,6 +1906,7 @@ export function createGeneralistModulesRouter(client: Client) {
     try {
       const body = await readBody<{
         pages: Array<{
+          id?: string;
           label: string;
           emoji?: string | null;
           summary?: string | null;
@@ -1977,14 +1978,21 @@ export function createGeneralistModulesRouter(client: Client) {
       }
 
       await getOrCreateWelcomeThreadConfig(guildId);
-      await prisma.$transaction([
-        prisma.welcomeMenuPage.deleteMany({ where: { guildId } }),
-        prisma.welcomeMenuPage.createMany({
-          data: body.pages.map((page, index) => {
+      // Les pages existantes sont mises à jour sur place (même id) : les boutons et
+      // menus des messages déjà postés référencent ces ids et doivent rester valides.
+      const existingIds = new Set(
+        (await prisma.welcomeMenuPage.findMany({ where: { guildId }, select: { id: true } })).map((p) => p.id),
+      );
+      const keptIds = new Set<string>();
+      const rows = body.pages.map((page, index) => {
             const actionType = page.actionType && VALID_ACTION_TYPES.has(page.actionType) ? page.actionType : 'EMBED';
             const roleAction = page.roleAction && VALID_ROLE_ACTIONS.has(page.roleAction) ? page.roleAction : 'ADD';
             const roleGroupKey = page.roleGroup?.trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr-FR') || '';
+            const id = page.id && existingIds.has(page.id) && !keptIds.has(page.id) ? page.id : null;
+            if (id) keptIds.add(id);
             return {
+              id,
+              data: {
               guildId,
               order: index,
               label: page.label.trim().slice(0, 80),
@@ -2002,9 +2010,14 @@ export function createGeneralistModulesRouter(client: Client) {
               embedColor: page.embedColor?.trim() || '#5865F2',
               embedImageUrl: page.embedImageUrl?.trim() || null,
               embedThumbnailUrl: page.embedThumbnailUrl?.trim() || null,
+              },
             };
-          }),
-        }),
+      });
+      await prisma.$transaction([
+        prisma.welcomeMenuPage.deleteMany({ where: { guildId, id: { notIn: [...keptIds] } } }),
+        ...rows.map((r) => r.id
+          ? prisma.welcomeMenuPage.update({ where: { id: r.id }, data: r.data })
+          : prisma.welcomeMenuPage.create({ data: r.data })),
       ]);
 
       const config = await getOrCreateWelcomeThreadConfig(guildId);
