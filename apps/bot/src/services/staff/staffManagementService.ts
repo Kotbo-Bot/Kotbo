@@ -17,6 +17,8 @@ import { publicErrorMessage } from '../../utils/publicError.js';
 import { isStaffSeparatorStyle } from '@kotbo/shared';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { planStaffRoles } from './staffGradeRoles.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 /**
  * Service de gestion du personnel staff
@@ -509,18 +511,19 @@ export const updateStaffGrade = async (
     const oldIndex = gradesHierarchy.indexOf(oldMember.grade);
     const newIndex = gradesHierarchy.indexOf(newGrade);
 
-    let title = 'Changement de grade';
-    let message = `Votre grade a été mis à jour : **${newGrade}**.`;
+    const o = { locale: await resolveGuildLocale(guildId) };
+    let title = m.y4_staffMgmt_grade_title({}, o);
+    let message = m.y4_staffMgmt_grade_msg({ grade: newGrade }, o);
     let type: 'ERROR' | 'INFO' | 'WARNING' | 'SUCCESS' | 'CRITICAL' = 'INFO';
 
     if (oldIndex !== -1 && newIndex !== -1) {
       if (newIndex > oldIndex) {
-        title = 'Félicitations pour votre promotion !';
-        message = `Vous avez été promu au grade de **${newGrade}**. Félicitations pour votre travail !`;
+        title = m.y4_staffMgmt_promo_title({}, o);
+        message = m.y4_staffMgmt_promo_msg({ grade: newGrade }, o);
         type = 'SUCCESS';
       } else if (newIndex < oldIndex) {
-        title = 'Rétrogradation de grade';
-        message = `Votre grade a été changé pour **${newGrade}**.`;
+        title = m.y4_staffMgmt_demo_title({}, o);
+        message = m.y4_staffMgmt_demo_msg({ grade: newGrade }, o);
         type = 'WARNING';
       }
     }
@@ -668,14 +671,15 @@ export const setStaffSuspension = async (
 
   if (!alreadyInTargetState) {
     const reason = options?.reason?.trim();
+    const o = { locale: await resolveGuildLocale(guildId) };
     await notify({
       guildId,
       userId,
       kind: 'staff.suspension_changed',
-      title: suspended ? 'Suspension de vos fonctions staff' : 'Réintégration dans le staff',
+      title: suspended ? m.y4_staffMgmt_susp_title({}, o) : m.y4_staffMgmt_unsusp_title({}, o),
       message: suspended
-        ? `Vos fonctions staff sont suspendues${reason ? ` : ${reason}` : ''}. Vos rôles Discord staff sont retirés le temps de la suspension.`
-        : `Votre suspension est levée : vous retrouvez vos fonctions de **${updated.grade}**.`,
+        ? m.y4_staffMgmt_susp_msg({ reason: reason ? m.y4_staffMgmt_reason_suffix({ reason }, o) : '' }, o)
+        : m.y4_staffMgmt_unsusp_msg({ grade: updated.grade }, o),
       severity: suspended ? 'WARNING' : 'SUCCESS',
       link: '/profile',
       actorId: options?.actorUserId,
@@ -778,12 +782,13 @@ export const issueStaffWarning = async (
   // Notifier le membre
   const member = await prisma.staffMember.findUnique({ where: { id: resolvedStaffMemberId } });
   if (member) {
+    const o = { locale: await resolveGuildLocale(guildId) };
     await notify({
       guildId,
       userId: member.userId,
       kind: 'staff.warning_received',
-      title: 'Nouvel avertissement',
-      message: `Vous avez reçu un avertissement pour la raison suivante : ${reason}`,
+      title: m.y4_staffMgmt_warn_title({}, o),
+      message: m.y4_staffMgmt_warn_msg({ reason }, o),
       severity: 'WARNING',
       link: '/profile',
       actorId: issuedByUserId,
@@ -815,13 +820,13 @@ export const issueStaffWarning = async (
     const issuer = await prisma.staffMember.findUnique({
       where: { guildId_userId: { guildId, userId: issuedByUserId } }
     });
-    const issuerTag = issuer?.displayName || issuer?.username || 'Un administrateur';
+    const issuerTag = issuer?.displayName || issuer?.username || m.y4_staffMgmt_an_admin({}, o);
 
     await notifyMany(userIdsToNotify, {
       guildId,
       kind: 'staff.warning_issued',
-      title: `Avertissement Staff : ${member.displayName || member.username}`,
-      message: `${issuerTag} a appliqué un avertissement staff à ${member.displayName || member.username} pour : ${reason}`,
+      title: m.y4_staffMgmt_warn_issued_title({ name: (member.displayName || member.username) ?? '' }, o),
+      message: m.y4_staffMgmt_warn_issued_msg({ issuer: issuerTag, name: (member.displayName || member.username) ?? '', reason }, o),
       severity: 'WARNING',
       link: '/staff-management',
       actorId: issuedByUserId,
@@ -955,6 +960,7 @@ export const blacklistStaff = async (
   }
 
   // Notifier le membre
+  const o = { locale: await resolveGuildLocale(guildId) };
   for (const staffMemberId of blacklistedStaffMemberIds) {
     const member = await prisma.staffMember.findUnique({ where: { id: staffMemberId } });
     if (!member) continue;
@@ -963,8 +969,8 @@ export const blacklistStaff = async (
       guildId,
       userId: member.userId,
       kind: 'staff.blacklisted',
-      title: 'Mise en blacklist',
-      message: `Vous avez été ajouté à la blacklist staff. Raison : ${reason}`,
+      title: m.y4_staffMgmt_bl_title({}, o),
+      message: m.y4_staffMgmt_bl_msg({ reason }, o),
       severity: 'ERROR',
       link: '/profile',
     }).catch(() => null);
@@ -1025,13 +1031,14 @@ export const createTestingPeriod = async (
     resolvedMentorId ? prisma.staffMember.findUnique({ where: { id: resolvedMentorId } }) : null
   ]);
 
+  const o = { locale: await resolveGuildLocale(guildId) };
   if (member) {
     await notify({
       guildId,
       userId: member.userId,
       kind: 'staff.testing_started',
-      title: 'Nouvelle période de test',
-      message: `Votre période de test pour le grade ${targetGrade || 'Staff'} a commencé !`,
+      title: m.y4_staffMgmt_test_title({}, o),
+      message: m.y4_staffMgmt_test_msg({ grade: targetGrade || m.y4_staffMgmt_staff_word({}, o) }, o),
       link: `/tutoring/${period.id}`,
     }).catch(() => null);
   }
@@ -1041,8 +1048,8 @@ export const createTestingPeriod = async (
       guildId,
       userId: mentor.userId,
       kind: 'staff.mentor_assigned',
-      title: 'Nouveau tutorat',
-      message: `Vous avez été assigné comme mentor pour ${member?.username || 'un nouveau staff'}.`,
+      title: m.y4_staffMgmt_mentor_title({}, o),
+      message: m.y4_staffMgmt_mentor_msg({ name: member?.username || m.y4_staffMgmt_new_staff({}, o) }, o),
       link: `/tutoring/${period.id}`,
     }).catch(() => null);
   }
@@ -1084,12 +1091,13 @@ export const addMentorReport = async (
 
   // Notifier le membre en test
   if (period.staffMember) {
+    const o = { locale: await resolveGuildLocale(period.guildId) };
     await notify({
       guildId: period.guildId,
       userId: period.staffMember.userId,
       kind: 'staff.mentor_report',
-      title: 'Nouveau point d\'étape',
-      message: 'Ton tuteur a posté un point d\'étape sur ton tutorat.',
+      title: m.y4_staffMgmt_report_title({}, o),
+      message: m.y4_staffMgmt_report_msg({}, o),
       severity: type === 'POSITIVE' ? 'SUCCESS' : (type === 'NEGATIVE' ? 'ERROR' : 'INFO'),
       link: `/tutoring/${testingPeriodId}`,
     }).catch(() => null);
@@ -1115,14 +1123,15 @@ export const endTestingPeriod = async (
 
   if (updated.staffMember) {
     const isPassed = status === 'PASSED';
+    const o = { locale: await resolveGuildLocale(updated.guildId) };
     await notify({
       guildId: updated.guildId,
       userId: updated.staffMember.userId,
       kind: 'staff.testing_ended',
-      title: isPassed ? 'Période de test validée !' : 'Période de test terminée',
+      title: isPassed ? m.y4_staffMgmt_end_pass_title({}, o) : m.y4_staffMgmt_end_fail_title({}, o),
       message: isPassed
-        ? `Félicitations ! Vous avez validé votre période de test. Bienvenue officiellement dans l'équipe !`
-        : `Votre période de test s'est terminée. Un manager reviendra vers vous pour plus de détails.`,
+        ? m.y4_staffMgmt_end_pass_msg({}, o)
+        : m.y4_staffMgmt_end_fail_msg({}, o),
       severity: isPassed ? 'SUCCESS' : 'WARNING',
       link: `/tutoring/${updated.id}`,
     }).catch(() => null);

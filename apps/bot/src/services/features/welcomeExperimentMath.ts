@@ -11,6 +11,8 @@
  */
 import crypto from 'node:crypto';
 import { UserFacingError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 export const EXPERIMENT_METRICS = ['retained_d1', 'retained_d7', 'retained_d30', 'activated_d7'] as const;
 export type ExperimentMetric = (typeof EXPERIMENT_METRICS)[number];
@@ -44,9 +46,9 @@ export class ExperimentValidationError extends UserFacingError {
 
 const KEYS = ['A', 'B', 'C', 'D'];
 
-export function parseVariants(raw: unknown): ExperimentVariant[] {
+export function parseVariants(raw: unknown, locale: BotLocale = 'fr'): ExperimentVariant[] {
   if (!Array.isArray(raw) || raw.length < 2 || raw.length > KEYS.length) {
-    throw new ExperimentValidationError('Un test compte de 2 à 4 versions.');
+    throw new ExperimentValidationError(m.x6_wexp_variants_range({}, { locale }));
   }
   return raw.map((item, index) => {
     const value = (item ?? {}) as Record<string, unknown>;

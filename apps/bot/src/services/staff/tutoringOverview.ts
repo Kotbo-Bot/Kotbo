@@ -11,6 +11,8 @@ import prisma from '../../utils/db.js';
 import { getTutoringConfig } from '../core/tutoringService.js';
 import { deriveListKey, freeListKey } from './doingListBoard.js';
 import { notify } from '../notifications/notifyService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -235,15 +237,16 @@ export async function sendTutoringReportReminders(): Promise<number> {
     const due = nextReportDue(period, config.reportIntervalDays);
     const when = reportReminderDue(due, config.reminderDaysBefore);
     if (!when) continue;
+    const locale = await resolveGuildLocale(period.guildId);
     const name = period.staffMember.displayName || period.staffMember.username || period.staffMember.userId;
     await notify({
       guildId: period.guildId,
       userId: period.mentor.userId,
       kind: 'staff.mentor_report_due',
-      title: when === 'overdue' ? "Point d'étape en retard" : "Point d'étape à venir",
+      title: when === 'overdue' ? m.x9_tutoring_due_title_overdue({}, { locale }) : m.x9_tutoring_due_title_soon({}, { locale }),
       message: when === 'overdue'
-        ? `Le point d'étape avec ${name} est en retard.`
-        : `Le point d'étape avec ${name} est attendu d'ici ${Math.max(1, Math.ceil((due.getTime() - Date.now()) / DAY_MS))} j.`,
+        ? m.x9_tutoring_due_msg_overdue({ name }, { locale })
+        : m.x9_tutoring_due_msg_soon({ name, days: Math.max(1, Math.ceil((due.getTime() - Date.now()) / DAY_MS)) }, { locale }),
       severity: when === 'overdue' ? 'WARNING' : 'INFO',
       link: `/tutoring/${period.id}`,
     }).catch(() => null);

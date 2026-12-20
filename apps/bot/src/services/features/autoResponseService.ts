@@ -1,3 +1,4 @@
+import * as m from '../../lib/paraglide/messages.js';
 import { Message, EmbedBuilder, Client, ChannelType, PermissionFlagsBits, type TextBasedChannel, type ColorResolvable, type GuildChannelTypes, type GuildMember, type User } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -5,6 +6,7 @@ import { neutralizeMassMentions } from '../../utils/mentions.js';
 import { firstKillRoleProblem } from './rpg/rpgFirstKillService.js';
 
 import { testSafeRegex } from '../../utils/safeRegex.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 interface WeightedMessage {
   message: string;
   weight: number;
@@ -275,6 +277,7 @@ export async function handleAutoResponse(message: Message) {
     const responses = await getAutoResponsesForGuild(message.guildId);
     if (responses.length === 0) return;
 
+    const arLocale = await resolveGuildLocale(message.guildId, message.guild?.preferredLocale);
     const content = message.content.trim();
     const contentLower = content.toLowerCase();
 
@@ -355,7 +358,7 @@ export async function handleAutoResponse(message: Message) {
 
             // Timeout temporaire
             if (actions.timeoutSeconds && typeof actions.timeoutSeconds === 'number' && member) {
-              await member.timeout(actions.timeoutSeconds * 1000, 'Déclenché par AutoResponse').catch((e) => {
+              await member.timeout(actions.timeoutSeconds * 1000, m.x4_autoresponse_audit_trigger({}, { locale: arLocale })).catch((e) => {
                 logger.error('AutoResponseService', `Impossible d'exécuter le timeout sur ${member.id}:`, e);
               });
             }
@@ -399,7 +402,7 @@ export async function handleAutoResponse(message: Message) {
             if (actions.deleteChannelId && typeof actions.deleteChannelId === 'string') {
               const ch = message.guild?.channels.cache.get(actions.deleteChannelId);
               if (ch) {
-                await ch.delete('Déclenché par AutoResponse').catch(() => null);
+                await ch.delete(m.x4_autoresponse_audit_trigger({}, { locale: arLocale })).catch(() => null);
               }
             }
 
@@ -410,7 +413,7 @@ export async function handleAutoResponse(message: Message) {
                 await message.guild?.roles.create({
                   name: cr.name,
                   color: cr.color || undefined,
-                  reason: 'Déclenché par AutoResponse',
+                  reason: m.x4_autoresponse_audit_trigger({}, { locale: arLocale }),
                 }).catch(() => null);
               }
             }
@@ -418,7 +421,7 @@ export async function handleAutoResponse(message: Message) {
             if (actions.deleteRoleId && typeof actions.deleteRoleId === 'string') {
               const r = message.guild?.roles.cache.get(actions.deleteRoleId);
               if (r) {
-                await r.delete('Déclenché par AutoResponse').catch(() => null);
+                await r.delete(m.x4_autoresponse_audit_trigger({}, { locale: arLocale })).catch(() => null);
               }
             }
 
@@ -449,14 +452,14 @@ export async function handleAutoResponse(message: Message) {
                       .replace(/{content}/g, cleanContent);
                   } else {
                     threadName = cleanContent
-                      ? `Fil de ${authorName} - ${cleanContent}...`
-                      : `Fil de ${authorName}`;
+                      ? m.x4_autoresponse_thread_name_content({ author: authorName, content: cleanContent }, { locale: arLocale })
+                      : m.x4_autoresponse_thread_name({ author: authorName }, { locale: arLocale });
                   }
 
                   await message.startThread({
                     name: threadName.substring(0, 100),
                     autoArchiveDuration: 1440,
-                    reason: 'Créé via AutoResponse.',
+                    reason: m.x4_autoresponse_audit_thread({}, { locale: arLocale }),
                   }).catch((e: unknown) => {
                     logger.error('AutoResponseService', `Erreur lors de la création du fil pour le message ${message.id}:`, e);
                   });
@@ -592,7 +595,7 @@ export async function handleFormTrigger(
           });
 
           if (candidature) {
-            const rejectMessage = resolveResponse(item.response) || 'Rejet automatique via déclencheur';
+            const rejectMessage = resolveResponse(item.response) || m.x4_autoresponse_auto_reject({}, { locale: await resolveGuildLocale(guildId, guild.preferredLocale) });
             const { rejectCandidature: performReject } = await import('../staff/recruitmentService.js');
             await performReject(
               client,

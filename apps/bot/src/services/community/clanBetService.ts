@@ -52,7 +52,6 @@ import {
   BET_SIDE_LABEL_MAX_LENGTH,
   BET_SUBJECT_MAX_LENGTH,
   CLAN_BET_SETTINGS_SELECT,
-  buildBetThreadName,
   buildBettorStandings,
   buildSeasonLaureates,
   checkStake,
@@ -74,6 +73,8 @@ import {
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { COLORS_RAW } from '../../utils/embeds.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { isStaffServerGuild } from '../staff/staffServerService.js';
@@ -123,7 +124,7 @@ const BET_INCLUDE = {
   },
 } as const;
 
-const frenchNumber = (value: number) => value.toLocaleString('fr-FR');
+const formatNumber = (value: number, locale: BotLocale) => value.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US');
 
 /** Plafond d'un champ d'embed Discord. Au-delà, l'embed entier est refusé. */
 const FIELD_VALUE_LIMIT = 1024;
@@ -359,7 +360,7 @@ async function resolveAnnouncementChannel(
 
 // ─── Annonce ─────────────────────────────────────────────────────────────────
 
-function statusLine(bet: FullBet): { text: string; color: number } {
+function statusLine(bet: FullBet, locale: BotLocale): { text: string; color: number } {
   const pot = betPot(bet);
 
   switch (bet.status as BetStatus) {
@@ -367,28 +368,28 @@ function statusLine(bet: FullBet): { text: string; color: number } {
       const waiting = bet.sides
         .flatMap((side) => side.participants)
         .filter((entry) => entry.status === 'INVITED');
-      const expiry = `expire <t:${Math.floor(bet.expiresAt.getTime() / 1000)}:R>`;
+      const expiry = m.y4_clanBet_expires({ time: Math.floor(bet.expiresAt.getTime() / 1000) }, { locale });
 
       if (waiting.length > 0) {
         const names = waiting.map((entry) => userMention(entry.userId)).join(', ');
-        return { text: `⏳ En attente de ${names} · ${expiry}`, color: COLORS_RAW.warning };
+        return { text: m.y4_clanBet_status_waiting({ names, expiry }, { locale }), color: COLORS_RAW.warning };
       }
       return {
-        text: `⏳ Inscriptions ouvertes · **${frenchNumber(pot)} points** déjà dans le pot · ${expiry}`,
+        text: m.y4_clanBet_status_open({ pot: formatNumber(pot, locale), expiry }, { locale }),
         color: COLORS_RAW.warning,
       };
     }
     case 'LOCKED':
-      return { text: '⏳ Traitement en cours...', color: COLORS_RAW.warning };
+      return { text: m.y4_clanBet_status_locked({}, { locale }), color: COLORS_RAW.warning };
     case 'ACTIVE':
       return {
-        text: `🔥 Pari en cours · **${frenchNumber(pot)} points** dans le pot\nSeul un arbitre peut le clore.`,
+        text: m.y4_clanBet_status_active({ pot: formatNumber(pot, locale) }, { locale }),
         color: COLORS_RAW.primary,
       };
     case 'RESOLVED': {
       const winning = sideById(bet, bet.winningSideId);
       const winners = winning ? joinedOf(winning) : [];
-      if (winners.length === 0) return { text: '🏆 Pari tranché.', color: COLORS_RAW.success };
+      if (winners.length === 0) return { text: m.y4_clanBet_status_resolved({}, { locale }), color: COLORS_RAW.success };
 
       // Le gain **net**, pas le versement : le pot contient la mise du gagnant,
       // qui lui appartenait déjà. Annoncer le versement brut donnerait à lire
@@ -396,13 +397,13 @@ function statusLine(bet: FullBet): { text: string; color: number } {
       const lines = winners.map((entry) => {
         const net = entry.payout - engagedAmount(entry);
         const repaid = entry.debtRepaid > 0
-          ? ` *(dont ${frenchNumber(entry.debtRepaid)} en remboursement de dette)*`
+          ? m.y4_clanBet_repaid_note({ amount: formatNumber(entry.debtRepaid, locale) }, { locale })
           : '';
-        return `${userMention(entry.userId)} · **+${frenchNumber(net)}**${repaid}`;
+        return `${userMention(entry.userId)} · **+${formatNumber(net, locale)}**${repaid}`;
       });
 
       return {
-        text: `🏆 **${winning?.label ?? 'Camp gagnant'}** l'emporte.\n${lines.join('\n')}`,
+        text: m.y4_clanBet_status_winner({ side: winning?.label ?? m.y4_clanBet_winning_side({}, { locale }), lines: lines.join('\n') }, { locale }),
         color: COLORS_RAW.success,
       };
     }
@@ -413,16 +414,16 @@ function statusLine(bet: FullBet): { text: string; color: number } {
       // responsable qui n'existe pas.
       return {
         text: bet.resolvedById
-          ? '↩️ Pari annulé par un arbitre : les mises ont été rendues.'
-          : '↩️ Pari annulé : les mises ont été rendues.',
+          ? m.y4_clanBet_status_refunded_referee(m.y4_clanBet_refunded({}, { locale }), { locale })
+          : m.y4_clanBet_refunded({}, { locale }),
         color: COLORS_RAW.dark,
       };
     case 'DECLINED':
-      return { text: '❌ Proposition refusée.', color: COLORS_RAW.danger };
+      return { text: m.y4_clanBet_status_declined({}, { locale }), color: COLORS_RAW.danger };
     case 'CANCELLED':
-      return { text: '🚫 Pari retiré par son auteur : les mises ont été rendues.', color: COLORS_RAW.dark };
+      return { text: m.y4_clanBet_withdrawn({}, { locale }), color: COLORS_RAW.dark };
     case 'EXPIRED':
-      return { text: '🕓 Pari expiré sans adversaire : les mises ont été rendues.', color: COLORS_RAW.dark };
+      return { text: m.y4_clanBet_status_expired({}, { locale }), color: COLORS_RAW.dark };
     default:
       return { text: bet.status, color: COLORS_RAW.dark };
   }
@@ -436,35 +437,37 @@ function statusLine(bet: FullBet): { text: string; color: number } {
  * les arrivants vers le camp le moins peuplé. Sans elle, un 1 contre 3 passe pour
  * une injustice au lieu d'un pari plus payant.
  */
-function renderSide(bet: FullBet, side: SideWithParticipants, clanNames: Map<string, string>): string {
+function renderSide(bet: FullBet, side: SideWithParticipants, clanNames: Map<string, string>, locale: BotLocale): string {
   const pot = betPot(bet);
   const engaged = sideEngaged(side);
   const joined = joinedOf(side);
   const invited = side.participants.filter((entry) => entry.status === 'INVITED');
 
   const seats = side.capacity !== null ? ` (${joined.length}/${side.capacity})` : ` (${joined.length})`;
-  const odds = bet.status === 'RESOLVED' || engaged <= 0 ? '' : ` · cote **x${sideOdds(engaged, pot).toFixed(2)}**`;
+  const odds = bet.status === 'RESOLVED' || engaged <= 0 ? '' : m.y4_clanBet_odds({ odds: sideOdds(engaged, pot).toFixed(2) }, { locale });
 
   const members = joined.map((entry) => {
     const clan = entry.clanId ? clanNames.get(entry.clanId) : null;
-    const credit = entry.debt > 0 ? ` · 💳 ${frenchNumber(entry.debt)} à crédit` : '';
+    const credit = entry.debt > 0 ? m.y4_clanBet_on_credit({ amount: formatNumber(entry.debt, locale) }, { locale }) : '';
     return `${userMention(entry.userId)}${clan ? ` - *${clan}*` : ''}${credit}`;
   });
-  for (const entry of invited) members.push(`${userMention(entry.userId)} - *invité, n'a pas encore répondu*`);
-  if (members.length === 0) members.push('*Personne pour l\'instant.*');
+  for (const entry of invited) members.push(m.y4_clanBet_invited_pending({ user: userMention(entry.userId) }, { locale }));
+  if (members.length === 0) members.push(m.y4_clanBet_nobody_yet({}, { locale }));
 
   return `**${side.label}**${seats}${odds}\n${members.join('\n')}`;
 }
 
-function describeShape(bet: ClanBet): string {
-  const access = bet.access === 'OPEN' ? 'ouvert à tous' : 'sur invitation';
+function describeShape(bet: ClanBet, locale: BotLocale): string {
+  const access = bet.access === 'OPEN'
+    ? m.y4_clanBet_access_open({}, { locale })
+    : m.y4_clanBet_access_invite({}, { locale });
   switch (bet.shape as BetShape) {
     case 'POOL':
-      return `Pool · ${access}`;
+      return m.y4_clanBet_shape_pool({ access }, { locale });
     case 'TEAMS':
-      return `Équipes · ${access}`;
+      return m.y4_clanBet_shape_teams({ access }, { locale });
     default:
-      return `Duel · ${access}`;
+      return m.y4_clanBet_shape_duel({ access }, { locale });
   }
 }
 
@@ -475,7 +478,7 @@ function describeShape(bet: ClanBet): string {
  * « <@123456 » en clair. Les lignes entières sont donc gardées, et le reste
  * annoncé par un décompte.
  */
-function capLines(lines: string[], separator = '\n'): string {
+function capLines(lines: string[], locale: BotLocale, separator = '\n'): string {
   const kept: string[] = [];
   let used = 0;
   for (const line of lines) {
@@ -484,28 +487,28 @@ function capLines(lines: string[], separator = '\n'): string {
     used += line.length + separator.length;
   }
   const hidden = lines.length - kept.length;
-  if (hidden > 0) kept.push(`*… et ${hidden} de plus.*`);
-  return kept.join(separator) || '*Aucun.*';
+  if (hidden > 0) kept.push(m.y4_clanBet_and_more({ count: hidden }, { locale }));
+  return kept.join(separator) || m.y4_clanBet_none({}, { locale });
 }
 
-function buildBetEmbed(bet: FullBet, clanNames: Map<string, string>): EmbedBuilder {
-  const status = statusLine(bet);
+function buildBetEmbed(bet: FullBet, clanNames: Map<string, string>, locale: BotLocale): EmbedBuilder {
+  const status = statusLine(bet, locale);
   const pot = betPot(bet);
 
   const stakeLabel = bet.stakeMode === 'PER_SIDE'
-    ? `${frenchNumber(bet.stake)} points **par camp**`
-    : `${frenchNumber(bet.stake)} points **par personne**`;
+    ? m.y4_clanBet_stake_per_side({ stake: formatNumber(bet.stake, locale) }, { locale })
+    : m.y4_clanBet_stake_per_member({ stake: formatNumber(bet.stake, locale) }, { locale });
 
   const embed = new EmbedBuilder()
-    .setTitle(`⚔️ Pari : ${bet.subject}`.slice(0, 256))
+    .setTitle(m.y4_clanBet_embed_title({ subject: bet.subject }, { locale }).slice(0, 256))
     .setColor(status.color)
     .setDescription(status.text)
     .addFields(
-      { name: 'Mise', value: stakeLabel, inline: true },
-      { name: 'Pot', value: `${frenchNumber(pot)} points`, inline: true },
-      { name: 'Format', value: describeShape(bet), inline: true },
+      { name: m.y4_clanBet_field_stake({}, { locale }), value: stakeLabel, inline: true },
+      { name: 'Pot', value: m.y4_clanBet_points({ amount: formatNumber(pot, locale) }, { locale }), inline: true },
+      { name: 'Format', value: describeShape(bet, locale), inline: true },
     )
-    .setFooter({ text: `Saison ${bet.season} · ID : ${bet.id}` })
+    .setFooter({ text: m.y4_clanBet_footer({ season: bet.season, id: bet.id }, { locale }) })
     .setTimestamp(bet.createdAt);
 
   // Un pool est fait de camps d'une place tous équivalents : les détailler un à
@@ -516,28 +519,28 @@ function buildBetEmbed(bet: FullBet, clanNames: Map<string, string>): EmbedBuild
     const players = allJoined(bet);
     const lines = players.map((entry) => {
       const clan = entry.clanId ? clanNames.get(entry.clanId) : null;
-      const credit = entry.debt > 0 ? ` · 💳 ${frenchNumber(entry.debt)} à crédit` : '';
+      const credit = entry.debt > 0 ? m.y4_clanBet_on_credit({ amount: formatNumber(entry.debt, locale) }, { locale }) : '';
       const crown = entry.sideId === bet.winningSideId ? '🏆 ' : '';
       return `${crown}${userMention(entry.userId)}${clan ? ` - *${clan}*` : ''}${credit}`;
     });
-    if (lines.length === 0) lines.push('*Personne pour l\'instant.*');
+    if (lines.length === 0) lines.push(m.y4_clanBet_nobody_yet({}, { locale }));
 
     embed.addFields({
-      name: `Parieurs (${players.length}/${seats})`,
-      value: capLines(lines),
+      name: m.y4_clanBet_bettors({ count: players.length, seats }, { locale }),
+      value: capLines(lines, locale),
       inline: false,
     });
   } else if (bet.sides.length <= 6) {
     // Un camp par champ tant que Discord en accepte.
     for (const side of bet.sides) {
-      embed.addFields({ name: '​', value: renderSide(bet, side, clanNames).slice(0, FIELD_VALUE_LIMIT), inline: false });
+      embed.addFields({ name: '​', value: renderSide(bet, side, clanNames, locale).slice(0, FIELD_VALUE_LIMIT), inline: false });
     }
   } else {
     // Au-delà, la liste est repliée dans un seul champ, sans quoi l'embed entier
     // est refusé.
     embed.addFields({
-      name: 'Camps',
-      value: capLines(bet.sides.map((side) => renderSide(bet, side, clanNames)), '\n\n'),
+      name: m.y4_clanBet_field_sides({}, { locale }),
+      value: capLines(bet.sides.map((side) => renderSide(bet, side, clanNames, locale)), locale, '\n\n'),
       inline: false,
     });
   }
@@ -545,8 +548,8 @@ function buildBetEmbed(bet: FullBet, clanNames: Map<string, string>): EmbedBuild
   const onCredit = allJoined(bet).reduce((sum, entry) => sum + Math.max(0, entry.debt), 0);
   if (bet.status === 'ACTIVE' && onCredit > 0) {
     embed.addFields({
-      name: '💳 Mise à crédit',
-      value: `${frenchNumber(onCredit)} point(s) du pot sont engagés à crédit : ils seront prélevés sur les prochains gains de leurs parieurs.`,
+      name: m.y4_clanBet_field_credit({}, { locale }),
+      value: m.y4_clanBet_credit_body({ amount: formatNumber(onCredit, locale) }, { locale }),
     });
   }
 
@@ -558,20 +561,20 @@ function buildBetEmbed(bet: FullBet, clanNames: Map<string, string>): EmbedBuild
  * les composants les efface. Cette fonction est donc la seule source des
  * boutons, et elle renvoie une liste vide pour les paris clos.
  */
-function buildBetComponents(bet: FullBet): ActionRowBuilder<ButtonBuilder>[] {
+function buildBetComponents(bet: FullBet, locale: BotLocale): ActionRowBuilder<ButtonBuilder>[] {
   // Le bouton d'annulation est affiché à tout le monde : le droit est vérifié au
   // clic. Le masquer supposerait de connaître les rôles de chaque lecteur au
   // moment du rendu, ce que l'édition d'un message ne permet pas.
   const voidButton = new ButtonBuilder()
     .setCustomId(`bet:void:${bet.id}`)
-    .setLabel('Annuler (admin)')
+    .setLabel(m.y4_clanBet_btn_void({}, { locale }))
     .setEmoji('↩️')
     .setStyle(ButtonStyle.Secondary);
 
   if (bet.status === 'ACTIVE') {
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(`bet:resolve:${bet.id}`).setLabel('Désigner le camp gagnant (admin)').setEmoji('⚖️').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`bet:resolve:${bet.id}`).setLabel(m.y4_clanBet_btn_resolve({}, { locale })).setEmoji('⚖️').setStyle(ButtonStyle.Primary),
         voidButton,
       ),
     ];
@@ -586,8 +589,8 @@ function buildBetComponents(bet: FullBet): ActionRowBuilder<ButtonBuilder>[] {
     // Le duel nominatif garde ses deux boutons : la place est réservée à la
     // personne défiée, un « Rejoindre » laisserait croire qu'elle est ouverte.
     rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(`bet:accept:${bet.id}`).setLabel('Accepter').setEmoji('✅').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`bet:decline:${bet.id}`).setLabel('Refuser').setEmoji('❌').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(`bet:accept:${bet.id}`).setLabel(m.y4_clanBet_btn_accept({}, { locale })).setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`bet:decline:${bet.id}`).setLabel(m.y4_clanBet_btn_decline({}, { locale })).setEmoji('❌').setStyle(ButtonStyle.Danger),
     ));
   } else if (bet.shape === 'DUEL') {
     // Duel ouvert : une seule place est à prendre, celle d'en face. Un bouton
@@ -597,7 +600,7 @@ function buildBetComponents(bet: FullBet): ActionRowBuilder<ButtonBuilder>[] {
     rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`bet:join:${bet.id}:${free?.position ?? 1}`)
-        .setLabel('Relever le défi')
+        .setLabel(m.y4_clanBet_btn_challenge({}, { locale }))
         .setEmoji('⚔️')
         .setStyle(ButtonStyle.Success)
         .setDisabled(!free),
@@ -608,7 +611,7 @@ function buildBetComponents(bet: FullBet): ActionRowBuilder<ButtonBuilder>[] {
     rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`bet:join:${bet.id}:*`)
-        .setLabel('Rejoindre le pari')
+        .setLabel(m.y4_clanBet_btn_join_bet({}, { locale }))
         .setEmoji('🎲')
         .setStyle(ButtonStyle.Success)
         .setDisabled(openSides.length === 0),
@@ -618,7 +621,7 @@ function buildBetComponents(bet: FullBet): ActionRowBuilder<ButtonBuilder>[] {
     const buttons = bet.sides.map((side) =>
       new ButtonBuilder()
         .setCustomId(`bet:join:${bet.id}:${side.position}`)
-        .setLabel(`Rejoindre ${side.label}`.slice(0, 80))
+        .setLabel(m.y4_clanBet_btn_join_side({ side: side.label }, { locale }).slice(0, 80))
         .setStyle(ButtonStyle.Success)
         .setDisabled(!sideHasRoom(side)),
     );
@@ -634,17 +637,17 @@ function buildBetComponents(bet: FullBet): ActionRowBuilder<ButtonBuilder>[] {
   // adversaire à opposer. Les afficher inviterait à cliquer dans le vide.
   if (bet.shape !== 'DUEL' || bet.access === 'OPEN') {
     manage.push(
-      new ButtonBuilder().setCustomId(`bet:leave:${bet.id}`).setLabel('Quitter').setEmoji('🚪').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`bet:leave:${bet.id}`).setLabel(m.y4_clanBet_btn_leave({}, { locale })).setEmoji('🚪').setStyle(ButtonStyle.Secondary),
     );
     if (hasOpposition(bet)) {
       manage.push(
-        new ButtonBuilder().setCustomId(`bet:start:${bet.id}`).setLabel('Lancer (auteur)').setEmoji('▶️').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`bet:start:${bet.id}`).setLabel(m.y4_clanBet_btn_start({}, { locale })).setEmoji('▶️').setStyle(ButtonStyle.Primary),
       );
     }
   }
 
   manage.push(
-    new ButtonBuilder().setCustomId(`bet:cancel:${bet.id}`).setLabel('Retirer').setEmoji('🚫').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`bet:cancel:${bet.id}`).setLabel(m.y4_clanBet_btn_cancel({}, { locale })).setEmoji('🚫').setStyle(ButtonStyle.Secondary),
     voidButton,
   );
   rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(manage));
@@ -670,19 +673,21 @@ async function refreshBetMessage(client: Client, bet: FullBet): Promise<void> {
 
     const message = await channel.messages.fetch(bet.messageId);
     const names = await clanNamesFor(bet);
-    await message.edit({ embeds: [buildBetEmbed(bet, names)], components: buildBetComponents(bet) });
+    const locale = await resolveGuildLocale(bet.guildId, guild.preferredLocale);
+    await message.edit({ embeds: [buildBetEmbed(bet, names, locale)], components: buildBetComponents(bet, locale) });
   } catch (err) {
     logger.warn('ClanBet', `Annonce du pari ${bet.id} non rafraîchie :`, err);
   }
 }
 
 /** Clôt le fil de discussion d'un pari réglé, après y avoir laissé le verdict. */
-async function closeBetThread(client: Client, bet: FullBet, verdict: string): Promise<void> {
+async function closeBetThread(client: Client, bet: FullBet, verdict: (locale: BotLocale) => string): Promise<void> {
   if (!bet.threadId) return;
   try {
     const channel = await client.channels.fetch(bet.threadId);
     if (!channel?.isThread()) return;
-    await channel.send(verdict).catch(() => undefined);
+    const locale = await resolveGuildLocale(bet.guildId, channel.guild.preferredLocale);
+    await channel.send(verdict(locale)).catch(() => undefined);
     await channel.setLocked(true).catch(() => undefined);
     await channel.setArchived(true).catch(() => undefined);
   } catch (err) {
@@ -708,18 +713,19 @@ async function announceBetOutcome(client: Client, bet: FullBet): Promise<void> {
     if (!channel) return;
 
     const names = await clanNamesFor(bet);
+    const locale = await resolveGuildLocale(bet.guildId, guild.preferredLocale);
     const resolved = bet.status === 'RESOLVED';
     const winning = sideById(bet, bet.winningSideId);
 
     const embed = new EmbedBuilder()
-      .setTitle(resolved ? '🏆 Résultat du pari' : '↩️ Pari annulé')
+      .setTitle(resolved ? m.y4_clanBet_result_title({}, { locale }) : m.y4_clanBet_voided_title({}, { locale }))
       .setColor(resolved ? COLORS_RAW.success : COLORS_RAW.dark)
       .setDescription(`**${bet.subject}**`)
       .addFields(
-        { name: 'Format', value: describeShape(bet), inline: true },
-        { name: 'Pot', value: `${frenchNumber(betPot(bet))} points`, inline: true },
+        { name: 'Format', value: describeShape(bet, locale), inline: true },
+        { name: 'Pot', value: m.y4_clanBet_points({ amount: formatNumber(betPot(bet), locale) }, { locale }), inline: true },
       )
-      .setFooter({ text: `Saison ${bet.season} · ID : ${bet.id}` })
+      .setFooter({ text: m.y4_clanBet_footer({ season: bet.season, id: bet.id }, { locale }) })
       .setTimestamp(bet.resolvedAt ?? new Date());
 
     if (resolved && winning) {
@@ -731,33 +737,33 @@ async function announceBetOutcome(client: Client, bet: FullBet): Promise<void> {
         const amount = sign === '+' ? entry.payout - engagedAmount(entry) : engagedAmount(entry);
         const clan = entry.clanId ? names.get(entry.clanId) : null;
         const note = sign === '+' && entry.debtRepaid > 0
-          ? `\n💳 ${frenchNumber(entry.debtRepaid)} partis en remboursement de sa dette`
+          ? m.y4_clanBet_line_repaid({ amount: formatNumber(entry.debtRepaid, locale) }, { locale })
           : sign === '-' && entry.debt > 0
-            ? `\n💳 dont ${frenchNumber(entry.debt)} restent dus`
+            ? m.y4_clanBet_line_owed({ amount: formatNumber(entry.debt, locale) }, { locale })
             : '';
-        return `${userMention(entry.userId)}${clan ? ` - *${clan}*` : ''} · **${sign}${frenchNumber(amount)}**${note}`;
+        return `${userMention(entry.userId)}${clan ? ` - *${clan}*` : ''} · **${sign}${formatNumber(amount, locale)}**${note}`;
       };
 
       const losers = bet.sides.filter((side) => side.id !== winning.id).flatMap(joinedOf);
       embed.addFields(
-        { name: `Vainqueurs - ${winning.label}`, value: joinedOf(winning).map((e) => line(e, '+')).join('\n').slice(0, FIELD_VALUE_LIMIT) || '*Aucun.*' },
-        { name: 'Perdants', value: losers.map((e) => line(e, '-')).join('\n').slice(0, FIELD_VALUE_LIMIT) || '*Aucun.*' },
+        { name: m.y4_clanBet_winners({ side: winning.label }, { locale }), value: joinedOf(winning).map((e) => line(e, '+')).join('\n').slice(0, FIELD_VALUE_LIMIT) || m.y4_clanBet_none({}, { locale }) },
+        { name: m.y4_clanBet_losers({}, { locale }), value: losers.map((e) => line(e, '-')).join('\n').slice(0, FIELD_VALUE_LIMIT) || m.y4_clanBet_none({}, { locale }) },
       );
     } else {
       embed.addFields({
-        name: 'Issue',
-        value: 'Mises rendues à tous les parieurs',
+        name: m.y4_clanBet_outcome({}, { locale }),
+        value: m.y4_clanBet_outcome_refunded({}, { locale }),
       });
     }
 
     if (bet.resolvedById) {
-      embed.addFields({ name: 'Tranché par', value: userMention(bet.resolvedById), inline: true });
+      embed.addFields({ name: m.y4_clanBet_settled_by({}, { locale }), value: userMention(bet.resolvedById), inline: true });
     }
 
     const link = betMessageLink(bet);
     const components = link
       ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder().setLabel('Voir le pari').setStyle(ButtonStyle.Link).setURL(link),
+          new ButtonBuilder().setLabel(m.y4_clanBet_btn_view({}, { locale })).setStyle(ButtonStyle.Link).setURL(link),
         )]
       : [];
 
@@ -780,30 +786,31 @@ async function replyEphemeral(
   await interaction.reply({ content, flags: [MessageFlags.Ephemeral] }).catch(() => undefined);
 }
 
-function describeStakeRejection(check: Exclude<ReturnType<typeof checkStake>, { ok: true }>): string {
+function describeStakeRejection(check: Exclude<ReturnType<typeof checkStake>, { ok: true }>, locale: BotLocale): string {
   switch (check.reason) {
     case 'not-integer':
-      return 'La mise doit être un nombre entier de points de clan.';
+      return m.y4_clanBet_stake_integer({}, { locale });
     case 'below-min':
-      return `La mise minimale sur ce serveur est de ${frenchNumber(check.min)} point(s) de clan.`;
+      return m.y4_clanBet_stake_min({ min: formatNumber(check.min, locale) }, { locale });
     default:
-      return `La mise maximale sur ce serveur est de ${frenchNumber(check.max)} points de clan.`;
+      return m.y4_clanBet_stake_max({ max: formatNumber(check.max, locale) }, { locale });
   }
 }
 
 function describeFundingRejection(
   funding: Exclude<ReturnType<typeof planStakeFunding>, { ok: true }>,
   settings: ClanBetSettings,
+  locale: BotLocale,
 ): string {
   if (funding.reason !== 'insufficient-points') {
-    return `Plafond de dette atteint : ${frenchNumber(funding.currentDebt)} point(s) déjà dus sur ${frenchNumber(funding.maxDebt)} autorisés.`;
+    return m.y4_clanBet_debt_cap({ current: formatNumber(funding.currentDebt, locale), max: formatNumber(funding.maxDebt, locale) }, { locale });
   }
 
   const credit = settings.betAllowDebt
     ? ''
-    : " Le mode dette n'est pas activé sur ce serveur : impossible de miser des points que tu n'as pas.";
+    : m.y4_clanBet_no_debt_mode({}, { locale });
 
-  return `Mise trop élevée : ${frenchNumber(funding.available)} point(s) de clan disponible(s) cette saison.${credit}`;
+  return m.y4_clanBet_stake_too_high({ available: formatNumber(funding.available, locale), credit }, { locale });
 }
 
 /** Ce qu'un membre a le droit d'engager, après vérification de son clan. */
@@ -813,10 +820,11 @@ async function resolveSeat(
   guildId: string,
   context: BetContext,
   member: GuildMember,
+  locale: BotLocale,
 ): Promise<{ ok: true; seat: Seat } | { ok: false; message: string }> {
   const clan = findMemberClan(context.clans, member);
   if (!clan) {
-    return { ok: false, message: `${member.toString()} n'appartient à aucun clan : impossible de miser des points de clan.` };
+    return { ok: false, message: m.y4_clanBet_no_clan({ member: member.toString() }, { locale }) };
   }
   return { ok: true, seat: { clan, userKey: await canonicalUserId(guildId, member.id), member } };
 }
@@ -971,8 +979,9 @@ async function joinSide(params: {
   seat: Seat;
   season: number;
   settings: ClanBetSettings;
+  locale: BotLocale;
 }): Promise<{ ok: true; participant: ClanBetParticipant } | { ok: false; message: string }> {
-  const { bet, side, seat, season, settings } = params;
+  const { bet, side, seat, season, settings, locale } = params;
 
   // Seules les places payées entrent dans le calcul : une invitation occupe un
   // siège sans avoir rien engagé, et un départ rend sa part au camp plutôt que
@@ -993,7 +1002,7 @@ async function joinSide(params: {
     maxDebt: settings.betMaxDebt,
     currentDebt: await getClanPointDebt(bet.guildId, seat.userKey),
   });
-  if (!funding.ok) return { ok: false, message: describeFundingRejection(funding, settings) };
+  if (!funding.ok) return { ok: false, message: describeFundingRejection(funding, settings, locale) };
 
   const taken = await stakeFor({
     guildId: bet.guildId,
@@ -1044,26 +1053,26 @@ async function joinSide(params: {
       debt: taken.debt,
     });
     logger.error('ClanBet', `Entrée de ${seat.userKey} dans le pari ${bet.id} impossible :`, err);
-    return { ok: false, message: 'Impossible de rejoindre ce pari, ta mise t\'a été rendue.' };
+    return { ok: false, message: m.y4_clanBet_join_failed({}, { locale }) };
   }
 }
 
 // ─── Création ────────────────────────────────────────────────────────────────
 
-function describeSideParseFailure(reason: Exclude<ReturnType<typeof parseBetSides>, { ok: true }>['reason'], settings: ClanBetSettings): string {
+function describeSideParseFailure(reason: Exclude<ReturnType<typeof parseBetSides>, { ok: true }>['reason'], settings: ClanBetSettings, locale: BotLocale): string {
   switch (reason) {
     case 'too-few':
-      return 'Il faut au moins deux camps, séparés par une virgule. Exemple : `Rouge, Bleu`.';
+      return m.y4_clanBet_sides_too_few({}, { locale });
     case 'too-many':
-      return `Ce serveur autorise ${settings.betMaxSides} camps au maximum.`;
+      return m.y4_clanBet_sides_too_many({ max: settings.betMaxSides }, { locale });
     case 'duplicate-label':
-      return 'Deux camps ne peuvent pas porter le même nom.';
+      return m.y4_clanBet_sides_duplicate({}, { locale });
     case 'capacity-required':
-      return 'La mise est fixée par camp sur ce serveur : chaque camp doit annoncer son nombre de places. Exemple : `Rouge:1, Bleu:3`.';
+      return m.y4_clanBet_sides_capacity({}, { locale });
     case 'over-capacity':
-      return `Ce serveur autorise ${settings.betMaxParticipants} participants au maximum, toutes places confondues.`;
+      return m.y4_clanBet_sides_over_capacity({ max: settings.betMaxParticipants }, { locale });
     default:
-      return 'Nombre de places invalide. Exemple : `Rouge:1, Bleu:3`.';
+      return m.y4_clanBet_sides_invalid({}, { locale });
   }
 }
 
@@ -1090,8 +1099,9 @@ async function createBet(params: {
   stake: number;
   draft: BetDraft;
   author: Seat;
+  locale: BotLocale;
 }): Promise<void> {
-  const { interaction, settings, context, channel, subject, stake, draft, author } = params;
+  const { interaction, settings, context, channel, subject, stake, draft, author, locale } = params;
   const guildId = interaction.guildId as string;
 
   const bet = await prisma.clanBet.create({
@@ -1117,11 +1127,11 @@ async function createBet(params: {
   const firstSide = bet.sides[0];
   if (!firstSide) {
     await prisma.clanBet.delete({ where: { id: bet.id } }).catch(() => undefined);
-    await replyEphemeral(interaction, '❌ Impossible de préparer les camps de ce pari.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_prepare({}, { locale }));
     return;
   }
 
-  const joined = await joinSide({ bet, side: firstSide, seat: author, season: context.season, settings });
+  const joined = await joinSide({ bet, side: firstSide, seat: author, season: context.season, settings, locale });
   if (!joined.ok) {
     await prisma.clanBet.delete({ where: { id: bet.id } }).catch(() => undefined);
     await replyEphemeral(interaction, `❌ ${joined.message}`);
@@ -1150,7 +1160,7 @@ async function createBet(params: {
 
   const published = await loadBet(bet.id);
   if (!published) {
-    await replyEphemeral(interaction, '❌ Pari introuvable après création.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_missing_after_create({}, { locale }));
     return;
   }
 
@@ -1158,19 +1168,19 @@ async function createBet(params: {
   try {
     const mentions = draft.invited.map((member) => member.toString()).join(', ');
     const content = mentions
-      ? `${mentions}, ${interaction.user.toString()} vous défie !`
-      : `${interaction.user.toString()} ouvre un pari : qui le rejoint ?`;
+      ? m.y4_clanBet_challenge({ mentions, user: interaction.user.toString() }, { locale })
+      : m.y4_clanBet_open_call({ user: interaction.user.toString() }, { locale });
 
     message = await channel.send({
       content,
-      embeds: [buildBetEmbed(published, await clanNamesFor(published))],
-      components: buildBetComponents(published),
+      embeds: [buildBetEmbed(published, await clanNamesFor(published), locale)],
+      components: buildBetComponents(published, locale),
     });
 
     const thread = await message.startThread({
-      name: buildBetThreadName(subject),
+      name: m.y4_clanBet_thread_name({ subject }, { locale }).slice(0, 100),
       autoArchiveDuration: 1440,
-      reason: 'Fil de discussion du pari.',
+      reason: m.y4_clanBet_thread_reason({}, { locale }),
     }).catch((err: unknown) => {
       logger.warn('ClanBet', `Fil non créé pour le pari ${bet.id} :`, err);
       return null;
@@ -1196,35 +1206,36 @@ async function createBet(params: {
     await prisma.clanBet.delete({ where: { id: bet.id } }).catch(() => undefined);
     notifyBetsChanged(guildId);
     logger.error('ClanBet', `Publication du pari ${bet.id} impossible :`, err);
-    await replyEphemeral(interaction, '❌ Impossible de publier le pari dans ce salon, ta mise t\'a été rendue.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_publish({}, { locale }));
     return;
   }
 
   const creditNote = joined.participant.debt > 0
-    ? ` ⚠️ ${frenchNumber(joined.participant.debt)} point(s) ont été engagés à crédit.`
+    ? m.y4_clanBet_note_credit({ amount: formatNumber(joined.participant.debt, locale) }, { locale })
     : '';
   await replyEphemeral(
     interaction,
-    `✅ Pari ouvert (ID : \`${bet.id}\`). Ta mise de ${frenchNumber(joined.participant.stake)} point(s) est engagée.${creditNote}`,
+    m.y4_clanBet_opened({ id: bet.id, stake: formatNumber(joined.participant.stake, locale), note: creditNote }, { locale }),
   );
 }
 
 export async function handleBetCommand(interaction: ChatInputCommandInteraction): Promise<void> {
+  const locale = await getEffectiveLocale(interaction);
   const guild = interaction.guild;
   if (!guild || !interaction.guildId) {
-    await replyEphemeral(interaction, '❌ Cette commande doit être utilisée sur un serveur.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_guild_only({}, { locale }));
     return;
   }
   const guildId = interaction.guildId;
 
   if (await isStaffServerGuild(guildId)) {
-    await replyEphemeral(interaction, '❌ Les paris ne sont pas disponibles sur un serveur staff.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_staff_server({}, { locale }));
     return;
   }
 
   const settings = await getClanBetSettings(guildId);
   if (!(await isBettingOpen(guildId, settings))) {
-    await replyEphemeral(interaction, '❌ Les paris sont désactivés sur ce serveur.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_disabled({}, { locale }));
     return;
   }
 
@@ -1232,11 +1243,11 @@ export async function handleBetCommand(interaction: ChatInputCommandInteraction)
   const shape: BetShape = sub === 'pool' ? 'POOL' : sub === 'equipes' ? 'TEAMS' : 'DUEL';
 
   if (shape === 'POOL' && !settings.betAllowPool) {
-    await replyEphemeral(interaction, '❌ Les paris en pool ne sont pas activés sur ce serveur.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_pool_off({}, { locale }));
     return;
   }
   if (shape === 'TEAMS' && !settings.betAllowTeams) {
-    await replyEphemeral(interaction, '❌ Les paris en équipes ne sont pas activés sur ce serveur.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_teams_off({}, { locale }));
     return;
   }
 
@@ -1244,15 +1255,15 @@ export async function handleBetCommand(interaction: ChatInputCommandInteraction)
   const stakeCheck = checkStake(interaction.options.getInteger('mise', true), settings);
 
   if (!stakeCheck.ok) {
-    await replyEphemeral(interaction, `❌ ${describeStakeRejection(stakeCheck)}`);
+    await replyEphemeral(interaction, `❌ ${describeStakeRejection(stakeCheck, locale)}`);
     return;
   }
   if (!subject) {
-    await replyEphemeral(interaction, '❌ Le sujet du pari ne peut pas être vide.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_subject_empty({}, { locale }));
     return;
   }
   if (subject.length > BET_SUBJECT_MAX_LENGTH) {
-    await replyEphemeral(interaction, `❌ Le sujet ne peut pas dépasser ${BET_SUBJECT_MAX_LENGTH} caractères.`);
+    await replyEphemeral(interaction, m.y4_clanBet_err_subject_long({ max: BET_SUBJECT_MAX_LENGTH }, { locale }));
     return;
   }
 
@@ -1261,12 +1272,12 @@ export async function handleBetCommand(interaction: ChatInputCommandInteraction)
   // sens qui ne demande rien à un serveur qui n'a jamais ouvert cet onglet.
   const betChannel = await resolveBetChannel(guild, settings);
   if (betChannel && betChannel.id !== interaction.channelId) {
-    await replyEphemeral(interaction, `❌ Les paris se lancent dans ${betChannel.toString()}.`);
+    await replyEphemeral(interaction, m.y4_clanBet_err_wrong_channel({ channel: betChannel.toString() }, { locale }));
     return;
   }
   const targetChannel = betChannel ?? asBetChannel(interaction.channel);
   if (!targetChannel) {
-    await replyEphemeral(interaction, '❌ Aucun salon utilisable pour publier le pari.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_no_channel({}, { locale }));
     return;
   }
 
@@ -1274,16 +1285,16 @@ export async function handleBetCommand(interaction: ChatInputCommandInteraction)
 
   const context = await loadBetContext(guildId);
   if (!context) {
-    await replyEphemeral(interaction, "❌ Aucun clan n'est configuré sur ce serveur.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_no_clans({}, { locale }));
     return;
   }
 
   const authorMember = await guild.members.fetch(interaction.user.id).catch(() => null);
   if (!authorMember) {
-    await replyEphemeral(interaction, '❌ Tu dois être membre du serveur pour parier.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_member({}, { locale }));
     return;
   }
-  const authorSeat = await resolveSeat(guildId, context, authorMember);
+  const authorSeat = await resolveSeat(guildId, context, authorMember, locale);
   if (!authorSeat.ok) {
     await replyEphemeral(interaction, `❌ ${authorSeat.message}`);
     return;
@@ -1295,12 +1306,12 @@ export async function handleBetCommand(interaction: ChatInputCommandInteraction)
   if (await openBetCount(guildId, authorKeys) >= settings.betMaxOpenPerMember) {
     await replyEphemeral(
       interaction,
-      `❌ Tu as déjà ${settings.betMaxOpenPerMember} pari(s) en cours : termine-les avant d'en lancer un autre.`,
+      m.y4_clanBet_err_too_many_open({ count: settings.betMaxOpenPerMember }, { locale }),
     );
     return;
   }
 
-  const draft = await buildDraft({ interaction, guild, settings, context, shape, author: authorSeat.seat });
+  const draft = await buildDraft({ interaction, guild, settings, context, shape, author: authorSeat.seat, locale });
   if (!draft.ok) {
     await replyEphemeral(interaction, `❌ ${draft.message}`);
     return;
@@ -1315,6 +1326,7 @@ export async function handleBetCommand(interaction: ChatInputCommandInteraction)
     stake: stakeCheck.stake,
     draft: draft.draft,
     author: authorSeat.seat,
+    locale,
   });
 }
 
@@ -1326,14 +1338,15 @@ async function buildDraft(params: {
   context: BetContext;
   shape: BetShape;
   author: Seat;
+  locale: BotLocale;
 }): Promise<{ ok: true; draft: BetDraft } | { ok: false; message: string }> {
-  const { interaction, guild, settings, shape, author } = params;
+  const { interaction, guild, settings, shape, author, locale } = params;
 
   if (shape === 'DUEL') {
     const opponentUser = interaction.options.getUser('adversaire');
     if (!opponentUser) {
       if (!settings.betAllowOpen) {
-        return { ok: false, message: 'Indique un adversaire : les défis ouverts à tous ne sont pas activés ici.' };
+        return { ok: false, message: m.y4_clanBet_err_need_opponent({}, { locale }) };
       }
       return {
         ok: true,
@@ -1342,20 +1355,20 @@ async function buildDraft(params: {
           access: 'OPEN',
           sides: [
             { label: author.member.displayName.slice(0, BET_SIDE_LABEL_MAX_LENGTH), capacity: 1 },
-            { label: 'Challenger', capacity: 1 },
+            { label: m.y4_clanBet_side_challenger({}, { locale }), capacity: 1 },
           ],
           invited: [],
         },
       };
     }
 
-    if (opponentUser.bot) return { ok: false, message: 'Impossible de parier contre un bot.' };
-    if (opponentUser.id === interaction.user.id) return { ok: false, message: 'Impossible de parier contre soi-même.' };
+    if (opponentUser.bot) return { ok: false, message: m.y4_clanBet_err_vs_bot({}, { locale }) };
+    if (opponentUser.id === interaction.user.id) return { ok: false, message: m.y4_clanBet_err_vs_self({}, { locale }) };
 
     const opponentMember = await guild.members.fetch(opponentUser.id).catch(() => null);
-    if (!opponentMember) return { ok: false, message: 'Les deux parieurs doivent être membres du serveur.' };
+    if (!opponentMember) return { ok: false, message: m.y4_clanBet_err_both_members({}, { locale }) };
 
-    const opponentSeat = await resolveSeat(guild.id, params.context, opponentMember);
+    const opponentSeat = await resolveSeat(guild.id, params.context, opponentMember, locale);
     if (!opponentSeat.ok) return { ok: false, message: opponentSeat.message };
 
     // Deux comptes liés partagent une seule ligne de contribution : les deux
@@ -1363,7 +1376,7 @@ async function buildDraft(params: {
     // neutre, mais ça fabrique des victoires, des défaites et des séries dans le
     // palmarès public, et ça pollue le flux des derniers scores.
     if (opponentSeat.seat.userKey === author.userKey) {
-      return { ok: false, message: 'Impossible de parier contre un de tes comptes liés.' };
+      return { ok: false, message: m.y4_clanBet_err_vs_linked({}, { locale }) };
     }
 
     return {
@@ -1385,7 +1398,7 @@ async function buildDraft(params: {
     if (seats < BET_PARTICIPANTS_MIN || seats > settings.betMaxParticipants) {
       return {
         ok: false,
-        message: `Un pool compte entre ${BET_PARTICIPANTS_MIN} et ${settings.betMaxParticipants} places sur ce serveur.`,
+        message: m.y4_clanBet_err_pool_size({ min: BET_PARTICIPANTS_MIN, max: settings.betMaxParticipants }, { locale }),
       };
     }
     // Un camp d'une place par participant : le pool est le cas où chacun est son
@@ -1399,7 +1412,7 @@ async function buildDraft(params: {
       draft: {
         shape,
         access: 'OPEN',
-        sides: Array.from({ length: seats }, (_, index) => ({ label: `Place ${index + 1}`, capacity: 1 })),
+        sides: Array.from({ length: seats }, (_, index) => ({ label: m.y4_clanBet_side_seat({ number: index + 1 }, { locale }), capacity: 1 })),
         invited: [],
       },
     };
@@ -1411,7 +1424,7 @@ async function buildDraft(params: {
     maxParticipants: settings.betMaxParticipants,
     stakeMode: settings.betStakeMode,
   });
-  if (!parsed.ok) return { ok: false, message: describeSideParseFailure(parsed.reason, settings) };
+  if (!parsed.ok) return { ok: false, message: describeSideParseFailure(parsed.reason, settings, locale) };
 
   // Ouvert pour la même raison que le pool : aucun mécanisme n'invite à un camp,
   // le fermer reviendrait à publier un pari que personne ne peut rejoindre.
@@ -1474,48 +1487,49 @@ export async function handleBetButton(interaction: ButtonInteraction): Promise<v
   const [, action, betId, extra] = interaction.customId.split(':');
   if (!action || !betId || !interaction.guildId) return;
 
+  const locale = await getEffectiveLocale(interaction);
   const settings = await getClanBetSettings(interaction.guildId);
   if (!(await isBettingOpen(interaction.guildId, settings))) {
-    await replyEphemeral(interaction, '❌ Les paris sont désactivés sur ce serveur.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_disabled({}, { locale }));
     return;
   }
 
   const bet = await loadBet(betId);
   if (!bet || bet.guildId !== interaction.guildId) {
-    await replyEphemeral(interaction, '❌ Pari introuvable.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_not_found({}, { locale }));
     return;
   }
 
   switch (action) {
     case 'join':
-      await handleJoin(interaction, bet, settings, extra ?? '*');
+      await handleJoin(interaction, bet, settings, extra ?? '*', locale);
       return;
     case 'accept':
-      await handleJoin(interaction, bet, settings, 'invited');
+      await handleJoin(interaction, bet, settings, 'invited', locale);
       return;
     case 'decline':
-      await declineBet(interaction, bet);
+      await declineBet(interaction, bet, locale);
       return;
     case 'leave':
-      await leaveBet(interaction, bet);
+      await leaveBet(interaction, bet, locale);
       return;
     case 'cancel':
-      await cancelBet(interaction, bet);
+      await cancelBet(interaction, bet, locale);
       return;
     case 'start':
-      await startBetManually(interaction, bet);
+      await startBetManually(interaction, bet, locale);
       return;
     case 'resolve':
-      await promptBetResolution(interaction, bet, settings);
+      await promptBetResolution(interaction, bet, settings, locale);
       return;
     case 'void':
-      await promptBetVoid(interaction, bet, settings);
+      await promptBetVoid(interaction, bet, settings, locale);
       return;
     case 'voidok':
-      await confirmBetVoid(interaction, bet, settings);
+      await confirmBetVoid(interaction, bet, settings, locale);
       return;
     default:
-      await replyEphemeral(interaction, '❌ Action de pari inconnue.');
+      await replyEphemeral(interaction, m.y4_clanBet_err_unknown_action({}, { locale }));
   }
 }
 
@@ -1544,13 +1558,14 @@ async function handleJoin(
   bet: FullBet,
   settings: ClanBetSettings,
   selector: string,
+  locale: BotLocale,
 ): Promise<void> {
   if (bet.status !== 'PENDING') {
-    await replyEphemeral(interaction, "❌ Ce pari n'accepte plus d'inscription.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_closed_signup({}, { locale }));
     return;
   }
   if (bet.expiresAt.getTime() <= Date.now()) {
-    await replyEphemeral(interaction, '❌ Les inscriptions de ce pari sont closes.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_signup_over({}, { locale }));
     return;
   }
 
@@ -1562,23 +1577,23 @@ async function handleJoin(
   const userKeys = await linkedUserIds(bet.guildId, interaction.user.id);
   const existing = findParticipant(bet, userKeys);
   if (existing && existing.status === 'JOINED') {
-    await replyEphemeral(interaction, '❌ Tu participes déjà à ce pari.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_already_in({}, { locale }));
     return;
   }
 
   // Un pari sur invitation n'est ouvert qu'à ceux qui y ont une place réservée.
   if (bet.access === 'TARGETED' && !existing) {
-    await replyEphemeral(interaction, "❌ Ce pari est réservé aux personnes invitées.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_invite_only({}, { locale }));
     return;
   }
   if (selector === 'invited' && (!existing || existing.status !== 'INVITED')) {
-    await replyEphemeral(interaction, '❌ Ce défi ne t\'est pas adressé.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_not_your_challenge({}, { locale }));
     return;
   }
 
   const claimed = await claimBet(bet.id, 'PENDING');
   if (!claimed) {
-    await replyEphemeral(interaction, "❌ Ce pari vient d'être traité, réessaie.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_busy_retry({}, { locale }));
     return;
   }
 
@@ -1589,7 +1604,7 @@ async function handleJoin(
 
   const context = await loadBetContext(bet.guildId);
   if (!context) {
-    await failed('Les clans ne sont plus disponibles sur ce serveur.');
+    await failed(m.y4_clanBet_err_clans_gone({}, { locale }));
     return;
   }
 
@@ -1603,39 +1618,39 @@ async function handleJoin(
   if (context.season !== claimed.season) {
     const closed = await refundBet(claimed, null, 'REFUNDED');
     await refreshBetMessage(interaction.client, closed);
-    await closeBetThread(interaction.client, closed, '🕓 Changement de saison : le pari est clos et les mises ont été rendues.');
-    await replyEphemeral(interaction, '❌ La saison a changé depuis l\'ouverture de ce pari : il vient d\'être clos et remboursé.');
+    await closeBetThread(interaction.client, closed, (locale) => m.y4_clanBet_thread_season_change({}, { locale }));
+    await replyEphemeral(interaction, m.y4_clanBet_err_season_changed({}, { locale }));
     return;
   }
 
   const side = pickSide(claimed, selector, userKeys);
   if (!side) {
-    await failed('Ce camp n\'existe plus.');
+    await failed(m.y4_clanBet_err_side_gone({}, { locale }));
     return;
   }
   if (!sideHasRoom(side) && !(existing && existing.status === 'INVITED')) {
-    await failed('Ce camp est complet.');
+    await failed(m.y4_clanBet_err_side_full({}, { locale }));
     return;
   }
 
   const member = await guild.members.fetch(interaction.user.id).catch(() => null);
   if (!member) {
-    await failed('Tu dois être membre du serveur pour parier.');
+    await failed(m.y4_clanBet_member_required({}, { locale }));
     return;
   }
 
-  const seat = await resolveSeat(bet.guildId, context, member);
+  const seat = await resolveSeat(bet.guildId, context, member, locale);
   if (!seat.ok) {
     await failed(seat.message);
     return;
   }
 
   if (await openBetCount(bet.guildId, userKeys, bet.id) >= settings.betMaxOpenPerMember) {
-    await failed(`Tu as déjà ${settings.betMaxOpenPerMember} pari(s) en cours.`);
+    await failed(m.y4_clanBet_too_many_open_short({ count: settings.betMaxOpenPerMember }, { locale }));
     return;
   }
 
-  const joined = await joinSide({ bet: claimed, side, seat: seat.seat, season: context.season, settings });
+  const joined = await joinSide({ bet: claimed, side, seat: seat.seat, season: context.season, settings, locale });
   if (!joined.ok) {
     await failed(joined.message);
     return;
@@ -1643,7 +1658,7 @@ async function handleJoin(
 
   const refreshed = await loadBet(bet.id);
   if (!refreshed) {
-    await failed('Pari introuvable.');
+    await failed(m.y4_clanBet_not_found({}, { locale }));
     return;
   }
 
@@ -1654,26 +1669,26 @@ async function handleJoin(
   if (settled) await refreshBetMessage(interaction.client, settled);
 
   const creditNote = joined.participant.debt > 0
-    ? ` ⚠️ ${frenchNumber(joined.participant.debt)} point(s) engagés à crédit : ils seront prélevés sur tes prochains gains.`
+    ? m.y4_clanBet_note_credit_join({ amount: formatNumber(joined.participant.debt, locale) }, { locale })
     : '';
   await replyEphemeral(
     interaction,
-    `✅ Tu rejoins **${side.label}** avec ${frenchNumber(joined.participant.stake)} point(s).${creditNote}`
-    + (started ? '\n🔥 Tous les camps sont complets : le pari démarre.' : ''),
+    m.y4_clanBet_joined({ side: side.label, stake: formatNumber(joined.participant.stake, locale), note: creditNote }, { locale })
+    + (started ? m.y4_clanBet_joined_started({}, { locale }) : ''),
   );
 }
 
-async function declineBet(interaction: ButtonInteraction, bet: FullBet): Promise<void> {
+async function declineBet(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   const userKeys = await linkedUserIds(bet.guildId, interaction.user.id);
   const invitation = findParticipant(bet, userKeys);
   if (!invitation || invitation.status !== 'INVITED') {
-    await replyEphemeral(interaction, "❌ Ce défi ne t'est pas adressé.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_not_your_challenge({}, { locale }));
     return;
   }
 
   const claimed = await claimBet(bet.id, 'PENDING');
   if (!claimed) {
-    await replyEphemeral(interaction, "❌ Ce pari n'attend plus de réponse.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_no_answer_needed({}, { locale }));
     return;
   }
 
@@ -1687,7 +1702,7 @@ async function declineBet(interaction: ButtonInteraction, bet: FullBet): Promise
     : await releaseBet(bet.id, 'PENDING');
 
   if (settled) await refreshBetMessage(interaction.client, settled);
-  await replyEphemeral(interaction, '❌ Défi refusé.');
+  await replyEphemeral(interaction, m.y4_clanBet_declined({}, { locale }));
 }
 
 /**
@@ -1698,26 +1713,26 @@ async function declineBet(interaction: ButtonInteraction, bet: FullBet): Promise
  * inscriptions : une fois le pari lancé, partir reviendrait à annuler un pari
  * qu'on est en train de perdre.
  */
-async function leaveBet(interaction: ButtonInteraction, bet: FullBet): Promise<void> {
+async function leaveBet(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   if (bet.status !== 'PENDING') {
-    await replyEphemeral(interaction, '❌ Ce pari est lancé : il est trop tard pour le quitter.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_leave_late({}, { locale }));
     return;
   }
   if (interaction.user.id === bet.authorId) {
-    await replyEphemeral(interaction, "❌ En tant qu'auteur, utilise « Retirer » pour clore le pari.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_leave_author({}, { locale }));
     return;
   }
 
   const userKeys = await linkedUserIds(bet.guildId, interaction.user.id);
   const participant = findParticipant(bet, userKeys);
   if (!participant || participant.status !== 'JOINED') {
-    await replyEphemeral(interaction, '❌ Tu ne participes pas à ce pari.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_not_in({}, { locale }));
     return;
   }
 
   const claimed = await claimBet(bet.id, 'PENDING');
   if (!claimed) {
-    await replyEphemeral(interaction, "❌ Ce pari vient d'être traité.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_busy({}, { locale }));
     return;
   }
 
@@ -1733,29 +1748,29 @@ async function leaveBet(interaction: ButtonInteraction, bet: FullBet): Promise<v
 
   const released = await releaseBet(bet.id, 'PENDING');
   if (released) await refreshBetMessage(interaction.client, released);
-  await replyEphemeral(interaction, `🚪 Tu quittes le pari, tes ${frenchNumber(engagedAmount(participant))} point(s) t'ont été rendus.`);
+  await replyEphemeral(interaction, m.y4_clanBet_left({ amount: formatNumber(engagedAmount(participant), locale) }, { locale }));
 }
 
-async function cancelBet(interaction: ButtonInteraction, bet: FullBet): Promise<void> {
+async function cancelBet(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   if (interaction.user.id !== bet.authorId) {
-    await replyEphemeral(interaction, "❌ Seul l'auteur du pari peut le retirer.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_cancel_author({}, { locale }));
     return;
   }
   if (bet.status !== 'PENDING') {
-    await replyEphemeral(interaction, '❌ Ce pari est déjà lancé ou clos.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_started_or_closed({}, { locale }));
     return;
   }
 
   const claimed = await claimBet(bet.id, 'PENDING');
   if (!claimed) {
-    await replyEphemeral(interaction, '❌ Ce pari vient d\'être traité.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_busy({}, { locale }));
     return;
   }
 
   const cancelled = await refundBet(claimed, interaction.user.id, 'CANCELLED');
   await refreshBetMessage(interaction.client, cancelled);
-  await closeBetThread(interaction.client, cancelled, '🚫 Pari retiré par son auteur : les mises ont été rendues.');
-  await replyEphemeral(interaction, '🚫 Pari retiré, chaque parieur a récupéré sa mise.');
+  await closeBetThread(interaction.client, cancelled, (locale) => m.y4_clanBet_withdrawn({}, { locale }));
+  await replyEphemeral(interaction, m.y4_clanBet_withdrawn_done({}, { locale }));
 }
 
 /**
@@ -1764,28 +1779,28 @@ async function cancelBet(interaction: ButtonInteraction, bet: FullBet): Promise<
  * Un pari libre à effectif ouvert n'a aucun moment naturel de bascule : sans ce
  * bouton, il faudrait attendre l'échéance même une fois tout le monde présent.
  */
-async function startBetManually(interaction: ButtonInteraction, bet: FullBet): Promise<void> {
+async function startBetManually(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   if (interaction.user.id !== bet.authorId) {
-    await replyEphemeral(interaction, "❌ Seul l'auteur du pari peut le lancer.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_start_author({}, { locale }));
     return;
   }
   if (bet.status !== 'PENDING') {
-    await replyEphemeral(interaction, '❌ Ce pari est déjà lancé ou clos.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_started_or_closed({}, { locale }));
     return;
   }
   if (!hasOpposition(bet)) {
-    await replyEphemeral(interaction, '❌ Il faut au moins deux camps occupés pour lancer le pari.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_start_sides({}, { locale }));
     return;
   }
 
   const claimed = await claimBet(bet.id, 'PENDING');
   if (!claimed) {
-    await replyEphemeral(interaction, "❌ Ce pari vient d'être traité.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_busy({}, { locale }));
     return;
   }
 
   await activateClaimedBet(interaction.client, bet.id);
-  await replyEphemeral(interaction, '▶️ Pari lancé : les inscriptions sont closes.');
+  await replyEphemeral(interaction, m.y4_clanBet_started({}, { locale }));
 }
 
 // ─── Arbitrage ───────────────────────────────────────────────────────────────
@@ -1795,13 +1810,15 @@ async function startBetManually(interaction: ButtonInteraction, bet: FullBet): P
  * Paris. Sans cette liste, confier l'arbitrage à une équipe animation obligerait
  * à lui donner les pleins pouvoirs sur le serveur.
  */
-function describeResolverRight(settings: ClanBetSettings, action: string): string {
+function describeResolverRight(settings: ClanBetSettings, action: 'resolve' | 'void', locale: BotLocale): string {
   // Annoncer « seul un administrateur » alors que des rôles arbitres existent
   // enverrait la personne réclamer un droit qu'elle a peut-être déjà ailleurs.
   const roles = settings.betResolverRoleIds.length > 0
-    ? ` ou un des rôles arbitres (${settings.betResolverRoleIds.map((id) => `<@&${id}>`).join(', ')})`
+    ? m.y4_clanBet_referee_roles({ roles: settings.betResolverRoleIds.map((id) => `<@&${id}>`).join(', ') }, { locale })
     : '';
-  return `❌ Seul un administrateur${roles} peut ${action}.`;
+  return action === 'resolve'
+    ? m.y4_clanBet_only_admin_resolve({ roles }, { locale })
+    : m.y4_clanBet_only_admin_void({ roles }, { locale });
 }
 
 function canResolveBets(interaction: ButtonInteraction | StringSelectMenuInteraction, settings: ClanBetSettings): boolean {
@@ -1815,13 +1832,13 @@ function canResolveBets(interaction: ButtonInteraction | StringSelectMenuInterac
   return settings.betResolverRoleIds.some((id) => roles.cache.has(id));
 }
 
-async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings): Promise<void> {
+async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
   if (!canResolveBets(interaction, settings)) {
-    await replyEphemeral(interaction, describeResolverRight(settings, 'clore un pari'));
+    await replyEphemeral(interaction, describeResolverRight(settings, 'resolve', locale));
     return;
   }
   if (bet.status !== 'ACTIVE') {
-    await replyEphemeral(interaction, "❌ Ce pari n'est pas en cours.");
+    await replyEphemeral(interaction, m.y4_clanBet_err_not_active({}, { locale }));
     return;
   }
 
@@ -1830,14 +1847,14 @@ async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet,
 
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`bet:winner:${bet.id}`)
-    .setPlaceholder('Quel camp a gagné ?')
+    .setPlaceholder(m.y4_clanBet_winner_placeholder({}, { locale }))
     .addOptions(
       occupied.map((side) => {
         const members = joinedOf(side);
         const perHead = members.length > 0 ? Math.floor(pot / members.length) : 0;
         return {
           label: side.label.slice(0, 100),
-          description: `${members.length} parieur(s) · ~${frenchNumber(perHead)} pts chacun`.slice(0, 100),
+          description: m.y4_clanBet_winner_option({ count: members.length, amount: formatNumber(perHead, locale) }, { locale }).slice(0, 100),
           value: side.position.toString(),
           emoji: '🏆',
         };
@@ -1845,8 +1862,7 @@ async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet,
     );
 
   await interaction.reply({
-    content: `**${bet.subject}**\nQuel camp remporte ce pari (${frenchNumber(pot)} points dans le pot) ?`
-      + '\nPour l\'annuler sans gagnant, utilise « Annuler (admin) ».',
+    content: m.y4_clanBet_winner_prompt({ subject: bet.subject, pot: formatNumber(pot, locale) }, { locale }),
     components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)],
     flags: [MessageFlags.Ephemeral],
   });
@@ -1859,31 +1875,30 @@ async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet,
  * accepté : un clic isolé ne doit pas suffire, d'autant que le bouton est
  * affiché sous les yeux de tout le salon.
  */
-async function promptBetVoid(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings): Promise<void> {
+async function promptBetVoid(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
   if (!canResolveBets(interaction, settings)) {
-    await replyEphemeral(interaction, describeResolverRight(settings, 'annuler un pari'));
+    await replyEphemeral(interaction, describeResolverRight(settings, 'void', locale));
     return;
   }
   if (bet.status !== 'ACTIVE' && bet.status !== 'PENDING') {
-    await replyEphemeral(interaction, '❌ Ce pari est déjà clos.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_already_closed({}, { locale }));
     return;
   }
 
   await interaction.reply({
-    content: `**${bet.subject}**\nChaque parieur récupère sa mise, part à crédit comprise `
-      + `(${frenchNumber(betPot(bet))} points au total).\nConfirmer l'annulation ?`,
+    content: m.y4_clanBet_void_prompt({ subject: bet.subject, pot: formatNumber(betPot(bet), locale) }, { locale }),
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(`bet:voidok:${bet.id}`).setLabel('Confirmer l\'annulation').setEmoji('↩️').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`bet:voidok:${bet.id}`).setLabel(m.y4_clanBet_btn_void_confirm({}, { locale })).setEmoji('↩️').setStyle(ButtonStyle.Danger),
       ),
     ],
     flags: [MessageFlags.Ephemeral],
   });
 }
 
-async function confirmBetVoid(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings): Promise<void> {
+async function confirmBetVoid(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
   if (!canResolveBets(interaction, settings)) {
-    await replyEphemeral(interaction, describeResolverRight(settings, 'annuler un pari'));
+    await replyEphemeral(interaction, describeResolverRight(settings, 'void', locale));
     return;
   }
 
@@ -1891,7 +1906,7 @@ async function confirmBetVoid(interaction: ButtonInteraction, bet: FullBet, sett
   // est exclu explicitement : un pari en cours de traitement ne doit pas être
   // repris ici, sinon deux règlements se marcheraient dessus.
   if (bet.status !== 'ACTIVE' && bet.status !== 'PENDING') {
-    await replyEphemeral(interaction, '❌ Ce pari est déjà clos ou en cours de traitement.');
+    await replyEphemeral(interaction, m.y4_clanBet_err_closed_or_busy({}, { locale }));
     return;
   }
 
@@ -1899,16 +1914,16 @@ async function confirmBetVoid(interaction: ButtonInteraction, bet: FullBet, sett
 
   const claimed = await claimBet(bet.id, bet.status as BetStatus);
   if (!claimed) {
-    await interaction.editReply({ content: "❌ Ce pari vient d'être traité.", components: [] });
+    await interaction.editReply({ content: m.y4_clanBet_err_busy({}, { locale }), components: [] });
     return;
   }
 
   const settled = await refundBet(claimed, interaction.user.id, 'REFUNDED');
   await refreshBetMessage(interaction.client, settled);
   await announceBetOutcome(interaction.client, settled);
-  await closeBetThread(interaction.client, settled, '↩️ Pari annulé par un administrateur : les mises ont été rendues.');
+  await closeBetThread(interaction.client, settled, (locale) => m.y4_clanBet_thread_voided_admin({}, { locale }));
 
-  await interaction.editReply({ content: '✅ Pari annulé, chaque parieur a récupéré sa mise.', components: [] });
+  await interaction.editReply({ content: m.y4_clanBet_voided_done({}, { locale }), components: [] });
 }
 
 /** Camps d'un pari, tels qu'un arbitre extérieur doit les voir pour trancher. */
@@ -1946,9 +1961,10 @@ export async function handleBetWinnerSelect(interaction: StringSelectMenuInterac
   const choice = interaction.values[0];
   if (!betId || choice === undefined || !interaction.guildId) return;
 
+  const locale = await getEffectiveLocale(interaction);
   const settings = await getClanBetSettings(interaction.guildId);
   if (!canResolveBets(interaction, settings)) {
-    await replyEphemeral(interaction, describeResolverRight(settings, 'clore un pari'));
+    await replyEphemeral(interaction, describeResolverRight(settings, 'resolve', locale));
     return;
   }
 
@@ -1962,6 +1978,7 @@ export async function handleBetWinnerSelect(interaction: StringSelectMenuInterac
     betId,
     side: Number(choice),
     resolvedById: interaction.user.id,
+    locale,
   });
 
   if (!settled.ok) {
@@ -1969,8 +1986,8 @@ export async function handleBetWinnerSelect(interaction: StringSelectMenuInterac
     return;
   }
 
-  const label = sideById(settled.bet, settled.bet.winningSideId)?.label ?? 'Le camp désigné';
-  await interaction.editReply({ content: `✅ Verdict enregistré : **${label}** l'emporte.`, components: [] });
+  const label = sideById(settled.bet, settled.bet.winningSideId)?.label ?? m.y4_clanBet_picked_side({}, { locale });
+  await interaction.editReply({ content: m.y4_clanBet_verdict_saved({ side: label }, { locale }), components: [] });
 }
 
 export type BetSettlement =
@@ -1992,13 +2009,16 @@ export async function settleBetBySide(params: {
   side: number | string;
   /** `null` quand le verdict ne vient de personne : arbitrage automatisé, MCP. */
   resolvedById: string | null;
+  /** Langue du message de refus ; français pour les outils MCP. */
+  locale?: BotLocale;
 }): Promise<BetSettlement> {
+  const locale = params.locale ?? 'fr';
   const bet = await loadBet(params.betId);
   if (!bet || bet.guildId !== params.guildId) {
-    return { ok: false, reason: 'not-found', message: 'Pari introuvable sur ce serveur.' };
+    return { ok: false, reason: 'not-found', message: m.y4_clanBet_settle_not_found({}, { locale }) };
   }
   if (bet.status !== 'ACTIVE') {
-    return { ok: false, reason: 'not-active', message: `Ce pari n'est pas en cours (statut ${bet.status}).` };
+    return { ok: false, reason: 'not-active', message: m.y4_clanBet_settle_not_active({ status: bet.status }, { locale }) };
   }
 
   const winningSide = typeof params.side === 'number'
@@ -2007,19 +2027,19 @@ export async function settleBetBySide(params: {
 
   if (!winningSide) {
     const known = bet.sides.map((entry) => `${entry.position}: ${entry.label}`).join(', ');
-    return { ok: false, reason: 'unknown-side', message: `Camp inconnu. Camps de ce pari : ${known}.` };
+    return { ok: false, reason: 'unknown-side', message: m.y4_clanBet_settle_unknown_side({ sides: known }, { locale }) };
   }
   if (joinedOf(winningSide).length === 0) {
     return {
       ok: false,
       reason: 'empty-side',
-      message: `Personne ne parie sur « ${winningSide.label} » : ce camp ne peut pas l'emporter.`,
+      message: m.y4_clanBet_settle_empty_side({ side: winningSide.label }, { locale }),
     };
   }
 
   const claimed = await claimBet(bet.id, 'ACTIVE');
   if (!claimed) {
-    return { ok: false, reason: 'busy', message: "Ce pari vient d'être traité." };
+    return { ok: false, reason: 'busy', message: m.y4_clanBet_settle_busy({}, { locale }) };
   }
 
   const settled = await payoutBet(claimed, winningSide.id, params.resolvedById);
@@ -2028,10 +2048,12 @@ export async function settleBetBySide(params: {
   await closeBetThread(
     params.client,
     settled,
-    `🏆 Verdict : **${winningSide.label}** l'emporte.\n`
-    + joinedOf(sideById(settled, settled.winningSideId) ?? winningSide)
-      .map((entry) => `${userMention(entry.userId)} · +${frenchNumber(entry.payout - engagedAmount(entry))} points de clan`)
-      .join('\n'),
+    (locale) => m.y4_clanBet_thread_verdict({
+      side: winningSide.label,
+      lines: joinedOf(sideById(settled, settled.winningSideId) ?? winningSide)
+        .map((entry) => m.y4_clanBet_thread_verdict_line({ user: userMention(entry.userId), amount: formatNumber(entry.payout - engagedAmount(entry), locale) }, { locale }))
+        .join('\n'),
+    }, { locale }),
   );
 
   return { ok: true, bet: settled };
@@ -2071,6 +2093,7 @@ export async function openOutcomeBet(params: {
   const channel = guild ? (await resolveBetChannel(guild, settings)) ?? (await resolveConfiguredChannel(guild, params.channelId)) : null;
   if (!channel) return { ok: false, reason: 'no-channel' };
 
+  const locale = await resolveGuildLocale(guildId, guild?.preferredLocale);
   const subject = params.subject.slice(0, BET_SUBJECT_MAX_LENGTH);
   const bet = await prisma.clanBet.create({
     data: {
@@ -2093,12 +2116,12 @@ export async function openOutcomeBet(params: {
 
   try {
     const message = await channel.send({
-      content: `${userMention(openedBy)} ouvre les pronostics : qui le rejoint ?`,
-      embeds: [buildBetEmbed(bet, await clanNamesFor(bet))],
-      components: buildBetComponents(bet),
+      content: m.y4_clanBet_predictions_open({ user: userMention(openedBy) }, { locale }),
+      embeds: [buildBetEmbed(bet, await clanNamesFor(bet), locale)],
+      components: buildBetComponents(bet, locale),
       allowedMentions: { parse: [] },
     });
-    const thread = await message.startThread({ name: buildBetThreadName(subject), autoArchiveDuration: 1440, reason: 'Fil de discussion du pari.' }).catch(() => null);
+    const thread = await message.startThread({ name: m.y4_clanBet_thread_name({ subject }, { locale }).slice(0, 100), autoArchiveDuration: 1440, reason: m.y4_clanBet_thread_reason({}, { locale }) }).catch(() => null);
     await prisma.clanBet.update({ where: { id: bet.id }, data: { messageId: message.id, threadId: thread?.id ?? null } });
   } catch (err) {
     // Personne n'a encore misé : il suffit d'effacer le pari.
@@ -2138,24 +2161,26 @@ export async function voidBetById(params: {
   guildId: string;
   betId: string;
   resolvedById: string | null;
+  locale?: BotLocale;
 }): Promise<BetSettlement> {
+  const locale = params.locale ?? 'fr';
   const bet = await loadBet(params.betId);
   if (!bet || bet.guildId !== params.guildId) {
-    return { ok: false, reason: 'not-found', message: 'Pari introuvable sur ce serveur.' };
+    return { ok: false, reason: 'not-found', message: m.y4_clanBet_settle_not_found({}, { locale }) };
   }
   if (bet.status !== 'ACTIVE' && bet.status !== 'PENDING') {
-    return { ok: false, reason: 'not-active', message: `Ce pari est déjà clos (statut ${bet.status}).` };
+    return { ok: false, reason: 'not-active', message: m.y4_clanBet_void_closed({ status: bet.status }, { locale }) };
   }
 
   const claimed = await claimBet(bet.id, bet.status as BetStatus);
   if (!claimed) {
-    return { ok: false, reason: 'busy', message: "Ce pari vient d'être traité." };
+    return { ok: false, reason: 'busy', message: m.y4_clanBet_settle_busy({}, { locale }) };
   }
 
   const settled = await refundBet(claimed, params.resolvedById, 'REFUNDED');
   await refreshBetMessage(params.client, settled);
   await announceBetOutcome(params.client, settled);
-  await closeBetThread(params.client, settled, '↩️ Pari annulé : les mises ont été rendues.');
+  await closeBetThread(params.client, settled, (locale) => m.y4_clanBet_refunded({}, { locale }));
 
   return { ok: true, bet: settled };
 }
@@ -2374,7 +2399,7 @@ export async function settleOpenBetsForSeason(client: Client, guildId: string, s
     const closed = await refundBet(claimed, null, 'REFUNDED');
     settled += 1;
     await refreshBetMessage(client, closed);
-    await closeBetThread(client, closed, '🕓 Fin de saison : le pari est clos et les mises ont été rendues.');
+    await closeBetThread(client, closed, (locale) => m.y4_clanBet_thread_season_end({}, { locale }));
   }
 
   if (settled > 0) {
@@ -2428,7 +2453,7 @@ export async function expireStaleBets(client: Client): Promise<void> {
     if (seasonOf.get(claimed.guildId) !== claimed.season) {
       const closed = await refundBet(claimed, null, 'REFUNDED');
       await refreshBetMessage(client, closed);
-      await closeBetThread(client, closed, '🕓 Ce pari appartient à une saison close : les mises ont été rendues.');
+      await closeBetThread(client, closed, (locale) => m.y4_clanBet_thread_closed_season({}, { locale }));
       logger.warn('ClanBet', `Pari ${claimed.id} soldé hors saison (saison ${claimed.season}) sur ${claimed.guildId}.`);
       continue;
     }
@@ -2450,7 +2475,7 @@ export async function expireStaleBets(client: Client): Promise<void> {
 
     const expired = await refundBet(claimed, null, 'EXPIRED');
     await refreshBetMessage(client, expired);
-    await closeBetThread(client, expired, '🕓 Personne n\'a rejoint ce pari : les mises ont été rendues.');
+    await closeBetThread(client, expired, (locale) => m.y4_clanBet_thread_nobody({}, { locale }));
   }
 }
 
@@ -2463,8 +2488,9 @@ export async function expireStaleBets(client: Client): Promise<void> {
  * moyen de vérifier ce qu'il doit : l'information n'existait que dans l'embed du
  * pari, le dashboard administrateur et la page publique.
  */
-export async function buildMemberBetOverview(guild: DiscordGuild, userId: string): Promise<EmbedBuilder | null> {
+export async function buildMemberBetOverview(guild: DiscordGuild, userId: string, requestedLocale?: BotLocale): Promise<EmbedBuilder | null> {
   const guildId = guild.id;
+  const locale = requestedLocale ?? await resolveGuildLocale(guildId, guild.preferredLocale);
   const settings = await getClanBetSettings(guildId);
   if (!(await isBettingOpen(guildId, settings))) return null;
 
@@ -2525,9 +2551,9 @@ export async function buildMemberBetOverview(guild: DiscordGuild, userId: string
   ).find((entry) => entry.userId === userKey);
 
   const embed = new EmbedBuilder()
-    .setTitle('🎲 Tes paris')
+    .setTitle(m.y4_clanBet_mine_title({}, { locale }))
     .setColor(debt > 0 ? COLORS_RAW.warning : COLORS_RAW.primary)
-    .setFooter({ text: `Saison ${season}` })
+    .setFooter({ text: m.y4_clanBet_season({ season }, { locale }) })
     .setTimestamp();
 
   // Solde : ce qui reste réellement misable. Les mises engagées ont déjà quitté
@@ -2542,21 +2568,20 @@ export async function buildMemberBetOverview(guild: DiscordGuild, userId: string
     }, 0);
 
     embed.addFields({
-      name: 'Points misables',
+      name: m.y4_clanBet_mine_points({}, { locale }),
       value: clan
-        ? `**${frenchNumber(points)}** disponible(s)`
-          + (committed > 0 ? `\n${frenchNumber(committed)} déjà engagé(s) dans des paris en cours` : '')
+        ? m.y4_clanBet_mine_available({ points: formatNumber(points, locale) }, { locale })
+          + (committed > 0 ? m.y4_clanBet_mine_committed({ amount: formatNumber(committed, locale) }, { locale }) : '')
           + `\n*Clan ${clan.name}*`
-        : "Tu n'appartiens à aucun clan : tu ne peux pas parier.",
+        : m.y4_clanBet_mine_no_clan({}, { locale }),
       inline: false,
     });
   }
 
   if (debt > 0) {
     embed.addFields({
-      name: '💳 Dette',
-      value: `**${frenchNumber(debt)} point(s)** dus.\n`
-        + 'Tes prochains gains de points de clan serviront à rembourser avant d\'arriver au classement.',
+      name: m.y4_clanBet_mine_debt({}, { locale }),
+      value: m.y4_clanBet_mine_debt_body({ amount: formatNumber(debt, locale) }, { locale }),
       inline: false,
     });
   }
@@ -2585,7 +2610,7 @@ export async function buildMemberBetOverview(guild: DiscordGuild, userId: string
     }
 
     const hidden = bets.length - lines.length;
-    if (hidden > 0) lines.push(`*… et ${hidden} de plus.*`);
+    if (hidden > 0) lines.push(m.y4_clanBet_and_more({ count: hidden }, { locale }));
     return lines.join('\n');
   };
 
@@ -2598,31 +2623,30 @@ export async function buildMemberBetOverview(guild: DiscordGuild, userId: string
     const mine = allJoined(bet).find((entry) => userIds.includes(entry.userKey));
     const engaged = mine ? engagedAmount(mine) : 0;
     const opponents = allJoined(bet).filter((entry) => !userIds.includes(entry.userKey)).length;
-    return `${head} · ${frenchNumber(engaged)} pts engagés · ${opponents} adversaire(s) · pot ${frenchNumber(betPot(bet))}`;
+    return m.y4_clanBet_mine_line({ head, engaged: formatNumber(engaged, locale), opponents, pot: formatNumber(betPot(bet), locale) }, { locale });
   };
 
   embed.addFields({
-    name: `🔥 Paris en cours (${active.length})`,
-    value: listOf(active, describe) ?? '*Aucun.*',
+    name: m.y4_clanBet_mine_active({ count: active.length }, { locale }),
+    value: listOf(active, describe) ?? m.y4_clanBet_none({}, { locale }),
     inline: false,
   });
 
   embed.addFields({
-    name: `⏳ Inscriptions ouvertes (${pending.length})`,
+    name: m.y4_clanBet_mine_pending({ count: pending.length }, { locale }),
     value: listOf(
       pending,
-      (bet) => `${describe(bet)} · clôture <t:${Math.floor(bet.expiresAt.getTime() / 1000)}:R>`,
-    ) ?? '*Aucune.*',
+      (bet) => m.y4_clanBet_mine_closes({ line: describe(bet), time: Math.floor(bet.expiresAt.getTime() / 1000) }, { locale }),
+    ) ?? m.y4_clanBet_none_f({}, { locale }),
     inline: false,
   });
 
   embed.addFields({
-    name: '📊 Bilan de la saison',
+    name: m.y4_clanBet_mine_record({}, { locale }),
     value: standing
-      ? `**${standing.wins}** victoire(s) · **${standing.losses}** défaite(s)\n`
-        + `Gain net : **${standing.netGain >= 0 ? '+' : ''}${frenchNumber(standing.netGain)}** point(s)`
-        + (standing.bestStreak > 1 ? `\nMeilleure série : **${standing.bestStreak}** d'affilée` : '')
-      : '*Aucun pari tranché cette saison.*',
+      ? m.y4_clanBet_mine_record_body({ wins: standing.wins, losses: standing.losses, net: `${standing.netGain >= 0 ? '+' : ''}${formatNumber(standing.netGain, locale)}` }, { locale })
+        + (standing.bestStreak > 1 ? m.y4_clanBet_mine_streak({ count: standing.bestStreak }, { locale }) : '')
+      : m.y4_clanBet_mine_record_none({}, { locale }),
     inline: false,
   });
 
@@ -2775,6 +2799,7 @@ export async function awardSeasonBettors(params: {
 
   const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
   if (!guild) return [];
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
 
   // Marque posée avant le premier versement : deux clôtures de la même saison -
   // deux remises à zéro qui lisent le même numéro avant de l'incrémenter, un
@@ -2805,7 +2830,7 @@ export async function awardSeasonBettors(params: {
   // rendent avant que les nouveaux ne le reçoivent.
   if (role) {
     for (const member of [...role.members.values()]) {
-      await member.roles.remove(role.id, `Clôture de la saison ${season} - rotation du titre de meilleur parieur`)
+      await member.roles.remove(role.id, m.y4_clanBet_audit_rotation({ season }, { locale }))
         .catch((err: unknown) => logger.warn('ClanBet', `Retrait du titre de parieur à ${member.id} impossible :`, err));
     }
   }
@@ -2820,7 +2845,7 @@ export async function awardSeasonBettors(params: {
     const member = await findLaureateMember(guild, laureate.userId);
 
     if (member && role && laureate.rank === 1) {
-      roleGiven = await member.roles.add(role.id, `Meilleur parieur de la saison ${season}`)
+      roleGiven = await member.roles.add(role.id, m.y4_clanBet_audit_top({ season }, { locale }))
         .then(() => true)
         .catch((err: unknown) => {
           logger.warn('ClanBet', `Titre de meilleur parieur non attribué à ${laureate.userId} :`, err);

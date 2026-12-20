@@ -12,6 +12,8 @@
  */
 
 import type { BehavioralProfile, DcSignal } from './types.js';
+import type { BotLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 // ─── Helpers mathématiques ──────────────────────────────────────────────────────
 function cosine(a: Record<string, number>, b: Record<string, number>): number {
@@ -78,7 +80,8 @@ function windowsOverlap(a: BehavioralProfile, b: BehavioralProfile): boolean {
 /**
  * Compare deux profils. `label` référence l'ID du profil B (l'alt suspecté).
  */
-export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSignal[] {
+export function comparePair(a: BehavioralProfile, b: BehavioralProfile, locale: BotLocale = 'fr'): DcSignal[] {
+  const o = { locale };
   const signals: DcSignal[] = [];
   const bId = b.userId;
 
@@ -88,9 +91,9 @@ export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSigna
     signals.push({
       type: 'stylometry_match',
       score: Math.round((styleCos - 0.9) * 10 * 50), // 0.9→0, 1.0→50
-      label: `Style d'écriture quasi identique à <@${bId}> (${Math.round(styleCos * 100)}%)`,
+      label: m.y5_pairwiseSignals_style_label({ user: bId, pct: Math.round(styleCos * 100) }, o),
       matchedUserId: bId,
-      detail: `Cosinus des fréquences de mots-outils = ${styleCos.toFixed(3)}. Robuste au changement de pseudo/avatar.`,
+      detail: m.y5_pairwiseSignals_style_detail({ value: styleCos.toFixed(3) }, o),
     });
   }
 
@@ -100,9 +103,9 @@ export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSigna
     signals.push({
       type: 'ngram_match',
       score: Math.round((ngramJac - 0.5) * 2 * 35), // 0.5→0, 1.0→35
-      label: `Tics d'écriture (trigrammes) communs avec <@${bId}> (${Math.round(ngramJac * 100)}%)`,
+      label: m.y5_pairwiseSignals_ngram_label({ user: bId, pct: Math.round(ngramJac * 100) }, o),
       matchedUserId: bId,
-      detail: `Jaccard des trigrammes de caractères = ${ngramJac.toFixed(3)}.`,
+      detail: m.y5_pairwiseSignals_ngram_detail({ value: ngramJac.toFixed(3) }, o),
     });
   }
 
@@ -112,9 +115,9 @@ export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSigna
     signals.push({
       type: 'activity_heatmap',
       score: Math.round((heatCorr - 0.7) / 0.3 * 30),
-      label: `Empreinte horaire (7×24) fortement corrélée à <@${bId}> (${Math.round(heatCorr * 100)}%)`,
+      label: m.y5_pairwiseSignals_heatmap_label({ user: bId, pct: Math.round(heatCorr * 100) }, o),
       matchedUserId: bId,
-      detail: `Corrélation de Pearson des heatmaps = ${heatCorr.toFixed(3)}.`,
+      detail: m.y5_pairwiseSignals_heatmap_detail({ value: heatCorr.toFixed(3) }, o),
     });
   }
 
@@ -129,9 +132,9 @@ export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSigna
       signals.push({
         type: 'temporal_exclusivity',
         score,
-        label: `Activité mutuellement exclusive avec <@${bId}> (jamais en ligne en même temps)`,
+        label: m.y5_pairwiseSignals_exclusive_label({ user: bId }, o),
         matchedUserId: bId,
-        detail: `${collisions} minute(s) d'activité commune sur ${minActive} - un humain ne peut pas parler avec ses deux comptes simultanément.`,
+        detail: m.y5_pairwiseSignals_exclusive_detail({ collisions, total: minActive }, o),
       });
     }
   }
@@ -148,9 +151,9 @@ export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSigna
     signals.push({
       type: 'cadence_match',
       score: Math.round((cadenceSim - 0.85) / 0.15 * 25),
-      label: `Cadence de messages identique à <@${bId}> (longueur, emojis, majuscules)`,
+      label: m.y5_pairwiseSignals_cadence_label({ user: bId }, o),
       matchedUserId: bId,
-      detail: `Similarité de cadence = ${(cadenceSim * 100).toFixed(0)}% (longueur ${lenSim.toFixed(2)}, emojis ${emojiSim.toFixed(2)}, majuscules ${capsSim.toFixed(2)}, ponctuation ${punctSim.toFixed(2)}).`,
+      detail: m.y5_pairwiseSignals_cadence_detail({ sim: (cadenceSim * 100).toFixed(0), length: lenSim.toFixed(2), emoji: emojiSim.toFixed(2), caps: capsSim.toFixed(2), punct: punctSim.toFixed(2) }, o),
     });
   }
 
@@ -160,9 +163,9 @@ export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSigna
     signals.push({
       type: 'mention_network',
       score: Math.round(mentionJac * 35),
-      label: `Interagit avec les mêmes personnes que <@${bId}> (${Math.round(mentionJac * 100)}%)`,
+      label: m.y5_pairwiseSignals_mention_label({ user: bId, pct: Math.round(mentionJac * 100) }, o),
       matchedUserId: bId,
-      detail: `Jaccard des mentions = ${mentionJac.toFixed(3)}. Voisinage social quasi identique.`,
+      detail: m.y5_pairwiseSignals_mention_detail({ value: mentionJac.toFixed(3) }, o),
     });
   }
 
@@ -174,9 +177,9 @@ export function comparePair(a: BehavioralProfile, b: BehavioralProfile): DcSigna
     signals.push({
       type: 'never_interact',
       score: 20,
-      label: `Fréquente ${sharedChannels} salon(s) commun(s) avec <@${bId}> mais ne lui parle jamais`,
+      label: m.y5_pairwiseSignals_never_label({ count: sharedChannels, user: bId }, o),
       matchedUserId: bId,
-      detail: `Deux comptes actifs dans les mêmes salons qui ne s'adressent jamais la parole - typique d'un compte et son alt.`,
+      detail: m.y5_pairwiseSignals_never_detail({}, o),
     });
   }
 

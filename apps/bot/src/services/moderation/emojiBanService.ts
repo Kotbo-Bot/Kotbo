@@ -20,6 +20,8 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { AUTO_SANCTIONS, MAX_AUTO_SANCTION_DURATION_MIN, applyAutoSanction, autoSanctionLabel, normalizeAutoSanction, type AutoSanction } from './autoSanction.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 export const EMOJI_BAN_KINDS = ['EMOJI', 'UNICODE', 'STICKER', 'SOURCE_GUILD'] as const;
 export type EmojiBanKind = (typeof EMOJI_BAN_KINDS)[number];
@@ -88,12 +90,12 @@ export function sanitizeEmojiBan(input: EmojiBanInput): {
 }
 
 /** Crée ou remplace la règle (un même élément n'a qu'une sanction). */
-export async function upsertEmojiBan(guildId: string, input: EmojiBanInput): Promise<EmojiBanRule | { error: string }> {
+export async function upsertEmojiBan(guildId: string, input: EmojiBanInput, locale: BotLocale = 'fr'): Promise<EmojiBanRule | { error: string }> {
   const data = sanitizeEmojiBan(input);
-  if (!data) return { error: 'Élément invalide.' };
+  if (!data) return { error: m.x7_emojiban_invalid_item({}, { locale }) };
   const exists = await prisma.emojiBanRule.findUnique({ where: { guildId_kind_key: { guildId, kind: data.kind, key: data.key } }, select: { id: true } });
   if (!exists && (await prisma.emojiBanRule.count({ where: { guildId } })) >= MAX_EMOJI_BAN_RULES) {
-    return { error: `${MAX_EMOJI_BAN_RULES} règles au plus par serveur.` };
+    return { error: m.x7_emojiban_max_rules({ max: MAX_EMOJI_BAN_RULES }, { locale }) };
   }
   const { kind, key, ...rest } = data;
   const rule = await prisma.emojiBanRule.upsert({
@@ -233,7 +235,8 @@ export async function handleEmojiBan(message: Message, client: Client): Promise<
   const top = strictest(hits);
   const action = normalizeAutoSanction(top.rule.action, 'DELETE');
   const labels = [...new Set(hits.map((h) => h.label))].slice(0, 5).join(', ');
-  const reason = `[AutoMod] Emoji ou sticker interdit : ${labels}`;
+  const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+  const reason = m.x7_emojiban_reason({ labels }, o);
 
   await message.delete().catch((e) => logger.warn('EmojiBan', 'Impossible de supprimer le message :', e));
 
@@ -241,7 +244,7 @@ export async function handleEmojiBan(message: Message, client: Client): Promise<
     guildId: guild.id,
     userId: message.author.id,
     channelId: message.channelId,
-    rule: 'Emoji ou sticker interdit',
+    rule: m.x7_emojiban_rule_name({}, o),
     matchedContent: message.content ? message.content.slice(0, 1000) : null,
     action: action === 'DELETE' ? 'DELETE' : action === 'TIMEOUT' ? 'TIMEOUT' : 'WARN',
     timestamp: Date.now(),
@@ -259,7 +262,7 @@ export async function handleEmojiBan(message: Message, client: Client): Promise<
 
   if (message.channel.isSendable()) {
     const notice = await message.channel
-      .send({ content: `⚠️ <@${message.author.id}>, ce message contenait un emoji ou un sticker interdit ici.`, allowedMentions: { users: [message.author.id] } })
+      .send({ content: m.x7_emojiban_notice({ user: message.author.id }, o), allowedMentions: { users: [message.author.id] } })
       .catch(() => null);
     if (notice) setTimeout(() => notice.delete().catch(() => null), 6000);
   }
@@ -267,8 +270,7 @@ export async function handleEmojiBan(message: Message, client: Client): Promise<
   try {
     const channel = await resolveEventLogChannel(guild, 'automod_emoji', 'EmojiBan');
     await channel?.send({
-      content: `🛡️ **Emoji ou sticker interdit** · <@${message.author.id}> dans <#${message.channelId}>\n` +
-        `Interdit : ${labels}\nSanction : ${autoSanctionLabel(result.applied, top.rule.durationMin)}${result.done ? '' : ' (non appliquée)'}`,
+      content: m.x7_emojiban_log({ user: message.author.id, channel: message.channelId, labels, sanction: autoSanctionLabel(result.applied, top.rule.durationMin), notApplied: result.done ? '' : m.x7_emojiban_log_not_applied({}, o) }, o),
       allowedMentions: { parse: [] },
     });
   } catch (err) {

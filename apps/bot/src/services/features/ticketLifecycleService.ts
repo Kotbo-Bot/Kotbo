@@ -20,6 +20,8 @@ import { generateTranscript, type ParsedTranscriptMessage } from './transcriptSe
 import { loadTranscriptMessages } from './transcriptReader.js';
 import { ticketTranscriptFilter } from './ticketTranscriptOptions.js';
 import { resolveReopenMax } from './ticketQuotaService.js';
+import { plainMessage, resolveGuildLocale, type BotLocale, type PlainMessageKey } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 /**
  * Cycle de vie d'un ticket au-dela de « ouvert / ferme » : rangement en
@@ -68,13 +70,14 @@ export function resolveDeletionLock(ticket: Pick<Ticket,
 }
 
 /** Message affiche a qui tente une suppression bloquee. */
-export function deletionLockMessage(lock: DeletionLockState): string {
-  const holder = lock.byId ? `<@${lock.byId}>` : (lock.byName ?? 'le staff');
+export function deletionLockMessage(lock: DeletionLockState, locale: BotLocale = 'fr'): string {
+  const o = { locale };
+  const holder = lock.byId ? `<@${lock.byId}>` : (lock.byName ?? m.y5_ticketLifecycleService_lock_staff({}, o));
   const until = lock.until
-    ? ` jusqu'au <t:${Math.floor(lock.until.getTime() / 1000)}:f>`
-    : ' sans echeance';
-  const reason = lock.reason ? `\n**Motif :** ${lock.reason}` : '';
-  return `🔐 Ce ticket est verrouille contre la suppression par ${holder}${until}.${reason}\n\nDeverrouillez-le d'abord si la suppression est bien voulue.`;
+    ? m.y5_ticketLifecycleService_lock_until({ ts: Math.floor(lock.until.getTime() / 1000) }, o)
+    : m.y5_ticketLifecycleService_lock_forever({}, o);
+  const reason = lock.reason ? m.y5_ticketLifecycleService_lock_reason({ reason: lock.reason }, o) : '';
+  return m.y5_ticketLifecycleService_lock_message({ holder, until, reason }, o);
 }
 
 export async function lockTicketDeletion(
@@ -115,12 +118,17 @@ export async function unlockTicketDeletion(ticketId: string): Promise<Ticket> {
 }
 
 /** Durees proposees dans le selecteur de verrou, en millisecondes. */
-export const DELETION_LOCK_DURATIONS: { value: string; label: string; ms: number | null }[] = [
-  { value: '7d', label: '7 jours', ms: 7 * 24 * 60 * 60 * 1000 },
-  { value: '30d', label: '30 jours', ms: 30 * 24 * 60 * 60 * 1000 },
-  { value: '90d', label: '90 jours', ms: 90 * 24 * 60 * 60 * 1000 },
-  { value: 'permanent', label: 'Sans echeance', ms: null },
+export const DELETION_LOCK_DURATIONS: { value: string; labelKey: PlainMessageKey; ms: number | null }[] = [
+  { value: '7d', labelKey: 'y5_ticketLifecycleService_duration_7d', ms: 7 * 24 * 60 * 60 * 1000 },
+  { value: '30d', labelKey: 'y5_ticketLifecycleService_duration_30d', ms: 30 * 24 * 60 * 60 * 1000 },
+  { value: '90d', labelKey: 'y5_ticketLifecycleService_duration_90d', ms: 90 * 24 * 60 * 60 * 1000 },
+  { value: 'permanent', labelKey: 'y5_ticketLifecycleService_duration_permanent', ms: null },
 ];
+
+export function lockDurationLabel(value: string, locale: BotLocale): string {
+  const duration = DELETION_LOCK_DURATIONS.find((d) => d.value === value);
+  return duration ? plainMessage(duration.labelKey)({}, { locale }) : value;
+}
 
 export function resolveLockDuration(value: string): number | null {
   return DELETION_LOCK_DURATIONS.find((d) => d.value === value)?.ms ?? null;
@@ -204,6 +212,7 @@ export async function archiveTicket(
     ? await client.channels.fetch(channelId).catch(() => null)
     : null;
 
+  const o = { locale: await resolveGuildLocale(ticket.guildId, client.guilds.cache.get(ticket.guildId)?.preferredLocale) };
   let transcriptId = ticket.transcriptId;
   let fromCategoryId: string | null = null;
 
@@ -222,7 +231,7 @@ export async function archiveTicket(
     try {
       await channel.permissionOverwrites.set(
         buildArchivePermissionOverwrites(channel.guild, ticket, guildConfig),
-        `Ticket archive par ${actor.username}`,
+        m.y5_ticketLifecycleService_audit_archived_by({ user: actor.username }, o),
       );
     } catch (err) {
       logger.error('Ticket', `Archivage : permissions non appliquees sur ${channel.id}:`, err);
@@ -234,28 +243,24 @@ export async function archiveTicket(
       if (category && category.type === ChannelType.GuildCategory) {
         // `lockPermissions: false` : les surcharges qu'on vient de poser priment
         // sur celles de la categorie d'accueil.
-        await channel.setParent(category.id, { lockPermissions: false, reason: `Ticket archive par ${actor.username}` })
+        await channel.setParent(category.id, { lockPermissions: false, reason: m.y5_ticketLifecycleService_audit_archived_by({ user: actor.username }, o) })
           .catch((err) => logger.error('Ticket', `Archivage : deplacement impossible pour ${channel.id}:`, err));
       } else {
         logger.warn('Ticket', `Categorie d'archives ${archiveCategoryId} introuvable sur ${ticket.guildId}.`);
       }
     }
 
-    await channel.setName(archivedChannelName(channel.name), 'Ticket archive').catch(() => null);
+    await channel.setName(archivedChannelName(channel.name), m.y5_ticketLifecycleService_audit_archived({}, o)).catch(() => null);
 
     const embed = new EmbedBuilder()
-      .setTitle('📦 Ticket archivé')
-      .setDescription(
-        `Ce ticket a été archivé par <@${actor.id}>.\n\n`
-        + 'Le salon est conservé en lecture seule : rien n\'a été supprimé. '
-        + 'Un membre du staff peut le désarchiver à tout moment.',
-      )
+      .setTitle(m.y5_ticketLifecycleService_archived_title({}, o))
+      .setDescription(m.y5_ticketLifecycleService_archived_desc({ user: actor.id }, o))
       .setColor(COLORS.warning as ColorResolvable)
       .setTimestamp()
       .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(`ticket:unarchive:${ticket.id}`).setLabel('Désarchiver').setStyle(ButtonStyle.Success).setEmoji('📤'),
+      new ButtonBuilder().setCustomId(`ticket:unarchive:${ticket.id}`).setLabel(m.y5_ticketLifecycleService_button_unarchive({}, o)).setStyle(ButtonStyle.Success).setEmoji('📤'),
     );
 
     await channel.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } }).catch(() => null);
@@ -301,6 +306,7 @@ export async function unarchiveTicket(
   const channelId = ticket.channelId ?? ticket.threadId;
   const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
 
+  const o = { locale: await resolveGuildLocale(ticket.guildId, client.guilds.cache.get(ticket.guildId)?.preferredLocale) };
   if (channel instanceof TextChannel) {
     const targetCategoryId = ticket.archivedFromCategoryId
       ?? ticket.categoryId
@@ -309,7 +315,7 @@ export async function unarchiveTicket(
     if (targetCategoryId && targetCategoryId !== channel.parentId) {
       const category = await client.channels.fetch(targetCategoryId).catch(() => null);
       if (category && category.type === ChannelType.GuildCategory) {
-        await channel.setParent(category.id, { lockPermissions: false, reason: `Ticket desarchive par ${actor.username}` })
+        await channel.setParent(category.id, { lockPermissions: false, reason: m.y5_ticketLifecycleService_audit_unarchived_by({ user: actor.username }, o) })
           .catch(() => null);
       }
     }
@@ -320,18 +326,18 @@ export async function unarchiveTicket(
       }).catch(() => null);
     }
 
-    await channel.setName(activeChannelName(channel.name), 'Ticket desarchive').catch(() => null);
+    await channel.setName(activeChannelName(channel.name), m.y5_ticketLifecycleService_audit_unarchived({}, o)).catch(() => null);
 
     const embed = new EmbedBuilder()
-      .setTitle('📤 Ticket désarchivé')
-      .setDescription(`Ce ticket a été sorti des archives par <@${actor.id}>. Il est de nouveau manipulable par le staff.`)
+      .setTitle(m.y5_ticketLifecycleService_unarchived_title({}, o))
+      .setDescription(m.y5_ticketLifecycleService_unarchived_desc({ user: actor.id }, o))
       .setColor(COLORS.primary as ColorResolvable)
       .setTimestamp()
       .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(`ticket:reopen:${ticket.id}`).setLabel('Réouvrir').setStyle(ButtonStyle.Success).setEmoji('🔓'),
-      new ButtonBuilder().setCustomId(`ticket:archive:${ticket.id}`).setLabel('Archiver').setStyle(ButtonStyle.Secondary).setEmoji('📦'),
+      new ButtonBuilder().setCustomId(`ticket:reopen:${ticket.id}`).setLabel(m.y5_ticketLifecycleService_button_reopen({}, o)).setStyle(ButtonStyle.Success).setEmoji('🔓'),
+      new ButtonBuilder().setCustomId(`ticket:archive:${ticket.id}`).setLabel(m.y5_ticketLifecycleService_button_archive({}, o)).setStyle(ButtonStyle.Secondary).setEmoji('📦'),
     );
 
     await channel.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } }).catch(() => null);
@@ -376,17 +382,19 @@ export function checkRestoreEligibility(
   ticket: Pick<Ticket, 'status' | 'transcriptId' | 'restoreCount' | 'lastRestoredAt'>,
   /** Plafond du serveur. `null` leve la limite de nombre ; les delais restent. */
   maxRestores: number | null = MAX_TICKET_RESTORES,
+  locale: BotLocale = 'fr',
 ): { ok: true } | { ok: false; error: string } {
+  const o = { locale };
   if (ticket.status !== 'CLOSED' && ticket.status !== 'ARCHIVED') {
-    return { ok: false, error: 'Seul un ticket fermé ou archivé peut être restauré.' };
+    return { ok: false, error: m.y5_ticketLifecycleService_restore_closed_only({}, o) };
   }
   if (!ticket.transcriptId) {
-    return { ok: false, error: "Ce ticket n'a pas de transcription associée." };
+    return { ok: false, error: m.y5_ticketLifecycleService_restore_no_transcript({}, o) };
   }
 
   const restoreCount = ticket.restoreCount ?? 0;
   if (maxRestores !== null && restoreCount >= maxRestores) {
-    return { ok: false, error: `Ce ticket a atteint la limite maximale de restaurations (${maxRestores}).` };
+    return { ok: false, error: m.y5_ticketLifecycleService_restore_limit({ max: maxRestores }, o) };
   }
 
   const lastRestoredAt = ticket.lastRestoredAt ? new Date(ticket.lastRestoredAt).getTime() : null;
@@ -394,14 +402,14 @@ export function checkRestoreEligibility(
     const elapsed = Date.now() - lastRestoredAt;
     if (elapsed < ONE_DAY_MS) {
       const remaining = Math.ceil((ONE_DAY_MS - elapsed) / (60 * 60 * 1000));
-      return { ok: false, error: `Deuxième restauration disponible dans ${remaining}h. Délai : 24h après la première restauration.` };
+      return { ok: false, error: m.y5_ticketLifecycleService_restore_wait_day({ hours: remaining }, o) };
     }
   }
   if (restoreCount === 2 && lastRestoredAt) {
     const elapsed = Date.now() - lastRestoredAt;
     if (elapsed < ONE_WEEK_MS) {
       const remainingDays = Math.ceil((ONE_WEEK_MS - elapsed) / ONE_DAY_MS);
-      return { ok: false, error: `Troisième restauration disponible dans ${remainingDays}j. Délai : 7 jours après la deuxième restauration.` };
+      return { ok: false, error: m.y5_ticketLifecycleService_restore_wait_week({ days: remainingDays }, o) };
     }
   }
   return { ok: true };
@@ -419,11 +427,11 @@ export function nextRestoreAvailableAt(ticket: Pick<Ticket, 'restoreCount' | 'la
 
 export type RestoreOrigin = 'DASHBOARD' | 'DISCORD' | 'MEMBER';
 
-const RESTORE_ORIGIN_LABEL: Record<RestoreOrigin, string> = {
-  DASHBOARD: 'depuis le Dashboard',
-  DISCORD: 'depuis Discord',
-  MEMBER: 'à la demande de son auteur',
-};
+const RESTORE_ORIGIN_KEY = {
+  DASHBOARD: 'y5_ticketLifecycleService_origin_dashboard',
+  DISCORD: 'y5_ticketLifecycleService_origin_discord',
+  MEMBER: 'y5_ticketLifecycleService_origin_member',
+} as const satisfies Record<RestoreOrigin, PlainMessageKey>;
 
 /**
  * Recree le salon d'un ticket clos et y rejoue sa transcription via webhook.
@@ -465,7 +473,11 @@ export async function restoreTicketFromTranscript(
     : null;
   const accessRoleIds = ticketAccessRoleIds(guildConfig, ticket).filter((id) => discordGuild.roles.cache.has(id));
 
-  const cleanedUsername = ticket.username.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'membre';
+  const locale = await resolveGuildLocale(ticket.guildId, discordGuild.preferredLocale);
+  const o = { locale };
+  const originLabel = plainMessage(RESTORE_ORIGIN_KEY[origin])({}, o);
+
+  const cleanedUsername = ticket.username.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || m.y5_ticketLifecycleService_default_member({}, o);
   const channelName = `ticket-${cleanedUsername}`.slice(0, 100);
 
   const memberPerms = [
@@ -485,25 +497,22 @@ export async function restoreTicketFromTranscript(
     name: channelName,
     type: ChannelType.GuildText,
     parent: ticketCategory && ticketCategory.type === ChannelType.GuildCategory ? ticketCategory.id : undefined,
-    topic: `Ticket restauré de ${ticket.username} - Raison : ${ticket.reason}`.slice(0, 1024),
+    topic: m.y5_ticketLifecycleService_restored_topic({ user: ticket.username, reason: ticket.reason }, o).slice(0, 1024),
     permissionOverwrites,
   });
 
-  await replayTranscript(ticketChannel, transcriptMessages, actor);
+  await replayTranscript(ticketChannel, transcriptMessages, actor, locale);
 
   const restoreEmbed = new EmbedBuilder()
-    .setTitle('🔄 Ticket Restauré')
-    .setDescription(
-      `Ce ticket a été réouvert par **${actor.username}** (<@${actor.id}>) ${RESTORE_ORIGIN_LABEL[origin]}.\n\n`
-      + `**Raison d'origine :** ${ticket.reason}\n**Description :** ${ticket.description || 'Aucune'}`,
-    )
+    .setTitle(m.y5_ticketLifecycleService_restored_title({}, o))
+    .setDescription(m.y5_ticketLifecycleService_restored_desc({ actor: actor.username, actorId: actor.id, origin: originLabel, reason: ticket.reason, description: ticket.description || m.y5_ticketLifecycleService_restored_no_description({}, o) }, o))
     .setColor(COLORS.primary as ColorResolvable)
     .setTimestamp()
-    .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id} · Réouverture ${restoreLabel((ticket.restoreCount ?? 0) + 1)}` });
+    .setFooter({ text: m.y5_ticketLifecycleService_restored_footer({ id: ticket.id, count: restoreLabel((ticket.restoreCount ?? 0) + 1) }, o) });
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`ticket:claim:${ticket.id}`).setLabel('Prendre en charge').setStyle(ButtonStyle.Primary).setEmoji('🛠️'),
-    new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel('Fermer').setStyle(ButtonStyle.Danger).setEmoji('🔒'),
+    new ButtonBuilder().setCustomId(`ticket:claim:${ticket.id}`).setLabel(m.y5_ticketLifecycleService_button_claim({}, o)).setStyle(ButtonStyle.Primary).setEmoji('🛠️'),
+    new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel(m.y5_ticketLifecycleService_button_close({}, o)).setStyle(ButtonStyle.Danger).setEmoji('🔒'),
   );
   await ticketChannel.send({ embeds: [restoreEmbed], components: [row], allowedMentions: { parse: [] } });
 
@@ -533,16 +542,16 @@ export async function restoreTicketFromTranscript(
     const logCh = await client.channels.fetch(guildConfig.ticketLogChannelId).catch(() => null);
     if (logCh instanceof TextChannel) {
       const logEmbed = new EmbedBuilder()
-        .setTitle('🔄 Ticket Restauré')
-        .setDescription(`Le ticket de **${ticket.username}** a été restauré ${RESTORE_ORIGIN_LABEL[origin]} par **${actor.username}**.`)
+        .setTitle(m.y5_ticketLifecycleService_restored_title({}, o))
+        .setDescription(m.y5_ticketLifecycleService_log_desc({ user: ticket.username, origin: originLabel, actor: actor.username }, o))
         .setColor(COLORS.primary as ColorResolvable)
         .addFields([
-          { name: 'Créateur', value: `<@${ticket.userId}>`, inline: true },
-          { name: 'Restauré par', value: `<@${actor.id}>`, inline: true },
-          { name: 'Nouveau salon', value: `<#${ticketChannel.id}>`, inline: true },
+          { name: m.y5_ticketLifecycleService_log_creator({}, o), value: `<@${ticket.userId}>`, inline: true },
+          { name: m.y5_ticketLifecycleService_log_restored_by({}, o), value: `<@${actor.id}>`, inline: true },
+          { name: m.y5_ticketLifecycleService_log_new_channel({}, o), value: `<#${ticketChannel.id}>`, inline: true },
         ])
         .setTimestamp()
-        .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id} · Réouverture ${restoreLabel(updated.restoreCount)}` });
+        .setFooter({ text: m.y5_ticketLifecycleService_restored_footer({ id: ticket.id, count: restoreLabel(updated.restoreCount) }, o) });
       await logCh.send({ embeds: [logEmbed], allowedMentions: { parse: [] } }).catch(() => null);
     }
   }
@@ -555,15 +564,13 @@ export async function restoreTicketFromTranscript(
  * Rejoue une transcription dans un salon via un webhook ephemere, chaque message
  * repris sous le nom et l'avatar de son auteur d'origine.
  */
-async function replayTranscript(channel: TextChannel, parsedMessages: ParsedTranscriptMessage[], actor: TicketActor): Promise<void> {
+async function replayTranscript(channel: TextChannel, parsedMessages: ParsedTranscriptMessage[], actor: TicketActor, locale: BotLocale): Promise<void> {
   if (parsedMessages.length === 0) return;
+  const o = { locale };
 
   const headerEmbed = new EmbedBuilder()
-    .setTitle('📜 Historique restauré')
-    .setDescription(
-      `Ce ticket a été restauré depuis une transcription par **${actor.username}** (<@${actor.id}>).\n`
-      + "Les messages ci-dessous sont une restitution de la conversation d'origine.",
-    )
+    .setTitle(m.y5_ticketLifecycleService_history_title({}, o))
+    .setDescription(m.y5_ticketLifecycleService_history_desc({ actor: actor.username, actorId: actor.id }, o))
     .setColor(COLORS.primary as ColorResolvable)
     .setTimestamp();
   await channel.send({ embeds: [headerEmbed], allowedMentions: { parse: [] } });
@@ -575,7 +582,7 @@ async function replayTranscript(channel: TextChannel, parsedMessages: ParsedTran
 
       // Discord refuse un nom de webhook vide, au-dela de 80 caracteres, ou
       // contenant « clyde ».
-      let webhookName = msg.username.slice(0, 80) || 'Utilisateur';
+      let webhookName = msg.username.slice(0, 80) || m.y5_ticketLifecycleService_history_user({}, o);
       if (/clyde/i.test(webhookName)) webhookName = webhookName.replace(/clyde/gi, 'C|yde');
 
       const discordEmbeds: EmbedBuilder[] = [];
@@ -610,8 +617,8 @@ async function replayTranscript(channel: TextChannel, parsedMessages: ParsedTran
         await webhook.send({
           content: msg.content
             ? msg.content.slice(0, 2000)
-            : (discordEmbeds.length === 0 ? '*(message sans contenu texte)*' : undefined),
-          username: `${webhookName} (historique)`,
+            : (discordEmbeds.length === 0 ? m.y5_ticketLifecycleService_history_empty_message({}, o) : undefined),
+          username: m.y5_ticketLifecycleService_history_username({ name: webhookName }, o),
           avatarURL: msg.avatarUrl || undefined,
           embeds: discordEmbeds.length > 0 ? discordEmbeds.slice(0, 10) : undefined,
           allowedMentions: { parse: [] },
@@ -621,6 +628,6 @@ async function replayTranscript(channel: TextChannel, parsedMessages: ParsedTran
       }
     }
   } finally {
-    await webhook.delete('Restore terminé').catch(() => null);
+    await webhook.delete(m.y5_ticketLifecycleService_audit_restore_done({}, o)).catch(() => null);
   }
 }

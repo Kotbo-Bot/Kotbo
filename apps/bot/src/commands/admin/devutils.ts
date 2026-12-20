@@ -8,7 +8,7 @@ import { errorContainer, kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { createHash } from 'crypto';
 import { separator, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('c1_devutils');
@@ -117,6 +117,7 @@ function sha256(str: string): string {
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const subcommand = interaction.options.getSubcommand();
+  const locale = await getEffectiveLocale(interaction);
 
   try {
     if (subcommand === 'jwt') {
@@ -126,7 +127,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       if (!decoded) {
         await interaction.reply(v2Message(
           { flags: MessageFlags.Ephemeral },
-          errorContainer('JWT invalide', "Le token fourni n'est pas un JWT valide"),
+          errorContainer(m.x1_devutils_jwt_invalid_title({}, { locale }), m.x1_devutils_jwt_invalid_body({}, { locale })),
         ));
         return;
       }
@@ -134,7 +135,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       await interaction.reply(v2Message(
         kotboContainer({
           color: 'info',
-          title: `${E.info} Décodage JWT`,
+          title: `${E.info} ${m.x1_devutils_jwt_title({}, { locale })}`,
           fields: [
             separator({ divider: true, spacing: 'small' }),
             `**Header**\n\`\`\`json\n${JSON.stringify(decoded.header, null, 2)}\n\`\`\``,
@@ -156,10 +157,10 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       await interaction.reply(v2Message(
         kotboContainer({
           color: 'info',
-          title: `${E.info} Base64 ${action === 'encode' ? 'Encodé' : 'Décodé'}`,
+          title: `${E.info} Base64 ${action === 'encode' ? m.x1_devutils_b64_encoded({}, { locale }) : m.x1_devutils_b64_decoded({}, { locale })}`,
           fields: [
             separator({ divider: true, spacing: 'small' }),
-            `**Résultat**\n\`\`\`\n${result}\n\`\`\``,
+            `${m.x1_devutils_result({}, { locale })}\n\`\`\`\n${result}\n\`\`\``,
           ],
         }),
       ));
@@ -173,16 +174,16 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           title: `${E.info} SHA-256 Hash`,
           fields: [
             separator({ divider: true, spacing: 'small' }),
-            `**Résultat**\n\`\`\`\n${hash}\n\`\`\``,
+            `${m.x1_devutils_result({}, { locale })}\n\`\`\`\n${hash}\n\`\`\``,
           ],
         }),
       ));
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Une erreur est survenue';
+    const message = error instanceof Error ? error.message : m.x1_devutils_error_default({}, { locale });
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      errorContainer('Erreur', message),
+      errorContainer(m.x1_devutils_error_title({}, { locale }), message),
     ));
   }
 }

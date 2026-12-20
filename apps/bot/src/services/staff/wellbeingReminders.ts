@@ -34,6 +34,7 @@ import { digestCounts, digestDue, reminderRecipient, weeklyDigestText } from './
 import { currentAbsence } from './wellbeingAbsence.js';
 import { applyDueDissolutions } from './wellbeingDissolution.js';
 import { setDashboardModuleStatus } from '../core/moduleActivationService.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 const SYSTEM_ACTOR = 'Relance automatique';
 
@@ -182,7 +183,7 @@ async function sendAccessReviews(client: Client, now: Date): Promise<void> {
     };
     const owner = await client.users.fetch(guild.ownerId).catch(() => null);
     const sent = owner
-      ? await owner.send({ content: accessReviewMessage(guild.name, config, nameOf), allowedMentions: { parse: [] } }).then(() => true, () => false)
+      ? await owner.send({ content: accessReviewMessage(guild.name, config, nameOf, await resolveGuildLocale(guild.id, guild.preferredLocale)), allowedMentions: { parse: [] } }).then(() => true, () => false)
       : false;
     // Marqué même sans message privé possible : le rappel ne repart pas chaque heure.
     await prisma.wellbeingConfig.update({ where: { guildId: config.guildId }, data: { accessReviewSentAt: now } });

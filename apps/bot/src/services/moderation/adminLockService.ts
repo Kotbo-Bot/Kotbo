@@ -40,6 +40,8 @@ import { mirrorModlogToStaffServer } from '../staff/staffServerService.js';
 import { recordAndCheckBurst, type BurstWindow } from '../../utils/burstTracker.js';
 import { roleGrantsAdministrator, isAdminLockBypassedCore } from '../../utils/adminLockPermissions.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 export { roleGrantsAdministrator, isAdminLockBypassedCore };
 
@@ -119,10 +121,10 @@ export async function guardAdminGrant(params: GuardAdminGrantParams): Promise<Gu
   return { blocked: true, requestId: request.id };
 }
 
-const TYPE_LABELS: Record<AdminPermissionRequestType, string> = {
-  ROLE_CREATE: 'Création de rôle',
-  ROLE_PERMISSION_EDIT: 'Modification de permissions',
-  MEMBER_ROLE_GRANT: 'Attribution de rôle à un membre',
+const TYPE_LABELS: Record<AdminPermissionRequestType, (locale: BotLocale) => string> = {
+  ROLE_CREATE: (locale) => m.y1_adminlock_type_role_create({}, { locale }),
+  ROLE_PERMISSION_EDIT: (locale) => m.y1_adminlock_type_permission_edit({}, { locale }),
+  MEMBER_ROLE_GRANT: (locale) => m.y1_adminlock_type_member_grant({}, { locale }),
 };
 
 const STATUS_COLORS: Record<string, number> = {
@@ -132,37 +134,41 @@ const STATUS_COLORS: Record<string, number> = {
   EXPIRED: 0x7f1d1d,
 };
 
-function buildRequestEmbed(guild: Guild, request: AdminPermissionRequest): EmbedBuilder {
+function buildRequestEmbed(guild: Guild, request: AdminPermissionRequest, locale: BotLocale): EmbedBuilder {
   const perms = new PermissionsBitField(BigInt(request.requestedPermissionBits)).toArray();
   const lines = [
-    `**Type :** ${TYPE_LABELS[request.type]}`,
+    m.y1_adminlock_line_type({ type: TYPE_LABELS[request.type](locale) }, { locale }),
     request.targetRoleName
-      ? `**Rôle :** ${request.targetRoleName}${request.targetRoleId ? ` (\`${request.targetRoleId}\`)` : ''}`
+      ? m.y1_adminlock_line_role({ role: `${request.targetRoleName}${request.targetRoleId ? ` (\`${request.targetRoleId}\`)` : ''}` }, { locale })
       : null,
-    request.targetMemberId ? `**Membre ciblé :** <@${request.targetMemberId}>` : null,
-    `**Demandé par :** ${request.requestedByUserId === 'mcp' ? '_agent MCP (sans identité Discord)_' : `<@${request.requestedByUserId}>${request.requestedByTag ? ` (${request.requestedByTag})` : ''}`}`,
-    `**Via :** ${request.requestedVia}`,
-    request.requestReason ? `**Raison :** ${request.requestReason}` : null,
-    `**Permissions incluant ADMINISTRATOR :** ${perms.slice(0, 15).join(', ')}`,
-  ].filter((l): l is string => Boolean(l));
+    request.targetMemberId ? m.y1_adminlock_line_target({ userId: request.targetMemberId }, { locale }) : null,
+    m.y1_adminlock_line_requested_by({
+      who: request.requestedByUserId === 'mcp'
+        ? m.y1_adminlock_mcp_agent({}, { locale })
+        : `<@${request.requestedByUserId}>${request.requestedByTag ? ` (${request.requestedByTag})` : ''}`,
+    }, { locale }),
+    m.y1_adminlock_line_via({ via: request.requestedVia }, { locale }),
+    request.requestReason ? m.y1_adminlock_line_reason({ reason: request.requestReason }, { locale }) : null,
+    m.y1_adminlock_line_permissions({ permissions: perms.slice(0, 15).join(', ') }, { locale }),
+  ].filter((l): l is NonNullable<typeof l> => Boolean(l)) as string[];
 
   if (request.status !== 'PENDING' && request.decidedByUserId) {
-    lines.push(`**Décision :** ${request.status} par <@${request.decidedByUserId}>${request.decisionReason ? ` - ${request.decisionReason}` : ''}`);
+    lines.push(`${m.y1_adminlock_line_decision({ status: request.status, userId: request.decidedByUserId }, { locale })}${request.decisionReason ? ` - ${request.decisionReason}` : ''}`);
   }
 
   return new EmbedBuilder()
-    .setTitle("🔒 Demande d'octroi ADMINISTRATOR")
+    .setTitle(m.y1_adminlock_request_title({}, { locale }))
     .setDescription(lines.join('\n'))
     .setColor(STATUS_COLORS[request.status] ?? 0xf59e0b)
-    .setFooter({ text: `Demande ID: ${request.id} - ${guild.name}` })
+    .setFooter({ text: m.y1_adminlock_request_footer({ id: request.id, guild: guild.name }, { locale }) })
     .setTimestamp(request.createdAt);
 }
 
-function buildRequestButtons(requestId: string, status: string): ActionRowBuilder<ButtonBuilder>[] {
+function buildRequestButtons(requestId: string, status: string, locale: BotLocale): ActionRowBuilder<ButtonBuilder>[] {
   const decided = status !== 'PENDING';
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`adminlock:approve:${requestId}`).setLabel('Approuver').setEmoji('✅').setStyle(ButtonStyle.Success).setDisabled(decided),
-    new ButtonBuilder().setCustomId(`adminlock:reject:${requestId}`).setLabel('Rejeter').setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(decided),
+    new ButtonBuilder().setCustomId(`adminlock:approve:${requestId}`).setLabel(m.y1_adminlock_button_approve({}, { locale })).setEmoji('✅').setStyle(ButtonStyle.Success).setDisabled(decided),
+    new ButtonBuilder().setCustomId(`adminlock:reject:${requestId}`).setLabel(m.y1_adminlock_button_reject({}, { locale })).setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(decided),
   );
   return [row];
 }
@@ -191,8 +197,9 @@ async function notifyAdminLockRequest(
   request: AdminPermissionRequest,
   config: { adminLockNotifyChannelId: string | null; adminLockSecurityRoleIds: string[] }
 ): Promise<void> {
-  const embed = buildRequestEmbed(guild, request);
-  const components = buildRequestButtons(request.id, request.status);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const embed = buildRequestEmbed(guild, request, locale);
+  const components = buildRequestButtons(request.id, request.status, locale);
 
   const channel = await resolveEventLogChannel(guild, 'security_admin_lock', 'AdminLockService', {
     moduleChannelId: config.adminLockNotifyChannelId,
@@ -216,8 +223,9 @@ async function notifyAdminLockRequest(
 }
 
 async function refreshAdminLockSurfaces(client: Client, guild: Guild, request: AdminPermissionRequest): Promise<void> {
-  const embed = buildRequestEmbed(guild, request);
-  const components = buildRequestButtons(request.id, request.status);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const embed = buildRequestEmbed(guild, request, locale);
+  const components = buildRequestButtons(request.id, request.status, locale);
 
   if (request.staffChannelId && request.staffMessageId) {
     const channel = guild.channels.cache.get(request.staffChannelId);
@@ -249,21 +257,23 @@ export type AdminLockDecision = 'APPROVED' | 'REJECTED';
 
 async function applyApprovedRequest(guild: Guild, request: AdminPermissionRequest): Promise<string | null> {
   try {
+    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+    const approvedReason = m.y1_adminlock_reason_approved({}, { locale });
     const bits = BigInt(request.requestedPermissionBits);
 
     if (request.type === 'MEMBER_ROLE_GRANT') {
       if (!request.targetRoleId || !request.targetMemberId) return 'Cible manquante';
       const member = await guild.members.fetch(request.targetMemberId).catch(() => null);
       if (!member) return 'Membre introuvable';
-      await member.roles.add(request.targetRoleId, '[AdminLock] Demande approuvée');
+      await member.roles.add(request.targetRoleId, approvedReason);
     } else if (request.type === 'ROLE_PERMISSION_EDIT') {
       if (!request.targetRoleId) return 'Rôle cible manquant';
       const role = await guild.roles.fetch(request.targetRoleId).catch(() => null);
       if (!role) return 'Rôle introuvable';
-      await role.setPermissions(bits, '[AdminLock] Demande approuvée');
+      await role.setPermissions(bits, approvedReason);
     } else if (request.type === 'ROLE_CREATE') {
       const payload = (request.pendingRoleCreatePayload ?? {}) as Record<string, unknown>;
-      await guild.roles.create({ ...payload, permissions: bits, reason: '[AdminLock] Demande approuvée' } as Parameters<typeof guild.roles.create>[0]);
+      await guild.roles.create({ ...payload, permissions: bits, reason: approvedReason } as Parameters<typeof guild.roles.create>[0]);
     }
 
     return null;
@@ -281,6 +291,7 @@ export async function decideAdminLockRequest(
     staffUserId: string;
     staffTag?: string;
     reason?: string;
+    locale?: BotLocale;
   }
 ): Promise<{ ok: true; request: AdminPermissionRequest } | { ok: false; error: string }> {
   const guardResult = await prisma.adminPermissionRequest.updateMany({
@@ -294,7 +305,10 @@ export async function decideAdminLockRequest(
     },
   });
 
-  if (guardResult.count === 0) return { ok: false, error: 'Cette demande a déjà été traitée.' };
+  if (guardResult.count === 0) {
+    const locale = params.locale ?? (await resolveGuildLocale(params.guildId));
+    return { ok: false, error: m.y1_adminlock_already_handled({}, { locale }) };
+  }
 
   const request = await prisma.adminPermissionRequest.findUniqueOrThrow({ where: { id: params.requestId } });
 
@@ -322,27 +336,28 @@ export async function decideAdminLockRequest(
 export async function handleAdminLockButton(client: Client, customId: string, interaction: ButtonInteraction): Promise<void> {
   const [, action, requestId] = customId.split(':');
   if (!requestId || (action !== 'approve' && action !== 'reject')) return;
+  const locale = await getEffectiveLocale(interaction);
 
   const request = await prisma.adminPermissionRequest.findUnique({ where: { id: requestId } });
   if (!request) {
-    await interaction.reply({ content: '❌ Demande introuvable (peut-être déjà traitée après un redémarrage du bot).', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y1_adminlock_not_found_restart({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   const guild = client.guilds.cache.get(request.guildId) ?? (await client.guilds.fetch(request.guildId).catch(() => null));
   if (!guild) {
-    await interaction.reply({ content: '❌ Serveur introuvable.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y1_adminlock_guild_not_found({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   const config = await getOrCreateAutoModConfig(guild.id);
   if (!isAdminLockBypassed(guild, interaction.user.id, config.adminLockSecurityRoleIds)) {
-    await interaction.reply({ content: '❌ Seul le propriétaire du serveur ou un rôle sécurité peut traiter cette demande.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y1_adminlock_not_allowed({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   if (request.status !== 'PENDING') {
-    await interaction.reply({ content: 'ℹ️ Cette demande a déjà été traitée.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y1_adminlock_already_handled_info({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
@@ -354,8 +369,8 @@ export async function handleAdminLockButton(client: Client, customId: string, in
 
   const modal = new ModalBuilder()
     .setCustomId(`adminlock_modal:${action}:${requestId}`)
-    .setTitle(action === 'approve' ? 'Approuver la demande' : 'Rejeter la demande')
-    .addLabelComponents(new LabelBuilder().setLabel(action === 'approve' ? 'Note (optionnelle)' : 'Raison du rejet').setTextInputComponent(input));
+    .setTitle(action === 'approve' ? m.y1_adminlock_modal_approve_title({}, { locale }) : m.y1_adminlock_modal_reject_title({}, { locale }))
+    .addLabelComponents(new LabelBuilder().setLabel(action === 'approve' ? m.y1_adminlock_modal_note_label({}, { locale }) : m.y1_adminlock_modal_reason_label({}, { locale })).setTextInputComponent(input));
 
   await interaction.showModal(modal);
 }
@@ -363,22 +378,23 @@ export async function handleAdminLockButton(client: Client, customId: string, in
 export async function handleAdminLockModalSubmit(client: Client, customId: string, interaction: ModalSubmitInteraction): Promise<void> {
   const [, action, requestId] = customId.split(':');
   if (!requestId) return;
+  const locale = await getEffectiveLocale(interaction);
 
   const request = await prisma.adminPermissionRequest.findUnique({ where: { id: requestId } });
   if (!request) {
-    await interaction.reply({ content: '❌ Demande introuvable.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y1_adminlock_not_found({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   const guild = client.guilds.cache.get(request.guildId) ?? (await client.guilds.fetch(request.guildId).catch(() => null));
   if (!guild) {
-    await interaction.reply({ content: '❌ Serveur introuvable.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y1_adminlock_guild_not_found({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
   const config = await getOrCreateAutoModConfig(guild.id);
   if (!isAdminLockBypassed(guild, interaction.user.id, config.adminLockSecurityRoleIds)) {
-    await interaction.reply({ content: '❌ Permission insuffisante.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.y1_adminlock_forbidden({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 
@@ -392,6 +408,7 @@ export async function handleAdminLockModalSubmit(client: Client, customId: strin
     staffUserId: interaction.user.id,
     staffTag: interaction.user.tag,
     reason: text,
+    locale,
   });
 
   if (!result.ok) {
@@ -400,7 +417,7 @@ export async function handleAdminLockModalSubmit(client: Client, customId: strin
   }
 
   await interaction.editReply({
-    content: action === 'approve' ? '✅ Demande approuvée et appliquée.' : '❌ Demande rejetée.',
+    content: action === 'approve' ? m.y1_adminlock_approved_reply({}, { locale }) : m.y1_adminlock_rejected_reply({}, { locale }),
   });
 }
 
@@ -443,10 +460,11 @@ async function tripCircuitBreakerIfNeeded(client: Client, guild: Guild): Promise
     .catch((err) => logger.error('AdminLockService', 'Impossible de désactiver adminLockEnabled via le coupe-circuit:', err));
   invalidateAutoModCache(guild.id);
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const embed = new EmbedBuilder()
-    .setTitle('🚨 Admin Permission Lock désactivé automatiquement (coupe-circuit)')
+    .setTitle(m.y1_adminlock_breaker_title({}, { locale }))
     .setColor(0xed4245)
-    .setDescription("Plus de 10 annulations en 60 secondes ont été détectées. La fonctionnalité a été désactivée pour éviter une boucle. Réactivez-la manuellement depuis le dashboard après vérification.")
+    .setDescription(m.y1_adminlock_breaker_desc({}, { locale }))
     .setTimestamp();
 
   await notifyAdminLock(guild.id, guild.ownerId, embedToNotice(embed));
@@ -464,14 +482,15 @@ async function notifyNativeRevert(
   params: { title: string; executorId: string; details: string }
 ): Promise<void> {
   await tripCircuitBreakerIfNeeded(client, guild);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   const embed = new EmbedBuilder()
     .setTitle(params.title)
     .setColor(0xed4245)
     .addFields(
-      { name: 'Exécutant', value: `<@${params.executorId}>`, inline: true },
-      { name: 'Action', value: 'Annulée automatiquement', inline: true },
-      { name: 'Détails', value: params.details, inline: false },
+      { name: m.y1_adminlock_field_executor({}, { locale }), value: `<@${params.executorId}>`, inline: true },
+      { name: m.y1_adminlock_field_action({}, { locale }), value: m.y1_adminlock_field_reverted({}, { locale }), inline: true },
+      { name: m.y1_adminlock_field_details({}, { locale }), value: params.details, inline: false },
     )
     .setTimestamp();
 
@@ -485,14 +504,14 @@ async function notifyNativeRevert(
   await mirrorModlogToStaffServer(client, guild.id, embed).catch(() => null);
 
   await notifyAdminLock(guild.id, params.executorId, {
-    title: 'Action annulée',
-    message: `Une action que vous avez effectuée sur **${guild.name}** a été annulée automatiquement : ce serveur protège l'octroi de la permission ADMINISTRATOR (Admin Permission Lock).`,
+    title: m.y1_adminlock_reverted_dm_title({}, { locale }),
+    message: m.y1_adminlock_reverted_dm({ guild: guild.name }, { locale }),
   });
 
   if (guild.ownerId !== params.executorId) {
     await notifyAdminLock(guild.id, guild.ownerId, {
       title: 'Admin Permission Lock',
-      message: `Admin Permission Lock a annulé une action potentiellement dangereuse effectuée par <@${params.executorId}>.\n${params.details}`,
+      message: m.y1_adminlock_reverted_owner({ userId: params.executorId, details: params.details }, { locale }),
     });
   }
 }
@@ -519,6 +538,7 @@ async function handleNativeAdminChange(
   const executorId = entry.executorId;
   if (!executorId) return;
   if (isAdminLockBypassed(guild, executorId, config.adminLockSecurityRoleIds)) return;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   if (entry.action === AuditLogEvent.RoleCreate) {
     const roleId = typeof entry.targetId === 'string' ? entry.targetId : null;
@@ -535,14 +555,14 @@ async function handleNativeAdminChange(
     if (!role) return;
 
     markBotRevert(revertKey);
-    await role.delete('[AdminLock] Rôle créé avec ADMINISTRATOR par un exécutant non autorisé').catch((err) => {
+    await role.delete(m.y1_adminlock_reason_role_created({}, { locale })).catch((err) => {
       logger.error('AdminLockService', `Impossible de supprimer le rôle ${roleId} (revert admin-lock):`, err);
     });
 
     await notifyNativeRevert(client, guild, config, {
-      title: '🔒 Rôle créé avec ADMINISTRATOR - supprimé automatiquement',
+      title: m.y1_adminlock_role_created_title({}, { locale }),
       executorId,
-      details: `Rôle : ${role.name} (\`${roleId}\`)`,
+      details: m.y1_adminlock_details_role({ name: role.name, roleId }, { locale }),
     });
     return;
   }
@@ -566,15 +586,15 @@ async function handleNativeAdminChange(
 
     markBotRevert(revertKey);
     await role
-      .setPermissions(oldBits, "[AdminLock] Octroi ADMINISTRATOR non autorisé - restauration des permissions précédentes")
+      .setPermissions(oldBits, m.y1_adminlock_reason_restore({}, { locale }))
       .catch((err) => {
         logger.error('AdminLockService', `Impossible de restaurer les permissions du rôle ${roleId} (revert admin-lock):`, err);
       });
 
     await notifyNativeRevert(client, guild, config, {
-      title: '🔒 ADMINISTRATOR ajouté à un rôle - annulé automatiquement',
+      title: m.y1_adminlock_role_updated_title({}, { locale }),
       executorId,
-      details: `Rôle : ${role.name} (\`${roleId}\`)`,
+      details: m.y1_adminlock_details_role({ name: role.name, roleId }, { locale }),
     });
     return;
   }
@@ -602,7 +622,7 @@ async function handleNativeAdminChange(
       if (wasRecentBotRevert(revertKey)) continue;
 
       markBotRevert(revertKey);
-      await member.roles.remove(r.id, "[AdminLock] Attribution non autorisée d'un rôle ADMINISTRATOR").catch((err) => {
+      await member.roles.remove(r.id, m.y1_adminlock_reason_member_grant({}, { locale })).catch((err) => {
         logger.error('AdminLockService', `Impossible de retirer le rôle ${r.id} de ${memberId} (revert admin-lock):`, err);
       });
       revertedRoleNames.push(r.name);
@@ -611,9 +631,9 @@ async function handleNativeAdminChange(
     if (revertedRoleNames.length === 0) return;
 
     await notifyNativeRevert(client, guild, config, {
-      title: '🔒 Rôle ADMINISTRATOR attribué à un membre - retiré automatiquement',
+      title: m.y1_adminlock_member_grant_title({}, { locale }),
       executorId,
-      details: `Membre : <@${memberId}>\nRôle(s) : ${revertedRoleNames.join(', ')}`,
+      details: m.y1_adminlock_details_member({ userId: memberId, roles: revertedRoleNames.join(', ') }, { locale }),
     });
   }
 }
@@ -662,20 +682,21 @@ async function handleBurstSuspendCheck(
   const adminRoles = [...member.roles.cache.filter((r) => roleGrantsAdministrator(r.permissions.bitfield)).values()];
   if (adminRoles.length === 0) return;
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   for (const role of adminRoles) {
-    await member.roles.remove(role.id, "[AdminLock] Suspension automatique - activité destructrice suspecte détectée").catch((err) => {
+    await member.roles.remove(role.id, m.y1_adminlock_reason_burst({}, { locale })).catch((err) => {
       logger.error('AdminLockService', `Impossible de retirer le rôle ${role.id} de ${executorId} (anti-rafale):`, err);
     });
   }
 
   const embed = new EmbedBuilder()
-    .setTitle('🚨 Suspension automatique - activité destructrice en rafale détectée')
+    .setTitle(m.y1_adminlock_burst_title({}, { locale }))
     .setColor(0xed4245)
     .addFields(
-      { name: 'Membre', value: `<@${executorId}>`, inline: true },
-      { name: 'Rôles retirés', value: adminRoles.map((r) => r.name).join(', '), inline: true },
+      { name: m.y1_adminlock_burst_field_member({}, { locale }), value: `<@${executorId}>`, inline: true },
+      { name: m.y1_adminlock_burst_field_roles({}, { locale }), value: adminRoles.map((r) => r.name).join(', '), inline: true },
     )
-    .setDescription("Ce membre a effectué un grand nombre d'actions destructrices en peu de temps. Ses rôles donnant la permission ADMINISTRATOR ont été retirés par précaution. Aucune expulsion n'a été effectuée.")
+    .setDescription(m.y1_adminlock_burst_desc({}, { locale }))
     .setTimestamp();
 
   const channel = await resolveEventLogChannel(guild, 'security_admin_lock', 'AdminLockService', {

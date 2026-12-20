@@ -61,7 +61,7 @@ const { completeVerification } = await import('../../services/moderation/securit
 
 describe('completeVerification : compte différent de celui attendu', () => {
   test('ne lie jamais les comptes, même avec AUTO_LINK, et signale au staff', async () => {
-    const client = { guilds: { fetch: async () => { throw new Error('hors ligne'); } } };
+    const client = { guilds: { cache: new Map([['guild-1', { preferredLocale: 'fr' }]]), fetch: async () => { throw new Error('hors ligne'); } } };
 
     const result = await completeVerification({
       token: 'tok',

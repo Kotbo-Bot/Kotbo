@@ -25,6 +25,7 @@ const { buildEmojiBanPicker } = await import('../../services/moderation/emojiBan
 const guild = (id: string, name: string, features: string[]) => ({ id, name, features, iconURL: () => `https://cdn.discordapp.com/icons/${id}.png` });
 const message = {
   guildId: '100000000000000001',
+  guild: { preferredLocale: 'fr' },
   content: '<:secret:400000000000000001> <:fete:400000000000000002> <:neuf:400000000000000003>',
   stickers: new Collection(),
   client: {

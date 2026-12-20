@@ -18,6 +18,8 @@ import { queueCensoredRepost, repostCensored } from './censorService.js';
 import { handleGroupSpam, handlePreventiveSlowmode } from './groupSpamSlowmode.js';
 import { handleEmojiBan } from './emojiBanService.js';
 import { resolveEventLogChannel, resolveEventLogChannelId } from '../../utils/logDispatch.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 // Cache for AutoMod configs: key is guildId, value is the config object
 const autoModConfigsCache = new Map<string, AutoModConfig>();
@@ -113,7 +115,7 @@ const NATIVE_RULE_NAMES = {
  * Le message est bloqué par Discord puis republié censuré par le bot : le
  * membre ne voit cet avis que le temps de voir apparaître la version masquée.
  */
-const CENSOR_BLOCK_MESSAGE = 'Un passage de ton message est interdit : Kotbo le republie en le masquant.';
+const censorBlockMessage = (locale: BotLocale) => m.y2_am_censor_block({}, { locale });
 
 /** Niveau 0 : invitations seulement ; 1 : liens externes ; 2 : tous les liens. */
 function linksLevel(config: AutoModConfig): number {
@@ -138,13 +140,13 @@ function inviteAllowList(config: AutoModConfig): string[] {
     .slice(0, 100);
 }
 
-function buildNativeActions(action: string, timeoutSec: number, logChannelId: string | null, blockMessage: string): AutoModerationActionOptions[] {
+function buildNativeActions(action: string, timeoutSec: number, logChannelId: string | null, blockMessage: string, locale: BotLocale): AutoModerationActionOptions[] {
   const actions: AutoModerationActionOptions[] = [];
 
   if (action === 'BLOCK' || action === 'TIMEOUT' || action === 'CENSOR') {
     actions.push({
       type: AutoModerationActionType.BlockMessage,
-      metadata: { customMessage: action === 'CENSOR' ? CENSOR_BLOCK_MESSAGE : blockMessage }
+      metadata: { customMessage: action === 'CENSOR' ? censorBlockMessage(locale) : blockMessage }
     });
   }
 
@@ -213,6 +215,8 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
     throw new Error(`Impossible de récupérer les règles AutoMod existantes pour ${guild.name}.`);
   });
 
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+
   try {
 
     // Salon où Discord poste ses alertes : routé comme les autres journaux,
@@ -269,9 +273,9 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
       const existing = existingRules.find(r => r.name === ruleName);
       if (existing) {
         logger.info('AutoModService', `Suppression de la règle native Discord "${ruleName}" pour ${guild.name}`);
-        await existing.delete('Configuration modifiée dans le dashboard').catch(async e => {
+        await existing.delete(m.y2_am_audit_config_changed({}, { locale })).catch(async e => {
           // 200006 : sur un serveur communautaire, la règle de mentions ne peut qu'être désactivée.
-          if (e.code === 200006) return existing.setEnabled(false, 'Configuration modifiée dans le dashboard');
+          if (e.code === 200006) return existing.setEnabled(false, m.y2_am_audit_config_changed({}, { locale }));
           throw e;
         }).catch(e => {
           logger.error('AutoModService', `Erreur lors de la suppression de la règle "${ruleName}" :`, e);
@@ -296,7 +300,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
         {
           type: AutoModerationActionType.BlockMessage,
           metadata: {
-            customMessage: "Message bloqué par l'AutoMod Kotbo (Spam détecté)."
+            customMessage: m.y2_am_block_spam({}, { locale })
           }
         }
       ];
@@ -342,7 +346,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
         {
           type: AutoModerationActionType.BlockMessage,
           metadata: {
-            customMessage: "Message bloqué par l'AutoMod Kotbo (Excès de mentions)."
+            customMessage: m.y2_am_block_mentions({}, { locale })
           }
         }
       ];
@@ -394,8 +398,8 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
           type: AutoModerationActionType.BlockMessage,
           metadata: {
             customMessage: config.linksAction === 'CENSOR'
-              ? CENSOR_BLOCK_MESSAGE
-              : "Message bloqué par l'AutoMod Kotbo (Lien ou invitation non autorisé)."
+              ? censorBlockMessage(locale)
+              : m.y2_am_block_link({}, { locale })
           }
         }
       ];
@@ -446,7 +450,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
     // 4. Règle Custom Words Filter
     if (config.customWordsEnabled && config.customWords?.length > 0) {
       const existingCustomWords = existingRules.find(r => r.name === ruleNames.customWords);
-      const actions = buildNativeActions(config.customWordsAction, config.customWordsTimeoutSec, logChannelId, "Message bloqué par l'AutoMod Kotbo (Mot interdit détecté).");
+      const actions = buildNativeActions(config.customWordsAction, config.customWordsTimeoutSec, logChannelId, m.y2_am_block_word({}, { locale }), locale);
 
       const keywords = (config.customWords as string[])
         .map((w: string) => w.trim().toLowerCase())
@@ -494,7 +498,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
     // 5. Règle Profanity Filter (KeywordPreset)
     if (config.profanityEnabled) {
       const existingProfanity = findNativeRule(existingRules, ruleNames.profanity, AutoModerationRuleTriggerType.KeywordPreset);
-      const actions = buildNativeActions(config.profanityAction, config.profanityTimeoutSec, logChannelId, "Message bloqué par l'AutoMod Kotbo (Contenu inapproprié détecté).");
+      const actions = buildNativeActions(config.profanityAction, config.profanityTimeoutSec, logChannelId, m.y2_am_block_profanity({}, { locale }), locale);
 
       const presets: AutoModerationRuleKeywordPresetType[] = [];
       if (config.profanityPresetProfanity) presets.push(AutoModerationRuleKeywordPresetType.Profanity);
@@ -542,7 +546,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
     // 6. Règle Invite Filter
     if (config.inviteFilterEnabled) {
       const existingInvites = existingRules.find(r => r.name === ruleNames.invites);
-      const actions = buildNativeActions(config.inviteFilterAction, config.inviteFilterTimeoutSec, logChannelId, "Message bloqué par l'AutoMod Kotbo (Invitation Discord non autorisée).");
+      const actions = buildNativeActions(config.inviteFilterAction, config.inviteFilterTimeoutSec, logChannelId, m.y2_am_block_invite({}, { locale }), locale);
 
       const keywordFilter = INVITE_KEYWORDS;
       const allowList = inviteAllowList(config);
@@ -619,7 +623,7 @@ export async function syncDiscordAutoModProfileRule(client: Client, guildId: str
     const deleteRule = async () => {
       if (existingRule) {
         logger.info('AutoModService', `Suppression de la règle native Discord "${ruleName}" pour ${guild.name}`);
-        await existingRule.delete('Configuration modifiée dans le dashboard').catch(e => {
+        await existingRule.delete(m.y2_am_audit_config_changed({}, { locale: await resolveGuildLocale(guildId, guild.preferredLocale) })).catch(e => {
           logger.error('AutoModService', `Erreur lors de la suppression de la règle "${ruleName}" :`, e);
         });
       }
@@ -729,6 +733,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
 
     const content = message.content;
     const userId = message.author.id;
+    const locale = await resolveGuildLocale(guildId, message.guild.preferredLocale);
 
     // 0. Mode lent préventif (débit global du salon)
     if (config.preventiveSlowmodeEnabled) {
@@ -765,7 +770,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
         await applySanction(
           message,
           config.spamAction,
-          '[AutoMod] Spam détecté (messages trop rapides)',
+          m.y2_am_spam({}, { locale }),
           client
         );
         return true;
@@ -783,15 +788,15 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
         if (!isWhitelisted) {
           if (config.linksAction === 'CENSOR') {
             const ranges: CensorRange[] = [...content.matchAll(INVITE_LINK_REGEX)]
-              .map(m => ({ start: m.index, end: m.index + m[0].length, kind: 'invite' as const }));
-            await censorPostedMessage(message, ranges, "Partage d'invitation Discord non autorisé");
+              .map(match => ({ start: match.index, end: match.index + match[0].length, kind: 'invite' as const }));
+            await censorPostedMessage(message, ranges, m.y2_am_invite_share({}, { locale }));
             return true;
           }
           await deleteMessage(message);
           await applySanction(
             message,
             config.linksAction,
-            "[AutoMod] Partage d'invitation Discord non autorisé",
+            m.y2_am_invite_share_reason({}, { locale }),
             client
           );
           return true;
@@ -808,7 +813,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
         await applySanction(
           message,
           'WARN',
-          `[AutoMod] Excès de majuscules (${Math.round(percent)}% de majuscules)`,
+          m.y2_am_caps({ percent: Math.round(percent) }, { locale }),
           client
         );
         return true;
@@ -820,7 +825,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
       const symbol = findHateSymbol(content, config.hateSymbolsAllowed);
       if (symbol) {
         await deleteMessage(message);
-        await applySanction(message, config.hateSymbolsAction, `[AutoMod] Symbole haineux (${symbol.label})`, client);
+        await applySanction(message, config.hateSymbolsAction, m.y2_am_hate_symbol({ symbol: symbol.label }, { locale }), client);
         return true;
       }
     }
@@ -842,7 +847,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
         await applySanction(
           message,
           'WARN',
-          `[AutoMod] Trop d'émojis (${totalEmojis} émojis envoyés)`,
+          m.y2_am_emojis({ count: totalEmojis }, { locale }),
           client
         );
         return true;
@@ -857,7 +862,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
         await applySanction(
           message,
           'TIMEOUT',
-          `[AutoMod] Excès de mentions (${mentionCount} mentions)`,
+          m.y2_am_mentions({ count: mentionCount }, { locale }),
           client
         );
         return true;
@@ -874,7 +879,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
           await applySanction(
             message,
             config.antiEveryoneAction || 'DELETE_AND_WARN',
-            "[AutoMod] Tentative de mention d'everyone/here (anti-troll)",
+            m.y2_am_everyone({}, { locale }),
             client
           );
           return true;
@@ -944,6 +949,7 @@ function censorRangesForRule(
   ruleName: string,
   config: AutoModConfig,
   content: string,
+  locale: BotLocale,
 ): { ranges: CensorRange[]; matchedKind: (text: string) => CensorKind; rule: string } | null {
   const asWord = () => 'word' as const;
 
@@ -953,21 +959,21 @@ function censorRangesForRule(
       return {
         ranges: findKeywordRanges(content, config.customWords ?? [], config.customWordsAllowList ?? [], 'word'),
         matchedKind: asWord,
-        rule: 'Mot interdit',
+        rule: m.y2_am_rule_word({}, { locale }),
       };
 
     case NATIVE_RULE_NAMES.profanity:
       if (config.profanityAction !== 'CENSOR') return null;
       // Les listes des préréglages Discord ne sont pas publiques : seul le
       // passage signalé par Discord est connu.
-      return { ranges: [], matchedKind: asWord, rule: 'Contenu inapproprié' };
+      return { ranges: [], matchedKind: asWord, rule: m.y2_am_rule_profanity({}, { locale }) };
 
     case NATIVE_RULE_NAMES.invites:
       if (config.inviteFilterAction !== 'CENSOR') return null;
       return {
         ranges: findKeywordRanges(content, INVITE_KEYWORDS, inviteAllowList(config), 'invite'),
         matchedKind: classifyLink,
-        rule: 'Invitation Discord non autorisée',
+        rule: m.y2_am_rule_invite({}, { locale }),
       };
 
     case NATIVE_RULE_NAMES.links: {
@@ -979,7 +985,7 @@ function censorRangesForRule(
           ...findKeywordRanges(content, INVITE_KEYWORDS, allowList, 'invite'),
         ],
         matchedKind: classifyLink,
-        rule: 'Lien non autorisé',
+        rule: m.y2_am_rule_link({}, { locale }),
       };
     }
 
@@ -1064,7 +1070,7 @@ export async function handleAutoModExecution(execution: AutoModerationActionExec
   if (execution.action.type !== AutoModerationActionType.BlockMessage) return;
   if (!channelId || !content) return;
 
-  const censor = censorRangesForRule(rule.name, config, content);
+  const censor = censorRangesForRule(rule.name, config, content, await resolveGuildLocale(guild.id, guild.preferredLocale));
   if (!censor) return;
 
   const ranges = [...censor.ranges];
@@ -1105,8 +1111,9 @@ async function applySanction(message: Message, action: string, reason: string, c
   });
 
   // Informer l'utilisateur dans le salon d'origine de manière éphémère (ou message normal supprimé rapidement)
+  const locale = await resolveGuildLocale(guildId, message.guild!.preferredLocale);
   if (action !== 'DELETE_ONLY') {
-    const warnAlert = message.channel.isSendable() ? await message.channel.send(`⚠️ <@${message.author.id}>, votre message a été supprimé : ${reason.replace('[AutoMod] ', '')}`).catch(() => null) : null;
+    const warnAlert = message.channel.isSendable() ? await message.channel.send(m.y2_am_removed_notice({ userId: message.author.id, reason: reason.replace('[AutoMod] ', '') }, { locale })).catch(() => null) : null;
     if (warnAlert) {
       setTimeout(() => {
         warnAlert.delete().catch(() => null);
@@ -1132,13 +1139,13 @@ async function applySanction(message: Message, action: string, reason: string, c
   // Notifier dans le salon de log si configuré
   try {
     const embed = new EmbedBuilder()
-      .setTitle('🛡️ Sanction AutoMod')
-      .setDescription(`L'utilisateur <@${target.id}> a déclenché une alerte de sécurité.`)
+      .setTitle(m.y2_am_sanction_title({}, { locale }))
+      .setDescription(m.y2_am_sanction_desc({ userId: target.id }, { locale }))
       .addFields(
-        { name: 'Utilisateur', value: `${target.tag} (<@${target.id}>)`, inline: true },
-        { name: 'Action', value: action, inline: true },
-        { name: 'Raison', value: reason, inline: false },
-        { name: 'Salon', value: `<#${message.channel.id}>`, inline: true }
+        { name: m.y2_am_field_user({}, { locale }), value: `${target.tag} (<@${target.id}>)`, inline: true },
+        { name: m.y2_am_field_action({}, { locale }), value: action, inline: true },
+        { name: m.y2_am_field_reason({}, { locale }), value: reason, inline: false },
+        { name: m.y2_am_field_channel({}, { locale }), value: `<#${message.channel.id}>`, inline: true }
       )
       .setColor('#ED4245')
       .setTimestamp();
@@ -1346,14 +1353,15 @@ async function triggerGhostPingAlert(
   if (hasEveryone) targetsList.push('**@everyone / @here**');
 
   const targetsString = targetsList.join(', ');
-  const reason = isEdit 
-    ? `[AutoMod] Ghost Ping détecté (mention retirée d'un message modifié)`
-    : `[AutoMod] Ghost Ping détecté (message supprimé contenant une mention)`;
+  const locale = await resolveGuildLocale(guildId, message.guild!.preferredLocale);
+  const reason = isEdit
+    ? m.y2_am_ghost_reason_edit({}, { locale })
+    : m.y2_am_ghost_reason_delete({}, { locale });
 
   // 2. Envoyer un message d'alerte publique dans le salon d'origine
   const alertText = isEdit
-    ? `👻 **Ghost Ping détecté !** <@${author.id}> a mentionné ${targetsString} puis a modifié son message pour retirer la mention.`
-    : `👻 **Ghost Ping détecté !** <@${author.id}> a mentionné ${targetsString} puis a supprimé son message.`;
+    ? m.y2_am_ghost_alert_edit({ userId: author.id, targets: targetsString }, { locale })
+    : m.y2_am_ghost_alert_delete({ userId: author.id, targets: targetsString }, { locale });
 
   if (message.channel.isSendable()) {
     await message.channel.send(alertText).catch(() => null);
@@ -1362,13 +1370,13 @@ async function triggerGhostPingAlert(
   // 3. Notifier dans le salon de log si configuré
   try {
     const embed = new EmbedBuilder()
-      .setTitle('🛡️ Alerte AutoMod (Ghost Ping)')
-      .setDescription(`Un ghost ping a été détecté dans le salon <#${message.channel.id}>.`)
+      .setTitle(m.y2_am_ghost_title({}, { locale }))
+      .setDescription(m.y2_am_ghost_desc({ channelId: message.channel.id }, { locale }))
       .addFields(
-        { name: 'Utilisateur', value: `${author.tag} (<@${author.id}>)`, inline: true },
-        { name: 'Cibles mentionnées', value: targetsString || 'Inconnues', inline: true },
-        { name: 'Action', value: action, inline: true },
-        { name: "Type d'infraction", value: isEdit ? 'Modification de message' : 'Suppression de message', inline: true }
+        { name: m.y2_am_field_user({}, { locale }), value: `${author.tag} (<@${author.id}>)`, inline: true },
+        { name: m.y2_am_field_targets({}, { locale }), value: targetsString || m.y2_am_unknown_plural({}, { locale }), inline: true },
+        { name: m.y2_am_field_action({}, { locale }), value: action, inline: true },
+        { name: m.y2_am_field_type({}, { locale }), value: isEdit ? m.y2_am_type_edit({}, { locale }) : m.y2_am_type_delete({}, { locale }), inline: true }
       )
       .setColor('#ED4245')
       .setTimestamp();
@@ -1376,7 +1384,7 @@ async function triggerGhostPingAlert(
     // Si le contenu original du message est disponible, l'ajouter de manière sécurisée
     if (message.content) {
       const contentSnippet = message.content.substring(0, 1024);
-      embed.addFields({ name: 'Message original', value: contentSnippet, inline: false });
+      embed.addFields({ name: m.y2_am_field_original({}, { locale }), value: contentSnippet, inline: false });
     }
 
     {
@@ -1497,7 +1505,8 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client): Pro
     if (addedById && (config.antiBotBypassUsers || []).includes(addedById)) return false;
 
     const action = config.antiBotAction || 'KICK';
-    const reason = `[AutoMod] Ajout de bot non autorisé - seul le propriétaire du serveur peut ajouter des bots (mode sécurisé)`;
+    const locale = await resolveGuildLocale(guildId, member.guild.preferredLocale);
+    const reason = m.y2_am_bot_reason({}, { locale });
 
     // Appliquer l'action
     if (action === 'BAN') {
@@ -1515,13 +1524,15 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client): Pro
     // Notifier dans le salon de log
     try {
       const embed = new EmbedBuilder()
-        .setTitle('🤖 Bot bloqué (Mode Sécurisé)')
-        .setDescription(`Le bot **${member.user.tag}** a été ${action === 'BAN' ? 'banni' : 'expulsé'} automatiquement.`)
+        .setTitle(m.y2_am_bot_title({}, { locale }))
+        .setDescription(action === 'BAN'
+          ? m.y2_am_bot_desc_banned({ bot: member.user.tag }, { locale })
+          : m.y2_am_bot_desc_kicked({ bot: member.user.tag }, { locale }))
         .addFields(
           { name: 'Bot', value: `${member.user.tag} (<@${member.id}>)`, inline: true },
-          { name: 'Ajouté par', value: addedById ? `<@${addedById}>` : 'Inconnu', inline: true },
-          { name: 'Action', value: action, inline: true },
-          { name: 'Raison', value: 'Seul le propriétaire du serveur peut ajouter des bots en mode sécurisé.', inline: false },
+          { name: m.y2_am_field_added_by({}, { locale }), value: addedById ? `<@${addedById}>` : m.y2_am_unknown({}, { locale }), inline: true },
+          { name: m.y2_am_field_action({}, { locale }), value: action, inline: true },
+          { name: m.y2_am_field_reason({}, { locale }), value: m.y2_am_bot_why({}, { locale }), inline: false },
         )
         .setColor('#ED4245')
         .setTimestamp();
@@ -1545,8 +1556,10 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client): Pro
         guildId: member.guild.id,
         userId: addedById,
         kind: 'security.admin_lock',
-        title: 'Bot retiré automatiquement',
-        message: `Le bot **${member.user.tag}** que vous avez ajouté sur **${member.guild.name}** a été ${action === 'BAN' ? 'banni' : 'expulsé'} automatiquement. Ce serveur est en **mode sécurisé** : seul le propriétaire peut ajouter des bots.`,
+        title: m.y2_am_bot_dm_title({}, { locale }),
+        message: action === 'BAN'
+          ? m.y2_am_bot_dm_banned({ bot: member.user.tag, guild: member.guild.name }, { locale })
+          : m.y2_am_bot_dm_kicked({ bot: member.user.tag, guild: member.guild.name }, { locale }),
         severity: 'WARNING',
       }).catch(() => null);
     }

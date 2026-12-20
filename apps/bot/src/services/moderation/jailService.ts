@@ -29,6 +29,7 @@ import { getRaidProtectionConfig, upsertRaidProtectionConfig } from './raidProte
 import { hasJailLock, lockedNickname } from './jailNickname.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 export type JailSource = 'MANUAL' | 'SERVER_TAG' | 'ACCOUNT_AGE' | 'DISCORD_QUARANTINE' | 'HONEYPOT' | 'VISION' | 'TAG_AUTOMOD' | 'LINKED_ACCOUNT';
 
@@ -71,13 +72,14 @@ function canHoldOverwrites(channel: GuildBasedChannel): boolean {
 export async function applyJailOverwrite(channel: GuildBasedChannel, jailRoleId: string, jailChannelId: string | null): Promise<void> {
   if (!canHoldOverwrites(channel) || !('permissionOverwrites' in channel)) return;
   const overwrites = channel.permissionOverwrites;
+  const o = { locale: await resolveGuildLocale(channel.guild.id, channel.guild.preferredLocale) };
   if (channel.id === jailChannelId) {
-    await overwrites.edit(jailRoleId, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true }, { reason: 'Kotbo Jail : salon de quarantaine' });
+    await overwrites.edit(jailRoleId, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true }, { reason: m.x7_jail_reason_jail_channel({}, o) });
     return;
   }
   const existing = overwrites.cache.get(jailRoleId);
   if (existing?.deny.has(JAIL_DENY)) return;
-  await overwrites.edit(jailRoleId, { ViewChannel: false }, { reason: 'Kotbo Jail : salon masqué en quarantaine' });
+  await overwrites.edit(jailRoleId, { ViewChannel: false }, { reason: m.x7_jail_reason_channel_hidden({}, o) });
 }
 
 /**
@@ -85,6 +87,7 @@ export async function applyJailOverwrite(channel: GuildBasedChannel, jailRoleId:
  * Idempotent : relancé, il reprend les salons qui ont perdu leur refus.
  */
 export async function provisionJail(guild: Guild, opts: { createChannel?: boolean } = {}): Promise<{ roleId: string; channelId: string | null; channelsUpdated: number }> {
+  const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
   const config = await getRaidProtectionConfig(guild.id);
   let role = await getJailRole(guild);
   if (!role) {
@@ -94,7 +97,7 @@ export async function provisionJail(guild: Guild, opts: { createChannel?: boolea
       permissions: [],
       hoist: false,
       mentionable: false,
-      reason: 'Kotbo : rôle de quarantaine',
+      reason: m.x7_jail_reason_role({}, o),
     });
   }
 
@@ -102,15 +105,15 @@ export async function provisionJail(guild: Guild, opts: { createChannel?: boolea
   if (channelId && !guild.channels.cache.has(channelId)) channelId = null;
   if (!channelId && opts.createChannel) {
     const channel = await guild.channels.create({
-      name: 'quarantaine',
+      name: m.x7_jail_channel_name({}, o),
       type: ChannelType.GuildText,
-      topic: 'Salon réservé aux membres en quarantaine. Le staff peut y échanger avec eux.',
+      topic: m.x7_jail_channel_topic({}, o),
       permissionOverwrites: [
         { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
         { id: role.id, allow: JAIL_CHANNEL_ALLOW },
         { id: guild.members.me!.id, allow: [...JAIL_CHANNEL_ALLOW, PermissionFlagsBits.ManageMessages] },
       ],
-      reason: 'Kotbo : salon de quarantaine',
+      reason: m.x7_jail_reason_channel({}, o),
     });
     channelId = channel.id;
   }
@@ -283,7 +286,7 @@ export async function releaseJail(
         .filter((r) => r.id !== guild.id && r.id !== config?.jailRoleId)
         .map((r) => r.id);
       await member.roles
-        .set([...new Set([...next, ...restorable])], opts.auditReason ?? 'Kotbo Jail : levée de la quarantaine')
+        .set([...new Set([...next, ...restorable])], opts.auditReason ?? m.x7_jail_reason_release({}, { locale: await resolveGuildLocale(guildId, guild.preferredLocale) }))
         .catch((err) => logger.warn('Jail', `Rôles non rendus à ${userId} (${guildId}): ${String(err)}`));
       if (jail.nickLocked) await unlockNickname(member, jail.nickBefore, opts.auditReason ?? 'Kotbo Jail : levée de la quarantaine');
     }
@@ -343,7 +346,7 @@ export async function reapplyJailOnJoin(member: GuildMember): Promise<boolean> {
 
   const role = await getJailRole(member.guild);
   if (!role) return false;
-  await member.roles.add(role, 'Kotbo Jail : quarantaine toujours active au retour').catch((err) =>
+  await member.roles.add(role, m.x7_jail_reason_rejoin({}, { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) })).catch((err) =>
     logger.warn('Jail', `Rôle Jail non reposé à ${member.id} (${member.guild.id}): ${String(err)}`)
   );
   // Le surnom est perdu au départ : le cadenas est reposé, le surnom d'avant reste celui noté.
@@ -354,16 +357,17 @@ export async function reapplyJailOnJoin(member: GuildMember): Promise<boolean> {
 }
 
 /** Indique si Discord AutoMod a mis le profil du membre en quarantaine (pseudo, bio, tag). */
-export function isMemberDiscordQuarantined(member: GuildMember): { quarantined: boolean; reasons: string[] } {
+export function isMemberDiscordQuarantined(member: GuildMember, locale: BotLocale = 'fr'): { quarantined: boolean; reasons: string[] } {
+  const o = { locale };
   const reasons: string[] = [];
   if (member.flags.has(GuildMemberFlags.AutomodQuarantinedUsernameOrGuildNickname)) {
-    reasons.push('pseudo ou surnom');
+    reasons.push(m.x7_jail_quarantine_nick({}, o));
   }
   if (member.flags.has(GuildMemberFlags.AutomodQuarantinedBio)) {
-    reasons.push('biographie');
+    reasons.push(m.x7_jail_quarantine_bio({}, o));
   }
   if (member.flags.has(GuildMemberFlags.AutoModQuarantinedGuildTag)) {
-    reasons.push('tag de serveur');
+    reasons.push(m.x7_jail_quarantine_tag({}, o));
   }
   return { quarantined: reasons.length > 0, reasons };
 }
@@ -378,7 +382,8 @@ export async function syncDiscordQuarantine(member: GuildMember, config?: RaidPr
   const cfg = config ?? (await getRaidProtectionConfig(member.guild.id));
   if (!cfg) return;
 
-  const { quarantined, reasons } = isMemberDiscordQuarantined(member);
+  const o = { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) };
+  const { quarantined, reasons } = isMemberDiscordQuarantined(member, o.locale);
   const active = cfg.discordQuarantineSyncEnabled && quarantined;
   const jail = await getActiveJail(member.guild.id, member.id);
 
@@ -388,7 +393,7 @@ export async function syncDiscordQuarantine(member: GuildMember, config?: RaidPr
       return;
     }
     if (!member.manageable) return;
-    const reason = `Profil mis en quarantaine par l'AutoMod Discord (${reasons.join(', ')}) : quarantaine jusqu'à correction`;
+    const reason = m.x7_jail_discord_quarantine_reason({ reasons: reasons.join(', ') }, o);
     const { registerJailSanction } = await import('./sanctionService.js');
     await registerJailSanction({
       guildId: member.guild.id,
@@ -401,10 +406,7 @@ export async function syncDiscordQuarantine(member: GuildMember, config?: RaidPr
       client: member.client,
     }).catch((err) => logger.warn('Jail', `Quarantaine Discord non synchronisée (${member.id}): ${String(err)}`));
     await member
-      .send(
-        `Sur **${member.guild.name}**, l'AutoMod Discord a bloqué ton profil (${reasons.join(', ')}). ` +
-        `Tu es en quarantaine : elle sera levée automatiquement dès que tu auras modifié l'élément concerné.`
-      )
+      .send(m.x7_jail_discord_quarantine_dm({ guild: member.guild.name, reasons: reasons.join(', ') }, o))
       .catch(() => null);
     return;
   }

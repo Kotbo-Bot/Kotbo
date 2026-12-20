@@ -8,6 +8,8 @@
  * suivants caducs sans rien avoir à effacer.
  */
 
+import * as m from '../../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../../utils/i18n.js';
 import { nextPowerOfTwo, roundRobin, seedOrder, serpentine, winsNeeded } from '@kotbo/shared';
 
 export { seedOrder, winsNeeded };
@@ -379,9 +381,10 @@ export function normalizeScore(
   match: MatchView,
   input: { score1?: unknown; score2?: unknown; sets?: unknown },
   setDetail: boolean,
+  locale: BotLocale = 'fr',
 ): { error: string } | { score1: number; score2: number; sets: [number, number][] | null } {
   if (!match.player1 || !match.player2 || match.status === 'waiting' || match.status === 'bye') {
-    return { error: 'Ce match ne peut pas encore être joué.' };
+    return { error: m.x6_bracket_match_not_playable({}, { locale }) };
   }
   const need = winsNeeded(match.bestOf);
   let score1: number;
@@ -392,11 +395,11 @@ export function normalizeScore(
     sets = [];
     for (const set of input.sets) {
       const [a, b] = Array.isArray(set) ? set.map(Number) : [];
-      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a > 999 || b > 999) return { error: 'Chaque manche doit avoir deux scores entiers.' };
-      if (a === b) return { error: 'Une manche ne peut pas finir à égalité.' };
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a > 999 || b > 999) return { error: m.x6_bracket_set_integers({}, { locale }) };
+      if (a === b) return { error: m.x6_bracket_set_tie({}, { locale }) };
       sets.push([a, b]);
     }
-    if (sets.length > match.bestOf) return { error: `Un BO${match.bestOf} se joue en ${match.bestOf} manche(s) au plus.` };
+    if (sets.length > match.bestOf) return { error: m.x6_bracket_too_many_sets({ bestOf: match.bestOf }, { locale }) };
     score1 = sets.filter(([a, b]) => a > b).length;
     score2 = sets.length - score1;
   } else {
@@ -405,7 +408,7 @@ export function normalizeScore(
   }
 
   if (!Number.isInteger(score1) || !Number.isInteger(score2) || score1 < 0 || score2 < 0 || score1 > need || score2 > need || (score1 === need && score2 === need)) {
-    return { error: `Score invalide : en BO${match.bestOf}, le vainqueur gagne ${need} manche(s).` };
+    return { error: m.x6_bracket_invalid_score({ bestOf: match.bestOf, need }, { locale }) };
   }
   return { score1, score2, sets };
 }

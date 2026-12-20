@@ -10,7 +10,9 @@
  * Deux lecteurs : la page « Prise en main », qui montre tout le parcours, et
  * l'accueil, qui n'en garde que les trous.
  */
+import * as m from '../../lib/paraglide/messages.js';
 import prisma from '../../utils/db.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 export type SetupStep = {
   key: string;
@@ -37,7 +39,8 @@ function filled(value: unknown): boolean {
 }
 
 /** `null` quand le serveur n'existe pas en base. */
-export async function computeSetupJourney(guildId: string): Promise<SetupJourney | null> {
+export async function computeSetupJourney(guildId: string, locale: BotLocale = 'fr'): Promise<SetupJourney | null> {
+  const o = { locale };
   const [guild, features, welcome] = await Promise.all([
     prisma.guild.findUnique({
       where: { id: guildId },
@@ -78,16 +81,16 @@ export async function computeSetupJourney(guildId: string): Promise<SetupJourney
       // n'existe en base que si le bot y a ete ajoute.
       key: 'installed',
       group: 'essentiel',
-      label: 'Kotbo ajouté au serveur',
-      why: "C'est fait : le bot est sur le serveur et ce tableau de bord y est relié.",
+      label: m.y4_setupJourney_installed_label({}, o),
+      why: m.y4_setupJourney_installed_why({}, o),
       done: true,
       href: '/',
     },
     {
       key: 'logs',
       group: 'essentiel',
-      label: 'Salon de logs',
-      why: "Sans lui, aucune trace de ce que fait le bot ni de ce qui se passe sur le serveur.",
+      label: m.setup_step_logs_label({}, o),
+      why: m.setup_step_logs_why({}, o),
       done: filled(guild.logChannelId),
       // L'onglet de reglage, pas le journal : le lien menait a une liste de
       // logs vide, et le champ a remplir restait a chercher.
@@ -96,16 +99,16 @@ export async function computeSetupJourney(guildId: string): Promise<SetupJourney
     {
       key: 'moderator-role',
       group: 'essentiel',
-      label: 'Rôle modérateur',
-      why: "Il décide qui peut sanctionner et prendre en charge un ticket. Sans lui, seuls les administrateurs le peuvent.",
+      label: m.setup_step_moderator_role_label({}, o),
+      why: m.setup_step_moderator_role_why({}, o),
       done: filled(guild.moderatorRoleId),
       href: '/security/sanctions/settings',
     },
     {
       key: 'timezone',
       group: 'essentiel',
-      label: 'Fuseau horaire',
-      why: "Le bot tourne en UTC : sans fuseau, toute date affichée ou saisie est décalée.",
+      label: m.setup_step_timezone_label({}, o),
+      why: m.setup_step_timezone_why({}, o),
       // `timezone` a une valeur par defaut : le point est fait, il est
       // rappele pour que personne ne decouvre le decalage apres coup.
       done: filled(guild.timezone),
@@ -117,56 +120,56 @@ export async function computeSetupJourney(guildId: string): Promise<SetupJourney
     {
       key: 'regulation',
       group: 'moderation',
-      label: 'Règlement publié',
-      why: "Une sanction sans règle écrite se conteste. Le règlement sert aussi de référence aux rapports.",
+      label: m.setup_step_regulation_label({}, o),
+      why: m.setup_step_regulation_why({}, o),
       done: filled(guild.regulationChannelId),
       href: '/regulation',
     },
     {
       key: 'security',
       group: 'moderation',
-      label: 'Protection activée',
-      why: "Filtres AutoMod et anti-raid. Un niveau de protection les règle tous d'un coup.",
+      label: m.setup_step_security_label({}, o),
+      why: m.y4_setupJourney_security_why({}, o),
       done: enabled('automod') && enabled('raid_protection'),
       href: '/security/quick-setup',
     },
     {
       key: 'sanction-alerts',
       group: 'moderation',
-      label: 'Salon des alertes de sanction',
-      why: "Le staff voit passer les sanctions au lieu de les découvrir dans le casier.",
+      label: m.setup_step_sanction_alerts_label({}, o),
+      why: m.setup_step_sanction_alerts_why({}, o),
       done: filled(guild.sanctionAlertChannelId),
       href: '/security/sanctions/settings',
     },
     {
       key: 'tickets',
       group: 'engagement',
-      label: 'Tickets opérationnels',
-      why: "Catégorie, rôle du staff et salon du panneau : sans les trois, un membre ne peut pas ouvrir de ticket.",
+      label: m.setup_step_tickets_label({}, o),
+      why: m.setup_step_tickets_why({}, o),
       done: enabled('tickets')
         && filled(guild.ticketCategoryId)
         && filled(guild.ticketStaffRoleId)
         && filled(guild.ticketChannelId),
       href: '/tickets/config',
       detail: [
-        filled(guild.ticketCategoryId) ? null : 'catégorie',
-        filled(guild.ticketStaffRoleId) ? null : 'rôle du staff',
-        filled(guild.ticketChannelId) ? null : 'salon du panneau',
+        filled(guild.ticketCategoryId) ? null : m.y4_setupJourney_detail_category({}, o),
+        filled(guild.ticketStaffRoleId) ? null : m.y4_setupJourney_detail_staff_role({}, o),
+        filled(guild.ticketChannelId) ? null : m.y4_setupJourney_detail_panel_channel({}, o),
       ].filter(Boolean).join(', ') || undefined,
     },
     {
       key: 'ticket-quotas',
       group: 'engagement',
-      label: 'Quotas de tickets',
-      why: "Sans quota, rien n'empêche un membre d'ouvrir dix tickets d'affilée.",
+      label: m.setup_step_ticket_quotas_label({}, o),
+      why: m.setup_step_ticket_quotas_why({}, o),
       done: guild.ticketQuotaOpenEnabled,
       href: '/tickets/config',
     },
     {
       key: 'welcome',
       group: 'engagement',
-      label: 'Accueil des arrivants',
-      why: "Un serveur qui n'accueille pas perd la moitié de ses arrivants dans la première heure.",
+      label: m.setup_step_welcome_label({}, o),
+      why: m.setup_step_welcome_why({}, o),
       // Le message d'accueil part du salon de `WelcomeConfig`, que la page
       // regle. `Guild.publicChannelId` sert aux annonces : le lire ici laissait
       // l'etape a faire alors que l'accueil tournait deja.

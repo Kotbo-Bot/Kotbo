@@ -60,13 +60,14 @@ describe('alertes', () => {
     const alert = buildHfCommitsAlert(
       { kind: 'DATASET', target: 'a/b', message: null },
       [{ id: 'abcdef123', title: 'Upload', authors: [{ user: 'alice' }] }],
+      'fr',
     );
     expect(alert.content).toContain('dataset **a/b**');
     expect(alert.embeds[0]!.data.description).toContain('https://huggingface.co/datasets/a/b/commit/abcdef123');
   });
 
   test('nouveau dépôt d’un auteur', () => {
-    const alert = buildHfNewRepoAlert({ target: 'mistralai', message: '[author] : [title] ([url])' }, { id: 'mistralai/new' }, 'MODEL');
+    const alert = buildHfNewRepoAlert({ target: 'mistralai', message: '[author] : [title] ([url])' }, { id: 'mistralai/new' }, 'MODEL', 'fr');
     expect(alert.content).toBe('mistralai : mistralai/new (https://huggingface.co/mistralai/new)');
   });
 });

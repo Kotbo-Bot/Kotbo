@@ -20,6 +20,8 @@ import {
 } from './phishingFeedService.js';
 import { readImageText } from './ocrService.js';
 import type { RaidProtectionConfig } from '@prisma/client';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 export { detectScam, type ScamDetection };
 
@@ -323,7 +325,8 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
       return { matched: false } as ScamDetection;
     });
   }
-  let reason = reasonForScamDetection(detection);
+  const locale = await resolveGuildLocale(message.guild.id, message.guild.preferredLocale);
+  let reason = reasonForScamDetection(detection, locale);
 
   // Repli d'analyse d'image uniquement lorsque Kotbo Vision est désactivé :
   // quand Vision est actif (par défaut), `handleVision` a déjà inspecté en une
@@ -342,7 +345,7 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
       const qrImg = images.find((i) => i.qr);
       if (qrImg) await storeScamImage(message.guild.id, qrImg, 'QR', message.author.id, true);
       detection = { matched: true, pattern: 'qr_code_from_newcomer' };
-      reason = 'Code QR posté par un compte sans historique (phishing par QR de connexion)';
+      reason = m.x8_scam_reason_qr({}, { locale });
     }
 
     if (!detection.matched && withOcr) {
@@ -352,7 +355,7 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
         if (found?.matched) {
           await storeScamImage(message.guild.id, image, 'OCR', message.author.id, true);
           detection = { ...found, pattern: `image_text:${found.pattern}` };
-          reason = `${reasonForScamDetection(found)} - lu dans une image`;
+          reason = m.x8_scam_reason_image({ reason: reasonForScamDetection(found, locale) }, { locale });
           break;
         }
       }
@@ -398,12 +401,12 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
     if (channel?.isTextBased()) {
       const embed = new EmbedBuilder()
         .setColor(COLORS.danger)
-        .setTitle('🎣 Arnaque bloquée')
+        .setTitle(m.x8_scam_alert_title({}, { locale }))
         .addFields(
-          { name: 'Membre', value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
-          { name: 'Salon', value: `<#${message.channelId}>`, inline: true },
-          { name: 'Action', value: config.scamFilterAction, inline: true },
-          { name: 'Message', value: truncate(fullText || '[Image]', 1000), inline: false },
+          { name: m.x8_scam_field_member({}, { locale }), value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
+          { name: m.x8_scam_field_channel({}, { locale }), value: `<#${message.channelId}>`, inline: true },
+          { name: m.x8_scam_field_action({}, { locale }), value: config.scamFilterAction, inline: true },
+          { name: m.x8_scam_field_message({}, { locale }), value: truncate(fullText || m.x8_scam_image_placeholder({}, { locale }), 1000), inline: false },
         )
         .setTimestamp();
       await (channel as TextChannel).send({ embeds: [embed] }).catch(() => null);

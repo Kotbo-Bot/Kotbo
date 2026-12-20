@@ -19,6 +19,8 @@ import {
   type SeasonWindow,
 } from './clanRebalancePolicy.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 export interface RebalanceRequest {
   targetClanIds: string[];
@@ -80,6 +82,7 @@ async function switchClanRole(
   from: { name: string; roleId: string },
   to: { name: string; roleId: string },
   reason: string,
+  locale: BotLocale,
 ): Promise<boolean> {
   const removed = await member.roles.remove(from.roleId, reason).then(() => true).catch((err: unknown) => {
     logger.warn('ClanService', `Retrait du clan "${from.name}" impossible pour ${member.user.tag} :`, err);
@@ -93,7 +96,7 @@ async function switchClanRole(
   });
   if (added) return true;
 
-  await member.roles.add(from.roleId, `${reason} (retour au clan d'origine)`).catch((err: unknown) => {
+  await member.roles.add(from.roleId, m.x3_clanrebalance_return_reason({ reason }, { locale })).catch((err: unknown) => {
     logger.error('ClanService', `${member.user.tag} laissé sans clan : impossible de lui rendre "${from.name}".`, err);
   });
   return false;
@@ -440,6 +443,7 @@ export async function runRebalance(
   const { guild, currentSeason, views } = snapshot;
 
   (async () => {
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
     logger.info('ClanService', `Rééquilibrage de ${accepted.length} membre(s) sur "${guild.name}" par ${initiatorName}`);
 
     let processed = 0;
@@ -466,7 +470,7 @@ export async function runRebalance(
       let complete = true;
       for (const userId of candidate.userIds) {
         const member = guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
-        if (member && await switchClanRole(member, from, to, 'Rééquilibrage des clans')) {
+        if (member && await switchClanRole(member, from, to, m.x3_clanrebalance_reason({}, { locale }), locale)) {
           movedMembers.push(member);
         } else {
           complete = false;
@@ -487,7 +491,7 @@ export async function runRebalance(
       // tard sur le compte le plus actif, défaisant le transfert sans prévenir.
       if (!complete) {
         for (const member of movedMembers) {
-          await switchClanRole(member, to, from, 'Rééquilibrage annulé : un compte lié n\'a pas pu suivre');
+          await switchClanRole(member, to, from, m.x3_clanrebalance_cancel_reason({}, { locale }), locale);
         }
         failed.push(candidate.key);
         continue;

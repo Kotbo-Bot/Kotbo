@@ -5,12 +5,13 @@
  * (`/api/admin/insights/*`) : activite de la flotte, fiche d'un serveur,
  * supervision AegisAI et Kotbo Vision, profil des requetes.
  */
+import { m } from '../i18n';
 import { API_BASE_URL, authorizedFetch } from './client';
 
 async function read<T>(path: string): Promise<T> {
   const response = await authorizedFetch(`${API_BASE_URL}${path}`);
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || 'Impossible de charger ces statistiques. Réessaie.');
+  if (!response.ok) throw new Error(body.error || m.adm_err_couldn_t_load_these_statistics_try_again());
   return body as T;
 }
 
@@ -333,7 +334,7 @@ export async function startAegisTrainingSync(guildId?: string): Promise<{ starte
     body: JSON.stringify(guildId ? { guildId } : {}),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || 'Impossible de lancer le renvoi. Réessaie.');
+  if (!response.ok) throw new Error(body.error || m.adm_err_couldn_t_start_the_resend_try_again());
   return body;
 }
 

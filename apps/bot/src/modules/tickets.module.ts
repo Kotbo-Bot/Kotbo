@@ -17,6 +17,8 @@ import { COLORS } from '../utils/embeds.js';
 import { autoClaimTicketOnStaffMessage, markTicketOrphaned, recordTicketFirstResponse, recordTicketTurn, relayDmToThread, relayThreadToDm } from '../services/features/ticketService.js';
 import { logger } from '../utils/logger.js';
 import { drainAllTicketQueues, onTicketCapacityFreed } from '../services/features/ticketQueueService.js';
+import { resolveGuildLocale } from '../utils/i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 import { isInstanceBlocked } from '../services/system/instanceBlock.js';
 
 const MODULE_NAME = 'tickets';
@@ -117,6 +119,7 @@ export function registerTicketsBusSubscribers(client: Client): void {
       });
 
     const resolved = await Promise.all(channelFetches);
+    const locale = await resolveGuildLocale(payload.guildId);
 
     const sends = resolved
       .filter((r): r is { ticket: typeof r.ticket; channel: TextChannel } =>
@@ -126,17 +129,14 @@ export function registerTicketsBusSubscribers(client: Client): void {
           ?? (guildConfig?.moderatorRoleId ? `<@&${guildConfig.moderatorRoleId}>` : '');
 
         const embed = new EmbedBuilder()
-          .setTitle('👋 Le créateur a quitté le serveur')
-          .setDescription(
-            `Le membre <@${payload.userId}> a quitté le serveur alors que ce ticket est encore actif.\n\n` +
-            'Souhaitez-vous fermer ou supprimer ce ticket ?'
-          )
+          .setTitle(m.x2_tickets_module_leave_title({}, { locale }))
+          .setDescription(m.x2_tickets_module_leave_description({ userId: payload.userId }, { locale }))
           .setColor(COLORS.warning)
           .setTimestamp();
 
         const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel('Fermer').setStyle(ButtonStyle.Secondary).setEmoji('🔒'),
-          new ButtonBuilder().setCustomId(`ticket:delete:${ticket.id}`).setLabel('Supprimer').setStyle(ButtonStyle.Danger).setEmoji('🗑️'),
+          new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel(m.x2_tickets_module_close({}, { locale })).setStyle(ButtonStyle.Secondary).setEmoji('🔒'),
+          new ButtonBuilder().setCustomId(`ticket:delete:${ticket.id}`).setLabel(m.x2_tickets_module_delete({}, { locale })).setStyle(ButtonStyle.Danger).setEmoji('🗑️'),
         );
 
         return channel.send({

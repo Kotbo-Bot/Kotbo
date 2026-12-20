@@ -17,6 +17,7 @@ import { enableInviteEmergency, disableInviteEmergency, approveInviteRequest, re
 import { handleReportDecision, getReportStats } from '../../../services/moderation/reportService.js';
 import { runSecurityAudit, applyAuditFix, applySafeAuditFixes } from '../../../services/moderation/securityAuditService.js';
 import { analyzeRoleHierarchy } from '../../../services/moderation/roleHierarchyService.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
 import {
   getSpamConfig,
   upsertSpamConfig,
@@ -809,7 +810,8 @@ export function createRaidProtectionRouter(client: Client) {
         return send(c, { error: 'Serveur introuvable' }, 404);
       }
       const deep = (c.req.query('deep') ?? null) !== '0';
-      const report = await runSecurityAudit(guild, { deep });
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+      const report = await runSecurityAudit(guild, { deep, locale });
       return send(c, { report });
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur GET audit:', err);
@@ -847,7 +849,8 @@ export function createRaidProtectionRouter(client: Client) {
         return send(c, { error: 'Serveur introuvable' }, 404);
       }
 
-      const outcome = await applyAuditFix(guild, findingId, `Correctif d'audit appliqué par ${auditUser}`);
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+      const outcome = await applyAuditFix(guild, findingId, `Correctif d'audit appliqué par ${auditUser}`, locale);
       if (!outcome.ok) {
         return send(c, { error: outcome.message }, 400);
       }
@@ -863,7 +866,7 @@ export function createRaidProtectionRouter(client: Client) {
       }, 'RaidProtectionAPI');
 
       // Le rapport est recalculé pour que l'UI reflète immédiatement l'effet.
-      const report = await runSecurityAudit(guild, { deep: false });
+      const report = await runSecurityAudit(guild, { deep: false, locale });
       return send(c, { success: true, message: outcome.message, report });
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur POST audit/fix:', err);
@@ -884,9 +887,11 @@ export function createRaidProtectionRouter(client: Client) {
         return send(c, { error: 'Serveur introuvable' }, 404);
       }
 
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
       const { applied, failed } = await applySafeAuditFixes(
         guild,
         `Correctifs d'audit appliques en lot par ${auditUser}`,
+        locale,
       );
 
       if (applied.length > 0) {
@@ -902,7 +907,7 @@ export function createRaidProtectionRouter(client: Client) {
       }
 
       // Rapport recalcule pour que le score et la liste refletent le lot.
-      const report = await runSecurityAudit(guild, { deep: false });
+      const report = await runSecurityAudit(guild, { deep: false, locale });
       return send(c, { success: true, applied, failed, report });
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur POST audit/fix-all:', err);

@@ -8,6 +8,8 @@
 
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { getOrCreateEconomyConfig } from '../economyService.js';
 import {
   clampInt,
@@ -176,22 +178,23 @@ function clampOptional(value: number | undefined, range: { min: number; max: num
  * modules voisins.
  */
 export async function updateEconomySettings(guildId: string, body: EconomySettingsInput | null) {
+  const locale = await resolveGuildLocale(guildId);
   if (!body) {
-    throw new EconomyConfigError('Corps de requête manquant.');
+    throw new EconomyConfigError(m.x5_econcfg_body_missing({}, { locale: locale }));
   }
 
   if (body.blackMarketAnnounce !== undefined && !ANNOUNCE_MODES.has(body.blackMarketAnnounce)) {
-    throw new EconomyConfigError("Mode d'annonce du marché noir invalide.");
+    throw new EconomyConfigError(m.x5_econcfg_bm_announce_invalid({}, { locale: locale }));
   }
 
   if (body.raidAnnounce !== undefined && !ANNOUNCE_MODES.has(body.raidAnnounce)) {
-    throw new EconomyConfigError("Mode d'annonce du raid invalide.");
+    throw new EconomyConfigError(m.x5_econcfg_raid_announce_invalid({}, { locale: locale }));
   }
   if (body.raidTeamMode !== undefined && !isRaidTeamMode(body.raidTeamMode)) {
-    throw new EconomyConfigError("Mode d'équipe du raid invalide.");
+    throw new EconomyConfigError(m.x5_econcfg_raid_team_invalid({}, { locale: locale }));
   }
   if (body.firstKillAnnounce !== undefined && !isFirstKillAnnounceMode(body.firstKillAnnounce)) {
-    throw new EconomyConfigError("Mode d'annonce du premier vainqueur invalide.");
+    throw new EconomyConfigError(m.x5_econcfg_firstkill_announce_invalid({}, { locale: locale }));
   }
 
   // Un mode d'annonce sans destinataire produirait un marché noir « annoncé » qui
@@ -201,16 +204,16 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
   const announceChannel = body.blackMarketChannelId !== undefined ? body.blackMarketChannelId : current.blackMarketChannelId;
   const announceRole = body.blackMarketRoleId !== undefined ? body.blackMarketRoleId : current.blackMarketRoleId;
   if (announceMode !== 'NONE' && !announceChannel) {
-    throw new EconomyConfigError("Sélectionnez un salon d'annonce pour le marché noir.");
+    throw new EconomyConfigError(m.x5_econcfg_bm_channel_needed({}, { locale: locale }));
   }
   if (announceMode === 'CHANNEL_ROLE' && !announceRole) {
-    throw new EconomyConfigError('Sélectionnez un rôle à mentionner pour le marché noir.');
+    throw new EconomyConfigError(m.x5_econcfg_bm_role_needed({}, { locale: locale }));
   }
 
   const firstKillMode = body.firstKillAnnounce ?? current.firstKillAnnounce;
   const firstKillChannel = body.firstKillChannelId !== undefined ? body.firstKillChannelId : current.firstKillChannelId;
   if (firstKillMode !== 'NONE' && !firstKillChannel) {
-    throw new EconomyConfigError("Sélectionnez un salon d'annonce pour le premier vainqueur.");
+    throw new EconomyConfigError(m.x5_econcfg_firstkill_channel_needed({}, { locale: locale }));
   }
 
   const raidOn = body.raidEnabled ?? current.raidEnabled;
@@ -241,13 +244,13 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
 
   if (raidOn && touchesAnnounce) {
     if (raidAnnounceMode === 'NONE') {
-      throw new EconomyConfigError("Le raid se joue depuis le bouton de son annonce : choisissez un mode d'annonce.");
+      throw new EconomyConfigError(m.x5_econcfg_raid_button_announce({}, { locale: locale }));
     }
     if (!raidChannel) {
-      throw new EconomyConfigError("Sélectionnez un salon d'annonce pour le raid.");
+      throw new EconomyConfigError(m.x5_econcfg_raid_channel_needed({}, { locale: locale }));
     }
     if (raidAnnounceMode === 'CHANNEL_ROLE' && !raidRole) {
-      throw new EconomyConfigError('Sélectionnez un rôle à mentionner pour le raid.');
+      throw new EconomyConfigError(m.x5_econcfg_raid_role_needed({}, { locale: locale }));
     }
   }
 
@@ -260,10 +263,10 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
 
   if (raidOn && touchesTeamMode) {
     if (raidMode === 'RPG_GUILD' && !rpgGuildsOn) {
-      throw new EconomyConfigError('Activez les guildes RPG, faites jouer le raid en mode clan, ou désactivez le raid.');
+      throw new EconomyConfigError(m.x5_econcfg_raid_guilds_needed({}, { locale: locale }));
     }
     if (raidMode === 'CLAN' && !(await areClansEnabled(guildId))) {
-      throw new EconomyConfigError('Activez le module Clans, faites jouer le raid en mode guilde RPG, ou désactivez le raid.');
+      throw new EconomyConfigError(m.x5_econcfg_raid_clans_needed({}, { locale: locale }));
     }
   }
 
@@ -273,13 +276,13 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
   const dailyRewardMax = clampEconomyInt(body.dailyRewardMax, ECONOMY_REWARD_RANGE);
   const touchesDaily = changes('dailyRewardMin', dailyRewardMin) || changes('dailyRewardMax', dailyRewardMax);
   if (touchesDaily && (dailyRewardMax ?? current.dailyRewardMax) < (dailyRewardMin ?? current.dailyRewardMin)) {
-    throw new EconomyConfigError('Le gain quotidien maximal doit être supérieur ou égal au gain minimal.');
+    throw new EconomyConfigError(m.x5_econcfg_daily_range({}, { locale: locale }));
   }
   const workRewardMin = clampEconomyInt(body.workRewardMin, ECONOMY_REWARD_RANGE);
   const workRewardMax = clampEconomyInt(body.workRewardMax, ECONOMY_REWARD_RANGE);
   const touchesWork = changes('workRewardMin', workRewardMin) || changes('workRewardMax', workRewardMax);
   if (touchesWork && (workRewardMax ?? current.workRewardMax) < (workRewardMin ?? current.workRewardMin)) {
-    throw new EconomyConfigError('Le salaire maximal du travail doit être supérieur ou égal au salaire minimal.');
+    throw new EconomyConfigError(m.x5_econcfg_work_range({}, { locale: locale }));
   }
 
   const config = await prisma.economyConfig.update({

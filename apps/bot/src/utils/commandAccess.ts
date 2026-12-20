@@ -1,4 +1,6 @@
 import { PermissionFlagsBits, type ChatInputCommandInteraction } from 'discord.js';
+import type { BotLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 export type CommandRestrictionRule = {
   commandName: string;
@@ -80,13 +82,13 @@ export function isPrivilegedCommandExecutor(interaction: ChatInputCommandInterac
 // Au-delà, le message de refus deviendrait un mur de mentions : Discord le tronquerait.
 const MAX_LISTED_CHANNELS = 10;
 
-function formatAllowedChannels(channelIds: string[]): string {
+function formatAllowedChannels(channelIds: string[], locale: BotLocale): string {
   const listed = channelIds.slice(0, MAX_LISTED_CHANNELS).map((id) => `<#${id}>`);
   const hidden = channelIds.length - listed.length;
-  if (hidden > 0) listed.push(`${hidden} autre${hidden > 1 ? 's' : ''}`);
-  const label = channelIds.length > 1 ? 'les salons' : 'le salon';
+  if (hidden > 0) listed.push(m.x11_cmdaccess_others({ n: hidden, s: hidden > 1 ? 's' : '' }, { locale }));
+  const label = channelIds.length > 1 ? m.x11_cmdaccess_channels_plural({}, { locale }) : m.x11_cmdaccess_channel_single({}, { locale });
   if (listed.length === 1) return `${label} ${listed[0]}`;
-  return `${label} ${listed.slice(0, -1).join(', ')} et ${listed[listed.length - 1]}`;
+  return m.x11_cmdaccess_list_and({ label, head: listed.slice(0, -1).join(', '), last: listed[listed.length - 1] }, { locale });
 }
 
 export function evaluateCommandRestriction(
@@ -97,6 +99,7 @@ export function evaluateCommandRestriction(
   userId: string,
   isPrivileged = false,
   parentChannelId: string | null = null,
+  locale: BotLocale = 'fr',
 ): { allowed: boolean; reason?: string } {
   const rule = rules.find((entry) => entry.commandName === commandName);
   if (!rule) return { allowed: true };
@@ -104,17 +107,17 @@ export function evaluateCommandRestriction(
   // Une commande coupee l'est pour tout le monde : le garde-fou reste le
   // dashboard, qui peut toujours la rallumer.
   if (!rule.enabled) {
-    return { allowed: false, reason: 'Cette commande est desactivee sur ce serveur.' };
+    return { allowed: false, reason: m.x11_cmdaccess_disabled({}, { locale }) };
   }
 
   if (isPrivileged) return { allowed: true };
 
   if (rule.blockedUserIds.includes(userId)) {
-    return { allowed: false, reason: 'Cette commande est bloquée pour ton compte.' };
+    return { allowed: false, reason: m.x11_cmdaccess_user_blocked({}, { locale }) };
   }
 
   if (rule.allowedUserIds.length > 0 && !rule.allowedUserIds.includes(userId)) {
-    return { allowed: false, reason: 'Cette commande est réservée à certains comptes.' };
+    return { allowed: false, reason: m.x11_cmdaccess_user_not_allowed({}, { locale }) };
   }
 
   if (channelId) {
@@ -123,21 +126,21 @@ export function evaluateCommandRestriction(
     const channelIds = parentChannelId ? [channelId, parentChannelId] : [channelId];
 
     if (channelIds.some((id) => rule.blockedChannelIds.includes(id))) {
-      return { allowed: false, reason: 'Cette commande est interdite dans ce salon.' };
+      return { allowed: false, reason: m.x11_cmdaccess_channel_blocked({}, { locale }) };
     }
 
     if (rule.allowedChannelIds.length > 0 && !channelIds.some((id) => rule.allowedChannelIds.includes(id))) {
-      return { allowed: false, reason: `Cette commande n'est autorisée que dans ${formatAllowedChannels(rule.allowedChannelIds)}.` };
+      return { allowed: false, reason: m.x11_cmdaccess_channel_only({ channels: formatAllowedChannels(rule.allowedChannelIds, locale) }, { locale }) };
     }
   }
 
   const hasBlockedRole = rule.blockedRoleIds.some((roleId) => roleIds.includes(roleId));
   if (hasBlockedRole) {
-    return { allowed: false, reason: 'Un de tes rôles est explicitement interdit pour cette commande.' };
+    return { allowed: false, reason: m.x11_cmdaccess_role_blocked({}, { locale }) };
   }
 
   if (rule.allowedRoleIds.length > 0 && !rule.allowedRoleIds.some((roleId) => roleIds.includes(roleId))) {
-    return { allowed: false, reason: "Tu n'as pas le rôle autorisé pour utiliser cette commande." };
+    return { allowed: false, reason: m.x11_cmdaccess_role_not_allowed({}, { locale }) };
   }
 
   return { allowed: true };

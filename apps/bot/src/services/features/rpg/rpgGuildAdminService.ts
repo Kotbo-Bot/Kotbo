@@ -8,8 +8,10 @@
 
 import prisma from '../../../utils/db.js';
 import { guildMemberCapacity, prepareGuildEdit } from './rpgGuildDirectoryService.js';
-import { currentTier, getGuildBuilding } from './rpgGuildBuildings.js';
+import { buildingName, buildingTierEffect, getGuildBuilding } from './rpgGuildBuildings.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 export const RPG_GUILD_TREASURY_RANGE = { min: 0, max: 100_000_000 };
 
@@ -26,7 +28,7 @@ async function findGuild(guildId: string, rpgGuildId: string) {
     include: { members: { select: { userId: true } } },
   });
   if (!rpgGuild || rpgGuild.guildId !== guildId) {
-    throw new RpgGuildAdminError('Guilde introuvable.', 404);
+    throw new RpgGuildAdminError(m.x5_rpgguildadm_not_found({}, { locale: await resolveGuildLocale(guildId) }), 404);
   }
   return rpgGuild;
 }
@@ -45,6 +47,7 @@ export async function listRpgGuildsForAdmin(guildId: string) {
     },
   });
 
+  const locale = await resolveGuildLocale(guildId);
   return guilds.map((rpgGuild) => ({
     id: rpgGuild.id,
     name: rpgGuild.name,
@@ -63,11 +66,11 @@ export async function listRpgGuildsForAdmin(guildId: string) {
       if (!building) return [];
       return [{
         id: building.id,
-        name: building.name,
+        name: buildingName(building, locale),
         emoji: building.emoji,
         level: built.level,
         maxLevel: building.tiers.length,
-        effect: currentTier(building, built.level)?.effect ?? null,
+        effect: built.level > 0 ? buildingTierEffect(building, Math.min(built.level, building.tiers.length), locale) : null,
       }];
     }),
   }));
@@ -104,20 +107,20 @@ export async function adminUpdateRpgGuild(guildId: string, rpgGuildId: string, e
   if (edit.treasury !== undefined) {
     const treasury = Number(edit.treasury);
     if (!Number.isInteger(treasury) || treasury < RPG_GUILD_TREASURY_RANGE.min || treasury > RPG_GUILD_TREASURY_RANGE.max) {
-      throw new RpgGuildAdminError(`Le trésor doit être un entier entre ${RPG_GUILD_TREASURY_RANGE.min} et ${RPG_GUILD_TREASURY_RANGE.max}.`, 400);
+      throw new RpgGuildAdminError(m.x5_rpgguildadm_treasury_range({ min: RPG_GUILD_TREASURY_RANGE.min, max: RPG_GUILD_TREASURY_RANGE.max }, { locale: await resolveGuildLocale(guildId) }), 400);
     }
     data.treasury = treasury;
   }
 
   if (edit.ownerId !== undefined && edit.ownerId !== rpgGuild.ownerId) {
     if (!rpgGuild.members.some((member) => member.userId === edit.ownerId)) {
-      throw new RpgGuildAdminError('Le nouveau chef doit être membre de la guilde.', 400);
+      throw new RpgGuildAdminError(m.x5_rpgguildadm_leader_member({}, { locale: await resolveGuildLocale(guildId) }), 400);
     }
     data.ownerId = edit.ownerId;
   }
 
   if (Object.keys(data).length === 0) {
-    throw new RpgGuildAdminError('Rien à modifier.', 400);
+    throw new RpgGuildAdminError(m.x5_nothing_to_edit({}, { locale: await resolveGuildLocale(guildId) }), 400);
   }
 
   const updated = await prisma.rpgGuild.update({ where: { id: rpgGuild.id }, data });
@@ -128,7 +131,7 @@ export async function adminUpdateRpgGuild(guildId: string, rpgGuildId: string, e
 export async function adminRemoveRpgGuildMember(guildId: string, rpgGuildId: string, userId: string) {
   const rpgGuild = await findGuild(guildId, rpgGuildId);
   if (rpgGuild.ownerId === userId) {
-    throw new RpgGuildAdminError('Le chef ne peut pas être retiré : nommez d’abord un autre chef, ou dissolvez la guilde.', 400);
+    throw new RpgGuildAdminError(m.x5_rpgguildadm_leader_remove({}, { locale: await resolveGuildLocale(guildId) }), 400);
   }
 
   const removed = await prisma.rpgProfile.updateMany({
@@ -136,7 +139,7 @@ export async function adminRemoveRpgGuildMember(guildId: string, rpgGuildId: str
     data: { rpgGuildId: null },
   });
   if (removed.count === 0) {
-    throw new RpgGuildAdminError('Ce membre ne fait pas partie de la guilde.', 404);
+    throw new RpgGuildAdminError(m.x5_rpgguildadm_not_member({}, { locale: await resolveGuildLocale(guildId) }), 404);
   }
 
   return { guildName: rpgGuild.name };

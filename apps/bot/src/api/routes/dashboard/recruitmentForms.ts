@@ -206,9 +206,11 @@ export function createRecruitmentFormsRouter(client: Client) {
       }
 
       const url = new URL(c.req.url);
-      const webhookUrl = `${url.protocol}//${url.host}/api/dashboard/guilds/${guildId}/recruitment/candidatures`;
-      const apiKey = form.apiKey?.displayKey || 'YOUR_API_KEY';
-      const script = generateGoogleAppsScript(webhookUrl, apiKey, form.name, guildId);
+      // Derrière le proxy TLS l'URL vue est en http : la redirection transformerait le POST du script en GET.
+      const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() || url.protocol.replace(':', '');
+      const webhookUrl = `${proto}://${url.host}/api/dashboard/guilds/${guildId}/recruitment/candidatures`;
+      // Seul le hachage de la clé est stocké : le tableau de bord insère la clé complète quand il la connaît.
+      const script = generateGoogleAppsScript(webhookUrl, 'YOUR_API_KEY', form.name, guildId);
 
       return send(c, { script });
     } catch (err) {

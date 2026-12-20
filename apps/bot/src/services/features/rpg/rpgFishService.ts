@@ -22,6 +22,8 @@ import {
   type ResolvedFish,
 } from './rpgFishCatalog.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 export class FishCatalogError extends UserFacingError {
   constructor(message: string, readonly status: number) {
@@ -60,23 +62,23 @@ type Target = { row: RpgFish | null; defaultName: string | null };
 async function findTarget(guildId: string, key: string): Promise<Target> {
   if (key.startsWith(DEFAULT_KEY_PREFIX)) {
     const name = key.slice(DEFAULT_KEY_PREFIX.length);
-    if (!isDefaultFishName(name)) throw new FishCatalogError('Poisson introuvable.', 404);
+    if (!isDefaultFishName(name)) throw new FishCatalogError(m.x5_fish_not_found({}, { locale: await resolveGuildLocale(guildId) }), 404);
     const row = await prisma.rpgFish.findUnique({ where: { guildId_name: { guildId, name } } });
     return { row, defaultName: name };
   }
 
   const row = await prisma.rpgFish.findUnique({ where: { id: key } });
-  if (!row) throw new FishCatalogError('Poisson introuvable.', 404);
-  if (row.guildId !== guildId) throw new FishCatalogError('Ce poisson appartient à un autre serveur.', 403);
+  if (!row) throw new FishCatalogError(m.x5_fish_not_found({}, { locale: await resolveGuildLocale(guildId) }), 404);
+  if (row.guildId !== guildId) throw new FishCatalogError(m.x5_fish_other_guild({}, { locale: await resolveGuildLocale(guildId) }), 403);
   return { row, defaultName: isDefaultFishName(row.name) ? row.name : null };
 }
 
 async function assertNameIsFree(guildId: string, name: string, exceptId?: string): Promise<void> {
   if (isDefaultFishName(name)) {
-    throw new FishCatalogError(`Une espèce livrée de base se nomme déjà « ${name} » : personnalisez-la au lieu d'en créer une seconde.`, 409);
+    throw new FishCatalogError(m.x5_fish_default_name_taken({ name }, { locale: await resolveGuildLocale(guildId) }), 409);
   }
   const twin = await prisma.rpgFish.findUnique({ where: { guildId_name: { guildId, name } }, select: { id: true } });
-  if (twin && twin.id !== exceptId) throw new FishCatalogError(`Un poisson de ce serveur se nomme déjà « ${name} ».`, 409);
+  if (twin && twin.id !== exceptId) throw new FishCatalogError(m.x5_fish_name_taken({ name }, { locale: await resolveGuildLocale(guildId) }), 409);
 }
 
 /**
@@ -85,7 +87,7 @@ async function assertNameIsFree(guildId: string, name: string, exceptId?: string
  * Modifier une espèce livrée dépose une ligne du serveur à son nom, qui la remplace.
  */
 export async function saveGuildFish(guildId: string, input: FishInput, key?: string): Promise<{ fish: RpgFish; created: boolean }> {
-  const normalized = normalizeFishInput(input);
+  const normalized = normalizeFishInput(input, await resolveGuildLocale(guildId));
   if (!normalized.ok) throw new FishCatalogError(normalized.error, 400);
   const data = normalized.value;
 
@@ -93,7 +95,7 @@ export async function saveGuildFish(guildId: string, input: FishInput, key?: str
     await assertNameIsFree(guildId, data.name);
     const created = await prisma.rpgFish.count({ where: { guildId, name: { notIn: DEFAULT_FISH.map((fish) => fish.name) } } });
     if (created >= FISH_GUILD_CREATED_MAX) {
-      throw new FishCatalogError(`Un serveur ne peut pas créer plus de ${FISH_GUILD_CREATED_MAX} espèces : désactivez ou supprimez-en une d'abord.`, 400);
+      throw new FishCatalogError(m.x5_fish_max_created({ max: FISH_GUILD_CREATED_MAX }, { locale: await resolveGuildLocale(guildId) }), 400);
     }
     const fish = await prisma.rpgFish.create({ data: { guildId, ...data } });
     return { fish, created: true };
@@ -103,7 +105,7 @@ export async function saveGuildFish(guildId: string, input: FishInput, key?: str
 
   if (target.defaultName) {
     if (data.name !== target.defaultName) {
-      throw new FishCatalogError("Le nom d'une espèce livrée de base ne peut pas être changé : les prises des joueurs y sont rattachées.", 400);
+      throw new FishCatalogError(m.x5_fish_default_rename({}, { locale: await resolveGuildLocale(guildId) }), 400);
     }
     const fish = await prisma.rpgFish.upsert({
       where: { guildId_name: { guildId, name: target.defaultName } },
@@ -145,7 +147,7 @@ export async function setGuildFishEnabled(guildId: string, key: string, enabled:
 export async function deleteGuildFish(guildId: string, key: string): Promise<{ fish: RpgFish; restoredDefault: boolean }> {
   const target = await findTarget(guildId, key);
   if (!target.row) {
-    throw new FishCatalogError("Une espèce livrée de base ne peut pas être supprimée : désactivez-la pour la retirer de ce serveur.", 403);
+    throw new FishCatalogError(m.x5_fish_default_delete({}, { locale: await resolveGuildLocale(guildId) }), 403);
   }
   await prisma.rpgFish.delete({ where: { id: target.row.id } });
   return { fish: target.row, restoredDefault: target.defaultName !== null };

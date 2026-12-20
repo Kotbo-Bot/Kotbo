@@ -29,11 +29,12 @@ import {
 import { loadSpamWeights, logSpamSample } from './learning.js';
 import { normalizeContent } from './normalize.js';
 import { evaluateMessage } from './scoring.js';
-import { resolveGuildLocale } from '../../../utils/i18n.js';
 import { formatSanctionMinutes, renderSpamPublicMessage, sanctionLabel } from './publicMessage.js';
-import { resolveAction, type SpamAction, type SpamVerdict, type TrustContext } from './types.js';
+import { resolveAction, type SpamAction, type SpamEvaluationContext, type SpamVerdict, type TrustContext } from './types.js';
 import { resolveEventLogChannel } from '../../../utils/logDispatch.js';
 import { deleteFilteredMessage } from '../discordAutoModMarks.js';
+import * as m from '../../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 
 export * from './types.js';
 export { evaluateMessage, computeSpamScore, trustMultiplier } from './scoring.js';
@@ -101,13 +102,15 @@ async function buildTrustContext(message: Message): Promise<TrustContext> {
   return trust;
 }
 
-const ACTION_LABELS: Record<SpamAction, string> = {
-  NONE: 'Aucune',
-  LOG: 'Journalisation',
-  DELETE: 'Suppression',
-  TIMEOUT: 'Suppression + exclusion temporaire',
-  BAN: 'Bannissement',
-};
+function actionLabel(action: SpamAction, locale: BotLocale): string {
+  switch (action) {
+    case 'NONE': return m.x8_spam_action_none({}, { locale });
+    case 'LOG': return m.x8_spam_action_log({}, { locale });
+    case 'DELETE': return m.x8_spam_action_delete({}, { locale });
+    case 'TIMEOUT': return m.x8_spam_action_timeout({}, { locale });
+    case 'BAN': return m.x8_spam_action_ban({}, { locale });
+  }
+}
 
 function verdictSummary(verdict: SpamVerdict): string {
   if (verdict.signals.length === 0) return '-';
@@ -124,6 +127,7 @@ async function sendAlert(
   shadow: boolean
 ): Promise<void> {
   const guild = message.guild!;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const config = await getSpamConfig(guild.id);
   const channel = await resolveEventLogChannel(guild, 'automod_spam', 'AntiSpam', {
     moduleChannelId: config?.alertChannelId,
@@ -132,21 +136,21 @@ async function sendAlert(
 
   const embed = new EmbedBuilder()
     .setColor(shadow ? COLORS.info : action === 'BAN' || action === 'TIMEOUT' ? COLORS.danger : COLORS.warning)
-    .setTitle(shadow ? '🕵️ Anti-spam (observation)' : '🚫 Anti-spam')
+    .setTitle(shadow ? m.x8_spam_alert_title_shadow({}, { locale }) : m.x8_spam_alert_title({}, { locale }))
     .setDescription(
       shadow
-        ? 'Mode observation : aucune action n\'a été appliquée. Ce constat sert à calibrer les seuils.'
+        ? m.x8_spam_alert_shadow_desc({}, { locale })
         : null
     )
     .addFields(
-      { name: 'Membre', value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
-      { name: 'Salon', value: `<#${message.channelId}>`, inline: true },
-      { name: 'Score', value: `**${verdict.score}**/100`, inline: true },
-      { name: 'Action', value: ACTION_LABELS[action], inline: true },
-      { name: 'Familles concordantes', value: String(verdict.distinctFamilies), inline: true },
-      { name: 'Confiance', value: `×${verdict.trustMultiplier.toFixed(2)}`, inline: true },
-      { name: 'Signaux', value: truncate(verdictSummary(verdict), 1000), inline: false },
-      { name: 'Message', value: truncate(message.content || '[aucun texte]', 500), inline: false }
+      { name: m.x8_spam_field_member({}, { locale }), value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
+      { name: m.x8_spam_field_channel({}, { locale }), value: `<#${message.channelId}>`, inline: true },
+      { name: m.x8_spam_field_score({}, { locale }), value: `**${verdict.score}**/100`, inline: true },
+      { name: m.x8_spam_field_action({}, { locale }), value: actionLabel(action, locale), inline: true },
+      { name: m.x8_spam_field_families({}, { locale }), value: String(verdict.distinctFamilies), inline: true },
+      { name: m.x8_spam_field_trust({}, { locale }), value: `×${verdict.trustMultiplier.toFixed(2)}`, inline: true },
+      { name: m.x8_spam_field_signals({}, { locale }), value: truncate(verdictSummary(verdict), 1000), inline: false },
+      { name: m.x8_spam_field_message({}, { locale }), value: truncate(message.content || m.x8_spam_no_text({}, { locale }), 500), inline: false }
     )
     .setTimestamp();
 
@@ -156,8 +160,9 @@ async function sendAlert(
 
 async function applySpamAction(message: Message, verdict: SpamVerdict, action: SpamAction): Promise<void> {
   const guildId = message.guild!.id;
+  const locale = await resolveGuildLocale(guildId, message.guild!.preferredLocale);
   const reason =
-    `[Anti-spam] Score ${verdict.score}/100 - ` +
+    `${m.x8_spam_reason_prefix({ score: verdict.score }, { locale })} - ` +
     verdict.signals
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
@@ -258,8 +263,8 @@ export async function handleSpamMessage(message: Message): Promise<boolean> {
   try {
     const [trust, weights] = await Promise.all([buildTrustContext(message), loadSpamWeights(guildId)]);
 
-    verdict = evaluateMessage(
-      {
+    const evalContext: SpamEvaluationContext & { locale: BotLocale } = {
+        locale: await resolveGuildLocale(guildId, message.guild.preferredLocale),
         now,
         content: message.content,
         channelId: message.channelId,
@@ -272,9 +277,8 @@ export async function handleSpamMessage(message: Message): Promise<boolean> {
         typingObservable: isTypingObservable(guildId),
         trust,
         tuning,
-      },
-      weights
-    );
+      };
+    verdict = evaluateMessage(evalContext, weights);
   } catch (err) {
     logger.error('SpamEngine', `Évaluation impossible sur ${guildId}`, err);
     return false;

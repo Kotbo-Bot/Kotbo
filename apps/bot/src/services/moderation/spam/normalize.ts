@@ -7,6 +7,9 @@
  * par trigrammes de caractères plutôt qu'à l'identique.
  */
 
+import * as m from '../../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../../utils/i18n.js';
+
 /**
  * Homoglyphes fréquents dans les campagnes de phishing : cyrillique et grec qui
  * se rendent visuellement comme du latin. Repliés vers leur équivalent latin
@@ -108,10 +111,10 @@ export function normalizeContent(text: string): string {
  * Un texte entièrement cyrillique ou entièrement grec est parfaitement
  * légitime : seul le *mélange à l'intérieur d'un mot* est un signal.
  */
-export function detectUnicodeObfuscation(text: string): { detected: boolean; reason?: string } {
+export function detectUnicodeObfuscation(text: string, locale: BotLocale = 'fr'): { detected: boolean; reason?: string } {
   INVISIBLE_RE.lastIndex = 0;
   if (INVISIBLE_RE.test(text)) {
-    return { detected: true, reason: 'caractères invisibles' };
+    return { detected: true, reason: m.x8_spam_obfus_invisible({}, { locale }) };
   }
 
   for (const word of text.split(/\s+/)) {
@@ -127,7 +130,7 @@ export function detectUnicodeObfuscation(text: string): { detected: boolean; rea
     }
     const scripts = [latin, cyrillic, greek].filter((n) => n > 0).length;
     if (scripts > 1) {
-      return { detected: true, reason: `alphabets mélangés dans « ${word.slice(0, 24)} »` };
+      return { detected: true, reason: m.x8_spam_obfus_mixed({ word: word.slice(0, 24) }, { locale }) };
     }
   }
 

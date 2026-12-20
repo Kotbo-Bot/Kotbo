@@ -5,6 +5,8 @@ import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 /** Une mention tient en 23 caractères au plus : 80 restent sous les 2 000 du message et les 100 mentions autorisées. */
 const MENTIONS_PER_MESSAGE = 80;
@@ -39,11 +41,12 @@ export async function registerParticipant(input: {
   username: string;
   userTag: string;
   formData?: Record<string, string>;
+  locale?: BotLocale;
 }): Promise<RegistrationOutcome> {
   const { eventId, guildId, userId, formData } = input;
   return withEventLock(eventId, async (tx): Promise<RegistrationOutcome> => {
     const event = await tx.event.findFirst({ where: { id: eventId, guildId }, select: { type: true, status: true, config: true } });
-    if (!event) return { status: 'closed', message: 'Événement introuvable.' };
+    if (!event) return { status: 'closed', message: m.y5_customEventRegistration_not_found({}, { locale: input.locale ?? await resolveGuildLocale(guildId) }) };
 
     const existing = await tx.customEventRegistration.findFirst({ where: registrationOf(eventId, userId) });
     if (existing) return { status: 'already' };
@@ -96,21 +99,23 @@ export async function replyRegistrationOutcome(interaction: RepliableInteraction
     }
   }
   if (outcome.status === 'already') return replyAlreadyRegistered(interaction, eventId);
+  const o = { locale: await getEffectiveLocale(interaction) };
   const content = outcome.status === 'closed'
     ? outcome.message
-    : `Tu es inscrit à cet événement.${outcome.maxEntries ? ` Places prises : ${outcome.count}/${outcome.maxEntries}.` : ''}`;
+    : m.y5_customEventRegistration_registered({}, o) + (outcome.maxEntries ? m.y5_customEventRegistration_seats({ count: outcome.count, max: outcome.maxEntries }, o) : '');
   return interaction.reply({ content, flags: MessageFlags.Ephemeral });
 }
 
 async function replyAlreadyRegistered(interaction: RepliableInteraction, eventId: string) {
   const event = await prisma.event.findUnique({ where: { id: eventId }, select: { type: true } });
+  const o = { locale: await getEffectiveLocale(interaction) };
   // Tournoi rapide : l'arbre dépend des inscrits, seul l'organisateur en retire.
   const components = event?.type === 'CUSTOM'
     ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(`event-custom-unregister:${eventId}`).setLabel('Me désinscrire').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(`event-custom-unregister:${eventId}`).setLabel(m.y5_customEventRegistration_unregister_button({}, o)).setStyle(ButtonStyle.Danger),
     )]
     : [];
-  return interaction.reply({ content: 'Tu es déjà inscrit à cet événement.', components, flags: MessageFlags.Ephemeral });
+  return interaction.reply({ content: m.y5_customEventRegistration_already({}, o), components, flags: MessageFlags.Ephemeral });
 }
 
 /** Bouton « Me désinscrire » : il n'agit que sur l'inscription de celui qui clique. */
@@ -119,9 +124,10 @@ export async function handleCustomEventUnregisterButton(interaction: ButtonInter
     where: { id: eventId, guildId: interaction.guildId!, type: 'CUSTOM' },
     select: { status: true },
   });
-  if (!event) return interaction.update({ content: 'Événement introuvable.', components: [] });
+  const o = { locale: await getEffectiveLocale(interaction) };
+  if (!event) return interaction.update({ content: m.y5_customEventRegistration_not_found({}, o), components: [] });
   if (event.status === 'COMPLETED' || event.status === 'CANCELLED') {
-    return interaction.update({ content: 'Cet événement est terminé.', components: [] });
+    return interaction.update({ content: m.y5_customEventRegistration_ended({}, o), components: [] });
   }
   const userId = interaction.user.id;
   const count = await withEventLock(eventId, async (tx) => {
@@ -134,7 +140,7 @@ export async function handleCustomEventUnregisterButton(interaction: ButtonInter
     return 1;
   });
   return interaction.update({
-    content: count ? "Tu n'es plus inscrit à cet événement." : "Tu n'étais pas inscrit à cet événement.",
+    content: count ? m.y5_customEventRegistration_unregistered({}, o) : m.y5_customEventRegistration_was_not_registered({}, o),
     components: [],
   });
 }
@@ -180,9 +186,10 @@ export async function remindUpcomingCustomEvents(client: Client, now = new Date(
       if (!channel?.isSendable()) throw new Error("salon d'annonce introuvable ou fermé au bot");
 
       const userIds = registrations.flatMap((registration) => [registration.userId, ...registration.teamMemberIds]);
+      const locale = await resolveGuildLocale(event.guildId, client.guilds.cache.get(event.guildId)?.preferredLocale);
       for (let i = 0; i < userIds.length; i += MENTIONS_PER_MESSAGE) {
         const users = userIds.slice(i, i + MENTIONS_PER_MESSAGE);
-        const intro = i === 0 ? `Rappel : **${event.title}** commence <t:${Math.floor(startsAt.getTime() / 1000)}:R>.\n` : '';
+        const intro = i === 0 ? m.y5_customEventRegistration_reminder({ title: event.title, ts: Math.floor(startsAt.getTime() / 1000) }, { locale }) : '';
         await channel.send({ content: intro + users.map((id) => `<@${id}>`).join(' '), allowedMentions: { parse: [], users } });
         sent = true;
       }

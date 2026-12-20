@@ -19,7 +19,7 @@ describe('annonce de réunion', () => {
   test('de nombreuses justifications longues tiennent dans la limite d\'un champ Discord', async () => {
     const edit = mock(async (_: { embeds: EmbedBuilder[] }) => {});
     const channel = { isTextBased: () => true, messages: { fetch: async () => ({ edit }) } };
-    const client = { guilds: { cache: { get: () => ({ channels: { fetch: async () => channel } }) } } } as unknown as Client;
+    const client = { guilds: { cache: { get: () => ({ preferredLocale: 'fr', channels: { fetch: async () => channel } }) } } } as unknown as Client;
 
     await updateMeetingAnnouncement(client, 'r');
 

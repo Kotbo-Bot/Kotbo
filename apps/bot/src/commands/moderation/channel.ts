@@ -1,7 +1,7 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, type ChatInputCommandInteraction } from 'discord.js';
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
-import { getCommandMetadata, localized } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale, localized } from '../../utils/i18n.js';
 import { executeChannelInfo } from '../../services/moderation/channelInfoCard.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
@@ -52,12 +52,13 @@ const data = new SlashCommandBuilder()
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const subcommand = interaction.options.getSubcommand();
   if (subcommand === 'info') return executeChannelInfo(interaction);
+  const locale = await getEffectiveLocale(interaction);
   const channel = interaction.channel;
   const guild = interaction.guild;
 
   if (!guild || !channel) {
     await interaction.reply({
-      embeds: [errorEmbed('Action impossible', 'Cette commande doit être exécutée dans un serveur.')],
+      embeds: [errorEmbed(m.x1_channel_impossible_title({}, { locale }), m.x1_channel_guild_only({}, { locale }))],
       flags: [MessageFlags.Ephemeral],
     });
     return;
@@ -67,7 +68,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     const currentGuildChannel = guild.channels.cache.get(channel.id);
     if (!currentGuildChannel || !('clone' in currentGuildChannel) || !currentGuildChannel.deletable) {
       await interaction.reply({
-        embeds: [errorEmbed('Action impossible', 'Ce type de salon ne peut pas être nettoyé/recréé.')],
+        embeds: [errorEmbed(m.x1_channel_impossible_title({}, { locale }), m.x1_channel_clear_unsupported({}, { locale }))],
         flags: [MessageFlags.Ephemeral],
       });
       return;
@@ -76,7 +77,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     try {
       // 1. Envoyer une réponse d'attente éphémère
       await interaction.reply({
-        content: '⚙️ Nettoyage du salon en cours...',
+        content: m.x1_channel_clearing({}, { locale }),
         flags: [MessageFlags.Ephemeral],
       }).catch(() => null);
 
@@ -84,27 +85,27 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       const position = currentGuildChannel.position;
       const cloned = await currentGuildChannel.clone({
         position,
-        reason: `Salon nettoyé par ${interaction.user.tag} (commande /channel clear)`,
+        reason: m.x1_channel_clear_reason({user: interaction.user.tag}, { locale }),
       });
 
       // 3. Supprimer l'ancien salon
-      await currentGuildChannel.delete(`Salon nettoyé par ${interaction.user.tag} (commande /channel clear)`);
+      await currentGuildChannel.delete(m.x1_channel_clear_reason({user: interaction.user.tag}, { locale }));
 
       // 4. Envoyer un message dans le nouveau salon pour informer
       if (cloned.isTextBased() && cloned.isSendable()) await cloned.send({
         embeds: [
           successEmbed(
-            'Salon nettoyé',
-            `Ce salon a été nettoyé avec succès. (Toutes les configurations d'origine ont été conservées)`
-          ).setFooter({ text: `Nettoyé par ${interaction.user.tag}` }),
+            m.x1_channel_cleaned_title({}, { locale }),
+            m.x1_channel_cleaned_body({}, { locale })
+          ).setFooter({ text: m.x1_channel_cleaned_footer({user: interaction.user.tag}, { locale }) }),
         ],
       });
     } catch (error) {
       await interaction.reply({
         embeds: [
           errorEmbed(
-            'Erreur',
-            `Une erreur est survenue lors du nettoyage du salon : ${publicErrorMessage(error)}`
+            m.x1_channel_error_title({}, { locale }),
+            m.x1_channel_clear_error({error: publicErrorMessage(error)}, { locale })
           ),
         ],
         flags: [MessageFlags.Ephemeral],
@@ -123,7 +124,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     if (!targetGuildChannel || !('clone' in targetGuildChannel)) {
       await interaction.reply({
-        embeds: [errorEmbed('Action impossible', 'Le salon ciblé ne peut pas être dupliqué.')],
+        embeds: [errorEmbed(m.x1_channel_impossible_title({}, { locale }), m.x1_channel_dup_unsupported({}, { locale }))],
         flags: [MessageFlags.Ephemeral],
       });
       return;
@@ -135,14 +136,14 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       const finalName = newName || `${targetGuildChannel.name}-copy`;
       const cloned = await targetGuildChannel.clone({
         name: finalName,
-        reason: `Salon dupliqué par ${interaction.user.tag} (commande /channel duplicate)`,
+        reason: m.x1_channel_dup_reason({user: interaction.user.tag}, { locale }),
       });
 
       await interaction.editReply({
         embeds: [
           successEmbed(
-            'Salon dupliqué',
-            `Le salon ${targetGuildChannel} a été dupliqué avec succès en ${cloned}.`
+            m.x1_channel_dup_title({}, { locale }),
+            m.x1_channel_dup_body({source: `${targetGuildChannel}`, copy: `${cloned}`}, { locale })
           ),
         ],
       });
@@ -150,8 +151,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       await interaction.editReply({
         embeds: [
           errorEmbed(
-            'Erreur',
-            `Une erreur est survenue lors de la duplication : ${publicErrorMessage(error)}`
+            m.x1_channel_error_title({}, { locale }),
+            m.x1_channel_dup_error({error: publicErrorMessage(error)}, { locale })
           ),
         ],
       });

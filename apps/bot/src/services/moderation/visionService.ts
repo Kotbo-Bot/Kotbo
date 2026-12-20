@@ -57,6 +57,8 @@ import { compactOcrText } from './scamHeuristics.js';
 import { promoteImageIfWidespread, recordScamSignals } from './scamDatasetService.js';
 import { detectInImageText, reasonForScamDetection } from './phishingFeedService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 8;
@@ -327,10 +329,10 @@ function sanctionFor(config: RaidProtectionConfig, list: VisionList | undefined)
   return { action: normalizeAutoSanction(config.visionSanction, 'TIMEOUT'), durationMin: config.visionDurationMin };
 }
 
-function reasonFor(match: VisionMatch, list: VisionList | undefined): string {
-  const where = list ? `image de la liste « ${list.name} »` : match.entry.guildId ? 'image d\'arnaque déjà signalée sur ce serveur' : 'image d\'arnaque connue (catalogue global)';
-  const how = match.via === 'exact' ? 'copie exacte' : match.via === 'window' ? 'retrouvée dans une capture' : `variante à ${Math.round(match.comparison.similarity * 100)} %`;
-  return `Kotbo Vision : ${where}, ${how}`;
+function reasonFor(match: VisionMatch, list: VisionList | undefined, locale: BotLocale): string {
+  const where = list ? m.x9_vision_where_list({ name: list.name }, { locale }) : match.entry.guildId ? m.x9_vision_where_server({}, { locale }) : m.x9_vision_where_global({}, { locale });
+  const how = match.via === 'exact' ? m.x9_vision_how_exact({}, { locale }) : match.via === 'window' ? m.x9_vision_how_window({}, { locale }) : m.x9_vision_how_variant({ percent: Math.round(match.comparison.similarity * 100) }, { locale });
+  return m.x9_vision_reason({ where, how }, { locale });
 }
 
 /** Mémorise une image comme variante d'une entrée, pour la reconnaître du premier coup. */
@@ -445,10 +447,12 @@ export async function inspectUnmatchedImages(
   guildId: string,
   authorId: string,
   images: AnalyzedImage[],
-  config: RaidProtectionConfig
+  config: RaidProtectionConfig,
+  localeOverride?: BotLocale
 ): Promise<DeepImageDetection | null> {
   if (images.length === 0) return null;
   if (!config.scamQrFilterEnabled && !config.scamOcrEnabled) return null;
+  const locale = localeOverride ?? await resolveGuildLocale(guildId);
 
   const profile = await prisma.memberProfile
     .findUnique({
@@ -462,7 +466,7 @@ export async function inspectUnmatchedImages(
   if (config.scamQrFilterEnabled) {
     const qrImage = images.find((img) => img.analysis.qr.detected);
     if (qrImage) {
-      return { image: qrImage, via: 'qr', reason: 'Kotbo Vision : code QR posté par un compte sans historique' };
+      return { image: qrImage, via: 'qr', reason: m.x9_vision_reason_qr({}, { locale }) };
     }
   }
 
@@ -472,7 +476,7 @@ export async function inspectUnmatchedImages(
       if (!ocrText) continue;
       const found = await detectInImageText(guildId, ocrText, config).catch(() => null);
       if (found?.matched) {
-        return { image, via: 'ocr', reason: `Kotbo Vision : ${reasonForScamDetection(found)} (lu par OCR et auto-indexé)`, ocrText };
+        return { image, via: 'ocr', reason: m.x9_vision_reason_ocr({ detail: reasonForScamDetection(found, locale) }, { locale }), ocrText };
       }
     }
   }
@@ -486,16 +490,17 @@ async function handleDeepImageInspection(
   config: RaidProtectionConfig | null
 ): Promise<boolean> {
   if (!config || !message.member) return false;
-  const detected = await inspectUnmatchedImages(message.guild.id, message.author.id, images, config);
+  const locale = await resolveGuildLocale(message.guild.id, message.guild.preferredLocale);
+  const detected = await inspectUnmatchedImages(message.guild.id, message.author.id, images, config, locale);
   if (!detected) return false;
 
   // Un QR ne dit pas ce qu'il contient : billet, Wi-Fi ou connexion piégée. Le
   // staff tranche, et l'image ne rejoint le registre que s'il confirme.
   if (detected.via === 'qr') {
     return handleUncertain(message, detected.image, config, {
-      summary: "contenant un **code QR**, d'un compte sans historique sur le serveur",
-      title: "code QR d'un nouveau venu",
-    });
+      summary: m.x9_vision_qr_summary({}, { locale }),
+      title: m.x9_vision_qr_title({}, { locale }),
+    }, locale);
   }
 
   await recordScamSignals(message.guild.id, detected.ocrText ?? '', 'OCR', { countRepeat: true }).catch(() => null);
@@ -518,12 +523,12 @@ async function handleDeepImageInspection(
     `${message.guild.id} : image inédite bloquée et auto-indexée de ${message.author.id} (${detected.via}) - ${result.applied}`
   );
 
-  const sanctionLabel = result.done ? autoSanctionLabel(result.applied, durationMin) : 'Message supprimé seulement';
+  const sanctionLabel = result.done ? autoSanctionLabel(result.applied, durationMin) : m.x9_vision_deleted_only({}, { locale });
   if (config.visionNotifyMember && result.done && result.applied !== 'DELETE') {
-    await notifyAuthor(message.author, message.guild, detected.reason, sanctionLabel);
+    await notifyAuthor(message.author, message.guild, detected.reason, sanctionLabel, locale);
   }
   await recordVisionBlock({ guildId: message.guild.id, authorId: message.author.id, channelId: message.channelId, kind: 'OCR', sanction: sanctionLabel, reason: detected.reason });
-  await logDeepBlocked(message, detected, sanctionLabel, config);
+  await logDeepBlocked(message, detected, sanctionLabel, config, locale);
   return true;
 }
 
@@ -531,21 +536,22 @@ async function logDeepBlocked(
   message: Message<true>,
   detected: DeepImageDetection,
   sanction: string,
-  config: RaidProtectionConfig
+  config: RaidProtectionConfig,
+  locale: BotLocale
 ): Promise<void> {
   const channel = await logChannelFor(message.guild, config);
   if (!channel || !('send' in channel)) return;
   const file = new AttachmentBuilder(detected.image.buffer, { name: 'image.png' });
   const embed = new EmbedBuilder()
     .setColor(COLORS.danger)
-    .setTitle('🔍 Kotbo Vision : image d\'arnaque auto-apprise')
+    .setTitle(m.x9_vision_deep_title({}, { locale }))
     .addFields(
-      { name: 'Membre', value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
-      { name: 'Salon', value: `<#${message.channelId}>`, inline: true },
-      { name: 'Sanction', value: sanction, inline: true },
-      { name: 'Détection', value: 'Lecture OCR + heuristiques', inline: true },
-      { name: 'Apprentissage', value: 'Empreinte indexée dans le catalogue', inline: true },
-      { name: 'Motif', value: detected.reason, inline: false },
+      { name: m.x9_vision_field_member({}, { locale }), value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
+      { name: m.x9_vision_field_channel({}, { locale }), value: `<#${message.channelId}>`, inline: true },
+      { name: m.x9_vision_field_sanction({}, { locale }), value: sanction, inline: true },
+      { name: m.x9_vision_field_detection({}, { locale }), value: m.x9_vision_deep_detection({}, { locale }), inline: true },
+      { name: m.x9_vision_field_learning({}, { locale }), value: m.x9_vision_deep_learning({}, { locale }), inline: true },
+      { name: m.x9_vision_field_reason({}, { locale }), value: detected.reason, inline: false },
     )
     .setImage('attachment://image.png')
     .setTimestamp();
@@ -568,6 +574,7 @@ export async function handleVision(message: Message): Promise<boolean> {
   if (!match) return handleDeepImageInspection(message, images, config);
 
   const effectiveConfig = config ?? (await prisma.raidProtectionConfig.upsert({ where: { guildId: message.guild.id }, create: { guildId: message.guild.id }, update: {} }));
+  const locale = await resolveGuildLocale(message.guild.id, message.guild.preferredLocale);
   const catalog = await loadGuildCatalog(message.guild.id);
   const list = match.entry.listId ? catalog.lists.get(match.entry.listId) : undefined;
 
@@ -576,9 +583,9 @@ export async function handleVision(message: Message): Promise<boolean> {
       list,
       matchId: match.entry.id,
       score: match.comparison.similarity,
-      summary: `proche à **${Math.round(match.comparison.similarity * 100)} %** d'une image interdite${match.via === 'window' ? ' (retrouvée dans une capture)' : ''}`,
-      title: list ? `liste « ${list.name} »` : "image d'arnaque probable",
-    });
+      summary: m.x9_vision_uncertain_summary({ percent: Math.round(match.comparison.similarity * 100), suffix: match.via === 'window' ? m.x9_vision_uncertain_summary_window({}, { locale }) : '' }, { locale }),
+      title: list ? m.x9_vision_uncertain_title_list({ name: list.name }, { locale }) : m.x9_vision_uncertain_title_probable({}, { locale }),
+    }, locale);
   }
 
   await deleteFilteredMessage(message);
@@ -586,7 +593,7 @@ export async function handleVision(message: Message): Promise<boolean> {
   if (match.via !== 'exact') await learnVariant(message.guild.id, match.entry, match.image);
   invalidateVisionCache(message.guild.id);
 
-  const reason = reasonFor(match, list);
+  const reason = reasonFor(match, list, locale);
   const { action, durationMin } = sanctionFor(effectiveConfig, list);
   const result = await applyAutoSanction({
     client: message.client,
@@ -602,14 +609,14 @@ export async function handleVision(message: Message): Promise<boolean> {
   logger.warn('Kotbo Vision', `${message.guild.id} : image bloquée de ${message.author.id} (${match.via}, ${match.comparison.distance.toFixed(1)}) - ${result.applied}`);
 
   if (effectiveConfig.visionNotifyMember && result.done && result.applied !== 'DELETE') {
-    await notifyAuthor(message.author, message.guild, reason, autoSanctionLabel(result.applied, durationMin));
+    await notifyAuthor(message.author, message.guild, reason, autoSanctionLabel(result.applied, durationMin), locale);
   }
   await recordVisionBlock({
     guildId: message.guild.id, authorId: message.author.id, channelId: message.channelId, listId: list?.id ?? null,
     matchId: match.entry.id, kind: 'CATALOG', similarity: match.comparison.similarity,
-    sanction: result.done ? autoSanctionLabel(result.applied, durationMin) : 'Message supprimé seulement', reason,
+    sanction: result.done ? autoSanctionLabel(result.applied, durationMin) : m.x9_vision_deleted_only({}, { locale }), reason,
   });
-  await logBlocked(message, match, list, reason, result.done ? autoSanctionLabel(result.applied, durationMin) : 'Message supprimé seulement', effectiveConfig);
+  await logBlocked(message, match, list, reason, result.done ? autoSanctionLabel(result.applied, durationMin) : m.x9_vision_deleted_only({}, { locale }), effectiveConfig, locale);
   return true;
 }
 
@@ -620,17 +627,17 @@ async function recordVisionBlock(data: { guildId: string; authorId: string; chan
   });
 }
 
-async function notifyAuthor(user: User, guild: Guild, reason: string, sanction: string): Promise<void> {
+async function notifyAuthor(user: User, guild: Guild, reason: string, sanction: string, locale: BotLocale): Promise<void> {
   const embed = new EmbedBuilder()
     .setColor(COLORS.danger)
-    .setTitle('Image bloquée')
+    .setTitle(m.x9_vision_notify_title({}, { locale }))
     .setDescription(
       [
-        `Ton message sur **${guild.name}** a été supprimé : il contenait une image d'arnaque connue.`,
-        `**Motif** : ${reason}`,
-        `**Sanction** : ${sanction}`,
+        m.x9_vision_notify_body({ guild: guild.name }, { locale }),
+        m.x9_vision_notify_reason({ reason }, { locale }),
+        m.x9_vision_notify_sanction({ sanction }, { locale }),
         '',
-        "Si tu n'as rien envoyé, ton compte a probablement été piraté : change ton mot de passe, active la double authentification et déconnecte les sessions inconnues (Paramètres → Appareils).",
+        m.x9_vision_notify_hacked({}, { locale }),
       ].join('\n')
     );
   await user.send({ embeds: [embed] }).catch(() => null);
@@ -642,20 +649,20 @@ async function logChannelFor(guild: Guild, config: RaidProtectionConfig): Promis
   });
 }
 
-async function logBlocked(message: Message<true>, match: VisionMatch, list: VisionList | undefined, reason: string, sanction: string, config: RaidProtectionConfig): Promise<void> {
+async function logBlocked(message: Message<true>, match: VisionMatch, list: VisionList | undefined, reason: string, sanction: string, config: RaidProtectionConfig, locale: BotLocale): Promise<void> {
   const channel = await logChannelFor(message.guild, config);
   if (!channel || !('send' in channel)) return;
   const file = new AttachmentBuilder(match.image.buffer, { name: 'image.png' });
   const embed = new EmbedBuilder()
     .setColor(COLORS.danger)
-    .setTitle('🔍 Kotbo Vision : image bloquée')
+    .setTitle(m.x9_vision_blocked_title({}, { locale }))
     .addFields(
-      { name: 'Membre', value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
-      { name: 'Salon', value: `<#${message.channelId}>`, inline: true },
-      { name: 'Sanction', value: sanction, inline: true },
-      { name: 'Registre', value: list ? `Liste « ${list.name} »` : match.entry.guildId ? 'Catalogue du serveur' : 'Catalogue global', inline: true },
-      { name: 'Correspondance', value: `${match.via === 'exact' ? 'Exacte' : match.via === 'window' ? 'Dans une capture' : 'Variante'} · ${Math.round(match.comparison.similarity * 100)} %`, inline: true },
-      { name: 'Motif', value: reason, inline: false },
+      { name: m.x9_vision_field_member({}, { locale }), value: `<@${message.author.id}> (\`${message.author.id}\`)`, inline: true },
+      { name: m.x9_vision_field_channel({}, { locale }), value: `<#${message.channelId}>`, inline: true },
+      { name: m.x9_vision_field_sanction({}, { locale }), value: sanction, inline: true },
+      { name: m.x9_vision_field_registry({}, { locale }), value: list ? m.x9_vision_registry_list({ name: list.name }, { locale }) : match.entry.guildId ? m.x9_vision_registry_server({}, { locale }) : m.x9_vision_registry_global({}, { locale }), inline: true },
+      { name: m.x9_vision_field_match({}, { locale }), value: `${match.via === 'exact' ? m.x9_vision_match_exact({}, { locale }) : match.via === 'window' ? m.x9_vision_match_window({}, { locale }) : m.x9_vision_match_variant({}, { locale })} · ${Math.round(match.comparison.similarity * 100)} %`, inline: true },
+      { name: m.x9_vision_field_reason({}, { locale }), value: reason, inline: false },
     )
     .setImage('attachment://image.png')
     .setTimestamp();
@@ -672,7 +679,8 @@ async function handleUncertain(
   message: Message<true>,
   image: AnalyzedImage,
   config: RaidProtectionConfig,
-  info: { list?: VisionList; matchId?: string; score?: number; summary: string; title: string }
+  info: { list?: VisionList; matchId?: string; score?: number; summary: string; title: string },
+  locale: BotLocale
 ): Promise<boolean> {
   const { list } = info;
   const reviewChannelId = list?.reviewChannelId ?? config.visionReviewChannelId;
@@ -710,18 +718,18 @@ async function handleUncertain(
   const files = [new AttachmentBuilder(image.buffer, { name: 'suspect.png' })];
   const embed = new EmbedBuilder()
     .setColor(COLORS.warning)
-    .setTitle(`Vérification requise : ${info.title}`)
+    .setTitle(m.x9_vision_review_title({ title: info.title }, { locale }))
     .setDescription(
       [
-        `Image postée par <@${message.author.id}> dans <#${message.channelId}>, ${info.summary}.`,
-        deleted ? 'Le message a été supprimé par précaution, sans sanction.' : `Le message est resté en place : ${message.url}`,
+        m.x9_vision_review_posted({ author: message.author.id, channel: message.channelId, summary: info.summary }, { locale }),
+        deleted ? m.x9_vision_review_deleted({}, { locale }) : m.x9_vision_review_kept({ url: message.url }, { locale }),
         '',
-        `**Confirmer** : l'image rejoint le registre, ${deleted ? '' : 'le message est supprimé et '}l'auteur est sanctionné.`,
-        '**Écarter** : l\'image est saine, elle ne sera plus signalée.',
+        m.x9_vision_review_confirm({ deleteStep: deleted ? '' : m.x9_vision_review_confirm_delete_step({}, { locale }) }, { locale }),
+        m.x9_vision_review_dismiss({}, { locale }),
       ].join('\n')
     )
     .setImage('attachment://suspect.png')
-    .setFooter({ text: `Revue ${review.id}` })
+    .setFooter({ text: m.x9_vision_review_footer({ id: review.id }, { locale }) })
     .setTimestamp();
   const referenceBuffer = reference?.thumb ? Buffer.from(reference.thumb.split(',')[1] ?? '', 'base64') : null;
   if (referenceBuffer?.length) {
@@ -729,8 +737,8 @@ async function handleUncertain(
     embed.setThumbnail('attachment://reference.jpg');
   }
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`rprot:vision_confirm:${review.id}`).setLabel('Confirmer').setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(`rprot:vision_dismiss:${review.id}`).setLabel('Écarter').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`rprot:vision_confirm:${review.id}`).setLabel(m.x9_vision_button_confirm({}, { locale })).setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(`rprot:vision_dismiss:${review.id}`).setLabel(m.x9_vision_button_dismiss({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
   const posted = await channel.send({ embeds: [embed], files, components: [row], allowedMentions: { parse: [] } }).catch(() => null);
   if (posted) await prisma.visionReview.update({ where: { id: review.id }, data: { reviewMessageId: posted.id } });
@@ -742,14 +750,15 @@ export type ReviewDecision = { ok: true; status: 'CONFIRMED' | 'DISMISSED'; sanc
 /** Décision du staff sur une image incertaine. */
 export async function decideVisionReview(client: Client, reviewId: string, decidedBy: string, confirm: boolean): Promise<ReviewDecision> {
   const review = await prisma.visionReview.findUnique({ where: { id: reviewId } });
-  if (!review) return { ok: false, reason: 'Revue introuvable.' };
-  if (review.status !== 'PENDING') return { ok: false, reason: 'Cette image a déjà été traitée.' };
+  if (!review) return { ok: false, reason: m.x9_vision_err_review_not_found({}, { locale: 'fr' }) };
+  const locale = await resolveGuildLocale(review.guildId, client.guilds.cache.get(review.guildId)?.preferredLocale);
+  if (review.status !== 'PENDING') return { ok: false, reason: m.x9_vision_err_already_handled({}, { locale }) };
 
   const claimed = await prisma.visionReview.updateMany({
     where: { id: reviewId, status: 'PENDING' },
     data: { status: confirm ? 'CONFIRMED' : 'DISMISSED', handledBy: decidedBy, handledAt: new Date() },
   });
-  if (claimed.count === 0) return { ok: false, reason: 'Cette image a déjà été traitée.' };
+  if (claimed.count === 0) return { ok: false, reason: m.x9_vision_err_already_handled({}, { locale }) };
 
   const parent = review.matchId ? await prisma.scamImageHash.findUnique({ where: { id: review.matchId }, select: { id: true, guildId: true, listId: true } }) : null;
   await prisma.scamImageHash.upsert({
@@ -788,7 +797,7 @@ export async function decideVisionReview(client: Client, reviewId: string, decid
   const user = await client.users.fetch(review.authorId).catch(() => null);
   if (!user) return { ok: true, status: 'CONFIRMED' };
   const member = await guild.members.fetch(review.authorId).catch(() => null);
-  const reason = `Kotbo Vision : ${list ? `image de la liste « ${list.name} »` : "image d'arnaque"}, confirmée par le staff`;
+  const reason = list ? m.x9_vision_reason_staff_list({ name: list.name }, { locale }) : m.x9_vision_reason_staff_scam({}, { locale });
   const result = await applyAutoSanction({ client, guild, user, member, action, durationMin, reason, jailSource: 'VISION' });
   return { ok: true, status: 'CONFIRMED', sanction: result.done ? autoSanctionLabel(result.applied, durationMin) : undefined };
 }

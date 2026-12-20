@@ -29,6 +29,9 @@ import {
   normalizeVoiceLocale,
 } from './voiceCaptchaService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+function captchaLocale(guild: Guild): Promise<BotLocale> {
+  return resolveGuildLocale(guild.id, guild.preferredLocale);
+}
 
 // Lettres sans ambiguïté (pas de I/O/0/1…)
 const CAPTCHA_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -214,11 +217,12 @@ async function reportVoiceMisconfiguration(
   config: RaidProtectionConfig,
   reason: string
 ): Promise<void> {
+  const locale = await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
   await reportMisconfiguration(
     guildId,
     client,
     config,
-    `Captcha vocal inutilisable, ${reason}. Les arrivants basculent sur le captcha image en attendant.`
+    m.x7_captcha_voice_unusable({ reason }, { locale })
   );
 }
 
@@ -274,17 +278,19 @@ export async function startCaptchaChallenge(
 
   // Sans salon ni rôle, le captcha ne peut rien faire. Rester muet ici laisse
   // l'administrateur avec une case cochée qui ne produit jamais rien.
+  const locale = await captchaLocale(member.guild);
+  const o = { locale };
   const unverifiedRoleId = config.captchaUnverifiedRoleId;
   const missing = [
-    !config.captchaChannelId && 'salon de vérification',
-    !unverifiedRoleId && 'rôle non-vérifié',
+    !config.captchaChannelId && m.x7_captcha_missing_channel({}, o),
+    !unverifiedRoleId && m.x7_captcha_missing_role({}, o),
   ].filter(Boolean) as string[];
   if (missing.length || !unverifiedRoleId) {
     await reportMisconfiguration(
       member.guild.id,
       member.client,
       config,
-      `Captcha activé mais inutilisable, ${missing.join(' et ')} non configuré(s). Les arrivants entrent sans vérification.`
+      m.x7_captcha_unusable_missing({ missing: missing.join(m.x7_captcha_and({}, o)) }, o)
     );
     return;
   }
@@ -295,12 +301,12 @@ export async function startCaptchaChallenge(
       member.guild.id,
       member.client,
       config,
-      'Captcha inutilisable, permission « Gérer les rôles » manquante. Les arrivants entrent sans vérification.'
+      m.x7_captcha_unusable_permission({}, o)
     );
     return;
   }
 
-  await member.roles.add(unverifiedRoleId, 'Captcha : vérification requise').catch((err) => {
+  await member.roles.add(unverifiedRoleId, m.x7_captcha_role_reason_required({}, o)).catch((err) => {
     logger.error('Captcha', `Impossible d'ajouter le rôle non-vérifié à ${member.id}`, err);
   });
 
@@ -514,8 +520,9 @@ export async function handleKeypadButton(interaction: ButtonInteraction): Promis
     }
     await interaction.deferUpdate().catch(() => null);
     await cleanupCaptchaMessage(guild.id, session, interaction.client, config);
-    await applyFailAction(member, config, 'Échec du captcha (tentatives épuisées)');
-    await logCaptcha(interaction.client, guild.id, config, `❌ <@${member.id}> a échoué le captcha à pavé (${attempts} tentatives), ${config.captchaFailAction === 'BAN' ? 'banni' : 'expulsé'}.`);
+    const o = { locale: await captchaLocale(guild) };
+    await applyFailAction(member, config, m.x7_captcha_fail_reason_attempts({}, o), o.locale);
+    await logCaptcha(interaction.client, guild.id, config, m.x7_captcha_log_failed({ user: member.id, attempts, action: config.captchaFailAction === 'BAN' ? m.x7_captcha_word_banned({}, o) : m.x7_captcha_word_kicked({}, o) }, o));
     return;
   }
   const keypad = buildKeypad(session.code);
@@ -539,15 +546,15 @@ async function sendImageChallenge(member: GuildMember, config: RaidProtectionCon
 
   const brand = config.captchaUseServerIcon ? await loadCaptchaBrand(member) : null;
   const attachment = new AttachmentBuilder(renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
+  const o = { locale: await captchaLocale(member.guild) };
   const embed = new EmbedBuilder()
     .setColor(COLORS.primary)
-    .setTitle('🔐 Vérification requise')
+    .setTitle(m.x7_captcha_image_title({}, o))
     .setDescription(
-      `Bienvenue ${member} !\n\nPour accéder au serveur, tape les **${session.code.length} caractères** affichés sur l'image ci-dessous dans ce salon.\n\n` +
-      `⏱️ Tu as **${config.captchaTimeoutMinutes} minutes** et **${config.captchaMaxAttempts} tentatives**.`
+      m.x7_captcha_image_description({ member: String(member), length: session.code.length, minutes: config.captchaTimeoutMinutes, attempts: config.captchaMaxAttempts }, o)
     )
     .setImage('attachment://captcha.png')
-    .setFooter({ text: 'Ce défi permet de vérifier que tu n\'es pas un robot.' });
+    .setFooter({ text: m.x7_captcha_image_footer({}, o) });
 
   const sent = await (channel as TextChannel).send({ content: `${member}`, embeds: [embed], files: [attachment] }).catch(() => null);
   if (sent) {
@@ -560,27 +567,24 @@ async function sendVoiceChallenge(member: GuildMember, config: RaidProtectionCon
   const channel = await member.guild.channels.fetch(config.captchaChannelId).catch(() => null);
   if (!channel?.isTextBased()) return;
 
+  const o = { locale: await captchaLocale(member.guild) };
   const waiting = getQueueLength(member.guild.id);
   const waitLine = waiting > 0
-    ? `\n\n👥 **${waiting}** personne(s) devant toi, soit environ **${Math.ceil((waiting * estimateTurnMs(normalizeVoiceLocale(config.captchaVoiceLocale))) / 1000)} secondes** d'attente.`
+    ? m.x7_captcha_voice_wait_line({ waiting, seconds: Math.ceil((waiting * estimateTurnMs(normalizeVoiceLocale(config.captchaVoiceLocale))) / 1000) }, o)
     : '';
 
   const embed = new EmbedBuilder()
     .setColor(COLORS.primary)
-    .setTitle('🔊 Vérification vocale requise')
+    .setTitle(m.x7_captcha_voice_title({}, o))
     .setDescription(
-      `Bienvenue ${member} !\n\nClique sur **Je suis prêt** quand tu peux écouter du son. ` +
-      `À ton tour, le salon vocal <#${config.captchaVoiceChannelId}> s'ouvrira **pour toi seul** : ` +
-      `le bot y énoncera un code de **${session.code.length} caractères**, que tu recopieras ici.\n\n` +
-      `⏱️ Ton chrono de **${config.captchaTimeoutMinutes} minutes** ne démarre qu'une fois le code énoncé.` +
-      waitLine
+      m.x7_captcha_voice_description({ member: String(member), channel: config.captchaVoiceChannelId, length: session.code.length, minutes: config.captchaTimeoutMinutes, waitLine }, o)
     )
-    .setFooter({ text: 'Pas de son ? Utilise le bouton pour basculer sur un captcha image.' });
+    .setFooter({ text: m.x7_captcha_voice_footer({}, o) });
 
   const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('vcaptcha:start').setLabel('Je suis prêt').setEmoji('🎧').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('vcaptcha:repeat').setLabel('Répéter le code').setEmoji('🔁').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('vcaptcha:fallback').setLabel('Je ne peux pas utiliser le vocal').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('vcaptcha:start').setLabel(m.x7_captcha_button_ready({}, o)).setEmoji('🎧').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('vcaptcha:repeat').setLabel(m.x7_captcha_button_repeat({}, o)).setEmoji('🔁').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('vcaptcha:fallback').setLabel(m.x7_captcha_button_fallback({}, o)).setStyle(ButtonStyle.Secondary)
   );
 
   const sent = await (channel as TextChannel).send({ content: `${member}`, embeds: [embed], components: [buttons] }).catch(() => null);
@@ -674,6 +678,7 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
   if (session.mode === 'KEYPAD') return true;
 
   const answer = message.content.trim().toUpperCase();
+  const o = { locale: await captchaLocale(message.guild) };
 
   if (answer === session.code) {
     const granted = await completeCaptcha(message.member, session, config);
@@ -681,8 +686,8 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
     // Le membre a bien répondu : lui annoncer une réussite alors qu'il n'a rien
     // obtenu le laisserait chercher pourquoi le serveur reste vide.
     const notice = granted
-      ? `✅ ${message.author}, vérification réussie ! Bienvenue sur le serveur.`
-      : `⚠️ ${message.author}, ton code est bon, mais Kotbo n'a pas pu te donner ton rôle d'accès. Le staff a été prévenu, ton accès arrivera sous peu.`;
+      ? m.x7_captcha_success_notice({ user: String(message.author) }, o)
+      : m.x7_captcha_success_norole_notice({ user: String(message.author) }, o);
     const confirmation = message.channel.isSendable() ? await message.channel.send(notice).catch(() => null) : null;
     if (confirmation) setTimeout(() => confirmation.delete().catch(() => null), granted ? 10_000 : 60_000);
     return true;
@@ -693,19 +698,23 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
   if (attempts >= config.captchaMaxAttempts) {
     await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'FAILED', attempts } });
     await cleanupCaptchaMessage(message.guild.id, session, message.client, config);
-    await applyFailAction(message.member, config, 'Échec du captcha (tentatives épuisées)');
-    await logCaptcha(message.client, message.guild.id, config, `❌ <@${message.author.id}> a échoué le captcha (${attempts} tentatives), ${config.captchaFailAction === 'BAN' ? 'banni' : 'expulsé'}.`);
+    await applyFailAction(message.member, config, m.x7_captcha_fail_reason_attempts({}, o), o.locale);
+    await logCaptcha(message.client, message.guild.id, config, m.x7_captcha_log_failed({ user: message.author.id, attempts, action: config.captchaFailAction === 'BAN' ? m.x7_captcha_word_banned({}, o) : m.x7_captcha_word_kicked({}, o) }, o));
   } else {
     await prisma.captchaSession.update({ where: { id: session.id }, data: { attempts } });
     const warning = message.channel.isSendable()
-      ? await message.channel.send(`⚠️ ${message.author}, code incorrect. Il te reste **${config.captchaMaxAttempts - attempts}** tentative(s).`).catch(() => null)
+      ? await message.channel.send(m.x7_captcha_wrong_code({ user: String(message.author), remaining: config.captchaMaxAttempts - attempts }, o)).catch(() => null)
       : null;
     if (warning) setTimeout(() => warning.delete().catch(() => null), 8_000);
   }
   return true;
 }
 
-const CAPTCHA_TYPE_LABELS: Record<string, string> = { IMAGE: 'image', KEYPAD: 'à pavé', VOICE: 'vocal' };
+const CAPTCHA_TYPE_LABELS: Record<string, (o: { locale: BotLocale }) => string> = {
+  IMAGE: (o) => m.x7_captcha_kind_image({}, o),
+  KEYPAD: (o) => m.x7_captcha_kind_keypad({}, o),
+  VOICE: (o) => m.x7_captcha_kind_voice({}, o),
+};
 
 /** « 42 s » ou « 3 min 05 s ». */
 export function formatSolveDuration(ms: number): string {
@@ -729,6 +738,7 @@ function solveStartedAt(session: CaptchaSession, config: RaidProtectionConfig): 
  * journalisée avec le type de captcha et le temps mis. Vrai si l'accès est accordé.
  */
 async function completeCaptcha(member: GuildMember, session: CaptchaSession, config: RaidProtectionConfig): Promise<boolean> {
+  const o = { locale: await captchaLocale(member.guild) };
   const elapsed = formatSolveDuration(Date.now() - solveStartedAt(session, config));
   await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'VERIFIED' } });
   await cleanupCaptchaMessage(member.guild.id, session, member.client, config);
@@ -743,14 +753,14 @@ async function completeCaptcha(member: GuildMember, session: CaptchaSession, con
   // garder non-vérifié le laisse au moins là où on peut le voir.
   let granted = true;
   if (config.captchaVerifiedRoleId) {
-    granted = await member.roles.add(config.captchaVerifiedRoleId, 'Captcha réussi')
+    granted = await member.roles.add(config.captchaVerifiedRoleId, m.x7_captcha_role_reason_passed({}, o))
       .then(() => true)
       .catch(async (err) => {
         await reportMisconfiguration(
           member.guild.id,
           member.client,
           config,
-          "Rôle vérifié non attribuable, vérifie qu'il est sous le rôle du bot dans la hiérarchie."
+          m.x7_captcha_verified_role_unassignable({}, o)
         );
         logger.error('Captcha', `Ajout du rôle vérifié impossible pour ${member.id}`, err);
         return false;
@@ -758,7 +768,7 @@ async function completeCaptcha(member: GuildMember, session: CaptchaSession, con
   }
 
   if (granted && config.captchaUnverifiedRoleId) {
-    await member.roles.remove(config.captchaUnverifiedRoleId, 'Captcha réussi').catch(() => null);
+    await member.roles.remove(config.captchaUnverifiedRoleId, m.x7_captcha_role_reason_passed({}, o)).catch(() => null);
   }
 
   if (granted && session.heldRoleIds.length) {
@@ -785,20 +795,20 @@ async function completeCaptcha(member: GuildMember, session: CaptchaSession, con
     });
   }
 
-  const kind = CAPTCHA_TYPE_LABELS[session.mode] ?? session.mode.toLowerCase();
+  const kind = CAPTCHA_TYPE_LABELS[session.mode]?.(o) ?? session.mode.toLowerCase();
   await logCaptcha(
     member.client,
     member.guild.id,
     config,
     granted
-      ? `✅ <@${member.id}> a réussi le captcha ${kind} en ${elapsed}.`
-      : `⚠️ <@${member.id}> a réussi le captcha ${kind} en ${elapsed} mais n'a pas pu recevoir son rôle d'accès.`,
+      ? m.x7_captcha_log_solved({ user: member.id, kind, elapsed }, o)
+      : m.x7_captcha_log_solved_norole({ user: member.id, kind, elapsed }, o),
   );
   return granted;
 }
 
-async function applyFailAction(member: GuildMember, config: RaidProtectionConfig, reason: string): Promise<void> {
-  await notifyJoinBlocked(member.guild.id, member.id, `${reason}. Tu peux retenter en rejoignant à nouveau le serveur.`);
+async function applyFailAction(member: GuildMember, config: RaidProtectionConfig, reason: string, locale: BotLocale): Promise<void> {
+  await notifyJoinBlocked(member.guild.id, member.id, m.x7_captcha_fail_notice({ reason }, { locale }));
   if (config.captchaFailAction === 'BAN') {
     await member.ban({ reason }).catch(() => null);
   } else {
@@ -865,7 +875,7 @@ export async function recoverStrandedVoiceSessions(client: Client): Promise<void
     }
 
     await deliverImageCaptcha(member, config, session.id);
-    await logCaptcha(client, session.guildId, config, `🔁 <@${session.userId}> était bloqué en file vocale, bascule sur le captcha image.`);
+    await logCaptcha(client, session.guildId, config, m.x7_captcha_log_stranded({ user: session.userId }, { locale: await captchaLocale(guild) }));
   }
 }
 
@@ -900,8 +910,9 @@ export async function expireOverdueCaptchaSessions(client: Client): Promise<void
     const member = await guild.members.fetch(session.userId).catch(() => null);
     // On ne sanctionne que si le membre porte toujours le rôle non-vérifié
     if (member && config.captchaUnverifiedRoleId && member.roles.cache.has(config.captchaUnverifiedRoleId)) {
-      await applyFailAction(member, config, 'Captcha expiré (délai dépassé)');
-      await logCaptcha(client, session.guildId, config, `⏱️ <@${session.userId}> n'a pas complété le captcha à temps, ${config.captchaFailAction === 'BAN' ? 'banni' : 'expulsé'}.`);
+      const o = { locale: await captchaLocale(guild) };
+      await applyFailAction(member, config, m.x7_captcha_fail_reason_expired({}, o), o.locale);
+      await logCaptcha(client, session.guildId, config, m.x7_captcha_log_expired({ user: session.userId, action: config.captchaFailAction === 'BAN' ? m.x7_captcha_word_banned({}, o) : m.x7_captcha_word_kicked({}, o) }, o));
     }
   }
 }

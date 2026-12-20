@@ -54,6 +54,8 @@ import {
   missingPermissions,
   type BotPermission,
 } from './actionPermissions.js';
+import * as m from '../../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
 
 /**
  * Pont entre le moteur de workflows et Discord.
@@ -611,7 +613,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
             guildId: guild.id,
             target: { id: member.id, tag: member.user.tag },
             moderator: botActor(guild),
-            reason: coerceToString(inputs.reason) || 'Automatisation',
+            reason: coerceToString(inputs.reason) || m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }),
             durationMs: minutes * 60_000,
             member,
             client: guild.client,
@@ -622,7 +624,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
         case 'KickMember': {
           const member = await resolveMember(guild, inputs.member);
 
-          const reason = coerceToString(inputs.reason) || 'Automatisation';
+          const reason = coerceToString(inputs.reason) || m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) });
           const target = { id: member.id, tag: member.user.tag };
           await sendAppealLinkBeforeRemoval(guild, member, SanctionType.KICK);
           await member.kick(reason);
@@ -640,7 +642,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const member = await resolveMember(guild, inputs.member);
 
           const days = Math.max(0, Math.min(3650, coerceToNumber(inputs.days)));
-          const reason = coerceToString(inputs.reason) || 'Automatisation';
+          const reason = coerceToString(inputs.reason) || m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) });
           const target = { id: member.id, tag: member.user.tag };
 
           await sendAppealLinkBeforeRemoval(guild, member, days > 0 ? SanctionType.TEMP_BAN : SanctionType.BAN);
@@ -710,7 +712,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           await channel.permissionOverwrites.edit(
             guild.roles.everyone,
             { SendMessages: value, SendMessagesInThreads: value },
-            { reason: 'Automatisation' },
+            { reason: m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }) },
           );
           return {};
         }
@@ -718,7 +720,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
         case 'SetSlowmode': {
           const channel = await resolveTextChannel(guild, inputs.channel);
           const seconds = Math.max(0, Math.min(21_600, Math.floor(coerceToNumber(inputs.seconds))));
-          await channel.setRateLimitPerUser(seconds, 'Automatisation');
+          await channel.setRateLimitPerUser(seconds, m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }));
           return {};
         }
 
@@ -729,7 +731,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           // Sous un message : les réponses restent rattachées à ce qu'elles commentent.
           if (inputs.message !== undefined && inputs.message !== null) {
             const message = await resolveMessage(guild, inputs.message, 'Ouvrir un fil');
-            const thread = await message.startThread({ name, autoArchiveDuration: 1440, reason: 'Automatisation' });
+            const thread = await message.startThread({ name, autoArchiveDuration: 1440, reason: m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }) });
             return { thread: toChannelValue(thread) };
           }
           if (typeof channel.threads?.create !== 'function') {
@@ -739,7 +741,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const thread = await channel.threads.create({
             name,
             autoArchiveDuration: 1440,
-            reason: 'Automatisation',
+            reason: m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }),
           });
           return { thread: toChannelValue(thread) };
         }
@@ -764,7 +766,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           if (!name) throw new WorkflowActionError(action, 'le nouveau nom est vide');
           if (channel.name === name) return {};
           try {
-            await channel.setName(name, 'Automatisation');
+            await channel.setName(name, m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }));
           } catch {
             throw new WorkflowActionError(action, 'refusé par Discord : permission « Gérer les salons » manquante');
           }
@@ -819,7 +821,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           if (!member.roles.cache.has(role.id)) {
             const forget = expectBotRoleChange(guild.id, member.id, role.id, 'added', currentCascadeDepth());
             try {
-              await member.roles.add(role, 'Automatisation : rôle temporaire');
+              await member.roles.add(role, m.x6_wf_reason_temp_role({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }));
             } catch (error) {
               forget();
               if (!existing) {
@@ -934,7 +936,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
               new EmbedBuilder()
                 .setColor(0x5865f2)
                 .setDescription(text)
-                .setFooter({ text: 'Automatisation' })
+                .setFooter({ text: m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }) })
                 .setTimestamp(),
             ],
           });
@@ -1016,7 +1018,7 @@ async function createTicketChannel(
       userId: member.id,
       username: member.user.username,
       reason: subject,
-      description: 'Ticket ouvert automatiquement par un workflow.',
+      description: m.x6_wf_ticket_description({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }),
       staffRoleId: config.ticketStaffRoleId ?? null,
       categoryId: config.ticketCategoryId ?? null,
       ticketTypeId: ticketType?.id ?? null,

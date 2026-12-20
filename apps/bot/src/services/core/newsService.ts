@@ -1,14 +1,16 @@
+import * as m from '../../lib/paraglide/messages.js';
 import { type Client, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { notifyMany } from '../notifications/notifyService.js';
 import { COLORS } from '../../utils/embeds.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
-function buildEmbedDescription(article: { summary: string | null; content: string }, mode: 'summary' | 'full_embed') {
+function buildEmbedDescription(article: { summary: string | null; content: string }, mode: 'summary' | 'full_embed', locale: BotLocale) {
   if (mode === 'full_embed') {
     const normalized = article.content.trim();
     if (!normalized) {
-      return article.summary || 'Aucun contenu.';
+      return article.summary || m.x4_news_no_content({}, { locale });
     }
     return normalized.length > 3900 ? `${normalized.slice(0, 3897)}...` : normalized;
   }
@@ -74,14 +76,16 @@ export async function publishNewsArticle(client: Client, guildId: string, articl
   const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:5173';
   const articleUrl = `${dashboardUrl}/${guildId}/news`;
 
+  const locale = await resolveGuildLocale(guildId, channel.guild?.preferredLocale);
+
   // Construction de l'embed
   const embed = new EmbedBuilder()
     .setColor(COLORS.primary)
     .setTitle(`📢 ${article.category} : ${article.title}`)
     .setTimestamp(article.publishedAt)
-    .setFooter({ text: 'Kotbo Actualités' });
+    .setFooter({ text: m.x4_news_footer({}, { locale }) });
 
-  embed.setDescription(buildEmbedDescription(article, mode));
+  embed.setDescription(buildEmbedDescription(article, mode, locale));
 
   if (article.imageUrl) {
     embed.setImage(article.imageUrl);
@@ -96,7 +100,7 @@ export async function publishNewsArticle(client: Client, guildId: string, articl
   // Bouton pour voir l'article / flux
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setLabel("Lire l'article")
+      .setLabel(m.x4_news_read_button({}, { locale }))
       .setStyle(ButtonStyle.Link)
       .setURL(articleUrl)
   );
@@ -112,8 +116,8 @@ export async function publishNewsArticle(client: Client, guildId: string, articl
   await notifyMany(staff.map(m => m.userId), {
     guildId,
     kind: 'staff.news_published',
-    title: `Nouvel article : ${article.title}`,
-    message: `Un nouvel article de catégorie "${article.category}" rédigé par ${article.authorName} a été publié.`,
+    title: m.x4_news_staff_title({ title: article.title }, { locale }),
+    message: m.x4_news_staff_message({ category: article.category, author: article.authorName }, { locale }),
     link: '/news',
   });
 }

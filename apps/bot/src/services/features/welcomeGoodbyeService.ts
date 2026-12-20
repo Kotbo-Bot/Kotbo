@@ -17,6 +17,8 @@ import { humanCount, resolvePlaceholders, type PlaceholderMember } from '../../u
 import { assertWebhookUrlReachable } from '../integrations/outgoingWebhookSecurity.js';
 import { sniffImage } from '../site/siteUploads.js';
 import type { ExperimentVariant } from './welcomeExperimentMath.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 type DepartedMember = PlaceholderMember & Pick<GuildMember, 'guild'>;
 
@@ -29,16 +31,17 @@ export async function getOrCreateWelcomeConfig(guildId: string) {
   });
 
   if (!config) {
+    const locale = await resolveGuildLocale(guildId);
     config = await prisma.welcomeConfig.create({
       data: {
         guildId,
         welcomeEnabled: false,
-        welcomeMessage: "Bienvenue {user} sur notre serveur ! 🎉",
+        welcomeMessage: m.x6_welcome_default_welcome({ user: '{user}' }, { locale }),
         welcomeImageEnabled: false,
         leaveEnabled: false,
-        leaveMessage: "Au revoir {user}... 😢",
+        leaveMessage: m.x6_welcome_default_leave({ user: '{user}' }, { locale }),
         boostEnabled: false,
-        boostMessage: "Merci pour ton boost {user} ! 🚀",
+        boostMessage: m.x6_welcome_default_boost({ user: '{user}' }, { locale }),
         boostImageEnabled: false,
         tagAutoRoleEnabled: false,
       },
@@ -136,7 +139,7 @@ export async function handleGuildMemberAdd(member: GuildMember, _client: Client,
 
     let card: AttachmentBuilder | null = null;
     if (withCard) {
-      const buffer = await generateWelcomeCard(member, 'BIENVENUE !', config.welcomeImageUrl, {
+      const buffer = await generateWelcomeCard(member, m.x6_welcome_card_welcome({}, { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) }), config.welcomeImageUrl, {
         background: normalizeCardBackground(config.welcomeCardBackground),
         color: normalizeHexColor(config.welcomeCardColor),
       });
@@ -213,7 +216,7 @@ export async function handleGuildBoost(newMember: GuildMember, _client: Client) 
     const options: { content: string; files?: AttachmentBuilder[] } = { content: text };
 
     if (config.boostImageEnabled) {
-      const buffer = await generateWelcomeCard(newMember, 'MERCI !', config.boostImageUrl);
+      const buffer = await generateWelcomeCard(newMember, m.x6_welcome_card_thanks({}, { locale: await resolveGuildLocale(newMember.guild.id, newMember.guild.preferredLocale) }), config.boostImageUrl);
       const attachment = new AttachmentBuilder(buffer, { name: 'boost-card.png' });
       options.files = [attachment];
     }
@@ -239,7 +242,7 @@ async function applyBotRoles(member: GuildMember): Promise<boolean> {
     .map((id) => member.guild.roles.cache.get(id))
     .filter((r): r is NonNullable<typeof r> => Boolean(r && r.id !== member.guild.id && !r.managed && r.position < ceiling && !r.permissions.has(PermissionFlagsBits.Administrator)));
   if (roles.length > 0) {
-    await member.roles.add(roles, 'Rôles des bots à l\'arrivée').catch((err) =>
+    await member.roles.add(roles, m.x6_welcome_reason_bot_roles({}, { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) })).catch((err) =>
       logger.error('WelcomeGoodbyeService', `Rôles de bot non attribués à ${member.id} sur ${member.guild.id} :`, err)
     );
   }
@@ -287,7 +290,7 @@ export async function applyJoinAutoRole(member: GuildMember) {
     }
 
     if (!member.roles.cache.has(role.id)) {
-      await member.roles.add(role, "Auto-rôle à l'arrivée").catch((err) => {
+      await member.roles.add(role, m.x6_welcome_reason_autorole({}, { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) })).catch((err) => {
         logger.error(
           'WelcomeGoodbyeService',
           `Auto-rôle @${role.name} non attribuable à ${member.id} sur ${member.guild.id} (vérifier la hiérarchie et « Gérer les rôles ») :`,
@@ -325,11 +328,13 @@ async function loadBackgroundImage(rawUrl?: string | null): Promise<Image | null
  */
 export async function generateWelcomeCard(
   member: GuildMember,
-  titleText = 'BIENVENUE !',
+  titleText?: string,
   backgroundUrl?: string | null,
   style: { background: Parameters<typeof cardPalette>[0]; color: string | null } = { background: 'KOTBO', color: null },
 ): Promise<Buffer> {
   ensureCanvasFonts();
+  const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
+  titleText ??= m.x6_welcome_card_welcome({}, { locale });
   const palette: CardPalette = cardPalette(style.background, style.color);
 
   const W = 800, H = 300;
@@ -406,7 +411,7 @@ export async function generateWelcomeCard(
 
   ctx.fillStyle = palette.subtitle;
   ctx.font = canvasFont(14);
-  ctx.fillText(`Membre #${humanCount(member.guild)} sur ${member.guild.name.toUpperCase()}`, W / 2, 265);
+  ctx.fillText(m.x6_welcome_card_member_count({ count: humanCount(member.guild), guild: member.guild.name.toUpperCase() }, { locale }), W / 2, 265);
   ctx.textAlign = 'left';
 
   return canvas.toBuffer('image/png');

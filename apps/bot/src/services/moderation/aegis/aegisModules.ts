@@ -7,6 +7,8 @@ import type { Client, Guild } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../../utils/db.js';
 import { cache } from '../../../utils/cache.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { logger } from '../../../utils/logger.js';
 import { registerTimeoutSanction } from '../sanctionService.js';
 import type { EmotionResult } from './aegisClient.js';
@@ -36,7 +38,8 @@ async function restoreSlowmode(client: Client, guildId: string, detectionId: str
   const guild = client.guilds.cache.get(guildId);
   const detection = await prisma.aegisDetection.findUnique({ where: { id: detectionId } });
   if (!guild || !detection) return;
-  await liftSlowmode(guild, detection, 'Fin du mode lent posé par AegisAI');
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  await liftSlowmode(guild, detection, m.y2_ag_slowmode_end({}, { locale }));
 }
 
 /**
@@ -64,6 +67,7 @@ export async function raiseConflict(
   authors: string[],
   count: number,
 ): Promise<void> {
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   // L'échange qui a fait monter le ton, pris avant que le mode lent ne le fige.
   const evidenceUrl = await captureEvidence(guild, job.channelId, null, 25);
   const channel = guild.channels.cache.get(job.channelId);
@@ -74,7 +78,7 @@ export async function raiseConflict(
     // Un mode lent déjà plus strict est laissé tel quel.
     if (current < config.conflictSlowmodeSec) {
       applied = await channel
-        .setRateLimitPerUser(config.conflictSlowmodeSec, 'AegisAI : le ton monte')
+        .setRateLimitPerUser(config.conflictSlowmodeSec, m.y2_ag_slowmode_audit({}, { locale }))
         .then(() => true)
         .catch(() => false);
       if (applied) previousSlowmode = current;
@@ -101,8 +105,8 @@ export async function raiseConflict(
   if (restoreAt) scheduleRestore(client, detection.id, guild.id, restoreAt);
 
   await postAlert(guild, config.reviewChannelId, detection.id, {
-    embeds: [buildConflictEmbed(detection, authors, count, applied ? config.conflictSlowmodeSec : null, config.conflictDurationMin)],
-    components: buildButtons(detection, { canUnslow: applied }),
+    embeds: [buildConflictEmbed(detection, authors, count, applied ? config.conflictSlowmodeSec : null, config.conflictDurationMin, locale)],
+    components: buildButtons(detection, { canUnslow: applied }, locale),
   });
 }
 
@@ -116,6 +120,7 @@ export async function raiseHarassment(
   count: number,
 ): Promise<void> {
   if (!job.targetUserId) return;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const since = new Date(Date.now() - config.harassmentWindowMin * 60_000);
   const recent = await prisma.aegisDetection.findMany({
     where: { guildId: guild.id, kind: 'TOXIC', authorId: job.authorId, targetUserId: job.targetUserId, createdAt: { gte: since } },
@@ -138,7 +143,7 @@ export async function raiseHarassment(
         guildId: guild.id,
         target: { id: job.authorId, tag: member.user.tag },
         moderator: { id: client.user!.id, tag: client.user!.tag },
-        reason: reasonWithExcerpt(`[AegisAI] Harcèlement de ${job.targetUserId} (${count} messages toxiques)`, job.excerpt),
+        reason: reasonWithExcerpt(m.y2_ag_harassment_reason({ userId: job.targetUserId, count }, { locale }), job.excerpt),
         durationMs: config.timeoutMinutes * 60_000,
         member,
         client,
@@ -176,15 +181,15 @@ export async function raiseHarassment(
     guildId: guild.id,
     userId: job.authorId,
     channelId: job.channelId,
-    rule: 'Harcèlement (AegisAI)',
+    rule: m.y2_ag_rule_harassment({}, { locale }),
     matchedContent: job.excerpt.slice(0, 1000),
     action: action === 'TIMEOUT' ? 'TIMEOUT' : 'LOG',
     timestamp: Date.now(),
   });
 
   await postAlert(guild, config.reviewChannelId, detection.id, {
-    embeds: [buildHarassmentEmbed(detection, count, recent.map((r) => r.excerpt).filter((e): e is string => Boolean(e)))],
-    components: buildButtons(detection),
+    embeds: [buildHarassmentEmbed(detection, count, recent.map((r) => r.excerpt).filter((e): e is string => Boolean(e)), locale)],
+    components: buildButtons(detection, {}, locale),
   });
 }
 
@@ -239,11 +244,14 @@ export async function checkLongHarassment(guild: Guild, job: AegisJob, config: A
   });
   publishAegisAlert(detection);
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   kotboEventBus.publish('automod:triggered', {
     guildId: guild.id,
     userId: authors[0].id,
     channelId: job.channelId,
-    rule: authors.length > 1 ? 'Harcèlement en groupe (AegisAI)' : 'Harcèlement répété (AegisAI)',
+    rule: authors.length > 1
+      ? m.y2_ag_rule_group({}, { locale })
+      : m.y2_ag_rule_repeated({}, { locale }),
     matchedContent: job.excerpt.slice(0, 1000),
     action: 'LOG',
     timestamp: Date.now(),
@@ -258,8 +266,9 @@ export async function checkLongHarassment(guild: Guild, job: AegisJob, config: A
       rows[rows.length - 1].createdAt,
       recent.map((r) => r.excerpt).filter((e): e is string => Boolean(e)),
       evidenceLinks(...recent.map((r) => r.evidenceUrl)),
+      locale,
     )],
-    components: buildButtons(detection),
+    components: buildButtons(detection, {}, locale),
   });
   logger.info('AegisAI', `Harcèlement sur la durée signalé sur ${guild.id} : ${rows.length} messages vers ${target} (${authors.length} auteur(s)).`);
 }
@@ -284,9 +293,10 @@ export async function raiseDistress(guild: Guild, job: AegisJob, config: AegisRu
     },
   });
   publishAegisAlert(detection);
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   await postAlert(guild, config.distressChannelId ?? config.reviewChannelId, detection.id, {
-    embeds: [buildDistressEmbed(detection)],
-    components: buildButtons(detection),
+    embeds: [buildDistressEmbed(detection, locale)],
+    components: buildButtons(detection, {}, locale),
   });
 }
 

@@ -16,6 +16,8 @@ import {
   setShieldLevel,
   type ShieldLevel,
 } from '../../services/moderation/shieldService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale } from '../../utils/i18n.js';
 
 const LEVEL_CHOICES = ([5, 4, 3, 2, 1] as ShieldLevel[]).map((level) => ({
   name: `${SHIELD_LEVELS[level].emoji} ${level} - ${SHIELD_LEVELS[level].name}`,
@@ -65,6 +67,7 @@ const data = new SlashCommandBuilder()
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
   const guild = interaction.guild;
+  const locale = await getEffectiveLocale(interaction);
   const sub = interaction.options.getSubcommand();
 
   if (sub === 'set') {
@@ -73,8 +76,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
     const result = await setShieldLevel(guild, level, interaction.user.id);
     const meta = SHIELD_LEVELS[level];
-    const embed = successEmbed(`${meta.emoji} Shield ${level} : ${meta.name}`, meta.summary);
-    if (result.warnings.length) embed.addFields({ name: 'Appliqué en partie', value: result.warnings.map((w) => `• ${w}`).join('\n').slice(0, 1024) });
+    const embed = successEmbed(`${meta.emoji} ${m.x1_shield_title({level, name: meta.name}, { locale })}`, meta.summary);
+    if (result.warnings.length) embed.addFields({ name: m.x1_shield_partial({}, { locale }), value: result.warnings.map((w) => `• ${w}`).join('\n').slice(0, 1024) });
     await interaction.editReply({ embeds: [embed] });
     return;
   }
@@ -84,7 +87,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     const channel = interaction.options.getChannel('channel', true);
     const result = await postShieldPanel(guild, channel.id);
     await interaction.editReply({
-      embeds: [result.ok ? successEmbed('Panneau Shield publié', `Dans <#${channel.id}>. Toute personne qui voit ce salon peut changer le niveau.`) : errorEmbed('Panneau non publié', result.reason)],
+      embeds: [result.ok ? successEmbed(m.x1_shield_panel_ok_title({}, { locale }), m.x1_shield_panel_ok_body({id: channel.id}, { locale })) : errorEmbed(m.x1_shield_panel_fail_title({}, { locale }), result.reason)],
     });
     return;
   }
@@ -94,11 +97,11 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const meta = SHIELD_LEVELS[level];
   const embed = new EmbedBuilder()
     .setColor(meta.color)
-    .setTitle(`${meta.emoji} Shield ${level} : ${meta.name}`)
+    .setTitle(`${meta.emoji} ${m.x1_shield_title({level, name: meta.name}, { locale })}`)
     .setDescription(meta.summary)
     .addFields(
-      { name: 'Depuis', value: config?.shieldChangedAt ? `<t:${Math.floor(new Date(config.shieldChangedAt).getTime() / 1000)}:R>${config.shieldChangedBy ? ` par <@${config.shieldChangedBy}>` : ''}` : 'toujours', inline: true },
-      { name: 'Panneau', value: config?.shieldPanelChannelId ? `<#${config.shieldPanelChannelId}>` : 'aucun (`/shield panneau`)', inline: true },
+      { name: m.x1_shield_since({}, { locale }), value: config?.shieldChangedAt ? `<t:${Math.floor(new Date(config.shieldChangedAt).getTime() / 1000)}:R>${config.shieldChangedBy ? m.x1_shield_by({id: config.shieldChangedBy}, { locale }) : ''}` : m.x1_shield_always({}, { locale }), inline: true },
+      { name: m.x1_shield_panel({}, { locale }), value: config?.shieldPanelChannelId ? `<#${config.shieldPanelChannelId}>` : m.x1_shield_panel_none({}, { locale }), inline: true },
     );
   await interaction.reply({ embeds: [embed], flags: [MessageFlags.Ephemeral] });
 }

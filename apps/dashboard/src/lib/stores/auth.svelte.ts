@@ -184,7 +184,8 @@ class AuthStore {
     syncTeamGuild(onTeamPage: boolean) {
         const current = this.currentGuild;
         if (onTeamPage) {
-            const main = current?.isStaffServer ? current.pairedGuildId : null;
+            // Pages Équipe séparées : on reste sur le serveur staff.
+            const main = current?.isStaffServer && !current.separateStaffPages ? current.pairedGuildId : null;
             if (!main || !this.guilds.some((guild) => guild.id === main)) return;
             const staffGuildId = current!.id;
             this.setGuild(main);

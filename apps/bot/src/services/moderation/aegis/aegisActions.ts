@@ -10,6 +10,7 @@ import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { registerTimeoutSanction, registerWarnSanction } from '../sanctionService.js';
 import { safeNickname } from '../nicknameModerationService.js';
 import type { EmotionResult } from './aegisClient.js';
@@ -77,9 +78,10 @@ async function sanctionAuthor(
 
 async function noticeInChannel(message: Message): Promise<void> {
   if (!message.channel.isSendable()) return;
+  const locale = await resolveGuildLocale(message.guildId, message.guild?.preferredLocale);
   const notice = await message.channel
     .send({
-      content: `⚠️ <@${message.author.id}>, votre message a été supprimé : propos jugés insultants.`,
+      content: m.y2_aa_removed_insult({ userId: message.author.id }, { locale }),
       allowedMentions: { users: [message.author.id] },
     })
     .catch(() => null);
@@ -115,7 +117,8 @@ async function moderateNickname(
   const sanction = config.autoAction === 'DELETE'
     ? { action: 'DELETE' as const, sanctionId: null }
     : await sanctionAuthor(client, guild, authorId, config, reason, moderator, []);
-  const note = renamed ? undefined : 'Le pseudo n’a pas pu être remplacé (rôle du membre au-dessus de celui du bot ?).';
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const note = renamed ? undefined : m.y2_aa_nick_kept({}, { locale });
   if (sanction.action === 'WARN' || sanction.action === 'TIMEOUT') {
     return { action: `NICKNAME_${sanction.action}`, sanctionId: sanction.sanctionId, note };
   }
@@ -166,11 +169,12 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
     evidenceUrl,
   };
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   let decision = ctx.decision;
   let note: string | undefined = ctx.note;
   if (decision === 'auto' && config.reviewOnly) {
     decision = 'review';
-    note = "Sur l'offre gratuite, AegisAI signale sans agir : à toi de trancher.";
+    note = m.y2_aa_free_plan({}, { locale });
   }
   let message: Message | null = null;
   if (decision === 'auto' && job.source !== 'NICKNAME') {
@@ -179,7 +183,7 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
     // à l'aveugle, le staff juge sur l'extrait.
     if (!message) {
       decision = 'review';
-      note = 'Le message avait déjà disparu quand la note est arrivée.';
+      note = m.y2_aa_message_gone({}, { locale });
     }
   }
 
@@ -187,8 +191,8 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
     const detection = await prisma.aegisDetection.create({ data: { ...base, action: 'REVIEW', status: 'PENDING' } });
     publishAegisAlert(detection);
     await postAlert(guild, config.reviewChannelId, detection.id, {
-      embeds: [buildToxicEmbed(detection, note)],
-      components: buildButtons(detection),
+      embeds: [buildToxicEmbed(detection, note, locale)],
+      components: buildButtons(detection, {}, locale),
     });
     return detection;
   }
@@ -203,7 +207,7 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
       guild,
       job.authorId,
       config,
-      reasonWithExcerpt(`[AegisAI] Pseudo toxique${scoreText}`, job.excerpt),
+      reasonWithExcerpt(m.y2_aa_reason_nick({ score: scoreText }, { locale }), job.excerpt),
       botActor(client),
     );
     action = outcome.action;
@@ -217,7 +221,7 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
       guild,
       job.authorId,
       config,
-      reasonWithExcerpt(`[AegisAI] Propos toxiques${scoreText}`, job.excerpt),
+      reasonWithExcerpt(m.y2_aa_reason_message({ score: scoreText }, { locale }), job.excerpt),
       botActor(client),
       evidenceLinks(evidenceUrl),
     );
@@ -232,15 +236,17 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
     guildId: guild.id,
     userId: job.authorId,
     channelId: job.channelId,
-    rule: job.source === 'NICKNAME' ? 'Pseudo toxique (AegisAI)' : 'Propos toxiques (AegisAI)',
+    rule: job.source === 'NICKNAME'
+      ? m.y2_aa_rule_nick({}, { locale })
+      : m.y2_aa_rule_message({}, { locale }),
     matchedContent: job.excerpt.slice(0, 1000),
     action: busAction(action),
     timestamp: Date.now(),
   });
 
   await postAlert(guild, config.reviewChannelId, detection.id, {
-    embeds: [buildToxicEmbed(detection, note)],
-    components: buildButtons(detection),
+    embeds: [buildToxicEmbed(detection, note, locale)],
+    components: buildButtons(detection, {}, locale),
   });
   return detection;
 }
@@ -255,9 +261,10 @@ async function loadDetection(guildId: string, detectionId: string): Promise<Aegi
 
 /** Confirme une détection en attente : retrait et sanction pour un message toxique. */
 export async function confirmDetection(client: Client, guild: Guild, detectionId: string, actor: Actor): Promise<DecisionResult> {
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const detection = await loadDetection(guild.id, detectionId);
-  if (!detection) return { ok: false, error: 'Détection introuvable.' };
-  if (detection.status !== 'PENDING') return { ok: false, error: 'Cette détection a déjà été traitée.' };
+  if (!detection) return { ok: false, error: m.y2_aa_not_found({}, { locale }) };
+  if (detection.status !== 'PENDING') return { ok: false, error: m.y2_aa_already_handled({}, { locale }) };
 
   // Bascule d'abord le statut : deux modérateurs qui cliquent ensemble ne
   // doivent pas sanctionner deux fois.
@@ -265,26 +272,26 @@ export async function confirmDetection(client: Client, guild: Guild, detectionId
     where: { id: detection.id, status: 'PENDING' },
     data: { status: 'CONFIRMED', reviewedById: actor.id, reviewedAt: new Date() },
   });
-  if (claimed.count === 0) return { ok: false, error: 'Cette détection a déjà été traitée.' };
+  if (claimed.count === 0) return { ok: false, error: m.y2_aa_already_handled({}, { locale }) };
 
   let action = detection.action;
   let sanctionId: string | null = detection.sanctionId;
   let evidenceUrl = detection.evidenceUrl;
-  let decision = `Pris en charge par <@${actor.id}>`;
+  let decision = m.y2_aa_claimed_by({ userId: actor.id }, { locale });
 
   if (detection.kind === 'TOXIC') {
     const config = await prisma.aegisConfig.findUnique({ where: { guildId: guild.id } });
     if (detection.source === 'NICKNAME') {
-      const reason = reasonWithExcerpt(`[AegisAI] Pseudo toxique confirmé par ${actor.tag}`, detection.excerpt);
+      const reason = reasonWithExcerpt(m.y2_aa_reason_nick_confirmed({ user: actor.tag }, { locale }), detection.excerpt);
       const outcome = await moderateNickname(client, guild, detection.authorId, config ?? RENAME_ONLY, reason, actor);
       action = outcome.action;
       sanctionId = outcome.sanctionId;
-      const done = [outcome.note ? 'pseudo non modifiable' : 'pseudo remplacé'];
-      if (action.endsWith('WARN')) done.push('avertissement');
-      if (action.endsWith('TIMEOUT')) done.push('exclusion temporaire');
-      decision = `Confirmé par <@${actor.id}> : ${done.join(' + ')}`;
+      const done = [outcome.note ? m.y2_aa_nick_locked({}, { locale }) : m.y2_aa_nick_replaced({}, { locale })];
+      if (action.endsWith('WARN')) done.push(m.y2_aa_warning({}, { locale }));
+      if (action.endsWith('TIMEOUT')) done.push(m.y2_aa_timeout({}, { locale }));
+      decision = m.y2_aa_confirmed({ userId: actor.id, what: done.join(' + ') }, { locale });
     } else {
-      const reason = reasonWithExcerpt(`[AegisAI] Propos toxiques confirmés par ${actor.tag}`, detection.excerpt);
+      const reason = reasonWithExcerpt(m.y2_aa_reason_message_confirmed({ user: actor.tag }, { locale }), detection.excerpt);
       // Détection antérieure à la capture des preuves : on la prend maintenant,
       // avant de retirer le message.
       evidenceUrl ??= await captureEvidence(guild, detection.channelId, detection.messageId);
@@ -295,7 +302,12 @@ export async function confirmDetection(client: Client, guild: Guild, detectionId
         : { action: 'DELETE' as const, sanctionId: null };
       action = outcome.action;
       sanctionId = outcome.sanctionId;
-      decision = `Confirmé par <@${actor.id}> : ${outcome.action === 'WARN' ? 'avertissement' : outcome.action === 'TIMEOUT' ? 'exclusion temporaire' : 'message retiré'}`;
+      const what = outcome.action === 'WARN'
+        ? m.y2_aa_warning({}, { locale })
+        : outcome.action === 'TIMEOUT'
+          ? m.y2_aa_timeout({}, { locale })
+          : m.y2_aa_removed({}, { locale });
+      decision = m.y2_aa_confirmed({ userId: actor.id, what: what }, { locale });
     }
   }
 
@@ -326,15 +338,16 @@ export async function liftSlowmode(guild: Guild, detection: AegisDetection, reas
  * est défait (warn archivé, exclusion levée, mode lent levé).
  */
 export async function dismissDetection(guild: Guild, detectionId: string, actor: Actor): Promise<DecisionResult> {
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const detection = await loadDetection(guild.id, detectionId);
-  if (!detection) return { ok: false, error: 'Détection introuvable.' };
-  if (detection.status !== 'PENDING' && detection.status !== 'AUTO') return { ok: false, error: 'Cette détection a déjà été traitée.' };
+  if (!detection) return { ok: false, error: m.y2_aa_not_found({}, { locale }) };
+  if (detection.status !== 'PENDING' && detection.status !== 'AUTO') return { ok: false, error: m.y2_aa_already_handled({}, { locale }) };
 
   const claimed = await prisma.aegisDetection.updateMany({
     where: { id: detection.id, status: { in: ['PENDING', 'AUTO'] } },
     data: { status: 'DISMISSED', reviewedById: actor.id, reviewedAt: new Date() },
   });
-  if (claimed.count === 0) return { ok: false, error: 'Cette détection a déjà été traitée.' };
+  if (claimed.count === 0) return { ok: false, error: m.y2_aa_already_handled({}, { locale }) };
 
   const undone: string[] = [];
   if (detection.sanctionId) {
@@ -344,28 +357,31 @@ export async function dismissDetection(guild: Guild, detectionId: string, actor:
         where: { id: sanction.id },
         data: { archivedAt: new Date(), archivedByUserId: actor.id, resolutionNote: 'Faux positif AegisAI : avertissement archivé.' },
       });
-      undone.push('avertissement archivé');
+      undone.push(m.y2_aa_warn_archived({}, { locale }));
     }
     if (sanction?.type === SanctionType.TIMEOUT && sanction.status === SanctionStatus.ACTIVE) {
       const member = await guild.members.fetch(sanction.targetUserId).catch(() => null);
-      if (member?.isCommunicationDisabled()) await member.timeout(null, `Faux positif AegisAI (${actor.tag})`).catch(() => null);
+      if (member?.isCommunicationDisabled()) await member.timeout(null, m.y2_aa_false_positive_audit({ user: actor.tag }, { locale })).catch(() => null);
       await prisma.sanction.update({ where: { id: sanction.id }, data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date() } });
-      undone.push('exclusion levée');
+      undone.push(m.y2_aa_timeout_lifted({}, { locale }));
     }
   }
-  if (await liftSlowmode(guild, detection, `Faux positif AegisAI (${actor.tag})`)) undone.push('mode lent levé');
+  if (await liftSlowmode(guild, detection, m.y2_aa_false_positive_audit({ user: actor.tag }, { locale }))) undone.push(m.y2_aa_slowmode_lifted({}, { locale }));
 
   const updated = (await loadDetection(guild.id, detection.id))!;
-  await closeAlert(guild, updated, `Faux positif selon <@${actor.id}>${undone.length ? ` : ${undone.join(', ')}` : ''}`);
+  await closeAlert(guild, updated, undone.length
+    ? m.y2_aa_false_positive_undone({ userId: actor.id, undone: undone.join(', ') }, { locale })
+    : m.y2_aa_false_positive({ userId: actor.id }, { locale }));
   return { ok: true, detection: updated };
 }
 
 /** Bouton « Lever le mode lent » : la carte garde son bouton « Faux positif ». */
 export async function unslowDetection(guild: Guild, detectionId: string, actor: Actor): Promise<DecisionResult> {
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const detection = await loadDetection(guild.id, detectionId);
-  if (!detection) return { ok: false, error: 'Détection introuvable.' };
-  if (!(await liftSlowmode(guild, detection, `Levé par ${actor.tag}`))) return { ok: false, error: 'Le mode lent est déjà levé.' };
+  if (!detection) return { ok: false, error: m.y2_aa_not_found({}, { locale }) };
+  if (!(await liftSlowmode(guild, detection, m.y2_aa_lifted_audit({ user: actor.tag }, { locale })))) return { ok: false, error: m.y2_aa_slowmode_already({}, { locale }) };
   const updated = (await loadDetection(guild.id, detection.id))!;
-  await closeAlert(guild, updated, `Mode lent levé par <@${actor.id}>`, buildButtons(updated));
+  await closeAlert(guild, updated, m.y2_aa_slowmode_lifted_by({ userId: actor.id }, { locale }), buildButtons(updated, {}, locale));
   return { ok: true, detection: updated };
 }

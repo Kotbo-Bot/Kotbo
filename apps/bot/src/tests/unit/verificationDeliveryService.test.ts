@@ -96,6 +96,7 @@ function makeHarness(opts: { dmWorks: boolean; hasParent: boolean }): Harness {
   const guild = {
     id: guildId,
     name: 'Serveur Test',
+    preferredLocale: 'fr',
     channels,
     roles: { everyone: { id: guildId }, cache: new Map() },
   };
@@ -107,7 +108,7 @@ function makeHarness(opts: { dmWorks: boolean; hasParent: boolean }): Harness {
     send: opts.dmWorks ? mock(async () => undefined) : mock(async () => { throw new Error('Cannot send messages to this user'); }),
   };
 
-  const client = { guilds: { fetch: mock(async () => guild) } };
+  const client = { guilds: { cache: new Map([[guildId, guild]]), fetch: mock(async () => guild) } };
   const member = { id: userId, user, guild, client };
 
   return {

@@ -135,7 +135,7 @@ export async function handleCasierPublicButton(interaction: ButtonInteraction<'c
   }
   await interaction.deferReply();
   try {
-    const panel = await buildMemberCasePanel(interaction.guild, targetUserId, 'resume', 0);
+    const panel = await buildMemberCasePanel(interaction.guild, targetUserId, 'resume', 0, locale);
     await interaction.editReply({ components: panel.components, files: panel.files, flags: [MessageFlags.IsComponentsV2], allowedMentions: { parse: [] } });
   } catch (error) {
     await interaction.deleteReply().catch(() => null);
@@ -189,7 +189,7 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
   await interaction.deferReply(isPublic ? {} : { flags: [MessageFlags.Ephemeral] });
 
   try {
-    const panel = await buildMemberCasePanel(interaction.guild, targetUserId, 'resume', 0);
+    const panel = await buildMemberCasePanel(interaction.guild, targetUserId, 'resume', 0, locale);
     const publicRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder().setCustomId(`modtools:casier:public:${targetUserId}`).setLabel(m.b1_make_public({}, { locale })).setStyle(ButtonStyle.Primary),
     );

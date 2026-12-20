@@ -28,6 +28,8 @@ import {
 } from './dc/index.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
 import * as m from '../../lib/paraglide/messages.js';
+import * as m7 from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, resolveGuildLocale } from '../../utils/i18n.js';
 
 // ─── Constantes de seuils ─────────────────────────────────────────────────────
 const ACCOUNT_CREATION_PROXIMITY_MS = 15 * 60 * 1000;
@@ -184,11 +186,12 @@ async function notifyManagersOfSuspectedDC(guildId: string, member: GuildMember)
   const managers = await prisma.staffMember.findMany({
     where: { guildId, grade: { in: ['Manager', 'Admin', 'Administrateur', 'Fondateur', 'Direction'] } }
   });
+  const o = { locale: await resolveGuildLocale(guildId, member.guild.preferredLocale) };
   await notifyMany(managers.map(m => m.userId), {
     guildId,
     kind: 'security.alt_detected',
-    title: '⚠️ Alerte DC suspect',
-    message: `Un double compte potentiel a été détecté : ${member.user.tag}.`,
+    title: m7.x7_dcdetect_notif_title({}, o),
+    message: m7.x7_dcdetect_notif_message({ tag: member.user.tag }, o),
     severity: 'WARNING',
     link: '/double-accounts?tab=detections',
     groupKey: 'security.alt_detected',
@@ -640,7 +643,7 @@ export async function analyzeMemberJoin(member: GuildMember, joinInvite?: JoinIn
   // ── Signal N8 : Lien déjà posé sur d'autres serveurs de l'instance ────────
   // Si le staff d'un autre serveur a déjà lié ce membre à un autre compte, on
   // reprend ce verdict : le score monte avec le nombre de serveurs concernés.
-  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId).catch(() => [] as DcSignal[]);
+  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId, await resolveGuildLocale(guildId)).catch(() => [] as DcSignal[]);
   for (const s of crossLinkSignals) {
     reasons.push({ type: s.type, label: s.label, score: s.score, matchedUserId: s.matchedUserId, detail: s.detail });
     if (s.matchedUserId) suspectedAlts.add(s.matchedUserId);
@@ -705,14 +708,12 @@ export async function analyzeMemberJoin(member: GuildMember, joinInvite?: JoinIn
           {
             const logChannel = await resolveEventLogChannel(member.guild, 'alt_detection', 'DCDetection');
             if (logChannel) {
+              const o = { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) };
               const quarantineEmbed = new EmbedBuilder()
-                .setTitle('🔒 Quarantaine Automatique : Double Compte')
+                .setTitle(m7.x7_dcdetect_quarantine_title({}, o))
                 .setColor('#ED4245')
                 .setDescription(
-                  `L'utilisateur ${member} (${member.user.tag}) a été mis en quarantaine automatiquement.\n\n` +
-                  `**Score de suspicion :** \`${totalScore}/100\`\n` +
-                  `**Raison :** Dépassement du seuil de suspicion (seuil de quarantaine: 75/100).\n` +
-                  `Ses rôles ont été réinitialisés et le rôle de quarantaine/vérification <@&${config.verificationRoleId}> lui a été attribué.`
+                  m7.x7_dcdetect_quarantine_description({ member: String(member), tag: member.user.tag, score: totalScore, role: config.verificationRoleId }, o)
                 )
                 .setTimestamp();
               await logChannel.send({ embeds: [quarantineEmbed] }).catch(() => null);
@@ -834,7 +835,7 @@ export async function getDetectionEvidence(
   }
 
   // Liens déjà posés sur d'autres serveurs de l'instance : même signal qu'à l'arrivée.
-  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId).catch(() => [] as DcSignal[]);
+  const crossLinkSignals = await computeCrossServerLinkSignals(guildId, userId, await resolveGuildLocale(guildId)).catch(() => [] as DcSignal[]);
   for (const s of crossLinkSignals) {
     reasons.push({ type: s.type, label: s.label, score: s.score, matchedUserId: s.matchedUserId, detail: s.detail });
     if (s.matchedUserId) suspectedAlts.add(s.matchedUserId);
@@ -949,7 +950,8 @@ async function reportSuspectedDC(
 
   const severity: Severity = classify(evidence.totalScore, guildMemberCount);
   const scoreColor = severity === 'HIGH' ? '#ED4245' : severity === 'MEDIUM' ? '#FFA500' : '#FEE75C';
-  const scoreLabel = severity === 'HIGH' ? 'Élevé' : severity === 'MEDIUM' ? 'Moyen' : 'Faible';
+  const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+  const scoreLabel = severity === 'HIGH' ? m7.x7_dcdetect_sev_high({}, o) : severity === 'MEDIUM' ? m7.x7_dcdetect_sev_medium({}, o) : m7.x7_dcdetect_sev_low({}, o);
 
   const reasonsText = evidence.reasons
     .sort((a, b) => b.score - a.score)
@@ -959,47 +961,50 @@ async function reportSuspectedDC(
 
   const altsText = evidence.suspectedAlts.length > 0
     ? evidence.suspectedAlts.map(id => `<@${id}>`).join(', ')
-    : 'Aucun';
+    : m7.x7_dcdetect_none_m({}, o);
 
   // Familles de signaux distinctes = fiabilité (corroboration croisée).
   const corroborationText = distinctFamilies >= 2
-    ? `${distinctFamilies} familles de signaux${corroborationMultiplier > 1 ? ` (×${corroborationMultiplier.toFixed(2)} corroboration)` : ''}`
-    : '1 seule famille de signaux';
+    ? m7.x7_dcdetect_families({ count: distinctFamilies, corroboration: corroborationMultiplier > 1 ? m7.x7_dcdetect_families_corroboration({ factor: corroborationMultiplier.toFixed(2) }, o) : '' }, o)
+    : m7.x7_dcdetect_one_family({}, o);
 
   // Ce que le modèle appris des décisions passées pense de cette détection.
   const learned = evidence.learned;
   const learnedText = learned
-    ? `${Math.round(learned.probability * 100)} % de probabilité · ${Math.round(learned.confidence * 100)} % du score` +
-      ` (${learned.guildSamples > 0 ? `${learned.guildSamples} décisions ici` : `${learned.globalSamples} décisions tous serveurs`})` +
-      (evidence.heuristicScore !== undefined ? ` · heuristiques seules : ${evidence.heuristicScore}/100` : '')
+    ? m7.x7_dcdetect_learned({
+        probability: Math.round(learned.probability * 100),
+        confidence: Math.round(learned.confidence * 100),
+        samples: learned.guildSamples > 0 ? m7.x7_dcdetect_samples_here({ count: learned.guildSamples }, o) : m7.x7_dcdetect_samples_global({ count: learned.globalSamples }, o),
+        heuristic: evidence.heuristicScore !== undefined ? m7.x7_dcdetect_heuristic_only({ score: evidence.heuristicScore }, o) : '',
+      }, o)
     : null;
 
   const embed = new EmbedBuilder()
-    .setTitle('🔍 Détection de Double Compte')
+    .setTitle(m7.x7_dcdetect_embed_title({}, o))
     .setColor(parseInt(scoreColor.replace('#', ''), 16))
     .setThumbnail(member.user.displayAvatarURL())
-    .setDescription(`**${member.user.tag}** (<@${member.id}>) identifié comme DC potentiel.`)
+    .setDescription(m7.x7_dcdetect_embed_description({ tag: member.user.tag, id: member.id }, o))
     .addFields(
-      { name: '🎯 Score de confiance', value: `**${evidence.totalScore}/100** (${scoreLabel})`, inline: true },
-      { name: '📊 Heuristiques', value: `${evidence.reasons.length} signal${evidence.reasons.length > 1 ? 'aux' : ''}`, inline: true },
-      { name: '🧬 Fiabilité', value: corroborationText, inline: true },
-      { name: '📅 Création', value: `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>`, inline: true },
-      { name: '⚠️ Raisons', value: reasonsText || 'Aucune' },
-      { name: '👥 Comptes suspects', value: altsText },
+      { name: m7.x7_dcdetect_field_score({}, o), value: `**${evidence.totalScore}/100** (${scoreLabel})`, inline: true },
+      { name: m7.x7_dcdetect_field_heuristics({}, o), value: m7.x7_dcdetect_signal_count({ count: evidence.reasons.length, plural: evidence.reasons.length > 1 ? m7.x7_dcdetect_plural_s({}, o) : '' }, o), inline: true },
+      { name: m7.x7_dcdetect_field_reliability({}, o), value: corroborationText, inline: true },
+      { name: m7.x7_dcdetect_field_created({}, o), value: `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>`, inline: true },
+      { name: m7.x7_dcdetect_field_reasons({}, o), value: reasonsText || m7.x7_dcdetect_none_f({}, o) },
+      { name: m7.x7_dcdetect_field_alts({}, o), value: altsText },
     )
     .setTimestamp();
-  if (learnedText) embed.addFields({ name: '🧠 Modèle appris', value: learnedText });
+  if (learnedText) embed.addFields({ name: m7.x7_dcdetect_field_learned({}, o), value: learnedText });
 
   const primaryAlt = evidence.suspectedAlts[0] || 'none';
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`dc_validate_${member.id}_${primaryAlt}`)
-      .setLabel('Lier les comptes')
+      .setLabel(m7.x7_dcdetect_button_link({}, o))
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
       .setCustomId(`dc_reject_${member.id}`)
-      .setLabel('Faux positif')
+      .setLabel(m7.x7_dcdetect_button_false_positive({}, o))
       .setStyle(ButtonStyle.Secondary),
   );
 
@@ -1014,6 +1019,7 @@ export async function handleDCInteraction(interaction: Interaction): Promise<voi
   if (!interaction.isButton()) return;
   if (!interaction.customId.startsWith('dc_')) return;
 
+  const o = { locale: await getEffectiveLocale(interaction) };
   let action: string;
   let userId: string;
   let altId: string | undefined;
@@ -1044,7 +1050,7 @@ export async function handleDCInteraction(interaction: Interaction): Promise<voi
 
   if (action === 'validate') {
     if (!altId || altId === 'none') {
-      await interaction.reply({ content: '❌ Impossible de valider sans un autre compte spécifié.', ephemeral: true });
+      await interaction.reply({ content: m7.x7_dcdetect_no_alt({}, o), ephemeral: true });
       return;
     }
 
@@ -1064,7 +1070,7 @@ export async function handleDCInteraction(interaction: Interaction): Promise<voi
     // linkAccounts a déjà prévenu les deux comptes.
 
     await interaction.update({
-      content: `✅ <@${userId}> lié à <@${altId}> par <@${interaction.user.id}>.`,
+      content: m7.x7_dcdetect_linked({ user: userId, alt: altId, staff: interaction.user.id }, o),
       embeds: [], components: []
     });
   } else if (action === 'reject') {
@@ -1078,7 +1084,7 @@ export async function handleDCInteraction(interaction: Interaction): Promise<voi
     void recordDecision(interaction.guildId!, [userId, altId || userId], 'FALSE_POSITIVE', interaction.user.id);
 
     await interaction.update({
-      content: `⚠️ Faux positif confirmé par <@${interaction.user.id}>. Alerte ignorée et profil réinitialisé.`,
+      content: m7.x7_dcdetect_false_positive({ staff: interaction.user.id }, o),
       embeds: [], components: []
     });
   }

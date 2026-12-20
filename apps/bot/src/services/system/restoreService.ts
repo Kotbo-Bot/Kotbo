@@ -3,8 +3,10 @@ import { type APIEmbed, Guild, Role, ButtonStyle, ActionRowBuilder, ButtonBuilde
 import { BackupData, RoleData, ChannelData, MemberData, EmojiData, StickerData , type MessageData } from './backupService.js';
 import { fetchExternal } from '../../utils/http.js';
 import { restoreKotboConfig } from './kotboConfigBackup.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
 import { isHiddenChannel } from '../../utils/hiddenChannel.js';
+import { getEffectiveLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 export interface RestoreOptions {
   includeRoles: boolean;
@@ -26,9 +28,9 @@ export interface ConflictResolution {
 // Une restauration à la fois par serveur : deux en parallèle recréent rôles et salons en double.
 const restoring = new Set<string>();
 
-export class RestoreInProgressError extends UserFacingError {
+export class RestoreInProgressError extends LocalizedError {
   constructor() {
-    super('Une restauration est déjà en cours sur ce serveur');
+    super((locale) => m.x11_restore_in_progress({}, { locale }));
   }
 }
 
@@ -457,8 +459,7 @@ async function keepExisting(
   interaction?: ChatInputCommandInteraction,
 ): Promise<boolean> {
   if (conflicts.resolution !== 'ask' || !interaction) return conflicts.resolution === 'ignore';
-  const reason = type === 'role' ? 'Un rôle avec ce nom existe déjà' : 'Ce salon existe déjà';
-  const { decision, applyToAll } = await askConflictResolution(interaction, type, name, reason);
+  const { decision, applyToAll } = await askConflictResolution(interaction, type, name);
   if (applyToAll) conflicts.resolution = decision === 'ignore' ? 'ignore' : 'replace_all';
   return decision === 'ignore';
 }
@@ -470,33 +471,41 @@ async function askConflictResolution(
   interaction: ChatInputCommandInteraction,
   type: 'role' | 'channel',
   name: string,
-  reason: string,
 ): Promise<ConflictResolution> {
+  const locale = await getEffectiveLocale(interaction);
+  const reason = type === 'role'
+    ? m.x11_restore_reason_role_exists({}, { locale })
+    : m.x11_restore_reason_channel_exists({}, { locale });
   const embed = new EmbedBuilder()
-    .setTitle('⚠️ Conflit détecté')
+    .setTitle(m.x11_restore_conflict_title({}, { locale }))
     .setDescription(
-      `Conflit pour ${type === 'role' ? 'le rôle' : 'le salon'} **${name}**\n\n` +
-      `Raison: ${reason}\n\n` +
-      `Que souhaitez-vous faire ?`,
+      m.x11_restore_conflict_desc(
+        {
+          kind: type === 'role' ? m.x11_restore_kind_role({}, { locale }) : m.x11_restore_kind_channel({}, { locale }),
+          name,
+          reason,
+        },
+        { locale },
+      ),
     )
     .setColor('#FFA500');
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId('conflict_ignore')
-      .setLabel('Ignorer')
+      .setLabel(m.x11_restore_btn_ignore({}, { locale }))
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('conflict_replace')
-      .setLabel('Remplacer')
+      .setLabel(m.x11_restore_btn_replace({}, { locale }))
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId('conflict_ignore_all')
-      .setLabel('Ignorer tout')
+      .setLabel(m.x11_restore_btn_ignore_all({}, { locale }))
       .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
       .setCustomId('conflict_replace_all')
-      .setLabel('Remplacer tout')
+      .setLabel(m.x11_restore_btn_replace_all({}, { locale }))
       .setStyle(ButtonStyle.Success),
   );
 
@@ -515,21 +524,21 @@ async function askConflictResolution(
     const customId = confirmation.customId;
 
     if (customId === 'conflict_ignore') {
-      await confirmation.update({ content: 'Élément ignoré.', components: [] });
+      await confirmation.update({ content: m.x11_restore_msg_ignored({}, { locale }), components: [] });
       return { decision: 'ignore', applyToAll: false };
     } else if (customId === 'conflict_replace') {
-      await confirmation.update({ content: 'Élément remplacé.', components: [] });
+      await confirmation.update({ content: m.x11_restore_msg_replaced({}, { locale }), components: [] });
       return { decision: 'replace', applyToAll: false };
     } else if (customId === 'conflict_ignore_all') {
-      await confirmation.update({ content: 'Tous les éléments similaires seront ignorés.', components: [] });
+      await confirmation.update({ content: m.x11_restore_msg_ignored_all({}, { locale }), components: [] });
       return { decision: 'ignore', applyToAll: true };
     } else if (customId === 'conflict_replace_all') {
-      await confirmation.update({ content: 'Tous les éléments similaires seront remplacés.', components: [] });
+      await confirmation.update({ content: m.x11_restore_msg_replaced_all({}, { locale }), components: [] });
       return { decision: 'replace', applyToAll: true };
     }
   } catch (error) {
     // Timeout
-    await interaction.followUp({ content: '⏱️ Délai expiré. Élément ignoré par défaut.', ephemeral: true });
+    await interaction.followUp({ content: m.x11_restore_timeout({}, { locale }), ephemeral: true });
   }
 
   return { decision: 'ignore', applyToAll: false };

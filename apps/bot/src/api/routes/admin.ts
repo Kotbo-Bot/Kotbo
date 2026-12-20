@@ -99,8 +99,8 @@ import { handleAdminAchievementRoutes } from './admin/achievements.js';
 import { handleAdminWrappedRoutes } from './admin/wrapped.js';
 import { handleAdminWrappedAnnounceRoutes } from './admin/wrappedAnnounce.js';
 import { handleAdminAegisTrainingRoutes } from './admin/aegisTraining.js';
-import { handleAdminFeaturePageRoutes } from './admin/featurePages.js';
 import { handleAdminSupportServerRoutes } from './admin/supportServer.js';
+import { handleAdminFeaturePageRoutes } from './admin/featurePages.js';
 import { parseBotStatus } from '../../services/system/botPresence.js';
 import { loadBotStatus, saveBotStatus } from '../../services/system/botPresenceService.js';
 

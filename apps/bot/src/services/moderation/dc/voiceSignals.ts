@@ -9,6 +9,8 @@
 
 import prisma from '../../../utils/db.js';
 import type { DcSignal } from './types.js';
+import type { BotLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 type Session = { channelId: string; joinedAt: Date; leftAt: Date | null };
 
@@ -38,7 +40,9 @@ export async function computeVoiceSignals(
   guildId: string,
   userId: string,
   altIds: string[],
+  locale: BotLocale = 'fr',
 ): Promise<DcSignal[]> {
+  const o = { locale };
   const mine = await fetchSessions(guildId, userId);
   if (mine.length < MIN_SESSIONS) return [];
 
@@ -87,9 +91,9 @@ export async function computeVoiceSignals(
     signals.push({
       type: 'voice_alternation',
       score,
-      label: `Alternance vocale avec <@${altId}> (jamais en vocal en même temps${handoffs > 0 ? `, ${handoffs} relais` : ''})`,
+      label: m.y5_voiceSignals_label({ user: altId, relays: handoffs > 0 ? m.y5_voiceSignals_label_relays({ count: handoffs }, o) : '' }, o),
       matchedUserId: altId,
-      detail: `Salons vocaux partagés : ${sharedChannels.size}. Aucun chevauchement de présence sur ${LOOKBACK_DAYS} jours${handoffs > 0 ? ` et ${handoffs} passage(s) de relais détecté(s)` : ''}. Un humain ne peut pas être en vocal avec ses deux comptes.`,
+      detail: m.y5_voiceSignals_detail({ channels: sharedChannels.size, days: LOOKBACK_DAYS, handoffs: handoffs > 0 ? m.y5_voiceSignals_detail_handoffs({ count: handoffs }, o) : '' }, o),
     });
   }
 

@@ -2,12 +2,15 @@ import { Client, Events, EmbedBuilder } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
 import { resolveEventLogChannel } from '../utils/logDispatch.js';
+import * as m from '../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../utils/i18n.js';
 
 export function registerClanListener(client: Client) {
   // 1. Sécurité de Clan Unique (guildMemberUpdate)
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     try {
       const guildId = newMember.guild.id;
+      const locale = await resolveGuildLocale(guildId, newMember.guild.preferredLocale);
 
       const config = await prisma.guild.findUnique({
         where: { id: guildId },
@@ -46,10 +49,10 @@ export function registerClanListener(client: Client) {
 
       // Il a plusieurs clans ! On retire les anciens rôles de clans
       const rolesToRemove = [...otherClanRoles.keys()];
-      await newMember.roles.remove(rolesToRemove, 'Sécurité : un membre ne peut appartenir qu\'à un seul clan à la fois');
+      await newMember.roles.remove(rolesToRemove, m.x1_clanevent_role_reason({}, { locale }));
 
       // Trouver les noms des clans impliqués
-      const addedClanName = clans.find((c) => c.roleId === addedRole.id)?.name ?? 'Inconnu';
+      const addedClanName = clans.find((c) => c.roleId === addedRole.id)?.name ?? m.x1_clanevent_unknown({}, { locale });
       const removedClansNames = clans
         .filter((c) => rolesToRemove.includes(c.roleId))
         .map((c) => c.name)
@@ -66,11 +69,11 @@ export function registerClanListener(client: Client) {
         if (logChannel) {
           const embed = new EmbedBuilder()
             .setColor(0x3a86c8)
-            .setTitle('Sécurité de Clan Unique | Automod')
+            .setTitle(m.x1_clanevent_title({}, { locale }))
             .addFields(
-              { name: 'Membre', value: `<@${newMember.id}> \`${newMember.user.tag}\``, inline: false },
-              { name: 'Nouveau Clan Appliqué', value: `\`${addedClanName}\``, inline: true },
-              { name: 'Ancien(s) Clan(s) Retiré(s)', value: `\`${removedClansNames}\``, inline: true }
+              { name: m.x1_clanevent_member({}, { locale }), value: `<@${newMember.id}> \`${newMember.user.tag}\``, inline: false },
+              { name: m.x1_clanevent_new_clan({}, { locale }), value: `\`${addedClanName}\``, inline: true },
+              { name: m.x1_clanevent_old_clans({}, { locale }), value: `\`${removedClansNames}\``, inline: true }
             )
             .setThumbnail(newMember.displayAvatarURL())
             .setFooter({ text: 'Kotbo Clans Security' })

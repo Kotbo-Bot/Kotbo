@@ -17,6 +17,8 @@ import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import { logger } from '../../../utils/logger.js';
 import { canvasFont, ensureCanvasFonts } from '../../../utils/canvasFonts.js';
 import { gaugeNumber } from './rpgIcons.js';
+import { FALLBACK_LOCALE, type BotLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 
 const W = 900;
 const H = 470;
@@ -293,7 +295,7 @@ function drawStatTile(ctx: SKRSContext2D, x: number, y: number, w: number, h: nu
 }
 
 /** Ligne d'équipement : l'emplacement à gauche, l'objet porté à droite, teinté par rareté. */
-function drawSlotRow(ctx: SKRSContext2D, x: number, y: number, w: number, slot: CardSlot): void {
+function drawSlotRow(ctx: SKRSContext2D, x: number, y: number, w: number, slot: CardSlot, locale: BotLocale): void {
   const h = SLOT_HEIGHT;
   const locked = slot.lockedAtLevel !== null;
 
@@ -312,7 +314,7 @@ function drawSlotRow(ctx: SKRSContext2D, x: number, y: number, w: number, slot: 
   if (locked) {
     ctx.font = canvasFont(13);
     ctx.fillStyle = CARD.textFaint;
-    ctx.fillText(fitText(ctx, `Verrouillé — niveau ${slot.lockedAtLevel}`, valueWidth), valueX, y + h / 2);
+    ctx.fillText(fitText(ctx, m.y1_card_slot_locked({ level: slot.lockedAtLevel ?? 0 }, { locale }), valueWidth), valueX, y + h / 2);
     return;
   }
 
@@ -333,7 +335,7 @@ function drawSlotRow(ctx: SKRSContext2D, x: number, y: number, w: number, slot: 
 // Rendu
 // ─────────────────────────────────────────────────────────────
 
-function draw(ctx: SKRSContext2D, input: CharacterCardInput): void {
+function draw(ctx: SKRSContext2D, input: CharacterCardInput, locale: BotLocale): void {
   drawBackground(ctx);
 
   // ── Panneau de gauche : identité et statistiques de combat ──
@@ -356,8 +358,8 @@ function draw(ctx: SKRSContext2D, input: CharacterCardInput): void {
   ctx.font = canvasFont(14);
   ctx.fillStyle = CARD.textDim;
   const subtitle = input.className
-    ? `${input.className} · Niveau ${input.level}`
-    : `Niveau ${input.level}`;
+    ? m.y1_card_class_level({ className: input.className, level: input.level }, { locale })
+    : m.y1_card_level({ level: input.level }, { locale });
   ctx.fillText(fitText(ctx, subtitle, leftW - 40), 20 + leftW / 2, 304);
 
   // Le titre occupe la bande libre entre le haut du panneau et le portrait, qui démarre
@@ -378,25 +380,25 @@ function draw(ctx: SKRSContext2D, input: CharacterCardInput): void {
   const tileW = 80;
   const tileGap = 10;
   const tilesX = 20 + (leftW - (tileW * 3 + tileGap * 2)) / 2;
-  drawStatTile(ctx, tilesX, 348, tileW, 56, String(input.stats.attack), 'ATTAQUE');
-  drawStatTile(ctx, tilesX + tileW + tileGap, 348, tileW, 56, String(input.stats.defense), 'DÉFENSE');
-  drawStatTile(ctx, tilesX + (tileW + tileGap) * 2, 348, tileW, 56, String(input.stats.speed), 'VITESSE');
+  drawStatTile(ctx, tilesX, 348, tileW, 56, String(input.stats.attack), m.y1_card_attack({}, { locale }));
+  drawStatTile(ctx, tilesX + tileW + tileGap, 348, tileW, 56, String(input.stats.defense), m.y1_card_defense({}, { locale }));
+  drawStatTile(ctx, tilesX + (tileW + tileGap) * 2, 348, tileW, 56, String(input.stats.speed), m.y1_card_speed({}, { locale }));
 
   ctx.textAlign = 'center';
   ctx.font = canvasFont(12);
   ctx.fillStyle = CARD.textFaint;
-  ctx.fillText(`Critique ${Math.round(input.stats.critChance * 100)} %`, 20 + leftW / 2, 428);
+  ctx.fillText(m.y1_card_crit({ percent: Math.round(input.stats.critChance * 100) }, { locale }), 20 + leftW / 2, 428);
 
   // Équipement.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.font = canvasFont(13, 'bold');
   ctx.fillStyle = CARD.accent;
-  ctx.fillText('ÉQUIPEMENT', rightX + 20, 52);
+  ctx.fillText(m.y1_card_equipment({}, { locale }), rightX + 20, 52);
 
   let slotY = SLOTS_TOP;
   for (const slot of input.slots) {
-    drawSlotRow(ctx, rightX + 20, slotY, rightW - 40, slot);
+    drawSlotRow(ctx, rightX + 20, slotY, rightW - 40, slot, locale);
     slotY += SLOT_PITCH;
   }
 
@@ -405,16 +407,16 @@ function draw(ctx: SKRSContext2D, input: CharacterCardInput): void {
   ctx.textBaseline = 'alphabetic';
   ctx.font = canvasFont(13, 'bold');
   ctx.fillStyle = CARD.accent;
-  ctx.fillText('PROGRESSION', rightX + 20, GAUGES_HEADER_Y);
+  ctx.fillText(m.y1_card_progression({}, { locale }), rightX + 20, GAUGES_HEADER_Y);
 
   // Jauges, calées en bas du panneau pour qu'un équipement plus court ne les déplace pas.
   // La dernière barre s'arrête à `PANEL_PADDING` du bord : à `H - 34`, elle dépassait du
   // panneau et venait mordre sa bordure.
   const gaugeX = rightX + 20;
   const gaugeW = rightW - 40;
-  drawGauge(ctx, gaugeX, GAUGES_TOP, gaugeW, 'POINTS DE VIE', input.hp, CARD.hp);
-  drawGauge(ctx, gaugeX, GAUGES_TOP + GAUGE_PITCH, gaugeW, 'EXPÉRIENCE', input.xp, CARD.xp);
-  drawGauge(ctx, gaugeX, GAUGES_TOP + GAUGE_PITCH * 2, gaugeW, 'ÉNERGIE', input.energy, CARD.energy);
+  drawGauge(ctx, gaugeX, GAUGES_TOP, gaugeW, m.y1_card_health({}, { locale }), input.hp, CARD.hp);
+  drawGauge(ctx, gaugeX, GAUGES_TOP + GAUGE_PITCH, gaugeW, m.y1_card_experience({}, { locale }), input.xp, CARD.xp);
+  drawGauge(ctx, gaugeX, GAUGES_TOP + GAUGE_PITCH * 2, gaugeW, m.y1_card_energy({}, { locale }), input.energy, CARD.energy);
 }
 
 /**
@@ -423,7 +425,7 @@ function draw(ctx: SKRSContext2D, input: CharacterCardInput): void {
  * Aucun incident graphique ne doit priver le joueur de sa fiche : l'écran appelant
  * retombe alors sur ses champs texte, qui portent la même information.
  */
-export async function renderCharacterCard(input: CharacterCardInput): Promise<Buffer | null> {
+export async function renderCharacterCard(input: CharacterCardInput, locale?: BotLocale): Promise<Buffer | null> {
   try {
     ensureCanvasFonts();
 
@@ -432,7 +434,7 @@ export async function renderCharacterCard(input: CharacterCardInput): Promise<Bu
 
     // Le fond et les panneaux d'abord, le portrait par-dessus : il occupe le haut du
     // panneau gauche, au-dessus de la zone où le nom et les statistiques sont écrits.
-    draw(ctx, input);
+    draw(ctx, input, locale ?? FALLBACK_LOCALE);
     await drawPortrait(ctx, input.avatarUrl, 170, 160, 96, input.displayName);
 
     return canvas.toBuffer('image/png');

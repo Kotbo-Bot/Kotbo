@@ -10,7 +10,8 @@ import { getStaffMember } from '../../services/staff/staffManagementService.js';
 import { errorContainer, kotboContainer, successContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { separator, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('c5_widget');
 const activerMeta = getCommandMetadata('c5_widget_activer');
@@ -64,9 +65,10 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
   const guildId = interaction.guildId;
   const userId = interaction.user.id;
+  const locale = await getEffectiveLocale(interaction);
   if (!guildId) {
     await interaction.editReply(v2Message(
-      errorContainer('Cette commande doit être utilisée dans un serveur.'),
+      errorContainer(m.x1_widget_guild_only({}, { locale })),
     ));
     return;
   }
@@ -77,7 +79,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     const staffMember = await getStaffMember(guildId, userId);
     if (!staffMember) {
       await interaction.editReply(v2Message(
-        errorContainer('Accès refusé', 'Tu dois être membre du staff pour activer le widget.'),
+        errorContainer(m.x1_widget_denied_title({}, { locale }), m.x1_widget_staff_required({}, { locale })),
       ));
       return;
     }
@@ -93,15 +95,13 @@ async function execute(interaction: ChatInputCommandInteraction) {
       await interaction.editReply(v2Message(
         kotboContainer({
           color: 'warning',
-          title: `${E.warning} Widget - Synchronisation échouée`,
+          title: `${E.warning} ${m.x1_widget_sync_failed_title({}, { locale })}`,
           fields: [
-            `Widget activé en base mais la mise à jour Discord a échoué.\n\n` +
-              `${E.arrow} **Si tu as retiré l'accès à Kotbo, autorise-le de nouveau.**\n` +
-              `${E.dot} [Réautoriser Kotbo](${getDashboardLoginUrl()})`,
+            m.x1_widget_sync_failed_body({arrow: E.arrow, dot: E.dot, url: getDashboardLoginUrl()}, { locale }),
             separator({ divider: true, spacing: 'small' }),
-            `${E.error} Erreur: \`${result.error}\``,
+            `${E.error} ${m.x1_widget_error_label({error: result.error ?? ''}, { locale })}`,
           ],
-          footerTitle: 'Widget',
+          footerTitle: m.x1_widget_footer({}, { locale }),
         }),
       ));
       return;
@@ -110,12 +110,11 @@ async function execute(interaction: ChatInputCommandInteraction) {
     await interaction.editReply(v2Message(
       kotboContainer({
         color: 'success',
-        title: `${E.success} Widget activé`,
+        title: `${E.success} ${m.x1_widget_enabled_title({}, { locale })}`,
         fields: [
-          `Tes stats staff sont synchronisées. Pour ajouter Kotbo à ton Profile Board, ` +
-            `[ouvre le dashboard](${getDashboardLoginUrl()}).`,
+          m.x1_widget_enabled_body({url: getDashboardLoginUrl()}, { locale }),
         ],
-        footerTitle: 'Widget',
+        footerTitle: m.x1_widget_footer({}, { locale }),
       }),
     ));
     return;
@@ -127,16 +126,16 @@ async function execute(interaction: ChatInputCommandInteraction) {
       data: { enabled: false },
     });
 
-    const result = await clearWidgetForUser(userId);
+    const result = await clearWidgetForUser(userId, locale);
     if (!result.ok) {
       await interaction.editReply(v2Message(
-        errorContainer('Erreur partielle', `Widget désactivé en base mais la suppression Discord a échoué: \`${result.error}\``),
+        errorContainer(m.x1_widget_partial_title({}, { locale }), m.x1_widget_partial_body({error: result.error ?? ''}, { locale })),
       ));
       return;
     }
 
     await interaction.editReply(v2Message(
-      successContainer('Widget désactivé', 'Le widget a été supprimé de ton profil.'),
+      successContainer(m.x1_widget_disabled_title({}, { locale }), m.x1_widget_disabled_body({}, { locale })),
     ));
     return;
   }
@@ -148,7 +147,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
     if (!subscription?.enabled) {
       await interaction.editReply(v2Message(
-        errorContainer('Aucun widget actif', 'Utilise `/widget activer` d\'abord.'),
+        errorContainer(m.x1_widget_none_title({}, { locale }), m.x1_widget_none_body({}, { locale })),
       ));
       return;
     }
@@ -156,13 +155,13 @@ async function execute(interaction: ChatInputCommandInteraction) {
     const result = await pushWidgetForUser(guildId, userId);
     if (!result.ok) {
       await interaction.editReply(v2Message(
-        errorContainer('Échec du refresh', `\`${result.error}\``),
+        errorContainer(m.x1_widget_refresh_fail({}, { locale }), `\`${result.error}\``),
       ));
       return;
     }
 
     await interaction.editReply(v2Message(
-      successContainer('Widget rafraîchi', 'Tes dernières stats ont été poussées sur ton profil.'),
+      successContainer(m.x1_widget_refreshed_title({}, { locale }), m.x1_widget_refreshed_body({}, { locale })),
     ));
     return;
   }
@@ -174,25 +173,25 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
     const isActive = subscription?.enabled ?? false;
     const since = subscription?.createdAt
-      ? subscription.createdAt.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+      ? subscription.createdAt.toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
       : '-';
 
     await interaction.editReply(v2Message(
       kotboContainer({
         color: isActive ? 'success' : 'dark',
-        title: `${E.profile} Widget Kotbo`,
+        title: `${E.profile} ${m.x1_widget_info_title({}, { locale })}`,
         titleThumbnail: { url: interaction.user.displayAvatarURL() },
         fields: [
           separator({ divider: true, spacing: 'small' }),
           [
-            `${E.arrow} **Statut** · ${isActive ? `${E.online} Actif` : `${E.offline} Inactif`}`,
-            `${E.arrow} **Serveur** · ${interaction.guild?.name ?? guildId}`,
-            `${E.arrow} **Activé depuis** · ${since}`,
+            `${E.arrow} ${m.x1_widget_status({value: isActive ? `${E.online} ${m.x1_widget_active({}, { locale })}` : `${E.offline} ${m.x1_widget_inactive({}, { locale })}`}, { locale })}`,
+            `${E.arrow} ${m.x1_widget_server({value: interaction.guild?.name ?? guildId}, { locale })}`,
+            `${E.arrow} ${m.x1_widget_since({value: since}, { locale })}`,
           ].join('\n'),
           separator({ divider: true, spacing: 'small' }),
-          `${E.link} [Autoriser Kotbo sur ton profil](${getDashboardLoginUrl()})`,
+          `${E.link} ${m.x1_widget_authorize({url: getDashboardLoginUrl()}, { locale })}`,
         ],
-        footerTitle: 'Widget',
+        footerTitle: m.x1_widget_footer({}, { locale }),
       }),
     ));
     return;

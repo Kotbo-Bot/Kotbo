@@ -1,4 +1,6 @@
 import { franc } from 'franc-min';
+import type { BotLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 
 const FRANC_TO_DEEPL: Record<string, string> = {
   fra: 'FR',
@@ -14,18 +16,18 @@ const FRANC_TO_DEEPL: Record<string, string> = {
   zho: 'ZH',
 };
 
-const LANG_NAMES: Record<string, string> = {
-  FR: 'Français',
-  EN: 'Anglais',
-  DE: 'Allemand',
-  ES: 'Espagnol',
-  IT: 'Italien',
-  PT: 'Portugais',
-  NL: 'Néerlandais',
-  PL: 'Polonais',
-  RU: 'Russe',
-  JA: 'Japonais',
-  ZH: 'Chinois',
+const LANG_NAMES: Record<string, (locale: BotLocale) => string> = {
+  FR: (locale) => m.x11_language_fr({}, { locale }),
+  EN: (locale) => m.x11_language_en({}, { locale }),
+  DE: (locale) => m.x11_language_de({}, { locale }),
+  ES: (locale) => m.x11_language_es({}, { locale }),
+  IT: (locale) => m.x11_language_it({}, { locale }),
+  PT: (locale) => m.x11_language_pt({}, { locale }),
+  NL: (locale) => m.x11_language_nl({}, { locale }),
+  PL: (locale) => m.x11_language_pl({}, { locale }),
+  RU: (locale) => m.x11_language_ru({}, { locale }),
+  JA: (locale) => m.x11_language_ja({}, { locale }),
+  ZH: (locale) => m.x11_language_zh({}, { locale }),
 };
 
 export function detectLanguage(text: string): string | null {
@@ -35,6 +37,6 @@ export function detectLanguage(text: string): string | null {
   return FRANC_TO_DEEPL[code] ?? null;
 }
 
-export function getLangName(code: string): string {
-  return LANG_NAMES[code.toUpperCase()] ?? code;
+export function getLangName(code: string, locale: BotLocale = 'fr'): string {
+  return LANG_NAMES[code.toUpperCase()]?.(locale) ?? code;
 }

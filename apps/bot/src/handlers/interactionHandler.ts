@@ -122,17 +122,20 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     const [, verdict, requestId] = customId.split(':');
     const canDecide = Boolean(guildId)
       && (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
+    const locale = await getEffectiveLocale(interaction);
     if (!guildId || !canDecide || (verdict !== 'ok' && verdict !== 'no') || !requestId) {
-      await interaction.reply({ content: 'Seul un administrateur du serveur peut décider de cette demande.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_approval_admin_only({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     const decided = await decideApproval(guildId, requestId, verdict === 'ok', user.id);
     if (!decided) {
-      await interaction.reply({ content: 'Cette demande est déjà tranchée ou introuvable.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_approval_already_decided({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     await interaction.update({
-      content: `${verdict === 'ok' ? '✅ Approuvée' : '❌ Rejetée'} par <@${user.id}>.`,
+      content: verdict === 'ok'
+        ? gvwMessages.x2_ih_approval_approved_by({ userId: user.id }, { locale })
+        : gvwMessages.x2_ih_approval_rejected_by({ userId: user.id }, { locale }),
       components: [],
     });
     return;
@@ -242,14 +245,14 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       await interaction.reply({
         content: result
           ? `${result.correct ? '✅' : '📝'} ${result.reason}`
-          : '⏳ Cette étape est déjà traitée ou la session est terminée.',
+          : gvwMessages.x2_ih_sim_step_done({}, { locale: await getEffectiveLocale(interaction) }),
         flags: [MessageFlags.Ephemeral],
       });
     } catch (err) {
       await interaction.reply({
         content: err instanceof SimulationError
           ? `❌ ${err.message}`
-          : '❌ Erreur lors de l\'enregistrement de la réponse.',
+          : gvwMessages.x2_ih_sim_record_error({}, { locale: await getEffectiveLocale(interaction) }),
         flags: [MessageFlags.Ephemeral],
       });
     }
@@ -280,6 +283,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         markCommentPromptOpen,
         publishSatisfactionReview,
       } = await import('../services/features/ticketSatisfactionService.js');
+      const satLocale = getLocale(interaction);
       const success = await recordSatisfaction(satGuildId, ticketId, user.id, rating);
 
       if (!success) {
@@ -293,18 +297,18 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
       // La note est acquise avant de proposer la question facultative : fermer le
       // sondage sans y répondre ne doit jamais faire perdre l'évaluation.
-      const commentConfig = await getSatisfactionCommentConfig(satGuildId);
+      const commentConfig = await getSatisfactionCommentConfig(satGuildId, satLocale);
       if (!commentConfig.enabled) {
-        await interaction.update({ embeds: [buildSatisfactionDoneEmbed(rating)], components: [] });
+        await interaction.update({ embeds: [buildSatisfactionDoneEmbed(rating, null, satLocale)], components: [] });
         return;
       }
 
-      const { embed, row } = buildCommentPrompt(satGuildId, ticketId, rating, commentConfig);
+      const { embed, row } = buildCommentPrompt(satGuildId, ticketId, rating, commentConfig, satLocale);
       await interaction.update({ embeds: [embed], components: [row] });
       // Le minuteur ferme le sondage a la seconde pres ; la trace en base sert de
       // filet si le bot redemarre avant qu'il ne se declenche.
       await markCommentPromptOpen(satGuildId, ticketId, user.id, interaction.message, commentConfig.timeoutSeconds);
-      scheduleCommentPromptExpiry(interaction.message, satGuildId, ticketId, user.id, rating, commentConfig.timeoutSeconds);
+      scheduleCommentPromptExpiry(interaction.message, satGuildId, ticketId, user.id, rating, commentConfig.timeoutSeconds, satLocale);
     }
     return;
   }
@@ -315,8 +319,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     if (!satGuildId || !ticketId) return;
 
     const { getSatisfactionCommentConfig, buildCommentModal } = await import('../services/features/ticketSatisfactionService.js');
-    const commentConfig = await getSatisfactionCommentConfig(satGuildId);
-    await interaction.showModal(buildCommentModal(satGuildId, ticketId, commentConfig));
+    const commentLocale = getLocale(interaction);
+    const commentConfig = await getSatisfactionCommentConfig(satGuildId, commentLocale);
+    await interaction.showModal(buildCommentModal(satGuildId, ticketId, commentConfig, commentLocale));
     return;
   }
 
@@ -332,8 +337,8 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     await clearCommentPrompt(satGuildId, ticketId, user.id);
     await interaction.update({
       embeds: stored
-        ? [buildSatisfactionDoneEmbed(stored.rating, stored.comment)]
-        : [new EmbedBuilder().setColor(COLORS.success).setTitle('Merci pour votre retour !').setTimestamp()],
+        ? [buildSatisfactionDoneEmbed(stored.rating, stored.comment, getLocale(interaction))]
+        : [new EmbedBuilder().setColor(COLORS.success).setTitle(gvwMessages.x2_ih_sat_thanks_title({}, { locale: await getEffectiveLocale(interaction) })).setTimestamp()],
       components: [],
     });
     return;
@@ -383,14 +388,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     if (!dropId) return;
 
     await interaction.deferUpdate().catch(() => null);
+    const locale = await getEffectiveLocale(interaction);
 
     try {
       const result = await prisma.$transaction(async (tx) => {
         const drop = await tx.rpgDrop.findUnique({
           where: { id: dropId }
         });
-        if (!drop) throw new Error("Ce drop n'existe plus.");
-        if (drop.claimed) throw new Error('Ce drop a déjà été réclamé.');
+        if (!drop) throw new Error(gvwMessages.x2_ih_drop_gone({}, { locale }));
+        if (drop.claimed) throw new Error(gvwMessages.x2_ih_drop_claimed({}, { locale }));
 
         // Réservation atomique : deux clics concurrents lisent tous deux
         // claimed=false, seule cette écriture conditionnelle tranche.
@@ -401,7 +407,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
             claimedBy: user.id
           }
         });
-        if (reserved.count === 0) throw new Error('Ce drop a déjà été réclamé.');
+        if (reserved.count === 0) throw new Error(gvwMessages.x2_ih_drop_claimed({}, { locale }));
 
         // Find or create profile:
         let userProfile = await tx.rpgProfile.findUnique({
@@ -428,15 +434,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       // Le message du drop est en Components V2 (voir utils/patchV2.ts) :
       // `interaction.message.embeds` est vide, on reconstruit donc l'embed.
       const updatedEmbed = new EmbedBuilder()
-        .setTitle('🎁 Un drop est apparu !')
-        .setDescription(`🎁 **Réclamé !**\n\nCe drop de **${result.drop.amount}** **${resourceName}** a été ramassé par <@${user.id}> !`)
+        .setTitle(gvwMessages.x2_ih_drop_title({}, { locale }))
+        .setDescription(gvwMessages.x2_ih_drop_claimed_desc({ amount: result.drop.amount, resource: resourceName, userId: user.id }, { locale }))
         .setColor(COLORS.success)
         .setTimestamp();
 
       const disabledRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`rpg_drop_claim:${dropId}`)
-          .setLabel('Réclamé 🎁')
+          .setLabel(gvwMessages.x2_ih_drop_claimed_button({}, { locale }))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(true)
       );
@@ -447,7 +453,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       }).catch(() => null);
 
     } catch (err: unknown) {
-      const errMsg = publicErrorMessage(err, 'Impossible de réclamer le drop.');
+      const errMsg = publicErrorMessage(err, gvwMessages.x2_ih_drop_claim_failed({}, { locale }));
       await interaction.followUp({
         content: `❌ ${errMsg}`,
         flags: [MessageFlags.Ephemeral]
@@ -490,8 +496,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('rpg_reset_confirm:')) {
     const component = customId.split(':')[1] as 'all' | 'profiles' | 'items' | 'config' | 'guilds';
     const member = await resolveGuildMemberByUserId(interaction, user.id);
+    const locale = await getEffectiveLocale(interaction);
     if (!member || !member.permissions.has(PermissionFlagsBits.Administrator)) {
-      await interaction.reply({ content: '❌ Seuls les administrateurs peuvent confirmer un reset.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_reset_admin_only({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -501,27 +508,28 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     const { restored } = await adminResetGuildEconomy(guildId!, component);
 
     const componentLabels: Record<string, string> = {
-      all: "l'Économie & RPG (Global)",
-      profiles: 'les Profils des joueurs',
-      items: 'les Objets de la boutique',
-      config: 'la Configuration',
-      guilds: 'les Guildes RPG'
+      all: gvwMessages.x2_ih_reset_component_all({}, { locale }),
+      profiles: gvwMessages.x2_ih_reset_component_profiles({}, { locale }),
+      items: gvwMessages.x2_ih_reset_component_items({}, { locale }),
+      config: gvwMessages.x2_ih_reset_component_config({}, { locale }),
+      guilds: gvwMessages.x2_ih_reset_component_guilds({}, { locale })
     };
 
     const restitution = restored.players > 0
-      ? `\n\n**${restored.coins.toLocaleString('fr-FR')}** pièces de montée de niveau ont été restituées à **${restored.players}** membre(s).`
+      ? gvwMessages.x2_ih_reset_restitution({ coins: restored.coins.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US'), players: restored.players }, { locale })
       : '';
 
     await interaction.editReply({
-      embeds: [successEmbed('Réinitialisation terminée', `Le composant **${componentLabels[component] || component}** a été réinitialisé avec succès !${restitution}`)],
+      embeds: [successEmbed(gvwMessages.x2_ih_reset_done_title({}, { locale }), gvwMessages.x2_ih_reset_done_desc({ component: componentLabels[component] || component, restitution }, { locale }))],
       components: []
     });
     return;
   }
 
   if (customId === 'rpg_reset_cancel') {
+    const locale = await getEffectiveLocale(interaction);
     await interaction.update({
-      embeds: [errorEmbed('Annulé', 'La réinitialisation a été annulée.')],
+      embeds: [errorEmbed(gvwMessages.x2_ih_reset_cancel_title({}, { locale }), gvwMessages.x2_ih_reset_cancel_desc({}, { locale }))],
       components: []
     });
     return;
@@ -644,25 +652,26 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
   const caseRoute = parseUserCaseRoute(customId);
   if (caseRoute) {
+    const caseLocale = await getEffectiveLocale(interaction);
     if (!guildId) {
-      await interaction.reply({ content: '❌ Le casier utilisateur est disponible uniquement sur un serveur.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_case_server_only({}, { locale: caseLocale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!(await canModerate(member, guildId))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires pour ouvrir un casier utilisateur.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_case_no_permission({}, { locale: caseLocale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
     if (caseRoute.action === 'close') {
-      await interaction.update({ content: '📁 Casier fermé.', embeds: [], components: [] });
+      await interaction.update({ content: gvwMessages.x2_ih_case_closed({}, { locale: caseLocale }), embeds: [], components: [] });
       return;
     }
 
     if (caseRoute.action === 'note') {
       const targetUser = await client.users.fetch(caseRoute.userId).catch(() => null);
-      await showModeratorNoteModal(interaction, caseRoute.userId, targetUser?.username ?? 'Utilisateur');
+      await showModeratorNoteModal(interaction, caseRoute.userId, targetUser?.username ?? gvwMessages.x2_ih_case_user_fallback({}, { locale: caseLocale }));
       return;
     }
 
@@ -685,7 +694,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       });
 
       if (sanction && sanction.status === SanctionStatus.ACTIVE) {
-        const motif = `Sanction révoquée via le casier par ${user.tag}`;
+        const motif = gvwMessages.x2_ih_case_revoke_reason({ tag: user.tag }, { locale: caseLocale });
 
         if (sanction.groupId) {
           // Sanction de groupe (comptes liés) : la révoquer lève toutes celles du groupe.
@@ -827,8 +836,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
   // Regulation acceptance button
   if (customId === 'regulation_accept') {
+    const locale = await getEffectiveLocale(interaction);
     if (!guildId) {
-      await interaction.reply({ content: '❌ Action impossible hors serveur.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_not_in_server({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -842,13 +852,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
       const discordGuild = interaction.guild;
       if (!discordGuild) {
-        await interaction.editReply({ content: '❌ Erreur : Serveur Discord introuvable.' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_reg_guild_missing({}, { locale }) });
         return;
       }
 
       const member = await discordGuild.members.fetch(user.id).catch(() => null);
       if (!member) {
-        await interaction.editReply({ content: '❌ Erreur : Membre introuvable.' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_reg_member_missing({}, { locale }) });
         return;
       }
 
@@ -857,16 +867,17 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
       if (!role) {
         // Find existing "Vérifié" role or create it
-        role = discordGuild.roles.cache.find((r) => r.name === 'Vérifié') ?? null;
+        const verifiedRoleName = gvwMessages.x2_ih_reg_role_name({}, { locale });
+        role = discordGuild.roles.cache.find((r) => r.name === verifiedRoleName) ?? null;
         if (!role) {
           try {
             role = await discordGuild.roles.create({
-              name: 'Vérifié',
-              reason: 'Créé automatiquement pour le règlement du serveur.',
+              name: verifiedRoleName,
+              reason: gvwMessages.x2_ih_reg_role_reason({}, { locale }),
             });
           } catch (err) {
             logger.error('RegulationButton', `Impossible de créer le rôle 'Vérifié' :`, err);
-            await interaction.editReply({ content: '❌ Impossible de créer le rôle de vérification. Demandez à un administrateur de configurer le rôle.' });
+            await interaction.editReply({ content: gvwMessages.x2_ih_reg_role_create_failed({}, { locale }) });
             return;
           }
         }
@@ -879,19 +890,19 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       }
 
       if (member.roles.cache.has(role.id)) {
-        await interaction.editReply({ content: 'ℹ️ Tu as déjà accepté le règlement et tu es déjà vérifié !' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_reg_already({}, { locale }) });
         return;
       }
 
-      await member.roles.add(role, 'Acceptation du règlement du serveur').catch((err) => {
+      await member.roles.add(role, gvwMessages.x2_ih_reg_accept_reason({}, { locale })).catch((err) => {
         logger.error('RegulationButton', `Impossible d'attribuer le rôle de vérification :`, err);
         throw err;
       });
 
-      await interaction.editReply({ content: "✅ Merci d'avoir accepté le règlement ! Tu as maintenant accès au serveur." });
+      await interaction.editReply({ content: gvwMessages.x2_ih_reg_accepted({}, { locale }) });
     } catch (err) {
       logger.error('RegulationButton', `Erreur lors de l'acceptation du règlement :`, err);
-      await interaction.editReply({ content: "❌ Une erreur est survenue lors de l'attribution du rôle. Veuillez contacter un administrateur." });
+      await interaction.editReply({ content: gvwMessages.x2_ih_reg_assign_error({}, { locale }) });
     }
     return;
   }
@@ -908,17 +919,18 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   // ── Captcha vocal (boutons destinés aux arrivants, pas au staff) ─────
   if (customId.startsWith('vcaptcha:')) {
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    const locale = await getEffectiveLocale(interaction);
 
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!member) {
-      await interaction.editReply({ content: "❌ Membre introuvable sur ce serveur." });
+      await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_member_missing({}, { locale }) });
       return;
     }
 
     const { getRaidProtectionConfig } = await import('../services/moderation/raidProtectionService.js');
     const config = await getRaidProtectionConfig(guildId!);
     if (!config?.captchaEnabled) {
-      await interaction.editReply({ content: "ℹ️ La vérification n'est plus active sur ce serveur." });
+      await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_inactive({}, { locale }) });
       return;
     }
 
@@ -927,7 +939,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       orderBy: { createdAt: 'desc' },
     });
     if (!session) {
-      await interaction.editReply({ content: "ℹ️ Tu n'as aucune vérification en cours." });
+      await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_none_pending({}, { locale }) });
       return;
     }
 
@@ -940,20 +952,20 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         : await replayCode(member);
 
       if (!result.ok) {
-        await interaction.editReply({ content: `❌ Impossible de te mettre en file : ${result.reason}.` });
+        await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_queue_failed({ reason: result.reason }, { locale }) });
         return;
       }
 
       if (result.immediate) {
-        await interaction.editReply({ content: '🔁 Je te réénonce le code tout de suite, reste dans le salon vocal.' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_replay({}, { locale }) });
         return;
       }
 
       const seconds = Math.ceil(result.estimatedWaitMs / 1000);
       await interaction.editReply({
         content: result.position === 1
-          ? '🎧 C\'est bientôt à toi : reste ici, je te ping dès que le salon vocal s\'ouvre.'
-          : `🎧 Tu es **${result.position}e** dans la file, soit environ **${seconds} secondes** d'attente. Je te ping quand ce sera ton tour.`,
+          ? gvwMessages.x2_ih_vcaptcha_soon({}, { locale })
+          : gvwMessages.x2_ih_vcaptcha_position({ position: result.position, seconds }, { locale }),
       });
       return;
     }
@@ -963,11 +975,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       const { deliverImageCaptcha } = await import('../services/moderation/captchaService.js');
       dequeueMember(guildId!, user.id);
       await deliverImageCaptcha(member, config, session.id);
-      await interaction.editReply({ content: '✅ Un captcha image vient d\'être envoyé dans le salon de vérification.' });
+      await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_fallback_sent({}, { locale }) });
       return;
     }
 
-    await interaction.editReply({ content: '❌ Action inconnue.' });
+    await interaction.editReply({ content: gvwMessages.x2_ih_unknown_action({}, { locale }) });
     return;
   }
 
@@ -994,12 +1006,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     const level = Number(customId.split(':')[2]);
     if (!isShieldLevel(level)) return;
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    const shieldLocale = await getEffectiveLocale(interaction);
     const result = await setShieldLevel(interaction.guild, level, user.id);
     const meta = SHIELD_LEVELS[level];
     await interaction.editReply({
       content: [
         `${meta.emoji} **Shield ${level} : ${meta.name}**. ${meta.summary}`,
-        ...(result.warnings.length ? ['', '⚠️ Appliqué en partie :', ...result.warnings.map((w) => `• ${w}`)] : []),
+        ...(result.warnings.length ? ['', gvwMessages.x2_ih_shield_partial({}, { locale: shieldLocale }), ...result.warnings.map((w) => `• ${w}`)] : []),
       ].join('\n'),
     });
     return;
@@ -1007,9 +1020,10 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
   // ── Protection anti-raid (raid mode, reports staff) ──────────────────
   if (customId.startsWith('rprot:')) {
+    const locale = await getEffectiveLocale(interaction);
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -1020,11 +1034,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       const { getRaidProtectionConfig, deactivateRaidMode } = await import('../services/moderation/raidProtectionService.js');
       const config = await getRaidProtectionConfig(guildId!);
       if (!config?.raidModeActive) {
-        await interaction.editReply({ content: 'ℹ️ Le mode raid est déjà inactif.' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_rprot_raid_inactive({}, { locale }) });
         return;
       }
       await deactivateRaidMode(interaction.guild!, config);
-      await interaction.editReply({ content: '✅ Mode raid désactivé.' });
+      await interaction.editReply({ content: gvwMessages.x2_ih_rprot_raid_off({}, { locale }) });
       // Désactive le bouton sur le message d'alerte
       await interaction.message.edit({ components: [] }).catch(() => null);
       return;
@@ -1042,15 +1056,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       }
       await interaction.editReply({
         content: confirm
-          ? `✅ Image ajoutée au registre${decision.sanction ? `, auteur sanctionné (${decision.sanction})` : ''}.`
-          : '✅ Image écartée : elle ne sera plus signalée.',
+          ? gvwMessages.x2_ih_vision_confirmed({ sanction: decision.sanction ? gvwMessages.x2_ih_vision_sanctioned({ sanction: decision.sanction }, { locale }) : '' }, { locale })
+          : gvwMessages.x2_ih_vision_dismissed({}, { locale }),
       });
       const original = interaction.message.embeds[0];
       if (original) {
         const { EmbedBuilder } = await import('discord.js');
         const updated = EmbedBuilder.from(original)
           .setColor(confirm ? 0xed4245 : 0x57f287)
-          .addFields({ name: 'Décision', value: `${confirm ? 'Confirmée (interdite)' : 'Écartée (saine)'} par <@${user.id}>`, inline: false });
+          .addFields({ name: gvwMessages.x2_ih_decision_field({}, { locale }), value: confirm ? gvwMessages.x2_ih_vision_decision_confirmed({ userId: user.id }, { locale }) : gvwMessages.x2_ih_vision_decision_dismissed({ userId: user.id }, { locale }), inline: false });
         await interaction.message.edit({ embeds: [updated], components: [] }).catch(() => null);
       } else {
         await interaction.message.edit({ components: [] }).catch(() => null);
@@ -1066,20 +1080,20 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         ? await approveInviteRequest(client, interaction.guildId ?? '', entityId, user.id)
         : await rejectInviteRequest(client, interaction.guildId ?? '', entityId, user.id);
       if (!request) {
-        await interaction.editReply({ content: 'ℹ️ Cette demande a déjà été traitée.' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_rprot_request_handled({}, { locale }) });
         return;
       }
       await interaction.editReply({
         content: approved
-          ? `✅ Invitation approuvée${request.approvedInviteCode ? ` - nouveau lien envoyé à <@${request.creatorId}> (\`${request.approvedInviteCode}\`)` : ' (recréation échouée, créateur prévenu)'}.`
-          : '❌ Invitation rejetée, créateur prévenu.',
+          ? gvwMessages.x2_ih_invite_approved({ detail: request.approvedInviteCode ? gvwMessages.x2_ih_invite_new_link({ creatorId: request.creatorId, code: request.approvedInviteCode }, { locale }) : gvwMessages.x2_ih_invite_recreate_failed({}, { locale }) }, { locale })
+          : gvwMessages.x2_ih_invite_rejected({}, { locale }),
       });
       const original = interaction.message.embeds[0];
       if (original) {
         const { EmbedBuilder } = await import('discord.js');
         const updated = EmbedBuilder.from(original)
           .setColor(approved ? 0x57f287 : 0xed4245)
-          .addFields({ name: 'Décision', value: `${approved ? '✅ Approuvée' : '❌ Rejetée'} par <@${user.id}>`, inline: false });
+          .addFields({ name: gvwMessages.x2_ih_decision_field({}, { locale }), value: approved ? gvwMessages.x2_ih_approval_approved_by({ userId: user.id }, { locale }) : gvwMessages.x2_ih_approval_rejected_by({ userId: user.id }, { locale }), inline: false });
         await interaction.message.edit({ embeds: [updated], components: [] }).catch(() => null);
       } else {
         await interaction.message.edit({ components: [] }).catch(() => null);
@@ -1099,17 +1113,17 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       const resolved = action === 'report_resolve';
       const report = await handleReportDecision(interaction.client, interaction.guildId ?? '', entityId, { id: user.id, tag: user.tag }, resolved);
       if (!report) {
-        await interaction.editReply({ content: 'ℹ️ Ce signalement a déjà été traité.' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_report_handled({}, { locale }) });
         return;
       }
-      await interaction.editReply({ content: resolved ? '✅ Signalement marqué comme traité.' : '🗑️ Signalement rejeté.' });
+      await interaction.editReply({ content: resolved ? gvwMessages.x2_ih_report_resolved({}, { locale }) : gvwMessages.x2_ih_report_dismissed({}, { locale }) });
       // Fige l'embed staff : plus de boutons + note de traitement
       const original = interaction.message.embeds[0];
       if (original) {
         const { EmbedBuilder } = await import('discord.js');
         const updated = EmbedBuilder.from(original)
           .setColor(resolved ? 0x57f287 : 0x99aab5)
-          .addFields({ name: 'Traitement', value: `${resolved ? '✅ Traité' : '🗑️ Rejeté'} par <@${user.id}>`, inline: false });
+          .addFields({ name: gvwMessages.x2_ih_report_treatment_field({}, { locale }), value: resolved ? gvwMessages.x2_ih_report_treated_by({ userId: user.id }, { locale }) : gvwMessages.x2_ih_report_rejected_by({ userId: user.id }, { locale }), inline: false });
         await interaction.message.edit({ embeds: [updated], components: [] }).catch(() => null);
       } else {
         await interaction.message.edit({ components: [] }).catch(() => null);
@@ -1123,7 +1137,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('banhygiene:')) {
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     const { handleBanHygieneButton } = await import('../services/moderation/banHygieneService.js');
@@ -1135,7 +1149,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('aegis:')) {
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     const { handleAegisButton } = await import('../services/moderation/aegis/aegisButtons.js');
@@ -1153,7 +1167,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('secverif_validate:') || customId.startsWith('secverif_reject:')) {
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     await handleVerificationStaffAction(interaction);
@@ -1162,9 +1176,10 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
   // ── Warn-Threshold Verification Trigger (NOTIFY_STAFF mode) ──────────
   if (customId.startsWith('verif_threshold_trigger:')) {
+    const locale = await getEffectiveLocale(interaction);
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires pour lancer une vérification.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_verif_no_permission({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     const targetUserId = customId.split(':')[1];
@@ -1173,7 +1188,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     try {
       const targetUser = await interaction.client.users.fetch(targetUserId).catch(() => null);
       if (!targetUser) {
-        await interaction.editReply({ content: '❌ Impossible de trouver cet utilisateur.' });
+        await interaction.editReply({ content: gvwMessages.x2_ih_verif_user_missing({}, { locale }) });
         return;
       }
       const targetMember = guildId ? await interaction.guild?.members.fetch(targetUserId).catch(() => null) ?? null : null;
@@ -1195,20 +1210,20 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       const token = await createVerificationSession(guildId!, targetUserId, guildConfig?.verificationLevelCommand || 'HIGH');
       const verifyUrl = buildVerificationUrl(dashboardUrl, guildId!, token);
       const { embed, row } = buildVerificationEmbed(
-        interaction.guild?.name ?? 'Serveur',
-        guildConfig?.verificationEmbedTitle ?? 'Vérification de sécurité',
-        guildConfig?.verificationEmbedDesc ?? 'Vérifiez votre identité.',
+        interaction.guild?.name ?? gvwMessages.x2_ih_verif_server_fallback({}, { locale }),
+        guildConfig?.verificationEmbedTitle ?? gvwMessages.x2_ih_verif_default_title({}, { locale }),
+        guildConfig?.verificationEmbedDesc ?? gvwMessages.x2_ih_verif_default_desc({}, { locale }),
         guildConfig?.verificationEmbedColor ?? '#5865F2',
         verifyUrl,
       );
-      const reason = guildConfig?.verificationWarnReason ?? "Seuil d'avertissements atteint.";
-      embed.addFields({ name: '⚠️ Raison', value: reason });
+      const reason = guildConfig?.verificationWarnReason ?? gvwMessages.x2_ih_verif_default_reason({}, { locale });
+      embed.addFields({ name: gvwMessages.x2_ih_verif_reason_field({}, { locale }), value: reason });
 
       // Timeout the member
       const TIMEOUT_MS = 28 * 24 * 60 * 60 * 1000;
       let timeoutOk = false;
       if (targetMember?.moderatable) {
-        await targetMember.timeout(TIMEOUT_MS, `Vérification forcée par ${user.tag} (seuil warns)`).then(() => { timeoutOk = true; }).catch(() => {});
+        await targetMember.timeout(TIMEOUT_MS, gvwMessages.x2_ih_verif_timeout_reason({ tag: user.tag }, { locale })).then(() => { timeoutOk = true; }).catch(() => {});
       }
       let dmSent = false;
       try {
@@ -1230,11 +1245,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       await interaction.message?.edit({ components: [] }).catch(() => {});
 
       await interaction.editReply({
-        content: `✅ Vérification lancée pour <@${targetUserId}>.\n${!timeoutOk ? '⚠️ Timeout non appliqué (permissions).' : ''}\n${!dmSent ? '⚠️ DM non envoyé (MP fermés).' : ''}`.trim(),
+        content: `${gvwMessages.x2_ih_verif_started({ userId: targetUserId }, { locale })}\n${!timeoutOk ? gvwMessages.x2_ih_verif_no_timeout({}, { locale }) : ''}\n${!dmSent ? gvwMessages.x2_ih_verif_no_dm({}, { locale }) : ''}`.trim(),
       });
     } catch (err) {
       logger.error('InteractionHandler', 'Erreur verif_threshold_trigger:', err);
-      await interaction.editReply({ content: '❌ Une erreur est survenue.' });
+      await interaction.editReply({ content: gvwMessages.x2_ih_generic_error({}, { locale }) });
     }
     return;
   }
@@ -1244,7 +1259,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('dc_')) {
     const member = await resolveGuildMemberByUserId(interaction, user.id);
     if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires pour gérer les DCs.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_dc_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -1259,8 +1274,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     if (!status || !meetingId) return;
 
+    const locale = await getEffectiveLocale(interaction);
     if (!guildId) {
-      await interaction.reply({ content: '❌ Action impossible hors serveur.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_not_in_server({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -1270,7 +1286,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     if (!staffMember) {
       await interaction.reply({
-        content: "❌ Vous ne faites pas partie de l'équipe staff enregistrée sur ce serveur.",
+        content: gvwMessages.x2_ih_meeting_not_staff({}, { locale }),
         flags: [MessageFlags.Ephemeral],
       });
       return;
@@ -1280,16 +1296,16 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     if (status === 'EXCUSED') {
       const modal = new ModalBuilder()
         .setCustomId(`meeting_excuse_modal:${meetingId}`)
-        .setTitle("Justification d'absence");
+        .setTitle(gvwMessages.x2_ih_meeting_excuse_title({}, { locale }));
 
       const reasonInput = new TextInputBuilder()
         .setCustomId('excuse_reason')
         .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('Expliquez pourquoi vous ne pouvez pas venir...')
+        .setPlaceholder(gvwMessages.x2_ih_meeting_excuse_placeholder({}, { locale }))
         .setRequired(true)
         .setMaxLength(500);
 
-      const row = new LabelBuilder().setLabel('Raison de votre absence').setTextInputComponent(reasonInput);
+      const row = new LabelBuilder().setLabel(gvwMessages.x2_ih_meeting_excuse_label({}, { locale })).setTextInputComponent(reasonInput);
       modal.addLabelComponents(row);
 
       await interaction.showModal(modal);
@@ -1298,15 +1314,15 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     try {
       const labels: Record<string, string> = {
-        PRESENT: 'Présent ✅',
-        ABSENT: 'Absent ❌'
+        PRESENT: gvwMessages.x2_ih_meeting_present({}, { locale }),
+        ABSENT: gvwMessages.x2_ih_meeting_absent({}, { locale })
       };
 
       await checkInMeeting(client, meetingId, staffMember.id, status);
 
-      let response = `✅ Votre statut pour cette réunion est désormais : **${labels[status] || status}**.`;
+      let response: string = gvwMessages.x2_ih_meeting_status({ status: labels[status] || status }, { locale });
       if (status === 'ABSENT') {
-        response += '\n⚠️ **Note :** Une absence automatique a été enregistrée dans votre dossier pour cette réunion.';
+        response += gvwMessages.x2_ih_meeting_auto_absence({}, { locale });
       }
 
       await interaction.reply({
@@ -1316,7 +1332,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     } catch (error) {
       logger.error('Handler', `Error during meeting RSVP: ${error}`);
       await interaction.reply({
-        content: "❌ Une erreur est survenue lors de l'enregistrement de votre réponse.",
+        content: gvwMessages.x2_ih_meeting_record_error({}, { locale }),
         flags: [MessageFlags.Ephemeral],
       });
     }
@@ -1403,21 +1419,22 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('event-stats:')) {
     const parts = customId.split(':');
     const eventId = parts[1];
+    const locale = await getEffectiveLocale(interaction);
     if (!eventId) {
-      await interaction.reply({ content: '❌ Événement introuvable.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_event_not_found({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
     try {
       const stats = await getEventStats(eventId);
       if (!stats) {
-        await interaction.reply({ content: '❌ Aucune statistique disponible pour cet événement.', flags: [MessageFlags.Ephemeral] });
+        await interaction.reply({ content: gvwMessages.x2_ih_event_no_stats({}, { locale }), flags: [MessageFlags.Ephemeral] });
         return;
       }
 
       const embed = new EmbedBuilder()
-        .setTitle("📊 Statistiques de l'événement")
-        .setDescription(stats.questionText ? truncate(stats.questionText, 200) : 'Distribution des réponses')
+        .setTitle(gvwMessages.x2_ih_event_stats_title({}, { locale }))
+        .setDescription(stats.questionText ? truncate(stats.questionText, 200) : gvwMessages.x2_ih_event_distribution({}, { locale }))
         .setColor(COLORS.info)
         .setTimestamp();
 
@@ -1426,27 +1443,28 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
       (Object.keys(distribution) || []).forEach((k) => {
         const idx = parseInt(k, 10);
-        const label = (stats.options && stats.options[idx]) ? stats.options[idx] : `Option ${idx + 1}`;
+        const label = (stats.options && stats.options[idx]) ? stats.options[idx] : gvwMessages.x2_ih_event_option({ n: idx + 1 }, { locale });
         const count = distribution[idx] ?? 0;
-        embed.addFields({ name: `${label}`, value: `${count} vote(s)`, inline: true });
+        embed.addFields({ name: `${label}`, value: gvwMessages.x2_ih_event_votes({ count }, { locale }), inline: true });
       });
 
-      embed.addFields({ name: 'Total réponses', value: `${total}`, inline: true });
+      embed.addFields({ name: gvwMessages.x2_ih_event_total({}, { locale }), value: `${total}`, inline: true });
 
       const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(`event-result-page:${eventId}:0`).setLabel('🔍 Voir les détails').setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId(`event-result-page:${eventId}:0`).setLabel(gvwMessages.x2_ih_event_details({}, { locale })).setStyle(ButtonStyle.Secondary)
       );
 
       await interaction.reply({ embeds: [embed], components: [row], flags: [MessageFlags.Ephemeral] });
     } catch (err) {
       logger.error('Handler', 'Error showing event stats:', err);
-      await interaction.reply({ content: '❌ Erreur lors de la récupération des statistiques.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_event_stats_error({}, { locale }), flags: [MessageFlags.Ephemeral] });
     }
 
     return;
   }
 
   if (customId === 'event-result-back') {
+    const locale = await getEffectiveLocale(interaction);
     const events = await prisma.event.findMany({
       where: {
         guildId: guildId!,
@@ -1457,17 +1475,17 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     });
 
     const embed = new EmbedBuilder()
-      .setTitle('📈 Tes Résultats de Quiz')
-      .setDescription('Sélectionne un événement pour voir le détail de tes réponses.')
+      .setTitle(gvwMessages.x2_ih_quiz_results_title({}, { locale }))
+      .setDescription(gvwMessages.x2_ih_quiz_results_desc({}, { locale }))
       .setColor(COLORS.info);
 
     const select = new StringSelectMenuBuilder()
       .setCustomId('event-result-select')
-      .setPlaceholder('Sélectionne un quiz...')
+      .setPlaceholder(gvwMessages.x2_ih_quiz_results_placeholder({}, { locale }))
       .addOptions(events.map(e => ({
         label: e.title.substring(0, 100),
         value: e.id,
-        description: `Le ${e.createdAt.toLocaleDateString('fr-FR')}`
+        description: gvwMessages.x2_ih_quiz_results_date({ date: e.createdAt.toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-US') }, { locale })
       })));
 
     const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select);
@@ -1505,7 +1523,7 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
     const { resolveInfoMenuAnswer } = await import('../services/features/workflow/infoMenu.js');
     const answer = await resolveInfoMenuAnswer(interaction.guildId, customId, interaction.values[0] ?? '');
     await interaction.reply({
-      content: answer ?? 'Cette information n\'est plus disponible.',
+      content: answer ?? gvwMessages.x2_ih_info_unavailable({}, { locale: await getEffectiveLocale(interaction) }),
       flags: MessageFlags.Ephemeral,
       allowedMentions: { parse: [] },
     });
@@ -1523,12 +1541,13 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
     const selectedGuildId = interaction.values[0];
     const { ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle } = await import('discord.js');
     const selectedGuild = client.guilds.cache.get(selectedGuildId);
+    const locale = await getEffectiveLocale(interaction);
     const modal = new ModalBuilder()
       .setCustomId(`modal:ticket:open:dm_direct:${selectedGuildId}`)
-      .setTitle(`Ticket · ${selectedGuild?.name || 'Serveur'}`.slice(0, 45));
+      .setTitle(gvwMessages.x2_ih_ticket_dm_title({ name: selectedGuild?.name || gvwMessages.x2_ih_verif_server_fallback({}, { locale }) }, { locale }).slice(0, 45));
     modal.addLabelComponents(
-      new LabelBuilder().setLabel('Sujet du ticket').setTextInputComponent(new TextInputBuilder().setCustomId('reason').setStyle(TextInputStyle.Short).setPlaceholder('Ex: Problème de rôles').setMaxLength(100).setRequired(true)),
-      new LabelBuilder().setLabel('Description détaillée').setTextInputComponent(new TextInputBuilder().setCustomId('description').setStyle(TextInputStyle.Paragraph).setPlaceholder('Décrivez votre problème...').setMaxLength(1000).setRequired(true)),
+      new LabelBuilder().setLabel(gvwMessages.x2_ih_ticket_dm_subject({}, { locale })).setTextInputComponent(new TextInputBuilder().setCustomId('reason').setStyle(TextInputStyle.Short).setPlaceholder(gvwMessages.x2_ih_ticket_dm_subject_placeholder({}, { locale })).setMaxLength(100).setRequired(true)),
+      new LabelBuilder().setLabel(gvwMessages.x2_ih_ticket_dm_description({}, { locale })).setTextInputComponent(new TextInputBuilder().setCustomId('description').setStyle(TextInputStyle.Paragraph).setPlaceholder(gvwMessages.x2_ih_ticket_dm_description_placeholder({}, { locale })).setMaxLength(1000).setRequired(true)),
     );
     await interaction.showModal(modal);
     return;
@@ -1624,7 +1643,7 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
 
     const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
     if (!(await canModerate(member, guildId))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires pour ouvrir un casier utilisateur.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_case_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -1732,14 +1751,16 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     // Le modal a été ouvert depuis le message du sondage : on peut le finaliser
     // directement plutôt que d'empiler une réponse éphémère.
     const finalEmbed = stored
-      ? buildSatisfactionDoneEmbed(stored.rating, stored.comment)
-      : new EmbedBuilder().setColor(COLORS.success).setTitle('Merci pour votre retour !').setTimestamp();
+      ? buildSatisfactionDoneEmbed(stored.rating, stored.comment, getLocale(interaction))
+      : new EmbedBuilder().setColor(COLORS.success).setTitle(gvwMessages.x2_ih_sat_thanks_title({}, { locale: await getEffectiveLocale(interaction) })).setTimestamp();
 
     if (interaction.isFromMessage()) {
       await interaction.update({ embeds: [finalEmbed], components: [], allowedMentions: { parse: [] } });
     } else {
       await interaction.reply({
-        content: saved ? '✅ Merci, votre commentaire a bien été enregistré.' : '✅ Merci pour votre retour.',
+        content: saved
+          ? gvwMessages.x2_ih_sat_comment_saved({}, { locale: await getEffectiveLocale(interaction) })
+          : gvwMessages.x2_ih_sat_thanks({}, { locale: await getEffectiveLocale(interaction) }),
         flags: [MessageFlags.Ephemeral],
       });
     }
@@ -1870,6 +1891,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
   if (customId === 'modal:resignation:open') {
     const reason = interaction.fields.getTextInputValue('reason');
+    const locale = await getEffectiveLocale(interaction);
     try {
       const teamGuildId = await resolveTeamGuildId(client, guildId!);
       const staff = await prisma.staffMember.findFirst({
@@ -1877,7 +1899,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
       });
 
       if (!staff) {
-        await interaction.reply({ content: "❌ Vous ne faites pas partie de l'équipe Staff.", flags: [MessageFlags.Ephemeral] });
+        await interaction.reply({ content: gvwMessages.x2_ih_resign_not_staff({}, { locale }), flags: [MessageFlags.Ephemeral] });
         return;
       }
 
@@ -1895,15 +1917,11 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
       try {
         const serverName = interaction.guild?.name || '';
         const confirmEmbed = new EmbedBuilder()
-          .setTitle('📨 Demande de démission reçue')
-          .setDescription(
-            `Votre demande de démission a bien été enregistrée et est en attente d'approbation par la direction.\n\n` +
-            `**Motif fourni :**\n> ${reason}\n\n` +
-            `Vous serez notifié de la décision finale. Vous pouvez suivre le statut dans votre profil sur le dashboard.`
-          )
+          .setTitle(gvwMessages.x2_ih_resign_dm_title({}, { locale }))
+          .setDescription(gvwMessages.x2_ih_resign_dm_desc({ reason }, { locale }))
           .setColor(COLORS.info)
           .setTimestamp()
-          .setFooter({ text: `Référence : ${resignation.id}${serverName ? ` · Serveur : ${serverName}` : ''}` });
+          .setFooter({ text: gvwMessages.x2_ih_resign_dm_footer({ id: resignation.id, server: serverName ? gvwMessages.x2_ih_resign_dm_footer_server({ name: serverName }, { locale }) : '' }, { locale }) });
         const dm = await interaction.user.send({ embeds: [confirmEmbed] }).catch(() => null);
         dmMessageId = dm?.id ?? null;
       } catch {
@@ -1929,8 +1947,8 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         await notifyMany(managers.map((m: { userId: string }) => m.userId), {
           guildId: teamGuildId,
           kind: 'staff.resignation_requested',
-          title: 'Demande de démission',
-          message: `**${interaction.user.username}** (${interaction.user.id}) a soumis une demande de démission.\n\n**Motif :**\n> ${reason}`,
+          title: gvwMessages.x2_ih_resign_notify_title({}, { locale }),
+          message: gvwMessages.x2_ih_resign_notify_message({ username: interaction.user.username, userId: interaction.user.id, reason }, { locale }),
           severity: 'WARNING',
           link: '/staff-management?tab=resignations',
           actorId: interaction.user.id,
@@ -1939,13 +1957,13 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
       }
 
       await interaction.reply({
-        content: '✅ Votre demande de démission a été soumise avec succès aux managers pour approbation. Vous recevrez une notification de leur décision.',
+        content: gvwMessages.x2_ih_resign_submitted({}, { locale }),
         flags: [MessageFlags.Ephemeral]
       });
     } catch (err) {
       logger.error('Handler', 'Error during resignation modal submit:', err);
       await interaction.reply({
-        content: "❌ Une erreur est survenue lors de l'enregistrement de votre demande.",
+        content: gvwMessages.x2_ih_resign_error({}, { locale }),
         flags: [MessageFlags.Ephemeral]
       });
     }
@@ -1976,25 +1994,26 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
     if (!meetingId) return;
 
+    const locale = await getEffectiveLocale(interaction);
     const staffMember = await prisma.staffMember.findFirst({
       where: { guildId: await resolveTeamGuildId(client, guildId!), userId: interaction.user.id },
     });
 
     if (!staffMember) {
-      await interaction.reply({ content: '❌ Membre non trouvé.', flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_excuse_member_missing({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
     try {
       await checkInMeeting(client, meetingId, staffMember.id, 'EXCUSED', reason);
       await interaction.reply({
-        content: `✅ Votre excuse a été enregistrée : *${reason}*.`,
+        content: gvwMessages.x2_ih_excuse_saved({ reason }, { locale }),
         flags: [MessageFlags.Ephemeral]
       });
     } catch (error) {
       logger.error('Handler', `Error during meeting excuse modal submit: ${error}`);
       await interaction.reply({
-        content: "❌ Une erreur est survenue lors de l'enregistrement de votre excuse.",
+        content: gvwMessages.x2_ih_excuse_error({}, { locale }),
         flags: [MessageFlags.Ephemeral]
       });
     }
@@ -2103,7 +2122,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         // partage plus forcément de serveur avec le bot.
         const { sendPreActionAppealDM } = await import('../services/moderation/banAppealService.js');
         await sendPreActionAppealDM(client, guild.id, targetUserId, SanctionType.KICK).catch(() => false);
-        await targetMember.kick(`${reason} | Modération: ${executor.tag}`);
+        await targetMember.kick(gvwMessages.x2_ih_sanction_audit_reason({ reason, tag: executor.tag }, { locale }));
         const recorded = await recordAppliedSanction(guild.id, 'Kick', () => registerKickSanction({
           guildId: interaction.guildId!,
           target,
@@ -2122,7 +2141,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         }
         const { sendPreActionAppealDM } = await import('../services/moderation/banAppealService.js');
         await sendPreActionAppealDM(client, guild.id, targetUserId, SanctionType.BAN).catch(() => false);
-        await runGuildBan(guild, targetUserId, `${reason} | Modération: ${executor.tag}`);
+        await runGuildBan(guild, targetUserId, gvwMessages.x2_ih_sanction_audit_reason({ reason, tag: executor.tag }, { locale }));
         const recorded = await recordAppliedSanction(guild.id, 'Ban', () => registerBanSanction({
           guildId: interaction.guildId!,
           target,
@@ -2154,11 +2173,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     if (!targetUserId) return;
 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    const locale = await getEffectiveLocale(interaction);
 
     const targetUser = await client.users.fetch(targetUserId).catch(() => null);
     if (!targetUser) {
       await interaction.editReply({
-        embeds: [errorEmbed('Utilisateur introuvable', 'Impossible de trouver cet utilisateur Discord.')],
+        embeds: [errorEmbed(gvwMessages.x2_ih_signal_user_missing_title({}, { locale }), gvwMessages.x2_ih_signal_user_missing_desc({}, { locale }))],
       });
       return;
     }
@@ -2168,17 +2188,17 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
       reporter: interaction.user,
       target: targetUser,
       reason,
-      guildName: interaction.guild?.name ?? 'Message Privé',
+      guildName: interaction.guild?.name ?? gvwMessages.x2_ih_signal_dm_name({}, { locale }),
       guildId: interaction.guildId ?? 'N/A',
     });
 
     if (success) {
       await interaction.editReply({
-        embeds: [successEmbed('Signalement envoyé', `L'utilisateur ${targetUser} a été signalé avec succès à l'administrateur du bot.`)],
+        embeds: [successEmbed(gvwMessages.x2_ih_signal_sent_title({}, { locale }), gvwMessages.x2_ih_signal_sent_desc({ user: `${targetUser}` }, { locale }))],
       });
     } else {
       await interaction.editReply({
-        embeds: [errorEmbed("Échec de l'envoi", "Impossible de transmettre le signalement à l'administrateur du bot.")],
+        embeds: [errorEmbed(gvwMessages.x2_ih_signal_failed_title({}, { locale }), gvwMessages.x2_ih_signal_failed_desc({}, { locale }))],
       });
     }
     return;
@@ -2227,7 +2247,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
     }
 
     await interaction.reply({
-      content: `✅ Note modérateur mise à jour pour <@${targetUserId}>.`,
+      content: gvwMessages.x2_ih_note_updated({ userId: targetUserId }, { locale: await getEffectiveLocale(interaction) }),
       flags: [MessageFlags.Ephemeral],
     });
     return;

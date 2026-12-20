@@ -5,7 +5,8 @@
  */
 import type { StaffClearanceLevel } from '@prisma/client';
 import prisma from '../../utils/db.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const MAX_NAME_LENGTH = 50;
 const MAX_COLOR_LENGTH = 32;
@@ -23,8 +24,8 @@ export function normalizeClearanceLevelInput(input: ClearanceLevelInput, { parti
 
   if (input.name !== undefined || !partial) {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
-    if (!name) throw new UserFacingError('Le nom du niveau est obligatoire.');
-    if (name.length > MAX_NAME_LENGTH) throw new UserFacingError(`Le nom du niveau dépasse ${MAX_NAME_LENGTH} caractères.`);
+    if (!name) throw new LocalizedError((locale) => m.x9_clearance_err_name_required({}, { locale }));
+    if (name.length > MAX_NAME_LENGTH) throw new LocalizedError((locale) => m.x9_clearance_err_name_long({ max: MAX_NAME_LENGTH }, { locale }));
     data.name = name;
   }
 
@@ -69,7 +70,7 @@ export function sanitizeMemberClearances(
 export async function resolveClearanceLevelId(guildId: string, value: unknown): Promise<string | null> {
   if (value === null || value === '') return null;
   const level = typeof value === 'string' ? await prisma.staffClearanceLevel.findFirst({ where: { id: value, guildId } }) : null;
-  if (!level) throw new UserFacingError('Niveau d\'habilitation introuvable.');
+  if (!level) throw new LocalizedError((locale) => m.x9_clearance_err_not_found({}, { locale }));
   return level.id;
 }
 

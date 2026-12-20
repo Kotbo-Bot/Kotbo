@@ -12,6 +12,7 @@ import { COLORS } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { detectTicket, looksLikeTicket, type DetectedTicket, type ScannedMessage } from './ticketImportDetect.js';
 import { buildClosedTicketButtons, listTicketPanelTypes } from './ticketService.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { generateTranscript } from './transcriptService.js';
 
 export const SCAN_BATCH = 25;
@@ -186,7 +187,8 @@ export interface ImportOptions {
 export async function importForeignTickets(client: Client, guildId: string, options: ImportOptions) {
   const guild = await client.guilds.fetch(guildId);
   const config = await prisma.guild.findUniqueOrThrow({ where: { id: guildId } });
-  const types = listTicketPanelTypes(config as unknown as Record<string, unknown>);
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+  const types = listTicketPanelTypes(config as unknown as Record<string, unknown>, locale);
   // La même liste qu'à l'aperçu : un identifiant venu d'ailleurs, ou déjà repris, n'y est pas.
   const allowed = new Map((await listCandidates(guild, options.categoryIds)).map((c) => [c.id, c]));
 
@@ -258,7 +260,7 @@ export async function importForeignTickets(client: Client, guildId: string, opti
       // Écrire dans un fil archivé le rouvrirait.
       if (options.postPanel && !(channel.isThread() && (channel.archived || channel.locked))) {
         const buttons = isClosed
-          ? buildClosedTicketButtons(ticket)
+          ? buildClosedTicketButtons(ticket, locale)
           : [
             new ButtonBuilder().setCustomId(`ticket:claim:${ticket.id}`).setLabel('Prendre en charge').setStyle(ButtonStyle.Primary).setEmoji('🛠️'),
             new ButtonBuilder().setCustomId(`ticket:info:${ticket.id}`).setLabel('Infos Membre').setStyle(ButtonStyle.Secondary).setEmoji('🔍'),

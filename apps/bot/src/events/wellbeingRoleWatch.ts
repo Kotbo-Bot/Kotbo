@@ -16,6 +16,8 @@
 import { AuditLogEvent, Events, type Client } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
+import { resolveGuildLocale } from '../utils/i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 import { pushAudit } from '../api/shared.js';
 import { sendWellbeingAlert } from '../services/staff/wellbeingAlerts.js';
 import {
@@ -68,7 +70,7 @@ export function registerWellbeingRoleWatch(client: Client): void {
           markOwnRevert(key);
           const member = await guild.members.fetch(targetId).catch(() => null);
           reverted = !!member && await member.roles
-            .remove(change.roleId, '[Cellule de suivi] Seul le propriétaire du serveur peut donner ce rôle')
+            .remove(change.roleId, m.x2_wellbeing_rolewatch_revert_reason({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }))
             .then(() => true, (err) => {
               logger.error('Wellbeing', `Rôle ${change.roleId} non retiré à ${targetId} :`, err);
               return false;

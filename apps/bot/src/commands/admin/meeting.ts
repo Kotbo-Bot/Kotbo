@@ -11,7 +11,7 @@ import { checkInMeeting, getMeetings, createMeeting, syncMeetingPresencesWithAbs
 import { getStaffMember } from '../../services/staff/staffManagementService.js';
 import { logger } from '../../utils/logger.js';
 import { separator, v2Message } from '@arcscord/components';
-import { getCommandMetadata } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import { parseDateTimeInTimezone, resolveGuildTimezone } from '../../utils/timezone.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -64,13 +64,14 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction) {
   if (!interaction.guildId) return;
+  const locale = await getEffectiveLocale(interaction);
   const team = await resolveTeamContext(interaction.client, interaction.guildId, interaction.user.id);
 
   const staff = await getStaffMember(team.guildId, interaction.user.id);
   if (!staff) {
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      errorContainer('Accès refusé', "Vous ne faites pas partie de l'équipe Staff."),
+      errorContainer(m.x1_meeting_denied_title({}, { locale }), m.x1_meeting_denied_body({}, { locale })),
     ));
     return;
   }
@@ -85,7 +86,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     if (!activeMeeting) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        errorContainer('Aucune réunion', 'Aucune réunion Staff prévue ou en cours.'),
+        errorContainer(m.x1_meeting_none_title({}, { locale }), m.x1_meeting_none_active({}, { locale })),
       ));
       return;
     }
@@ -93,7 +94,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     await checkInMeeting(interaction.client, activeMeeting.id, staff.id, 'PRESENT');
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      successContainer('Présence validée', `Présence validée pour: **${activeMeeting.title}**`),
+      successContainer(m.x1_meeting_checkin_title({}, { locale }), m.x1_meeting_checkin_body({title: activeMeeting.title}, { locale })),
     ));
   }
 
@@ -104,21 +105,21 @@ async function execute(interaction: ChatInputCommandInteraction) {
     if (upcoming.length === 0) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        infoContainer('Aucune réunion', 'Aucune réunion prévue prochainement.'),
+        infoContainer(m.x1_meeting_none_title({}, { locale }), m.x1_meeting_none_upcoming({}, { locale })),
       ));
       return;
     }
 
-    const lines = upcoming.map((m) => {
-      const timestamp = Math.floor(m.scheduledAt.getTime() / 1000);
-      return `${E.dot} **${m.title}**: <t:${timestamp}:F> (<t:${timestamp}:R>)\n-# Statut: ${m.status}`;
+    const lines = upcoming.map((mt) => {
+      const timestamp = Math.floor(mt.scheduledAt.getTime() / 1000);
+      return `${E.dot} **${mt.title}**: <t:${timestamp}:F> (<t:${timestamp}:R>)\n-# ${m.x1_meeting_list_status({status: mt.status}, { locale })}`;
     });
 
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
       kotboContainer({
         color: 'info',
-        title: `${E.calendar} Réunions Staff Prévues`,
+        title: `${E.calendar} ${m.x1_meeting_list_title({}, { locale })}`,
         fields: [
           separator({ divider: true, spacing: 'small' }),
           ...lines,
@@ -135,7 +136,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     if (!nearest) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        errorContainer('Aucune réunion', 'Aucune réunion proche trouvée pour la synchronisation.'),
+        errorContainer(m.x1_meeting_none_title({}, { locale }), m.x1_meeting_none_sync({}, { locale })),
       ));
       return;
     }
@@ -143,7 +144,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     await syncMeetingPresencesWithAbsences(interaction.client, nearest.id);
     await interaction.reply(v2Message(
       { flags: MessageFlags.Ephemeral },
-      successContainer('Synchronisation effectuée', `Synchronisation des absences effectuée pour: **${nearest.title}**.`),
+      successContainer(m.x1_meeting_sync_title({}, { locale }), m.x1_meeting_sync_body({title: nearest.title}, { locale })),
     ));
   }
 
@@ -159,7 +160,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     if (!scheduledAt) {
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        errorContainer('Format invalide', 'Format de date invalide. Utilisez `YYYY-MM-DD HH:mm` (ex: 2024-05-20 21:00).'),
+        errorContainer(m.x1_meeting_bad_date_title({}, { locale }), m.x1_meeting_bad_date_body({}, { locale })),
       ));
       return;
     }
@@ -169,7 +170,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
       await interaction.reply(v2Message(
         { flags: MessageFlags.Ephemeral },
-        successContainer('Réunion planifiée', `Réunion planifiée: **${title}** pour le <t:${Math.floor(scheduledAt.getTime()/1000)}:F>.\nL'événement Discord a été créé et l'annonce a été postée.`),
+        successContainer(m.x1_meeting_created_title({}, { locale }), m.x1_meeting_created_body({title, ts: Math.floor(scheduledAt.getTime() / 1000)}, { locale })),
       ));
     } catch (err) {
       // Un refus previsible porte deja son explication : la jeter pour un
@@ -178,13 +179,13 @@ async function execute(interaction: ChatInputCommandInteraction) {
         logger.warn('MeetingCmd', `Error creating meeting: ${err.message}`);
         await interaction.reply(v2Message(
           { flags: MessageFlags.Ephemeral },
-          errorContainer('Création impossible', err.message),
+          errorContainer(m.x1_meeting_create_fail_title({}, { locale }), err.message),
         ));
       } else {
         logger.error('MeetingCmd', 'Error creating meeting:', err);
         await interaction.reply(v2Message(
           { flags: MessageFlags.Ephemeral },
-          errorContainer('Erreur', 'Erreur lors de la création de la réunion.'),
+          errorContainer(m.x1_meeting_error_title({}, { locale }), m.x1_meeting_create_error({}, { locale })),
         ));
       }
     }

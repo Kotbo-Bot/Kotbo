@@ -2,6 +2,8 @@ import { type Client, type GuildMember, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import type { RaidProtectionConfig } from '@prisma/client';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 // Le "server tag" (clan tag) est exposé par l'API via user.primary_guild.
 // discord.js le mappe sur user.primaryGuild ({ identityGuildId, identityEnabled, tag }).
@@ -35,12 +37,13 @@ export async function syncMemberTagRole(member: GuildMember, config?: RaidProtec
   const hasRole = member.roles.cache.has(cfg.tagRoleId);
 
   try {
+    const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
     if (hasTag && !hasRole) {
-      await member.roles.add(cfg.tagRoleId, 'Tag du serveur affiché sur le profil');
+      await member.roles.add(cfg.tagRoleId, m.x8_tagrole_added_reason({}, { locale }));
       return true;
     }
     if (!hasTag && hasRole) {
-      await member.roles.remove(cfg.tagRoleId, 'Tag du serveur retiré du profil');
+      await member.roles.remove(cfg.tagRoleId, m.x8_tagrole_removed_reason({}, { locale }));
       return true;
     }
   } catch (err) {

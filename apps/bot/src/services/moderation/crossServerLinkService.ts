@@ -5,6 +5,8 @@ import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
 import { getSharingSiblingGuildIds } from './crossServerSanctionService.js';
 import type { DcSignal } from './dc/types.js';
+import type { BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 /**
  * Liens de double comptes déjà posés sur d'AUTRES serveurs.
@@ -172,7 +174,8 @@ async function fetchPartnerLinks(
  * concernés. Utilisé à l'arrivée d'un membre comme au recalcul depuis le
  * dashboard - aucune dépendance à un objet Discord.
  */
-export async function computeCrossServerLinkSignals(guildId: string, userId: string): Promise<DcSignal[]> {
+export async function computeCrossServerLinkSignals(guildId: string, userId: string, locale: BotLocale = 'fr'): Promise<DcSignal[]> {
+  const o = { locale };
   let byPartner: Map<string, CrossServerLinkGuild[]> | null;
   try {
     byPartner = await fetchPartnerLinks(guildId, userId);
@@ -190,17 +193,17 @@ export async function computeCrossServerLinkSignals(guildId: string, userId: str
     const serverCount = new Set(guilds.map((g) => g.guildId)).size;
     const manualCount = guilds.filter((g) => g.type === LinkedAccountType.MANUAL).length;
     const validatedCount = guilds.filter((g) => g.status === LinkedAccountStatus.VALIDATED).length;
-    const plural = serverCount > 1 ? 's' : '';
 
     signals.push({
       type: 'cross_server_link',
       score,
-      label: `Déjà lié à <@${partnerId}> sur ${serverCount} autre${plural} serveur${plural}`,
+      label: (serverCount > 1 ? m.y5_crossServerLinkService_label_many : m.y5_crossServerLinkService_label_one)({ user: partnerId, count: serverCount }, o),
       matchedUserId: partnerId,
-      detail:
-        `Le lien existe sur ${serverCount} serveur${plural} de la même instance `
-        + `(${validatedCount} validé${validatedCount > 1 ? 's' : ''}, ${manualCount} posé${manualCount > 1 ? 's' : ''} manuellement par un staff). `
-        + `Le score augmente avec le nombre de serveurs ayant posé le même lien.`,
+      detail: m.y5_crossServerLinkService_detail({
+        servers: (serverCount > 1 ? m.y5_crossServerLinkService_server_many : m.y5_crossServerLinkService_server_one)({ count: serverCount }, o),
+        validated: (validatedCount > 1 ? m.y5_crossServerLinkService_validated_many : m.y5_crossServerLinkService_validated_one)({ count: validatedCount }, o),
+        manual: (manualCount > 1 ? m.y5_crossServerLinkService_manual_many : m.y5_crossServerLinkService_manual_one)({ count: manualCount }, o),
+      }, o),
     });
   }
 

@@ -15,7 +15,7 @@ import {
 } from 'discord.js';
 import type { SlashCommandDefinition, UserContextCommandDefinition } from '../../commands.js';
 import { errorEmbed, successEmbed, COLORS } from '../../utils/embeds.js';
-import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 const meta = getCommandMetadata('b5_signal');
@@ -64,15 +64,16 @@ export async function sendReportToAdmin(params: {
     const owner = await params.client.users.fetch(ownerId);
     if (!owner) return false;
 
+    const locale = await resolveGuildLocale(params.guildId === 'N/A' ? null : params.guildId);
     const embed = new EmbedBuilder()
       .setColor(COLORS.warning)
-      .setTitle("🚨 Nouveau signalement d'utilisateur")
-      .setDescription(`Un utilisateur a été signalé via le bot.`)
+      .setTitle(m.y2_sig_title({}, { locale }))
+      .setDescription(m.y2_sig_desc({}, { locale }))
       .addFields(
-        { name: 'Cible (Utilisateur signalé)', value: `${params.target} (\`${params.target.id}\` - @${params.target.username})`, inline: false },
-        { name: 'Auteur du signalement', value: `${params.reporter} (\`${params.reporter.id}\` - @${params.reporter.username})`, inline: false },
-        { name: 'Serveur (Guild)', value: `${params.guildName} (\`${params.guildId}\`)`, inline: false },
-        { name: 'Raison', value: params.reason, inline: false }
+        { name: m.y2_sig_target({}, { locale }), value: `${params.target} (\`${params.target.id}\` - @${params.target.username})`, inline: false },
+        { name: m.y2_sig_reporter({}, { locale }), value: `${params.reporter} (\`${params.reporter.id}\` - @${params.reporter.username})`, inline: false },
+        { name: m.y2_sig_server({}, { locale }), value: `${params.guildName} (\`${params.guildId}\`)`, inline: false },
+        { name: m.y2_sig_reason({}, { locale }), value: params.reason, inline: false }
       )
       .setTimestamp();
 
@@ -97,7 +98,7 @@ async function executeSlash(interaction: ChatInputCommandInteraction): Promise<v
     reporter: interaction.user,
     target: targetUser,
     reason,
-    guildName: guild?.name ?? 'Message Privé',
+    guildName: guild?.name ?? m.y2_sig_dm({}, { locale }),
     guildId: guild?.id ?? 'N/A',
   });
 

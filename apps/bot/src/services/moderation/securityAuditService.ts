@@ -29,7 +29,9 @@ import { logger } from '../../utils/logger.js';
 import { getCachedGuild } from '../../utils/cache.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
-import { DANGEROUS_PERMISSIONS } from './dangerousPermissions.js';
+import { DANGEROUS_PERMISSIONS, dangerousLabel } from './dangerousPermissions.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -129,18 +131,20 @@ export type AuditOptions = {
    * admins hors staff…). Coûteux sur les gros serveurs.
    */
   deep?: boolean;
+  /** Langue des constats ; par défaut celle du serveur. */
+  locale?: BotLocale;
 };
 
-export const CATEGORY_LABELS: Record<AuditCategory, string> = {
-  DISCORD: 'Configuration Discord',
-  PERMISSIONS: 'Permissions & rôles',
-  BOTS: 'Bots & intégrations',
-  WEBHOOKS: 'Webhooks',
-  INVITES: 'Invitations',
-  MODULES: 'Modules Kotbo',
-  BOT_PERMS: 'Permissions du bot',
-  HYGIENE: 'Hygiène du serveur',
-};
+export const CATEGORY_LABELS = {
+  DISCORD: m.y1_audit_cat_discord,
+  PERMISSIONS: m.y1_audit_cat_permissions,
+  BOTS: m.y1_audit_cat_bots,
+  WEBHOOKS: m.y1_audit_cat_webhooks,
+  INVITES: m.y1_audit_cat_invites,
+  MODULES: m.y1_audit_cat_modules,
+  BOT_PERMS: m.y1_audit_perm_bot,
+  HYGIENE: m.y1_audit_cat_hygiene,
+} satisfies Record<AuditCategory, (inputs: object, options: { locale: BotLocale }) => string>;
 
 /** Budget de points par catégorie (sert au sous-score). */
 const CATEGORY_MAX: Record<AuditCategory, number> = {
@@ -164,6 +168,8 @@ const DORMANT_ADMIN_DAYS = 90;
 class AuditCollector {
   readonly findings: AuditFinding[] = [];
   readonly degraded: string[] = [];
+
+  constructor(readonly locale: BotLocale) {}
 
   add(finding: AuditFinding): void {
     this.findings.push(finding);
@@ -200,20 +206,21 @@ function listNames(names: string[], max = 6): string {
 // ─── DISCORD : configuration native du serveur ─────────────────────────────────
 
 async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<number | null> {
+  const { locale } = c;
   // Niveau de vérification
   if (guild.verificationLevel <= GuildVerificationLevel.Low) {
     c.add({
       id: 'discord.verification_level',
       category: 'DISCORD',
       severity: 'CRITICAL',
-      title: 'Niveau de vérification trop bas',
-      detail: `Le niveau de vérification est **${GuildVerificationLevel[guild.verificationLevel]}** : un compte tout juste créé peut écrire immédiatement.`,
-      recommendation: 'Passer au moins en « Moyen » (compte Discord vérifié depuis 5 minutes).',
+      title: m.y1_audit_verif_title({}, { locale }),
+      detail: m.y1_audit_verif_detail({ level: GuildVerificationLevel[guild.verificationLevel] }, { locale }),
+      recommendation: m.y1_audit_verif_reco({}, { locale }),
       weight: 10,
-      fix: { action: 'discord_setting', label: 'Passer en niveau Moyen', payload: { setting: 'verificationLevel', value: GuildVerificationLevel.Medium } },
+      fix: { action: 'discord_setting', label: m.y1_audit_verif_fix({}, { locale }), payload: { setting: 'verificationLevel', value: GuildVerificationLevel.Medium } },
     });
   } else {
-    c.ok('discord.verification_level', 'DISCORD', 'Niveau de vérification', `Niveau **${GuildVerificationLevel[guild.verificationLevel]}**.`);
+    c.ok('discord.verification_level', 'DISCORD', m.y1_audit_verif_ok_title({}, { locale }), m.y1_audit_verif_ok_detail({ level: GuildVerificationLevel[guild.verificationLevel] }, { locale }));
   }
 
   // 2FA modération
@@ -222,13 +229,13 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
       id: 'discord.mfa',
       category: 'DISCORD',
       severity: 'CRITICAL',
-      title: '2FA non requise pour la modération',
-      detail: 'Un compte modérateur compromis peut bannir, supprimer des salons ou modifier les rôles sans obstacle.',
-      recommendation: 'Paramètres du serveur → Sécurité → exiger la 2FA. Action réservée au propriétaire.',
+      title: m.y1_audit_mfa_title({}, { locale }),
+      detail: m.y1_audit_mfa_detail({}, { locale }),
+      recommendation: m.y1_audit_mfa_reco({}, { locale }),
       weight: 10,
     });
   } else {
-    c.ok('discord.mfa', 'DISCORD', '2FA modération', 'La 2FA est exigée pour les actions de modération.');
+    c.ok('discord.mfa', 'DISCORD', m.y1_audit_mfa_ok_title({}, { locale }), m.y1_audit_mfa_ok_detail({}, { locale }));
   }
 
   // Filtre de contenu explicite
@@ -237,14 +244,14 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
       id: 'discord.explicit_filter',
       category: 'DISCORD',
       severity: 'WARNING',
-      title: 'Filtre de contenu explicite incomplet',
-      detail: `Réglage actuel : **${GuildExplicitContentFilter[guild.explicitContentFilter]}**. Les médias explicites ne sont pas analysés pour tous les membres.`,
-      recommendation: 'Paramètres → Modération → analyser les médias de tous les membres.',
+      title: m.y1_audit_explicit_title({}, { locale }),
+      detail: m.y1_audit_explicit_detail({ setting: GuildExplicitContentFilter[guild.explicitContentFilter] }, { locale }),
+      recommendation: m.y1_audit_explicit_reco({}, { locale }),
       weight: 4,
-      fix: { action: 'discord_setting', label: 'Analyser tous les médias', payload: { setting: 'explicitContentFilter', value: GuildExplicitContentFilter.AllMembers } },
+      fix: { action: 'discord_setting', label: m.y1_audit_explicit_fix({}, { locale }), payload: { setting: 'explicitContentFilter', value: GuildExplicitContentFilter.AllMembers } },
     });
   } else {
-    c.ok('discord.explicit_filter', 'DISCORD', 'Filtre de contenu explicite', 'Tous les médias sont analysés.');
+    c.ok('discord.explicit_filter', 'DISCORD', m.y1_audit_explicit_ok_title({}, { locale }), m.y1_audit_explicit_ok_detail({}, { locale }));
   }
 
   // Notifications par défaut : ALL_MESSAGES amplifie tout spam
@@ -253,11 +260,11 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
       id: 'discord.default_notifications',
       category: 'DISCORD',
       severity: 'INFO',
-      title: 'Notifications par défaut sur « Tous les messages »',
-      detail: 'Chaque message notifie tous les membres qui n\'ont pas changé le réglage : un spam devient immédiatement massif.',
-      recommendation: 'Passer sur « Mentions uniquement ».',
+      title: m.y1_audit_notif_title({}, { locale }),
+      detail: m.y1_audit_notif_detail({}, { locale }),
+      recommendation: m.y1_audit_notif_reco({}, { locale }),
       weight: 2,
-      fix: { action: 'discord_setting', label: 'Mentions uniquement', payload: { setting: 'defaultMessageNotifications', value: GuildDefaultMessageNotifications.OnlyMentions } },
+      fix: { action: 'discord_setting', label: m.y1_audit_notif_fix({}, { locale }), payload: { setting: 'defaultMessageNotifications', value: GuildDefaultMessageNotifications.OnlyMentions } },
     });
   }
 
@@ -267,11 +274,11 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
       id: 'discord.widget',
       category: 'DISCORD',
       severity: 'INFO',
-      title: 'Widget serveur activé',
-      detail: 'Le widget expose publiquement la liste des membres en ligne et génère une invitation permanente.',
-      recommendation: 'Le désactiver s\'il n\'est pas utilisé sur un site externe.',
+      title: m.y1_audit_widget_title({}, { locale }),
+      detail: m.y1_audit_widget_detail({}, { locale }),
+      recommendation: m.y1_audit_widget_reco({}, { locale }),
       weight: 3,
-      fix: { action: 'disable_widget', label: 'Désactiver le widget' },
+      fix: { action: 'disable_widget', label: m.y1_audit_widget_fix({}, { locale }) },
     });
   }
 
@@ -281,9 +288,9 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
       id: 'discord.vanity_url',
       category: 'DISCORD',
       severity: 'INFO',
-      title: 'URL personnalisée active',
-      detail: `Le serveur utilise \`discord.gg/${guild.vanityURLCode}\`. Une prise de contrôle du serveur permet de la voler définitivement.`,
-      recommendation: 'Vérifier que « Gérer le serveur » est restreint à un minimum de rôles et surveiller les logs.',
+      title: m.y1_audit_vanity_title({}, { locale }),
+      detail: m.y1_audit_vanity_detail({ code: guild.vanityURLCode }, { locale }),
+      recommendation: m.y1_audit_vanity_reco({}, { locale }),
       weight: 1,
     });
   }
@@ -294,9 +301,9 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
       id: 'discord.rules_channel',
       category: 'DISCORD',
       severity: 'INFO',
-      title: 'Aucun salon de règles défini',
-      detail: 'Le serveur est en mode Communauté mais aucun salon de règles n\'est déclaré.',
-      recommendation: 'Définir un salon de règles pour activer l\'écran d\'accueil.',
+      title: m.y1_audit_rules_title({}, { locale }),
+      detail: m.y1_audit_rules_detail({}, { locale }),
+      recommendation: m.y1_audit_rules_reco({}, { locale }),
       weight: 2,
     });
   }
@@ -313,14 +320,14 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
         id: 'discord.automod_rules',
         category: 'DISCORD',
         severity: 'WARNING',
-        title: 'Aucune règle AutoMod native active',
-        detail: 'L\'AutoMod de Discord bloque les messages avant leur envoi, sans latence. Aucune règle n\'est active.',
-        recommendation: 'Activer les filtres depuis le module AutoMod de Kotbo (ils sont synchronisés vers Discord).',
+        title: m.y1_audit_automod_none_title({}, { locale }),
+        detail: m.y1_audit_automod_none_detail({}, { locale }),
+        recommendation: m.y1_audit_automod_none_reco({}, { locale }),
         weight: 6,
-        fix: { action: 'enable_automod_module', label: 'Activer le filtre de profanités', payload: { field: 'profanityEnabled' } },
+        fix: { action: 'enable_automod_module', label: m.y1_audit_fix_profanity({}, { locale }), payload: { field: 'profanityEnabled' } },
       });
     } else {
-      c.ok('discord.automod_rules', 'DISCORD', 'AutoMod natif', `${enabled.size} règle(s) active(s) sur ${rules.size}.`);
+      c.ok('discord.automod_rules', 'DISCORD', m.y1_audit_automod_ok_title({}, { locale }), m.y1_audit_automod_ok_detail({ enabled: enabled.size, total: rules.size }, { locale }));
     }
 
     const hasMentionSpam = enabled.some((r) => r.triggerType === AutoModerationRuleTriggerType.MentionSpam);
@@ -329,15 +336,15 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
         id: 'discord.automod_mention_raid',
         category: 'DISCORD',
         severity: 'WARNING',
-        title: 'Protection anti-raid de mentions absente',
-        detail: 'Aucune règle AutoMod ne limite le nombre de mentions par message : c\'est le vecteur de raid de mentions le plus courant.',
-        recommendation: 'Activer la limite de mentions dans le module AutoMod.',
+        title: m.y1_audit_mention_raid_title({}, { locale }),
+        detail: m.y1_audit_mention_raid_detail({}, { locale }),
+        recommendation: m.y1_audit_mention_raid_reco({}, { locale }),
         weight: 5,
-        fix: { action: 'enable_automod_module', label: 'Activer la limite de mentions', payload: { field: 'mentionsEnabled' } },
+        fix: { action: 'enable_automod_module', label: m.y1_audit_fix_mentions({}, { locale }), payload: { field: 'mentionsEnabled' } },
       });
     }
   } catch {
-    c.skip('Règles AutoMod natives (permission « Gérer le serveur » manquante)');
+    c.skip(m.y1_audit_skip_automod_rules({}, { locale }));
   }
 
   return nativeRuleCount;
@@ -346,6 +353,7 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
 // ─── PERMISSIONS : rôles, @everyone, overwrites ────────────────────────────────
 
 function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[] } {
+  const { locale } = c;
   const everyone = guild.roles.everyone;
 
   // @everyone : permissions dangereuses
@@ -356,19 +364,19 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
       id: 'permissions.everyone_dangerous',
       category: 'PERMISSIONS',
       severity: hasCritical ? 'CRITICAL' : 'WARNING',
-      title: 'Permissions dangereuses accordées à @everyone',
-      detail: `@everyone possède : ${everyoneDangerous.map((p) => `**${p.label}**`).join(', ')}. N'importe quel membre - y compris un compte de raid - en hérite.`,
-      recommendation: 'Retirer ces permissions de @everyone et les accorder par rôle.',
+      title: m.y1_audit_everyone_title({}, { locale }),
+      detail: m.y1_audit_everyone_detail({ permissions: everyoneDangerous.map((p) => `**${dangerousLabel(p, locale)}**`).join(', ') }, { locale }),
+      recommendation: m.y1_audit_everyone_reco({}, { locale }),
       weight: hasCritical ? 18 : 6,
       fix: {
         action: 'strip_everyone_permissions',
-        label: 'Retirer ces permissions de @everyone',
-        payload: { permissions: everyoneDangerous.map((p) => p.label) },
+        label: m.y1_audit_everyone_fix({}, { locale }),
+        payload: { permissions: everyoneDangerous.map((p) => dangerousLabel(p, locale)) },
         risky: true,
       },
     });
   } else {
-    c.ok('permissions.everyone_dangerous', 'PERMISSIONS', 'Permissions @everyone', 'Aucune permission sensible sur @everyone.');
+    c.ok('permissions.everyone_dangerous', 'PERMISSIONS', m.y1_audit_everyone_ok_title({}, { locale }), m.y1_audit_everyone_ok_detail({}, { locale }));
   }
 
   // Rôles Administrateur
@@ -382,14 +390,14 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
       id: 'permissions.admin_roles',
       category: 'PERMISSIONS',
       severity: 'WARNING',
-      title: 'Trop de rôles Administrateur',
-      detail: `**${adminRoles.length} rôles** portent la permission Administrateur (${adminHolders.size} détenteurs). Chacun est un point de compromission totale.`,
-      recommendation: 'Limiter à 1-2 rôles de confiance et découper le reste en permissions granulaires.',
+      title: m.y1_audit_admin_roles_title({}, { locale }),
+      detail: m.y1_audit_admin_roles_detail({ count: adminRoles.length, holders: adminHolders.size }, { locale }),
+      recommendation: m.y1_audit_admin_roles_reco({}, { locale }),
       weight: 8,
       entities: adminRoles.map(entityFromRole),
     });
   } else {
-    c.ok('permissions.admin_roles', 'PERMISSIONS', 'Rôles Administrateur', `${adminRoles.length} rôle(s) admin, ${adminHolders.size} détenteur(s).`);
+    c.ok('permissions.admin_roles', 'PERMISSIONS', m.y1_audit_admin_roles_ok_title({}, { locale }), m.y1_audit_admin_roles_ok_detail({ count: adminRoles.length, holders: adminHolders.size }, { locale }));
   }
 
   // Rôles sensibles mentionnables par tous
@@ -403,19 +411,19 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
     const editable = mentionableDangerous.filter((r) => r.editable);
     const outOfReach = mentionableDangerous.filter((r) => !r.editable);
     const reachNote = outOfReach.length > 0
-      ? ` Kotbo ne peut pas modifier ${listNames(outOfReach.map((r) => r.name))} (rôle géré par une intégration ou placé au-dessus du sien) : à corriger à la main.`
+      ? m.y1_audit_reach_note({ names: listNames(outOfReach.map((r) => r.name)) }, { locale })
       : '';
     c.add({
       id: 'permissions.mentionable_privileged',
       category: 'PERMISSIONS',
       severity: 'WARNING',
-      title: 'Rôles privilégiés mentionnables par tout le monde',
-      detail: `${listNames(mentionableDangerous.map((r) => r.name))}. Ces rôles sont une cible directe de harcèlement et de ping-spam.${reachNote}`,
-      recommendation: 'Désactiver « Autoriser tout le monde à mentionner ce rôle ».',
+      title: m.y1_audit_mentionable_title({}, { locale }),
+      detail: m.y1_audit_mentionable_detail({ names: listNames(mentionableDangerous.map((r) => r.name)), note: reachNote }, { locale }),
+      recommendation: m.y1_audit_mentionable_reco({}, { locale }),
       weight: 4,
       entities: mentionableDangerous.map(entityFromRole),
       fix: editable.length > 0
-        ? { action: 'unmention_roles', label: 'Rendre ces rôles non mentionnables', payload: { roleIds: editable.map((r) => r.id) } }
+        ? { action: 'unmention_roles', label: m.y1_audit_mentionable_fix({}, { locale }), payload: { roleIds: editable.map((r) => r.id) } }
         : undefined,
     });
   }
@@ -433,9 +441,9 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
       id: 'permissions.orphan_privileged_roles',
       category: 'PERMISSIONS',
       severity: 'INFO',
-      title: 'Rôles privilégiés sans détenteur',
-      detail: `${listNames(orphanPrivileged.map((r) => r.name))}. Un rôle vide mais puissant est une cible discrète : l'attribuer passe souvent inaperçu.`,
-      recommendation: 'Supprimer ces rôles ou leur retirer les permissions sensibles.',
+      title: m.y1_audit_orphan_title({}, { locale }),
+      detail: m.y1_audit_orphan_detail({ names: listNames(orphanPrivileged.map((r) => r.name)) }, { locale }),
+      recommendation: m.y1_audit_orphan_reco({}, { locale }),
       weight: 3,
       entities: orphanPrivileged.map(entityFromRole),
     });
@@ -454,7 +462,7 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
         id: channel.id,
         name: channel.name,
         type: 'channel',
-        detail: granted.map((p) => p.label).join(', '),
+        detail: granted.map((p) => dangerousLabel(p, locale)).join(', '),
       });
     }
   }
@@ -463,14 +471,14 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
       id: 'permissions.channel_overwrites',
       category: 'PERMISSIONS',
       severity: 'CRITICAL',
-      title: 'Salons accordant des permissions sensibles à @everyone',
-      detail: `${leakyChannels.length} salon(s) surchargent les permissions de @everyone : ${listNames(leakyChannels.map((e) => `#${e.name} (${e.detail})`), 4)}.`,
-      recommendation: 'Revoir les permissions de ces salons : une surcharge de salon prime sur le rôle.',
+      title: m.y1_audit_overwrites_title({}, { locale }),
+      detail: m.y1_audit_overwrites_detail({ count: leakyChannels.length, names: listNames(leakyChannels.map((e) => `#${e.name} (${e.detail})`), 4) }, { locale }),
+      recommendation: m.y1_audit_overwrites_reco({}, { locale }),
       weight: 12,
       entities: leakyChannels,
     });
   } else {
-    c.ok('permissions.channel_overwrites', 'PERMISSIONS', 'Surcharges de salon', 'Aucune surcharge dangereuse pour @everyone.');
+    c.ok('permissions.channel_overwrites', 'PERMISSIONS', m.y1_audit_overwrites_ok_title({}, { locale }), m.y1_audit_overwrites_ok_detail({}, { locale }));
   }
 
   // Hiérarchie du bot
@@ -484,14 +492,14 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
         id: 'permissions.bot_hierarchy',
         category: 'PERMISSIONS',
         severity: membersUnreachable > 0 ? 'WARNING' : 'INFO',
-        title: 'Rôle du bot trop bas dans la hiérarchie',
-        detail: `${rolesAbove.length} rôles sont au-dessus de Kotbo (${membersUnreachable} membres concernés) : il ne peut ni les sanctionner ni gérer leurs rôles.`,
-        recommendation: 'Remonter le rôle du bot juste sous le rôle du propriétaire.',
+        title: m.y1_audit_hierarchy_title({}, { locale }),
+        detail: m.y1_audit_hierarchy_detail({ count: rolesAbove.length, members: membersUnreachable }, { locale }),
+        recommendation: m.y1_audit_hierarchy_reco({}, { locale }),
         weight: membersUnreachable > 0 ? 6 : 2,
         entities: rolesAbove.slice(0, 10).map(entityFromRole),
       });
     } else {
-      c.ok('permissions.bot_hierarchy', 'PERMISSIONS', 'Hiérarchie du bot', 'Le bot est suffisamment haut pour modérer.');
+      c.ok('permissions.bot_hierarchy', 'PERMISSIONS', m.y1_audit_hierarchy_ok_title({}, { locale }), m.y1_audit_hierarchy_ok_detail({}, { locale }));
     }
   }
 
@@ -505,7 +513,8 @@ async function checkAdminMembers(
   members: Map<string, GuildMember>,
   c: AuditCollector
 ): Promise<number> {
-  const admins = [...members.values()].filter((m) => !m.user.bot && m.permissions.has(PermissionFlagsBits.Administrator));
+  const { locale } = c;
+  const admins = [...members.values()].filter((member) => !member.user.bot && member.permissions.has(PermissionFlagsBits.Administrator));
   if (admins.length === 0) return 0;
 
   // Admins hors staff déclaré dans Kotbo
@@ -518,18 +527,18 @@ async function checkAdminMembers(
 
   if (staffRoleIds.length > 0) {
     const unknownAdmins = admins.filter(
-      (m) => m.id !== guild.ownerId && !staffRoleIds.some((roleId) => m.roles.cache.has(roleId))
+      (member) => member.id !== guild.ownerId && !staffRoleIds.some((roleId) => member.roles.cache.has(roleId))
     );
     if (unknownAdmins.length > 0) {
       c.add({
         id: 'permissions.admins_outside_staff',
         category: 'PERMISSIONS',
         severity: 'WARNING',
-        title: 'Administrateurs hors du staff déclaré',
-        detail: `${unknownAdmins.length} membre(s) sont administrateurs sans porter de rôle staff Kotbo : ${listNames(unknownAdmins.map((m) => m.user.username), 5)}.`,
-        recommendation: 'Soit les intégrer au staff (pour qu\'ils apparaissent dans les logs et évaluations), soit leur retirer la permission.',
+        title: m.y1_audit_outside_staff_title({}, { locale }),
+        detail: m.y1_audit_outside_staff_detail({ count: unknownAdmins.length, names: listNames(unknownAdmins.map((member) => member.user.username), 5) }, { locale }),
+        recommendation: m.y1_audit_outside_staff_reco({}, { locale }),
         weight: 6,
-        entities: unknownAdmins.slice(0, 10).map((m) => ({ id: m.id, name: m.user.username, type: 'member' as const })),
+        entities: unknownAdmins.slice(0, 10).map((member) => ({ id: member.id, name: member.user.username, type: 'member' as const })),
       });
     }
   }
@@ -538,13 +547,13 @@ async function checkAdminMembers(
   try {
     const cutoff = new Date(Date.now() - DORMANT_ADMIN_DAYS * 24 * 60 * 60 * 1000);
     const profiles = await prisma.memberProfile.findMany({
-      where: { guildId: guild.id, userId: { in: admins.map((m) => m.id) } },
+      where: { guildId: guild.id, userId: { in: admins.map((member) => member.id) } },
       select: { userId: true, lastMessageAt: true, lastSeenAt: true },
     });
     const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
-    const dormant = admins.filter((m) => {
-      if (m.id === guild.ownerId) return false;
-      const p = profileByUser.get(m.id);
+    const dormant = admins.filter((member) => {
+      if (member.id === guild.ownerId) return false;
+      const p = profileByUser.get(member.id);
       if (!p) return false;
       const last = p.lastMessageAt ?? p.lastSeenAt;
       return last != null && last < cutoff;
@@ -555,18 +564,18 @@ async function checkAdminMembers(
         id: 'permissions.dormant_admins',
         category: 'PERMISSIONS',
         severity: 'WARNING',
-        title: 'Comptes administrateurs dormants',
-        detail: `${dormant.length} administrateur(s) n'ont aucune activité depuis plus de ${DORMANT_ADMIN_DAYS} jours : ${listNames(dormant.map((m) => m.user.username), 5)}. Un compte privilégié inactif est la cible idéale d'un vol de session.`,
-        recommendation: 'Retirer les permissions des comptes inactifs - elles se réattribuent en dix secondes au retour.',
+        title: m.y1_audit_dormant_title({}, { locale }),
+        detail: m.y1_audit_dormant_detail({ count: dormant.length, days: DORMANT_ADMIN_DAYS, names: listNames(dormant.map((member) => member.user.username), 5) }, { locale }),
+        recommendation: m.y1_audit_dormant_reco({}, { locale }),
         weight: 6,
-        entities: dormant.slice(0, 10).map((m) => ({ id: m.id, name: m.user.username, type: 'member' as const })),
+        entities: dormant.slice(0, 10).map((member) => ({ id: member.id, name: member.user.username, type: 'member' as const })),
       });
     } else {
-      c.ok('permissions.dormant_admins', 'PERMISSIONS', 'Administrateurs actifs', 'Aucun compte administrateur dormant.');
+      c.ok('permissions.dormant_admins', 'PERMISSIONS', m.y1_audit_dormant_ok_title({}, { locale }), m.y1_audit_dormant_ok_detail({}, { locale }));
     }
   } catch (err) {
     logger.debug('SecurityAudit', `Contrôle des admins dormants impossible: ${String(err)}`);
-    c.skip('Administrateurs dormants (données de profil indisponibles)');
+    c.skip(m.y1_audit_skip_dormant({}, { locale }));
   }
 
   return admins.length;
@@ -575,9 +584,10 @@ async function checkAdminMembers(
 // ─── BOTS ───────────────────────────────────────────────────────────────────────
 
 function checkBots(guild: Guild, members: Map<string, GuildMember> | null, c: AuditCollector, antiBotEnabled: boolean): number {
+  const { locale } = c;
   const bots = members
-    ? [...members.values()].filter((m) => m.user.bot)
-    : [...guild.members.cache.values()].filter((m) => m.user.bot);
+    ? [...members.values()].filter((member) => member.user.bot)
+    : [...guild.members.cache.values()].filter((member) => member.user.bot);
 
   const adminBots = bots.filter((b) => b.id !== guild.members.me?.id && b.permissions.has(PermissionFlagsBits.Administrator));
   if (adminBots.length > 0) {
@@ -585,14 +595,14 @@ function checkBots(guild: Guild, members: Map<string, GuildMember> | null, c: Au
       id: 'bots.admin_bots',
       category: 'BOTS',
       severity: 'CRITICAL',
-      title: 'Bots avec la permission Administrateur',
-      detail: `${adminBots.length} bot(s) sont administrateurs : ${listNames(adminBots.map((b) => b.user.username), 5)}. Une compromission de leur éditeur ou de leur token détruit le serveur.`,
-      recommendation: 'Remplacer Administrateur par les permissions réellement nécessaires à chaque bot.',
+      title: m.y1_audit_admin_bots_title({}, { locale }),
+      detail: m.y1_audit_admin_bots_detail({ count: adminBots.length, names: listNames(adminBots.map((b) => b.user.username), 5) }, { locale }),
+      recommendation: m.y1_audit_admin_bots_reco({}, { locale }),
       weight: 12,
       entities: adminBots.map((b) => ({ id: b.id, name: b.user.username, type: 'bot' as const })),
     });
   } else {
-    c.ok('bots.admin_bots', 'BOTS', 'Bots privilégiés', 'Aucun bot tiers n\'est administrateur.');
+    c.ok('bots.admin_bots', 'BOTS', m.y1_audit_admin_bots_ok_title({}, { locale }), m.y1_audit_admin_bots_ok_detail({}, { locale }));
   }
 
   const dangerousBots = bots.filter(
@@ -608,9 +618,9 @@ function checkBots(guild: Guild, members: Map<string, GuildMember> | null, c: Au
       id: 'bots.privileged_bots',
       category: 'BOTS',
       severity: 'WARNING',
-      title: 'Bots aux permissions étendues',
-      detail: `${dangerousBots.length} bot(s) peuvent gérer le serveur, les rôles ou les webhooks : ${listNames(dangerousBots.map((b) => b.user.username), 5)}.`,
-      recommendation: 'Auditer ces permissions : « Gérer les webhooks » suffit à contourner tout l\'AutoMod.',
+      title: m.y1_audit_privileged_bots_title({}, { locale }),
+      detail: m.y1_audit_privileged_bots_detail({ count: dangerousBots.length, names: listNames(dangerousBots.map((b) => b.user.username), 5) }, { locale }),
+      recommendation: m.y1_audit_privileged_bots_reco({}, { locale }),
       weight: 5,
       entities: dangerousBots.map((b) => ({ id: b.id, name: b.user.username, type: 'bot' as const })),
     });
@@ -621,9 +631,9 @@ function checkBots(guild: Guild, members: Map<string, GuildMember> | null, c: Au
       id: 'bots.count',
       category: 'BOTS',
       severity: 'INFO',
-      title: 'Nombre de bots élevé',
-      detail: `${bots.length} bots sont présents. Chaque bot est une surface d'attaque supplémentaire et un risque de fuite de données.`,
-      recommendation: 'Retirer les bots redondants ou inutilisés.',
+      title: m.y1_audit_bot_count_title({}, { locale }),
+      detail: m.y1_audit_bot_count_detail({ count: bots.length }, { locale }),
+      recommendation: m.y1_audit_bot_count_reco({}, { locale }),
       weight: 3,
     });
   }
@@ -633,14 +643,14 @@ function checkBots(guild: Guild, members: Map<string, GuildMember> | null, c: Au
       id: 'bots.antibot_disabled',
       category: 'BOTS',
       severity: 'WARNING',
-      title: 'Protection anti-ajout de bot désactivée',
-      detail: 'N\'importe quel membre disposant de « Gérer le serveur » peut ajouter un bot malveillant sans alerte.',
-      recommendation: 'Activer l\'anti-bot du module AutoMod : tout bot ajouté hors liste blanche est expulsé.',
+      title: m.y1_audit_antibot_title({}, { locale }),
+      detail: m.y1_audit_antibot_detail({}, { locale }),
+      recommendation: m.y1_audit_antibot_reco({}, { locale }),
       weight: 6,
-      fix: { action: 'enable_automod_module', label: 'Activer l\'anti-bot', payload: { field: 'antiBotEnabled' } },
+      fix: { action: 'enable_automod_module', label: m.y1_audit_antibot_fix({}, { locale }), payload: { field: 'antiBotEnabled' } },
     });
   } else {
-    c.ok('bots.antibot_disabled', 'BOTS', 'Anti-ajout de bot', 'Les ajouts de bots non autorisés sont bloqués.');
+    c.ok('bots.antibot_disabled', 'BOTS', m.y1_audit_antibot_ok_title({}, { locale }), m.y1_audit_antibot_ok_detail({}, { locale }));
   }
 
   return bots.length;
@@ -649,12 +659,13 @@ function checkBots(guild: Guild, members: Map<string, GuildMember> | null, c: Au
 // ─── WEBHOOKS ───────────────────────────────────────────────────────────────────
 
 async function checkWebhooks(guild: Guild, c: AuditCollector, inviteGuardEnabled: boolean): Promise<number | null> {
+  const { locale } = c;
   try {
     const webhooks = await guild.fetchWebhooks();
     const count = webhooks.size;
 
     if (count === 0) {
-      c.ok('webhooks.count', 'WEBHOOKS', 'Webhooks', 'Aucun webhook enregistré.');
+      c.ok('webhooks.count', 'WEBHOOKS', m.y1_audit_cat_webhooks({}, { locale }), m.y1_audit_webhooks_none({}, { locale }));
       return 0;
     }
 
@@ -664,13 +675,13 @@ async function checkWebhooks(guild: Guild, c: AuditCollector, inviteGuardEnabled
         id: 'webhooks.count',
         category: 'WEBHOOKS',
         severity: 'WARNING',
-        title: 'Nombre de webhooks élevé',
-        detail: `${count} webhooks existent. Une URL de webhook fuitée permet de poster dans le salon sans compte, sans passer par l'AutoMod.`,
-        recommendation: 'Supprimer les webhooks inutilisés et faire tourner les URLs des webhooks restants.',
+        title: m.y1_audit_webhooks_many_title({}, { locale }),
+        detail: m.y1_audit_webhooks_many_detail({ count }, { locale }),
+        recommendation: m.y1_audit_webhooks_many_reco({}, { locale }),
         weight: 6,
       });
     } else {
-      c.ok('webhooks.count', 'WEBHOOKS', 'Webhooks', `${count} webhook(s) enregistré(s).`);
+      c.ok('webhooks.count', 'WEBHOOKS', m.y1_audit_cat_webhooks({}, { locale }), m.y1_audit_webhooks_count({ count }, { locale }));
     }
 
     // Webhooks dans des salons visibles de @everyone
@@ -684,9 +695,9 @@ async function checkWebhooks(guild: Guild, c: AuditCollector, inviteGuardEnabled
         id: 'webhooks.public_channels',
         category: 'WEBHOOKS',
         severity: 'INFO',
-        title: 'Webhooks dans des salons publics',
-        detail: `${publicWebhooks.size} webhook(s) publient dans des salons visibles par tous : une fuite d'URL devient immédiatement visible par l'ensemble du serveur.`,
-        recommendation: 'Restreindre ces webhooks aux salons privés quand c\'est possible.',
+        title: m.y1_audit_webhooks_public_title({}, { locale }),
+        detail: m.y1_audit_webhooks_public_detail({ count: publicWebhooks.size }, { locale }),
+        recommendation: m.y1_audit_webhooks_public_reco({}, { locale }),
         weight: 3,
         entities: publicWebhooks.map((w) => ({ id: w.id, name: w.name, type: 'webhook' as const })),
       });
@@ -697,17 +708,17 @@ async function checkWebhooks(guild: Guild, c: AuditCollector, inviteGuardEnabled
         id: 'webhooks.no_guard',
         category: 'WEBHOOKS',
         severity: 'INFO',
-        title: 'Aucune surveillance des créations de webhook',
-        detail: 'La création d\'un webhook par un compte compromis ne déclenche aucune alerte.',
-        recommendation: 'Activer l\'Invite Guard : il surveille aussi les créations sensibles.',
+        title: m.y1_audit_webhooks_guard_title({}, { locale }),
+        detail: m.y1_audit_webhooks_guard_detail({}, { locale }),
+        recommendation: m.y1_audit_webhooks_guard_reco({}, { locale }),
         weight: 3,
-        fix: { action: 'enable_raid_module', label: 'Activer l\'Invite Guard', payload: { field: 'inviteGuardEnabled' } },
+        fix: { action: 'enable_raid_module', label: m.y1_audit_fix_invite_guard({}, { locale }), payload: { field: 'inviteGuardEnabled' } },
       });
     }
 
     return count;
   } catch {
-    c.skip('Webhooks (permission « Gérer les webhooks » manquante)');
+    c.skip(m.y1_audit_skip_webhooks({}, { locale }));
     return null;
   }
 }
@@ -715,6 +726,7 @@ async function checkWebhooks(guild: Guild, c: AuditCollector, inviteGuardEnabled
 // ─── INVITES ────────────────────────────────────────────────────────────────────
 
 async function checkInvites(guild: Guild, c: AuditCollector, config: { inviteGuardEnabled?: boolean; inviteRequireUnitary?: boolean } | null): Promise<number | null> {
+  const { locale } = c;
   try {
     const invites = await guild.invites.fetch();
     const count = invites.size;
@@ -727,14 +739,14 @@ async function checkInvites(guild: Guild, c: AuditCollector, config: { inviteGua
         id: 'invites.permanent',
         category: 'INVITES',
         severity: 'WARNING',
-        title: 'Invitations permanentes',
-        detail: `${permanent.size} invitation(s) n'expirent jamais. Une invitation permanente qui fuite dans un lister de serveurs alimente les raids pendant des années.`,
-        recommendation: 'Préférer des invitations à durée et usages limités ; activer « invitations unitaires » dans l\'Invite Guard.',
+        title: m.y1_audit_invites_permanent_title({}, { locale }),
+        detail: m.y1_audit_invites_permanent_detail({ count: permanent.size }, { locale }),
+        recommendation: m.y1_audit_invites_permanent_reco({}, { locale }),
         weight: 7,
         entities: permanent.first(10).map((i) => ({ id: i.code, name: i.code, type: 'invite' as const, detail: i.inviter?.username })),
       });
     } else {
-      c.ok('invites.permanent', 'INVITES', 'Durée des invitations', 'Toutes les invitations expirent.');
+      c.ok('invites.permanent', 'INVITES', m.y1_audit_invites_ok_title({}, { locale }), m.y1_audit_invites_ok_detail({}, { locale }));
     }
 
     if (unlimited.size > 3) {
@@ -742,8 +754,8 @@ async function checkInvites(guild: Guild, c: AuditCollector, config: { inviteGua
         id: 'invites.unlimited_uses',
         category: 'INVITES',
         severity: 'INFO',
-        title: 'Invitations à usages illimités',
-        detail: `${unlimited.size} invitation(s) acceptent un nombre illimité d'utilisations : impossible de tracer la source d'un raid.`,
+        title: m.y1_audit_invites_unlimited_title({}, { locale }),
+        detail: m.y1_audit_invites_unlimited_detail({ count: unlimited.size }, { locale }),
         // Constat purement informatif : pas de poids, pas de correctif.
         // Exiger des invitations unitaires casse le partage ordinaire d'un lien
         // entre membres - le cout pour les utilisateurs depasse le gain de
@@ -758,9 +770,9 @@ async function checkInvites(guild: Guild, c: AuditCollector, config: { inviteGua
         id: 'invites.count',
         category: 'INVITES',
         severity: 'INFO',
-        title: 'Beaucoup d\'invitations actives',
-        detail: `${count} invitations sont actives. La surface de diffusion du serveur est difficile à maîtriser.`,
-        recommendation: 'Faire le ménage régulièrement depuis le module Invitations.',
+        title: m.y1_audit_invites_many_title({}, { locale }),
+        detail: m.y1_audit_invites_many_detail({ count }, { locale }),
+        recommendation: m.y1_audit_invites_many_reco({}, { locale }),
         weight: 2,
       });
     }
@@ -770,19 +782,19 @@ async function checkInvites(guild: Guild, c: AuditCollector, config: { inviteGua
         id: 'invites.guard_disabled',
         category: 'INVITES',
         severity: 'WARNING',
-        title: 'Invite Guard désactivé',
-        detail: 'Les créations d\'invitations ne sont ni contrôlées ni journalisées : un compte compromis peut ouvrir le serveur en silence.',
-        recommendation: 'Activer l\'Invite Guard.',
+        title: m.y1_audit_guard_off_title({}, { locale }),
+        detail: m.y1_audit_guard_off_detail({}, { locale }),
+        recommendation: m.y1_audit_guard_off_reco({}, { locale }),
         weight: 7,
-        fix: { action: 'enable_raid_module', label: 'Activer l\'Invite Guard', payload: { field: 'inviteGuardEnabled' } },
+        fix: { action: 'enable_raid_module', label: m.y1_audit_fix_invite_guard({}, { locale }), payload: { field: 'inviteGuardEnabled' } },
       });
     } else {
-      c.ok('invites.guard_disabled', 'INVITES', 'Invite Guard', 'Le contrôle des invitations est actif.');
+      c.ok('invites.guard_disabled', 'INVITES', m.y1_audit_guard_ok_title({}, { locale }), m.y1_audit_guard_ok_detail({}, { locale }));
     }
 
     return count;
   } catch {
-    c.skip('Invitations (permission « Gérer le serveur » manquante)');
+    c.skip(m.y1_audit_skip_invites({}, { locale }));
     return null;
   }
 }
@@ -802,6 +814,7 @@ type ModuleCheck = {
 };
 
 async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void> {
+  const { locale } = c;
   const [guildConfig, protection, autoMod] = await Promise.all([
     getCachedGuild(guild.id) as Promise<Record<string, unknown> | null>,
     getRaidProtectionConfig(guild.id),
@@ -817,163 +830,163 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
       id: 'modules.antiraid',
       enabled: Boolean(protection?.antiRaidEnabled),
       severity: 'CRITICAL',
-      title: 'Anti-raid désactivé',
-      detail: 'Aucune détection des vagues d\'arrivées : un raid de 50 comptes passe sans déclencher quoi que ce soit.',
-      recommendation: 'Activer l\'anti-raid et définir un salon d\'alerte.',
+      title: m.y1_audit_antiraid_title({}, { locale }),
+      detail: m.y1_audit_antiraid_detail({}, { locale }),
+      recommendation: m.y1_audit_antiraid_reco({}, { locale }),
       weight: 10,
-      fix: raidFix('antiRaidEnabled', 'Activer l\'anti-raid'),
-      okDetail: `Seuil : ${protection?.antiRaidJoinThreshold ?? '?'} arrivées / ${protection?.antiRaidJoinWindowSec ?? '?'} s.`,
+      fix: raidFix('antiRaidEnabled', m.y1_audit_antiraid_fix({}, { locale })),
+      okDetail: m.y1_audit_antiraid_ok({ joins: protection?.antiRaidJoinThreshold ?? '?', seconds: protection?.antiRaidJoinWindowSec ?? '?' }, { locale }),
     },
     {
       id: 'modules.captcha',
       enabled: Boolean(protection?.captchaEnabled),
       severity: 'WARNING',
-      title: 'Captcha désactivé',
-      detail: 'Les nouveaux membres accèdent au serveur sans aucune vérification anti-bot.',
-      recommendation: 'Activer le captcha image ou vocal.',
+      title: m.y1_audit_captcha_title({}, { locale }),
+      detail: m.y1_audit_captcha_detail({}, { locale }),
+      recommendation: m.y1_audit_captcha_reco({}, { locale }),
       weight: 6,
-      fix: raidFix('captchaEnabled', 'Activer le captcha'),
-      okDetail: `Mode ${protection?.captchaMode ?? 'IMAGE'}.`,
+      fix: raidFix('captchaEnabled', m.y1_audit_captcha_fix({}, { locale })),
+      okDetail: m.y1_audit_captcha_ok({ mode: protection?.captchaMode ?? 'IMAGE' }, { locale }),
     },
     {
       id: 'modules.scam_filter',
       enabled: Boolean(protection?.scamFilterEnabled),
       severity: 'WARNING',
-      title: 'Filtre anti-arnaque désactivé',
-      detail: 'Les liens de phishing (faux Nitro, faux Steam) ne sont pas filtrés.',
-      recommendation: 'Activer le filtre anti-arnaque.',
+      title: m.y1_audit_scam_title({}, { locale }),
+      detail: m.y1_audit_scam_detail({}, { locale }),
+      recommendation: m.y1_audit_scam_reco({}, { locale }),
       weight: 7,
-      fix: raidFix('scamFilterEnabled', 'Activer le filtre anti-arnaque'),
-      okDetail: `Action : ${protection?.scamFilterAction ?? '-'}.`,
+      fix: raidFix('scamFilterEnabled', m.y1_audit_scam_fix({}, { locale })),
+      okDetail: m.y1_audit_scam_ok({ action: protection?.scamFilterAction ?? '-' }, { locale }),
     },
     {
       id: 'modules.scam_images',
       // Kotbo Vision est actif par défaut : un serveur sans configuration est protégé.
       enabled: protection ? protection.visionEnabled : true,
       severity: 'WARNING',
-      title: 'Kotbo Vision désactivé',
-      detail: 'Les images d\'arnaque déjà identifiées (sur ce serveur ou ailleurs) peuvent être repostées librement.',
-      recommendation: 'Réactiver Kotbo Vision, le filtre d\'images d\'arnaque.',
+      title: m.y1_audit_vision_title({}, { locale }),
+      detail: m.y1_audit_vision_detail({}, { locale }),
+      recommendation: m.y1_audit_vision_reco({}, { locale }),
       weight: 5,
-      fix: raidFix('visionEnabled', 'Réactiver Kotbo Vision'),
-      okDetail: 'Les images d\'arnaque connues sont bloquées, variantes et captures comprises.',
+      fix: raidFix('visionEnabled', m.y1_audit_vision_fix({}, { locale })),
+      okDetail: m.y1_audit_vision_ok({}, { locale }),
     },
     {
       id: 'modules.scam_qr',
       enabled: Boolean(protection?.scamQrFilterEnabled),
       severity: 'WARNING',
-      title: 'Filtre de codes QR désactivé',
+      title: m.y1_audit_qr_title({}, { locale }),
       detail:
-        'Le phishing par QR de connexion Discord ne contient aucun lien : ni le filtre de domaines, ni l\'AutoMod natif ne peuvent l\'intercepter. C\'est aujourd\'hui l\'une des campagnes de vol de compte les plus actives.',
-      recommendation: 'Activer le filtre de codes QR : seuls les comptes sans historique sont concernés.',
+        m.y1_audit_qr_detail({}, { locale }),
+      recommendation: m.y1_audit_qr_reco({}, { locale }),
       weight: 5,
-      fix: raidFix('scamQrFilterEnabled', 'Activer le filtre de codes QR'),
-      okDetail: 'Les codes QR des comptes sans historique sont bloqués.',
+      fix: raidFix('scamQrFilterEnabled', m.y1_audit_qr_fix({}, { locale })),
+      okDetail: m.y1_audit_qr_ok({}, { locale }),
     },
     {
       id: 'modules.honeypot',
       enabled: Boolean(guildConfig?.honeypotEnabled),
       severity: 'WARNING',
-      title: 'Honeypot désactivé',
-      detail: 'Aucun salon piège : les comptes compromis ne sont détectés qu\'après avoir spammé de vrais salons.',
-      recommendation: 'Configurer un salon piège invisible pour les membres légitimes.',
+      title: m.y1_audit_honeypot_title({}, { locale }),
+      detail: m.y1_audit_honeypot_detail({}, { locale }),
+      recommendation: m.y1_audit_honeypot_reco({}, { locale }),
       weight: 5,
-      fix: guildFix('honeypotEnabled', 'Activer le honeypot'),
-      okDetail: 'Le salon piège alimente aussi la base d\'images d\'arnaque.',
+      fix: guildFix('honeypotEnabled', m.y1_audit_honeypot_fix({}, { locale })),
+      okDetail: m.y1_audit_honeypot_ok({}, { locale }),
     },
     {
       id: 'modules.admin_lock',
       enabled: Boolean(autoMod?.adminLockEnabled),
       severity: 'CRITICAL',
-      title: 'Verrou de permission Administrateur désactivé',
-      detail: 'Rien n\'empêche l\'octroi non autorisé de la permission Administrateur : c\'est le premier geste d\'une prise de contrôle.',
-      recommendation: 'Activer le verrou admin : toute attribution non validée est annulée automatiquement.',
+      title: m.y1_audit_admin_lock_title({}, { locale }),
+      detail: m.y1_audit_admin_lock_detail({}, { locale }),
+      recommendation: m.y1_audit_admin_lock_reco({}, { locale }),
       weight: 9,
-      fix: autoModFix('adminLockEnabled', 'Activer le verrou admin'),
-      okDetail: 'Les octrois de permission Administrateur sont contrôlés.',
+      fix: autoModFix('adminLockEnabled', m.y1_audit_admin_lock_fix({}, { locale })),
+      okDetail: m.y1_audit_admin_lock_ok({}, { locale }),
     },
     {
       id: 'modules.burst_suspend',
       enabled: Boolean(autoMod?.burstSuspendEnabled),
       severity: 'WARNING',
-      title: 'Suspension anti-nuke désactivée',
-      detail: 'Un compte staff compromis peut supprimer salons et rôles en rafale sans être arrêté.',
-      recommendation: 'Activer la suspension automatique en cas d\'activité destructrice en rafale.',
+      title: m.y1_audit_burst_title({}, { locale }),
+      detail: m.y1_audit_burst_detail({}, { locale }),
+      recommendation: m.y1_audit_burst_reco({}, { locale }),
       weight: 7,
-      fix: autoModFix('burstSuspendEnabled', 'Activer la suspension anti-nuke'),
-      okDetail: `Seuil : ${autoMod?.burstSuspendFastLimit ?? '?'} actions / ${autoMod?.burstSuspendFastWindowSec ?? '?'} s.`,
+      fix: autoModFix('burstSuspendEnabled', m.y1_audit_burst_fix({}, { locale })),
+      okDetail: m.y1_audit_burst_ok({ actions: autoMod?.burstSuspendFastLimit ?? '?', seconds: autoMod?.burstSuspendFastWindowSec ?? '?' }, { locale }),
     },
     {
       id: 'modules.automod_spam',
       enabled: Boolean(autoMod?.spamEnabled),
       severity: 'WARNING',
-      title: 'Anti-spam désactivé',
-      detail: 'Aucune limite de débit de messages : le flood n\'est pas sanctionné.',
-      recommendation: 'Activer l\'anti-spam du module AutoMod.',
+      title: m.y1_audit_spam_title({}, { locale }),
+      detail: m.y1_audit_spam_detail({}, { locale }),
+      recommendation: m.y1_audit_spam_reco({}, { locale }),
       weight: 6,
-      fix: autoModFix('spamEnabled', 'Activer l\'anti-spam'),
-      okDetail: `${autoMod?.spamLimit ?? '?'} messages / ${autoMod?.spamIntervalSeconds ?? '?'} s.`,
+      fix: autoModFix('spamEnabled', m.y1_audit_spam_fix({}, { locale })),
+      okDetail: m.y1_audit_spam_ok({ limit: autoMod?.spamLimit ?? '?', seconds: autoMod?.spamIntervalSeconds ?? '?' }, { locale }),
     },
     {
       id: 'modules.automod_mentions',
       enabled: Boolean(autoMod?.mentionsEnabled),
       severity: 'WARNING',
-      title: 'Limite de mentions désactivée',
-      detail: 'Un seul message peut mentionner des dizaines de membres : c\'est le vecteur de harcèlement le plus direct.',
-      recommendation: 'Activer la limite de mentions.',
+      title: m.y1_audit_mentions_title({}, { locale }),
+      detail: m.y1_audit_mentions_detail({}, { locale }),
+      recommendation: m.y1_audit_mentions_reco({}, { locale }),
       weight: 4,
-      fix: autoModFix('mentionsEnabled', 'Activer la limite de mentions'),
-      okDetail: `Maximum ${autoMod?.mentionsLimit ?? '?'} mentions.`,
+      fix: autoModFix('mentionsEnabled', m.y1_audit_fix_mentions({}, { locale })),
+      okDetail: m.y1_audit_mentions_ok({ limit: autoMod?.mentionsLimit ?? '?' }, { locale }),
     },
     {
       id: 'modules.automod_invites',
       enabled: Boolean(autoMod?.inviteFilterEnabled || autoMod?.linksEnabled),
       severity: 'INFO',
-      title: 'Filtrage des invitations Discord désactivé',
-      detail: 'La publicité pour d\'autres serveurs et les invitations vers des serveurs de scam ne sont pas filtrées.',
-      recommendation: 'Activer le filtre d\'invitations.',
+      title: m.y1_audit_invfilter_title({}, { locale }),
+      detail: m.y1_audit_invfilter_detail({}, { locale }),
+      recommendation: m.y1_audit_invfilter_reco({}, { locale }),
       weight: 3,
-      fix: autoModFix('inviteFilterEnabled', 'Activer le filtre d\'invitations'),
-      okDetail: 'Les invitations externes sont filtrées.',
+      fix: autoModFix('inviteFilterEnabled', m.y1_audit_invfilter_fix({}, { locale })),
+      okDetail: m.y1_audit_invfilter_ok({}, { locale }),
     },
     {
       id: 'modules.profanity',
       enabled: Boolean(autoMod?.profanityEnabled || autoMod?.customWordsEnabled),
       severity: 'INFO',
-      title: 'Aucun filtre de mots',
-      detail: 'Ni le filtre de profanités natif ni la liste de mots personnalisés ne sont actifs.',
-      recommendation: 'Activer au moins le filtre de profanités.',
+      title: m.y1_audit_words_title({}, { locale }),
+      detail: m.y1_audit_words_detail({}, { locale }),
+      recommendation: m.y1_audit_words_reco({}, { locale }),
       weight: 3,
-      fix: autoModFix('profanityEnabled', 'Activer le filtre de profanités'),
-      okDetail: 'Le filtrage lexical est actif.',
+      fix: autoModFix('profanityEnabled', m.y1_audit_fix_profanity({}, { locale })),
+      okDetail: m.y1_audit_words_ok({}, { locale }),
     },
     {
       id: 'modules.nickname',
       enabled: Boolean(guildConfig?.autoNicknameModerationEnabled),
       severity: 'INFO',
-      title: 'Modération des pseudonymes désactivée',
-      detail: 'Les pseudos publicitaires, insultants ou usurpant un rôle staff ne sont pas contrôlés.',
-      recommendation: 'Activer la modération automatique des pseudonymes.',
+      title: m.y1_audit_nick_title({}, { locale }),
+      detail: m.y1_audit_nick_detail({}, { locale }),
+      recommendation: m.y1_audit_nick_reco({}, { locale }),
       weight: 2,
-      fix: guildFix('autoNicknameModerationEnabled', 'Activer la modération des pseudos'),
-      okDetail: 'Les pseudonymes sont contrôlés à l\'arrivée et au changement.',
+      fix: guildFix('autoNicknameModerationEnabled', m.y1_audit_nick_fix({}, { locale })),
+      okDetail: m.y1_audit_nick_ok({}, { locale }),
     },
     {
       id: 'modules.reports',
       enabled: Boolean(protection?.reportsEnabled),
       severity: 'INFO',
-      title: 'Signalements communautaires désactivés',
-      detail: 'Les membres n\'ont aucun moyen structuré de signaler un abus : le staff découvre les incidents en retard.',
-      recommendation: 'Activer les signalements vers un salon staff.',
+      title: m.y1_audit_reports_title({}, { locale }),
+      detail: m.y1_audit_reports_detail({}, { locale }),
+      recommendation: m.y1_audit_reports_reco({}, { locale }),
       weight: 3,
-      fix: raidFix('reportsEnabled', 'Activer les signalements'),
-      okDetail: 'Les membres peuvent signaler des abus.',
+      fix: raidFix('reportsEnabled', m.y1_audit_reports_fix({}, { locale })),
+      okDetail: m.y1_audit_reports_ok({}, { locale }),
     },
   ];
 
   for (const check of checks) {
     if (check.enabled) {
-      c.ok(check.id, 'MODULES', check.title.replace(/ désactivée?$/, '').replace(/^Aucun/, 'Filtre'), check.okDetail);
+      c.ok(check.id, 'MODULES', check.title.replace(/ (désactivée?|disabled)$/, '').replace(/^Aucun/, 'Filtre').replace(/^No w/, 'W'), check.okDetail);
     } else {
       c.add({
         id: check.id,
@@ -995,9 +1008,9 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
       id: 'modules.log_channel',
       category: 'MODULES',
       severity: 'CRITICAL',
-      title: 'Aucun salon de logs configuré',
-      detail: 'Les sanctions, alertes de raid et détections n\'ont aucune destination : les incidents passent inaperçus.',
-      recommendation: 'Définir un salon de logs dans les paramètres généraux.',
+      title: m.y1_audit_logs_none_title({}, { locale }),
+      detail: m.y1_audit_logs_none_detail({}, { locale }),
+      recommendation: m.y1_audit_logs_none_reco({}, { locale }),
       weight: 8,
     });
   } else {
@@ -1007,9 +1020,9 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
         id: 'modules.log_channel',
         category: 'MODULES',
         severity: 'CRITICAL',
-        title: 'Salon de logs introuvable',
-        detail: `Le salon configuré (\`${logChannelId}\`) n'existe plus : toutes les alertes sont perdues silencieusement.`,
-        recommendation: 'Reconfigurer le salon de logs.',
+        title: m.y1_audit_logs_missing_title({}, { locale }),
+        detail: m.y1_audit_logs_missing_detail({ channelId: logChannelId }, { locale }),
+        recommendation: m.y1_audit_logs_missing_reco({}, { locale }),
         weight: 8,
       });
     } else {
@@ -1020,14 +1033,14 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
           id: 'modules.log_channel',
           category: 'MODULES',
           severity: 'CRITICAL',
-          title: 'Le bot ne peut pas écrire dans le salon de logs',
-          detail: `Kotbo n'a pas la permission d'envoyer des messages dans <#${logChannelId}> : les alertes échouent en silence.`,
-          recommendation: 'Accorder « Envoyer des messages » et « Intégrer des liens » au bot sur ce salon.',
+          title: m.y1_audit_logs_perm_title({}, { locale }),
+          detail: m.y1_audit_logs_perm_detail({ channelId: logChannelId }, { locale }),
+          recommendation: m.y1_audit_logs_perm_reco({}, { locale }),
           weight: 8,
           entities: [{ id: channel.id, name: channel.name, type: 'channel' }],
         });
       } else {
-        c.ok('modules.log_channel', 'MODULES', 'Salon de logs', `Les alertes sont envoyées dans #${channel.name}.`);
+        c.ok('modules.log_channel', 'MODULES', m.y1_audit_logs_ok_title({}, { locale }), m.y1_audit_logs_ok_detail({ channel: channel.name }, { locale }));
       }
     }
   }
@@ -1038,9 +1051,9 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
       id: 'modules.raid_alert_channel',
       category: 'MODULES',
       severity: 'WARNING',
-      title: 'Anti-raid sans salon d\'alerte',
-      detail: 'La détection de raid est active mais aucune alerte n\'est envoyée : personne n\'est prévenu quand le mode raid s\'enclenche.',
-      recommendation: 'Définir un salon d\'alerte anti-raid.',
+      title: m.y1_audit_raid_alert_title({}, { locale }),
+      detail: m.y1_audit_raid_alert_detail({}, { locale }),
+      recommendation: m.y1_audit_raid_alert_reco({}, { locale }),
       weight: 5,
     });
   }
@@ -1049,9 +1062,10 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
 // ─── BOT_PERMS : le bot peut-il faire ce qu'on lui demande ? ───────────────────
 
 async function checkBotCapabilities(guild: Guild, c: AuditCollector): Promise<void> {
+  const { locale } = c;
   const me = guild.members.me;
   if (!me) {
-    c.skip('Permissions du bot (membre introuvable)');
+    c.skip(m.y1_audit_skip_bot_perms({}, { locale }));
     return;
   }
 
@@ -1062,71 +1076,71 @@ async function checkBotCapabilities(guild: Guild, c: AuditCollector): Promise<vo
   ]);
 
   // Chaque entrée : permission requise, module qui en dépend, gravité si absente.
-  const requirements: { perm: bigint; label: string; needed: boolean; reason: string; weight: number }[] = [
+  const requirements: { perm: bigint; label: typeof m.y1_audit_perm_manage_guild; needed: boolean; reason: string; weight: number }[] = [
     {
       perm: PermissionFlagsBits.ManageGuild,
-      label: 'Gérer le serveur',
+      label: m.y1_audit_perm_manage_guild,
       needed: Boolean(autoMod?.discordAutoModEnabled),
-      reason: 'synchroniser les règles AutoMod natives de Discord',
+      reason: m.y1_audit_why_automod({}, { locale }),
       weight: 8,
     },
     {
       perm: PermissionFlagsBits.ModerateMembers,
-      label: 'Exclure temporairement',
+      label: m.y1_audit_perm_moderate_members,
       needed:
         autoMod?.spamAction === 'TIMEOUT' ||
         protection?.scamFilterAction === 'DELETE_AND_TIMEOUT' ||
         Boolean(guildConfig?.honeypotEnabled),
-      reason: 'appliquer les timeouts décidés par l\'AutoMod, le filtre anti-arnaque ou le honeypot',
+      reason: m.y1_audit_why_timeout({}, { locale }),
       weight: 7,
     },
     {
       perm: PermissionFlagsBits.ManageMessages,
-      label: 'Gérer les messages',
+      label: m.y1_audit_perm_manage_messages,
       needed: Boolean(autoMod?.spamEnabled || protection?.scamFilterEnabled || guildConfig?.honeypotEnabled),
-      reason: 'supprimer les messages de spam et d\'arnaque',
+      reason: m.y1_audit_why_messages({}, { locale }),
       weight: 7,
     },
     {
       perm: PermissionFlagsBits.ManageRoles,
-      label: 'Gérer les rôles',
+      label: m.y1_audit_perm_manage_roles,
       needed: Boolean(protection?.captchaEnabled || protection?.tagRoleEnabled),
-      reason: 'attribuer les rôles de vérification et de tag',
+      reason: m.y1_audit_why_roles({}, { locale }),
       weight: 6,
     },
     {
       perm: PermissionFlagsBits.KickMembers,
-      label: 'Expulser des membres',
+      label: m.y1_audit_perm_kick_members,
       needed: Boolean(protection?.captchaEnabled || protection?.joinLockKick || protection?.antiRaidAction === 'KICK'),
-      reason: 'expulser les échecs de captcha et les arrivées pendant un verrouillage',
+      reason: m.y1_audit_why_kick({}, { locale }),
       weight: 6,
     },
     {
       perm: PermissionFlagsBits.BanMembers,
-      label: 'Bannir des membres',
+      label: m.y1_audit_perm_ban_members,
       needed: true,
-      reason: 'appliquer les bannissements décidés par la modération',
+      reason: m.y1_audit_why_ban({}, { locale }),
       weight: 5,
     },
     {
       perm: PermissionFlagsBits.ManageNicknames,
-      label: 'Gérer les pseudonymes',
+      label: m.y1_audit_perm_manage_nicknames,
       needed: Boolean(guildConfig?.autoNicknameModerationEnabled),
-      reason: 'renommer les pseudonymes non conformes',
+      reason: m.y1_audit_why_nicknames({}, { locale }),
       weight: 4,
     },
     {
       perm: PermissionFlagsBits.ViewAuditLog,
-      label: 'Voir les logs d\'audit',
+      label: m.y1_audit_perm_view_audit_log,
       needed: true,
-      reason: 'attribuer les actions (qui a supprimé quoi) dans les logs et l\'anti-nuke',
+      reason: m.y1_audit_why_audit_log({}, { locale }),
       weight: 5,
     },
     {
       perm: PermissionFlagsBits.ManageWebhooks,
-      label: 'Gérer les webhooks',
+      label: m.y1_audit_perm_manage_webhooks,
       needed: Boolean(protection?.inviteGuardEnabled),
-      reason: 'auditer et nettoyer les webhooks',
+      reason: m.y1_audit_why_webhooks({}, { locale }),
       weight: 3,
     },
   ];
@@ -1134,18 +1148,19 @@ async function checkBotCapabilities(guild: Guild, c: AuditCollector): Promise<vo
   const missing = requirements.filter((r) => r.needed && !me.permissions.has(r.perm));
 
   if (missing.length === 0) {
-    c.ok('bot_perms.all', 'BOT_PERMS', 'Permissions du bot', 'Kotbo dispose de toutes les permissions requises par les modules activés.');
+    c.ok('bot_perms.all', 'BOT_PERMS', m.y1_audit_perm_bot({}, { locale }), m.y1_audit_bot_perms_ok({}, { locale }));
     return;
   }
 
   for (const req of missing) {
+    const permission = req.label({}, { locale });
     c.add({
-      id: `bot_perms.${req.label.toLowerCase().replace(/[^a-z]+/g, '_')}`,
+      id: `bot_perms.${req.label({}, { locale: 'fr' }).toLowerCase().replace(/[^a-z]+/g, '_')}`,
       category: 'BOT_PERMS',
       severity: req.weight >= 6 ? 'CRITICAL' : 'WARNING',
-      title: `Permission manquante : ${req.label}`,
-      detail: `Un module actif en a besoin pour ${req.reason}. Sans elle, la fonctionnalité échoue silencieusement à chaque déclenchement.`,
-      recommendation: `Accorder « ${req.label} » au rôle de Kotbo.`,
+      title: m.y1_audit_missing_perm_title({ permission }, { locale }),
+      detail: m.y1_audit_missing_perm_detail({ reason: req.reason }, { locale }),
+      recommendation: m.y1_audit_missing_perm_reco({ permission }, { locale }),
       weight: req.weight,
     });
   }
@@ -1154,6 +1169,7 @@ async function checkBotCapabilities(guild: Guild, c: AuditCollector): Promise<vo
 // ─── HYGIENE ────────────────────────────────────────────────────────────────────
 
 async function checkHygiene(guild: Guild, c: AuditCollector): Promise<void> {
+  const { locale } = c;
   // Sanctions sans motif : impossible de justifier une décision en appel
   try {
     const [total, withoutReason] = await Promise.all([
@@ -1165,16 +1181,16 @@ async function checkHygiene(guild: Guild, c: AuditCollector): Promise<void> {
         id: 'hygiene.sanctions_without_reason',
         category: 'HYGIENE',
         severity: 'INFO',
-        title: 'Sanctions sans motif documenté',
-        detail: `${Math.round((withoutReason / total) * 100)} % des sanctions n'ont pas de motif exploitable. En cas d'appel, la décision est indéfendable.`,
-        recommendation: 'Rendre le motif obligatoire dans les commandes de sanction.',
+        title: m.y1_audit_reasonless_title({}, { locale }),
+        detail: m.y1_audit_reasonless_detail({ percent: Math.round((withoutReason / total) * 100) }, { locale }),
+        recommendation: m.y1_audit_reasonless_reco({}, { locale }),
         weight: 3,
       });
     } else if (total > 0) {
-      c.ok('hygiene.sanctions_without_reason', 'HYGIENE', 'Traçabilité des sanctions', 'Les sanctions sont documentées.');
+      c.ok('hygiene.sanctions_without_reason', 'HYGIENE', m.y1_audit_reasonless_ok_title({}, { locale }), m.y1_audit_reasonless_ok_detail({}, { locale }));
     }
   } catch {
-    c.skip('Hygiène des sanctions (base indisponible)');
+    c.skip(m.y1_audit_skip_reasonless({}, { locale }));
   }
 
   // Détection de doubles comptes en attente de décision : la boucle
@@ -1186,11 +1202,11 @@ async function checkHygiene(guild: Guild, c: AuditCollector): Promise<void> {
         id: 'hygiene.pending_dc_samples',
         category: 'HYGIENE',
         severity: 'INFO',
-        title: 'Détections de doubles comptes non tranchées',
-        detail: `${pending} détections attendent une décision staff. Sans label, les poids du moteur ne se recalibrent pas et la précision stagne.`,
-        recommendation: 'Traiter la file depuis la page Doubles comptes.',
+        title: m.y1_audit_dc_title({}, { locale }),
+        detail: m.y1_audit_dc_detail({ count: pending }, { locale }),
+        recommendation: m.y1_audit_dc_reco({}, { locale }),
         weight: 3,
-        link: { href: '/security/accounts/detections', label: 'Voir les détections' },
+        link: { href: '/security/accounts/detections', label: m.y1_audit_dc_link({}, { locale }) },
       });
     }
   } catch {
@@ -1205,9 +1221,9 @@ async function checkHygiene(guild: Guild, c: AuditCollector): Promise<void> {
         id: 'hygiene.pending_reports',
         category: 'HYGIENE',
         severity: 'WARNING',
-        title: 'Signalements non traités',
-        detail: `${pendingReports} signalements sont en attente. Les membres cessent de signaler quand rien ne se passe.`,
-        recommendation: 'Traiter la file des signalements.',
+        title: m.y1_audit_pending_reports_title({}, { locale }),
+        detail: m.y1_audit_pending_reports_detail({ count: pendingReports }, { locale }),
+        recommendation: m.y1_audit_pending_reports_reco({}, { locale }),
         weight: 4,
       });
     }
@@ -1222,9 +1238,9 @@ async function checkHygiene(guild: Guild, c: AuditCollector): Promise<void> {
       id: 'hygiene.role_count',
       category: 'HYGIENE',
       severity: 'INFO',
-      title: 'Nombre de rôles très élevé',
-      detail: `${roleCount} rôles existent. Au-delà de ~150, les permissions effectives deviennent difficiles à auditer et les erreurs passent inaperçues.`,
-      recommendation: 'Fusionner ou supprimer les rôles redondants.',
+      title: m.y1_audit_role_count_title({}, { locale }),
+      detail: m.y1_audit_role_count_detail({ count: roleCount }, { locale }),
+      recommendation: m.y1_audit_role_count_reco({}, { locale }),
       weight: 2,
     });
   }
@@ -1234,7 +1250,8 @@ async function checkHygiene(guild: Guild, c: AuditCollector): Promise<void> {
 
 export async function runSecurityAudit(guild: Guild, options: AuditOptions = {}): Promise<SecurityAuditResult> {
   const startedAt = Date.now();
-  const c = new AuditCollector();
+  const locale = options.locale ?? (await resolveGuildLocale(guild.id, guild.preferredLocale));
+  const c = new AuditCollector(locale);
 
   const nativeAutoModRules = await checkDiscordSettings(guild, c);
   checkPermissions(guild, c);
@@ -1248,12 +1265,12 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
   if (deepRequested && memberCount <= DEEP_MEMBER_LIMIT) {
     try {
       const fetched = await guild.members.fetch();
-      members = new Map(fetched.map((m) => [m.id, m]));
+      members = new Map(fetched.map((member) => [member.id, member]));
     } catch {
-      c.skip('Analyse des membres (intent GUILD_MEMBERS ou cache indisponible)');
+      c.skip(m.y1_audit_skip_members({}, { locale }));
     }
   } else if (deepRequested) {
-    c.skip(`Analyse des membres (serveur de ${memberCount} membres, au-delà de la limite de ${DEEP_MEMBER_LIMIT})`);
+    c.skip(m.y1_audit_skip_members_large({ count: memberCount, limit: DEEP_MEMBER_LIMIT }, { locale }));
   }
 
   if (members) {
@@ -1284,7 +1301,7 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
     const max = CATEGORY_MAX[category];
     return {
       category,
-      label: CATEGORY_LABELS[category],
+      label: CATEGORY_LABELS[category]({}, { locale }),
       score: max === 0 ? 100 : Math.round(((max - lost) / max) * 100),
       lost,
       max,
@@ -1362,13 +1379,14 @@ const ALLOWED_GUILD_FIELDS = new Set(['honeypotEnabled', 'autoNicknameModeration
  * Refuse toute action non décrite par l'audit courant : le descripteur est
  * revalidé côté serveur, jamais pris tel quel depuis le client.
  */
-export async function applyAuditFix(guild: Guild, findingId: string, reason: string): Promise<FixOutcome> {
-  const audit = await runSecurityAudit(guild, { deep: false });
+export async function applyAuditFix(guild: Guild, findingId: string, reason: string, locale?: BotLocale): Promise<FixOutcome> {
+  locale ??= await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const audit = await runSecurityAudit(guild, { deep: false, locale });
   const finding = audit.findings.find((f) => f.id === findingId);
   if (!finding?.fix) {
-    return { ok: false, message: 'Ce constat n\'a pas de correctif automatique (ou n\'est plus d\'actualité).' };
+    return { ok: false, message: m.y1_audit_outcome_stale({}, { locale }) };
   }
-  return executeAuditFix(guild, finding, reason);
+  return executeAuditFix(guild, finding, reason, locale);
 }
 
 /**
@@ -1384,11 +1402,13 @@ export async function applyAuditFix(guild: Guild, findingId: string, reason: str
 export async function applySafeAuditFixes(
   guild: Guild,
   reason: string,
+  locale?: BotLocale,
 ): Promise<{
   applied: { id: string; title: string; message: string }[];
   failed: { id: string; title: string; message: string }[];
 }> {
-  const audit = await runSecurityAudit(guild, { deep: false });
+  locale ??= await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const audit = await runSecurityAudit(guild, { deep: false, locale });
   const targets = audit.findings.filter((f) => f.severity !== 'OK' && f.fix && !f.fix.risky);
 
   const applied: { id: string; title: string; message: string }[] = [];
@@ -1398,7 +1418,7 @@ export async function applySafeAuditFixes(
   // de configuration (autoModConfig, guild), et deux upserts concurrents sur la
   // meme cle se marchent dessus.
   for (const finding of targets) {
-    const outcome = await executeAuditFix(guild, finding, reason);
+    const outcome = await executeAuditFix(guild, finding, reason, locale);
     const entry = { id: finding.id, title: finding.title, message: outcome.message };
     if (outcome.ok) applied.push(entry);
     else failed.push(entry);
@@ -1408,9 +1428,9 @@ export async function applySafeAuditFixes(
 }
 
 /** Execute le correctif d'un constat deja resolu, sans relancer l'audit. */
-async function executeAuditFix(guild: Guild, finding: AuditFinding, reason: string): Promise<FixOutcome> {
+async function executeAuditFix(guild: Guild, finding: AuditFinding, reason: string, locale: BotLocale): Promise<FixOutcome> {
   const fix = finding.fix;
-  if (!fix) return { ok: false, message: "Ce constat n'a pas de correctif automatique." };
+  if (!fix) return { ok: false, message: m.y1_audit_outcome_no_fix({}, { locale }) };
   const findingId = finding.id;
   const payload = fix.payload ?? {};
 
@@ -1418,15 +1438,15 @@ async function executeAuditFix(guild: Guild, finding: AuditFinding, reason: stri
     switch (fix.action) {
       case 'enable_raid_module': {
         const field = String(payload.field ?? '');
-        if (!ALLOWED_RAID_FIELDS.has(field)) return { ok: false, message: 'Champ non autorisé.' };
+        if (!ALLOWED_RAID_FIELDS.has(field)) return { ok: false, message: m.y1_audit_outcome_field_denied({}, { locale }) };
         const { upsertRaidProtectionConfig } = await import('./raidProtectionService.js');
         await upsertRaidProtectionConfig(guild.id, { [field]: true } as Record<string, boolean>);
-        return { ok: true, message: `Module activé (${field}).` };
+        return { ok: true, message: m.y1_audit_outcome_module({ field }, { locale }) };
       }
 
       case 'enable_automod_module': {
         const field = String(payload.field ?? '');
-        if (!ALLOWED_AUTOMOD_FIELDS.has(field)) return { ok: false, message: 'Champ non autorisé.' };
+        if (!ALLOWED_AUTOMOD_FIELDS.has(field)) return { ok: false, message: m.y1_audit_outcome_field_denied({}, { locale }) };
         await prisma.autoModConfig.upsert({
           where: { guildId: guild.id },
           create: { guildId: guild.id, [field]: true },
@@ -1434,20 +1454,20 @@ async function executeAuditFix(guild: Guild, finding: AuditFinding, reason: stri
         });
         const { invalidateAutoModCache } = await import('./autoModService.js');
         invalidateAutoModCache(guild.id);
-        return { ok: true, message: `Filtre AutoMod activé (${field}).` };
+        return { ok: true, message: m.y1_audit_outcome_automod({ field }, { locale }) };
       }
 
       case 'enable_guild_module': {
         const field = String(payload.field ?? '');
-        if (!ALLOWED_GUILD_FIELDS.has(field)) return { ok: false, message: 'Champ non autorisé.' };
+        if (!ALLOWED_GUILD_FIELDS.has(field)) return { ok: false, message: m.y1_audit_outcome_field_denied({}, { locale }) };
         await prisma.guild.update({ where: { id: guild.id }, data: { [field]: true } });
-        return { ok: true, message: `Module activé (${field}).` };
+        return { ok: true, message: m.y1_audit_outcome_module({ field }, { locale }) };
       }
 
       case 'discord_setting': {
         const setting = String(payload.setting ?? '');
         const value = payload.value;
-        if (typeof value !== 'number') return { ok: false, message: 'Valeur invalide.' };
+        if (typeof value !== 'number') return { ok: false, message: m.y1_audit_outcome_bad_value({}, { locale }) };
         if (setting === 'verificationLevel') {
           await guild.setVerificationLevel(value as GuildVerificationLevel, reason);
         } else if (setting === 'explicitContentFilter') {
@@ -1455,14 +1475,14 @@ async function executeAuditFix(guild: Guild, finding: AuditFinding, reason: stri
         } else if (setting === 'defaultMessageNotifications') {
           await guild.setDefaultMessageNotifications(value as GuildDefaultMessageNotifications, reason);
         } else {
-          return { ok: false, message: 'Paramètre Discord non pris en charge.' };
+          return { ok: false, message: m.y1_audit_outcome_bad_setting({}, { locale }) };
         }
-        return { ok: true, message: 'Paramètre Discord mis à jour.' };
+        return { ok: true, message: m.y1_audit_outcome_setting({}, { locale }) };
       }
 
       case 'disable_widget': {
         await guild.setWidgetSettings({ enabled: false, channel: null }, reason);
-        return { ok: true, message: 'Widget désactivé.' };
+        return { ok: true, message: m.y1_audit_outcome_widget({}, { locale }) };
       }
 
       case 'unmention_roles': {
@@ -1480,30 +1500,30 @@ async function executeAuditFix(guild: Guild, finding: AuditFinding, reason: stri
           changed++;
         }
         if (skipped.length > 0) {
-          const done = changed > 0 ? `${changed} rôle(s) rendus non mentionnables. ` : '';
+          const done = changed > 0 ? `${m.y1_audit_outcome_unmentioned({ count: changed }, { locale })} ` : '';
           return {
             ok: changed > 0,
-            message: `${done}Kotbo ne peut pas modifier ${listNames(skipped)} : rôle géré par une intégration ou placé au-dessus du sien.`,
+            message: m.y1_audit_outcome_unmention_blocked({ done, names: listNames(skipped) }, { locale }),
           };
         }
-        return { ok: true, message: changed > 0 ? `${changed} rôle(s) rendus non mentionnables.` : 'Rien à changer.' };
+        return { ok: true, message: changed > 0 ? m.y1_audit_outcome_unmentioned({ count: changed }, { locale }) : m.y1_audit_outcome_nothing_change({}, { locale }) };
       }
 
       case 'strip_everyone_permissions': {
         const everyone = guild.roles.everyone;
         const toRemove = DANGEROUS_PERMISSIONS.filter((p) => everyone.permissions.has(p.flag));
-        if (toRemove.length === 0) return { ok: true, message: 'Rien à retirer.' };
+        if (toRemove.length === 0) return { ok: true, message: m.y1_audit_outcome_nothing_remove({}, { locale }) };
         let next = everyone.permissions.bitfield;
         for (const p of toRemove) next &= ~p.flag;
         await everyone.setPermissions(next, reason);
-        return { ok: true, message: `${toRemove.length} permission(s) retirée(s) de @everyone.` };
+        return { ok: true, message: m.y1_audit_outcome_removed({ count: toRemove.length }, { locale }) };
       }
 
       default:
-        return { ok: false, message: 'Action inconnue.' };
+        return { ok: false, message: m.y1_audit_outcome_unknown({}, { locale }) };
     }
   } catch (err) {
     logger.error('SecurityAudit', `Correctif ${findingId} échoué sur ${guild.id}`, err);
-    return { ok: false, message: publicErrorMessage(err, 'Le correctif a échoué.') };
+    return { ok: false, message: publicErrorMessage(err, m.y1_audit_outcome_failed({}, { locale })) };
   }
 }

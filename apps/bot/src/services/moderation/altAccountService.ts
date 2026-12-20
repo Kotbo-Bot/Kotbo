@@ -3,6 +3,8 @@ import prisma from '../../utils/db.js';
 import { notify } from '../notifications/notifyService.js';
 import { syncMemberClanFromDcLink } from '../community/clanService.js';
 import { recordDecision } from './dc/learning.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 /**
  * Service pour la gestion des comptes liés (Main/Alt)
@@ -163,9 +165,10 @@ export async function linkAccounts(params: {
     // confirme les détections en attente sur ces comptes : le modèle en apprend.
     if (linkedByUserId) void recordDecision(guildId, [idA, idB], 'TRUE_POSITIVE', linkedByUserId);
 
+    const locale = await resolveGuildLocale(guildId);
     const linked = (userId: string, other: string) => notify({
-      guildId, userId, kind: 'security.alt_linked', title: '🔗 Comptes liés',
-      message: `Votre compte a été officiellement lié à <@${other}>.`, severity: 'SUCCESS', link: '/profile',
+      guildId, userId, kind: 'security.alt_linked', title: m.y4_altAccountService_linked_title({}, { locale }),
+      message: m.y4_altAccountService_linked_body({ user: other }, { locale }), severity: 'SUCCESS', link: '/profile',
       actorId: linkedByUserId,
     });
     await Promise.all([
@@ -231,9 +234,10 @@ export async function unlinkAccounts(guildId: string, user1Id: string, user2Id: 
   });
 
   // Notifier les deux utilisateurs
+  const locale = await resolveGuildLocale(guildId);
   const unlinked = (userId: string, other: string) => notify({
-    guildId, userId, kind: 'security.alt_unlinked', title: '🔗 Liaison supprimée',
-    message: `La liaison avec le compte <@${other}> a été supprimée.`, link: '/profile',
+    guildId, userId, kind: 'security.alt_unlinked', title: m.y4_altAccountService_unlinked_title({}, { locale }),
+    message: m.y4_altAccountService_unlinked_body({ user: other }, { locale }), link: '/profile',
   });
   await Promise.all([unlinked(idA, idB), unlinked(idB, idA)].map(p => p.catch(() => null)));
   void import('./linkedSanctionService.js').then(({ invalidateLinkedCaches }) => invalidateLinkedCaches(guildId)).catch(() => null);

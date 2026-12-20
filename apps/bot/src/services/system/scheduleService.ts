@@ -6,6 +6,8 @@ import { logger } from '../../utils/logger.js';
 import { isInstanceBlocked } from './instanceBlock.js';
 import { missingScheduledTaskTarget, type ScheduledTaskType } from '@kotbo/shared';
 import { isLockable, lockChannel, unlockChannel, type LockableChannel } from '../moderation/lockdownService.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const activeCronJobs = new Map<string, cron.ScheduledTask>();
 
@@ -284,6 +286,8 @@ export async function executeSchedule(client: Client, scheduleId: string): Promi
     return;
   }
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+
   logger.info('Scheduler', `Début d'exécution de la tâche "${schedule.name}" (${schedule.type}) pour le serveur "${guild.name}"`);
 
   try {
@@ -297,20 +301,20 @@ export async function executeSchedule(client: Client, scheduleId: string): Promi
       }
       
       const newChannel = await channel.clone({
-        reason: `Réinitialisation planifiée : ${schedule.name}`
+        reason: m.x11_schedule_reset_reason({ name: schedule.name }, { locale })
       });
-      await channel.delete(`Réinitialisation planifiée : ${schedule.name}`);
+      await channel.delete(m.x11_schedule_reset_reason({ name: schedule.name }, { locale }));
       
       if (newChannel.isTextBased()) {
         await newChannel.send({
-          content: `🔄 **Ce salon a été réinitialisé automatiquement par Kotbo.**\n*Nom de la tâche : ${schedule.name}*`
+          content: m.x11_schedule_reset_notice({ name: schedule.name }, { locale })
         }).catch(() => null);
       }
     } else if (schedule.type === 'SERVER_BACKUP') {
       const { createBackup } = await import('./backupService.js');
       const backupOptions = {
         name: schedule.name,
-        description: `Sauvegarde planifiée automatique (${schedule.cron})`,
+        description: m.x11_schedule_backup_description({ cron: schedule.cron }, { locale }),
         includeMessages: false,
         includeMembers: true,
         includeRoles: true,
@@ -362,7 +366,7 @@ export async function executeSchedule(client: Client, scheduleId: string): Promi
 
       const buffer = Buffer.from(JSON.stringify(exportData, null, 2), 'utf-8');
       await channel.send({
-        content: `📦 **Export automatique des données complété !**\n*Planification : ${schedule.name}*`,
+        content: m.x11_schedule_export_done({ name: schedule.name }, { locale }),
         files: [{
           attachment: buffer,
           name: `kotbo_export_${guild.id}_${Date.now()}.json`

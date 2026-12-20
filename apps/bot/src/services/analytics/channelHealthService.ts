@@ -7,6 +7,8 @@ import { BucketZoner } from './zonedBuckets.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { parseArchivedOverwrites, restorableOverwrites, serializeOverwrites } from './channelArchiveSnapshot.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 // ============================================================================
 // TYPES
@@ -198,6 +200,7 @@ export async function createSplitChannel(
     .replace('{number}', String(nextNumber));
 
   try {
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
     const newChannel = await guild.channels.create({
       name,
       type: ChannelType.GuildText,
@@ -208,8 +211,8 @@ export async function createSplitChannel(
         deny: o.deny,
         type: o.type,
       })),
-      topic: `Salon additionnel de #${source.name} - créé automatiquement par Kotbo`,
-      reason: `Channel Health Monitor: salon surchargé (split automatique)`,
+      topic: m.x3_chealth_split_topic({ name: source.name }, { locale }),
+      reason: m.x3_chealth_split_reason({}, { locale }),
     });
 
     return newChannel.id;
@@ -236,6 +239,7 @@ export async function archiveChannel(
   let snapshotSaved = false;
   let moved = false;
   try {
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
     let archiveCategory: CategoryChannel | null = null;
     if (config.archiveCategoryId) {
       archiveCategory = guild.channels.cache.get(config.archiveCategoryId) as CategoryChannel | undefined ?? null;
@@ -250,9 +254,9 @@ export async function archiveChannel(
         archiveCategory = existing;
       } else {
         archiveCategory = await guild.channels.create({
-          name: '📦 Archives',
+          name: m.x3_chealth_archive_category_name({}, { locale }),
           type: ChannelType.GuildCategory,
-          reason: 'Channel Health Monitor: catégorie d\'archivage automatique',
+          reason: m.x3_chealth_archive_category_reason({}, { locale }),
         });
         await prisma.channelHealthConfig.update({
           where: { guildId },
@@ -285,7 +289,7 @@ export async function archiveChannel(
     });
     snapshotSaved = true;
 
-    await channel.setParent(archiveCategory.id, { reason: 'Channel Health Monitor: archivage automatique' });
+    await channel.setParent(archiveCategory.id, { reason: m.x3_chealth_archive_reason({}, { locale }) });
     moved = true;
 
     await channel.permissionOverwrites.edit(guild.roles.everyone, {
@@ -293,7 +297,7 @@ export async function archiveChannel(
     });
 
     await channel.send({
-      content: `🗄️ Ce salon a été archivé automatiquement par **Kotbo** car il était inactif depuis trop longtemps.\nL'historique des messages reste accessible en lecture.`,
+      content: m.x3_chealth_archive_notice({}, { locale }),
     });
 
     return true;
@@ -387,6 +391,7 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
 
       const config = await prismaRead.channelHealthConfig.findUnique({ where: { guildId } });
       if (!config) continue;
+      const locale = await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
 
       // Une action AUTO crée son alerte déjà APPLIED : une APPLIED récente
       // bloque, comme une PENDING, le temps d'une période d'analyse.
@@ -436,7 +441,7 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
             peakHour: ch.peakHour,
             analysisPeriod: summary.periodDays,
             confidence: ch.confidence,
-            reason: `Salon surchargé: ${ch.avgMsgPerDay.toFixed(0)} msg/jour, ${ch.uniqueUsersAvg.toFixed(0)} utilisateurs actifs`,
+            reason: m.x3_chealth_reason_overloaded({ perDay: ch.avgMsgPerDay.toFixed(0), users: ch.uniqueUsersAvg.toFixed(0) }, { locale }),
             resultChannelId,
             resolvedAt: resultChannelId ? new Date() : undefined,
           },
@@ -478,8 +483,8 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
             analysisPeriod: summary.periodDays,
             confidence: ch.confidence,
             reason: isDead
-              ? `Salon mort: ${ch.avgMsgPerDay.toFixed(1)} msg/jour sur ${summary.periodDays}j`
-              : `Salon sous-utilisé: ${ch.avgMsgPerDay.toFixed(1)} msg/jour, ${ch.uniqueUsersAvg.toFixed(0)} utilisateurs`,
+              ? m.x3_chealth_reason_dead({ perDay: ch.avgMsgPerDay.toFixed(1), days: summary.periodDays }, { locale })
+              : m.x3_chealth_reason_underused({ perDay: ch.avgMsgPerDay.toFixed(1), users: ch.uniqueUsersAvg.toFixed(0) }, { locale }),
             resolvedAt: applied ? new Date() : undefined,
           },
         });
@@ -518,46 +523,47 @@ async function sendHealthDigest(
   if (!channel) return;
 
   const { EmbedBuilder } = await import('discord.js');
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
 
   const embed = new EmbedBuilder()
-    .setTitle('📊 Rapport de Santé des Salons')
+    .setTitle(m.x3_chealth_digest_title({}, { locale }))
     .setColor(0x5865f2)
     .setTimestamp()
-    .setFooter({ text: `Analyse sur ${summary.periodDays} jours` });
+    .setFooter({ text: m.x3_chealth_digest_footer({ days: summary.periodDays }, { locale }) });
 
   if (summary.overloaded.length > 0) {
     embed.addFields({
-      name: `🔴 Salons surchargés (${summary.overloaded.length})`,
+      name: m.x3_chealth_digest_overloaded({ count: summary.overloaded.length }, { locale }),
       value: summary.overloaded
         .slice(0, 5)
-        .map(c => `**#${c.channelName}** - ${c.avgMsgPerDay.toFixed(0)} msg/jour, ${c.uniqueUsersAvg.toFixed(0)} users (${c.confidence}% confiance)`)
+        .map(c => m.x3_chealth_digest_overloaded_line({ name: c.channelName, perDay: c.avgMsgPerDay.toFixed(0), users: c.uniqueUsersAvg.toFixed(0), confidence: c.confidence }, { locale }))
         .join('\n'),
     });
   }
 
   if (summary.underused.length > 0) {
     embed.addFields({
-      name: `🟡 Salons sous-utilisés (${summary.underused.length})`,
+      name: m.x3_chealth_digest_underused({ count: summary.underused.length }, { locale }),
       value: summary.underused
         .slice(0, 5)
-        .map(c => `**#${c.channelName}** - ${c.avgMsgPerDay.toFixed(1)} msg/jour, ${c.uniqueUsersAvg.toFixed(0)} users`)
+        .map(c => m.x3_chealth_digest_underused_line({ name: c.channelName, perDay: c.avgMsgPerDay.toFixed(1), users: c.uniqueUsersAvg.toFixed(0) }, { locale }))
         .join('\n'),
     });
   }
 
   if (summary.dead.length > 0) {
     embed.addFields({
-      name: `⚫ Salons morts (${summary.dead.length})`,
+      name: m.x3_chealth_digest_dead({ count: summary.dead.length }, { locale }),
       value: summary.dead
         .slice(0, 5)
-        .map(c => `**#${c.channelName}** - ${c.avgMsgPerDay.toFixed(2)} msg/jour`)
+        .map(c => m.x3_chealth_digest_dead_line({ name: c.channelName, perDay: c.avgMsgPerDay.toFixed(2) }, { locale }))
         .join('\n'),
     });
   }
 
   embed.addFields({
-    name: '✅ Salons sains',
-    value: `${summary.healthy.length} salon(s) en bonne santé`,
+    name: m.x3_chealth_digest_healthy_name({}, { locale }),
+    value: m.x3_chealth_digest_healthy_value({ count: summary.healthy.length }, { locale }),
     inline: true,
   });
 

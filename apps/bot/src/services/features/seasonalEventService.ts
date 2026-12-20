@@ -99,7 +99,8 @@ async function grantRole(interaction: ButtonInteraction, roleId: string | null):
   if (member.roles.cache.has(roleId)) return null;
   const role = member.guild.roles.cache.get(roleId);
   if (!role || role.managed || !role.editable || !isAutoGrantableRole(role)) return null;
-  const added = await member.roles.add(role, 'Événement saisonnier').then(() => true).catch(() => false);
+  const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
+  const added = await member.roles.add(role, m.y6_seasonal_role_reason({}, { locale })).then(() => true).catch(() => false);
   return added ? role.id : null;
 }
 

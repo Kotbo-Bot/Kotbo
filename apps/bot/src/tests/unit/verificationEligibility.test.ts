@@ -30,7 +30,7 @@ const { checkVerificationEligibility, VERIFICATION_GLOBAL_MAX_PER_HOUR } = await
   '../../services/moderation/verificationSpamGuard'
 );
 
-const params = { guildId: 'g1', guildName: 'Serveur', userId: 'u1', moderatorTag: 'mod#0001' };
+const params = { locale: 'fr' as const, guildId: 'g1', guildName: 'Serveur', userId: 'u1', moderatorTag: 'mod#0001' };
 const client = {} as never;
 
 describe('checkVerificationEligibility', () => {

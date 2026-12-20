@@ -226,11 +226,11 @@ export async function publishOrUpdateRegulationMessage(client: Client, guildId: 
   }
 
   const discordGuild = client.guilds.cache.get(guildId);
-  const guildName = discordGuild?.name ?? `Serveur ${guildId}`;
+  const guildName = discordGuild?.name;
   const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale ?? null);
   const articles = await loadRegulationArticles(guildId);
   const embeds = buildRegulationEmbeds({
-    guildName,
+    guildName: guildName ?? m.y6_regulation_server_fallback({ id: guildId }, { locale }),
     guildId,
     articles,
     publishedAt: new Date(),
@@ -247,7 +247,7 @@ export async function publishOrUpdateRegulationMessage(client: Client, guildId: 
   // Le salon des regles est repris a Discord plutot que cree : ses surcharges
   // sont celles du serveur, pas celles de la mise en place, et le bot peut
   // parfaitement s'y voir refuser la parole.
-  if (discordGuild) await ensureBotCanPost(discordGuild, channel, 'Publication du règlement');
+  if (discordGuild) await ensureBotCanPost(discordGuild, channel, m.y6_regulation_publish_reason({}, { locale }));
 
   const components = [];
   if (guild?.regulationVerificationEnabled) {

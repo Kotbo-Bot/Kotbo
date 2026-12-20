@@ -11,6 +11,8 @@ import {
   TextChannel,
 } from 'discord.js';
 import prisma from '../../utils/db.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { resolveLogChannel } from '../../utils/logChannel.js';
@@ -60,6 +62,9 @@ export async function invalidateStaffLinkCache(link: StaffServerLink) {
 
 // ── Link management ─────────────────────────────────────────
 
+const ssLocale = (guild: { id: string; preferredLocale?: string | null } | null | undefined, id?: string) =>
+  resolveGuildLocale(guild?.id ?? id, guild?.preferredLocale);
+
 export async function createStaffServerLink(opts: {
   mainGuildId: string;
   staffGuildId: string;
@@ -71,13 +76,14 @@ export async function createStaffServerLink(opts: {
   createdByUserId: string;
   client: Client;
 }): Promise<StaffServerLink | { error: string }> {
+  const locale = await ssLocale(opts.client.guilds.cache.get(opts.mainGuildId), opts.mainGuildId);
   if (opts.mainGuildId === opts.staffGuildId) {
-    return { error: 'Le serveur principal et le serveur staff doivent être différents.' };
+    return { error: m.x9_ss_err_same({}, { locale }) };
   }
 
   // Le serveur staff reçoit des rôles et en perd : son admin doit être celui qui crée le lien.
   if (!(await canManageGuild(opts.client, opts.staffGuildId, opts.createdByUserId))) {
-    return { error: 'Vous devez être admin du serveur staff pour le lier.' };
+    return { error: m.x9_ss_err_admin({}, { locale }) };
   }
 
   // Un lien posé à l'envers (depuis le serveur staff) faisait passer le serveur
@@ -89,8 +95,8 @@ export async function createStaffServerLink(opts: {
   if (reversed) {
     return {
       error: reversed.staffGuildId === opts.mainGuildId
-        ? 'Ce serveur est déjà un serveur staff : crée le lien depuis le serveur principal.'
-        : 'Le serveur choisi est déjà le serveur principal d\'un lien : vérifie le sens avant de le lier.',
+        ? m.x9_ss_err_is_staff({}, { locale })
+        : m.x9_ss_err_is_main({}, { locale }),
     };
   }
 
@@ -99,7 +105,7 @@ export async function createStaffServerLink(opts: {
       where: { id: opts.hierarchyId, guildId: opts.mainGuildId },
       select: { id: true },
     });
-    if (!hierarchy) return { error: 'Hiérarchie introuvable sur le serveur principal.' };
+    if (!hierarchy) return { error: m.x9_ss_err_hierarchy({}, { locale }) };
   }
 
   const existing = await prisma.staffServerLink.findFirst({
@@ -111,7 +117,7 @@ export async function createStaffServerLink(opts: {
   });
 
   if (existing) {
-    return { error: 'Un lien staff existe déjà entre ces deux serveurs pour cette hiérarchie.' };
+    return { error: m.x9_ss_err_exists({}, { locale }) };
   }
 
   const link = await prisma.staffServerLink.create({
@@ -221,7 +227,8 @@ export async function mirrorModlogToStaffServer(
   if (!channel) return;
 
   const mainGuildName = client.guilds.cache.get(mainGuildId)?.name ?? mainGuildId;
-  const mirrored = EmbedBuilder.from(embed.toJSON()).setFooter({ text: `Depuis ${mainGuildName}` });
+  const locale = await ssLocale(client.guilds.cache.get(mainGuildId), mainGuildId);
+  const mirrored = EmbedBuilder.from(embed.toJSON()).setFooter({ text: m.x9_ss_from_guild({ name: mainGuildName }, { locale }) });
 
   await channel.send({ embeds: [mirrored], allowedMentions: { parse: [] } }).catch(() => null);
 }
@@ -236,12 +243,13 @@ export async function mirrorInternalReportToStaffServer(
   if (!channel) return;
 
   const mainGuildName = client.guilds.cache.get(mainGuildId)?.name ?? mainGuildId;
+  const locale = await ssLocale(client.guilds.cache.get(mainGuildId), mainGuildId);
   const embed = new EmbedBuilder()
-    .setTitle(`🗂️ Rapport interne · ${report.targetName}`)
+    .setTitle(m.x9_ss_report_title({ target: report.targetName }, { locale }))
     .setDescription(`${report.title ? `**${report.title}**\n` : ''}${report.content}`.slice(0, 4000))
     .setColor(COLORS.warning)
-    .addFields({ name: 'Catégorie', value: report.category, inline: true }, { name: 'Auteur', value: report.authorName, inline: true })
-    .setFooter({ text: `Depuis ${mainGuildName}` })
+    .addFields({ name: m.x9_ss_report_category({}, { locale }), value: report.category, inline: true }, { name: m.x9_ss_report_author({}, { locale }), value: report.authorName, inline: true })
+    .setFooter({ text: m.x9_ss_from_guild({ name: mainGuildName }, { locale }) })
     .setTimestamp();
 
   await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
@@ -424,11 +432,12 @@ async function sendOnboardingInvite(
     return;
   }
 
+  const locale = await ssLocale(member.guild);
   const invite = await inviteChannel.createInvite({
     maxAge: 7 * 24 * 60 * 60,
     maxUses: 1,
     unique: true,
-    reason: 'Kotbo StaffServer: onboarding staff',
+    reason: m.x9_ss_invite_reason({}, { locale }),
   }).catch(() => null);
   if (!invite) return;
 
@@ -440,8 +449,8 @@ async function sendOnboardingInvite(
     guildId: member.guild.id,
     userId: member.id,
     kind: 'staff.staff_server_invite',
-    title: `Bienvenue dans l'équipe staff de ${member.guild.name}`,
-    message: `Voici ton invitation au serveur staff : ${invite.url}\n*(valable 7 jours, 1 utilisation)*`,
+    title: m.x9_ss_welcome_title({ guild: member.guild.name }, { locale }),
+    message: m.x9_ss_welcome_message({ url: invite.url }, { locale }),
     severity: 'SUCCESS',
     link: invite.url,
   }).then((r) => r.dm === 'sent').catch(() => false);
@@ -450,8 +459,8 @@ async function sendOnboardingInvite(
   if (logChannel) {
     await logChannel.send({
       content: dmSent
-        ? `📨 Invitation au serveur staff envoyée en DM à **${member.user.tag}** (<@${member.user.id}>).`
-        : `⚠️ Impossible d'envoyer l'invitation au serveur staff en DM à **${member.user.tag}** (<@${member.user.id}>) - DM fermés. Invitation : ${invite.url}`,
+        ? m.x9_ss_invite_sent({ tag: member.user.tag, id: member.user.id }, { locale })
+        : m.x9_ss_invite_failed({ tag: member.user.tag, id: member.user.id, url: invite.url }, { locale }),
       allowedMentions: { parse: [] },
     }).catch(() => null);
   } else if (!dmSent) {
@@ -478,23 +487,21 @@ async function sendOffboardingAlert(
   const staffMember = await staffGuild.members.fetch(member.user.id).catch(() => null);
   if (!staffMember) return;
 
+  const locale = await ssLocale(staffGuild);
   const embed = new EmbedBuilder()
-    .setTitle('👋 Départ du staff')
-    .setDescription(
-      `**${member.user.tag}** (<@${member.user.id}>) a perdu tous ses rôles staff sur **${member.guild.name}**.\n` +
-      `Il est toujours présent sur ce serveur staff.`,
-    )
+    .setTitle(m.x9_ss_offboard_title({}, { locale }))
+    .setDescription(m.x9_ss_offboard_desc({ tag: member.user.tag, id: member.user.id, guild: member.guild.name }, { locale }))
     .setColor(COLORS.warning)
     .setTimestamp();
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`staffserver:kick:${link.id}:${member.user.id}`)
-      .setLabel('Expulser du serveur staff')
+      .setLabel(m.x9_ss_btn_kick({}, { locale }))
       .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
       .setCustomId(`staffserver:keep:${link.id}:${member.user.id}`)
-      .setLabel('Conserver')
+      .setLabel(m.x9_ss_btn_keep({}, { locale }))
       .setStyle(ButtonStyle.Secondary),
   );
 
@@ -511,21 +518,22 @@ export async function handleStaffServerButton(
 ): Promise<void> {
   const [, action, linkId, userId] = customId.split(':');
   if (!action || !linkId || !userId) return;
+  const locale = await ssLocale(interaction.guild, interaction.guildId ?? undefined);
 
   const link = await prisma.staffServerLink.findUnique({ where: { id: linkId } });
   if (!link) {
-    await interaction.reply({ content: '❌ Lien serveur staff introuvable.', flags: [MessageFlags.Ephemeral] }).catch(() => null);
+    await interaction.reply({ content: m.x9_ss_err_link_not_found({}, { locale }), flags: [MessageFlags.Ephemeral] }).catch(() => null);
     return;
   }
 
   // Le bouton ne vit que sur le serveur staff
   if (interaction.guildId !== link.staffGuildId) {
-    await interaction.reply({ content: '❌ Cette action doit être effectuée sur le serveur staff.', flags: [MessageFlags.Ephemeral] }).catch(() => null);
+    await interaction.reply({ content: m.x9_ss_err_wrong_guild({}, { locale }), flags: [MessageFlags.Ephemeral] }).catch(() => null);
     return;
   }
 
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.KickMembers)) {
-    await interaction.reply({ content: "❌ Vous n'avez pas la permission d'expulser des membres.", flags: [MessageFlags.Ephemeral] }).catch(() => null);
+    await interaction.reply({ content: m.x9_ss_err_no_perm({}, { locale }), flags: [MessageFlags.Ephemeral] }).catch(() => null);
     return;
   }
 
@@ -533,7 +541,7 @@ export async function handleStaffServerButton(
     await interaction.update({
       components: [],
       embeds: interaction.message.embeds.map((e) =>
-        EmbedBuilder.from(e).setFooter({ text: `Conservé par ${interaction.user.tag}` }).toJSON(),
+        EmbedBuilder.from(e).setFooter({ text: m.x9_ss_footer_kept({ tag: interaction.user.tag }, { locale }) }).toJSON(),
       ),
     }).catch(() => null);
     return;
@@ -544,11 +552,11 @@ export async function handleStaffServerButton(
     const confirmRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`staffserver:kickconfirm:${linkId}:${userId}`)
-        .setLabel("Confirmer l'expulsion")
+        .setLabel(m.x9_ss_btn_kick_confirm({}, { locale }))
         .setStyle(ButtonStyle.Danger),
       new ButtonBuilder()
         .setCustomId(`staffserver:keep:${linkId}:${userId}`)
-        .setLabel('Annuler')
+        .setLabel(m.x9_ss_btn_cancel({}, { locale }))
         .setStyle(ButtonStyle.Secondary),
     );
     await interaction.update({ components: [confirmRow] }).catch(() => null);
@@ -558,12 +566,12 @@ export async function handleStaffServerButton(
   if (action === 'kickconfirm') {
     const staffGuild = client.guilds.cache.get(link.staffGuildId);
     if (!staffGuild) {
-      await interaction.reply({ content: '❌ Serveur staff introuvable.', flags: [MessageFlags.Ephemeral] }).catch(() => null);
+      await interaction.reply({ content: m.x9_ss_err_staff_guild({}, { locale }), flags: [MessageFlags.Ephemeral] }).catch(() => null);
       return;
     }
 
     const kicked = await staffGuild.members
-      .kick(userId, `Kotbo StaffServer: départ du staff (validé par ${interaction.user.tag})`)
+      .kick(userId, m.x9_ss_kick_reason({ tag: interaction.user.tag }, { locale }))
       .then(() => true)
       .catch(() => false);
 
@@ -572,8 +580,8 @@ export async function handleStaffServerButton(
       embeds: interaction.message.embeds.map((e) =>
         EmbedBuilder.from(e).setFooter({
           text: kicked
-            ? `✅ Expulsé par ${interaction.user.tag}`
-            : `⚠️ Expulsion impossible (membre déjà parti ou permissions insuffisantes) - ${interaction.user.tag}`,
+            ? m.x9_ss_footer_kicked({ tag: interaction.user.tag }, { locale })
+            : m.x9_ss_footer_kick_failed({ tag: interaction.user.tag }, { locale }),
         }).toJSON(),
       ),
     }).catch(() => null);
@@ -631,24 +639,25 @@ async function applyRoleSync(
   }
 
   const actions: string[] = [];
+  const locale = await ssLocale(targetMember.guild);
 
   for (const roleId of rolesToAdd) {
     const role = targetMember.guild.roles.cache.get(roleId);
     if (role && isAutoGrantableRole(role) && !targetMember.roles.cache.has(roleId)) {
-      await targetMember.roles.add(role, 'Kotbo StaffServer: Sync automatique').catch((err) =>
+      await targetMember.roles.add(role, m.x9_ss_reason_auto_sync({}, { locale })).catch((err) =>
         logger.warn(TAG, `Impossible d'ajouter le rôle ${roleId} à ${targetMember.user.tag}`, err),
       );
-      actions.push(`➕ Rôle **${role.name}** ajouté`);
+      actions.push(m.x9_ss_action_role_added({ name: role.name }, { locale }));
     }
   }
 
   for (const roleId of rolesToRemove) {
     const role = targetMember.guild.roles.cache.get(roleId);
     if (role && targetMember.roles.cache.has(roleId)) {
-      await targetMember.roles.remove(role, 'Kotbo StaffServer: Sync automatique').catch((err) =>
+      await targetMember.roles.remove(role, m.x9_ss_reason_auto_sync({}, { locale })).catch((err) =>
         logger.warn(TAG, `Impossible de retirer le rôle ${roleId} à ${targetMember.user.tag}`, err),
       );
-      actions.push(`➖ Rôle **${role.name}** retiré`);
+      actions.push(m.x9_ss_action_role_removed({ name: role.name }, { locale }));
     }
   }
 
@@ -680,11 +689,12 @@ async function applySimpleStaffRole(
   if (sourceIsMain && link.syncMode === 'MAIN_TO_STAFF') {
     const simpleRole = destGuild.roles.cache.get(link.simpleStaffRoleId);
     if (!simpleRole) return;
+    const locale = await ssLocale(destGuild);
 
     if (hasAnyStaffRole && isAutoGrantableRole(simpleRole) && !targetMember.roles.cache.has(simpleRole.id)) {
-      await targetMember.roles.add(simpleRole, 'Kotbo StaffServer: Ajout rôle staff simple').catch(() => null);
+      await targetMember.roles.add(simpleRole, m.x9_ss_reason_simple_add({}, { locale })).catch(() => null);
     } else if (!hasAnyStaffRole && targetMember.roles.cache.has(simpleRole.id)) {
-      await targetMember.roles.remove(simpleRole, 'Kotbo StaffServer: Retrait rôle staff simple').catch(() => null);
+      await targetMember.roles.remove(simpleRole, m.x9_ss_reason_simple_remove({}, { locale })).catch(() => null);
     }
   }
 }
@@ -699,17 +709,15 @@ async function sendSyncLog(
   sourceIsMain: boolean,
   client: Client,
 ): Promise<void> {
+  const locale = await ssLocale(sourceMember.guild);
   const embed = new EmbedBuilder()
     .setColor(COLORS.info)
     .setAuthor({
-      name: `Sync Staff • ${sourceMember.user.displayName || sourceMember.user.username}`,
+      name: m.x9_ss_synclog_author({ name: sourceMember.user.displayName || sourceMember.user.username }, { locale }),
       iconURL: sourceMember.user.displayAvatarURL(),
     })
     .setDescription(
-      `**Membre :** ${sourceMember.user.tag} (<@${sourceMember.user.id}>)\n` +
-      `**Source :** ${sourceMember.guild.name}\n` +
-      `**Cible :** ${targetMember.guild.name}\n\n` +
-      actions.join('\n'),
+      m.x9_ss_synclog_desc({ tag: sourceMember.user.tag, id: sourceMember.user.id, source: sourceMember.guild.name, target: targetMember.guild.name, actions: actions.join('\n') }, { locale }),
     )
     .setTimestamp()
     .setFooter({ text: `StaffServer Link • ${link.syncMode}` });
@@ -776,7 +784,7 @@ export async function autoSetupRoleMappings(
           color: mainDiscordRole.color,
           hoist: mainDiscordRole.hoist,
           mentionable: mainDiscordRole.mentionable,
-          reason: 'Kotbo StaffServer: Auto-création lors du setup',
+          reason: m.x9_ss_reason_autocreate({}, { locale: await ssLocale(staffGuild) }),
         });
         targetDiscordRoleId = newRole.id;
         created++;
@@ -849,7 +857,7 @@ export async function syncMemberOnJoin(
         if (otherMember.roles.cache.has(sourceRoleId)) {
           const role = member.guild.roles.cache.get(targetRoleId);
           if (role && isAutoGrantableRole(role) && !member.roles.cache.has(targetRoleId)) {
-            await member.roles.add(role, 'Kotbo StaffServer: Sync à l\'arrivée').catch((err) =>
+            await member.roles.add(role, m.x9_ss_reason_sync_join({}, { locale: await ssLocale(member.guild) })).catch((err) =>
               logger.warn(TAG, `Impossible d'ajouter le rôle ${targetRoleId} à ${member.user.tag} à l'arrivée`, err),
             );
           }
@@ -866,7 +874,7 @@ export async function syncMemberOnJoin(
         if (hasAnyStaffRole) {
           const simpleRole = member.guild.roles.cache.get(link.simpleStaffRoleId);
           if (simpleRole && isAutoGrantableRole(simpleRole) && !member.roles.cache.has(simpleRole.id)) {
-            await member.roles.add(simpleRole, 'Kotbo StaffServer: Rôle staff simple à l\'arrivée').catch(() => null);
+            await member.roles.add(simpleRole, m.x9_ss_reason_simple_join({}, { locale: await ssLocale(member.guild) })).catch(() => null);
           }
         }
       }
@@ -911,6 +919,7 @@ async function runFullSync(linkId: string, client: Client): Promise<{ synced: nu
 
   let synced = 0;
   let errors = 0;
+  const fullSyncReason = m.x9_ss_reason_full_sync({}, { locale: await ssLocale(targetGuild) });
 
   // Une seule requête par serveur : un fetch par membre dépassait le délai du dashboard.
   const sourceMembers = await fetchAllMembers(sourceGuild);
@@ -934,13 +943,13 @@ async function runFullSync(linkId: string, client: Client): Promise<{ synced: nu
         if (hasSourceRole && !hasTargetRole) {
           const role = targetGuild.roles.cache.get(targetRoleId);
           if (role && isAutoGrantableRole(role)) {
-            await targetMember.roles.add(role, 'Kotbo StaffServer: Sync complète');
+            await targetMember.roles.add(role, fullSyncReason);
             synced++;
           }
         } else if (!hasSourceRole && hasTargetRole) {
           const role = targetGuild.roles.cache.get(targetRoleId);
           if (role) {
-            await targetMember.roles.remove(role, 'Kotbo StaffServer: Sync complète');
+            await targetMember.roles.remove(role, fullSyncReason);
             synced++;
           }
         }
@@ -953,10 +962,10 @@ async function runFullSync(linkId: string, client: Client): Promise<{ synced: nu
 
         if (simpleRole) {
           if (hasAnyStaffRole && isAutoGrantableRole(simpleRole) && !targetMember.roles.cache.has(simpleRole.id)) {
-            await targetMember.roles.add(simpleRole, 'Kotbo StaffServer: Sync complète');
+            await targetMember.roles.add(simpleRole, fullSyncReason);
             synced++;
           } else if (!hasAnyStaffRole && targetMember.roles.cache.has(simpleRole.id)) {
-            await targetMember.roles.remove(simpleRole, 'Kotbo StaffServer: Sync complète');
+            await targetMember.roles.remove(simpleRole, fullSyncReason);
             synced++;
           }
         }

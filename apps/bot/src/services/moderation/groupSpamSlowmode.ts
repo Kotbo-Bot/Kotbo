@@ -9,6 +9,8 @@ import { EmbedBuilder, type Message } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import { mirrorModlogToStaffServer } from '../staff/staffServerService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 
 /** Membres distincts qui doivent déclencher l'anti-spam dans la fenêtre. */
 export const GROUP_SPAM_MIN_USERS = 3;
@@ -86,25 +88,26 @@ export async function handlePreventiveSlowmode(
   const channel = message.channel;
   if (!('setRateLimitPerUser' in channel) || !('rateLimitPerUser' in channel)) return false;
 
+  const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
   const durationMs = opts.durationMin * 60_000;
   const previous = channel.rateLimitPerUser ?? 0;
   if (previous < opts.slowmodeSec) {
     const applied = await channel
-      .setRateLimitPerUser(opts.slowmodeSec, '[AutoMod] Mode lent préventif (pic d\'activité)')
+      .setRateLimitPerUser(opts.slowmodeSec, m.x7_slowmode_preventive_reason({}, o))
       .then(() => true)
       .catch(() => false);
     if (!applied) return false;
 
     setTimeout(() => {
       if (channel.rateLimitPerUser !== opts.slowmodeSec) return;
-      channel.setRateLimitPerUser(previous, '[AutoMod] Fin du mode lent préventif').catch((err) => {
+      channel.setRateLimitPerUser(previous, m.x7_slowmode_preventive_end_reason({}, o)).catch((err) => {
         logger.warn('AutoModService', `Mode lent préventif non levé sur ${channelId} :`, err);
       });
     }, durationMs);
 
     if (channel.isSendable()) {
       await channel
-        .send(`🐢 Activité soutenue dans le salon : mode lent préventif de ${opts.slowmodeSec} s pendant ${opts.durationMin} min.`)
+        .send(m.x7_slowmode_preventive_notice({ seconds: opts.slowmodeSec, minutes: opts.durationMin }, o))
         .catch(() => null);
     }
   }
@@ -125,13 +128,14 @@ async function logPreventiveSlowmode(
 ): Promise<void> {
   try {
     const guild = message.guild!;
+    const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
     const embed = new EmbedBuilder()
-      .setTitle('🐢 Mode lent préventif activé')
-      .setDescription(`Pic d'activité détecté (${messageCount} messages en ${windowSec} s) : le salon passe temporairement en mode lent.`)
+      .setTitle(m.x7_slowmode_preventive_title({}, o))
+      .setDescription(m.x7_slowmode_preventive_description({ count: messageCount, seconds: windowSec }, o))
       .addFields(
-        { name: 'Salon', value: `<#${message.channelId}>`, inline: true },
-        { name: 'Mode lent', value: `${slowmodeSec} s pendant ${durationMin} min`, inline: true },
-        { name: 'Participants récents', value: userIds.slice(0, 15).map((id) => `<@${id}>`).join(', ') || '-', inline: false },
+        { name: m.x7_slowmode_field_channel({}, o), value: `<#${message.channelId}>`, inline: true },
+        { name: m.x7_slowmode_field_slowmode({}, o), value: m.x7_slowmode_field_slowmode_value({ seconds: slowmodeSec, minutes: durationMin }, o), inline: true },
+        { name: m.x7_slowmode_field_recent({}, o), value: userIds.slice(0, 15).map((id) => `<@${id}>`).join(', ') || '-', inline: false },
       )
       .setColor('#FEE75C')
       .setTimestamp();
@@ -161,12 +165,13 @@ export async function handleGroupSpam(message: Message, slowmodeSec: number, dur
   const channel = message.channel;
   if (!('setRateLimitPerUser' in channel) || !('rateLimitPerUser' in channel)) return false;
 
+  const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
   const durationMs = durationMin * 60_000;
   const previous = channel.rateLimitPerUser ?? 0;
   // Un mode lent déjà plus strict est laissé tel quel.
   if (previous < slowmodeSec) {
     const applied = await channel
-      .setRateLimitPerUser(slowmodeSec, '[AutoMod] Spam à plusieurs')
+      .setRateLimitPerUser(slowmodeSec, m.x7_slowmode_group_reason({}, o))
       .then(() => true)
       .catch(() => false);
     // Sans la permission, on retombe sur les sanctions individuelles.
@@ -176,14 +181,14 @@ export async function handleGroupSpam(message: Message, slowmodeSec: number, dur
     setTimeout(() => {
       // Un modérateur qui a retouché le mode lent entre-temps garde la main.
       if (channel.rateLimitPerUser !== slowmodeSec) return;
-      channel.setRateLimitPerUser(previous, '[AutoMod] Fin du spam à plusieurs').catch((err) => {
+      channel.setRateLimitPerUser(previous, m.x7_slowmode_group_end_reason({}, o)).catch((err) => {
         logger.warn('AutoModService', `Mode lent non levé sur ${channelId} :`, err);
       });
     }, durationMs);
 
     if (channel.isSendable()) {
       await channel
-        .send(`🐢 Beaucoup de messages d'un coup : mode lent de ${slowmodeSec} s pendant ${durationMin} min.`)
+        .send(m.x7_slowmode_group_notice({ seconds: slowmodeSec, minutes: durationMin }, o))
         .catch(() => null);
     }
   }
@@ -198,13 +203,14 @@ export async function handleGroupSpam(message: Message, slowmodeSec: number, dur
 async function logGroupSpam(message: Message, spammers: string[], slowmodeSec: number, durationMin: number): Promise<void> {
   try {
     const guild = message.guild!;
+    const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
     const embed = new EmbedBuilder()
-      .setTitle('🐢 Spam à plusieurs')
-      .setDescription(`Plusieurs membres ont spammé en même temps : le salon passe en mode lent au lieu de sanctionner chacun.`)
+      .setTitle(m.x7_slowmode_group_title({}, o))
+      .setDescription(m.x7_slowmode_group_description({}, o))
       .addFields(
-        { name: 'Salon', value: `<#${message.channelId}>`, inline: true },
-        { name: 'Mode lent', value: `${slowmodeSec} s pendant ${durationMin} min`, inline: true },
-        { name: 'Membres', value: spammers.map((id) => `<@${id}>`).join(', ') || '-', inline: false }
+        { name: m.x7_slowmode_field_channel({}, o), value: `<#${message.channelId}>`, inline: true },
+        { name: m.x7_slowmode_field_slowmode({}, o), value: m.x7_slowmode_field_slowmode_value({ seconds: slowmodeSec, minutes: durationMin }, o), inline: true },
+        { name: m.x7_slowmode_field_members({}, o), value: spammers.map((id) => `<@${id}>`).join(', ') || '-', inline: false }
       )
       .setColor('#FEE75C')
       .setTimestamp();

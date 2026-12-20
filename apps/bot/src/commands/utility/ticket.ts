@@ -7,6 +7,7 @@ import { listTicketPanelTypes, canManageTicket, findActiveTicketBlacklist, renam
 import {
   archiveTicket,
   DELETION_LOCK_DURATIONS,
+  lockDurationLabel,
   deletionLockMessage,
   lockTicketDeletion,
   resolveDeletionLock,
@@ -25,7 +26,7 @@ import { generateTranscript } from '../../services/features/transcriptService.js
 import { ticketTranscriptFilter, withClosedSpan } from '../../services/features/ticketTranscriptOptions.js';
 import { successEmbed } from '../../utils/embeds.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
-import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, localizedChoice } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 
@@ -106,7 +107,7 @@ const data = new SlashCommandBuilder()
           .setDescription(m.c7_ticket_lock_opt_duree_desc({}, { locale: 'en' }))
           .setDescriptionLocalizations({ fr: m.c7_ticket_lock_opt_duree_desc({}, { locale: 'fr' }) })
           .setRequired(true)
-          .addChoices(...DELETION_LOCK_DURATIONS.map((d) => ({ name: d.label, value: d.value })))
+          .addChoices(...DELETION_LOCK_DURATIONS.map((d) => localizedChoice(d.labelKey, d.value)))
       )
       .addStringOption((option) =>
         option
@@ -435,7 +436,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const panel = await buildMemberCasePanel(interaction.guild!, ticket.userId, 'resume', 0);
+      const panel = await buildMemberCasePanel(interaction.guild!, ticket.userId, 'resume', 0, locale);
       await interaction.editReply({
         components: panel.components,
         files: panel.files,
@@ -544,7 +545,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       interaction.client, guildConfig, 'LOCKED', updated, interaction.user,
       updated.deletionLockedUntil ? `<t:${Math.floor(updated.deletionLockedUntil.getTime() / 1000)}:f>` : undefined,
     );
-    await interaction.editReply({ content: m.c7_ticket_lock_success({ duration: known.label }, { locale }) });
+    await interaction.editReply({ content: m.c7_ticket_lock_success({ duration: lockDurationLabel(known.value, locale) }, { locale }) });
     return;
   }
 
@@ -615,7 +616,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     // Le verrou prime sur la permission staff : c'est tout son objet.
     const deletionLock = resolveDeletionLock(ticket);
     if (deletionLock.locked) {
-      await interaction.reply({ content: deletionLockMessage(deletionLock), flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: deletionLockMessage(deletionLock, locale), flags: [MessageFlags.Ephemeral] });
       return;
     }
 
@@ -648,7 +649,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       });
 
       setTimeout(async () => {
-        await channel.delete(`Ticket supprimé par ${interaction.user.username} (Transcript ID: ${transcriptData.id})`).catch(() => null);
+        await channel.delete(m.x1_ticketcmd_delete_reason({ user: interaction.user.username, id: transcriptData.id }, { locale })).catch(() => null);
       }, 3000);
     } catch (error: unknown) {
       await interaction.editReply({
@@ -998,7 +999,7 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
   // ici, sur le serveur finalement retenu.
   if (!(await isModuleEnabled(targetGuildId!, 'tickets'))) {
     await interaction.reply({
-      content: `🚫 Le module **Tickets** est désactivé sur **${guild.name}**.`,
+      content: m.x1_ticketcmd_module_disabled({ guild: guild.name }, { locale }),
       flags: [MessageFlags.Ephemeral],
     });
     return;
@@ -1018,7 +1019,7 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
   const blacklisted = await findActiveTicketBlacklist(targetGuildId!, interaction.user.id);
   if (blacklisted) {
     await interaction.reply({
-      content: ticketBlacklistMessage(blacklisted),
+      content: ticketBlacklistMessage(blacklisted, await getEffectiveLocale(interaction)),
       flags: [MessageFlags.Ephemeral],
     });
     return;

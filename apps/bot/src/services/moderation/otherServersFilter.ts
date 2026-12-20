@@ -30,6 +30,8 @@ import { deleteFilteredMessage } from './discordAutoModMarks.js';
 import { getActiveJail, isJailConfigured, releaseJail } from './jailService.js';
 import { registerJailSanction } from './sanctionService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 export type ListMode = 'OFF' | 'BLACKLIST' | 'WHITELIST';
 export const MAX_OTHER_SERVERS = 25;
@@ -128,7 +130,8 @@ function isStaff(member: GuildMember | null): boolean {
 
 type Verdict = { refused: false } | { refused: true; reason: string; detail: string };
 
-async function judgeMessage(message: Message<true>, config: RaidProtectionConfig): Promise<Verdict> {
+async function judgeMessage(message: Message<true>, config: RaidProtectionConfig, locale: BotLocale): Promise<Verdict> {
+  const o = { locale };
   const own = message.guild.id;
   const listed = listedServerIds(config);
   const texts = messageTexts(message);
@@ -140,13 +143,13 @@ async function judgeMessage(message: Message<true>, config: RaidProtectionConfig
       if (invite.kind === 'FRIEND' || invite.kind === 'GROUP') {
         const policy = config.otherFriendInvites;
         const refused = policy === 'BLOCK' || (policy !== 'ALLOW' && invitesMode === 'WHITELIST');
-        if (refused) return { refused: true, reason: 'Invitation d\'ami ou de groupe', detail: `discord.gg/${code}` };
+        if (refused) return { refused: true, reason: m.x7_otherservers_friend_invite({}, o), detail: `discord.gg/${code}` };
         continue;
       }
       const guildId = invite.kind === 'GUILD' ? invite.guildId : null;
       if (isRefused(invitesMode, guildId, own, listed)) {
-        const name = invite.kind === 'GUILD' ? ` (${invite.guildName})` : ' (invitation invalide ou expirée)';
-        return { refused: true, reason: 'Invitation vers un autre serveur', detail: `discord.gg/${code}${name}` };
+        const name = invite.kind === 'GUILD' ? ` (${invite.guildName})` : m.x7_otherservers_invalid_invite({}, o);
+        return { refused: true, reason: m.x7_otherservers_server_invite({}, o), detail: `discord.gg/${code}${name}` };
       }
     }
   }
@@ -155,11 +158,11 @@ async function judgeMessage(message: Message<true>, config: RaidProtectionConfig
   if (forwardsMode !== 'OFF') {
     const ref = message.reference;
     if (ref?.type === MessageReferenceType.Forward && ref.guildId && isRefused(forwardsMode, ref.guildId, own, listed)) {
-      return { refused: true, reason: 'Message transféré depuis un autre serveur', detail: `serveur ${ref.guildId}` };
+      return { refused: true, reason: m.x7_otherservers_forwarded({}, o), detail: m.x7_otherservers_detail_server({ id: ref.guildId }, o) };
     }
     for (const guildId of extractGuildLinks(texts)) {
       if (isRefused(forwardsMode, guildId, own, listed)) {
-        return { refused: true, reason: 'Lien vers un salon ou un événement d\'un autre serveur', detail: `serveur ${guildId}` };
+        return { refused: true, reason: m.x7_otherservers_link({}, o), detail: m.x7_otherservers_detail_server({ id: guildId }, o) };
       }
     }
   }
@@ -172,7 +175,8 @@ export async function handleOtherServersMessage(message: Message): Promise<boole
   const config = await getRaidProtectionConfig(message.guild.id);
   if (!config || (config.otherInvitesMode === 'OFF' && config.otherForwardsMode === 'OFF')) return false;
 
-  const verdict = await judgeMessage(message, config);
+  const o = { locale: await resolveGuildLocale(message.guild.id, message.guild.preferredLocale) };
+  const verdict = await judgeMessage(message, config, o.locale);
   if (!verdict.refused) return false;
 
   await deleteFilteredMessage(message);
@@ -184,12 +188,12 @@ export async function handleOtherServersMessage(message: Message): Promise<boole
     member: message.member,
     action,
     durationMin: config.otherDurationMin,
-    reason: `Autres serveurs : ${verdict.reason.toLowerCase()}`,
+    reason: m.x7_otherservers_sanction_reason({ reason: verdict.reason.toLowerCase() }, o),
   });
   await logModeration(message.guild.id, message.client, [
-    `🌐 **${verdict.reason}** supprimé : <@${message.author.id}> dans <#${message.channelId}>`,
+    m.x7_otherservers_log_title({ reason: verdict.reason, user: message.author.id, channel: message.channelId }, o),
     `\`${verdict.detail}\``,
-    result.done && result.applied !== 'DELETE' ? `Sanction : ${autoSanctionLabel(result.applied, config.otherDurationMin)}` : 'Message supprimé seulement',
+    result.done && result.applied !== 'DELETE' ? m.x7_otherservers_log_sanction({ sanction: autoSanctionLabel(result.applied, config.otherDurationMin) }, o) : m.x7_otherservers_log_deleted_only({}, o),
   ]);
   return true;
 }
@@ -231,7 +235,8 @@ export async function syncServerTagQuarantine(member: GuildMember, config?: Raid
       return;
     }
     if (!member.manageable) return;
-    const reason = `Tag d'un autre serveur affiché${tag.tag ? ` (${tag.tag})` : ''} : quarantaine jusqu'à son retrait`;
+    const o = { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) };
+    const reason = m.x7_otherservers_tag_reason({ tag: tag.tag ? ` (${tag.tag})` : '' }, o);
     await registerJailSanction({
       guildId: member.guild.id,
       target: { id: member.id, tag: member.user.tag },
@@ -243,7 +248,7 @@ export async function syncServerTagQuarantine(member: GuildMember, config?: Raid
       client: member.client,
     }).catch((err) => logger.warn('OtherServers', `Quarantaine de tag impossible (${member.id}): ${String(err)}`));
     await member
-      .send(`Sur **${member.guild.name}**, afficher le tag d'un autre serveur n'est pas autorisé. Tu es en quarantaine : elle sera levée dès que tu retireras ce tag de ton profil.`)
+      .send(m.x7_otherservers_tag_dm({ guild: member.guild.name }, o))
       .catch(() => null);
     return;
   }

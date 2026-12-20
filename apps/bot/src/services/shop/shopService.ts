@@ -429,7 +429,7 @@ function signalShop(guildId: string, ...userIds: string[]) {
 const PERIOD_MS = 86_400_000;
 
 async function deliverOrder(client: Client, offer: ShopOffer, order: ShopOrder, member: GuildMember): Promise<void> {
-  const reason = `Boutique : ${offer.name}`.slice(0, 512);
+  const reason = m.x9_shop_reason_offer({ name: offer.name }, { locale: await localeOf(client, order.guildId) }).slice(0, 512);
   // Un rôle Administrateur ne s'achète pas : la livraison échoue et la commande est remboursée.
   if ((offer.kind === 'ROLE' || offer.kind === 'SUBSCRIPTION') && !isAutoGrantableRoleId(member.guild, offer.roleId!)) {
     throw new Error(`Rôle ${offer.roleId} non livrable : il donne la permission Administrateur`);
@@ -618,7 +618,7 @@ export async function processShopRenewals(client: Client): Promise<{ charged: nu
     const subscribed = await prisma.shopSubscription.count({ where: { guildId: grant.guildId, userId: grant.userId, roleId: grant.roleId, status: { in: ['ACTIVE', 'GRACE'] } } });
     if (!subscribed) {
       const member = await resolveMember(client, grant.guildId, grant.userId);
-      await member?.roles.remove(grant.roleId, 'Boutique : durée écoulée').catch((err: unknown) => logger.warn('Shop', `Rôle temporaire non retiré (${grant.id}) :`, err));
+      await member?.roles.remove(grant.roleId, m.x9_shop_reason_duration_over({}, { locale: await localeOf(client, grant.guildId) })).catch((err: unknown) => logger.warn('Shop', `Rôle temporaire non retiré (${grant.id}) :`, err));
     }
     await prisma.shopRoleGrant.update({ where: { id: grant.id }, data: { removedAt: now } });
     result.expired += 1;
@@ -728,7 +728,7 @@ async function endSubscription(client: Client, sub: ShopSubscriptionRow, now: Da
   const otherGrant = await prisma.shopRoleGrant.count({ where: { guildId: sub.guildId, userId: sub.userId, roleId: sub.roleId, removedAt: null, expiresAt: { gt: now } } });
   if (!otherGrant) {
     const member = await resolveMember(client, sub.guildId, sub.userId);
-    await member?.roles.remove(sub.roleId, 'Boutique : abonnement terminé').catch((err: unknown) => logger.warn('Shop', `Rôle d'abonnement non retiré (${sub.id}) :`, err));
+    await member?.roles.remove(sub.roleId, m.x9_shop_reason_sub_ended({}, { locale: await localeOf(client, sub.guildId) })).catch((err: unknown) => logger.warn('Shop', `Rôle d'abonnement non retiré (${sub.id}) :`, err));
   }
   signalShop(sub.guildId, sub.userId);
 }

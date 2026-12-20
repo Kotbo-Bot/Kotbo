@@ -29,6 +29,8 @@ import { VerificationFallbackKind, VerificationStatus } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { notifyMany } from '../notifications/notifyService.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 const THREAD_AUTO_ARCHIVE_MINUTES = 10080; // 7 jours
 
@@ -75,12 +77,13 @@ export async function deliverVerification(
     return { dmSent: true, fallbackKind: null, fallbackChannelId: null, fallbackError: null };
   }
 
+  const locale = await resolveGuildLocale(guildId, member?.guild.preferredLocale ?? client.guilds.cache?.get(guildId)?.preferredLocale);
   const fallback = member
-    ? await createFallbackChannel({ client, guildId, member, embed, row, reason })
+    ? await createFallbackChannel({ client, guildId, member, embed, row, reason, locale })
     : {
         fallbackKind: null,
         fallbackChannelId: null,
-        fallbackError: "Le membre n'est pas sur le serveur : aucun salon de repli n'a pu être créé.",
+        fallbackError: m.x8_verifdelivery_not_member({}, { locale }),
       };
 
   if (params.verificationId && fallback.fallbackChannelId) {
@@ -105,6 +108,7 @@ export async function deliverVerification(
     fallbackKind: fallback.fallbackKind,
     fallbackChannelId: fallback.fallbackChannelId,
     fallbackError: fallback.fallbackError,
+    locale,
   });
 
   return { dmSent: false, ...fallback };
@@ -121,8 +125,9 @@ async function createFallbackChannel(params: {
   embed: EmbedBuilder;
   row: ActionRowBuilder<ButtonBuilder>;
   reason: string;
+  locale: BotLocale;
 }): Promise<FallbackOutcome> {
-  const { guildId, member, embed, row, reason } = params;
+  const { guildId, member, embed, row, reason, locale } = params;
 
   const guildConfig = await prisma.guild.findUnique({
     where: { id: guildId },
@@ -138,7 +143,7 @@ async function createFallbackChannel(params: {
   const parentId = guildConfig?.verificationFallbackChannelId || guildConfig?.verificationChannelId || null;
 
   if (parentId) {
-    const thread = await createFallbackThread({ member, parentId, embed, row, reason });
+    const thread = await createFallbackThread({ member, parentId, embed, row, reason, locale });
     if (thread) return thread;
     logger.warn(
       'VerifDelivery',
@@ -151,6 +156,7 @@ async function createFallbackChannel(params: {
     embed,
     row,
     reason,
+    locale,
     categoryId: guildConfig?.ticketCategoryId || null,
     staffRoleId: guildConfig?.ticketStaffRoleId || null,
     moderatorRoleId: guildConfig?.moderatorRoleId || null,
@@ -163,24 +169,25 @@ async function createFallbackThread(params: {
   embed: EmbedBuilder;
   row: ActionRowBuilder<ButtonBuilder>;
   reason: string;
+  locale: BotLocale;
 }): Promise<FallbackOutcome | null> {
-  const { member, parentId, embed, row, reason } = params;
+  const { member, parentId, embed, row, reason, locale } = params;
 
   try {
     const parent = await member.guild.channels.fetch(parentId).catch(() => null);
     if (!parent || parent.type !== ChannelType.GuildText) return null;
 
     const thread = await parent.threads.create({
-      name: `🔐 Vérification - ${member.user.username}`.slice(0, 100),
+      name: m.x8_verifdelivery_thread_name({ username: member.user.username }, { locale }).slice(0, 100),
       type: ChannelType.PrivateThread,
       invitable: false,
       autoArchiveDuration: THREAD_AUTO_ARCHIVE_MINUTES,
-      reason: `Vérification de sécurité - MP fermés pour ${member.user.tag}`,
+      reason: m.x8_verifdelivery_thread_reason({ tag: member.user.tag }, { locale }),
     });
 
     await thread.members.add(member.id).catch(() => null);
     await thread.send({
-      content: `<@${member.id}> - tes MP sont fermés, voici ton lien de vérification.\n**Raison :** ${reason}`,
+      content: m.x8_verifdelivery_fallback_content({ userId: member.id, reason }, { locale }),
       embeds: [embed],
       components: [row],
       allowedMentions: { users: [member.id] },
@@ -203,11 +210,12 @@ async function createFallbackTicket(params: {
   embed: EmbedBuilder;
   row: ActionRowBuilder<ButtonBuilder>;
   reason: string;
+  locale: BotLocale;
   categoryId: string | null;
   staffRoleId: string | null;
   moderatorRoleId: string | null;
 }): Promise<FallbackOutcome> {
-  const { member, embed, row, reason, categoryId, staffRoleId, moderatorRoleId } = params;
+  const { member, embed, row, reason, locale, categoryId, staffRoleId, moderatorRoleId } = params;
   const guild = member.guild;
 
   try {
@@ -240,12 +248,12 @@ async function createFallbackTicket(params: {
       }
     }
 
-    const cleanedUsername = member.user.username.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'membre';
+    const cleanedUsername = member.user.username.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || m.x8_verifdelivery_default_username({}, { locale });
     const channel = await guild.channels.create({
       name: `verif-${cleanedUsername}`.slice(0, 100),
       type: ChannelType.GuildText,
       parent: category && category.type === ChannelType.GuildCategory ? category.id : undefined,
-      topic: `Vérification de sécurité de ${member.user.username} - MP fermés`,
+      topic: m.x8_verifdelivery_ticket_topic({ username: member.user.username }, { locale }),
       permissionOverwrites,
     });
 
@@ -254,19 +262,19 @@ async function createFallbackTicket(params: {
         guildId: guild.id,
         channelId: channel.id,
         mode: 'CHANNEL',
-        ticketTypeLabel: 'Vérification de sécurité',
+        ticketTypeLabel: m.x8_verifdelivery_ticket_type({}, { locale }),
         staffRoleId,
         categoryId: category?.id ?? null,
         userId: member.id,
         username: member.user.username,
-        reason: 'Vérification de sécurité',
+        reason: m.x8_verifdelivery_ticket_type({}, { locale }),
         description: reason,
         status: 'OPEN',
       },
     });
 
     await channel.send({
-      content: `<@${member.id}> - tes MP sont fermés, voici ton lien de vérification.\n**Raison :** ${reason}`,
+      content: m.x8_verifdelivery_fallback_content({ userId: member.id, reason }, { locale }),
       embeds: [embed],
       components: [row],
       allowedMentions: { users: [member.id] },
@@ -283,8 +291,7 @@ async function createFallbackTicket(params: {
     return {
       fallbackKind: null,
       fallbackChannelId: null,
-      fallbackError:
-        "Aucun salon de repli n'a pu être créé (salon de vérification non configuré et création de ticket impossible).",
+      fallbackError: m.x8_verifdelivery_no_fallback({}, { locale }),
     };
   }
 }
@@ -315,28 +322,28 @@ async function notifyStaffDmFailed(params: {
   fallbackKind: VerificationFallbackKind | null;
   fallbackChannelId: string | null;
   fallbackError: string | null;
+  locale: BotLocale;
 }): Promise<void> {
-  const { client, guildId, user, reason, fallbackKind, fallbackChannelId, fallbackError } = params;
+  const { client, guildId, user, reason, fallbackKind, fallbackChannelId, fallbackError, locale } = params;
 
   const delivered = fallbackChannelId !== null;
   const location = !delivered
-    ? `❌ ${fallbackError ?? 'Aucun repli disponible.'}`
+    ? `❌ ${fallbackError ?? m.x8_verifdelivery_no_fallback_available({}, { locale })}`
     : fallbackKind === VerificationFallbackKind.THREAD
-      ? `✅ Thread privé créé : <#${fallbackChannelId}>`
-      : `✅ Ticket créé : <#${fallbackChannelId}>`;
+      ? m.x8_verifdelivery_loc_thread({ channelId: String(fallbackChannelId) }, { locale })
+      : m.x8_verifdelivery_loc_ticket({ channelId: String(fallbackChannelId) }, { locale });
 
   const embed = new EmbedBuilder()
-    .setTitle(delivered ? '📪 MP fermés - lien envoyé en serveur' : '📪 MP fermés - lien non délivré')
+    .setTitle(delivered ? m.x8_verifdelivery_failed_title_sent({}, { locale }) : m.x8_verifdelivery_failed_title_undelivered({}, { locale }))
     .setColor(delivered ? 0xffa500 : 0xed4245)
     .setDescription(
-      `Le MP de vérification n'a pas pu être envoyé à <@${user.id}> (\`${user.id}\`).${
-        delivered ? '' : "\n\n**Une action manuelle du staff est nécessaire.**"
-      }`,
+      m.x8_verifdelivery_failed_desc({ userId: user.id }, { locale }) +
+        (delivered ? '' : m.x8_verifdelivery_failed_manual({}, { locale })),
     )
     .addFields(
-      { name: 'Membre', value: `${user.tag} (\`${user.id}\`)`, inline: true },
-      { name: 'Raison', value: reason, inline: false },
-      { name: 'Repli', value: location, inline: false },
+      { name: m.x8_verifdelivery_field_member({}, { locale }), value: `${user.tag} (\`${user.id}\`)`, inline: true },
+      { name: m.x8_verifdelivery_field_reason({}, { locale }), value: reason, inline: false },
+      { name: m.x8_verifdelivery_field_fallback({}, { locale }), value: location, inline: false },
     )
     .setTimestamp();
 
@@ -349,10 +356,10 @@ async function notifyStaffDmFailed(params: {
 
   await notifyManagers(
     guildId,
-    '📪 MP de vérification non délivré',
+    m.x8_verifdelivery_notify_title({}, { locale }),
     delivered
-      ? `Les MP de <@${user.id}> sont fermés. Le lien a été posté dans <#${fallbackChannelId}>.`
-      : `Les MP de <@${user.id}> sont fermés et aucun salon de repli n'a pu être créé.`,
+      ? m.x8_verifdelivery_notify_delivered({ userId: user.id, channelId: String(fallbackChannelId) }, { locale })
+      : m.x8_verifdelivery_notify_failed({ userId: user.id }, { locale }),
     delivered ? 'WARNING' : 'ERROR',
   );
 }
@@ -372,20 +379,21 @@ export async function notifyStaffVerificationCompleted(params: {
   const { client, guildId, userId, status, duplicateDetected, origin } = params;
 
   try {
+    const locale = await resolveGuildLocale(guildId);
     const flagged = duplicateDetected || status === VerificationStatus.FLAGGED;
 
     const embed = new EmbedBuilder()
-      .setTitle(flagged ? '🔐 Vérification terminée - signalée' : '✅ Vérification terminée')
+      .setTitle(flagged ? m.x8_verifdelivery_done_title_flagged({}, { locale }) : m.x8_verifdelivery_done_title({}, { locale }))
       .setColor(flagged ? 0xffa500 : 0x57f287)
       .setDescription(
         flagged
-          ? `<@${userId}> a terminé sa vérification, mais un double compte potentiel a été détecté.`
-          : `<@${userId}> a vérifié son identité avec succès.`,
+          ? m.x8_verifdelivery_done_desc_flagged({ userId }, { locale })
+          : m.x8_verifdelivery_done_desc({ userId }, { locale }),
       )
       .addFields(
-        { name: 'Membre', value: `<@${userId}> (\`${userId}\`)`, inline: true },
-        { name: 'Origine', value: origin, inline: true },
-        { name: 'Statut', value: flagged ? '⚠️ Signalée' : '✅ Vérifiée', inline: true },
+        { name: m.x8_verifdelivery_field_member({}, { locale }), value: `<@${userId}> (\`${userId}\`)`, inline: true },
+        { name: m.x8_verifdelivery_field_origin({}, { locale }), value: origin, inline: true },
+        { name: m.x8_verifdelivery_field_status({}, { locale }), value: flagged ? m.x8_verifdelivery_status_flagged({}, { locale }) : m.x8_verifdelivery_status_verified({}, { locale }), inline: true },
       )
       .setTimestamp();
 
@@ -414,12 +422,13 @@ export async function closeFallbackChannel(params: {
   try {
     const guild = await client.guilds.fetch(guildId).catch(() => null);
     if (!guild) return;
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
 
     const channel = await guild.channels.fetch(fallbackChannelId).catch(() => null);
     if (!channel) return;
 
     if (channel.isThread()) {
-      await channel.send({ content: '✅ Vérification terminée - ce thread est archivé.' }).catch(() => null);
+      await channel.send({ content: m.x8_verifdelivery_close_thread({}, { locale }) }).catch(() => null);
       await channel.setLocked(true).catch(() => null);
       await channel.setArchived(true).catch(() => null);
       return;
@@ -427,12 +436,12 @@ export async function closeFallbackChannel(params: {
 
     if (fallbackKind === VerificationFallbackKind.TICKET && channel.type === ChannelType.GuildText) {
       await channel
-        .send({ content: '✅ Vérification terminée - ce ticket peut être fermé.' })
+        .send({ content: m.x8_verifdelivery_close_ticket({}, { locale }) })
         .catch(() => null);
       await prisma.ticket
         .updateMany({
           where: { guildId, channelId: fallbackChannelId, status: 'OPEN' },
-          data: { status: 'CLOSED', closedAt: new Date(), closedByName: 'Kotbo (vérification terminée)' },
+          data: { status: 'CLOSED', closedAt: new Date(), closedByName: m.x8_verifdelivery_closed_by({}, { locale }) },
         })
         .catch(() => null);
     }
@@ -456,7 +465,7 @@ async function notifyManagers(
     })
     .catch(() => []);
 
-  await notifyMany(managers.map((m) => m.userId), {
+  await notifyMany(managers.map((mgr) => mgr.userId), {
     guildId,
     kind: 'security.verification_undelivered',
     title,

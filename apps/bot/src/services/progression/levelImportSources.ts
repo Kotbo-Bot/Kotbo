@@ -22,7 +22,9 @@
  * le palier, pas l'XP brute : les courbes diffèrent, et c'est le niveau que
  * les membres connaissent et que les rôles de récompense suivent.
  */
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
 export const LEVEL_IMPORT_SOURCES = ['mee6', 'draftbot', 'lurkr', 'tatsu'] as const;
 export type LevelImportSource = (typeof LEVEL_IMPORT_SOURCES)[number];
@@ -69,7 +71,7 @@ function entry(id: unknown, level: unknown, progress: number): ExternalLevel | n
 /** `players[].detailed_xp` vaut `[xp dans le palier, xp du palier, xp totale]`. */
 export function parseMee6Page(body: unknown): ExternalLevel[] {
   const players = (body as { players?: unknown })?.players;
-  if (!Array.isArray(players)) throw new UserFacingError('Le classement MEE6 a renvoyé un format inattendu.');
+  if (!Array.isArray(players)) throw new LocalizedError((locale) => m.x9_lvlimport_mee6_format({}, { locale }));
   return players
     .map((p) => {
       const detailed = Array.isArray(p?.detailed_xp) ? p.detailed_xp : [];
@@ -85,7 +87,7 @@ export function parseMee6Page(body: unknown): ExternalLevel[] {
  */
 export function parseDraftbotPage(body: unknown): { entries: ExternalLevel[]; pages: number | null } {
   const users = (body as { users?: unknown })?.users;
-  if (!Array.isArray(users)) throw new UserFacingError('Le classement DraftBot a renvoyé un format inattendu.');
+  if (!Array.isArray(users)) throw new LocalizedError((locale) => m.x9_lvlimport_draftbot_format({}, { locale }));
   const pages = toNumber((body as { total?: unknown }).total);
   return {
     entries: users
@@ -101,7 +103,7 @@ export function parseDraftbotPage(body: unknown): { entries: ExternalLevel[]; pa
  */
 export function parseLurkrPage(body: unknown): ExternalLevel[] {
   const levels = (body as { levels?: unknown })?.levels;
-  if (!Array.isArray(levels)) throw new UserFacingError('Le classement Lurkr a renvoyé un format inattendu.');
+  if (!Array.isArray(levels)) throw new LocalizedError((locale) => m.x9_lvlimport_lurkr_format({}, { locale }));
   return levels
     .map((l) => entry(l?.userId, l?.level, ratio(l?.progress, 100)))
     .filter((e): e is ExternalLevel => e !== null);
@@ -110,7 +112,7 @@ export function parseLurkrPage(body: unknown): ExternalLevel[] {
 /** `rankings[]` ne porte qu'un score cumulé, sans niveau. */
 export function parseTatsuPage(body: unknown): ExternalLevel[] {
   const rankings = (body as { rankings?: unknown })?.rankings;
-  if (!Array.isArray(rankings)) throw new UserFacingError('Le classement Tatsu a renvoyé un format inattendu.');
+  if (!Array.isArray(rankings)) throw new LocalizedError((locale) => m.x9_lvlimport_tatsu_format({}, { locale }));
   return rankings
     .map((r): ExternalLevel | null => {
       const score = toNumber(r?.score);
@@ -130,11 +132,11 @@ export function isValidImportApiKey(value: unknown): value is string {
 
 const SOURCE_LABEL: Record<LevelImportSource, string> = { mee6: 'MEE6', draftbot: 'DraftBot', lurkr: 'Lurkr', tatsu: 'Tatsu' };
 
-const PRIVATE_MESSAGE: Record<LevelImportSource, string> = {
-  mee6: 'Le classement MEE6 de ce serveur est privé. Active « Rendre le classement public » dans les réglages Levels de MEE6, puis réessaie.',
-  draftbot: 'Le classement DraftBot de ce serveur est privé.',
-  lurkr: 'Le classement Lurkr de ce serveur est privé. Passe la visibilité du classement web sur « Public » dans le dashboard Lurkr, puis réessaie.',
-  tatsu: 'Tatsu a refusé la clef d’API. Vérifie-la (commande t!apikey) puis réessaie.',
+const PRIVATE_MESSAGE: Record<LevelImportSource, (locale: BotLocale) => string> = {
+  mee6: (locale) => m.x9_lvlimport_private_mee6({}, { locale }),
+  draftbot: (locale) => m.x9_lvlimport_private_draftbot({}, { locale }),
+  lurkr: (locale) => m.x9_lvlimport_private_lurkr({}, { locale }),
+  tatsu: (locale) => m.x9_lvlimport_private_tatsu({}, { locale }),
 };
 
 async function getJson(source: LevelImportSource, url: string, extraHeaders: Record<string, string> = {}): Promise<unknown> {
@@ -144,7 +146,7 @@ async function getJson(source: LevelImportSource, url: string, extraHeaders: Rec
       redirect: 'error',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }).catch(() => null);
-    if (!res) throw new UserFacingError(`${SOURCE_LABEL[source]} ne répond pas. Réessaie dans quelques minutes.`);
+    if (!res) throw new LocalizedError((locale) => m.x9_lvlimport_no_answer({ source: SOURCE_LABEL[source] }, { locale }));
 
     if (res.status === 429) {
       const wait = Math.min(10, Number(res.headers.get('retry-after')) || 2);
@@ -152,17 +154,17 @@ async function getJson(source: LevelImportSource, url: string, extraHeaders: Rec
       continue;
     }
     if (res.status === 401 || res.status === 403) {
-      throw new UserFacingError(PRIVATE_MESSAGE[source]);
+      throw new LocalizedError(PRIVATE_MESSAGE[source]);
     }
     if (res.status === 404) {
-      throw new UserFacingError(`${SOURCE_LABEL[source]} n'a pas de classement pour ce serveur.`);
+      throw new LocalizedError((locale) => m.x9_lvlimport_no_board({ source: SOURCE_LABEL[source] }, { locale }));
     }
-    if (!res.ok) throw new UserFacingError(`${SOURCE_LABEL[source]} a refusé la lecture du classement (code ${res.status}).`);
+    if (!res.ok) throw new LocalizedError((locale) => m.x9_lvlimport_read_refused({ source: SOURCE_LABEL[source], code: res.status }, { locale }));
     return res.json().catch(() => {
-      throw new UserFacingError(`${SOURCE_LABEL[source]} a renvoyé une réponse illisible.`);
+      throw new LocalizedError((locale) => m.x9_lvlimport_unreadable({ source: SOURCE_LABEL[source] }, { locale }));
     });
   }
-  throw new UserFacingError(`${SOURCE_LABEL[source]} limite les lectures pour l'instant. Réessaie dans quelques minutes.`);
+  throw new LocalizedError((locale) => m.x9_lvlimport_rate_limited({ source: SOURCE_LABEL[source] }, { locale }));
 }
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, PAGE_PAUSE_MS));
@@ -210,9 +212,9 @@ export async function fetchExternalLevels(
   onProgress?: (fetched: number) => void,
   apiKey?: string,
 ): Promise<ExternalLevel[]> {
-  if (!SNOWFLAKE.test(guildId)) throw new UserFacingError('Identifiant de serveur invalide.');
+  if (!SNOWFLAKE.test(guildId)) throw new LocalizedError((locale) => m.x9_lvlimport_bad_guild({}, { locale }));
   if (LEVEL_IMPORT_SOURCES_WITH_KEY.includes(source) && !isValidImportApiKey(apiKey)) {
-    throw new UserFacingError(`Il faut une clef d'API ${SOURCE_LABEL[source]} valide pour lire ce classement.`);
+    throw new LocalizedError((locale) => m.x9_lvlimport_need_key({ source: SOURCE_LABEL[source] }, { locale }));
   }
   const byUser = new Map<string, ExternalLevel>();
   let lastPage = MAX_PAGES;

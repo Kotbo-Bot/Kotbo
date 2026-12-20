@@ -9,8 +9,15 @@
  * coupé à trois endroits centraux (API, `client.emit`, tâches planifiées).
  */
 import { Events } from 'discord.js';
+import * as m from '../../lib/paraglide/messages.js';
+import type { BotLocale } from '../../utils/i18n.js';
 
-export const INSTANCE_BLOCKED_MESSAGE = "Cette instance auto-hébergée a été désactivée par l'administration Kotbo.";
+/** Message d'instance bloquée dans la langue demandée (français par défaut, pour l'API). */
+export function instanceBlockedMessage(locale: BotLocale = 'fr'): string {
+  return m.x10_instance_blocked_message({}, { locale });
+}
+
+export const INSTANCE_BLOCKED_MESSAGE = instanceBlockedMessage('fr');
 
 export function isInstanceBlocked(): boolean {
   return !!global.KOTBO_INSTANCE_BANNED;

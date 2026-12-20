@@ -10,6 +10,8 @@ import { E, rankEmoji, buildProgressBar } from '../../utils/emojis.js';
 import { getXpForLevel, getLevelFromXp, getGuildLevelCurve } from './levelingService.js';
 import { DEFAULT_LEVEL_CURVE, type LevelCurve } from '@kotbo/shared';
 import { logger } from '../../utils/logger.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { mediaGallery, separator, v2Message } from '@arcscord/components';
 
 const MAX_MESSAGES_BEFORE_REPOST = 5;
@@ -109,24 +111,26 @@ async function refreshSingleLeaderboard(
   if (topMembers.length === 0) return;
 
   const curve = await getGuildLevelCurve(config.guildId);
+  const locale = await resolveGuildLocale(config.guildId, guild.preferredLocale);
+  const unknownUser = (id: string) => m.x9_lb_user_fallback({ id }, { locale });
 
-  const formattedTopMembers = await Promise.all(topMembers.map(async (m) => {
-    let name = `Utilisateur ${m.userId}`;
+  const formattedTopMembers = await Promise.all(topMembers.map(async (entry) => {
+    let name: string = unknownUser(entry.userId);
     let avatarUrl: string | null = null;
     try {
-      const member = await guild.members.fetch(m.userId).catch(() => null);
+      const member = await guild.members.fetch(entry.userId).catch(() => null);
       if (member) {
         name = member.displayName;
         avatarUrl = member.user.displayAvatarURL({ extension: 'png', size: 64 });
       }
     } catch { /* ignore */ }
-    return { name, score: m.score, avatarUrl, level: m.level };
+    return { name, score: entry.score, avatarUrl, level: entry.level };
   }));
 
   const type = config.type as 'messages' | 'voice' | 'mixed' | 'xp';
   const themeColor = type === 'messages' ? COLORS_RAW.primary : type === 'voice' ? COLORS_RAW.success : type === 'xp' ? COLORS_RAW.pink : COLORS_RAW.warning;
-  const typeLabel = type === 'messages' ? 'Messages' : type === 'voice' ? 'Vocal' : type === 'xp' ? 'XP & Niveaux' : 'Activité Mixte';
-  const subTitle = type === 'xp' ? "Classement global d'expérience" : `Les ${config.periodDays} derniers jours`;
+  const typeLabel = type === 'messages' ? m.x9_lb_type_messages({}, { locale }) : type === 'voice' ? m.x9_lb_type_voice({}, { locale }) : type === 'xp' ? m.x9_lb_type_xp({}, { locale }) : m.x9_lb_type_mixed({}, { locale });
+  const subTitle = type === 'xp' ? m.x9_lb_subtitle_xp({}, { locale }) : m.x9_lb_subtitle_days({ days: config.periodDays }, { locale });
 
   let shouldRepost = !config.messageId;
 
@@ -142,14 +146,14 @@ async function refreshSingleLeaderboard(
   }
 
   if (shouldRepost) {
-    const sent = await sendLeaderboardMessage(channel, formattedTopMembers, type, config.style, themeColor, typeLabel, subTitle, curve);
+    const sent = await sendLeaderboardMessage(channel, formattedTopMembers, type, config.style, themeColor, typeLabel, subTitle, locale, curve);
     await prisma.autoLeaderboard.update({ where: { id: config.id }, data: { messageId: sent.id } });
   } else {
     try {
       const existingMsg = await channel.messages.fetch(config.messageId!);
-      await editLeaderboardMessage(existingMsg, formattedTopMembers, type, config.style, themeColor, typeLabel, subTitle, curve);
+      await editLeaderboardMessage(existingMsg, formattedTopMembers, type, config.style, themeColor, typeLabel, subTitle, locale, curve);
     } catch {
-      const sent = await sendLeaderboardMessage(channel, formattedTopMembers, type, config.style, themeColor, typeLabel, subTitle, curve);
+      const sent = await sendLeaderboardMessage(channel, formattedTopMembers, type, config.style, themeColor, typeLabel, subTitle, locale, curve);
       await prisma.autoLeaderboard.update({ where: { id: config.id }, data: { messageId: sent.id } });
     }
   }
@@ -160,6 +164,7 @@ function buildTextContent(
   type: 'messages' | 'voice' | 'mixed' | 'xp',
   _typeLabel: string,
   _subTitle: string,
+  locale: BotLocale,
   curve: LevelCurve = DEFAULT_LEVEL_CURVE,
 ) {
   let description = '';
@@ -175,12 +180,12 @@ function buildTextContent(
       const xpRequiredForNextLevel = nextXpNeeded - prevXpNeeded || 300;
       const percent = Math.min(100, Math.max(0, Math.round((xpInCurrentLevel / xpRequiredForNextLevel) * 100)));
       const bar = buildProgressBar(percent, 8);
-      description += `\n${rankEmoji(rank)} **[Niv. ${userLevel}]** ${member.name}\n${bar} \`${percent}%\``;
+      description += `\n${rankEmoji(rank)} **[${m.x9_lb_level_short({ level: userLevel }, { locale })}]** ${member.name}\n${bar} \`${percent}%\``;
     } else {
       const maxScore = formattedTopMembers[0].score || 1;
       const percent = Math.min(100, Math.max(0, Math.round((member.score / maxScore) * 100)));
       const bar = buildProgressBar(percent, 8);
-      const scoreFmt = type === 'voice' ? `${Math.floor(member.score / 60)}h ${member.score % 60}m` : member.score.toLocaleString('fr-FR');
+      const scoreFmt = type === 'voice' ? `${Math.floor(member.score / 60)}h ${member.score % 60}m` : member.score.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US');
       description += `\n${rankEmoji(rank)} ${member.name}\n${bar} \`${scoreFmt}\``;
     }
   }
@@ -195,10 +200,11 @@ async function sendLeaderboardMessage(
   themeColor: number,
   typeLabel: string,
   subTitle: string,
+  locale: BotLocale,
   curve: LevelCurve = DEFAULT_LEVEL_CURVE,
 ) {
   if (style === 'embed') {
-    const description = buildTextContent(formattedTopMembers, type, typeLabel, subTitle, curve);
+    const description = buildTextContent(formattedTopMembers, type, typeLabel, subTitle, locale, curve);
 
     return channel.send(v2Message(
       kotboContainer({
@@ -209,7 +215,7 @@ async function sendLeaderboardMessage(
           separator({ divider: true, spacing: 'small' }),
           description,
         ],
-        footerOverwrite: `-# Kotbo Analytics · Mis à jour <t:${Math.floor(Date.now() / 1000)}:R>`,
+        footerOverwrite: m.x9_lb_footer_updated({ ts: Math.floor(Date.now() / 1000) }, { locale }),
       }),
     ));
   } else {
@@ -222,7 +228,7 @@ async function sendLeaderboardMessage(
           color: themeColor,
           fields: [
             mediaGallery({ items: [{ media: { url: 'attachment://leaderboard.png' } }] }),
-            `-# Kotbo Analytics · Mis à jour <t:${Math.floor(Date.now() / 1000)}:R>`,
+            m.x9_lb_footer_updated({ ts: Math.floor(Date.now() / 1000) }, { locale }),
           ],
         }),
       ),
@@ -239,10 +245,11 @@ async function editLeaderboardMessage(
   themeColor: number,
   typeLabel: string,
   subTitle: string,
+  locale: BotLocale,
   curve: LevelCurve = DEFAULT_LEVEL_CURVE,
 ) {
   if (style === 'embed') {
-    const description = buildTextContent(formattedTopMembers, type, typeLabel, subTitle, curve);
+    const description = buildTextContent(formattedTopMembers, type, typeLabel, subTitle, locale, curve);
 
     await message.edit(v2Message(
       kotboContainer({
@@ -253,7 +260,7 @@ async function editLeaderboardMessage(
           separator({ divider: true, spacing: 'small' }),
           description,
         ],
-        footerOverwrite: `-# Kotbo Analytics · Mis à jour <t:${Math.floor(Date.now() / 1000)}:R>`,
+        footerOverwrite: m.x9_lb_footer_updated({ ts: Math.floor(Date.now() / 1000) }, { locale }),
       }),
     ));
   } else {
@@ -266,7 +273,7 @@ async function editLeaderboardMessage(
           color: themeColor,
           fields: [
             mediaGallery({ items: [{ media: { url: 'attachment://leaderboard.png' } }] }),
-            `-# Kotbo Analytics · Mis à jour <t:${Math.floor(Date.now() / 1000)}:R>`,
+            m.x9_lb_footer_updated({ ts: Math.floor(Date.now() / 1000) }, { locale }),
           ],
         }),
       ),

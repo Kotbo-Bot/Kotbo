@@ -4,7 +4,8 @@
  */
 import type { Client, MessageCreateOptions, MessageEditOptions } from 'discord.js';
 import { getClient } from './client.js';
-import { UserFacingError } from './userFacingError.js';
+import { LocalizedError } from './userFacingError.js';
+import * as m from '../lib/paraglide/messages.js';
 
 /** Rend l'identifiant du message, nouveau si l'ancien a disparu. */
 export async function upsertPanelMessage(
@@ -14,7 +15,7 @@ export async function upsertPanelMessage(
 ): Promise<string> {
   const channel = await getClient().channels.fetch(channelId).catch(() => null);
   if (!channel || !channel.isTextBased() || !channel.isSendable()) {
-    throw new UserFacingError('Salon introuvable, ou le bot ne peut pas y écrire.');
+    throw new LocalizedError((locale) => m.x11_panelmessage_channel_unavailable({}, { locale }));
   }
 
   if (messageId) {

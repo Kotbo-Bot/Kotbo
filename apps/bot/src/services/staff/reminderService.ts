@@ -8,7 +8,7 @@ import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import { notify, notifyMany } from '../notifications/notifyService.js';
 import { fetchGuildChannel, isGuildChannel } from '../../utils/panelMessage.js';
-import { UserFacingError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
 
 const LINKED_ITEMS = { task: true, call: true, meeting: true } as const;
 type DueReminder = Prisma.StaffReminderGetPayload<{ include: typeof LINKED_ITEMS }>;
@@ -65,18 +65,20 @@ export async function notifyStartingCalls(client: Client, now = new Date()) {
 
 /** Publie dans le salon choisi ou, à défaut, en message privé. Lève si la personne n'a rien reçu. */
 async function sendReminder(client: Client, reminder: DueReminder): Promise<void> {
+  const locale = await resolveGuildLocale(reminder.guildId, client.guilds.cache.get(reminder.guildId)?.preferredLocale);
+  const noDescription = m.x9_reminder_no_description({}, { locale });
   const embed = new EmbedBuilder()
     .setColor(COLORS?.warning || 0xF5A623)
-    .setTitle('⏰ Kotbo - Rappel !')
+    .setTitle(m.x9_reminder_title({}, { locale }))
     .setDescription(reminder.message)
     .setTimestamp(reminder.targetTime);
 
   if (reminder.task) {
-    embed.addFields({ name: '📋 Tâche liée', value: `**${reminder.task.title}**\n${reminder.task.description || 'Pas de description'}` });
+    embed.addFields({ name: m.x9_reminder_linked_task({}, { locale }), value: `**${reminder.task.title}**\n${reminder.task.description || noDescription}` });
   } else if (reminder.call) {
-    embed.addFields({ name: '📞 Appel lié', value: `**${reminder.call.title}**\n${reminder.call.description || 'Pas de description'}` });
+    embed.addFields({ name: m.x9_reminder_linked_call({}, { locale }), value: `**${reminder.call.title}**\n${reminder.call.description || noDescription}` });
   } else if (reminder.meeting) {
-    embed.addFields({ name: '📅 Réunion liée', value: `**${reminder.meeting.title}**\n${reminder.meeting.description || 'Pas de description'}` });
+    embed.addFields({ name: m.x9_reminder_linked_meeting({}, { locale }), value: `**${reminder.meeting.title}**\n${reminder.meeting.description || noDescription}` });
   }
 
   if (reminder.channelId && await postInChannel(client, reminder, embed)) return;
@@ -86,7 +88,7 @@ async function sendReminder(client: Client, reminder: DueReminder): Promise<void
     guildId: reminder.guildId,
     userId: reminder.userId,
     kind: 'planning.reminder',
-    title: 'Rappel',
+    title: m.x9_reminder_notify_title({}, { locale }),
     message: [reminder.message, ...linked].join('\n\n'),
     severity: 'WARNING',
   });
@@ -138,7 +140,7 @@ export async function createReminder(data: {
   // Salon et éléments liés doivent appartenir à ce serveur : sinon le rappel publierait dans un
   // autre serveur ou recopierait le titre et la description d'une réunion privée d'ailleurs.
   if (data.channelId && !(await isGuildChannel(data.guildId, data.channelId))) {
-    throw new UserFacingError('Salon introuvable sur ce serveur.');
+    throw new LocalizedError((locale) => m.x9_reminder_err_channel({}, { locale }));
   }
   const owned = async (id: string | null | undefined, find: (id: string) => Promise<unknown>) =>
     !id || Boolean(await find(id));
@@ -148,7 +150,7 @@ export async function createReminder(data: {
     !(await owned(data.callId, (id) => prisma.staffCall.findFirst({ where: { id, ...inGuild }, select: { id: true } }))) ||
     !(await owned(data.meetingId, (id) => prisma.staffMeeting.findFirst({ where: { id, ...inGuild }, select: { id: true } })))
   ) {
-    throw new UserFacingError('Élément du planning introuvable sur ce serveur.');
+    throw new LocalizedError((locale) => m.x9_reminder_err_planning({}, { locale }));
   }
 
   return prisma.staffReminder.create({

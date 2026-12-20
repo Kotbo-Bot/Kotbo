@@ -1,9 +1,11 @@
 import prisma from '../../utils/db.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { logger } from '../../utils/logger.js';
 import { getStaffMember } from '../staff/staffManagementService.js';
 import { getGuildLevelCurve, getLevelFromXp } from '../progression/levelingService.js';
 import { getClient } from '../../utils/client.js';
 import { fetchExternal } from '../../utils/http.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const TAG = 'Widget';
 const API = 'https://discord.com/api/v9';
@@ -63,19 +65,16 @@ function isMissingUserAuthorization(parsed: DiscordApiError): boolean {
   return parsed.code === 50026;
 }
 
-const REAUTHORIZE_HINT =
-  "Kotbo n'est plus autorisé sur ton profil Discord. Réautorise Kotbo depuis le dashboard, puis relance `/widget activer`.";
-
 function getWidgetProfileUrl(appId: string, userId: string, identityId: string): string {
   return `${API}/applications/${appId}/users/${userId}/identities/${encodeURIComponent(identityId)}/profile`;
 }
 
-function formatGrade(grade: string): string {
+function formatGrade(grade: string, locale: BotLocale): string {
   const grades: Record<string, string> = {
     HELPER: 'Helper',
-    MODERATOR: 'Modérateur',
+    MODERATOR: m.y4_widgetService_grade_moderator({}, { locale }),
     ADMIN: 'Admin',
-    OWNER: 'Propriétaire',
+    OWNER: m.y4_widgetService_grade_owner({}, { locale }),
   };
   return grades[grade] ?? grade;
 }
@@ -118,6 +117,7 @@ export async function getWidgetStats(guildId: string, userId: string): Promise<W
 
   if (!staffMember) return null;
 
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
   const level = memberLevel ? getLevelFromXp(memberLevel.xp, await getGuildLevelCurve(guildId)) : 0;
   const messageCount = memberProfile?.messageCount ?? 0;
   const voiceSeconds = memberProfile?.voiceTimeSeconds ?? 0;
@@ -125,7 +125,7 @@ export async function getWidgetStats(guildId: string, userId: string): Promise<W
   const guildIconUrl = guild.iconURL({ size: 256 }) ?? '';
 
   const staffSince = staffMember.joinedStaffAt
-    ? staffMember.joinedStaffAt.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    ? staffMember.joinedStaffAt.toLocaleDateString(dateLocale(locale), { day: '2-digit', month: '2-digit', year: 'numeric' })
     : '-';
 
   const staffActivities = await prisma.staffActivity.findMany({
@@ -157,7 +157,7 @@ export async function getWidgetStats(guildId: string, userId: string): Promise<W
     },
     user: {
       username,
-      staffRank: formatGrade(staffMember.grade),
+      staffRank: formatGrade(staffMember.grade, locale),
       staffSince,
       level,
       messageCount,
@@ -168,6 +168,10 @@ export async function getWidgetStats(guildId: string, userId: string): Promise<W
   };
 }
 
+function dateLocale(locale: BotLocale): string {
+  return locale === 'fr' ? 'fr-FR' : 'en-GB';
+}
+
 async function buildWidgetPayload(guildId: string, userId: string): Promise<WidgetPayload | null> {
   const stats = await getWidgetStats(guildId, userId);
   if (!stats) return null;
@@ -176,19 +180,20 @@ async function buildWidgetPayload(guildId: string, userId: string): Promise<Widg
   const { messageCount, voiceMinutes, level, staffScore } = user;
   const guildIconUrl = server.iconUrl;
   const guildName = server.name;
+  const numberLocale = dateLocale(await resolveGuildLocale(guildId));
 
   const dynamic: DynamicField[] = [
     { type: 3, name: 'serveur.logo', value: { url: guildIconUrl } },
     { type: 1, name: 'user.staffRank', value: user.staffRank },
     { type: 1, name: 'server.name', value: guildName },
-    { type: 1, name: 'serveur.membersCount', value: server.memberCount.toLocaleString('fr-FR') },
+    { type: 1, name: 'serveur.membersCount', value: server.memberCount.toLocaleString(numberLocale) },
     { type: 1, name: 'user.staffSinceTo', value: user.staffSince },
     { type: 3, name: 'user.statMessage.image', value: { url: ICON_MSG } },
     { type: 1, name: 'user.statMessage.title', value: 'Message count :' },
-    { type: 1, name: 'user.statMessage.description', value: messageCount.toLocaleString('fr-FR') },
+    { type: 1, name: 'user.statMessage.description', value: messageCount.toLocaleString(numberLocale) },
     { type: 3, name: 'user.statVocal.image', value: { url: ICON_VOICE } },
     { type: 1, name: 'user.statVocal.title', value: 'Vocal Count :' },
-    { type: 1, name: 'user.statVocal.description', value: `${voiceMinutes.toLocaleString('fr-FR')} min` },
+    { type: 1, name: 'user.statVocal.description', value: `${voiceMinutes.toLocaleString(numberLocale)} min` },
     { type: 3, name: 'user.level.image', value: { url: ICON_LEVEL } },
     { type: 1, name: 'user.level.title', value: 'Level :' },
     { type: 1, name: 'user.level.description', value: `${level} lvl` },
@@ -206,10 +211,11 @@ async function buildWidgetPayload(guildId: string, userId: string): Promise<Widg
 }
 
 export async function pushWidgetForUser(guildId: string, userId: string): Promise<{ ok: boolean; error?: string }> {
+  const locale = await resolveGuildLocale(guildId, getClient().guilds.cache.get(guildId)?.preferredLocale);
   const botToken = process.env.DISCORD_TOKEN;
   const appId = process.env.DISCORD_CLIENT_ID;
   if (!botToken || !appId) {
-    return { ok: false, error: 'DISCORD_TOKEN ou DISCORD_CLIENT_ID manquant' };
+    return { ok: false, error: m.y4_widgetService_env_missing({}, { locale }) };
   }
 
   let payload: WidgetPayload | null;
@@ -223,7 +229,7 @@ export async function pushWidgetForUser(guildId: string, userId: string): Promis
     return { ok: false, error: String(err) };
   }
   if (!payload) {
-    return { ok: false, error: 'Membre staff introuvable ou serveur inaccessible' };
+    return { ok: false, error: m.y4_widgetService_staff_missing({}, { locale }) };
   }
 
   const headers = {
@@ -269,14 +275,14 @@ export async function pushWidgetForUser(guildId: string, userId: string): Promis
         // membre n'a pas réautorisé l'app : un WARN ici ne fait que noyer les
         // vrais problèmes dans les logs sans rien indiquer d'actionnable côté bot.
         logger.debug(TAG, `Autorisation Discord absente pour ${userId} sur ${guildId} (50026): ${body}`);
-        return { ok: false, error: REAUTHORIZE_HINT };
+        return { ok: false, error: m.y4_widgetService_reauthorize({}, { locale }) };
       }
 
       if (parsed.code === 40106) {
         logger.warn(TAG, `Conflit d'identité Discord 40106 pour ${userId} sur ${guildId}: ${body}`);
         return {
           ok: false,
-          error: 'Une identité Kotbo est déjà liée à un autre compte Discord. Contacte un administrateur.',
+          error: m.y4_widgetService_identity_taken({}, { locale }),
         };
       }
 
@@ -284,8 +290,7 @@ export async function pushWidgetForUser(guildId: string, userId: string): Promis
         logger.warn(TAG, `Aucune identité connue ne correspond à l'enregistrement Discord de ${userId}: ${body}`);
         return {
           ok: false,
-          error:
-            "Le widget est rattaché à une identité Discord que Kotbo ne connaît pas. Désactive puis réactive le widget pour recréer la liaison.",
+          error: m.y4_widgetService_identity_mismatch({}, { locale }),
         };
       }
 
@@ -293,7 +298,7 @@ export async function pushWidgetForUser(guildId: string, userId: string): Promis
       return { ok: false, error: `Discord API ${res.status}: ${body}` };
     }
 
-    return { ok: false, error: 'Impossible de sélectionner une identité Discord pour ce widget.' };
+    return { ok: false, error: m.y4_widgetService_no_identity({}, { locale }) };
   } catch (err) {
     logger.error(TAG, `Erreur réseau widget ${userId}:`, err);
     return { ok: false, error: String(err) };
@@ -313,18 +318,18 @@ async function pushWidgetFromGuildShard(guildId: string, userId: string): Promis
     logger.warn(TAG, `Widget de ${userId} non relayé au shard de ${guildId}:`, err);
     return [];
   });
-  return results.find((result) => result !== null) ?? { ok: false, error: 'Serveur inaccessible' };
+  return results.find((result) => result !== null) ?? { ok: false, error: m.y4_widgetService_server_unreachable({}, { locale: await resolveGuildLocale(guildId) }) };
 }
 
 /**
  * Retire le widget d'un serveur désabonné. Le widget Discord étant unique par
  * utilisateur, on y remet plutôt un autre serveur où le membre reste abonné.
  */
-export async function clearWidgetForUser(userId: string): Promise<{ ok: boolean; error?: string }> {
+export async function clearWidgetForUser(userId: string, userLocale?: BotLocale): Promise<{ ok: boolean; error?: string }> {
   const botToken = process.env.DISCORD_TOKEN;
   const appId = process.env.DISCORD_CLIENT_ID;
   if (!botToken || !appId) {
-    return { ok: false, error: 'DISCORD_TOKEN ou DISCORD_CLIENT_ID manquant' };
+    return { ok: false, error: m.y4_widgetService_env_missing({}, { locale: userLocale ?? await resolveGuildLocale(null) }) };
   }
 
   const stillSubscribed = await prisma.widgetSubscription.findFirst({
@@ -336,6 +341,7 @@ export async function clearWidgetForUser(userId: string): Promise<{ ok: boolean;
     return { ok: true };
   }
 
+  const locale = userLocale ?? await resolveGuildLocale(stillSubscribed?.guildId);
   const emptyPayload = { data: { dynamic: [] } };
 
   try {
@@ -383,7 +389,7 @@ export async function clearWidgetForUser(userId: string): Promise<{ ok: boolean;
       return { ok: false, error: `Discord API ${res.status}: ${body}` };
     }
 
-    return { ok: false, error: 'Impossible de sélectionner une identité Discord pour ce widget.' };
+    return { ok: false, error: m.y4_widgetService_no_identity({}, { locale }) };
   } catch (err) {
     logger.error(TAG, `Erreur réseau clear widget ${userId}:`, err);
     return { ok: false, error: String(err) };

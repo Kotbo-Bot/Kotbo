@@ -40,15 +40,31 @@ import {
 } from './raidProtectionService.js';
 import { releaseFrozenCaptchas } from './captchaService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 export type ShieldLevel = 1 | 2 | 3 | 4 | 5;
 
-export const SHIELD_LEVELS: Record<ShieldLevel, { name: string; emoji: string; color: number; summary: string }> = {
-  5: { name: 'Tout va bien', emoji: '🔵', color: 0x3b82f6, summary: 'Vérification Discord moyenne, rien d\'autre.' },
-  4: { name: 'Vigilance', emoji: '🟢', color: 0x22c55e, summary: 'Captcha activé s\'il est configuré, sinon vérification Discord élevée.' },
-  3: { name: 'Alerte', emoji: '🟡', color: 0xeab308, summary: 'Vérification maximale, captcha pour tous les arrivants, MP fermés.' },
-  2: { name: 'Critique', emoji: '🔴', color: 0xef4444, summary: 'Niveau 3 + captcha gelé. Sans captcha : mode raid.' },
-  1: { name: 'Catastrophe', emoji: '⚪', color: 0xf5f5f5, summary: 'Niveau 2 + verrouillage du serveur.' },
+type ShieldLevelMeta = { name: string; emoji: string; color: number; summary: string };
+
+/** Nom, emoji, couleur et résumé d'un niveau Shield dans la langue demandée. */
+export function shieldLevelMeta(level: ShieldLevel, locale: BotLocale): ShieldLevelMeta {
+  switch (level) {
+    case 5: return { name: m.x8_shield_l5_name({}, { locale }), emoji: '🔵', color: 0x3b82f6, summary: m.x8_shield_l5_summary({}, { locale }) };
+    case 4: return { name: m.x8_shield_l4_name({}, { locale }), emoji: '🟢', color: 0x22c55e, summary: m.x8_shield_l4_summary({}, { locale }) };
+    case 3: return { name: m.x8_shield_l3_name({}, { locale }), emoji: '🟡', color: 0xeab308, summary: m.x8_shield_l3_summary({}, { locale }) };
+    case 2: return { name: m.x8_shield_l2_name({}, { locale }), emoji: '🔴', color: 0xef4444, summary: m.x8_shield_l2_summary({}, { locale }) };
+    case 1: return { name: m.x8_shield_l1_name({}, { locale }), emoji: '⚪', color: 0xf5f5f5, summary: m.x8_shield_l1_summary({}, { locale }) };
+  }
+}
+
+/** Version française, conservée pour les appelants qui n'ont pas encore de langue. */
+export const SHIELD_LEVELS: Record<ShieldLevel, ShieldLevelMeta> = {
+  5: shieldLevelMeta(5, 'fr'),
+  4: shieldLevelMeta(4, 'fr'),
+  3: shieldLevelMeta(3, 'fr'),
+  2: shieldLevelMeta(2, 'fr'),
+  1: shieldLevelMeta(1, 'fr'),
 };
 
 /** Permissions retirées à @everyone au niveau 1. */
@@ -104,6 +120,7 @@ export async function setShieldLevel(guild: Guild, level: ShieldLevel, actorId: 
   const previous = (isShieldLevel(config.shieldLevel) ? config.shieldLevel : 5) as ShieldLevel;
   const state: ShieldState = { ...((config.shieldState as ShieldState | null) ?? {}) };
   const warnings: string[] = [];
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const me = guild.members.me;
   const hasCaptcha = captchaConfigured(config);
 
@@ -113,14 +130,14 @@ export async function setShieldLevel(guild: Guild, level: ShieldLevel, actorId: 
     const target =
       level === 5 ? state.verificationBefore ?? GuildVerificationLevel.Medium : targetVerification(level, hasCaptcha);
     if (guild.verificationLevel !== target) {
-      await guild.setVerificationLevel(target, `Shield ${level}`).catch((err) => {
-        warnings.push('Niveau de vérification non modifié (une règle Discord l\'empêche peut-être).');
+      await guild.setVerificationLevel(target, m.x8_shield_verification_reason({ level }, { locale })).catch((err) => {
+        warnings.push(m.x8_shield_warn_verification({}, { locale }));
         logger.warn('Shield', `Vérification non modifiée sur ${guild.id}: ${String(err)}`);
       });
     }
     if (level === 5) delete state.verificationBefore;
   } else {
-    warnings.push('Permission « Gérer le serveur » manquante : la vérification Discord n\'a pas été changée.');
+    warnings.push(m.x8_shield_warn_manage_guild({}, { locale }));
   }
 
   // ── Captcha ───────────────────────────────────────────────────────────
@@ -133,16 +150,16 @@ export async function setShieldLevel(guild: Guild, level: ShieldLevel, actorId: 
     delete state.captchaEnabled;
   }
   if (level <= 3 && !hasCaptcha) {
-    warnings.push('Captcha non configuré (salon et rôle) : Shield renforce la vérification à la place.');
+    warnings.push(m.x8_shield_warn_no_captcha({}, { locale }));
   }
 
   // ── Fermeture des MP ──────────────────────────────────────────────────
   const wantDmLock = level <= 3;
   if (wantDmLock && !config.dmLockEnabled) {
     if (!guild.features.includes('COMMUNITY')) {
-      warnings.push('La fermeture des MP demande le mode Communauté.');
+      warnings.push(m.x8_shield_warn_community({}, { locale }));
     } else {
-      await enableDmLock(guild, null).catch(() => warnings.push('Fermeture des MP impossible (permission « Gérer le serveur » ?).'));
+      await enableDmLock(guild, null).catch(() => warnings.push(m.x8_shield_warn_dm_lock({}, { locale })));
       state.dmLock = true;
     }
   } else if (!wantDmLock && state.dmLock) {
@@ -165,26 +182,26 @@ export async function setShieldLevel(guild: Guild, level: ShieldLevel, actorId: 
   const everyone = guild.roles.everyone;
   if (level === 1 && !state.lockedBits) {
     if (!me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
-      warnings.push('Permission « Gérer les rôles » manquante : le serveur n\'a pas été verrouillé.');
+      warnings.push(m.x8_shield_warn_manage_roles({}, { locale }));
     } else {
       const removed = new PermissionsBitField(LOCK_BITS).bitfield & everyone.permissions.bitfield;
       await everyone
-        .setPermissions(everyone.permissions.remove(LOCK_BITS), 'Shield 1 : verrouillage du serveur')
+        .setPermissions(everyone.permissions.remove(LOCK_BITS), m.x8_shield_lock_reason({}, { locale }))
         .then(() => (state.lockedBits = removed.toString()))
         .catch((err) => {
-          warnings.push('Verrouillage impossible.');
+          warnings.push(m.x8_shield_warn_lock_failed({}, { locale }));
           logger.warn('Shield', `Verrouillage impossible sur ${guild.id}: ${String(err)}`);
         });
       const leaks = rolesThatCanStillTalk(guild);
-      if (leaks.length > 0) warnings.push(`Ces rôles gardent la parole : ${leaks.map((r) => `<@&${r}>`).join(', ')}.`);
+      if (leaks.length > 0) warnings.push(m.x8_shield_warn_leaks({ roles: leaks.map((r) => `<@&${r}>`).join(', ') }, { locale }));
     }
   } else if (level > 1 && state.lockedBits) {
     // On ne rend que ce que Shield a retiré : une permission retirée à la
     // main pendant l'alerte reste retirée.
     await everyone
-      .setPermissions(everyone.permissions.add(BigInt(state.lockedBits)), `Shield ${level} : fin du verrouillage`)
+      .setPermissions(everyone.permissions.add(BigInt(state.lockedBits)), m.x8_shield_unlock_reason({ level }, { locale }))
       .then(() => delete state.lockedBits)
-      .catch(() => warnings.push('Le verrouillage n\'a pas pu être levé : vérifie les permissions de @everyone.'));
+      .catch(() => warnings.push(m.x8_shield_warn_unlock_failed({}, { locale })));
   }
 
   await upsertRaidProtectionConfig(guild.id, {
@@ -220,34 +237,40 @@ function rolesThatCanStillTalk(guild: Guild): string[] {
 async function logLevelChange(guild: Guild, previous: ShieldLevel, level: ShieldLevel, actorId: string): Promise<void> {
   const channel = await resolveEventLogChannel(guild, 'security_shield', 'Shield');
   if (!channel) return;
-  const meta = SHIELD_LEVELS[level];
-  const verb = level < previous ? 'monté' : 'descendu';
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const meta = shieldLevelMeta(level, locale);
+  const description = level < previous
+    ? m.x8_shield_log_raised({ previous, level, actorId, summary: meta.summary }, { locale })
+    : m.x8_shield_log_lowered({ previous, level, actorId, summary: meta.summary }, { locale });
   const embed = new EmbedBuilder()
     .setColor(meta.color)
-    .setTitle(`${meta.emoji} Shield ${level} : ${meta.name}`)
-    .setDescription(`Le **niveau de danger** est ${verb} de ${previous} à ${level} par <@${actorId}>.\n${meta.summary}`)
+    .setTitle(m.x8_shield_log_title({ emoji: meta.emoji, level, name: meta.name }, { locale }))
+    .setDescription(description)
     .setTimestamp();
   await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
 }
 
 // ── Panneau et salon de statut ──────────────────────────────────────────────
 
-export function buildShieldPanel(level: ShieldLevel) {
-  const meta = SHIELD_LEVELS[level];
+export function buildShieldPanel(level: ShieldLevel, locale: BotLocale) {
+  const meta = shieldLevelMeta(level, locale);
   const legend = ([5, 4, 3, 2, 1] as ShieldLevel[])
-    .map((l) => `${SHIELD_LEVELS[l].emoji} **Shield ${l}** · ${SHIELD_LEVELS[l].name}${l === level ? ' ◀' : ''}\n${SHIELD_LEVELS[l].summary}`)
+    .map((l) => {
+      const lm = shieldLevelMeta(l, locale);
+      return `${lm.emoji} **Shield ${l}** · ${lm.name}${l === level ? ' ◀' : ''}\n${lm.summary}`;
+    })
     .join('\n\n');
   const embed = new EmbedBuilder()
     .setColor(meta.color)
-    .setTitle(`${meta.emoji} Niveau actuel : Shield ${level} · ${meta.name}`)
-    .setDescription(`${legend}\n\nLe niveau ne change jamais seul. Revenir à 5 annule ce que Shield avait activé, sans toucher à ce que l'équipe avait mis en place.`)
-    .setFooter({ text: 'Accès au salon = droit de changer le niveau.' });
+    .setTitle(m.x8_shield_panel_title({ emoji: meta.emoji, level, name: meta.name }, { locale }))
+    .setDescription(m.x8_shield_panel_desc({ legend }, { locale }))
+    .setFooter({ text: m.x8_shield_panel_footer({}, { locale }) });
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ([5, 4, 3, 2, 1] as ShieldLevel[]).map((l) =>
       new ButtonBuilder()
         .setCustomId(`shield:set:${l}`)
         .setLabel(`${l}`)
-        .setEmoji(SHIELD_LEVELS[l].emoji)
+        .setEmoji(shieldLevelMeta(l, locale).emoji)
         .setStyle(l === level ? ButtonStyle.Primary : l <= 2 ? ButtonStyle.Danger : ButtonStyle.Secondary)
         .setDisabled(l === level)
     )
@@ -261,9 +284,10 @@ export function isStaffOnlyChannel(channel: GuildBasedChannel): boolean {
 }
 
 export async function postShieldPanel(guild: Guild, channelId: string): Promise<{ ok: true; messageId: string } | { ok: false; reason: string }> {
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const channel = await guild.channels.fetch(channelId).catch(() => null);
-  if (!channel || !channel.isTextBased() || !('send' in channel)) return { ok: false, reason: 'Salon introuvable ou sans discussion.' };
-  if (!isStaffOnlyChannel(channel)) return { ok: false, reason: 'Ce salon est visible par tout le serveur : choisis un salon réservé à l\'équipe.' };
+  if (!channel || !channel.isTextBased() || !('send' in channel)) return { ok: false, reason: m.x8_shield_post_no_channel({}, { locale }) };
+  if (!isStaffOnlyChannel(channel)) return { ok: false, reason: m.x8_shield_post_public_channel({}, { locale }) };
   const config = await getRaidProtectionConfig(guild.id);
   const level = (isShieldLevel(config?.shieldLevel) ? config!.shieldLevel : 5) as ShieldLevel;
 
@@ -272,23 +296,24 @@ export async function postShieldPanel(guild: Guild, channelId: string): Promise<
     const old = await guild.channels.fetch(config.shieldPanelChannelId).catch(() => null);
     if (old?.isTextBased()) await old.messages.delete(config.shieldPanelMessageId).catch(() => null);
   }
-  const message = await (channel as GuildTextBasedChannel).send(buildShieldPanel(level)).catch(() => null);
-  if (!message) return { ok: false, reason: 'Kotbo ne peut pas écrire dans ce salon.' };
+  const message = await (channel as GuildTextBasedChannel).send(buildShieldPanel(level, locale)).catch(() => null);
+  if (!message) return { ok: false, reason: m.x8_shield_post_cannot_write({}, { locale }) };
   await upsertRaidProtectionConfig(guild.id, { shieldPanelChannelId: channel.id, shieldPanelMessageId: message.id });
   return { ok: true, messageId: message.id };
 }
 
 /** Crée un salon #shield invisible pour @everyone, à ouvrir ensuite aux rôles de l'équipe. */
 export async function createShieldPanelChannel(guild: Guild): Promise<string> {
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const channel = await guild.channels.create({
     name: 'shield',
     type: ChannelType.GuildText,
-    topic: 'Niveau d\'alerte du serveur. Ouvre ce salon aux rôles de l\'équipe qui peuvent le changer.',
+    topic: m.x8_shield_panel_channel_topic({}, { locale }),
     permissionOverwrites: [
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
       { id: guild.members.me!.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks] },
     ],
-    reason: 'Shield : salon du panneau',
+    reason: m.x8_shield_panel_channel_reason({}, { locale }),
   });
   return channel.id;
 }
@@ -307,14 +332,14 @@ export async function createShieldStatusChannel(guild: Guild): Promise<string> {
       ...overwrites.filter((o) => o.id !== guild.roles.everyone.id),
       { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.Connect, ...(overwrites.some((o) => o.id === guild.roles.everyone.id) ? [PermissionFlagsBits.ViewChannel] : [])] },
     ],
-    reason: 'Shield : salon de statut',
+    reason: m.x8_shield_status_channel_reason({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }),
   });
   await upsertRaidProtectionConfig(guild.id, { shieldStatusChannelId: channel.id });
   return channel.id;
 }
 
 function statusName(level: ShieldLevel): string {
-  return `${SHIELD_LEVELS[level].emoji} Shield ${level}`;
+  return `${shieldLevelMeta(level, 'fr').emoji} Shield ${level}`;
 }
 
 /**
@@ -325,12 +350,13 @@ function statusName(level: ShieldLevel): string {
 export async function refreshShieldDisplays(guild: Guild): Promise<void> {
   const config = await getRaidProtectionConfig(guild.id);
   if (!config) return;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const level = (isShieldLevel(config.shieldLevel) ? config.shieldLevel : 5) as ShieldLevel;
   if (config.shieldPanelChannelId && config.shieldPanelMessageId) {
     const channel = await guild.channels.fetch(config.shieldPanelChannelId).catch(() => null);
     if (channel?.isTextBased()) {
       const message = await channel.messages.fetch(config.shieldPanelMessageId).catch(() => null);
-      await message?.edit(buildShieldPanel(level)).catch(() => null);
+      await message?.edit(buildShieldPanel(level, locale)).catch(() => null);
     }
   }
   if (config.shieldStatusChannelId) {
