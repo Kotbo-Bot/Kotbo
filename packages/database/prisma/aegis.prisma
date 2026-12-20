@@ -46,7 +46,10 @@ model AegisConfig {
   analyzeNicknames    Boolean @default(false)
   analyzeTickets      Boolean @default(true)
   ticketPriorityBoost Boolean @default(false) // colère ou détresse forte de l'auteur → priorité HIGH
-  analyzeTopics       Boolean @default(true) // sujets des messages (`/topic`), agrégés par salon
+  // Trois modèles distincts, chacun débrayable.
+  analyzeToxicity     Boolean @default(true) // Kotoxi (`/analyze`) : modération
+  analyzeEmotions     Boolean @default(true) // Kotémote (`/emotion`) : climat et détresse
+  analyzeTopics       Boolean @default(true) // Kotopic (`/topic`) : sujets par salon
 
   // Escalade : messages toxiques ou en colère d'au moins deux membres dans un
   // salon, sur une fenêtre courte → mode lent temporaire + alerte.
@@ -198,7 +201,6 @@ model AegisTopicDailyStat {
   topic     String
 
   messages Int @default(0)
-  toxic    Int @default(0) // au-dessus du seuil de revue
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
