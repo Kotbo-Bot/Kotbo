@@ -438,6 +438,8 @@ export interface BroadcastEmoji {
 export async function sendBroadcast(payload: BroadcastPayload): Promise<BroadcastResult> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/broadcast`, {
     method: 'POST',
+    // shortcut: le bot repond apres avoir verifie chaque serveur ; passer en envoi de fond si 5 min ne suffisent plus.
+    timeoutMs: 300_000,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
