@@ -96,6 +96,7 @@ export const NOTIFICATION_KINDS = {
   'tickets.update': { category: 'tickets', mandatory: true },
   'tickets.queue': { category: 'tickets' },
   'tickets.staff_reminder': { category: 'tickets' },
+  'tickets.review_deletion_request': { category: 'tickets' },
 
   // Communauté
   'community.level_up': { category: 'community' },

@@ -288,6 +288,9 @@ export async function evaluateGuildGate(
   // Sondages de date : tout le staff les crée et y vote ; date-polls.ts revérifie l'appartenance au staff.
   const isDatePollAction = parts[4] === 'date-polls';
 
+  // Demande de suppression d'un avis : ouverte à qui lit les avis, la route le revérifie.
+  const isSatisfactionDeleteRequest = parts[4] === 'satisfaction' && parts.length === 7 && parts[6] === 'delete-request' && method === 'POST';
+
   // Préférences du lecteur (thème, disposition, préréglages) : chaque route
   // n'écrit que les lignes de la personne qui la demande.
   const isPersonalPreferenceAction = parts[4] === 'user-settings' || parts[4] === 'layout-presets';
@@ -345,7 +348,7 @@ export async function evaluateGuildGate(
     ? { ...access, canManageSettings: true }
     : access;
 
-  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction) {
+  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
     return deny(403, { error: 'Action réservée aux administrateurs du dashboard.' });
   }
 
