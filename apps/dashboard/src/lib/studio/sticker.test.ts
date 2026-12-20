@@ -1,21 +1,29 @@
-import { describe, expect, it } from 'bun:test';
-import { buildStickerSvg } from './sticker';
+import { describe, expect, test } from 'bun:test';
+import { buildStickerSvg, newStickerLayer } from './sticker';
 
-const style = { text: '<gg>', image: '', color: '#ffffff', outline: '#000000' };
-
-describe('stickers', () => {
-  it('centre un texte seul et l’échappe', () => {
-    const svg = buildStickerSvg(style, 80);
-    expect(svg).toContain('&lt;gg&gt;');
-    expect(svg).toContain('y="188"');
-    expect(svg).not.toContain('<image');
+describe('sticker', () => {
+  test('les calques sont dessinés dans l\'ordre, les masqués et les vides sont ignorés', () => {
+    const svg = buildStickerSvg([
+      newStickerLayer('image', { src: 'data:image/png;base64,AA', w: 100, h: 50 }),
+      newStickerLayer('text', { text: '<GG>', rot: 15 }),
+      newStickerLayer('text', { text: 'caché', hidden: true }),
+      newStickerLayer('text', { text: '  ' }),
+    ]);
+    expect(svg.indexOf('<image')).toBeLessThan(svg.indexOf('<text'));
+    expect(svg).toContain('&lt;GG&gt;');
+    expect(svg).toContain('rotate(15');
+    expect(svg).not.toContain('caché');
+    expect(svg.match(/<text/g)?.length).toBe(1);
   });
 
-  it('réserve le bas au texte sous une image, et toute la place sans texte', () => {
-    const image = 'data:image/png;base64,AA';
-    expect(buildStickerSvg({ ...style, image }, 50)).toContain('height="260"');
-    const alone = buildStickerSvg({ ...style, image, text: ' ' }, 50);
-    expect(alone).toContain('height="320"');
-    expect(alone).not.toContain('<text');
+  test('ombre, flou et dégradé produisent leurs définitions, et rien sinon', () => {
+    const l = newStickerLayer('text', { text: 'GG', shadow: '#000000', blur: 2, color2: '#ff0000' });
+    const svg = buildStickerSvg([l]);
+    expect(svg).toContain(`id="f-${l.id}"`);
+    expect(svg).toContain('feDropShadow');
+    expect(svg).toContain(`fill="url(#g-${l.id})"`);
+    const plain = buildStickerSvg([newStickerLayer('text', { text: 'GG' })]);
+    expect(plain).not.toContain('<filter');
+    expect(plain).not.toContain('linearGradient');
   });
 });
