@@ -22,6 +22,8 @@ model StaffTask {
   status      TaskStatus   @default(PENDING)
   priority    TaskPriority @default(MEDIUM)
   dueDate     DateTime?
+  // Duree affichee au planning, null = 1 h.
+  durationMinutes Int?
 
   assigneeId  String       // ID du StaffMember assigné
   creatorId   String       // ID du StaffMember créateur
