@@ -42,6 +42,9 @@ model StaffServerLink {
   recruitmentAlertChannelId  String?
   // Si true, les salons d'entretien de recrutement sont créés sur le serveur staff
   recruitmentOnStaffServer   Boolean @default(false)
+  // Si true, le serveur staff a son propre planning, recrutement, etc. : le dashboard
+  // ne bascule plus sur le principal pour les pages Équipe
+  separateStaffPages         Boolean @default(false)
   // Catégorie (staff) pour les salons d'entretien
   staffRecruitmentCategoryId String?
   // Onboarding : invitation automatique au serveur staff au premier rôle staff
