@@ -55,7 +55,7 @@ export function createPublicPlanningCalendarRouter(client: Client) {
         }),
         prisma.staffTask.findMany({
           where: { guildId, assigneeId: staff.id, status: { not: 'COMPLETED' }, dueDate: { gte: from, lte: to } },
-          select: { id: true, title: true, description: true, dueDate: true },
+          select: { id: true, title: true, description: true, dueDate: true, durationMinutes: true },
         }),
         prisma.staffAbsence.findMany({
           where: {
@@ -72,7 +72,7 @@ export function createPublicPlanningCalendarRouter(client: Client) {
       const events: IcsEvent[] = [
         ...meetings.map((x) => ({ uid: `meeting-${x.id}`, start: x.scheduledAt, end: x.endedAt ?? new Date(x.scheduledAt.getTime() + 3600000), summary: x.title, description: x.description })),
         ...calls.map((x) => ({ uid: `call-${x.id}`, start: x.scheduledAt, end: x.endedAt, summary: x.title, description: x.description })),
-        ...tasks.map((x) => ({ uid: `task-${x.id}`, start: x.dueDate!, summary: `Tâche : ${x.title}`, description: x.description })),
+        ...tasks.map((x) => ({ uid: `task-${x.id}`, start: x.dueDate!, end: x.durationMinutes ? new Date(x.dueDate!.getTime() + x.durationMinutes * 60000) : undefined, summary: `Tâche : ${x.title}`, description: x.description })),
         ...absences.map((x) => ({
           uid: `absence-${x.id}`,
           start: x.startDate,

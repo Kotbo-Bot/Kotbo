@@ -2117,6 +2117,7 @@ export const updateTask = async (
     status?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
     priority?: 'LOW' | 'MEDIUM' | 'HIGH';
     dueDate?: Date | null;
+    durationMinutes?: number;
     assigneeId?: string;
   }
 ) => {

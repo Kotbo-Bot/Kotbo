@@ -112,6 +112,7 @@ export function createTasksRouter(client: Client) {
         status?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
         priority?: 'LOW' | 'MEDIUM' | 'HIGH';
         dueDate?: string | null;
+        durationMinutes?: number;
         assigneeId?: string;
       }>(c);
 
@@ -122,6 +123,13 @@ export function createTasksRouter(client: Client) {
       if (body?.priority) updateData.priority = body.priority;
       if (body?.dueDate !== undefined) updateData.dueDate = body.dueDate ? new Date(body.dueDate) : null;
       if (body?.assigneeId) updateData.assigneeId = body.assigneeId;
+      if (body?.durationMinutes !== undefined) {
+        const minutes = body.durationMinutes;
+        if (!Number.isInteger(minutes) || minutes < 15 || minutes > 1440) {
+          return send(c, { error: 'durationMinutes doit être un entier entre 15 et 1440' }, 400);
+        }
+        updateData.durationMinutes = minutes;
+      }
 
       const task = await updateTask(guildId, taskId, updateData);
 
