@@ -103,6 +103,8 @@ const topicWindows = new TopicWindows();
 let topicSweeper: ReturnType<typeof setInterval> | null = null;
 
 async function recordTopicBlock({ key, messages }: TopicBlock): Promise<void> {
+  // Le rattrapage lit du plus récent au plus ancien : on remet dans l'ordre.
+  messages.sort((a, b) => a.at - b.at);
   const topics = await classifyTopics(formatTopicBlock(messages));
   if (!topics) return;
   const [guildId, , statsChannelId] = key.split(':');
@@ -123,8 +125,10 @@ function collectTopic(job: AegisJob, message: TopicMessage): void {
     }, 60_000);
     topicSweeper.unref?.();
   }
-  // Un fil a sa propre conversation, comptée sur son salon parent.
-  for (const block of topicWindows.push(`${job.guildId}:${job.channelId}:${job.statsChannelId}`, message)) void recordTopicBlock(block);
+  // Un fil a sa propre conversation, comptée sur son salon parent. L'historique
+  // a ses blocs à part, pour ne pas se mêler au direct.
+  const key = `${job.guildId}:${job.channelId}:${job.statsChannelId}${job.history ? ':h' : ''}`;
+  for (const block of topicWindows.push(key, message)) void recordTopicBlock(block);
 }
 
 // ── Modules ─────────────────────────────────────────────────────────────────
@@ -172,6 +176,27 @@ async function runModules(job: AegisJob, config: AegisRuntimeConfig, toxicity: n
 
 const EXEMPT_NOTE = "Membre exempté (administrateur, rôle ou salon exempté) : pas d'action automatique, à toi de trancher.";
 
+/** Statistiques et sujets d'un message noté, à la date de sa mise en file. */
+function recordStats(job: AegisJob, config: AegisRuntimeConfig, toxicity: number | undefined, emotion: EmotionResult | undefined): void {
+  if (!job.countStats || job.source !== 'MESSAGE') return;
+  if (toxicity !== undefined) {
+    recordAegisObservation({
+      guildId: job.guildId,
+      channelId: job.statsChannelId,
+      userId: job.authorId,
+      at: new Date(job.enqueuedAt),
+      toxicity,
+      emotion: emotion?.label,
+      reviewThreshold: config.reviewThreshold,
+      autoThreshold: config.autoThreshold,
+    });
+  }
+  if (!config.analyzeTopics) return;
+  const toxic = toxicity !== undefined && toxicity * 100 >= config.reviewThreshold;
+  const now = Date.now();
+  collectTopic(job, { authorId: job.authorId, text: job.text, toxic, at: job.enqueuedAt, seen: now });
+}
+
 export async function processAegisJob(job: AegisJob): Promise<void> {
   const config = await getAegisSendConfig(job.guildId);
   if (!config) return;
@@ -196,6 +221,13 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
     return;
   }
 
+  // Message d'avant : un échec relance le job, et rien d'autre que les comptes.
+  if (job.history) {
+    const past = await scanText(job.text, config.trainingConsent === true, config.autoThreshold);
+    recordStats(job, config, past.toxicity, past.emotion);
+    return;
+  }
+
   let scan: ScanResult | undefined;
   let fallbackHit = false;
   try {
@@ -209,23 +241,7 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
   // L'émotion d'une édition ou d'un pseudo ne dit rien du climat du salon.
   const emotion = job.source === 'MESSAGE' ? scan?.emotion : undefined;
 
-  if (job.countStats && job.source === 'MESSAGE' && scan) {
-    recordAegisObservation({
-      guildId: job.guildId,
-      channelId: job.statsChannelId,
-      userId: job.authorId,
-      at: new Date(job.enqueuedAt),
-      toxicity,
-      emotion: emotion?.label,
-      reviewThreshold: config.reviewThreshold,
-      autoThreshold: config.autoThreshold,
-    });
-  }
-
-  if (config.analyzeTopics && job.countStats && job.source === 'MESSAGE') {
-    const toxic = toxicity !== undefined && toxicity * 100 >= config.reviewThreshold;
-    collectTopic(job, { authorId: job.authorId, text: job.text, toxic, at: job.enqueuedAt });
-  }
+  recordStats(job, config, toxicity, emotion);
 
   const client = discordClient;
   const guild = client?.guilds.cache.get(job.guildId);

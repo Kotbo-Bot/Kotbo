@@ -112,6 +112,7 @@ export class AegisClient {
   private latencies: number[] = [];
   private requests = 0;
   private failures = 0;
+  private lastFailed = false;
   // Fenêtre courante pour le réglage de la concurrence (voir takeWindow).
   private windowLatencies: number[] = [];
   private windowOverload = 0;
@@ -131,6 +132,11 @@ export class AegisClient {
   /** Vrai si un appel partirait maintenant. */
   get available(): boolean {
     return this.configured && this.now() >= this.openUntil;
+  }
+
+  /** Faux tant que le dernier appel de modération a échoué. */
+  get healthy(): boolean {
+    return this.available && !this.lastFailed;
   }
 
   /** Temps restant avant la réouverture du circuit, 0 s'il est fermé. */
@@ -199,6 +205,7 @@ export class AegisClient {
   }
 
   private recordFailure(): void {
+    this.lastFailed = true;
     this.failures += 1;
     this.consecutiveFailures += 1;
     if (this.consecutiveFailures >= FAILURES_BEFORE_OPEN) {
@@ -247,7 +254,10 @@ export class AegisClient {
       }
 
       const body: unknown = await res.json().catch(() => null);
-      if (!optional) this.consecutiveFailures = 0;
+      if (!optional) {
+        this.consecutiveFailures = 0;
+        this.lastFailed = false;
+      }
       return body;
     } catch (error) {
       if (error instanceof AegisRequestError) throw error;

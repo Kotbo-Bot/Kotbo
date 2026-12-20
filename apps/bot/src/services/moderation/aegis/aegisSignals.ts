@@ -145,7 +145,8 @@ export class CooldownGate {
 
 export const TOPIC_BLOCK = { maxMessages: 8, maxChars: 450, idleMs: 5 * 60_000 };
 
-export type TopicMessage = { authorId: string; text: string; toxic: boolean; at: number };
+/** `at` : date du message ; `seen` : son arrivée ici, qui mesure le silence. */
+export type TopicMessage = { authorId: string; text: string; toxic: boolean; at: number; seen?: number };
 export type TopicBlock = { key: string; messages: TopicMessage[] };
 
 /** Le texte envoyé à `/topic` : les auteurs deviennent A, B, C dans l'ordre d'arrivée. */
@@ -166,11 +167,11 @@ export class TopicWindows {
   /** Ajoute un message et rend les blocs qui se ferment. */
   push(key: string, message: TopicMessage): TopicBlock[] {
     const closed: TopicBlock[] = [];
-    const clipped = { ...message, text: message.text.slice(0, TOPIC_BLOCK.maxChars) };
+    const clipped = { ...message, seen: message.seen ?? message.at, text: message.text.slice(0, TOPIC_BLOCK.maxChars) };
     let current = this.blocks.get(key) ?? [];
     const chars = current.reduce((sum, m) => sum + m.text.length, 0);
     const last = current[current.length - 1];
-    if (last && (clipped.at - last.at > TOPIC_BLOCK.idleMs || chars + clipped.text.length > TOPIC_BLOCK.maxChars)) {
+    if (last && (Math.abs(clipped.at - last.at) > TOPIC_BLOCK.idleMs || chars + clipped.text.length > TOPIC_BLOCK.maxChars)) {
       closed.push({ key, messages: current });
       current = [];
     }
@@ -188,7 +189,7 @@ export class TopicWindows {
   sweep(now: number): TopicBlock[] {
     const closed: TopicBlock[] = [];
     for (const [key, messages] of this.blocks) {
-      if (now - messages[messages.length - 1]!.at <= TOPIC_BLOCK.idleMs) continue;
+      if (now - messages[messages.length - 1]!.seen! <= TOPIC_BLOCK.idleMs) continue;
       closed.push({ key, messages });
       this.blocks.delete(key);
     }

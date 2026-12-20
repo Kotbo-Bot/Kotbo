@@ -28,6 +28,7 @@ import { processAegisJob, setAegisDiscordClient } from '../services/moderation/a
 import { isTicketChannel, restoreDueSlowmodes } from '../services/moderation/aegis/aegisModules.js';
 import { excerptOf, prepareText } from '../services/moderation/aegis/aegisText.js';
 import { getAegisClient } from '../services/moderation/aegis/aegisClient.js';
+import { startAegisHistory } from '../services/moderation/aegis/aegisHistory.js';
 
 const MODULE_NAME = 'aegis';
 const RESTORE_SWEEP_MS = 60_000;
@@ -195,6 +196,8 @@ export async function registerAegisModule(client: Client, scoped: Client): Promi
   sweep();
   const timer = setInterval(sweep, RESTORE_SWEEP_MS);
   if (typeof timer.unref === 'function') timer.unref();
+
+  if (getAegisClient().configured) startAegisHistory(client);
 
   if (!getAegisClient().configured) {
     logger.warn('Modules', 'AEGISAI_API_KEY absente : le module AegisAI reste inactif.');

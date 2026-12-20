@@ -26,6 +26,8 @@ function defaultConfig(guildId: string) {
     trainingConsent: null,
     trainingConsentById: null,
     trainingConsentAt: null,
+    analyzedUntil: null,
+    historySync: null,
     reviewThreshold: 80,
     autoThreshold: 95,
     autoAction: 'DELETE_AND_WARN',

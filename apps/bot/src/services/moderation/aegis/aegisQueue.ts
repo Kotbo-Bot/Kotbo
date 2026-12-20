@@ -52,6 +52,11 @@ export type AegisJob = {
    * rien d'autre (ni statistique, ni détection, ni sanction).
    */
   trainingOnly?: boolean;
+  /**
+   * Message d'avant, repris par le rattrapage : statistiques et sujets
+   * seulement, à la date du message (`enqueuedAt`). Jamais d'action.
+   */
+  history?: boolean;
   enqueuedAt: number;
 };
 
