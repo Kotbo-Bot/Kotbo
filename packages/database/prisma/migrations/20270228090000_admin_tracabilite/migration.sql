@@ -1,8 +1,9 @@
-ALTER TABLE "bot_error_logs" ADD COLUMN "guildId" TEXT;
-ALTER TABLE "bot_error_logs" ADD COLUMN "userId" TEXT;
-CREATE INDEX "bot_error_logs_guildId_createdAt_idx" ON "bot_error_logs"("guildId", "createdAt");
+-- Rejouable.
+ALTER TABLE "bot_error_logs" ADD COLUMN IF NOT EXISTS "guildId" TEXT;
+ALTER TABLE "bot_error_logs" ADD COLUMN IF NOT EXISTS "userId" TEXT;
+CREATE INDEX IF NOT EXISTS "bot_error_logs_guildId_createdAt_idx" ON "bot_error_logs"("guildId", "createdAt");
 
-CREATE TABLE "bot_error_resolutions" (
+CREATE TABLE IF NOT EXISTS "bot_error_resolutions" (
     "fingerprint" TEXT NOT NULL,
     "message" TEXT NOT NULL,
     "source" TEXT,
