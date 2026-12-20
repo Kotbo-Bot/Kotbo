@@ -16,6 +16,42 @@ export function emotionLabel(emotion: AegisEmotion | string | null | undefined):
   }
 }
 
+const TOPIC_LABELS: Record<string, () => string> = {
+  jeux_video: () => m.aegis_topic_jeux_video(),
+  jeux_societe_jdr: () => m.aegis_topic_jeux_societe_jdr(),
+  pop_culture: () => m.aegis_topic_pop_culture(),
+  musique: () => m.aegis_topic_musique(),
+  sport: () => m.aegis_topic_sport(),
+  cuisine: () => m.aegis_topic_cuisine(),
+  animaux: () => m.aegis_topic_animaux(),
+  voyage_lieux: () => m.aegis_topic_voyage_lieux(),
+  programmation: () => m.aegis_topic_programmation(),
+  pc_hardware: () => m.aegis_topic_pc_hardware(),
+  ia_data: () => m.aegis_topic_ia_data(),
+  reseau_selfhost: () => m.aegis_topic_reseau_selfhost(),
+  cybersecurite: () => m.aegis_topic_cybersecurite(),
+  art_dessin: () => m.aegis_topic_art_dessin(),
+  creation_audio: () => m.aegis_topic_creation_audio(),
+  video_streaming: () => m.aegis_topic_video_streaming(),
+  ecriture_fanfics: () => m.aegis_topic_ecriture_fanfics(),
+  vie_quotidienne: () => m.aegis_topic_vie_quotidienne(),
+  travail_etudes: () => m.aegis_topic_travail_etudes(),
+  sante_bienetre: () => m.aegis_topic_sante_bienetre(),
+  humour_memes: () => m.aegis_topic_humour_memes(),
+  actualite_societe: () => m.aegis_topic_actualite_societe(),
+  politique_religion: () => m.aegis_topic_politique_religion(),
+  achats_argent: () => m.aegis_topic_achats_argent(),
+  nsfw_sexualite: () => m.aegis_topic_nsfw_sexualite(),
+  drogues_alcool: () => m.aegis_topic_drogues_alcool(),
+  serveur: () => m.aegis_topic_serveur(),
+  presentations_accueil: () => m.aegis_topic_presentations_accueil(),
+  bavardage: () => m.aegis_topic_bavardage(),
+  autre: () => m.aegis_topic_autre(),
+};
+
+/** Un sujet ajouté côté API avant sa traduction s'affiche sous son nom brut. */
+export const topicLabel = (topic: string): string => TOPIC_LABELS[topic]?.() ?? topic.replaceAll('_', ' ');
+
 /** Colère en rouge, joie en vert : l'émotion se lit d'un coup d'œil. */
 export const EMOTION_COLORS: Record<AegisEmotion, string> = {
   joy: 'var(--color-success)',

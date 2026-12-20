@@ -11,7 +11,7 @@
   import { DEMO_MODE } from '../../demo/mode';
   import { aegisSamples, type AegisSample } from '../../demo/aegisSamples';
   import AegisScale from './AegisScale.svelte';
-  import { EMOTION_COLORS, emotionLabel, points, zoneOf, ZONE_TONE } from './aegisFormat';
+  import { EMOTION_COLORS, emotionLabel, points, topicLabel, zoneOf, ZONE_TONE } from './aegisFormat';
 
   const { review, auto, disabled = false }: { review: number; auto: number; disabled?: boolean } = $props();
 
@@ -127,6 +127,12 @@
               {emotionLabel(result.emotion.label)} <span class="text-on-surface-variant tabular-nums">· {points(result.emotion.score)} %</span>
             </dd>
           </div>
+          {#if result.topics?.length}
+            <div>
+              <dt>{m.aegis_col_topic()}</dt>
+              <dd>{result.topics.map(topicLabel).join(', ')}</dd>
+            </div>
+          {/if}
         </dl>
       </div>
     </div>

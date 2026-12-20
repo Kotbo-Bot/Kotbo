@@ -23,7 +23,7 @@
   import { analyticsAnnotations } from './annotations.svelte';
   import { analyticsFilters as filters, relativeDelta } from './analyticsFilters.svelte';
   import { fmtNumber, fmtPct, shortDate, SERIES } from './analyticsFormat';
-  import { EMOTION_COLORS, EMOTION_ORDER, emotionLabel, kindLabel, statusLabel } from '../aegis/aegisFormat';
+  import { EMOTION_COLORS, EMOTION_ORDER, emotionLabel, kindLabel, statusLabel, topicLabel } from '../aegis/aegisFormat';
 
   const { onOpenMember }: { onOpenMember?: (userId: string, name: string) => void } = $props();
 
@@ -248,6 +248,40 @@
         </div>
       </SectionCard>
 
+      <SectionCard title={m.aegis_topics_title()} description={m.aegis_topics_desc()} flush>
+        {#if data.topics.items.length === 0}
+          <p class="px-4 py-4 text-body-sm text-on-surface-variant">{m.aegis_topics_empty()}</p>
+        {:else}
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">{m.aegis_col_topic()}</th>
+                  <th scope="col" class="num">{m.aegis_col_messages()}</th>
+                  <th scope="col" class="num">{m.aegis_col_share()}</th>
+                  <th scope="col" class="num">{m.aegis_col_change()}</th>
+                  <th scope="col" class="num">{m.aegis_col_rate()}</th>
+                  <th scope="col"><span class="sr-only">{m.aegis_col_trend()}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each data.topics.items as t (t.topic)}
+                  {@const change = t.share !== null && t.previousShare !== null ? Math.round((t.share - t.previousShare) * 10) / 10 : null}
+                  <tr>
+                    <th scope="row">{topicLabel(t.topic)}</th>
+                    <td class="num">{fmtNumber(t.messages)}</td>
+                    <td class="num">{t.share === null ? '—' : fmtPct(t.share)}</td>
+                    <td class="num">{change === null ? '—' : m.aegis_topics_points({ value: `${change > 0 ? '+' : ''}${fmtNumber(change)}` })}</td>
+                    <td class="num {t.toxicRate !== null && t.toxicRate >= 5 ? 'text-error' : ''}">{t.toxicRate === null ? '—' : fmtPct(t.toxicRate)}</td>
+                    <td><Sparkline values={t.spark} width={64} height={18} fill={false} color={SERIES[0]} /></td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </SectionCard>
+
       <SectionCard title={m.aegis_channels_title()} description={m.aegis_channels_desc()} flush>
         <div class="table-wrap">
           <table class="data-table">
@@ -258,6 +292,7 @@
                 <th scope="col" class="num">{m.aegis_col_rate()}</th>
                 <th scope="col" class="num">{m.aegis_col_avg()}</th>
                 <th scope="col">{m.aegis_col_mood()}</th>
+                <th scope="col">{m.aegis_col_topic()}</th>
                 <th scope="col"><span class="sr-only">{m.aegis_col_trend()}</span></th>
               </tr>
             </thead>
@@ -276,6 +311,7 @@
                       <span class="mood"><span class="dot" style="background: {EMOTION_COLORS[c.dominant]};" aria-hidden="true"></span>{emotionLabel(c.dominant)}</span>
                     {:else}—{/if}
                   </td>
+                  <td>{c.topic ? topicLabel(c.topic) : '—'}</td>
                   <td><Sparkline values={c.spark} width={64} height={18} fill={false} color="var(--color-error)" /></td>
                 </tr>
               {/each}
