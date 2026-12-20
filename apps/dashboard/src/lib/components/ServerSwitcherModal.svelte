@@ -11,7 +11,7 @@
   import { resolveGuildIconSrc } from '../discordMedia';
   import { m } from '../i18n';
   import { isPhone } from '../stores/media.svelte';
-  import BottomSheet from './mobile/BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
 
   /** `false` pour une page qui suit seule le changement de serveur. */
   let { reload = true }: { reload?: boolean } = $props();

@@ -12,7 +12,7 @@
   import { untrack, type ComponentProps } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { router } from "tinro";
-  import BottomSheet from "../lib/components/mobile/BottomSheet.svelte";
+  import { BottomSheet, swipeable } from '@kotbo/ui';
   import Papicon from "../lib/components/Papicon.svelte";
   import { authStore } from "../lib/stores/auth.svelte";
   import { gotoTab, resolveTabFromUrl } from "../lib/tabRouting";
@@ -24,7 +24,6 @@
   import ExportModal from "../lib/components/analytics/ExportModal.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
   import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
-  import { swipeable } from "../lib/components/analytics/swipe";
   import SiteAnalyticsPanel from "../lib/components/site/SiteAnalyticsPanel.svelte";
   import AnalyticsSkeleton from "../lib/components/analytics/AnalyticsSkeleton.svelte";
   import OverviewSection from "../lib/components/analytics/OverviewSection.svelte";

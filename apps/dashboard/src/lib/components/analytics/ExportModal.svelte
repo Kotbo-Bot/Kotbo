@@ -29,7 +29,7 @@
   import ReportsView from './ReportsView.svelte';
   import { analyticsExport, analyticsFilters as filters } from './analyticsFilters.svelte';
   import { anonymize, appendSheets, toCsv, toPrintHtml, type ExportSheet } from './exportSheets';
-  import { swipeable } from './swipe';
+  import { swipeable } from '@kotbo/ui';
 
   let {
     open = $bindable(false),

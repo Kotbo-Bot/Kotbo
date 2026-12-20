@@ -12,7 +12,7 @@
   import { slide } from "svelte/transition";
   import { severityMeta } from "../notificationUi";
   import Papicon from "./Papicon.svelte";
-  import BottomSheet from "./mobile/BottomSheet.svelte";
+  import { BottomSheet } from '@kotbo/ui';
   import { isPhone } from "../stores/media.svelte";
   import { m, dateLocale } from "../i18n";
 

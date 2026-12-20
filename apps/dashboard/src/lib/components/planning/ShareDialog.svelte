@@ -3,7 +3,7 @@
   import { m } from '../../i18n';
   import type { PlanningBlock } from '../../planning/types';
   import { isPhone } from '../../stores/media.svelte';
-  import BottomSheet from '../mobile/BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
   import { Button, Modal } from '../ui';
   import SlidingTabs from './SlidingTabs.svelte';

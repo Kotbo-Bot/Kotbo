@@ -5,7 +5,7 @@
  * Le tactile seul est concerné, et le défilement vertical reste au navigateur.
  */
 import { dismisses } from '../planning/mobile';
-import { swipeAxis } from '../components/analytics/swipe';
+import { swipeAxis } from '@kotbo/ui';
 
 export interface SwipeBackOptions {
   /** Faux : le geste est ignoré (écran large, ou rien dessous à retrouver). */

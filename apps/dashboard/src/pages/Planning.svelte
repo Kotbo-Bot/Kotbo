@@ -14,7 +14,7 @@
   import SlidingTabs from "../lib/components/planning/SlidingTabs.svelte";
   import UndoToast from "../lib/components/planning/UndoToast.svelte";
   import PlanningMobile from "../lib/components/planning/PlanningMobile.svelte";
-  import BottomSheet from "../lib/components/mobile/BottomSheet.svelte";
+  import { BottomSheet } from '@kotbo/ui';
   import { deferred } from "../lib/planning/deferred.svelte";
   import { planningDrag } from "../lib/planning/drag.svelte";
   import { addDays, isSameDay as sameCalendarDay, mondayOf } from "../lib/planning/picker";

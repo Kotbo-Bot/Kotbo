@@ -9,7 +9,7 @@
   import { portal } from '../../actions/portal';
   import { scrollLock } from '../../scrollLock';
   import { dialogFocus } from '../../actions/dialogFocus';
-  import type { SwipeOptions } from '../analytics/swipe';
+  import type { SwipeOptions } from '@kotbo/ui';
   import FichePager from './FichePager.svelte';
   import { magnet, sheetStyle, type Detent } from '../../fiche/sheet';
   import { m } from '../../i18n';

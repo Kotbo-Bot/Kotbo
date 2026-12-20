@@ -10,7 +10,7 @@
   import { addDays, mondayOf } from '../../planning/picker';
   import type { PendingAbsence, PlanningBlock, PlanningPersonRow } from '../../planning/types';
   import { prefersReducedMotion } from '../../stores/media.svelte';
-  import BottomSheet from '../mobile/BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
   import { Button, type MenuItem } from '../ui';
   import DatePicker from './DatePicker.svelte';

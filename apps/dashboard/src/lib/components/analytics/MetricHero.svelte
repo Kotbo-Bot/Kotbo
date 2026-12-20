@@ -17,7 +17,7 @@
 </script>
 
 <script lang="ts">
-  import { swipeable } from './swipe';
+  import { swipeable } from '@kotbo/ui';
   import { fmtNumber } from './analyticsFormat';
   import { m } from '../../i18n';
 
