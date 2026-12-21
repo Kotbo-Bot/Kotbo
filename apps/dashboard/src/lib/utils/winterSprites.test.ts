@@ -1,12 +1,25 @@
 import { describe, expect, test } from 'bun:test';
 import type { PixelLayer } from './pixelArt';
 import { SANTA_SLEIGH_PALETTE } from './santaSleighSprite';
-import { FIREWORK, FIREWORK_PALETTES, GIFT, GIFT_PALETTES, STAR_TRAIL } from './winterSprites';
+import {
+  FIREWORK,
+  FIREWORK_PALETTES,
+  GIFT,
+  GIFT_PALETTES,
+  LOST_REINDEER,
+  LOST_REINDEER_PALETTE,
+  QUESTION_MARK,
+  SNOW_MOUND,
+  STAR_TRAIL,
+} from './winterSprites';
 
 const sprites = [
   { name: 'cadeau', sprite: GIFT, palettes: GIFT_PALETTES },
   { name: 'traînée d’étoiles', sprite: STAR_TRAIL, palettes: [SANTA_SLEIGH_PALETTE] },
   { name: 'feu d’artifice', sprite: FIREWORK, palettes: FIREWORK_PALETTES },
+  { name: 'renne perdu', sprite: LOST_REINDEER, palettes: [LOST_REINDEER_PALETTE] },
+  { name: 'tas de neige', sprite: SNOW_MOUND, palettes: [LOST_REINDEER_PALETTE] },
+  { name: 'point d’interrogation', sprite: QUESTION_MARK, palettes: [LOST_REINDEER_PALETTE] },
 ];
 
 const layersOf = (sprite: { layers: readonly PixelLayer[]; frames?: readonly (readonly PixelLayer[])[] }) => [

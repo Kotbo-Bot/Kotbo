@@ -1,10 +1,14 @@
 <script lang="ts">
   import { router } from 'tinro';
   import Papicon from '../lib/components/Papicon.svelte';
+  import LostReindeer from '../lib/components/seasonal/LostReindeer.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
   import { searchStore } from '../lib/stores/search.svelte';
   import { feedbackModal } from '../lib/stores/feedbackModal.svelte';
+  import { userPrefs } from '../lib/stores/userPreferences.svelte';
+  import { prefersReducedMotion } from '../lib/stores/media.svelte';
+  import { dashboardSeasonFor } from '@kotbo/shared';
   import { m } from '../lib/i18n';
 
   /**
@@ -13,12 +17,21 @@
    * deux premieres demandent une session ; un visiteur anonyme garde l'accueil.
    */
   const signedIn = $derived(authStore.isAuthenticated);
+  // En hiver, l'habillage de saison remplace l'icône par un renne perdu.
+  const lostReindeer = $derived(dashboardSeasonFor(new Date()) === 'winter' && userPrefs.prefs.seasonalSkin);
+  const animated = $derived(userPrefs.prefs.animationsEnabled && !$prefersReducedMotion);
 </script>
 
 <div class="min-h-screen flex flex-col items-center justify-center p-6 text-center">
-  <div class="mb-8 p-6 rounded-full bg-surface-variant/20">
-    <Papicon name="warning" size={64} class="text-primary" />
-  </div>
+  {#if lostReindeer}
+    <div class="mb-8">
+      <LostReindeer {animated} />
+    </div>
+  {:else}
+    <div class="mb-8 p-6 rounded-full bg-surface-variant/20">
+      <Papicon name="warning" size={64} class="text-primary" />
+    </div>
+  {/if}
 
   <h1 class="text-lg font-bold mb-4">{m.nf_title()}</h1>
   <p class="text-on-surface-variant mb-8 max-w-md">
