@@ -16,7 +16,7 @@ import prisma from '../../utils/db.js';
 import { fetchExternal } from '../../utils/http.js';
 import { normalizeRankCardCustomization, type LevelCurve } from '@kotbo/shared';
 import { readRankCardCustomization, saveRankCardCustomization } from '../../services/progression/rankCardService.js';
-import { evaluateAchievements } from '../../services/progression/achievementService.js';
+import { evaluateAchievements, grantSecretAchievement, ManualAchievementError } from '../../services/progression/achievementService.js';
 import { getGuildLevelCurve, getLevelFromXp, renderRankCard } from '../../services/progression/levelingService.js';
 import { ensureMemberProfiles } from '../../services/progression/memberProfileSync.js';
 import { dashboardAuth, fail, readBody, send } from '../hono/dashboard/kit.js';
@@ -373,6 +373,21 @@ export function createUserRouter(client: Client) {
       });
     } catch (err) {
       logger.error('API', `Erreur d'aperçu de la carte de rang pour ${user.userId}:`, err);
+      return fail(c, err, 'Une erreur interne est survenue', 'API');
+    }
+  });
+
+  // POST /api/user/rank-card/secrets/:achievementId - succès secret, débloqué
+  // par un geste caché du dashboard (attraper le traîneau du Père Noël).
+  // `unlocked` n'est vrai qu'à la première fois.
+  router.post('/api/user/rank-card/secrets/:achievementId', async (c) => {
+    const user = c.var.dashboardUser;
+    try {
+      const unlocked = await grantSecretAchievement(user.userId, c.req.param('achievementId'));
+      return send(c, { unlocked });
+    } catch (err) {
+      if (err instanceof ManualAchievementError) return send(c, { error: err.message }, err.status);
+      logger.error('API', `Erreur de déblocage d'un succès secret pour ${user.userId}:`, err);
       return fail(c, err, 'Une erreur interne est survenue', 'API');
     }
   });

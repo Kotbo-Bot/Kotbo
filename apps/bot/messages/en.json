@@ -7773,6 +7773,7 @@
   "x2_gcp_modal_title": "Configure GitHub repositories",
   "x2_gcp_modal_label": "Repositories (one per line)",
   "x9_achievement_err_not_manual": "This achievement doesn't exist or can't be granted manually.",
+  "x9_achievement_err_not_secret": "This achievement doesn't exist or can't be unlocked this way.",
   "x9_achievement_err_already_has": "This member already has this achievement.",
   "x9_achievement_err_not_held": "This member doesn't have this achievement.",
   "x9_lb_user_fallback": "User {id}",

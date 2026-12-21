@@ -2,7 +2,9 @@ import {
   DEFAULT_LEVEL_CURVE,
   getRankCardAchievement,
   isManualRankCardAchievement,
+  isSecretRankCardAchievement,
   levelFromXp,
+  opensWithStaffPass,
   normalizeLevelCurve,
   RANK_CARD_ACHIEVEMENTS,
   rankCardAchievementsFromMetrics,
@@ -176,7 +178,7 @@ async function maxLevel(userId: string): Promise<number> {
   return Math.max(...rows.map((row) => levelFromXp(row.xp, curves.get(row.guildId) ?? DEFAULT_LEVEL_CURVE)));
 }
 
-type ComputedMetric = Exclude<RankCardAchievementMetric, 'manual'>;
+type ComputedMetric = Exclude<RankCardAchievementMetric, 'manual' | 'secret'>;
 
 const METRIC_READERS: Record<ComputedMetric, (userId: string) => Promise<number>> = {
   staff: async (userId) => (await isKotboStaff(userId) ? 1 : 0),
@@ -218,7 +220,7 @@ export async function evaluateAchievements(userId: string): Promise<AchievementS
   });
   const persistedAt = new Map(persisted.map((row) => [row.achievementId, row.unlockedAt]));
 
-  const metrics = { manual: 0 } as RankCardAchievementMetrics;
+  const metrics = { manual: 0, secret: 0 } as RankCardAchievementMetrics;
   const metricNames = Object.keys(METRIC_READERS) as ComputedMetric[];
 
   await Promise.all(metricNames.map(async (metric) => {
@@ -260,7 +262,7 @@ export async function evaluateAchievements(userId: string): Promise<AchievementS
       achievement,
       earned: achievement.revocable ? reachedIds.has(achievement.id) : persistedAt.has(achievement.id),
     }))
-    .filter(({ achievement, earned }) => earned || (staff && !isManualRankCardAchievement(achievement)))
+    .filter(({ achievement, earned }) => earned || (staff && opensWithStaffPass(achievement)))
     .map(({ achievement, earned }) => ({
       id: achievement.id,
       unlockedAt: persistedAt.get(achievement.id)?.toISOString() ?? null,
@@ -290,7 +292,7 @@ export async function getRenderableAchievements(userId: string): Promise<Set<str
   const persistedIds = persisted.map((row) => row.achievementId);
   const ids = staff
     ? [...new Set([
-      ...RANK_CARD_ACHIEVEMENTS.filter((achievement) => !isManualRankCardAchievement(achievement)).map((achievement) => achievement.id),
+      ...RANK_CARD_ACHIEVEMENTS.filter(opensWithStaffPass).map((achievement) => achievement.id),
       ...persistedIds,
     ])]
     : persistedIds;
@@ -373,6 +375,24 @@ function requireManualAchievement(achievementId: string) {
 
 async function invalidateAchievementCaches(userId: string): Promise<void> {
   await Promise.all([cache.delete(evaluationKey(userId)), cache.delete(renderKey(userId))]);
+}
+
+/**
+ * Enregistre un succès secret, débloqué par un geste caché du dashboard.
+ * Idempotent : rejouer le geste ne fait rien. Renvoie `true` seulement la
+ * première fois, pour que le dashboard ne félicite qu'une fois.
+ */
+export async function grantSecretAchievement(userId: string, achievementId: string): Promise<boolean> {
+  const achievement = getRankCardAchievement(achievementId);
+  if (!achievement || !isSecretRankCardAchievement(achievement)) {
+    throw new ManualAchievementError((locale) => m.x9_achievement_err_not_secret({}, { locale }), 400);
+  }
+  const { count } = await prisma.userAchievement.createMany({
+    data: [{ userId, achievementId }],
+    skipDuplicates: true,
+  });
+  if (count > 0) await invalidateAchievementCaches(userId);
+  return count > 0;
 }
 
 /** Détenteurs de chaque succès manuel, du plus récent au plus ancien. */

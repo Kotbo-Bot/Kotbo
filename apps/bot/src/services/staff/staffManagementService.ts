@@ -1121,6 +1121,13 @@ export const endTestingPeriod = async (
     include: { reports: true, staffMember: true },
   });
 
+  // Le rôle « staff test » suit le grade (nom en test/helper) : sans passage au grade visé, il restait.
+  if (status === 'PASSED' && updated.targetGrade && updated.staffMember && updated.staffMember.grade !== updated.targetGrade) {
+    await updateStaffGrade(updated.guildId, updated.staffMember.userId, updated.targetGrade).catch((err) => {
+      logger.error('StaffManagement', `Passage au grade ${updated.targetGrade} impossible après la période de test : ${err instanceof Error ? err.message : err}`);
+    });
+  }
+
   if (updated.staffMember) {
     const isPassed = status === 'PASSED';
     const o = { locale: await resolveGuildLocale(updated.guildId) };

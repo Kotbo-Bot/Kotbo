@@ -79,3 +79,15 @@ export async function fetchRankCardPreview(
     realProgression: response.headers.get('X-Rank-Card-Preview') === 'real',
   };
 }
+
+/**
+ * Débloque un succès secret (attraper le traîneau du Père Noël). Vrai
+ * seulement la première fois : un rejeu, un échec ou un bot plus ancien
+ * renvoient faux, et le geste reste sans effet visible.
+ */
+export async function unlockSecretAchievement(achievementId: string): Promise<boolean> {
+  const response = await authorizedFetch(`${RANK_CARD_URL}/secrets/${encodeURIComponent(achievementId)}`, { method: 'POST' });
+  if (!response.ok) return false;
+  const data = await response.json();
+  return data?.unlocked === true;
+}

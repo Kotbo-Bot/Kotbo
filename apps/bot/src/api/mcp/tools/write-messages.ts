@@ -51,7 +51,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
             return hook.send({
               username: webhook.name ?? guild.name.slice(0, 80),
               avatarURL: webhook.avatar_url ?? guild.iconURL({ extension: 'png', size: 256 }) ?? undefined,
-              allowedMentions: { parse: [] },
+              allowedMentions: { parse: ['users', 'roles'] },
               ...(format === 'v1'
                 ? { content, embeds: embed ? [buildApiEmbed(embed)] : [] }
                 : { components: buildV2MessageComponents(content, embed), flags: MessageFlags.IsComponentsV2, withComponents: true }),
@@ -66,7 +66,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
               body: {
                 ...(content !== undefined ? { content } : {}),
                 ...(embed ? { embeds: [buildApiEmbed(embed)] } : {}),
-                allowed_mentions: { parse: [] },
+                allowed_mentions: { parse: ['users', 'roles'] },
               },
             }) as { id: string };
             return resolved.channel.messages.fetch(raw.id);
@@ -75,7 +75,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
           return resolved.channel.send({
             components: buildV2MessageComponents(content, embed),
             flags: MessageFlags.IsComponentsV2,
-            allowedMentions: { parse: [] },
+            allowedMentions: { parse: ['users', 'roles'] },
           });
         })().catch((e) => {
           return publicErrorMessage(e, GENERIC_ERROR_MESSAGE, 'MCP');
@@ -306,12 +306,12 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
           ? {
               ...(content !== undefined ? { content } : {}),
               ...(embed ? { embeds: [buildApiEmbed(embed)] } : {}),
-              allowedMentions: { parse: [] as never[] },
+              allowedMentions: { parse: ['users', 'roles'] as ('users' | 'roles')[] },
             }
           : {
               components: buildV2MessageComponents(content, embed),
               flags: MessageFlags.IsComponentsV2 as const,
-              allowedMentions: { parse: [] as never[] },
+              allowedMentions: { parse: ['users', 'roles'] as ('users' | 'roles')[] },
             };
 
         const post = await resolved.forum.threads.create({
@@ -362,7 +362,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
                 body: {
                   ...(content !== undefined ? { content } : {}),
                   ...(embed ? { embeds: [buildApiEmbed(embed)] } : {}),
-                  allowed_mentions: { parse: [] },
+                  allowed_mentions: { parse: ['users', 'roles'] },
                 },
               }) as { id: string };
               return resolvedPost.post.messages.fetch(raw.id);
@@ -370,7 +370,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
           : await resolvedPost.post.send({
               components: buildV2MessageComponents(content, embed),
               flags: MessageFlags.IsComponentsV2,
-              allowedMentions: { parse: [] },
+              allowedMentions: { parse: ['users', 'roles'] },
             }).catch(() => null);
         if (!sent) return err('Impossible de répondre à cet article (permissions insuffisantes ?).');
 

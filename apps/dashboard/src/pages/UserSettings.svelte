@@ -8,7 +8,7 @@
   import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { timezoneStore } from '../lib/stores/timezone.svelte';
   import { listSupportedTimezones } from '@kotbo/contracts';
-  import { themeStore, THEME_PRESETS, ACCENT_COLORS, type ThemeId, type CustomThemeColors, type AccentColorId } from '../lib/stores/theme.svelte';
+  import { themeStore, availableThemePresets, ACCENT_COLORS, type ThemeId, type CustomThemeColors, type AccentColorId } from '../lib/stores/theme.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
@@ -279,7 +279,7 @@
         <div class="p-4 space-y-2.5">
           <p class="list-row__label">{m.us_theme()}</p>
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {#each THEME_PRESETS as preset (preset.id)}
+              {#each availableThemePresets() as preset (preset.id)}
                 {@const selected = themeStore.themeId === preset.id}
                 <button
                   type="button"

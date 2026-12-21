@@ -57,7 +57,12 @@ export type RankCardAchievementMetric =
   /** Serveurs parrainés qui ont payé au moins une facture. */
   | 'referrals'
   /** Jamais calculé : attribué et retiré à la main depuis le panel admin. */
-  | 'manual';
+  | 'manual'
+  /**
+   * Jamais calculé : débloqué par un geste caché du dashboard (attraper le
+   * traîneau du Père Noël). Le succès et ses décors restent invisibles avant.
+   */
+  | 'secret';
 
 export type RankCardAchievementMetrics = Record<RankCardAchievementMetric, number>;
 

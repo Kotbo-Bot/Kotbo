@@ -52,10 +52,8 @@ export const getAbsences = async (guildId: string) => {
   // Fetch unique superior IDs (Discord IDs)
   const superiorUserIds = [...new Set(absences.map(a => a.superiorUserId).filter(Boolean))] as string[];
 
-  if (superiorUserIds.length === 0) return absences;
-
-  // Fetch superior staff members
-  const superiors = await prisma.staffMember.findMany({
+  // Pas de requête sans supérieur, mais la forme de la réponse reste la même.
+  const superiors = superiorUserIds.length === 0 ? [] : await prisma.staffMember.findMany({
     where: {
       guildId,
       userId: { in: superiorUserIds }

@@ -213,6 +213,16 @@ export function createAbsencesRouter(client: Client) {
         notifyViaDiscordChannel?: boolean;
       }>(c);
 
+      const isOptStr = (v: unknown) => v == null || typeof v === 'string';
+      if (
+        (body?.managerRoleLevels != null && (!Array.isArray(body.managerRoleLevels) || !body.managerRoleLevels.every(Number.isInteger)))
+        || !isOptStr(body?.webhookUrl) || !isOptStr(body?.channelId) || !isOptStr(body?.notificationRoleId)
+        || (body?.notifyViaDiscordChannel != null && typeof body.notifyViaDiscordChannel !== 'boolean')
+      ) {
+        return send(c, { error: 'Réglages invalides' }, 400);
+      }
+      const levels = [...new Set(body?.managerRoleLevels ?? [])];
+
       const currentConfig = await prisma.dashboardFeatureConfig.findUnique({
         where: { guildId_featureKey: { guildId, featureKey: 'absences' } }
       });
@@ -223,7 +233,9 @@ export function createAbsencesRouter(client: Client) {
         webhookUrl: body?.webhookUrl ?? currentMetadata.webhookUrl
       };
 
-      const config = await prisma.dashboardFeatureConfig.upsert({
+      // Tout passe ou rien : un échec entre la suppression et la recréation des droits ne laisse pas la section sans gestionnaire.
+      await prisma.$transaction(async (tx) => {
+      const config = await tx.dashboardFeatureConfig.upsert({
         where: { guildId_featureKey: { guildId, featureKey: 'absences' } },
         update: {
           featureName: 'Absences Staff',
@@ -243,13 +255,13 @@ export function createAbsencesRouter(client: Client) {
         }
       });
 
-      await prisma.dashboardRoleAccess.deleteMany({
+      await tx.dashboardRoleAccess.deleteMany({
         where: { featureConfigId: config.id }
       });
 
-      if (body?.managerRoleLevels && body.managerRoleLevels.length > 0) {
-        await prisma.dashboardRoleAccess.createMany({
-          data: body.managerRoleLevels.map(level => ({
+      if (levels.length > 0) {
+        await tx.dashboardRoleAccess.createMany({
+          data: levels.map(level => ({
             guildId,
             featureConfigId: config.id,
             staffRoleLevel: level,
@@ -258,6 +270,7 @@ export function createAbsencesRouter(client: Client) {
           }))
         });
       }
+      });
 
       return send(c, { ok: true });
     } catch (err) {
