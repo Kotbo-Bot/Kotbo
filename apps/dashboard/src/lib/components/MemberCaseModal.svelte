@@ -39,6 +39,7 @@
   import { toDateTimeLocal, typeLabel as formatTypeLabel } from '../sanctions/formatters';
   import { buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules, buildBrokenRulesPayload } from '../sanctions/reportRules';
   import SanctionDossier from './sanctions/SanctionDossier.svelte';
+  import LogsTranscriptButton from './transcripts/LogsTranscriptButton.svelte';
   import SanctionReportView from './sanctions/SanctionReportView.svelte';
   import SelectedRuleChips from './sanctions/SelectedRuleChips.svelte';
   import EvidenceInputList from './sanctions/EvidenceInputList.svelte';
@@ -1429,6 +1430,7 @@
             >{requestVerificationBusy ? m.mcm_sending() : m.mcm_request_verification()}</Button>
             <HintTip text={m.mcm_verif_info()} />
           {/if}
+        <LogsTranscriptButton size="sm" variant="ghost" label={m.tl_fiche_btn()} initial={{ memberId: userId, memberName: displayName }} />
         {#if showProfileLink}
           <Button size="sm" variant="ghost" icon="maximize-2" href={`/members/${userId}`}>{m.mcm_open_profile()}</Button>
         {/if}

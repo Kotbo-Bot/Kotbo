@@ -251,6 +251,7 @@ describe("garde-fou d'accessibilite", () => {
       'pages/PublicShop.svelte',
       'pages/PublicTicketForm.svelte',
       'pages/SanctionEvidenceFile.svelte',
+      'pages/TranscriptPublic.svelte',
       'pages/Verify.svelte',
     ];
     const offenders = sources

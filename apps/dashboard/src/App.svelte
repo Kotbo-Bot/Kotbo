@@ -120,6 +120,7 @@
       ($router.path.startsWith("/profile/") &&
         (!authStore.isAuthenticated || (authStore.initialized && !authStore.hasGuildAccess))) ||
       $router.path.startsWith("/transcripts/") ||
+      $router.path.startsWith("/t/") ||
       $router.path.startsWith("/sanction-evidence/") ||
       $router.path.startsWith("/form/") ||
       $router.path.startsWith("/appeal/") ||
@@ -739,6 +740,11 @@
         path="/transcripts/:transcriptId"
         load={() => import("./pages/TranscriptDetail.svelte")}
         props={(meta) => ({ transcriptId: meta.params.transcriptId })}
+      />
+      <LazyRoute
+        path="/t/:token"
+        load={() => import("./pages/TranscriptPublic.svelte")}
+        props={(meta) => ({ token: meta.params.token })}
       />
       <LazyRoute
         path="/sanction-evidence/:fileId"

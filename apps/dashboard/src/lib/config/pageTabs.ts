@@ -84,6 +84,7 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
 
   '/logs': [
     { id: 'logs', label: () => m.lg_tab_journal(), icon: 'file-text' },
+    { id: 'transcripts', label: () => m.tl_tab(), icon: 'file-text' },
     { id: 'audit', label: () => m.audit_tab(), icon: 'history' },
     { id: 'config', label: () => m.lg_tab_config(), icon: 'settings' },
     { id: 'automod', label: () => m.dam_tab(), icon: 'shield-alert' },
