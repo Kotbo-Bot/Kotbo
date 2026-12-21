@@ -29,6 +29,8 @@
   import AuditDiffViewer from "../lib/components/logs/AuditDiffViewer.svelte";
   import LogDetails from "../lib/components/logs/LogDetails.svelte";
   import LogEventRouting from "../lib/components/logs/LogEventRouting.svelte";
+  import LogsTranscriptButton from "../lib/components/transcripts/LogsTranscriptButton.svelte";
+  import TranscriptsList from "../lib/components/transcripts/TranscriptsList.svelte";
   import type { LogEventConfig } from "@kotbo/shared";
   import ColumnSortFilter, {
     type ColumnFilterOption,
@@ -62,6 +64,12 @@
   let sortDirection = $state<"asc" | "desc">("desc");
 
   const saveAction = createAsyncActionState();
+  // Créer, modifier et partager une transcription : modération ou configuration des logs.
+  const canWriteTranscripts = $derived(
+    !!dashboardStore.state.featureAccess?.logs?.canModerate ||
+      !!dashboardStore.state.featureAccess?.logs?.canConfigure ||
+      !!dashboardStore.state.access?.canManageSettings,
+  );
   const canManageSettings = $derived(
     !!dashboardStore.state.featureAccess?.logs?.canConfigure ||
       !!dashboardStore.state.featureAccess?.settings?.canConfigure ||
@@ -413,8 +421,19 @@
       }),
   );
 
-  const logsTabs = ["logs", "audit", "config", "automod"] as const;
-  let activeTab = $state<"logs" | "audit" | "config" | "automod">("logs");
+  // Plage des événements affichés (filtres compris) : la fenêtre proposée à la création.
+  const transcriptWindow = $derived.by(() => {
+    const times = filteredLogs.map((log) => new Date(log.dateIso).getTime()).filter((t) => !Number.isNaN(t));
+    if (times.length === 0) return {};
+    return {
+      from: new Date(Math.min(...times)).toISOString(),
+      to: new Date(Math.max(...times) + 1000).toISOString(),
+      ...(filters.channels.length === 1 ? { channelId: filters.channels[0] } : {}),
+    };
+  });
+
+  const logsTabs = ["logs", "transcripts", "audit", "config", "automod"] as const;
+  let activeTab = $state<"logs" | "transcripts" | "audit" | "config" | "automod">("logs");
 
   $effect(() => {
     const _path = $router.path;
@@ -470,6 +489,10 @@
 
   {#if activeTab === "automod"}
     <DiscordAutomodEvents />
+  {/if}
+
+  {#if activeTab === "transcripts"}
+    <TranscriptsList canWrite={canWriteTranscripts} />
   {/if}
 
   {#if activeTab === "audit"}
@@ -597,6 +620,9 @@
             />
           </div>
           <div class="flex items-center gap-2">
+            {#if canWriteTranscripts}
+              <LogsTranscriptButton size="sm" initial={transcriptWindow} />
+            {/if}
             <span class="badge badge-neutral"
               >{m.lg_events_count({
                 a: filteredLogs.length,
