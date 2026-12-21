@@ -19519,6 +19519,8 @@
   "thx_forest": "Forest",
   "thx_lavender": "Lavender",
   "thx_ocean": "Ocean",
+  "thx_christmas": "Christmas Night",
+  "thx_snow": "Snow",
   "lpx_gap": "{xp} XP behind #{rank} ({name})",
   "lpx_leading": "Leading the server leaderboard",
   "lpx_copied": "Link copied",
