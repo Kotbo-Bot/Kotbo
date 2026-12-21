@@ -77,7 +77,7 @@ describe('édition de logs', () => {
   });
 
   test('masquage réel : la valeur n\'existe plus dans le JSON', () => {
-    const out = applyLogEdits(entries, { ...none, masks: [{ entryId: 'server:2', field: 'content' }, { entryId: 'server:3', field: 'fields:nick' }] });
+    const out = applyLogEdits(entries, { ...none, masks: [{ entryId: 'server:2', field: 'content' }, { entryId: 'server:3', field: 'fields.nick' }] });
     const json = JSON.stringify(out.entries);
     expect(json).not.toContain('secret-2');
     expect(json).toContain('secret-3');

@@ -122,7 +122,7 @@ export function normalizeEdits(input: Partial<TranscriptEdits> | undefined, kind
 }
 
 const LOG_MASK_FIELDS = new Set(['summary', 'content', 'actor', 'target', 'fields']);
-export const isLogMaskField = (field: string): boolean => LOG_MASK_FIELDS.has(field) || /^fields:.{1,80}$/.test(field);
+export const isLogMaskField = (field: string): boolean => LOG_MASK_FIELDS.has(field) || /^fields\.[^\r\n]{1,80}$/.test(field);
 
 function maskLogEntry(entry: LogEntry, fields: string[]): LogEntry {
   const next: LogEntry = { ...entry, fields: [...entry.fields] };
@@ -133,8 +133,8 @@ function maskLogEntry(entry: LogEntry, fields: string[]): LogEntry {
     else if (field === 'actor') next.actor = null;
     else if (field === 'target') next.target = null;
     else if (field === 'fields') next.fields = [];
-    else if (field.startsWith('fields:')) {
-      const name = field.slice('fields:'.length);
+    else if (field.startsWith('fields.')) {
+      const name = field.slice('fields.'.length);
       next.fields = next.fields.filter((f) => f.name !== name);
     }
     masked.add(field);
@@ -248,7 +248,7 @@ export function applyConversationEdits(source: DiscordConversation, edits: Trans
     if (entityName) names.add(entityName);
     const collect = (msg: EditedMessage) => {
       if (msg.author.id !== memberId) return;
-      for (const name of [msg.author.username, msg.author.global_name, msg.member?.nick]) if (name) names.add(name);
+      for (const name of [msg.author.username, msg.author.global_name, (msg as { member?: { nick?: string | null } }).member?.nick]) if (name) names.add(name);
     };
     for (const message of messages) {
       collect(message);
@@ -265,7 +265,7 @@ export function applyConversationEdits(source: DiscordConversation, edits: Trans
     authors[pseudoId] = { displayName: label, avatarUrl: '', bot: false, verified: false };
     const scrub = (msg: EditedMessage): EditedMessage => {
       if (msg.author.id !== pseudoId) return msg;
-      const { member: _member, ...rest } = msg;
+      const { member: _member, ...rest } = msg as EditedMessage & { member?: unknown };
       return { ...rest, author: { id: pseudoId, username: label, global_name: label, discriminator: '0', avatar: null } } as EditedMessage;
     };
     messages = messages.map((message) => {

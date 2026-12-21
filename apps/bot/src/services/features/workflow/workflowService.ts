@@ -1675,7 +1675,8 @@ export async function resumePendingExecutions(client: Client): Promise<void> {
  * déclencheur, donc le contenu des messages, y compris supprimés : le garder
  * indéfiniment n'est ni tenable en volume ni défendable pour les membres.
  */
-const EXECUTION_RETENTION_DAYS = 30;
+export const WORKFLOW_EXECUTION_RETENTION_DAYS = 30;
+const EXECUTION_RETENTION_DAYS = WORKFLOW_EXECUTION_RETENTION_DAYS;
 
 /**
  * Plafond par workflow, en plus de la durée : un déclencheur sur chaque message

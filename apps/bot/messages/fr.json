@@ -9753,5 +9753,18 @@
   "support_status_updated": "Mis à jour {time}",
   "support_status_shards": "Shards en ligne",
   "support_status_latency": "Latence",
-  "support_status_servers": "Serveurs"
+  "support_status_servers": "Serveurs",
+  "transcripts_default_logs_title": "Logs du {from} au {to}",
+  "transcripts_post_title": "Transcription : {title}",
+  "transcripts_post_summary": "{count} entrées, du {from} au {to}.",
+  "transcripts_post_gaps": "Des données ont été purgées avant cette période.",
+  "transcripts_post_link": "Ouvrir la transcription",
+  "transcripts_export_period": "Du {from} au {to}",
+  "transcripts_export_note": "Note du staff",
+  "transcripts_export_masked": "[masqué]",
+  "transcripts_export_deleted": "supprimé",
+  "transcripts_export_gap_retention": "Données purgées avant le {date}.",
+  "transcripts_export_gap_disabled": "Source non enregistrée sur cette période.",
+  "transcripts_export_gap_truncated": "Lecture plafonnée : des entrées manquent après le {date}.",
+  "transcripts_export_empty": "Aucune entrée."
 }

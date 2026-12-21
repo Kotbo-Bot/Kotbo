@@ -46,11 +46,13 @@ export type LogEntry = {
   /** Texte principal (contenu d'un message, motif, détails), s'il y en a un. */
   content: string | null;
   fields: LogEntryField[];
+  /** Posé uniquement par GET /:id d'une copie : entrée retirée, gardée pour pouvoir la rétablir. Jamais dans le public ni l'export. */
+  removed?: boolean;
   /** Message supprimé relu dans le journal des messages. */
   deleted?: boolean;
   /** Note du staff sur cette entrée (ajoutée à l'édition). */
   note?: string;
-  /** Champs masqués : `summary`, `content`, `actor`, `target`, `fields:<nom>`. Leur valeur est absente. */
+  /** Champs masqués : `summary`, `content`, `actor`, `target`, `fields.<nom>`. Leur valeur est absente. */
   masked?: string[];
 };
 
@@ -129,8 +131,17 @@ export type TranscriptListItem = {
 };
 
 export type TranscriptMeta = TranscriptListItem & {
-  notes: TranscriptNotes;
+  /** Note globale du staff (une seule, pas de note par entrée). */
+  notes: string;
   revision: number;
+  isCopy: boolean;
+  copyOfId: string | null;
+  removedEntryIds: string[];
+  /** `field` : `summary`, `content`, `actor`, `target`, `fields` ou `fields.<clé>` ; pour les messages `content`, `embeds`, `attachments`. */
+  masks: TranscriptMask[];
+  pseudonymize: string[];
   gaps: TranscriptGap[];
-  share: { expiresAt: string | null; requireLogin: boolean } | null;
+  includeDeleted: boolean;
+  window: TranscriptWindow | null;
+  share: { token: string; url: string; expiresAt: string | null; requireLogin: boolean } | null;
 };
