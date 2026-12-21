@@ -100,3 +100,67 @@ export const FIREWORK = {
 } as const satisfies SpriteData;
 
 export const FIREWORK_PALETTES = ['#ff5252', '#ffd740', '#69f0ae', '#40c4ff', '#e040fb'].map((C) => ({ C, W: '#fff8e1' }));
+
+/**
+ * Renne perdu de la page introuvable, en hiver : le renne (collier, clochette,
+ * nez rouge), le tas de neige sous ses sabots et le point d'interrogation
+ * au-dessus de sa tête, animés séparément.
+ */
+export const LOST_REINDEER_PALETTE = {
+  B: '#8b5a2b',
+  L: '#c79a6b',
+  A: '#d7b27a',
+  K: '#212121',
+  N: '#ff1744',
+  R: '#c62828',
+  G: '#e0b030',
+  W: '#ffffff',
+  S: '#b9cddb',
+} as const;
+
+export const LOST_REINDEER = {
+  width: 22,
+  height: 16,
+  layers: [
+    {
+      x: 0,
+      y: 0,
+      rows: [
+        '..............A...A...',
+        '..............AA.AA...',
+        '...............AAA....',
+        '...............BBB....',
+        '..............BBBBB...',
+        '..............BBKBBBN.',
+        '..............BBBBBB..',
+        '..............RRRR....',
+        '.BBBBBBBBBBBBBBBGB....',
+        'BBBBBBBBBBBBBBBBBB....',
+        'BBBBBBLLLLLLLBBBBB....',
+        '.BBBBBLLLLLLLBBBB.....',
+        '..BB..........BB......',
+        '..BB..........BB......',
+        '..BB..........BB......',
+        '..KK..........KK......',
+      ],
+    },
+  ],
+} as const satisfies SpriteData;
+
+export const SNOW_MOUND = {
+  width: 30,
+  height: 3,
+  layers: [
+    {
+      x: 0,
+      y: 0,
+      rows: ['....SSSSSSSSSSSSSSSSSSSSSS....', '..SSWWWWWWWWWWWWWWWWWWWWWWSS..', 'SSWWWWWWWWWWWWWWWWWWWWWWWWWWSS'],
+    },
+  ],
+} as const satisfies SpriteData;
+
+export const QUESTION_MARK = {
+  width: 5,
+  height: 7,
+  layers: [{ x: 0, y: 0, rows: ['.RRR.', 'R...R', '....R', '...R.', '..R..', '.....', '..R..'] }],
+} as const satisfies SpriteData;
