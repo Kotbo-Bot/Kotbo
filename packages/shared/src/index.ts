@@ -72,3 +72,4 @@ export * from './recruitmentFlow.js';
 export * from './recruitmentAutoReject.js';
 export * from './sanctionGroups.js';
 export * from './scheduledTasks.js';
+export * from './transcripts/index.js';

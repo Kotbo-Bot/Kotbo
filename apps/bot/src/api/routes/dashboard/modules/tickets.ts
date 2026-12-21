@@ -1637,7 +1637,7 @@ export function createTicketsRouter(client: Client) {
         const { generateTranscript } = await import('../../../../services/features/transcriptService.js');
         const { ticketTranscriptFilter, transcriptDmRecipients } = await import('../../../../services/features/ticketTranscriptOptions.js');
         const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
-        const transcriptData = await generateTranscript(ch, guildConfig ? ticketTranscriptFilter(ticket, guildConfig) : undefined);
+        const transcriptData = await generateTranscript(ch, guildConfig ? ticketTranscriptFilter(ticket, guildConfig) : undefined, 'ticket');
 
         await prisma.ticket.update({
           where: { id: ticketId },

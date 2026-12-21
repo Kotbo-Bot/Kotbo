@@ -2216,7 +2216,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
     try {
       // 1. Générer la transcription
-      const transcriptData = await generateTranscript(ticketChannel, ticketTranscriptFilter(ticket, guildConfig));
+      const transcriptData = await generateTranscript(ticketChannel, ticketTranscriptFilter(ticket, guildConfig), 'ticket');
 
       // 2. Enregistrer la transcription et fermer le ticket en BDD
       await prisma.ticket.update({

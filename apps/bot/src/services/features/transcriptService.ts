@@ -255,6 +255,7 @@ export function embedToApiShape(embed: Embed, guild?: Guild): ParsedTranscriptEm
 export async function generateTranscript(
   channel: TextChannel,
   keep?: (message: Message) => boolean,
+  kind: 'messages' | 'ticket' = 'messages',
 ): Promise<{ id: string; url: string; count: number }> {
   logger.info('Transcript', `Génération de la transcription pour #${channel.name} (${channel.id})...`);
   
@@ -273,7 +274,7 @@ export async function generateTranscript(
   // Reverse so they are in chronological order (oldest to newest)
   allMessages.reverse();
 
-  return generateTranscriptFromMessages(channel, keep ? allMessages.filter(keep) : allMessages);
+  return generateTranscriptFromMessages(channel, keep ? allMessages.filter(keep) : allMessages, [], kind);
 }
 
 /**
@@ -286,6 +287,7 @@ export async function generateTranscriptFromMessages(
   channel: TextChannel | NewsChannel,
   allMessages: Message[],
   deletedLogs: MessageLog[] = [],
+  kind: 'messages' | 'ticket' = 'messages',
 ): Promise<{ id: string; url: string; count: number }> {
   const data = await buildTranscriptData(channel, allMessages, deletedLogs);
   const totalCount = data.messages.length;
@@ -298,6 +300,7 @@ export async function generateTranscriptFromMessages(
       channelId: channel.id,
       channelName: channel.name,
       format: 'json',
+      kind,
       data: data as unknown as Prisma.InputJsonValue,
       messageCount: totalCount,
       startMessageId: firstMsg?.id || null,

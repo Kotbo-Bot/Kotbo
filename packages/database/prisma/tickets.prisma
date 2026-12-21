@@ -222,7 +222,26 @@ model Transcript {
   endTime        DateTime?
   createdAt      DateTime  @default(now())
 
+  // ── Edition, copie et partage ──────────────────────────────────────────────
+  /// "messages", "ticket" ou "logs". Les originaux sont immuables : on edite des copies.
+  kind           String    @default("messages")
+  /// Original dont celle-ci est une copie (toujours la racine de la chaine).
+  sourceId       String?
+  title          String?
+  /// `TranscriptNotes` (@kotbo/shared) : note globale, notes par entree, edits, fenetre, requete.
+  notes          Json?
+  createdById    String?
+  updatedAt      DateTime  @default(now()) @updatedAt
+  /// Incremente a chaque modification : fait varier l'ETag servi.
+  revision       Int       @default(1)
+  /// Jeton secret du lien public `/t/<jeton>` (32 octets aleatoires, base64url). Null = pas de lien.
+  shareToken     String?   @unique
+  shareExpiresAt DateTime?
+  shareRequireLogin Boolean @default(false)
+
   @@index([guildId, createdAt])
+  @@index([guildId, kind, createdAt])
+  @@index([sourceId])
   @@map("transcripts")
 }
 

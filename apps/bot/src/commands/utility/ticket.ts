@@ -623,7 +623,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const transcriptData = await generateTranscript(channel, ticketTranscriptFilter(ticket, guildConfig));
+      const transcriptData = await generateTranscript(channel, ticketTranscriptFilter(ticket, guildConfig), 'ticket');
 
       await prisma.ticket.update({
         where: { id: ticket.id },

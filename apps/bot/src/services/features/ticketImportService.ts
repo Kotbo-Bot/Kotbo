@@ -217,7 +217,7 @@ export async function importForeignTickets(client: Client, guildId: string, opti
       let transcriptId: string | null = null;
       if (isClosed && options.transcripts) {
         // Une transcription manquée ne bloque pas la reprise : le salon reste en place.
-        transcriptId = await generateTranscript(channel as TextChannel).then((t) => t.id).catch((err) => {
+        transcriptId = await generateTranscript(channel as TextChannel, undefined, 'ticket').then((t) => t.id).catch((err) => {
           logger.warn('TicketImport', `Transcription impossible pour ${channel.id} : ${String(err)}`);
           return null;
         });

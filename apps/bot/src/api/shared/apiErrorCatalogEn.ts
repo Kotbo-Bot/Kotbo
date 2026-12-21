@@ -5,6 +5,20 @@
  * « Erreur lors de … » n'y sont pas, elles sont rendues selon l'opération.
  */
 export const API_ERRORS_EN: Readonly<Record<string, string>> = {
+  'Accès refusé. Votre rôle ne donne pas accès aux journaux': 'Access denied. Your role doesn\'t give access to the logs',
+  'Accès refusé. Votre rôle ne donne pas accès à cette transcription': 'Access denied. Your role doesn\'t give access to this transcript',
+  'Accès refusé. Droit de modération des journaux requis': 'Access denied. The log moderation permission is required',
+  'Un original ne se modifie pas : créez-en une copie': 'An original can\'t be edited: make a copy of it',
+  'Un original ne se resynchronise pas : créez-en une copie': 'An original can\'t be resynced: make a copy of it',
+  'Cette transcription ne peut pas être relue depuis ses sources': 'This transcript can\'t be re-read from its sources',
+  'Entrée d’ancrage introuvable dans cette transcription': 'Anchor entry not found in this transcript',
+  'Date de fenêtre invalide': 'Invalid window date',
+  'Le début de la fenêtre doit précéder sa fin': 'The window start must be before its end',
+  'La fenêtre ne peut pas dépasser un an': 'The window can\'t exceed one year',
+  'Choisissez au moins une source': 'Choose at least one source',
+  'Le bot ne peut pas écrire dans ce salon': 'The bot can\'t write in this channel',
+  'Ce lien a expiré': 'This link has expired',
+  'Connectez-vous avec Discord pour voir cette transcription': 'Sign in with Discord to view this transcript',
   '30 vues au plus par personne': '30 views per person at most',
   'Absence introuvable': 'Absence not found',
   'Accès administrateur ou permission de configuration requise': 'Administrator access or the configuration permission is required',
