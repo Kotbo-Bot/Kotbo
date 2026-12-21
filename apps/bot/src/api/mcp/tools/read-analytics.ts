@@ -106,6 +106,7 @@ export function registerReadAnalyticsTools(ctx: McpToolContext) {
         const stats = await prisma.memberDailyStat.findMany({
           where: { guildId, userId: resolved.userId, dateKey: { gte: sinceKey } },
           orderBy: { dateKey: 'asc' },
+          select: { dateKey: true, messagesCount: true, voiceMinutes: true },
         });
 
         return ok({

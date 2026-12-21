@@ -71,6 +71,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const dailyStats = await prisma.memberDailyStat.findMany({
     where: { guildId, userId: targetUser.id, dateKey: { gte: startDateKey } },
     orderBy: { dateKey: 'asc' },
+    select: { dateKey: true, messagesCount: true, voiceMinutes: true },
   });
 
   const totalMessages = dailyStats.reduce((sum, d) => sum + d.messagesCount, 0);

@@ -1056,6 +1056,7 @@ export async function buildMemberCasePanel(
         prisma.memberDailyStat.findMany({
           where: { guildId: guild.id, userId, dateKey: { gte: startDateKey } },
           orderBy: { dateKey: 'asc' },
+          select: { dateKey: true, messagesCount: true, voiceMinutes: true },
         }),
         prisma.memberProfile.aggregate({
           where: { guildId: guild.id, isBot: false },

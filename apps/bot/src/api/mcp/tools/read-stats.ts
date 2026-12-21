@@ -22,6 +22,7 @@ export function registerReadStatsTools(ctx: McpToolContext) {
         const stats = await prisma.guildDailyStat.findMany({
           where: { guildId, dateKey: { gte: sinceKey } },
           orderBy: { dateKey: 'asc' },
+          select: { dateKey: true, messagesCount: true, voiceMinutes: true, membersJoined: true, membersLeft: true, sanctionsCount: true },
         });
 
         const discordGuild = client.guilds.cache.get(guildId);
