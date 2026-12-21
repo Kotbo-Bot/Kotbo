@@ -218,7 +218,7 @@ export async function archiveTicket(
     // La transcription est refaite a l'archivage : le salon a pu vivre apres sa
     // fermeture, et une archive doit refleter son dernier etat.
     try {
-      const transcript = await generateTranscript(channel);
+      const transcript = await generateTranscript(channel, 'ticket');
       transcriptId = transcript.id;
     } catch (err) {
       logger.error('Ticket', `Archivage : transcription impossible pour ${ticketId}:`, err);
