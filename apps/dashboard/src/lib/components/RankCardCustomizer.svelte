@@ -5,6 +5,8 @@
     getRankCardAchievement,
     isManualRankCardAchievement,
     isRankCardItemUnlocked,
+    isRankCardItemVisible,
+    isSecretRankCardAchievement,
     normalizeRankCardCustomization,
     rankCardBadgeImageUrl,
     rankCardEmojiImageUrl,
@@ -60,6 +62,12 @@
   let metrics = $state<Partial<RankCardAchievementMetrics>>({});
   const unlocked = $derived(new Set(unlockedIds));
   const unlockedAchievements = $derived(RANK_CARD_ACHIEVEMENTS.filter((achievement) => unlocked.has(achievement.id)));
+  // Un succès secret n'apparaît, ni verrouillé ni compté, qu'une fois débloqué.
+  const visibleAchievements = $derived(RANK_CARD_ACHIEVEMENTS.filter((achievement) => !isSecretRankCardAchievement(achievement) || unlocked.has(achievement.id)));
+
+  function visible<T extends { unlockedBy?: string }>(presets: T[]): T[] {
+    return presets.filter((preset) => isRankCardItemVisible(preset.unlockedBy, unlocked));
+  }
 
   let previewUrl = $state<string | null>(null);
   let previewLoading = $state(false);
@@ -272,7 +280,7 @@
 
 {#snippet decorChoices(presets: RankCardDecorPreset[], selectedId: string, select: (id: string) => void)}
   <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-    {#each presets as preset (preset.id)}
+    {#each visible(presets) as preset (preset.id)}
       {@const available = isRankCardItemUnlocked(preset.unlockedBy, unlocked)}
       <button
         type="button"
@@ -338,7 +346,7 @@
       <h4 class="mb-1 text-body-sm font-medium text-on-surface">
         {m.rc_achievements_title()}
         <span class="ml-1 font-normal text-on-surface-variant">
-          {m.rc_unlocked_count({ count: unlockedAchievements.length, total: RANK_CARD_ACHIEVEMENTS.length })}
+          {m.rc_unlocked_count({ count: unlockedAchievements.length, total: visibleAchievements.length })}
         </span>
       </h4>
       <p class="mb-2 text-xs text-on-surface-variant">
@@ -346,7 +354,7 @@
         <span class="ml-1">{badges.length}/{maxBadges}</span>
       </p>
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {#each RANK_CARD_ACHIEVEMENTS as achievement (achievement.id)}
+        {#each visibleAchievements as achievement (achievement.id)}
           {@const isUnlocked = unlocked.has(achievement.id)}
           {@const progress = isUnlocked && !grantedByStaffIds.includes(achievement.id) ? null : progressOf(achievement)}
           <button
@@ -411,7 +419,7 @@
     <div>
       <h4 class="mb-2 text-body-sm font-medium text-on-surface">{m.rc_background_title()}</h4>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {#each backgrounds as preset (preset.id)}
+        {#each visible(backgrounds) as preset (preset.id)}
           {@const available = isRankCardItemUnlocked(preset.unlockedBy, unlocked)}
           <button
             type="button"
