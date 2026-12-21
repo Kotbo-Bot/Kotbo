@@ -3,10 +3,15 @@
   3 minutes (toutes les minutes les 24 et 25 décembre, avec une longue traînée
   d'étoiles), à une hauteur et dans un sens tirés à chaque passage. Il lâche
   trois cadeaux en route ; un clic dessus lui fait dire « Ho ho ho » et lâcher
-  un cadeau de plus. Monté par SeasonalSkin, qui décide s'il est visible.
+  un cadeau de plus, et débloque une fois pour toutes le succès secret
+  « Lutin du traîneau » (bonnet, fond et motif de Noël de la carte de rang).
+  Monté par SeasonalSkin, qui décide s'il est visible.
 -->
 <script lang="ts">
   import { m } from '../../i18n';
+  import { unlockSecretAchievement } from '../../api/rankCard';
+  import { authStore } from '../../stores/auth.svelte';
+  import { toast } from '../../stores/toast.svelte';
   import PixelSprite from './PixelSprite.svelte';
   import { SANTA_SLEIGH, SANTA_SLEIGH_FRAMES, SANTA_SLEIGH_PALETTE, SANTA_SLEIGH_SIZE } from '../../utils/santaSleighSprite';
   import { GIFT, GIFT_PALETTES, STAR_TRAIL } from '../../utils/winterSprites';
@@ -18,6 +23,7 @@
   const FIRST_PASS_MS = 15_000;
   // Milieu du traîneau dans le sprite, en pixels affichés : d'où tombent les cadeaux.
   const SLEIGH_MIDDLE_PX = 16 * SCALE;
+  const SECRET_ACHIEVEMENT_ID = 'sleigh_catcher';
 
   interface Pass extends SleighPass {
     id: number;
@@ -36,6 +42,8 @@
   let hohoho = $state(false);
   let sleighEl = $state<HTMLElement>();
   let nextId = 0;
+  // Un seul appel par chargement de page : les clics suivants ne changent rien.
+  let secretRequested = false;
   const giftTimers = new Set<number>();
 
   function dropGift() {
@@ -71,9 +79,18 @@
     gifts = gifts.filter((gift) => gift.id !== id);
   }
 
+  async function catchSleigh() {
+    if (secretRequested || !authStore.isAuthenticated) return;
+    secretRequested = true;
+    // Un échec réseau laisse le geste sans effet : c'est un clin d'œil, pas un parcours.
+    const unlocked = await unlockSecretAchievement(SECRET_ACHIEVEMENT_ID).catch(() => false);
+    if (unlocked) toast.success(m.seasonal_sleigh_caught());
+  }
+
   function greet() {
     hohoho = true;
     dropGift();
+    void catchSleigh();
   }
 
   $effect(() => {
