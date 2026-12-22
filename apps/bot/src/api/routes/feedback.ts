@@ -131,7 +131,7 @@ export function createReportFeedbackRouter(client: Client) {
           }
         } catch (err: unknown) {
           const errMessage = err instanceof Error ? err.message : String(err);
-          logger.error('ReportFeedback', `Erreur lors de l'envoi du retour à l'admin ${adminId}: ${errMessage}`);
+          logger.warn('ReportFeedback', `Erreur lors de l'envoi du retour à l'admin ${adminId}: ${errMessage}`);
         }
       }
 
