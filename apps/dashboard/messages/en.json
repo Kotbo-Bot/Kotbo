@@ -24709,6 +24709,35 @@
   "lgj_role_open_page": "Open the Roles page",
   "lgj_peak_at": "Peak: {when} · around {h}:00",
   "lgj_view_not_found": "This view no longer exists or the link is wrong.",
+  "drp_title": "Choose a date range",
+  "drp_presets": "Shortcuts",
+  "drp_today": "Today",
+  "drp_yesterday": "Yesterday",
+  "drp_last_7": "Last 7 days",
+  "drp_last_30": "Last 30 days",
+  "drp_this_month": "This month",
+  "drp_last_month": "Last month",
+  "drp_start": "Start",
+  "drp_end": "End",
+  "drp_pick_range": "Pick a start and an end",
+  "drp_prev_month": "Previous month",
+  "drp_next_month": "Next month",
+  "drp_prev_year": "Previous year",
+  "drp_next_year": "Next year",
+  "drp_prev_years": "Previous years",
+  "drp_next_years": "Next years",
+  "drp_choose_month": "Choose a month",
+  "drp_choose_year": "Choose a year",
+  "drp_days": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} day",
+        "countPlural=*": "{count} days"
+      }
+    }
+  ],
   "mb_markers_label": "Moderation markers",
   "mb_marker_active": "Active sanctions: {count}",
   "mb_marker_warns": "Warnings in the last 30 days: {count}",
@@ -24888,7 +24917,5 @@
   "api_err_arc_bad_member": "This member is not valid.",
   "api_err_arc_bad_amount": "This amount is not valid.",
   "api_err_arc_sea_ended": "This sea has already ended.",
-  "arcp_stat_kraken": "Kraken health",
-  "arcp_kraken_hidden": "Not sighted",
-  "arcp_kraken_beaten": "Driven off"
+  "arcp_stat_kraken": "Krakens driven off"
 }

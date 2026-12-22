@@ -50,8 +50,8 @@ model ArchipelagoSea {
   lit        Int[]    @default([])
   /// Cases des épaves déjà fouillées.
   looted     String[] @default([])
-  /// Coups portés au kraken par tout le serveur.
-  krakenHits Int      @default(0)
+  /// Un numéro de kraken par coup au but, tout le serveur confondu.
+  krakenHits Int[]    @default([])
   /// Dernier palier d'exploration franchi : 0, 50 ou 100.
   milestone  Int      @default(0)
 
@@ -83,7 +83,7 @@ model ArchipelagoSailor {
   renown     Int      @default(0)
   /// Jour de la dernière action sur chaque île : { "12": "2026-12-22" }.
   visits     Json     @default("{}")
-  /// Niveaux du bateau et couleur des voiles : { "hold": 1, "pantry": 0, "hull": 2, "sail": 3 }.
+  /// Niveaux du bateau, voiles et compagnon : { "hold": 1, "pantry": 0, "hull": 2, "sail": 3, "pets": ["CRAB"], "pet": "CRAB" }.
   ship       Json     @default("{}")
   /// Rencontre en attente d'une réponse : BOTTLE | MERCHANT | CASTAWAY | WHALE | PIRATES.
   encounter  String?

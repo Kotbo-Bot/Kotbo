@@ -1,15 +1,18 @@
 <!--
   Choix d'une plage de dates pour la période personnalisée.
 
-  Deux champs de date natifs pour l'instant : le composant DateRangePicker de
-  @kotbo/ui viendra les remplacer ici, dans ce seul fichier. Le contrat reste
-  le même : des jours `AAAA-MM-JJ`, bornes comprises, jamais dans le futur.
+  Le contenu de bulle DateRangePicker de @kotbo/ui : raccourcis, calendrier en
+  deux clics, Annuler et Appliquer. Le contrat avec la bande d'activité reste
+  des jours `AAAA-MM-JJ`, bornes comprises, jamais dans le futur ni au-delà de
+  la durée que l'API accepte.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { m } from '../../i18n';
-  import { Button } from '../ui';
+  import { DateRangePicker, type DateRange } from '@kotbo/ui';
   import { dayKey, parseDayKey } from '../../logs/logsView';
+
+  // Même plafond que LOG_MAX_RETENTION_DAYS côté API : au-delà, rien à afficher.
+  const MAX_DAYS_BACK = 365;
 
   let {
     from = '',
@@ -23,33 +26,16 @@
     oncancel: () => void;
   } = $props();
 
-  const today = dayKey(new Date());
-  // Les bornes d'ouverture ne se resynchronisent pas : le brouillon appartient à l'utilisateur.
-  let start = $state(untrack(() => from || today));
-  let end = $state(untrack(() => to || today));
-
-  const a = $derived(parseDayKey(start));
-  const b = $derived(parseDayKey(end));
-  const valid = $derived(!!a && !!b && a <= b && end <= today);
-  const days = $derived(valid && a && b ? Math.round((b.getTime() - a.getTime()) / 86_400_000) + 1 : 0);
+  const today = new Date();
+  const oldest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - MAX_DAYS_BACK);
+  // L'ouverture ne se resynchronise pas : le brouillon appartient à l'utilisateur.
+  let value = $state<DateRange>(untrack(() => ({ from: parseDayKey(from), to: parseDayKey(to) })));
 </script>
 
-<div class="flex w-72 max-w-full flex-col gap-3 p-2">
-  <div class="grid grid-cols-2 gap-3">
-    <label class="flex flex-col gap-1 text-xs font-bold text-on-surface-variant">
-      {m.lgj_range_from()}
-      <input type="date" class="input" bind:value={start} max={today} />
-    </label>
-    <label class="flex flex-col gap-1 text-xs font-bold text-on-surface-variant">
-      {m.lgj_range_to()}
-      <input type="date" class="input" bind:value={end} min={start} max={today} />
-    </label>
-  </div>
-  <p class="min-h-4 text-xs text-on-surface-variant" role="status" aria-live="polite">
-    {#if valid}{m.lgj_range_days({ n: days })}{:else}{m.lgj_range_invalid()}{/if}
-  </p>
-  <div class="flex justify-end gap-2">
-    <Button size="sm" onclick={oncancel}>{m.common_cancel()}</Button>
-    <Button size="sm" variant="primary" disabled={!valid} onclick={() => onapply({ from: start, to: end })}>{m.lgj_range_apply()}</Button>
-  </div>
-</div>
+<DateRangePicker
+  bind:value
+  min={oldest}
+  max={today}
+  onapply={(r) => onapply({ from: dayKey(r.from), to: dayKey(r.to) })}
+  {oncancel}
+/>

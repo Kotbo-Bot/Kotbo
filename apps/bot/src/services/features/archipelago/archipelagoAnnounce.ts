@@ -1,5 +1,6 @@
 /**
- * Ce que tout le serveur doit savoir d'une mer : kraken aperçu ou repoussé, moitié explorée, entièrement explorée, ou
+ * Ce que tout le serveur doit savoir d'une mer : kraken aperçu ou repoussé, moitié explorée,
+ * entièrement explorée, ou
  * refermée par le staff. Une mer qui se termine laisse un souvenir en image.
  */
 
@@ -8,7 +9,7 @@ import * as m from '../../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/logger.js';
 import { renderSouvenirImage } from './archipelagoChart.js';
-import { krakenLives } from './archipelagoEngine.js';
+import { krakens } from './archipelagoEngine.js';
 import { archipelagoLeaderboard, getEndedSea, sailorNames } from './archipelagoService.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 
@@ -32,7 +33,7 @@ async function drawSouvenir(guildId: string, seaNumber: number, locale: BotLocal
     return await renderSouvenirImage({
       sea,
       ...progress,
-      krakenLives: krakenLives(sea, progress),
+      krakens: krakens(sea, progress),
       title: m.arc_sea_title({ name: sea.name }, { locale }),
       facts: [
         m.arc_explored({ percent }, { locale }),

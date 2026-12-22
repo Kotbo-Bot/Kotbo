@@ -10,7 +10,7 @@
 
 | Point d'entrée | Contenu | Usage dans Kotbo Dashboard |
 | --- | --- | --- |
-| `@kotbo/ui` | Primitives UI (`Button`, `Tabs`, `FilterPills`, `Callout`, `Field`, `Menu`, `StatTile`, `SectionCard`, `SettingsRow`, `SettingsGroup`, `ToggleSwitch`), overlays (`Modal`, `ConfirmModal`, `DetailSheet`, `Toast`, `ToastContainer`), formulaires & sélecteurs (`FormInput`, `FormSelect`, `FormTextarea`, `FormColorPicker`, `AmountRangeSlider`, `SearchableSelect`, `MultiSelect`), `Calendar`, `Breadcrumbs`, `DashboardShell`, `UnsavedChangesBar`, `ActionButton`, `RefreshButton`, `InlineFeedback`, stores (`toast`, `unsavedChanges`), actions (`portal`, `dialogFocus`, `scrollLock`) et utilitaires | Délégué via wrappers fins conservant les chemins d'import historiques dans `src/lib/components/**` |
+| `@kotbo/ui` | Primitives UI (`Button`, `Tabs`, `FilterPills`, `Callout`, `Field`, `Menu`, `StatTile`, `SectionCard`, `SettingsRow`, `SettingsGroup`, `ToggleSwitch`), overlays (`Modal`, `ConfirmModal`, `DetailSheet`, `Toast`, `ToastContainer`), formulaires & sélecteurs (`FormInput`, `FormSelect`, `FormTextarea`, `FormColorPicker`, `AmountRangeSlider`, `SearchableSelect`, `MultiSelect`), `Calendar`, `DateRangePicker` (plage de dates, contenu de bulle), `Breadcrumbs`, `DashboardShell`, `UnsavedChangesBar`, `ActionButton`, `RefreshButton`, `InlineFeedback`, stores (`toast`, `unsavedChanges`), actions (`portal`, `dialogFocus`, `scrollLock`) et utilitaires | Délégué via wrappers fins conservant les chemins d'import historiques dans `src/lib/components/**` |
 | `@kotbo/ui/analytics` | `AnalyticsChartCard`, `MetricTabs`, `Sparkline`, `KpiTile`, `Chart`, `TimeSeriesChart`, `TrendChart`, `BarList`, `ShareBar`, `CohortTable`, `TopList`, `AnalyticsSkeleton` + `timeSeries`, `analyticsFormat`, `chartTable` | Délégué via `src/lib/components/analytics/**` et `src/lib/components/charts/Chart.svelte` (conservation de `safeGradient`, `ServerTagPill` et adaptateurs API `ActivityChartCard`, `CohortTriangle`, `TopList`) |
 | `@kotbo/ui/icons` | `Papicon`, `iconAliases`, `toPapiconsName`, `fallbackIconName`, registres statiques `@getpapillon/papicons` + `lucide-svelte` | Délégué via `src/lib/components/Papicon.svelte` |
 | `@kotbo/ui/styles` | `tokens.css` (Sand / Night, `--series-1..8`, `--layer-*`) et `components.css` (CSS 100 % autonome sans Tailwind) | Importé dans `src/main.ts` **avant** `./app.css` pour que le thème Tailwind v4 de Kotbo reste prioritaire |
@@ -20,7 +20,7 @@
 Pour ne pas casser les tests unitaires exécutés directement avec `bun test` hors Vite, les utilitaires, actions et helpers Analytics sans dépendance `.svelte` sont importés depuis leurs sous-chemins dédiés :
 - `@kotbo/ui/config` (`src/lib/kotboUiBridge.ts`)
 - `@kotbo/ui/actions/{portal,dialogFocus,scrollLock}` (`src/lib/actions/`, `src/lib/scrollLock.ts`)
-- `@kotbo/ui/utils/{pausableTimers,amountScale,calendarLayout,searchableSelectModel}`
+- `@kotbo/ui/utils/{pausableTimers,amountScale,calendarLayout,searchableSelectModel,dateRange}`
 - `@kotbo/ui/analytics/{timeSeries,analyticsFormat,chartTable}`
 
 ---

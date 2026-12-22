@@ -19,9 +19,8 @@ import {
   MILESTONE_DOUBLOONS,
   createProgress,
   createSailor,
-  KRAKEN_LIVES,
   explorationPercent,
-  krakenLives,
+  krakens,
   applyOutcome,
   milestonesCrossed,
   resolveAction,
@@ -34,7 +33,7 @@ import {
 } from './archipelagoEngine.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 import { SEA_RADIUS, generateSea, type Sea, type SeaSize } from './archipelagoMap.js';
-import { NEW_SHIP, type Ship } from './archipelagoShip.js';
+import { NEW_SHIP, type Pet, type Ship } from './archipelagoShip.js';
 
 export const ARCHIPELAGO_MODULE = 'archipelago';
 
@@ -271,7 +270,7 @@ export async function actArchipelago(
           discovered: { push: outcome.revealed },
           lit: { push: outcome.litIsland === null ? [] : [outcome.litIsland] },
           looted: { push: outcome.lootedCell === null ? [] : [outcome.lootedCell] },
-          krakenHits: { increment: outcome.strike?.hit ? 1 : 0 },
+          krakenHits: { push: outcome.strike?.hit ? [outcome.strike.kraken] : [] },
           milestone: milestones.at(-1) ?? row.milestone,
           completedAt: milestones.includes(100) ? new Date(context.now) : null,
         },
@@ -297,8 +296,7 @@ export type SeaOverview = {
   islands: { found: number; total: number };
   lighthouses: { lit: number; total: number };
   sailors: number;
-  /** `null` tant que personne ne l'a aperçu, ou si cette mer n'en a pas. */
-  kraken: { left: number; total: number } | null;
+  krakens: { beaten: number; total: number };
 };
 
 /** Dernière mer du serveur, vue du dashboard. La consulter n'en ouvre pas une nouvelle. */
@@ -312,7 +310,6 @@ export async function getSeaOverview(guildId: string): Promise<SeaOverview | nul
   const sea = chartOf(row.seed, row.size);
   const progress = readProgress(row);
   const percent = explorationPercent(sea, progress);
-  const sighted = sea.lair !== null && progress.discovered.has(sea.lair);
   return {
     number: row.number,
     name: sea.name,
@@ -324,7 +321,7 @@ export async function getSeaOverview(guildId: string): Promise<SeaOverview | nul
     islands: { found: row.discoveries.length, total: sea.islands.length },
     lighthouses: { lit: row.lit.length, total: sea.islands.filter((island) => island.type === 'LIGHTHOUSE').length },
     sailors: row._count.sailors,
-    kraken: sighted ? { left: krakenLives(sea, progress), total: KRAKEN_LIVES[sea.size] } : null,
+    krakens: { beaten: krakens(sea, progress).filter(({ left }) => left === 0).length, total: sea.lairs.length },
   };
 }
 
@@ -376,7 +373,7 @@ export async function sailorNames(guildId: string, userIds: readonly string[]): 
   return new Map(members.map((member) => [member.userId, member.displayName || member.globalName || member.username || '']));
 }
 
-type CrewMate = { userId: string; position: string; sail: number | null };
+type CrewMate = { userId: string; position: string; sail: number | null; pet: Pet | null };
 
 export async function listCrew(guildId: string, seaNumber: number, exceptUserId?: string): Promise<CrewMate[]> {
   const crew = await prisma.archipelagoSailor.findMany({
@@ -385,7 +382,10 @@ export async function listCrew(guildId: string, seaNumber: number, exceptUserId?
     take: CREW_MAX,
     select: { userId: true, position: true, ship: true },
   });
-  return crew.map(({ userId, position, ship }) => ({ userId, position, sail: readShip(ship).sail }));
+  return crew.map(({ userId, position, ship }) => {
+    const { sail, pet } = readShip(ship);
+    return { userId, position, sail, pet };
+  });
 }
 
 export async function archipelagoLeaderboard(guildId: string, seaNumber: number): Promise<{ userId: string; renown: number }[]> {

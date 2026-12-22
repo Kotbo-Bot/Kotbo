@@ -26,7 +26,6 @@ import {
   ArchipelagoRefused,
   CARGO_VALUE,
   KRAKEN_DOUBLOONS,
-  KRAKEN_LIVES,
   FRAGMENTS_FOR_TREASURE,
   MILESTONE_DOUBLOONS,
   SUPPLY_INTERVAL_MS,
@@ -35,7 +34,7 @@ import {
   islandActions,
   islandAt,
   krakenInReach,
-  krakenLives,
+  krakens,
   refillSupplies,
   type ArchipelagoAction,
   type ArchipelagoOutcome,
@@ -45,7 +44,7 @@ import {
 } from './archipelagoEngine.js';
 import type { Island, IslandType } from './archipelagoMap.js';
 import { ARCHIPELAGO_IMAGE_FILENAME, renderEncounterImage, renderIslandImage, renderSeaImage, renderShipImage } from './archipelagoRender.js';
-import { CARGO_MAX, LEVEL_GAIN, SHIP_LEVEL_MAX, SHIP_PARTS, SUPPLIES_MAX, cargoMax, nextLevelPrice, suppliesMax, type ShipPart } from './archipelagoShip.js';
+import { CARGO_MAX, LEVEL_GAIN, PETS, PET_PRICES, SHIP_LEVEL_MAX, SHIP_PARTS, SUPPLIES_MAX, cargoMax, nextLevelPrice, suppliesMax, type Pet, type Ship, type ShipPart } from './archipelagoShip.js';
 import {
   ArchipelagoStale,
   actArchipelago,
@@ -81,6 +80,9 @@ const ACTION_CODES: Record<string, ArchipelagoAction> = {
   pantry: { kind: 'UPGRADE', part: 'pantry' },
   hull: { kind: 'UPGRADE', part: 'hull' },
   sail: { kind: 'SAIL' },
+  crab: { kind: 'PET', pet: 'CRAB' },
+  parrot: { kind: 'PET', pet: 'PARROT' },
+  cat: { kind: 'PET', pet: 'CAT' },
 };
 
 export function actionCode(action: ArchipelagoAction): string {
@@ -88,6 +90,7 @@ export function actionCode(action: ArchipelagoAction): string {
   if (action.kind === 'SEARCH') return action.daring ? 'dare' : 'safe';
   if (action.kind === 'MEET') return `meet${action.choice}`;
   if (action.kind === 'UPGRADE') return action.part;
+  if (action.kind === 'PET') return action.pet.toLowerCase();
   return action.kind.toLowerCase();
 }
 
@@ -186,6 +189,7 @@ const ENCOUNTER_TEXTS: Record<Encounter, { title: Text; scene: Text; choices: re
   },
 };
 
+const PET_LABELS: Record<Pet, Text> = { CRAB: m.arc_pet_crab, PARROT: m.arc_pet_parrot, CAT: m.arc_pet_cat };
 const PART_LABELS: Record<ShipPart, Text> = { hold: m.arc_part_hold, pantry: m.arc_part_pantry, hull: m.arc_part_hull };
 const PART_EFFECTS: Record<ShipPart, (locale: Locale) => string> = {
   hold: (locale) => m.arc_part_hold_effect({ count: LEVEL_GAIN.hold }, { locale }),
@@ -231,6 +235,7 @@ export function outcomeLines(action: ArchipelagoAction, outcome: ArchipelagoOutc
     if (hit) lines.push(m.arc_out_kraken_reward({ reward: doubloonsText(outcome.doubloons, locale), renown: outcome.renown }, { locale }));
   }
   if (action.kind === 'UPGRADE') lines.push(m.arc_out_upgraded({ part: PART_LABELS[action.part]({}, { locale }) }, { locale }));
+  if (action.kind === 'PET' && outcome.doubloons < 0) lines.push(m.arc_out_adopted({ pet: PET_LABELS[action.pet]({}, { locale }) }, { locale }));
   if (outcome.lost.length > 0) {
     const text = action.kind === 'MOVE' ? m.arc_out_storm : action.kind === 'MEET' ? m.arc_out_left : action.kind === 'FIGHT' ? m.arc_out_kraken_grabbed : m.arc_out_failed_lost;
     lines.push(text({ items: cargoText(outcome.lost, locale) }, { locale }));
@@ -336,17 +341,16 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
     discovered: game.progress.discovered,
     lit: game.progress.lit,
     looted: game.progress.looted,
-    krakenLives: krakenLives(game.sea, game.progress),
+    krakens: krakens(game.sea, game.progress),
     position: game.sailor.position,
     ship: game.sailor.ship,
     moves: availableActions(game.sea, game.progress, game.sailor, game.context).flatMap((action) => (action.kind === 'MOVE' ? [action.direction] : [])),
-    others: crew.map((mate) => ({ position: mate.position, sail: mate.sail, name: names.get(mate.userId) || m.arc_unknown_sailor({}, { locale }) })),
+    others: crew.map((mate) => ({ position: mate.position, sail: mate.sail, pet: mate.pet, name: names.get(mate.userId) || m.arc_unknown_sailor({}, { locale }) })),
     selfLabel: m.arc_self({}, { locale }),
     card: { title, subtitle: m.arc_explored({ percent: game.percent }, { locale }), progress: game.percent / 100 },
   }));
-  const hint = krakenInReach(game.sea, game.progress, game.sailor.position)
-    ? [m.arc_kraken_hint({ left: krakenLives(game.sea, game.progress), total: KRAKEN_LIVES[game.sea.size] }, { locale })]
-    : [];
+  const kraken = krakenInReach(game.sea, game.progress, game.sailor.position);
+  const hint = kraken ? [m.arc_kraken_hint({ left: kraken.left, total: kraken.total }, { locale })] : [];
   text(container, [...statusLines(game, locale), ...hint].join('\n'));
   return { embeds: [], container, components: seaComponents(game, ownerId, locale), files };
 }
@@ -421,15 +425,23 @@ function buildEncounterView(ownerId: string, locale: Locale, game: ArchipelagoGa
   return { embeds: [], container, components: rows, files };
 }
 
-/** Une amélioration trop chère reste visible, éteinte : c'est elle qui donne envie d'épargner. */
+function petButtonLabel({ pets, pet: aboard }: Ship, pet: Pet, locale: Locale): string {
+  const name = { pet: PET_LABELS[pet]({}, { locale }) };
+  if (!pets.includes(pet)) return m.arc_do_adopt(name, { locale });
+  return aboard === pet ? m.arc_do_pet_ashore(name, { locale }) : m.arc_do_pet_aboard(name, { locale });
+}
+
+/** Un achat trop cher reste visible, éteint : c'est lui qui donne envie d'épargner. */
 export function shipComponents(game: ArchipelagoGame, ownerId: string, locale: Locale): PanelRow[] {
-  const upgrades = SHIP_PARTS.map((part, index) => {
-    const action: ArchipelagoAction = { kind: 'UPGRADE', part };
+  const purchase = (action: ArchipelagoAction, label: string, style: ButtonStyle) => {
     const refused = actionRefusal(game.sea, game.progress, game.sailor, action, game.context) !== null;
-    return button(actionId(ownerId, game, action), `${index + 1} · ${PART_LABELS[part]({}, { locale })}`, ButtonStyle.Success, refused);
-  });
+    return button(actionId(ownerId, game, action), label, style, refused);
+  };
+  const upgrades = SHIP_PARTS.map((part, index) => purchase({ kind: 'UPGRADE', part }, `${index + 1} · ${PART_LABELS[part]({}, { locale })}`, ButtonStyle.Success));
+  const { ship } = game.sailor;
   return [
     row(...upgrades, button(actionId(ownerId, game, { kind: 'SAIL' }), m.arc_do_sail({}, { locale }), ButtonStyle.Secondary)),
+    row(...PETS.map((pet) => purchase({ kind: 'PET', pet }, petButtonLabel(ship, pet, locale), ship.pets.includes(pet) ? ButtonStyle.Secondary : ButtonStyle.Success))),
     row(screenButton(ownerId, 'sea', m.arc_nav_sea({}, { locale }), ButtonStyle.Primary)),
   ];
 }
@@ -450,6 +462,12 @@ function buildShipView(ownerId: string, locale: Locale, game: ArchipelagoGame, n
       const cost = price === null ? m.arc_level_max({}, { locale }) : doubloonsText(price, locale);
       return `${index + 1}. **${level(part)}** · ${PART_EFFECTS[part](locale)} · ${cost}`;
     }),
+    m.arc_pets({
+      list: PETS.map((pet) => {
+        const state = !ship.pets.includes(pet) ? doubloonsText(PET_PRICES[pet], locale) : ship.pet === pet ? m.arc_pet_aboard({}, { locale }) : m.arc_pet_ashore({}, { locale });
+        return `${PET_LABELS[pet]({}, { locale })} (${state})`;
+      }).join(', '),
+    }, { locale }),
     m.arc_purse({ amount: doubloonsText(doubloons, locale) }, { locale }),
   ].join('\n'));
   return { embeds: [], container, components: shipComponents(game, ownerId, locale), files };
@@ -525,7 +543,7 @@ async function announceNews(interaction: ButtonInteraction, seaNumber: number, {
 }
 
 /** Écran qui suit chaque action ; une action d'île reste sur l'île. */
-const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship' };
+const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship' };
 
 export async function handleArchipelagoButton(interaction: ButtonInteraction): Promise<void> {
   const route = parseArchipelagoRoute(interaction.customId);

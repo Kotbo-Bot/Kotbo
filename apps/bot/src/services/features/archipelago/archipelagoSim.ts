@@ -84,7 +84,7 @@ function chooseAction(sea: Sea, progress: SeaProgress, sailor: Sailor, offered: 
   const harvest = style === 'HARVESTER' ? toward(HARVEST_TYPES) : null;
   const direction = home ?? harvest
     ?? directionTo(sea, progress, sailor.position, (key) => borders(key, isHidden), rng)
-    ?? directionTo(sea, progress, sailor.position, (key) => krakenInReach(sea, progress, key), rng);
+    ?? directionTo(sea, progress, sailor.position, (key) => krakenInReach(sea, progress, key) !== null, rng);
   return offered.find((action) => action.kind === 'MOVE' && action.direction === direction) ?? null;
 }
 

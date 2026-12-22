@@ -24709,6 +24709,35 @@
   "lgj_role_open_page": "Ouvrir la page Rôles",
   "lgj_peak_at": "Pic : {when} · vers {h} h",
   "lgj_view_not_found": "Cette vue n’existe plus ou le lien est incorrect.",
+  "drp_title": "Choisir une période",
+  "drp_presets": "Raccourcis",
+  "drp_today": "Aujourd'hui",
+  "drp_yesterday": "Hier",
+  "drp_last_7": "7 derniers jours",
+  "drp_last_30": "30 derniers jours",
+  "drp_this_month": "Ce mois-ci",
+  "drp_last_month": "Mois dernier",
+  "drp_start": "Début",
+  "drp_end": "Fin",
+  "drp_pick_range": "Choisis un début et une fin",
+  "drp_prev_month": "Mois précédent",
+  "drp_next_month": "Mois suivant",
+  "drp_prev_year": "Année précédente",
+  "drp_next_year": "Année suivante",
+  "drp_prev_years": "Années précédentes",
+  "drp_next_years": "Années suivantes",
+  "drp_choose_month": "Choisir un mois",
+  "drp_choose_year": "Choisir une année",
+  "drp_days": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} jour",
+        "countPlural=*": "{count} jours"
+      }
+    }
+  ],
   "mb_markers_label": "Repères de modération",
   "mb_marker_active": "Sanctions en cours : {count}",
   "mb_marker_warns": "Avertissements sur 30 jours : {count}",
@@ -24888,7 +24917,5 @@
   "api_err_arc_bad_member": "Ce membre n'est pas valide.",
   "api_err_arc_bad_amount": "Ce montant n'est pas valide.",
   "api_err_arc_sea_ended": "Cette mer est déjà terminée.",
-  "arcp_stat_kraken": "Vie du kraken",
-  "arcp_kraken_hidden": "Pas aperçu",
-  "arcp_kraken_beaten": "Repoussé"
+  "arcp_stat_kraken": "Krakens repoussés"
 }

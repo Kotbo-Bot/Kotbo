@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { NEW_SHIP } from '../../services/features/archipelago/archipelagoShip.js';
 import { simulateArchipelago } from '../../services/features/archipelago/archipelagoSim.js';
 
 describe('équilibrage', () => {
@@ -14,7 +15,7 @@ describe('équilibrage', () => {
   });
 
   test('un bateau au maximum accélère l exploration sans la vider de son sens', () => {
-    const ship = { hold: 3, pantry: 3, hull: 3, sail: null };
+    const ship = { ...NEW_SHIP, hold: 3, pantry: 3, hull: 3 };
     const report = simulateArchipelago({ size: 'SMALL', sailors: 5, seed: 1, attendance: 0.6, style: 'EXPLORER', ship });
     expect(report.days).toBeGreaterThanOrEqual(8);
     expect(report.doubloonsPerDay).toBeLessThan(160);
