@@ -135,10 +135,18 @@
       testing = null;
     }
   }
+
+  /** Signale quand la barre est collée sous la navbar : `position: sticky` ne le dit pas. */
+  function stuck(node: HTMLElement) {
+    const check = () => node.classList.toggle('is-stuck', node.getBoundingClientRect().top <= parseFloat(getComputedStyle(node).top) + 0.5);
+    window.addEventListener('scroll', check, { passive: true, capture: true });
+    check();
+    return { destroy: () => window.removeEventListener('scroll', check, { capture: true }) };
+  }
 </script>
 
 <div class="types-card">
-  <div class="types-bar">
+  <div class="types-bar" use:stuck>
     <label class="search">
       <Papicon icon="Search" size={16} class="shrink-0 text-on-surface-variant" />
       <input
@@ -241,6 +249,17 @@
     padding: 0.75rem 1rem;
     border-radius: 1.25rem 1.25rem 0 0;
     border-bottom: 1px solid var(--color-outline-variant);
+    background: var(--color-surface);
+  }
+  /* Collée sous la navbar : angles droits, et rien ne transparaît dans l'interstice. */
+  .types-bar:global(.is-stuck) {
+    border-radius: 0;
+  }
+  .types-bar:global(.is-stuck)::before {
+    content: '';
+    position: absolute;
+    inset: auto -1px 100% -1px;
+    height: 0.75rem;
     background: var(--color-surface);
   }
   .search {
