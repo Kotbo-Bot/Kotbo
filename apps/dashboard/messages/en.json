@@ -24797,5 +24797,9 @@
   "eco_rules_more": "More settings",
   "eco_rules_preview_fish": "{rarity} {pct}%",
   "eco_rules_preview_streak": "7-day streak: +{day7}%. Cap reached on day {capDay}.",
-  "eco_rules_preview_streak_nocap": "7-day streak: +{day7}%. The cap is never reached."
+  "eco_rules_preview_streak_nocap": "7-day streak: +{day7}%. The cap is never reached.",
+  "wf_threshold_prefix": "At",
+  "wf_threshold_messages": "messages sent",
+  "wf_threshold_voice": "hours in voice",
+  "wf_threshold_hint": "Once per member, when they cross this threshold. Members already past it are not affected."
 }

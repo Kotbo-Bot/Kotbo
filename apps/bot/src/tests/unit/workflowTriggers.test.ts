@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   availableConditions,
   BAN_APPEAL_DECISION_LABELS,
+  CHANNEL_HEALTH_STATUS_LABELS,
   compileRecipe,
   contextTokens,
   decompileGraph,
@@ -13,15 +14,18 @@ import {
   parseEmojiFilter,
   parseMessageFilter,
   readTriggerChannelFilter,
+  readTriggerThreshold,
   RECIPE_TEMPLATES,
   SUGGESTION_STATUS_LABELS,
   TRIGGER_GROUP_LABELS,
   TRIGGER_LIBRARY,
   type Recipe,
+  type WorkflowGraph,
 } from '@kotbo/shared';
 import { RUN_INFO_KEY, runWorkflow, type WorkflowEffects } from '../../services/features/workflow/engine';
 import { matchesTriggerChannelFilter } from '../../services/features/workflow/channelFilter';
 import { matchesTriggerRoleFilter } from '../../services/features/workflow/roleFilter';
+import { matchesTriggerThreshold } from '../../services/features/workflow/thresholdFilter';
 import { matchesTriggerReactionFilter } from '../../services/features/workflow/reactionFilter';
 import { isMessageEdit } from '../../services/features/workflow/messageEdit';
 import { expectBotNickname, isBotNicknameEcho } from '../../services/features/workflow/nicknameEcho';
@@ -983,5 +987,73 @@ describe('lecture des mises à jour de membre', () => {
     expect(stoppedBoosting(new Date(now), null)).toBe(true);
     expect(stoppedBoosting(null, null)).toBe(false);
     expect(stoppedBoosting(new Date(now), new Date(now))).toBe(false);
+  });
+});
+
+describe('déclencheurs : santé des salons, paliers de messages et de vocal, raid et donjon', () => {
+  const tokens = (type: string) => contextTokens(type).map((token) => token.path);
+  const expected: Array<[type: string, event: string, paths: string[]]> = [
+    ['OnChannelHealthAlert', 'channel:health-alert', ['channel.name', 'status', 'reason', 'messagesPerDay', 'applied']],
+    ['OnMessageMilestone', 'member:messages-counted', ['member.displayName', 'messages']],
+    ['OnVoiceMilestone', 'member:voice-counted', ['member.displayName', 'hours']],
+    ['OnRaidFinished', 'rpg:raid-rewarded', ['member.displayName', 'boss', 'victory', 'xp', 'coins']],
+    ['OnDungeonCleared', 'rpg:dungeon-cleared', ['member.displayName', 'dungeon', 'floors', 'xp', 'coins', 'firstClear']],
+  ];
+
+  test.each(expected)('%s écoute %s et expose ses valeurs', (type, event, paths) => {
+    expect(getNodeDef(type)).toMatchObject({ category: 'trigger', event });
+    expect(tokens(type)).toEqual(expect.arrayContaining(paths));
+  });
+
+  test('chacun a sa carte dans la bibliothèque', () => {
+    for (const [type] of expected) expect(TRIGGER_LIBRARY.some((entry) => entry.type === type)).toBe(true);
+  });
+
+  test('les déclencheurs de modules dépendent de leur module', () => {
+    expect(getNodeDef('OnChannelHealthAlert')?.module).toBe('channel_health');
+    expect(getNodeDef('OnRaidFinished')?.module).toBe('economy');
+    expect(getNodeDef('OnDungeonCleared')?.module).toBe('economy');
+  });
+
+  test('chaque état de santé a son libellé', () => {
+    expect(Object.keys(CHANNEL_HEALTH_STATUS_LABELS).sort()).toEqual(['DEAD', 'OVERLOADED', 'UNDERUSED']);
+  });
+});
+
+describe('palier du déclencheur (N messages, N heures de vocal)', () => {
+  const graph = (threshold: unknown, type = 'OnMessageMilestone'): WorkflowGraph => ({
+    nodes: [{ id: 't', type, position: { x: 0, y: 0 }, config: { threshold } }],
+    edges: [],
+  });
+
+  test('le palier se lit sur les seuls déclencheurs qui en ont un', () => {
+    expect(readTriggerThreshold(graph(100))).toBe(100);
+    expect(readTriggerThreshold(graph(10, 'OnVoiceMilestone'))).toBe(10);
+    expect(readTriggerThreshold(graph(100, 'OnMemberJoin'))).toBeNull();
+  });
+
+  test('un palier absent ou invalide revient à la valeur par défaut', () => {
+    expect(readTriggerThreshold(graph(undefined))).toBe(getNodeDef('OnMessageMilestone')?.config?.find((f) => f.key === 'threshold')?.defaultValue);
+    expect(readTriggerThreshold(graph(-5))).toBe(1);
+  });
+
+  test('ne part qu\'au franchissement du palier, une seule fois', () => {
+    expect(matchesTriggerThreshold(graph(100), { before: 99, after: 100 })).toBe(true);
+    expect(matchesTriggerThreshold(graph(100), { before: 95, after: 103 })).toBe(true);
+    expect(matchesTriggerThreshold(graph(100), { before: 100, after: 101 })).toBe(false);
+    expect(matchesTriggerThreshold(graph(100), { before: 50, after: 99 })).toBe(false);
+    expect(matchesTriggerThreshold(graph(100), {})).toBe(false);
+  });
+
+  test('un déclencheur sans palier laisse tout passer', () => {
+    expect(matchesTriggerThreshold(graph(100, 'OnMemberJoin'), {})).toBe(true);
+  });
+
+  test('un palier hors bornes bloque l\'enregistrement, un palier absent non', () => {
+    const codes = (threshold: unknown) => validateGraph(graph(threshold)).map((issue) => issue.code);
+    expect(codes(0)).toContain('INVALID_THRESHOLD');
+    expect(codes(2.5)).toContain('INVALID_THRESHOLD');
+    expect(codes(100)).not.toContain('INVALID_THRESHOLD');
+    expect(codes(undefined)).not.toContain('INVALID_THRESHOLD');
   });
 });

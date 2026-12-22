@@ -1,5 +1,5 @@
 import { isModulePaused } from '@kotbo/contracts';
-import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, type WorkflowGraph } from '@kotbo/shared';
+import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, CHANNEL_HEALTH_STATUS_LABELS, type WorkflowGraph } from '@kotbo/shared';
 import { currentCascadeDepth, runWithCascadeDepth } from '@kotbo/core';
 import { ChannelType, type Client, type Guild } from 'discord.js';
 import type { Prisma } from '@prisma/client';
@@ -19,6 +19,7 @@ import { matchesTriggerChannelFilter } from './channelFilter.js';
 import { matchesTriggerRoleFilter } from './roleFilter.js';
 import { matchesTriggerReactionFilter } from './reactionFilter.js';
 import { matchesTriggerButtonFilter } from './buttonFilter.js';
+import { matchesTriggerThreshold } from './thresholdFilter.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -1150,6 +1151,54 @@ export async function buildTriggerOutputs(
       return { member, boostCount: guild.premiumSubscriptionCount ?? 0 };
     }
 
+    // Le palier a déjà été vérifié par le filtre : le total exposé est celui
+    // que la fiche vient d'atteindre.
+    case 'OnMessageMilestone':
+    case 'OnVoiceMilestone': {
+      const member = await memberOf(payload.userId);
+      if (!member || member.isBot) return null;
+      const total = Math.floor(Number(payload.after ?? 0));
+      return triggerType === 'OnMessageMilestone' ? { member, messages: total } : { member, hours: total };
+    }
+
+    case 'OnChannelHealthAlert': {
+      const channel = channelOf(payload.channelId);
+      if (!channel) return null;
+      const status = String(payload.status ?? '');
+      return {
+        channel,
+        status: Object.hasOwn(CHANNEL_HEALTH_STATUS_LABELS, status) ? CHANNEL_HEALTH_STATUS_LABELS[status] : status,
+        reason: String(payload.reason ?? ''),
+        messagesPerDay: Number(payload.messagesPerDay ?? 0),
+        applied: payload.applied === true,
+      };
+    }
+
+    case 'OnRaidFinished': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        boss: String(payload.bossName ?? ''),
+        victory: payload.victory === true,
+        xp: Number(payload.xp ?? 0),
+        coins: Number(payload.coins ?? 0),
+      };
+    }
+
+    case 'OnDungeonCleared': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        dungeon: String(payload.dungeonName ?? ''),
+        floors: Number(payload.floors ?? 0),
+        xp: Number(payload.xp ?? 0),
+        coins: Number(payload.coins ?? 0),
+        firstClear: payload.firstClear === true,
+      };
+    }
+
     case 'OnMemberTimedOut': {
       const member = await memberOf(payload.userId);
       if (!member) return null;
@@ -1357,7 +1406,8 @@ export async function dispatchEvent(
     return matchesTriggerChannelFilter(guild, graph, payload)
       && matchesTriggerRoleFilter(graph, payload)
       && matchesTriggerReactionFilter(graph, payload)
-      && matchesTriggerButtonFilter(graph, payload);
+      && matchesTriggerButtonFilter(graph, payload)
+      && matchesTriggerThreshold(graph, payload);
   });
 
   return Promise.all(eligible.map((workflow) => runAndPersist(guild, workflow, payload, busEvent)));

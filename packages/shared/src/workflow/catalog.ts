@@ -18,6 +18,16 @@ export const FUN_GAME_LABELS: Record<string, string> = {
 };
 
 /**
+ * Libellé de l'état d'un salon signalé par la santé des salons, exposé par le
+ * port « État » du déclencheur. Les clés sont celles de `channel:health-alert`.
+ */
+export const CHANNEL_HEALTH_STATUS_LABELS: Record<string, string> = {
+  OVERLOADED: 'Surchargé',
+  UNDERUSED: 'Peu utilisé',
+  DEAD: 'Inactif',
+};
+
+/**
  * Libellé affiché des types de sanction, exposé par le port « Type » des
  * déclencheurs de sanction. Les clés sont celles des événements
  * `sanction:applied` et `sanction:revoked`.
@@ -138,6 +148,13 @@ export const MAX_COOLDOWN_SECONDS = 31_536_000;
 
 /** Dix ans : au-delà, aucun membre n'atteindra le seuil. */
 export const MAX_MEMBER_DAYS = 3650;
+
+/**
+ * Palier des déclencheurs « N messages » et « N heures de vocal ». Le bot
+ * publie l'avant et l'après de chaque cumul ; le workflow part quand le palier
+ * tombe entre les deux, donc une seule fois par membre.
+ */
+export const TRIGGER_THRESHOLD_KEY = 'threshold';
 
 /**
  * Déclencheurs qui ne viennent pas d'un événement : un balayage périodique
@@ -1250,6 +1267,96 @@ const TRIGGERS: NodeDef[] = [
     ],
   },
   {
+    type: 'OnMessageMilestone',
+    label: 'Palier de messages',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre atteint un nombre de messages envoyés sur le serveur, une seule fois par membre. Le compte est celui de la fiche du membre, mis à jour chaque minute : le total exposé peut dépasser un peu le palier.",
+    event: 'member:messages-counted',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'messages', label: 'Messages envoyés', type: 'Number' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: 'Nombre de messages', type: 'number', defaultValue: 1000, min: 1, max: 10_000_000 },
+    ],
+  },
+  {
+    type: 'OnVoiceMilestone',
+    label: 'Palier de vocal',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre atteint un nombre d'heures passées en vocal sur le serveur, une seule fois par membre. Le temps est compté à la sortie du salon vocal.",
+    event: 'member:voice-counted',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'hours', label: 'Heures de vocal', type: 'Number' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: "Nombre d'heures", type: 'number', defaultValue: 10, min: 1, max: 100_000 },
+    ],
+  },
+  {
+    type: 'OnChannelHealthAlert',
+    label: 'Alerte de santé des salons',
+    category: 'trigger',
+    description:
+      "Se déclenche quand l'analyse de la nuit signale un salon surchargé, peu utilisé ou inactif, une fois par alerte. « Appliqué » dit si Kotbo a déjà scindé ou archivé le salon de lui-même.",
+    event: 'channel:health-alert',
+    module: 'channel_health',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'status', label: 'État', type: 'String' },
+      { id: 'reason', label: 'Raison', type: 'String' },
+      { id: 'messagesPerDay', label: 'Messages par jour', type: 'Number' },
+      { id: 'applied', label: 'Appliqué', type: 'Boolean' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
+    type: 'OnRaidFinished',
+    label: 'Raid terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche pour chaque membre payé par un raid du jeu RPG : dès que son équipe abat le boss, ou à la clôture du raid pour une consolation. Un membre qui n'a porté aucun coup ne compte pas.",
+    event: 'rpg:raid-rewarded',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'boss', label: 'Boss', type: 'String' },
+      { id: 'victory', label: 'Victoire', type: 'Boolean' },
+      { id: 'xp', label: 'XP de jeu gagnée', type: 'Number' },
+      { id: 'coins', label: 'Pièces gagnées', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnDungeonCleared',
+    label: 'Donjon terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre vient à bout du dernier étage d'un donjon du jeu RPG. Une défaite ou un abandon ne compte pas. « Premier vainqueur » dit s'il est le premier du serveur à le finir.",
+    event: 'rpg:dungeon-cleared',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'dungeon', label: 'Donjon', type: 'String' },
+      { id: 'floors', label: 'Étages', type: 'Number' },
+      { id: 'xp', label: 'XP de jeu gagnée', type: 'Number' },
+      { id: 'coins', label: 'Pièces gagnées', type: 'Number' },
+      { id: 'firstClear', label: 'Premier vainqueur', type: 'Boolean' },
+    ],
+  },
+  {
     type: 'OnLotteryTicketsBought',
     label: 'Tickets de loterie pris',
     category: 'trigger',
@@ -2297,6 +2404,22 @@ export function readMemberDays(graph: WorkflowGraph): number | null {
   if (!trigger) return null;
   const days = Number(trigger.config?.days);
   return Number.isInteger(days) && days >= 1 && days <= MAX_MEMBER_DAYS ? days : null;
+}
+
+/**
+ * Palier réglé sur le déclencheur d'un graphe, ramené dans ses bornes ; la
+ * valeur par défaut quand il n'est pas un nombre. `null` pour un déclencheur
+ * sans palier.
+ */
+export function readTriggerThreshold(graph: WorkflowGraph): number | null {
+  const trigger = graph.nodes.find((node) => getNodeDef(node.type)?.category === 'trigger');
+  const field = trigger ? getNodeDef(trigger.type)?.config?.find((entry) => entry.key === TRIGGER_THRESHOLD_KEY) : undefined;
+  if (!trigger || !field) return null;
+  const min = field.min ?? 1;
+  const max = field.max ?? Number.MAX_SAFE_INTEGER;
+  const raw = trigger.config?.[TRIGGER_THRESHOLD_KEY];
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : Number(field.defaultValue);
+  return Math.min(max, Math.max(min, Math.round(value)));
 }
 
 /**

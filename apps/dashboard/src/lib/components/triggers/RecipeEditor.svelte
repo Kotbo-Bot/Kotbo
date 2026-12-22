@@ -13,6 +13,7 @@
   import ButtonFilterField from './ButtonFilterField.svelte';
   import ScheduleField from './ScheduleField.svelte';
   import MemberDaysField from './MemberDaysField.svelte';
+  import ThresholdField from './ThresholdField.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import {
     DEFAULT_SCHEDULE,
@@ -21,6 +22,7 @@
     TRIGGER_EMOJI_FILTER_KEY,
     TRIGGER_MESSAGE_FILTER_KEY,
     TRIGGER_ROLE_FILTER_KEY,
+    TRIGGER_THRESHOLD_KEY,
     acceptsMoreSteps,
     availableConditions,
     contextTokens,
@@ -161,12 +163,15 @@
     const keep = recipe.trigger.type === type || recipe.steps.length === 0;
     // La planification part sur un motif valide : sans lui, choisir le
     // déclencheur afficherait aussitôt une erreur de validation.
-    // Même raison pour le nombre de jours de l'ancienneté et de l'inactivité.
+    // Même raison pour le nombre de jours de l'ancienneté et de l'inactivité,
+    // et pour le palier de messages ou de vocal.
     const config = type === 'OnSchedule'
       ? { cron: recipe.trigger.config?.cron ?? scheduleToCron(DEFAULT_SCHEDULE) }
       : isMemberDaysTrigger(type)
         ? { days: recipe.trigger.config?.days ?? getNodeDef(type)?.config?.find((field) => field.key === 'days')?.defaultValue }
-        : undefined;
+        : type === 'OnMessageMilestone' || type === 'OnVoiceMilestone'
+          ? { [TRIGGER_THRESHOLD_KEY]: getNodeDef(type)?.config?.find((field) => field.key === TRIGGER_THRESHOLD_KEY)?.defaultValue }
+          : undefined;
 
     update({ trigger: { type, ...(config ? { config } : {}) }, steps: keep ? recipe.steps : [] });
     changingTrigger = false;
@@ -330,6 +335,13 @@
           triggerType={recipe.trigger.type}
           value={recipe.trigger.config?.days}
           onChange={(days) => setTriggerConfig('days', days)}
+        />
+      {/if}
+      {#if recipe.trigger.type === 'OnMessageMilestone' || recipe.trigger.type === 'OnVoiceMilestone'}
+        <ThresholdField
+          triggerType={recipe.trigger.type}
+          value={recipe.trigger.config?.[TRIGGER_THRESHOLD_KEY]}
+          onChange={(threshold) => setTriggerConfig(TRIGGER_THRESHOLD_KEY, threshold)}
         />
       {/if}
       {#if recipe.trigger.type === 'OnFunGameWon'}

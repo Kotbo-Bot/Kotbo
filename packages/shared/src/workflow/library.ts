@@ -296,6 +296,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Relancer en privé après 30 jours de silence, ou retirer le rôle Actif.',
   },
   {
+    type: 'OnMessageMilestone',
+    sentence: 'Quand un membre atteint un nombre de messages',
+    short: 'Palier de messages',
+    group: 'members',
+    icon: 'TextBubble',
+    example: 'Féliciter le membre pour son millième message et lui donner un rôle.',
+  },
+  {
     type: 'OnMessageSend',
     sentence: 'Quand un message est envoyé',
     short: 'Message',
@@ -366,6 +374,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'voice',
     icon: 'Mic',
     example: 'Récompenser les membres restés plus de trente minutes.',
+  },
+  {
+    type: 'OnVoiceMilestone',
+    sentence: "Quand un membre atteint un nombre d'heures en vocal",
+    short: 'Palier de vocal',
+    group: 'voice',
+    icon: 'Mic',
+    example: "Donner un rôle d'habitué du vocal après dix heures passées en salon.",
   },
   {
     type: 'OnVoiceMove',
@@ -512,6 +528,22 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Annoncer la réussite dans un salon et donner un rôle pour une quête précise.',
   },
   {
+    type: 'OnRaidFinished',
+    sentence: 'Quand un raid du jeu RPG se termine',
+    short: 'Raid terminé',
+    group: 'community',
+    icon: 'Swords',
+    example: 'Donner un rôle de vainqueur du raid de la semaine à chaque participant.',
+  },
+  {
+    type: 'OnDungeonCleared',
+    sentence: 'Quand un membre termine un donjon du jeu RPG',
+    short: 'Donjon terminé',
+    group: 'community',
+    icon: 'Trophy',
+    example: "Annoncer le premier vainqueur d'un donjon dans le salon du jeu.",
+  },
+  {
     type: 'OnSeasonStarted',
     sentence: 'Quand une saison s\'ouvre',
     short: 'Saison ouverte',
@@ -614,6 +646,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'server',
     icon: 'MessageSquare',
     example: 'Prévenir le staff qu\'un salon vient d\'apparaître, utile contre les raids.',
+  },
+  {
+    type: 'OnChannelHealthAlert',
+    sentence: 'Quand la santé des salons signale un salon',
+    short: 'Alerte de santé',
+    group: 'server',
+    icon: 'HeartPulse',
+    example: 'Prévenir le staff dans un salon privé quand un salon est surchargé.',
   },
   {
     type: 'OnChannelDeleted',

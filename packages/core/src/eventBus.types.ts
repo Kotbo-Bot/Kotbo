@@ -270,6 +270,54 @@ export interface InviteCreateEvent {
   timestamp: number;
 }
 
+/**
+ * Cumul de messages ou de secondes de vocal d'un membre, avant et après une
+ * écriture de sa fiche. Les déclencheurs à palier partent quand leur palier
+ * tombe entre les deux. Le vocal est publié en heures.
+ */
+export interface MemberActivityCountedEvent {
+  guildId: string;
+  userId: string;
+  before: number;
+  after: number;
+  timestamp: number;
+}
+
+/** Alerte de santé des salons créée par l'analyse de la nuit. */
+export interface ChannelHealthAlertEvent {
+  guildId: string;
+  channelId: string;
+  status: 'OVERLOADED' | 'UNDERUSED' | 'DEAD';
+  reason: string;
+  messagesPerDay: number;
+  /** Kotbo a déjà scindé ou archivé le salon de lui-même. */
+  applied: boolean;
+  timestamp: number;
+}
+
+/** Un membre est payé à la clôture d'un raid du jeu RPG. */
+export interface RpgRaidRewardedEvent {
+  guildId: string;
+  userId: string;
+  bossName: string;
+  victory: boolean;
+  xp: number;
+  coins: number;
+  timestamp: number;
+}
+
+/** Un membre vient à bout du dernier étage d'un donjon du jeu RPG. */
+export interface RpgDungeonClearedEvent {
+  guildId: string;
+  userId: string;
+  dungeonName: string;
+  floors: number;
+  xp: number;
+  coins: number;
+  firstClear: boolean;
+  timestamp: number;
+}
+
 // ── Channel Events ──────────────────────────────────────────────
 export interface ChannelCreateEvent {
   guildId: string;
@@ -944,6 +992,11 @@ export interface KotboEventMap {
   'member:timeout': MemberTimeoutEvent;
   'message:pinned': MessagePinnedEvent;
   'invite:create': InviteCreateEvent;
+  'member:messages-counted': MemberActivityCountedEvent;
+  'member:voice-counted': MemberActivityCountedEvent;
+  'channel:health-alert': ChannelHealthAlertEvent;
+  'rpg:raid-rewarded': RpgRaidRewardedEvent;
+  'rpg:dungeon-cleared': RpgDungeonClearedEvent;
   'channel:create': ChannelCreateEvent;
   'channel:delete': ChannelDeleteEvent;
   'role:create': RoleCreateEvent;

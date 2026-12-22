@@ -24797,5 +24797,9 @@
   "eco_rules_more": "Plus de réglages",
   "eco_rules_preview_fish": "{rarity} {pct} %",
   "eco_rules_preview_streak": "7 jours de série : +{day7} %. Plafond atteint au jour {capDay}.",
-  "eco_rules_preview_streak_nocap": "7 jours de série : +{day7} %. Le plafond n'est jamais atteint."
+  "eco_rules_preview_streak_nocap": "7 jours de série : +{day7} %. Le plafond n'est jamais atteint.",
+  "wf_threshold_prefix": "À",
+  "wf_threshold_messages": "messages envoyés",
+  "wf_threshold_voice": "heures en vocal",
+  "wf_threshold_hint": "Une seule fois par membre, au moment où il franchit ce palier. Les membres déjà au-delà ne partent pas."
 }

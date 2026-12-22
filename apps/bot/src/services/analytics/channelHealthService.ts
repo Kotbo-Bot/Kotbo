@@ -9,6 +9,7 @@ import { isModuleEnabled } from '../core/moduleGate.js';
 import { parseArchivedOverwrites, restorableOverwrites, serializeOverwrites } from './channelArchiveSnapshot.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
+import { kotboEventBus } from '@kotbo/core';
 
 // ============================================================================
 // TYPES
@@ -376,6 +377,25 @@ export async function restoreArchivedChannel(
 // CRON JOB - ANALYSE PÉRIODIQUE
 // ============================================================================
 
+/** Une alerte vient d'être créée : le déclencheur « Alerte de santé des salons » part sur elle. */
+function publishHealthAlert(
+  guildId: string,
+  ch: ChannelHealthReport,
+  status: 'OVERLOADED' | 'UNDERUSED' | 'DEAD',
+  reason: string | null,
+  applied: boolean,
+): void {
+  kotboEventBus.publish('channel:health-alert', {
+    guildId,
+    channelId: ch.channelId,
+    status,
+    reason: reason ?? '',
+    messagesPerDay: Math.round(ch.avgMsgPerDay * 10) / 10,
+    applied,
+    timestamp: Date.now(),
+  });
+}
+
 export async function runChannelHealthAnalysis(client: Client): Promise<void> {
   const configs = await prismaRead.channelHealthConfig.findMany({
     where: { enabled: true },
@@ -428,7 +448,7 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
           resultChannelId = await createSplitChannel(client, guildId, ch.channelId);
         }
 
-        await prisma.channelHealthAlert.create({
+        const alert = await prisma.channelHealthAlert.create({
           data: {
             guildId,
             channelId: ch.channelId,
@@ -446,6 +466,7 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
             resolvedAt: resultChannelId ? new Date() : undefined,
           },
         });
+        publishHealthAlert(guildId, ch, 'OVERLOADED', alert.reason, Boolean(resultChannelId));
       }
 
       for (const ch of [...summary.dead, ...summary.underused]) {
@@ -469,7 +490,7 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
           applied = await archiveChannel(client, guildId, ch.channelId);
         }
 
-        await prisma.channelHealthAlert.create({
+        const alert = await prisma.channelHealthAlert.create({
           data: {
             guildId,
             channelId: ch.channelId,
@@ -488,6 +509,7 @@ export async function runChannelHealthAnalysis(client: Client): Promise<void> {
             resolvedAt: applied ? new Date() : undefined,
           },
         });
+        publishHealthAlert(guildId, ch, isDead ? 'DEAD' : 'UNDERUSED', alert.reason, applied);
       }
 
       // L'analyse tourne chaque nuit, le récap seulement le jour choisi, dans
