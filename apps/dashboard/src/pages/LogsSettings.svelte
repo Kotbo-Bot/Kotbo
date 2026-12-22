@@ -1,6 +1,6 @@
 <!--
   Réglages des journaux (/logs/settings) : rendu dans Discord, salons, types de
-  journaux et accès. Un sommaire collant à gauche mène à chaque section.
+  journaux. Un sommaire collant à gauche mène à chaque section.
 
   Ce qui s'enregistrait déjà tout de suite le reste (format, pièces jointes,
   mémoire, salon par défaut, salon par famille) ; ce qui passait par un
@@ -8,7 +8,6 @@
   par la barre « modifications non enregistrées ».
 -->
 <script lang="ts">
-  import type { ComponentProps } from 'svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { router } from 'tinro';
   import {
@@ -40,13 +39,11 @@
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import LogDiscordPreview from '../lib/components/logs/LogDiscordPreview.svelte';
   import LogTypesSettings from '../lib/components/logs/LogTypesSettings.svelte';
-  import RolePermissionSettings from '../lib/components/RolePermissionSettings.svelte';
   import { Button, Callout, Segmented, SettingsRow, ToggleSwitch } from '../lib/components/ui';
 
   type FeatureAccessConfig = {
     featureKey: string;
     channelId?: string | null;
-    roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'];
   };
 
   const canManageSettings = $derived(
@@ -209,7 +206,6 @@
     { id: 's-render', label: m.lgs_sec_render() },
     { id: 's-channels', label: m.lgs_sec_channels() },
     { id: 's-types', label: m.lgs_sec_types() },
-    ...(logsConfig ? [{ id: 's-access', label: m.lgs_sec_access() }] : []),
   ]);
   let activeSection = $state('s-render');
 
@@ -382,16 +378,6 @@
             />
           {/if}
         </section>
-
-        <!-- Accès -->
-        {#if logsConfig}
-          <section id="s-access" class="anchor" aria-labelledby="h-access">
-            <h2 id="h-access" class="h2">{m.lgs_sec_access()}</h2>
-            <div class="card p-4">
-              <RolePermissionSettings featureKey="logs" roleAccess={logsConfig.roleAccessByRole} />
-            </div>
-          </section>
-        {/if}
       </div>
     </div>
   {/if}
