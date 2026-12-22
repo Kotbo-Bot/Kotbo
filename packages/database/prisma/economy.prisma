@@ -80,6 +80,15 @@ model EconomyConfig {
   campaignRewardPct       Int @default(100)
   campaignTargetPct       Int @default(100)
 
+  // Village de guilde : ouvert ou non (fermé, il n'accorde rien et sort du menu), coût des
+  // paliers en % du catalogue, plafonds des avantages cumulés en %.
+  villageEnabled          Boolean @default(true)
+  guildBuildingCostPct    Int @default(100)
+  guildShopDiscountCapPct Int @default(30)
+  guildForgeSuccessCapPct Int @default(15)
+  guildXpBonusCapPct      Int @default(50)
+  guildCoinBonusCapPct    Int @default(50)
+
   // Annonce du premier joueur à vaincre une créature : NONE, BOSSES (boss seulement,
   // pour ne pas inonder le salon des dizaines de monstres ordinaires) ou ALL.
   firstKillAnnounce    String  @default("NONE")

@@ -282,7 +282,7 @@
    * celles que le bot applique (`RPG_RULE_RANGES`).
    */
   const RPG_RULE_GROUPS: {
-    id: "arena" | "costs" | "progression" | "daily" | "dungeons" | "fishing" | "campaign";
+    id: "arena" | "costs" | "progression" | "daily" | "dungeons" | "fishing" | "campaign" | "village";
     title: () => string;
     /** Interrupteur du groupe : coupé, ses champs ne se règlent plus. */
     toggle?: { key: RpgRuleSwitch; label: () => string; hint: () => string };
@@ -353,6 +353,18 @@
       fields: [
         { key: "campaignRewardPct", label: m.eco_rules_campaign_reward, hint: m.eco_rules_campaign_reward_hint },
         { key: "campaignTargetPct", label: m.eco_rules_campaign_target, hint: m.eco_rules_campaign_target_hint },
+      ],
+    },
+    {
+      id: "village",
+      title: m.eco_rules_village_title,
+      toggle: { key: "villageEnabled", label: m.eco_rules_village_toggle, hint: m.eco_rules_village_toggle_desc },
+      fields: [
+        { key: "guildBuildingCostPct", label: m.eco_rules_village_cost, hint: m.eco_rules_village_cost_hint },
+        { key: "guildShopDiscountCapPct", label: m.eco_rules_village_shop_cap, hint: m.eco_rules_village_cap_hint },
+        { key: "guildForgeSuccessCapPct", label: m.eco_rules_village_forge_cap, hint: m.eco_rules_village_cap_hint },
+        { key: "guildXpBonusCapPct", label: m.eco_rules_village_xp_cap, hint: m.eco_rules_village_cap_hint },
+        { key: "guildCoinBonusCapPct", label: m.eco_rules_village_coin_cap, hint: m.eco_rules_village_cap_hint },
       ],
     },
   ];

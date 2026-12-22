@@ -13,12 +13,16 @@ import {
   aggregateGuildPerks,
   currentTier,
   getGuildBuilding,
+  guildPerkCapsOf,
   maxBuildingLevel,
   nextTier,
+  scaleBuildingCosts,
   type BuildingTier,
   type GuildBuilding,
+  type GuildPerkCaps,
   type GuildPerks,
 } from './rpgGuildBuildings.js';
+import { getRpgRules } from '../economyService.js';
 import { LocalizedError } from '../../../utils/userFacingError.js';
 import * as m from '../../../lib/paraglide/messages.js';
 
@@ -47,6 +51,19 @@ export type GuildVillageState = {
   buildings: BuildingView[];
   perks: GuildPerks;
 };
+
+export type VillageSettings = { enabled: boolean; costPct: number; caps: GuildPerkCaps };
+
+/** Village ouvert ou non sur le serveur, coût des paliers et plafonds des avantages. */
+export async function getVillageSettings(guildId: string): Promise<VillageSettings> {
+  const rules = await getRpgRules(guildId);
+  return { enabled: rules.villageEnabled, costPct: rules.guildBuildingCostPct, caps: guildPerkCapsOf(rules) };
+}
+
+/** Avantages d'un village selon les réglages : fermé, il n'accorde plus rien. */
+export function villagePerks(built: { buildingId: string; level: number }[], settings: VillageSettings): GuildPerks {
+  return settings.enabled ? aggregateGuildPerks(built, settings.caps) : NO_GUILD_PERKS;
+}
 
 function viewFor(
   building: GuildBuilding,
@@ -81,6 +98,7 @@ export async function getGuildVillageState(rpgGuildId: string, viewerId: string)
   });
   if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
 
+  const settings = await getVillageSettings(rpgGuild.guildId);
   const levelById = new Map(rpgGuild.buildings.map((entry) => [entry.buildingId, entry.level]));
 
   return {
@@ -91,9 +109,9 @@ export async function getGuildVillageState(rpgGuildId: string, viewerId: string)
     treasury: rpgGuild.treasury,
     isLeader: rpgGuild.ownerId === viewerId,
     buildings: RPG_GUILD_BUILDINGS.map((building) =>
-      viewFor(building, levelById.get(building.id) ?? 0, rpgGuild.level, rpgGuild.treasury),
+      viewFor(scaleBuildingCosts(building, settings.costPct), levelById.get(building.id) ?? 0, rpgGuild.level, rpgGuild.treasury),
     ),
-    perks: aggregateGuildPerks(rpgGuild.buildings),
+    perks: villagePerks(rpgGuild.buildings, settings),
   };
 }
 
@@ -115,12 +133,14 @@ export async function loadGuildPerksForMember(guildId: string, userId: string): 
 
 /** Avantages d'un village, par identifiant de guilde RPG. */
 export async function loadGuildPerks(rpgGuildId: string): Promise<GuildPerks> {
-  const built = await prisma.rpgGuildBuilding.findMany({
-    where: { rpgGuildId },
-    select: { buildingId: true, level: true },
+  // Le serveur de la guilde vient avec ses bâtiments : ses réglages bornent le village.
+  const rpgGuild = await prisma.rpgGuild.findUnique({
+    where: { id: rpgGuildId },
+    select: { guildId: true, buildings: { select: { buildingId: true, level: true } } },
   });
+  if (!rpgGuild) return NO_GUILD_PERKS;
 
-  return aggregateGuildPerks(built);
+  return villagePerks(rpgGuild.buildings, await getVillageSettings(rpgGuild.guildId));
 }
 
 export type BuildResult = {
@@ -142,8 +162,12 @@ export async function buildGuildBuilding(
   userId: string,
   buildingId: string,
 ): Promise<BuildResult> {
-  const building = getGuildBuilding(buildingId);
-  if (!building) throw new LocalizedError((locale) => m.rpg_err_building_unknown({}, { locale }));
+  const catalogBuilding = getGuildBuilding(buildingId);
+  if (!catalogBuilding) throw new LocalizedError((locale) => m.rpg_err_building_unknown({}, { locale }));
+
+  const settings = await getVillageSettings(guildId);
+  if (!settings.enabled) throw new LocalizedError((locale) => m.rpg_err_village_closed({}, { locale }));
+  const building = scaleBuildingCosts(catalogBuilding, settings.costPct);
 
   return prisma.$transaction(async (tx) => {
     const profile = await tx.rpgProfile.findUnique({

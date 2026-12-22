@@ -17,6 +17,7 @@ describe('rpgRules', () => {
     expect(DEFAULT_RPG_RULES).toEqual({
       arenaEnabled: true,
       campaignEnabled: true,
+      villageEnabled: true,
       arenaMinLevel: 5,
       arenaEnergyCost: 20,
       arenaCooldownMin: 5,
@@ -40,6 +41,11 @@ describe('rpgRules', () => {
       fishWeightLegendary: 1,
       campaignRewardPct: 100,
       campaignTargetPct: 100,
+      guildBuildingCostPct: 100,
+      guildShopDiscountCapPct: 30,
+      guildForgeSuccessCapPct: 15,
+      guildXpBonusCapPct: 50,
+      guildCoinBonusCapPct: 50,
     });
   });
 

@@ -24761,5 +24761,15 @@
   "eco_rules_campaign_reward": "Rewards (%)",
   "eco_rules_campaign_reward_hint": "Coins and XP from steps and chapters. Items are still given. Originally 100.",
   "eco_rules_campaign_target": "Goals (%)",
-  "eco_rules_campaign_target_hint": "Number of monsters, purchases, etc. required. The level to reach does not change. Originally 100."
+  "eco_rules_campaign_target_hint": "Number of monsters, purchases, etc. required. The level to reach does not change. Originally 100.",
+  "eco_rules_village_title": "Guild village",
+  "eco_rules_village_toggle": "Village open",
+  "eco_rules_village_toggle_desc": "When closed, it leaves the RPG and buildings already built grant nothing. They come back when it reopens.",
+  "eco_rules_village_cost": "Building cost (%)",
+  "eco_rules_village_cost_hint": "Price of each tier, taken from the guild treasury. Originally 100.",
+  "eco_rules_village_shop_cap": "Max shop discount (%)",
+  "eco_rules_village_forge_cap": "Max forge bonus (%)",
+  "eco_rules_village_xp_cap": "Max XP bonus (%)",
+  "eco_rules_village_coin_cap": "Max coin bonus (%)",
+  "eco_rules_village_cap_hint": "Cap on the combined bonus of all buildings. A tier that announces more is brought down to this cap."
 }

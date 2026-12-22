@@ -24761,5 +24761,15 @@
   "eco_rules_campaign_reward": "Récompenses (%)",
   "eco_rules_campaign_reward_hint": "Pièces et XP des étapes et des chapitres. Les objets restent remis. 100 à l'origine.",
   "eco_rules_campaign_target": "Objectifs (%)",
-  "eco_rules_campaign_target_hint": "Nombre de monstres, d'achats, etc. demandés. Le niveau à atteindre ne change pas. 100 à l'origine."
+  "eco_rules_campaign_target_hint": "Nombre de monstres, d'achats, etc. demandés. Le niveau à atteindre ne change pas. 100 à l'origine.",
+  "eco_rules_village_title": "Village de guilde",
+  "eco_rules_village_toggle": "Village ouvert",
+  "eco_rules_village_toggle_desc": "Fermé, il disparaît du RPG et les bâtiments déjà construits n'accordent plus rien. Ils reviennent à la réouverture.",
+  "eco_rules_village_cost": "Coût des bâtiments (%)",
+  "eco_rules_village_cost_hint": "Prix de chaque palier, pris sur le trésor de la guilde. 100 à l'origine.",
+  "eco_rules_village_shop_cap": "Remise boutique max (%)",
+  "eco_rules_village_forge_cap": "Bonus de forge max (%)",
+  "eco_rules_village_xp_cap": "Bonus d'XP max (%)",
+  "eco_rules_village_coin_cap": "Bonus de pièces max (%)",
+  "eco_rules_village_cap_hint": "Plafond de l'avantage cumulé de tous les bâtiments. Un palier qui annonce plus est ramené à ce plafond."
 }

@@ -1,6 +1,6 @@
 /**
  * Règles du RPG réglées par serveur : arène, coûts des services, progression, bonus
- * quotidiens, donjons, raids et chances de pêche.
+ * quotidiens, donjons, raids, chances de pêche, campagne et village de guilde.
  *
  * Partagé entre le bot, qui les applique, et le dashboard, dont les champs doivent
  * proposer exactement les bornes que le bot accepte. Les valeurs d'origine sont celles
@@ -45,12 +45,20 @@ export const RPG_RULE_RANGES = {
   campaignRewardPct: { min: 0, max: 1_000 },
   /** Objectifs comptés de la campagne (pas le niveau à atteindre), en % des valeurs d'origine. */
   campaignTargetPct: { min: 10, max: 1_000 },
+  /** Coût des paliers du village de guilde, en % des valeurs d'origine. */
+  guildBuildingCostPct: { min: 10, max: 1_000 },
+  // Plafonds des avantages cumulés du village, en %. Les maximums bornent ce qu'un
+  // serveur peut ouvrir : une boutique à −100 % donnerait tout.
+  guildShopDiscountCapPct: { min: 0, max: 75 },
+  guildForgeSuccessCapPct: { min: 0, max: 50 },
+  guildXpBonusCapPct: { min: 0, max: 200 },
+  guildCoinBonusCapPct: { min: 0, max: 200 },
 } as const satisfies Record<string, IntRange>;
 
 export type RpgRuleKey = keyof typeof RPG_RULE_RANGES;
 
 /** Interrupteurs : une section fermée sort du menu du RPG. */
-export const RPG_RULE_SWITCHES = ['arenaEnabled', 'campaignEnabled'] as const;
+export const RPG_RULE_SWITCHES = ['arenaEnabled', 'campaignEnabled', 'villageEnabled'] as const;
 
 export type RpgRuleSwitch = (typeof RPG_RULE_SWITCHES)[number];
 
@@ -59,6 +67,7 @@ export type RpgRules = Record<RpgRuleSwitch, boolean> & Record<RpgRuleKey, numbe
 export const DEFAULT_RPG_RULES: Readonly<RpgRules> = {
   arenaEnabled: true,
   campaignEnabled: true,
+  villageEnabled: true,
   arenaMinLevel: 5,
   arenaEnergyCost: 20,
   arenaCooldownMin: 5,
@@ -82,6 +91,11 @@ export const DEFAULT_RPG_RULES: Readonly<RpgRules> = {
   fishWeightLegendary: 1,
   campaignRewardPct: 100,
   campaignTargetPct: 100,
+  guildBuildingCostPct: 100,
+  guildShopDiscountCapPct: 30,
+  guildForgeSuccessCapPct: 15,
+  guildXpBonusCapPct: 50,
+  guildCoinBonusCapPct: 50,
 };
 
 export type RpgRulesSource = Partial<Record<RpgRuleSwitch, boolean | null>> & Partial<Record<RpgRuleKey, number | null>>;

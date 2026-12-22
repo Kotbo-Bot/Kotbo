@@ -742,7 +742,7 @@ async function buildHubContainer(
  * qui ouvrent une fenêtre de saisie.
  */
 /** Sections que le serveur peut fermer : fermées, elles sortent du menu. */
-type HubSections = { arena: boolean; campaign: boolean };
+type HubSections = { arena: boolean; campaign: boolean; village: boolean };
 
 function hubNavOptions(locale: Locale, isAdmin: boolean, open: HubSections): { label: string; value: string; description?: string; emoji: string }[] {
   const options = [
@@ -760,7 +760,7 @@ function hubNavOptions(locale: Locale, isAdmin: boolean, open: HubSections): { l
     { label: m.rpg_hub_btn_fishbook({}, { locale }), value: 'fishbook', description: m.rpg_hub_nav_fishbook_desc({}, { locale }), emoji: icon('rpgFish') },
     { label: m.rpg_hub_btn_guild({}, { locale }), value: 'guild', description: m.rpg_hub_nav_guild_desc({}, { locale }), emoji: icon('rpgGuild') },
     { label: m.rpg_hub_btn_guilds({}, { locale }), value: 'guilds', description: m.rpg_hub_nav_guilds_desc({}, { locale }), emoji: icon('rpgClan') },
-    { label: m.rpg_hub_btn_village({}, { locale }), value: 'village', description: m.rpg_hub_nav_village_desc({}, { locale }), emoji: '🏘️' },
+    ...(open.village ? [{ label: m.rpg_hub_btn_village({}, { locale }), value: 'village', description: m.rpg_hub_nav_village_desc({}, { locale }), emoji: '🏘️' }] : []),
     ...(open.arena ? [{ label: m.rpg_hub_btn_arena({}, { locale }), value: 'arena', description: m.rpg_hub_nav_arena_desc({}, { locale }), emoji: '⚔️' }] : []),
     { label: m.rpg_war_title({}, { locale }), value: 'clanwar', description: m.rpg_hub_nav_war_desc({}, { locale }), emoji: icon('rpgWar') },
     { label: m.rpg_hub_btn_pay({}, { locale }), value: 'pay', description: m.rpg_hub_nav_pay_desc({}, { locale }), emoji: icon('rpgPay') },
@@ -907,7 +907,7 @@ export async function buildHubView(
   return {
     embeds: [],
     components: [
-      ...buildHubButtons(viewer.id, locale, viewerIsAdmin, Boolean(blackMarket.session), raid.enabled && raid.open !== null, { arena: rules.arenaEnabled, campaign: rules.campaignEnabled }, tracked),
+      ...buildHubButtons(viewer.id, locale, viewerIsAdmin, Boolean(blackMarket.session), raid.enabled && raid.open !== null, { arena: rules.arenaEnabled, campaign: rules.campaignEnabled, village: rules.villageEnabled }, tracked),
       ...(potions ? [potions] : []),
     ],
     container,
@@ -2653,6 +2653,7 @@ async function buildGuildView(
   member: GuildMember | null = null,
 ): Promise<PanelView> {
   const config = await getOrCreateEconomyConfig(guildId);
+  const villageOpen = rpgRules(config).villageEnabled;
   if (!config.guildsEnabled) {
     const embed = errorEmbed(m.rpg_guild_disabled_title({}, { locale }), m.rpg_guild_disabled_desc({}, { locale }));
     // Le front reste accessible : en mode clan, il ne dépend pas des guildes RPG.
@@ -2746,7 +2747,7 @@ async function buildGuildView(
     new ButtonBuilder().setCustomId(`rpg:guilddepositopen:${ownerId}`).setLabel(m.rpg_hub_guild_btn_deposit({}, { locale })).setEmoji(icon('coins')).setStyle(ButtonStyle.Success),
     // Le village se trouve depuis la fiche de guilde : c'est le seul écran qui parle
     // déjà du trésor, donc le seul endroit où « à quoi ça sert » se pose vraiment.
-    new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:village`).setLabel(m.rpg_hub_btn_village({}, { locale })).setEmoji('🏘️').setStyle(ButtonStyle.Primary),
+    ...(villageOpen ? [new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:village`).setLabel(m.rpg_hub_btn_village({}, { locale })).setEmoji('🏘️').setStyle(ButtonStyle.Primary)] : []),
     warButton(ownerId, locale),
     new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:guilds`).setLabel(m.rpg_guilds_btn_directory({}, { locale })).setEmoji(icon('rpgClan')).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:hub`).setLabel(m.rpg_hub_btn_back({}, { locale })).setEmoji(icon('rpgBack')).setStyle(ButtonStyle.Secondary),
@@ -3123,6 +3124,11 @@ async function buildVillageView(guildId: string, ownerId: string, locale: Locale
     return { embeds: [embed], components: [backRow(ownerId, locale)] };
   }
 
+  // Un ancien message peut encore viser le village après sa fermeture.
+  if (!(await getRpgRules(guildId)).villageEnabled) {
+    return { embeds: [errorEmbed(m.rpg_village_title({}, { locale }), m.rpg_err_village_closed({}, { locale }))], components: [backRow(ownerId, locale)] };
+  }
+
   const state = await getGuildVillageState(profile.rpgGuildId, ownerId);
 
   const embed = new EmbedBuilder()
@@ -3296,13 +3302,13 @@ async function buildGuildProfileView(
       { name: `${icon('rpgClan')} ${m.rpg_guild_field_members({}, { locale })}`, value: m.rpg_guilds_occupancy({ members: view.memberCount, capacity: view.capacity }, { locale }), inline: true },
       { name: `${icon('rpgGuild')} ${m.rpg_guilds_field_leader({}, { locale })}`, value: `<@${view.ownerId}>`, inline: true },
       { name: `${icon('rpgXp')} ${m.rpg_guild_field_xp({}, { locale })}`, value: `${view.xp} / ${view.xpNeeded} XP\n${gaugeBar(view.xp, view.xpNeeded, 'xp')}`, inline: false },
-      {
+      ...(view.villageOpen ? [{
         name: `🏘️ ${m.rpg_village_title({}, { locale })}`,
         value: view.builtCount > 0
           ? `${m.rpg_guilds_buildings({ count: view.builtCount }, { locale })}\n${villagePerkLine(view.perks, locale)}`
           : m.rpg_guilds_no_building({}, { locale }),
         inline: false,
-      },
+      }] : []),
     );
 
   if (view.treasury !== null) {
