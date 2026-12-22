@@ -85,6 +85,7 @@ function entry(n: number, user: string, action: string, module: string, details:
     details,
     dateIso: ago(minutesAgo),
     channelId: null,
+    sensitive: false,
   };
 }
 
