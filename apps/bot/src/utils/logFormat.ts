@@ -5,42 +5,14 @@
  *                  sur téléphone où les colonnes s'empilent mal ;
  *   - `compact`  : une ligne de texte, sans embed, pour les salons très actifs.
  *
- * Fonction pure : les appelants construisent toujours un embed, seul l'envoi
- * change de forme.
+ * La transformation vit dans `@kotbo/shared` (`renderLogEmbedJson`), partagée avec
+ * l'aperçu du dashboard ; ici on ne fait que la brancher sur `EmbedBuilder`.
  */
 import { EmbedBuilder } from 'discord.js';
-import type { LogFormat } from '@kotbo/shared';
-
-const DESCRIPTION_MAX = 4096;
-const CONTENT_MAX = 2000;
-
-function cut(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
-}
+import { renderLogEmbedJson, type LogFormat } from '@kotbo/shared';
 
 export function renderLogPayload(embed: EmbedBuilder, format: LogFormat): { content?: string; embeds: EmbedBuilder[] } {
   if (format === 'default') return { embeds: [embed] };
-
-  const data = embed.toJSON();
-  const fields = data.fields ?? [];
-
-  if (format === 'framed') {
-    const blocks = [
-      data.description?.trim(),
-      ...fields.map((field) => `**${field.name}**\n${field.value.split('\n').map((line) => `> ${line}`).join('\n')}`),
-    ].filter(Boolean);
-    const framed = new EmbedBuilder({ ...data, fields: [] });
-    if (blocks.length > 0) framed.setDescription(cut(blocks.join('\n\n'), DESCRIPTION_MAX));
-    return { embeds: [framed] };
-  }
-
-  const parts = [
-    data.title ? `**${data.title}**` : null,
-    data.author?.name ? `par ${data.author.name}` : null,
-    data.description?.trim() || null,
-    ...fields.map((field) => `${field.name} : ${field.value}`),
-  ]
-    .filter((part): part is string => !!part)
-    .map((part) => part.replace(/\s*\n\s*/g, ' '));
-  return { content: cut(parts.join(' · '), CONTENT_MAX), embeds: [] };
+  const { content, embed: out } = renderLogEmbedJson(embed.toJSON() as Parameters<typeof renderLogEmbedJson>[0], format);
+  return { ...(content !== undefined ? { content } : {}), embeds: out ? [new EmbedBuilder(out as never)] : [] };
 }
