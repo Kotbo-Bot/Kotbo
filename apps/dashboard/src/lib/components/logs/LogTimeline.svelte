@@ -10,8 +10,11 @@
   import BoosterBadge from '../BoosterBadge.svelte';
   import LogAvatar from './LogAvatar.svelte';
   import { memberIdentities } from '../../stores/memberIdentities.svelte';
+  import { readableLogText } from '../../logDetails';
   import { logModuleHref } from '../../logModuleLinks';
   import { moduleColor } from '../../logs/moduleColor';
+  import { slide } from 'svelte/transition';
+  import { prefersReducedMotion } from '../../stores/media.svelte';
   import { dayKey } from '../../logs/logsView';
   import type { LogDayGroup } from '../../logs/logsView';
   import type { LogEntry } from '../../logs/types';
@@ -72,7 +75,7 @@
         {@const href = logModuleHref(e.module)}
         {@const on = selectedId === e.id}
         {@const place = channelLabel(e.channelId)}
-        <li class="lgj-row flex items-center gap-3 px-4" data-selected={on} style={e.undone ? 'opacity:.6' : ''}>
+        <li class="lgj-row flex items-center gap-3 px-4" data-selected={on} style={e.undone ? 'opacity:.6' : ''} transition:slide={{ duration: $prefersReducedMotion ? 0 : 220 }}>
           <button type="button" class="lgj-row__main flex min-h-[3.4rem] min-w-0 flex-1 items-center gap-3 py-2 text-left outline-none" aria-pressed={on} onclick={() => onselect(e.id)}>
             <span class="w-11 flex-none text-xs tabular-nums text-on-surface-variant">{time(e)}</span>
             <LogAvatar userId={e.actor.userId} name={e.actor.name} />
@@ -87,7 +90,7 @@
                   {:else}<b>{e.target.label}</b>{/if}
                 {/if}
               </span>
-              {#if e.detail}<span class="truncate text-xs text-on-surface-variant">{e.detail}</span>{/if}
+              {#if e.detail}<span class="truncate text-xs text-on-surface-variant">{readableLogText(e.detail)}</span>{/if}
             </span>
             {#if e.undone}<span class="lgj-tag">{m.lgj_tag_undone()}</span>{/if}
             {#if e.sensitive}<span class="lgj-tag lgj-tag--warn">{m.lgj_tag_sensitive()}</span>{/if}

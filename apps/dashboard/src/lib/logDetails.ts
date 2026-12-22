@@ -16,9 +16,10 @@
  * a une chaine de traduction pres ; aucune des deux n'echappait quoi que ce soit.
  */
 import { escapeHtml } from './emojiParser';
-import { hideUserIds } from './logEntryUser';
+import { hideDatabaseIds, hideUserIds } from './logEntryUser';
 import { authStore } from './stores/auth.svelte';
 import { dashboardStore } from './stores/dashboard.svelte';
+import { memberIdentities } from './stores/memberIdentities.svelte';
 
 export interface MentionLabels {
   unknownChannel: string;
@@ -108,16 +109,36 @@ function roleName(roleId: string, labels: MentionLabels): string {
   return role ? role.name : labels.unknownRole;
 }
 
+/** Identifiant Discord ecrit sans balise de mention (« Rôle donné à 4310… »). */
+const BARE_SNOWFLAKE = /(?<![\w/=<@#&!-])\d{17,20}(?![\w>])/g;
+
+/**
+ * Nomme les identifiants nus (salon, role ou membre) et retire les cles de base.
+ * Un identifiant inconnu reste tel quel. Reactif pour les membres : a appeler au rendu.
+ */
+export function readableLogText(value: string): string {
+  return hideDatabaseIds(value).replace(BARE_SNOWFLAKE, (id) => {
+    const channel = dashboardStore.state.discordChannels.find((entry) => entry.id === id);
+    if (channel) return `#${channel.name}`;
+    const role = dashboardStore.state.discordRoles.find((entry) => entry.id === id);
+    if (role) return `@${role.name}`;
+    const member = memberIdentities.get(id);
+    return member ? `@${member.username}` : id;
+  });
+}
+
 /** Mentions resolues sans balise, pour les emplacements rendus en texte. */
 export function renderLogPlainText(value: string, labels: MentionLabels): string {
-  return hideUserIds(value, labels.userNames)
+  return readableLogText(hideUserIds(value, labels.userNames))
     .replace(CHANNEL_MENTION, (_match, channelId: string) => `#${channelName(channelId, labels)}`)
     .replace(ROLE_MENTION, (_match, roleId: string) => `@${roleName(roleId, labels)}`);
 }
 
 /** Fragment de journal pret a etre insere dans un `{@html}`. */
-export function renderLogHtml(value: string, labels: MentionLabels): string {
-  return escapeHtml(hideUserIds(value, labels.userNames))
+export function renderLogHtml(value: string, labels: MentionLabels, verbatim = false): string {
+  const named = hideUserIds(value, labels.userNames);
+  // `verbatim` : texte d'un membre, qui est une piece a conviction et ne se reecrit pas.
+  return escapeHtml(verbatim ? named : readableLogText(named))
     .replace(ESCAPED_CHANNEL_MENTION, (_match, channelId: string) => {
       const name = escapeHtml(channelName(channelId, labels));
       const guildId = encodeURIComponent(authStore.selectedGuildId ?? '');
@@ -217,7 +238,7 @@ export function parseDetailsStructure(
 
     const entry = {
       key: renderLogPlainText(key, labels),
-      value: renderLogHtml(value, labels),
+      value: renderLogHtml(value, labels, lowerKey in BLOCK_TONES),
     };
     const plainValue = renderLogPlainText(value, labels);
     if (BLOCK_KEYS.includes(lowerKey) || plainValue.length > LONG_VALUE_THRESHOLD) {

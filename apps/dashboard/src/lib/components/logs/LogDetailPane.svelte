@@ -12,6 +12,7 @@
   import { Button } from '../ui';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { memberIdentities } from '../../stores/memberIdentities.svelte';
+  import { readableLogText } from '../../logDetails';
   import { logModuleHref } from '../../logModuleLinks';
   import { moduleColor } from '../../logs/moduleColor';
   import type { LogEntry } from '../../logs/types';
@@ -157,7 +158,7 @@
       <Button variant="primary" icon="rotate-ccw" onclick={() => onundo(entry)}>{entry.undone ? m.lgj_redo() : m.lgj_undo()}</Button>
     {/if}
     {#if canTranscribe}
-      <Button icon="file-text" onclick={() => ontranscribe(entry)} data-tip={m.lgj_transcribe_tip()}>{m.lgj_transcribe_around()}</Button>
+      <Button icon="file-text" onclick={() => ontranscribe(entry)} data-tip={m.lgj_transcribe_tip()} data-tip-pos="start">{m.lgj_transcribe_around()}</Button>
     {/if}
     <button type="button" class="flex h-10 w-10 items-center justify-center rounded-full border border-outline-variant text-on-surface-variant hover:bg-surface-container" aria-label={m.lgj_copy_entry_link()} data-tip={m.lgj_copy_entry_link()} data-tip-pos="start" onclick={() => oncopylink(entry)}>
       <Papicon icon="link" size={16} />
@@ -170,7 +171,7 @@
       {#each related as r (r.id)}
         <button type="button" class="lgj-item mt-0.5" onclick={() => onselect(r.id)}>
           <span class="w-10 flex-none text-xs tabular-nums text-on-surface-variant">{fmt({ hour: '2-digit', minute: '2-digit' }, new Date(r.at))}</span>
-          <span class="min-w-0 flex-1 truncate">{r.verb}{r.detail ? ` · ${r.detail}` : ''}</span>
+          <span class="min-w-0 flex-1 truncate">{r.verb}{r.detail ? ` · ${readableLogText(r.detail)}` : ''}</span>
         </button>
       {/each}
     </div>

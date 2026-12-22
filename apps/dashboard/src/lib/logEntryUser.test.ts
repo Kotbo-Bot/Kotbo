@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { logEntryUser } from './logEntryUser';
+import { hideDatabaseIds, logEntryUser } from './logEntryUser';
 
 const ACTOR = '111111111111111111';
 const TARGET = '222222222222222222';
@@ -53,4 +53,10 @@ describe('auteur des logs avancés', () => {
     expect(logEntryUser({ user: 'klaynight (<@123456789012345678>)', details: 'Rôle @nouveau rôle' }))
       .toEqual({ name: 'klaynight', userId: '123456789012345678' });
   });
+});
+
+test('hideDatabaseIds retire les clés de base, pas le reste', () => {
+  expect(hideDatabaseIds('Tâche cmxvzsqfl000627mvtvbwbp7w supprimée')).toBe('Tâche supprimée');
+  expect(hideDatabaseIds('Clé API supprimée: cmxvzsqfl000627mvtvbwbp7w')).toBe('Clé API supprimée');
+  expect(hideDatabaseIds('donné à 431039987337920513.')).toBe('donné à 431039987337920513.');
 });
