@@ -91,7 +91,7 @@
       {#if tab === 'audit'}<AuditDiffViewer />{:else}<DiscordAutomodEvents />{/if}
     {:else}
       {#if tab === 'transcripts'}
-        <div class="flex flex-col gap-4">
+        <div class="lgj-enter flex flex-col gap-4">
           <div class="flex flex-wrap items-center gap-3"><LogSourceSwitch value={source} onchange={pickSource} /></div>
           <TranscriptsList canWrite={canWriteTranscripts} />
         </div>

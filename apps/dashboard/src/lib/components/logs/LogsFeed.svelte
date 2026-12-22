@@ -487,7 +487,7 @@
       oncopycurrent={copyCurrentLink}
       onreset={clearAll}
     />
-    <label class="flex h-10 max-w-md min-w-60 flex-1 basis-72 cursor-text items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest pl-3.5 pr-2 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
+    <label class="flex h-10 min-w-60 flex-1 basis-72 cursor-text items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest pl-3.5 pr-2 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
       <Papicon icon="search" size={16} class="text-on-surface-variant" />
       <input type="search" class="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 text-sm font-medium focus-visible:outline-none" aria-label={m.lgj_search_label()} placeholder={m.lgj_search_ph()} bind:value={search} />
     </label>
@@ -496,24 +496,24 @@
     {#if source === 'discord'}
       <LogFilterMenu label={m.lgj_filter_channel()} tip={m.lgj_filter_channel_tip()} options={withSelected(feedOptions.chan, filters.chan, (v) => channelLabel(v) ?? v)} selected={filters.chan} ontoggle={(v) => toggleIn('chan', v)} />
     {/if}
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2">
     <LogSegmented
       label={m.lgj_presets_label()}
       value={filters.preset}
       onchange={(v) => setFilter({ preset: v })}
       options={PRESETS[source].map((p) => ({ value: p.id, label: PRESET_LABEL[p.id]() }))}
     />
-  </div>
-
-  {#if chips.length}
-    <div class="flex flex-wrap items-center gap-2">
+    {#if chips.length}
       {#each chips as c (c.label)}
         <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-lowest pl-3 pr-2 text-sm" aria-label={m.lgj_chip_remove({ label: c.label })} data-tip={m.lgj_chip_remove_tip()} data-tip-pos="b" onclick={c.remove}>
           {c.label}<Papicon icon="x" size={14} />
         </button>
       {/each}
       <button type="button" class="px-1.5 text-sm font-semibold text-primary" onclick={clearAll}>{m.lgj_clear_all()}</button>
-    </div>
-  {/if}
+    {/if}
+  </div>
 
   <LogActivityStrip {period} {activity} selected={filters.bucket} unitSource={source} loading={loading === 'period'} onperiod={changePeriod} onselect={(key) => setFilter({ bucket: key })} />
 
@@ -525,6 +525,8 @@
         </button>
       {/if}
 
+      {#key `${source}:${mode}:${filters.preset}`}
+      <div class="lgj-enter flex flex-col gap-2.5">
       {#if mode === 'team'}
         {#if teamEntries && activity}
           {#if teamEntries.length}
@@ -573,6 +575,8 @@
           </div>
         {/if}
       {/if}
+      </div>
+      {/key}
     </div>
 
     {#if selected}
