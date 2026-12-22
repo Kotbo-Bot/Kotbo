@@ -26,7 +26,6 @@ import {
   ArchipelagoRefused,
   CARGO_VALUE,
   KRAKEN_DOUBLOONS,
-  KRAKEN_LIVES,
   FRAGMENTS_FOR_TREASURE,
   MILESTONE_DOUBLOONS,
   SUPPLY_INTERVAL_MS,
@@ -35,7 +34,7 @@ import {
   islandActions,
   islandAt,
   krakenInReach,
-  krakenLives,
+  krakens,
   refillSupplies,
   type ArchipelagoAction,
   type ArchipelagoOutcome,
@@ -336,7 +335,7 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
     discovered: game.progress.discovered,
     lit: game.progress.lit,
     looted: game.progress.looted,
-    krakenLives: krakenLives(game.sea, game.progress),
+    krakens: krakens(game.sea, game.progress),
     position: game.sailor.position,
     ship: game.sailor.ship,
     moves: availableActions(game.sea, game.progress, game.sailor, game.context).flatMap((action) => (action.kind === 'MOVE' ? [action.direction] : [])),
@@ -344,9 +343,8 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
     selfLabel: m.arc_self({}, { locale }),
     card: { title, subtitle: m.arc_explored({ percent: game.percent }, { locale }), progress: game.percent / 100 },
   }));
-  const hint = krakenInReach(game.sea, game.progress, game.sailor.position)
-    ? [m.arc_kraken_hint({ left: krakenLives(game.sea, game.progress), total: KRAKEN_LIVES[game.sea.size] }, { locale })]
-    : [];
+  const kraken = krakenInReach(game.sea, game.progress, game.sailor.position);
+  const hint = kraken ? [m.arc_kraken_hint({ left: kraken.left, total: kraken.total }, { locale })] : [];
   text(container, [...statusLines(game, locale), ...hint].join('\n'));
   return { embeds: [], container, components: seaComponents(game, ownerId, locale), files };
 }

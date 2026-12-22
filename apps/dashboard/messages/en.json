@@ -24886,7 +24886,5 @@
   "api_err_arc_bad_member": "This member is not valid.",
   "api_err_arc_bad_amount": "This amount is not valid.",
   "api_err_arc_sea_ended": "This sea has already ended.",
-  "arcp_stat_kraken": "Kraken health",
-  "arcp_kraken_hidden": "Not sighted",
-  "arcp_kraken_beaten": "Driven off"
+  "arcp_stat_kraken": "Krakens driven off"
 }

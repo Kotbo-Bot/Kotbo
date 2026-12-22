@@ -12,7 +12,7 @@ import { logger } from '../../../utils/logger.js';
 import { SeededRng } from '../../../utils/seededRng.js';
 import { ensureFonts, font } from '../../system/ogImageService.js';
 import { cellKey, lairCells, neighbors, parseCell, type Island, type IslandType, type Sea } from './archipelagoMap.js';
-import { KRAKEN_LIVES, type Encounter } from './archipelagoEngine.js';
+import type { Encounter, Kraken } from './archipelagoEngine.js';
 import type { Ship } from './archipelagoShip.js';
 import {
   AMBER, AZURE, CORAL, CREW_COLORS, SAIL_COLORS,
@@ -52,8 +52,7 @@ export type SeaImageInput = {
   discovered: ReadonlySet<string>;
   lit: ReadonlySet<number>;
   looted: ReadonlySet<string>;
-  /** Coups qu'il reste à porter au kraken, zéro s'il est repoussé. */
-  krakenLives: number;
+  krakens: readonly Omit<Kraken, 'id'>[];
   /** Case du joueur, centre de l'image. */
   position: string;
   /** Directions ouvertes, de 0 à 5 : le bouton porte le numéro suivant. */
@@ -473,26 +472,28 @@ export function drawEvents(ctx: SKRSContext2D, sea: Sea, { water }: SeaLayers, l
   }
 }
 
-type KrakenInput = Pick<SeaImageInput, 'sea' | 'discovered' | 'krakenLives'>;
-const krakenShown = ({ sea, discovered, krakenLives }: KrakenInput): boolean => krakenLives > 0 && sea.lair !== null && discovered.has(sea.lair);
+type KrakensInput = Pick<SeaImageInput, 'discovered' | 'krakens'>;
+const shownKrakens = ({ discovered, krakens }: KrakensInput) => krakens.filter(({ lair, left }) => left > 0 && discovered.has(lair));
 
-/** Le kraken et l'eau trouble de sa zone, tant qu'il n'est pas repoussé. */
-export function drawKraken(ctx: SKRSContext2D, input: KrakenInput): void {
-  if (!krakenShown(input)) return;
-  for (const key of lairCells(input.sea)) {
-    traceHex(ctx, cellPoint(key), 1);
-    ctx.fillStyle = 'rgba(43, 33, 84, 0.34)';
-    ctx.fill();
+/** Les krakens aperçus et l'eau trouble de leur zone, tant qu'ils ne sont pas repoussés. */
+export function drawKrakens(ctx: SKRSContext2D, input: KrakensInput): void {
+  for (const { lair } of shownKrakens(input)) {
+    for (const key of lairCells(lair)) {
+      traceHex(ctx, cellPoint(key), 1);
+      ctx.fillStyle = 'rgba(43, 33, 84, 0.34)';
+      ctx.fill();
+    }
+    const { x, y } = cellPoint(lair);
+    drawSprite(ctx, { x, y: y + 16, sprite: kraken, scale: 1.25 });
   }
-  const { x, y } = cellPoint(input.sea.lair!);
-  drawSprite(ctx, { x, y: y + 16, sprite: kraken, scale: 1.25 });
 }
 
-/** Son nom et la vie qu'il lui reste, que tout le serveur entame. */
-export function drawKrakenName(ctx: SKRSContext2D, input: KrakenInput, boost = 1): void {
-  if (!krakenShown(input)) return;
-  const { x, y } = cellPoint(input.sea.lair!);
-  drawLabel(ctx, `Kraken ${input.krakenLives}/${KRAKEN_LIVES[input.sea.size]}`, { x, y: y + 42 + (boost - 1) * 10 }, 15 * boost, { fill: '#5b4391', color: '#ffffff' });
+/** Leur nom et la vie qu'il leur reste, que tout le serveur entame. */
+export function drawKrakenNames(ctx: SKRSContext2D, input: KrakensInput, boost = 1): void {
+  for (const { lair, left, total } of shownKrakens(input)) {
+    const { x, y } = cellPoint(lair);
+    drawLabel(ctx, `Kraken ${left}/${total}`, { x, y: y + 42 + (boost - 1) * 10 }, 15 * boost, { fill: '#5b4391', color: '#ffffff' });
+  }
 }
 
 type Mate = Point & { name: string; position: string; first: boolean; colors: readonly [string, string] };
@@ -562,7 +563,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
   }
 
   drawEvents(ctx, sea, layers, input.looted);
-  drawKraken(ctx, input);
+  drawKrakens(ctx, input);
   const crew = moorCrew(input.others.filter((other) => inView.has(other.position) && discovered.has(other.position)), input.position);
   drawBoats(ctx, crew);
   drawSprite(ctx, { x: home.x, y: home.y + 12, sprite: ownBoat(input.ship), scale: 1.02 });
@@ -576,7 +577,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
     drawBadge(ctx, String(direction + 1), busy ? { x: target.x + 24, y: target.y - 16 } : target, 12);
   }
   drawIslandNames(ctx, layers);
-  drawKrakenName(ctx, input);
+  drawKrakenNames(ctx, input);
   drawCrewNames(ctx, crew);
   drawLabel(ctx, input.selfLabel, { x: home.x, y: home.y + 34 }, 13, { fill: CORAL[0], color: '#ffffff' });
   ctx.restore();

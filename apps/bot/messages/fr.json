@@ -10574,6 +10574,6 @@
   "arc_out_kraken_reward": "Gagné : {reward} et {renown} de renommée.",
   "arc_out_kraken_grabbed": "Un tentacule emporte : {items}.",
   "arc_announce_kraken": "**Un kraken a été aperçu dans la mer de {name} !** Il barre le passage : approchez-vous et attaquez-le ensemble dans `/archipel`.",
-  "arc_announce_beaten": "**Le kraken de la mer de {name} est repoussé !** La voie est libre.",
-  "arc_rules_kraken": "**Le kraken**\nChaque mer cache le sien. Il barre quelques cases et la mer ne se termine pas tant qu'il rôde. À côté de lui, attaquez : un tir coûte un vivre, un coup au but rapporte {reward}, un tir manqué peut vous coûter une marchandise. Une meilleure coque aide à viser. Tous les coups du serveur s'additionnent."
+  "arc_announce_beaten": "**Un kraken de la mer de {name} est repoussé !** La voie est libre.",
+  "arc_rules_kraken": "**Les krakens**\nUn dans une petite mer, deux dans une moyenne, trois dans une grande. Chacun barre quelques cases, et la mer ne se termine pas tant qu'il en reste un. À côté de lui, attaquez : un tir coûte un vivre, un coup au but rapporte {reward}, un tir manqué peut vous coûter une marchandise. Une meilleure coque aide à viser. Tous les coups du serveur s'additionnent."
 }

@@ -50,13 +50,13 @@ describe('boutons de L Archipel', () => {
   });
 
   test('près du kraken, un bouton d attaque apparaît, éteint sans vivre, et sa zone est barrée', () => {
-    const near = cellsWithin(sea.lair!, 2).find((key) => hexDistance(key, sea.lair!) === 2)!;
+    const near = cellsWithin(sea.lairs[0]!, 2).find((key) => hexDistance(key, sea.lairs[0]!) === 2)!;
     const read = (over = {}) => buttons(seaComponents(game({ position: near, ...over }), 'u1', 'fr'));
     const attack = (list: ReturnType<typeof read>) => list.find((entry) => entry.custom_id.endsWith(':fight'));
     expect(attack(read())?.disabled).toBe(false);
     expect(attack(read({ supplies: 0 }))?.disabled).toBe(true);
     expect(attack(buttons(seaComponents(game(), 'u1', 'fr')))).toBeUndefined();
-    const barred = neighbors(near).findIndex((key) => hexDistance(key, sea.lair!) === 1);
+    const barred = neighbors(near).findIndex((key) => hexDistance(key, sea.lairs[0]!) === 1);
     expect(read().find((entry) => entry.custom_id.endsWith(`:m${barred}`))?.disabled).toBe(true);
   });
 

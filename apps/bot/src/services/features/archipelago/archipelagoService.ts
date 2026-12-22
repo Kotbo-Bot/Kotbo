@@ -19,9 +19,8 @@ import {
   MILESTONE_DOUBLOONS,
   createProgress,
   createSailor,
-  KRAKEN_LIVES,
   explorationPercent,
-  krakenLives,
+  krakens,
   applyOutcome,
   milestonesCrossed,
   resolveAction,
@@ -271,7 +270,7 @@ export async function actArchipelago(
           discovered: { push: outcome.revealed },
           lit: { push: outcome.litIsland === null ? [] : [outcome.litIsland] },
           looted: { push: outcome.lootedCell === null ? [] : [outcome.lootedCell] },
-          krakenHits: { increment: outcome.strike?.hit ? 1 : 0 },
+          krakenHits: { push: outcome.strike?.hit ? [outcome.strike.kraken] : [] },
           milestone: milestones.at(-1) ?? row.milestone,
           completedAt: milestones.includes(100) ? new Date(context.now) : null,
         },
@@ -297,8 +296,7 @@ export type SeaOverview = {
   islands: { found: number; total: number };
   lighthouses: { lit: number; total: number };
   sailors: number;
-  /** `null` tant que personne ne l'a aperçu, ou si cette mer n'en a pas. */
-  kraken: { left: number; total: number } | null;
+  krakens: { beaten: number; total: number };
 };
 
 /** Dernière mer du serveur, vue du dashboard. La consulter n'en ouvre pas une nouvelle. */
@@ -312,7 +310,6 @@ export async function getSeaOverview(guildId: string): Promise<SeaOverview | nul
   const sea = chartOf(row.seed, row.size);
   const progress = readProgress(row);
   const percent = explorationPercent(sea, progress);
-  const sighted = sea.lair !== null && progress.discovered.has(sea.lair);
   return {
     number: row.number,
     name: sea.name,
@@ -324,7 +321,7 @@ export async function getSeaOverview(guildId: string): Promise<SeaOverview | nul
     islands: { found: row.discoveries.length, total: sea.islands.length },
     lighthouses: { lit: row.lit.length, total: sea.islands.filter((island) => island.type === 'LIGHTHOUSE').length },
     sailors: row._count.sailors,
-    kraken: sighted ? { left: krakenLives(sea, progress), total: KRAKEN_LIVES[sea.size] } : null,
+    krakens: { beaten: krakens(sea, progress).filter(({ left }) => left === 0).length, total: sea.lairs.length },
   };
 }
 

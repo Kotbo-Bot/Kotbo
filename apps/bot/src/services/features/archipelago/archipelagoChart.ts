@@ -14,12 +14,12 @@ import { ensureFonts, font } from '../../system/ogImageService.js';
 import { SEA_RADIUS, cellKey, type Sea } from './archipelagoMap.js';
 import {
   HEX, INK, INK_SOFT, SEA_COLOR, TILT,
-  drawBoats, drawClouds, drawCrewNames, drawEvents, drawIslandNames, drawKraken, drawKrakenName, drawSeabed, knownLayers, moorCrew, paintIslandCanvas, shorten, write,
+  drawBoats, drawClouds, drawCrewNames, drawEvents, drawIslandNames, drawKrakenNames, drawKrakens, drawSeabed, knownLayers, moorCrew, paintIslandCanvas, shorten, write,
   type SeaImageInput,
 } from './archipelagoRender.js';
 import { AMBER, box, oval } from './archipelagoSprites.js';
 
-export type ChartInput = Pick<SeaImageInput, 'sea' | 'discovered' | 'lit' | 'looted' | 'krakenLives' | 'others'>;
+export type ChartInput = Pick<SeaImageInput, 'sea' | 'discovered' | 'lit' | 'looted' | 'krakens' | 'others'>;
 
 const CHART_WIDTH = 2200;
 /** Cases de nuages autour de la mer : son bord ne se devine pas. */
@@ -68,12 +68,12 @@ async function drawChart(input: ChartInput, maxWidth: number): Promise<Canvas> {
   const crew = moorCrew(others.filter((other) => discovered.has(other.position)), null);
   drawSeabed(ctx, sea, layers, (island) => images.get(island.id)!, scale);
   drawEvents(ctx, sea, layers, looted);
-  drawKraken(ctx, input);
+  drawKrakens(ctx, input);
   drawBoats(ctx, crew, Math.min(boost, BOATS_BOOST_MAX));
   await nextTick();
   drawClouds(ctx, sea, cells.filter((key) => !discovered.has(key)));
   if (scale >= NAMES_FROM) drawIslandNames(ctx, layers, boost);
-  drawKrakenName(ctx, input, boost);
+  drawKrakenNames(ctx, input, boost);
   drawCrewNames(ctx, crew, boost);
   return canvas;
 }

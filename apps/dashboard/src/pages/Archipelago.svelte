@@ -98,11 +98,6 @@
     closing = false;
   }
 
-  function krakenState({ kraken }: ArchipelagoSea): string {
-    if (!kraken) return m.arcp_kraken_hidden();
-    return kraken.left > 0 ? `${kraken.left} / ${kraken.total}` : m.arcp_kraken_beaten();
-  }
-
   function seaDescription(sea: ArchipelagoSea): string {
     if (!sea.completedAt) return m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), date: formatDate(sea.startedAt) });
     const ended = sea.percent < 100 ? m.arcp_sea_closed : m.arcp_sea_done;
@@ -131,7 +126,7 @@
   </div>
 {/snippet}
 
-<ModulePage title={m.nav_archipelago()} description={m.arcp_desc()} icon="route" featureKey="archipelago">
+<ModulePage title={m.nav_archipelago()} description={m.arcp_desc()} icon="sailboat" featureKey="archipelago">
   {#if loading}
     <div class="space-y-6">
       <Skeleton height="180px" />
@@ -144,7 +139,7 @@
       <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
         {#if data.sea}
           {@const sea = data.sea}
-          {@render heading('Route', m.arcp_sea_title({ name: sea.name }), seaDescription(sea))}
+          {@render heading('sailboat', m.arcp_sea_title({ name: sea.name }), seaDescription(sea))}
           <div class="space-y-2">
             <div class="flex items-baseline justify-between gap-3 text-sm">
               <span class="text-on-surface-variant">{m.arcp_explored()}</span>
@@ -168,7 +163,7 @@
             <StatTile icon="Users" tone="bg-primary/10 text-primary" value={sea.sailors} label={m.arcp_stat_sailors()} />
             <StatTile icon="MapPin" tone="bg-success/10 text-on-success-container" value="{sea.islands.found} / {sea.islands.total}" label={m.arcp_stat_islands()} />
             <StatTile icon="Lightbulb" tone="bg-warning/10 text-on-warning-container" value="{sea.lighthouses.lit} / {sea.lighthouses.total}" label={m.arcp_stat_lighthouses()} />
-            <StatTile icon="Swords" tone="bg-error/10 text-on-error-container" value={krakenState(sea)} label={m.arcp_stat_kraken()} />
+            <StatTile icon="Swords" tone="bg-error/10 text-on-error-container" value="{sea.krakens.beaten} / {sea.krakens.total}" label={m.arcp_stat_kraken()} />
           </div>
           {#key sea.number}
             <ArchipelagoChart canReveal={canManageSettings} />

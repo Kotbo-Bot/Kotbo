@@ -266,7 +266,7 @@ describe('écran', () => {
 
 describe('exploration commune', () => {
   test('le pourcentage n atteint cent que mer finie', () => {
-    const progress = { ...createProgress(sea), krakenHits: KRAKEN_LIVES.SMALL };
+    const progress = { ...createProgress(sea), krakenHits: Array<number>(KRAKEN_LIVES.SMALL).fill(0) };
     for (const key of sea.cells.keys()) progress.discovered.add(key);
     expect(explorationPercent(sea, progress)).toBe(100);
     progress.discovered.delete(sea.start);

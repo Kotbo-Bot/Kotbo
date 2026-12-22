@@ -17,8 +17,7 @@ export interface ArchipelagoSea {
   islands: { found: number; total: number };
   lighthouses: { lit: number; total: number };
   sailors: number;
-  /** `null` tant que personne ne l'a aperçu. */
-  kraken: { left: number; total: number } | null;
+  krakens: { beaten: number; total: number };
 }
 
 export interface ArchipelagoData {

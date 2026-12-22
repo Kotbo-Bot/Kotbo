@@ -16,7 +16,7 @@ import { resolveGuildLocale } from '../../../utils/i18n.js';
 import { checkSharedRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import { announceSea } from '../../../services/features/archipelago/archipelagoAnnounce.js';
 import { renderChartImage } from '../../../services/features/archipelago/archipelagoChart.js';
-import { krakenLives } from '../../../services/features/archipelago/archipelagoEngine.js';
+import { krakens } from '../../../services/features/archipelago/archipelagoEngine.js';
 import { getArchipelagoSettings, updateArchipelagoSettings } from '../../../services/features/archipelago/archipelagoSettings.js';
 import { archipelagoLeaderboard, closeSea, getDoubloons, getSeaChart, getSeaOverview, grantDoubloons, sailorNames } from '../../../services/features/archipelago/archipelagoService.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
@@ -107,7 +107,7 @@ export function createArchipelagoRouter(client: Client) {
         discovered: revealed ? new Set(sea.cells.keys()) : progress.discovered,
         lit: progress.lit,
         looted: progress.looted,
-        krakenLives: krakenLives(sea, progress),
+        krakens: krakens(sea, progress),
         others: crew.map(({ userId, position, sail }) => ({ position, sail, name: names.get(userId) || userId })),
       });
       return c.body(new Uint8Array(image), 200, { 'Content-Type': 'image/webp', 'Cache-Control': 'no-store' });

@@ -8,7 +8,8 @@ import {
   createProgress,
   createSailor,
   explorationPercent,
-  krakenLives,
+  krakenInReach,
+  krakens,
   resolveAction,
   type SeaProgress,
 } from '../../services/features/archipelago/archipelagoEngine.js';
@@ -17,11 +18,11 @@ import { SeededRng } from '../../utils/seededRng.js';
 
 const NOW = Date.UTC(2026, 11, 22, 12);
 const sea = generateSea(11, 'SMALL');
-const lair = sea.lair!;
+const lair = sea.lairs[0]!;
 /** À portée de tir, et juste à côté de la zone barrée. */
 const near = cellsWithin(lair, 2).find((key) => hexDistance(key, lair) === 2)!;
 const context = (seed = 1) => ({ now: NOW, dayKey: '2026-12-22', rng: new SeededRng(seed) });
-const known = (hits = 0): SeaProgress => ({ ...createProgress(sea), discovered: new Set(sea.cells.keys()), krakenHits: hits });
+const known = (hits = 0): SeaProgress => ({ ...createProgress(sea), discovered: new Set(sea.cells.keys()), krakenHits: Array<number>(hits).fill(0) });
 const sailorAt = (position: string, over = {}) => ({ ...createSailor(sea, NOW), position, ...over });
 /** Une graine de hasard qui donne le résultat voulu. */
 function strikeWith(hit: boolean, over = {}) {
@@ -32,16 +33,21 @@ function strikeWith(hit: boolean, over = {}) {
   throw new Error('aucune graine');
 }
 
+const LAIRS: Record<SeaSize, number> = { SMALL: 1, MEDIUM: 2, LARGE: 3 };
+
 describe('repaire du kraken', () => {
-  test('chaque mer en a un, en eau calme, loin du départ, sans jamais couper un passage', () => {
+  test('un, deux ou trois selon la mer, en eau calme, loin du départ et les uns des autres, sans couper un passage', () => {
     for (const size of ['SMALL', 'MEDIUM', 'LARGE'] as SeaSize[]) {
       for (const seed of [1, 2, 3, 4, 5, 6]) {
         const chart = generateSea(seed, size);
-        expect(chart.lair).not.toBeNull();
-        expect(hexDistance(chart.start, chart.lair!)).toBeGreaterThanOrEqual(8);
-        for (const key of cellsWithin(chart.lair!, 1)) expect(chart.cells.get(key)).toEqual({ islandId: null, kind: 'CALM' });
-        // Un anneau d'eau complet autour de la zone : on peut toujours la contourner.
-        for (const key of cellsWithin(chart.lair!, 2)) expect(chart.cells.get(key)?.islandId).toBeNull();
+        expect(chart.lairs.length).toBe(LAIRS[size]);
+        for (const [index, lair] of chart.lairs.entries()) {
+          expect(hexDistance(chart.start, lair)).toBeGreaterThanOrEqual(8);
+          for (const key of cellsWithin(lair, 1)) expect(chart.cells.get(key)).toEqual({ islandId: null, kind: 'CALM' });
+          // Un anneau d'eau complet autour de la zone : on peut toujours la contourner.
+          for (const key of cellsWithin(lair, 2)) expect(chart.cells.get(key)?.islandId).toBeNull();
+          for (const other of chart.lairs.slice(index + 1)) expect(hexDistance(lair, other)).toBeGreaterThanOrEqual(12);
+        }
       }
     }
   });
@@ -73,7 +79,7 @@ describe('kraken', () => {
     expect(outcome.renown).toBeGreaterThan(0);
     const progress = known();
     applyOutcome(progress, 'a', outcome);
-    expect(krakenLives(sea, progress)).toBe(KRAKEN_LIVES.SMALL - 1);
+    expect(krakens(sea, progress)[0]!.left).toBe(KRAKEN_LIVES.SMALL - 1);
   });
 
   test('raté, il emporte une marchandise, ou rien si la cale est vide', () => {
@@ -100,5 +106,22 @@ describe('kraken', () => {
       break;
     }
     expect(explorationPercent(sea, progress)).toBe(100);
+  });
+
+  test('sur une grande mer, chaque kraken a sa vie, et la mer attend le dernier', () => {
+    const large = generateSea(3, 'LARGE');
+    const total = KRAKEN_LIVES.LARGE;
+    const progress = { ...createProgress(large), discovered: new Set(large.cells.keys()), krakenHits: Array<number>(total).fill(1) };
+    expect(krakens(large, progress).map(({ left }) => left)).toEqual([total, 0, total]);
+    expect(krakenInReach(large, progress, large.lairs[1]!)).toBeNull();
+    expect(explorationPercent(large, progress)).toBe(99);
+
+    const target = large.lairs[2]!;
+    const position = cellsWithin(target, 2).find((key) => hexDistance(key, target) === 2)!;
+    const { outcome } = resolveAction(large, progress, { ...createSailor(large, NOW), position }, { kind: 'FIGHT' }, context());
+    expect(outcome.strike?.kraken).toBe(2);
+
+    progress.krakenHits.push(...Array<number>(total).fill(0), ...Array<number>(total).fill(2));
+    expect(explorationPercent(large, progress)).toBe(100);
   });
 });
