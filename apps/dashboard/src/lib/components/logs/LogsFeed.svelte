@@ -6,6 +6,8 @@
 -->
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { BottomSheet } from '@kotbo/ui';
+  import { isPhone } from '../../stores/media.svelte';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
   import { Button, EmptyState } from '../ui';
@@ -460,11 +462,27 @@
   const saveContext = $derived([...chips.map((c) => c.label), filters.preset !== 'all' ? PRESET_LABEL[filters.preset]?.() : ''].filter(Boolean).join(' · ') || m.lgj_no_filter());
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && selectedId && !event.defaultPrevented) selectedId = null;
+    if (!$isPhone && event.key === 'Escape' && selectedId && !event.defaultPrevented) selectedId = null;
   }
 </script>
 
 <svelte:window {onkeydown} />
+
+    {#snippet detail(entry: LogEntry, inSheet: boolean)}
+        <LogDetailPane
+          {entry}
+          {inSheet}
+          {related}
+          {channelLabel}
+          canTranscribe={canWriteTranscripts}
+          onclose={() => (selectedId = null)}
+          onselect={(id) => (selectedId = id)}
+          onfilter={(kind, value) => { if (kind === 'module') setFilter({ mod: [value] }); else setFilter({ who: [value] }); }}
+          ontranscribe={transcribeAround}
+          oncopylink={copyEntryLink}
+          onopenrole={(id, name) => roleCardModal.show(id, { name })}
+        />
+    {/snippet}
 
 <div class="flex flex-col gap-3.5">
   <p class="lgj-sr" role="status" aria-live="polite">{statusText}</p>
@@ -481,7 +499,7 @@
       <LogPopover bind:open={exportMenuOpen} label={m.lgj_export_menu()} align="end">
         {#snippet trigger({ toggle, open })}
           <button type="button" class="inline-flex h-10 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface" aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
-            <Papicon icon="download" size={16} />{m.lgj_export()}
+            <Papicon icon="download" size={16} /><span class="max-md:sr-only">{m.lgj_export()}</span>
           </button>
         {/snippet}
         {#snippet children({ close })}
@@ -514,7 +532,7 @@
     <div class="flex h-10 min-w-10 flex-1" bind:clientWidth={searchWidth}>
       <label class={['group flex h-10 cursor-text items-center rounded-full border border-outline-variant bg-surface-container-lowest focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary', searchCompact ? 'w-10 justify-center focus-within:absolute focus-within:inset-x-0 focus-within:z-20 focus-within:w-auto focus-within:justify-start focus-within:gap-2 focus-within:pl-3.5 focus-within:pr-2' : 'w-full gap-2 pl-3.5 pr-2']}>
         <Papicon icon="search" size={16} class="text-on-surface-variant" />
-        <input type="search" class={['h-9 min-w-0 border-0 bg-transparent text-sm font-medium focus-visible:outline-none', searchCompact ? 'w-0 p-0 opacity-0 group-focus-within:flex-1 group-focus-within:px-1 group-focus-within:opacity-100' : 'flex-1 px-1']} aria-label={m.lgj_search_label()} placeholder={m.lgj_search_ph()} bind:value={search} />
+        <input type="search" class={['h-9 min-w-0 border-0 bg-transparent text-base md:text-sm font-medium focus-visible:outline-none', searchCompact ? 'w-0 p-0 opacity-0 group-focus-within:flex-1 group-focus-within:px-1 group-focus-within:opacity-100' : 'flex-1 px-1']} aria-label={m.lgj_search_label()} placeholder={m.lgj_search_ph()} bind:value={search} />
       </label>
     </div>
     <LogFilterMenu label={m.lgj_filter_who()} tip={m.lgj_filter_who_tip()} options={withSelected(feedOptions.who, filters.who, (v) => v)} selected={filters.who} ontoggle={(v) => toggleIn('who', v)} />
@@ -605,24 +623,17 @@
       {/key}
     </div>
 
-    {#if selected}
-      <div class="min-w-0 flex-[1_1_22rem] lg:max-w-[26rem]">
-        <LogDetailPane
-          entry={selected}
-          {related}
-          {channelLabel}
-          canTranscribe={canWriteTranscripts}
-          onclose={() => (selectedId = null)}
-          onselect={(id) => (selectedId = id)}
-          onfilter={(kind, value) => { if (kind === 'module') setFilter({ mod: [value] }); else setFilter({ who: [value] }); }}
-          ontranscribe={transcribeAround}
-          oncopylink={copyEntryLink}
-          onopenrole={(id, name) => roleCardModal.show(id, { name })}
-        />
-      </div>
+    {#if selected && !$isPhone}
+      <div class="min-w-0 flex-[1_1_22rem] lg:max-w-[26rem]">{@render detail(selected, false)}</div>
     {/if}
   </div>
 </div>
+
+{#if $isPhone}
+  <BottomSheet open={!!selected} title={m.lgj_detail_label()} onclose={() => (selectedId = null)}>
+    {#if selected}{@render detail(selected, true)}{/if}
+  </BottomSheet>
+{/if}
 
 <LogSaveViewModal bind:open={saveOpen} context={saveContext} dayLabel={dayLabelForSave} {sharing} busy={saveBusy} onsave={saveView} />
 <LogExportModal bind:open={exportOpen} query={entryQuery} viewCount={viewTotal} loaded={entries} {channelLabel} initialFormat={exportFormat} autoRun={exportAuto} />

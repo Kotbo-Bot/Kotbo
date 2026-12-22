@@ -2,9 +2,12 @@
   Menu déroulant de la page Journaux : un déclencheur, un panneau qui se ferme
   au clic dehors et à Échap, les flèches qui parcourent les choix.
   Le panneau ne déborde jamais de l'écran : `align` le colle au bord utile.
+  Sur téléphone, le même contenu s'ouvre dans une feuille basse.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { BottomSheet } from '@kotbo/ui';
+  import { isPhone } from '../../stores/media.svelte';
 
   let {
     open = $bindable(false),
@@ -33,7 +36,8 @@
   };
 
   $effect(() => {
-    if (!open) return;
+    // La feuille est portée hors de `root` et gère son fond, Échap et le focus.
+    if (!open || $isPhone) return;
     const onPointer = (event: MouseEvent) => {
       if (root && !root.contains(event.target as Node)) close();
     };
@@ -62,9 +66,17 @@
 
 <span class="lgj-pop" bind:this={root} {onkeydown} role="presentation">
   {@render trigger({ toggle, open })}
-  {#if open}
+  {#if open && !$isPhone}
     <div bind:this={panel} class="lgj-pop-panel" data-align={align} {role} aria-label={label}>
       {@render children({ close })}
     </div>
   {/if}
 </span>
+
+{#if $isPhone}
+  <BottomSheet {open} title={label} start="half" onclose={close}>
+    <div class="lgj-sheet" {role} aria-label={label}>
+      {@render children({ close })}
+    </div>
+  </BottomSheet>
+{/if}

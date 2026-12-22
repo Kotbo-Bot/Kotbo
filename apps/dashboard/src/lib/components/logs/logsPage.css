@@ -247,3 +247,22 @@
 
 /* Liste d'avatars et valeurs de rôle */
 .lgj-dot { flex: none; width: 0.5625rem; height: 0.5625rem; border-radius: 9999px; }
+
+/* ── Téléphone et écrans tactiles ───────────────────────────────────── */
+.lgj-sheet > div { min-width: 0; }
+@media (max-width: 767px) {
+  /* La piste défile au lieu de couper ses derniers choix ; la pastille glissante suppose des colonnes égales. */
+  .lgj-seg:has(> .lgj-seg__opt) { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .lgj-seg:has(> .lgj-seg__opt) > .lgj-seg__thumb { display: none; }
+  .lgj-seg__opt { flex: 1 0 auto; min-height: 2.5rem; padding: 0 0.75rem; }
+  .lgj-seg__opt[aria-checked='true'] { background: var(--surface-container-lowest); box-shadow: 0 1px 3px color-mix(in srgb, black 14%, transparent); }
+  :root.dark .lgj-seg__opt[aria-checked='true'] { background: var(--surface-container-highest); }
+  .lgj-row > .lgj-chip, .lgj-row > .lgj-ent { display: none; }
+  .lgj-item { min-height: 2.75rem; font-size: 0.875rem; }
+  .lgj-team { --lgj-team-name: 8rem; }
+  .lgj-team [role='row'] > :first-child { position: sticky; left: 0; z-index: 1; align-self: stretch; display: flex; align-items: center; margin: -0.625rem -0.5rem -0.625rem -1rem; padding: 0.625rem 0.5rem 0.625rem 1rem; background: var(--surface-container-lowest); }
+}
+/* Au doigt, une infobulle reste collée après le toucher. */
+@media (hover: none) {
+  [data-tip]::after { display: none; }
+}

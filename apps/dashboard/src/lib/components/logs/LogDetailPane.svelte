@@ -29,6 +29,7 @@
     oncopylink,
     onopenrole,
     onundo,
+    inSheet = false,
   }: {
     entry: LogEntry;
     related: LogEntry[];
@@ -41,6 +42,8 @@
     oncopylink: (entry: LogEntry) => void;
     onopenrole: (roleId: string, name: string) => void;
     onundo?: (entry: LogEntry) => void;
+    /** Dans la feuille basse : elle porte déjà le cadre et la fermeture. */
+    inSheet?: boolean;
   } = $props();
 
   const fmt = (options: Intl.DateTimeFormatOptions, date: Date) => new Intl.DateTimeFormat(dateLocale(), options).format(date);
@@ -65,7 +68,7 @@
   }
 </script>
 
-<aside class="lgj-side flex min-w-0 flex-col gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:overscroll-contain" aria-label={m.lgj_detail_label()}>
+<aside class={['flex min-w-0 flex-col gap-3', inSheet ? 'lgj-sheet pb-4' : 'lgj-side rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:overscroll-contain']} aria-label={m.lgj_detail_label()}>
   <div class="flex items-center gap-2.5">
     <button
       type="button"
@@ -81,9 +84,11 @@
       </span>
       {#if entry.actor.userId && canOpenMember}<Papicon icon="arrow-up-right" size={14} class="text-on-surface-variant" />{/if}
     </button>
+    {#if !inSheet}
     <button type="button" class="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-outline-variant text-on-surface-variant hover:bg-surface-container" aria-label={m.lgj_close_detail()} data-tip={m.lgj_close_detail()} data-tip-pos="bend" onclick={onclose}>
       <Papicon icon="x" size={16} />
     </button>
+    {/if}
   </div>
 
   <p class="mt-1 text-base leading-snug text-on-surface">

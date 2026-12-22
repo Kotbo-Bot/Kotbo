@@ -77,10 +77,10 @@
         {@const place = channelLabel(e.channelId)}
         <li class="lgj-row flex items-center gap-3 px-4" data-selected={on} style={e.undone ? 'opacity:.6' : ''} transition:slide={{ duration: $prefersReducedMotion ? 0 : 220 }}>
           <button type="button" class="lgj-row__main flex min-h-[3.4rem] min-w-0 flex-1 items-center gap-3 py-2 text-left outline-none" aria-pressed={on} onclick={() => onselect(e.id)}>
-            <span class="w-11 flex-none text-xs tabular-nums text-on-surface-variant">{time(e)}</span>
+            <span class="w-11 flex-none text-xs tabular-nums text-on-surface-variant max-md:hidden">{time(e)}</span>
             <LogAvatar userId={e.actor.userId} name={e.actor.name} />
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="truncate text-sm text-on-surface">
+              <span class="text-sm text-on-surface max-md:line-clamp-2 md:truncate">
                 <b>{e.actor.name}</b>
                 <span class="text-on-surface-variant">· {e.verb}</span>
                 {#if e.target}
@@ -91,9 +91,16 @@
                 {/if}
               </span>
               {#if e.detail}<span class="truncate text-xs text-on-surface-variant">{readableLogText(e.detail)}</span>{/if}
+              <!-- Téléphone : l'heure, le module et les étiquettes passent sous la phrase. -->
+              <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant md:hidden">
+                <span class="tabular-nums">{time(e)}</span>
+                <span class="flex items-center gap-1"><span class="lgj-dot" style="background:{moduleColor(e.module)}" aria-hidden="true"></span>{e.module}</span>
+                {#if e.undone}<span class="lgj-tag">{m.lgj_tag_undone()}</span>{/if}
+                {#if e.sensitive}<span class="lgj-tag lgj-tag--warn">{m.lgj_tag_sensitive()}</span>{/if}
+              </span>
             </span>
-            {#if e.undone}<span class="lgj-tag">{m.lgj_tag_undone()}</span>{/if}
-            {#if e.sensitive}<span class="lgj-tag lgj-tag--warn">{m.lgj_tag_sensitive()}</span>{/if}
+            {#if e.undone}<span class="lgj-tag max-md:hidden">{m.lgj_tag_undone()}</span>{/if}
+            {#if e.sensitive}<span class="lgj-tag lgj-tag--warn max-md:hidden">{m.lgj_tag_sensitive()}</span>{/if}
           </button>
           {#if e.target?.kind === 'member'}
             {@const handle = handleOf(e)}

@@ -31,6 +31,11 @@
 
   let menuOpen = $state(false);
   let rangeMode = $state(false);
+  let strip = $state<HTMLDivElement>();
+  // Écran étroit : la bande déborde, on la cale sur les jours les plus récents.
+  $effect(() => {
+    if (strip && activity?.buckets.length) strip.scrollLeft = strip.scrollWidth;
+  });
   $effect(() => {
     if (!menuOpen) rangeMode = false;
   });
@@ -112,7 +117,7 @@
       <span class="inline-flex flex-none items-stretch rounded-[1.4rem] border {selected === null ? 'border-primary bg-primary text-on-primary' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant'}">
         <button
           type="button"
-          class="flex min-w-24 flex-col items-center justify-center gap-0.5 rounded-l-[1.4rem] px-4 py-2"
+          class="flex min-w-24 flex-col items-center justify-center gap-0.5 rounded-l-[1.4rem] px-4 py-2 max-md:min-h-11 max-md:flex-row max-md:gap-2"
           aria-pressed={selected === null}
           data-tip={m.lgj_all_period_tip()}
           data-tip-pos="start"
@@ -175,7 +180,7 @@
     {/snippet}
   </LogPopover>
 
-  <div class="relative min-w-0 flex-1 basis-[28rem] overflow-x-auto transition-opacity {loading ? 'pointer-events-none opacity-50' : ''}" role="group" aria-label={m.lgj_filter_by_bucket()} aria-busy={loading}>
+  <div bind:this={strip} class="relative min-w-0 flex-1 basis-[28rem] max-md:basis-full overflow-x-auto transition-opacity {loading ? 'pointer-events-none opacity-50' : ''}" role="group" aria-label={m.lgj_filter_by_bucket()} aria-busy={loading}>
     <div
       class="lgj-seg w-full min-w-max !rounded-[1.4rem]"
       style="--n:{Math.max(1, buckets.length)};--i:{Math.max(0, selectedIndex)};grid-template-columns:repeat({Math.max(1, buckets.length)},minmax(3.5rem,1fr))"

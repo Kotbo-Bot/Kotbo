@@ -23,7 +23,7 @@
 
   const fmt = (options: Intl.DateTimeFormatOptions, date: Date) => new Intl.DateTimeFormat(dateLocale(), options).format(date);
   const max = $derived(Math.max(1, ...rows.flatMap((r) => r.cells)));
-  const columns = $derived(`grid-template-columns:minmax(10rem,1.4fr) repeat(${Math.max(1, buckets.length)},minmax(2.75rem,1fr)) minmax(6rem,.8fr)`);
+  const columns = $derived(`grid-template-columns:minmax(var(--lgj-team-name,10rem),1.4fr) repeat(${Math.max(1, buckets.length)},minmax(2.75rem,1fr)) minmax(6rem,.8fr)`);
   // Une case d'une semaine s'annonce par sa date : « lun. 23 » laissait croire à une seule journée.
   const head = (b: LogBucket) =>
     fmt(granularity === 'day' ? { weekday: 'short', day: 'numeric' } : granularity === 'week' ? { day: 'numeric', month: 'short' } : { month: 'short' }, b.from);
@@ -34,7 +34,7 @@
 </script>
 
 <div class="overflow-x-auto rounded-2xl border border-outline-variant bg-surface-container-lowest">
-  <div role="table" aria-label={m.lgj_team_label()} style="min-width:{Math.max(44, buckets.length * 3 + 24)}rem">
+  <div role="table" class="lgj-team" aria-label={m.lgj_team_label()} style="min-width:{Math.max(44, buckets.length * 3 + 24)}rem">
     <div role="row" class="grid items-center gap-2 px-4 py-3 text-xs text-on-surface-variant" style={columns}>
       <span role="columnheader">{m.lgj_team_member()}</span>
       {#each buckets as b (b.key)}<span role="columnheader" class="text-center">{head(b)}</span>{/each}
