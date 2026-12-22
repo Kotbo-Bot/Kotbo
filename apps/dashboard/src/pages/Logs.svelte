@@ -81,7 +81,7 @@
       {/if}
     {/snippet}
 
-    {#if secondary}
+    {#if tab !== 'transcripts'}
       <Tabs
         label={m.lg_page_title()}
         tabs={[
@@ -92,19 +92,17 @@
         active={tab}
         onchange={(id) => gotoTab('/logs', id, 'logs')}
       />
-      {#if tab === 'audit'}<AuditDiffViewer />{:else}<DiscordAutomodEvents />{/if}
+    {/if}
+    {#if tab === 'audit'}
+      <AuditDiffViewer />
+    {:else if tab === 'automod'}
+      <DiscordAutomodEvents />
+    {:else if tab === 'transcripts'}
+      <div class="lgj-enter flex flex-col gap-4">
+        <TranscriptsList canWrite={canWriteTranscripts} />
+      </div>
     {:else}
-      {#if tab === 'transcripts'}
-        <div class="lgj-enter flex flex-col gap-4">
-          <TranscriptsList canWrite={canWriteTranscripts} />
-        </div>
-      {:else}
-        <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} />
-      {/if}
-      <p class="mt-2 flex flex-wrap gap-4 text-sm text-on-surface-variant">
-        <a class="font-semibold text-primary hover:underline" href="/logs/audit">{m.audit_tab()}</a>
-        <a class="font-semibold text-primary hover:underline" href="/logs/automod">{m.dam_tab()}</a>
-      </p>
+      <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} />
     {/if}
     <RoleModal />
   </ModulePage>
