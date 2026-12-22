@@ -20,7 +20,7 @@
   } from '../../api';
   import { isDashboardApiError } from '../../api/client';
   import { conversationOf, conversationViews } from '../../discordConversation';
-  import { conversationEntries, isEditableCopy, toggleMask } from '../../transcripts/entries';
+  import { conversationEntries, isEditableCopy, setMasks } from '../../transcripts/entries';
   import { themeStore } from '../../stores/theme.svelte';
   import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -107,13 +107,19 @@
     }
   }
 
-  async function patch(input: PatchTranscriptInput, keepDrafts = false) {
-    if (!meta) return;
+  async function patch(input: PatchTranscriptInput, keepDrafts = false): Promise<boolean> {
+    if (!meta) return false;
     const updated = await run(() => patchTranscript(meta.id, input));
-    if (updated) {
-      await load(meta.id, keepDrafts);
-      onchanged?.();
-    }
+    if (!updated) return false;
+    await load(meta.id, keepDrafts);
+    onchanged?.();
+    return true;
+  }
+
+  /** Un seul appel et une seule notification pour toute la sélection. */
+  async function batch(count: number, input: PatchTranscriptInput) {
+    if (count === 0) return;
+    if (await patch(input, true)) toast.success(m.tls_batch_done({ count }));
   }
 
   const removed = $derived(meta?.removedEntryIds ?? []);
@@ -177,8 +183,8 @@
           <p class="whitespace-pre-wrap rounded-xl border border-outline-variant/40 bg-surface-container-low/40 px-4 py-3 text-sm text-on-surface">{meta.notes}</p>
         {/if}
 
-        <div class="max-h-[60vh] overflow-y-auto rounded-xl border border-outline-variant/40 {discordView ? (themeStore.mode === 'light' ? 'bg-[#fbfbfb]' : 'bg-[#313338]') : ''}" role="log" aria-label={m.tl_entries_label()}>
-          {#if discordView && conversation}
+        {#if discordView && conversation}
+          <div class="max-h-[60vh] overflow-y-auto overscroll-contain rounded-xl border border-outline-variant/40 {themeStore.mode === 'light' ? 'bg-[#fbfbfb]' : 'bg-[#313338]'}" role="log" aria-label={m.tl_entries_label()}>
             {#if views.length === 0}
               <p class="p-6 text-sm text-on-surface-variant">{m.tl_no_entries()}</p>
             {:else}
@@ -186,25 +192,23 @@
                 <MessageList messages={views.slice(0, 400)} showDateSeparators />
               </DiscordScope>
             {/if}
-          {:else if entries.length === 0}
-            <p class="p-6 text-sm text-on-surface-variant">{m.tl_no_entries()}</p>
-          {:else}
-            <TranscriptEntries
-              {entries}
-              {editable}
-              {removed}
-              {masks}
-              {pseudonymized}
-              {anchorId}
-              {busy}
-              onremove={(id) => patch({ removedEntryIds: [...removed, id] }, true)}
-              onrestore={(id) => patch({ removedEntryIds: removed.filter((x) => x !== id) }, true)}
-              ontogglemask={(id, field) => patch({ masks: toggleMask(masks, id, field) }, true)}
-              onpseudonymize={(memberId) => patch({ pseudonymize: [...pseudonymized, memberId] }, true)}
-              onanchor={(id) => (anchorId = id)}
-            />
-          {/if}
-        </div>
+          </div>
+        {:else}
+          <TranscriptEntries
+            {entries}
+            {editable}
+            {removed}
+            {masks}
+            {pseudonymized}
+            {anchorId}
+            {busy}
+            onremove={(ids) => batch(ids.length, { removedEntryIds: [...new Set([...removed, ...ids])] })}
+            onrestore={(ids) => batch(ids.length, { removedEntryIds: removed.filter((x) => !ids.includes(x)) })}
+            onmask={(ids, field, on) => batch(ids.length, { masks: setMasks(masks, ids, field, on) })}
+            onpseudonymize={(memberIds) => batch(memberIds.length, { pseudonymize: [...pseudonymized, ...memberIds.filter((id) => !pseudonymized.includes(id))] })}
+            onanchor={(id) => (anchorId = id)}
+          />
+        {/if}
       </div>
 
       <aside class="flex min-w-0 flex-col gap-3">

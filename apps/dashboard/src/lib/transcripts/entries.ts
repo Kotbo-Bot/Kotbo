@@ -51,6 +51,13 @@ export function toggleMask(masks: readonly TranscriptMask[], entryId: string, fi
     : [...masks, { entryId, field }];
 }
 
+/** Pose ou lève le masque d'un champ sur plusieurs entrées d'un coup (les autres masques restent). */
+export function setMasks(masks: readonly TranscriptMask[], entryIds: readonly string[], field: string, on: boolean): TranscriptMask[] {
+  const ids = new Set(entryIds);
+  const rest = masks.filter((mask) => !(ids.has(mask.entryId) && mask.field === field));
+  return on ? [...rest, ...entryIds.map((entryId) => ({ entryId, field }))] : rest;
+}
+
 /** Une transcription n'est modifiable que si c'est une copie. */
 export function isEditableCopy(meta: Pick<TranscriptMeta, 'isCopy' | 'copyOfId'>): boolean {
   return meta.isCopy ?? Boolean(meta.copyOfId);
