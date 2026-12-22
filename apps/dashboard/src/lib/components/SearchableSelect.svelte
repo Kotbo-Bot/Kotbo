@@ -1,6 +1,10 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
   import { SearchableSelect as KotboSearchableSelect, type SearchableOption } from '@kotbo/ui';
+  import ChannelSelect from './ChannelSelect.svelte';
+  import { resolveChannelOptions } from '../logs/channelGroups';
+  import { dashboardStore } from '../stores/dashboard.svelte';
+  import { m } from '../i18n';
 
   let {
     id = '',
@@ -30,6 +34,17 @@
     oninput?: (value: string | null) => void;
   } = $props();
 
+  // Une liste de salons ou de catégories prend le sélecteur dédié : recherche, catégories, clavier.
+  const salons = $derived(
+    onCreate
+      ? null
+      : resolveChannelOptions(options, {
+          channels: dashboardStore.state.discordChannels,
+          voice: dashboardStore.state.discordVoiceChannels,
+          categories: dashboardStore.state.discordCategories,
+        }),
+  );
+
   const dispatch = createEventDispatcher<{ change: { value: string | null }; input: { value: string | null } }>();
 
   function handleChange(next: string | null) {
@@ -43,6 +58,25 @@
   }
 </script>
 
+{#if salons}
+  <ChannelSelect
+    channels={salons}
+    {id}
+    {describedBy}
+    {value}
+    nullable
+    {disabled}
+    class="w-full {className}"
+    noneLabel={clearable ? m.common_none() : ''}
+    {placeholder}
+    label={placeholder || m.lg_select_channel_ph()}
+    onchange={(next) => {
+      value = next;
+      handleChange(next);
+      handleInput(next);
+    }}
+  />
+{:else}
 <KotboSearchableSelect
   {id}
   {describedBy}
@@ -57,3 +91,4 @@
   onchange={handleChange}
   oninput={handleInput}
 />
+{/if}
