@@ -1,15 +1,16 @@
 import { Prisma } from '@prisma/client';
 import { withoutCoinGain } from '../analytics/coinGainTracking.js';
 import prisma from '../../utils/db.js';
-import { DEFAULT_WORK_REWARD, rollReward, rpgRules, workCooldownMs, workSalary, type RpgRules } from '@kotbo/shared';
+import { DEFAULT_WORK_REWARD, fishRarityWeights, rollReward, rpgRules, workCooldownMs, workSalary, type RpgRules } from '@kotbo/shared';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { logger } from '../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { isShopItemAvailable, normalizeRpgGuildLevel, type ShopModuleState } from './economyPolicy.js';
 import { seedRpgContent } from './rpg/rpgSeedService.js';
 import { SKILL_POINTS_PER_LEVEL } from './rpg/rpgSkillTree.js';
 import { loadGuildPerksForMember } from './rpg/rpgGuildBuildingService.js';
 import { discountedPrice } from './rpg/rpgGuildBuildings.js';
-import { applyDailyStreak, nextDailyStreak } from './rpg/rpgDailyStreakPolicy.js';
+import { applyDailyStreak, dailyStreakScaleOf, nextDailyStreak } from './rpg/rpgDailyStreakPolicy.js';
 import {
   ALL_EQUIPMENT_SLOTS,
   SLOT_ITEM_FIELD,
@@ -362,7 +363,7 @@ export async function claimDaily(guildId: string, userId: string) {
 
   const baseReward = rollReward(config.dailyRewardMin, config.dailyRewardMax);
   const streak = nextDailyStreak(profile.lastDaily, profile.dailyStreak ?? 0, now, cooldownMs);
-  const reward = applyDailyStreak(baseReward, streak);
+  const reward = applyDailyStreak(baseReward, streak, dailyStreakScaleOf(rpgRules(config)));
 
   // La condition sur `lastDaily` garde la réclamation atomique : deux clics simultanés ne
   // comptent qu'une fois, et la série lue plus haut est celle qu'elle prolonge.
@@ -1945,7 +1946,7 @@ export async function fish(guildId: string, userId: string) {
     return { success: false as const, cooldown: false, noEnergy: true };
   }
 
-  const species = rollFishSpecies(await listActiveFish(guildId));
+  const species = rollFishSpecies(await listActiveFish(guildId), Math.random, fishRarityWeights(await getRpgRules(guildId)));
   if (!species) return { success: false as const, cooldown: false, noFish: true };
   const caught = { name: species.name, emoji: species.emoji, rarity: species.rarity, value: species.value, xp: species.xp };
 
@@ -1981,6 +1982,16 @@ export async function fish(guildId: string, userId: string) {
   });
 
   await checkLevelUp(guildId, userId);
+  kotboEventBus.publish('rpg:fish-caught', {
+    guildId,
+    userId,
+    fishName: caught.name,
+    rarity: caught.rarity,
+    coins: caught.value,
+    xp: caught.xp,
+    newSpecies,
+    timestamp: Date.now(),
+  });
 
   const updatedProfile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } }

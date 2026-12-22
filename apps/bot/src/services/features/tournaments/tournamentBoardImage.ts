@@ -7,6 +7,7 @@ import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
 import type { TournamentBoard } from '@kotbo/shared';
 import { logger } from '../../../utils/logger.js';
 import type { BotLocale } from '../../../utils/i18n.js';
+import { encodeCanvas } from '../../../utils/canvasEncode.js';
 import { createRenderGate } from '../../../utils/renderGate.js';
 import { OG_ACCENT, UI, ensureFonts, fitText, font, roundRect } from '../../system/ogImageService.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -114,7 +115,7 @@ function drawTournamentBoard(title: string, subtitle: string, layout: BoardLayou
     for (const link of section.links) drawLink(ctx, link);
     for (const card of section.cards) drawCard(ctx, card);
   }
-  return canvas.encode('png');
+  return encodeCanvas(canvas, 'png');
 }
 
 export async function renderTournamentBoard(title: string, board: TournamentBoard, locale: BotLocale): Promise<Buffer | null> {

@@ -17,6 +17,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 import prisma from '../../utils/db.js';
 import { SITE_ASSET_PATH_PREFIX } from '@kotbo/shared';
 
@@ -80,7 +81,7 @@ async function normalizeImage(bytes: Uint8Array, kind: ImageKind): Promise<{ bod
   const height = Math.max(1, Math.round(image.height * scale));
   const canvas = createCanvas(width, height);
   canvas.getContext('2d').drawImage(image, 0, 0, width, height);
-  return { body: await canvas.encode('webp', WEBP_QUALITY), ext: 'webp', width, height };
+  return { body: await encodeCanvas(canvas, 'webp', WEBP_QUALITY), ext: 'webp', width, height };
 }
 
 export async function storeSiteAsset(

@@ -12,7 +12,8 @@ import { z } from 'zod';
 import { RPG_ENCHANTMENTS, RPG_ITEM_RARITIES, RPG_ITEM_TYPES } from '@kotbo/contracts';
 import prisma from '../../../utils/db.js';
 import { type McpToolContext, err, ok, resolveMember, toolError } from '../toolkit.js';
-import { getOrCreateEconomyConfig } from '../../../services/features/economyService.js';
+import { getOrCreateEconomyConfig, getRpgRules } from '../../../services/features/economyService.js';
+import { fishRarityWeights } from '@kotbo/shared';
 import {
   deleteGuildMonster,
   listGuildMonsters,
@@ -34,7 +35,7 @@ import {
   getGuildFishCatalog,
   saveGuildFish,
 } from '../../../services/features/rpg/rpgFishService.js';
-import { FISH_RARITIES, FISH_RARITY_WEIGHTS } from '../../../services/features/rpg/rpgFishCatalog.js';
+import { FISH_RARITIES } from '../../../services/features/rpg/rpgFishCatalog.js';
 import { FISH_BOOK_TIERS } from '../../../services/features/rpg/rpgFishBook.js';
 import { getFishBookRewards, resetFishBookReward, saveFishBookReward } from '../../../services/features/rpg/rpgFishBookRewardService.js';
 import { deleteGuildTitle, grantTitle, listGuildTitles, revokeTitle, saveGuildTitle } from '../../../services/features/rpg/rpgTitleService.js';
@@ -77,7 +78,7 @@ import {
   saveGuildDungeon,
   setGuildDungeonEnabled,
 } from '../../../services/features/rpg/rpgDungeonService.js';
-import { DUNGEON_FLOORS_MAX, DUNGEON_IDLE_TIMEOUT_MINUTES, DUNGEONS_PER_GUILD_MAX } from '../../../services/features/rpg/rpgDungeonPolicy.js';
+import { DUNGEON_FLOORS_MAX } from '../../../services/features/rpg/rpgDungeonPolicy.js';
 import {
   adminGrantItem,
   adminTakeItem,
@@ -268,7 +269,7 @@ export function registerRpgTools(ctx: McpToolContext) {
       guard('READ_ECONOMY', async () => {
         const [species, rewards] = await Promise.all([getGuildFishCatalog(guildId), getFishBookRewards(guildId)]);
         return ok({
-          rarityWeights: FISH_RARITY_WEIGHTS,
+          rarityWeights: fishRarityWeights(await getRpgRules(guildId)),
           species: species.map((fish) => ({
             key: fishKey(fish),
             name: fish.name,
@@ -293,9 +294,9 @@ export function registerRpgTools(ctx: McpToolContext) {
         _meta: toolMeta,
       },
       guard('READ_ECONOMY', async () => {
-        const [dungeons, bosses] = await Promise.all([listGuildDungeons(guildId), listDungeonBossChoices(guildId)]);
+        const [dungeons, bosses, rules] = await Promise.all([listGuildDungeons(guildId), listDungeonBossChoices(guildId), getRpgRules(guildId)]);
         return ok({
-          limits: { floorsMax: DUNGEON_FLOORS_MAX, dungeonsMax: DUNGEONS_PER_GUILD_MAX, idleTimeoutMinutes: DUNGEON_IDLE_TIMEOUT_MINUTES },
+          limits: { floorsMax: DUNGEON_FLOORS_MAX, dungeonsMax: rules.dungeonsPerGuildMax, idleTimeoutMinutes: rules.dungeonIdleTimeoutMin },
           dungeons: dungeons.map((dungeon) => ({
             id: dungeon.id,
             name: dungeon.name,

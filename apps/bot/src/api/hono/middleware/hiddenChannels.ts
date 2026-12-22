@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import * as m from '../../../lib/paraglide/messages.js';
 import { HIDDEN_CHANNEL_NAME } from '../../../utils/hiddenChannel.js';
-import { normalizeLocale } from '../../../utils/i18n.js';
+import { requestLocale } from '../../shared/requestLocale.js';
 
 /**
  * Remplace le nom des salons masqués par un libellé lisible dans les réponses
@@ -17,9 +17,8 @@ export const labelHiddenChannels: MiddlewareHandler = async (c, next) => {
   const body = await c.res.clone().text();
   if (!body.includes(HIDDEN_CHANNEL_NAME)) return;
 
-  const locale = normalizeLocale(c.req.header('accept-language')) ?? 'fr';
   // Échappé comme un contenu de chaîne JSON : le nom est toujours dans une chaîne.
-  const label = JSON.stringify(m.channel_hidden_label({}, { locale })).slice(1, -1);
+  const label = JSON.stringify(m.channel_hidden_label({}, { locale: requestLocale(c) })).slice(1, -1);
   const relabeled = new Headers(headers);
   relabeled.delete('content-length');
   c.res = undefined;

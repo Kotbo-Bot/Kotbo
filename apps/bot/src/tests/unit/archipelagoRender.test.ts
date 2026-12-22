@@ -1,0 +1,79 @@
+import { describe, expect, test } from 'bun:test';
+import { loadImage } from '@napi-rs/canvas';
+import { cellsWithin, generateSea } from '../../services/features/archipelago/archipelagoMap.js';
+import { ENCOUNTER_KINDS } from '../../services/features/archipelago/archipelagoEngine.js';
+import { NEW_SHIP, SAIL_COUNT } from '../../services/features/archipelago/archipelagoShip.js';
+import { SAIL_COLORS } from '../../services/features/archipelago/archipelagoSprites.js';
+import { renderEncounterImage, renderIslandImage, renderSeaImage, renderShipImage, type SeaImageInput } from '../../services/features/archipelago/archipelagoRender.js';
+
+const sea = generateSea(11, 'SMALL');
+const card = { title: sea.name, subtitle: 'Explorée à 12 %', progress: 0.12 };
+const view = (over: Partial<SeaImageInput> = {}): SeaImageInput => ({
+  sea,
+  discovered: new Set(cellsWithin(sea.start, 4)),
+  lit: new Set(),
+  looted: new Set(),
+  krakenLives: 15,
+  position: sea.start,
+  moves: [0, 1, 2, 3, 4, 5],
+  ship: NEW_SHIP,
+  others: [],
+  selfLabel: 'Toi',
+  card,
+  ...over,
+});
+
+describe('rendu de la mer', () => {
+  test('montre le kraken aperçu, le cache sous les nuages, et l efface une fois repoussé', () => {
+    const near = { position: sea.lair!, discovered: new Set(cellsWithin(sea.lair!, 4)) };
+    const hidden = new Set([...near.discovered].filter((key) => !cellsWithin(sea.lair!, 1).includes(key)));
+    const draw = (over: Partial<SeaImageInput>) => renderSeaImage(view({ ...near, ...over }))!;
+    expect(draw({}).equals(draw({ krakenLives: 0 }))).toBe(false);
+    expect(draw({ discovered: hidden }).equals(draw({ discovered: hidden, krakenLives: 0 }))).toBe(true);
+  });
+
+  test('rend une image PNG de 1200 par 750', async () => {
+    const image = await loadImage(renderSeaImage(view())!);
+    expect([image.width, image.height]).toEqual([1200, 750]);
+  });
+
+  test('le même écran donne la même image, un nuage écarté en donne une autre', () => {
+    const first = renderSeaImage(view())!;
+    expect(first.equals(renderSeaImage(view())!)).toBe(true);
+    expect(first.equals((renderSeaImage(view({ discovered: new Set(cellsWithin(sea.start, 5)) })))!)).toBe(false);
+  });
+
+  test('rien de ce que cachent les nuages ne transparaît', () => {
+    const blank = { ...sea, islands: sea.islands.map((island) => ({ ...island, name: '???' })) };
+    const discovered = new Set([sea.start]);
+    const hidden = (renderSeaImage(view({ discovered })))!;
+    expect(hidden.equals((renderSeaImage(view({ sea: blank, discovered })))!)).toBe(true);
+  });
+});
+
+describe('rendu d une île', () => {
+  test('chaque sorte d île a son image, avec ses actions', () => {
+    const images = new Set<string>();
+    for (const type of ['VILLAGE', 'LIGHTHOUSE', 'FOREST', 'RUINS', 'VOLCANO', 'TREASURE'] as const) {
+      const island = sea.islands.find((entry) => entry.type === type)!;
+      const buffer = renderIslandImage({ sea, island, ship: NEW_SHIP, lit: false, actions: ['Fouiller', 'Risquer'], card: { title: island.name, subtitle: 'Découverte par Léa' } });
+      images.add(buffer!.toString('base64'));
+    }
+    expect(images.size).toBe(6);
+  });
+});
+
+describe('rendu des rencontres et du bateau', () => {
+  test('chaque rencontre a son image', () => {
+    const images = ENCOUNTER_KINDS.map((encounter) =>
+      renderEncounterImage({ encounter, ship: NEW_SHIP, choices: ['Ouvrir', 'Boire'], card: { title: 'Rencontre', subtitle: 'En mer' } }));
+    expect(new Set(images.map((image) => image!.toString('base64'))).size).toBe(ENCOUNTER_KINDS.length);
+  });
+
+  test('chaque amélioration et chaque couleur se voient sur le bateau', () => {
+    const draw = (over: object) => (renderShipImage({ ship: { ...NEW_SHIP, ...over }, parts: [], card: { title: 'Bateau', subtitle: '' } }))!.toString('base64');
+    const images = [{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }].map(draw);
+    expect(new Set(images).size).toBe(images.length);
+    expect(SAIL_COLORS.length).toBe(SAIL_COUNT);
+  });
+});

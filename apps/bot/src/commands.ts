@@ -78,6 +78,7 @@ import { starlightCommand } from './commands/community/starlight.js';
 import { marketCommand } from './commands/economy/market.js';
 import { boutiqueCommand } from './commands/economy/boutique.js';
 import { towerCommand } from './commands/economy/tower.js';
+import { archipelagoCommand } from './commands/economy/archipelago.js';
 import { questsCommand } from './commands/community/quests.js';
 import { clanCommand } from './commands/community/clan.js';
 import { parisCommand } from './commands/community/paris.js';
@@ -198,6 +199,7 @@ export const commands: SlashCommandDefinition[] = [
   marketCommand,
   boutiqueCommand,
   towerCommand,
+  archipelagoCommand,
   questsCommand,
   clanCommand,
   parisCommand,
@@ -351,6 +353,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [rpgCommand, 'economy'],
   [raidCommand, 'economy'],
   [towerCommand, 'economy'],
+  [archipelagoCommand, 'archipelago'],
   [dailyCommand, 'economy'],
   [coinsCommand, 'economy'],
   [diceCommand, 'economy'],

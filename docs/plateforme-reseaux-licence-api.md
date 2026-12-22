@@ -71,7 +71,8 @@ action `dashboard.global_admin_write`, avec méthode, route et IP
 
 - Les routes écrivent leurs refus en français ; la traduction est faite en un
   seul point, à la sortie (`shared/apiErrorLocale.ts`). Un texte connu de
-  `shared/apiErrorCatalogEn.ts` est remplacé quand le dashboard annonce
+  `shared/apiErrorCatalogEn.ts` est remplacé, sur toute l'API
+  (`hono/middleware/responses.ts`), quand la page annonce
   l'anglais, un texte inconnu passe tel quel. Un nouveau texte d'erreur
   s'ajoute au catalogue ; le test `apiErrorLocale` échoue tant qu'il n'y est pas.
 - Jamais de `err.message` brut vers l'extérieur : passer par `fail` /

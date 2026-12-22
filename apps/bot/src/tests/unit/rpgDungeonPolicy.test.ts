@@ -141,3 +141,13 @@ describe('récompenses du coffre et du premier vainqueur', () => {
     expect(hasFirstClearReward({ ...none, firstClearXp: 50 })).toBe(true);
   });
 });
+
+describe('délai d\'inactivité réglé par le serveur', () => {
+  const lastAction = new Date('2026-09-25T10:00:00Z');
+  const minutes = (count: number) => lastAction.getTime() + count * 60 * 1000;
+
+  test('suit le délai donné', () => {
+    expect(isDungeonRunExpired(lastAction, minutes(20), 30)).toBe(false);
+    expect(isDungeonRunExpired(lastAction, minutes(31), 30)).toBe(true);
+  });
+});

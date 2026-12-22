@@ -17,6 +17,7 @@ import {
   MAX_THREAD_STEPS,
   clampStepDelay,
   getOrCreateWelcomeThreadConfig,
+  listAttachableRoleMenus,
 } from '../../../services/features/welcomeThreadService.js';
 import { getOrCreateWelcomeConfig } from '../../../services/features/welcomeGoodbyeService.js';
 import { MAX_WELCOME_TEXTS, WELCOME_LAYOUTS } from '../../../services/features/welcomeAppearance.js';
@@ -132,6 +133,8 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
     return g.roles.cache.get(input) ?? g.roles.cache.find((r) => r.name.toLowerCase() === input.toLowerCase()) ?? null;
   };
 
+  const roleMenuExists = async (id: string) => (await listAttachableRoleMenus(guildId)).some((menu) => menu.id === id);
+
   const serializeStep = (step: {
     id: string;
     order: number;
@@ -139,6 +142,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
     name: string | null;
     avatarUrl: string | null;
     delayMs: number;
+    roleMenuId: string | null;
   }) => ({
     id: step.id,
     order: step.order,
@@ -146,6 +150,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
     webhookName: step.name,
     webhookAvatarUrl: step.avatarUrl,
     delayMs: step.delayMs,
+    roleMenuId: step.roleMenuId,
   });
 
   const serializePage = (page: {
@@ -186,7 +191,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   // Renvoie l'état complet du pipeline : c'est la réponse de tous les outils
   // d'écriture, pour que l'agent voie immédiatement le résultat de son action.
   const snapshot = async (extra?: Record<string, unknown>) => {
-    const config = await getOrCreateWelcomeThreadConfig(guildId);
+    const [config, roleMenus] = await Promise.all([getOrCreateWelcomeThreadConfig(guildId), listAttachableRoleMenus(guildId)]);
     return ok({
       ...(extra ?? {}),
       config: {
@@ -210,6 +215,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
       },
       steps: config.steps.map(serializeStep),
       pages: config.pages.map(serializePage),
+      roleMenus,
       limits: { maxSteps: MAX_THREAD_STEPS, maxPages: MAX_MENU_PAGES },
     });
   };
@@ -468,13 +474,15 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
           .int()
           .optional()
           .describe('Délai avant envoi, en ms (250 à 120000, défaut 3000). Le typing est visible pendant ce délai.'),
+        role_menu_id: z.string().optional().describe('Menu de rôles à joindre au message (roleMenus de get_welcome_thread_config)'),
         position: z.number().int().min(0).optional().describe('Position dans la séquence (défaut : à la fin)'),
         key_name: z.string().optional(),
       },
       _meta: toolMeta,
     },
-    guard('WRITE_COMMUNITY', async ({ content, webhook_name, webhook_avatar_url, delay_ms, position, key_name }) => {
+    guard('WRITE_COMMUNITY', async ({ content, webhook_name, webhook_avatar_url, delay_ms, role_menu_id, position, key_name }) => {
       try {
+        if (role_menu_id && !(await roleMenuExists(role_menu_id))) return err(`Menu de rôles introuvable : ${role_menu_id}.`);
         await getOrCreateWelcomeThreadConfig(guildId);
         const existing = await prisma.welcomeThreadStep.findMany({
           where: { guildId },
@@ -496,6 +504,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
               name: webhook_name?.trim() || null,
               avatarUrl: webhook_avatar_url?.trim() || null,
               delayMs: clampStepDelay(delay_ms ?? 3000),
+              roleMenuId: role_menu_id || null,
             },
           });
 
@@ -523,13 +532,15 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
         webhook_name: z.string().max(80).nullable().optional().describe('null = persona par défaut de la config'),
         webhook_avatar_url: z.string().url().nullable().optional(),
         delay_ms: z.number().int().optional().describe('Délai avant envoi, en ms (250 à 120000)'),
+        role_menu_id: z.string().nullable().optional().describe('Menu de rôles joint au message ; null = le retirer'),
         position: z.number().int().min(0).optional().describe('Nouvelle position dans la séquence'),
         key_name: z.string().optional(),
       },
       _meta: toolMeta,
     },
-    guard('WRITE_COMMUNITY', async ({ step_id, content, webhook_name, webhook_avatar_url, delay_ms, position, key_name }) => {
+    guard('WRITE_COMMUNITY', async ({ step_id, content, webhook_name, webhook_avatar_url, delay_ms, role_menu_id, position, key_name }) => {
       try {
+        if (role_menu_id && !(await roleMenuExists(role_menu_id))) return err(`Menu de rôles introuvable : ${role_menu_id}.`);
         const step = await prisma.welcomeThreadStep.findFirst({ where: { id: step_id, guildId } });
         if (!step) return err(`Message d'accueil introuvable : ${step_id}.`);
 
@@ -541,6 +552,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
               ...(webhook_name !== undefined ? { name: webhook_name?.trim() || null } : {}),
               ...(webhook_avatar_url !== undefined ? { avatarUrl: webhook_avatar_url?.trim() || null } : {}),
               ...(delay_ms !== undefined ? { delayMs: clampStepDelay(delay_ms) } : {}),
+              ...(role_menu_id !== undefined ? { roleMenuId: role_menu_id || null } : {}),
             },
           });
 

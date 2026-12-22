@@ -8,7 +8,7 @@ export const KOTBO_SINGLETON_MODELS = [
   'WelcomeThreadConfig', 'LevelConfig',
   'CallPermissionConfig', 'RaidProtectionConfig', 'RankedConfig', 'ShopSettings', 'SimulationConfig',
   'CommunitySite', 'SpamDetectionConfig', 'StarboardConfig', 'TempVoiceAccessRequestConfig',
-  'TempVoiceModPermissionsConfig', 'RpgTowerConfig', 'RpgClanTowerConfig', 'TutoringConfig', 'BirthdayConfig',
+  'TempVoiceModPermissionsConfig', 'RpgTowerConfig', 'RpgClanTowerConfig', 'ArchipelagoConfig', 'TutoringConfig', 'BirthdayConfig',
 ] as const;
 
 // Tables de configuration à plusieurs lignes, clé `id`. Les parents avant leurs enfants.

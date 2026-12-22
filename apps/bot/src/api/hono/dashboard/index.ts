@@ -5,9 +5,7 @@
  * atteint quand aucune route Hono ne correspond.
  */
 import { Hono } from 'hono';
-import { compress } from 'hono/compress';
 import type { Client } from 'discord.js';
-import { localizeApiErrors } from '../../shared/apiErrorLocale.js';
 import { createMembersRouter } from '../../routes/dashboard/members.js';
 import { createGeneralistModulesRouter } from '../../routes/dashboard/generalistModules.js';
 import { createEconomyRouter } from '../../routes/dashboard/economy.js';
@@ -59,6 +57,7 @@ import { createRecruitmentFormsRouter } from '../../routes/dashboard/recruitment
 import { createMessageLogsRouter } from '../../routes/dashboard/messageLogs.js';
 import { createSuggestionsRouter } from '../../routes/dashboard/suggestions.js';
 import { createReputationRouter } from '../../routes/dashboard/reputation.js';
+import { createArchipelagoRouter } from '../../routes/dashboard/archipelago.js';
 import { createBirthdaysRouter } from '../../routes/dashboard/birthdays.js';
 import { createAbsencesRouter } from '../../routes/dashboard/leadership/absences.js';
 import { createMeetingsRouter } from '../../routes/dashboard/leadership/meetings.js';
@@ -113,12 +112,6 @@ import { createMarketplaceRouter } from '../../routes/dashboard/marketplace.js';
 export function createDashboardRouter(client: Client) {
   const router = new Hono();
 
-  // L'ancien routeur compressait en gzip au-delà de 1 Ko : les listes du
-  // dashboard (membres, journaux, analytics) en dépendent.
-  router.use('/api/dashboard/*', compress({ threshold: 1024 }));
-  // Après la compression : elle doit recevoir le corps déjà traduit.
-  router.use('/api/dashboard/*', localizeApiErrors);
-
   router.route('/', createPredictionsRouter(client));
   router.route('/', createSatisfactionRouter(client));
   router.route('/', createMarketplaceRouter(client));
@@ -172,6 +165,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createAbsencesRouter(client));
   router.route('/', createReputationRouter(client));
   router.route('/', createBirthdaysRouter(client));
+  router.route('/', createArchipelagoRouter(client));
   router.route('/', createSuggestionsRouter(client));
   router.route('/', createMessageLogsRouter(client));
   router.route('/', createRecruitmentFormsRouter(client));

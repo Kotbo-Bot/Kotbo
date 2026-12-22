@@ -622,7 +622,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   }
   const panelChannelId = ownType?.panelChannelId ?? guildConfig?.ticketChannelId;
   if (!guildConfig || !panelChannelId) {
-    throw new Error("Le salon d'embed des tickets n'est pas configuré.");
+    throw new UserFacingError("Le salon d'embed des tickets n'est pas configuré.");
   }
 
   // Repli sur un appel REST : le cache peut ne pas porter un salon cree a
@@ -635,7 +635,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     ?? await client.channels.fetch(panelChannelId).catch(() => null);
   // Le salon doit être sur ce serveur : l'identifiant vient du formulaire.
   if (!channel || !channel.isTextBased() || channel.isDMBased() || channel.guildId !== guildId) {
-    throw new Error("Le salon d'embed des tickets est introuvable ou n'est pas un salon textuel.");
+    throw new UserFacingError("Le salon d'embed des tickets est introuvable ou n'est pas un salon textuel.");
   }
 
   const colorHex = ownType?.embedColor || guildConfig.ticketEmbedColor || '#5865F2';

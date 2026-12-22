@@ -3,6 +3,7 @@ import {
   DEFAULT_RPG_RULES,
   RPG_RULE_RANGES,
   clampRpgRuleInputs,
+  fishRarityWeights,
   rpgRules,
 } from '@kotbo/shared';
 
@@ -15,6 +16,8 @@ describe('rpgRules', () => {
   test('les valeurs d origine sont celles d avant les réglages', () => {
     expect(DEFAULT_RPG_RULES).toEqual({
       arenaEnabled: true,
+      campaignEnabled: true,
+      villageEnabled: true,
       arenaMinLevel: 5,
       arenaEnergyCost: 20,
       arenaCooldownMin: 5,
@@ -23,7 +26,32 @@ describe('rpgRules', () => {
       disenchantCost: 750,
       classUnlockLevel: 5,
       statPointsPerLevel: 3,
+      dailyStreakEarlyStepPct: 10,
+      dailyStreakEarlyDays: 5,
+      dailyStreakLateStepPct: 1,
+      dailyStreakMaxBonusPct: 100,
+      firstWinBonusPct: 50,
+      dungeonIdleTimeoutMin: 60,
+      dungeonsPerGuildMax: 20,
+      raidEqualSharePct: 30,
+      fishWeightCommon: 60,
+      fishWeightUncommon: 25,
+      fishWeightRare: 10,
+      fishWeightEpic: 4,
+      fishWeightLegendary: 1,
+      campaignRewardPct: 100,
+      campaignTargetPct: 100,
+      guildBuildingCostPct: 100,
+      guildShopDiscountCapPct: 30,
+      guildForgeSuccessCapPct: 15,
+      guildXpBonusCapPct: 50,
+      guildCoinBonusCapPct: 50,
     });
+  });
+
+  test('la campagne se ferme comme l arène', () => {
+    expect(rpgRules({ campaignEnabled: false }).campaignEnabled).toBe(false);
+    expect(rpgRules({ campaignEnabled: null }).campaignEnabled).toBe(true);
   });
 
   test('reprend les réglages du serveur', () => {
@@ -68,3 +96,21 @@ describe('clampRpgRuleInputs', () => {
     });
   });
 });
+
+describe('fishRarityWeights', () => {
+  test('reprend les poids réglés par rareté', () => {
+    expect(fishRarityWeights(rpgRules({ fishWeightLegendary: 5, fishWeightCommon: 40 }))).toEqual({
+      COMMON: 40, UNCOMMON: 25, RARE: 10, EPIC: 4, LEGENDARY: 5,
+    });
+  });
+
+  test('une rareté à zéro ne sort plus', () => {
+    expect(fishRarityWeights(rpgRules({ fishWeightLegendary: 0 })).LEGENDARY).toBe(0);
+  });
+
+  test('tout à zéro rendrait la pêche impossible : on garde les poids d origine', () => {
+    const zero = { fishWeightCommon: 0, fishWeightUncommon: 0, fishWeightRare: 0, fishWeightEpic: 0, fishWeightLegendary: 0 };
+    expect(fishRarityWeights(rpgRules(zero))).toEqual({ COMMON: 60, UNCOMMON: 25, RARE: 10, EPIC: 4, LEGENDARY: 1 });
+  });
+});
+

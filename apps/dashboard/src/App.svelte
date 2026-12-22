@@ -1186,6 +1186,10 @@
               load={() => import("./pages/Reputation.svelte")}
             />
             <LazyRoute
+              path="/archipelago"
+              load={() => import("./pages/Archipelago.svelte")}
+            />
+            <LazyRoute
               path="/birthdays"
               load={() => import("./pages/Birthdays.svelte")}
             />

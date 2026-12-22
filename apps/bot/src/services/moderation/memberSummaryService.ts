@@ -9,6 +9,7 @@
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { buildKeyDates, type MemberKeyDate } from './memberKeyDates.js';
+import { ACTIVE_SANCTION_TYPES, RECENT_WARN_DAYS, buildModerationMarkers, hasModeratorNote, type ModerationMarkers } from './memberModerationMarkers.js';
 
 export type SignalTone = 'info' | 'warning' | 'danger';
 
@@ -137,10 +138,10 @@ export async function getMemberSummary(guildId: string, userId: string, timeZone
     safe('modération', { activeSanctions: 0, recentWarns: 0, pendingReports: 0, linkedAccounts: 0 }, async () => {
       const [activeSanctions, recentWarns, pendingReports, linkedAccounts] = await Promise.all([
         prisma.sanction.count({
-          where: { guildId, targetUserId: userId, status: 'ACTIVE', archivedAt: null, type: { in: ['TIMEOUT', 'TEMP_BAN', 'BAN'] } },
+          where: { guildId, targetUserId: userId, status: 'ACTIVE', archivedAt: null, type: { in: [...ACTIVE_SANCTION_TYPES] } },
         }),
         prisma.sanction.count({
-          where: { guildId, targetUserId: userId, type: 'WARN', archivedAt: null, createdAt: { gte: new Date(now - 30 * DAY) } },
+          where: { guildId, targetUserId: userId, type: 'WARN', archivedAt: null, createdAt: { gte: new Date(now - RECENT_WARN_DAYS * DAY) } },
         }),
         prisma.memberReport.count({ where: { guildId, targetId: userId, status: 'PENDING' } }),
         prisma.linkedAccount.count({ where: { guildId, status: 'VALIDATED', OR: [{ user1Id: userId }, { user2Id: userId }] } }),
@@ -189,4 +190,32 @@ export async function getMemberSummary(guildId: string, userId: string, timeZone
       sanctionEnd: sanctionEnd?.expiresAt ? { type: sanctionEnd.type, at: sanctionEnd.expiresAt } : null,
     }),
   };
+}
+
+/** Repères de modération d'une page de la liste des membres : trois requêtes pour toute la page. */
+export async function loadModerationMarkers(guildId: string, userIds: string[], now = new Date()): Promise<Map<string, ModerationMarkers>> {
+  if (userIds.length === 0) return new Map();
+  const [active, warns, notes] = await Promise.all([
+    prisma.sanction.groupBy({
+      by: ['targetUserId'],
+      where: { guildId, targetUserId: { in: userIds }, status: 'ACTIVE', archivedAt: null, type: { in: [...ACTIVE_SANCTION_TYPES] } },
+      _count: { _all: true },
+    }),
+    prisma.sanction.groupBy({
+      by: ['targetUserId'],
+      where: { guildId, targetUserId: { in: userIds }, type: 'WARN', archivedAt: null, createdAt: { gte: new Date(now.getTime() - RECENT_WARN_DAYS * DAY) } },
+      _count: { _all: true },
+    }),
+    prisma.memberProfile.findMany({
+      where: { guildId, userId: { in: userIds }, moderatorNote: { not: null } },
+      select: { userId: true, moderatorNote: true },
+    }),
+  ]);
+  const counts = (rows: Array<{ targetUserId: string; _count: { _all: number } }>) =>
+    rows.map((row) => ({ userId: row.targetUserId, count: row._count._all }));
+  return buildModerationMarkers({
+    active: counts(active),
+    recentWarns: counts(warns),
+    notedUserIds: notes.filter((row) => hasModeratorNote(row.moderatorNote)).map((row) => row.userId),
+  });
 }

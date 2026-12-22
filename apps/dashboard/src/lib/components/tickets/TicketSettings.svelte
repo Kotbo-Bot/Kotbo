@@ -985,18 +985,25 @@
   // Send Panel to Discord
   async function sendEmbedPanel() {
     if (!(await confirmDialog.ask({ title: m.e1_tickets_confirm_panel_title(), description: m.e1_tickets_confirm_panel_desc(), confirmLabel: m.e1_tickets_confirm_panel_btn() }))) return;
-    await sendEmbedAction.run(async () => {
-      const res = await dashboardFetch(`/tickets/config/send-embed`, {
-        method: 'POST'
-        });
-      if (!res.ok) throw new Error(m.e1_tickets_err_send_panel());
-      return true;
-    }, { successMessage: m.e1_tickets_panel_sent() });
+    await publishPanel();
   }
 
-  /** Panneau réservé à un type : le bot lit la configuration enregistrée. */
+  /** Panneau réservé à un type. */
   async function sendTypePanel(typeId: string) {
-    await sendEmbedAction.run(async () => {
+    await publishPanel(typeId);
+  }
+
+  /**
+   * Le bot publie la configuration enregistrée : sans enregistrer d'abord, le
+   * panneau part dans l'ancien salon, ou nulle part.
+   */
+  async function publishPanel(typeId?: string) {
+    const dirty = JSON.stringify($state.snapshot(currentSettings)) !== JSON.stringify(savedSettingsConfig);
+    if (dirty && !(await saveSettings())) {
+      if (saveAction.state.error) toast.error(saveAction.state.error);
+      return;
+    }
+    const ok = await sendEmbedAction.run(async () => {
       const res = await dashboardFetch(`/tickets/config/send-embed`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1005,6 +1012,8 @@
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || m.e1_tickets_err_send_panel());
       return true;
     }, { successMessage: m.e1_tickets_panel_sent() });
+    // Aucun InlineFeedback sur cette page : sans ce relais, l'échec est muet.
+    if (!ok) toast.error(sendEmbedAction.state.error || m.e1_tickets_err_send_panel());
   }
 
   // Serveur staff lié - pour l'option "ticket interne"

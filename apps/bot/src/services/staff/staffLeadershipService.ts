@@ -16,6 +16,7 @@ import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { absenceTransitionEvent, type AbsenceStatusName } from './absenceTransitions.js';
 import { logger } from '../../utils/logger.js';
+import { announceTaskCompletion } from './staffTaskCompletion.js';
 import { joinFieldEntries, truncate } from '../../utils/embeds.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { notify, notifyMany } from '../notifications/notifyService.js';
@@ -2156,6 +2157,9 @@ export const updateTask = async (
     assigneeId?: string;
   }
 ) => {
+  const previous = data.status
+    ? await prisma.staffTask.findFirst({ where: { id, guildId }, select: { status: true } })
+    : null;
   const task = await prisma.staffTask.update({
     where: { id, guildId },
     data,
@@ -2164,6 +2168,7 @@ export const updateTask = async (
       creator: true
     }
   });
+  if (data.status) await announceTaskCompletion(task.id, previous?.status).catch((err) => logger.warn('StaffTasks', 'Fin de tâche non publiée :', err));
   await syncDoingListItemFromTask(task).catch((err) => logger.warn('StaffTasks', 'Carte de liste de suivi non mise à jour :', err));
   return task;
 };

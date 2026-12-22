@@ -13,6 +13,7 @@
 
 import type { Client } from 'discord.js';
 import { logger } from '../../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import type { RpgQuestObjective } from './rpgQuestPolicy.js';
 import { trackCampaign, type CampaignAdvance } from './rpgCampaignService.js';
 
@@ -44,7 +45,18 @@ export async function trackRpgObjective(
   }
 
   try {
-    return await trackCampaign(guildId, userId, objective, amount);
+    const advance = await trackCampaign(guildId, userId, objective, amount);
+    advance.completedChapters.forEach(({ chapter }, index) => {
+      kotboEventBus.publish('rpg:campaign-chapter', {
+        guildId,
+        userId,
+        chapterTitle: chapter.title,
+        // Seul le dernier chapitre bouclé par cet appel peut finir la campagne.
+        finished: advance.finished && index === advance.completedChapters.length - 1,
+        timestamp: Date.now(),
+      });
+    });
+    return advance;
   } catch (error) {
     logger.error('RpgObjective', `Campagne : progression ${objective} en échec pour ${userId} sur ${guildId} :`, error);
     return NO_ADVANCE;

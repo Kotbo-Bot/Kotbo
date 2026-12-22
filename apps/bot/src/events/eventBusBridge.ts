@@ -281,6 +281,8 @@ export function registerEventBusBridge(client: Client): void {
       messageAuthorId: reaction.message.author?.id,
       messageAuthorIsBot: reaction.message.author?.bot ?? false,
       emoji: reaction.emoji.name ?? reaction.emoji.id ?? '?',
+      // Discord compte déjà la réaction ajoutée.
+      ...(typeof reaction.count === 'number' ? { before: reaction.count - 1, after: reaction.count } : {}),
       timestamp: Date.now(),
     });
   });

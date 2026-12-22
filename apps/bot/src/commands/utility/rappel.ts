@@ -11,6 +11,7 @@ import prisma from '../../utils/db.js';
 import { successEmbed, errorEmbed, COLORS } from '../../utils/embeds.js';
 import { parseDateTimeOrDuration } from '../moderation/transcript.js';
 import { createReminder, deleteReminder } from '../../services/staff/reminderService.js';
+import { REMINDER_REPEATS, parseReminderRepeat, reminderRepeatLabel } from '../../services/staff/reminderRepeat.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import { formatInTimezone, resolveGuildTimezone } from '../../utils/timezone.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -23,6 +24,7 @@ const createTempsMeta = getCommandMetadata('c6_rappel_create_temps');
 const createMessageMeta = getCommandMetadata('c6_rappel_create_message');
 const createSalonMeta = getCommandMetadata('c6_rappel_create_salon');
 const createPlanningMeta = getCommandMetadata('c6_rappel_create_planning');
+const createRepeatMeta = getCommandMetadata('c6_rappel_create_repeat');
 const listMeta = getCommandMetadata('c6_rappel_list');
 const deleteMeta = getCommandMetadata('c6_rappel_delete');
 const deleteIdMeta = getCommandMetadata('c6_rappel_delete_id');
@@ -73,6 +75,19 @@ const data = new SlashCommandBuilder()
           .setAutocomplete(true)
           .setRequired(false)
       )
+      .addStringOption((option) =>
+        option
+          .setName(createRepeatMeta.name)
+          .setNameLocalizations(createRepeatMeta.nameLocalizations)
+          .setDescription(createRepeatMeta.description)
+          .setDescriptionLocalizations(createRepeatMeta.descriptionLocalizations)
+          .addChoices(...REMINDER_REPEATS.map((value) => ({
+            name: reminderRepeatLabel(value, 'en') ?? value,
+            name_localizations: { fr: reminderRepeatLabel(value, 'fr') ?? value },
+            value,
+          })))
+          .setRequired(false)
+      )
   )
   .addSubcommand((sub) =>
     sub
@@ -116,6 +131,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
     const message = interaction.options.getString(createMessageMeta.name, true);
     const channel = interaction.options.getChannel(createSalonMeta.name, false);
     const planningItem = interaction.options.getString(createPlanningMeta.name, false);
+    const repeat = parseReminderRepeat(interaction.options.getString(createRepeatMeta.name, false));
 
     const timezone = await resolveGuildTimezone(guildId);
     // `direction: 'future'` : une duree relative (« 2h ») designe ici une
@@ -171,12 +187,14 @@ async function execute(interaction: ChatInputCommandInteraction) {
         channelId: channel?.id || null,
         message,
         targetTime,
+        repeat,
         taskId,
         callId,
         meetingId
       });
 
-      const timeString = `<t:${Math.floor(targetTime.getTime() / 1000)}:F> (<t:${Math.floor(targetTime.getTime() / 1000)}:R>)`;
+      const repeatLabel = reminderRepeatLabel(repeat, locale);
+      const timeString = `<t:${Math.floor(targetTime.getTime() / 1000)}:F> (<t:${Math.floor(targetTime.getTime() / 1000)}:R>)${repeatLabel ? ` · ${repeatLabel}` : ''}`;
       const targetDest = channel ? `${channel}` : m.c6_rappel_dm({}, { locale });
 
       await interaction.editReply({
@@ -227,7 +245,8 @@ async function execute(interaction: ChatInputCommandInteraction) {
         .setTimestamp();
 
       const lines = reminders.map((r) => {
-        const timeString = `<t:${Math.floor(r.targetTime.getTime() / 1000)}:R>`;
+        const repeatLabel = reminderRepeatLabel(r.repeat, locale);
+        const timeString = `<t:${Math.floor(r.targetTime.getTime() / 1000)}:R>${repeatLabel ? ` · ${repeatLabel}` : ''}`;
         let detail = '';
         if (r.task) detail = ` (${m.c6_rappel_linked_task({ title: r.task.title }, { locale })})`;
         else if (r.call) detail = ` (${m.c6_rappel_linked_call({ title: r.call.title }, { locale })})`;

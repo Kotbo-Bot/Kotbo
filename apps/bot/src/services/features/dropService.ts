@@ -52,6 +52,7 @@ import {
 } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { isShopItemUnlocked } from './economyPolicy.js';
 import { COLORS } from '../../utils/embeds.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
@@ -734,7 +735,26 @@ async function payInTransaction(
  * versement, et un arrêt entre les deux le ferait reprendre une seconde fois.
  * Mieux vaut ce cas, rare et borné à un gain, qu'un clic qui ne rapporte rien.
  */
+/**
+ * Verse un drop et, s'il a rapporté quelque chose, le publie pour « Drop
+ * ramassé ». Le clic comme la reprise du cycle passent par ici.
+ */
 async function creditDrop(client: Client, drop: DropRow, claim: PendingClaim): Promise<number> {
+  const credited = await payDrop(client, drop, claim);
+  if (credited > 0) {
+    kotboEventBus.publish('drop:claimed', {
+      guildId: drop.guildId,
+      channelId: drop.channelId,
+      userId: claim.userId,
+      dropType: drop.type,
+      amount: credited,
+      timestamp: Date.now(),
+    });
+  }
+  return credited;
+}
+
+async function payDrop(client: Client, drop: DropRow, claim: PendingClaim): Promise<number> {
   const userId = claim.userId;
   switch (drop.type as DropType) {
     case 'XP': {

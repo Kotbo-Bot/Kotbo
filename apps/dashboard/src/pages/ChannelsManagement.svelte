@@ -21,6 +21,7 @@
   import type { TempVoiceGenerator, TempVoiceGeneratorPayload } from '../lib/api/moderation';
   import { messageForNotice } from '../lib/api/errors';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
+  import { toLocalInputValue } from '../lib/datetimeLocal';
   import { fetchChannelsManagementConfig, updateChannelsManagementConfig, rescanChannelsManagementStats, fetchTempVoiceChannels, updateTempVoiceChannel, fetchStickyMessages, saveStickyMessage, deleteStickyMessage, repostStickyMessage, fetchChannelsByChannel, toggleChannelFeature, renameDiscordChannel, deleteDiscordChannel } from '../lib/api';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -794,6 +795,8 @@
     messageThreshold: number;
     cooldownSeconds: number;
     idleRepostMinutes: number;
+    /** Valeur du champ `datetime-local` ; vide, sans date de fin. */
+    expiresAt: string;
     jsonEnabled: boolean;
     jsonPayload: string;
     webhookEnabled: boolean;
@@ -824,6 +827,7 @@
       messageThreshold: raw.messageThreshold ?? 5,
       cooldownSeconds: raw.cooldownSeconds ?? 10,
       idleRepostMinutes: raw.idleRepostMinutes ?? 0,
+      expiresAt: raw.expiresAt ? toLocalInputValue(new Date(raw.expiresAt)) : '',
       jsonEnabled: raw.jsonEnabled ?? false,
       jsonPayload: raw.jsonPayload ?? '',
       webhookEnabled: raw.webhookEnabled ?? false,
@@ -867,6 +871,7 @@
         messageThreshold: 5,
         cooldownSeconds: 10,
         idleRepostMinutes: 0,
+        expiresAt: '',
         jsonEnabled: false,
         jsonPayload: '',
         webhookEnabled: false,
@@ -902,6 +907,11 @@
       return;
     }
 
+    if (sticky.enabled && sticky.expiresAt && new Date(sticky.expiresAt) <= new Date()) {
+      toast.error(m.api_err_tv_sticky_expiry_invalid());
+      return;
+    }
+
     stickyBusy = sticky.channelId;
     try {
       const res = await saveStickyMessage({
@@ -914,6 +924,7 @@
         messageThreshold: sticky.messageThreshold,
         cooldownSeconds: sticky.cooldownSeconds,
         idleRepostMinutes: sticky.idleRepostMinutes,
+        expiresAt: sticky.expiresAt ? new Date(sticky.expiresAt).toISOString() : null,
         jsonEnabled: sticky.jsonEnabled,
         jsonPayload: sticky.jsonPayload || null,
         webhookEnabled: sticky.webhookEnabled,
@@ -1552,6 +1563,18 @@
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                       />
                       <p class="text-2xs text-on-surface-variant/40">{m.cm_sticky_idle_hint()}</p>
+                    </div>
+
+                    <div class="space-y-1.5">
+                      <label for="sticky-expires-{index}" class="text-xs font-bold text-on-surface/80 block">{m.cm_sticky_expires_label()}</label>
+                      <input
+                        id="sticky-expires-{index}"
+                        type="datetime-local"
+                        bind:value={sticky.expiresAt}
+                        aria-describedby="sticky-expires-hint-{index}"
+                        class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
+                      />
+                      <p id="sticky-expires-hint-{index}" class="text-2xs text-on-surface-variant/40">{m.cm_sticky_expires_hint()}</p>
                     </div>
                   </div>
 
