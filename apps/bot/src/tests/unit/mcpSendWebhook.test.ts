@@ -34,7 +34,7 @@ describe('send_message par webhook', () => {
       username: 'Mon serveur',
       avatarURL: 'https://cdn.discordapp.com/icons/1/a.png',
       flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { parse: [] },
+      allowedMentions: { parse: ['users', 'roles'] },
     });
   });
 });
