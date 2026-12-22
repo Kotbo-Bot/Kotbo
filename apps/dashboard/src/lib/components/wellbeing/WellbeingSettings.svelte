@@ -15,7 +15,6 @@
   import { toast } from '../../stores/toast.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { useUnsavedChanges } from '../../useUnsavedChanges.svelte';
-  import { channelDisplayName } from '../../channelUtils';
   import { WB_ALERT_EVENTS, wbAlertEventLabel } from '../../wellbeingLabels';
   import {
     WB_SETUP_STEPS,

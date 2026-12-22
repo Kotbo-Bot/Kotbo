@@ -12,7 +12,6 @@
   import { onMount } from 'svelte';
   import { toast } from '../../stores/toast.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
-  import { channelDisplayName } from '../../channelUtils';
   import Papicon from '../Papicon.svelte';
   import { Button, Callout } from '../ui';
 

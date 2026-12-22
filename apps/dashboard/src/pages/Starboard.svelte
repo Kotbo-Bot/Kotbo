@@ -220,7 +220,6 @@
   // ── Seuils par salon ──
   let newThresholdChannel = $state('');
   const thresholdRows = $derived(Object.entries(config.channelThresholds));
-  const thresholdChannelOptions = $derived(channels.filter((channel) => !(channel.id in config.channelThresholds)));
 
   function addChannelThreshold() {
     if (!newThresholdChannel) return;

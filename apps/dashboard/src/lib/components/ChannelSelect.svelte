@@ -56,6 +56,7 @@
     id?: string;
     disabled?: boolean;
     class?: string;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- chaîne, `null` ou liste selon `multiple`/`nullable`.
     onchange?: (next: any) => void;
   } = $props();
 

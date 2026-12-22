@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
-  import { channelDisplayName, exemptionOptions } from '../lib/channelUtils';
+  import { exemptionOptions } from '../lib/channelUtils';
   import { m } from '../lib/i18n';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { router } from 'tinro';
