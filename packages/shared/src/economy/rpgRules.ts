@@ -165,3 +165,29 @@ export function fishRarityWeights(rules: RpgRules): Record<FishRarityKey, number
   const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
   return total > 0 ? weights : weightsOf(DEFAULT_RPG_RULES);
 }
+
+/** Barème de la série de récompenses quotidiennes, en majorations (0,1 = +10 %). */
+export type DailyStreakScale = { earlyStep: number; earlyDays: number; lateStep: number; maxBonus: number };
+
+/** Barème réglé par le serveur, saisi en pourcentages. */
+export function dailyStreakScaleOf(rules: Pick<RpgRules, 'dailyStreakEarlyStepPct' | 'dailyStreakEarlyDays' | 'dailyStreakLateStepPct' | 'dailyStreakMaxBonusPct'>): DailyStreakScale {
+  return {
+    earlyStep: rules.dailyStreakEarlyStepPct / 100,
+    earlyDays: rules.dailyStreakEarlyDays,
+    lateStep: rules.dailyStreakLateStepPct / 100,
+    maxBonus: rules.dailyStreakMaxBonusPct / 100,
+  };
+}
+
+/**
+ * Majoration de la série, entre 0 (premier jour) et le plafond. Barème d'origine : +10 % par
+ * jour du 2ᵉ au 6ᵉ jour (+50 %), puis +1 % par jour, jusqu'à +100 %.
+ */
+export function dailyStreakBonus(streak: number, scale: Readonly<DailyStreakScale> = dailyStreakScaleOf(DEFAULT_RPG_RULES)): number {
+  if (streak <= 1) return 0;
+  const days = streak - 1;
+  const early = Math.min(days, scale.earlyDays);
+  const late = days - early;
+  const bonus = early * scale.earlyStep + late * scale.lateStep;
+  return Math.min(scale.maxBonus, Math.round(bonus * 100) / 100);
+}

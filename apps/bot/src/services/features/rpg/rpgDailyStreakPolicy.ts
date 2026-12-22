@@ -5,7 +5,7 @@
  * tous les jours rapporte davantage, sans qu'une très longue série fasse exploser l'économie.
  */
 
-import { DEFAULT_RPG_RULES } from '@kotbo/shared';
+import { DEFAULT_RPG_RULES, dailyStreakBonus, dailyStreakScaleOf, type DailyStreakScale } from '@kotbo/shared';
 
 /**
  * Barème de la série : de gros paliers les premiers jours pour accrocher le joueur, puis de
@@ -38,43 +38,11 @@ export function nextDailyStreak(lastDaily: Date | null, previousStreak: number, 
   return Math.max(0, previousStreak) + 1;
 }
 
-/** Barème de la série, en majorations (0,1 = +10 %). */
-export type DailyStreakScale = { earlyStep: number; earlyDays: number; lateStep: number; maxBonus: number };
+// Le barème et la majoration vivent dans le paquet partagé : l'aperçu du dashboard calcule
+// ainsi exactement comme le jeu.
+export { dailyStreakBonus, dailyStreakScaleOf, type DailyStreakScale } from '@kotbo/shared';
 
-export const DEFAULT_DAILY_STREAK_SCALE: Readonly<DailyStreakScale> = {
-  earlyStep: DAILY_STREAK_EARLY_STEP,
-  earlyDays: DAILY_STREAK_EARLY_DAYS,
-  lateStep: DAILY_STREAK_LATE_STEP,
-  maxBonus: DAILY_STREAK_MAX_BONUS,
-};
-
-/** Barème réglé par le serveur, saisi en pourcentages. */
-export function dailyStreakScaleOf(rules: {
-  dailyStreakEarlyStepPct: number;
-  dailyStreakEarlyDays: number;
-  dailyStreakLateStepPct: number;
-  dailyStreakMaxBonusPct: number;
-}): DailyStreakScale {
-  return {
-    earlyStep: rules.dailyStreakEarlyStepPct / 100,
-    earlyDays: rules.dailyStreakEarlyDays,
-    lateStep: rules.dailyStreakLateStepPct / 100,
-    maxBonus: rules.dailyStreakMaxBonusPct / 100,
-  };
-}
-
-/**
- * Majoration de la série, entre 0 (premier jour) et le plafond. Barème d'origine : +10 % par
- * jour du 2ᵉ au 6ᵉ jour (+50 %), puis +1 % par jour, jusqu'à +100 %.
- */
-export function dailyStreakBonus(streak: number, scale: Readonly<DailyStreakScale> = DEFAULT_DAILY_STREAK_SCALE): number {
-  if (streak <= 1) return 0;
-  const days = streak - 1;
-  const early = Math.min(days, scale.earlyDays);
-  const late = days - early;
-  const bonus = early * scale.earlyStep + late * scale.lateStep;
-  return Math.min(scale.maxBonus, Math.round(bonus * 100) / 100);
-}
+export const DEFAULT_DAILY_STREAK_SCALE: Readonly<DailyStreakScale> = dailyStreakScaleOf(DEFAULT_RPG_RULES);
 
 /** Récompense majorée de la série, arrondie à l'unité inférieure comme le tirage de base. */
 export function applyDailyStreak(baseReward: number, streak: number, scale: Readonly<DailyStreakScale> = DEFAULT_DAILY_STREAK_SCALE): number {
