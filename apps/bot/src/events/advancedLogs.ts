@@ -1898,6 +1898,7 @@ export function registerAdvancedLogsListener(client: Client): void {
   kotboEventBus.subscribe('member:tag', async (payload) => {
     const guild = client.guilds.cache.get(payload.guildId);
     if (!guild) return;
+    if (payload.oldTag === payload.newTag && payload.oldGuildId === payload.newGuildId) return;
 
     const idsToResolve = [payload.oldGuildId, payload.newGuildId].filter((id): id is string => Boolean(id));
     const serverNames = idsToResolve.length > 0 ? await getKnownGuildNames(client, idsToResolve) : new Map<string, string>();
@@ -1921,7 +1922,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       context: guild.name,
       module: 'Membres',
       eventType: 'Discord',
-      details: `${formatTag(payload.oldTag, payload.oldGuildId)} → ${formatTag(payload.newTag, payload.newGuildId)}`,
+      details: `${formatTag(payload.oldTag, payload.oldGuildId)} → ${formatTag(payload.newTag, payload.newGuildId)}`.replaceAll('**', ''),
     });
 
     if (!(await isLogEventEnabled(payload.guildId, 'member_tag_update'))) return;
