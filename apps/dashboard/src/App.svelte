@@ -19,6 +19,7 @@
   import { feedbackModal } from "./lib/stores/feedbackModal.svelte";
   import { inviteDetailsModal } from "./lib/stores/inviteDetailsModal.svelte";
   import { channelDetailsModal } from "./lib/stores/channelDetailsModal.svelte";
+  import { roleCardModal } from "./lib/stores/roleCardModal.svelte";
   import { serverDetailsModal } from "./lib/stores/serverDetailsModal.svelte";
   import { memberCaseModal } from "./lib/stores/memberCaseModal.svelte";
   import { staff } from "./lib/components/staff/staffStore.svelte";
@@ -1515,6 +1516,13 @@
   {#await import("./lib/components/channels/ChannelDetailsModal.svelte") then module}
     {@const ChannelDetailsModal = module.default}
     <ChannelDetailsModal />
+  {/await}
+{/if}
+
+{#if roleCardModal.open}
+  {#await import("./lib/components/RoleModal.svelte") then module}
+    {@const RoleModal = module.default}
+    <RoleModal />
   {/await}
 {/if}
 

@@ -17,7 +17,6 @@
   import AuditDiffViewer from '../lib/components/logs/AuditDiffViewer.svelte';
   import LogsFeed from '../lib/components/logs/LogsFeed.svelte';
   import LogSourceSwitch from '../lib/components/logs/LogSourceSwitch.svelte';
-  import RoleModal from '../lib/components/RoleModal.svelte';
   import TranscriptsList from '../lib/components/transcripts/TranscriptsList.svelte';
   import { paramsToView } from '../lib/logs/logsView';
   import type { LogSourceKey } from '../lib/logs/types';
@@ -104,6 +103,5 @@
     {:else}
       <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} />
     {/if}
-    <RoleModal />
   </ModulePage>
 {/if}
