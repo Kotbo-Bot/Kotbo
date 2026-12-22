@@ -74,7 +74,6 @@ export const moderationItems: PageConfig[] = [
   { get name() { return m.nav_invitations(); },         icon: "mail",          href: "/invitations",        featureKey: "members", beta: false, wip: false },
   { get name() { return m.nav_discord_logs(); },        icon: "file-text",     href: "/logs",              featureKey: "logs", beta: false, wip: false },
   { get name() { return m.nav_message_search(); },  icon: "search",        href: "/message-search",    featureKey: "logs", beta: false, wip: false },
-  { get name() { return m.nav_activity_log(); },  icon: "history",       href: "/activity",          featureKey: "activity", beta: false, wip: false },
   { get name() { return m.nav_events(); },          icon: "zap",           href: "/events",            featureKey: "events", beta: false, wip: false },
   { get name() { return m.nav_forms(); },         icon: "clipboard",     href: "/forms",             featureKey: "custom_forms", beta: false, wip: false },
 ];
