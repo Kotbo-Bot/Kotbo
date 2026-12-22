@@ -41,7 +41,7 @@ import {
 import { getModuleStates } from '../../services/core/moduleGate.js';
 import { canFinishOnboardingWithoutPayment, isOnboardingFeatureEnabled } from '../../services/core/onboardingGate.js';
 import { getGuildName, getOrCreateRuntime, resolveAdminAccess } from './core.js';
-import { parseAutoRejectRules } from '@kotbo/shared';
+import { isSensitiveLogAction, parseAutoRejectRules } from '@kotbo/shared';
 import { withoutUnusableRoles } from '../../services/core/dashboardAccessRoles.js';
 import type { AuditEntry, CommandCatalogEntry, DashboardAccess, DashboardChannel, DashboardState, FeatureAccess, FeatureAccessMap, ModuleItem, ModuleStatus, RegulationRuleItem } from './core.js';
 
@@ -472,7 +472,8 @@ export const getGuildState = async (
     source: entry.eventType === 'Discord' ? 'discord' : 'dashboard',
     details: entry.details,
     dateIso: entry.dateIso.toISOString(),
-    channelId: entry.channelId
+    channelId: entry.channelId,
+    sensitive: isSensitiveLogAction(entry),
   }));
 
   const mappedSanctions: SanctionItem[] = sanctions.map((entry) => ({

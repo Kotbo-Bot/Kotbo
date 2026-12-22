@@ -75,7 +75,7 @@ export type LogMemberIdentity = {
 };
 
 /** Entrée d'audit telle que renvoyée par l'API des journaux. */
-export type LogEntry = {
+export type LogAuditEntry = {
   id: string;
   user: string;
   action: string;
@@ -91,7 +91,7 @@ export type LogEntry = {
 };
 
 export type LogEntriesResponse = {
-  entries: LogEntry[];
+  entries: LogAuditEntry[];
   /** `null` quand il n'y a plus de page. */
   nextCursor: string | null;
 };
@@ -112,5 +112,5 @@ export type LogRoleCard = {
   /** Les 4 premiers membres du rôle. */
   members: LogMemberIdentity[];
   /** Les 4 entrées d'audit les plus récentes touchant ce rôle. */
-  recentEntries: LogEntry[];
+  recentEntries: LogAuditEntry[];
 };

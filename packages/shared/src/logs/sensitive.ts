@@ -1,7 +1,7 @@
-import type { LogEntry } from './contract.js';
+import type { LogAuditEntry } from './contract.js';
 
 /** Ce que la règle regarde d'une entrée d'audit. */
-export type SensitiveCandidate = Pick<LogEntry, 'action' | 'module'> & { details?: string };
+export type SensitiveCandidate = Pick<LogAuditEntry, 'action' | 'module'> & { details?: string };
 
 type SensitiveRule = {
   /** Identifiant stable, utile aux tests et à l'affichage d'un motif. */
