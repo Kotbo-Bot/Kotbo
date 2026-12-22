@@ -255,6 +255,7 @@
   {:else}
     <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2" class:wr-held={covered}>
       <h1 class="sr-only">{m.wr_hub_title()}</h1>
+      {#if launching}<p class="text-center text-sm text-on-surface-variant" role="status">{m.wr_wait()}</p>{/if}
       {#if !guildId}
         <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
       {:else if avail === 'unknown' || avail === 'loading'}

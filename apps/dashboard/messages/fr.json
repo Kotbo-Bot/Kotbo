@@ -21922,6 +21922,7 @@
   "wr_pick_label": "Choisir un Wrapped",
   "wr_guild_label": "Serveur",
   "wr_loading": "Préparation de ton Wrapped…",
+  "wr_wait": "Ton Wrapped arrive, encore quelques secondes…",
   "wr_locked_title": "Ton Wrapped n’est pas encore ouvert.",
   "wr_locked_desc": "Il ouvre le {date}. Reviens à ce moment-là : il sera prêt.",
   "wr_locked_desc_nodate": "Il ouvre bientôt. Reviens à ce moment-là : il sera prêt.",
