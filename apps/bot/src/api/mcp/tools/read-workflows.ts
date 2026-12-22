@@ -3,6 +3,7 @@ import {
   ACTION_LIBRARY,
   CONDITION_LIBRARY,
   TRIGGER_LIBRARY,
+  getNodeDef,
   decompileGraph,
   encodeWorkflowShare,
   isNodeAvailable,
@@ -42,11 +43,31 @@ export function registerReadWorkflowsTools(ctx: McpToolContext) {
     },
     guard('READ_WORKFLOWS', async () => ok({
       // Un déclencheur dont le module est en pause serait refusé à la création.
-      triggers: TRIGGER_LIBRARY.filter((trigger) => isNodeAvailable(trigger.type, isModulePaused)).map((trigger) => ({
-        type: trigger.type,
-        sentence: trigger.sentence,
-        example: trigger.example,
-      })),
+      triggers: TRIGGER_LIBRARY.filter((trigger) => isNodeAvailable(trigger.type, isModulePaused)).map((trigger) => {
+        const def = getNodeDef(trigger.type);
+        return {
+          type: trigger.type,
+          sentence: trigger.sentence,
+          example: trigger.example,
+          description: def?.description ?? null,
+          // Réglages à passer dans `trigger.config` de create_workflow : palier,
+          // nombre de jours, planification, filtre de salons...
+          config: (def?.config ?? []).map((field) => ({
+            key: field.key,
+            label: field.label,
+            type: field.type,
+            defaultValue: field.defaultValue ?? null,
+            min: field.min ?? null,
+            max: field.max ?? null,
+          })),
+          // Valeurs que les étapes peuvent reprendre ({member.displayName}...).
+          outputs: (def?.outputs ?? []).filter((port) => port.type !== 'Exec').map((port) => ({
+            id: port.id,
+            label: port.label,
+            type: port.type,
+          })),
+        };
+      }),
       actions: ACTION_LIBRARY.map((action) => ({
         type: action.type,
         label: action.label,

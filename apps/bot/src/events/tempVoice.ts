@@ -44,6 +44,7 @@ import {
 } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { sendLogEmbed } from '../utils/logDispatch.js';
 import { E } from '../utils/emojis.js';
 import { RENAME_TIMEOUT_MS, settleWithin } from '../utils/discord.js';
@@ -3524,6 +3525,9 @@ async function createTempChannel(
     .catch((err: unknown) => logger.error('TempVoice', "Erreur lors de l'enregistrement du salon temporaire :", err));
   // Mémoire des salons : le propriétaire survit à la suppression du vocal.
   await recordChannel(tempChannel, { id: member.id, name: member.displayName });
+  kotboEventBus.publish('tempvoice:created', {
+    guildId: guild.id, channelId: tempChannel.id, userId: member.id, timestamp: Date.now(),
+  });
 
   if (reglages) {
     if (reglages.modeEcriture) {

@@ -15,6 +15,7 @@ import type { Client, GuildMember } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { awardRpgGuildXp, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile, getRpgRules } from '../economyService.js';
@@ -837,6 +838,7 @@ async function rewardTeam(
   raid: {
     id: string;
     guildId: string;
+    bossName: string;
     teamMode: string;
     xpReward: number;
     coinReward: number;
@@ -904,6 +906,15 @@ async function rewardTeam(
         data: { xp: { increment: xp }, balance: { increment: coins } },
       });
       await checkLevelUp(raid.guildId, userId);
+      kotboEventBus.publish('rpg:raid-rewarded', {
+        guildId: raid.guildId,
+        userId,
+        bossName: raid.bossName,
+        victory: options.victory,
+        xp,
+        coins,
+        timestamp: Date.now(),
+      });
     } catch (error) {
       logger.error('RpgRaid', `Récompense non versée à ${userId} sur ${raid.guildId}:`, error);
     }

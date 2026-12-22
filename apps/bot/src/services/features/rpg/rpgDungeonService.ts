@@ -36,6 +36,7 @@ import {
   type DungeonLoot,
 } from './rpgDungeonPolicy.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
+import { kotboEventBus } from '@kotbo/core';
 
 export class DungeonError extends UserFacingError {
   constructor(message: string, readonly status: number) {
@@ -540,6 +541,18 @@ export async function fightDungeonFloor(
     const gainedXp = paid.xp + (extras.firstClear?.xp ?? 0);
     const levelUp = gainedXp > 0 ? await levelUpAfter(guildId, userId, profile.level) : null;
     settlement = { outcome, dungeon: run.dungeon, ...paid, ...extras, levelUp };
+    if (outcome === 'COMPLETED') {
+      kotboEventBus.publish('rpg:dungeon-cleared', {
+        guildId,
+        userId,
+        dungeonName: run.dungeon.name,
+        floors: paid.floorsCleared,
+        xp: gainedXp,
+        coins: paid.coins + (extras.firstClear?.coins ?? 0),
+        firstClear: extras.firstClear !== null,
+        timestamp: Date.now(),
+      });
+    }
   }
 
   return {

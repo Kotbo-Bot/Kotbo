@@ -217,6 +217,12 @@ export interface ReactionAddEvent {
   /** Message d'un bot (panneaux, rôles à réaction) ; faux si l'auteur n'est pas en cache. */
   messageAuthorIsBot?: boolean;
   messageAuthorId?: string;
+  /**
+   * Nombre de cette réaction sur le message avant et après l'ajout, pour le
+   * déclencheur « Palier de réactions ». Absent au retrait.
+   */
+  before?: number;
+  after?: number;
   timestamp: number;
 }
 
@@ -267,6 +273,166 @@ export interface InviteCreateEvent {
   maxUses: number;
   /** Durée de validité en secondes, 0 pour une invitation permanente. */
   maxAge: number;
+  timestamp: number;
+}
+
+/**
+ * Cumul de messages ou de secondes de vocal d'un membre, avant et après une
+ * écriture de sa fiche. Les déclencheurs à palier partent quand leur palier
+ * tombe entre les deux. Le vocal est publié en heures.
+ */
+export interface MemberActivityCountedEvent {
+  guildId: string;
+  userId: string;
+  before: number;
+  after: number;
+  timestamp: number;
+}
+
+/** Alerte de santé des salons créée par l'analyse de la nuit. */
+export interface ChannelHealthAlertEvent {
+  guildId: string;
+  channelId: string;
+  status: 'OVERLOADED' | 'UNDERUSED' | 'DEAD';
+  reason: string;
+  messagesPerDay: number;
+  /** Kotbo a déjà scindé ou archivé le salon de lui-même. */
+  applied: boolean;
+  timestamp: number;
+}
+
+/** Un membre est payé à la clôture d'un raid du jeu RPG. */
+export interface RpgRaidRewardedEvent {
+  guildId: string;
+  userId: string;
+  bossName: string;
+  victory: boolean;
+  xp: number;
+  coins: number;
+  timestamp: number;
+}
+
+/** Un membre vient à bout du dernier étage d'un donjon du jeu RPG. */
+export interface RpgDungeonClearedEvent {
+  guildId: string;
+  userId: string;
+  dungeonName: string;
+  floors: number;
+  xp: number;
+  coins: number;
+  firstClear: boolean;
+  timestamp: number;
+}
+
+/** Prise de pêche du jeu RPG. */
+export interface RpgFishCaughtEvent {
+  guildId: string;
+  userId: string;
+  fishName: string;
+  rarity: string;
+  coins: number;
+  xp: number;
+  newSpecies: boolean;
+  timestamp: number;
+}
+
+/** Étages de la tour franchis par un pas d'ascension, avant et après. */
+export interface RpgTowerClimbedEvent {
+  guildId: string;
+  userId: string;
+  before: number;
+  after: number;
+  timestamp: number;
+}
+
+/** Chapitre de campagne bouclé. */
+export interface RpgCampaignChapterEvent {
+  guildId: string;
+  userId: string;
+  chapterTitle: string;
+  /** La campagne entière est terminée. */
+  finished: boolean;
+  timestamp: number;
+}
+
+/** Bâtiment du village de guilde construit ou amélioré. */
+export interface RpgGuildBuildingEvent {
+  guildId: string;
+  userId: string;
+  guildName: string;
+  buildingName: string;
+  level: number;
+  cost: number;
+  timestamp: number;
+}
+
+/** Duel d'arène joué, vu du challenger. */
+export interface RpgArenaDuelEvent {
+  guildId: string;
+  userId: string;
+  opponentId: string;
+  victory: boolean;
+  rating: number;
+  streak: number;
+  timestamp: number;
+}
+
+/** Nombre juste posté dans le salon de comptage, avant et après. */
+export interface CountingCountedEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  before: number;
+  after: number;
+  timestamp: number;
+}
+
+/** Erreur qui remet le comptage à zéro. */
+export interface CountingBrokenEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  /** Nombre atteint avant l'erreur. */
+  count: number;
+  timestamp: number;
+}
+
+/** Confession anonyme publiée. L'auteur n'est jamais transporté. */
+export interface ConfessionPostedEvent {
+  guildId: string;
+  channelId: string;
+  messageId: string;
+  number: number;
+  content: string;
+  timestamp: number;
+}
+
+/** Salon vocal temporaire ouvert par un membre. */
+export interface TempVoiceCreatedEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  timestamp: number;
+}
+
+/** Récompense d'un drop versée à un gagnant. */
+export interface DropClaimedEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  dropType: string;
+  amount: number;
+  timestamp: number;
+}
+
+/** Tâche du planning passée à « Terminée ». */
+export interface StaffTaskCompletedEvent {
+  guildId: string;
+  taskId: string;
+  /** Compte Discord de la personne à qui la tâche était confiée. */
+  userId: string;
+  title: string;
+  priority: string;
   timestamp: number;
 }
 
@@ -648,6 +814,9 @@ export interface ReputationGivenEvent {
   messageId: string | null;
   /** Réputation du membre remercié après ce vote. */
   total: number;
+  /** Réputation avant et après ce vote, pour le déclencheur « Palier de réputation ». */
+  before: number;
+  after: number;
   timestamp: number;
 }
 
@@ -944,6 +1113,22 @@ export interface KotboEventMap {
   'member:timeout': MemberTimeoutEvent;
   'message:pinned': MessagePinnedEvent;
   'invite:create': InviteCreateEvent;
+  'member:messages-counted': MemberActivityCountedEvent;
+  'member:voice-counted': MemberActivityCountedEvent;
+  'channel:health-alert': ChannelHealthAlertEvent;
+  'rpg:raid-rewarded': RpgRaidRewardedEvent;
+  'rpg:dungeon-cleared': RpgDungeonClearedEvent;
+  'rpg:fish-caught': RpgFishCaughtEvent;
+  'rpg:tower-climbed': RpgTowerClimbedEvent;
+  'rpg:campaign-chapter': RpgCampaignChapterEvent;
+  'rpg:guild-building': RpgGuildBuildingEvent;
+  'rpg:arena-duel': RpgArenaDuelEvent;
+  'counting:counted': CountingCountedEvent;
+  'counting:broken': CountingBrokenEvent;
+  'confession:posted': ConfessionPostedEvent;
+  'tempvoice:created': TempVoiceCreatedEvent;
+  'drop:claimed': DropClaimedEvent;
+  'staff:task-completed': StaffTaskCompletedEvent;
   'channel:create': ChannelCreateEvent;
   'channel:delete': ChannelDeleteEvent;
   'role:create': RoleCreateEvent;

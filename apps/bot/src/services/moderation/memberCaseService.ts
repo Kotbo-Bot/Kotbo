@@ -159,13 +159,14 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
       ).catch(() => {});
     }
 
-    await prisma.memberProfile.upsert({
+    const saved = await prisma.memberProfile.upsert({
       where: {
         guildId_userId: {
           guildId: snapshot.guildId,
           userId: snapshot.userId,
         },
       },
+      select: { messageCount: true, voiceTimeSeconds: true },
       create: {
         guildId: snapshot.guildId,
         userId: snapshot.userId,
@@ -197,6 +198,10 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
         primaryGuildUpdatedAt: snapshot.primaryGuildUpdatedAt ?? null,
       },
       update: updateData,
+    });
+    publishActivityCounted(snapshot.guildId, snapshot.userId, saved, {
+      messages: snapshot.messageCountDelta,
+      voiceSeconds: snapshot.voiceTimeSecondsDelta,
     });
   } catch (err: unknown) {
     // Defensive: if DB schema is not in sync with Prisma (missing columns), avoid crashing the whole flow.
@@ -857,6 +862,30 @@ export async function touchMemberProfileFromUser(guildId: string, user: User, ex
   });
 }
 
+/**
+ * Publie l'avant et l'après des cumuls qu'une écriture de la fiche vient de
+ * faire avancer : les déclencheurs « N messages » et « N heures de vocal »
+ * partent quand leur palier tombe entre les deux. Le vocal part en heures.
+ */
+function publishActivityCounted(
+  guildId: string,
+  userId: string,
+  saved: { messageCount: number; voiceTimeSeconds: number },
+  deltas: { messages?: number; voiceSeconds?: number },
+): void {
+  const timestamp = Date.now();
+  if (deltas.messages && deltas.messages > 0) {
+    kotboEventBus.publish('member:messages-counted', {
+      guildId, userId, before: saved.messageCount - deltas.messages, after: saved.messageCount, timestamp,
+    });
+  }
+  if (deltas.voiceSeconds && deltas.voiceSeconds > 0) {
+    kotboEventBus.publish('member:voice-counted', {
+      guildId, userId, before: (saved.voiceTimeSeconds - deltas.voiceSeconds) / 3600, after: saved.voiceTimeSeconds / 3600, timestamp,
+    });
+  }
+}
+
 const lastProfileTouch = new Map<string, number>();
 const profileMessageCountBuffer = new Map<string, number>();
 
@@ -871,16 +900,19 @@ async function flushProfileMessageCounts(): Promise<void> {
     profileMessageCountBuffer.delete(key);
     lastProfileTouch.set(key, Date.now());
 
-    await prisma.memberProfile.update({
+    const saved = await prisma.memberProfile.update({
       where: { guildId_userId: { guildId, userId } },
       data: {
         messageCount: { increment: delta },
         guildLeftAt: null,
         lastSeenAt: new Date(),
-      }
+      },
+      select: { messageCount: true, voiceTimeSeconds: true },
     }).catch(() => {
       // Ignorer si le profil n'existe pas en base encore
+      return null;
     });
+    if (saved) publishActivityCounted(guildId, userId, saved, { messages: delta });
   }
 }
 

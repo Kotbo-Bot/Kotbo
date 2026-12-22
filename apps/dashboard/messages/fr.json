@@ -24797,5 +24797,16 @@
   "eco_rules_more": "Plus de réglages",
   "eco_rules_preview_fish": "{rarity} {pct} %",
   "eco_rules_preview_streak": "7 jours de série : +{day7} %. Plafond atteint au jour {capDay}.",
-  "eco_rules_preview_streak_nocap": "7 jours de série : +{day7} %. Le plafond n'est jamais atteint."
+  "eco_rules_preview_streak_nocap": "7 jours de série : +{day7} %. Le plafond n'est jamais atteint.",
+  "wf_threshold_prefix": "À",
+  "wf_threshold_messages": "messages envoyés",
+  "wf_threshold_voice": "heures en vocal",
+  "wf_threshold_hint": "Une seule fois par membre, au moment où il franchit ce palier. Les membres déjà au-delà ne partent pas.",
+  "wf_threshold_reputation": "points de réputation",
+  "wf_threshold_reactions": "réactions identiques",
+  "wf_threshold_counting": "dans le comptage",
+  "wf_threshold_tower": "étages franchis dans la tour",
+  "wf_threshold_hint_reactions": "Au membre qui fait franchir le palier. Une réaction retirée puis remise peut le faire repartir.",
+  "wf_threshold_hint_counting": "Repart chaque fois que le comptage atteint ce nombre, y compris après une remise à zéro.",
+  "wf_threshold_hint_tower": "À chaque ascension qui dépasse cet étage."
 }

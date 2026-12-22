@@ -112,7 +112,7 @@ const recipeSchema = z.object({
   trigger: z.object({
     type: z.string().describe('Type issu de get_workflow_catalog, ex. « OnMemberJoin »'),
     config: z.record(z.unknown()).optional()
-      .describe('Réglages du déclencheur, ex. { "cron": "0 20 * * *" } pour OnSchedule, { "days": 30 } pour OnMemberTenure et OnMemberInactive'),
+      .describe('Réglages du déclencheur, listés dans `config` de get_workflow_catalog, ex. { "cron": "0 20 * * *" } pour OnSchedule, { "days": 30 } pour OnMemberTenure, { "threshold": 1000 } pour un palier (messages, vocal, réputation, réactions, comptage, tour)'),
   }),
   steps: z.array(level1Step).default([]),
 });

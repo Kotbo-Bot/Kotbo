@@ -99,7 +99,12 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     await dispatchEvent(client, payload.guildId, 'voice:move', { ...payload, channelId: payload.toChannelId } as never);
   }, MODULE_NAME);
 
-  for (const event of ['member:unboost', 'member:timeout', 'message:pinned', 'invite:create'] as const) {
+  for (const event of [
+    'member:unboost', 'member:timeout', 'message:pinned', 'invite:create', 'member:messages-counted', 'member:voice-counted', 'channel:health-alert', 'rpg:raid-rewarded', 'rpg:dungeon-cleared',
+    'ticket:message', 'ticket:claimed', 'ticket:unclaimed', 'ticket:reopened',
+    'rpg:fish-caught', 'rpg:tower-climbed', 'rpg:campaign-chapter', 'rpg:guild-building', 'rpg:arena-duel',
+    'counting:counted', 'counting:broken', 'confession:posted', 'tempvoice:created', 'drop:claimed', 'staff:task-completed',
+  ] as const) {
     subscribeForModule('workflows', event, async (payload) => {
       await dispatchEvent(client, payload.guildId, event, payload as never);
     }, MODULE_NAME);
