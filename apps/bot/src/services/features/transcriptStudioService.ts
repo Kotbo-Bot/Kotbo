@@ -12,7 +12,6 @@ import type { Prisma, Transcript } from '@prisma/client';
 import {
   LOG_TRANSCRIPT_SOURCES,
   LOG_TRANSCRIPT_VERSION,
-  type LogEntry,
   type LogTranscriptDataV1,
   type LogTranscriptQuery,
   type LogTranscriptSource,
@@ -30,7 +29,6 @@ import { UserFacingError } from '../../utils/userFacingError.js';
 import { readLogEntries } from './logTranscriptSources.js';
 import {
   EMPTY_EDITS,
-  TranscriptEditError,
   applyConversationEdits,
   applyLogEdits,
   computeRetentionGaps,
