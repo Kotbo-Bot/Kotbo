@@ -1262,15 +1262,15 @@ async function processLevelUp(
  * Récupère le rang, l'XP et le niveau d'un membre
  */
 export async function getMemberRankData(guildId: string, userId: string) {
-  const levels = await prisma.memberLevel.findMany({
-    where: { guildId },
-    orderBy: { xp: 'desc' },
+  // Deux requêtes indexées au lieu de charger tout le classement du serveur à
+  // chaque /rank. À XP égal, les ex æquo partagent le meilleur rang (avant :
+  // ordre arbitraire rendu par la base).
+  const memberLevel = await prisma.memberLevel.findUnique({
+    where: { guildId_userId: { guildId, userId } },
   });
-
-  const rankIndex = levels.findIndex(l => l.userId === userId);
-  const rank = rankIndex === -1 ? levels.length + 1 : rankIndex + 1;
-
-  const memberLevel = levels.find(l => l.userId === userId) ?? null;
+  const rank = (await prisma.memberLevel.count({
+    where: memberLevel ? { guildId, xp: { gt: memberLevel.xp } } : { guildId },
+  })) + 1;
   const xp = memberLevel?.xp ?? 0;
 
   // L'XP est la source de vérité : on recalcule le niveau et on auto-répare la

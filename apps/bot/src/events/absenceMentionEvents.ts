@@ -43,8 +43,13 @@ const getActiveAbsencesWithMentionNotify = async (guildId: string, userIds: stri
         userId: { in: userIds },
       },
     },
-    include: {
-      staffMember: true,
+    // Exécuté à chaque message qui mentionne quelqu'un : seuls les champs
+    // affichés dans la notification sont lus.
+    select: {
+      type: true,
+      isIndefinite: true,
+      endDate: true,
+      staffMember: { select: { userId: true, displayName: true, username: true, userTag: true } },
     },
   });
 };
