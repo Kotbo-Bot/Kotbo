@@ -72,7 +72,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 
 /** Certaines routes agregent et calculent : elles ont droit a plus de temps. */
 const SLOW_ROUTE_TIMEOUT_MS = 45_000;
-const SLOW_ROUTE_HINTS = ['/analytics', '/stats', '/export', '/backfill', '/audit'];
+const SLOW_ROUTE_HINTS = ['/analytics', '/stats', '/export', '/backfill', '/audit', '/api/user/wrapped'];
 
 /** Methodes rejouables sans risque : les repeter ne change rien au serveur. */
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
