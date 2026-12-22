@@ -24801,5 +24801,12 @@
   "wf_threshold_prefix": "At",
   "wf_threshold_messages": "messages sent",
   "wf_threshold_voice": "hours in voice",
-  "wf_threshold_hint": "Once per member, when they cross this threshold. Members already past it are not affected."
+  "wf_threshold_hint": "Once per member, when they cross this threshold. Members already past it are not affected.",
+  "wf_threshold_reputation": "reputation points",
+  "wf_threshold_reactions": "identical reactions",
+  "wf_threshold_counting": "in the counting channel",
+  "wf_threshold_tower": "tower floors cleared",
+  "wf_threshold_hint_reactions": "For the member who crosses the threshold. A reaction removed then added again can fire it again.",
+  "wf_threshold_hint_counting": "Fires again each time the count reaches this number, including after a reset.",
+  "wf_threshold_hint_tower": "On every climb that goes past this floor."
 }

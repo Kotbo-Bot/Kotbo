@@ -16,6 +16,7 @@ import {
 import type { DoingList, DoingListItem, Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { announceTaskCompletion } from '../../../services/staff/staffTaskCompletion.js';
 import { pushAudit, getGuildName } from '../../shared.js';
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { getCachedFeatureAccess } from './featureGate.js';
@@ -683,6 +684,7 @@ export function createDoingListsRouter(client: Client) {
     await logEvent(item.id, 'created', sourceModule ? { source: sourceModule } : undefined);
     if (staffTaskId && item.staffTask && item.staffTask.status !== taskStatusForColumn(columns, column.id)) {
       await prisma.staffTask.update({ where: { id: staffTaskId }, data: { status: taskStatusForColumn(columns, column.id) } });
+      await announceTaskCompletion(staffTaskId, item.staffTask.status).catch(() => undefined);
     }
     return send(c, { item }, 201);
   });
@@ -901,6 +903,7 @@ export function createDoingListsRouter(client: Client) {
 
     // La tâche suit la carte : titre, détails, avancement.
     if (staffTaskId) {
+      const previous = await prisma.staffTask.findUnique({ where: { id: staffTaskId }, select: { status: true } });
       await prisma.staffTask.update({
         where: { id: staffTaskId },
         data: {
@@ -911,6 +914,7 @@ export function createDoingListsRouter(client: Client) {
           status: taskStatusForColumn(columns, item.columnId),
         },
       });
+      await announceTaskCompletion(staffTaskId, previous?.status).catch(() => undefined);
     }
 
     return send(c, { item: await prisma.doingListItem.findUniqueOrThrow({ where: { id: itemId }, include: ITEM_INCLUDE }) });

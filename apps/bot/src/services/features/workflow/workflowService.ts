@@ -1,5 +1,5 @@
 import { isModulePaused } from '@kotbo/contracts';
-import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, CHANNEL_HEALTH_STATUS_LABELS, type WorkflowGraph } from '@kotbo/shared';
+import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, CHANNEL_HEALTH_STATUS_LABELS, FISH_RARITY_LABELS, DROP_REWARD_LABELS, TASK_PRIORITY_LABELS, type WorkflowGraph } from '@kotbo/shared';
 import { currentCascadeDepth, runWithCascadeDepth } from '@kotbo/core';
 import { ChannelType, type Client, type Guild } from 'discord.js';
 import type { Prisma } from '@prisma/client';
@@ -373,6 +373,12 @@ function sanctionTypeLabel(type: string): string {
   return Object.hasOwn(SANCTION_TYPE_LABELS, type) ? SANCTION_TYPE_LABELS[type] : type;
 }
 
+/** Libellé en clair d'un code d'événement, le code lui-même s'il est inconnu. */
+function labelOf(labels: Record<string, string>, code: unknown): string {
+  const key = String(code ?? '');
+  return Object.hasOwn(labels, key) ? labels[key] : key;
+}
+
 /**
  * Post de forum : tags choisis à la création, en clair. Un fil ordinaire n'en a
  * pas. Le forum parent garde la liste des tags disponibles.
@@ -564,6 +570,34 @@ export async function buildTriggerOutputs(
       return member
         ? { member, channel, subject: String(payload.subject ?? ''), ticketType: String(payload.ticketTypeLabel ?? '') }
         : null;
+    }
+
+    // Dans un ticket anonyme, déclencher sur les messages de son auteur
+    // reviendrait à le désigner.
+    case 'OnTicketMessage': {
+      const fromOwner = payload.authorId === payload.userId;
+      if (fromOwner && payload.anonymous === true) return null;
+      const member = await memberOf(payload.authorId);
+      if (!member || member.isBot) return null;
+      return {
+        member,
+        owner: payload.anonymous === true ? null : await memberOf(payload.userId),
+        channel: channelOf(payload.channelId),
+        fromOwner,
+      };
+    }
+
+    case 'OnTicketClaimed':
+    case 'OnTicketUnclaimed':
+    case 'OnTicketReopened': {
+      const actor = await memberOf(payload.actorId);
+      return {
+        member: await memberOrDeparted(payload.userId, payload.userTag),
+        [triggerType === 'OnTicketReopened' ? 'reopenedBy' : 'staff']: actor,
+        channel: channelOf(payload.channelId),
+        subject: String(payload.subject ?? ''),
+        ticketType: String(payload.ticketTypeLabel ?? ''),
+      };
     }
 
     case 'OnTicketClosed': {
@@ -1164,10 +1198,9 @@ export async function buildTriggerOutputs(
     case 'OnChannelHealthAlert': {
       const channel = channelOf(payload.channelId);
       if (!channel) return null;
-      const status = String(payload.status ?? '');
       return {
         channel,
-        status: Object.hasOwn(CHANNEL_HEALTH_STATUS_LABELS, status) ? CHANNEL_HEALTH_STATUS_LABELS[status] : status,
+        status: labelOf(CHANNEL_HEALTH_STATUS_LABELS, payload.status),
         reason: String(payload.reason ?? ''),
         messagesPerDay: Number(payload.messagesPerDay ?? 0),
         applied: payload.applied === true,
@@ -1196,6 +1229,111 @@ export async function buildTriggerOutputs(
         xp: Number(payload.xp ?? 0),
         coins: Number(payload.coins ?? 0),
         firstClear: payload.firstClear === true,
+      };
+    }
+
+    case 'OnFishCaught': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        fish: String(payload.fishName ?? ''),
+        rarity: labelOf(FISH_RARITY_LABELS, payload.rarity),
+        coins: Number(payload.coins ?? 0),
+        xp: Number(payload.xp ?? 0),
+        newSpecies: payload.newSpecies === true,
+      };
+    }
+
+    case 'OnTowerClimbed': {
+      const member = await memberOf(payload.userId);
+      return member ? { member, floor: Number(payload.after ?? 0) } : null;
+    }
+
+    case 'OnCampaignChapter': {
+      const member = await memberOf(payload.userId);
+      return member ? { member, chapter: String(payload.chapterTitle ?? ''), finished: payload.finished === true } : null;
+    }
+
+    case 'OnGuildBuildingBuilt': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        guild: String(payload.guildName ?? ''),
+        building: String(payload.buildingName ?? ''),
+        level: Number(payload.level ?? 0),
+        cost: Number(payload.cost ?? 0),
+      };
+    }
+
+    case 'OnArenaDuel': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        opponent: await memberOf(payload.opponentId),
+        victory: payload.victory === true,
+        rating: Number(payload.rating ?? 0),
+        streak: Number(payload.streak ?? 0),
+      };
+    }
+
+    case 'OnCountingMilestone':
+    case 'OnCountingBroken': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      const count = triggerType === 'OnCountingMilestone' ? payload.after : payload.count;
+      return { member, count: Number(count ?? 0), channel: channelOf(payload.channelId) };
+    }
+
+    case 'OnConfessionPosted':
+      return {
+        number: Number(payload.number ?? 0),
+        content: String(payload.content ?? ''),
+        channel: channelOf(payload.channelId),
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+      };
+
+    case 'OnTempVoiceCreated': {
+      const member = await memberOf(payload.userId);
+      return member ? { member, channel: channelOf(payload.channelId) } : null;
+    }
+
+    case 'OnDropClaimed': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        reward: labelOf(DROP_REWARD_LABELS, payload.dropType),
+        amount: Number(payload.amount ?? 0),
+        channel: channelOf(payload.channelId),
+      };
+    }
+
+    case 'OnStaffTaskCompleted': {
+      const member = await memberOf(payload.userId);
+      return {
+        member,
+        title: String(payload.title ?? ''),
+        priority: labelOf(TASK_PRIORITY_LABELS, payload.priority),
+      };
+    }
+
+    case 'OnReputationMilestone': {
+      const member = await memberOf(payload.receiverId);
+      return member ? { member, total: Number(payload.after ?? 0) } : null;
+    }
+
+    case 'OnReactionMilestone': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        emoji: String(payload.emoji ?? ''),
+        count: Number(payload.after ?? 0),
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+        channel: channelOf(payload.channelId),
       };
     }
 

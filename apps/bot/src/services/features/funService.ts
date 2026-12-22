@@ -86,6 +86,13 @@ async function warnMistakeWithoutReset(message: Message, text: string) {
   }
 }
 
+/** Une erreur vient de remettre le comptage à zéro : `count` est le nombre perdu. */
+function publishCountingBroken(message: Message, guildId: string, count: number): void {
+  kotboEventBus.publish('counting:broken', {
+    guildId, channelId: message.channelId, userId: message.author.id, count, timestamp: Date.now(),
+  });
+}
+
 /**
  * Handles messages in the Counting channel.
  *
@@ -112,6 +119,7 @@ export async function handleCountingMessage(message: Message, guildId: string, p
     const locale = await messageLocale(message);
     if (punitiveMode) {
       await resetCounting(guildId);
+      publishCountingBroken(message, guildId, gameState.countingCurrent);
       await message.react('❌').catch(() => null);
       await message.reply(m.y1_fun_counting_wrong_reset({ user: `${message.author}`, count: gameState.countingCurrent }, { locale })).catch(() => null);
     } else {
@@ -127,6 +135,7 @@ export async function handleCountingMessage(message: Message, guildId: string, p
     const locale = await messageLocale(message);
     if (punitiveMode) {
       await resetCounting(guildId);
+      publishCountingBroken(message, guildId, gameState.countingCurrent);
       await message.react('❌').catch(() => null);
       await message.reply(m.y1_fun_counting_twice_reset({}, { locale })).catch(() => null);
     } else {
@@ -152,6 +161,9 @@ export async function handleCountingMessage(message: Message, guildId: string, p
   }
 
   await recordCountingSuccess(guildId, message.author.id, nextNumber);
+  kotboEventBus.publish('counting:counted', {
+    guildId, channelId: message.channelId, userId: message.author.id, before: gameState.countingCurrent, after: nextNumber, timestamp: Date.now(),
+  });
   scheduleCountingStatus(message.client, guildId, message.channelId);
   await message.react('✅').catch(() => null);
 

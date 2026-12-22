@@ -121,6 +121,7 @@
   const hasButtonFilter = $derived(
     getNodeDef(recipe.trigger.type)?.config?.some((field) => field.key === TRIGGER_BUTTON_FILTER_KEY) ?? false,
   );
+  const hasThreshold = $derived(thresholdFieldOf(recipe.trigger.type) !== undefined);
 
   const issues = $derived(recipe.trigger.type ? validateGraph(compileRecipe(recipe)) : []);
 
@@ -169,12 +170,17 @@
       ? { cron: recipe.trigger.config?.cron ?? scheduleToCron(DEFAULT_SCHEDULE) }
       : isMemberDaysTrigger(type)
         ? { days: recipe.trigger.config?.days ?? getNodeDef(type)?.config?.find((field) => field.key === 'days')?.defaultValue }
-        : type === 'OnMessageMilestone' || type === 'OnVoiceMilestone'
-          ? { [TRIGGER_THRESHOLD_KEY]: getNodeDef(type)?.config?.find((field) => field.key === TRIGGER_THRESHOLD_KEY)?.defaultValue }
+        : thresholdFieldOf(type)
+          ? { [TRIGGER_THRESHOLD_KEY]: thresholdFieldOf(type)?.defaultValue }
           : undefined;
 
     update({ trigger: { type, ...(config ? { config } : {}) }, steps: keep ? recipe.steps : [] });
     changingTrigger = false;
+  }
+
+  /** Champ de palier du déclencheur, s'il en a un. */
+  function thresholdFieldOf(type: string) {
+    return getNodeDef(type)?.config?.find((field) => field.key === TRIGGER_THRESHOLD_KEY);
   }
 
   function setTriggerConfig(key: string, value: unknown): void {
@@ -337,7 +343,7 @@
           onChange={(days) => setTriggerConfig('days', days)}
         />
       {/if}
-      {#if recipe.trigger.type === 'OnMessageMilestone' || recipe.trigger.type === 'OnVoiceMilestone'}
+      {#if hasThreshold}
         <ThresholdField
           triggerType={recipe.trigger.type}
           value={recipe.trigger.config?.[TRIGGER_THRESHOLD_KEY]}

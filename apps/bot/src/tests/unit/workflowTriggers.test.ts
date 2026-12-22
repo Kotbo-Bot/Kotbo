@@ -3,6 +3,8 @@ import {
   availableConditions,
   BAN_APPEAL_DECISION_LABELS,
   CHANNEL_HEALTH_STATUS_LABELS,
+  DROP_REWARD_LABELS,
+  FISH_RARITY_LABELS,
   compileRecipe,
   contextTokens,
   decompileGraph,
@@ -1055,5 +1057,50 @@ describe('palier du déclencheur (N messages, N heures de vocal)', () => {
     expect(codes(2.5)).toContain('INVALID_THRESHOLD');
     expect(codes(100)).not.toContain('INVALID_THRESHOLD');
     expect(codes(undefined)).not.toContain('INVALID_THRESHOLD');
+  });
+});
+
+describe('déclencheurs : tickets, jeu, salons fun, confessions, vocal temporaire, drops, tâches, paliers', () => {
+  const tokens = (type: string) => contextTokens(type).map((token) => token.path);
+  const expected: Array<[type: string, event: string, module: string | undefined, paths: string[]]> = [
+    ['OnTicketMessage', 'ticket:message', 'tickets', ['member.displayName', 'owner.displayName', 'channel.name', 'fromOwner']],
+    ['OnTicketClaimed', 'ticket:claimed', 'tickets', ['member.displayName', 'staff.displayName', 'channel.name', 'subject', 'ticketType']],
+    ['OnTicketUnclaimed', 'ticket:unclaimed', 'tickets', ['member.displayName', 'staff.displayName', 'channel.name', 'subject', 'ticketType']],
+    ['OnTicketReopened', 'ticket:reopened', 'tickets', ['member.displayName', 'reopenedBy.displayName', 'channel.name', 'subject', 'ticketType']],
+    ['OnFishCaught', 'rpg:fish-caught', 'economy', ['member.displayName', 'fish', 'rarity', 'coins', 'xp', 'newSpecies']],
+    ['OnTowerClimbed', 'rpg:tower-climbed', 'economy', ['member.displayName', 'floor']],
+    ['OnCampaignChapter', 'rpg:campaign-chapter', 'economy', ['member.displayName', 'chapter', 'finished']],
+    ['OnGuildBuildingBuilt', 'rpg:guild-building', 'economy', ['member.displayName', 'guild', 'building', 'level', 'cost']],
+    ['OnArenaDuel', 'rpg:arena-duel', 'economy', ['member.displayName', 'opponent.displayName', 'victory', 'rating', 'streak']],
+    ['OnCountingMilestone', 'counting:counted', 'fun', ['member.displayName', 'count', 'channel.name']],
+    ['OnCountingBroken', 'counting:broken', 'fun', ['member.displayName', 'count', 'channel.name']],
+    ['OnConfessionPosted', 'confession:posted', undefined, ['number', 'content', 'channel.name', 'message.content']],
+    ['OnTempVoiceCreated', 'tempvoice:created', undefined, ['member.displayName', 'channel.name']],
+    ['OnDropClaimed', 'drop:claimed', 'drops', ['member.displayName', 'reward', 'amount', 'channel.name']],
+    ['OnStaffTaskCompleted', 'staff:task-completed', undefined, ['member.displayName', 'title', 'priority']],
+    ['OnReputationMilestone', 'reputation:given', 'reputation', ['member.displayName', 'total']],
+    ['OnReactionMilestone', 'reaction:add', undefined, ['member.displayName', 'emoji', 'count', 'message.content']],
+  ];
+
+  test.each(expected)('%s écoute %s', (type, event, module, paths) => {
+    expect(getNodeDef(type)).toMatchObject({ category: 'trigger', event });
+    expect(getNodeDef(type)?.module).toBe(module);
+    expect(tokens(type)).toEqual(expect.arrayContaining(paths));
+    expect(TRIGGER_LIBRARY.some((entry) => entry.type === type)).toBe(true);
+  });
+
+  test('les paliers se règlent sur la tour, le comptage, la réputation et les réactions', () => {
+    for (const type of ['OnTowerClimbed', 'OnCountingMilestone', 'OnReputationMilestone', 'OnReactionMilestone']) {
+      expect(getNodeDef(type)?.config?.some((field) => field.key === 'threshold')).toBe(true);
+    }
+  });
+
+  test('une confession ne livre jamais son auteur', () => {
+    expect(getNodeDef('OnConfessionPosted')?.outputs.some((port) => port.type === 'Member')).toBe(false);
+  });
+
+  test('chaque rareté et chaque récompense de drop ont leur libellé', () => {
+    expect(Object.keys(FISH_RARITY_LABELS).sort()).toEqual(['COMMON', 'EPIC', 'LEGENDARY', 'RARE', 'UNCOMMON']);
+    expect(Object.keys(DROP_REWARD_LABELS).sort()).toEqual(['CLAN_POINTS', 'COINS', 'RPG_ITEM', 'RPG_XP', 'XP']);
   });
 });

@@ -3,8 +3,9 @@
   import { getNodeDef, TRIGGER_THRESHOLD_KEY } from '@kotbo/shared';
 
   /**
-   * Palier d'un déclencheur « N messages » ou « N heures de vocal », lu comme
-   * une phrase : « à 1000 messages envoyés ». Les bornes sont celles du catalogue.
+   * Palier d'un déclencheur (messages, vocal, réputation, réactions, comptage,
+   * tour), lu comme une phrase : « à 1000 messages envoyés ». Les bornes sont
+   * celles du catalogue.
    */
   const {
     triggerType,
@@ -16,6 +17,17 @@
     onChange: (threshold: number) => void;
   } = $props();
 
+  /** Unité affichée après le nombre, et rappel de la fréquence. */
+  const UNITS: Record<string, { unit: () => string; hint: () => string }> = {
+    OnMessageMilestone: { unit: () => m.wf_threshold_messages(), hint: () => m.wf_threshold_hint() },
+    OnVoiceMilestone: { unit: () => m.wf_threshold_voice(), hint: () => m.wf_threshold_hint() },
+    OnReputationMilestone: { unit: () => m.wf_threshold_reputation(), hint: () => m.wf_threshold_hint() },
+    OnReactionMilestone: { unit: () => m.wf_threshold_reactions(), hint: () => m.wf_threshold_hint_reactions() },
+    OnCountingMilestone: { unit: () => m.wf_threshold_counting(), hint: () => m.wf_threshold_hint_counting() },
+    OnTowerClimbed: { unit: () => m.wf_threshold_tower(), hint: () => m.wf_threshold_hint_tower() },
+  };
+
+  const text = $derived(UNITS[triggerType] ?? UNITS.OnMessageMilestone);
   const field = $derived(getNodeDef(triggerType)?.config?.find((entry) => entry.key === TRIGGER_THRESHOLD_KEY));
 </script>
 
@@ -31,7 +43,7 @@
       oninput={(event) => onChange(Math.trunc(Number(event.currentTarget.value)))}
       class="w-24 px-2.5 py-1 rounded-lg bg-surface-container-highest border border-field-border text-on-surface focus:outline-none focus:border-primary/60"
     />
-    <span>{triggerType === 'OnMessageMilestone' ? m.wf_threshold_messages() : m.wf_threshold_voice()}</span>
+    <span>{text.unit()}</span>
   </label>
-  <p class="text-2xs text-on-surface-variant">{m.wf_threshold_hint()}</p>
+  <p class="text-2xs text-on-surface-variant">{text.hint()}</p>
 </div>

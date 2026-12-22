@@ -7,6 +7,7 @@
  */
 
 import prisma from '../../../utils/db.js';
+import { kotboEventBus } from '@kotbo/core';
 import {
   NO_GUILD_PERKS,
   RPG_GUILD_BUILDINGS,
@@ -169,7 +170,8 @@ export async function buildGuildBuilding(
   if (!settings.enabled) throw new LocalizedError((locale) => m.rpg_err_village_closed({}, { locale }));
   const building = scaleBuildingCosts(catalogBuilding, settings.costPct);
 
-  return prisma.$transaction(async (tx) => {
+  let guildName = '';
+  const result = await prisma.$transaction(async (tx) => {
     const profile = await tx.rpgProfile.findUnique({
       where: { guildId_userId: { guildId, userId } },
       select: { rpgGuildId: true },
@@ -181,6 +183,7 @@ export async function buildGuildBuilding(
       include: { buildings: { where: { buildingId }, select: { level: true } } },
     });
     if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
+    guildName = rpgGuild.name;
 
     if (rpgGuild.ownerId !== userId) {
       throw new LocalizedError((locale) => m.rpg_err_building_owner({}, { locale }));
@@ -220,4 +223,15 @@ export async function buildGuildBuilding(
       remainingTreasury: rpgGuild.treasury - tier.cost,
     };
   });
+  // Après la transaction : un workflow ne doit pas partir sur une construction annulée.
+  kotboEventBus.publish('rpg:guild-building', {
+    guildId,
+    userId,
+    guildName,
+    buildingName: building.name,
+    level: result.newLevel,
+    cost: result.cost,
+    timestamp: Date.now(),
+  });
+  return result;
 }

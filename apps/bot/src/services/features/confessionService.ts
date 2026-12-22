@@ -3,6 +3,7 @@ import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { COLORS } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { loadBannedWords } from '../moderation/bannedWordsService.js';
 import { checkConfession, type ConfessionRefusal } from './confessionPolicy.js';
 
@@ -79,6 +80,7 @@ export async function submitConfession(
   const { confession } = reserved;
   const { content } = confession;
 
+  let messageId = '';
   try {
     const embed = new EmbedBuilder()
       .setColor(COLORS.primary)
@@ -88,12 +90,17 @@ export async function submitConfession(
     // Aucune mention ne doit partir d'un message anonyme.
     const sent = await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
     await prisma.confession.update({ where: { id: confession.id }, data: { messageId: sent.id } });
+    messageId = sent.id;
   } catch (err) {
     logger.warn('Confession', `Envoi impossible sur ${guild.id}`, err);
     await prisma.confession.delete({ where: { id: confession.id } }).catch(() => undefined);
     return { ok: false, reason: 'send_failed' };
   }
 
+  // L'auteur ne part jamais sur le bus : un workflow ne doit pas pouvoir le révéler.
+  kotboEventBus.publish('confession:posted', {
+    guildId: guild.id, channelId, messageId, number: confession.number, content, timestamp: Date.now(),
+  });
   await postStaffLog(guild, logChannelId, `Confession #${confession.number} envoyée (auteur consigné, révélable par un administrateur).`);
   return { ok: true, number: confession.number };
 }

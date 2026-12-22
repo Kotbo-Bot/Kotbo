@@ -4,6 +4,7 @@ import prisma from '../../utils/db.js';
 import { DEFAULT_WORK_REWARD, fishRarityWeights, rollReward, rpgRules, workCooldownMs, workSalary, type RpgRules } from '@kotbo/shared';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { logger } from '../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { isShopItemAvailable, normalizeRpgGuildLevel, type ShopModuleState } from './economyPolicy.js';
 import { seedRpgContent } from './rpg/rpgSeedService.js';
 import { SKILL_POINTS_PER_LEVEL } from './rpg/rpgSkillTree.js';
@@ -1981,6 +1982,16 @@ export async function fish(guildId: string, userId: string) {
   });
 
   await checkLevelUp(guildId, userId);
+  kotboEventBus.publish('rpg:fish-caught', {
+    guildId,
+    userId,
+    fishName: caught.name,
+    rarity: caught.rarity,
+    coins: caught.value,
+    xp: caught.xp,
+    newSpecies,
+    timestamp: Date.now(),
+  });
 
   const updatedProfile = await prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } }
