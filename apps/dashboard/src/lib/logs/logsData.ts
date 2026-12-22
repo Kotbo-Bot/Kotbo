@@ -268,10 +268,15 @@ export async function fetchAllLogEntries(q: LogQuery, cap = 5000): Promise<{ ent
 }
 
 /** Entrées du store plus récentes que `since`, pour la pastille « N nouvelles actions ». */
-export function newerEntryCount(source: LogFeedSource, since: string | null, knownIds: Set<string>): number {
+export function newerEntryCount(
+  source: LogFeedSource,
+  since: string | null,
+  knownIds: Set<string>,
+  inView: (list: LogEntry[]) => LogEntry[] = (list) => list,
+): number {
   if (!since) return 0;
   const t = new Date(since).getTime();
-  return storeEntries(source).filter((e) => !knownIds.has(e.id) && new Date(e.at).getTime() > t).length;
+  return inView(storeEntries(source).filter((e) => !knownIds.has(e.id) && new Date(e.at).getTime() > t)).length;
 }
 
 // ── Vues enregistrées ───────────────────────────────────────────────────

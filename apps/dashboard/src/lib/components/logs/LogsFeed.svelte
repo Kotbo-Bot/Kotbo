@@ -39,10 +39,12 @@
   } from '../../logs/logsData';
   import {
     PRESETS,
+    applyFilters,
     countBy,
     dayKey,
     groupByDay,
     hasActiveFilters,
+    periodRange,
     sameView,
     teamRows,
     viewToParams,
@@ -163,7 +165,12 @@
 
   const newestAt = $derived(entries.reduce<string | null>((best, e) => (!best || e.at > best ? e.at : best), null));
   const knownIds = $derived(new Set(entries.map((e) => e.id)));
-  const liveCount = $derived(loading || !newestAt ? 0 : newerEntryCount(source, newestAt, knownIds));
+  // Une fenêtre passée ne reçoit plus rien, et seules les entrées de la vue comptent.
+  const liveCount = $derived(
+    loading || !newestAt || (bucketRange ?? periodRange(period)).to <= new Date()
+      ? 0
+      : newerEntryCount(source, newestAt, knownIds, (list) => applyFilters(list, source, { ...filters, bucket: null })),
+  );
 
   const statusText = $derived(
     loading === 'period' ? m.lgj_loading_sr() : loading === 'more' ? m.lgj_loading_sr() : m.lgj_status_results({ n: activity?.total ?? entries.length }),
@@ -335,6 +342,13 @@
   };
   const toggleIn = (key: 'who' | 'mod' | 'chan', value: string) =>
     setFilter({ [key]: filters[key].includes(value) ? filters[key].filter((x) => x !== value) : [...filters[key], value] });
+  /** Depuis « Par membre » : une case garde la période ; la personne seule ouvre son historique sur 90 jours, le maximum. */
+  function pickMember(who: string, bucket: string | null) {
+    if (!bucket) period = { key: '90' };
+    filters = { ...filters, who: [who], bucket };
+    mode = 'time';
+    selectedId = null;
+  }
   function clearAll() {
     search = '';
     filters = { ...EMPTY_FILTERS };
@@ -537,7 +551,7 @@
       {#if mode === 'team'}
         {#if teamEntries && activity}
           {#if teamEntries.length}
-            <LogTeamGrid rows={teamRows(teamEntries, activity.buckets)} buckets={activity.buckets} onpick={(who, key) => { filters = { ...filters, who: [who], bucket: key }; mode = 'time'; selectedId = null; }} />
+            <LogTeamGrid rows={teamRows(teamEntries, activity.buckets)} buckets={activity.buckets} granularity={activity.granularity} onpick={pickMember} />
           {:else}
             <div class="rounded-2xl border border-outline-variant bg-surface-container-lowest"><EmptyState icon="list" title={m.lgj_empty_title()} description={m.lg_no_events_hint()} reason="nothing-matches" /></div>
           {/if}
