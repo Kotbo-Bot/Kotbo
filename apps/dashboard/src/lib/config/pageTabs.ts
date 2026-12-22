@@ -178,6 +178,7 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
     { id: 'titres', label: () => m.eco_tab_titles(), icon: 'award' },
     { id: 'aventures', label: () => m.eco_tab_events(), icon: 'Compass' },
     { id: 'guildes', label: () => m.eco_tab_guilds(), icon: 'Shield' },
+    { id: 'regles', label: () => m.eco_tab_rules(), icon: 'SlidersHorizontal' },
   ],
 
   '/marketplace': [

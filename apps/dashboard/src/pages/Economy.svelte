@@ -32,9 +32,6 @@
     DAILY_COOLDOWN_HOURS_RANGE,
     DEFAULT_RPG_RULES,
     DEFAULT_WORK_REWARD,
-    RPG_RULE_RANGES,
-    type RpgRuleKey,
-    type RpgRuleSwitch,
     ECONOMY_REWARD_RANGE,
     WORK_COOLDOWN_MINUTES_RANGE,
     WORK_LEVEL_BONUS_RANGE,
@@ -46,6 +43,7 @@
   import RpgDungeonsPanel from "../lib/components/economy/RpgDungeonsPanel.svelte";
   import RpgTowerPanel from "../lib/components/economy/RpgTowerPanel.svelte";
   import RpgGuildsPanel from "../lib/components/economy/RpgGuildsPanel.svelte";
+  import RpgRulesPanel from "../lib/components/economy/RpgRulesPanel.svelte";
   import ShopPanel from "../lib/components/economy/ShopPanel.svelte";
   import RpgPlayerInventoryModal from "../lib/components/economy/RpgPlayerInventoryModal.svelte";
   import { channelDisplayName } from "../lib/channelUtils";
@@ -232,6 +230,7 @@
     "titres",
     "aventures",
     "guildes",
+    "regles",
   ] as const;
   const BASE = $derived(section === "rpg" ? "/rpg" : "/economy");
   const DEFAULT_TAB = $derived(
@@ -276,98 +275,6 @@
   );
   /** Niveau d'exemple de l'aperçu du salaire, pour rendre le bonus par niveau concret. */
   const WORK_PREVIEW_LEVEL = 10;
-
-  /**
-   * Règles du RPG réglées par serveur, par groupe. Les bornes des champs sont
-   * celles que le bot applique (`RPG_RULE_RANGES`).
-   */
-  const RPG_RULE_GROUPS: {
-    id: "arena" | "costs" | "progression" | "daily" | "dungeons" | "fishing" | "campaign" | "village";
-    title: () => string;
-    /** Interrupteur du groupe : coupé, ses champs ne se règlent plus. */
-    toggle?: { key: RpgRuleSwitch; label: () => string; hint: () => string };
-    fields: { key: RpgRuleKey; label: () => string; hint: () => string }[];
-  }[] = [
-    {
-      id: "arena",
-      title: m.eco_rules_arena_title,
-      toggle: { key: "arenaEnabled", label: m.eco_rules_arena_toggle, hint: m.eco_rules_arena_toggle_desc },
-      fields: [
-        { key: "arenaMinLevel", label: m.eco_rules_arena_level, hint: m.eco_rules_arena_level_hint },
-        { key: "arenaEnergyCost", label: m.eco_rules_arena_energy, hint: m.eco_rules_arena_energy_hint },
-        { key: "arenaCooldownMin", label: m.eco_rules_arena_cd, hint: m.eco_rules_arena_cd_hint },
-      ],
-    },
-    {
-      id: "costs",
-      title: m.eco_rules_costs_title,
-      fields: [
-        { key: "reclassCost", label: m.eco_rules_reclass, hint: m.eco_rules_reclass_hint },
-        { key: "respecCost", label: m.eco_rules_respec, hint: m.eco_rules_respec_hint },
-        { key: "disenchantCost", label: m.eco_rules_disenchant, hint: m.eco_rules_disenchant_hint },
-      ],
-    },
-    {
-      id: "progression",
-      title: m.eco_rules_progression_title,
-      fields: [
-        { key: "classUnlockLevel", label: m.eco_rules_class_level, hint: m.eco_rules_class_level_hint },
-        { key: "statPointsPerLevel", label: m.eco_rules_stat_points, hint: m.eco_rules_stat_points_hint },
-      ],
-    },
-    {
-      id: "daily",
-      title: m.eco_rules_daily_title,
-      fields: [
-        { key: "dailyStreakEarlyStepPct", label: m.eco_rules_streak_early_step, hint: m.eco_rules_streak_early_step_hint },
-        { key: "dailyStreakEarlyDays", label: m.eco_rules_streak_early_days, hint: m.eco_rules_streak_early_days_hint },
-        { key: "dailyStreakLateStepPct", label: m.eco_rules_streak_late_step, hint: m.eco_rules_streak_late_step_hint },
-        { key: "dailyStreakMaxBonusPct", label: m.eco_rules_streak_max, hint: m.eco_rules_streak_max_hint },
-        { key: "firstWinBonusPct", label: m.eco_rules_first_win, hint: m.eco_rules_first_win_hint },
-      ],
-    },
-    {
-      id: "dungeons",
-      title: m.eco_rules_dungeons_title,
-      fields: [
-        { key: "dungeonIdleTimeoutMin", label: m.eco_rules_dungeon_idle, hint: m.eco_rules_dungeon_idle_hint },
-        { key: "dungeonsPerGuildMax", label: m.eco_rules_dungeons_max, hint: m.eco_rules_dungeons_max_hint },
-        { key: "raidEqualSharePct", label: m.eco_rules_raid_equal, hint: m.eco_rules_raid_equal_hint },
-      ],
-    },
-    {
-      id: "fishing",
-      title: m.eco_rules_fishing_title,
-      fields: [
-        { key: "fishWeightCommon", label: m.eco_rules_fish_common, hint: m.eco_rules_fish_weight_hint },
-        { key: "fishWeightUncommon", label: m.eco_rules_fish_uncommon, hint: m.eco_rules_fish_weight_hint },
-        { key: "fishWeightRare", label: m.eco_rules_fish_rare, hint: m.eco_rules_fish_weight_hint },
-        { key: "fishWeightEpic", label: m.eco_rules_fish_epic, hint: m.eco_rules_fish_weight_hint },
-        { key: "fishWeightLegendary", label: m.eco_rules_fish_legendary, hint: m.eco_rules_fish_weight_hint },
-      ],
-    },
-    {
-      id: "campaign",
-      title: m.eco_rules_campaign_title,
-      toggle: { key: "campaignEnabled", label: m.eco_rules_campaign_toggle, hint: m.eco_rules_campaign_toggle_desc },
-      fields: [
-        { key: "campaignRewardPct", label: m.eco_rules_campaign_reward, hint: m.eco_rules_campaign_reward_hint },
-        { key: "campaignTargetPct", label: m.eco_rules_campaign_target, hint: m.eco_rules_campaign_target_hint },
-      ],
-    },
-    {
-      id: "village",
-      title: m.eco_rules_village_title,
-      toggle: { key: "villageEnabled", label: m.eco_rules_village_toggle, hint: m.eco_rules_village_toggle_desc },
-      fields: [
-        { key: "guildBuildingCostPct", label: m.eco_rules_village_cost, hint: m.eco_rules_village_cost_hint },
-        { key: "guildShopDiscountCapPct", label: m.eco_rules_village_shop_cap, hint: m.eco_rules_village_cap_hint },
-        { key: "guildForgeSuccessCapPct", label: m.eco_rules_village_forge_cap, hint: m.eco_rules_village_cap_hint },
-        { key: "guildXpBonusCapPct", label: m.eco_rules_village_xp_cap, hint: m.eco_rules_village_cap_hint },
-        { key: "guildCoinBonusCapPct", label: m.eco_rules_village_coin_cap, hint: m.eco_rules_village_cap_hint },
-      ],
-    },
-  ];
 
   const DEFAULT_CONFIG = {
     enabled: false,
@@ -3068,66 +2975,6 @@
           </div>
         </div>
 
-        <div
-          class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6 h-fit"
-        >
-          <div class="border-b border-outline-variant/15 pb-4">
-            <h3 class="text-lg font-semibold">{m.eco_rules_title()}</h3>
-            <p class="text-xs text-on-surface-variant mt-1">
-              {m.eco_rules_desc()}
-            </p>
-          </div>
-
-          {#each RPG_RULE_GROUPS as group (group.id)}
-            <div class="space-y-4 pt-4 border-t border-outline-variant/10">
-              <h4 class="text-xs font-semibold text-on-surface-variant">
-                {group.title()}
-              </h4>
-              {#if group.toggle}
-                {@const toggle = group.toggle}
-                <div class="flex items-center justify-between gap-4 py-2">
-                  <div>
-                    <p class="text-sm font-bold">{toggle.label()}</p>
-                    <p class="text-xs text-on-surface-variant mt-0.5">
-                      {toggle.hint()}
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={config[toggle.key]}
-                    onToggle={(v: boolean) => (config[toggle.key] = v)}
-                    disabled={!canManageSettings}
-                    ariaLabel={toggle.label()}
-                  />
-                </div>
-              {/if}
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {#each group.fields as field (field.key)}
-                  <div class="space-y-1.5">
-                    <label
-                      for="rule-{field.key}"
-                      class="text-xs font-semibold text-on-surface-variant"
-                      >{field.label()}</label
-                    >
-                    <input
-                      id="rule-{field.key}"
-                      type="number"
-                      min={RPG_RULE_RANGES[field.key].min}
-                      max={RPG_RULE_RANGES[field.key].max}
-                      bind:value={config[field.key]}
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                      disabled={!canManageSettings ||
-                        (group.toggle !== undefined && !config[group.toggle.key])}
-                    />
-                    <p class="text-2xs text-on-surface-variant/40">
-                      {field.hint()}
-                    </p>
-                  </div>
-                {/each}
-              </div>
-            </div>
-          {/each}
-        </div>
-
         <!-- Pause et reinitialisations : rares, et pour certaines definitives.
              Elles ferment la configuration, la pause en ligne discrete, les
              remises a zero repliees derriere la zone de danger. -->
@@ -5561,6 +5408,10 @@
 
     {#if activeTab === "aventures"}
       <RpgEventsPanel canManage={canManageSettings} />
+    {/if}
+
+    {#if activeTab === "regles"}
+      <RpgRulesPanel bind:config canManage={canManageSettings} />
     {/if}
 
     {#if activeTab === "guildes"}
