@@ -38,6 +38,8 @@
   const params = new URLSearchParams(window.location.search);
   const initial = paramsToView(params);
   const initialEntry = params.get('entry');
+  // Les outils de la chronologie s'affichent dans l'en-tête, mais leur état vit dans `LogsFeed`.
+  let toolsSlot = $state<HTMLElement>();
   let feedSource = $state<'staff' | 'discord'>(initial.source);
 
   const canWriteTranscripts = $derived(
@@ -69,8 +71,10 @@
 </script>
 
 {#if !isSettings && tab !== 'config'}
-  <ModulePage title={m.lg_page_title()} description={m.lgj_page_desc()} icon="List" featureKey="logs">
+  <ModulePage title={m.lg_page_title()} icon="List" featureKey="logs">
     {#snippet actions()}
+      {#if !secondary}<LogSourceSwitch value={source} onchange={pickSource} />{/if}
+      <div bind:this={toolsSlot} class="contents"></div>
       <RefreshButton onClick={() => dashboardStore.refresh()} loading={dashboardStore.state.loading} label={m.common_refresh()} />
       {#if canManageSettings}
         <Button icon="sliders-horizontal" href="/logs/settings" data-tip={m.lgj_settings_tip()} data-tip-pos="bend">{m.lgj_settings()}</Button>
@@ -92,11 +96,10 @@
     {:else}
       {#if tab === 'transcripts'}
         <div class="lgj-enter flex flex-col gap-4">
-          <div class="flex flex-wrap items-center gap-3"><LogSourceSwitch value={source} onchange={pickSource} /></div>
           <TranscriptsList canWrite={canWriteTranscripts} />
         </div>
       {:else}
-        <LogsFeed source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} />
+        <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} />
       {/if}
       <p class="mt-2 flex flex-wrap gap-4 text-sm text-on-surface-variant">
         <a class="font-semibold text-primary hover:underline" href="/logs/audit">{m.audit_tab()}</a>

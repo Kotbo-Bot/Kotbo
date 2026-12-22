@@ -11,7 +11,6 @@
   import { Button, EmptyState } from '../ui';
   import LogPopover from './LogPopover.svelte';
   import LogSegmented from './LogSegmented.svelte';
-  import LogSourceSwitch from './LogSourceSwitch.svelte';
   import LogActivityStrip from './LogActivityStrip.svelte';
   import LogFilterMenu from './LogFilterMenu.svelte';
   import LogViewsMenu from './LogViewsMenu.svelte';
@@ -59,6 +58,7 @@
     initialEntry = null,
     initialViewToken = null,
     canWriteTranscripts,
+    toolsSlot,
   }: {
     source: LogFeedSource;
     onsource: (source: LogSourceKey) => void;
@@ -67,7 +67,13 @@
     /** Jeton d'une vue ouverte par son lien de partage. */
     initialViewToken?: string | null;
     canWriteTranscripts: boolean;
+    toolsSlot?: HTMLElement;
   } = $props();
+
+  function intoHeader(node: HTMLElement, target: HTMLElement | undefined) {
+    target?.appendChild(node);
+    return { update: (next: HTMLElement | undefined) => next?.appendChild(node), destroy: () => node.remove() };
+  }
 
   const PRESET_LABEL: Record<string, () => string> = {
     all: () => m.lgj_preset_all(),
@@ -446,32 +452,33 @@
 <div class="flex flex-col gap-3.5">
   <p class="lgj-sr" role="status" aria-live="polite">{statusText}</p>
 
-  <div class="flex flex-wrap items-center gap-3">
-    <LogSourceSwitch value={source} onchange={onsource} />
-    <div class="flex-1"></div>
-    <LogSegmented
-      label={m.lgj_display_label()}
-      value={mode}
-      onchange={(v) => (mode = v)}
-      options={[{ value: 'time', label: m.lgj_display_timeline() }, { value: 'team', label: m.lgj_display_team() }]}
-    />
-    <LogPopover bind:open={exportMenuOpen} label={m.lgj_export_menu()} align="end">
-      {#snippet trigger({ toggle, open })}
-        <button type="button" class="inline-flex h-10 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface" aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
-          <Papicon icon="download" size={16} />{m.lgj_export()}
-        </button>
-      {/snippet}
-      {#snippet children({ close })}
-        <div class="min-w-64">
-          <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); openExport('csv', false); }}><Papicon icon="sliders-horizontal" size={16} /><span class="flex-1">{m.lgj_export_configure()}</span></button>
-          {#if canWriteTranscripts}
-            <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); transcribeFromView(); }}><Papicon icon="file-text" size={16} /><span class="flex-1">{m.lgj_export_transcript()}</span></button>
-          {/if}
-          <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); openExport('csv', true); }}><Papicon icon="download" size={16} /><span class="flex-1">{m.lgj_export_quick()}</span><span class="text-xs text-on-surface-variant">{m.lgj_export_quick_hint()}</span></button>
-          <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); void copyCurrentLink(); }}><Papicon icon="link" size={16} /><span class="flex-1">{m.lgj_view_copy_link()}</span></button>
-        </div>
-      {/snippet}
-    </LogPopover>
+  <!-- Déplacés dans l'en-tête de la page ; le parent reste là pour que Svelte sache les retirer. -->
+  <div class="contents">
+    <div use:intoHeader={toolsSlot} class="flex flex-wrap items-center gap-2">
+      <LogSegmented
+        label={m.lgj_display_label()}
+        value={mode}
+        onchange={(v) => (mode = v)}
+        options={[{ value: 'time', label: m.lgj_display_timeline() }, { value: 'team', label: m.lgj_display_team() }]}
+      />
+      <LogPopover bind:open={exportMenuOpen} label={m.lgj_export_menu()} align="end">
+        {#snippet trigger({ toggle, open })}
+          <button type="button" class="inline-flex h-10 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface" aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
+            <Papicon icon="download" size={16} />{m.lgj_export()}
+          </button>
+        {/snippet}
+        {#snippet children({ close })}
+          <div class="min-w-64">
+            <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); openExport('csv', false); }}><Papicon icon="sliders-horizontal" size={16} /><span class="flex-1">{m.lgj_export_configure()}</span></button>
+            {#if canWriteTranscripts}
+              <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); transcribeFromView(); }}><Papicon icon="file-text" size={16} /><span class="flex-1">{m.lgj_export_transcript()}</span></button>
+            {/if}
+            <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); openExport('csv', true); }}><Papicon icon="download" size={16} /><span class="flex-1">{m.lgj_export_quick()}</span><span class="text-xs text-on-surface-variant">{m.lgj_export_quick_hint()}</span></button>
+            <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); void copyCurrentLink(); }}><Papicon icon="link" size={16} /><span class="flex-1">{m.lgj_view_copy_link()}</span></button>
+          </div>
+        {/snippet}
+      </LogPopover>
+    </div>
   </div>
 
   <div class="flex flex-wrap items-center gap-2.5">
