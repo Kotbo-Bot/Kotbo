@@ -1,0 +1,614 @@
+/**
+ * Images de L'Archipel, style « Plein jour » : mer turquoise, îles en léger relief, nuages
+ * blancs sur ce qui n'est pas exploré.
+ *
+ * ELLE NE DÉCIDE RIEN : la mer, les cases connues et les textes traduits lui sont fournis.
+ * Deux vues partagent le même dessin d'île : la carte centrée sur le bateau, et l'île de près.
+ * Tout est ancré aux coordonnées de la mer : rien ne change de forme quand le bateau avance.
+ */
+
+import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
+import { logger } from '../../../utils/logger.js';
+import { SeededRng } from '../../../utils/seededRng.js';
+import { ensureFonts, font } from '../../system/ogImageService.js';
+import { cellKey, neighbors, parseCell, type Island, type IslandType, type Sea } from './archipelagoMap.js';
+import type { Encounter } from './archipelagoEngine.js';
+import type { Ship } from './archipelagoShip.js';
+import {
+  AMBER, AZURE, CORAL, CREW_COLORS, SAIL_COLORS,
+  boat, bottle, box, campfire, castaway, chest, current, house, lighthouse, merchant, oval, palm, pine, pirates, ruins, storm, tree, volcano, whale, wreck,
+  type Sprite,
+} from './archipelagoSprites.js';
+
+export const ARCHIPELAGO_IMAGE_FILENAME = 'archipel.png';
+
+const WIDTH = 1200;
+const HEIGHT = 750;
+/** Rayon d'une case, et écrasement vertical qui donne la vue plongeante. */
+const HEX = 44;
+const TILT = 0.8;
+
+type Rgb = readonly [number, number, number];
+const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
+
+const SEA_COLOR = '#1c9fc9';
+const INK = '#17435c';
+const INK_SOFT = '#5b8296';
+const LAND = {
+  mid: hex('#35b8d8'), shallow: hex('#66d3e0'), lagoon: hex('#a0e9e4'), foam: hex('#ffffff'),
+  sand: hex('#fbe3ab'), sandShade: hex('#e3bd7c'), cliff: hex('#c98f5c'),
+  grass: hex('#8fd16a'), meadow: hex('#74c05a'), hillside: hex('#5fa84c'), hill: hex('#a5dd78'),
+};
+/** Altitudes où commence chaque bande de couleur. */
+const LEVEL = { mid: -0.3, shallow: -0.06, lagoon: 0.12, foam: 0.235, sand: 0.262, grass: 0.4, meadow: 0.56, hill: 0.74 };
+/** Hauteur des falaises, en pixels de carte. */
+const CLIFF = 9;
+const HILL = 13;
+
+export type ImageCard = { title: string; subtitle: string; /** Entre 0 et 1. */ progress?: number };
+
+export type SeaImageInput = {
+  sea: Sea;
+  discovered: ReadonlySet<string>;
+  lit: ReadonlySet<number>;
+  looted: ReadonlySet<string>;
+  /** Case du joueur, centre de l'image. */
+  position: string;
+  /** Directions ouvertes, de 0 à 5 : le bouton porte le numéro suivant. */
+  moves: readonly number[];
+  ship: Ship;
+  others: readonly { position: string; name: string; /** Couleur choisie, `null` sinon. */ sail: number | null }[];
+  selfLabel: string;
+  card: ImageCard;
+};
+
+export type IslandImageInput = {
+  sea: Sea;
+  island: Island;
+  ship: Ship;
+  lit: boolean;
+  /** Libellés des actions, dans l'ordre des boutons ; deux au plus. */
+  actions: readonly string[];
+  card: ImageCard;
+};
+
+export type EncounterImageInput = { encounter: Encounter; ship: Ship; /** Libellés des deux réponses. */ choices: readonly string[]; card: ImageCard };
+
+/** `parts` : une étiquette par amélioration, dans l'ordre des boutons. */
+export type ShipImageInput = { ship: Ship; parts: readonly string[]; card: ImageCard };
+
+// ─────────────────────────────────────────────────────────────
+// Géométrie et bruit
+// ─────────────────────────────────────────────────────────────
+
+type Point = { x: number; y: number };
+
+function cellPoint(key: string): Point {
+  const { q, r } = parseCell(key);
+  return { x: HEX * Math.sqrt(3) * (q + r / 2), y: HEX * 1.5 * TILT * r };
+}
+
+function traceHex(ctx: SKRSContext2D, { x, y }: Point, scale: number): void {
+  ctx.beginPath();
+  for (let side = 0; side < 6; side++) {
+    const angle = (Math.PI / 3) * side + Math.PI / 6;
+    ctx.lineTo(x + HEX * scale * Math.cos(angle), y + HEX * scale * TILT * Math.sin(angle));
+  }
+  ctx.closePath();
+}
+
+function hash(x: number, y: number, seed: number): number {
+  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 982451653)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return (n ^ (n >>> 16)) >>> 0;
+}
+
+function valueNoise(x: number, y: number, seed: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const u = (x - i) ** 2 * (3 - 2 * (x - i));
+  const v = (y - j) ** 2 * (3 - 2 * (y - j));
+  const corner = (dx: number, dy: number) => hash(i + dx, j + dy, seed) / 4294967296;
+  const top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * u;
+  const bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * u;
+  return top + (bottom - top) * v;
+}
+
+function noise(x: number, y: number, seed: number): number {
+  return valueNoise(x, y, seed) * 0.6 + valueNoise(x * 2.1, y * 2.1, seed + 1) * 0.28 + valueNoise(x * 4.3, y * 4.3, seed + 2) * 0.12;
+}
+
+/** Hasard propre à une case : le même quel que soit le cadrage. */
+function cellRng(sea: Sea, key: string): SeededRng {
+  const { q, r } = parseCell(key);
+  return new SeededRng(hash(q, r, sea.seed));
+}
+
+// ─────────────────────────────────────────────────────────────
+// Îles
+// ─────────────────────────────────────────────────────────────
+
+type Placed = Point & { sprite: Sprite; scale: number };
+/** `clear` : rayon sans arbre autour du dessin. */
+type Landmark = Point & { sprite: Sprite; scale: number; clear: number };
+type IslandDecor = {
+  landmarks: (lit: boolean) => Landmark[];
+  trees: readonly [Sprite, Sprite];
+  treeGap: number;
+  /** Où pointent les actions, sur l'île vue de près. */
+  pins: readonly Point[];
+};
+
+const DECOR: Record<IslandType, IslandDecor> = {
+  VILLAGE: {
+    landmarks: () => [
+      { x: -40, y: -8, sprite: house(CORAL), scale: 1, clear: 26 },
+      { x: 2, y: 8, sprite: house(AMBER), scale: 1, clear: 26 },
+      { x: 38, y: -12, sprite: house(AZURE), scale: 1, clear: 26 },
+      { x: -4, y: -24, sprite: house(CORAL), scale: 0.9, clear: 24 },
+    ],
+    trees: [tree, pine],
+    treeGap: 21,
+    pins: [{ x: 2, y: 22 }, { x: -40, y: 6 }],
+  },
+  LIGHTHOUSE: { landmarks: (lit) => [{ x: 0, y: 2, sprite: lighthouse(lit), scale: 1.05, clear: 30 }], trees: [tree, pine], treeGap: 21, pins: [{ x: 0, y: 14 }, { x: 0, y: 34 }] },
+  FOREST: { landmarks: () => [{ x: 6, y: 14, sprite: campfire, scale: 0.8, clear: 20 }], trees: [pine, tree], treeGap: 15, pins: [{ x: 6, y: 26 }, { x: 6, y: 42 }] },
+  RUINS: { landmarks: () => [{ x: 0, y: 4, sprite: ruins, scale: 0.95, clear: 46 }], trees: [palm, tree], treeGap: 22, pins: [{ x: -42, y: 24 }, { x: 42, y: 24 }] },
+  VOLCANO: { landmarks: () => [{ x: 0, y: 14, sprite: volcano, scale: 0.92, clear: 60 }], trees: [palm, tree], treeGap: 20, pins: [{ x: 0, y: 34 }, { x: 0, y: 50 }] },
+  TREASURE: { landmarks: () => [{ x: 2, y: 2, sprite: chest, scale: 0.85, clear: 25 }, { x: -20, y: -4, sprite: palm, scale: 0.8, clear: 16 }], trees: [palm, palm], treeGap: 24, pins: [{ x: 2, y: 12 }, { x: 2, y: 22 }] },
+};
+
+/** Demi-largeur du relief, hauts-fonds compris : plus grand que la terre, qui en occupe les trois quarts. */
+function islandReach(island: Island): number {
+  return island.cells.length > 1 ? 136 : 62;
+}
+
+/** Altitude en un point donné par rapport au centre de l'île, en pixels de carte. */
+function elevation(sea: Sea, island: Island): (x: number, y: number) => number {
+  const reach = islandReach(island);
+  const grain = reach * 0.42;
+  const seed = hash(island.id, 7, sea.seed) & 0xffff;
+  return (x, y) => {
+    const slope = 1 - Math.hypot(x, y / 0.76) / reach;
+    return slope < -0.7 ? -1 : slope + (noise(x / grain + 50, y / grain + 50, seed) - 0.5) * 0.6;
+  };
+}
+
+/** Relief d'une île, à `zoom` pixels d'image par pixel de carte, centré dans la toile. */
+function paintLand(ctx: SKRSContext2D, width: number, height: number, zoom: number, center: Point, level: (x: number, y: number) => number, reach: number): void {
+  const cliff = Math.round(CLIFF * zoom);
+  const hill = Math.round(HILL * zoom);
+  const rows = height + cliff + hill + 1;
+  const field = new Float32Array(width * rows);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < width; x++) field[y * width + x] = level((x - center.x) / zoom, (y - center.y) / zoom);
+
+  const image = ctx.createImageData(width, height);
+  const softness = 1.4 / (reach * zoom);
+  const cover = (value: number, from: number) => Math.max(0, Math.min(1, (value - from) / softness + 0.5));
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  const paint = (color: Rgb, amount: number) => {
+    red += (color[0] - red) * amount;
+    green += (color[1] - green) * amount;
+    blue += (color[2] - blue) * amount;
+  };
+
+  for (let x = 0; x < width; x++) {
+    // Terre la plus proche sous le pixel : c'est elle qui fait remonter la falaise.
+    let grassEdge = Infinity;
+    let hillEdge = Infinity;
+    for (let y = rows - 1; y >= 0; y--) {
+      if (field[y * width + x] >= LEVEL.grass) grassEdge = y;
+      if (field[y * width + x] >= LEVEL.hill) hillEdge = y;
+      if (y >= height) continue;
+      const here = field[y * width + x];
+      const alpha = cover(here, LEVEL.mid);
+      if (alpha === 0 && grassEdge > y + cliff) continue;
+      [red, green, blue] = LAND.mid;
+      paint(LAND.shallow, cover(here, LEVEL.shallow));
+      paint(LAND.lagoon, cover(here, LEVEL.lagoon));
+      paint(LAND.foam, cover(here, LEVEL.foam));
+      paint(LAND.sand, cover(here, LEVEL.sand));
+      paint(LAND.sandShade, cover(field[Math.max(0, y - Math.round(4 * zoom)) * width + x], LEVEL.grass) * 0.55);
+      if (grassEdge <= y + cliff) paint(LAND.cliff, 1);
+      const ground = field[(y + cliff) * width + x];
+      paint(LAND.grass, cover(ground, LEVEL.grass));
+      paint(LAND.meadow, cover(ground, LEVEL.meadow));
+      if (hillEdge >= y + cliff && hillEdge <= y + cliff + hill) paint(LAND.hillside, 1);
+      paint(LAND.hill, cover(field[(y + cliff + hill) * width + x], LEVEL.hill));
+      image.data.set([red, green, blue, 255 * alpha], (y * width + x) * 4);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+/** Un arbre planté juste devant un bâtiment le cache de toute sa hauteur, même hors du rayon dégagé. */
+const TREE_HEIGHT = 34;
+function hidesLandmark(x: number, y: number, mark: Landmark): boolean {
+  const beside = Math.hypot(x - mark.x, (y - mark.y) * 1.3) < mark.clear;
+  const inFront = Math.abs(x - mark.x) < mark.clear * 0.7 && y > mark.y && y - mark.y < TREE_HEIGHT;
+  return beside || inFront;
+}
+
+function plantTrees(sea: Sea, island: Island, level: (x: number, y: number) => number, landmarks: readonly Landmark[]): Placed[] {
+  const { trees, treeGap } = DECOR[island.type];
+  const rng = new SeededRng(hash(island.id, 13, sea.seed));
+  const reach = islandReach(island);
+  const planted: (Placed & { ground: number })[] = [];
+  for (let tries = 0; tries < 1500; tries++) {
+    const x = (rng.next() * 2 - 1) * reach;
+    const y = (rng.next() * 2 - 1) * reach * 0.76;
+    const height = level(x, y);
+    // Ni sur le sable, ni à cheval sur le talus de la colline.
+    if (height < 0.47 || (height > 0.7 && height < 0.82)) continue;
+    if (landmarks.some((mark) => hidesLandmark(x, y, mark))) continue;
+    if (planted.some((other) => Math.hypot(x - other.x, (y - other.ground) * 1.5) < treeGap)) continue;
+    planted.push({ x, y: y - (height > LEVEL.hill ? CLIFF + HILL : CLIFF), ground: y, sprite: rng.next() < 0.65 ? trees[0] : trees[1], scale: 0.75 + rng.next() * 0.22 });
+  }
+  return planted;
+}
+
+function drawSprite(ctx: SKRSContext2D, { x, y, sprite, scale }: Placed): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  sprite(ctx);
+  ctx.restore();
+}
+
+function paintIsland(ctx: SKRSContext2D, sea: Sea, island: Island, lit: boolean, zoom: number, center: Point): void {
+  const { width, height } = ctx.canvas;
+  const level = elevation(sea, island);
+  const landmarks = DECOR[island.type].landmarks(lit);
+  paintLand(ctx, width, height, zoom, center, level, islandReach(island));
+  ctx.save();
+  ctx.translate(center.x, center.y);
+  ctx.scale(zoom, zoom);
+  for (const item of [...plantTrees(sea, island, level, landmarks), ...landmarks].sort((a, b) => a.y - b.y)) drawSprite(ctx, item);
+  ctx.restore();
+}
+
+/**
+ * Îles déjà dessinées. Le relief est la partie coûteuse, et une île ne change que lorsqu'on
+ * allume son phare : un déplacement ne redessine que la mer, les bateaux et les nuages.
+ */
+const ISLANDS_CACHED = 48;
+const islandCache = new Map<string, Canvas>();
+
+function islandCanvas(sea: Sea, island: Island, lit: boolean): Canvas {
+  const key = `${sea.seed}:${sea.size}:${island.id}:${lit}`;
+  let canvas = islandCache.get(key);
+  if (!canvas) {
+    const half = Math.ceil(islandReach(island) * 1.65);
+    canvas = createCanvas(half * 2, half * 2);
+    paintIsland(canvas.getContext('2d'), sea, island, lit, 1, { x: half, y: half });
+  }
+  islandCache.delete(key);
+  islandCache.set(key, canvas);
+  if (islandCache.size > ISLANDS_CACHED) islandCache.delete(islandCache.keys().next().value!);
+  return canvas;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Habillage
+// ─────────────────────────────────────────────────────────────
+
+function write(ctx: SKRSContext2D, value: string, x: number, y: number, align: 'left' | 'center', color: string, maxWidth?: number): void {
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(value, x, y, maxWidth);
+}
+
+const NAME_MAX = 18;
+function shorten(value: string): string {
+  const letters = [...value];
+  return letters.length > NAME_MAX ? `${letters.slice(0, NAME_MAX - 1).join('')}…` : value;
+}
+
+function drawLabel(ctx: SKRSContext2D, value: string, { x, y }: Point, size: number, options: { fill?: string; color?: string; dot?: string } = {}): number {
+  ctx.font = font(size, 'semibold');
+  const dotSpace = options.dot ? size : 0;
+  const width = ctx.measureText(value).width + size * 1.5 + dotSpace;
+  const height = size * 1.75;
+  box(ctx, x - width / 2, y - height / 2 + 2, width, height, height / 2, 'rgba(12, 60, 85, 0.2)');
+  box(ctx, x - width / 2, y - height / 2, width, height, height / 2, options.fill ?? '#ffffff');
+  if (options.dot) oval(ctx, x - width / 2 + size * 0.95, y, size * 0.33, size * 0.33, options.dot);
+  write(ctx, value, x + dotSpace / 2, y + 0.5, 'center', options.color ?? INK);
+  return width;
+}
+
+function drawBadge(ctx: SKRSContext2D, value: string, { x, y }: Point, radius: number): void {
+  oval(ctx, x, y + 2, radius, radius, 'rgba(12, 60, 85, 0.25)');
+  oval(ctx, x, y, radius, radius, '#ffffff');
+  ctx.font = font(radius * 1.2, 'semibold');
+  write(ctx, value, x, y + 0.5, 'center', INK);
+}
+
+function drawCard(ctx: SKRSContext2D, card: ImageCard): void {
+  const height = card.progress === undefined ? 66 : 82;
+  box(ctx, 24, 27, 270, height, 18, 'rgba(12, 60, 85, 0.18)');
+  box(ctx, 24, 24, 270, height, 18, '#ffffff');
+  ctx.font = font(22, 'title');
+  write(ctx, card.title, 44, 46, 'left', INK, 230);
+  ctx.font = font(14, 'semibold');
+  write(ctx, card.subtitle, 44, 70, 'left', INK_SOFT, 230);
+  if (card.progress === undefined) return;
+  box(ctx, 44, 86, 230, 7, 3.5, '#dcedf3');
+  if (card.progress > 0) box(ctx, 44, 86, Math.max(7, 230 * Math.min(1, card.progress)), 7, 3.5, CORAL[0]);
+}
+
+function drawWave(ctx: SKRSContext2D, { x, y }: Point, scale: number): void {
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+  ctx.lineWidth = 2 * scale;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 8 * scale, y);
+  ctx.quadraticCurveTo(x - 4 * scale, y - 4 * scale, x, y);
+  ctx.quadraticCurveTo(x + 4 * scale, y - 4 * scale, x + 8 * scale, y);
+  ctx.stroke();
+}
+
+/** Le bateau du joueur, à ses couleurs et avec ce qu'il a embarqué. */
+const ownBoat = (ship: Ship): Sprite => boat(SAIL_COLORS[ship.sail ?? 0] ?? CORAL, ship);
+
+function drawAction(ctx: SKRSContext2D, value: string, number: number, { x, y }: Point): void {
+  const width = drawLabel(ctx, value, { x: x + 14, y }, 17);
+  drawBadge(ctx, String(number), { x: x + 4 - width / 2, y }, 17);
+}
+
+/** Mer au large, sans repère de carte. */
+function fillOpenSea(ctx: SKRSContext2D, seed: number): void {
+  ctx.fillStyle = SEA_COLOR;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  const rng = new SeededRng(seed);
+  for (let index = 0; index < 34; index++) drawWave(ctx, { x: rng.next() * WIDTH, y: rng.next() * HEIGHT }, 1.6);
+}
+
+// ─────────────────────────────────────────────────────────────
+// Carte
+// ─────────────────────────────────────────────────────────────
+
+/** Cases dont le dessin peut toucher l'image, marge comprise. */
+function cellsInView(position: string): string[] {
+  const { q, r } = parseCell(position);
+  const rows = Math.ceil((HEIGHT / 2 + HEX * 2) / (HEX * 1.5 * TILT));
+  const columns = Math.ceil((WIDTH / 2 + HEX * 2) / (HEX * Math.sqrt(3)));
+  const cells: string[] = [];
+  for (let dr = -rows; dr <= rows; dr++) {
+    const middle = Math.round(-dr / 2);
+    for (let dq = middle - columns; dq <= middle + columns; dq++) cells.push(cellKey(q + dq, r + dr));
+  }
+  return cells;
+}
+
+/** Nuages : trois bouffées par case cachée, dessinées en nappes superposées. */
+function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string[]): void {
+  const puffs = hidden.flatMap((key) => {
+    const rng = cellRng(sea, key);
+    const { x, y } = cellPoint(key);
+    const puff = () => ({ x: x + (rng.next() - 0.5) * 46, y: y + (rng.next() - 0.5) * 36, radius: 27 + rng.next() * 19 });
+    return [{ x, y, radius: 47 }, puff(), puff()];
+  });
+  // Un disque à la fois : en un seul tracé, l'union des centaines de disques coûte bien plus cher.
+  const sheet = (target: SKRSContext2D, dx: number, dy: number, color: string, scale: number) => {
+    for (const { x, y, radius } of puffs) oval(target, x + dx, y + dy, radius * scale, radius * scale, color);
+  };
+  // L'ombre est translucide : peinte opaque à part, puis posée d'un bloc, elle ne se cumule pas.
+  const shadow = createCanvas(WIDTH, HEIGHT);
+  const shadowCtx = shadow.getContext('2d');
+  shadowCtx.setTransform(ctx.getTransform());
+  sheet(shadowCtx, 8, 20, 'rgb(10, 85, 120)', 1);
+  ctx.save();
+  ctx.resetTransform();
+  ctx.globalAlpha = 0.2;
+  ctx.drawImage(shadow, 0, 0);
+  ctx.restore();
+  sheet(ctx, 0, 6, '#c9e3ef', 1);
+  sheet(ctx, 0, 0, '#e6f3f9', 1);
+  sheet(ctx, -2, -6, '#f8fcff', 0.9);
+
+  const covered = new Set(hidden);
+  ctx.strokeStyle = '#d5e8f2';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for (const key of hidden) {
+    if (cellRng(sea, key).next() > 0.16 || neighbors(key).some((next) => !covered.has(next))) continue;
+    const { x, y } = cellPoint(key);
+    ctx.beginPath();
+    ctx.arc(x, y, 14, 3.4, 5.6);
+    ctx.moveTo(x + 20 + 9 * Math.cos(3.9), y + 3 + 9 * Math.sin(3.9));
+    ctx.arc(x + 20, y + 3, 9, 3.9, 6);
+    ctx.stroke();
+  }
+}
+
+/** Décalages des bateaux qui partagent une case. Le joueur garde le centre de la sienne. */
+const MOORINGS: readonly Point[] = [{ x: -24, y: -12 }, { x: 25, y: -10 }, { x: -22, y: 16 }, { x: 24, y: 16 }];
+
+function drawSeaImage(input: SeaImageInput): Buffer {
+  const { sea, discovered } = input;
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = SEA_COLOR;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  const home = cellPoint(input.position);
+  ctx.save();
+  ctx.translate(Math.round(WIDTH / 2 - home.x), Math.round(HEIGHT / 2 - home.y));
+
+  const cells = cellsInView(input.position);
+  const inView = new Set(cells);
+  const known = cells.filter((key) => discovered.has(key) && sea.cells.has(key));
+  const water = known.filter((key) => sea.cells.get(key)!.islandId === null);
+  const islands = [...new Set(known.map((key) => sea.cells.get(key)!.islandId))].filter((id) => id !== null).map((id) => sea.islands[id]);
+
+  for (const key of water) if (cellRng(sea, key).next() < 0.18) drawWave(ctx, cellPoint(key), 1);
+  for (const island of islands) {
+    const { x, y } = cellPoint(island.center);
+    const image = islandCanvas(sea, island, input.lit.has(island.id));
+    ctx.drawImage(image, Math.round(x - image.width / 2), Math.round(y - image.height / 2));
+  }
+
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+  for (const key of water) {
+    traceHex(ctx, cellPoint(key), 0.94);
+    ctx.stroke();
+  }
+  const around = neighbors(input.position);
+  for (const direction of input.moves) {
+    traceHex(ctx, cellPoint(around[direction]), 0.92);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+  }
+
+  const events: Partial<Record<string, Sprite>> = { STORM: storm, CURRENT: current, WRECK: wreck };
+  for (const key of water) {
+    const sprite = events[sea.cells.get(key)!.kind];
+    if (sprite && !input.looted.has(key)) drawSprite(ctx, { ...cellPoint(key), sprite, scale: 0.85 });
+  }
+
+  const moored = new Map<string, number>();
+  const crew = input.others.filter((other) => inView.has(other.position) && discovered.has(other.position)).flatMap((other, index) => {
+    const taken = moored.get(other.position) ?? 0;
+    moored.set(other.position, taken + 1);
+    if (taken >= MOORINGS.length) return [];
+    const alone = taken === 0 && other.position !== input.position;
+    const { x, y } = cellPoint(other.position);
+    const offset = alone ? { x: 0, y: 4 } : MOORINGS[taken];
+    return [{ name: other.name, position: other.position, first: taken === 0, x: x + offset.x, y: y + offset.y, colors: (other.sail === null ? undefined : SAIL_COLORS[other.sail]) ?? CREW_COLORS[index % CREW_COLORS.length] }];
+  });
+  for (const mate of crew.sort((a, b) => a.y - b.y)) drawSprite(ctx, { x: mate.x, y: mate.y, sprite: boat(mate.colors), scale: 0.72 });
+  drawSprite(ctx, { x: home.x, y: home.y + 12, sprite: ownBoat(input.ship), scale: 1.02 });
+
+  drawClouds(ctx, sea, cells.filter((key) => !discovered.has(key)));
+
+  // Après les nuages : un repère ne doit jamais être recouvert.
+  for (const direction of input.moves) {
+    const target = cellPoint(around[direction]);
+    const busy = sea.cells.get(around[direction])?.kind !== 'CALM' || moored.has(around[direction]);
+    drawBadge(ctx, String(direction + 1), busy ? { x: target.x + 24, y: target.y - 16 } : target, 12);
+  }
+  for (const island of islands) {
+    const { x, y } = cellPoint(island.center);
+    drawLabel(ctx, island.name, { x, y: y + islandReach(island) * 0.62 }, 15);
+  }
+  // Une seule étiquette par case partagée : quatre pseudos superposés ne se liraient pas.
+  for (const mate of crew) {
+    if (!mate.first) continue;
+    const together = moored.get(mate.position)! - 1;
+    const name = together > 0 ? `${shorten(mate.name)} +${together}` : shorten(mate.name);
+    drawLabel(ctx, name, { x: mate.x, y: mate.y + 22 }, 12, { dot: mate.colors[0] });
+  }
+  drawLabel(ctx, input.selfLabel, { x: home.x, y: home.y + 34 }, 13, { fill: CORAL[0], color: '#ffffff' });
+  ctx.restore();
+
+  drawCard(ctx, input.card);
+  return canvas.toBuffer('image/png');
+}
+
+// ─────────────────────────────────────────────────────────────
+// Île de près
+// ─────────────────────────────────────────────────────────────
+
+const ISLAND_ZOOM_MAX = 4;
+
+function drawIslandImage({ sea, island, ship, lit, actions, card }: IslandImageInput): Buffer {
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext('2d');
+  const reach = islandReach(island);
+  // Un îlot reste petit à l'écran : agrandi autant qu'une île, ses palmiers seraient géants.
+  const zoom = Math.min(400 / reach, ISLAND_ZOOM_MAX);
+  const center = { x: WIDTH / 2, y: HEIGHT / 2 + 20 };
+  paintIsland(ctx, sea, island, lit, zoom, center);
+
+  // La mer passe dessous : le relief s'écrit pixel à pixel et effacerait ce qui le précède.
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-over';
+  const rng = new SeededRng(hash(island.id, 21, sea.seed));
+  for (let index = 0; index < 26; index++) drawWave(ctx, { x: rng.next() * WIDTH, y: rng.next() * HEIGHT }, 1.6);
+  ctx.fillStyle = SEA_COLOR;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  ctx.restore();
+
+  drawSprite(ctx, { x: WIDTH / 2 + 330, y: HEIGHT - 70, sprite: ownBoat(ship), scale: 1.9 });
+  const { pins } = DECOR[island.type];
+  actions.slice(0, pins.length).forEach((action, index) => {
+    drawAction(ctx, action, index + 1, { x: center.x + pins[index].x * zoom, y: center.y + pins[index].y * zoom });
+  });
+  drawCard(ctx, card);
+  return canvas.toBuffer('image/png');
+}
+
+// ─────────────────────────────────────────────────────────────
+// Rencontre et bateau
+// ─────────────────────────────────────────────────────────────
+
+const ENCOUNTER_SPRITES: Record<Encounter, { sprite: Sprite; scale: number }> = {
+  BOTTLE: { sprite: bottle, scale: 6.5 },
+  MERCHANT: { sprite: merchant, scale: 7 },
+  CASTAWAY: { sprite: castaway, scale: 7 },
+  WHALE: { sprite: whale, scale: 7 },
+  PIRATES: { sprite: pirates, scale: 6.6 },
+};
+
+function drawEncounterImage({ encounter, ship, choices, card }: EncounterImageInput): Buffer {
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext('2d');
+  fillOpenSea(ctx, 5);
+  drawSprite(ctx, { x: 790, y: 460, ...ENCOUNTER_SPRITES[encounter] });
+  drawSprite(ctx, { x: 290, y: 500, sprite: ownBoat(ship), scale: 5 });
+  choices.forEach((choice, index) => drawAction(ctx, choice, index + 1, { x: 400 + index * 400, y: 650 }));
+  drawCard(ctx, card);
+  return canvas.toBuffer('image/png');
+}
+
+/** Où pointent les étiquettes du bateau : cale, réserve, coque. */
+const SHIP_PINS: readonly Point[] = [{ x: 850, y: 440 }, { x: 330, y: 440 }, { x: 600, y: 650 }];
+
+function drawShipImage({ ship, parts, card }: ShipImageInput): Buffer {
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext('2d');
+  fillOpenSea(ctx, 9);
+  drawSprite(ctx, { x: WIDTH / 2, y: 545, sprite: ownBoat(ship), scale: 10 });
+  parts.forEach((part, index) => drawAction(ctx, part, index + 1, SHIP_PINS[index]));
+  drawCard(ctx, card);
+  return canvas.toBuffer('image/png');
+}
+
+/**
+ * Rend `null` sur incident : l'écran s'affiche alors sans image plutôt que d'échouer.
+ *
+ * L'encodage reste sur le fil principal : `canvas.encode`, qui en sort, fait planter tout le
+ * processus par moments (erreur de segmentation avec @napi-rs/canvas 0.1.100).
+ */
+function guarded(draw: () => Buffer): Buffer | null {
+  try {
+    ensureFonts();
+    return draw();
+  } catch (error) {
+    logger.error('Archipelago', "Rendu de L'Archipel en échec :", error);
+    return null;
+  }
+}
+
+export function renderSeaImage(input: SeaImageInput): Buffer | null {
+  return guarded(() => drawSeaImage(input));
+}
+
+export function renderIslandImage(input: IslandImageInput): Buffer | null {
+  return guarded(() => drawIslandImage(input));
+}
+
+export function renderEncounterImage(input: EncounterImageInput): Buffer | null {
+  return guarded(() => drawEncounterImage(input));
+}
+
+export function renderShipImage(input: ShipImageInput): Buffer | null {
+  return guarded(() => drawShipImage(input));
+}

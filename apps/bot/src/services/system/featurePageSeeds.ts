@@ -148,6 +148,11 @@ const MODULE_SEO: Record<string, { slug: { fr: string; en: string }; nameFr?: st
     nameEn: 'Economy & RPG',
     descriptionEn: 'Currency, shop, items, games of chance and text adventures.',
   },
+  archipelago: {
+    slug: { fr: 'archipel-discord', en: 'discord-archipelago' },
+    nameEn: 'The Archipelago',
+    descriptionEn: 'A sea to explore together, drawn as you go: islands, storms, wrecks and treasures, one move at a time.',
+  },
   marketplace: {
     slug: { fr: 'marche-entre-membres', en: 'member-marketplace' },
     nameEn: 'Member marketplace',

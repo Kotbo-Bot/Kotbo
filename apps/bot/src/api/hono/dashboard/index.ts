@@ -57,6 +57,7 @@ import { createRecruitmentFormsRouter } from '../../routes/dashboard/recruitment
 import { createMessageLogsRouter } from '../../routes/dashboard/messageLogs.js';
 import { createSuggestionsRouter } from '../../routes/dashboard/suggestions.js';
 import { createReputationRouter } from '../../routes/dashboard/reputation.js';
+import { createArchipelagoRouter } from '../../routes/dashboard/archipelago.js';
 import { createBirthdaysRouter } from '../../routes/dashboard/birthdays.js';
 import { createAbsencesRouter } from '../../routes/dashboard/leadership/absences.js';
 import { createMeetingsRouter } from '../../routes/dashboard/leadership/meetings.js';
@@ -164,6 +165,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createAbsencesRouter(client));
   router.route('/', createReputationRouter(client));
   router.route('/', createBirthdaysRouter(client));
+  router.route('/', createArchipelagoRouter(client));
   router.route('/', createSuggestionsRouter(client));
   router.route('/', createMessageLogsRouter(client));
   router.route('/', createRecruitmentFormsRouter(client));

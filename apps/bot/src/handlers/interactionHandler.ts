@@ -813,6 +813,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // L'Archipel (/archipelago) - navigation, îles, classement
+  if (customId.startsWith('arc:')) {
+    const { handleArchipelagoButton } = await import('../services/features/archipelago/archipelagoPanel.js');
+    await handleArchipelagoButton(interaction);
+    return;
+  }
+
   // Boutique du serveur (/boutique) - fiche d'une offre, achat, cadeau, code promo
   if (customId.startsWith('shop:')) {
     const { handleShopButton } = await import('../services/shop/shopPanel.js');

@@ -173,6 +173,7 @@ export const economyItems: PageConfig[] = [
   { get name() { return m.nav_economy_quick_setup(); }, icon: "sparkles", href: "/economy-setup",    featureKey: "economy",  beta: false, wip: false, hidden: true },
   { get name() { return m.nav_economy(); },      icon: "coins",         href: "/economy",          featureKey: "economy",  beta: false, wip: false },
   { get name() { return m.nav_rpg(); },          icon: "gamepad-2",     href: "/rpg",              featureKey: "economy",  beta: false, wip: false },
+  { get name() { return m.nav_archipelago(); },  icon: "route",         href: "/archipelago",      featureKey: "archipelago",  beta: true, wip: false },
   { get name() { return m.nav_marketplace(); },              icon: "shopping-bag",  href: "/marketplace",      featureKey: "marketplace",  beta: false, wip: false },
   { get name() { return m.nav_quests(); },              icon: "target",        href: "/quests",           featureKey: "quests",  beta: false, wip: false },
 ];
