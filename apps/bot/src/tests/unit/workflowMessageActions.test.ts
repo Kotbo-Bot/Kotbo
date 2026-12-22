@@ -84,3 +84,14 @@ describe('ouvrir un fil', () => {
       .rejects.toThrow('le message n\'existe plus');
   });
 });
+
+describe('réagir à un message', () => {
+  // L'alerte accusait l'émoji quelle que soit la cause.
+  test('un droit manquant ne passe pas pour un émoji refusé', async () => {
+    const effects = createWorkflowEffects(guildWith(async () => ({
+      react: async () => { throw Object.assign(new Error('Missing Permissions'), { code: 50013 }); },
+    })));
+    await expect(effects.runAction('AddReaction' as never, { message: MESSAGE, emoji: '✨' } as never, {}))
+      .rejects.toThrow(/missing a permission|manque au bot une permission/);
+  });
+});

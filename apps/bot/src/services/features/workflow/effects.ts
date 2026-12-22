@@ -677,10 +677,18 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const emoji = normalizeEmoji(inputs.emoji);
           try {
             await message.react(emoji);
-          } catch {
-            // Un émoji d'un autre serveur ou mal orthographié : Discord répond
-            // par une erreur peu lisible, on la reformule.
-            throw new WorkflowActionError('Réagir à un message', `émoji « ${coerceToString(inputs.emoji)} » refusé par Discord`);
+          } catch (error) {
+            // La cause n'est pas toujours l'émoji : droit manquant, membre qui
+            // bloque le bot, plafond de réactions. Accuser l'émoji égare l'admin.
+            const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+            const code = (error as { code?: unknown }).code;
+            const args = { emoji: coerceToString(inputs.emoji), code: String(code ?? '?') };
+            const describe = code === 10014 ? m.wf_react_unknown_emoji
+              : code === 50001 || code === 50013 ? m.wf_react_missing_permission
+              : code === 30010 ? m.wf_react_limit
+              : code === 90001 ? m.wf_react_blocked
+              : m.wf_react_refused;
+            throw new UserFacingError(describe(args, { locale }));
           }
           return {};
         }
