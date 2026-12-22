@@ -564,6 +564,17 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     interactionPrefixes: ['rpg:', 'rpg_', 'twr:'],
   },
   {
+    key: 'archipelago',
+    name: "L'Archipel",
+    description: 'Une mer à explorer ensemble, dessinée au fil des découvertes : îles, tempêtes, épaves et trésors, un déplacement à la fois.',
+    category: 'community',
+    icon: 'Route',
+    defaultEnabled: false,
+    apiSegments: ['archipelago'],
+    paths: ['/archipelago'],
+    interactionPrefixes: ['arc:'],
+  },
+  {
     key: 'marketplace',
     name: 'Marché entre membres',
     description: "Place de marché où les membres s'échangent objets et monnaie.",

@@ -8,6 +8,7 @@ import { demoDb, demoId } from '../db';
 import { row } from '../model';
 import { G } from '../crud';
 import { DAY, ago, channelByName, role } from '../fixtures';
+import { menusSeed } from './engagement';
 
 const welcomeSeed = () =>
   row('WelcomeConfig', {
@@ -124,7 +125,10 @@ export function registerWelcomeRoutes(): void {
   route('PATCH', `${G}/announcement`, ({ body }) => ({ config: demoDb.update('welcome/config', welcomeSeed, (c) => ({ ...c, ...(body ?? {}) })) }));
 
   const thread = () => demoDb.get('welcome/thread', threadSeed);
-  route('GET', `${G}/welcome-thread`, () => ({ config: thread() }));
+  route('GET', `${G}/welcome-thread`, () => ({
+    config: thread(),
+    roleMenus: demoDb.get('reaction-roles', menusSeed).map(({ id, title }) => ({ id, title })),
+  }));
   route('PATCH', `${G}/welcome-thread`, ({ body }) => ({ config: demoDb.update('welcome/thread', threadSeed, (c) => ({ ...c, ...(body ?? {}), steps: c.steps, pages: c.pages })) }));
   route('PUT', `${G}/welcome-thread/steps`, ({ body }) => {
     const steps = (body?.steps ?? []).map((s: Record<string, unknown>, i: number) => row('WelcomeThreadStep', { ...s, id: (s.id as string) ?? demoId(), order: i }));

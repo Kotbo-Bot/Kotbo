@@ -15,6 +15,7 @@ import { getOrCreateWelcomeConfig } from '../../../services/features/welcomeGood
 import { getMemberIdentities, resolveMemberAvatarUrl, resolveSearchedUserIds } from '../../../services/moderation/memberIdentityService.js';
 import {
   getOrCreateWelcomeThreadConfig,
+  listAttachableRoleMenus,
   clampStepDelay,
   MAX_THREAD_STEPS,
   MIN_INACTIVITY_DELETE_HOURS,
@@ -1748,8 +1749,8 @@ export function createGeneralistModulesRouter(client: Client) {
   router.get(`${base}/welcome-thread`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
-      const config = await getOrCreateWelcomeThreadConfig(guildId);
-      return send(c, { config });
+      const [config, roleMenus] = await Promise.all([getOrCreateWelcomeThreadConfig(guildId), listAttachableRoleMenus(guildId)]);
+      return send(c, { config, roleMenus });
     } catch (err) {
       logger.error('WelcomeThreadAPI', 'Error fetching welcome thread config:', err);
       return fail(c, err, "Erreur config thread d'accueil", 'WelcomeThreadAPI');
@@ -1852,7 +1853,7 @@ export function createGeneralistModulesRouter(client: Client) {
     const auditUser = `${user.username ?? 'Utilisateur'} (${user.userId})`;
     try {
       const body = await readBody<{
-        steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number }>;
+        steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number; roleMenuId?: string | null }>;
       }>(c);
 
       if (!body || !Array.isArray(body.steps)) {
@@ -1861,8 +1862,12 @@ export function createGeneralistModulesRouter(client: Client) {
       if (body.steps.length > MAX_THREAD_STEPS) {
         return send(c, { error: `Maximum ${MAX_THREAD_STEPS} messages dans la séquence` }, 400);
       }
-      if (body.steps.some((s) => !s.content?.trim())) {
-        return send(c, { error: 'Chaque message doit avoir un contenu' }, 400);
+      if (body.steps.some((s) => !s.content?.trim() && !s.roleMenuId)) {
+        return send(c, { error: 'Chaque message doit avoir un contenu ou un menu de rôles' }, 400);
+      }
+      const roleMenuIds = new Set((await listAttachableRoleMenus(guildId)).map((menu) => menu.id));
+      if (body.steps.some((s) => s.roleMenuId && !roleMenuIds.has(s.roleMenuId))) {
+        return send(c, { error: "Un menu de rôles de la séquence n'existe plus sur ce serveur" }, 400);
       }
 
       await getOrCreateWelcomeThreadConfig(guildId);
@@ -1872,10 +1877,11 @@ export function createGeneralistModulesRouter(client: Client) {
           data: body.steps.map((step, index) => ({
             guildId,
             order: index,
-            content: step.content.trim().slice(0, 2000),
+            content: (step.content ?? '').trim().slice(0, 2000),
             name: step.name?.trim() || null,
             avatarUrl: step.avatarUrl?.trim() || null,
             delayMs: clampStepDelay(step.delayMs ?? 3000),
+            roleMenuId: step.roleMenuId || null,
           })),
         }),
       ]);

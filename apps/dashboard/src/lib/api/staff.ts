@@ -252,6 +252,7 @@ export async function fetchReminders(guildId = authStore.selectedGuildId) {
 export async function createReminder(payload: {
   message: string;
   targetTime: string;
+  repeat?: 'daily' | 'weekly' | 'monthly' | null;
   channelId?: string | null;
   taskId?: string | null;
   callId?: string | null;

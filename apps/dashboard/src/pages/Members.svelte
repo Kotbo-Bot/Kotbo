@@ -9,6 +9,7 @@
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { bulkMemberRoles, dashboardFetch, fetchMemberProgressionExport } from '../lib/api';
   import MemberProfile from '../lib/components/members/MemberProfile.svelte';
+  import MemberCompare from '../lib/components/members/MemberCompare.svelte';
   import ExportDropdown from '../lib/components/analytics/ExportDropdown.svelte';
   import { exportRows } from '../lib/exportData';
   import { toast } from '../lib/stores/toast.svelte';
@@ -72,6 +73,8 @@
     guildLeftAt: string | null;
     isOnServer: boolean;
     presenceStatus?: string | null;
+    /** Repères de modération ; absent quand il n'y a rien a signaler. */
+    moderation?: { activeSanctions: number; recentWarns: number; hasNote: boolean };
   };
 
   type MembersSearchResponse = {
@@ -113,6 +116,16 @@
       selected.set(member.id, member);
     }
   }
+
+  // Deux membres coches : on peut les comparer cote a cote.
+  let compareOpen = $state(false);
+  const comparePair = $derived(
+    selected.size === 2 ? ([...selected.values()] as [MemberSearchResult, MemberSearchResult]) : null,
+  );
+  // Sans paire, la fenetre se referme : elle ne doit pas se rouvrir seule au prochain duo coche.
+  $effect(() => {
+    if (!comparePair) compareOpen = false;
+  });
 
   function stopSelecting() {
     selecting = false;
@@ -616,6 +629,16 @@
               <Button size="sm" icon="plus" onclick={() => void applyBulkRole('add')} disabled={!bulkRoleId} loading={bulkBusy}>{m.mb_bulk_add()}</Button>
               <Button size="sm" variant="ghost" icon="minus" onclick={() => void applyBulkRole('remove')} disabled={!bulkRoleId || bulkBusy}>{m.mb_bulk_remove()}</Button>
             {/if}
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="git-compare"
+              onclick={() => (compareOpen = true)}
+              disabled={!comparePair}
+              title={comparePair ? undefined : m.mb_cmp_need_two()}
+            >
+              {m.mb_cmp_action()}
+            </Button>
             <ExportDropdown
               onExportCSV={() => exportSelection('csv')}
               onExportJSON={() => exportSelection('json')}
@@ -733,6 +756,32 @@
                 <dd class="text-sm text-on-surface tabular-nums">{member.messageCount.toLocaleString(dateLocale())}</dd>
               </div>
             </dl>
+
+            {#if member.moderation}
+              <!-- Reperes de moderation : ce que la fiche signale deja, visible sans l'ouvrir -->
+              <ul class="mt-3 flex flex-wrap gap-1.5" aria-label={m.mb_markers_label()}>
+                {#if member.moderation.activeSanctions > 0}
+                  <li class="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-2xs font-medium text-on-error-container" title={m.mb_marker_active({ count: member.moderation.activeSanctions })}>
+                    <Papicon icon="gavel" size={11} />
+                    <span aria-hidden="true" class="tabular-nums">{member.moderation.activeSanctions}</span>
+                    <span class="sr-only">{m.mb_marker_active({ count: member.moderation.activeSanctions })}</span>
+                  </li>
+                {/if}
+                {#if member.moderation.recentWarns > 0}
+                  <li class="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-2xs font-medium text-on-surface" title={m.mb_marker_warns({ count: member.moderation.recentWarns })}>
+                    <Papicon icon="alert-triangle" size={11} />
+                    <span aria-hidden="true" class="tabular-nums">{member.moderation.recentWarns}</span>
+                    <span class="sr-only">{m.mb_marker_warns({ count: member.moderation.recentWarns })}</span>
+                  </li>
+                {/if}
+                {#if member.moderation.hasNote}
+                  <li class="inline-flex items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 text-2xs font-medium text-on-surface-variant">
+                    <Papicon icon="sticky-note" size={11} />
+                    <span>{m.mb_marker_note()}</span>
+                  </li>
+                {/if}
+              </ul>
+            {/if}
           </button>
         {/each}
       </div>
@@ -772,5 +821,8 @@
 
   {/if}
 
+  {#if comparePair}
+    <MemberCompare bind:open={compareOpen} members={comparePair} onClose={() => (compareOpen = false)} />
+  {/if}
 
 </ModulePage>

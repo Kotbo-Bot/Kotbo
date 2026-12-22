@@ -3,6 +3,7 @@
   import PrivacyNotice from '../lib/components/PrivacyNotice.svelte';
   import { onMount } from 'svelte';
   import { API_BASE_URL } from '../lib/api';
+  import { publicFetch } from '../lib/api/publicFetch';
   import Papicon from '../lib/components/Papicon.svelte';
   import { brandingStore } from '../lib/stores/branding.svelte';
   import '../lib/components/admin/admin-theme.css';
@@ -81,7 +82,7 @@
     }
 
     try {
-      const res = await fetch(`${getApiBase()}/api/verify/${guildId}/${token}`);
+      const res = await publicFetch(`${getApiBase()}/api/verify/${guildId}/${token}`);
       if (res.ok) {
         sessionInfo = await res.json();
       } else {
@@ -163,7 +164,7 @@
     if (!captchaToken) return;
     verifying = true;
     try {
-      const res = await fetch(`${getApiBase()}/api/verify/${guildId}/${token}/captcha`, {
+      const res = await publicFetch(`${getApiBase()}/api/verify/${guildId}/${token}/captcha`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cfToken: captchaToken, clientInfo: collectClientInfo() }),

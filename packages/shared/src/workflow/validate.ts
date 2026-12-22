@@ -11,6 +11,7 @@ import {
   readTriggerChannelFilter,
   resolveNodeInputs,
   resolveNodeOutputs,
+  TRIGGER_THRESHOLD_KEY,
 } from './catalog.js';
 import { isValidCron } from './cron.js';
 import {
@@ -283,6 +284,24 @@ export function validateGraph(
       severity: 'error',
       code: 'INVALID_MEMBER_DAYS',
       message: `Le nombre de jours doit être un entier entre 1 et ${MAX_MEMBER_DAYS}.`,
+      nodeId: node.id,
+    });
+  }
+
+  // ── Palier de messages ou de vocal ───────────────────────────────────────
+  // Un palier absent prend sa valeur par défaut ; un palier saisi hors bornes
+  // (champ vidé, zéro) ferait partir le workflow dès le premier message.
+  for (const node of nodes) {
+    const field = getNodeDef(node.type)?.config?.find((entry) => entry.key === TRIGGER_THRESHOLD_KEY);
+    const raw = node.config?.[TRIGGER_THRESHOLD_KEY];
+    if (!field || raw === undefined) continue;
+    const min = field.min ?? 1;
+    const max = field.max ?? Number.MAX_SAFE_INTEGER;
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= min && raw <= max) continue;
+    issues.push({
+      severity: 'error',
+      code: 'INVALID_THRESHOLD',
+      message: `Le palier doit être un entier entre ${min} et ${max}.`,
       nodeId: node.id,
     });
   }

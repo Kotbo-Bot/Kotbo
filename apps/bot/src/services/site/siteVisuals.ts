@@ -11,6 +11,7 @@
 import type { Guild } from 'discord.js';
 import { createCanvas, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { resolveSiteTheme } from '@kotbo/shared';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 import { logger } from '../../utils/logger.js';
 import { storeSiteAsset } from './siteUploads.js';
 
@@ -117,7 +118,7 @@ function drawBlur(ctx: SKRSContext2D, icon: Image) {
 async function render(draw: (ctx: SKRSContext2D) => void): Promise<Uint8Array> {
   const canvas = createCanvas(WIDTH, HEIGHT);
   draw(canvas.getContext('2d'));
-  return new Uint8Array(await canvas.encode('png'));
+  return new Uint8Array(await encodeCanvas(canvas, 'png'));
 }
 
 /**

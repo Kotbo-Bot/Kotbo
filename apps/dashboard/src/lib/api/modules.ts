@@ -1,6 +1,7 @@
 /** Modules generalistes : niveaux, concours, accueil, automod. */
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
+import { publicFetch } from './publicFetch';
 
 import { m } from '../i18n';
 import type { GiveawayConditionDraft } from '../giveawayConditions';
@@ -386,7 +387,7 @@ export interface PublicGiveawayResponse {
 }
 
 export async function fetchPublicGiveaways(guildId: string): Promise<PublicGiveawaysResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });
@@ -404,7 +405,7 @@ export async function fetchPublicGiveaways(guildId: string): Promise<PublicGivea
  * 404 revient comme un `giveaway` absent, que la page annonce telle quelle.
  */
 export async function fetchPublicGiveaway(guildId: string, giveawayId: string): Promise<PublicGiveawayResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways/${encodeURIComponent(giveawayId)}`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways/${encodeURIComponent(giveawayId)}`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });
@@ -441,7 +442,7 @@ export async function updateWelcomeThreadConfig(config, guildId = authStore.sele
   return dashboardRequest('/welcome-thread', { method: 'PATCH', successMessage: m.api_ok_update_welcome_thread_config(), payload: config, guildId, errorContext: 'API Error (Update Welcome Thread Config):' });
 }
 
-export async function updateWelcomeThreadSteps(steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number }>, guildId = authStore.selectedGuildId) {
+export async function updateWelcomeThreadSteps(steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number; roleMenuId?: string | null }>, guildId = authStore.selectedGuildId) {
   return dashboardRequest('/welcome-thread/steps', { method: 'PUT', successMessage: m.api_ok_update_welcome_thread_steps(), payload: { steps }, guildId, errorContext: 'API Error (Update Welcome Thread Steps):' });
 }
 

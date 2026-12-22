@@ -15,6 +15,7 @@
 
 import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
 import { logger } from '../../utils/logger.js';
 
@@ -271,7 +272,7 @@ export async function rendreEtatPng(
     return { libelle: v.libelle.toUpperCase(), valeur: v.valeur, image: images[i] ?? null, wLibelle, wValeur };
   });
 
-  if (cellules.length === 0) return createCanvas(1, 1).encode('png');
+  if (cellules.length === 0) return encodeCanvas(createCanvas(1, 1), 'png');
 
   const lignes = Math.ceil(cellules.length / plan.colonnes);
   const largeurIcone = (c: Cellule): number => (c.image ? ICONE + P8 : 0);
@@ -387,7 +388,7 @@ export async function rendreEtatPng(
     }
   }
 
-  // `encode` compresse hors du fil principal ; `toBuffer` est synchrone et
+  // `encodeCanvas` compresse hors du fil principal ; `toBuffer` est synchrone et
   // bloquerait la boucle d'événements à chaque rafraîchissement du panneau.
-  return rognerAuxPixelsPeints(canvas, MARGE * ECHELLE).encode('png');
+  return encodeCanvas(rognerAuxPixelsPeints(canvas, MARGE * ECHELLE), 'png');
 }

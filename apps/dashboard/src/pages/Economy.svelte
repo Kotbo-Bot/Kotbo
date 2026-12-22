@@ -32,8 +32,6 @@
     DAILY_COOLDOWN_HOURS_RANGE,
     DEFAULT_RPG_RULES,
     DEFAULT_WORK_REWARD,
-    RPG_RULE_RANGES,
-    type RpgRuleKey,
     ECONOMY_REWARD_RANGE,
     WORK_COOLDOWN_MINUTES_RANGE,
     WORK_LEVEL_BONUS_RANGE,
@@ -45,6 +43,7 @@
   import RpgDungeonsPanel from "../lib/components/economy/RpgDungeonsPanel.svelte";
   import RpgTowerPanel from "../lib/components/economy/RpgTowerPanel.svelte";
   import RpgGuildsPanel from "../lib/components/economy/RpgGuildsPanel.svelte";
+  import RpgRulesPanel from "../lib/components/economy/RpgRulesPanel.svelte";
   import ShopPanel from "../lib/components/economy/ShopPanel.svelte";
   import RpgPlayerInventoryModal from "../lib/components/economy/RpgPlayerInventoryModal.svelte";
   import { channelDisplayName } from "../lib/channelUtils";
@@ -231,6 +230,7 @@
     "titres",
     "aventures",
     "guildes",
+    "regles",
   ] as const;
   const BASE = $derived(section === "rpg" ? "/rpg" : "/economy");
   const DEFAULT_TAB = $derived(
@@ -275,43 +275,6 @@
   );
   /** Niveau d'exemple de l'aperçu du salaire, pour rendre le bonus par niveau concret. */
   const WORK_PREVIEW_LEVEL = 10;
-
-  /**
-   * Règles du RPG réglées par serveur, par groupe. Les bornes des champs sont
-   * celles que le bot applique (`RPG_RULE_RANGES`).
-   */
-  const RPG_RULE_GROUPS: {
-    id: "arena" | "costs" | "progression";
-    title: () => string;
-    fields: { key: RpgRuleKey; label: () => string; hint: () => string }[];
-  }[] = [
-    {
-      id: "arena",
-      title: m.eco_rules_arena_title,
-      fields: [
-        { key: "arenaMinLevel", label: m.eco_rules_arena_level, hint: m.eco_rules_arena_level_hint },
-        { key: "arenaEnergyCost", label: m.eco_rules_arena_energy, hint: m.eco_rules_arena_energy_hint },
-        { key: "arenaCooldownMin", label: m.eco_rules_arena_cd, hint: m.eco_rules_arena_cd_hint },
-      ],
-    },
-    {
-      id: "costs",
-      title: m.eco_rules_costs_title,
-      fields: [
-        { key: "reclassCost", label: m.eco_rules_reclass, hint: m.eco_rules_reclass_hint },
-        { key: "respecCost", label: m.eco_rules_respec, hint: m.eco_rules_respec_hint },
-        { key: "disenchantCost", label: m.eco_rules_disenchant, hint: m.eco_rules_disenchant_hint },
-      ],
-    },
-    {
-      id: "progression",
-      title: m.eco_rules_progression_title,
-      fields: [
-        { key: "classUnlockLevel", label: m.eco_rules_class_level, hint: m.eco_rules_class_level_hint },
-        { key: "statPointsPerLevel", label: m.eco_rules_stat_points, hint: m.eco_rules_stat_points_hint },
-      ],
-    },
-  ];
 
   const DEFAULT_CONFIG = {
     enabled: false,
@@ -3012,64 +2975,6 @@
           </div>
         </div>
 
-        <div
-          class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6 h-fit"
-        >
-          <div class="border-b border-outline-variant/15 pb-4">
-            <h3 class="text-lg font-semibold">{m.eco_rules_title()}</h3>
-            <p class="text-xs text-on-surface-variant mt-1">
-              {m.eco_rules_desc()}
-            </p>
-          </div>
-
-          <div class="flex items-center justify-between gap-4 py-2">
-            <div>
-              <h4 class="text-sm font-bold">{m.eco_rules_arena_toggle()}</h4>
-              <p class="text-xs text-on-surface-variant mt-0.5">
-                {m.eco_rules_arena_toggle_desc()}
-              </p>
-            </div>
-            <ToggleSwitch
-              checked={config.arenaEnabled}
-              onToggle={(v: boolean) => (config.arenaEnabled = v)}
-              disabled={!canManageSettings}
-              ariaLabel={m.eco_rules_arena_toggle()}
-            />
-          </div>
-
-          {#each RPG_RULE_GROUPS as group (group.id)}
-            <div class="space-y-4 pt-4 border-t border-outline-variant/10">
-              <h4 class="text-xs font-semibold text-on-surface-variant">
-                {group.title()}
-              </h4>
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {#each group.fields as field (field.key)}
-                  <div class="space-y-1.5">
-                    <label
-                      for="rule-{field.key}"
-                      class="text-xs font-semibold text-on-surface-variant"
-                      >{field.label()}</label
-                    >
-                    <input
-                      id="rule-{field.key}"
-                      type="number"
-                      min={RPG_RULE_RANGES[field.key].min}
-                      max={RPG_RULE_RANGES[field.key].max}
-                      bind:value={config[field.key]}
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                      disabled={!canManageSettings ||
-                        (group.id === "arena" && !config.arenaEnabled)}
-                    />
-                    <p class="text-2xs text-on-surface-variant/40">
-                      {field.hint()}
-                    </p>
-                  </div>
-                {/each}
-              </div>
-            </div>
-          {/each}
-        </div>
-
         <!-- Pause et reinitialisations : rares, et pour certaines definitives.
              Elles ferment la configuration, la pause en ligne discrete, les
              remises a zero repliees derriere la zone de danger. -->
@@ -5503,6 +5408,10 @@
 
     {#if activeTab === "aventures"}
       <RpgEventsPanel canManage={canManageSettings} />
+    {/if}
+
+    {#if activeTab === "regles"}
+      <RpgRulesPanel bind:config canManage={canManageSettings} />
     {/if}
 
     {#if activeTab === "guildes"}

@@ -36,7 +36,7 @@ import { errorEmbed, joinFieldEntries, successEmbed, truncate, COLORS } from '..
 import { getEffectiveLocale, type BotLocale, plainMessage, isPlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { parseRpgRoute } from '../../handlers/interactionRoutes.js';
-import { applyFirstWinBonus, FIRST_WIN_BONUS } from './rpg/rpgDailyBonusPolicy.js';
+import { applyFirstWinBonus } from './rpg/rpgDailyBonusPolicy.js';
 import { isFirstWinToday } from './rpg/rpgDailyBonusService.js';
 import { embedToV2 } from '../../utils/patchV2.js';
 import { combatHpBar, gaugeBar, gaugeNumber, icon, itemTypeIcon, rarityIcon, RPG_COLORS } from './rpg/rpgIcons.js';
@@ -176,6 +176,7 @@ import { getMemberQuests, type QuestView } from './rpg/rpgQuestService.js';
 import type { CampaignReward } from './rpg/rpgCampaign.js';
 import {
   getCampaignState,
+  isCampaignOpen,
   openCampaign,
   type CampaignAdvance,
   type CampaignStepView,
@@ -229,7 +230,7 @@ import {
   type DungeonRunState,
   type DungeonSettlement,
 } from './rpg/rpgDungeonService.js';
-import { DUNGEON_IDLE_TIMEOUT_MINUTES, groupDungeonLoot, hasFirstClearReward, type DungeonLoot } from './rpg/rpgDungeonPolicy.js';
+import { groupDungeonLoot, hasFirstClearReward, type DungeonLoot } from './rpg/rpgDungeonPolicy.js';
 import {
   buyBlackMarketOffer,
   getBlackMarketState,
@@ -740,10 +741,13 @@ async function buildHubContainer(
  * `value` est le nom de section lu par `renderSection`, sauf `pay` et `sell`
  * qui ouvrent une fenêtre de saisie.
  */
-function hubNavOptions(locale: Locale, isAdmin: boolean, arenaOpen: boolean): { label: string; value: string; description?: string; emoji: string }[] {
+/** Sections que le serveur peut fermer : fermées, elles sortent du menu. */
+type HubSections = { arena: boolean; campaign: boolean; village: boolean };
+
+function hubNavOptions(locale: Locale, isAdmin: boolean, open: HubSections): { label: string; value: string; description?: string; emoji: string }[] {
   const options = [
     { label: m.rpg_hub_btn_quests({}, { locale }), value: 'quests', description: m.rpg_hub_nav_quests_desc({}, { locale }), emoji: icon('rpgMap') },
-    { label: m.rpg_hub_btn_campaign({}, { locale }), value: 'campaign', description: m.rpg_hub_nav_campaign_desc({}, { locale }), emoji: icon('rpgKey') },
+    ...(open.campaign ? [{ label: m.rpg_hub_btn_campaign({}, { locale }), value: 'campaign', description: m.rpg_hub_nav_campaign_desc({}, { locale }), emoji: icon('rpgKey') }] : []),
     { label: m.rpg_hub_btn_dungeon({}, { locale }), value: 'dungeon', description: m.rpg_hub_nav_dungeon_desc({}, { locale }), emoji: '🏰' },
     { label: m.rpg_hub_btn_tower({}, { locale }), value: 'tower', description: m.rpg_hub_nav_tower_desc({}, { locale }), emoji: icon('rpgTower') },
     { label: m.rpg_hub_btn_character({}, { locale }), value: 'character', description: m.rpg_hub_nav_character_desc({}, { locale }), emoji: icon('rpgCharacter') },
@@ -756,8 +760,8 @@ function hubNavOptions(locale: Locale, isAdmin: boolean, arenaOpen: boolean): { 
     { label: m.rpg_hub_btn_fishbook({}, { locale }), value: 'fishbook', description: m.rpg_hub_nav_fishbook_desc({}, { locale }), emoji: icon('rpgFish') },
     { label: m.rpg_hub_btn_guild({}, { locale }), value: 'guild', description: m.rpg_hub_nav_guild_desc({}, { locale }), emoji: icon('rpgGuild') },
     { label: m.rpg_hub_btn_guilds({}, { locale }), value: 'guilds', description: m.rpg_hub_nav_guilds_desc({}, { locale }), emoji: icon('rpgClan') },
-    { label: m.rpg_hub_btn_village({}, { locale }), value: 'village', description: m.rpg_hub_nav_village_desc({}, { locale }), emoji: '🏘️' },
-    ...(arenaOpen ? [{ label: m.rpg_hub_btn_arena({}, { locale }), value: 'arena', description: m.rpg_hub_nav_arena_desc({}, { locale }), emoji: '⚔️' }] : []),
+    ...(open.village ? [{ label: m.rpg_hub_btn_village({}, { locale }), value: 'village', description: m.rpg_hub_nav_village_desc({}, { locale }), emoji: '🏘️' }] : []),
+    ...(open.arena ? [{ label: m.rpg_hub_btn_arena({}, { locale }), value: 'arena', description: m.rpg_hub_nav_arena_desc({}, { locale }), emoji: '⚔️' }] : []),
     { label: m.rpg_war_title({}, { locale }), value: 'clanwar', description: m.rpg_hub_nav_war_desc({}, { locale }), emoji: icon('rpgWar') },
     { label: m.rpg_hub_btn_pay({}, { locale }), value: 'pay', description: m.rpg_hub_nav_pay_desc({}, { locale }), emoji: icon('rpgPay') },
     { label: m.rpg_hub_btn_sell({}, { locale }), value: 'sell', description: m.rpg_hub_nav_sell_desc({}, { locale }), emoji: icon('rpgSell') },
@@ -771,11 +775,11 @@ function hubNavOptions(locale: Locale, isAdmin: boolean, arenaOpen: boolean): { 
   return options;
 }
 
-function hubNavRow(ownerId: string, locale: Locale, isAdmin: boolean, arenaOpen: boolean): ActionRowBuilder<StringSelectMenuBuilder> {
+function hubNavRow(ownerId: string, locale: Locale, isAdmin: boolean, open: HubSections): ActionRowBuilder<StringSelectMenuBuilder> {
   const select = new StringSelectMenuBuilder()
     .setCustomId(`rpg:navsel:${ownerId}`)
     .setPlaceholder(m.rpg_hub_nav_placeholder({}, { locale }))
-    .addOptions(hubNavOptions(locale, isAdmin, arenaOpen).map((option) => ({
+    .addOptions(hubNavOptions(locale, isAdmin, open).map((option) => ({
       label: truncate(option.label, 100),
       value: option.value,
       description: optionDescription(option.description),
@@ -812,7 +816,7 @@ function buildHubButtons(
   isAdmin: boolean,
   blackMarketOpen: boolean,
   raidOpen: boolean,
-  arenaOpen: boolean,
+  open: HubSections,
   tracked: { id: string; name: string } | null,
 ): PanelRow[] {
   // Ce qui se joue : le tour de jeu, dans l'ordre où on l'enchaîne.
@@ -872,7 +876,7 @@ function buildHubButtons(
 
   carried.unshift(...played.splice(BUTTONS_PER_ROW));
 
-  return [...buttonRows(played), ...buttonRows(carried), hubNavRow(ownerId, locale, isAdmin, arenaOpen)];
+  return [...buttonRows(played), ...buttonRows(carried), hubNavRow(ownerId, locale, isAdmin, open)];
 }
 
 export async function buildHubView(
@@ -903,7 +907,7 @@ export async function buildHubView(
   return {
     embeds: [],
     components: [
-      ...buildHubButtons(viewer.id, locale, viewerIsAdmin, Boolean(blackMarket.session), raid.enabled && raid.open !== null, rules.arenaEnabled, tracked),
+      ...buildHubButtons(viewer.id, locale, viewerIsAdmin, Boolean(blackMarket.session), raid.enabled && raid.open !== null, { arena: rules.arenaEnabled, campaign: rules.campaignEnabled, village: rules.villageEnabled }, tracked),
       ...(potions ? [potions] : []),
     ],
     container,
@@ -2649,6 +2653,7 @@ async function buildGuildView(
   member: GuildMember | null = null,
 ): Promise<PanelView> {
   const config = await getOrCreateEconomyConfig(guildId);
+  const villageOpen = rpgRules(config).villageEnabled;
   if (!config.guildsEnabled) {
     const embed = errorEmbed(m.rpg_guild_disabled_title({}, { locale }), m.rpg_guild_disabled_desc({}, { locale }));
     // Le front reste accessible : en mode clan, il ne dépend pas des guildes RPG.
@@ -2742,7 +2747,7 @@ async function buildGuildView(
     new ButtonBuilder().setCustomId(`rpg:guilddepositopen:${ownerId}`).setLabel(m.rpg_hub_guild_btn_deposit({}, { locale })).setEmoji(icon('coins')).setStyle(ButtonStyle.Success),
     // Le village se trouve depuis la fiche de guilde : c'est le seul écran qui parle
     // déjà du trésor, donc le seul endroit où « à quoi ça sert » se pose vraiment.
-    new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:village`).setLabel(m.rpg_hub_btn_village({}, { locale })).setEmoji('🏘️').setStyle(ButtonStyle.Primary),
+    ...(villageOpen ? [new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:village`).setLabel(m.rpg_hub_btn_village({}, { locale })).setEmoji('🏘️').setStyle(ButtonStyle.Primary)] : []),
     warButton(ownerId, locale),
     new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:guilds`).setLabel(m.rpg_guilds_btn_directory({}, { locale })).setEmoji(icon('rpgClan')).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`rpg:nav:${ownerId}:hub`).setLabel(m.rpg_hub_btn_back({}, { locale })).setEmoji(icon('rpgBack')).setStyle(ButtonStyle.Secondary),
@@ -2795,6 +2800,10 @@ function campaignStepLine(view: CampaignStepView, isCurrent: boolean): string {
 }
 
 async function buildCampaignView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
+  // Un ancien message peut encore viser la campagne après sa fermeture.
+  if (!(await isCampaignOpen(guildId))) {
+    return { embeds: [errorEmbed(m.rpg_campaign_title({}, { locale }), m.rpg_err_campaign_closed({}, { locale }))], components: [backRow(ownerId, locale)] };
+  }
   // L'ouverture rattrape ce qui est déjà acquis : un joueur de niveau 30 qui découvre la
   // campagne ne doit pas se voir demander d'atteindre le niveau 5.
   const caught = await openCampaign(guildId, ownerId);
@@ -3115,6 +3124,11 @@ async function buildVillageView(guildId: string, ownerId: string, locale: Locale
     return { embeds: [embed], components: [backRow(ownerId, locale)] };
   }
 
+  // Un ancien message peut encore viser le village après sa fermeture.
+  if (!(await getRpgRules(guildId)).villageEnabled) {
+    return { embeds: [errorEmbed(m.rpg_village_title({}, { locale }), m.rpg_err_village_closed({}, { locale }))], components: [backRow(ownerId, locale)] };
+  }
+
   const state = await getGuildVillageState(profile.rpgGuildId, ownerId);
 
   const embed = new EmbedBuilder()
@@ -3288,13 +3302,13 @@ async function buildGuildProfileView(
       { name: `${icon('rpgClan')} ${m.rpg_guild_field_members({}, { locale })}`, value: m.rpg_guilds_occupancy({ members: view.memberCount, capacity: view.capacity }, { locale }), inline: true },
       { name: `${icon('rpgGuild')} ${m.rpg_guilds_field_leader({}, { locale })}`, value: `<@${view.ownerId}>`, inline: true },
       { name: `${icon('rpgXp')} ${m.rpg_guild_field_xp({}, { locale })}`, value: `${view.xp} / ${view.xpNeeded} XP\n${gaugeBar(view.xp, view.xpNeeded, 'xp')}`, inline: false },
-      {
+      ...(view.villageOpen ? [{
         name: `🏘️ ${m.rpg_village_title({}, { locale })}`,
         value: view.builtCount > 0
           ? `${m.rpg_guilds_buildings({ count: view.builtCount }, { locale })}\n${villagePerkLine(view.perks, locale)}`
           : m.rpg_guilds_no_building({}, { locale }),
         inline: false,
-      },
+      }] : []),
     );
 
   if (view.treasury !== null) {
@@ -5015,10 +5029,10 @@ async function settleFightHealth(profileId: string, delta: number, maxHp: number
   `;
 }
 
-function firstWinField(locale: Locale) {
+function firstWinField(locale: Locale, percent: number) {
   return {
     name: m.rpg_fight_field_first_win({}, { locale }),
-    value: m.rpg_fight_field_first_win_value({ percent: Math.round(FIRST_WIN_BONUS * 100) }, { locale }),
+    value: m.rpg_fight_field_first_win_value({ percent }, { locale }),
     inline: false,
   };
 }
@@ -5424,9 +5438,10 @@ async function startFightSession(
           }
         }
 
-        const firstWinBonus = await isFirstWinToday(guildId, ownerId);
+        const { firstWinBonusPct } = await getRpgRules(guildId);
+        const firstWinBonus = firstWinBonusPct > 0 && await isFirstWinToday(guildId, ownerId);
         if (firstWinBonus) {
-          const boosted = applyFirstWinBonus(xpEarned, coinsEarned);
+          const boosted = applyFirstWinBonus(xpEarned, coinsEarned, firstWinBonusPct / 100);
           xpEarned = boosted.xp;
           coinsEarned = boosted.coins;
         }
@@ -5479,7 +5494,7 @@ async function startFightSession(
             inline: true,
           });
         }
-        if (firstWinBonus) victoryEmbed.addFields(firstWinField(locale));
+        if (firstWinBonus) victoryEmbed.addFields(firstWinField(locale, firstWinBonusPct));
         if (firstKill) victoryEmbed.addFields(firstKill);
         if (winTitle) victoryEmbed.addFields(winTitle);
         if (levelUp) victoryEmbed.addFields({ name: m.rpg_fight_field_levelup({}, { locale }), value: m.rpg_fight_field_levelup_desc({ level: levelUp }, { locale }) });
@@ -5840,7 +5855,7 @@ async function runBossFight(
       inline: true,
     });
   }
-  if (result.firstWinBonus) embed.addFields(firstWinField(locale));
+  if (result.firstWinBonus) embed.addFields(firstWinField(locale, result.firstWinBonusPercent));
   if (firstKill) embed.addFields(firstKill);
   if (winTitle) embed.addFields(winTitle);
   if (result.levelUp) embed.addFields({ name: m.rpg_fight_field_levelup({}, { locale }), value: m.rpg_fight_field_levelup_desc({ level: result.levelUp }, { locale }) });
@@ -5867,7 +5882,7 @@ function dungeonRefusalText(refusal: DungeonRefusal, locale: Locale): string {
     case 'energy': return m.rpg_dungeon_refused_energy({ cost: refusal.cost, energy: refusal.energy }, { locale });
     case 'health': return m.rpg_dungeon_refused_health({}, { locale });
     case 'active_run': return m.rpg_dungeon_refused_active({}, { locale });
-    case 'expired': return m.rpg_dungeon_refused_expired({ minutes: DUNGEON_IDLE_TIMEOUT_MINUTES }, { locale });
+    case 'expired': return m.rpg_dungeon_refused_expired({ minutes: refusal.minutes }, { locale });
     case 'stale': return m.rpg_dungeon_refused_stale({}, { locale });
   }
 }
@@ -6014,7 +6029,7 @@ async function buildDungeonHallPage(guildId: string, ownerId: string, locale: Lo
   const container = new ContainerBuilder().setAccentColor(RPG_COLORS.combat);
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
     `## ${icon('rpgBoss')} ${m.rpg_dungeon_hall_title({}, { locale })}\n`
-    + `${m.rpg_dungeon_hall_intro({ minutes: DUNGEON_IDLE_TIMEOUT_MINUTES }, { locale })}\n`
+    + `${m.rpg_dungeon_hall_intro({ minutes: rpgRules(config).dungeonIdleTimeoutMin }, { locale })}\n`
     + `${icon('rpgEnergy')} ${m.rpg_dungeon_hall_energy({ energy: profile.energy }, { locale })}`
     + `  ·  ${icon('rpgHp')} ${profile.health}`,
   ));
@@ -6131,7 +6146,7 @@ async function buildDungeonRunView(
   const pending = m.rpg_dungeon_pending_value({ xp: run.xpEarned, coins: run.coinsEarned, currency: config.currencyEmoji }, { locale });
   const items = dungeonLootText(state.loot);
   parts.push(`${m.rpg_dungeon_pending_label({}, { locale })}\n${pending}${items ? `\n${items}` : ''}`);
-  parts.push(`-# ${m.rpg_dungeon_run_rules({ minutes: DUNGEON_IDLE_TIMEOUT_MINUTES }, { locale })}`);
+  parts.push(`-# ${m.rpg_dungeon_run_rules({ minutes: rpgRules(config).dungeonIdleTimeoutMin }, { locale })}`);
 
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_dungeon_run_title({ emoji: dungeon.emoji, name: dungeon.name, floor: nextFloor, total }, { locale }))

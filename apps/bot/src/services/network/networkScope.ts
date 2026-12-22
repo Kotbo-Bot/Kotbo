@@ -57,7 +57,7 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   'AutoModConfig', 'RaidProtectionConfig', 'SpamDetectionConfig', 'TagAutomodConfig',
   'CallPermissionConfig', 'ChannelHealthConfig', 'LevelConfig', 'LevelRoleReward',
   'RankedTierRole', 'SuggestionConfig', 'GiveawayConfig', 'DropConfig', 'BanAppealConfig',
-  'WellbeingConfig', 'RpgClanTowerConfig', 'RpgTowerConfig', 'ShopRoleGrant',
+  'WellbeingConfig', 'RpgClanTowerConfig', 'RpgTowerConfig', 'ArchipelagoConfig', 'ShopRoleGrant',
   'WellbeingBreakGlassLog', 'CommunitySite', 'SiteAsset',
   // Dossiers confidentiels : seule la cellule de leur serveur les lit. Leurs
   // notes suivent par `caseId`, sans `guildId` à rediriger.

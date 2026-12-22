@@ -10,7 +10,8 @@
 import prisma from '../../../utils/db.js';
 import { RPG_GUILD_NAME_MIN, RPG_GUILD_NAME_MAX } from '../economyService.js';
 import { rpgGuildXpNeeded } from '../economyPolicy.js';
-import { aggregateGuildPerks, type GuildPerks } from './rpgGuildBuildings.js';
+import { type GuildPerks } from './rpgGuildBuildings.js';
+import { getVillageSettings, villagePerks } from './rpgGuildBuildingService.js';
 import { LocalizedError } from '../../../utils/userFacingError.js';
 import * as m from '../../../lib/paraglide/messages.js';
 
@@ -84,6 +85,8 @@ export type GuildProfileView = GuildDirectoryEntry & {
   /** Le trésor n'est chiffré que pour les membres : c'est une information interne. */
   treasury: number | null;
   members: { userId: string; level: number }[];
+  /** Village ouvert sur le serveur ; fermé, il n'accorde rien et ne s'affiche plus. */
+  villageOpen: boolean;
   perks: GuildPerks;
   builtCount: number;
   /** `true` quand le lecteur peut rejoindre cette guilde tout de suite. */
@@ -120,6 +123,7 @@ export async function getGuildProfile(
   // « introuvable » plutôt que d'en révéler l'existence.
   if (!rpgGuild || rpgGuild.guildId !== guildId) return null;
 
+  const village = await getVillageSettings(guildId);
   const capacity = guildMemberCapacity(rpgGuild.level);
   const isMine = profile?.rpgGuildId === rpgGuild.id;
   const full = rpgGuild._count.members >= capacity;
@@ -139,7 +143,8 @@ export async function getGuildProfile(
     xpNeeded: rpgGuildXpNeeded(rpgGuild.level),
     treasury: isMine ? rpgGuild.treasury : null,
     members: rpgGuild.members,
-    perks: aggregateGuildPerks(rpgGuild.buildings),
+    villageOpen: village.enabled,
+    perks: villagePerks(rpgGuild.buildings, village),
     builtCount: rpgGuild.buildings.length,
     canJoin: !isMine && !full && !profile?.rpgGuildId,
   };

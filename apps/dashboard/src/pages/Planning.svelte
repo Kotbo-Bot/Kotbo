@@ -434,6 +434,13 @@
   // Repetition d'une reunion ou d'un appel : chaque occurrence est creee a part.
   let formRepeat = $state<"none" | "weekly" | "biweekly" | "monthly">("none");
   let formRepeatCount = $state(4);
+  // Répétition d'un rappel : sans fin, le bot programme lui-même la fois suivante.
+  let formReminderRepeat = $state<"none" | "daily" | "weekly" | "monthly">("none");
+  const REMINDER_REPEAT_LABEL: Record<string, () => string> = {
+    daily: m.planning_repeat_daily,
+    weekly: m.planning_repeat_weekly,
+    monthly: m.planning_repeat_monthly,
+  };
   let formLocation = $state("");
   let formError = $state("");
 
@@ -1171,6 +1178,7 @@
     memberSearchResults = [];
     formRepeat = "none";
     formRepeatCount = 4;
+    formReminderRepeat = "none";
     formError = "";
   }
 
@@ -1602,8 +1610,9 @@
     } else if (type === "reminder") {
       // Rappel perso : visible de soi seul, envoyé en MP par le bot à l'heure dite.
       const message = description.trim() ? `${title}\n${description.trim()}` : title;
+      const repeat = formReminderRepeat === "none" ? null : formReminderRepeat;
       run = async () => {
-        await createReminder({ message, targetTime: start.toISOString() });
+        await createReminder({ message, targetTime: start.toISOString(), repeat });
         toast.success(m.planning_reminder_created());
         await refreshAll();
       };
@@ -4127,6 +4136,10 @@
         {#if type === "voice" || type === "coverage"}
           <!-- Calques deduits : rien a ouvrir ni a modifier. -->
         {:else if type === "reminder"}
+          {@const repeatLabel = REMINDER_REPEAT_LABEL[String(raw.meta?.repeat)]}
+          {#if repeatLabel}
+            <p class="text-body-sm text-on-surface-variant">{repeatLabel()}</p>
+          {/if}
           <p class="text-2xs text-on-surface-variant">{m.planning_reminder_private()}</p>
           <Button variant="ghost" size="sm" icon="trash"
             onclick={async () => { peek = null; await handleDeleteReminder(raw.id); }}
@@ -4309,6 +4322,23 @@
             {m.planning_repeat_times()}
           </label>
         {/if}
+      </div>
+    {/if}
+
+    {#if createType === "reminder"}
+      <div class="pl-form-repeat">
+        <SlidingTabs
+          stretch
+          label={m.planning_repeat_aria()}
+          options={[
+            { value: "none", label: m.planning_repeat_none() },
+            { value: "daily", label: m.planning_repeat_daily() },
+            { value: "weekly", label: m.planning_repeat_weekly() },
+            { value: "monthly", label: m.planning_repeat_monthly() },
+          ]}
+          value={formReminderRepeat}
+          onchange={(v) => (formReminderRepeat = v as typeof formReminderRepeat)}
+        />
       </div>
     {/if}
 

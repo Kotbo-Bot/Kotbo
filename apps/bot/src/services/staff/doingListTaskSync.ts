@@ -8,6 +8,7 @@
  * en cours.
  */
 import prisma from '../../utils/db.js';
+import { announceTaskCompletion } from './staffTaskCompletion.js';
 
 type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
 type ColumnShape = { id: string; position: number; isDone: boolean };
@@ -78,6 +79,7 @@ export async function pushListProgressToTasks(listId: string): Promise<void> {
     const status = taskStatusForColumn(columns, item.columnId);
     if (status !== item.staffTask.status) {
       await prisma.staffTask.update({ where: { id: item.staffTask.id }, data: { status } });
+      await announceTaskCompletion(item.staffTask.id, item.staffTask.status).catch(() => undefined);
     }
   }
 }

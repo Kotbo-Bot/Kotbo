@@ -12,6 +12,7 @@ import { Prisma, type RpgTowerReward, type RpgTowerRun } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -695,6 +696,11 @@ export async function actTowerRun(
       await recordClanTowerRooms(eventId, run.clanId, userId, run.floor, towerLayoutKey(state.map.layout), won)
         .catch((err) => logger.warn('RpgTower', `Salles de la Tour de clan non enregistrées (${eventId}) :`, err));
     }
+  }
+  if (climbed > 0) {
+    kotboEventBus.publish('rpg:tower-climbed', {
+      guildId, userId, before: state.floorsCleared, after: step.state.floorsCleared, timestamp: Date.now(),
+    });
   }
   // Quêtes de la Tour : étages franchis, monstres et gardiens vaincus, à part de ceux du RPG.
   if (client) {

@@ -6,9 +6,10 @@
  */
 
 import { formatWallClockInTimezone, toWallClockUtcMs, zonedTimeToInstant } from '@kotbo/contracts';
+import { DEFAULT_RPG_RULES } from '@kotbo/shared';
 
-/** Majoration de l'XP et des pièces de la première victoire du jour. */
-export const FIRST_WIN_BONUS = 0.5;
+/** Majoration d'origine de l'XP et des pièces de la première victoire du jour (+50 %). */
+export const FIRST_WIN_BONUS = DEFAULT_RPG_RULES.firstWinBonusPct / 100;
 
 /**
  * Instant où a commencé, dans le fuseau du serveur, la journée qui contient `now`.
@@ -23,7 +24,7 @@ export function zonedDayStartOf(now: Date, timezone: string): Date {
   return zonedTimeToInstant(wallClock, timezone);
 }
 
-/** Récompenses majorées du bonus, arrondies comme le reste du butin. */
-export function applyFirstWinBonus(xp: number, coins: number): { xp: number; coins: number } {
-  return { xp: Math.round(xp * (1 + FIRST_WIN_BONUS)), coins: Math.round(coins * (1 + FIRST_WIN_BONUS)) };
+/** Récompenses majorées du bonus (0,5 = +50 %), arrondies comme le reste du butin. */
+export function applyFirstWinBonus(xp: number, coins: number, bonus: number = FIRST_WIN_BONUS): { xp: number; coins: number } {
+  return { xp: Math.round(xp * (1 + bonus)), coins: Math.round(coins * (1 + bonus)) };
 }

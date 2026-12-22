@@ -14,6 +14,7 @@
 import prisma from '../../../utils/db.js';
 import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { loadAvailableSkills, loadEffectiveStats } from '../combatService.js';
 import { computeAttack } from './rpgCombatMath.js';
 import type { EffectiveStats } from './rpgStats.js';
@@ -406,6 +407,9 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
   });
 
   logger.info('RpgArena', `Duel ${userId} vs ${opponentId} sur ${guildId} : ${won ? 'victoire' : 'défaite'} (${ratingChange} pts).`);
+  kotboEventBus.publish('rpg:arena-duel', {
+    guildId, userId, opponentId, victory: won, rating: newRating, streak, timestamp: Date.now(),
+  });
 
   return {
     won,

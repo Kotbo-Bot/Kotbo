@@ -25,3 +25,13 @@ describe('bonus de première victoire', () => {
     expect(applyFirstWinBonus(0, 0)).toEqual({ xp: 0, coins: 0 });
   });
 });
+
+describe('bonus réglé par le serveur', () => {
+  test('suit le pourcentage donné', () => {
+    expect(applyFirstWinBonus(100, 40, 1)).toEqual({ xp: 200, coins: 80 });
+  });
+
+  test('à zéro, il ne change rien', () => {
+    expect(applyFirstWinBonus(100, 40, 0)).toEqual({ xp: 100, coins: 40 });
+  });
+});

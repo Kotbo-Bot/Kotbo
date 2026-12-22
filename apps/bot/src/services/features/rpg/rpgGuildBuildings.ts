@@ -42,15 +42,27 @@ export const NO_GUILD_PERKS: GuildPerks = {
   maxHealthFlat: 0,
 };
 
-/** Plafonds du village, pour qu'une guilde ancienne ne rende pas le jeu trivial. */
-export const GUILD_PERK_CAPS = {
-  shopDiscount: 0.3,
-  forgeSuccess: 0.15,
-  xpBonus: 0.5,
-  coinBonus: 0.5,
-} as const;
-
+import { DEFAULT_RPG_RULES, RPG_RULE_RANGES, type RpgRules } from '@kotbo/shared';
 import { isPlainMessageKey, plainMessage, type BotLocale } from '../../../utils/i18n.js';
+
+/** Plafonds des avantages cumulés, pour qu'une guilde ancienne ne rende pas le jeu trivial. */
+export type GuildPerkCaps = Pick<GuildPerks, 'shopDiscount' | 'forgeSuccess' | 'xpBonus' | 'coinBonus'>;
+
+/** Plafonds réglés par le serveur, en parts de 0 à 1. */
+export function guildPerkCapsOf(rules: Readonly<RpgRules>): GuildPerkCaps {
+  return {
+    shopDiscount: rules.guildShopDiscountCapPct / 100,
+    forgeSuccess: rules.guildForgeSuccessCapPct / 100,
+    xpBonus: rules.guildXpBonusCapPct / 100,
+    coinBonus: rules.guildCoinBonusCapPct / 100,
+  };
+}
+
+/** Plafonds d'origine. */
+export const GUILD_PERK_CAPS: GuildPerkCaps = guildPerkCapsOf(DEFAULT_RPG_RULES);
+
+/** Remise la plus forte qu'un serveur puisse ouvrir, filet de `discountedPrice`. */
+export const SHOP_DISCOUNT_CEILING = RPG_RULE_RANGES.guildShopDiscountCapPct.max / 100;
 
 export type BuildingTier = {
   /** Niveau de guilde requis pour bâtir ce palier. */
@@ -152,12 +164,21 @@ export function buildingTierEffect(building: GuildBuilding, level: number, local
 /**
  * Prix d'un article une fois la remise du village appliquée.
  *
- * Le plancher à 1 pièce évite qu'une remise maximale ne rende gratuits les objets les
- * moins chers : une boutique qui donne n'est plus une boutique.
+ * La remise arrive déjà bornée au plafond du serveur ; le plafond absolu des réglages
+ * n'est qu'un filet. Le plancher à 1 pièce évite qu'une remise maximale ne rende gratuits
+ * les objets les moins chers : une boutique qui donne n'est plus une boutique.
  */
 export function discountedPrice(price: number, discount: number): number {
   if (discount <= 0) return price;
-  return Math.max(1, Math.round(price * (1 - Math.min(discount, GUILD_PERK_CAPS.shopDiscount))));
+  return Math.max(1, Math.round(price * (1 - Math.min(discount, SHOP_DISCOUNT_CEILING))));
+}
+
+/** Bâtiment dont les paliers coûtent `costPct` % du catalogue. Le catalogue n'est pas modifié. */
+export function scaleBuildingCosts(building: GuildBuilding, costPct: number): GuildBuilding {
+  return {
+    ...building,
+    tiers: building.tiers.map((tier) => ({ ...tier, cost: Math.max(1, Math.round((tier.cost * costPct) / 100)) })),
+  };
 }
 
 const BUILDING_BY_ID = new Map(RPG_GUILD_BUILDINGS.map((building) => [building.id, building]));
@@ -190,7 +211,10 @@ export function currentTier(building: GuildBuilding, currentLevel: number): Buil
  * Sans cette règle, le coût d'un palier supérieur serait payé pour un gain marginal alors
  * que sa valeur affichée serait déjà acquise.
  */
-export function aggregateGuildPerks(built: { buildingId: string; level: number }[]): GuildPerks {
+export function aggregateGuildPerks(
+  built: { buildingId: string; level: number }[],
+  caps: GuildPerkCaps = GUILD_PERK_CAPS,
+): GuildPerks {
   const total: GuildPerks = { ...NO_GUILD_PERKS };
 
   for (const entry of built) {
@@ -207,9 +231,9 @@ export function aggregateGuildPerks(built: { buildingId: string; level: number }
 
   return {
     ...total,
-    shopDiscount: Math.min(GUILD_PERK_CAPS.shopDiscount, total.shopDiscount),
-    forgeSuccess: Math.min(GUILD_PERK_CAPS.forgeSuccess, total.forgeSuccess),
-    xpBonus: Math.min(GUILD_PERK_CAPS.xpBonus, total.xpBonus),
-    coinBonus: Math.min(GUILD_PERK_CAPS.coinBonus, total.coinBonus),
+    shopDiscount: Math.min(caps.shopDiscount, total.shopDiscount),
+    forgeSuccess: Math.min(caps.forgeSuccess, total.forgeSuccess),
+    xpBonus: Math.min(caps.xpBonus, total.xpBonus),
+    coinBonus: Math.min(caps.coinBonus, total.coinBonus),
   };
 }

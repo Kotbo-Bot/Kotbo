@@ -91,6 +91,9 @@ export async function recordRep(client: Client, input: RecordRepInput): Promise<
     channelId: channelId ?? null,
     messageId: messageId ?? null,
     total: result.newTotal,
+    // Un vote vaut un point : `afterVote` passe le même écart aux paliers de rôles.
+    before: result.newTotal - 1,
+    after: result.newTotal,
     timestamp: Date.now(),
   });
 

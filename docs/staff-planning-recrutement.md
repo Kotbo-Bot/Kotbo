@@ -178,6 +178,10 @@ de sanction, rappels : `planningExtrasService.ts`).
   le calendrier ou liés à une tâche, un appel ou une réunion. Envoyés chaque
   minute, dans un salon choisi ou, à défaut ou en cas d'échec, par notification
   (MP + dashboard). Chaque envoi est dédupliqué (`deliverOnce`).
+  Répétition au choix (`repeat` : chaque jour, semaine ou mois) : `targetTime`
+  passe à l'échéance suivante à chaque envoi, à la même heure locale que la
+  première (`repeatFrom`, `reminderRepeat.ts`). Trois boutons reportent le
+  rappel reçu de 10 min, 1 h ou 1 jour.
 - **MP d'appel** : quand un appel commence, son créateur et ses invités
   reçoivent une notification (`planning.call_started`), une seule fois
   (`startNotifiedAt`, remis à zéro si la date change) et pas plus de 10 minutes
