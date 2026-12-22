@@ -447,7 +447,7 @@
   // ── Fiche complete ──────────────────────────────────────
   let detailModalOpen = $state(false);
   let currentItemDetail = $state<CalendarEvent | null>(null);
-  let taskEdit = $state<{ title: string; description: string } | null>(null);
+  let reminderFormOpen = $state(false);
   const SHIFT_STEPS = [15, 30, 60, 120, 240];
   let shiftStep = $state(Number(readPref("kotbo.planning.shiftStep", "60")));
   const stepLabel = (min: number) =>
@@ -1129,7 +1129,7 @@
     rsvpNote = "";
     if ($isPhone) myDayOpen = false;
     currentItemDetail = event;
-    taskEdit = null;
+    reminderFormOpen = false;
     newReminderMessage = "";
     newReminderTime = "";
     detailModalOpen = true;
@@ -2100,16 +2100,68 @@
     );
   }
 
-  async function saveTaskEdit() {
-    const id = currentItemDetail?.raw?.id;
-    const title = taskEdit?.title.trim();
-    if (!id || !title || !taskEdit) return;
-    const change = { title, description: taskEdit.description.trim() || null };
-    taskEdit = null;
+  async function saveField(
+    type: "task" | "meeting" | "call",
+    id: string,
+    change: Parameters<typeof updateTask>[1],
+  ) {
     await optimistic(
-      () => patchLocal("task", id, (raw) => ({ ...raw, ...change })),
-      () => updateTask(id, change),
+      () => patchLocal(type, id, (raw) => ({ ...raw, ...change })),
+      () => {
+        if (type === "meeting") return updateMeeting(id, change);
+        if (type === "call") return updateCall(id, change);
+        return updateTask(id, change);
+      },
     );
+  }
+
+  const canEditTitle = (type: string) =>
+    type === "task" || type === "call" || (type === "meeting" && canManageMeetings);
+
+  /**
+   * Champ modifiable sur place : enregistre en quittant le champ (ou sur Entrée),
+   * Échap annule. `destroy` rattrape la bulle fermée avant la perte de focus.
+   */
+  function autosave(
+    node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+    save: (value: string) => void,
+  ) {
+    let dirty = false;
+    let before = node.value;
+    const commit = () => {
+      if (!dirty) return;
+      dirty = false;
+      if (node.required && !node.value.trim()) node.value = before;
+      else save(node.value);
+    };
+    const onFocus = () => (before = node.value);
+    const onInput = () => (dirty = true);
+    const onKey = (e: Event) => {
+      const key = (e as KeyboardEvent).key;
+      if (key === "Escape" && dirty) {
+        e.preventDefault();
+        e.stopPropagation();
+        node.value = before;
+        dirty = false;
+      } else if (key === "Enter" && node instanceof HTMLInputElement) {
+        e.preventDefault();
+        node.blur();
+      }
+    };
+    // Une date se tape segment par segment : `change` enregistrerait l'annee 0002.
+    const onChange = () => {
+      dirty = true;
+      if (node.type !== "datetime-local") commit();
+    };
+    node.addEventListener("focus", onFocus);
+    node.addEventListener("input", onInput);
+    node.addEventListener("change", onChange);
+    node.addEventListener("blur", commit);
+    node.addEventListener("keydown", onKey);
+    return {
+      update: (next: (value: string) => void) => (save = next),
+      destroy: commit,
+    };
   }
 
   async function addQuickTask(event: SubmitEvent) {
@@ -3754,6 +3806,15 @@
       isServerKind(type) || type === "voice" || type === "coverage"}
     <div class="pl-peek" style="--evt: {event.color ?? EVENT_TYPE_COLOR[type]}">
       <div class="flex items-center justify-end gap-0.5 px-2 pt-2">
+        {#if !readOnly}
+          <Button
+            variant="secondary"
+            size="sm"
+            class="mr-auto ml-2 !rounded-full"
+            iconRight="arrow-right"
+            onclick={() => openDetail(event)}>{m.planning_peek_open()}</Button
+          >
+        {/if}
         {#if type === "meeting" && canManageMeetings}
           <Button
             variant="ghost"
@@ -3784,11 +3845,13 @@
       </div>
       <div class="px-4 pb-4 space-y-3">
         <div class="flex gap-3">
-          <span class="pl-peek__square" aria-hidden="true"></span>
-          <div class="min-w-0">
-            <h3 class="text-base font-semibold text-on-surface wrap-break-word">
-              {event.title}
-            </h3>
+          {#if type === "task"}
+            {@render doneCheck(raw)}
+          {:else}
+            <span class="pl-peek__square" aria-hidden="true"></span>
+          {/if}
+          <div class="min-w-0 flex-1">
+            {@render titleField(type, raw, event.title, "text-base")}
             <p class="text-body-sm text-on-surface-variant">
               {formatSpan(event.start, event.end, type)}
               {#if !INSTANT_TYPES.includes(type) && formatDuration(event.start, event.end)}
@@ -3867,18 +3930,7 @@
               >
             {/if}
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              icon={raw.status === "COMPLETED" ? "rotate-ccw" : "check"}
-              onclick={() => toggleTaskCompletion(raw)}
-            >
-              {raw.status === "COMPLETED"
-                ? m.planning_task_mark_todo()
-                : m.planning_task_mark_done()}
-            </Button>
-            {@render shiftControls(raw)}
-          </div>
+          {@render durationStepper(raw)}
         {:else if type === "absence"}
           {@const status = ABSENCE_STATUS[raw.status]}
           <div class="flex flex-wrap items-center gap-2">
@@ -4097,13 +4149,6 @@
               >
             {/if}
           </div>
-        {:else}
-          <Button
-            variant="ghost"
-            size="sm"
-            iconRight="arrow-right"
-            onclick={() => openDetail(event)}>{m.planning_peek_open()}</Button
-          >
         {/if}
       </div>
     </div>
@@ -4501,24 +4546,46 @@
   </Modal>
 {/if}
 
-{#snippet shiftControls(raw: PlanningItem)}
+{#snippet durationStepper(raw: PlanningItem)}
   {#if raw.dueDate}
-    <span class="inline-flex items-center gap-1">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={m.planning_shift_earlier({ step: stepLabel(shiftStep) })}
-        title={m.planning_shift_earlier({ step: stepLabel(shiftStep) })}
-        onclick={() => resizeTask(raw, -1)}>−{stepLabel(shiftStep)}</Button
-      >
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={m.planning_shift_later({ step: stepLabel(shiftStep) })}
-        title={m.planning_shift_later({ step: stepLabel(shiftStep) })}
-        onclick={() => resizeTask(raw, 1)}>+{stepLabel(shiftStep)}</Button
-      >
-    </span>
+    {@render timeStepper(
+      m.planning_duration(),
+      formatDurationLabel(raw.durationMinutes ?? 60),
+      m.planning_shift_earlier({ step: stepLabel(shiftStep) }),
+      m.planning_shift_later({ step: stepLabel(shiftStep) }),
+      () => resizeTask(raw, -1),
+      () => resizeTask(raw, 1),
+    )}
+  {/if}
+{/snippet}
+
+{#snippet doneCheck(task: PlanningItem)}
+  {@const label =
+    task.status === "COMPLETED"
+      ? m.planning_task_mark_todo()
+      : m.planning_task_mark_done()}
+  <input
+    type="checkbox"
+    class="pl-check pl-check--title"
+    checked={task.status === "COMPLETED"}
+    aria-label={label}
+    title={label}
+    onchange={() => toggleTaskCompletion(task)}
+  />
+{/snippet}
+
+{#snippet titleField(type: PlanningType, raw: PlanningItem, title: string, size: string)}
+  {#if canEditTitle(type)}
+    <input
+      class="pl-inline {size} font-semibold"
+      value={raw.title}
+      required
+      aria-label={m.meetings_field_title_label()}
+      use:autosave={(v) =>
+        saveField(type as "task" | "meeting" | "call", raw.id, { title: v.trim() })}
+    />
+  {:else}
+    <h3 class="{size} font-semibold text-on-surface wrap-break-word">{title}</h3>
   {/if}
 {/snippet}
 
@@ -4526,7 +4593,7 @@
 <Modal
   open={detailModalOpen && !!currentItemDetail}
   onClose={() => (detailModalOpen = false)}
-  title={currentItemDetail?.title ?? ""}
+  title={currentItemDetail ? (TYPE_META[currentItemDetail.type as PlanningType]?.label() ?? "") : ""}
   size="md"
 >
   {#if currentItemDetail}
@@ -4534,54 +4601,67 @@
     {@const raw = detail.raw!}
     {@const type = detail.type as PlanningType}
     <div class="space-y-4">
-      <div
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-on-surface-variant"
-      >
-        <span
-          class="inline-flex items-center gap-1.5 font-medium text-on-surface"
-          >{@render bar(type)} {TYPE_META[type]?.label() ?? type}</span
-        >
-        <span>{formatSpan(detail.start, detail.end, type)}</span>
-        {#if type === "task"}{@render shiftControls(raw)}{/if}
+      <div class="flex gap-3" style="--evt: {detail.color ?? EVENT_TYPE_COLOR[type]}">
+        {#if type === "task"}
+          {@render doneCheck(raw)}
+        {:else}
+          <span class="pl-peek__square" aria-hidden="true"></span>
+        {/if}
+        <div class="min-w-0 flex-1">
+          {@render titleField(type, raw, detail.title, "text-lg")}
+          <p class="text-body-sm text-on-surface-variant">
+            {formatSpan(detail.start, detail.end, type)}
+          </p>
+        </div>
       </div>
 
-      {#if type === "task" && taskEdit}
-        <form
-          class="space-y-3"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void saveTaskEdit();
-          }}
-        >
-          <Field label={m.meetings_field_title_label()} required>
-            {#snippet children(id, describedBy)}
-              <input
-                {id}
-                aria-describedby={describedBy}
-                class="input"
-                bind:value={taskEdit!.title}
-              />
-            {/snippet}
-          </Field>
-          <Field label={m.planning_task_description()}>
-            {#snippet children(id, describedBy)}
-              <textarea
-                {id}
-                aria-describedby={describedBy}
-                class="input min-h-24"
-                bind:value={taskEdit!.description}
-              ></textarea>
-            {/snippet}
-          </Field>
-          <div class="flex justify-end gap-2">
-            <Button variant="ghost" onclick={() => (taskEdit = null)}
-              >{m.planning_task_edit_cancel()}</Button
-            >
-            <Button type="submit" disabled={!taskEdit.title.trim()}
-              >{m.planning_task_edit_save()}</Button
-            >
-          </div>
-        </form>
+      {#if type === "task"}
+        <textarea
+          class="pl-inline pl-inline--area text-body-sm"
+          rows="3"
+          value={raw.description ?? ""}
+          placeholder={m.planning_description_ph()}
+          aria-label={m.planning_task_description()}
+          use:autosave={(v) =>
+            saveField("task", raw.id, { description: v.trim() || null })}
+        ></textarea>
+        <div class="grid gap-2.5 sm:grid-cols-2">
+          <input
+            type="datetime-local"
+            class="input text-body-sm"
+            value={raw.dueDate ? formatLocal(new Date(raw.dueDate)) : ""}
+            aria-label={m.planning_reminder_datetime()}
+            use:autosave={(v) =>
+              saveField("task", raw.id, {
+                dueDate: v ? parseLocal(v).toISOString() : null,
+              })}
+          />
+          {@render durationStepper(raw)}
+          <select
+            class="input text-body-sm"
+            value={raw.priority}
+            aria-label={m.planning_priority_medium()}
+            use:autosave={(v) => saveField("task", raw.id, { priority: v })}
+          >
+            <option value="LOW">{m.planning_priority_low()}</option>
+            <option value="MEDIUM">{m.planning_priority_medium()}</option>
+            <option value="HIGH">{m.planning_priority_high()}</option>
+          </select>
+          <select
+            class="input text-body-sm"
+            value={raw.assigneeId ?? ""}
+            aria-label={m.planning_assign_ph()}
+            use:autosave={(v) => saveField("task", raw.id, { assigneeId: v })}
+          >
+            <option value="" disabled>{m.planning_assign_ph()}</option>
+            {#if raw.assigneeId && !activeStaff.some((s) => s.id === raw.assigneeId)}
+              <option value={raw.assigneeId}>{memberName(raw.assignee)}</option>
+            {/if}
+            {#each activeStaff as s (s.id)}
+              <option value={s.id}>{memberName(s)}</option>
+            {/each}
+          </select>
+        </div>
       {:else if raw.description || raw.reason}
         {#if type === "meeting"}
           {@const preview = toPreviewMarkdown(raw.description || "", {
@@ -4721,34 +4801,7 @@
       {/if}
 
       {#if type === "task"}
-        <div class="flex flex-wrap items-center gap-2">
-          <span
-            class="badge {raw.priority === 'HIGH'
-              ? 'badge-danger'
-              : raw.priority === 'MEDIUM'
-                ? 'badge-warning'
-                : 'badge-neutral'}"
-            >{PRIORITY_LABEL[raw.priority]?.() ?? raw.priority}</span
-          >
-          <span
-            class="badge {raw.status === 'COMPLETED'
-              ? 'badge-success'
-              : 'badge-info'}"
-            >{TASK_STATUS_LABEL[raw.status]?.() ?? raw.status}</span
-          >
-          {#if raw.assignee}
-            <span
-              class="inline-flex items-center gap-1.5 text-body-sm text-on-surface"
-              >{@render avatar(
-                raw.assignee.avatarUrl,
-                memberName(raw.assignee),
-                "w-5 h-5",
-              )}
-              {memberName(raw.assignee)}</span
-            >
-          {/if}
-          <DoingListPin module="tasks" sourceId={raw.id} />
-        </div>
+        <DoingListPin module="tasks" sourceId={raw.id} />
       {/if}
 
       {#if type === "absence"}
@@ -4793,12 +4846,24 @@
 
       {#if type !== "absence"}
         <section class="border-t border-outline-variant pt-4 space-y-3">
-          <h4
-            class="flex items-center gap-1.5 text-body-sm font-semibold text-on-surface"
-          >
-            <Papicon icon="bell" size={14} />
-            {m.planning_reminders_title({ count: raw.reminders?.length || 0 })}
-          </h4>
+          <div class="flex items-center justify-between gap-2">
+            <h4
+              class="flex items-center gap-1.5 text-body-sm font-semibold text-on-surface"
+            >
+              <Papicon icon="bell" size={14} />
+              {m.planning_reminders_title({ count: raw.reminders?.length || 0 })}
+            </h4>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={reminderFormOpen ? "x" : "plus"}
+              aria-expanded={reminderFormOpen}
+              onclick={() => (reminderFormOpen = !reminderFormOpen)}
+              >{reminderFormOpen
+                ? m.common_cancel()
+                : m.planning_schedule_reminder()}</Button
+            >
+          </div>
           {#if raw.reminders?.length > 0}
             <ul class="space-y-1.5 max-h-36 overflow-y-auto">
               {#each raw.reminders as reminder (reminder.id)}
@@ -4839,71 +4904,56 @@
                 </li>
               {/each}
             </ul>
-          {:else}
+          {:else if !reminderFormOpen}
             <p class="text-2xs text-on-surface-variant">
               {m.planning_no_reminder()}
             </p>
           {/if}
-          <form
-            class="rounded-lg border border-outline-variant p-3 space-y-2"
-            onsubmit={handleAddReminder}
-          >
-            <p class="text-body-sm font-medium text-on-surface">
-              {m.planning_schedule_reminder()}
-            </p>
-            <div class="grid gap-2 sm:grid-cols-2">
-              <Field
-                label={m.planning_reminder_datetime()}
-                hint={timezoneStore.loaded && timezoneStore.differsFromBrowser
-                  ? m.planning_datetime_hint_diff_short({
-                      server: timezoneStore.timezone,
-                    })
-                  : ""}
-              >
-                {#snippet children(id, describedBy)}
-                  <input
-                    {id}
-                    aria-describedby={describedBy}
-                    type="datetime-local"
-                    class="input text-body-sm"
-                    bind:value={newReminderTime}
-                  />
-                {/snippet}
-              </Field>
-              <Field label={m.planning_reminder_channel()}>
-                {#snippet children(id)}
-                  <select
-                    {id}
-                    class="input text-body-sm"
-                    bind:value={newReminderChannel}
-                  >
-                    <option value="DM"
-                      >{m.planning_reminder_channel_dm()}</option
-                    >
-                    <option value="CURRENT"
-                      >{m.planning_reminder_channel_current()}</option
-                    >
-                  </select>
-                {/snippet}
-              </Field>
-            </div>
-            <div class="flex gap-2">
+          {#if reminderFormOpen}
+            <form class="space-y-2.5" onsubmit={handleAddReminder}>
               <input
-                class="input flex-1 text-body-sm"
+                class="input text-body-sm"
                 bind:value={newReminderMessage}
                 placeholder={m.planning_reminder_note_ph()}
                 aria-label={m.planning_reminder_note_ph()}
               />
-              <Button
-                type="submit"
-                size="sm"
-                icon="plus"
-                disabled={!newReminderTime || !newReminderMessage.trim()}
-                disabledReason={m.planning_reminder_required()}
-                >{m.planning_reminder_add()}</Button
-              >
-            </div>
-          </form>
+              <div class="grid gap-2.5 sm:grid-cols-2">
+                <input
+                  type="datetime-local"
+                  class="input text-body-sm"
+                  bind:value={newReminderTime}
+                  aria-label={m.planning_reminder_datetime()}
+                />
+                <select
+                  class="input text-body-sm"
+                  bind:value={newReminderChannel}
+                  aria-label={m.planning_reminder_channel()}
+                >
+                  <option value="DM">{m.planning_reminder_channel_dm()}</option>
+                  <option value="CURRENT"
+                    >{m.planning_reminder_channel_current()}</option
+                  >
+                </select>
+              </div>
+              {#if timezoneStore.loaded && timezoneStore.differsFromBrowser}
+                <p class="text-2xs text-on-surface-variant">
+                  {m.planning_datetime_hint_diff_short({
+                    server: timezoneStore.timezone,
+                  })}
+                </p>
+              {/if}
+              <div class="flex justify-end">
+                <Button
+                  type="submit"
+                  size="sm"
+                  icon="plus"
+                  disabled={!newReminderTime || !newReminderMessage.trim()}
+                  disabledReason={m.planning_reminder_required()}
+                  >{m.planning_reminder_add()}</Button
+                >
+              </div>
+            </form>
+          {/if}
         </section>
       {/if}
     </div>
@@ -4926,16 +4976,6 @@
         }}>{m.pln_m_back_to_todo()}</Button
       >
     {/if}
-    {#if currentItemDetail?.type === "task" && !taskEdit}
-      <Button
-        icon="edit-2"
-        onclick={() =>
-          (taskEdit = {
-            title: currentItemDetail!.raw!.title ?? "",
-            description: currentItemDetail!.raw!.description ?? "",
-          })}>{m.planning_detail_edit()}</Button
-      >
-    {/if}
     {#if currentItemDetail?.type === "meeting" && canManageMeetings}
       <Button
         icon="edit-2"
@@ -4944,21 +4984,6 @@
           openEditMeeting(currentItemDetail!.raw!);
         }}>{m.planning_detail_edit()}</Button
       >
-    {/if}
-    <Button variant="ghost" onclick={() => (detailModalOpen = false)}
-      >{m.planning_detail_close()}</Button
-    >
-    {#if currentItemDetail?.type === "task" && !taskEdit}
-      {@const task = currentItemDetail.raw!}
-      <Button
-        variant="primary"
-        icon={task.status === "COMPLETED" ? "rotate-ccw" : "check"}
-        onclick={() => toggleTaskCompletion(task)}
-      >
-        {task.status === "COMPLETED"
-          ? m.planning_task_mark_todo()
-          : m.planning_task_mark_done()}
-      </Button>
     {/if}
   {/snippet}
 </Modal>
@@ -5627,6 +5652,41 @@
     flex-shrink: 0;
     border-radius: 999px;
     background: var(--evt);
+  }
+  .pl-check--title {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.3rem;
+    border-radius: 999px;
+  }
+  /* Texte au repos, champ au survol et au focus. */
+  .pl-inline {
+    display: block;
+    width: 100%;
+    margin-inline: -0.375rem;
+    padding: 0.125rem 0.375rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--color-on-surface);
+    text-overflow: ellipsis;
+  }
+  .pl-inline:hover {
+    background: var(--color-surface-container);
+  }
+  .pl-inline:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    background: var(--color-surface-container-lowest);
+  }
+  .pl-inline--area {
+    margin-inline: 0;
+    padding: 0.5rem 0.75rem;
+    border-color: var(--color-outline-variant);
+    resize: vertical;
+    field-sizing: content;
+    min-height: 4.5rem;
+    max-height: 14rem;
   }
   .pl-chip {
     display: inline-flex;

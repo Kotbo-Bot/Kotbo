@@ -1925,3 +1925,17 @@ button[aria-disabled="true"]:not(.btn) { opacity: 0.5; cursor: not-allowed; }
 .kotbo-mselect__input:focus-visible {
   box-shadow: none !important;
 }
+
+/* @kotbo/ui ne met pas en page le pied des modales : sans ça, les boutons ne s'alignent pas. */
+.kotbo-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+/* Les pieds qui ont déjà leur propre conteneur gardent toute la largeur. */
+.kotbo-modal__footer > div:only-child,
+.kotbo-modal__footer > form:only-child {
+  flex: 1;
+}
