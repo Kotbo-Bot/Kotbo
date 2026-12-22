@@ -6,7 +6,6 @@ const {
   applyLogEdits,
   computeRetentionGaps,
   logTimed,
-  messageTimed,
   normalizeEdits,
   pseudonymLabel,
   selectWindow,

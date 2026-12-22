@@ -108,7 +108,7 @@ export async function fetchEvidenceFileSignedUrl(
 // Transcriptions unifiées : messages, tickets et logs
 // ─────────────────────────────────────────────────────────────
 
-export type TranscriptKind = 'messages' | 'ticket' | 'logs' | (string & {});
+export type TranscriptKind = 'messages' | 'ticket' | 'logs' | string & Record<never, never>;
 export type LogSource = 'moderation' | 'server' | 'staff' | 'custom';
 export type ShareExpiry = '24h' | '7d' | '30d' | 'never';
 
@@ -154,7 +154,7 @@ export interface LogTranscriptEntry {
   id: string;
   at: string;
   type: string;
-  source: LogSource | (string & {});
+  source: LogSource | string & Record<never, never>;
   actor: EntryParty;
   target: EntryParty;
   channelId: string | null;

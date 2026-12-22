@@ -295,8 +295,9 @@ export function createTranscriptsRouter(client: Client) {
 }
 
 /** Données sans les entrées marquées `removed` (lecture staff d'une copie). */
-async function stripRemoved<T extends { entries?: Array<{ removed?: boolean }>; messages?: Array<{ removed?: boolean }> }>(data: T): Promise<T> {
-  if (data.entries) return { ...data, entries: data.entries.filter((entry) => !entry.removed) };
-  if (data.messages) return { ...data, messages: data.messages.filter((message) => !message.removed) };
+async function stripRemoved<T extends object>(data: T): Promise<T> {
+  const d = data as { entries?: Array<{ removed?: boolean }>; messages?: Array<{ removed?: boolean }> };
+  if (d.entries) return { ...data, entries: d.entries.filter((entry) => !entry.removed) };
+  if (d.messages) return { ...data, messages: d.messages.filter((message) => !message.removed) };
   return data;
 }
