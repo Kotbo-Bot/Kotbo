@@ -65,7 +65,7 @@
 
 {#each groups as g (g.key)}
   {@const cap = expanded.has(g.key) ? g.entries.length : PER_DAY}
-  <div class="border-t border-outline-variant first:border-t-0">
+  <div class="border-t-[3px] border-outline-variant first:border-t-0">
     <h3 class="flex items-baseline gap-2.5 px-4 pb-2 pt-3.5">
       <b class="text-sm text-on-surface">{dayLabel(g)}</b>
       <span class="text-xs text-on-surface-variant">{count(g.entries.length)}</span>

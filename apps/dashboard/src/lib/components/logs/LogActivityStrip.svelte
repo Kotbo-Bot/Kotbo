@@ -109,10 +109,10 @@
 
   <LogPopover bind:open={menuOpen} label={m.lgj_period_menu()} align="start">
     {#snippet trigger({ toggle, open })}
-      <span class="inline-flex flex-none">
+      <span class="inline-flex flex-none items-stretch rounded-[1.4rem] border {selected === null ? 'border-primary bg-primary text-on-primary' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant'}">
         <button
           type="button"
-          class="flex min-w-24 flex-col items-center justify-center gap-0.5 rounded-l-[1.4rem] border border-outline-variant px-4 py-2 {selected === null ? 'border-transparent bg-primary text-on-primary' : 'bg-surface-container-lowest text-on-surface-variant'}"
+          class="flex min-w-24 flex-col items-center justify-center gap-0.5 rounded-l-[1.4rem] px-4 py-2"
           aria-pressed={selected === null}
           data-tip={m.lgj_all_period_tip()}
           data-tip-pos="start"
@@ -121,9 +121,10 @@
           <span class="text-xs font-bold">{periodLabel}</span>
           <b class="text-xl tabular-nums">{activity?.total ?? '–'}</b>
         </button>
+        <span class="my-2.5 w-px bg-current opacity-30" aria-hidden="true"></span>
         <button
           type="button"
-          class="flex w-9 items-center justify-center rounded-r-[1.4rem] border border-l-0 border-outline-variant {selected === null ? 'bg-primary text-on-primary' : 'bg-surface-container-lowest text-on-surface-variant'}"
+          class="flex w-9 items-center justify-center rounded-r-[1.4rem]"
           aria-label={m.lgj_period_change()}
           aria-haspopup="menu"
           aria-expanded={open}
