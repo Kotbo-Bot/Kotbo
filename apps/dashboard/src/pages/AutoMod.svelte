@@ -122,6 +122,7 @@
     adminLockAction: 'BLOCK',
     adminLockSecurityRoleIds: [] as string[],
     adminLockNotifyChannelId: null as string | null,
+    adminLockStaffGrantAdmin: false,
 
     burstSuspendEnabled: false,
     burstSuspendFastLimit: 5,
@@ -159,7 +160,7 @@
     profanityEnabled: false, profanityPresetProfanity: true, profanityPresetSexual: true, profanityPresetSlurs: true, profanityAction: 'BLOCK', profanityAllowList: [], profanityTimeoutSec: 60,
     inviteFilterEnabled: false, inviteFilterAction: 'BLOCK', inviteFilterAllowedGuilds: [], inviteFilterTimeoutSec: 60,
     antiBotEnabled: false, antiBotAction: 'KICK', antiBotBypassUsers: [], antiBotRoleIds: [],
-    adminLockEnabled: false, adminLockAction: 'BLOCK', adminLockSecurityRoleIds: [], adminLockNotifyChannelId: null,
+    adminLockEnabled: false, adminLockAction: 'BLOCK', adminLockSecurityRoleIds: [], adminLockNotifyChannelId: null, adminLockStaffGrantAdmin: false,
     burstSuspendEnabled: false, burstSuspendFastLimit: 5, burstSuspendFastWindowSec: 1, burstSuspendSlowLimit: 10, burstSuspendSlowWindowSec: 60,
     bypassRoles: [], bypassChannels: []
   })));
@@ -1307,6 +1308,18 @@
           <p class="text-xs text-on-surface-variant leading-relaxed">
             {m.am_adminlock_desc_before()}{m.am_adminlock_desc_after()}
           </p>
+
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <span class="text-xs font-semibold text-on-surface">{m.am_adminlock_staff_grant()}</span>
+              <p class="text-xs text-on-surface-variant">{m.am_adminlock_staff_grant_desc()}</p>
+            </div>
+            <ToggleSwitch
+              checked={config.adminLockStaffGrantAdmin}
+              onToggle={(v: boolean) => config.adminLockStaffGrantAdmin = v}
+              disabled={!isOwner}
+            />
+          </div>
 
           {#if config.adminLockEnabled}
             <div class="space-y-5 animate-in fade-in duration-300">

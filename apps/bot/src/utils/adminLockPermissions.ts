@@ -31,6 +31,12 @@ export function isAutoGrantableRoleId(guild: GuildWithRoles, roleId: string): bo
   return isAutoGrantableRole(guild.roles.cache.get(roleId));
 }
 
+/** Grades staff : un rôle Administrateur ne passe que si le propriétaire l'a activé (`adminLockStaffGrantAdmin`). */
+export function isStaffGradeGrantable(guild: GuildWithRoles & { id?: string }, roleId: string, grantAdmin: boolean): boolean {
+  if (isAutoGrantableRoleId(guild, roleId)) return true;
+  return grantAdmin && roleId !== guild.id && !!guild.roles.cache.get(roleId);
+}
+
 export function isAdminLockBypassedCore(
   actorId: string,
   ownerId: string,

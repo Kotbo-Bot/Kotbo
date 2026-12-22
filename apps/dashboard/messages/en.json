@@ -4965,6 +4965,8 @@
   "nm_no_bypass": "No exempt member (admins/bots are already ignored by default).",
   "am_page_title": "Filters",
   "am_admin_lock": "Admin approval",
+  "am_adminlock_staff_grant": "Grant Administrator roles with staff grades",
+  "am_adminlock_staff_grant_desc": "On promotion or demotion, Kotbo also assigns the Administrator role linked to the grade, without an approval request. Anyone who can manage grades can then hand out these rights.",
   "ba_page_title": "Ban appeals",
   "ba_page_desc": "A banned member can appeal with a form. You decide here.",
   "ba_status_pending": "Pending",

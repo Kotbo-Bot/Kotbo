@@ -122,6 +122,7 @@ model AutoModConfig {
   adminLockAction          String   @default("BLOCK") // voie bot-mediated ; la voie native est toujours auto-revert
   adminLockSecurityRoleIds String[] @default([]) // rôles "sécurité" habilités à approuver/rejeter, en plus du owner
   adminLockNotifyChannelId String? // salon staff/log dédié (fallback: logChannelId)
+  adminLockStaffGrantAdmin Boolean  @default(false) // les grades staff donnent aussi leurs rôles Administrateur
 
   // Admin Permission Lock - sous-fonctionnalité : suspension auto en cas d'activité destructrice en rafale
   burstSuspendEnabled       Boolean @default(false)

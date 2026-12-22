@@ -2555,6 +2555,7 @@ export function createGeneralistModulesRouter(client: Client) {
         adminLockAction?: string;
         adminLockSecurityRoleIds?: string[];
         adminLockNotifyChannelId?: string | null;
+        adminLockStaffGrantAdmin?: boolean;
         burstSuspendEnabled?: boolean;
         burstSuspendFastLimit?: number;
         burstSuspendFastWindowSec?: number;
@@ -2576,6 +2577,7 @@ export function createGeneralistModulesRouter(client: Client) {
         body.adminLockAction !== undefined ||
         body.adminLockSecurityRoleIds !== undefined ||
         body.adminLockNotifyChannelId !== undefined ||
+        body.adminLockStaffGrantAdmin !== undefined ||
         body.burstSuspendEnabled !== undefined ||
         body.burstSuspendFastLimit !== undefined ||
         body.burstSuspendFastWindowSec !== undefined ||
@@ -2606,7 +2608,7 @@ export function createGeneralistModulesRouter(client: Client) {
         const existing = await prisma.autoModConfig.findUnique({
           where: { guildId },
           select: {
-            adminLockEnabled: true, adminLockAction: true, adminLockSecurityRoleIds: true, adminLockNotifyChannelId: true,
+            adminLockEnabled: true, adminLockAction: true, adminLockSecurityRoleIds: true, adminLockNotifyChannelId: true, adminLockStaffGrantAdmin: true,
             burstSuspendEnabled: true, burstSuspendFastLimit: true, burstSuspendFastWindowSec: true,
             burstSuspendSlowLimit: true, burstSuspendSlowWindowSec: true,
           },
@@ -2615,6 +2617,7 @@ export function createGeneralistModulesRouter(client: Client) {
           adminLockEnabled: existing?.adminLockEnabled ?? false,
           adminLockAction: existing?.adminLockAction ?? 'BLOCK',
           adminLockNotifyChannelId: existing?.adminLockNotifyChannelId ?? null,
+          adminLockStaffGrantAdmin: existing?.adminLockStaffGrantAdmin ?? false,
           burstSuspendEnabled: existing?.burstSuspendEnabled ?? false,
           burstSuspendFastLimit: existing?.burstSuspendFastLimit ?? 5,
           burstSuspendFastWindowSec: existing?.burstSuspendFastWindowSec ?? 1,
@@ -2702,6 +2705,7 @@ export function createGeneralistModulesRouter(client: Client) {
         adminLockAction: body.adminLockAction,
         adminLockSecurityRoleIds: body.adminLockSecurityRoleIds,
         adminLockNotifyChannelId: body.adminLockNotifyChannelId,
+        adminLockStaffGrantAdmin: body.adminLockStaffGrantAdmin,
         burstSuspendEnabled: body.burstSuspendEnabled,
         burstSuspendFastLimit: body.burstSuspendFastLimit,
         burstSuspendFastWindowSec: body.burstSuspendFastWindowSec,
@@ -2761,6 +2765,7 @@ export function createGeneralistModulesRouter(client: Client) {
           adminLockAction: body.adminLockAction ?? 'BLOCK',
           adminLockSecurityRoleIds: body.adminLockSecurityRoleIds ?? [],
           adminLockNotifyChannelId: body.adminLockNotifyChannelId ?? null,
+          adminLockStaffGrantAdmin: body.adminLockStaffGrantAdmin ?? false,
           burstSuspendEnabled: body.burstSuspendEnabled ?? false,
           burstSuspendFastLimit: body.burstSuspendFastLimit ?? 5,
           burstSuspendFastWindowSec: body.burstSuspendFastWindowSec ?? 1,

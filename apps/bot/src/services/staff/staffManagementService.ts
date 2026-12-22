@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { notify, notifyMany } from '../notifications/notifyService.js';
 import { getClient } from '../../utils/client.js';
 import { logger } from '../../utils/logger.js';
-import { isAutoGrantableRoleId } from '../../utils/adminLockPermissions.js';
+import { isAutoGrantableRoleId, isStaffGradeGrantable } from '../../utils/adminLockPermissions.js';
 import * as altAccountService from '../moderation/altAccountService.js';
 import { fetchAllMembers } from '../../utils/discord.js';
 import { PermissionFlagsBits, type GuildMember } from 'discord.js';
@@ -354,7 +354,7 @@ export const syncStaffDiscordRoles = async (
   try {
     const client = getClient();
     const [guildConfig, staffRoles, staffHierarchies, staffMember] = await Promise.all([
-      prisma.guild.findUnique({ where: { id: guildId } }),
+      prisma.guild.findUnique({ where: { id: guildId }, include: { autoModConfig: { select: { adminLockStaffGrantAdmin: true } } } }),
       prisma.staffRole.findMany({ where: { guildId, enabled: true } }),
       prisma.staffHierarchy.findMany({ where: { guildId }, select: { id: true, enabled: true, poleRoleId: true, isStaff: true } }),
       prisma.staffMember.findUnique({
@@ -398,17 +398,15 @@ export const syncStaffDiscordRoles = async (
     // Filter out roles that member already has / doesn't have to avoid unnecessary Discord API calls
     const currentRoleIds = discordMember.roles.cache.map(r => r.id);
     const finalRolesToRemove = rolesToRemove.filter(id => currentRoleIds.includes(id));
-    const finalRolesToAdd = rolesToAdd.filter(id => !currentRoleIds.includes(id) && isAutoGrantableRoleId(discordMember.guild, id));
+    // Un rôle Administrateur n'est donné que si le propriétaire l'a activé dans l'Admin Lock.
+    const grantAdmin = guildConfig.autoModConfig?.adminLockStaffGrantAdmin === true;
+    const finalRolesToAdd = rolesToAdd.filter(id => !currentRoleIds.includes(id) && isStaffGradeGrantable(discordMember.guild, id, grantAdmin));
 
-    if (finalRolesToRemove.length > 0) {
-      await discordMember.roles.remove(finalRolesToRemove).catch(err => {
-        logger.error('StaffManagement', `Erreur retrait rôles pour ${userId}: ${err.message}`);
-      });
-    }
-
-    if (finalRolesToAdd.length > 0) {
-      await discordMember.roles.add(finalRolesToAdd).catch(err => {
-        logger.error('StaffManagement', `Erreur ajout rôles pour ${userId}: ${err.message}`);
+    // Un seul appel : un ajout après retrait repart du cache et remettrait les rôles retirés.
+    if (finalRolesToRemove.length > 0 || finalRolesToAdd.length > 0) {
+      const next = [...currentRoleIds.filter(id => !finalRolesToRemove.includes(id)), ...finalRolesToAdd];
+      await discordMember.roles.set(next).catch(err => {
+        logger.error('StaffManagement', `Erreur mise à jour des rôles pour ${userId}: ${err.message}`);
       });
     }
 
