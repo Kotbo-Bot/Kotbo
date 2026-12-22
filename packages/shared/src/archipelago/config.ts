@@ -34,3 +34,23 @@ export function parseArchipelagoSettingsPatch(body: unknown): Partial<Archipelag
   }
   return Object.keys(patch).length > 0 ? patch : null;
 }
+
+const DAY_MS = 86_400_000;
+/** En deçà, un premier jour très actif ou les cases du départ fausseraient tout. */
+const ESTIMATE_FROM = { days: 1, percent: 5 } as const;
+
+/** Jours qu'il reste au rythme tenu depuis l'ouverture, ou `null` s'il est trop tôt pour le dire. */
+export function estimateSeaDaysLeft(startedAt: number, percent: number, now: number): number | null {
+  const days = (now - startedAt) / DAY_MS;
+  if (days < ESTIMATE_FROM.days || percent < ESTIMATE_FROM.percent || percent >= 100) return null;
+  return Math.ceil((days * (100 - percent)) / percent);
+}
+
+/** Doublons qu'un admin peut donner ou retirer en une fois. */
+export const ARCHIPELAGO_GRANT_MAX = 10_000;
+
+/** Montant envoyé par le dashboard, négatif pour un retrait, ou `null` s'il est invalide. */
+export function parseDoubloonGrant(body: unknown): number | null {
+  const amount = (body as { amount?: unknown } | null)?.amount;
+  return typeof amount === 'number' && Number.isInteger(amount) && amount !== 0 && Math.abs(amount) <= ARCHIPELAGO_GRANT_MAX ? amount : null;
+}

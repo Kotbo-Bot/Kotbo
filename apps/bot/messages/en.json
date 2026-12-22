@@ -10558,5 +10558,10 @@
   "arc_rules_cargo": "**Your hold**\nIt has {max} slots. Loot is worth nothing until it's sold in a village. When it's full, you can't search.",
   "arc_rules_sea": "**At sea**\n- Current: the move is free.\n- Storm: a one in two chance of losing a third of your cargo.\n- Wreck: loot for the first one to search it.",
   "arc_rules_islands": "**Islands**, one action per day on each\n- Village: sell as often as you like.\n- Lighthouse: lighting it reveals a wide area to everyone.\n- Forest: safe gathering.\n- Ruins: careful search, or a risky one for more.\n- Volcano: gems, or half your cargo lost.\n- Treasure islet: opens with {fragments} map fragments.",
-  "arc_rules_rewards": "**Shared rewards**\nEach explorer gets {half} when the sea is 50% explored, then {full} at 100%."
+  "arc_rules_rewards": "**Shared rewards**\nEach explorer gets {half} when the sea is 50% explored, then {full} at 100%.",
+  "arc_announce_closed": "**The voyage across the {name} Sea ends here.** The staff is opening a new sea: see you in `/archipelago`. Boats, holds and doubloons are kept.",
+  "arc_souvenir_days": "Days at sea: {count}",
+  "arc_souvenir_crew": "Crew: {count}",
+  "arc_souvenir_top": "Top explorers",
+  "arc_souvenir_renown": "{amount} renown"
 }

@@ -21,6 +21,7 @@ import {
 import { getEffectiveLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { replyPanelError, respond, type Locale, type PanelRow, type PanelView } from '../rpgPanelService.js';
+import { announceSea } from './archipelagoAnnounce.js';
 import {
   ArchipelagoRefused,
   CARGO_VALUE,
@@ -40,7 +41,6 @@ import {
 } from './archipelagoEngine.js';
 import type { Island, IslandType } from './archipelagoMap.js';
 import { ARCHIPELAGO_IMAGE_FILENAME, renderEncounterImage, renderIslandImage, renderSeaImage, renderShipImage } from './archipelagoRender.js';
-import { getArchipelagoSettings } from './archipelagoSettings.js';
 import { CARGO_MAX, LEVEL_GAIN, SHIP_LEVEL_MAX, SHIP_PARTS, SUPPLIES_MAX, cargoMax, nextLevelPrice, suppliesMax, type ShipPart } from './archipelagoShip.js';
 import {
   ArchipelagoStale,
@@ -487,15 +487,14 @@ export function buildArchipelagoHome(guildId: string, ownerId: string, locale: L
 // ─────────────────────────────────────────────────────────────
 
 /** Un palier concerne tout le serveur : il s'annonce dans le salon réglé, sinon là où il vient de tomber. */
-async function announceMilestones(interaction: ButtonInteraction, { milestones, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
+async function announceMilestones(interaction: ButtonInteraction, seaNumber: number, { milestones, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
   const reached = milestones.at(-1);
   if (reached === undefined) return;
-  const announce = reached === 100 ? m.arc_announce_done : m.arc_announce_half;
-  const message = { content: announce({ name: sea.name }, { locale }), allowedMentions: { parse: [] } };
-  const { announceChannelId } = await getArchipelagoSettings(interaction.guildId!);
-  const channel = announceChannelId ? await interaction.client.channels.fetch(announceChannelId).catch(() => null) : null;
-  const sent = channel?.isSendable() ? await channel.send(message).catch(() => null) : null;
-  if (!sent) await interaction.followUp(message).catch(() => null);
+  await announceSea(
+    interaction.client,
+    { guildId: interaction.guildId!, seaNumber, seaName: sea.name, news: reached === 100 ? 'DONE' : 'HALF', locale },
+    ({ content, files, allowedMentions }) => interaction.followUp({ content, files, allowedMentions }),
+  );
 }
 
 /** Écran qui suit chaque action ; une action d'île reste sur l'île. */
@@ -523,7 +522,7 @@ export async function handleArchipelagoButton(interaction: ButtonInteraction): P
     try {
       const result = await actArchipelago(guildId, ownerId, route, route.action);
       await respond(interaction, await buildScreen(guildId, ownerId, locale, after, outcomeLines(route.action, result.outcome, result, locale)));
-      await announceMilestones(interaction, result, locale);
+      await announceMilestones(interaction, route.seaNumber, result, locale);
     } catch (error) {
       const note = error instanceof ArchipelagoRefused ? REFUSAL_LABELS[error.code]({}, { locale })
         : error instanceof ArchipelagoStale ? m.arc_stale({}, { locale }) : null;

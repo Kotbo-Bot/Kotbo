@@ -8,6 +8,8 @@
 import { route } from '../backend';
 import { demoDb } from '../db';
 import { DEFAULT_ARCHIPELAGO_SETTINGS, DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type ArchipelagoSettings, type BirthdaySettings } from '@kotbo/shared';
+import archipelagoFogUrl from '../assets/archipel-brouillard.webp';
+import archipelagoClearUrl from '../assets/archipel-complete.webp';
 import { DAY, PEOPLE, ROLES, ago, channelByName } from '../fixtures';
 
 const members = () => PEOPLE.filter((p) => !p.bot);
@@ -570,21 +572,42 @@ export function registerCommunityRoutes(): void {
   // L'Archipel : une mer à moitié explorée, pour que la page se voie remplie.
   const archipelagoConfig: ArchipelagoSettings = { ...DEFAULT_ARCHIPELAGO_SETTINGS, announceChannelId: channelByName('général').id };
 
+  // Les deux cartes sont de vrais rendus du bot, enregistrés une fois pour toutes.
+  const archipelagoSea = {
+    number: 2,
+    name: 'Taaniros',
+    size: 'SMALL',
+    startedAt: ago(9 * DAY),
+    completedAt: null as string | null,
+    percent: 47,
+    daysLeft: 11 as number | null,
+    islands: { found: 17, total: 26 },
+    lighthouses: { lit: 1, total: 3 },
+    sailors: 11,
+  };
+  const archipelagoPurses = new Map<string, number>();
+  const purseOf = (userId: string) => archipelagoPurses.get(userId) ?? 340;
+
   route('GET', '/api/dashboard/guilds/:guildId/archipelago', () => ({
     config: { ...archipelagoConfig },
-    sea: {
-      number: 2,
-      name: 'Marelara',
-      size: 'SMALL',
-      startedAt: ago(9 * DAY),
-      completedAt: null,
-      percent: 57,
-      islands: { found: 14, total: 26 },
-      lighthouses: { lit: 2, total: 4 },
-      sailors: 11,
-    },
+    sea: { ...archipelagoSea },
     leaderboard: byXp().slice(0, 5).map((p, i) => ({ userId: p.id, renown: [214, 176, 141, 98, 62][i], displayName: p.displayName, avatarUrl: null })),
   }));
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago/chart.webp', ({ query }) => fetch(query.get('fog') === 'off' ? archipelagoClearUrl : archipelagoFogUrl));
+
+  route('POST', '/api/dashboard/guilds/:guildId/archipelago/close', () => {
+    Object.assign(archipelagoSea, { completedAt: ago(0), daysLeft: null });
+    return { ok: true };
+  });
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago/purses/:userId', ({ params }) => ({ doubloons: purseOf(params.userId) }));
+
+  route('POST', '/api/dashboard/guilds/:guildId/archipelago/purses/:userId', ({ params, body }) => {
+    const doubloons = Math.max(0, purseOf(params.userId) + Number((body as { amount: number }).amount));
+    archipelagoPurses.set(params.userId, doubloons);
+    return { doubloons };
+  });
 
   route('PATCH', '/api/dashboard/guilds/:guildId/archipelago/config', ({ body }) => {
     Object.assign(archipelagoConfig, body);

@@ -6,9 +6,12 @@
     type ArchipelagoSeaSize,
     type ArchipelagoSettings,
   } from '@kotbo/shared';
-  import { fetchArchipelagoData, fetchDiscordChannels, updateArchipelagoConfig, type ArchipelagoData } from '../lib/api';
+  import { closeArchipelagoSea, fetchArchipelagoData, fetchDiscordChannels, updateArchipelagoConfig, type ArchipelagoData, type ArchipelagoSea } from '../lib/api';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
+  import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
+  import ArchipelagoChart from '../lib/components/archipelago/ArchipelagoChart.svelte';
+  import ArchipelagoPurse from '../lib/components/archipelago/ArchipelagoPurse.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
@@ -16,7 +19,7 @@
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
   import Field from '../lib/components/ui/Field.svelte';
-  import { StatTile } from '../lib/components/ui';
+  import { Button, StatTile } from '../lib/components/ui';
   import { m, dateLocale } from '../lib/i18n';
 
   const SIZE_LABELS: Record<ArchipelagoSeaSize, { name: () => string; desc: () => string }> = {
@@ -26,6 +29,7 @@
   };
 
   let loading = $state(true);
+  let closing = $state(false);
   let data = $state<ArchipelagoData | null>(null);
   let saved = $state<ArchipelagoSettings>({ ...DEFAULT_ARCHIPELAGO_SETTINGS });
   let form = $state<Omit<ArchipelagoSettings, 'announceChannelId'> & { announceChannelId: string }>({
@@ -73,6 +77,33 @@
     return true;
   }
 
+  async function closeSea(sea: ArchipelagoSea) {
+    const confirmed = await confirmDialog.ask({
+      title: m.arcp_close_title({ name: sea.name }),
+      description: m.arcp_close_desc(),
+      confirmLabel: m.arcp_close(),
+      variant: 'warning',
+      impacts: [
+        m.arcp_close_impact_bonus(),
+        m.arcp_close_impact_kept(),
+        saved.announceChannelId ? m.arcp_close_impact_announced() : m.arcp_close_impact_silent(),
+      ],
+    });
+    if (!confirmed) return;
+    closing = true;
+    // Une erreur est déjà affichée par le client de l'API ; on relit la mer dans tous les cas.
+    await closeArchipelagoSea(sea.number).catch(() => null);
+    const fresh = await fetchArchipelagoData().catch(() => null);
+    if (fresh) data = fresh;
+    closing = false;
+  }
+
+  function seaDescription(sea: ArchipelagoSea): string {
+    if (!sea.completedAt) return m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), date: formatDate(sea.startedAt) });
+    const ended = sea.percent < 100 ? m.arcp_sea_closed : m.arcp_sea_done;
+    return ended({ date: formatDate(sea.completedAt) });
+  }
+
   $effect(() => {
     if (dirty && canManageSettings) {
       untrack(() => unsavedChanges.register({ id: 'archipelago', label: m.arcp_unsaved(), onSave: save, onReset: resetForm }));
@@ -108,9 +139,7 @@
       <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
         {#if data.sea}
           {@const sea = data.sea}
-          {@render heading('Route', m.arcp_sea_title({ name: sea.name }), sea.completedAt
-            ? m.arcp_sea_done({ date: formatDate(sea.completedAt) })
-            : m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), date: formatDate(sea.startedAt) }))}
+          {@render heading('Route', m.arcp_sea_title({ name: sea.name }), seaDescription(sea))}
           <div class="space-y-2">
             <div class="flex items-baseline justify-between gap-3 text-sm">
               <span class="text-on-surface-variant">{m.arcp_explored()}</span>
@@ -126,12 +155,24 @@
             >
               <div class="h-full rounded-full bg-primary" style:width="{sea.percent}%"></div>
             </div>
+            {#if !sea.completedAt}
+              <p class="text-xs text-on-surface-variant">{sea.daysLeft === null ? m.arcp_days_unknown() : m.arcp_days_left({ count: sea.daysLeft })}</p>
+            {/if}
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <StatTile icon="Users" tone="bg-primary/10 text-primary" value={sea.sailors} label={m.arcp_stat_sailors()} />
             <StatTile icon="MapPin" tone="bg-success/10 text-on-success-container" value="{sea.islands.found} / {sea.islands.total}" label={m.arcp_stat_islands()} />
             <StatTile icon="Lightbulb" tone="bg-warning/10 text-on-warning-container" value="{sea.lighthouses.lit} / {sea.lighthouses.total}" label={m.arcp_stat_lighthouses()} />
           </div>
+          {#key sea.number}
+            <ArchipelagoChart canReveal={canManageSettings} />
+          {/key}
+          {#if canManageSettings && !sea.completedAt}
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/15 pt-4">
+              <p class="text-xs text-on-surface-variant max-w-xl">{m.arcp_close_hint()}</p>
+              <Button icon="Refresh" loading={closing} onclick={() => closeSea(sea)}>{m.arcp_close()}</Button>
+            </div>
+          {/if}
         {:else}
           <EmptyState icon="route" title={m.arcp_sea_empty_title()} description={m.arcp_sea_empty_desc()} />
         {/if}
@@ -166,6 +207,13 @@
           </Field>
         </div>
       </section>
+
+      {#if canManageSettings}
+        <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+          {@render heading('Coins', m.arcp_purse_title(), m.arcp_purse_desc())}
+          <ArchipelagoPurse />
+        </section>
+      {/if}
 
       {#if data.sea}
         <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">

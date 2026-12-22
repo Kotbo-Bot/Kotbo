@@ -25,15 +25,15 @@ export const ARCHIPELAGO_IMAGE_FILENAME = 'archipel.png';
 const WIDTH = 1200;
 const HEIGHT = 750;
 /** Rayon d'une case, et écrasement vertical qui donne la vue plongeante. */
-const HEX = 44;
-const TILT = 0.8;
+export const HEX = 44;
+export const TILT = 0.8;
 
 type Rgb = readonly [number, number, number];
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
 
-const SEA_COLOR = '#1c9fc9';
-const INK = '#17435c';
-const INK_SOFT = '#5b8296';
+export const SEA_COLOR = '#1c9fc9';
+export const INK = '#17435c';
+export const INK_SOFT = '#5b8296';
 const LAND = {
   mid: hex('#35b8d8'), shallow: hex('#66d3e0'), lagoon: hex('#a0e9e4'), foam: hex('#ffffff'),
   sand: hex('#fbe3ab'), sandShade: hex('#e3bd7c'), cliff: hex('#c98f5c'),
@@ -276,14 +276,17 @@ function paintIsland(ctx: SKRSContext2D, sea: Sea, island: Island, lit: boolean,
 const ISLANDS_CACHED = 48;
 const islandCache = new Map<string, Canvas>();
 
+/** Une île seule sur sa toile, à `zoom` pixels par pixel de carte. */
+export function paintIslandCanvas(sea: Sea, island: Island, lit: boolean, zoom: number): Canvas {
+  const half = Math.ceil(islandReach(island) * 1.65 * zoom);
+  const canvas = createCanvas(half * 2, half * 2);
+  paintIsland(canvas.getContext('2d'), sea, island, lit, zoom, { x: half, y: half });
+  return canvas;
+}
+
 function islandCanvas(sea: Sea, island: Island, lit: boolean): Canvas {
   const key = `${sea.seed}:${sea.size}:${island.id}:${lit}`;
-  let canvas = islandCache.get(key);
-  if (!canvas) {
-    const half = Math.ceil(islandReach(island) * 1.65);
-    canvas = createCanvas(half * 2, half * 2);
-    paintIsland(canvas.getContext('2d'), sea, island, lit, 1, { x: half, y: half });
-  }
+  const canvas = islandCache.get(key) ?? paintIslandCanvas(sea, island, lit, 1);
   islandCache.delete(key);
   islandCache.set(key, canvas);
   if (islandCache.size > ISLANDS_CACHED) islandCache.delete(islandCache.keys().next().value!);
@@ -294,7 +297,7 @@ function islandCanvas(sea: Sea, island: Island, lit: boolean): Canvas {
 // Habillage
 // ─────────────────────────────────────────────────────────────
 
-function write(ctx: SKRSContext2D, value: string, x: number, y: number, align: 'left' | 'center', color: string, maxWidth?: number): void {
+export function write(ctx: SKRSContext2D, value: string, x: number, y: number, align: 'left' | 'center', color: string, maxWidth?: number): void {
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
@@ -302,12 +305,12 @@ function write(ctx: SKRSContext2D, value: string, x: number, y: number, align: '
 }
 
 const NAME_MAX = 18;
-function shorten(value: string): string {
+export function shorten(value: string): string {
   const letters = [...value];
   return letters.length > NAME_MAX ? `${letters.slice(0, NAME_MAX - 1).join('')}…` : value;
 }
 
-function drawLabel(ctx: SKRSContext2D, value: string, { x, y }: Point, size: number, options: { fill?: string; color?: string; dot?: string } = {}): number {
+export function drawLabel(ctx: SKRSContext2D, value: string, { x, y }: Point, size: number, options: { fill?: string; color?: string; dot?: string } = {}): number {
   ctx.font = font(size, 'semibold');
   const dotSpace = options.dot ? size : 0;
   const width = ctx.measureText(value).width + size * 1.5 + dotSpace;
@@ -384,8 +387,12 @@ function cellsInView(position: string): string[] {
 }
 
 /** Nuages : trois bouffées par case cachée, dessinées en nappes superposées. */
-function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string[]): void {
-  const puffs = hidden.flatMap((key) => {
+export function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string[]): void {
+  const covered = new Set(hidden);
+  // Au coeur des nuages rien ne dépasse : un seul disque par case, au lieu de douze.
+  const heart = hidden.filter((key) => neighbors(key).every((next) => covered.has(next)));
+  const inside = new Set(heart);
+  const puffs = hidden.filter((key) => !inside.has(key)).flatMap((key) => {
     const rng = cellRng(sea, key);
     const { x, y } = cellPoint(key);
     const puff = () => ({ x: x + (rng.next() - 0.5) * 46, y: y + (rng.next() - 0.5) * 36, radius: 27 + rng.next() * 19 });
@@ -396,7 +403,7 @@ function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string[]): vo
     for (const { x, y, radius } of puffs) oval(target, x + dx, y + dy, radius * scale, radius * scale, color);
   };
   // L'ombre est translucide : peinte opaque à part, puis posée d'un bloc, elle ne se cumule pas.
-  const shadow = createCanvas(WIDTH, HEIGHT);
+  const shadow = createCanvas(ctx.canvas.width, ctx.canvas.height);
   const shadowCtx = shadow.getContext('2d');
   shadowCtx.setTransform(ctx.getTransform());
   sheet(shadowCtx, 8, 20, 'rgb(10, 85, 120)', 1);
@@ -408,13 +415,16 @@ function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string[]): vo
   sheet(ctx, 0, 6, '#c9e3ef', 1);
   sheet(ctx, 0, 0, '#e6f3f9', 1);
   sheet(ctx, -2, -6, '#f8fcff', 0.9);
+  for (const key of heart) {
+    const { x, y } = cellPoint(key);
+    oval(ctx, x - 2, y - 6, 47, 47, '#f8fcff');
+  }
 
-  const covered = new Set(hidden);
   ctx.strokeStyle = '#d5e8f2';
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
-  for (const key of hidden) {
-    if (cellRng(sea, key).next() > 0.16 || neighbors(key).some((next) => !covered.has(next))) continue;
+  for (const key of heart) {
+    if (cellRng(sea, key).next() > 0.16) continue;
     const { x, y } = cellPoint(key);
     ctx.beginPath();
     ctx.arc(x, y, 14, 3.4, 5.6);
@@ -426,6 +436,80 @@ function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string[]): vo
 
 /** Décalages des bateaux qui partagent une case. Le joueur garde le centre de la sienne. */
 const MOORINGS: readonly Point[] = [{ x: -24, y: -12 }, { x: 25, y: -10 }, { x: -22, y: 16 }, { x: 24, y: 16 }];
+
+export type SeaLayers = { water: string[]; islands: Island[] };
+
+/** Ce qui est connu parmi ces cases : la mer d'un côté, les îles de l'autre. */
+export function knownLayers(sea: Sea, discovered: ReadonlySet<string>, cells: readonly string[]): SeaLayers {
+  const known = cells.filter((key) => discovered.has(key) && sea.cells.has(key));
+  const ids = new Set(known.map((key) => sea.cells.get(key)!.islandId).filter((id) => id !== null));
+  return { water: known.filter((key) => sea.cells.get(key)!.islandId === null), islands: [...ids].map((id) => sea.islands[id]) };
+}
+
+/** Vagues, îles et quadrillage. `imageOf` rend l'île dessinée à `zoom`. */
+export function drawSeabed(ctx: SKRSContext2D, sea: Sea, { water, islands }: SeaLayers, imageOf: (island: Island) => Canvas, zoom = 1): void {
+  for (const key of water) if (cellRng(sea, key).next() < 0.18) drawWave(ctx, cellPoint(key), 1);
+  for (const island of islands) {
+    const { x, y } = cellPoint(island.center);
+    const image = imageOf(island);
+    const [width, height] = [image.width / zoom, image.height / zoom];
+    ctx.drawImage(image, Math.round(x - width / 2), Math.round(y - height / 2), width, height);
+  }
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+  for (const key of water) {
+    traceHex(ctx, cellPoint(key), 0.94);
+    ctx.stroke();
+  }
+}
+
+const EVENT_SPRITES: Partial<Record<string, Sprite>> = { STORM: storm, CURRENT: current, WRECK: wreck };
+export function drawEvents(ctx: SKRSContext2D, sea: Sea, { water }: SeaLayers, looted: ReadonlySet<string>): void {
+  for (const key of water) {
+    const sprite = EVENT_SPRITES[sea.cells.get(key)!.kind];
+    if (sprite && !looted.has(key)) drawSprite(ctx, { ...cellPoint(key), sprite, scale: 0.85 });
+  }
+}
+
+type Mate = Point & { name: string; position: string; first: boolean; colors: readonly [string, string] };
+type Crew = { mates: Mate[]; moored: Map<string, number> };
+
+/** Place les bateaux des autres. `taken` : la case dont le centre est déjà pris. */
+export function moorCrew(others: SeaImageInput['others'], taken: string | null): Crew {
+  const moored = new Map<string, number>();
+  const mates = others.flatMap((other, index) => {
+    const before = moored.get(other.position) ?? 0;
+    moored.set(other.position, before + 1);
+    if (before >= MOORINGS.length) return [];
+    const alone = before === 0 && other.position !== taken;
+    const { x, y } = cellPoint(other.position);
+    const offset = alone ? { x: 0, y: 4 } : MOORINGS[before];
+    return [{ name: other.name, position: other.position, first: before === 0, x: x + offset.x, y: y + offset.y, colors: (other.sail === null ? undefined : SAIL_COLORS[other.sail]) ?? CREW_COLORS[index % CREW_COLORS.length] }];
+  });
+  return { mates: mates.sort((a, b) => a.y - b.y), moored };
+}
+
+/** `boost` agrandit les textes et les bateaux d'une carte dessinée en petit. */
+export function drawBoats(ctx: SKRSContext2D, { mates }: Crew, boost = 1): void {
+  for (const mate of mates) drawSprite(ctx, { x: mate.x, y: mate.y, sprite: boat(mate.colors), scale: 0.72 * boost });
+}
+
+export function drawIslandNames(ctx: SKRSContext2D, { islands }: SeaLayers, boost = 1): void {
+  for (const island of islands) {
+    const { x, y } = cellPoint(island.center);
+    drawLabel(ctx, island.name, { x, y: y + islandReach(island) * 0.62 + (boost - 1) * 10 }, 15 * boost);
+  }
+}
+
+/** Une seule étiquette par case partagée : quatre pseudos superposés ne se liraient pas. */
+export function drawCrewNames(ctx: SKRSContext2D, { mates, moored }: Crew, boost = 1): void {
+  for (const mate of mates) {
+    if (!mate.first) continue;
+    const together = moored.get(mate.position)! - 1;
+    const name = together > 0 ? `${shorten(mate.name)} +${together}` : shorten(mate.name);
+    drawLabel(ctx, name, { x: mate.x, y: mate.y + 22 * boost }, 12 * boost, { dot: mate.colors[0] });
+  }
+}
 
 function drawSeaImage(input: SeaImageInput): Buffer {
   const { sea, discovered } = input;
@@ -440,23 +524,9 @@ function drawSeaImage(input: SeaImageInput): Buffer {
 
   const cells = cellsInView(input.position);
   const inView = new Set(cells);
-  const known = cells.filter((key) => discovered.has(key) && sea.cells.has(key));
-  const water = known.filter((key) => sea.cells.get(key)!.islandId === null);
-  const islands = [...new Set(known.map((key) => sea.cells.get(key)!.islandId))].filter((id) => id !== null).map((id) => sea.islands[id]);
+  const layers = knownLayers(sea, discovered, cells);
+  drawSeabed(ctx, sea, layers, (island) => islandCanvas(sea, island, input.lit.has(island.id)));
 
-  for (const key of water) if (cellRng(sea, key).next() < 0.18) drawWave(ctx, cellPoint(key), 1);
-  for (const island of islands) {
-    const { x, y } = cellPoint(island.center);
-    const image = islandCanvas(sea, island, input.lit.has(island.id));
-    ctx.drawImage(image, Math.round(x - image.width / 2), Math.round(y - image.height / 2));
-  }
-
-  ctx.lineWidth = 1.3;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-  for (const key of water) {
-    traceHex(ctx, cellPoint(key), 0.94);
-    ctx.stroke();
-  }
   const around = neighbors(input.position);
   for (const direction of input.moves) {
     traceHex(ctx, cellPoint(around[direction]), 0.92);
@@ -467,23 +537,9 @@ function drawSeaImage(input: SeaImageInput): Buffer {
     ctx.stroke();
   }
 
-  const events: Partial<Record<string, Sprite>> = { STORM: storm, CURRENT: current, WRECK: wreck };
-  for (const key of water) {
-    const sprite = events[sea.cells.get(key)!.kind];
-    if (sprite && !input.looted.has(key)) drawSprite(ctx, { ...cellPoint(key), sprite, scale: 0.85 });
-  }
-
-  const moored = new Map<string, number>();
-  const crew = input.others.filter((other) => inView.has(other.position) && discovered.has(other.position)).flatMap((other, index) => {
-    const taken = moored.get(other.position) ?? 0;
-    moored.set(other.position, taken + 1);
-    if (taken >= MOORINGS.length) return [];
-    const alone = taken === 0 && other.position !== input.position;
-    const { x, y } = cellPoint(other.position);
-    const offset = alone ? { x: 0, y: 4 } : MOORINGS[taken];
-    return [{ name: other.name, position: other.position, first: taken === 0, x: x + offset.x, y: y + offset.y, colors: (other.sail === null ? undefined : SAIL_COLORS[other.sail]) ?? CREW_COLORS[index % CREW_COLORS.length] }];
-  });
-  for (const mate of crew.sort((a, b) => a.y - b.y)) drawSprite(ctx, { x: mate.x, y: mate.y, sprite: boat(mate.colors), scale: 0.72 });
+  drawEvents(ctx, sea, layers, input.looted);
+  const crew = moorCrew(input.others.filter((other) => inView.has(other.position) && discovered.has(other.position)), input.position);
+  drawBoats(ctx, crew);
   drawSprite(ctx, { x: home.x, y: home.y + 12, sprite: ownBoat(input.ship), scale: 1.02 });
 
   drawClouds(ctx, sea, cells.filter((key) => !discovered.has(key)));
@@ -491,20 +547,11 @@ function drawSeaImage(input: SeaImageInput): Buffer {
   // Après les nuages : un repère ne doit jamais être recouvert.
   for (const direction of input.moves) {
     const target = cellPoint(around[direction]);
-    const busy = sea.cells.get(around[direction])?.kind !== 'CALM' || moored.has(around[direction]);
+    const busy = sea.cells.get(around[direction])?.kind !== 'CALM' || crew.moored.has(around[direction]);
     drawBadge(ctx, String(direction + 1), busy ? { x: target.x + 24, y: target.y - 16 } : target, 12);
   }
-  for (const island of islands) {
-    const { x, y } = cellPoint(island.center);
-    drawLabel(ctx, island.name, { x, y: y + islandReach(island) * 0.62 }, 15);
-  }
-  // Une seule étiquette par case partagée : quatre pseudos superposés ne se liraient pas.
-  for (const mate of crew) {
-    if (!mate.first) continue;
-    const together = moored.get(mate.position)! - 1;
-    const name = together > 0 ? `${shorten(mate.name)} +${together}` : shorten(mate.name);
-    drawLabel(ctx, name, { x: mate.x, y: mate.y + 22 }, 12, { dot: mate.colors[0] });
-  }
+  drawIslandNames(ctx, layers);
+  drawCrewNames(ctx, crew);
   drawLabel(ctx, input.selfLabel, { x: home.x, y: home.y + 34 }, 13, { fill: CORAL[0], color: '#ffffff' });
   ctx.restore();
 
