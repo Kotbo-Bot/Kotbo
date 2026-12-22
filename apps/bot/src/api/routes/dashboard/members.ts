@@ -36,6 +36,8 @@ import { hasMemberSearchFilters, parseMemberSearchFilters } from '../../../servi
 import { BULK_ROLE_ERRORS, bulkRoleRefusal, parseBulkRoleRequest, runBulkRole } from '../../../services/core/bulkMemberRoles.js';
 import { roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
 import { cellRoleIds } from '../../../services/staff/wellbeingRoles.js';
+import { loadModerationMarkers } from '../../../services/moderation/memberSummaryService.js';
+import type { ModerationMarkers } from '../../../services/moderation/memberModerationMarkers.js';
 declare module 'hono' {
   interface ContextVariableMap {
     memberFeatureAccess: FeatureAccessMap;
@@ -653,6 +655,8 @@ export function createMembersRouter(client: Client) {
         guildLeftAt: string | null;
         isOnServer: boolean;
         presenceStatus?: string | null;
+        /** Absent quand le membre n'a ni sanction en cours, ni avertissement récent, ni note. */
+        moderation?: ModerationMarkers;
       };
 
       // Certaines lignes de profil sont créées sans identité (détection de
@@ -711,6 +715,17 @@ export function createMembersRouter(client: Client) {
             presenceStatus: fallbackOptOuts.has(dm.id) ? null : dm.presence?.status ?? null,
           }));
         }
+      }
+
+      // Même public que la fiche, qui montre déjà sanctions et note. Un échec
+      // laisse la liste s'afficher sans repères.
+      const markers = await loadModerationMarkers(guildId, members.map((m) => m.id)).catch((err) => {
+        logger.warn('MembersAPI', 'Repères de modération indisponibles:', err);
+        return new Map<string, ModerationMarkers>();
+      });
+      for (const member of members) {
+        const marker = markers.get(member.id);
+        if (marker) member.moderation = marker;
       }
 
       return send(c, {
