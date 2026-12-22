@@ -3586,7 +3586,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "content": "",
     "name": null,
     "avatarUrl": null,
-    "delayMs": 3000
+    "delayMs": 3000,
+    "roleMenuId": null
   },
   "WelcomeMenuPage": {
     "id": "",
@@ -4124,6 +4125,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "message": "",
     "targetTime": "__NOW__",
     "fired": false,
+    "repeat": null,
+    "repeatFrom": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__",
     "taskId": null,
@@ -5725,6 +5728,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "messageThreshold": 5,
     "cooldownSeconds": 10,
     "idleRepostMinutes": 0,
+    "expiresAt": null,
     "lastMessageId": null,
     "lastPostedAt": null,
     "createdAt": "__NOW__",

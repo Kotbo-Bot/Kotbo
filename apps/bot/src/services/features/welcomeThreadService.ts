@@ -26,6 +26,7 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { resolvePlaceholders, type PlaceholderContext } from '../../utils/placeholders.js';
+import { buildMenuMessage } from './reactionRoleService.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
@@ -165,7 +166,7 @@ async function runWelcomeSequence(
   config: WelcomeThreadConfigWithRelations,
   locale: BotLocale,
 ): Promise<void> {
-  const ctx: PlaceholderContext = { guild: member.guild, member };
+  const ctx = { guild: member.guild, member };
   const steps = config.steps.slice(0, MAX_THREAD_STEPS);
   const webhook = steps.length > 0 ? await getOrCreateWelcomeWebhook(parentChannel) : null;
 
@@ -177,7 +178,7 @@ async function runWelcomeSequence(
       await sleep(delay);
     }
 
-    await sendStepMessage(webhook, thread, member, config, step, ctx);
+    await sendStepMessage(webhook, thread, member, config, step, ctx, locale);
   }
 
   if (config.menuEnabled) {
@@ -189,23 +190,49 @@ async function runWelcomeSequence(
   }
 }
 
+/** Menus de rôles du serveur, à joindre à un message du fil. */
+export async function listAttachableRoleMenus(guildId: string): Promise<Array<{ id: string; title: string }>> {
+  return prisma.reactionRoleMenu.findMany({
+    where: { guildId },
+    select: { id: true, title: true },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+/** Contenu d'un message du fil, avec son menu de rôles s'il en a un. `null` : rien à envoyer. */
+export async function buildStepPayload(
+  step: Pick<WelcomeThreadStep, 'content' | 'roleMenuId'>,
+  ctx: PlaceholderContext & { guild: Guild },
+  locale: BotLocale,
+) {
+  const content = resolvePlaceholders(step.content, ctx).slice(0, 2000);
+  const menu = step.roleMenuId
+    ? await prisma.reactionRoleMenu.findFirst({ where: { id: step.roleMenuId, guildId: ctx.guild.id } })
+    : null;
+  if (!menu) return content ? { content } : null;
+
+  const { embed, rows } = buildMenuMessage(ctx.guild, menu, locale, { copy: true });
+  return { ...(content ? { content } : {}), embeds: [embed], components: rows };
+}
+
 async function sendStepMessage(
   webhook: Webhook | null,
   thread: ThreadChannel,
   member: GuildMember,
   config: WelcomeThreadConfigWithRelations,
   step: WelcomeThreadStep,
-  ctx: PlaceholderContext,
+  ctx: PlaceholderContext & { guild: Guild },
+  locale: BotLocale,
 ): Promise<void> {
-  const content = resolvePlaceholders(step.content, ctx).slice(0, 2000);
-  if (!content) return;
+  const payload = await buildStepPayload(step, ctx, locale);
+  if (!payload) return;
 
   const allowedMentions = { users: [member.id] };
 
   if (webhook) {
     try {
       await webhook.send({
-        content,
+        ...payload,
         username: (step.name ?? config.webhookName).slice(0, 80),
         avatarURL: step.avatarUrl ?? config.webhookAvatarUrl ?? undefined,
         threadId: thread.id,
@@ -219,7 +246,7 @@ async function sendStepMessage(
     }
   }
 
-  await thread.send({ content, allowedMentions }).catch(() => null);
+  await thread.send({ ...payload, allowedMentions }).catch(() => null);
 }
 
 /**

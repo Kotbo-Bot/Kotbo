@@ -52,6 +52,7 @@ for (const extension of ['ts', 'js']) {
 }
 
 const {
+  buildMenuMessage,
   changedRoleIds,
   createReactionRoleMenu,
   handleMenuMessagesDeleted,
@@ -200,6 +201,21 @@ describe('reactionRoleService', () => {
     });
     expect(fetchMessage).toHaveBeenCalledWith('message-1');
     expect(deleteMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test('la copie d’un menu retrouve son menu par l’identifiant du bouton', async () => {
+    prismaMock.reactionRoleMenu.findFirst.mockResolvedValueOnce(null);
+    await handleRoleToggleInteraction(fakeInteraction('role_toggle:role-1:0:menu-1', fakeMember([]).member, mock(async () => undefined)));
+    expect(prismaMock.reactionRoleMenu.findFirst).toHaveBeenCalledWith({ where: { guildId: 'guild-1', id: 'menu-1' } });
+  });
+
+  test('la copie d’un menu porte son identifiant et n’affiche pas de nombres', () => {
+    const menu = {
+      id: 'menu-1', title: 'Couleurs', description: 'Choisis', embedColor: null, showCounts: true, buttonMode: 'toggle',
+      options: [{ label: 'Bleu', roleId: 'role-1' }],
+    };
+    const { rows } = buildMenuMessage(fakeGuild() as never, menu as never, 'fr', { copy: true });
+    expect(rows[0]!.toJSON().components[0]).toMatchObject({ custom_id: 'role_toggle:role-1:0:menu-1', label: 'Bleu' });
   });
 
   test('refuse les boutons d’un panneau qui n’existe plus', async () => {

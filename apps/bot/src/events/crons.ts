@@ -1106,6 +1106,14 @@ export async function registerCrons(client: Client): Promise<void> {
     });
   });
 
+  // Messages collants arrivés à leur date de fin, sur chaque shard pour les serveurs qu'il voit.
+  cron.schedule('* * * * *', async () => {
+    await runLocalSweep('sticky-expiry', async () => {
+      const { expireStickies } = await import('../services/features/stickyMessageService.js');
+      await expireStickies(client);
+    });
+  });
+
   // Boosts d'XP : annonces de début et de fin, sur chaque shard pour les
   // serveurs qu'il voit (il faut voir le serveur pour écrire dans son salon).
   cron.schedule('* * * * *', async () => {

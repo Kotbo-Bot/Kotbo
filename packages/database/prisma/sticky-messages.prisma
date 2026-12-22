@@ -51,6 +51,8 @@ model StickyMessage {
   /// Renvoi après inactivité : le sticky revient `idleRepostMinutes` après le
   /// dernier message du salon, à la place du seuil. 0 = désactivé.
   idleRepostMinutes Int @default(0)
+  /// Date de fin : passé cette date, le message est retiré et `enabled` repasse à false.
+  expiresAt DateTime?
 
   // ── État d'exécution ───────────────────────────────────────────────────────
   /// Dernier message envoyé par le bot, à supprimer avant le prochain renvoi.

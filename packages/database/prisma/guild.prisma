@@ -1244,6 +1244,8 @@ model WelcomeThreadStep {
   name      String? // Nom du webhook pour ce message (null = persona par défaut)
   avatarUrl String? // Avatar du webhook pour ce message (null = persona par défaut)
   delayMs   Int     @default(3000) // Intervalle avant l'envoi (pendant lequel le typing est visible)
+  /// Menu de rôles (ReactionRoleMenu) joint au message ; sans effet s'il a été supprimé depuis.
+  roleMenuId String?
 
   config WelcomeThreadConfig @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
 

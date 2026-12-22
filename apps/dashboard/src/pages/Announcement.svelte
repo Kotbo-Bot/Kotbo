@@ -313,7 +313,7 @@
   }
 
   // ── Thread d'accueil (welcome-thread) ──────────────────────────
-  type ThreadStep = { localId: string; content: string; name: string | null; avatarUrl: string | null; delayMs: number };
+  type ThreadStep = { localId: string; content: string; name: string | null; avatarUrl: string | null; delayMs: number; roleMenuId: string | null };
   type MenuPage = {
     localId: string;
     label: string;
@@ -501,6 +501,7 @@
       name: s.name ?? null,
       avatarUrl: s.avatarUrl ?? null,
       delayMs: s.delayMs ?? 3000,
+      roleMenuId: s.roleMenuId ?? null,
     }));
   }
 
@@ -541,6 +542,8 @@
   let threadConfig = $state(defaultThreadConfig());
   let savedThreadConfig = $state(defaultThreadConfig());
   let threadSteps = $state<ThreadStep[]>([]);
+  /** Menus de rôles du serveur, à joindre à un message du fil. */
+  let roleMenus = $state<Array<{ id: string; title: string }>>([]);
   let savedThreadSteps = $state<ThreadStep[]>([]);
   let threadPages = $state<MenuPage[]>([]);
   let savedThreadPages = $state<MenuPage[]>([]);
@@ -584,6 +587,7 @@
     try {
       const res = await fetchWelcomeThreadConfig();
       if (res && res.config) {
+        roleMenus = res.roleMenus ?? [];
         const mappedConfig = mapThreadConfig(res.config);
         threadConfig = mappedConfig;
         savedThreadConfig = { ...mappedConfig };
@@ -623,7 +627,7 @@
 
   function addStep() {
     if (!canManageSettings || threadSteps.length >= MAX_THREAD_STEPS) return;
-    threadSteps = [...threadSteps, { localId: nextLocalId('step'), content: '', name: null, avatarUrl: null, delayMs: 3000 }];
+    threadSteps = [...threadSteps, { localId: nextLocalId('step'), content: '', name: null, avatarUrl: null, delayMs: 3000, roleMenuId: null }];
   }
 
   function removeStep(index: number) {
@@ -638,7 +642,7 @@
     if (!canManageSettings) return false;
     let success = false;
     await threadActionState.run(async () => {
-      if (threadSteps.some((s) => !s.content.trim())) {
+      if (threadSteps.some((s) => !s.content.trim() && !s.roleMenuId)) {
         throw new Error(m.announcements_thread_sequence_empty_content_error());
       }
       const res = await updateWelcomeThreadSteps(threadSteps.map((s) => ({
@@ -646,6 +650,7 @@
         name: s.name?.trim() || null,
         avatarUrl: s.avatarUrl?.trim() || null,
         delayMs: s.delayMs,
+        roleMenuId: s.roleMenuId,
       })));
       if (!res || !res.config) throw new Error(m.announcements_save_error());
       const mapped = mapThreadSteps(res.config.steps);
@@ -1719,6 +1724,28 @@
                           />
                         </div>
                       </div>
+
+                      {#if roleMenus.length > 0 || step.roleMenuId}
+                        <div class="space-y-1">
+                          <label for="step-role-menu-{index}" class="text-xs font-semibold text-on-surface-variant ml-1">{m.announcements_thread_step_role_menu_label()}</label>
+                          <select
+                            id="step-role-menu-{index}"
+                            bind:value={step.roleMenuId}
+                            aria-describedby="step-role-menu-hint-{index}"
+                            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            disabled={!canManageSettings}
+                          >
+                            <option value={null}>{m.announcements_thread_step_role_menu_none()}</option>
+                            {#each roleMenus as menu (menu.id)}
+                              <option value={menu.id}>{menu.title}</option>
+                            {/each}
+                            {#if step.roleMenuId && !roleMenus.some((menu) => menu.id === step.roleMenuId)}
+                              <option value={step.roleMenuId}>{m.announcements_thread_step_role_menu_deleted()}</option>
+                            {/if}
+                          </select>
+                          <p id="step-role-menu-hint-{index}" class="text-2xs text-on-surface-variant ml-1">{m.announcements_thread_step_role_menu_hint()}</p>
+                        </div>
+                      {/if}
                     </div>
                   {/each}
                 </div>

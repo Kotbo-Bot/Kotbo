@@ -79,7 +79,7 @@ const templatesSeed = () => [
 
 // ── Rôles par réaction ───────────────────────────────────────────────────
 
-const menusSeed = () => [
+export const menusSeed = () => [
   row('ReactionRoleMenu', {
     id: 'rr-1', guildId: DEMO_GUILD_ID, channelId: channelByName('bienvenue').id, messageId: demoId(), title: 'Choisis tes jeux', description: 'Un clic pour voir les salons du jeu.', buttonMode: 'toggle', showCounts: true, embedColor: '#22d3ee', createdAt: ago(60 * DAY),
     options: [

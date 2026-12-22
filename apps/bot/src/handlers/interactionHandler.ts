@@ -180,6 +180,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  // ── Rappels : report de 10 min, 1 h ou 1 jour, en salon comme en MP
+  if (customId.startsWith('rappel_snooze:')) {
+    const { handleReminderSnooze } = await import('../services/staff/reminderService.js');
+    await handleReminderSnooze(interaction);
+    return;
+  }
+
   // ── Notifications en MP : « Ne plus recevoir ce type » (notif:mute:<famille>)
   if (customId.startsWith('notif:mute:')) {
     const category = customId.slice('notif:mute:'.length);

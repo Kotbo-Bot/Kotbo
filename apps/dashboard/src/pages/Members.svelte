@@ -761,7 +761,7 @@
               <!-- Reperes de moderation : ce que la fiche signale deja, visible sans l'ouvrir -->
               <ul class="mt-3 flex flex-wrap gap-1.5" aria-label={m.mb_markers_label()}>
                 {#if member.moderation.activeSanctions > 0}
-                  <li class="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-2xs font-medium text-error" title={m.mb_marker_active({ count: member.moderation.activeSanctions })}>
+                  <li class="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-2xs font-medium text-on-error-container" title={m.mb_marker_active({ count: member.moderation.activeSanctions })}>
                     <Papicon icon="gavel" size={11} />
                     <span aria-hidden="true" class="tabular-nums">{member.moderation.activeSanctions}</span>
                     <span class="sr-only">{m.mb_marker_active({ count: member.moderation.activeSanctions })}</span>
