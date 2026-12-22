@@ -1,4 +1,5 @@
-import { m } from '../i18n';
+import { dateLocale, m } from '../i18n';
+import { plainNotification } from '../plainNotification';
 import { router } from 'tinro';
 import type { NotificationCategory, NotificationChannelPrefs, NotificationSeverity } from '@kotbo/contracts';
 import { apiRequest } from '../api/client';
@@ -118,7 +119,9 @@ class NotificationsStore {
   }
 
   async fetchPage(filters: NotificationFilters, cursor?: string | null, limit?: number): Promise<NotificationPage> {
-    return apiRequest<NotificationPage>(query(filters, cursor, limit), { silent: true, errorContext: 'Notifications' });
+    const page = await apiRequest<NotificationPage>(query(filters, cursor, limit), { silent: true, errorContext: 'Notifications' });
+    const plain = (text: string) => plainNotification(text, dateLocale());
+    return { ...page, notifications: page.notifications.map((n) => ({ ...n, title: plain(n.title), message: plain(n.message) })) };
   }
 
   async fetchNotifications(force = false): Promise<void> {
