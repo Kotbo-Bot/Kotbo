@@ -1,10 +1,10 @@
 <script lang="ts">
   import { errorMessage } from '@kotbo/shared';
   import { onMount, onDestroy } from 'svelte';
-  import { m, dateLocale, getLocale } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { router } from 'tinro';
   import { API_BASE_URL } from '../lib/api/client';
-  import { publicErrorText } from '../lib/api/errors';
+  import { publicFetch } from '../lib/api/publicFetch';
   import { Callout, SectionCard } from '../lib/components/ui';
   import Papicon from '../lib/components/Papicon.svelte';
 
@@ -68,9 +68,9 @@
       return;
     }
     try {
-      const res = await fetch(`${API_BASE_URL}/api/public/shop/${encodeURIComponent(guildId)}`);
+      const res = await publicFetch(`${API_BASE_URL}/api/public/shop/${encodeURIComponent(guildId)}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pshop_load_failed()));
+      if (!res.ok) throw new Error(data.error || m.pshop_load_failed());
       shop = data;
     } catch (err) {
       error = errorMessage(err) || m.pshop_load_failed();

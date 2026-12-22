@@ -41,7 +41,8 @@
       const res = await dashboardFetch('/billing/network');
       // 403 voulu (réservé aux administrateurs) : son texte explique le refus, ce n'est pas une panne.
       if (res.status === 403) {
-        loadError = await res.text();
+        const refusal = await res.json().catch(() => ({}));
+        loadError = refusal.error || m.network_load_failed();
         return;
       }
       if (!res.ok) throw new Error('network');

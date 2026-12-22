@@ -4,6 +4,8 @@
 import { Hono } from 'hono';
 import type { Client } from 'discord.js';
 import prisma from '../../../../utils/db.js';
+import * as m from '../../../../lib/paraglide/messages.js';
+import { requestLocale } from '../../../shared/requestLocale.js';
 import { getShopSettings, listShopOffers } from '../../../../services/shop/shopService.js';
 
 const SNOWFLAKE_RE = /^\d{17,20}$/;
@@ -29,13 +31,15 @@ export function createPublicShopRouter(client: Client) {
     }
 
     const discordGuild = client.guilds.cache.get(guildId);
+    const locale = requestLocale(c);
+    const guildName = discordGuild?.name ?? m.x2_ih_verif_server_fallback({}, { locale });
     return c.json({
       guildId: guild.id,
-      guildName: discordGuild?.name ?? 'Serveur Discord',
+      guildName,
       iconUrl: discordGuild?.iconURL({ size: 128, extension: 'png' }) ?? null,
       enabled: settings.enabled && settings.webShopEnabled,
       branding: {
-        title: settings.webShopTitle || `Boutique — ${discordGuild?.name ?? 'Serveur Discord'}`,
+        title: settings.webShopTitle || m.public_shop_default_title({ server: guildName }, { locale }),
         description: settings.webShopDescription || '',
         accentColor: settings.webShopAccentColor || '#818cf8',
         bannerUrl: settings.webShopBannerUrl || null,

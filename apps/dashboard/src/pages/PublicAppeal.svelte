@@ -2,6 +2,7 @@
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { onMount } from 'svelte';
   import { API_BASE_URL } from '../lib/api';
+  import { publicFetch } from '../lib/api/publicFetch';
   import { authStore } from '../lib/stores/auth.svelte';
   import { loadGoogleFont, themeBaseCss, themeStyleVars, type FormTheme } from '../lib/formTheme';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -121,7 +122,7 @@
     try {
       const headers: Record<string, string> = {};
       if (authStore.token) headers.Authorization = `Bearer ${authStore.token}`;
-      const res = await fetch(`${API_BASE_URL}/api/public/appeal/${guildId}`, { headers });
+      const res = await publicFetch(`${API_BASE_URL}/api/public/appeal/${guildId}`, { headers });
       if (!res.ok) { notFound = true; return; }
       data = await res.json() as AppealData;
     } catch {
@@ -180,7 +181,7 @@
     submitting = true;
     submitError = '';
     try {
-      const res = await fetch(`${API_BASE_URL}/api/public/appeal/${guildId}/submit`, {
+      const res = await publicFetch(`${API_BASE_URL}/api/public/appeal/${guildId}/submit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStore.token}` },
         body: JSON.stringify({
@@ -208,7 +209,7 @@
     submitting = true;
     submitError = '';
     try {
-      const res = await fetch(`${API_BASE_URL}/api/public/appeal/${guildId}/info-response`, {
+      const res = await publicFetch(`${API_BASE_URL}/api/public/appeal/${guildId}/info-response`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStore.token}` },
         body: JSON.stringify({ response: infoResponseText.trim() }),

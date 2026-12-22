@@ -35,7 +35,8 @@
   // ─── Utilitaires ────────────────────────────────────────────────────────
 
   function request(method, url, body) {
-    var init = { method: method, credentials: 'include', headers: { Accept: 'application/json' } };
+    // Les erreurs arrivent dans la langue annoncée : celle de la page, pas celle du navigateur.
+    var init = { method: method, credentials: 'include', headers: { Accept: 'application/json', 'Accept-Language': document.documentElement.lang || 'fr' } };
     if (body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);

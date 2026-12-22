@@ -1,6 +1,7 @@
 /** News, journaux d evenements et suivis sociaux. */
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
+import { publicFetch } from './publicFetch';
 
 import { m } from '../i18n';
 import type { LogSettings } from '@kotbo/shared';
@@ -14,7 +15,7 @@ export async function fetchNews(guildId = authStore.selectedGuildId) {
 }
 
 export async function fetchPublicNews(guildId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/news`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/news`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });
@@ -29,7 +30,7 @@ export async function fetchPublicNews(guildId: string) {
 
 /** Classement RP public : aucune authentification, le lien se partage. */
 export async function fetchPublicRanked(guildId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/ranked`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/ranked`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });
@@ -43,7 +44,7 @@ export async function fetchPublicRanked(guildId: string) {
 }
 
 export async function fetchPublicLeveling(guildId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/leveling`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/leveling`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });

@@ -1,5 +1,6 @@
 import { m } from '../i18n';
 import { API_BASE_URL } from './client';
+import { publicFetch } from './publicFetch';
 
 /** Miroir de `getPublicQuizState` (apps/bot/src/services/features/eventService.ts). */
 export type PublicQuiz = {
@@ -26,7 +27,7 @@ const quizUrl = (guildId: string, eventId: string) =>
 
 /** null : quiz absent, encore en brouillon ou module éteint. */
 export async function fetchPublicQuiz(guildId: string, eventId: string): Promise<PublicQuiz | null> {
-  const response = await fetch(quizUrl(guildId, eventId), {
+  const response = await publicFetch(quizUrl(guildId, eventId), {
     headers: { Accept: 'application/json' },
     credentials: 'include',
   });
@@ -39,7 +40,7 @@ export async function fetchPublicQuiz(guildId: string, eventId: string): Promise
 }
 
 export async function answerPublicQuiz(guildId: string, eventId: string, questionId: string, optionIndex: number) {
-  const response = await fetch(`${quizUrl(guildId, eventId)}/answer`, {
+  const response = await publicFetch(`${quizUrl(guildId, eventId)}/answer`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'include',
