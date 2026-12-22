@@ -1,0 +1,19 @@
+<!-- Les trois sources de la page : actions du staff, événements Discord, transcriptions. -->
+<script lang="ts">
+  import { m } from '../../i18n';
+  import LogSegmented from './LogSegmented.svelte';
+  import type { LogSourceKey } from '../../logs/types';
+
+  let { value, onchange }: { value: LogSourceKey; onchange: (value: LogSourceKey) => void } = $props();
+</script>
+
+<LogSegmented
+  label={m.lgj_source_label()}
+  {value}
+  {onchange}
+  options={[
+    { value: 'staff', label: m.lgj_source_staff() },
+    { value: 'discord', label: m.lgj_source_discord() },
+    { value: 'transcripts', label: m.lgj_source_transcripts() },
+  ]}
+/>

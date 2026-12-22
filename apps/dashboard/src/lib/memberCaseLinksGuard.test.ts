@@ -66,7 +66,6 @@ const MEMBER_PAGE_LINK = /(?:goto\(|href=\{)`\/members\//;
 
 /** Pages qui gardent leur propre fiche, réglée à leur façon, sur une instance de MemberCaseState. */
 const OWN_CASE_PAGES = [
-  'pages/Logs.svelte',
   'pages/Tickets.svelte',
   'pages/Sanctions.svelte',
   'pages/StaffManagement.svelte',

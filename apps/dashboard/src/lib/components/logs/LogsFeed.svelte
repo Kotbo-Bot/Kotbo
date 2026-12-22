@@ -1,0 +1,589 @@
+<!--
+  Chronologie des actions du staff et des événements Discord : vues enregistrées,
+  recherche, filtres, bande d'activité, liste par jour, volet de détail.
+  Les chargements ne bloquent jamais la page : squelettes pour une nouvelle période,
+  bouton occupé pour « jours précédents ».
+-->
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import { m } from '../../i18n';
+  import Papicon from '../Papicon.svelte';
+  import { Button, EmptyState } from '../ui';
+  import LogPopover from './LogPopover.svelte';
+  import LogSegmented from './LogSegmented.svelte';
+  import LogSourceSwitch from './LogSourceSwitch.svelte';
+  import LogActivityStrip from './LogActivityStrip.svelte';
+  import LogFilterMenu from './LogFilterMenu.svelte';
+  import LogViewsMenu from './LogViewsMenu.svelte';
+  import LogSaveViewModal from './LogSaveViewModal.svelte';
+  import LogExportModal from './LogExportModal.svelte';
+  import LogTimeline from './LogTimeline.svelte';
+  import LogTeamGrid from './LogTeamGrid.svelte';
+  import LogDetailPane from './LogDetailPane.svelte';
+  import LogSkeleton from './LogSkeleton.svelte';
+  import TranscriptCreateModal from '../transcripts/TranscriptCreateModal.svelte';
+  import TranscriptViewer from '../transcripts/TranscriptViewer.svelte';
+  import { channelDisplayName } from '../../channelUtils';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
+  import { roleCardModal } from '../../stores/roleCardModal.svelte';
+  import { toast } from '../../stores/toast.svelte';
+  import {
+    fetchAllLogEntries,
+    fetchLogActivity,
+    fetchLogEntries,
+    fetchLogViews,
+    newerEntryCount,
+    saveLogView,
+    type LogActivityData,
+    type LogQuery,
+  } from '../../logs/logsData';
+  import {
+    PRESETS,
+    countBy,
+    dayKey,
+    groupByDay,
+    hasActiveFilters,
+    sameView,
+    teamRows,
+    viewToParams,
+    type LogViewState,
+  } from '../../logs/logsView';
+  import { EMPTY_FILTERS, type LogEntry, type LogFeedSource, type LogFilters, type LogPeriod, type LogSavedView, type LogSourceKey } from '../../logs/types';
+  import type { TranscriptCreateInitial } from '../../transcripts/entries';
+
+  let {
+    source,
+    onsource,
+    initial,
+    initialEntry = null,
+    canWriteTranscripts,
+  }: {
+    source: LogFeedSource;
+    onsource: (source: LogSourceKey) => void;
+    initial: LogViewState;
+    initialEntry?: string | null;
+    canWriteTranscripts: boolean;
+  } = $props();
+
+  const PRESET_LABEL: Record<string, () => string> = {
+    all: () => m.lgj_preset_all(),
+    sensitive: () => m.lgj_preset_sensitive(),
+    sanctions: () => m.lgj_preset_sanctions(),
+    roles: () => m.lgj_preset_roles(),
+    config: () => m.lgj_preset_config(),
+    messages: () => m.lgj_preset_messages(),
+    members: () => m.lgj_preset_members(),
+    voice: () => m.lgj_preset_voice(),
+    channels: () => m.lgj_preset_channels(),
+  };
+
+  // ── État ──────────────────────────────────────────────────────────────
+  let period = $state<LogPeriod>(untrack(() => initial.period));
+  let filters = $state<LogFilters>(untrack(() => ({ ...initial.filters })));
+  let search = $state(untrack(() => initial.filters.q));
+  let mode = $state<'time' | 'team'>('time');
+  let activity = $state<LogActivityData | null>(null);
+  let entries = $state<LogEntry[]>([]);
+  let nextCursor = $state<string | null>(null);
+  let loading = $state<'period' | 'more' | null>('period');
+  let revealDays = $state(3);
+  let expanded = $state<Set<string>>(new Set());
+  let selectedId = $state<string | null>(untrack(() => initialEntry));
+  let teamEntries = $state<LogEntry[] | null>(null);
+  let teamLoading = $state(false);
+
+  let views = $state<LogSavedView[]>([]);
+  let sharing = $state(false);
+  let currentViewId = $state<string | null>(null);
+  let saveOpen = $state(false);
+  let saveBusy = $state(false);
+  let exportOpen = $state(false);
+  let exportFormat = $state<'csv' | 'json'>('csv');
+  let exportAuto = $state(false);
+  let exportMenuOpen = $state(false);
+  let transcriptOpen = $state(false);
+  let transcriptInitial = $state<TranscriptCreateInitial>({});
+  let transcriptViewId = $state<string | null>(null);
+
+  // ── Dérivés ───────────────────────────────────────────────────────────
+  const channels = $derived(dashboardStore.state.discordChannels ?? []);
+  function channelLabel(id: string | null): string | null {
+    if (!id) return null;
+    const channel = channels.find((c) => c.id === id);
+    return channel ? channelDisplayName(channel) : m.lg_unknown_channel();
+  }
+
+  const bucketRange = $derived.by(() => {
+    const b = activity?.buckets.find((x) => x.key === filters.bucket);
+    return b ? { from: b.from, to: b.to } : null;
+  });
+  const baseQuery = $derived<LogQuery>({ source, period, filters, window: null });
+  const entryQuery = $derived<LogQuery>({ source, period, filters, window: bucketRange });
+
+  const viewTotal = $derived(filters.bucket ? (activity?.buckets.find((b) => b.key === filters.bucket)?.count ?? entries.length) : (activity?.total ?? entries.length));
+  const groups = $derived(groupByDay(entries));
+  const shownGroups = $derived(groups.slice(0, revealDays));
+  const hiddenDays = $derived(Math.max(0, groups.length - revealDays));
+  const canLoadMore = $derived(hiddenDays > 0 || !!nextCursor);
+  const atEnd = $derived(!canLoadMore && groups.length > 0 && loading !== 'period');
+
+  const feedOptions = $derived({
+    who: countBy(entries, (e) => e.actor.name),
+    mod: countBy(entries, (e) => e.module),
+    chan: countBy(entries, (e) => e.channelId),
+  });
+  const withSelected = (list: Array<[string, number]>, selected: string[], label: (v: string) => string) => [
+    ...list.map(([value, n]) => ({ value, label: label(value), n })),
+    ...selected.filter((s) => !list.some(([v]) => v === s)).map((value) => ({ value, label: label(value), n: 0 })),
+  ];
+
+  const selected = $derived(entries.find((e) => e.id === selectedId) ?? teamEntries?.find((e) => e.id === selectedId) ?? null);
+  const related = $derived(
+    selected
+      ? entries
+          .filter((e) => e.id !== selected.id && (e.actor.userId ?? e.actor.name) === (selected.actor.userId ?? selected.actor.name) && dayKey(new Date(e.at)) === dayKey(new Date(selected.at)))
+          .slice(0, 3)
+      : [],
+  );
+
+  const viewState = $derived<LogViewState>({ source, period, filters: { ...filters, q: search.trim() } });
+  const currentView = $derived(views.find((v) => v.id === currentViewId) ?? null);
+  const dirty = $derived(!!currentView && !sameView({ source: currentView.source, period: currentView.period, filters: currentView.filters }, viewState));
+  const unsaved = $derived(hasActiveFilters(viewState.filters) || period.key !== '7');
+
+  const newestAt = $derived(entries.reduce<string | null>((best, e) => (!best || e.at > best ? e.at : best), null));
+  const knownIds = $derived(new Set(entries.map((e) => e.id)));
+  const liveCount = $derived(loading || !newestAt ? 0 : newerEntryCount(source, newestAt, knownIds));
+
+  const statusText = $derived(
+    loading === 'period' ? m.lgj_loading_sr() : loading === 'more' ? m.lgj_loading_sr() : m.lgj_status_results({ n: activity?.total ?? entries.length }),
+  );
+
+  // ── Chargement ────────────────────────────────────────────────────────
+  let seq = 0;
+  let lastKey = '';
+  let lastBucket: string | null = untrack(() => filters.bucket);
+  let lastSource: LogFeedSource = untrack(() => source);
+
+  async function loadAll() {
+    const my = ++seq;
+    loading = 'period';
+    revealDays = 3;
+    expanded = new Set();
+    teamEntries = null;
+    try {
+      const wantsBucket = filters.bucket;
+      const [act, page] = await Promise.all([fetchLogActivity(baseQuery), wantsBucket ? Promise.resolve(null) : fetchLogEntries(baseQuery)]);
+      if (my !== seq) return;
+      activity = act;
+      let first = page;
+      if (wantsBucket) {
+        const b = act.buckets.find((x) => x.key === wantsBucket);
+        if (!b) {
+          lastBucket = null;
+          filters = { ...filters, bucket: null };
+        }
+        first = await fetchLogEntries({ ...baseQuery, window: b ? { from: b.from, to: b.to } : null });
+        if (my !== seq) return;
+      }
+      entries = first?.entries ?? [];
+      nextCursor = first?.nextCursor ?? null;
+    } catch {
+      if (my === seq) toast.error(m.lgj_load_failed());
+    } finally {
+      if (my === seq) loading = null;
+    }
+  }
+
+  async function loadBucket() {
+    const my = ++seq;
+    loading = 'period';
+    revealDays = 3;
+    expanded = new Set();
+    try {
+      const page = await fetchLogEntries(entryQuery);
+      if (my !== seq) return;
+      entries = page.entries;
+      nextCursor = page.nextCursor;
+    } catch {
+      if (my === seq) toast.error(m.lgj_load_failed());
+    } finally {
+      if (my === seq) loading = null;
+    }
+  }
+
+  async function moreDays() {
+    if (loading) return;
+    if (hiddenDays >= 2 || !nextCursor) {
+      revealDays += 2;
+      return;
+    }
+    const my = seq;
+    loading = 'more';
+    try {
+      const page = await fetchLogEntries(entryQuery, nextCursor);
+      if (my !== seq) return;
+      entries = [...entries, ...page.entries];
+      nextCursor = page.nextCursor;
+      revealDays += 2;
+    } catch {
+      toast.error(m.lgj_load_failed());
+    } finally {
+      if (my === seq) loading = null;
+    }
+  }
+
+  $effect(() => {
+    const key = JSON.stringify([source, period, filters.who, filters.mod, filters.chan, filters.q, filters.preset]);
+    const bucket = filters.bucket;
+    untrack(() => {
+      if (source !== lastSource) {
+        lastSource = source;
+        lastKey = '';
+        currentViewId = null;
+        selectedId = null;
+        if (hasActiveFilters(filters) || filters.bucket) {
+          filters = { ...EMPTY_FILTERS };
+          search = '';
+          lastBucket = null;
+          return; // le changement de filtres relance l'effet
+        }
+      }
+      if (key !== lastKey) {
+        lastKey = key;
+        lastBucket = bucket;
+        void loadAll();
+      } else if (bucket !== lastBucket) {
+        lastBucket = bucket;
+        void loadBucket();
+      }
+    });
+  });
+
+  // La recherche attend la fin de la frappe avant de relancer le chargement.
+  $effect(() => {
+    const value = search;
+    const t = setTimeout(() => {
+      if (value.trim() !== filters.q) filters = { ...filters, q: value.trim() };
+    }, 250);
+    return () => clearTimeout(t);
+  });
+
+  // Vue « Par membre » : toutes les entrées de la période, pas seulement la première page.
+  $effect(() => {
+    if (mode !== 'team' || teamEntries || teamLoading) return;
+    teamLoading = true;
+    untrack(() => {
+      void fetchAllLogEntries({ ...baseQuery, window: null }, 3000)
+        .then((r) => (teamEntries = r.entries))
+        .catch(() => toast.error(m.lgj_load_failed()))
+        .finally(() => (teamLoading = false));
+    });
+  });
+
+  // L'adresse suit la vue : copier le lien de l'onglet suffit à la partager.
+  $effect(() => {
+    const params = viewToParams(viewState);
+    untrack(() => {
+      const search = params.toString();
+      const url = `${window.location.pathname}${search ? `?${search}` : ''}`;
+      if (url !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(window.history.state, '', url);
+    });
+  });
+
+  void fetchLogViews().then((r) => {
+    views = r.views;
+    sharing = r.shared;
+  });
+
+  roleCardModal.onSeeActions = (role) => {
+    onsource('staff');
+    search = role.name;
+    filters = { ...EMPTY_FILTERS, q: role.name };
+    currentViewId = null;
+  };
+  roleCardModal.onOpenEntry = (id) => {
+    selectedId = id;
+  };
+  onDestroy(() => {
+    roleCardModal.onSeeActions = null;
+    roleCardModal.onOpenEntry = null;
+  });
+
+  // ── Actions ───────────────────────────────────────────────────────────
+  const setFilter = (patch: Partial<LogFilters>) => {
+    filters = { ...filters, ...patch };
+    selectedId = null;
+  };
+  const toggleIn = (key: 'who' | 'mod' | 'chan', value: string) =>
+    setFilter({ [key]: filters[key].includes(value) ? filters[key].filter((x) => x !== value) : [...filters[key], value] });
+  function clearAll() {
+    search = '';
+    filters = { ...EMPTY_FILTERS };
+    currentViewId = null;
+    selectedId = null;
+  }
+  function changePeriod(next: LogPeriod) {
+    period = next;
+    filters = { ...filters, bucket: null };
+    selectedId = null;
+  }
+  function applyView(v: LogSavedView) {
+    period = v.period;
+    search = v.filters.q;
+    filters = { ...EMPTY_FILTERS, ...v.filters };
+    currentViewId = v.id;
+    selectedId = null;
+    if (v.source !== source) onsource(v.source);
+  }
+
+  const baseUrl = () => `${window.location.origin}${window.location.pathname}`;
+  async function copy(url: string, message: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(message);
+    } catch {
+      toast.error(m.lgj_copy_failed());
+    }
+  }
+  const viewLink = (state: LogViewState) => {
+    const p = viewToParams(state).toString();
+    return `${baseUrl()}${p ? `?${p}` : ''}`;
+  };
+  const copyCurrentLink = () => copy(viewLink(viewState), m.lgj_link_copied());
+  const copyViewLink = (v: LogSavedView) => copy(viewLink({ source: v.source, period: v.period, filters: v.filters }), m.lgj_view_link_copied({ name: v.name }));
+  function copyEntryLink(e: LogEntry) {
+    const p = viewToParams(viewState);
+    p.set('entry', e.id);
+    void copy(`${baseUrl()}?${p}`, m.lgj_link_copied());
+  }
+
+  async function saveView(v: { name: string; visibility: 'me' | 'team' | 'link'; keepDay: boolean }) {
+    saveBusy = true;
+    try {
+      const saved = await saveLogView({ name: v.name, visibility: sharing ? v.visibility : 'me', source, period, filters: { ...viewState.filters, bucket: v.keepDay ? filters.bucket : null } });
+      views = [...views.filter((x) => x.id !== saved.id), saved];
+      currentViewId = saved.id;
+      saveOpen = false;
+      toast.success(m.lgj_view_saved({ name: v.name }));
+    } catch {
+      toast.error(m.lgj_view_save_failed());
+    } finally {
+      saveBusy = false;
+    }
+  }
+  async function updateView() {
+    if (!currentView) return;
+    try {
+      const saved = await saveLogView({ name: currentView.name, visibility: currentView.visibility, source, period, filters: viewState.filters }, currentView.id);
+      views = views.map((x) => (x.id === saved.id ? saved : x));
+      toast.success(m.lgj_view_updated({ name: currentView.name }));
+    } catch {
+      toast.error(m.lgj_view_save_failed());
+    }
+  }
+
+  function openExport(format: 'csv' | 'json', auto: boolean) {
+    exportFormat = format;
+    exportAuto = auto;
+    exportOpen = true;
+  }
+
+  function transcribe(initial: TranscriptCreateInitial) {
+    transcriptInitial = initial;
+    transcriptOpen = true;
+  }
+  function transcribeFromView() {
+    const times = entries.map((e) => new Date(e.at).getTime());
+    transcribe(
+      times.length
+        ? { from: new Date(Math.min(...times)).toISOString(), to: new Date(Math.max(...times) + 1000).toISOString(), ...(filters.chan.length === 1 ? { channelId: filters.chan[0] } : {}) }
+        : {},
+    );
+  }
+  function transcribeAround(e: LogEntry) {
+    const t = new Date(e.at).getTime();
+    transcribe({
+      from: new Date(t - 30 * 60_000).toISOString(),
+      to: new Date(t + 30 * 60_000).toISOString(),
+      ...(e.channelId ? { channelId: e.channelId } : {}),
+      ...(e.actor.userId ? { memberId: e.actor.userId, memberName: e.actor.name } : {}),
+    });
+  }
+
+  const chips = $derived([
+    ...filters.who.map((v) => ({ label: m.lgj_chip_who({ value: v }), remove: () => toggleIn('who', v) })),
+    ...filters.mod.map((v) => ({ label: m.lgj_chip_module({ value: v }), remove: () => toggleIn('mod', v) })),
+    ...filters.chan.map((v) => ({ label: m.lgj_chip_channel({ value: channelLabel(v) ?? v }), remove: () => toggleIn('chan', v) })),
+    ...(search.trim() ? [{ label: `« ${search.trim()} »`, remove: () => { search = ''; filters = { ...filters, q: '' }; } }] : []),
+  ]);
+  const dayLabelForSave = $derived.by(() => {
+    const b = activity?.buckets.find((x) => x.key === filters.bucket);
+    return b ? new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(b.from) : null;
+  });
+  const saveContext = $derived([...chips.map((c) => c.label), filters.preset !== 'all' ? PRESET_LABEL[filters.preset]?.() : ''].filter(Boolean).join(' · ') || m.lgj_no_filter());
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && selectedId && !event.defaultPrevented) selectedId = null;
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="flex flex-col gap-3.5">
+  <p class="lgj-sr" role="status" aria-live="polite">{statusText}</p>
+
+  <div class="flex flex-wrap items-center gap-3">
+    <LogSourceSwitch value={source} onchange={onsource} />
+    <div class="flex-1"></div>
+    <LogSegmented
+      label={m.lgj_display_label()}
+      value={mode}
+      onchange={(v) => (mode = v)}
+      options={[{ value: 'time', label: m.lgj_display_timeline() }, { value: 'team', label: m.lgj_display_team() }]}
+    />
+    <LogPopover bind:open={exportMenuOpen} label={m.lgj_export_menu()} align="end">
+      {#snippet trigger({ toggle, open })}
+        <button type="button" class="inline-flex h-10 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface" aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
+          <Papicon icon="download" size={16} />{m.lgj_export()}
+        </button>
+      {/snippet}
+      {#snippet children({ close })}
+        <div class="min-w-64">
+          <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); openExport('csv', false); }}><Papicon icon="sliders-horizontal" size={16} /><span class="flex-1">{m.lgj_export_configure()}</span></button>
+          {#if canWriteTranscripts}
+            <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); transcribeFromView(); }}><Papicon icon="file-text" size={16} /><span class="flex-1">{m.lgj_export_transcript()}</span></button>
+          {/if}
+          <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); openExport('csv', true); }}><Papicon icon="download" size={16} /><span class="flex-1">{m.lgj_export_quick()}</span><span class="text-xs text-on-surface-variant">{m.lgj_export_quick_hint()}</span></button>
+          <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); void copyCurrentLink(); }}><Papicon icon="link" size={16} /><span class="flex-1">{m.lgj_view_copy_link()}</span></button>
+        </div>
+      {/snippet}
+    </LogPopover>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2.5">
+    <LogViewsMenu
+      {views}
+      current={currentView}
+      {dirty}
+      {unsaved}
+      onpick={applyView}
+      oncopy={copyViewLink}
+      onsave={() => (saveOpen = true)}
+      onupdate={updateView}
+      oncopycurrent={copyCurrentLink}
+      onreset={clearAll}
+    />
+    <label class="flex h-10 max-w-md min-w-60 flex-1 basis-72 cursor-text items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest pl-3.5 pr-2 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
+      <Papicon icon="search" size={16} class="text-on-surface-variant" />
+      <input type="search" class="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 text-sm font-medium focus-visible:outline-none" aria-label={m.lgj_search_label()} placeholder={m.lgj_search_ph()} bind:value={search} />
+    </label>
+    <LogFilterMenu label={m.lgj_filter_who()} tip={m.lgj_filter_who_tip()} options={withSelected(feedOptions.who, filters.who, (v) => v)} selected={filters.who} ontoggle={(v) => toggleIn('who', v)} />
+    <LogFilterMenu label={m.lgj_filter_module()} tip={m.lgj_filter_module_tip()} options={withSelected(feedOptions.mod, filters.mod, (v) => v)} selected={filters.mod} ontoggle={(v) => toggleIn('mod', v)} />
+    {#if source === 'discord'}
+      <LogFilterMenu label={m.lgj_filter_channel()} tip={m.lgj_filter_channel_tip()} options={withSelected(feedOptions.chan, filters.chan, (v) => channelLabel(v) ?? v)} selected={filters.chan} ontoggle={(v) => toggleIn('chan', v)} />
+    {/if}
+    <LogSegmented
+      label={m.lgj_presets_label()}
+      value={filters.preset}
+      onchange={(v) => setFilter({ preset: v })}
+      options={PRESETS[source].map((p) => ({ value: p.id, label: PRESET_LABEL[p.id]() }))}
+    />
+  </div>
+
+  {#if chips.length}
+    <div class="flex flex-wrap items-center gap-2">
+      {#each chips as c (c.label)}
+        <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-lowest pl-3 pr-2 text-sm" aria-label={m.lgj_chip_remove({ label: c.label })} data-tip={m.lgj_chip_remove_tip()} data-tip-pos="b" onclick={c.remove}>
+          {c.label}<Papicon icon="x" size={14} />
+        </button>
+      {/each}
+      <button type="button" class="px-1.5 text-sm font-semibold text-primary" onclick={clearAll}>{m.lgj_clear_all()}</button>
+    </div>
+  {/if}
+
+  <LogActivityStrip {period} {activity} selected={filters.bucket} unitSource={source} loading={loading === 'period'} onperiod={changePeriod} onselect={(key) => setFilter({ bucket: key })} />
+
+  <div class="flex flex-wrap items-start gap-4">
+    <div class="flex min-w-0 flex-[999_1_34rem] flex-col gap-2.5">
+      {#if liveCount > 0 && mode === 'time'}
+        <button type="button" class="lgj-arrive inline-flex h-10 items-center gap-2 self-center rounded-full bg-primary px-4 text-sm font-semibold text-on-primary" onclick={() => { lastKey = ''; void loadAll(); }}>
+          <Papicon icon="arrow-up" size={16} />{liveCount === 1 ? m.lgj_new_one() : m.lgj_new_many({ n: liveCount })}
+        </button>
+      {/if}
+
+      {#if mode === 'team'}
+        {#if teamEntries && activity}
+          {#if teamEntries.length}
+            <LogTeamGrid rows={teamRows(teamEntries, activity.buckets)} buckets={activity.buckets} onpick={(who, key) => { filters = { ...filters, who: [who], bucket: key }; mode = 'time'; selectedId = null; }} />
+          {:else}
+            <div class="rounded-2xl border border-outline-variant bg-surface-container-lowest"><EmptyState icon="list" title={m.lgj_empty_title()} description={m.lg_no_events_hint()} reason="nothing-matches" /></div>
+          {/if}
+        {:else}
+          <LogSkeleton rows={5} />
+        {/if}
+      {:else if loading === 'period'}
+        <LogSkeleton />
+      {:else}
+        <div class="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest">
+          <LogTimeline
+            groups={shownGroups}
+            selectedId={selectedId}
+            {expanded}
+            {channelLabel}
+            unitSource={source}
+            onselect={(id) => (selectedId = selectedId === id ? null : id)}
+            onexpand={(key) => (expanded = new Set([...expanded, key]))}
+          />
+          {#if entries.length === 0}
+            <div class="flex flex-col items-center gap-3 px-4 py-12">
+              <b class="text-on-surface">{m.lgj_empty_title()}</b>
+              {#if hasActiveFilters(viewState.filters) || filters.bucket}<Button onclick={clearAll}>{m.lgj_clear_filters()}</Button>{:else}<p class="text-sm text-on-surface-variant">{m.lgj_empty_period()}</p>{/if}
+            </div>
+          {/if}
+        </div>
+
+        {#if loading === 'more'}<LogSkeleton />{/if}
+
+        {#if canLoadMore}
+          <Button variant="primary" class="my-1.5 self-center" disabled={!!loading} aria-busy={loading === 'more'} onclick={moreDays}>
+            {#if loading === 'more'}<span class="lgj-spin" aria-hidden="true"></span>{m.common_loading()}{:else}<Papicon icon="chevron-down" size={16} />{hiddenDays > 0 ? m.lgj_more_days({ n: hiddenDays }) : m.lgj_more_days_unknown()}{/if}
+          </Button>
+        {/if}
+
+        {#if atEnd && (period.key === '7' || period.key === '30')}
+          <div class="mb-1 mt-2 flex flex-col items-center gap-2">
+            <span class="text-xs text-on-surface-variant">{m.lgj_end_note({ period: period.key === '7' ? m.lgj_period_7() : m.lgj_period_30() })}</span>
+            <Button disabled={!!loading} onclick={() => changePeriod({ key: period.key === '7' ? '30' : '90' })}>
+              <Papicon icon="calendar" size={16} />{period.key === '7' ? m.lgj_see_30() : m.lgj_see_90()}
+            </Button>
+          </div>
+        {/if}
+      {/if}
+    </div>
+
+    {#if selected}
+      <div class="min-w-0 flex-[1_1_22rem] lg:max-w-[26rem]">
+        <LogDetailPane
+          entry={selected}
+          {related}
+          {channelLabel}
+          canTranscribe={canWriteTranscripts}
+          onclose={() => (selectedId = null)}
+          onselect={(id) => (selectedId = id)}
+          onfilter={(kind, value) => { if (kind === 'module') setFilter({ mod: [value] }); else setFilter({ who: [value] }); }}
+          ontranscribe={transcribeAround}
+          oncopylink={copyEntryLink}
+          onopenrole={(id, name) => roleCardModal.show(id, { name })}
+        />
+      </div>
+    {/if}
+  </div>
+</div>
+
+<LogSaveViewModal bind:open={saveOpen} context={saveContext} dayLabel={dayLabelForSave} {sharing} busy={saveBusy} onsave={saveView} />
+<LogExportModal bind:open={exportOpen} query={entryQuery} viewCount={viewTotal} loaded={entries} {channelLabel} initialFormat={exportFormat} autoRun={exportAuto} />
+{#if canWriteTranscripts}
+  <TranscriptCreateModal bind:open={transcriptOpen} initial={transcriptInitial} oncreated={(id) => (transcriptViewId = id)} />
+  <TranscriptViewer transcriptId={transcriptViewId} canWrite onclose={() => (transcriptViewId = null)} onopen={(id) => (transcriptViewId = id)} />
+{/if}
