@@ -303,3 +303,33 @@ export function completedStepCount(completedChapters: string[], chapterId: strin
 export function isCounterObjective(objective: CampaignObjective): objective is RpgQuestObjective {
   return objective !== 'REACH_LEVEL';
 }
+
+/** Réglages d'un serveur sur la campagne, en % des valeurs du catalogue. */
+export type CampaignScale = { rewardPct: number; targetPct: number };
+
+function scaleReward(reward: CampaignReward, rewardPct: number): CampaignReward {
+  // L'objet n'est pas une quantité : il reste remis quel que soit le pourcentage.
+  return {
+    ...reward,
+    coins: Math.round((reward.coins * rewardPct) / 100),
+    xp: Math.round((reward.xp * rewardPct) / 100),
+  };
+}
+
+function scaleStep(step: CampaignStep, scale: CampaignScale): CampaignStep {
+  // Le niveau à atteindre reste un niveau : « atteindre le niveau 15 » à la place de 5
+  // changerait le sens de l'étape, pas sa difficulté.
+  const target = isCounterObjective(step.objective)
+    ? Math.max(1, Math.round((step.target * scale.targetPct) / 100))
+    : step.target;
+  return { ...step, target, reward: scaleReward(step.reward, scale.rewardPct) };
+}
+
+/** Chapitre tel que le serveur l'a réglé. Le catalogue d'origine n'est jamais modifié. */
+export function scaleCampaignChapter(chapter: CampaignChapter, scale: CampaignScale): CampaignChapter {
+  return {
+    ...chapter,
+    steps: chapter.steps.map((step) => scaleStep(step, scale)),
+    reward: scaleReward(chapter.reward, scale.rewardPct),
+  };
+}

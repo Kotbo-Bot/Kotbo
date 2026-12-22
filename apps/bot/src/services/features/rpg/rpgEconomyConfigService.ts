@@ -95,6 +95,22 @@ export type EconomySettingsInput = {
   disenchantCost?: number;
   classUnlockLevel?: number;
   statPointsPerLevel?: number;
+  dailyStreakEarlyStepPct?: number;
+  dailyStreakEarlyDays?: number;
+  dailyStreakLateStepPct?: number;
+  dailyStreakMaxBonusPct?: number;
+  firstWinBonusPct?: number;
+  dungeonIdleTimeoutMin?: number;
+  dungeonsPerGuildMax?: number;
+  raidEqualSharePct?: number;
+  fishWeightCommon?: number;
+  fishWeightUncommon?: number;
+  fishWeightRare?: number;
+  fishWeightEpic?: number;
+  fishWeightLegendary?: number;
+  campaignEnabled?: boolean;
+  campaignRewardPct?: number;
+  campaignTargetPct?: number;
   firstKillAnnounce?: string;
   firstKillChannelId?: string | null;
   maxEnergy?: number;
@@ -309,6 +325,7 @@ export async function updateEconomySettings(guildId: string, body: EconomySettin
       huntEnergyPercent: clampOptional(body.huntEnergyPercent, HUNT_ENERGY_PERCENT_RANGE),
       huntCooldownPercent: clampOptional(body.huntCooldownPercent, HUNT_COOLDOWN_PERCENT_RANGE),
       arenaEnabled: body.arenaEnabled,
+      campaignEnabled: body.campaignEnabled,
       ...clampRpgRuleInputs(body),
       firstKillAnnounce: body.firstKillAnnounce,
       firstKillChannelId: body.firstKillChannelId,

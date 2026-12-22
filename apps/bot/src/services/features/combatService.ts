@@ -1,6 +1,6 @@
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { checkLevelUp } from './economyService.js';
+import { checkLevelUp, getRpgRules } from './economyService.js';
 import { getAvailableSkills, type RpgSkill } from './rpg/rpgClasses.js';
 import { loadSkillTreeEffects } from './rpg/rpgSkillTreeService.js';
 import { loadActiveTitleBonuses } from './rpg/rpgTitleService.js';
@@ -34,6 +34,8 @@ export type BattleResult = {
   itemDropEmoji: string | null;
   /** Vrai quand la victoire était la première du jour et a été majorée. */
   firstWinBonus: boolean;
+  /** Majoration appliquée, en %, réglée par le serveur (0 sans bonus). */
+  firstWinBonusPercent: number;
   playerHpRemaining: number;
   monsterHpRemaining: number;
   levelUp: number | null;
@@ -341,9 +343,11 @@ export async function simulateBattle(
     xpEarned = Math.floor(monster.xpReward * 0.15);
   }
 
-  const firstWinBonus = won && await isFirstWinToday(profile.guildId, profile.userId);
+  // Un bonus réglé à 0 est retiré : inutile alors de consulter le journal des combats.
+  const { firstWinBonusPct } = await getRpgRules(profile.guildId);
+  const firstWinBonus = won && firstWinBonusPct > 0 && await isFirstWinToday(profile.guildId, profile.userId);
   if (firstWinBonus) {
-    const boosted = applyFirstWinBonus(xpEarned, coinsEarned);
+    const boosted = applyFirstWinBonus(xpEarned, coinsEarned, firstWinBonusPct / 100);
     xpEarned = boosted.xp;
     coinsEarned = boosted.coins;
   }
@@ -395,6 +399,7 @@ export async function simulateBattle(
     itemDropped,
     itemDropEmoji,
     firstWinBonus,
+    firstWinBonusPercent: firstWinBonus ? firstWinBonusPct : 0,
     playerHpRemaining: Math.max(0, playerHp),
     monsterHpRemaining: Math.max(0, monsterHp),
     levelUp

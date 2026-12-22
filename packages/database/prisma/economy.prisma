@@ -53,6 +53,33 @@ model EconomyConfig {
   classUnlockLevel     Int   @default(5)
   statPointsPerLevel   Int   @default(3)
 
+  // Série de récompenses journalières (en %) et bonus de première victoire du jour.
+  dailyStreakEarlyStepPct Int @default(10)
+  dailyStreakEarlyDays    Int @default(5)
+  dailyStreakLateStepPct  Int @default(1)
+  dailyStreakMaxBonusPct  Int @default(100)
+  firstWinBonusPct        Int @default(50)
+
+  // Donjons : inactivité qui fait perdre une partie, nombre de donjons du serveur.
+  dungeonIdleTimeoutMin   Int @default(60)
+  dungeonsPerGuildMax     Int @default(20)
+
+  // Raids : part de l'enveloppe versée à parts égales, le reste suivant les dégâts.
+  raidEqualSharePct       Int @default(30)
+
+  // Pêche : poids de tirage de chaque rareté (une rareté à 0 ne sort plus).
+  fishWeightCommon        Int @default(60)
+  fishWeightUncommon      Int @default(25)
+  fishWeightRare          Int @default(10)
+  fishWeightEpic          Int @default(4)
+  fishWeightLegendary     Int @default(1)
+
+  // Campagne : ouverte ou non (fermée, elle sort du menu et cesse d'avancer), pièces et XP
+  // en % du catalogue, objectifs comptés en % (le niveau à atteindre ne bouge pas).
+  campaignEnabled         Boolean @default(true)
+  campaignRewardPct       Int @default(100)
+  campaignTargetPct       Int @default(100)
+
   // Annonce du premier joueur à vaincre une créature : NONE, BOSSES (boss seulement,
   // pour ne pas inonder le salon des dizaines de monstres ordinaires) ou ALL.
   firstKillAnnounce    String  @default("NONE")

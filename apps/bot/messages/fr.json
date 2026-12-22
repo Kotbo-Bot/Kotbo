@@ -576,6 +576,7 @@
   "rpg_err_arena_cooldown": "Reprenez votre souffle : {seconds} s avant le prochain duel.",
   "rpg_err_arena_busy": "Un duel est déjà en cours de résolution.",
   "rpg_err_arena_closed": "L'arène est fermée sur ce serveur.",
+  "rpg_err_campaign_closed": "La campagne est fermée sur ce serveur.",
   "rpg_err_arena_ranking_missing": "Classement introuvable.",
   "rpg_err_guild_name_length": "Le nom de la guilde doit faire entre {min} et {max} caractères.",
   "rpg_err_guild_name_taken": "Une guilde se nomme déjà « {name} ».",

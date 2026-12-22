@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   applyDailyStreak,
   dailyStreakBonus,
+  dailyStreakScaleOf,
   DAILY_STREAK_GRACE_MS,
   nextDailyStreak,
 } from '../../services/features/rpg/rpgDailyStreakPolicy.js';
@@ -52,5 +53,25 @@ describe('bonus de série', () => {
     expect(applyDailyStreak(100, 4)).toBe(130);
     expect(applyDailyStreak(100, 10)).toBe(154);
     expect(applyDailyStreak(100, 500)).toBe(200);
+  });
+});
+
+describe('barème réglé par le serveur', () => {
+  const scale = dailyStreakScaleOf({ dailyStreakEarlyStepPct: 20, dailyStreakEarlyDays: 2, dailyStreakLateStepPct: 5, dailyStreakMaxBonusPct: 50 });
+
+  test('les pourcentages deviennent des majorations', () => {
+    expect(scale).toEqual({ earlyStep: 0.2, earlyDays: 2, lateStep: 0.05, maxBonus: 0.5 });
+  });
+
+  test('suit le palier, la durée et le plafond du serveur', () => {
+    expect(dailyStreakBonus(3, scale)).toBe(0.4);
+    expect(dailyStreakBonus(4, scale)).toBe(0.45);
+    expect(dailyStreakBonus(30, scale)).toBe(0.5);
+    expect(applyDailyStreak(100, 3, scale)).toBe(140);
+  });
+
+  test('un plafond à zéro retire la majoration', () => {
+    const off = dailyStreakScaleOf({ dailyStreakEarlyStepPct: 10, dailyStreakEarlyDays: 5, dailyStreakLateStepPct: 1, dailyStreakMaxBonusPct: 0 });
+    expect(applyDailyStreak(100, 10, off)).toBe(100);
   });
 });

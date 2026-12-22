@@ -15,7 +15,7 @@ import { logger } from '../../../utils/logger.js';
 import { COLORS } from '../../../utils/embeds.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
-import { checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile } from '../economyService.js';
+import { checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile, getRpgRules } from '../economyService.js';
 import { loadAvailableSkills, loadEffectiveStats, seedDefaultMonsters } from '../combatService.js';
 import { listGuildMonsters, type ResolvedMonster } from './rpgBestiaryService.js';
 import { addInventoryQuantity, lockRpgProfile } from './rpgInventoryWrites.js';
@@ -25,7 +25,6 @@ import { assertGuildTitle, grantTitle } from './rpgTitleService.js';
 import { pickDuelSkill, rollMonsterLoot, simulateDuel, type DuelResult } from './rpgDuel.js';
 import {
   DUNGEON_MIN_HEALTH,
-  DUNGEONS_PER_GUILD_MAX,
   dungeonPayout,
   dungeonReadyAt,
   groupDungeonLoot,
@@ -54,7 +53,7 @@ export type DungeonRefusal =
   | { kind: 'energy'; energy: number; cost: number }
   | { kind: 'health' }
   | { kind: 'active_run' }
-  | { kind: 'expired' }
+  | { kind: 'expired'; minutes: number }
   | { kind: 'stale' };
 
 /** Refus d'une action de joueur, traduit par le panneau dans la langue du joueur. */
@@ -193,9 +192,9 @@ export async function saveGuildDungeon(
   if (twin && twin.id !== dungeonId) throw new DungeonError(m.x5_dungeon_name_taken({ name: data.name }, { locale }), 409);
 
   if (!dungeonId) {
-    const count = await prisma.rpgDungeon.count({ where: { guildId } });
-    if (count >= DUNGEONS_PER_GUILD_MAX) {
-      throw new DungeonError(m.x5_dungeon_max_per_guild({ max: DUNGEONS_PER_GUILD_MAX }, { locale }), 400);
+    const [count, { dungeonsPerGuildMax }] = await Promise.all([prisma.rpgDungeon.count({ where: { guildId } }), getRpgRules(guildId)]);
+    if (count >= dungeonsPerGuildMax) {
+      throw new DungeonError(m.x5_dungeon_max_per_guild({ max: dungeonsPerGuildMax }, { locale }), 400);
     }
     return { dungeon: await prisma.rpgDungeon.create({ data: { guildId, ...data } }), created: true };
   }
@@ -268,13 +267,13 @@ export async function getActiveDungeonRun(guildId: string, userId: string): Prom
   if (!run) return null;
 
   const { dungeon, ...rest } = run;
-  const bosses = await loadGuildBosses(guildId);
+  const [bosses, { dungeonIdleTimeoutMin }] = await Promise.all([loadGuildBosses(guildId), getRpgRules(guildId)]);
   return {
     run: rest,
     dungeon,
     floors: floorsOf(run, bosses),
     loot: parseDungeonLoot(run.loot),
-    expired: isDungeonRunExpired(run.lastActionAt),
+    expired: isDungeonRunExpired(run.lastActionAt, Date.now(), dungeonIdleTimeoutMin),
   };
 }
 
@@ -320,6 +319,7 @@ export async function enterDungeon(guildId: string, userId: string, dungeonId: s
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   if (profile.level < dungeon.levelRequired) throw new DungeonRefused({ kind: 'level', level: dungeon.levelRequired });
+  const { dungeonIdleTimeoutMin } = await getRpgRules(guildId);
 
   const last = await prisma.rpgDungeonRun.findFirst({
     where: { dungeonId, userId },
@@ -339,7 +339,7 @@ export async function enterDungeon(guildId: string, userId: string, dungeonId: s
       where: { guildId, userId, status: 'ACTIVE' },
       select: { id: true, lastActionAt: true },
     });
-    if (active && !isDungeonRunExpired(active.lastActionAt)) throw new DungeonRefused({ kind: 'active_run' });
+    if (active && !isDungeonRunExpired(active.lastActionAt, Date.now(), dungeonIdleTimeoutMin)) throw new DungeonRefused({ kind: 'active_run' });
     if (active) await expireDungeonRun(tx, active.id);
 
     const spent = await tx.rpgProfile.updateMany({
@@ -414,12 +414,13 @@ async function levelUpAfter(guildId: string, userId: string, levelBefore: number
  */
 export async function leaveDungeon(guildId: string, userId: string, runId: string): Promise<DungeonSettlement> {
   const profile = await getOrCreateRpgProfile(guildId, userId);
+  const { dungeonIdleTimeoutMin } = await getRpgRules(guildId);
 
   const settled = await prisma.$transaction(async (tx) => {
     await lockRpgProfile(tx, profile.id);
     const run = await tx.rpgDungeonRun.findUnique({ where: { id: runId }, include: { dungeon: true } });
     if (!run || run.guildId !== guildId || run.userId !== userId) throw new DungeonRefused({ kind: 'not_found' });
-    if (run.status === 'ACTIVE' && isDungeonRunExpired(run.lastActionAt)) {
+    if (run.status === 'ACTIVE' && isDungeonRunExpired(run.lastActionAt, Date.now(), dungeonIdleTimeoutMin)) {
       await expireDungeonRun(tx, run.id);
       return null;
     }
@@ -434,7 +435,7 @@ export async function leaveDungeon(guildId: string, userId: string, runId: strin
     return { ...paid, dungeon: run.dungeon, floorsCleared: run.floorsCleared, totalFloors: run.bossNames.length };
   });
   // Levé hors de la transaction : à l'intérieur, il annulerait la clôture de la partie expirée.
-  if (!settled) throw new DungeonRefused({ kind: 'expired' });
+  if (!settled) throw new DungeonRefused({ kind: 'expired', minutes: dungeonIdleTimeoutMin });
 
   const levelUp = settled.xp > 0 ? await levelUpAfter(guildId, userId, profile.level) : null;
   return { outcome: 'LEFT', ...settled, ...NO_CLEAR_EXTRAS, levelUp };
@@ -461,9 +462,10 @@ export async function fightDungeonFloor(
   const run = await prisma.rpgDungeonRun.findUnique({ where: { id: runId }, include: { dungeon: true } });
   if (!run || run.guildId !== guildId || run.userId !== userId) throw new DungeonRefused({ kind: 'not_found' });
   if (run.status !== 'ACTIVE' || run.floorsCleared !== expectedFloor) throw new DungeonRefused({ kind: 'stale' });
-  if (isDungeonRunExpired(run.lastActionAt)) {
+  const { dungeonIdleTimeoutMin } = await getRpgRules(guildId);
+  if (isDungeonRunExpired(run.lastActionAt, Date.now(), dungeonIdleTimeoutMin)) {
     await expireDungeonRun(prisma, run.id);
-    throw new DungeonRefused({ kind: 'expired' });
+    throw new DungeonRefused({ kind: 'expired', minutes: dungeonIdleTimeoutMin });
   }
 
   // Un donjon fermé en cours de partie laisse finir celles déjà lancées : leurs étages
