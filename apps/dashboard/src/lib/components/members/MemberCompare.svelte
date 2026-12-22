@@ -2,7 +2,7 @@
   /**
    * Deux fiches membres cote a cote, ouvertes depuis la selection de la liste.
    * La colonne qui l'emporte sur une ligne est mise en avant ; une valeur
-   * inconnue s'affiche en tiret et ne designe personne.
+   * inconnue s'affiche « --- » et ne designe personne.
    */
   import Modal from '../Modal.svelte';
   import Papicon from '../Papicon.svelte';
@@ -87,7 +87,7 @@
   }
 
   function formatValue(row: ComparisonRow, value: number | null) {
-    if (value === null) return '—';
+    if (value === null) return '---';
     if (row.kind === 'date') {
       return new Date(value).toLocaleDateString(dateLocale(), { day: '2-digit', month: 'short', year: 'numeric' });
     }

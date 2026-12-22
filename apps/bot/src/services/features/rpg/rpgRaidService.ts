@@ -17,7 +17,7 @@ import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
-import { awardRpgGuildXp, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile } from '../economyService.js';
+import { awardRpgGuildXp, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile, getRpgRules } from '../economyService.js';
 import { loadEffectiveStats } from '../combatService.js';
 import { loadAvailableSkills } from '../combatService.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
@@ -884,12 +884,15 @@ async function rewardTeam(
     healthCap: raid.healthCap,
   }) * ratio);
 
-  const xpShares = splitRaidRewards(assaults, envelope(raid.xpReward));
-  const coinShares = splitRaidRewards(assaults, envelope(raid.coinReward));
+  // Part égale lue au versement, comme le reste du réglage de l'économie : elle ne change que
+  // la répartition entre les membres, pas ce que l'équipe touche en tout.
+  const equalShare = (await getRpgRules(raid.guildId)).raidEqualSharePct / 100;
+  const xpShares = splitRaidRewards(assaults, envelope(raid.xpReward), equalShare);
+  const coinShares = splitRaidRewards(assaults, envelope(raid.coinReward), equalShare);
   // Les points d'équipe vont au clan en mode clan, et à la guilde du jeu sinon : la même
   // enveloppe réglée sur le raid sert dans les deux cas, la seule différence étant qui est
   // crédité au bout.
-  const pointShares = splitRaidRewards(assaults, envelope(raid.clanPoints));
+  const pointShares = splitRaidRewards(assaults, envelope(raid.clanPoints), equalShare);
 
   for (const [userId, xp] of xpShares) {
     const coins = coinShares.get(userId) ?? 0;

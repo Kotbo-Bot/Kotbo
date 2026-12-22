@@ -19,12 +19,32 @@ import {
   getStep,
   isCounterObjective,
   nextChapter,
+  scaleCampaignChapter,
   totalSteps,
   type CampaignChapter,
   type CampaignReward,
+  type CampaignScale,
   type CampaignStep,
 } from './rpgCampaign.js';
 import type { RpgQuestObjective } from './rpgQuestPolicy.js';
+import { getRpgRules } from '../economyService.js';
+
+/** Campagne ouverte ou non sur le serveur, et pourcentages appliqués au catalogue. */
+async function campaignSettings(guildId: string): Promise<{ enabled: boolean; scale: CampaignScale }> {
+  const rules = await getRpgRules(guildId);
+  return { enabled: rules.campaignEnabled, scale: { rewardPct: rules.campaignRewardPct, targetPct: rules.campaignTargetPct } };
+}
+
+/** Chapitre du catalogue tel que le serveur l'a réglé, `null` s'il n'existe plus. */
+function settledChapter(chapterId: string, scale: CampaignScale): CampaignChapter | null {
+  const chapter = getChapter(chapterId);
+  return chapter ? scaleCampaignChapter(chapter, scale) : null;
+}
+
+/** Campagne ouverte sur le serveur ; fermée, elle sort du menu et cesse d'avancer. */
+export async function isCampaignOpen(guildId: string): Promise<boolean> {
+  return (await campaignSettings(guildId)).enabled;
+}
 
 /** Progression d'un joueur, créée à la volée au premier accès. */
 async function getOrCreateProgress(guildId: string, userId: string) {
@@ -76,16 +96,17 @@ function stepView(step: CampaignStep, index: number, counter: number, level: num
 }
 
 export async function getCampaignState(guildId: string, userId: string): Promise<CampaignState> {
-  const [progress, profile] = await Promise.all([
+  const [progress, profile, { scale }] = await Promise.all([
     getOrCreateProgress(guildId, userId),
     prisma.rpgProfile.findUnique({
       where: { guildId_userId: { guildId, userId } },
       select: { level: true },
     }),
+    campaignSettings(guildId),
   ]);
 
   const level = profile?.level ?? 1;
-  const chapter = getChapter(progress.chapterId);
+  const chapter = settledChapter(progress.chapterId, scale);
   const stepsDone = completedStepCount(progress.completedChapters, progress.chapterId, progress.stepIndex);
 
   // Chapitre inconnu du catalogue : il a été retiré d'une version à l'autre. On considère
@@ -190,7 +211,7 @@ async function grantReward(guildId: string, userId: string, reward: CampaignRewa
  * passage de plusieurs niveaux, un lot d'objets ramassés). S'arrêter à la première
  * laisserait le joueur devant une étape déjà satisfaite, sans rien pour la valider.
  */
-async function advance(guildId: string, userId: string): Promise<CampaignAdvance> {
+async function advance(guildId: string, userId: string, scale: CampaignScale): Promise<CampaignAdvance> {
   const result: CampaignAdvance = { completedSteps: [], completedChapters: [], finished: false };
 
   // Garde-fou : le catalogue borne le nombre d'étapes, la boucle ne peut pas s'emballer
@@ -201,8 +222,9 @@ async function advance(guildId: string, userId: string): Promise<CampaignAdvance
     });
     if (!progress || progress.completedAt) return result;
 
-    const step = getStep(progress.chapterId, progress.stepIndex);
-    if (!step) return result;
+    const chapter = settledChapter(progress.chapterId, scale);
+    const step = chapter?.steps[progress.stepIndex];
+    if (!chapter || !step) return result;
 
     const profile = await prisma.rpgProfile.findUnique({
       where: { guildId_userId: { guildId, userId } },
@@ -212,7 +234,6 @@ async function advance(guildId: string, userId: string): Promise<CampaignAdvance
     const value = stepCounter(step, progress.counter, profile?.level ?? 1);
     if (value < step.target) return result;
 
-    const chapter = getChapter(progress.chapterId)!;
     const isLastStep = progress.stepIndex + 1 >= chapter.steps.length;
     const following = isLastStep ? nextChapter(chapter.id) : null;
     const campaignOver = isLastStep && following === null;
@@ -266,6 +287,9 @@ export async function trackCampaign(
 ): Promise<CampaignAdvance> {
   if (amount <= 0) return NO_ADVANCE;
 
+  const settings = await campaignSettings(guildId);
+  if (!settings.enabled) return NO_ADVANCE;
+
   const progress = await prisma.rpgCampaignProgress.findUnique({
     where: { guildId_userId: { guildId, userId } },
   });
@@ -283,7 +307,7 @@ export async function trackCampaign(
     data: { counter: { increment: amount } },
   });
 
-  return advance(guildId, userId);
+  return advance(guildId, userId, settings.scale);
 }
 
 /**
@@ -293,6 +317,8 @@ export async function trackCampaign(
  * découvre la campagne ne doit pas se voir demander d'atteindre le niveau 5.
  */
 export async function openCampaign(guildId: string, userId: string): Promise<CampaignAdvance> {
+  const settings = await campaignSettings(guildId);
+  if (!settings.enabled) return NO_ADVANCE;
   await getOrCreateProgress(guildId, userId);
-  return advance(guildId, userId);
+  return advance(guildId, userId, settings.scale);
 }

@@ -61,3 +61,21 @@ describe('catalogue des poissons', () => {
     expect(normalizeFishInput({ name: '' }).ok).toBe(false);
   });
 });
+
+describe('poids de tirage réglés par le serveur', () => {
+  const catalog = [
+    { name: 'C', rarity: 'COMMON', enabled: true },
+    { name: 'L', rarity: 'LEGENDARY', enabled: true },
+  ];
+  const weights = { COMMON: 1, UNCOMMON: 0, RARE: 0, EPIC: 0, LEGENDARY: 1 };
+
+  test('suit les poids donnés', () => {
+    expect(rollFishSpecies(catalog, () => 0.4, weights)?.name).toBe('C');
+    expect(rollFishSpecies(catalog, () => 0.6, weights)?.name).toBe('L');
+  });
+
+  test('une rareté à zéro ne sort jamais', () => {
+    const noLegendary = { ...weights, LEGENDARY: 0 };
+    expect(rollFishSpecies(catalog, () => 0.999, noLegendary)?.name).toBe('C');
+  });
+});

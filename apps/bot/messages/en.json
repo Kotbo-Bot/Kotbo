@@ -576,6 +576,8 @@
   "rpg_err_arena_cooldown": "Catch your breath: {seconds} s before the next duel.",
   "rpg_err_arena_busy": "A duel is already being resolved.",
   "rpg_err_arena_closed": "The arena is closed on this server.",
+  "rpg_err_campaign_closed": "The campaign is closed on this server.",
+  "rpg_err_village_closed": "The guild village is closed on this server.",
   "rpg_err_arena_ranking_missing": "Ranking not found.",
   "rpg_err_guild_name_length": "The guild name must be between {min} and {max} characters long.",
   "rpg_err_guild_name_taken": "A guild is already named \"{name}\".",
