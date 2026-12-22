@@ -98,6 +98,11 @@
     closing = false;
   }
 
+  function krakenState({ kraken }: ArchipelagoSea): string {
+    if (!kraken) return m.arcp_kraken_hidden();
+    return kraken.left > 0 ? `${kraken.left} / ${kraken.total}` : m.arcp_kraken_beaten();
+  }
+
   function seaDescription(sea: ArchipelagoSea): string {
     if (!sea.completedAt) return m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), date: formatDate(sea.startedAt) });
     const ended = sea.percent < 100 ? m.arcp_sea_closed : m.arcp_sea_done;
@@ -159,10 +164,11 @@
               <p class="text-xs text-on-surface-variant">{sea.daysLeft === null ? m.arcp_days_unknown() : m.arcp_days_left({ count: sea.daysLeft })}</p>
             {/if}
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <StatTile icon="Users" tone="bg-primary/10 text-primary" value={sea.sailors} label={m.arcp_stat_sailors()} />
             <StatTile icon="MapPin" tone="bg-success/10 text-on-success-container" value="{sea.islands.found} / {sea.islands.total}" label={m.arcp_stat_islands()} />
             <StatTile icon="Lightbulb" tone="bg-warning/10 text-on-warning-container" value="{sea.lighthouses.lit} / {sea.lighthouses.total}" label={m.arcp_stat_lighthouses()} />
+            <StatTile icon="Swords" tone="bg-error/10 text-on-error-container" value={krakenState(sea)} label={m.arcp_stat_kraken()} />
           </div>
           {#key sea.number}
             <ArchipelagoChart canReveal={canManageSettings} />

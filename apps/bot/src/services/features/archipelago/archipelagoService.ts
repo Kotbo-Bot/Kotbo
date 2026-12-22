@@ -19,7 +19,9 @@ import {
   MILESTONE_DOUBLOONS,
   createProgress,
   createSailor,
+  KRAKEN_LIVES,
   explorationPercent,
+  krakenLives,
   applyOutcome,
   milestonesCrossed,
   resolveAction,
@@ -86,6 +88,7 @@ function readProgress(row: SeaRow): SeaProgress {
     founders: new Map(row.discoveries.map((entry) => [entry.islandId, entry.userId])),
     lit: new Set(row.lit),
     looted: new Set(row.looted),
+    krakenHits: row.krakenHits,
   };
 }
 
@@ -261,13 +264,14 @@ export async function actArchipelago(
         lastActionAt: new Date(context.now),
       },
     });
-    if (outcome.revealed.length > 0 || outcome.litIsland !== null || outcome.lootedCell !== null) {
+    if (outcome.revealed.length > 0 || outcome.litIsland !== null || outcome.lootedCell !== null || outcome.strike?.hit) {
       await tx.archipelagoSea.update({
         where: { id: row.id },
         data: {
           discovered: { push: outcome.revealed },
           lit: { push: outcome.litIsland === null ? [] : [outcome.litIsland] },
           looted: { push: outcome.lootedCell === null ? [] : [outcome.lootedCell] },
+          krakenHits: { increment: outcome.strike?.hit ? 1 : 0 },
           milestone: milestones.at(-1) ?? row.milestone,
           completedAt: milestones.includes(100) ? new Date(context.now) : null,
         },
@@ -293,6 +297,8 @@ export type SeaOverview = {
   islands: { found: number; total: number };
   lighthouses: { lit: number; total: number };
   sailors: number;
+  /** `null` tant que personne ne l'a aperçu, ou si cette mer n'en a pas. */
+  kraken: { left: number; total: number } | null;
 };
 
 /** Dernière mer du serveur, vue du dashboard. La consulter n'en ouvre pas une nouvelle. */
@@ -304,7 +310,9 @@ export async function getSeaOverview(guildId: string): Promise<SeaOverview | nul
   });
   if (!row) return null;
   const sea = chartOf(row.seed, row.size);
-  const percent = explorationPercent(sea, readProgress(row));
+  const progress = readProgress(row);
+  const percent = explorationPercent(sea, progress);
+  const sighted = sea.lair !== null && progress.discovered.has(sea.lair);
   return {
     number: row.number,
     name: sea.name,
@@ -316,6 +324,7 @@ export async function getSeaOverview(guildId: string): Promise<SeaOverview | nul
     islands: { found: row.discoveries.length, total: sea.islands.length },
     lighthouses: { lit: row.lit.length, total: sea.islands.filter((island) => island.type === 'LIGHTHOUSE').length },
     sailors: row._count.sailors,
+    kraken: sighted ? { left: krakenLives(sea, progress), total: KRAKEN_LIVES[sea.size] } : null,
   };
 }
 

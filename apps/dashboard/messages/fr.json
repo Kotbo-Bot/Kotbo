@@ -24885,5 +24885,8 @@
   "arcp_purse_done": "Doublons mis à jour",
   "api_err_arc_bad_member": "Ce membre n'est pas valide.",
   "api_err_arc_bad_amount": "Ce montant n'est pas valide.",
-  "api_err_arc_sea_ended": "Cette mer est déjà terminée."
+  "api_err_arc_sea_ended": "Cette mer est déjà terminée.",
+  "arcp_stat_kraken": "Vie du kraken",
+  "arcp_kraken_hidden": "Pas aperçu",
+  "arcp_kraken_beaten": "Repoussé"
 }

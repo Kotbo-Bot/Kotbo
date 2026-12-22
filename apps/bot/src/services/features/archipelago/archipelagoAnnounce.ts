@@ -1,5 +1,5 @@
 /**
- * Ce que tout le serveur doit savoir d'une mer : moitié explorée, entièrement explorée, ou
+ * Ce que tout le serveur doit savoir d'une mer : kraken aperçu ou repoussé, moitié explorée, entièrement explorée, ou
  * refermée par le staff. Une mer qui se termine laisse un souvenir en image.
  */
 
@@ -8,12 +8,15 @@ import * as m from '../../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/logger.js';
 import { renderSouvenirImage } from './archipelagoChart.js';
+import { krakenLives } from './archipelagoEngine.js';
 import { archipelagoLeaderboard, getEndedSea, sailorNames } from './archipelagoService.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 
-export type SeaNews = 'HALF' | 'DONE' | 'CLOSED';
+export type SeaNews = 'HALF' | 'DONE' | 'CLOSED' | 'KRAKEN' | 'BEATEN';
+/** La mer se termine : elle laisse un souvenir. */
+const ENDINGS: readonly SeaNews[] = ['DONE', 'CLOSED'];
 
-const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed } as const;
+const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed, KRAKEN: m.arc_announce_kraken, BEATEN: m.arc_announce_beaten } as const;
 const SOUVENIR_FILENAME = 'archipel-souvenir.jpg';
 const SOUVENIR_RANKS = 5;
 const DAY_MS = 86_400_000;
@@ -29,6 +32,7 @@ async function drawSouvenir(guildId: string, seaNumber: number, locale: BotLocal
     return await renderSouvenirImage({
       sea,
       ...progress,
+      krakenLives: krakenLives(sea, progress),
       title: m.arc_sea_title({ name: sea.name }, { locale }),
       facts: [
         m.arc_explored({ percent }, { locale }),
@@ -53,7 +57,7 @@ type News = { guildId: string; seaNumber: number; seaName: string; news: SeaNews
 export async function announceSea(client: Client, { guildId, seaNumber, seaName, news, locale }: News, fallback?: (message: MessageCreateOptions) => Promise<unknown>): Promise<void> {
   const { announceChannelId } = await getArchipelagoSettings(guildId);
   if (!announceChannelId && !fallback) return;
-  const souvenir = news === 'HALF' ? null : await drawSouvenir(guildId, seaNumber, locale);
+  const souvenir = ENDINGS.includes(news) ? await drawSouvenir(guildId, seaNumber, locale) : null;
   const text: MessageCreateOptions = { content: TEXTS[news]({ name: seaName }, { locale }), allowedMentions: { parse: [] } };
   const message = souvenir ? { ...text, files: [{ attachment: souvenir, name: SOUVENIR_FILENAME }] } : text;
   const channel = announceChannelId ? await client.channels.fetch(announceChannelId).catch(() => null) : null;

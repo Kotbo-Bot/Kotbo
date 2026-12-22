@@ -4,7 +4,7 @@ import type { APIButtonComponentWithCustomId } from 'discord.js';
 mock.module('../../utils/db.js', () => ({ default: {}, prisma: {}, prismaRead: {} }));
 
 const { ENCOUNTER_KINDS, SUPPLY_INTERVAL_MS, createProgress, createSailor, explorationPercent, islandAt } = await import('../../services/features/archipelago/archipelagoEngine');
-const { generateSea, neighbors } = await import('../../services/features/archipelago/archipelagoMap');
+const { cellsWithin, generateSea, hexDistance, neighbors } = await import('../../services/features/archipelago/archipelagoMap');
 const { CARGO_MAX, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
 const { actionId, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, seaComponents, shipComponents, statusLines } = await import('../../services/features/archipelago/archipelagoPanel');
 const { SeededRng } = await import('../../utils/seededRng');
@@ -38,7 +38,7 @@ function shoreOf(type: Island['type']): { island: Island; position: string } {
 
 describe('boutons de L Archipel', () => {
   test('un bouton d action se relit tel qu il a été écrit', () => {
-    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }] as const) {
+    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'FIGHT' }] as const) {
       expect(parseArchipelagoRoute(actionId('u1', game(), action))).toEqual({ kind: 'act', ownerId: 'u1', seaNumber: 3, version: 7, action });
     }
   });
@@ -47,6 +47,17 @@ describe('boutons de L Archipel', () => {
     for (const id of ['arc:', 'arc:do:u1', 'arc:do:u1:1:x:sell', 'arc:do:u1:1:1:constructor', 'arc:sink:u1', 'twr:sea:u1']) {
       expect(parseArchipelagoRoute(id)).toBeNull();
     }
+  });
+
+  test('près du kraken, un bouton d attaque apparaît, éteint sans vivre, et sa zone est barrée', () => {
+    const near = cellsWithin(sea.lair!, 2).find((key) => hexDistance(key, sea.lair!) === 2)!;
+    const read = (over = {}) => buttons(seaComponents(game({ position: near, ...over }), 'u1', 'fr'));
+    const attack = (list: ReturnType<typeof read>) => list.find((entry) => entry.custom_id.endsWith(':fight'));
+    expect(attack(read())?.disabled).toBe(false);
+    expect(attack(read({ supplies: 0 }))?.disabled).toBe(true);
+    expect(attack(buttons(seaComponents(game(), 'u1', 'fr')))).toBeUndefined();
+    const barred = neighbors(near).findIndex((key) => hexDistance(key, sea.lair!) === 1);
+    expect(read().find((entry) => entry.custom_id.endsWith(`:m${barred}`))?.disabled).toBe(true);
   });
 
   test('la mer propose six directions distinctes, sur des rangées que Discord accepte', () => {

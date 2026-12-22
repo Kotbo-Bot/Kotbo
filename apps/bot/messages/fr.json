@@ -10563,5 +10563,17 @@
   "arc_souvenir_days": "Jours de voyage : {count}",
   "arc_souvenir_crew": "Équipage : {count}",
   "arc_souvenir_top": "Meilleurs explorateurs",
-  "arc_souvenir_renown": "{amount} de renommée"
+  "arc_souvenir_renown": "{amount} de renommée",
+  "arc_do_fight": "Attaquer le kraken",
+  "arc_kraken_bars": "Le kraken barre le passage.",
+  "arc_kraken_hint": "Vie du **kraken** : {left}/{total}, à entamer tous ensemble. Un tir coûte un vivre.",
+  "arc_out_kraken_sighted": "Un kraken surgit et barre le passage !",
+  "arc_out_kraken_hit": "Touché ! Le kraken recule.",
+  "arc_out_kraken_missed": "Manqué. Le kraken riposte.",
+  "arc_out_kraken_beaten": "Le kraken replonge pour de bon. La voie est libre !",
+  "arc_out_kraken_reward": "Gagné : {reward} et {renown} de renommée.",
+  "arc_out_kraken_grabbed": "Un tentacule emporte : {items}.",
+  "arc_announce_kraken": "**Un kraken a été aperçu dans la mer de {name} !** Il barre le passage : approchez-vous et attaquez-le ensemble dans `/archipel`.",
+  "arc_announce_beaten": "**Le kraken de la mer de {name} est repoussé !** La voie est libre.",
+  "arc_rules_kraken": "**Le kraken**\nChaque mer cache le sien. Il barre quelques cases et la mer ne se termine pas tant qu'il rôde. À côté de lui, attaquez : un tir coûte un vivre, un coup au but rapporte {reward}, un tir manqué peut vous coûter une marchandise. Une meilleure coque aide à viser. Tous les coups du serveur s'additionnent."
 }

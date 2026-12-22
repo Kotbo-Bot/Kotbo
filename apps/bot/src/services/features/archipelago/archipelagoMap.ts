@@ -31,6 +31,8 @@ export type Sea = {
   start: string;
   cells: Map<string, SeaCell>;
   islands: Island[];
+  /** Repaire du kraken : le centre des sept cases qu'il barre. `null` si la mer n'a pas la place. */
+  lair: string | null;
 };
 
 /**
@@ -55,6 +57,11 @@ const STORM_LENGTH = { min: 2, max: 5 };
 const CELLS_PER_CURRENT = 60;
 const CURRENT_LENGTH = { min: 2, max: 4 };
 const CELLS_PER_WRECK = 45;
+/** Cases barrées autour du repaire. L'anneau suivant reste en eau : la zone se contourne toujours. */
+const LAIR_RADIUS = 1;
+/** Part du rayon de la mer à parcourir avant de pouvoir croiser le kraken. */
+const LAIR_DEPTH = 0.5;
+const LAIR_SALT = 0x6b72616b;
 
 const DIRECTIONS = [[0, -1], [1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0]] as const;
 export const DIRECTION_COUNT = DIRECTIONS.length;
@@ -170,6 +177,23 @@ function scatterTrail(rng: SeededRng, sea: Sea, kind: SeaCellKind, count: number
   }
 }
 
+/** Tiré à part, pour ne changer la carte d'aucune graine. Sa zone redevient calme : rien ne s'y perd. */
+function placeLair(sea: Sea): string | null {
+  const isWater = (key: string) => sea.cells.get(key)?.islandId === null;
+  const spots = [...sea.cells.keys()].filter((key) => (
+    hexDistance(sea.start, key) >= SEA_RADIUS[sea.size] * LAIR_DEPTH && cellsWithin(key, LAIR_RADIUS + 1).every(isWater)
+  ));
+  if (spots.length === 0) return null;
+  const lair = new SeededRng(sea.seed ^ LAIR_SALT).pick(spots);
+  for (const key of cellsWithin(lair, LAIR_RADIUS)) sea.cells.get(key)!.kind = 'CALM';
+  return lair;
+}
+
+/** Les cases que barre le kraken. */
+export function lairCells(sea: Sea): string[] {
+  return sea.lair === null ? [] : cellsWithin(sea.lair, LAIR_RADIUS);
+}
+
 export function generateSea(seed: number, size: SeaSize): Sea {
   const rng = new SeededRng(seed);
   const start = cellKey(0, 0);
@@ -182,6 +206,7 @@ export function generateSea(seed: number, size: SeaSize): Sea {
     start,
     cells: new Map(keys.map((key) => [key, { islandId: null, kind: 'CALM' }])),
     islands: [],
+    lair: null,
   };
 
   const centers = placeCenters(rng, start, SEA_RADIUS[size], keys.length);
@@ -198,5 +223,6 @@ export function generateSea(seed: number, size: SeaSize): Sea {
   scatterTrail(rng, sea, 'STORM', Math.round(keys.length / CELLS_PER_STORM), STORM_LENGTH);
   scatterTrail(rng, sea, 'CURRENT', Math.round(keys.length / CELLS_PER_CURRENT), CURRENT_LENGTH);
   scatterTrail(rng, sea, 'WRECK', Math.round(keys.length / CELLS_PER_WRECK), { min: 1, max: 1 });
+  sea.lair = placeLair(sea);
   return sea;
 }

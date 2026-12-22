@@ -4,6 +4,7 @@ import {
   CARGO_VALUE,
   ENCOUNTER_KINDS,
   FRAGMENTS_FOR_TREASURE,
+  KRAKEN_LIVES,
   LIGHTHOUSE_RADIUS,
   SUPPLY_INTERVAL_MS,
   actionRefusal,
@@ -265,7 +266,7 @@ describe('écran', () => {
 
 describe('exploration commune', () => {
   test('le pourcentage n atteint cent que mer finie', () => {
-    const progress = createProgress(sea);
+    const progress = { ...createProgress(sea), krakenHits: KRAKEN_LIVES.SMALL };
     for (const key of sea.cells.keys()) progress.discovered.add(key);
     expect(explorationPercent(sea, progress)).toBe(100);
     progress.discovered.delete(sea.start);

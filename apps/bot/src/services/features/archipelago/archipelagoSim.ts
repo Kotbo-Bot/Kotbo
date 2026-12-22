@@ -14,6 +14,8 @@ import {
   createProgress,
   createSailor,
   explorationPercent,
+  krakenBars,
+  krakenInReach,
   resolveAction,
   type ArchipelagoAction,
   type ArchipelagoContext,
@@ -47,12 +49,12 @@ const HARVEST_TYPES: readonly IslandType[] = ['FOREST', 'RUINS', 'VOLCANO'];
 const HOME_MARGIN = 2;
 
 /** Première direction du plus court chemin en mer vers une case qui convient. */
-function directionTo(sea: Sea, from: string, reached: (key: string) => boolean, rng: SeededRng): number | null {
+function directionTo(sea: Sea, progress: SeaProgress, from: string, reached: (key: string) => boolean, rng: SeededRng): number | null {
   const first = new Map<string, number>();
   const queue: string[] = [];
   const offset = rng.int(6);
   const visit = (key: string, direction: number) => {
-    if (key === from || first.has(key) || sea.cells.get(key)?.islandId !== null) return;
+    if (key === from || first.has(key) || sea.cells.get(key)?.islandId !== null || krakenBars(sea, progress, key)) return;
     first.set(key, direction);
     queue.push(key);
   };
@@ -77,10 +79,12 @@ function chooseAction(sea: Sea, progress: SeaProgress, sailor: Sailor, offered: 
     return id != null && progress.discovered.has(key) && types.includes(sea.islands[id].type) && sailor.visits[id] !== dayKey;
   };
   const isHidden = (key: string) => sea.cells.has(key) && !progress.discovered.has(key);
-  const toward = (types: readonly IslandType[]) => directionTo(sea, sailor.position, (key) => borders(key, (next) => isKnown(next, types)), rng);
+  const toward = (types: readonly IslandType[]) => directionTo(sea, progress, sailor.position, (key) => borders(key, (next) => isKnown(next, types)), rng);
   const home = sailor.cargo.length >= cargoMax(sailor.ship) - HOME_MARGIN ? toward(['VILLAGE']) : null;
   const harvest = style === 'HARVESTER' ? toward(HARVEST_TYPES) : null;
-  const direction = home ?? harvest ?? directionTo(sea, sailor.position, (key) => borders(key, isHidden), rng);
+  const direction = home ?? harvest
+    ?? directionTo(sea, progress, sailor.position, (key) => borders(key, isHidden), rng)
+    ?? directionTo(sea, progress, sailor.position, (key) => krakenInReach(sea, progress, key), rng);
   return offered.find((action) => action.kind === 'MOVE' && action.direction === direction) ?? null;
 }
 
