@@ -508,6 +508,7 @@ export function registerMembersRoutes(): void {
         module: 'Sanctions',
         eventType: 'Manuel',
         source: 'dashboard' as const,
+        sensitive: actionType === 'BAN' || actionType === 'KICK',
         details: `${person.displayName} : ${reason}`,
         dateIso: new Date().toISOString(),
         channelId: null,

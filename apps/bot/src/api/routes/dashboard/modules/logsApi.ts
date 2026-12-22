@@ -7,7 +7,6 @@
  * `activity`, comme l'état du dashboard.
  */
 import { Hono } from 'hono';
-import { createMiddleware } from 'hono/factory';
 import type { Context } from 'hono';
 import type { Client } from 'discord.js';
 import { isSensitiveLogAction, normalizeLogText, safeTimeZone, type LogMemberIdentity, type LogRoleCard, type LogSource } from '@kotbo/shared';

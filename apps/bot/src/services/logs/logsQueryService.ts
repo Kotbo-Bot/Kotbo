@@ -20,7 +20,7 @@ import {
   type LogPeriod,
   type LogSource,
 } from '@kotbo/shared';
-import prisma, { prismaRead } from '../../utils/db.js';
+import { prismaRead } from '../../utils/db.js';
 
 const DAY_MS = 86_400_000;
 const SNOWFLAKE = /^\d{5,25}$/;
