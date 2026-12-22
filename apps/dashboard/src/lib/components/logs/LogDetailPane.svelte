@@ -12,6 +12,7 @@
   import { Button } from '../ui';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { memberIdentities } from '../../stores/memberIdentities.svelte';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
   import { readableLogText } from '../../logDetails';
   import { logModuleHref } from '../../logModuleLinks';
   import { moduleColor } from '../../logs/moduleColor';
@@ -58,6 +59,7 @@
   });
   const place = $derived(channelLabel(entry.channelId));
   const href = $derived(logModuleHref(entry.module));
+  const roles = $derived((entry.roleIds ?? []).flatMap((id) => dashboardStore.state.discordRoles.find((r) => r.id === id) ?? []));
   const actorIdentity = $derived(memberIdentities.get(entry.actor.userId));
   const targetIdentity = $derived(entry.target?.kind === 'member' ? memberIdentities.get(entry.target.id) : undefined);
   const canOpenMember = $derived(memberCaseModal.canOpen);
@@ -117,6 +119,14 @@
     <dd class="m-0 flex items-center gap-2"><span class="lgj-dot" style="background:{moduleColor(entry.module)}" aria-hidden="true"></span>{entry.module}</dd>
     <dt class="text-on-surface-variant">{m.lgj_channel()}</dt>
     <dd class="m-0">{place ?? '—'}</dd>
+    {#if roles.length}
+      <dt class="text-on-surface-variant">{m.lgj_role()}</dt>
+      <dd class="m-0 flex flex-wrap gap-x-3 gap-y-1">
+        {#each roles as role (role.id)}
+          <button type="button" class="border-b border-dotted border-primary font-bold" aria-label={m.lgj_open_role_named({ name: role.name })} data-tip={m.lgj_open_role_named({ name: role.name })} onclick={() => onopenrole(role.id, role.name)}>{role.name}</button>
+        {/each}
+      </dd>
+    {/if}
   </dl>
 
   {#if entry.changes.length}

@@ -24705,6 +24705,7 @@
   "lgj_transcribe_tip": "Créer une transcription autour de cette action",
   "lgj_copy_entry_link": "Copier le lien de cette action",
   "lgj_same_person_day": "Même personne, même jour",
+  "lgj_role": "Rôle",
   "lgj_role_sub": "Rôle Discord",
   "lgj_role_unavailable": "Ce rôle n’existe plus ou sa fiche n’est pas disponible.",
   "lgj_role_members": "Membres",

@@ -53,6 +53,8 @@ export interface LogEntry {
   undone: boolean;
   undoable: boolean;
   changes: LogChange[];
+  /** Rôles Discord cités, dont la fiche s'ouvre depuis le détail. */
+  roleIds?: string[];
   eventType: string;
 }
 

@@ -56,6 +56,7 @@ interface ApiActivity {
 interface ApiEntry {
   id: string; user: string; action: string; context: string; module: string; eventType: string;
   source: 'dashboard' | 'discord'; details: string; dateIso: string; channelId: string | null; sensitive: boolean;
+  roleIds?: string[];
 }
 interface ApiEntries { entries: ApiEntry[]; nextCursor: string | null }
 interface ApiView {
@@ -152,6 +153,7 @@ export function toLogEntry(raw: AuditEntry | ApiEntry): LogEntry {
     undone: false,
     undoable: false,
     changes: [],
+    roleIds: [...new Set([...('roleIds' in raw ? (raw.roleIds ?? []) : []), ...[...raw.details.matchAll(/<@&(\d{15,25})>/g)].map((x) => x[1]!)])],
     eventType: raw.eventType,
   };
 }

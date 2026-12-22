@@ -174,6 +174,26 @@ type AuditRow = {
   eventType: string; details: string; dateIso: Date; channelId: string | null;
 };
 
+/** Grade cité par une entrée « staff » : le journal n'écrit que son nom. */
+export function gradeNameOf(details: string): string | null {
+  return (/^Grade changé pour [^:]+: (.+)$/.exec(details) ?? /^Nouveau membre staff: .*\(([^()]+)\) \(Tutorat: /.exec(details))?.[1]?.trim() ?? null;
+}
+
+/** Ajoute à chaque entrée de grade le rôle Discord lié, pour ouvrir sa fiche. */
+async function withGradeRoles(guildId: string, entries: LogAuditEntry[]): Promise<LogAuditEntry[]> {
+  const names = [...new Set(entries.map((e) => gradeNameOf(e.details)).filter((n): n is string => !!n))];
+  if (!names.length) return entries;
+  const grades = await prismaRead.staffRole.findMany({
+    where: { guildId, name: { in: names }, discordRoleId: { not: null } },
+    select: { name: true, discordRoleId: true },
+  });
+  const roleOf = new Map(grades.map((g) => [g.name, g.discordRoleId!]));
+  return entries.map((e) => {
+    const roleId = roleOf.get(gradeNameOf(e.details) ?? '');
+    return roleId ? { ...e, roleIds: [roleId] } : e;
+  });
+}
+
 export function toLogEntry(row: AuditRow): LogAuditEntry {
   return {
     id: row.id,
@@ -217,7 +237,7 @@ export async function listLogEntries(input: {
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);
   return {
-    entries: page.map(toLogEntry),
+    entries: await withGradeRoles(input.guildId, page.map(toLogEntry)),
     nextCursor: rows.length > input.limit && last ? encodeTimeCursor(last.dateIso, last.id) : null,
   };
 }

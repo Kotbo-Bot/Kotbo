@@ -88,6 +88,8 @@ export type LogAuditEntry = {
   channelId: string | null;
   /** Action à fort impact (voir `isSensitiveLogAction`). */
   sensitive: boolean;
+  /** Rôles Discord liés à une entrée de grade. */
+  roleIds?: string[];
 };
 
 export type LogEntriesResponse = {
