@@ -415,6 +415,7 @@ model Guild {
   newsCategoryConfigs NewsCategoryConfig[]
   dashboardSettings DashboardSettings?
   dashboardAuditLogs DashboardAuditLog[]
+  logSavedViews LogSavedView[]
   sanctions Sanction[]
   sanctionTables SanctionTable[]
   sanctionReports SanctionReport[]
