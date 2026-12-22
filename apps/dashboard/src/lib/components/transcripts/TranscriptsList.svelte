@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import { dateLocale, m } from '../../i18n';
+  import { isPhone } from '../../stores/media.svelte';
   import { fetchTranscriptItems, type TranscriptItem } from '../../api';
   import { fromLocalInput } from '../../transcripts/entries';
   import { Button, Callout, EmptyState, ListGroup, ListRow } from '../ui';
@@ -27,6 +28,8 @@
   let from = $state('');
   let to = $state('');
   let openId = $state<string | null>(null);
+  // Téléphone : type et dates se déplient à la demande, la liste d'abord.
+  let showFilters = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
 
@@ -92,6 +95,13 @@
       <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-on-surface-variant"><Papicon icon="search" size={15} /></span>
       <input type="search" class="input w-full pl-10" placeholder={m.tl_search_ph()} value={query} oninput={(e) => onInput(e.currentTarget.value)} />
     </label>
+    {#if $isPhone}
+      <button type="button" class="relative flex h-11 w-11 flex-none items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface" aria-expanded={showFilters} aria-label={m.lgj_filters()} onclick={() => (showFilters = !showFilters)}>
+        <Papicon icon="sliders-horizontal" size={18} />
+        {#if kind !== 'all' || from || to}<span class="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-primary"></span>{/if}
+      </button>
+    {/if}
+    <div class={$isPhone && !showFilters ? 'hidden' : 'contents'}>
     <label class="flex flex-col gap-1 text-xs text-on-surface-variant">
       <span>{m.tl_kind_label()}</span>
       <select class="input w-auto min-w-36" bind:value={kind}>
@@ -106,6 +116,7 @@
       <span>{m.tl_to()}</span>
       <input type="datetime-local" class="input" bind:value={to} />
     </label>
+    </div>
     {#if hasFilters}<Button variant="ghost" size="sm" icon="rotate-ccw" onclick={reset}>{m.common_reset()}</Button>{/if}
     {#if canWrite}
       <LogsTranscriptButton variant="primary" label={m.tl_create_btn()} oncreated={() => load(true)} />
