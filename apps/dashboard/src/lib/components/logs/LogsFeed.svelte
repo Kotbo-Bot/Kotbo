@@ -93,6 +93,9 @@
   let period = $state<LogPeriod>(untrack(() => initial.period));
   let filters = $state<LogFilters>(untrack(() => ({ ...initial.filters })));
   let search = $state(untrack(() => initial.filters.q));
+  // Sous 220 px la recherche n'est qu'un bouton, qui se déplie sur la ligne au focus.
+  let searchWidth = $state(0);
+  const searchCompact = $derived(searchWidth > 0 && searchWidth < 220);
   let mode = $state<'time' | 'team'>('time');
   let activity = $state<LogActivityData | null>(null);
   let entries = $state<LogEntry[]>([]);
@@ -495,7 +498,7 @@
     </div>
   </div>
 
-  <div class="flex flex-wrap items-center gap-2.5">
+  <div class="relative flex flex-wrap items-center gap-2.5">
     <LogViewsMenu
       {views}
       current={currentView}
@@ -508,33 +511,35 @@
       oncopycurrent={copyCurrentLink}
       onreset={clearAll}
     />
-    <label class="flex h-10 min-w-60 flex-1 basis-72 cursor-text items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest pl-3.5 pr-2 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
-      <Papicon icon="search" size={16} class="text-on-surface-variant" />
-      <input type="search" class="h-9 min-w-0 flex-1 border-0 bg-transparent px-1 text-sm font-medium focus-visible:outline-none" aria-label={m.lgj_search_label()} placeholder={m.lgj_search_ph()} bind:value={search} />
-    </label>
+    <div class="flex h-10 min-w-10 flex-1" bind:clientWidth={searchWidth}>
+      <label class={['group flex h-10 cursor-text items-center rounded-full border border-outline-variant bg-surface-container-lowest focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary', searchCompact ? 'w-10 justify-center focus-within:absolute focus-within:inset-x-0 focus-within:z-20 focus-within:w-auto focus-within:justify-start focus-within:gap-2 focus-within:pl-3.5 focus-within:pr-2' : 'w-full gap-2 pl-3.5 pr-2']}>
+        <Papicon icon="search" size={16} class="text-on-surface-variant" />
+        <input type="search" class={['h-9 min-w-0 border-0 bg-transparent text-sm font-medium focus-visible:outline-none', searchCompact ? 'w-0 p-0 opacity-0 group-focus-within:flex-1 group-focus-within:px-1 group-focus-within:opacity-100' : 'flex-1 px-1']} aria-label={m.lgj_search_label()} placeholder={m.lgj_search_ph()} bind:value={search} />
+      </label>
+    </div>
     <LogFilterMenu label={m.lgj_filter_who()} tip={m.lgj_filter_who_tip()} options={withSelected(feedOptions.who, filters.who, (v) => v)} selected={filters.who} ontoggle={(v) => toggleIn('who', v)} />
     <LogFilterMenu label={m.lgj_filter_module()} tip={m.lgj_filter_module_tip()} options={withSelected(feedOptions.mod, filters.mod, (v) => v)} selected={filters.mod} ontoggle={(v) => toggleIn('mod', v)} />
     {#if source === 'discord'}
       <LogFilterMenu label={m.lgj_filter_channel()} tip={m.lgj_filter_channel_tip()} options={withSelected(feedOptions.chan, filters.chan, (v) => channelLabel(v) ?? v)} selected={filters.chan} ontoggle={(v) => toggleIn('chan', v)} />
     {/if}
-  </div>
-
-  <div class="flex flex-wrap items-center gap-2">
     <LogSegmented
       label={m.lgj_presets_label()}
       value={filters.preset}
       onchange={(v) => setFilter({ preset: v })}
       options={PRESETS[source].map((p) => ({ value: p.id, label: PRESET_LABEL[p.id]() }))}
     />
-    {#if chips.length}
+  </div>
+
+  {#if chips.length}
+    <div class="flex flex-wrap items-center gap-2">
       {#each chips as c (c.label)}
         <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-lowest pl-3 pr-2 text-sm" aria-label={m.lgj_chip_remove({ label: c.label })} data-tip={m.lgj_chip_remove_tip()} data-tip-pos="b" onclick={c.remove}>
           {c.label}<Papicon icon="x" size={14} />
         </button>
       {/each}
       <button type="button" class="px-1.5 text-sm font-semibold text-primary" onclick={clearAll}>{m.lgj_clear_all()}</button>
-    {/if}
-  </div>
+    </div>
+  {/if}
 
   <LogActivityStrip {period} {activity} selected={filters.bucket} unitSource={source} loading={loading === 'period'} onperiod={changePeriod} onselect={(key) => setFilter({ bucket: key })} />
 
