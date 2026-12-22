@@ -22,6 +22,8 @@ export type DashboardChannel = {
   name: string;
   mention: string;
   type?: 'text' | 'announcement' | 'voice' | 'forum' | 'media' | 'thread';
+  /** Catégorie Discord du salon (absente pour les catégories elles-mêmes). */
+  parentId?: string | null;
 };
 
 /** Une regle du reglement du serveur. */

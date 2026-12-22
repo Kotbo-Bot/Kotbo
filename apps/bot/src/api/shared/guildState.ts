@@ -686,9 +686,10 @@ export const getGuildState = async (
       mention: `<#${channel.id}>`,
       position: 'rawPosition' in channel ? channel.rawPosition : 0,
       type: channelTypeLabel(channel.type),
+      parentId: 'parentId' in channel ? channel.parentId : null,
     }))
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name, 'fr'))
-    .map(({ id, name, mention, type }) => ({ id, name, mention, type }));
+    .map(({ id, name, mention, type, parentId }) => ({ id, name, mention, type, parentId }));
 
   const discordVoiceChannels: DashboardChannel[] = overview ? [] : allChannels
     .filter((channel) => channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice)
@@ -696,10 +697,11 @@ export const getGuildState = async (
       id: channel.id,
       name: channel.name,
       mention: `<#${channel.id}>`,
-      position: channel.rawPosition ?? 0
+      position: channel.rawPosition ?? 0,
+      parentId: channel.parentId
     }))
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name, 'fr'))
-    .map(({ id, name, mention }) => ({ id, name, mention }));
+    .map(({ id, name, mention, parentId }) => ({ id, name, mention, parentId }));
 
   const discordCategories: DashboardChannel[] = overview ? [] : allChannels
     .filter((channel) => channel.type === ChannelType.GuildCategory)
