@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { onMount } from 'svelte';
   import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_MAX_TEAM_SIZE, CUSTOM_EVENT_REMINDER_MINUTES, readCustomEventSettings } from '@kotbo/shared';
   import { router } from 'tinro';
@@ -308,10 +309,16 @@
         <SectionCard title={m.eve_section_announcement()} description={m.eve_section_announcement_desc()} icon="Megaphone" flush>
           <div class="divide-y divide-outline-variant">
             <SettingsRow label={m.eve_field_announcement_channel()} description={m.eve_announcement_channel_desc()} labelFor="ev-channel">
-              <select id="ev-channel" class="input w-full sm:w-72" bind:value={event.announcementChannelId}>
-                <option value={null}>{m.eve_channel_none()}</option>
-                {#each textChannels as c (c.id)}<option value={c.id}>#{c.name}</option>{/each}
-              </select>
+              <ChannelSelect
+                id="ev-channel"
+                class="w-full sm:w-72"
+                channels={textChannels}
+                bind:value={event.announcementChannelId}
+                nullable
+                noneLabel={m.eve_channel_none()}
+                placeholder={m.eve_channel_none()}
+                label={m.lg_select_channel_ph()}
+              />
             </SettingsRow>
             <SettingsRow label={m.eve_field_linked_form()} description={isTournament && tournament.teamSize > 1 ? m.tn_form_team_hint() : m.eve_linked_form_desc()} labelFor="ev-form">
               <select id="ev-form" class="input w-full sm:w-72" bind:value={event.formId}>
@@ -360,10 +367,16 @@
         <SectionCard title={m.eve_section_launch()} description={m.eve_section_launch_desc()} icon="Play" flush>
           <div class="divide-y divide-outline-variant">
             <SettingsRow label={m.eve_field_game_channel()} description={m.eve_game_channel_desc()} labelFor="ev-game-channel">
-              <select id="ev-game-channel" class="input w-full sm:w-72" bind:value={event.channelId}>
-                <option value={null}>{m.eve_channel_pick()}</option>
-                {#each textChannels as c (c.id)}<option value={c.id}>#{c.name}</option>{/each}
-              </select>
+              <ChannelSelect
+                id="ev-game-channel"
+                class="w-full sm:w-72"
+                channels={textChannels}
+                bind:value={event.channelId}
+                nullable
+                noneLabel={m.eve_channel_pick()}
+                placeholder={m.eve_channel_pick()}
+                label={m.eve_channel_pick()}
+              />
             </SettingsRow>
             <SettingsRow label={m.eve_field_trigger_type()} labelFor="ev-trigger">
               <select id="ev-trigger" class="input w-full sm:w-72" bind:value={event.triggerType} onchange={() => (event.triggerValue = '')}>

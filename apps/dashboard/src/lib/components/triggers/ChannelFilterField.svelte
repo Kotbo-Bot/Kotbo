@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import { m } from '../../i18n';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { channelDisplayName } from '../../channelUtils';
@@ -45,6 +46,14 @@
   function remove(id: string): void {
     onChange(selected.filter((entry) => entry !== id));
   }
+  /** Ce qui peut encore être ajouté : catégories, salons et vocaux non choisis. */
+  const addable = $derived(
+    [
+      ...(categories.length ? (dashboardStore.state.discordCategories ?? []).filter((c) => categories.some((o) => o.id === c.id)).map((c) => ({ ...c, type: 'category' })) : []),
+      ...(textChannels.length ? (dashboardStore.state.discordChannels ?? []).filter((c) => textChannels.some((o) => o.id === c.id)) : []),
+      ...(voiceChannels.length ? (dashboardStore.state.discordVoiceChannels ?? []).filter((c) => voiceChannels.some((o) => o.id === c.id)).map((c) => ({ ...c, type: 'voice' as const })) : []),
+    ].filter((c) => !selected.includes(c.id)),
+  );
 </script>
 
 <div class="space-y-1.5 {compact ? 'nodrag' : ''}">
@@ -68,32 +77,12 @@
     {/each}
   </div>
 
-  <select aria-label={m.wf_channel_filter_add()}
+  <ChannelSelect
+    class="w-full {compact ? 'nodrag nowheel' : ''}"
+    channels={addable}
     value=""
-    onchange={(e) => { add(e.currentTarget.value); e.currentTarget.value = ''; }}
-    class="w-full px-2 py-1 rounded-lg bg-surface-container-highest border border-field-border text-2xs text-on-surface {compact ? 'nodrag' : ''}"
-  >
-    <option value="">{m.wf_channel_filter_add()}</option>
-    {#if categories.length > 0}
-      <optgroup label={m.wf_channel_filter_categories()}>
-        {#each categories.filter((o) => !selected.includes(o.id)) as option (option.id)}
-          <option value={option.id}>{option.label}</option>
-        {/each}
-      </optgroup>
-    {/if}
-    {#if textChannels.length > 0}
-      <optgroup label={m.wf_channel_filter_text()}>
-        {#each textChannels.filter((o) => !selected.includes(o.id)) as option (option.id)}
-          <option value={option.id}>{option.label}</option>
-        {/each}
-      </optgroup>
-    {/if}
-    {#if voiceChannels.length > 0}
-      <optgroup label={m.wf_channel_filter_voice()}>
-        {#each voiceChannels.filter((o) => !selected.includes(o.id)) as option (option.id)}
-          <option value={option.id}>{option.label}</option>
-        {/each}
-      </optgroup>
-    {/if}
-  </select>
+    placeholder={m.wf_channel_filter_add()}
+    label={m.wf_channel_filter_add()}
+    onchange={(next: string) => add(next)}
+  />
 </div>

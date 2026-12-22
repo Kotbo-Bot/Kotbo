@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { Tabs } from '../lib/components/ui';
   import { pageTabItems } from '../lib/config/pageTabs';
   import { gotoTab } from '../lib/tabRouting';
@@ -99,6 +100,20 @@
 
   const channels = $derived((dashboardStore.state.discordChannels ?? []) as { id: string; name: string; type?: string }[]);
   const textChannels = $derived(channels.filter(c => c.type === undefined || c.type === 'text' || c.type === 'announcement'));
+  // Avec un serveur staff lié, les salons des deux serveurs se rangent chacun sous leur nom.
+  const staffChannelChoices = $derived(
+    staffServerChannels.length === 0
+      ? textChannels
+      : [...textChannels.map((c) => ({ ...c, parentId: 'here' })), ...staffServerChannels.map((c) => ({ ...c, parentId: 'staff' }))],
+  );
+  const staffChannelGroups = $derived(
+    staffServerChannels.length === 0
+      ? undefined
+      : [
+          { id: 'here', name: m.ba_this_server() },
+          { id: 'staff', name: staffServerName ? m.ba_linked_staff_server_named({ name: staffServerName }) : m.ba_linked_staff_server() },
+        ],
+  );
   const queue = $derived(appeals.filter(a => a.status === 'PENDING' || a.status === 'NEEDS_INFO'));
   const history = $derived(appeals.filter(a => a.status !== 'PENDING' && a.status !== 'NEEDS_INFO'));
   const publicUrl = $derived(`${window.location.origin}/appeal/${authStore.selectedGuildId}`);
@@ -738,26 +753,16 @@
           <div class="grid sm:grid-cols-2 gap-4">
             <div>
               <p class="text-xs font-semibold text-on-surface-variant mb-1.5">{m.ba_staff_channel()}</p>
-              <select aria-label={m.ba_staff_channel()} bind:value={config.staffChannelId}
-                class="w-full bg-surface-container rounded-lg px-3 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary border border-field-border">
-                <option value={null}>{m.ba_none()}</option>
-                {#if staffServerChannels.length > 0}
-                  <optgroup label={m.ba_this_server()}>
-                    {#each textChannels as c}
-                      <option value={c.id}># {c.name}</option>
-                    {/each}
-                  </optgroup>
-                  <optgroup label={staffServerName ? m.ba_linked_staff_server_named({ name: staffServerName }) : m.ba_linked_staff_server()}>
-                    {#each staffServerChannels as c}
-                      <option value={c.id}># {c.name}</option>
-                    {/each}
-                  </optgroup>
-                {:else}
-                  {#each textChannels as c}
-                    <option value={c.id}># {c.name}</option>
-                  {/each}
-                {/if}
-              </select>
+              <ChannelSelect
+                class="w-full"
+                channels={staffChannelChoices}
+                categories={staffChannelGroups}
+                bind:value={config.staffChannelId}
+                nullable
+                noneLabel={m.ba_none()}
+                placeholder={m.ba_none()}
+                label={m.ba_staff_channel()}
+              />
               {#if staffServerChannels.length > 0}
                 <p class="text-2xs text-on-surface-variant mt-1.5">
                   {m.ba_staff_channel_hint()}
@@ -766,13 +771,15 @@
             </div>
             <div>
               <p class="text-xs font-semibold text-on-surface-variant mb-1.5">{m.ba_invite_channel()}</p>
-              <select aria-label={m.ba_invite_channel()} bind:value={config.inviteChannelId}
-                class="w-full bg-surface-container rounded-lg px-3 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary border border-field-border">
-                <option value={null}>{m.ba_auto()}</option>
-                {#each textChannels as c}
-                  <option value={c.id}># {c.name}</option>
-                {/each}
-              </select>
+              <ChannelSelect
+                class="w-full"
+                channels={textChannels}
+                bind:value={config.inviteChannelId}
+                nullable
+                noneLabel={m.ba_auto()}
+                placeholder={m.ba_auto()}
+                label={m.ba_invite_channel()}
+              />
             </div>
           </div>
           <label class="flex items-center justify-between rounded-xl border border-outline-variant/10 bg-surface-container/40 p-3.5 cursor-pointer">

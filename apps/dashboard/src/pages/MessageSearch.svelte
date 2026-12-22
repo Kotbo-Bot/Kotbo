@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { onMount, onDestroy } from "svelte";
   import { dashboardStore } from "../lib/stores/dashboard.svelte";
   import { toast } from "../lib/stores/toast.svelte";
@@ -516,18 +517,16 @@
             <label for="f-channel" class="field-label"
               >{m.ms_filter_channel()}</label
             >
-            <select
+            <ChannelSelect
               id="f-channel"
+              class="w-full"
+              channels={channels.map((c) => ({ id: c.channelId, name: `${c.channelName} (${c.count})` }))}
               bind:value={channelId}
+              noneLabel={m.ms_all_channels()}
+              placeholder={m.ms_all_channels()}
+              label={m.lg_select_channel_ph()}
               onchange={() => search(true)}
-              class="input"
-            >
-              <option value="">{m.ms_all_channels()}</option>
-              {#each channels as c (c.channelId)}
-                <option value={c.channelId}>#{c.channelName} ({c.count})</option
-                >
-              {/each}
-            </select>
+            />
           </div>
 
           <div class="flex flex-col gap-1.5">

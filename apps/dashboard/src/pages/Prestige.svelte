@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   /**
    * Prestige - pilotage du classement competitif (RP).
@@ -2096,17 +2097,17 @@
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <label class="block flex-1 max-w-sm">
               <span class="field-label">{m.prg_field_announce_channel()}</span>
-              <select
+              <ChannelSelect
+                class="w-full"
+                {channels}
                 bind:value={config.announceChannelId}
-                onchange={() => patch({ announceChannelId: config?.announceChannelId ?? null })}
-                class="prestige-input"
+                nullable
+                noneLabel={m.prg_announce_channel_none()}
+                placeholder={m.prg_announce_channel_none()}
+                label={m.lg_select_channel_ph()}
                 disabled={!canManageSettings}
-              >
-                <option value={null}>{m.prg_announce_channel_none()}</option>
-                {#each channels as channel (channel.id)}
-                  <option value={channel.id}>#{channel.name}</option>
-                {/each}
-              </select>
+                onchange={() => patch({ announceChannelId: config?.announceChannelId ?? null })}
+              />
             </label>
 
             {#if canManageSettings && announceChannelState !== 'channel'}
@@ -2245,12 +2246,14 @@
                 </label>
                 <label class="block">
                   <span class="field-label">{m.prg_event_channel()}</span>
-                  <select bind:value={newEvent.announceChannelId} class="prestige-input">
-                    <option value="">-</option>
-                    {#each channels as channel (channel.id)}
-                      <option value={channel.id}>#{channel.name}</option>
-                    {/each}
-                  </select>
+                  <ChannelSelect
+                    class="w-full"
+                    {channels}
+                    bind:value={newEvent.announceChannelId}
+                    noneLabel="-"
+                    placeholder="-"
+                    label={m.lg_select_channel_ph()}
+                  />
                 </label>
               </div>
               <div class="flex justify-end gap-2">

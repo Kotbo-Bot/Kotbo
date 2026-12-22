@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../../lib/actions/explainDisabled';
   import { m, dateLocale } from '../../lib/i18n';
   import { onMount } from 'svelte';
@@ -1010,10 +1011,15 @@
               <div class="grid sm:grid-cols-2 gap-3">
                 <label class="block">
                   <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_recap_channel()}</span>
-                  <select bind:value={tr.recapChannelId} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
-                    <option value={null}>{m.common_none()}</option>
-                    {#each channels as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
-                  </select>
+                  <ChannelSelect
+                    class="mt-1 w-full"
+                    {channels}
+                    bind:value={tr.recapChannelId}
+                    nullable
+                    noneLabel={m.common_none()}
+                    placeholder={m.common_none()}
+                    label={m.lg_select_channel_ph()}
+                  />
                   <button type="button" class="text-2xs text-primary mt-1 hover:underline" onclick={() => createTrChannel('recap')}>{m.rsg_tr_create_channel()}</button>
                 </label>
                 <label class="block">
@@ -1055,10 +1061,15 @@
             {#if tr.modlogEnabled}
               <label class="block">
                 <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_modlog_channel()}</span>
-                <select bind:value={tr.modlogChannelId} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
-                  <option value={null}>{m.common_none()}</option>
-                  {#each channels as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
-                </select>
+                <ChannelSelect
+                  class="mt-1 w-full"
+                  {channels}
+                  bind:value={tr.modlogChannelId}
+                  nullable
+                  noneLabel={m.common_none()}
+                  placeholder={m.common_none()}
+                  label={m.lg_select_channel_ph()}
+                />
                 <button type="button" class="text-2xs text-primary mt-1 hover:underline" onclick={() => createTrChannel('modlog')}>{m.rsg_tr_create_channel()}</button>
               </label>
               <div>
@@ -1149,12 +1160,13 @@
           <div class="grid sm:grid-cols-3 gap-3">
             <label class="block">
               <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_channel()}</span>
-              <select bind:value={invForm.channelId} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
-                <option value="">{m.arx_invite_create_channel_ph()}</option>
-                {#each channels as item (item.id)}
-                  <option value={item.id}>{item.name}</option>
-                {/each}
-              </select>
+              <ChannelSelect
+                class="mt-1 w-full"
+                {channels}
+                bind:value={invForm.channelId}
+                placeholder={m.arx_invite_create_channel_ph()}
+                label={m.arx_invite_create_channel_ph()}
+              />
             </label>
             <label class="block">
               <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_expires()}</span>

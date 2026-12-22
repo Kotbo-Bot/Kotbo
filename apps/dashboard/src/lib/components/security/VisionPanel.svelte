@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import { m } from '../../i18n';
   /**
    * Kotbo Vision : file de vérification, listes personnalisées et catalogue.
@@ -349,16 +350,15 @@
             <div class="grid sm:grid-cols-3 gap-3">
               <label class="block">
                 <span class="text-xs font-medium text-on-surface-variant">{m.arx_vision_review_channel()}</span>
-                <select
-                  value={list.reviewChannelId}
-                  onchange={(e) => patchList(list, { reviewChannelId: e.currentTarget.value || null })}
-                  class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
-                >
-                  <option value="">{m.common_none()}</option>
-                  {#each channels as channel (channel.id)}
-                    <option value={channel.id}>#{channel.name}</option>
-                  {/each}
-                </select>
+                <ChannelSelect
+                  class="mt-1 w-full"
+                  {channels}
+                  value={list.reviewChannelId ?? ''}
+                  noneLabel={m.common_none()}
+                  placeholder={m.common_none()}
+                  label={m.lg_select_channel_ph()}
+                  onchange={(next: string) => patchList(list, { reviewChannelId: next || null })}
+                />
               </label>
               <label class="block">
                 <span class="text-xs font-medium text-on-surface-variant">{m.arx_vision_sanction()}</span>

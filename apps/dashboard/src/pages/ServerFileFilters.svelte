@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   /**
    * Sécurité > Filtres > Serveurs & fichiers.
    *
@@ -346,11 +347,13 @@
               <div class="grid sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
                 <label class="block">
                   <span class="text-xs font-medium text-on-surface-variant">{m.sff_target()}</span>
-                  <select bind:value={draft.targetId} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
-                    <option value="">{m.sff_choose()}</option>
-                    {#each categories as category (category.id)}<option value={category.id}>📁 {category.name}</option>{/each}
-                    {#each channels as channel (channel.id)}<option value={channel.id}>#{channel.name}</option>{/each}
-                  </select>
+                  <ChannelSelect
+                    class="mt-1 w-full"
+                    channels={[...categories.map((c) => ({ id: c.id, name: `📁 ${c.name}`, type: 'category' })), ...channels]}
+                    bind:value={draft.targetId}
+                    placeholder={m.sff_choose()}
+                    label={m.sff_choose()}
+                  />
                 </label>
                 <label class="block">
                   <span class="text-xs font-medium text-on-surface-variant">{m.sff_mode()}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import FormColorPicker from '../FormColorPicker.svelte';
   import { stripCustomEmoji } from '../../emojiParser';
   /**
@@ -470,18 +471,30 @@
         </div>
         <Field label={m.ste_shop_approval_channel()} hint={m.ste_shop_approval_channel_hint()}>
           {#snippet children(id, describedBy)}
-            <select {id} aria-describedby={describedBy} class="input w-full" value={shop!.settings.approvalChannelId ?? ''} onchange={(e) => saveSetting({ approvalChannelId: (e.currentTarget as HTMLSelectElement).value || null })}>
-              <option value="">{m.ste_announce_none()}</option>
-              {#each shop?.channels ?? [] as channel (channel.id)}<option value={channel.id}>#{channel.name}</option>{/each}
-            </select>
+            <ChannelSelect
+              {id}
+              {describedBy}
+              class="w-full"
+              channels={shop?.channels ?? []}
+              value={shop!.settings.approvalChannelId ?? ''}
+              noneLabel={m.ste_announce_none()}
+              label={m.lg_select_channel_ph()}
+              onchange={(next: string) => saveSetting({ approvalChannelId: next || null })}
+            />
           {/snippet}
         </Field>
         <Field label={m.ste_shop_log_channel()} hint={m.ste_shop_log_channel_hint()}>
           {#snippet children(id, describedBy)}
-            <select {id} aria-describedby={describedBy} class="input w-full" value={shop!.settings.logChannelId ?? ''} onchange={(e) => saveSetting({ logChannelId: (e.currentTarget as HTMLSelectElement).value || null })}>
-              <option value="">{m.ste_announce_none()}</option>
-              {#each shop?.channels ?? [] as channel (channel.id)}<option value={channel.id}>#{channel.name}</option>{/each}
-            </select>
+            <ChannelSelect
+              {id}
+              {describedBy}
+              class="w-full"
+              channels={shop?.channels ?? []}
+              value={shop!.settings.logChannelId ?? ''}
+              noneLabel={m.ste_announce_none()}
+              label={m.lg_select_channel_ph()}
+              onchange={(next: string) => saveSetting({ logChannelId: next || null })}
+            />
           {/snippet}
         </Field>
         <Field label={m.ste_shop_grace_days()} hint={m.ste_shop_grace_days_hint()}>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { channelDisplayName, exemptionOptions } from '../lib/channelUtils';
   import { m } from '../lib/i18n';
@@ -1371,17 +1372,17 @@
               <div class="space-y-1.5 pt-2 border-t border-outline-variant/10">
                 <label for="adminLockNotifyChannel" class="text-xs font-semibold text-on-surface-variant ml-2">{m.am_adminlock_notify_channel()}</label>
                 <p class="text-xs text-on-surface-variant ml-2 mb-1">{m.am_adminlock_notify_channel_desc()}</p>
-                <select
+                <ChannelSelect
                   id="adminLockNotifyChannel"
+                  class="w-full"
+                  channels={availableChannels}
                   bind:value={config.adminLockNotifyChannelId}
-                  class="w-full bg-surface-container-high/45 border border-field-border rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  nullable
+                  noneLabel={m.am_adminlock_default_log_channel()}
+                  placeholder={m.am_adminlock_default_log_channel()}
+                  label={m.lg_select_channel_ph()}
                   disabled={!isOwner}
-                >
-                  <option value={null}>{m.am_adminlock_default_log_channel()}</option>
-                  {#each availableChannels as c}
-                    <option value={c.id}># {channelDisplayName(c)}</option>
-                  {/each}
-                </select>
+                />
               </div>
 
               <!-- Anti-rafale -->

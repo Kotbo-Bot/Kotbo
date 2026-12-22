@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import type { AdventConfig, EggHuntConfig } from '@kotbo/shared';
   import { SectionCard, Segmented, SettingsRow } from '../ui';
   import MultiSelect from '../MultiSelect.svelte';
@@ -28,10 +29,16 @@
   <SectionCard title={m.evs_advent_title()} description={m.evs_advent_desc()} icon="Gift" flush>
     <div class="divide-y divide-outline-variant">
       <SettingsRow label={m.evs_panel_channel()} description={m.evs_panel_channel_desc()} labelFor="evs-channel">
-        <select id="evs-channel" class="input w-full sm:w-72" bind:value={event.channelId}>
-          <option value={null}>{m.eve_channel_pick()}</option>
-          {#each textChannels as c (c.id)}<option value={c.id}>#{c.name}</option>{/each}
-        </select>
+        <ChannelSelect
+          id="evs-channel"
+          class="w-full sm:w-72"
+          channels={textChannels}
+          bind:value={event.channelId}
+          nullable
+          noneLabel={m.eve_channel_pick()}
+          placeholder={m.eve_channel_pick()}
+          label={m.eve_channel_pick()}
+        />
       </SettingsRow>
       <SettingsRow label={m.evs_start_date()} labelFor="evs-start">
         <input id="evs-start" class="input w-48" type="date" bind:value={advent.startDate} />
@@ -66,10 +73,16 @@
         <MultiSelect id="evs-egg-channels" bind:values={hunt.channelIds} options={textChannels.map((c) => ({ id: c.id, name: `#${c.name}` }))} placeholder={m.evs_egg_channels_ph()} />
       </SettingsRow>
       <SettingsRow label={m.evs_announce_channel()} description={m.evs_announce_channel_desc()} labelFor="evs-announce">
-        <select id="evs-announce" class="input w-full sm:w-72" bind:value={event.channelId}>
-          <option value={null}>{m.eve_channel_none()}</option>
-          {#each textChannels as c (c.id)}<option value={c.id}>#{c.name}</option>{/each}
-        </select>
+        <ChannelSelect
+          id="evs-announce"
+          class="w-full sm:w-72"
+          channels={textChannels}
+          bind:value={event.channelId}
+          nullable
+          noneLabel={m.eve_channel_none()}
+          placeholder={m.eve_channel_none()}
+          label={m.lg_select_channel_ph()}
+        />
       </SettingsRow>
       <SettingsRow label={m.evs_start_at()} labelFor="evs-start-at">
         <input id="evs-start-at" class="input w-full sm:w-72" type="datetime-local" bind:value={hunt.startAt} />

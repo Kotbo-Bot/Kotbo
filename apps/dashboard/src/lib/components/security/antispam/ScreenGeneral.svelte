@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../../ChannelSelect.svelte';
   import { m } from '../../../i18n';
   import { dashboardStore } from '../../../stores/dashboard.svelte';
   import { ListGroup, ListRow } from '../../ui';
@@ -24,11 +25,14 @@
     <ToggleSwitch checked={config.trustEnabled} ariaLabel={m.asp_toggle_trust()} onToggle={(v) => (config.trustEnabled = v)} />
   </ListRow>
   <ListRow label={m.asp_alert_channel()}>
-    <select aria-label={m.asp_alert_channel()} bind:value={config.alertChannelId} class="input">
-      <option value={null}>{m.asp_alert_channel_default()}</option>
-      {#each channels as channel (channel.id)}
-        <option value={channel.id}>#{channel.name}</option>
-      {/each}
-    </select>
+    <ChannelSelect
+      class="w-full"
+      {channels}
+      bind:value={config.alertChannelId}
+      nullable
+      noneLabel={m.asp_alert_channel_default()}
+      placeholder={m.asp_alert_channel_default()}
+      label={m.asp_alert_channel()}
+    />
   </ListRow>
 </ListGroup>

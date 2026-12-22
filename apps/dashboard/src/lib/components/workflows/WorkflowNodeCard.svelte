@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import { m } from '../../i18n';
   import { Handle, Position } from '@xyflow/svelte';
   import { PORT_COLORS, getNodeDef, resolveNodeInputs, resolveNodeOutputs, type PortDef, type WorkflowGraph } from '@kotbo/shared';
@@ -213,17 +214,15 @@
               />
 
             {:else if field.type === 'channel'}
-              <select
-                id="node-cfg-{id}-{field.key}"
+              <ChannelSelect
+                class="nodrag nowheel w-full"
+                channels={data.availableChannels ?? []}
                 value={String(data.config?.[field.key] ?? '')}
-                onchange={(e) => data.onUpdateConfig?.(field.key, e.currentTarget.value)}
-                class="nodrag w-full px-2 py-1 rounded bg-surface-container border border-field-border text-xs text-on-surface focus:ring-1 focus:ring-primary/50 outline-none cursor-pointer"
-              >
-                <option value="">{m.wfn_pick_channel()}</option>
-                {#each (data.availableChannels ?? []) as channel}
-                  <option value={channel.id}>#{channel.name}</option>
-                {/each}
-              </select>
+                placeholder={m.wfn_pick_channel()}
+                label={m.wfn_pick_channel()}
+                id="node-cfg-{id}-{field.key}"
+                onchange={(next: string) => data.onUpdateConfig?.(field.key, next)}
+              />
 
             {:else if field.type === 'select'}
               <select
@@ -297,20 +296,15 @@
               </label>
 
               {#if inputPort.type === 'Channel'}
-                <select
-                  id="direct-input-{id}-{inputPort.id}"
+                <ChannelSelect
+                  class="nodrag nowheel w-full"
+                  channels={data.availableChannels ?? []}
                   value={String(data.config?.channelId ?? data.config?.[inputPort.id] ?? '')}
-                  onchange={(e) => {
-                    data.onUpdateConfig?.(inputPort.id, e.currentTarget.value);
-                    data.onUpdateConfig?.('channelId', e.currentTarget.value);
-                  }}
-                  class="nodrag w-full px-2 py-1 rounded bg-surface-container border border-field-border text-xs text-on-surface focus:ring-1 focus:ring-primary/50 outline-none cursor-pointer"
-                >
-                  <option value="">{m.wfn_pick_channel()}</option>
-                  {#each (data.availableChannels ?? []) as channel}
-                    <option value={channel.id}>#{channel.name}</option>
-                  {/each}
-                </select>
+                  placeholder={m.wfn_pick_channel()}
+                  label={m.wfn_pick_channel()}
+                  id="direct-input-{id}-{inputPort.id}"
+                  onchange={(next: string) => { data.onUpdateConfig?.(inputPort.id, next); data.onUpdateConfig?.('channelId', next); }}
+                />
 
               {:else if inputPort.type === 'Role'}
                 <select

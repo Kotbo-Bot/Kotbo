@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import { modKey } from '../../platform';
   import { explainDisabled } from '../../actions/explainDisabled';
   import { untrack } from 'svelte';
@@ -856,6 +857,7 @@
                   onChange={(ids) => updateConfig(field.key, ids)}
                 />
               {:else if field.type === 'role' || field.type === 'channel'}
+                {#if field.type === 'role'}
                 <select
                   id="cfg-{field.key}"
                   value={String(currentConfig(field.key) ?? '')}
@@ -867,6 +869,18 @@
                     <option value={option.id}>{field.type === 'role' ? '@' : '#'}{option.name}</option>
                   {/each}
                 </select>
+                {:else}
+                <ChannelSelect
+                  class="w-full"
+                  channels={availableChannels}
+                  value={String(currentConfig(field.key) ?? '')}
+                  noneLabel="-"
+                  placeholder="-"
+                  label={m.lg_select_channel_ph()}
+                  id="cfg-{field.key}"
+                  onchange={(next: string) => updateConfig(field.key, next)}
+                />
+                {/if}
               {:else if field.type === 'select'}
                 <select
                   id="cfg-{field.key}"

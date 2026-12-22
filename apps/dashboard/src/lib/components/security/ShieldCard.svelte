@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import { m } from '../../i18n';
   /**
    * Shield : niveau d'alerte du serveur, de 5 (tout va bien) à 1 (catastrophe).
@@ -143,13 +144,13 @@
           {config.shieldPanelChannelId ? m.shd_panel_published({ channel: channels.find((c) => c.id === config.shieldPanelChannelId)?.name ?? config.shieldPanelChannelId }) : m.shd_panel_desc()}
         </p>
         <div class="flex flex-wrap gap-2">
-          <select aria-label={m.shd_panel()}
+          <ChannelSelect
+            class="min-w-0 flex-1"
+            {channels}
             bind:value={panelChannel}
-            class="flex-1 min-w-0 rounded-lg bg-surface-container border border-field-border px-3 py-1.5 text-body-sm text-on-surface"
-          >
-            <option value="">{m.shd_pick_channel()}</option>
-            {#each channels as channel (channel.id)}<option value={channel.id}>#{channel.name}</option>{/each}
-          </select>
+            placeholder={m.shd_pick_channel()}
+            label={m.shd_panel()}
+          />
           <Button size="sm" variant="secondary" disabled={busy || !panelChannel} onclick={() => publish(false)}>{m.shd_publish()}</Button>
           <Button size="sm" variant="ghost" icon="Plus" disabled={busy} onclick={() => publish(true)}>{m.shd_create_channel()}</Button>
         </div>
