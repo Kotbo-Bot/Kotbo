@@ -3,6 +3,7 @@ import type { LotteryAppearance, LotteryOffer, LotteryOverview, LotteryPrize, Lo
 import type { BotRoleAccess } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
+import { publicFetch } from './publicFetch';
 import { m } from '../i18n';
 
 /** Gagnant d'un rang. `name` vide quand le membre a quitté le serveur. */
@@ -211,7 +212,7 @@ export interface PublicLotteryResponse extends PublicLotteryLabels {
 const NO_LABELS: PublicLotteryLabels = { guildName: 'Kotbo Server', guildIcon: null, currency: '', items: [], roles: [] };
 
 async function publicLotteryGet<T>(path: string, failure: () => string): Promise<T | null> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${path}`, { method: 'GET', headers: { Accept: 'application/json' } });
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${path}`, { method: 'GET', headers: { Accept: 'application/json' } });
   // Loterie supprimée, en brouillon ou lien bricolé : pas une panne, la page l'annonce.
   if (response.status === 404 || response.status === 400) return null;
   if (!response.ok) {

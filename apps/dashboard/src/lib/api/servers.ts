@@ -6,6 +6,7 @@
  * l'y ajouter.
  */
 import { API_BASE_URL } from './client';
+import { publicFetch } from './publicFetch';
 
 export type ManageableServer = {
   id: string;
@@ -26,7 +27,7 @@ export type ManageableServersResponse = {
 
 export async function fetchManageableServers(options?: { refresh?: boolean }): Promise<ManageableServersResponse> {
   const query = options?.refresh ? '?refresh=1' : '';
-  const response = await fetch(`${API_BASE_URL}/api/user/servers${query}`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/user/servers${query}`, {
     credentials: 'include',
     headers: { Accept: 'application/json' },
   });
@@ -72,7 +73,7 @@ let cachedDiscordClientId: string | null = null;
 export async function fetchDiscordClientId(): Promise<string> {
   if (cachedDiscordClientId) return cachedDiscordClientId;
   try {
-    const res = await fetch(`${API_BASE_URL}/api/config`);
+    const res = await publicFetch(`${API_BASE_URL}/api/config`);
     if (res.ok) {
       const data = (await res.json()) as { discordClientId?: string };
       if (typeof data?.discordClientId === 'string' && data.discordClientId) {

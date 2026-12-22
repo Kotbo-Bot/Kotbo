@@ -10418,5 +10418,15 @@
   "transcripts_export_gap_retention": "Data purged before {date}.",
   "transcripts_export_gap_disabled": "Source not recorded over this period.",
   "transcripts_export_gap_truncated": "Capped read: entries are missing after {date}.",
-  "transcripts_export_empty": "No entries."
+  "transcripts_export_empty": "No entries.",
+  "public_shop_default_title": "Shop — {server}",
+  "embed_widget_members": "Members",
+  "embed_widget_online": "Online",
+  "embed_widget_messages_today": "Messages / day",
+  "embed_widget_active": "Active",
+  "embed_widget_no_data": "No recent data",
+  "embed_widget_no_leaderboard": "No leaderboard available",
+  "embed_widget_messages_total": "{count} messages",
+  "embed_widget_period": "over {days} days",
+  "embed_widget_level": "Lvl {level} · {xp} XP"
 }

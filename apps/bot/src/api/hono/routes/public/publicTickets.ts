@@ -10,6 +10,8 @@ import crypto from 'node:crypto';
 import type { Client } from 'discord.js';
 import { validateSiteSlug } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
+import * as m from '../../../../lib/paraglide/messages.js';
+import { requestLocale } from '../../../shared/requestLocale.js';
 import { logger } from '../../../../utils/logger.js';
 import { isOutOfDomainScope } from '../../../../services/system/customDomain.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
@@ -72,11 +74,11 @@ export function createPublicTicketsRouter(client: Client) {
 
     return c.json({
       guildId: guild.id,
-      guildName: discordGuild?.name ?? 'Serveur Discord',
+      guildName: discordGuild?.name ?? m.x2_ih_verif_server_fallback({}, { locale: requestLocale(c) }),
       iconUrl: discordGuild?.iconURL({ size: 128, extension: 'png' }) ?? null,
       enabled: guild.ticketWebFormEnabled,
       // Le titre du panneau Discord s'affiche en texte nu ; la description est rendue par le dashboard.
-      title: (guild.ticketEmbedTitle ?? '').replace(/<a?:\w+:\d+>|^#{1,3}\s+|\*|__|~~|`/g, '').trim() || 'Ouvrir un ticket',
+      title: (guild.ticketEmbedTitle ?? '').replace(/<a?:\w+:\d+>|^#{1,3}\s+|\*|__|~~|`/g, '').trim() || m.y3_ticket_open_ticket({}, { locale: requestLocale(c) }),
       description: guild.ticketEmbedDesc || '',
       ticketTypes: types,
     });
@@ -185,7 +187,7 @@ ID Discord déclaré (non vérifié) : ${discordId}` : description,
       ticket: {
         id: ticket.id,
         guildId: ticket.guildId,
-        guildName: discordGuild?.name ?? 'Serveur Discord',
+        guildName: discordGuild?.name ?? m.x2_ih_verif_server_fallback({}, { locale: requestLocale(c) }),
         username: ticket.username,
         reason: ticket.reason,
         description: ticket.description,

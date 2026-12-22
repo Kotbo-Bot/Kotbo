@@ -5,6 +5,8 @@
 import { Hono } from 'hono';
 import type { Client } from 'discord.js';
 import prisma from '../../../../utils/db.js';
+import * as m from '../../../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../../../utils/i18n.js';
 import { escapeHtml } from '../../../shared/markdown.js';
 
 type WidgetType = 'stats' | 'messages' | 'leaderboard';
@@ -55,7 +57,10 @@ export function createPublicEmbedWidgetsRouter(client: Client) {
       return c.text('Serveur introuvable', 404);
     }
 
-    const serverName = discordGuild?.name ?? 'Serveur Discord';
+    // Le widget est posé sur le site du serveur : il parle sa langue, pas celle du visiteur.
+    const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale);
+    const number = (value: number) => value.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US');
+    const serverName = discordGuild?.name ?? m.x2_ih_verif_server_fallback({}, { locale });
     const iconUrl = discordGuild?.iconURL({ size: 64, extension: 'png' }) ?? null;
 
     const palette = theme === 'light'
@@ -76,10 +81,10 @@ export function createPublicEmbedWidgetsRouter(client: Client) {
 
       bodyHtml = `
         <div class="grid">
-          <div class="stat"><span class="val">${totalMembers.toLocaleString('fr-FR')}</span><span class="lbl">Membres</span></div>
-          <div class="stat"><span class="val">${onlineMembers.toLocaleString('fr-FR')}</span><span class="lbl">En ligne</span></div>
-          <div class="stat"><span class="val">${messagesToday.toLocaleString('fr-FR')}</span><span class="lbl">Messages / jour</span></div>
-          <div class="stat"><span class="val">${activeMembers.toLocaleString('fr-FR')}</span><span class="lbl">Actifs</span></div>
+          <div class="stat"><span class="val">${number(totalMembers)}</span><span class="lbl">${m.embed_widget_members({}, { locale })}</span></div>
+          <div class="stat"><span class="val">${number(onlineMembers)}</span><span class="lbl">${m.embed_widget_online({}, { locale })}</span></div>
+          <div class="stat"><span class="val">${number(messagesToday)}</span><span class="lbl">${m.embed_widget_messages_today({}, { locale })}</span></div>
+          <div class="stat"><span class="val">${number(activeMembers)}</span><span class="lbl">${m.embed_widget_active({}, { locale })}</span></div>
         </div>`;
     } else if (type === 'messages') {
       const stats = await prisma.guildDailyStat.findMany({
@@ -97,10 +102,10 @@ export function createPublicEmbedWidgetsRouter(client: Client) {
             const pct = Math.max(6, Math.round((s.messagesCount / max) * 100));
             return `<div class="bar-wrap" title="${escapeHtml(s.dateKey)} : ${s.messagesCount}"><div class="bar" style="height:${pct}%"></div></div>`;
           }).join('')
-        : '<p class="empty">Aucune donnée récente</p>';
+        : `<p class="empty">${m.embed_widget_no_data({}, { locale })}</p>`;
 
       bodyHtml = `
-        <div class="summary"><span>${total.toLocaleString('fr-FR')} messages</span><span class="muted">sur ${days} jours</span></div>
+        <div class="summary"><span>${m.embed_widget_messages_total({ count: number(total) }, { locale })}</span><span class="muted">${m.embed_widget_period({ days }, { locale })}</span></div>
         <div class="chart">${bars}</div>`;
     } else {
       const top = await prisma.memberLevel.findMany({
@@ -113,15 +118,15 @@ export function createPublicEmbedWidgetsRouter(client: Client) {
         ? top.map((entry, idx) => {
             const member = discordGuild?.members.cache.get(entry.userId);
             const name = escapeHtml(member?.displayName ?? member?.user.username ?? entry.userId);
-            return `<div class="row"><span class="rank">#${idx + 1}</span><span class="name">${name}</span><span class="meta">Niv. ${entry.level} · ${entry.xp.toLocaleString('fr-FR')} XP</span></div>`;
+            return `<div class="row"><span class="rank">#${idx + 1}</span><span class="name">${name}</span><span class="meta">${m.embed_widget_level({ level: entry.level, xp: number(entry.xp) }, { locale })}</span></div>`;
           }).join('')
-        : '<p class="empty">Aucun classement disponible</p>';
+        : `<p class="empty">${m.embed_widget_no_leaderboard({}, { locale })}</p>`;
 
       bodyHtml = `<div class="list">${rows}</div>`;
     }
 
     const html = `<!doctype html>
-<html lang="fr">
+<html lang="${locale}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />

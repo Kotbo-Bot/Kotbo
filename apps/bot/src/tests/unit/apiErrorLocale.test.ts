@@ -96,7 +96,7 @@ describe('localizeApiErrors', () => {
   });
 });
 
-describe('catalogue anglais des erreurs du dashboard', () => {
+describe('catalogue anglais des erreurs de l\'API', () => {
   const API = path.resolve(import.meta.dir, '../../api');
   const QUOTED = String.raw`(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|` + '`(?:[^`\\\\]|\\\\.)*`)';
   /** Un texte, d'un seul tenant ou coupé en morceaux par des `+`. */
@@ -104,11 +104,15 @@ describe('catalogue anglais des erreurs du dashboard', () => {
   /** Là où une route écrit un texte d'erreur : corps de réponse, `fail`, `HttpError`. */
   const WRITTEN = [
     new RegExp(String.raw`\berror:\s*${LITERAL}`, 'g'),
+    new RegExp(String.raw`\berror:\s*[^'"\`,{}\n]+(?:\|\||\?\?)\s*${LITERAL}`, 'g'),
     new RegExp(String.raw`\bfail\(c,\s*\w+,\s*${LITERAL}`, 'g'),
     new RegExp(String.raw`\bHttpError\(\s*\d+,\s*${LITERAL}`, 'g'),
+    new RegExp(String.raw`\bfailure\(c,\s*\w+,\s*${LITERAL}`, 'g'),
+    new RegExp(String.raw`\bHTTPException\(\s*\d+,\s*\{\s*message:\s*${LITERAL}`, 'g'),
+    new RegExp(String.raw`\brateLimit\([^()]*,\s*${LITERAL}`, 'g'),
   ];
   /** Tables de refus : `BAD_ROLE: 'Chaque palier doit désigner un rôle',` */
-  const TABLES = new RegExp(String.raw`_ERRORS\b[^={]*=\s*\{([^}]*(?:\$\{[^}]*\}[^}]*)*)\}`, 'g');
+  const TABLES = new RegExp(String.raw`(?:_ERRORS\b[^={]*|\bmessages: Record<string, string> )=\s*\{([^}]*(?:\$\{[^}]*\}[^}]*)*)\}`, 'g');
   /** Là où un service refuse : erreur levée, avec ou sans code, ou résultat `{ error }`. */
   const THROWN = [
     new RegExp(String.raw`\bnew \w*Error\(\s*(?:['"]\w+['"],\s*|\d+,\s*)?${LITERAL}`, 'g'),
@@ -128,7 +132,7 @@ describe('catalogue anglais des erreurs du dashboard', () => {
       .replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, '42').replace(/\\(['"`])/g, '$1');
 
   /** Un code (`site_missing`, `OFFERS_LOCKED`) ou un message déjà en anglais n'est pas un texte à traduire. */
-  const isCode = (text: string) => /^(?:[a-z0-9_:.-]*|[A-Z0-9_]+)$/.test(text);
+  const isCode = (text: string) => /^(?:[a-z0-9_:.-]*|[A-Z0-9_]+|Not found)$/.test(text);
 
   function missingIn(paths: string[], sources: RegExp[]): { seen: number; missing: string[] } {
     const missing = new Set<string>();
@@ -151,12 +155,32 @@ describe('catalogue anglais des erreurs du dashboard', () => {
     return { seen, missing: [...missing] };
   }
 
-  const routes = [...files(path.join(API, 'routes/dashboard')), ...files(path.join(API, 'hono/dashboard'))];
+  /** Back-office, et réponses lues par une sonde ou un robot plutôt que par quelqu'un. */
+  const NOT_PUBLIC = new Set(['adminSites.ts', 'health.ts', 'stats.ts', 'og.ts', 'ogWrapped.ts']);
+
+  const routes = [
+    ...files(path.join(API, 'routes/dashboard')),
+    ...files(path.join(API, 'hono/dashboard')),
+    // Hors dashboard : pages publiques, vérification, connexion, espace membre, facturation.
+    ...readdirSync(path.join(API, 'routes')).filter((name) => name.endsWith('.ts') && name !== 'admin.ts').map((name) => path.join(API, 'routes', name)),
+    ...files(path.join(API, 'hono/routes')).filter((file) => !NOT_PUBLIC.has(path.basename(file))),
+    ...files(path.join(API, 'hono/middleware')),
+    ...files(path.join(API, 'shared')).filter((file) => !file.endsWith('apiErrorCatalogEn.ts')),
+    path.join(API, 'hono/app.ts'),
+  ];
+
+  /** Pannes internes, écrites en anglais, et gabarits dont chaque forme réelle est au catalogue. */
+  const TECHNICAL = new RegExp([
+    'Timeout fetching stickers', 'guild config missing', 'Form not found', 'Discord client has not been initialized',
+    'Webhook Discord : statut 42', 'Échange du code refusé \\(42\\)',
+    'Invalid JSON', 'Discord guilds API: 42', 'Discord token exchange failed: 42', 'Discord user fetch failed', 'git log: code 42',
+    'DISCORD_TOKEN ou DISCORD_CLIENT_ID manquant', 'Discord API 42', 'publicError.ts : …', 'rpgBestiaryTransferService.ts : 42 : 42$',
+  ].join('|'));
 
   test('tout texte d\'erreur des routes a une traduction', () => {
-    const { seen, missing } = missingIn(routes, [...WRITTEN, TABLES]);
+    const { seen, missing } = missingIn(routes, [...WRITTEN, ...THROWN, TABLES]);
     expect(seen).toBeGreaterThan(1500);
-    expect(missing).toEqual([]);
+    expect(missing.filter((line) => !TECHNICAL.test(line))).toEqual([]);
   });
 
   /** Modules importés par ces fichiers, sans le dossier `api`. */
@@ -169,21 +193,15 @@ describe('catalogue anglais des erreurs du dashboard', () => {
   /** Services dont les erreurs ne s'affichent pas dans le dashboard client. */
   const NOT_SHOWN = new Set([
     // Back-office Kotbo.
-    'broadcastService.ts', 'broadcastMediaService.ts', 'accessService.ts',
+    'broadcastService.ts', 'broadcastMediaService.ts', 'accessService.ts', 'featurePageService.ts',
     // Historique d'exécution des automatisations, enregistré avec elles.
     'effects.ts', 'engine.ts', 'dryRun.ts',
     // Table de symboles Discord.
     'emojis.ts',
     // Pannes techniques : la route répond par son texte de secours.
     'redis.ts', 'db.ts', 'wellbeingAlerts.ts', 'twitchService.ts', 'instanceContext.ts',
-    'aegisClient.ts', 'translationService.ts', 'cloudflareHostnames.ts',
+    'aegisClient.ts', 'translationService.ts', 'cloudflareHostnames.ts', 'siteVoteVerifier.ts', 'devutils.ts',
   ]);
-
-  /** Pannes internes, écrites en anglais, et gabarits dont chaque forme réelle est au catalogue. */
-  const TECHNICAL = new RegExp([
-    'Timeout fetching stickers', 'guild config missing', 'Form not found', 'Discord client has not been initialized',
-    'DISCORD_TOKEN ou DISCORD_CLIENT_ID manquant', 'Discord API 42', 'publicError.ts : …', 'rpgBestiaryTransferService.ts : 42 : 42$',
-  ].join('|'));
 
   test('toute erreur levée par un service appelé par une route a une traduction', () => {
     const called = importedBy(routes);

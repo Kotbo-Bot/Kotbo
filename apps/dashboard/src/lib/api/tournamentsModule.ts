@@ -5,6 +5,7 @@
 import { tournamentCopy, type PublicTournamentView, type TournamentBoard, type TournamentDrawState, type TournamentMatch, type TournamentPhase, type TournamentStatus } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
+import { publicFetch } from './publicFetch';
 import { m } from '../i18n';
 
 export interface TournamentSummary {
@@ -227,7 +228,7 @@ export type PublicBracketResponse = { guildName: string; guildIcon: string | nul
 
 /** Lecture sans connexion. `null` : tournoi inexistant, en brouillon ou lien bricolé. */
 export async function fetchPublicBracket(guildId: string, tournamentId: string): Promise<PublicBracketResponse | null> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/brackets/${encodeURIComponent(tournamentId)}`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/brackets/${encodeURIComponent(tournamentId)}`, {
     headers: { Accept: 'application/json' },
   });
   if (response.status === 404 || response.status === 400) return null;

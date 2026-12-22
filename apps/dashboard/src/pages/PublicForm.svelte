@@ -2,6 +2,7 @@
   import { m } from '../lib/i18n';
   import { onMount } from 'svelte';
   import { API_BASE_URL } from '../lib/api';
+  import { publicFetch } from '../lib/api/publicFetch';
   import { authStore } from '../lib/stores/auth.svelte';
   import { loadGoogleFont, themeBaseCss, themeStyleVars, type FormTheme } from '../lib/formTheme';
   import PrivacyNotice from '../lib/components/PrivacyNotice.svelte';
@@ -71,7 +72,7 @@
   // ── Load form ──────────────────────────────────────────────────────────────
   onMount(async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/public/forms/${formId}`);
+      const res = await publicFetch(`${API_BASE_URL}/api/public/forms/${formId}`);
       if (!res.ok) { notFound = true; return; }
       form = await res.json() as FormData;
       isCustomForm = form.formType === 'custom';
@@ -161,7 +162,7 @@
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (authStore.token) headers.Authorization = `Bearer ${authStore.token}`;
 
-      const res = await fetch(endpoint, {
+      const res = await publicFetch(endpoint, {
         method: 'POST',
         headers,
         body: JSON.stringify({ data: answers, discordId, email, username }),

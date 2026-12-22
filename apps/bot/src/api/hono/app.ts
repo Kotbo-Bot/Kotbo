@@ -1,10 +1,9 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { swaggerUI } from '@hono/swagger-ui';
 import { HTTPException } from 'hono/http-exception';
-import { compress } from 'hono/compress';
 import type { Client } from 'discord.js';
 import { dashboardCors } from './middleware/cors.js';
-import { labelHiddenChannels } from './middleware/hiddenChannels.js';
+import { useApiResponses } from './middleware/responses.js';
 import { createHealthRouter } from './routes/health.js';
 import { configRouter } from './routes/config.js';
 import { eventBusRouter } from './routes/eventBus.js';
@@ -87,13 +86,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   // Routes
   // ---------------------------------------------------------------------------
 
-  // L'ancien pont gzipait les réponses > 1 Ko ; les pages publiques lourdes (clans, RPG) en dépendent.
-  app.use('/api/public/*', compress());
-  app.use('/api/admin/*', compress());
-  app.use('/api/mcp/*', compress());
-  app.use('/api/mcp-direct/*', compress());
-  // Après la compression : il doit lire le corps en clair.
-  app.use('/api/*', labelHiddenChannels);
+  useApiResponses(app);
 
   app.route('/', createHealthRouter(client));
   app.route('/', configRouter);
@@ -164,7 +157,8 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.onError((err, c) => {
     // HTTPException : erreur intentionnelle avec status code
     if (err instanceof HTTPException) {
-      return err.getResponse();
+      // En JSON comme les autres refus : le dashboard ne lit pas une réponse en texte brut.
+      return err.res ?? c.json({ error: err.message }, err.status);
     }
 
     logger.error('HonoAPI', 'Erreur non gérée:', err);

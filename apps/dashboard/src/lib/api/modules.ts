@@ -1,6 +1,7 @@
 /** Modules generalistes : niveaux, concours, accueil, automod. */
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
+import { publicFetch } from './publicFetch';
 
 import { m } from '../i18n';
 import type { GiveawayConditionDraft } from '../giveawayConditions';
@@ -386,7 +387,7 @@ export interface PublicGiveawayResponse {
 }
 
 export async function fetchPublicGiveaways(guildId: string): Promise<PublicGiveawaysResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });
@@ -404,7 +405,7 @@ export async function fetchPublicGiveaways(guildId: string): Promise<PublicGivea
  * 404 revient comme un `giveaway` absent, que la page annonce telle quelle.
  */
 export async function fetchPublicGiveaway(guildId: string, giveawayId: string): Promise<PublicGiveawayResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways/${encodeURIComponent(giveawayId)}`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways/${encodeURIComponent(giveawayId)}`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });

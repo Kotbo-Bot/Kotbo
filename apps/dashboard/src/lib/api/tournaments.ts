@@ -1,5 +1,6 @@
 import { m } from '../i18n';
 import { API_BASE_URL, dashboardRequest } from './client';
+import { publicFetch } from './publicFetch';
 
 /** Miroir de apps/bot/src/services/features/tournament/bracket.ts. */
 export type TournamentFormat = 'SINGLE' | 'DOUBLE' | 'GROUPS';
@@ -106,7 +107,7 @@ export const clearTournamentMatch = (eventId: string, match: TournamentMatch) =>
 
 /** null : tournoi absent, privé (brouillon) ou module éteint. */
 export async function fetchPublicTournament(guildId: string, eventId: string): Promise<PublicTournament | null> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/tournaments/${encodeURIComponent(eventId)}`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/tournaments/${encodeURIComponent(eventId)}`, {
     headers: { Accept: 'application/json' },
   });
   if (response.status === 404 || response.status === 400) return null;

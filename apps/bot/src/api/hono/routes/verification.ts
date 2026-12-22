@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
+import * as m from '../../../lib/paraglide/messages.js';
+import { requestLocale } from '../../shared/requestLocale.js';
 import { logger } from '../../../utils/logger.js';
 import { fetchExternal } from '../../../utils/http.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -165,12 +167,17 @@ export function createVerificationRouter(client: Client) {
       },
     });
 
+    const locale = requestLocale(c);
+    // Titre laissé à sa valeur par défaut : c'est un texte de Kotbo, pas du serveur.
+    const title = guildConfig?.verificationEmbedTitle;
+    const customTitle = title && title !== m.x2_ih_verif_default_title({}, { locale: 'fr' }) ? title : null;
+
     return c.json({
       guildId: verification.guildId,
       userId: verification.userId,
-      guildName: guild?.name || 'Serveur inconnu',
+      guildName: guild?.name || m.x2_ih_verif_server_fallback({}, { locale }),
       guildIcon: guild?.iconURL({ size: 128 }) || null,
-      title: guildConfig?.verificationEmbedTitle || 'Vérification de sécurité',
+      title: customTitle ?? m.x2_ih_verif_default_title({}, { locale }),
       color: guildConfig?.verificationEmbedColor || '#5865F2',
       expiresAt: verification.expiresAt.toISOString(),
       level: verification.level,

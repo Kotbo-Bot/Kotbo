@@ -1,10 +1,11 @@
 /**
- * Traduction des erreurs de l'API du dashboard.
+ * Traduction des erreurs de l'API : dashboard, pages publiques, vérification,
+ * connexion, espace membre et facturation.
  *
  * Les routes écrivent leurs refus en français, à plus d'un millier d'endroits.
  * Plutôt que de donner un code à chacun, la réponse est traduite en un seul
  * point, à la sortie : un texte connu du catalogue est remplacé quand le
- * dashboard annonce l'anglais, un texte inconnu passe tel quel.
+ * navigateur annonce l'anglais, un texte inconnu passe tel quel.
  *
  * Un nouveau texte d'erreur s'ajoute à `apiErrorCatalogEn.ts` ; le test
  * `apiErrorLocale` échoue tant qu'il n'y est pas.
@@ -83,7 +84,7 @@ export function translateApiError(message: string): string | undefined {
   return translateFailure(key);
 }
 
-/** Middleware : `error` d'une réponse d'échec, dans la langue annoncée par le dashboard. */
+/** Middleware : `error` d'une réponse d'échec, dans la langue annoncée par la page. */
 export async function localizeApiErrors(c: Context, next: Next): Promise<void> {
   await next();
   const { res } = c;

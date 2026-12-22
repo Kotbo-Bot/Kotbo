@@ -10418,5 +10418,15 @@
   "transcripts_export_gap_retention": "Données purgées avant le {date}.",
   "transcripts_export_gap_disabled": "Source non enregistrée sur cette période.",
   "transcripts_export_gap_truncated": "Lecture plafonnée : des entrées manquent après le {date}.",
-  "transcripts_export_empty": "Aucune entrée."
+  "transcripts_export_empty": "Aucune entrée.",
+  "public_shop_default_title": "Boutique — {server}",
+  "embed_widget_members": "Membres",
+  "embed_widget_online": "En ligne",
+  "embed_widget_messages_today": "Messages / jour",
+  "embed_widget_active": "Actifs",
+  "embed_widget_no_data": "Aucune donnée récente",
+  "embed_widget_no_leaderboard": "Aucun classement disponible",
+  "embed_widget_messages_total": "{count} messages",
+  "embed_widget_period": "sur {days} jours",
+  "embed_widget_level": "Niv. {level} · {xp} XP"
 }
