@@ -249,7 +249,19 @@ export function registerMembersRoutes(): void {
     const offset = (page - 1) * limit;
     const paged = list.slice(offset, offset + limit);
 
+    // Mêmes règles que l'API : sanctions actives non archivées, avertissements de 30 jours, note.
+    const sanctions = demoDb.get<SanctionItem[]>('sanctions', sanctionsSeed);
+    const notes = demoDb.get<Record<string, string>>('member-notes', () => ({}));
+    const markerOf = (userId: string) => {
+      const own = sanctions.filter((s) => s.targetUserId === userId && !s.archivedAt);
+      const activeSanctions = own.filter((s) => s.status === 'ACTIVE' && ['TIMEOUT', 'TEMP_BAN', 'BAN'].includes(s.type)).length;
+      const recentWarns = own.filter((s) => s.type === 'WARN' && new Date(s.createdAt) > new Date(ago(30 * DAY))).length;
+      const hasNote = Boolean(notes[userId]?.trim());
+      return activeSanctions || recentWarns || hasNote ? { activeSanctions, recentWarns, hasNote } : undefined;
+    };
+
     const members = paged.map((m) => ({
+      moderation: markerOf(m.id),
       id: m.id,
       username: m.username,
       displayName: m.displayName,
