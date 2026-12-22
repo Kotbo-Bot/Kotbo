@@ -12,13 +12,13 @@ import { logger } from '../../../utils/logger.js';
 import { SeededRng } from '../../../utils/seededRng.js';
 import { ensureFonts, font } from '../../system/ogImageService.js';
 import { cellKey, lairCells, neighbors, parseCell, type Island, type IslandType, type Sea } from './archipelagoMap.js';
-import { KRAKEN_LIVES, type Encounter } from './archipelagoEngine.js';
-import type { Ship } from './archipelagoShip.js';
+import type { Encounter, Kraken } from './archipelagoEngine.js';
+import type { Pet, Ship } from './archipelagoShip.js';
 import {
-  AMBER, AZURE, CORAL, CREW_COLORS, SAIL_COLORS,
+  AMBER, AZURE, CORAL, CREW_COLORS, LANTERN_Y, SAIL_COLORS,
   boat, bottle, box, campfire, castaway, chest, current, house, kraken, lighthouse, merchant, oval, palm, pine, pirates, ruins, storm, tree, volcano, whale, wreck,
   type Sprite,
-} from './archipelagoSprites.js';
+} from '@kotbo/shared/archipelago/sprites';
 
 export const ARCHIPELAGO_IMAGE_FILENAME = 'archipel.png';
 
@@ -52,14 +52,13 @@ export type SeaImageInput = {
   discovered: ReadonlySet<string>;
   lit: ReadonlySet<number>;
   looted: ReadonlySet<string>;
-  /** Coups qu'il reste à porter au kraken, zéro s'il est repoussé. */
-  krakenLives: number;
+  krakens: readonly Omit<Kraken, 'id'>[];
   /** Case du joueur, centre de l'image. */
   position: string;
   /** Directions ouvertes, de 0 à 5 : le bouton porte le numéro suivant. */
   moves: readonly number[];
   ship: Ship;
-  others: readonly { position: string; name: string; /** Couleur choisie, `null` sinon. */ sail: number | null }[];
+  others: readonly { position: string; name: string; /** Couleur choisie, `null` sinon. */ sail: number | null; pet: Pet | null }[];
   selfLabel: string;
   card: ImageCard;
 };
@@ -83,9 +82,9 @@ export type ShipImageInput = { ship: Ship; parts: readonly string[]; card: Image
 // Géométrie et bruit
 // ─────────────────────────────────────────────────────────────
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
 
-function cellPoint(key: string): Point {
+export function cellPoint(key: string): Point {
   const { q, r } = parseCell(key);
   return { x: HEX * Math.sqrt(3) * (q + r / 2), y: HEX * 1.5 * TILT * r };
 }
@@ -160,10 +159,20 @@ const DECOR: Record<IslandType, IslandDecor> = {
   TREASURE: { landmarks: () => [{ x: 2, y: 2, sprite: chest, scale: 0.85, clear: 25 }, { x: -20, y: -4, sprite: palm, scale: 0.8, clear: 16 }], trees: [palm, palm], treeGap: 24, pins: [{ x: 2, y: 12 }, { x: 2, y: 22 }] },
 };
 
+/** La lanterne d'un phare, où que l'île soit. */
+export function beaconPoint(island: Island): Point {
+  const [{ x, y, scale }] = DECOR.LIGHTHOUSE.landmarks(true);
+  const center = cellPoint(island.center);
+  return { x: center.x + x, y: center.y + y + LANTERN_Y * scale };
+}
+
 /** Demi-largeur du relief, hauts-fonds compris : plus grand que la terre, qui en occupe les trois quarts. */
 function islandReach(island: Island): number {
   return island.cells.length > 1 ? 136 : 62;
 }
+
+/** Demi-côté de la toile d'une île. */
+export const islandExtent = (island: Island): number => islandReach(island) * 1.65;
 
 /** Altitude en un point donné par rapport au centre de l'île, en pixels de carte. */
 function elevation(sea: Sea, island: Island): (x: number, y: number) => number {
@@ -280,7 +289,7 @@ const islandCache = new Map<string, Canvas>();
 
 /** Une île seule sur sa toile, à `zoom` pixels par pixel de carte. */
 export function paintIslandCanvas(sea: Sea, island: Island, lit: boolean, zoom: number): Canvas {
-  const half = Math.ceil(islandReach(island) * 1.65 * zoom);
+  const half = Math.ceil(islandExtent(island) * zoom);
   const canvas = createCanvas(half * 2, half * 2);
   paintIsland(canvas.getContext('2d'), sea, island, lit, zoom, { x: half, y: half });
   return canvas;
@@ -473,33 +482,44 @@ export function drawEvents(ctx: SKRSContext2D, sea: Sea, { water }: SeaLayers, l
   }
 }
 
-type KrakenInput = Pick<SeaImageInput, 'sea' | 'discovered' | 'krakenLives'>;
-const krakenShown = ({ sea, discovered, krakenLives }: KrakenInput): boolean => krakenLives > 0 && sea.lair !== null && discovered.has(sea.lair);
+type KrakensInput = Pick<SeaImageInput, 'discovered' | 'krakens'>;
+/** Les krakens aperçus et toujours là. */
+export const shownKrakens = ({ discovered, krakens }: KrakensInput) => krakens.filter(({ lair, left }) => left > 0 && discovered.has(lair));
 
-/** Le kraken et l'eau trouble de sa zone, tant qu'il n'est pas repoussé. */
-export function drawKraken(ctx: SKRSContext2D, input: KrakenInput): void {
-  if (!krakenShown(input)) return;
-  for (const key of lairCells(input.sea)) {
+/** L'eau trouble de leur zone. */
+export function drawKrakenWaters(ctx: SKRSContext2D, input: KrakensInput): void {
+  ctx.fillStyle = 'rgba(43, 33, 84, 0.34)';
+  for (const key of shownKrakens(input).flatMap(({ lair }) => lairCells(lair))) {
     traceHex(ctx, cellPoint(key), 1);
-    ctx.fillStyle = 'rgba(43, 33, 84, 0.34)';
     ctx.fill();
   }
-  const { x, y } = cellPoint(input.sea.lair!);
-  drawSprite(ctx, { x, y: y + 16, sprite: kraken, scale: 1.25 });
 }
 
-/** Son nom et la vie qu'il lui reste, que tout le serveur entame. */
-export function drawKrakenName(ctx: SKRSContext2D, input: KrakenInput, boost = 1): void {
-  if (!krakenShown(input)) return;
-  const { x, y } = cellPoint(input.sea.lair!);
-  drawLabel(ctx, `Kraken ${input.krakenLives}/${KRAKEN_LIVES[input.sea.size]}`, { x, y: y + 42 + (boost - 1) * 10 }, 15 * boost, { fill: '#5b4391', color: '#ffffff' });
+export function krakenPoint(lair: string): Point {
+  const { x, y } = cellPoint(lair);
+  return { x, y: y + 16 };
 }
 
-type Mate = Point & { name: string; position: string; first: boolean; colors: readonly [string, string] };
-type Crew = { mates: Mate[]; moored: Map<string, number> };
+/** Les krakens aperçus et leur zone, tant qu'ils ne sont pas repoussés. */
+export function drawKrakens(ctx: SKRSContext2D, input: KrakensInput): void {
+  drawKrakenWaters(ctx, input);
+  for (const { lair } of shownKrakens(input)) drawSprite(ctx, { ...krakenPoint(lair), sprite: kraken, scale: 1.25 });
+}
+
+/** Leur nom et la vie qu'il leur reste, que tout le serveur entame. */
+export function drawKrakenNames(ctx: SKRSContext2D, input: KrakensInput, boost = 1): void {
+  for (const { lair, left, total } of shownKrakens(input)) {
+    const { x, y } = cellPoint(lair);
+    drawLabel(ctx, `Kraken ${left}/${total}`, { x, y: y + 42 + (boost - 1) * 10 }, 15 * boost, { fill: '#5b4391', color: '#ffffff' });
+  }
+}
+
+type Other = SeaImageInput['others'][number];
+type Mate<T extends Other = Other> = T & Point & { first: boolean; colors: readonly [string, string] };
+type Crew<T extends Other = Other> = { mates: Mate<T>[]; moored: Map<string, number> };
 
 /** Place les bateaux des autres. `taken` : la case dont le centre est déjà pris. */
-export function moorCrew(others: SeaImageInput['others'], taken: string | null): Crew {
+export function moorCrew<T extends Other>(others: readonly T[], taken: string | null): Crew<T> {
   const moored = new Map<string, number>();
   const mates = others.flatMap((other, index) => {
     const before = moored.get(other.position) ?? 0;
@@ -508,30 +528,35 @@ export function moorCrew(others: SeaImageInput['others'], taken: string | null):
     const alone = before === 0 && other.position !== taken;
     const { x, y } = cellPoint(other.position);
     const offset = alone ? { x: 0, y: 4 } : MOORINGS[before];
-    return [{ name: other.name, position: other.position, first: before === 0, x: x + offset.x, y: y + offset.y, colors: (other.sail === null ? undefined : SAIL_COLORS[other.sail]) ?? CREW_COLORS[index % CREW_COLORS.length] }];
+    return [{ ...other, first: before === 0, x: x + offset.x, y: y + offset.y, colors: (other.sail === null ? undefined : SAIL_COLORS[other.sail]) ?? CREW_COLORS[index % CREW_COLORS.length] }];
   });
   return { mates: mates.sort((a, b) => a.y - b.y), moored };
 }
 
-/** `boost` agrandit les textes et les bateaux d'une carte dessinée en petit. */
-export function drawBoats(ctx: SKRSContext2D, { mates }: Crew, boost = 1): void {
-  for (const mate of mates) drawSprite(ctx, { x: mate.x, y: mate.y, sprite: boat(mate.colors), scale: 0.72 * boost });
+function drawBoats(ctx: SKRSContext2D, { mates }: Crew): void {
+  for (const mate of mates) drawSprite(ctx, { x: mate.x, y: mate.y, sprite: boat(mate.colors, { pet: mate.pet }), scale: 0.72 });
 }
 
+export function islandNamePoint(island: Island): Point {
+  const { x, y } = cellPoint(island.center);
+  return { x, y: y + islandReach(island) * 0.62 };
+}
+
+/** `boost` agrandit les textes d'une carte dessinée en petit. */
 export function drawIslandNames(ctx: SKRSContext2D, { islands }: SeaLayers, boost = 1): void {
   for (const island of islands) {
-    const { x, y } = cellPoint(island.center);
-    drawLabel(ctx, island.name, { x, y: y + islandReach(island) * 0.62 + (boost - 1) * 10 }, 15 * boost);
+    const { x, y } = islandNamePoint(island);
+    drawLabel(ctx, island.name, { x, y: y + (boost - 1) * 10 }, 15 * boost);
   }
 }
 
 /** Une seule étiquette par case partagée : quatre pseudos superposés ne se liraient pas. */
-export function drawCrewNames(ctx: SKRSContext2D, { mates, moored }: Crew, boost = 1): void {
+function drawCrewNames(ctx: SKRSContext2D, { mates, moored }: Crew): void {
   for (const mate of mates) {
     if (!mate.first) continue;
     const together = moored.get(mate.position)! - 1;
     const name = together > 0 ? `${shorten(mate.name)} +${together}` : shorten(mate.name);
-    drawLabel(ctx, name, { x: mate.x, y: mate.y + 22 * boost }, 12 * boost, { dot: mate.colors[0] });
+    drawLabel(ctx, name, { x: mate.x, y: mate.y + 22 }, 12, { dot: mate.colors[0] });
   }
 }
 
@@ -562,7 +587,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
   }
 
   drawEvents(ctx, sea, layers, input.looted);
-  drawKraken(ctx, input);
+  drawKrakens(ctx, input);
   const crew = moorCrew(input.others.filter((other) => inView.has(other.position) && discovered.has(other.position)), input.position);
   drawBoats(ctx, crew);
   drawSprite(ctx, { x: home.x, y: home.y + 12, sprite: ownBoat(input.ship), scale: 1.02 });
@@ -576,7 +601,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
     drawBadge(ctx, String(direction + 1), busy ? { x: target.x + 24, y: target.y - 16 } : target, 12);
   }
   drawIslandNames(ctx, layers);
-  drawKrakenName(ctx, input);
+  drawKrakenNames(ctx, input);
   drawCrewNames(ctx, crew);
   drawLabel(ctx, input.selfLabel, { x: home.x, y: home.y + 34 }, 13, { fill: CORAL[0], color: '#ffffff' });
   ctx.restore();

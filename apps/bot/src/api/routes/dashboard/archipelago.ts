@@ -3,20 +3,22 @@
  *
  * - GET   /archipelago         réglages, mer en cours et classement
  * - PATCH /archipelago/config  taille des mers, salon d'annonces
- * - GET   /archipelago/chart.webp      carte entière ; `?fog=off` lève le brouillard
+ * - GET   /archipelago/chart           bateaux, krakens, noms : ce qui se pose sur le fond
+ * - GET   /archipelago/chart.webp      fond de la carte ; `?area=x,y,zoom` en détaille une part
+ *   Pour les deux, `?fog=off` lève le brouillard
  * - POST  /archipelago/close           referme la mer en cours
  * - GET   /archipelago/purses/:userId  doublons d'un membre
  * - POST  /archipelago/purses/:userId  en donner ou en retirer
  */
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
-import { parseArchipelagoSettingsPatch, parseDoubloonGrant } from '@kotbo/shared';
+import { parseArchipelagoSettingsPatch, parseChartArea, parseDoubloonGrant } from '@kotbo/shared';
 import { logger } from '../../../utils/logger.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import { checkSharedRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import { announceSea } from '../../../services/features/archipelago/archipelagoAnnounce.js';
-import { renderChartImage } from '../../../services/features/archipelago/archipelagoChart.js';
-import { krakenLives } from '../../../services/features/archipelago/archipelagoEngine.js';
+import { chartLife, renderChartImage } from '../../../services/features/archipelago/archipelagoChart.js';
+import { krakens } from '../../../services/features/archipelago/archipelagoEngine.js';
 import { getArchipelagoSettings, updateArchipelagoSettings } from '../../../services/features/archipelago/archipelagoSettings.js';
 import { archipelagoLeaderboard, closeSea, getDoubloons, getSeaChart, getSeaOverview, grantDoubloons, sailorNames } from '../../../services/features/archipelago/archipelagoService.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
@@ -25,8 +27,10 @@ import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 /** Dessiner la mer entière prend une à deux secondes au bot. */
 const chartRateLimiter = new Map<string, number[]>();
 const CHARTS_PER_MINUTE = 12;
+const DETAILS_PER_MINUTE = 40;
 const USER_ID_RE = /^\d{17,20}$/;
 const FORBIDDEN = { error: 'Permissions insuffisantes', code: 'arc_forbidden' } as const;
+const NO_SEA = { error: 'Aucune mer ouverte', code: 'arc_no_sea' } as const;
 const BAD_MEMBER = { error: 'Membre invalide', code: 'arc_bad_member' } as const;
 
 export function createArchipelagoRouter(client: Client) {
@@ -89,27 +93,44 @@ export function createArchipelagoRouter(client: Client) {
     }
   });
 
+  // Toute la carte d'un coup gâche le jeu : lever le brouillard est réservé à qui règle le module.
+  const wantsReveal = (c: Context) => c.req.query('fog') === 'off';
+  const chartInput = ({ sea, progress }: NonNullable<Awaited<ReturnType<typeof getSeaChart>>>, revealed: boolean) => ({
+    sea,
+    discovered: revealed ? new Set(sea.cells.keys()) : progress.discovered,
+    lit: progress.lit,
+    looted: progress.looted,
+    krakens: krakens(sea, progress),
+  });
+
+  router.get(`${base}/chart`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const revealed = wantsReveal(c);
+    if (revealed && !c.var.effectiveAccess.canManageSettings) return send(c, FORBIDDEN, 403);
+    try {
+      const chart = await getSeaChart(guildId);
+      if (!chart) return send(c, NO_SEA, 404);
+      const names = await sailorNames(guildId, chart.crew.map((mate) => mate.userId));
+      return send(c, chartLife(chartInput(chart, revealed), chart.crew.map((mate) => ({ ...mate, name: names.get(mate.userId) || mate.userId }))));
+    } catch (err) {
+      logger.error('ArchipelagoAPI', 'Error reading archipelago chart:', err);
+      return fail(c, err, 'Erreur lors du dessin de la carte', 'ArchipelagoAPI');
+    }
+  });
+
   router.get(`${base}/chart.webp`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    // Toute la carte d'un coup gâche le jeu : réservé à qui le règle.
-    const revealed = c.req.query('fog') === 'off';
+    const revealed = wantsReveal(c);
     if (revealed && !c.var.effectiveAccess.canManageSettings) return send(c, FORBIDDEN, 403);
-    if (!(await checkSharedRateLimit(`archipelago-chart:${guildId}`, CHARTS_PER_MINUTE, 60_000, chartRateLimiter))) {
+    const area = parseChartArea(c.req.query('area'));
+    const [kind, max] = area ? ['detail', DETAILS_PER_MINUTE] as const : ['chart', CHARTS_PER_MINUTE] as const;
+    if (!(await checkSharedRateLimit(`archipelago-${kind}:${guildId}`, max, 60_000, chartRateLimiter))) {
       return send(c, { error: 'Trop de requêtes, réessaie dans une minute', code: 'arc_rate_limited' }, 429);
     }
     try {
       const chart = await getSeaChart(guildId);
-      if (!chart) return send(c, { error: 'Aucune mer ouverte', code: 'arc_no_sea' }, 404);
-      const { sea, progress, crew } = chart;
-      const names = await sailorNames(guildId, crew.map((mate) => mate.userId));
-      const image = await renderChartImage({
-        sea,
-        discovered: revealed ? new Set(sea.cells.keys()) : progress.discovered,
-        lit: progress.lit,
-        looted: progress.looted,
-        krakenLives: krakenLives(sea, progress),
-        others: crew.map(({ userId, position, sail }) => ({ position, sail, name: names.get(userId) || userId })),
-      });
+      if (!chart) return send(c, NO_SEA, 404);
+      const image = await renderChartImage(chartInput(chart, revealed), area ?? undefined);
       return c.body(new Uint8Array(image), 200, { 'Content-Type': 'image/webp', 'Cache-Control': 'no-store' });
     } catch (err) {
       logger.error('ArchipelagoAPI', 'Error rendering archipelago chart:', err);

@@ -10554,7 +10554,7 @@
   "arc_ship_title": "Your ship",
   "arc_level_max": "maximum level",
   "arc_purse": "You have {amount}.",
-  "arc_rules_encounters": "**Encounters and ship**\nIn calm water, you may run into something: you choose what to do. In \"My ship\", upgrade the hold, the pantry and the hull, and change the color of your sails. Upgrades cost doubloons, the game's own currency. Your ship and doubloons follow you from sea to sea.",
+  "arc_rules_encounters": "**Encounters and ship**\nIn calm water, you may run into something: you choose what to do. In \"My ship\", upgrade the hold, the pantry and the hull, change the color of your sails and adopt a companion. Upgrades cost doubloons, the game's own currency. Your ship and doubloons follow you from sea to sea.",
   "arc_doubloons": "**{count}** doubloons",
   "arc_status_doubloons": "**Doubloons** {count}",
   "arc_rules_title": "Rules of The Archipelago",
@@ -10579,6 +10579,16 @@
   "arc_out_kraken_reward": "Earned: {reward} and {renown} renown.",
   "arc_out_kraken_grabbed": "A tentacle grabs: {items}.",
   "arc_announce_kraken": "**A kraken has been sighted in the Sea of {name}!** It blocks the way: sail close and attack it together in `/archipelago`.",
-  "arc_announce_beaten": "**The kraken of the Sea of {name} has been driven off!** The way is clear.",
-  "arc_rules_kraken": "**The kraken**\nEvery sea hides one. It blocks a few cells, and the sea cannot end while it lurks. Next to it, attack: a shot costs one supply, a hit earns {reward}, a miss may cost you one item. A better hull helps you aim. Hits from the whole server add up."
+  "arc_announce_beaten": "**A kraken of the Sea of {name} has been driven off!** The way is clear.",
+  "arc_rules_kraken": "**Krakens**\nOne in a small sea, two in a medium one, three in a large one. Each blocks a few cells, and the sea cannot end while one is left. Next to it, attack: a shot costs one supply, a hit earns {reward}, a miss may cost you one item. A better hull helps you aim. Hits from the whole server add up.",
+  "arc_pet_crab": "Crab",
+  "arc_pet_parrot": "Parrot",
+  "arc_pet_cat": "Cat",
+  "arc_do_adopt": "Adopt: {pet}",
+  "arc_do_pet_aboard": "Bring aboard: {pet}",
+  "arc_do_pet_ashore": "Leave ashore: {pet}",
+  "arc_pets": "**Companion** · just for fun · {list}",
+  "arc_pet_aboard": "aboard",
+  "arc_pet_ashore": "ashore",
+  "arc_out_adopted": "New companion aboard: {pet}."
 }

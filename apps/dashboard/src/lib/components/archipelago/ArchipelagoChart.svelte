@@ -3,11 +3,14 @@
   un admin qui joue ne doit pas découvrir la carte sans l'avoir voulu.
 -->
 <script lang="ts">
-  import { fetchArchipelagoChart } from '../../api';
+  import { untrack } from 'svelte';
+  import type { ArchipelagoChartArea, ArchipelagoLife } from '@kotbo/shared';
+  import { fetchArchipelagoChart, fetchArchipelagoLife } from '../../api';
   import { m } from '../../i18n';
   import Skeleton from '../Skeleton.svelte';
   import { Button } from '../ui';
-  import { WHOLE_CHART, ZOOM_MAX, ZOOM_MIN, pan, zoomAt, type ChartView } from './chartView';
+  import ArchipelagoLifeLayer from './ArchipelagoLife.svelte';
+  import { WHOLE_CHART, ZOOM_MAX, ZOOM_MIN, coversView, detailArea, pan, zoomAt, type ChartView } from './chartView';
 
   const { canReveal }: { canReveal: boolean } = $props();
 
@@ -16,31 +19,86 @@
   const KEY_STEP = 0.1;
   const CENTER = { x: 0.5, y: 0.5 };
 
+  /** La carte suit les joueurs tant que la page est regardée. */
+  const REFRESH_MS = 20_000;
+  /** Le détail attend que le geste se pose. */
+  const DETAIL_DELAY_MS = 300;
+
+  type Detail = { url: string; area: ArchipelagoChartArea };
+
   let frame = $state<HTMLDivElement>();
   let view = $state<ChartView>(WHOLE_CHART);
   let foggy = $state(true);
   let attempt = $state(0);
+  let life = $state<ArchipelagoLife | null>(null);
   let url = $state<string | null>(null);
+  let detail = $state<Detail | null>(null);
   let failed = $state(false);
 
   $effect(() => {
     void attempt;
     const fog = foggy;
-    let current: string | null = null;
+    let ground: string | null = null;
     let stale = false;
+    life = null;
     url = null;
     failed = false;
-    void fetchArchipelagoChart(fog).then((loaded) => {
+
+    /** Les bateaux bougent souvent ; le fond, plus lourd, ne se recharge que s'il a changé. */
+    async function refresh() {
+      const next = await fetchArchipelagoLife(fog);
+      if (stale || (!next && ground)) return;
+      const image = next && (!ground || next.revision !== life?.revision) ? await fetchArchipelagoChart(fog) : null;
       if (stale) {
-        if (loaded) URL.revokeObjectURL(loaded);
+        if (image) URL.revokeObjectURL(image);
         return;
       }
-      current = url = loaded;
-      failed = !loaded;
-    });
+      if (image) {
+        if (ground) URL.revokeObjectURL(ground);
+        ground = url = image;
+      }
+      if (!next || !ground) failed = true;
+      // Fond en échec : l'ancienne révision reste, il sera redemandé au tour suivant.
+      else life = image || next.revision === life?.revision ? next : { ...next, revision: life?.revision ?? '' };
+    }
+
+    void refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden && ground) void refresh();
+    }, REFRESH_MS);
     return () => {
       stale = true;
-      if (current) URL.revokeObjectURL(current);
+      clearInterval(timer);
+      if (ground) URL.revokeObjectURL(ground);
+    };
+  });
+
+  function dropDetail() {
+    if (detail) URL.revokeObjectURL(detail.url);
+    detail = null;
+  }
+
+  // Un nouveau fond périme le détail. Sans lui, la vue reste celle du fond agrandi.
+  $effect(() => {
+    void url;
+    return () => untrack(dropDetail);
+  });
+
+  $effect(() => {
+    const area = url ? detailArea(view) : null;
+    const fog = foggy;
+    if (!area || (detail && coversView(detail.area, view))) return;
+    let stale = false;
+    const timer = setTimeout(async () => {
+      const image = await fetchArchipelagoChart(fog, area);
+      if (!image) return;
+      if (stale) return URL.revokeObjectURL(image);
+      dropDetail();
+      detail = { url: image, area };
+    }, DETAIL_DELAY_MS);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
     };
   });
 
@@ -117,7 +175,7 @@
       <p>{m.arcp_chart_error()}</p>
       <Button size="sm" icon="Refresh" onclick={() => attempt++}>{m.arcp_retry()}</Button>
     </div>
-  {:else if !url}
+  {:else if !url || !life}
     <Skeleton height="min(60vw, 520px)" />
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -135,14 +193,21 @@
       onpointerup={onPointerEnd}
       onpointercancel={onPointerEnd}
       onkeydown={onKeydown}
+      style:aspect-ratio={life.ratio}
     >
-      <img
-        src={url}
-        alt={foggy ? m.arcp_chart_alt() : m.arcp_chart_alt_revealed()}
-        class="block w-full origin-top-left"
-        draggable="false"
-        style:transform="translate({view.x * 100}%, {view.y * 100}%) scale({view.zoom})"
-      />
+      <div class="absolute" style="left:{view.x * 100}%;top:{view.y * 100}%;width:{view.zoom * 100}%;height:{view.zoom * 100}%">
+        <img src={url} alt={foggy ? m.arcp_chart_alt() : m.arcp_chart_alt_revealed()} class="absolute inset-0 size-full max-w-none" draggable="false" />
+        {#if detail}
+          <img
+            src={detail.url}
+            alt=""
+            class="absolute max-w-none"
+            draggable="false"
+            style="left:{detail.area.x * 100}%;top:{detail.area.y * 100}%;width:{100 / detail.area.zoom}%;height:{100 / detail.area.zoom}%"
+          />
+        {/if}
+        <ArchipelagoLifeLayer {life} />
+      </div>
     </div>
   {/if}
 </div>

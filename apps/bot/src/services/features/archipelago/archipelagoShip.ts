@@ -1,12 +1,22 @@
-/** Le bateau d'un marin : trois améliorations de trois niveaux, et la couleur de ses voiles. */
+/** Le bateau d'un marin : trois améliorations de trois niveaux, la couleur de ses voiles et son compagnon. */
+
+import { PETS, type Pet } from '@kotbo/shared/archipelago/sprites';
+
+export { PETS, type Pet };
 
 export type ShipPart = 'hold' | 'pantry' | 'hull';
 export const SHIP_PARTS: readonly ShipPart[] = ['hold', 'pantry', 'hull'];
 
-/** `sail` : rang de la couleur choisie, `null` tant que le marin n'en a pas choisi. */
-export type Ship = Record<ShipPart, number> & { sail: number | null };
+/** Prix d'adoption, en doublons. */
+export const PET_PRICES: Record<Pet, number> = { CRAB: 250, PARROT: 500, CAT: 1000 };
 
-export const NEW_SHIP: Readonly<Ship> = { hold: 0, pantry: 0, hull: 0, sail: null };
+/**
+ * `sail` : rang de la couleur choisie, `null` tant que le marin n'en a pas choisi.
+ * `pets` : compagnons adoptés ; `pet` : celui qui est à bord.
+ */
+export type Ship = Record<ShipPart, number> & { sail: number | null; pets: readonly Pet[]; pet: Pet | null };
+
+export const NEW_SHIP: Readonly<Ship> = { hold: 0, pantry: 0, hull: 0, sail: null, pets: [], pet: null };
 
 export const SUPPLIES_MAX = 12;
 export const CARGO_MAX = 10;

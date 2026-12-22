@@ -31,8 +31,8 @@ export type Sea = {
   start: string;
   cells: Map<string, SeaCell>;
   islands: Island[];
-  /** Repaire du kraken : le centre des sept cases qu'il barre. `null` si la mer n'a pas la place. */
-  lair: string | null;
+  /** Repaires des krakens : le centre des sept cases que chacun barre. */
+  lairs: string[];
 };
 
 /**
@@ -61,6 +61,10 @@ const CELLS_PER_WRECK = 45;
 const LAIR_RADIUS = 1;
 /** Part du rayon de la mer à parcourir avant de pouvoir croiser le kraken. */
 const LAIR_DEPTH = 0.5;
+/** Krakens d'une mer. */
+const LAIR_COUNT: Record<SeaSize, number> = { SMALL: 1, MEDIUM: 2, LARGE: 3 };
+/** Écart entre deux krakens, pour que deux équipages ne se marchent pas dessus. */
+const LAIR_SPACING = 12;
 const LAIR_SALT = 0x6b72616b;
 
 const DIRECTIONS = [[0, -1], [1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0]] as const;
@@ -177,21 +181,26 @@ function scatterTrail(rng: SeededRng, sea: Sea, kind: SeaCellKind, count: number
   }
 }
 
-/** Tiré à part, pour ne changer la carte d'aucune graine. Sa zone redevient calme : rien ne s'y perd. */
-function placeLair(sea: Sea): string | null {
+/** Tirés à part, pour ne changer la carte d'aucune graine. Leur zone redevient calme : rien ne s'y perd. */
+function placeLairs(sea: Sea): string[] {
   const isWater = (key: string) => sea.cells.get(key)?.islandId === null;
-  const spots = [...sea.cells.keys()].filter((key) => (
+  let spots = [...sea.cells.keys()].filter((key) => (
     hexDistance(sea.start, key) >= SEA_RADIUS[sea.size] * LAIR_DEPTH && cellsWithin(key, LAIR_RADIUS + 1).every(isWater)
   ));
-  if (spots.length === 0) return null;
-  const lair = new SeededRng(sea.seed ^ LAIR_SALT).pick(spots);
-  for (const key of cellsWithin(lair, LAIR_RADIUS)) sea.cells.get(key)!.kind = 'CALM';
-  return lair;
+  const rng = new SeededRng(sea.seed ^ LAIR_SALT);
+  const lairs: string[] = [];
+  while (lairs.length < LAIR_COUNT[sea.size] && spots.length > 0) {
+    const lair = rng.pick(spots);
+    lairs.push(lair);
+    for (const key of lairCells(lair)) sea.cells.get(key)!.kind = 'CALM';
+    spots = spots.filter((key) => hexDistance(key, lair) >= LAIR_SPACING);
+  }
+  return lairs;
 }
 
-/** Les cases que barre le kraken. */
-export function lairCells(sea: Sea): string[] {
-  return sea.lair === null ? [] : cellsWithin(sea.lair, LAIR_RADIUS);
+/** Les cases que barre le kraken de ce repaire. */
+export function lairCells(lair: string): string[] {
+  return cellsWithin(lair, LAIR_RADIUS);
 }
 
 export function generateSea(seed: number, size: SeaSize): Sea {
@@ -206,7 +215,7 @@ export function generateSea(seed: number, size: SeaSize): Sea {
     start,
     cells: new Map(keys.map((key) => [key, { islandId: null, kind: 'CALM' }])),
     islands: [],
-    lair: null,
+    lairs: [],
   };
 
   const centers = placeCenters(rng, start, SEA_RADIUS[size], keys.length);
@@ -223,6 +232,6 @@ export function generateSea(seed: number, size: SeaSize): Sea {
   scatterTrail(rng, sea, 'STORM', Math.round(keys.length / CELLS_PER_STORM), STORM_LENGTH);
   scatterTrail(rng, sea, 'CURRENT', Math.round(keys.length / CELLS_PER_CURRENT), CURRENT_LENGTH);
   scatterTrail(rng, sea, 'WRECK', Math.round(keys.length / CELLS_PER_WRECK), { min: 1, max: 1 });
-  sea.lair = placeLair(sea);
+  sea.lairs = placeLairs(sea);
   return sea;
 }
