@@ -1013,9 +1013,16 @@
               load={() => import("./pages/ActivityLog.svelte")}
             />
             <LazyRoute
-              path="/logs/*"
-              load={() => import("./pages/Logs.svelte")}
+              path="/logs/settings"
+              load={() => import("./pages/LogsSettings.svelte")}
             />
+            <!-- /logs/* attraperait aussi /logs/settings : sans cette garde les deux pages s'afficheraient ensemble. -->
+            {#if !$router.path.startsWith("/logs/settings")}
+              <LazyRoute
+                path="/logs/*"
+                load={() => import("./pages/Logs.svelte")}
+              />
+            {/if}
             <LazyRoute
               path="/workflows"
               load={() => import("./pages/Workflows.svelte")}
