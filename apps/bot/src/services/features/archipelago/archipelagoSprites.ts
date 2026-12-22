@@ -422,3 +422,43 @@ export const pirates: Sprite = (ctx) => {
   });
   polygon(ctx, [[-10, -48], [4, -51.5], [-10, -55]], CORAL[1]);
 };
+
+/** Kraken dressé hors de l'eau : quatre tentacules, une tête ronde et deux yeux fâchés. */
+export const kraken: Sprite = (ctx) => {
+  oval(ctx, 0, 6, 62, 17, 'rgba(10, 80, 110, 0.32)');
+  const arm = (side: 1 | -1, base: number, bend: number, top: number, tip: number, width: number) => {
+    const trace = () => {
+      ctx.moveTo(side * base, 6);
+      ctx.bezierCurveTo(side * (base + bend), -8, side * (base + bend), top, side * tip, top);
+    };
+    stroke(ctx, VIOLET[1], width, trace);
+    stroke(ctx, VIOLET[0], width * 0.45, trace);
+    for (const [step, y] of [[0.62, -6], [0.78, -17]] as const) oval(ctx, side * (base + bend * step), y, 2, 2, '#e9dcfb');
+  };
+  arm(-1, 40, 16, -40, 40, 9);
+  arm(1, 40, 16, -46, 42, 9);
+  arm(-1, 25, 12, -20, 24, 8);
+  arm(1, 25, 12, -24, 25, 8);
+
+  ctx.fillStyle = VIOLET[1];
+  ctx.beginPath();
+  ctx.moveTo(-21, 8);
+  ctx.bezierCurveTo(-34, -56, 34, -56, 21, 8);
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  oval(ctx, -7, -20, 23, 29, VIOLET[0]);
+  for (const [x, y, r] of [[-12, -35, 3.4], [-3, -40, 2.2], [-16, -27, 2]] as const) oval(ctx, x, y, r, r * 0.85, '#c9b4f0');
+  ctx.restore();
+  for (const x of [-8, 8]) {
+    oval(ctx, x, -15, 5.6, 6.2, CREAM);
+    oval(ctx, x * 0.8, -13.6, 2.6, 3.4, '#2b2140');
+    polygon(ctx, [[x - 7, x < 0 ? -23 : -17], [x + 7, x < 0 ? -17 : -23], [x + 7, -26], [x - 7, -26]], VIOLET[0]);
+  }
+  stroke(ctx, '#2b2140', 2, () => {
+    ctx.moveTo(-5, -2);
+    ctx.quadraticCurveTo(0, -6, 5, -2);
+  });
+  // L'écume cache le bas du corps.
+  for (const [x, y, rx] of [[-40, 7, 11], [40, 7, 11], [-23, 9, 12], [23, 9, 12], [0, 10, 21]] as const) oval(ctx, x, y, rx, 4, 'rgba(255, 255, 255, 0.85)');
+};

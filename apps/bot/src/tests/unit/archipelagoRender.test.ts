@@ -13,6 +13,7 @@ const view = (over: Partial<SeaImageInput> = {}): SeaImageInput => ({
   discovered: new Set(cellsWithin(sea.start, 4)),
   lit: new Set(),
   looted: new Set(),
+  krakenLives: 15,
   position: sea.start,
   moves: [0, 1, 2, 3, 4, 5],
   ship: NEW_SHIP,
@@ -23,6 +24,14 @@ const view = (over: Partial<SeaImageInput> = {}): SeaImageInput => ({
 });
 
 describe('rendu de la mer', () => {
+  test('montre le kraken aperçu, le cache sous les nuages, et l efface une fois repoussé', () => {
+    const near = { position: sea.lair!, discovered: new Set(cellsWithin(sea.lair!, 4)) };
+    const hidden = new Set([...near.discovered].filter((key) => !cellsWithin(sea.lair!, 1).includes(key)));
+    const draw = (over: Partial<SeaImageInput>) => renderSeaImage(view({ ...near, ...over }))!;
+    expect(draw({}).equals(draw({ krakenLives: 0 }))).toBe(false);
+    expect(draw({ discovered: hidden }).equals(draw({ discovered: hidden, krakenLives: 0 }))).toBe(true);
+  });
+
   test('rend une image PNG de 1200 par 750', async () => {
     const image = await loadImage(renderSeaImage(view())!);
     expect([image.width, image.height]).toEqual([1200, 750]);

@@ -178,6 +178,9 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['sea_rewards_busy', () => m.api_err_sea_rewards_busy()],
   // Anniversaires : les refus déjà vérifiés par le formulaire reprennent ses textes.
   ['arc_forbidden', () => m.api_err_forbidden()],
+  ['arc_bad_member', () => m.api_err_arc_bad_member()],
+  ['arc_bad_amount', () => m.api_err_arc_bad_amount()],
+  ['arc_sea_ended', () => m.api_err_arc_sea_ended()],
   ['arc_bad_settings', () => m.api_err_arc_bad_settings()],
   ['arc_channel_missing', () => m.api_err_bday_channel_missing()],
   ['bday_forbidden', () => m.api_err_forbidden()],

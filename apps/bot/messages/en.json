@@ -10558,5 +10558,22 @@
   "arc_rules_cargo": "**Your hold**\nIt has {max} slots. Loot is worth nothing until it's sold in a village. When it's full, you can't search.",
   "arc_rules_sea": "**At sea**\n- Current: the move is free.\n- Storm: a one in two chance of losing a third of your cargo.\n- Wreck: loot for the first one to search it.",
   "arc_rules_islands": "**Islands**, one action per day on each\n- Village: sell as often as you like.\n- Lighthouse: lighting it reveals a wide area to everyone.\n- Forest: safe gathering.\n- Ruins: careful search, or a risky one for more.\n- Volcano: gems, or half your cargo lost.\n- Treasure islet: opens with {fragments} map fragments.",
-  "arc_rules_rewards": "**Shared rewards**\nEach explorer gets {half} when the sea is 50% explored, then {full} at 100%."
+  "arc_rules_rewards": "**Shared rewards**\nEach explorer gets {half} when the sea is 50% explored, then {full} at 100%.",
+  "arc_announce_closed": "**The voyage across the {name} Sea ends here.** The staff is opening a new sea: see you in `/archipelago`. Boats, holds and doubloons are kept.",
+  "arc_souvenir_days": "Days at sea: {count}",
+  "arc_souvenir_crew": "Crew: {count}",
+  "arc_souvenir_top": "Top explorers",
+  "arc_souvenir_renown": "{amount} renown",
+  "arc_do_fight": "Attack the kraken",
+  "arc_kraken_bars": "The kraken blocks the way.",
+  "arc_kraken_hint": "**Kraken** health: {left}/{total}, wear it down together. A shot costs one supply.",
+  "arc_out_kraken_sighted": "A kraken rises and blocks the way!",
+  "arc_out_kraken_hit": "Hit! The kraken recoils.",
+  "arc_out_kraken_missed": "Missed. The kraken strikes back.",
+  "arc_out_kraken_beaten": "The kraken dives for good. The way is clear!",
+  "arc_out_kraken_reward": "Earned: {reward} and {renown} renown.",
+  "arc_out_kraken_grabbed": "A tentacle grabs: {items}.",
+  "arc_announce_kraken": "**A kraken has been sighted in the Sea of {name}!** It blocks the way: sail close and attack it together in `/archipelago`.",
+  "arc_announce_beaten": "**The kraken of the Sea of {name} has been driven off!** The way is clear.",
+  "arc_rules_kraken": "**The kraken**\nEvery sea hides one. It blocks a few cells, and the sea cannot end while it lurks. Next to it, attack: a shot costs one supply, a hit earns {reward}, a miss may cost you one item. A better hull helps you aim. Hits from the whole server add up."
 }

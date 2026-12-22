@@ -8,7 +8,7 @@
  */
 
 import type { SeededRng } from '../../../utils/seededRng.js';
-import { DIRECTION_COUNT, cellsWithin, neighbors, type Island, type Sea } from './archipelagoMap.js';
+import { DIRECTION_COUNT, cellsWithin, hexDistance, lairCells, neighbors, type Island, type Sea, type SeaSize } from './archipelagoMap.js';
 import { LEVEL_GAIN, NEW_SHIP, SUPPLIES_MAX, cargoMax, nextLevelPrice, nextSail, suppliesMax, type Ship, type ShipPart } from './archipelagoShip.js';
 
 export type CargoItem = 'FRUIT' | 'SPICE' | 'PEARL' | 'RELIC' | 'GEM';
@@ -39,11 +39,14 @@ export type SeaProgress = {
   founders: Map<number, string>;
   lit: Set<number>;
   looted: Set<string>;
+  /** Coups portés au kraken par tout le serveur. */
+  krakenHits: number;
 };
 
 export type ArchipelagoAction =
   | { kind: 'MOVE'; direction: number }
   | { kind: 'LOOT' }
+  | { kind: 'FIGHT' }
   | { kind: 'SELL' }
   | { kind: 'LIGHT' }
   | { kind: 'GATHER' }
@@ -74,12 +77,14 @@ export type ArchipelagoOutcome = {
   litIsland: number | null;
   lootedCell: string | null;
   meeting: { encounter: Encounter; choice: 0 | 1; won: boolean } | null;
+  sightedKraken: boolean;
+  strike: { hit: boolean; beaten: boolean } | null;
 };
 
 export type RefusalCode =
   | 'NO_SUPPLIES' | 'LAND' | 'EDGE' | 'NOTHING_HERE' | 'EMPTY_CARGO' | 'CARGO_FULL'
   | 'ALREADY_VISITED' | 'ALREADY_LIT' | 'MISSING_FRAGMENTS'
-  | 'ENCOUNTER' | 'TOO_POOR' | 'MAXED';
+  | 'ENCOUNTER' | 'KRAKEN' | 'TOO_POOR' | 'MAXED';
 
 export class ArchipelagoRefused extends Error {
   constructor(public readonly code: RefusalCode) {
@@ -96,10 +101,17 @@ export const MILESTONES = [50, 100] as const;
 /** Bonus commun de chaque palier d'exploration. */
 export const MILESTONE_DOUBLOONS: Record<(typeof MILESTONES)[number], number> = { 50: 150, 100: 400 };
 
+/** Coups à porter au kraken : plus que n'en tire un marin seul dans sa journée. */
+export const KRAKEN_LIVES: Record<SeaSize, number> = { SMALL: 15, MEDIUM: 35, LARGE: 70 };
+export const KRAKEN_DOUBLOONS = 20;
+/** Portée de tir : juste au bord de la zone barrée. */
+const KRAKEN_REACH = 2;
+const KRAKEN_HIT_CHANCE = 0.65;
+
 const START_RADIUS = 2;
 const SIGHT_RADIUS = 1;
 const TREASURE_DOUBLOONS = 350;
-const RENOWN = { cell: 1, island: 10, lighthouse: 15, treasure: 10, rescue: 20, victory: 10 } as const;
+const RENOWN = { cell: 1, island: 10, lighthouse: 15, treasure: 10, rescue: 20, victory: 10, strike: 5 } as const;
 
 const ENCOUNTER_CHANCE = 0.12;
 const STORM_HIT_CHANCE = 0.5;
@@ -128,7 +140,7 @@ export function createSailor(sea: Sea, now: number): Sailor {
 }
 
 export function createProgress(sea: Sea): SeaProgress {
-  return { discovered: new Set(cellsWithin(sea.start, START_RADIUS)), founders: new Map(), lit: new Set(), looted: new Set() };
+  return { discovered: new Set(cellsWithin(sea.start, START_RADIUS)), founders: new Map(), lit: new Set(), looted: new Set(), krakenHits: 0 };
 }
 
 export function refillSupplies(sailor: Sailor, now: number): Sailor {
@@ -152,7 +164,22 @@ export function islandAt(sea: Sea, position: string): Island | null {
 }
 
 export function explorationPercent(sea: Sea, progress: SeaProgress): number {
-  return Math.floor((progress.discovered.size / sea.cells.size) * 100);
+  const percent = Math.floor((progress.discovered.size / sea.cells.size) * 100);
+  // Le kraken garde la fin de la mer, même quand un phare a tout dévoilé.
+  return krakenLives(sea, progress) > 0 ? Math.min(99, percent) : percent;
+}
+
+/** Coups qu'il reste à porter au kraken, zéro s'il est repoussé. */
+export function krakenLives(sea: Sea, progress: Pick<SeaProgress, 'krakenHits'>): number {
+  return sea.lair === null ? 0 : Math.max(0, KRAKEN_LIVES[sea.size] - progress.krakenHits);
+}
+
+export function krakenInReach(sea: Sea, progress: SeaProgress, position: string): boolean {
+  return krakenLives(sea, progress) > 0 && hexDistance(position, sea.lair!) <= KRAKEN_REACH;
+}
+
+export function krakenBars(sea: Sea, progress: SeaProgress, key: string): boolean {
+  return krakenLives(sea, progress) > 0 && lairCells(sea).includes(key);
 }
 
 export function milestonesCrossed(before: number, after: number): (typeof MILESTONES)[number][] {
@@ -165,6 +192,7 @@ export function applyOutcome(progress: SeaProgress, sailorId: string, outcome: A
   for (const id of outcome.foundIslands) if (!progress.founders.has(id)) progress.founders.set(id, sailorId);
   if (outcome.litIsland !== null) progress.lit.add(outcome.litIsland);
   if (outcome.lootedCell !== null) progress.looted.add(outcome.lootedCell);
+  if (outcome.strike?.hit) progress.krakenHits += 1;
 }
 
 /** Une action en cours : le marin copié, que les gestes modifient, et ce qu'ils rapportent. */
@@ -180,12 +208,18 @@ function earnRenown(turn: Turn, amount: number): void {
   turn.outcome.renown += amount;
 }
 
-/** Écarte les nuages. Une île aperçue se montre entière : une moitié d'île ne se lit pas. */
+/** Écarte les nuages. Une île aperçue se montre entière, le kraken aussi : une moitié ne se lit pas. */
 function reveal(turn: Turn, center: string, radius: number): void {
   const { sea, progress, outcome } = turn;
   const seen = new Set(cellsWithin(center, radius).filter((key) => sea.cells.has(key)));
   const islands = new Set([...seen].map((key) => sea.cells.get(key)!.islandId).filter((id) => id !== null));
   for (const id of islands) for (const key of sea.islands[id].cells) seen.add(key);
+
+  const lair = lairCells(sea);
+  if (lair.some((key) => seen.has(key))) {
+    for (const key of lair) seen.add(key);
+    outcome.sightedKraken = krakenLives(sea, progress) > 0 && lair.every((key) => !progress.discovered.has(key));
+  }
 
   outcome.revealed = [...seen].filter((key) => !progress.discovered.has(key));
   outcome.foundIslands = [...islands].filter((id) => !progress.founders.has(id));
@@ -232,6 +266,7 @@ function move(turn: Turn, direction: number): void {
   const cell = target === undefined ? undefined : sea.cells.get(target);
   if (!cell) throw new ArchipelagoRefused('EDGE');
   if (cell.islandId !== null) throw new ArchipelagoRefused('LAND');
+  if (krakenBars(sea, turn.progress, target)) throw new ArchipelagoRefused('KRAKEN');
   if (cell.kind !== 'CURRENT') spendSupply(turn);
   sailor.position = target;
   if (cell.kind === 'STORM' && context.rng.next() < STORM_HIT_CHANCE - hullBonus(sailor)) loseCargo(turn, STORM_LOSS);
@@ -330,6 +365,19 @@ function loot(turn: Turn): void {
   outcome.lootedCell = sailor.position;
 }
 
+/** Un tir contre le kraken. Raté, un tentacule attrape ce que la cale a de moins précieux. */
+function fight(turn: Turn): void {
+  const { sea, progress, sailor, context, outcome } = turn;
+  if (!krakenInReach(sea, progress, sailor.position)) throw new ArchipelagoRefused('NOTHING_HERE');
+  spendSupply(turn);
+  const hit = context.rng.next() < KRAKEN_HIT_CHANCE + hullBonus(sailor);
+  outcome.strike = { hit, beaten: hit && krakenLives(sea, progress) === 1 };
+  if (hit) {
+    earnDoubloons(turn, KRAKEN_DOUBLOONS);
+    earnRenown(turn, RENOWN.strike);
+  } else if (sailor.cargo.length > 0) giveCheapest(turn);
+}
+
 function sell(turn: Turn): void {
   if (turn.sailor.cargo.length === 0) throw new ArchipelagoRefused('EMPTY_CARGO');
   earnDoubloons(turn, turn.sailor.cargo.reduce((sum, item) => sum + CARGO_VALUE[item], 0));
@@ -369,7 +417,7 @@ function dig(turn: Turn, island: Island): void {
   earnRenown(turn, RENOWN.treasure);
 }
 
-type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'MEET' | 'UPGRADE' | 'SAIL'>;
+type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'MEET' | 'UPGRADE' | 'SAIL'>;
 const ISLAND_ACTION: Record<IslandActionKind, Island['type']> = {
   SELL: 'VILLAGE',
   LIGHT: 'LIGHTHOUSE',
@@ -384,6 +432,7 @@ function perform(turn: Turn, action: ArchipelagoAction): void {
   if (turn.sailor.encounter) throw new ArchipelagoRefused('ENCOUNTER');
   if (action.kind === 'MOVE') return move(turn, action.direction);
   if (action.kind === 'LOOT') return loot(turn);
+  if (action.kind === 'FIGHT') return fight(turn);
   if (action.kind === 'UPGRADE') return upgrade(turn, action.part);
   if (action.kind === 'SAIL') {
     turn.sailor.ship.sail = nextSail(turn.sailor.ship);
@@ -414,7 +463,7 @@ export function resolveAction(
     progress,
     context,
     sailor: { ...rested, cargo: [...rested.cargo], visits: { ...rested.visits }, ship: { ...rested.ship } },
-    outcome: { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null },
+    outcome: { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null },
   };
   perform(turn, action);
   return { sailor: turn.sailor, outcome: turn.outcome };
@@ -424,6 +473,7 @@ export function resolveAction(
 const ALL_ACTIONS: readonly ArchipelagoAction[] = [
   ...Array.from({ length: DIRECTION_COUNT }, (_, direction) => ({ kind: 'MOVE' as const, direction })),
   { kind: 'LOOT' },
+  { kind: 'FIGHT' },
   { kind: 'SELL' },
   { kind: 'LIGHT' },
   { kind: 'GATHER' },

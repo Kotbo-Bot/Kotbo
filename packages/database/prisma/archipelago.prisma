@@ -50,6 +50,8 @@ model ArchipelagoSea {
   lit        Int[]    @default([])
   /// Cases des épaves déjà fouillées.
   looted     String[] @default([])
+  /// Coups portés au kraken par tout le serveur.
+  krakenHits Int      @default(0)
   /// Dernier palier d'exploration franchi : 0, 50 ou 100.
   milestone  Int      @default(0)
 
