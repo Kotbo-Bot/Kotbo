@@ -326,6 +326,7 @@
               <SettingsRow label={m.lg_ignored_channels()} description={m.lgs_ignored_desc()} stacked>
                 <ChannelSelect
                   multiple
+                  class="justify-end"
                   channels={allChannels}
                   {categories}
                   bind:values={ignoredChannelIds}

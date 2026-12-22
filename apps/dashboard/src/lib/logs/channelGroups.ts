@@ -9,6 +9,9 @@ export interface SelectChannel {
   type?: string;
   /** Catégorie Discord ; absente tant que l'état du serveur ne la fournit pas. */
   parentId?: string | null;
+  /** Ligne visible mais non choisissable ; `hint` dit pourquoi. */
+  disabled?: boolean;
+  hint?: string;
 }
 
 export interface ChannelGroup {
@@ -24,7 +27,40 @@ export function foldText(value: string): string {
 
 /** Les vocaux n'ont pas de dièse devant leur nom. */
 export function channelGlyph(type?: string): string {
-  return type === 'voice' ? '' : '#';
+  return type === 'voice' || type === 'category' ? '' : '#';
+}
+
+/**
+ * Reconnaît une liste d'options « salons et catégories de ce serveur » et leur
+ * rend type et catégorie. `null` dès qu'une option est autre chose (rôle, type
+ * de ticket, salon d'un autre serveur) : le composant générique reste alors.
+ * Les options peuvent être désignées par leur identifiant ou leur mention.
+ */
+export function resolveChannelOptions(
+  options: Array<{ id: string }>,
+  server: {
+    channels: Array<SelectChannel & { mention?: string }>;
+    voice: Array<SelectChannel & { mention?: string }>;
+    categories: Array<{ id: string; name: string; mention?: string }>;
+  },
+): SelectChannel[] | null {
+  if (options.length === 0) return null;
+  const known = new Map<string, SelectChannel>();
+  const add = (c: SelectChannel & { mention?: string }) => {
+    known.set(c.id, c);
+    if (c.mention) known.set(c.mention, c);
+  };
+  server.channels.forEach(add);
+  server.voice.forEach((c) => add({ ...c, type: 'voice' }));
+  server.categories.forEach((c) => add({ ...c, type: 'category' }));
+
+  const out: SelectChannel[] = [];
+  for (const option of options) {
+    const c = known.get(option.id);
+    if (!c) return null;
+    out.push({ id: option.id, name: c.name, type: c.type, parentId: c.parentId });
+  }
+  return out;
 }
 
 export function groupChannels(
@@ -47,7 +83,7 @@ export function groupChannels(
   }));
   const loose = text.filter((c) => !c.parentId || !known.has(c.parentId));
   // Sans aucune catégorie connue, un titre « Sans catégorie » serait trompeur : le groupe n'a pas de titre.
-  groups.push({ key: '_loose', title: categories.length > 0 ? labels.uncategorized : '', items: loose });
+  groups.push({ key: '_loose', title: groups.some((g) => g.items.length > 0) ? labels.uncategorized : '', items: loose });
   groups.push({ key: '_voice', title: labels.voice, items: voice });
   return groups.filter((g) => g.items.length > 0);
 }

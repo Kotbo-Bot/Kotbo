@@ -6,6 +6,9 @@
   Deux formes : un seul salon (`value`) ou plusieurs (`multiple`, `values`),
   où les salons choisis restent affichés en puces retirables.
 
+  Le menu s'ouvre dans la couche supérieure du navigateur (`popover`) : ni les
+  boîtes de dialogue ni les cartes à débordement masqué ne le coupent.
+
   Clavier : ↑ ↓ pour se déplacer, Entrée pour choisir, Échap pour fermer,
   la recherche filtre à mesure de la frappe.
 -->
@@ -14,12 +17,16 @@
   import { m } from '../i18n';
   import { channelDisplayName } from '../channelUtils';
   import { channelGlyph, groupChannels, type SelectChannel } from '../logs/channelGroups';
+  import { dashboardStore } from '../stores/dashboard.svelte';
   import Papicon from './Papicon.svelte';
 
   let {
     channels,
-    categories = [],
+    /** Sans précision, les catégories du serveur courant ; `[]` pour les salons d'un autre serveur. */
+    categories = dashboardStore.state.discordCategories,
     value = $bindable(''),
+    /** « Aucun » vaut `null` plutôt que la chaîne vide. */
+    nullable = false,
     values = $bindable<string[]>([]),
     multiple = false,
     /** Libellé de l'option « aucun » ; sans lui, la sélection ne peut pas être vidée. */
@@ -30,13 +37,16 @@
     /** Nom accessible du bouton (obligatoire : le bouton seul n'a pas de texte fixe). */
     label,
     id = '',
+    describedBy = undefined,
     disabled = false,
     class: className = '',
     onchange,
   }: {
     channels: SelectChannel[];
     categories?: Array<{ id: string; name: string }>;
-    value?: string;
+    value?: string | null;
+    nullable?: boolean;
+    describedBy?: string;
     values?: string[];
     multiple?: boolean;
     noneLabel?: string;
@@ -46,7 +56,7 @@
     id?: string;
     disabled?: boolean;
     class?: string;
-    onchange?: (next: string | string[]) => void;
+    onchange?: (next: any) => void;
   } = $props();
 
   const uid = $props.id();
@@ -59,8 +69,19 @@
   let trigger = $state<HTMLButtonElement>();
   let searchInput = $state<HTMLInputElement>();
   let listEl = $state<HTMLDivElement>();
+  let popupEl = $state<HTMLDivElement>();
 
-  const byId = $derived(new Map(channels.map((c) => [c.id, c])));
+  // Une liste venue d'une page ne porte pas toujours la catégorie ni le type : l'état du serveur les connaît.
+  const server = $derived(
+    new Map<string, SelectChannel>([
+      ...dashboardStore.state.discordChannels.map((c) => [c.id, c] as const),
+      ...dashboardStore.state.discordVoiceChannels.map((c) => [c.id, { ...c, type: 'voice' }] as const),
+    ]),
+  );
+  const items = $derived(
+    channels.map((c) => ({ ...c, parentId: c.parentId ?? server.get(c.id)?.parentId, type: c.type ?? server.get(c.id)?.type })),
+  );
+  const byId = $derived(new Map(items.map((c) => [c.id, c])));
   const selectedChannel = $derived(value ? byId.get(value) : undefined);
   const triggerText = $derived(
     selectedChannel ? channelDisplayName(selectedChannel) : value ? m.lg_unknown_channel() : placeholder,
@@ -68,7 +89,7 @@
 
   const groups = $derived(
     groupChannels(
-      channels,
+      items,
       categories,
       query,
       { uncategorized: m.lgs_ch_uncategorized(), voice: m.lgs_ch_voice() },
@@ -79,8 +100,8 @@
 
   /** Ligne par ligne, dans l'ordre d'affichage : la source des flèches du clavier. */
   const flat = $derived([
-    ...(showNone ? [{ id: '', none: true }] : []),
-    ...groups.flatMap((g) => g.items.map((c) => ({ id: c.id, none: false }))),
+    ...(showNone ? [{ id: '', none: true, disabled: false }] : []),
+    ...groups.flatMap((g) => g.items.map((c) => ({ id: c.id, none: false, disabled: c.disabled }))),
   ]);
 
   function optionDomId(index: number): string {
@@ -94,9 +115,36 @@
     const current = flat.findIndex((o) => o.id === value && (!multiple));
     active = Math.max(0, current);
     await tick();
+    popupEl?.showPopover();
+    place();
     searchInput?.focus();
     scrollActive();
   }
+
+  /** Sous le bouton, ou au-dessus faute de place ; toujours dans la fenêtre. */
+  function place() {
+    if (!popupEl || !trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
+    const below = window.innerHeight - rect.bottom - 14;
+    const above = rect.top - 14;
+    const up = below < 260 && above > below;
+    popupEl.style.width = `${width}px`;
+    popupEl.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
+    popupEl.style.top = up ? 'auto' : `${rect.bottom + 6}px`;
+    popupEl.style.bottom = up ? `${window.innerHeight - rect.top + 6}px` : 'auto';
+    popupEl.style.maxHeight = `${Math.max(160, Math.min(352, up ? above : below))}px`;
+  }
+
+  $effect(() => {
+    if (!open) return;
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  });
 
   function closeList(refocus = false) {
     if (!open) return;
@@ -115,8 +163,8 @@
         onchange?.(values);
       }
     } else {
-      value = channelId;
-      onchange?.(channelId);
+      value = channelId || (nullable ? null : '');
+      onchange?.(value);
     }
     closeList(true);
   }
@@ -140,7 +188,7 @@
     else if (event.key === 'Enter') {
       event.preventDefault();
       const target = flat[active];
-      if (target) pick(target.id);
+      if (target && !target.disabled) pick(target.id);
     } else if (event.key === 'Escape') {
       // Ne pas laisser Échap fermer aussi une boîte de dialogue parente.
       event.preventDefault();
@@ -171,7 +219,7 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} />
 
-<div bind:this={root} class="relative {multiple ? 'flex flex-wrap items-center justify-end gap-2' : 'inline-block'} {className}">
+<div bind:this={root} class="relative {multiple ? 'flex flex-wrap items-center gap-2' : 'inline-block'} {className}">
   {#if multiple}
     {#each chipItems as chip (chip.id)}
       {@const name = chip.channel ? channelDisplayName(chip.channel) : m.lg_unknown_channel()}
@@ -197,6 +245,7 @@
     aria-haspopup="listbox"
     aria-expanded={open}
     aria-controls={open ? listId : undefined}
+    aria-describedby={describedBy}
     aria-label={multiple ? label : `${label} : ${triggerText || m.lgs_ch_none_selected()}`}
     {disabled}
     onclick={() => (open ? closeList() : void openList())}
@@ -212,7 +261,7 @@
   </button>
 
   {#if open}
-    <div class="popup" role="presentation">
+    <div bind:this={popupEl} class="popup" popover="manual" role="presentation">
       <div class="search">
         <Papicon icon="Search" size={15} class="shrink-0 text-on-surface-variant" />
         <input
@@ -265,12 +314,14 @@
                 role="option"
                 tabindex="-1"
                 aria-selected={selected}
+                aria-disabled={channel.disabled || undefined}
                 class="option {active === index ? 'is-active' : ''} {selected ? 'is-selected' : ''}"
                 onpointerdown={(e) => e.preventDefault()}
-                onclick={() => pick(channel.id)}
+                onclick={() => !channel.disabled && pick(channel.id)}
               >
                 <span class="w-3 text-on-surface-variant" aria-hidden="true">{channelGlyph(channel.type)}</span>
                 <span class="flex-1 truncate">{channel.name}</span>
+                {#if channel.hint}<span class="text-xs">{channel.hint}</span>{/if}
                 <span class="tick" aria-hidden="true">{selected ? '✓' : ''}</span>
               </button>
             {/each}
@@ -334,15 +385,13 @@
     color: var(--color-on-surface-variant);
   }
   .popup {
-    position: absolute;
-    z-index: 30;
-    top: 100%;
-    right: 0;
-    margin-top: 0.375rem;
-    width: min(20rem, calc(100vw - 2rem));
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    max-height: 22rem;
+    color: var(--color-on-surface);
     border-radius: 1rem;
     border: 1px solid var(--color-outline-variant);
     background: var(--color-surface);
@@ -395,6 +444,10 @@
   }
   .option.is-active {
     background: var(--color-surface-container);
+  }
+  .option[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
   .option.is-selected {
     font-weight: 600;
