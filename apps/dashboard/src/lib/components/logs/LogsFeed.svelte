@@ -22,6 +22,7 @@
   import LogTeamGrid from './LogTeamGrid.svelte';
   import LogDetailPane from './LogDetailPane.svelte';
   import LogSkeleton from './LogSkeleton.svelte';
+  import LogPullMore from './LogPullMore.svelte';
   import TranscriptCreateModal from '../transcripts/TranscriptCreateModal.svelte';
   import TranscriptViewer from '../transcripts/TranscriptViewer.svelte';
   import { channelDisplayName } from '../../channelUtils';
@@ -62,6 +63,7 @@
     initialEntry = null,
     initialViewToken = null,
     canWriteTranscripts,
+    canManageSettings = false,
     toolsSlot,
   }: {
     source: LogFeedSource;
@@ -71,6 +73,7 @@
     /** Jeton d'une vue ouverte par son lien de partage. */
     initialViewToken?: string | null;
     canWriteTranscripts: boolean;
+    canManageSettings?: boolean;
     toolsSlot?: HTMLElement;
   } = $props();
 
@@ -78,6 +81,8 @@
     target?.appendChild(node);
     return { update: (next: HTMLElement | undefined) => next?.appendChild(node), destroy: () => node.remove() };
   }
+
+  const ROUND = 'relative flex h-11 w-11 flex-none items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface';
 
   const PRESET_LABEL: Record<string, () => string> = {
     all: () => m.lgj_preset_all(),
@@ -97,8 +102,9 @@
   let search = $state(untrack(() => initial.filters.q));
   // Sous 220 px la recherche n'est qu'un bouton, qui se déplie sur la ligne au focus.
   let searchWidth = $state(0);
-  const searchCompact = $derived(searchWidth > 0 && searchWidth < 220);
+  const searchCompact = $derived(!$isPhone && searchWidth > 0 && searchWidth < 220);
   let mode = $state<'time' | 'team'>('time');
+  let filtersOpen = $state(false);
   let activity = $state<LogActivityData | null>(null);
   let entries = $state<LogEntry[]>([]);
   let nextCursor = $state<string | null>(null);
@@ -388,6 +394,12 @@
     return `${baseUrl()}${p ? `?${p}` : ''}`;
   };
   const copyCurrentLink = () => copy(viewLink(viewState), m.lgj_link_copied());
+  function reload() {
+    lastKey = '';
+    void loadAll();
+    void dashboardStore.refresh();
+  }
+  const filterCount = $derived(filters.who.length + filters.mod.length + filters.chan.length + (filters.preset !== 'all' ? 1 : 0));
   const copyViewLink = (v: LogSavedView) =>
     copy(v.shareToken ? `${baseUrl()}?view=${encodeURIComponent(v.shareToken)}` : viewLink({ source: v.source, period: v.period, filters: v.filters }), m.lgj_view_link_copied({ name: v.name }));
   function copyEntryLink(e: LogEntry) {
@@ -450,6 +462,8 @@
   }
 
   const chips = $derived([
+    // Téléphone : les raccourcis vivent dans la feuille des filtres, l'actif doit rester visible.
+    ...($isPhone && filters.preset !== 'all' ? [{ label: PRESET_LABEL[filters.preset]?.() ?? '', remove: () => setFilter({ preset: 'all' }) }] : []),
     ...filters.who.map((v) => ({ label: m.lgj_chip_who({ value: v }), remove: () => toggleIn('who', v) })),
     ...filters.mod.map((v) => ({ label: m.lgj_chip_module({ value: v }), remove: () => toggleIn('mod', v) })),
     ...filters.chan.map((v) => ({ label: m.lgj_chip_channel({ value: channelLabel(v) ?? v }), remove: () => toggleIn('chan', v) })),
@@ -459,7 +473,7 @@
     const b = activity?.buckets.find((x) => x.key === filters.bucket);
     return b ? new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(b.from) : null;
   });
-  const saveContext = $derived([...chips.map((c) => c.label), filters.preset !== 'all' ? PRESET_LABEL[filters.preset]?.() : ''].filter(Boolean).join(' · ') || m.lgj_no_filter());
+  const saveContext = $derived([...chips.map((c) => c.label), !$isPhone && filters.preset !== 'all' ? PRESET_LABEL[filters.preset]?.() : ''].filter(Boolean).join(' · ') || m.lgj_no_filter());
 
   function onkeydown(event: KeyboardEvent) {
     if (!$isPhone && event.key === 'Escape' && selectedId && !event.defaultPrevented) selectedId = null;
@@ -484,21 +498,10 @@
         />
     {/snippet}
 
-<div class="flex flex-col gap-3.5">
-  <p class="lgj-sr" role="status" aria-live="polite">{statusText}</p>
-
-  <!-- Déplacés dans l'en-tête de la page ; le parent reste là pour que Svelte sache les retirer. -->
-  <div class="contents">
-    <div use:intoHeader={toolsSlot} class="flex flex-wrap items-center gap-2">
-      <LogSegmented
-        label={m.lgj_display_label()}
-        value={mode}
-        onchange={(v) => (mode = v)}
-        options={[{ value: 'time', label: m.lgj_display_timeline() }, { value: 'team', label: m.lgj_display_team() }]}
-      />
+{#snippet exportMenu()}
       <LogPopover bind:open={exportMenuOpen} label={m.lgj_export_menu()} align="end">
         {#snippet trigger({ toggle, open })}
-          <button type="button" class="inline-flex h-10 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface" aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
+          <button type="button" class={$isPhone ? ROUND : 'inline-flex h-10 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface'} aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
             <Papicon icon="download" size={16} /><span class="max-md:sr-only">{m.lgj_export()}</span>
           </button>
         {/snippet}
@@ -510,42 +513,86 @@
             {/if}
             <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); openExport('csv', true); }}><Papicon icon="download" size={16} /><span class="flex-1">{m.lgj_export_quick()}</span><span class="text-xs text-on-surface-variant">{m.lgj_export_quick_hint()}</span></button>
             <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); void copyCurrentLink(); }}><Papicon icon="link" size={16} /><span class="flex-1">{m.lgj_view_copy_link()}</span></button>
+            {#if $isPhone}
+              <button type="button" role="menuitem" class="lgj-item" onclick={() => { close(); reload(); }}><Papicon icon="refresh-cw" size={16} /><span class="flex-1">{m.common_refresh()}</span></button>
+            {/if}
           </div>
         {/snippet}
       </LogPopover>
+{/snippet}
+
+{#snippet viewsMenu()}
+  <LogViewsMenu
+    {views}
+    current={currentView}
+    {dirty}
+    {unsaved}
+    onpick={applyView}
+    oncopy={copyViewLink}
+    onsave={() => (saveOpen = true)}
+    onupdate={updateView}
+    oncopycurrent={copyCurrentLink}
+    onreset={clearAll}
+  />
+{/snippet}
+
+{#snippet filterMenus(inline: boolean)}
+  <LogFilterMenu {inline} label={m.lgj_filter_who()} tip={m.lgj_filter_who_tip()} options={withSelected(feedOptions.who, filters.who, (v) => v)} selected={filters.who} ontoggle={(v) => toggleIn('who', v)} />
+  <LogFilterMenu {inline} label={m.lgj_filter_module()} tip={m.lgj_filter_module_tip()} options={withSelected(feedOptions.mod, filters.mod, (v) => v)} selected={filters.mod} ontoggle={(v) => toggleIn('mod', v)} />
+  {#if source === 'discord'}
+    <LogFilterMenu {inline} label={m.lgj_filter_channel()} tip={m.lgj_filter_channel_tip()} options={withSelected(feedOptions.chan, filters.chan, (v) => channelLabel(v) ?? v)} selected={filters.chan} ontoggle={(v) => toggleIn('chan', v)} />
+  {/if}
+{/snippet}
+
+{#snippet modeToggle()}
+  <div class="lgj-views" role="group" aria-label={m.lgj_display_label()}>
+    <button type="button" aria-pressed={mode === 'time'} aria-label={m.lgj_display_timeline()} onclick={() => (mode = 'time')}><Papicon icon="list" size={18} /></button>
+    <button type="button" aria-pressed={mode === 'team'} aria-label={m.lgj_display_team()} onclick={() => (mode = 'team')}><Papicon icon="users" size={18} /></button>
+  </div>
+{/snippet}
+
+<div class="flex flex-col gap-3.5">
+  <p class="lgj-sr" role="status" aria-live="polite">{statusText}</p>
+
+  {#if !$isPhone}
+  <!-- Déplacés dans l'en-tête de la page ; le parent reste là pour que Svelte sache les retirer. -->
+  <div class="contents">
+    <div use:intoHeader={toolsSlot} class="flex flex-wrap items-center gap-2">
+      <LogSegmented
+        label={m.lgj_display_label()}
+        value={mode}
+        onchange={(v) => (mode = v)}
+        options={[{ value: 'time', label: m.lgj_display_timeline() }, { value: 'team', label: m.lgj_display_team() }]}
+      />
+      {@render exportMenu()}
     </div>
   </div>
+  {/if}
 
   <div class="relative flex flex-wrap items-center gap-2.5">
-    <LogViewsMenu
-      {views}
-      current={currentView}
-      {dirty}
-      {unsaved}
-      onpick={applyView}
-      oncopy={copyViewLink}
-      onsave={() => (saveOpen = true)}
-      onupdate={updateView}
-      oncopycurrent={copyCurrentLink}
-      onreset={clearAll}
-    />
+    {#if !$isPhone}{@render viewsMenu()}{/if}
     <div class="flex h-10 min-w-10 flex-1" bind:clientWidth={searchWidth}>
       <label class={['group flex h-10 cursor-text items-center rounded-full border border-outline-variant bg-surface-container-lowest focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary', searchCompact ? 'w-10 justify-center focus-within:absolute focus-within:inset-x-0 focus-within:z-20 focus-within:w-auto focus-within:justify-start focus-within:gap-2 focus-within:pl-3.5 focus-within:pr-2' : 'w-full gap-2 pl-3.5 pr-2']}>
         <Papicon icon="search" size={16} class="text-on-surface-variant" />
         <input type="search" class={['h-9 min-w-0 border-0 bg-transparent text-base md:text-sm font-medium focus-visible:outline-none', searchCompact ? 'w-0 p-0 opacity-0 group-focus-within:flex-1 group-focus-within:px-1 group-focus-within:opacity-100' : 'flex-1 px-1']} aria-label={m.lgj_search_label()} placeholder={m.lgj_search_ph()} bind:value={search} />
       </label>
     </div>
-    <LogFilterMenu label={m.lgj_filter_who()} tip={m.lgj_filter_who_tip()} options={withSelected(feedOptions.who, filters.who, (v) => v)} selected={filters.who} ontoggle={(v) => toggleIn('who', v)} />
-    <LogFilterMenu label={m.lgj_filter_module()} tip={m.lgj_filter_module_tip()} options={withSelected(feedOptions.mod, filters.mod, (v) => v)} selected={filters.mod} ontoggle={(v) => toggleIn('mod', v)} />
-    {#if source === 'discord'}
-      <LogFilterMenu label={m.lgj_filter_channel()} tip={m.lgj_filter_channel_tip()} options={withSelected(feedOptions.chan, filters.chan, (v) => channelLabel(v) ?? v)} selected={filters.chan} ontoggle={(v) => toggleIn('chan', v)} />
-    {/if}
+    {#if $isPhone}
+      <button type="button" class={ROUND} aria-haspopup="dialog" aria-label={m.lgj_filters()} onclick={() => (filtersOpen = true)}>
+        <Papicon icon="sliders-horizontal" size={18} />
+        {#if filterCount}<span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs font-bold text-on-primary">{filterCount}</span>{/if}
+      </button>
+      {@render exportMenu()}
+      {#if canManageSettings}<a class={ROUND} href="/logs/settings" aria-label={m.lgj_settings()}><Papicon icon="settings" size={18} /></a>{/if}
+    {:else}
+      {@render filterMenus(false)}
     <LogSegmented
-      label={m.lgj_presets_label()}
-      value={filters.preset}
-      onchange={(v) => setFilter({ preset: v })}
-      options={PRESETS[source].map((p) => ({ value: p.id, label: PRESET_LABEL[p.id]() }))}
-    />
+        label={m.lgj_presets_label()}
+        value={filters.preset}
+        onchange={(v) => setFilter({ preset: v })}
+        options={PRESETS[source].map((p) => ({ value: p.id, label: PRESET_LABEL[p.id]() }))}
+      />
+    {/if}
   </div>
 
   {#if chips.length}
@@ -559,7 +606,7 @@
     </div>
   {/if}
 
-  <LogActivityStrip {period} {activity} selected={filters.bucket} unitSource={source} loading={loading === 'period'} onperiod={changePeriod} onselect={(key) => setFilter({ bucket: key })} />
+  <LogActivityStrip {period} {activity} selected={filters.bucket} unitSource={source} loading={loading === 'period'} onperiod={changePeriod} onselect={(key) => setFilter({ bucket: key })} extra={$isPhone ? modeToggle : undefined} />
 
   <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_34rem] flex-col gap-2.5">
@@ -569,6 +616,7 @@
         </button>
       {/if}
 
+      <LogPullMore enabled={$isPhone && mode === 'time' && canLoadMore && !loading && !selected} onmore={moreDays}>
       {#key `${source}:${mode}:${filters.preset}`}
       <div class="lgj-enter flex flex-col gap-2.5">
       {#if mode === 'team'}
@@ -621,6 +669,7 @@
       {/if}
       </div>
       {/key}
+      </LogPullMore>
     </div>
 
     {#if selected && !$isPhone}
@@ -630,6 +679,25 @@
 </div>
 
 {#if $isPhone}
+  <BottomSheet open={filtersOpen} title={m.lgj_filters()} onclose={() => (filtersOpen = false)}>
+    <div class="lgj-sheet flex flex-col gap-1 pb-3">
+      <div class="lgj-menu-title">{m.lgj_presets_label()}</div>
+      <div class="flex flex-wrap gap-2 px-2.5">
+        {#each PRESETS[source] as p (p.id)}
+          <button type="button" aria-pressed={filters.preset === p.id} class="min-h-11 rounded-full border px-4 text-sm font-bold {filters.preset === p.id ? 'border-primary bg-primary text-on-primary' : 'border-outline-variant text-on-surface'}" onclick={() => setFilter({ preset: p.id })}>{PRESET_LABEL[p.id]()}</button>
+        {/each}
+      </div>
+      <div class="lgj-menu-title">{m.lgj_views_menu()}</div>
+      <div class="px-2.5">{@render viewsMenu()}</div>
+      {@render filterMenus(true)}
+    </div>
+    {#snippet footer()}
+      <div class="flex gap-2">
+        <Button onclick={clearAll}>{m.lgj_clear_all()}</Button>
+        <Button variant="primary" class="flex-1" onclick={() => (filtersOpen = false)}>{m.lgj_see_results({ n: viewTotal })}</Button>
+      </div>
+    {/snippet}
+  </BottomSheet>
   <BottomSheet open={!!selected} title={m.lgj_detail_label()} onclose={() => (selectedId = null)}>
     {#if selected}{@render detail(selected, true)}{/if}
   </BottomSheet>

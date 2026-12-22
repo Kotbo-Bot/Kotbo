@@ -7,7 +7,9 @@
    */
   import { onMount } from 'svelte';
   import { router } from 'tinro';
+  import { swipeable } from '@kotbo/ui';
   import { m } from '../lib/i18n';
+  import { isPhone } from '../lib/stores/media.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { Button, Tabs } from '../lib/components/ui';
@@ -64,6 +66,11 @@
 
   const secondary = $derived(tab === 'audit' || tab === 'automod');
 
+  // Téléphone : on passe d'une source à l'autre en balayant, et la chronologie porte ses propres outils.
+  const SOURCES: LogSourceKey[] = ['staff', 'discord', 'transcripts'];
+  const SOURCE_LABEL = [() => m.lgj_source_staff(), () => m.lgj_source_discord(), () => m.lgj_source_transcripts()];
+  const feedTools = $derived($isPhone && (tab === 'logs' || tab === 'transcripts'));
+
   onMount(() => {
     void dashboardStore.ensureFullState();
   });
@@ -74,8 +81,8 @@
     {#snippet actions()}
       {#if !secondary}<LogSourceSwitch value={source} onchange={pickSource} />{/if}
       <div bind:this={toolsSlot} class="contents"></div>
-      <RefreshButton onClick={() => dashboardStore.refresh()} loading={dashboardStore.state.loading} label={m.common_refresh()} />
-      {#if canManageSettings}
+      {#if !feedTools}<RefreshButton onClick={() => dashboardStore.refresh()} loading={dashboardStore.state.loading} label={m.common_refresh()} />{/if}
+      {#if canManageSettings && !feedTools}
         <Button icon="sliders-horizontal" href="/logs/settings" data-tip={m.lgj_settings_tip()} data-tip-pos="bend">{m.lgj_settings()}</Button>
       {/if}
     {/snippet}
@@ -96,12 +103,19 @@
       <AuditDiffViewer />
     {:else if tab === 'automod'}
       <DiscordAutomodEvents />
-    {:else if tab === 'transcripts'}
-      <div class="lgj-enter flex flex-col gap-4">
-        <TranscriptsList canWrite={canWriteTranscripts} />
-      </div>
     {:else}
-      <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} />
+      <div
+        class="lgj-page"
+        use:swipeable={{ index: SOURCES.indexOf(source), count: $isPhone ? SOURCES.length : 1, onselect: (i) => pickSource(SOURCES[i]), label: (i) => SOURCE_LABEL[i]() }}
+      >
+        {#if tab === 'transcripts'}
+          <div class="lgj-enter flex flex-col gap-4">
+            <TranscriptsList canWrite={canWriteTranscripts} />
+          </div>
+        {:else}
+          <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} {canManageSettings} />
+        {/if}
+      </div>
     {/if}
   </ModulePage>
 {/if}

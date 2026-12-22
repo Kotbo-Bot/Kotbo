@@ -1,6 +1,7 @@
 <!-- Les trois sources de la page : actions du staff, événements Discord, transcriptions. -->
 <script lang="ts">
   import { m } from '../../i18n';
+  import { isPhone } from '../../stores/media.svelte';
   import LogSegmented from './LogSegmented.svelte';
   import type { LogSourceKey } from '../../logs/types';
 
@@ -13,7 +14,7 @@
   {onchange}
   options={[
     { value: 'staff', label: m.lgj_source_staff() },
-    { value: 'discord', label: m.lgj_source_discord() },
+    { value: 'discord', label: $isPhone ? m.lgj_source_discord_short() : m.lgj_source_discord() },
     { value: 'transcripts', label: m.lgj_source_transcripts() },
   ]}
 />

@@ -3,10 +3,12 @@
   par jour (ou semaine, ou mois selon la durée). La case choisie filtre la liste.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { m, dateLocale } from '../../i18n';
   import Papicon from '../Papicon.svelte';
   import LogPopover from './LogPopover.svelte';
   import LogPeriodPicker from './LogPeriodPicker.svelte';
+  import { isPhone } from '../../stores/media.svelte';
   import { dayKey } from '../../logs/logsView';
   import type { LogActivityData } from '../../logs/logsData';
   import type { LogBucket, LogPeriod, LogPeriodKey } from '../../logs/types';
@@ -19,6 +21,7 @@
     loading = false,
     onperiod,
     onselect,
+    extra,
   }: {
     period: LogPeriod;
     activity: LogActivityData | null;
@@ -27,6 +30,8 @@
     loading?: boolean;
     onperiod: (period: LogPeriod) => void;
     onselect: (key: string | null) => void;
+    /** Posé entre le total et la période (le choix de vue, sur téléphone). */
+    extra?: Snippet;
   } = $props();
 
   let menuOpen = $state(false);
@@ -50,6 +55,8 @@
   const todayKey = dayKey(new Date());
 
   function bucketLabel(b: LogBucket): string {
+    // Sept cases tiennent sur un téléphone avec leur nom ; au-delà, le numéro seul.
+    if ($isPhone && buckets.length > 8) return fmt({ day: 'numeric' }, b.from);
     if (granularity === 'day') return b.key === todayKey ? m.lgj_today_short() : fmt({ weekday: 'short', day: 'numeric' }, b.from);
     if (granularity === 'week') return fmt({ day: 'numeric', month: 'short' }, b.from);
     return fmt({ month: 'long' }, b.from);
@@ -96,24 +103,31 @@
   });
 </script>
 
-<section aria-label={m.lgj_activity_label({ period: periodLabel })} class="flex flex-wrap items-center gap-x-5 gap-y-3">
-  <div class="min-w-40 flex-none transition-opacity {loading ? 'opacity-50' : ''}" role="status" aria-live="polite">
+<section aria-label={m.lgj_activity_label({ period: periodLabel })} class="flex flex-wrap items-center gap-x-5 gap-y-3 max-md:gap-x-2">
+  <div class="min-w-40 flex-none max-md:min-w-0 max-md:flex-1 transition-opacity {loading ? 'opacity-50' : ''}" role="status" aria-live="polite">
     {#if activity}
-      <p class="flex items-baseline gap-2">
+      <p class="flex items-baseline gap-2 max-md:flex-wrap max-md:gap-x-1.5 max-md:gap-y-0">
         <b class="text-2xl font-bold leading-tight tabular-nums text-on-surface">{activity.total}</b>
-        <span class="text-xs text-on-surface-variant">{unitLabel(activity.total)} · {m.lgj_n_people({ n: activity.people })}</span>
+        <span class="text-xs text-on-surface-variant">{unitLabel(activity.total)}{#if !$isPhone} · {m.lgj_n_people({ n: activity.people })}{/if}</span>
       </p>
       <p class="mt-0.5 text-xs text-on-surface-variant">
         {#if delta !== null}{delta >= 0 ? '+' : ''}{delta} % {previousLabel}{:else}{m.lgj_no_comparison()}{/if}
-        {#if peak && peak.count > 0} · {activity.peakHour !== null ? m.lgj_peak_at({ when: bucketLabel(peak), h: activity.peakHour }) : m.lgj_peak({ when: bucketLabel(peak) })}{/if}
+        {#if !$isPhone && peak && peak.count > 0} · {activity.peakHour !== null ? m.lgj_peak_at({ when: bucketLabel(peak), h: activity.peakHour }) : m.lgj_peak({ when: bucketLabel(peak) })}{/if}
       </p>
     {:else}
       <span class="lgj-skl block" style="width:120px;height:30px;border-radius:8px"></span>
     {/if}
   </div>
 
+  {@render extra?.()}
+
   <LogPopover bind:open={menuOpen} label={m.lgj_period_menu()} align="start">
     {#snippet trigger({ toggle, open })}
+      {#if $isPhone}
+        <button type="button" class="inline-flex min-h-11 flex-none items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-bold text-on-primary" aria-label={m.lgj_period_change()} aria-haspopup="menu" aria-expanded={open} onclick={toggle}>
+          {periodLabel}<Papicon icon="chevron-down" size={16} />
+        </button>
+      {:else}
       <span class="inline-flex flex-none items-stretch rounded-[1.4rem] border {selected === null ? 'border-primary bg-primary text-on-primary' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant'}">
         <button
           type="button"
@@ -140,6 +154,7 @@
           <Papicon icon="chevron-down" size={16} />
         </button>
       </span>
+      {/if}
     {/snippet}
     {#snippet children({ close })}
       {#if rangeMode}
@@ -182,22 +197,22 @@
 
   <div bind:this={strip} class="relative min-w-0 flex-1 basis-[28rem] max-md:basis-full overflow-x-auto transition-opacity {loading ? 'pointer-events-none opacity-50' : ''}" role="group" aria-label={m.lgj_filter_by_bucket()} aria-busy={loading}>
     <div
-      class="lgj-seg w-full min-w-max !rounded-[1.4rem]"
-      style="--n:{Math.max(1, buckets.length)};--i:{Math.max(0, selectedIndex)};grid-template-columns:repeat({Math.max(1, buckets.length)},minmax(3.5rem,1fr))"
+      class="lgj-seg w-full md:min-w-max !rounded-[1.4rem]"
+      style="--n:{Math.max(1, buckets.length)};--i:{Math.max(0, selectedIndex)};grid-template-columns:repeat({Math.max(1, buckets.length)},minmax({$isPhone ? '0' : '3.5rem'},1fr))"
     >
       <span class="lgj-seg__thumb !rounded-[1.1rem]" aria-hidden="true" style={selectedIndex < 0 ? 'opacity:0' : ''}></span>
       {#each buckets as b, i (b.key)}
         {@const on = b.key === selected}
         <button
           type="button"
-          class="relative z-[1] flex h-16 flex-col items-center justify-center gap-0.5 rounded-[1.1rem] px-1.5"
+          class="relative z-[1] flex h-16 flex-col items-center justify-center gap-0.5 rounded-[1.1rem] px-1.5 max-md:min-w-0 max-md:px-0"
           aria-pressed={on}
           aria-label={bucketTip(b)}
           data-tip={bucketTip(b)}
           data-tip-pos={i === 0 ? 'start' : i === buckets.length - 1 ? 'end' : ''}
           onclick={() => onselect(on ? null : b.key)}
         >
-          <span class="whitespace-nowrap text-xs {on ? 'font-extrabold text-on-surface' : 'font-semibold text-on-surface-variant'}">{bucketLabel(b)}</span>
+          <span class="whitespace-nowrap text-xs max-md:text-2xs {on ? 'font-extrabold text-on-surface' : 'font-semibold text-on-surface-variant'}">{bucketLabel(b)}</span>
           <b class="text-base tabular-nums text-on-surface">{b.count}</b>
           <span class="lgj-gauge"><span style="width:{b.count ? Math.max(8, Math.round((b.count / max) * 100)) : 0}%;background:{on ? 'var(--primary-color)' : 'color-mix(in srgb,var(--primary-color) 45%,var(--surface-container-lowest))'}"></span></span>
         </button>
