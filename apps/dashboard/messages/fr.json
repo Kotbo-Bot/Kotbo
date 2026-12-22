@@ -24771,5 +24771,6 @@
   "eco_rules_village_forge_cap": "Bonus de forge max (%)",
   "eco_rules_village_xp_cap": "Bonus d'XP max (%)",
   "eco_rules_village_coin_cap": "Bonus de pièces max (%)",
-  "eco_rules_village_cap_hint": "Plafond de l'avantage cumulé de tous les bâtiments. Un palier qui annonce plus est ramené à ce plafond."
+  "eco_rules_village_cap_hint": "Plafond de l'avantage cumulé de tous les bâtiments. Un palier qui annonce plus est ramené à ce plafond.",
+  "eco_tab_rules": "Règles"
 }

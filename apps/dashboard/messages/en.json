@@ -24771,5 +24771,6 @@
   "eco_rules_village_forge_cap": "Max forge bonus (%)",
   "eco_rules_village_xp_cap": "Max XP bonus (%)",
   "eco_rules_village_coin_cap": "Max coin bonus (%)",
-  "eco_rules_village_cap_hint": "Cap on the combined bonus of all buildings. A tier that announces more is brought down to this cap."
+  "eco_rules_village_cap_hint": "Cap on the combined bonus of all buildings. A tier that announces more is brought down to this cap.",
+  "eco_tab_rules": "Rules"
 }
