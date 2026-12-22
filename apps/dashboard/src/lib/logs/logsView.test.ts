@@ -20,7 +20,7 @@ const NOW = new Date(2026, 11, 22, 14, 0);
 function entry(id: string, at: Date, over: Partial<LogEntry> = {}): LogEntry {
   return {
     id, source: 'staff', at: at.toISOString(), actor: { userId: 'u1', name: 'Sam' }, verb: 'a banni', target: null,
-    detail: '', module: 'Sanctions', channelId: null, sensitive: false, undone: false, undoable: false, changes: [],
+    detail: '', rawDetails: '', module: 'Sanctions', channelId: null, sensitive: false, undone: false, undoable: false, changes: [],
     eventType: 'Manuel', ...over,
   };
 }

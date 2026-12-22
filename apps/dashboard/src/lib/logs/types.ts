@@ -45,6 +45,8 @@ export interface LogEntry {
   verb: string;
   target: LogTarget | null;
   detail: string;
+  /** Détails tels que posés par le bot (mentions comprises), pour le rendu du volet. */
+  rawDetails: string;
   module: string;
   channelId: string | null;
   sensitive: boolean;
@@ -61,6 +63,8 @@ export interface LogBucket {
   /** Borne haute exclusive. */
   to: Date;
   count: number;
+  /** Module le plus actif de la case, quand on le connaît. */
+  topModule?: string | null;
 }
 
 export interface LogFilters {

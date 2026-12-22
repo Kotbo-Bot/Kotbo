@@ -10,6 +10,7 @@ import {
   type LogFilters,
   type LogGranularity,
   type LogPeriod,
+  type LogPeriodKey,
   type LogFeedSource,
 } from './types';
 
@@ -302,10 +303,10 @@ export function paramsToView(p: URLSearchParams): LogViewState {
   const src = p.get('src');
   const source: LogFeedSource = src === 'discord' ? 'discord' : 'staff';
   const pk = p.get('p');
-  const key = pk === '30' || pk === '90' || pk === 'custom' ? pk : '7';
-  const period = key === 'custom' && parseDayKey(p.get('from') ?? '') && parseDayKey(p.get('to') ?? '')
-    ? { key, from: p.get('from')!, to: p.get('to')! }
-    : { key: key === 'custom' ? ('7' as const) : key };
+  const key: LogPeriodKey = pk === '30' || pk === '90' || pk === 'custom' ? pk : '7';
+  const from = p.get('from') ?? '';
+  const to = p.get('to') ?? '';
+  const period: LogPeriod = key === 'custom' ? (parseDayKey(from) && parseDayKey(to) ? { key, from, to } : { key: '7' }) : { key };
   const preset = p.get('preset');
   return {
     source,
@@ -317,7 +318,7 @@ export function paramsToView(p: URLSearchParams): LogViewState {
       mod: split(p.get('mod')),
       chan: split(p.get('chan')),
       q: p.get('q') ?? '',
-      bucket: parseDayKey(p.get('day') ?? '') ? p.get('day') : null,
+      bucket: /^\d{4}-\d{2}(-\d{2})?$/.test(p.get('day') ?? '') ? p.get('day') : null,
     },
   };
 }
