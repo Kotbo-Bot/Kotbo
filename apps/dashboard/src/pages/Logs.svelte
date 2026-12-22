@@ -96,7 +96,7 @@
           <TranscriptsList canWrite={canWriteTranscripts} />
         </div>
       {:else}
-        <LogsFeed source={feedSource} onsource={pickSource} {initial} {initialEntry} {canWriteTranscripts} />
+        <LogsFeed source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} />
       {/if}
       <p class="mt-2 flex flex-wrap gap-4 text-sm text-on-surface-variant">
         <a class="font-semibold text-primary hover:underline" href="/logs/audit">{m.audit_tab()}</a>

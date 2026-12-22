@@ -15,13 +15,16 @@ import { dashboardStore } from '../stores/dashboard.svelte';
 import { logEntryUser } from '../logEntryUser';
 import { parseDetailsMetadata, renderLogPlainText } from '../logDetails';
 import { m } from '../i18n';
+import { getLocale } from '../i18n';
 import {
   applyFilters,
   bucketize,
   buildBuckets,
+  dayKey,
   granularityFor,
   inRange,
   periodRange,
+  presetOf,
   previousRange,
   summarize,
 } from './logsView';
@@ -89,6 +92,8 @@ export interface LogEntriesPage {
 }
 
 const PAGE_SIZE = 80;
+/** Plafond de pages lues pour combler un raccourci appliqué côté navigateur. */
+const PRESET_FILL_PAGES = 4;
 /** Évite qu'un chargement très court ne clignote : un loader reste au moins ce temps affiché. */
 const MIN_SHOWN_MS = 220;
 
@@ -107,7 +112,7 @@ function apiPeriod(q: LogQuery): { preset: string; from?: string; to?: string } 
 }
 
 function queryString(q: LogQuery, extra: Record<string, string> = {}): string {
-  const p = new URLSearchParams({ source: q.source, preset: q.filters.preset, tz: timeZone(), ...extra });
+  const p = new URLSearchParams({ source: q.source, tz: timeZone(), ...extra });
   const period = apiPeriod(q);
   p.set('period', period.preset);
   if (period.from) p.set('from', period.from);
@@ -181,7 +186,7 @@ export async function fetchLogActivity(q: LogQuery): Promise<LogActivityData> {
   try {
     const res = await dashboardRequest<ApiActivity>(`/logs/activity?${queryString({ ...q, window: null })}`, { silent: true });
     if (res && Array.isArray(res.buckets)) {
-      return {
+      const data: LogActivityData = {
         buckets: res.buckets.map((b) => ({ key: b.key, from: new Date(b.from), to: new Date(b.to), count: b.count, topModule: b.topModule })),
         granularity: res.granularity,
         total: res.total,
@@ -190,6 +195,8 @@ export async function fetchLogActivity(q: LogQuery): Promise<LogActivityData> {
         peakKey: res.peakBucketKey,
         peakHour: res.peakHour,
       };
+      // Le serveur ne connaît pas les raccourcis : avec l'un d'eux, les cases se recomptent sur les entrées lues.
+      return q.filters.preset === 'all' ? data : await recountForPreset(q, data);
     }
   } catch {
     /* API absente ou en panne : repli local. */
@@ -209,11 +216,30 @@ export async function fetchLogActivity(q: LogQuery): Promise<LogActivityData> {
   };
 }
 
+async function recountForPreset(q: LogQuery, data: LogActivityData): Promise<LogActivityData> {
+  const { entries } = await fetchAllLogEntries({ ...q, window: null }, 3000);
+  const counted = bucketize(entries, data.buckets).map((b) => ({ ...b, topModule: topModuleOf(entries, b) }));
+  const s = summarize(entries, counted, 0);
+  return { ...data, buckets: counted, total: s.total, people: s.people, previousTotal: 0, peakKey: s.peakBucket?.key ?? null, peakHour: s.peakHour };
+}
+
 export async function fetchLogEntries(q: LogQuery, cursor: string | null = null): Promise<LogEntriesPage> {
   const run = async (): Promise<LogEntriesPage> => {
     try {
-      const res = await dashboardRequest<ApiEntries>(`/logs/entries?${queryString(q, cursor ? { cursor } : {})}`, { silent: true });
-      if (res && Array.isArray(res.entries)) return { entries: res.entries.map(toLogEntry), nextCursor: res.nextCursor };
+      // Un raccourci se applique ici : une page peut en retenir peu, on en lit donc quelques-unes de plus.
+      const preset = presetOf(q.source, q.filters.preset);
+      const entries: LogEntry[] = [];
+      let next: string | null = cursor;
+      let answered = false;
+      for (let page = 0; page < (q.filters.preset === 'all' ? 1 : PRESET_FILL_PAGES); page++) {
+        const res: ApiEntries | null = await dashboardRequest<ApiEntries>(`/logs/entries?${queryString(q, { limit: String(PAGE_SIZE), ...(next ? { cursor: next } : {}) })}`, { silent: true });
+        if (!res || !Array.isArray(res.entries)) break;
+        answered = true;
+        entries.push(...res.entries.map(toLogEntry).filter(preset.match));
+        next = res.nextCursor;
+        if (!next || entries.length >= PAGE_SIZE / 2) break;
+      }
+      if (answered) return { entries, nextCursor: next };
     } catch {
       /* repli local */
     }
@@ -272,6 +298,9 @@ function writeLocalViews(views: LogSavedView[]) {
 const VIS_FROM_API: Record<ApiView['visibility'], LogViewVisibility> = { private: 'me', team: 'team', link: 'link' };
 const VIS_TO_API: Record<LogViewVisibility, ApiView['visibility']> = { me: 'private', team: 'team', link: 'link' };
 
+/** Jour local `AAAA-MM-JJ` d'un instant ISO. */
+const localDay = (iso: string) => dayKey(new Date(iso));
+
 function fromApiView(v: ApiView): LogSavedView {
   return {
     id: v.id,
@@ -281,13 +310,15 @@ function fromApiView(v: ApiView): LogSavedView {
     mine: v.ownerId === authStore.user?.id,
     source: v.source,
     filters: { who: v.filters.who, mod: v.filters.module, chan: v.filters.channel, q: v.filters.q, preset: v.preset, bucket: v.day },
-    period: { key: v.period.preset, from: v.period.from?.slice(0, 10), to: v.period.to?.slice(0, 10) },
+    period: { key: v.period.preset, from: v.period.from ? localDay(v.period.from) : undefined, to: v.period.to ? localDay(new Date(new Date(v.period.to).getTime() - 1).toISOString()) : undefined },
+    shareToken: v.shareToken,
   };
 }
 
 function toApiBody(v: Pick<LogSavedView, 'name' | 'visibility' | 'source' | 'filters' | 'period'>) {
+  const range = periodRange(v.period);
   const period = v.period.key === 'custom'
-    ? { preset: 'custom', from: v.period.from, to: v.period.to }
+    ? { preset: 'custom', from: range.from.toISOString(), to: range.to.toISOString() }
     : { preset: v.period.key };
   return {
     name: v.name,
@@ -296,7 +327,8 @@ function toApiBody(v: Pick<LogSavedView, 'name' | 'visibility' | 'source' | 'fil
     preset: v.filters.preset,
     filters: { who: v.filters.who, module: v.filters.mod, channel: v.filters.chan, q: v.filters.q },
     period,
-    day: v.filters.bucket,
+    // Le serveur n'accepte qu'un jour : la clé d'un mois (`AAAA-MM`) ne s'enregistre pas.
+    day: v.filters.bucket && /^\d{4}-\d{2}-\d{2}$/.test(v.filters.bucket) ? v.filters.bucket : null,
   };
 }
 
@@ -312,19 +344,29 @@ export async function fetchLogViews(): Promise<{ views: LogSavedView[]; shared: 
 
 type ViewDraft = Pick<LogSavedView, 'name' | 'visibility' | 'source' | 'filters' | 'period'>;
 
+/** Vue ouverte par son lien (`?view=<jeton>`) : lisible sans être dans la liste de la personne. */
+export async function fetchSharedLogView(token: string): Promise<LogSavedView | null> {
+  try {
+    const res = await dashboardRequest<{ view: ApiView }>(`/logs/views/shared/${encodeURIComponent(token)}`, { silent: true });
+    return res?.view?.id ? fromApiView(res.view) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function saveLogView(draft: ViewDraft, existingId?: string): Promise<LogSavedView> {
   try {
-    const res = await dashboardRequest<ApiView>(existingId ? `/logs/views/${existingId}` : '/logs/views', {
-      method: existingId ? 'PUT' : 'POST',
+    const res = await dashboardRequest<{ view: ApiView }>(existingId ? `/logs/views/${existingId}` : '/logs/views', {
+      method: existingId ? 'PATCH' : 'POST',
       payload: toApiBody(draft),
       silent: true,
     });
-    if (res?.id) return fromApiView(res);
+    if (res?.view?.id) return fromApiView(res.view);
   } catch {
     /* repli local */
   }
   const views = readLocalViews();
-  const saved: LogSavedView = { ...draft, id: existingId ?? `local-${Date.now().toString(36)}`, owner: '', mine: true };
+  const saved: LogSavedView = { ...draft, id: existingId ?? `local-${Date.now().toString(36)}`, owner: '', mine: true, shareToken: null };
   writeLocalViews(existingId ? views.map((v) => (v.id === existingId ? { ...v, ...saved } : v)) : [...views, saved]);
   return saved;
 }
@@ -356,7 +398,7 @@ interface ApiRoleCard {
 
 export async function fetchRoleCard(roleId: string): Promise<LogRoleCardData | null> {
   try {
-    const res = await dashboardRequest<ApiRoleCard>(`/logs/roles/${encodeURIComponent(roleId)}`, { silent: true });
+    const res = await dashboardRequest<ApiRoleCard>(`/logs/roles/${encodeURIComponent(roleId)}?locale=${getLocale()}`, { silent: true });
     if (res?.id) return { ...res, recentEntries: res.recentEntries.map(toLogEntry), complete: true };
   } catch {
     /* repli local */

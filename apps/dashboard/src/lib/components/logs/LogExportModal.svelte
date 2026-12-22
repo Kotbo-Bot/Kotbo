@@ -88,7 +88,8 @@
   }
 </script>
 
-<Modal bind:open title={m.lgj_export_title()} size="md">
+<!-- L'export rapide ne montre pas la fenêtre : il part avec les réglages par défaut. -->
+<Modal open={open && !autoRun} onClose={() => (open = false)} title={m.lgj_export_title()} size="md">
   <div class="flex flex-col gap-5">
     <div class="flex flex-col gap-2">
       <span class="text-xs font-bold text-on-surface-variant">{m.lgj_export_format()}</span>

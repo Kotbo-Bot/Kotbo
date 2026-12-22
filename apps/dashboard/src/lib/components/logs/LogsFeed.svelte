@@ -32,6 +32,7 @@
     fetchLogActivity,
     fetchLogEntries,
     fetchLogViews,
+    fetchSharedLogView,
     newerEntryCount,
     saveLogView,
     type LogActivityData,
@@ -56,12 +57,15 @@
     onsource,
     initial,
     initialEntry = null,
+    initialViewToken = null,
     canWriteTranscripts,
   }: {
     source: LogFeedSource;
     onsource: (source: LogSourceKey) => void;
     initial: LogViewState;
     initialEntry?: string | null;
+    /** Jeton d'une vue ouverte par son lien de partage. */
+    initialViewToken?: string | null;
     canWriteTranscripts: boolean;
   } = $props();
 
@@ -295,6 +299,14 @@
     views = r.views;
     sharing = r.shared;
   });
+  const viewToken = untrack(() => initialViewToken);
+  if (viewToken) {
+    void fetchSharedLogView(viewToken).then((v) => {
+      if (!v) return toast.error(m.lgj_view_not_found());
+      applyView(v);
+      if (!views.some((x) => x.id === v.id)) currentViewId = null;
+    });
+  }
 
   roleCardModal.onSeeActions = (role) => {
     onsource('staff');
@@ -351,7 +363,8 @@
     return `${baseUrl()}${p ? `?${p}` : ''}`;
   };
   const copyCurrentLink = () => copy(viewLink(viewState), m.lgj_link_copied());
-  const copyViewLink = (v: LogSavedView) => copy(viewLink({ source: v.source, period: v.period, filters: v.filters }), m.lgj_view_link_copied({ name: v.name }));
+  const copyViewLink = (v: LogSavedView) =>
+    copy(v.shareToken ? `${baseUrl()}?view=${encodeURIComponent(v.shareToken)}` : viewLink({ source: v.source, period: v.period, filters: v.filters }), m.lgj_view_link_copied({ name: v.name }));
   function copyEntryLink(e: LogEntry) {
     const p = viewToParams(viewState);
     p.set('entry', e.id);

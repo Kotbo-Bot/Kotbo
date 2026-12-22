@@ -24560,7 +24560,6 @@
   "lgj_period_custom": "Personnalisée…",
   "lgj_per_day": "par jour",
   "lgj_per_week": "par semaine",
-  "lgj_per_month": "par mois",
   "lgj_dates": "dates",
   "lgj_prev_7": "vs 7 jours précédents",
   "lgj_prev_30": "vs 30 jours précédents",
@@ -24630,5 +24629,6 @@
   "lgj_role_in_log": "Dans le journal",
   "lgj_role_all_actions": "Toutes les actions sur ce rôle",
   "lgj_role_open_page": "Ouvrir la page Rôles",
-  "lgj_peak_at": "Pic : {when} · vers {h} h"
+  "lgj_peak_at": "Pic : {when} · vers {h} h",
+  "lgj_view_not_found": "Cette vue n’existe plus ou le lien est incorrect."
 }

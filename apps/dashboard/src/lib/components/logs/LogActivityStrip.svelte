@@ -70,7 +70,7 @@
   const PERIODS: Array<{ key: Exclude<LogPeriodKey, 'custom'>; label: () => string; sub: () => string }> = [
     { key: '7', label: () => m.lgj_period_7(), sub: () => m.lgj_per_day() },
     { key: '30', label: () => m.lgj_period_30(), sub: () => m.lgj_per_week() },
-    { key: '90', label: () => m.lgj_period_90(), sub: () => m.lgj_per_month() },
+    { key: '90', label: () => m.lgj_period_90(), sub: () => m.lgj_per_week() },
   ];
 
   const shortDay = (key: string) => {

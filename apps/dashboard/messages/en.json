@@ -24560,7 +24560,6 @@
   "lgj_period_custom": "Custom…",
   "lgj_per_day": "per day",
   "lgj_per_week": "per week",
-  "lgj_per_month": "per month",
   "lgj_dates": "dates",
   "lgj_prev_7": "vs previous 7 days",
   "lgj_prev_30": "vs previous 30 days",
@@ -24630,5 +24629,6 @@
   "lgj_role_in_log": "In the log",
   "lgj_role_all_actions": "All actions on this role",
   "lgj_role_open_page": "Open the Roles page",
-  "lgj_peak_at": "Peak: {when} · around {h}:00"
+  "lgj_peak_at": "Peak: {when} · around {h}:00",
+  "lgj_view_not_found": "This view no longer exists or the link is wrong."
 }
