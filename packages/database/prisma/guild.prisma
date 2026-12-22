@@ -814,6 +814,9 @@ model Guild {
   rpgFish                  RpgFish[]
   rpgFishBookRewards       RpgFishBookReward[]
   rpgDungeons              RpgDungeon[]
+  archipelagoConfig        ArchipelagoConfig?
+  archipelagoSeas          ArchipelagoSea[]
+  archipelagoPurses        ArchipelagoPurse[]
   rpgTowerConfig           RpgTowerConfig?
   rpgTowerRewards          RpgTowerReward[]
   rpgTowerProfiles         RpgTowerProfile[]

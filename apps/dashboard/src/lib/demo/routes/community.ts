@@ -7,7 +7,7 @@
  */
 import { route } from '../backend';
 import { demoDb } from '../db';
-import { DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type BirthdaySettings } from '@kotbo/shared';
+import { DEFAULT_ARCHIPELAGO_SETTINGS, DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type ArchipelagoSettings, type BirthdaySettings } from '@kotbo/shared';
 import { DAY, PEOPLE, ROLES, ago, channelByName } from '../fixtures';
 
 const members = () => PEOPLE.filter((p) => !p.bot);
@@ -565,6 +565,30 @@ export function registerCommunityRoutes(): void {
       if (body && key in body) (starboardConfig as Record<string, unknown>)[key] = structuredClone(body[key]);
     }
     return { config: structuredClone(starboardConfig) };
+  });
+
+  // L'Archipel : une mer à moitié explorée, pour que la page se voie remplie.
+  const archipelagoConfig: ArchipelagoSettings = { ...DEFAULT_ARCHIPELAGO_SETTINGS, announceChannelId: channelByName('général').id };
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago', () => ({
+    config: { ...archipelagoConfig },
+    sea: {
+      number: 2,
+      name: 'Marelara',
+      size: 'SMALL',
+      startedAt: ago(9 * DAY),
+      completedAt: null,
+      percent: 57,
+      islands: { found: 14, total: 26 },
+      lighthouses: { lit: 2, total: 4 },
+      sailors: 11,
+    },
+    leaderboard: byXp().slice(0, 5).map((p, i) => ({ userId: p.id, renown: [214, 176, 141, 98, 62][i], displayName: p.displayName, avatarUrl: null })),
+  }));
+
+  route('PATCH', '/api/dashboard/guilds/:guildId/archipelago/config', ({ body }) => {
+    Object.assign(archipelagoConfig, body);
+    return { config: { ...archipelagoConfig } };
   });
 
   // Anniversaires : quelques dates dans les jours qui viennent, pour que la liste se voie.

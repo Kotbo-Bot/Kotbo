@@ -19,6 +19,7 @@
  */
 
 import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 import { logger } from '../../utils/logger.js';
 
 export type GrayscaleImage = {
@@ -941,7 +942,7 @@ async function makeThumbnail(image: Awaited<ReturnType<typeof loadImage>>): Prom
     const scale = Math.min(1, THUMB_MAX_SIDE / Math.max(image.width, image.height));
     const canvas = createCanvas(Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)));
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    const jpeg = await canvas.encode('jpeg', 70);
+    const jpeg = await encodeCanvas(canvas, 'jpeg', 70);
     return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
   } catch {
     return null;

@@ -693,6 +693,57 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "addedByTag": null,
     "createdAt": "__NOW__"
   },
+  "ArchipelagoConfig": {
+    "guildId": "",
+    "seaSize": "SMALL",
+    "announceChannelId": null,
+    "createdAt": "__NOW__",
+    "updatedAt": "__NOW__"
+  },
+  "ArchipelagoPurse": {
+    "guildId": "",
+    "userId": "",
+    "doubloons": 0
+  },
+  "ArchipelagoSea": {
+    "id": "",
+    "guildId": "",
+    "number": 0,
+    "seed": 0,
+    "size": "",
+    "discovered": [],
+    "lit": [],
+    "looted": [],
+    "milestone": 0,
+    "startedAt": "__NOW__",
+    "completedAt": null
+  },
+  "ArchipelagoSailor": {
+    "id": "",
+    "seaId": "",
+    "guildId": "",
+    "userId": "",
+    "position": "",
+    "supplies": 0,
+    "suppliesAt": "__NOW__",
+    "cargo": [],
+    "fragments": 0,
+    "renown": 0,
+    "visits": {},
+    "ship": {},
+    "encounter": null,
+    "bonusPaid": 0,
+    "version": 0,
+    "createdAt": "__NOW__",
+    "lastActionAt": "__NOW__"
+  },
+  "ArchipelagoDiscovery": {
+    "id": "",
+    "seaId": "",
+    "islandId": 0,
+    "userId": "",
+    "createdAt": "__NOW__"
+  },
   "AuditLoggerConfig": {
     "guildId": "",
     "enabled": false,
@@ -2188,6 +2239,22 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "layout": {},
     "isPublic": false,
     "shareToken": null,
+    "createdAt": "__NOW__",
+    "updatedAt": "__NOW__"
+  },
+  "LogSavedView": {
+    "id": "",
+    "guildId": "",
+    "ownerId": "",
+    "ownerName": "",
+    "name": "",
+    "visibility": "private",
+    "shareToken": null,
+    "source": "staff",
+    "preset": "",
+    "filters": {},
+    "period": {},
+    "day": null,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -5375,6 +5442,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "internalReportChannelId": null,
     "recruitmentAlertChannelId": null,
     "recruitmentOnStaffServer": false,
+    "separateStaffPages": false,
     "staffRecruitmentCategoryId": null,
     "onboardingInviteEnabled": false,
     "onboardingInviteChannelId": null,
@@ -6004,7 +6072,17 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "endMessageId": null,
     "startTime": null,
     "endTime": null,
-    "createdAt": "__NOW__"
+    "createdAt": "__NOW__",
+    "kind": "messages",
+    "sourceId": null,
+    "title": null,
+    "notes": null,
+    "createdById": null,
+    "updatedAt": "__NOW__",
+    "revision": 1,
+    "shareToken": null,
+    "shareExpiresAt": null,
+    "shareRequireLogin": false
   },
   "TicketMacro": {
     "id": "",

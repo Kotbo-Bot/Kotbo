@@ -53,6 +53,7 @@ const SOURCES: Source[] = [
   { fr: 'Économie', en: 'Economy', load: (guildId) => one(prisma.economyConfig.findUnique({ where: { guildId } })) },
   { fr: 'Réputation', en: 'Reputation', load: (guildId) => one(prisma.reputationConfig.findUnique({ where: { guildId } })) },
   { fr: 'Anniversaires', en: 'Birthdays', load: (guildId) => one(prisma.birthdayConfig.findUnique({ where: { guildId } })) },
+  { fr: "L'Archipel", en: 'The Archipelago', load: (guildId) => one(prisma.archipelagoConfig.findUnique({ where: { guildId } })) },
   { fr: 'Giveaways', en: 'Giveaways', load: (guildId) => one(prisma.giveawayConfig.findUnique({ where: { guildId } })) },
   { fr: 'Suggestions', en: 'Suggestions', load: (guildId) => one(prisma.suggestionConfig.findUnique({ where: { guildId } })) },
   { fr: 'Starboard', en: 'Starboard', load: (guildId) => one(prisma.starboardConfig.findUnique({ where: { guildId } })) },

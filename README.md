@@ -342,7 +342,7 @@ Les noms de commandes sont en anglais par défaut et localisés en français cô
 * `/rank`, `/profile`, `/leaderboard`, `/top`, `/prestige` : Cartes de niveau, profil, classements et prestige.
 * `/coins`, `/daily`, `/work`, `/shop`, `/market`, `/items`, `/give-coins`, `/richest` : Économie, boutique et hôtel des ventes.
 * `/dice`, `/roulette`, `/rps`, `/guess`, `/games`, `/economy-info` : Mini-jeux et informations d'économie.
-* `/rpg`, `/tower`, `/raid`, `/clan`, `/paris` : RPG, tour, raid hebdomadaire, clans et paris de clan.
+* `/rpg`, `/tower`, `/archipelago`, `/raid`, `/clan`, `/paris` : RPG, tour, exploration maritime, raid hebdomadaire, clans et paris de clan.
 * `/quests`, `/seasons`, `/rep`, `/starlight`, `/giveaway`, `/event`, `/birthday` : Quêtes, saisons, réputation, messages à la une, concours, événements, anniversaires.
 * `/rule`, `/wiki`, `/widget`, `/confession`, `/pulse` : Règlement, wiki, widget de profil, confessions, santé du serveur.
 
