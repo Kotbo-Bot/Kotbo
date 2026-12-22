@@ -91,6 +91,8 @@ export interface LogSavedView {
   source: LogFeedSource;
   filters: LogFilters;
   period: LogPeriod;
+  /** Jeton du lien de partage, pour une vue de visibilité « Lien ». */
+  shareToken: string | null;
 }
 
 /** Réponse de la couche d'accès : tout ce qu'il faut pour peindre la page. */

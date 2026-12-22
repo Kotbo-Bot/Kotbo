@@ -103,7 +103,7 @@
             <span class="lgj-ent invisible" aria-hidden="true"></span>
           {/if}
           {#if href}
-            <a class="lgj-chip" style="--chip:{moduleColor(e.module)}" {href} data-tip={m.lgj_open_module({ module: e.module })} data-tip-pos="end">
+            <a class="lgj-chip" style="--chip:{moduleColor(e.module)}" {href} aria-label={m.lgj_open_module({ module: e.module })}>
               <span>{e.module}</span><span class="lgj-chip__arrow"><Papicon icon="arrow-up-right" size={14} /></span>
             </a>
           {:else}
