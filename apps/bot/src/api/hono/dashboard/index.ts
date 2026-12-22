@@ -88,6 +88,7 @@ import { createAutomodSimulationRouter } from '../../routes/dashboard/automodSim
 import { createDiscordAutomodRouter } from '../../routes/dashboard/discordAutomod.js';
 import { createSetupRouter } from '../../routes/dashboard/setup.js';
 import { createLogsRouter } from '../../routes/dashboard/modules/logs.js';
+import { createLogsApiRouter } from '../../routes/dashboard/modules/logsApi.js';
 import { createNotificationsRouter } from '../../routes/dashboard/modules/notifications.js';
 import { createPresetsRouter } from '../../routes/dashboard/modules/presets.js';
 import { createModuleToggleRouter } from '../../routes/dashboard/modules/modules.js';
@@ -140,6 +141,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createPresetsRouter(client));
   router.route('/', createNotificationsRouter(client));
   router.route('/', createLogsRouter(client));
+  router.route('/', createLogsApiRouter(client));
   router.route('/', createSetupRouter(client));
   router.route('/', createAutomodSimulationRouter(client));
   router.route('/', createDiscordAutomodRouter(client));

@@ -1275,7 +1275,7 @@ const auditUserWithId = (user: string): string => {
   return actor && user === (actor.username ?? `User${actor.userId}`) ? `${user} (${actor.userId})` : user;
 };
 
-export const pushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source'>) => {
+export const pushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source' | 'sensitive'>) => {
   await prisma.dashboardAuditLog.create({
     data: {
       guildId,
@@ -1291,7 +1291,7 @@ export const pushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 
   });
 };
 
-export const safePushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source'>, context: string) => {
+export const safePushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source' | 'sensitive'>, context: string) => {
   try {
     await pushAudit(guildId, entry);
   } catch (err) {

@@ -10,6 +10,7 @@ import { registerEconomyRoutes } from './economy';
 import { registerHomeRoutes } from './home';
 import { registerLevelingRoutes } from './leveling';
 import { registerLogsRoutes } from './logs';
+import { registerLogsJournalRoutes } from './logsJournal';
 import { registerTranscriptsRoutes } from './transcripts';
 import { registerMembersRoutes } from './members';
 import { registerModulesRoutes } from './modules';
@@ -92,6 +93,7 @@ export function registerDemoRoutes(): void {
   registerLevelingRoutes();
   registerEconomyRoutes();
   registerLogsRoutes();
+  registerLogsJournalRoutes();
   registerTranscriptsRoutes();
   registerModulesRoutes();
   registerPulseRoutes();

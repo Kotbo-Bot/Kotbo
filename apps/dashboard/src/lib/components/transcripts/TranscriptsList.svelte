@@ -112,6 +112,10 @@
     {/if}
   </div>
 
+  <p class="text-xs tabular-nums text-on-surface-variant" role="status" aria-live="polite">
+    {#if !loading && !failed}{total === 1 ? m.tls_list_count_one() : m.tls_list_count({ count: total })}{/if}
+  </p>
+
   {#if failed}
     <Callout variant="danger">{m.tl_err_load_list()} <Button size="sm" onclick={() => load(true)}>{m.common_retry()}</Button></Callout>
   {:else if loading}
@@ -121,7 +125,7 @@
   {:else if items.length === 0}
     <EmptyState
       icon="file-text"
-      title={hasFilters ? m.tkr2_no_results_title() : m.tl_empty_title()}
+      title={hasFilters ? m.tls_list_none() : m.tl_empty_title()}
       description={hasFilters ? m.tkr2_no_results_desc() : m.tl_empty_desc()}
       reason={hasFilters ? 'nothing-matches' : canWrite ? 'accumulating' : 'read-only'}
     />

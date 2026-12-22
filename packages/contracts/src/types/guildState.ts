@@ -103,6 +103,8 @@ export type AuditEntry = {
   details: string;
   dateIso: string;
   channelId: string | null;
+  /** Action à fort impact (ban, coupure d'un module de sécurité…), voir `isSensitiveLogAction`. */
+  sensitive: boolean;
 };
 
 /** Un palier d'une grille de sanctions. */

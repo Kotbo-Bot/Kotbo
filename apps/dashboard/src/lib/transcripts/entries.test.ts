@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { fromLocalInput, isEditableCopy, maskableFields, partyName, pseudonymLabel, toggleMask, toLocalInput, windowAround } from './entries';
+import { fromLocalInput, isEditableCopy, maskableFields, partyName, pseudonymLabel, setMasks, toggleMask, toLocalInput, windowAround } from './entries';
 
 describe('transcripts/entries', () => {
   test('pseudonymLabel enchaîne A..Z puis AA', () => {
@@ -38,4 +38,11 @@ describe('transcripts/entries', () => {
     expect(fromLocalInput(toLocalInput(from))).toBe(from);
     expect(fromLocalInput('')).toBe('');
   });
+});
+
+test('setMasks pose et lève un champ sur un lot sans toucher au reste', () => {
+  const base = [{ entryId: 'z', field: 'summary' }, { entryId: 'a', field: 'content' }];
+  const on = setMasks(base, ['a', 'b'], 'summary', true);
+  expect(on).toEqual([...base, { entryId: 'a', field: 'summary' }, { entryId: 'b', field: 'summary' }]);
+  expect(setMasks(on, ['a', 'b'], 'summary', false)).toEqual(base);
 });

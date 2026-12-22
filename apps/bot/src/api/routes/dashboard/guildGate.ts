@@ -255,6 +255,9 @@ export async function evaluateGuildGate(
   // Les notes datées et les vues enregistrées d'Analytics se posent par tout
   // lecteur de la section, sans droit de configuration. handleAnalyticsRoutes
   // revérifie la lecture.
+  // Vues enregistrées des journaux : chacun gère les siennes, logsApi.ts revérifie propriétaire ou administrateur.
+  const isLogViewAction = parts[4] === 'logs' && parts[5] === 'views' && method !== 'GET';
+
   const isAnalyticsAnnotationAction = parts[4] === 'analytics'
     && (parts[5] === 'annotations' || parts[5] === 'views')
     && (method === 'POST' || method === 'DELETE');
@@ -349,7 +352,7 @@ export async function evaluateGuildGate(
     ? { ...access, canManageSettings: true }
     : access;
 
-  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isAvailabilityAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
+  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isLogViewAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isAvailabilityAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
     return deny(403, { error: 'Action réservée aux administrateurs du dashboard.' });
   }
 
