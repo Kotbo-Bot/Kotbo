@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, ReactionRoleMenu } from '@prisma/client';
 import { Client, EmbedBuilder, ButtonBuilder, ActionRowBuilder, MessageFlags, GuildMember, RESTJSONErrorCodes, type ButtonInteraction, type HexColorString, type Guild, type Role } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -299,6 +299,49 @@ function isGoneError(err: unknown): boolean {
 }
 
 /**
+ * Embed et boutons d'un menu. Une `copy` (fil de bienvenue) n'est pas le message
+ * suivi en base : ses boutons portent l'identifiant du menu pour que le clic le
+ * retrouve, et elle n'affiche pas de nombres, que rien ne mettrait à jour.
+ */
+export function buildMenuMessage(
+  guild: Guild,
+  menu: Pick<ReactionRoleMenu, 'id' | 'title' | 'description' | 'embedColor' | 'showCounts' | 'buttonMode' | 'options'>,
+  locale: BotLocale,
+  { copy = false } = {},
+): { embed: EmbedBuilder; rows: ActionRowBuilder<ButtonBuilder>[] } {
+  const options = Array.isArray(menu.options) ? menu.options as ReactionRoleOption[] : [];
+  const menuMode = normalizeMenuMode(menu.buttonMode);
+
+  const embed = new EmbedBuilder()
+    .setTitle(resolveEmojiShortcodes(menu.title))
+    .setDescription(resolveEmojiShortcodes(menuDescription(menu.description, options, menuMode, locale)))
+    .setColor((menu.embedColor ?? DEFAULT_EMBED_COLOR) as HexColorString);
+
+  const buttons = options.slice(0, MAX_REACTION_ROLE_BUTTONS).map((opt, i) => {
+    // Le nombre affiché est celui des membres qui ont le rôle, pas des clics :
+    // basculer dix fois ne le gonfle pas.
+    const label = menu.showCounts && !copy
+      ? buttonLabelWithCount(opt.label, guild.roles.cache.get(opt.roleId)?.members.size)
+      : opt.label;
+    // L'index suit le bouton dans son identifiant : deux boutons peuvent
+    // viser le même rôle avec des modes différents, et Discord refuse deux
+    // identifiants identiques dans un même message.
+    const button = new ButtonBuilder()
+      .setCustomId(`role_toggle:${opt.roleId}:${i}${copy ? `:${menu.id}` : ''}`)
+      .setLabel(label)
+      .setStyle(toDiscordButtonStyle(normalizeButtonStyle(opt.style)));
+    if (opt.emoji) button.setEmoji(opt.emoji);
+    return button;
+  });
+
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  for (let i = 0; i < buttons.length; i += 5) {
+    rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(i, i + 5)));
+  }
+  return { embed, rows };
+}
+
+/**
  * Envoie ou met à jour le message d'un menu de rôles.
  *
  * Un nouveau message ne part que si l'ancien a vraiment disparu, et seulement
@@ -322,50 +365,7 @@ export async function sendOrUpdateMenuMessage(client: Client, menuId: string, { 
       || await discordGuild.channels.fetch(menu.channelId).catch(() => null);
     if (!channel?.isTextBased()) return;
 
-    const options = Array.isArray(menu.options) ? menu.options as ReactionRoleOption[] : [];
-    const locale = await resolveGuildLocale(menu.guildId, discordGuild.preferredLocale);
-    const menuMode = normalizeMenuMode(menu.buttonMode);
-
-    // Créer l'embed du menu
-    const embed = new EmbedBuilder()
-      .setTitle(resolveEmojiShortcodes(menu.title))
-      .setDescription(resolveEmojiShortcodes(menuDescription(menu.description, options, menuMode, locale)))
-      .setColor((menu.embedColor ?? DEFAULT_EMBED_COLOR) as HexColorString);
-
-    // Construire les boutons (maximum 5 boutons par ligne, maximum 25 boutons au total)
-    const rows: ActionRowBuilder<ButtonBuilder>[] = [];
-    let currentRow = new ActionRowBuilder<ButtonBuilder>();
-
-    for (let i = 0; i < options.length; i++) {
-      const opt = options[i];
-      // Le nombre affiché est celui des membres qui ont le rôle, pas des clics :
-      // basculer dix fois ne le gonfle pas.
-      const label = menu.showCounts
-        ? buttonLabelWithCount(opt.label, discordGuild.roles.cache.get(opt.roleId)?.members.size)
-        : opt.label;
-      // L'index suit le bouton dans son identifiant : deux boutons peuvent
-      // viser le même rôle avec des modes différents, et Discord refuse deux
-      // identifiants identiques dans un même message.
-      const button = new ButtonBuilder()
-        .setCustomId(`role_toggle:${opt.roleId}:${i}`)
-        .setLabel(label)
-        .setStyle(toDiscordButtonStyle(normalizeButtonStyle(opt.style)));
-
-      if (opt.emoji) {
-        button.setEmoji(opt.emoji);
-      }
-
-      if (i > 0 && i % 5 === 0) {
-        rows.push(currentRow);
-        currentRow = new ActionRowBuilder<ButtonBuilder>();
-      }
-
-      currentRow.addComponents(button);
-    }
-
-    if (currentRow.components.length > 0) {
-      rows.push(currentRow);
-    }
+    const { embed, rows } = buildMenuMessage(discordGuild, menu, await resolveGuildLocale(menu.guildId, discordGuild.preferredLocale));
 
     // Une lecture refusée pour une autre raison qu'une suppression remonte au
     // `catch` : rien ne prouve que le panneau a disparu.
@@ -554,13 +554,14 @@ export async function handleRoleToggleInteraction(interaction: ButtonInteraction
   const answer = (content: string) => interaction.editReply({ content });
 
   try {
-    const [, roleId, rawIndex] = interaction.customId.split(':');
+    // La copie d'un menu nomme son menu ; le panneau d'origine se retrouve par son message.
+    const [, roleId, rawIndex, menuId] = interaction.customId.split(':');
     const guildId = interaction.guildId;
     const messageId = interaction.message.id;
 
     const activeMenu = guildId && roleId
       ? await prisma.reactionRoleMenu.findFirst({
-        where: { guildId, messageId },
+        where: { guildId, ...(menuId ? { id: menuId } : { messageId }) },
       })
       : null;
     const configuredRoles = Array.isArray(activeMenu?.options)

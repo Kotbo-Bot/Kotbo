@@ -121,6 +121,8 @@ model StaffReminder {
   message     String        // Message de rappel
   targetTime  DateTime      // Heure à laquelle envoyer le rappel
   fired       Boolean       @default(false)
+  repeat      String?       // "daily" | "weekly" | "monthly" (null = une seule fois) ; `targetTime` porte alors la prochaine échéance
+  repeatFrom  DateTime?     // Première échéance d'un rappel répété : jour et heure de référence des suivantes
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 

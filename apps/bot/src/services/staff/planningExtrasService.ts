@@ -54,7 +54,7 @@ export async function getPlanningExtras(
     // Rappels libres : ceux rattachés à une réunion, un appel ou une tâche s'affichent déjà sur leur fiche.
     const reminders = await prisma.staffReminder.findMany({
       where: { guildId, userId: viewerId, taskId: null, callId: null, meetingId: null, targetTime: { gte: start, lte: end } },
-      select: { id: true, message: true, targetTime: true, fired: true },
+      select: { id: true, message: true, targetTime: true, fired: true, repeat: true },
     });
     for (const r of reminders) {
       items.push({
@@ -66,7 +66,7 @@ export async function getPlanningExtras(
         description: r.message,
         href: '/planning',
         externalUrl: null,
-        meta: { fired: r.fired },
+        meta: { fired: r.fired, repeat: r.repeat },
       });
     }
   }

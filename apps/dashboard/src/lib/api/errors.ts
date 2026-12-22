@@ -128,6 +128,7 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['tv_sticky_empty', () => m.api_err_tv_sticky_empty()],
   ['tv_sticky_webhook_name', () => m.api_err_tv_sticky_webhook_name()],
   ['tv_sticky_avatar_invalid', () => m.api_err_tv_sticky_avatar_invalid()],
+  ['tv_sticky_expiry_invalid', () => m.api_err_tv_sticky_expiry_invalid()],
   ['tv_sticky_not_found', () => m.api_err_tv_sticky_not_found()],
   ['tv_sticky_not_found_or_off', () => m.api_err_tv_sticky_not_found_or_off()],
   ['tv_sticky_repost_failed', () => m.api_err_tv_sticky_repost_failed()],

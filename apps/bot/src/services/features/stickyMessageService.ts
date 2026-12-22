@@ -98,6 +98,26 @@ async function getGuildStickies(guildId: string): Promise<StickyMessage[]> {
   return rows;
 }
 
+/** Date de fin dépassée ? Le cache Redis rend les dates en chaîne, d'où le passage par `Date`. */
+export function isStickyExpired(sticky: Pick<StickyMessage, 'expiresAt'>, now = new Date()): boolean {
+  return !!sticky.expiresAt && new Date(sticky.expiresAt) <= now;
+}
+
+/**
+ * Lit la date de fin saisie. Une date passée n'est refusée que si le message
+ * est actif : un message terminé doit pouvoir être modifié sans être relancé.
+ */
+export function parseStickyExpiry(
+  value: string | Date | null | undefined,
+  enabled: boolean,
+  now = new Date(),
+): { ok: true; expiresAt: Date | null } | { ok: false } {
+  if (!value) return { ok: true, expiresAt: null };
+  const expiresAt = new Date(value);
+  if (Number.isNaN(expiresAt.getTime()) || (enabled && expiresAt <= now)) return { ok: false };
+  return { ok: true, expiresAt };
+}
+
 /** À appeler après toute écriture depuis le dashboard ou une commande. */
 export async function invalidateStickyCache(guildId: string): Promise<void> {
   await cache.delete(cacheKey(guildId));
@@ -358,7 +378,7 @@ export async function handleStickyMessage(
   if (stickies.length === 0) return;
 
   const sticky = stickies.find((s) => s.channelId === channelId);
-  if (!sticky || !sticky.enabled) return;
+  if (!sticky || !sticky.enabled || isStickyExpired(sticky)) return;
   if (!(sticky.jsonEnabled ? sticky.jsonPayload?.trim() : sticky.content.trim())) return;
   // Un message de webhook a pour auteur le webhook : sans ce garde-fou, chaque
   // renvoi du sticky compterait comme un message et le relancerait.
@@ -387,7 +407,7 @@ export async function handleStickyMessage(
 async function repostAfterIdle(client: Client, guildId: string, channelId: string): Promise<void> {
   try {
     const sticky = (await getGuildStickies(guildId)).find((s) => s.channelId === channelId);
-    if (!sticky?.enabled || sticky.idleRepostMinutes <= 0) return;
+    if (!sticky?.enabled || isStickyExpired(sticky) || sticky.idleRepostMinutes <= 0) return;
     await repostSticky(client, sticky, { force: true });
   } catch (err) {
     logger.error('Sticky', `Renvoi après inactivité impossible dans ${channelId}`, err);
@@ -419,6 +439,32 @@ export async function clearStickyMessage(client: Client, sticky: StickyMessage):
 }
 
 /**
+ * Retire les messages collants arrivés à leur date de fin, pour les serveurs
+ * que ce processus voit. Appelé chaque minute. La configuration reste, inactive.
+ */
+export async function expireStickies(client: Client, now = new Date()): Promise<void> {
+  const expired = await prisma.stickyMessage.findMany({
+    where: { guildId: { in: [...client.guilds.cache.keys()] }, enabled: true, expiresAt: { lte: now } },
+  });
+  for (const sticky of expired) {
+    try {
+      // Réservé avant de retirer : une date repoussée entre-temps par le staff l'emporte.
+      const { count } = await prisma.stickyMessage.updateMany({
+        where: { id: sticky.id, enabled: true, expiresAt: { lte: now } },
+        data: { enabled: false },
+      });
+      if (!count) continue;
+      await invalidateStickyCache(sticky.guildId);
+      await clearStickyMessage(client, sticky);
+      await prisma.stickyMessage.update({ where: { id: sticky.id }, data: { lastMessageId: null } });
+      await invalidateStickyCache(sticky.guildId);
+    } catch (err) {
+      logger.error('Sticky', `Retrait du sticky terminé de ${sticky.channelId} impossible`, err);
+    }
+  }
+}
+
+/**
  * Supprime le webhook créé pour le sticky (suppression de la configuration ou
  * retour à l'identité du bot) : il ne servirait plus qu'à encombrer la liste
  * des intégrations du salon.
@@ -441,6 +487,8 @@ export type StickyInput = {
   messageThreshold?: number;
   cooldownSeconds?: number;
   idleRepostMinutes?: number;
+  /** Date de fin ; vide, le message reste sans limite. */
+  expiresAt?: string | Date | null;
   jsonEnabled?: boolean;
   jsonPayload?: string | null;
   webhookEnabled?: boolean;
@@ -498,8 +546,14 @@ export async function saveSticky(client: Client, guildId: string, body: StickyIn
   const idleRepostMinutes = Math.min(10080, Math.max(0, Math.floor(Number(body?.idleRepostMinutes ?? 0) || 0)));
   const embedColor = /^#[0-9a-fA-F]{6}$/.test(body?.embedColor ?? '') ? body!.embedColor! : '#5865F2';
 
+  const enabled = body?.enabled ?? true;
+  const expiry = parseStickyExpiry(body?.expiresAt, enabled);
+  if (!expiry.ok) {
+    return { ok: false, error: 'La date de fin doit être valide et dans le futur', code: 'tv_sticky_expiry_invalid' };
+  }
+
   const payload = {
-    enabled: body?.enabled ?? true,
+    enabled,
     content,
     embedEnabled: !!body?.embedEnabled,
     embedTitle: (body?.embedTitle || '').slice(0, 256) || null,
@@ -507,6 +561,7 @@ export async function saveSticky(client: Client, guildId: string, body: StickyIn
     messageThreshold: threshold,
     cooldownSeconds: cooldown,
     idleRepostMinutes,
+    expiresAt: expiry.expiresAt,
     jsonEnabled,
     jsonPayload: jsonPayload || null,
     webhookEnabled,

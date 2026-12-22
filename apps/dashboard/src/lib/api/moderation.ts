@@ -412,6 +412,7 @@ export async function saveStickyMessage(
     messageThreshold?: number;
     cooldownSeconds?: number;
     idleRepostMinutes?: number;
+    expiresAt?: string | null;
     jsonEnabled?: boolean;
     jsonPayload?: string | null;
     webhookEnabled?: boolean;
