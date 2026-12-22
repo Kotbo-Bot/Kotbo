@@ -32,6 +32,7 @@ import {
   shareTranscript,
 } from '../../../services/features/transcriptStudioService.js';
 import { TranscriptEditError } from '../../../services/features/transcriptEditor.js';
+import { withGradeRoles } from '../../../services/logs/logsQueryService.js';
 import { postEmbedText, renderHtmlExport, renderJsonExport } from '../../../services/features/transcriptExport.js';
 
 const SAFE_ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -176,7 +177,9 @@ export function createTranscriptsRouter(client: Client) {
   router.get(`${base}/:id`, ...gate, async (c) => {
     try {
       const { meta, data } = await load(c);
-      return send(c, { meta, data });
+      if (!('entries' in data)) return send(c, { meta, data });
+      const entries = await withGradeRoles(c.req.param('guildId')!, data.entries, (e) => e.content);
+      return send(c, { meta, data: { ...data, entries } });
     } catch (err) {
       return failure(c, err, 'Erreur lors de la lecture de la transcription');
     }

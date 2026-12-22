@@ -163,6 +163,8 @@ export interface LogTranscriptEntry {
   fields: Record<string, string> | null;
   deleted?: boolean;
   removed?: boolean;
+  /** Rôles liés à un grade, résolus à la lecture par l'API du dashboard. */
+  roleIds?: string[];
 }
 
 export interface TranscriptDetail {

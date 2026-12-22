@@ -13,6 +13,9 @@
   import { entryMatches, highlightParts, searchTerms } from '../../transcripts/search';
   import { ListSelection, revealRow } from '../../selection/listSelection.svelte';
   import Papicon from '../Papicon.svelte';
+  import { roleIdsOf } from '../../logs/logsData';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
+  import { roleCardModal } from '../../stores/roleCardModal.svelte';
   import Button from '../ui/Button.svelte';
   import Menu, { type MenuItem } from '../ui/Menu.svelte';
 
@@ -80,6 +83,9 @@
 
   const text = (entry: LogTranscriptEntry, field: string, value: string | null | undefined) =>
     isMasked(masks, entry.id, field) ? MASK_TEXT : (value ?? '');
+
+  const rolesOf = (entry: LogTranscriptEntry) =>
+    roleIdsOf(entry.roleIds, entry.content).flatMap((id) => dashboardStore.state.discordRoles.find((r) => r.id === id) ?? []);
 
   const time = (iso: string) => {
     const d = new Date(iso);
@@ -223,6 +229,7 @@
           {@const on = selection.isSelected(entry.id)}
           {@const actor = who(entry.actor)}
           {@const target = who(entry.target)}
+          {@const roles = isMasked(masks, entry.id, 'content') ? [] : rolesOf(entry)}
           <li
             id={rowId(entry.id)}
             role="option"
@@ -246,6 +253,15 @@
             </p>
             {#if entry.content}
               <p class="mt-1 whitespace-pre-wrap break-words rounded-lg bg-surface-container px-3 py-2 text-sm text-on-surface {gone ? 'line-through opacity-60' : ''}">{@render marked(text(entry, 'content', entry.content))}</p>
+            {/if}
+            {#if roles.length > 0}
+              <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                <span class="text-on-surface-variant">{m.lgj_role()}</span>
+                {#each roles as role (role.id)}
+                  <!-- Le clic ouvre la fiche sans changer la sélection de la ligne. -->
+                  <button type="button" class="border-b border-dotted border-primary font-bold text-on-surface" aria-label={m.lgj_open_role_named({ name: role.name })} onclick={(e) => { e.stopPropagation(); roleCardModal.show(role.id, { name: role.name }); }} onkeydown={(e) => e.stopPropagation()}>{role.name}</button>
+                {/each}
+              </p>
             {/if}
             {#if entry.fields && Object.keys(entry.fields).length > 0}
               <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs {gone ? 'opacity-60' : ''}">

@@ -129,6 +129,11 @@ function queryString(q: LogQuery, extra: Record<string, string> = {}): string {
 
 const labels = () => ({ details: m.lg_details(), unknownChannel: m.lg_unknown_channel_name(), unknownRole: 'role-inconnu' });
 
+/** Rôles d'une entrée : ceux que l'API a résolus (grade) et ceux mentionnés dans le texte. */
+export function roleIdsOf(resolved: string[] | undefined, text: string | null): string[] {
+  return [...new Set([...(resolved ?? []), ...[...(text ?? '').matchAll(/<@&(\d{15,25})>/g)].map((x) => x[1]!)])];
+}
+
 /** Une entrée d'audit (API ou store) en entrée de la page. */
 export function toLogEntry(raw: AuditEntry | ApiEntry): LogEntry {
   // Une action du staff nomme son auteur dans `user` ; les détails parlent du membre visé.
@@ -153,7 +158,7 @@ export function toLogEntry(raw: AuditEntry | ApiEntry): LogEntry {
     undone: false,
     undoable: false,
     changes: [],
-    roleIds: [...new Set([...('roleIds' in raw ? (raw.roleIds ?? []) : []), ...[...raw.details.matchAll(/<@&(\d{15,25})>/g)].map((x) => x[1]!)])],
+    roleIds: roleIdsOf('roleIds' in raw ? raw.roleIds : undefined, raw.details),
     eventType: raw.eventType,
   };
 }
