@@ -5,7 +5,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { queryMetricsExtension, trackQueryPool } from '../observability/queryMetrics.js';
-import { isSynced, redirectGuildIds, resolveDataGuild, stampOrigin } from '../services/network/networkScope.js';
+import { isSynced, redirectGuildIds, resolveDataGuild, stampOrigin, type NetworkLink } from '../services/network/networkScope.js';
 import { coinGainExtension } from '../services/analytics/coinGainTracking.js';
 import { moduleStateWritesExtension } from './moduleStateWrites.js';
 
@@ -64,17 +64,18 @@ function networkScopeExtension(base: PrismaClient) {
       .filter((m) => m.fields.some((f) => f.name === 'originGuildId' && f.kind === 'scalar'))
       .map((m) => m.name),
   );
-  const lookupPrimary = async (guildId: string): Promise<string | null> => {
+  const lookupLink = async (guildId: string): Promise<NetworkLink | null> => {
     const row = await base.guildNetworkMember.findFirst({
       where: { guildId },
       select: {
         role: true,
+        localGroups: true,
         network: { select: { members: { where: { role: 'PRIMARY' }, select: { guildId: true }, take: 1 } } },
       },
     });
-    return row && row.role !== 'PRIMARY' ? (row.network.members[0]?.guildId ?? null) : null;
+    const primary = row && row.role !== 'PRIMARY' ? row.network.members[0]?.guildId : undefined;
+    return primary ? { primary, localGroups: row!.localGroups } : null;
   };
-  const resolve = (guildId: string) => resolveDataGuild(guildId, lookupPrimary);
 
   return Prisma.defineExtension({
     name: 'networkScope',
@@ -83,7 +84,7 @@ function networkScopeExtension(base: PrismaClient) {
         async $allOperations({ model, operation, args, query }) {
           if (!syncedModels.has(model)) return query(args);
           const stamped = (originModels.has(model) ? stampOrigin(args as object, operation) : args) as typeof args;
-          return query(await redirectGuildIds(stamped, resolve));
+          return query(await redirectGuildIds(stamped, (guildId) => resolveDataGuild(guildId, model, lookupLink)));
         },
       },
     },

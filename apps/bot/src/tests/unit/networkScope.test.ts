@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { LOCAL_MODELS, isSynced, redirectGuildIds, resolveDataGuild, stampOrigin } from '../../services/network/networkScope.js';
+import { LOCAL_MODELS, SYNC_GROUPS, isSynced, redirectGuildIds, resolveDataGuild, stampOrigin } from '../../services/network/networkScope.js';
 
 const resolve = async (id: string) => (id === 'sub' ? 'primary' : id);
 
@@ -44,10 +44,17 @@ describe('redirectGuildIds', () => {
 
 describe('resolveDataGuild', () => {
   test('retombe sur le serveur lui-même si la recherche échoue', async () => {
-    expect(await resolveDataGuild('failing', async () => { throw new Error('db'); })).toBe('failing');
+    expect(await resolveDataGuild('failing', 'Ticket', async () => { throw new Error('db'); })).toBe('failing');
   });
-  test('renvoie le principal pour un sous-serveur', async () => {
-    expect(await resolveDataGuild('member-1', async () => 'main-1')).toBe('main-1');
+  test('renvoie le principal, sauf pour un groupe gardé en propre', async () => {
+    const lookup = async () => ({ primary: 'main-1', localGroups: ['staff'] });
+    expect(await resolveDataGuild('member-1', 'Ticket', lookup)).toBe('main-1');
+    expect(await resolveDataGuild('member-1', 'StaffRole', lookup)).toBe('member-1');
+    // Un seul planning pour le réseau.
+    expect(await resolveDataGuild('member-1', 'StaffTask', lookup)).toBe('main-1');
+  });
+  test('les groupes ne citent que des modèles partagés', () => {
+    for (const model of Object.values(SYNC_GROUPS).flat()) expect(isSynced(model)).toBe(true);
   });
 });
 

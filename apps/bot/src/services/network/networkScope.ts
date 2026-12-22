@@ -73,6 +73,38 @@ export function isSynced(model: string): boolean {
   return !LOCAL_MODELS.has(model);
 }
 
+/**
+ * Groupes qu'un serveur rattaché peut garder pour lui (`GuildNetworkMember.localGroups`).
+ * Planning, absences et réunions n'y sont pas : le réseau a un seul planning.
+ */
+export const SYNC_GROUPS: Record<string, readonly string[]> = {
+  moderation: ['Sanction', 'SanctionTable', 'SanctionEvidenceFile', 'SanctionDeletion', 'SanctionReport',
+    'BanHygieneRecord', 'BanAppeal', 'BanAppealSanction', 'BanAppealBlacklist', 'MemberJail',
+    'MemberReport', 'ReportIncident', 'ReportReporterFlag'],
+  staff: ['StaffMember', 'StaffRole', 'StaffHierarchy', 'StaffClearanceLevel', 'StaffOrgCanvas',
+    'StaffWarning', 'StaffResignation', 'StaffActivity', 'StaffVoiceSession', 'StaffEvaluation'],
+  tickets: ['Ticket', 'TicketBlacklist', 'Transcript', 'TicketMacro', 'TicketKbArticle', 'TicketSatisfaction',
+    'TicketStaffSignature', 'TicketGithubIntegration', 'TicketTranscriptStorage'],
+  progression: ['MemberLevel', 'XpBoost', 'ActivityRole', 'LevelingSeason', 'RankedConfig', 'RankedMember',
+    'RankedRpLog', 'RankedEvent', 'RankedSeasonEntry'],
+  economy: ['EconomyConfig', 'RpgProfile', 'RpgItem', 'RpgRecipe', 'RpgGuild', 'RpgAdventureEvent', 'RpgDrop',
+    'RpgMonster', 'RpgTitle', 'RpgMonsterFirstKill', 'RpgQuest', 'RpgQuestProgress', 'RpgQuestTeamProgress',
+    'RpgRaidBoss', 'RpgRaid', 'RpgRaidAssault', 'RpgArenaRecord', 'RpgArenaMatch', 'RpgCampaignProgress',
+    'RpgBattle', 'RpgFishCatch', 'RpgFish', 'RpgFishBookReward', 'RpgFishBookClaim', 'RpgDungeon',
+    'RpgDungeonRun', 'RpgBlackMarketSession', 'RpgTowerReward', 'RpgTowerProfile', 'RpgTowerRun',
+    'RpgClanTowerEvent', 'ShopSettings', 'ShopOffer', 'ShopOrder', 'ShopPromoCode', 'ShopSubscription',
+    'MarketplaceListing', 'MarketplaceTransaction'],
+  forms: ['CustomForm', 'CustomFormSubmission', 'RecruitmentCandidature', 'RecruitmentForm', 'Event',
+    'CustomEventRegistration', 'EventParticipant', 'EventAdventOpening', 'EventEgg'],
+};
+
+const GROUP_OF = new Map(Object.entries(SYNC_GROUPS).flatMap(([group, models]) => models.map((model) => [model, group])));
+
+export interface NetworkLink {
+  primary: string;
+  localGroups: readonly string[];
+}
+
 type Resolve = (guildId: string) => Promise<string>;
 
 function isPlainObject(node: unknown): node is Record<string, unknown> {
@@ -137,26 +169,31 @@ export function stampOrigin<T>(args: T, operation: string): T {
 }
 
 const TTL_MS = 30_000;
-const cache = new Map<string, { to: string; at: number }>();
+const cache = new Map<string, { link: NetworkLink | null; at: number }>();
 
 /**
- * Serveur de données d'un serveur : lui-même s'il est hors réseau ou principal,
- * sinon le principal de son réseau. Un échec de lecture retombe sur le serveur
- * lui-même (sans le mettre en cache) pour ne jamais bloquer une requête.
+ * Serveur de données d'un serveur pour un modèle : lui-même s'il est hors réseau,
+ * principal, ou s'il garde ce groupe pour lui ; sinon le principal. Un échec de
+ * lecture retombe sur le serveur lui-même (sans le mettre en cache) pour ne
+ * jamais bloquer une requête.
  */
 export async function resolveDataGuild(
   guildId: string,
-  lookupPrimary: (guildId: string) => Promise<string | null>,
+  model: string,
+  lookup: (guildId: string) => Promise<NetworkLink | null>,
 ): Promise<string> {
-  const hit = cache.get(guildId);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.to;
-  try {
-    const to = (await lookupPrimary(guildId)) ?? guildId;
-    cache.set(guildId, { to, at: Date.now() });
-    return to;
-  } catch {
-    return guildId;
+  let hit = cache.get(guildId);
+  if (!hit || Date.now() - hit.at >= TTL_MS) {
+    try {
+      hit = { link: await lookup(guildId), at: Date.now() };
+      cache.set(guildId, hit);
+    } catch {
+      return guildId;
+    }
   }
+  const group = GROUP_OF.get(model);
+  if (!hit.link || (group && hit.link.localGroups.includes(group))) return guildId;
+  return hit.link.primary;
 }
 
 /** À appeler quand un serveur rejoint ou quitte un réseau. */

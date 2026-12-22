@@ -1377,6 +1377,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Vous devez administrer le serveur à rattacher': 'You must be an administrator of the server you want to attach',
   'Le serveur à rattacher doit avoir l\'offre Plus (ou sur mesure)': 'The server you want to attach must have the Plus (or custom) plan',
   'Réseau introuvable': 'Network not found',
+  'Réglage de synchronisation invalide': 'Invalid sync setting',
   'Impossible de retirer le serveur principal': 'The main server can\'t be removed',
   'Aucun abonnement à ton nom sur ce serveur': 'There is no subscription in your name on this server',
   'Ce code n\'existe pas. Vérifiez la saisie : les codes ne contiennent ni O, ni I, ni S': 'This code doesn\'t exist. Check what you typed: codes never contain O, I or S',
