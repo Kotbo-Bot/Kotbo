@@ -9,7 +9,7 @@
 
 import type { SeededRng } from '../../../utils/seededRng.js';
 import { DIRECTION_COUNT, cellsWithin, hexDistance, lairCells, neighbors, type Island, type Sea, type SeaSize } from './archipelagoMap.js';
-import { LEVEL_GAIN, NEW_SHIP, SUPPLIES_MAX, cargoMax, nextLevelPrice, nextSail, suppliesMax, type Ship, type ShipPart } from './archipelagoShip.js';
+import { LEVEL_GAIN, NEW_SHIP, PET_PRICES, SUPPLIES_MAX, cargoMax, nextLevelPrice, nextSail, suppliesMax, type Pet, type Ship, type ShipPart } from './archipelagoShip.js';
 
 export type CargoItem = 'FRUIT' | 'SPICE' | 'PEARL' | 'RELIC' | 'GEM';
 
@@ -55,7 +55,8 @@ export type ArchipelagoAction =
   | { kind: 'DIG' }
   | { kind: 'MEET'; choice: 0 | 1 }
   | { kind: 'UPGRADE'; part: ShipPart }
-  | { kind: 'SAIL' };
+  | { kind: 'SAIL' }
+  | { kind: 'PET'; pet: Pet };
 
 export type ArchipelagoContext = {
   now: number;
@@ -352,12 +353,28 @@ function meet(turn: Turn, choice: 0 | 1): void {
   outcome.meeting = { encounter, choice, won };
 }
 
+function pay(turn: Turn, price: number): void {
+  if (turn.sailor.doubloons < price) throw new ArchipelagoRefused('TOO_POOR');
+  earnDoubloons(turn, -price);
+}
+
 function upgrade(turn: Turn, part: ShipPart): void {
   const price = nextLevelPrice(turn.sailor.ship, part);
   if (price === null) throw new ArchipelagoRefused('MAXED');
-  if (turn.sailor.doubloons < price) throw new ArchipelagoRefused('TOO_POOR');
-  earnDoubloons(turn, -price);
+  pay(turn, price);
   turn.sailor.ship[part] += 1;
+}
+
+/** Adopte le compagnon, qui monte à bord. Déjà adopté, il embarque ou reste au port. */
+function callPet(turn: Turn, pet: Pet): void {
+  const { ship } = turn.sailor;
+  if (ship.pets.includes(pet)) {
+    ship.pet = ship.pet === pet ? null : pet;
+    return;
+  }
+  pay(turn, PET_PRICES[pet]);
+  ship.pets = [...ship.pets, pet];
+  ship.pet = pet;
 }
 
 function loot(turn: Turn): void {
@@ -423,7 +440,7 @@ function dig(turn: Turn, island: Island): void {
   earnRenown(turn, RENOWN.treasure);
 }
 
-type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'MEET' | 'UPGRADE' | 'SAIL'>;
+type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'MEET' | 'UPGRADE' | 'SAIL' | 'PET'>;
 const ISLAND_ACTION: Record<IslandActionKind, Island['type']> = {
   SELL: 'VILLAGE',
   LIGHT: 'LIGHTHOUSE',
@@ -444,6 +461,7 @@ function perform(turn: Turn, action: ArchipelagoAction): void {
     turn.sailor.ship.sail = nextSail(turn.sailor.ship);
     return;
   }
+  if (action.kind === 'PET') return callPet(turn, action.pet);
   const island = islandAt(turn.sea, turn.sailor.position);
   if (island?.type !== ISLAND_ACTION[action.kind]) throw new ArchipelagoRefused('NOTHING_HERE');
   switch (action.kind) {

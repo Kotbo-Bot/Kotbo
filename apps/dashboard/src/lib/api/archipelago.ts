@@ -1,5 +1,5 @@
 /** L'Archipel : réglages du serveur, mer en cours et classement. */
-import type { ArchipelagoSeaSize, ArchipelagoSettings } from '@kotbo/shared';
+import type { ArchipelagoChartArea, ArchipelagoLife, ArchipelagoSeaSize, ArchipelagoSettings } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
 import { BASE_URL, authorizedFetch, dashboardRequest } from './client';
 import { m } from '../i18n';
@@ -49,13 +49,24 @@ export async function updateArchipelagoConfig(
   });
 }
 
+/** Ce qui bouge ou s'écrit sur la carte de la dernière mer. */
+export async function fetchArchipelagoLife(fog: boolean, guildId = authStore.selectedGuildId): Promise<ArchipelagoLife | null> {
+  return dashboardRequest<ArchipelagoLife>(`/archipelago/chart${fog ? '' : '?fog=off'}`, {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Archipelago Chart):',
+    silent: true,
+  });
+}
+
 /**
- * Carte entière de la dernière mer, rendue par le bot. Renvoie une URL locale à libérer avec
- * `URL.revokeObjectURL`, ou `null` en cas d'échec.
+ * Fond de la carte, rendu par le bot : en entier, ou une part en plus fin. Renvoie une URL locale
+ * à libérer avec `URL.revokeObjectURL`, ou `null` en cas d'échec.
  */
-export async function fetchArchipelagoChart(fog: boolean, guildId = authStore.selectedGuildId): Promise<string | null> {
+export async function fetchArchipelagoChart(fog: boolean, area: ArchipelagoChartArea | null = null, guildId = authStore.selectedGuildId): Promise<string | null> {
   if (!guildId) return null;
-  const response = await authorizedFetch(`${BASE_URL}/guilds/${guildId}/archipelago/chart.webp${fog ? '' : '?fog=off'}`).catch(() => null);
+  const query = new URLSearchParams({ ...(fog ? {} : { fog: 'off' }), ...(area ? { area: [area.x, area.y, area.zoom].join(',') } : {}) });
+  const response = await authorizedFetch(`${BASE_URL}/guilds/${guildId}/archipelago/chart.webp?${query}`).catch(() => null);
   if (!response?.ok) return null;
   return URL.createObjectURL(await response.blob());
 }

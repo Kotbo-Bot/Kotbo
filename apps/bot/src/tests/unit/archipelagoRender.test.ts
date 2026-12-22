@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { loadImage } from '@napi-rs/canvas';
 import { cellsWithin, generateSea } from '../../services/features/archipelago/archipelagoMap.js';
 import { ENCOUNTER_KINDS } from '../../services/features/archipelago/archipelagoEngine.js';
-import { NEW_SHIP, SAIL_COUNT } from '../../services/features/archipelago/archipelagoShip.js';
-import { SAIL_COLORS } from '../../services/features/archipelago/archipelagoSprites.js';
+import { NEW_SHIP, PETS, SAIL_COUNT } from '../../services/features/archipelago/archipelagoShip.js';
+import { SAIL_COLORS } from '@kotbo/shared/archipelago/sprites';
 import { renderEncounterImage, renderIslandImage, renderSeaImage, renderShipImage, type SeaImageInput } from '../../services/features/archipelago/archipelagoRender.js';
 
 const sea = generateSea(11, 'SMALL');
@@ -72,7 +72,7 @@ describe('rendu des rencontres et du bateau', () => {
 
   test('chaque amélioration et chaque couleur se voient sur le bateau', () => {
     const draw = (over: object) => (renderShipImage({ ship: { ...NEW_SHIP, ...over }, parts: [], card: { title: 'Bateau', subtitle: '' } }))!.toString('base64');
-    const images = [{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }].map(draw);
+    const images = [{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }, ...PETS.map((pet) => ({ pet }))].map(draw);
     expect(new Set(images).size).toBe(images.length);
     expect(SAIL_COLORS.length).toBe(SAIL_COUNT);
   });

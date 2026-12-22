@@ -1,14 +1,41 @@
 /**
  * Dessins de L'Archipel, en aplats nets et sans image externe. Chaque dessin est posé au sol en
  * (0, 0) et monte vers les y négatifs ; la lumière vient de la gauche. Ce module ne place rien.
+ * Partagé : le bot en compose ses images, la carte du dashboard les anime.
  */
 
-import type { SKRSContext2D } from '@napi-rs/canvas';
+/** Compagnons de bord, purement décoratifs. */
+export const PETS = ['CRAB', 'PARROT', 'CAT'] as const;
+export type Pet = (typeof PETS)[number];
+
+/** Le nécessaire d'un contexte 2D : celui du bot et celui du navigateur conviennent tous les deux. */
+export interface SpriteContext {
+  fillStyle: unknown;
+  strokeStyle: unknown;
+  lineWidth: number;
+  lineCap: string;
+  save(): void;
+  restore(): void;
+  translate(x: number, y: number): void;
+  rotate(angle: number): void;
+  beginPath(): void;
+  closePath(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  quadraticCurveTo(cpx: number, cpy: number, x: number, y: number): void;
+  bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number): void;
+  ellipse(x: number, y: number, rx: number, ry: number, rotation: number, start: number, end: number): void;
+  roundRect(x: number, y: number, width: number, height: number, radius: number | number[]): void;
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): { addColorStop(offset: number, color: string): void };
+  fill(): void;
+  stroke(): void;
+  clip(): void;
+}
 
 type Point = readonly [number, number];
 /** Couleur au soleil, puis à l'ombre. */
 export type TwoTone = readonly [string, string];
-export type Sprite = (ctx: SKRSContext2D) => void;
+export type Sprite = (ctx: SpriteContext) => void;
 
 export const CORAL: TwoTone = ['#f2705d', '#d4533f'];
 export const AMBER: TwoTone = ['#ffc857', '#e0a53a'];
@@ -24,7 +51,7 @@ const GROUND_SHADOW = 'rgba(20, 70, 70, 0.2)';
 const WOOD = '#8a5a3c';
 const CREAM = '#fffaf0';
 
-export function polygon(ctx: SKRSContext2D, points: readonly Point[], color: SKRSContext2D['fillStyle']): void {
+export function polygon(ctx: SpriteContext, points: readonly Point[], color: unknown): void {
   ctx.fillStyle = color;
   ctx.beginPath();
   for (const [x, y] of points) ctx.lineTo(x, y);
@@ -32,21 +59,21 @@ export function polygon(ctx: SKRSContext2D, points: readonly Point[], color: SKR
   ctx.fill();
 }
 
-export function oval(ctx: SKRSContext2D, x: number, y: number, rx: number, ry: number, color: string): void {
+export function oval(ctx: SpriteContext, x: number, y: number, rx: number, ry: number, color: string): void {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 }
 
-export function box(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, radius: number | number[], color: string): void {
+export function box(ctx: SpriteContext, x: number, y: number, w: number, h: number, radius: number | number[], color: string): void {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, radius);
   ctx.fill();
 }
 
-function stroke(ctx: SKRSContext2D, color: string, width: number, trace: () => void): void {
+function stroke(ctx: SpriteContext, color: string, width: number, trace: () => void): void {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.lineCap = 'round';
@@ -109,12 +136,15 @@ export const house = ([roof, roofShade]: TwoTone): Sprite => (ctx) => {
   polygon(ctx, [[5, -4.5], [9, -6], [9, -10], [5, -8.7]], '#6fc3dc');
 };
 
+/** Hauteur de la lanterne du phare. */
+export const LANTERN_Y = -54;
+
 export const lighthouse = (lit: boolean): Sprite => (ctx) => {
   if (lit) {
-    const glow = ctx.createRadialGradient(0, -54, 0, 0, -54, 95);
+    const glow = ctx.createRadialGradient(0, LANTERN_Y, 0, 0, LANTERN_Y, 95);
     glow.addColorStop(0, 'rgba(255, 236, 150, 0.85)');
     glow.addColorStop(1, 'rgba(255, 236, 150, 0)');
-    for (const side of [-95, 95]) polygon(ctx, [[0, -54], [side, -78], [side, -34]], glow);
+    for (const side of [-95, 95]) polygon(ctx, [[0, LANTERN_Y], [side, -78], [side, -34]], glow);
   }
   oval(ctx, 8, 2, 17, 5, GROUND_SHADOW);
   polygon(ctx, [[-9, 0], [9, 0], [6, -46], [-6, -46]], CREAM);
@@ -242,7 +272,65 @@ export const current: Sprite = (ctx) => {
 };
 
 /** Ce que montre le bateau : une caisse par niveau de cale, un tonneau par niveau de vivres, une bande de fer par niveau de coque. */
-export type BoatGear = { hold: number; pantry: number; hull: number };
+export type BoatGear = { hold?: number; pantry?: number; hull?: number; pet?: Pet | null };
+
+const crab: Sprite = (ctx) => {
+  stroke(ctx, CORAL[1], 0.8, () => {
+    for (const side of [-1, 1]) for (const reach of [3.4, 4.6]) {
+      ctx.moveTo(side * 2, -1.6);
+      ctx.lineTo(side * reach, 0);
+    }
+    for (const side of [-1, 1]) {
+      ctx.moveTo(side * 2.6, -2.6);
+      ctx.lineTo(side * 4.6, -4.6);
+    }
+  });
+  for (const side of [-1, 1]) oval(ctx, side * 4.8, -5.6, 1.5, 1.3, CORAL[0]);
+  oval(ctx, 0, -2.4, 3.6, 2.3, CORAL[0]);
+  for (const x of [-1.2, 1.2]) {
+    oval(ctx, x, -4.6, 0.95, 1.05, CREAM);
+    oval(ctx, x + 0.2, -4.5, 0.45, 0.55, '#2b2140');
+  }
+};
+
+const parrot: Sprite = (ctx) => {
+  polygon(ctx, [[-1.6, -2], [-4.4, 4.6], [-2, 4], [0.4, -0.6]], AZURE[1]);
+  oval(ctx, 0, -3, 2.6, 3.7, MINT[0]);
+  oval(ctx, -1.1, -2.6, 1.7, 2.9, MINT[1]);
+  oval(ctx, 0.7, -7, 2.4, 2.3, CORAL[0]);
+  oval(ctx, 1.4, -7.1, 1, 1, CREAM);
+  oval(ctx, 1.6, -7.1, 0.45, 0.5, '#2b2140');
+  polygon(ctx, [[2.6, -8], [5, -6.6], [3, -5.2]], AMBER[0]);
+};
+
+const cat: Sprite = (ctx) => {
+  stroke(ctx, AMBER[1], 1.2, () => {
+    ctx.moveTo(-2.4, -0.8);
+    ctx.quadraticCurveTo(-6, -1, -5, -5.4);
+  });
+  oval(ctx, 0, -2.9, 2.9, 3.2, AMBER[0]);
+  oval(ctx, 0.7, -2.2, 1.5, 2, CREAM);
+  polygon(ctx, [[-2.2, -8], [-2, -11.2], [0.2, -9.2]], AMBER[1]);
+  polygon(ctx, [[3, -8], [2.8, -11.2], [0.6, -9.2]], AMBER[1]);
+  oval(ctx, 0.4, -7.3, 2.9, 2.5, AMBER[0]);
+  for (const x of [-0.7, 1.6]) oval(ctx, x, -7.5, 0.45, 0.65, '#2b2140');
+  oval(ctx, 0.5, -6.4, 0.5, 0.35, CORAL[0]);
+};
+
+/** Le perroquet se perche au mât, le crabe à la proue, le chat à la poupe, sur le chargement s'il y en a. */
+function seatPet(ctx: SpriteContext, { pet, hold = 0, pantry = 0 }: BoatGear): void {
+  if (!pet) return;
+  const seats = {
+    PARROT: { sprite: parrot, x: 0, y: -43 },
+    CRAB: { sprite: crab, x: 19, y: hold > 2 ? -11 : -6 },
+    CAT: { sprite: cat, x: -16.5, y: pantry > 2 ? -11 : -5 },
+  } satisfies Record<Pet, { sprite: Sprite; x: number; y: number }>;
+  const { sprite, x, y } = seats[pet];
+  ctx.save();
+  ctx.translate(x, y);
+  sprite(ctx);
+  ctx.restore();
+}
 
 export const boat = ([sail, sailShade]: TwoTone, gear?: BoatGear): Sprite => (ctx) => {
   stroke(ctx, 'rgba(255, 255, 255, 0.65)', 2, () => {
@@ -276,6 +364,7 @@ export const boat = ([sail, sailShade]: TwoTone, gear?: BoatGear): Sprite => (ct
   canvas(sail, 3, -43, [24, -24]);
   canvas(sailShade, 11, -34, [22, -22]);
   canvas(CREAM, -3, -37, [-16, -22]);
+  if (gear) seatPet(ctx, gear);
 };
 
 export const bottle: Sprite = (ctx) => {

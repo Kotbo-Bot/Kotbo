@@ -32,6 +32,8 @@ import {
 import {
   CARGO_MAX,
   NEW_SHIP,
+  PETS,
+  PET_PRICES,
   SAIL_COUNT,
   SHIP_LEVEL_MAX,
   SUPPLIES_MAX,
@@ -392,6 +394,23 @@ describe('bateau', () => {
     expect(first.sailor.supplies).toBe(SUPPLIES_MAX);
     expect(refusal(() => act(sailor({ doubloons: 149 }), { kind: 'UPGRADE', part: 'hold' }))).toBe('TOO_POOR');
     expect(refusal(() => act(sailor({ doubloons: 5000, ship: ship({ hull: SHIP_LEVEL_MAX }) }), { kind: 'UPGRADE', part: 'hull' }))).toBe('MAXED');
+  });
+
+  test('un compagnon s adopte une fois, puis monte à bord ou reste au port sans rien coûter', () => {
+    const [first, second] = PETS;
+    const adopted = act(sailor({ doubloons: PET_PRICES[first] + PET_PRICES[second] }), { kind: 'PET', pet: first });
+    expect(adopted.outcome.doubloons).toBe(-PET_PRICES[first]);
+    expect(adopted.sailor.ship).toMatchObject({ pets: [first], pet: first });
+    expect(adopted.sailor.supplies).toBe(SUPPLIES_MAX);
+
+    const both = act(adopted.sailor, { kind: 'PET', pet: second }).sailor;
+    expect(both.ship).toMatchObject({ pets: [first, second], pet: second });
+    expect(both.doubloons).toBe(0);
+    const back = act(both, { kind: 'PET', pet: first }).sailor;
+    expect(back.ship.pet).toBe(first);
+    expect(act(back, { kind: 'PET', pet: first }).sailor.ship).toMatchObject({ pets: [first, second], pet: null });
+    expect(NEW_SHIP.pets).toEqual([]);
+    expect(refusal(() => act(sailor({ doubloons: PET_PRICES[first] - 1 }), { kind: 'PET', pet: first }))).toBe('TOO_POOR');
   });
 
   test('changer de voiles est gratuit et fait le tour des couleurs', () => {

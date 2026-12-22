@@ -33,7 +33,7 @@ import {
 } from './archipelagoEngine.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 import { SEA_RADIUS, generateSea, type Sea, type SeaSize } from './archipelagoMap.js';
-import { NEW_SHIP, type Ship } from './archipelagoShip.js';
+import { NEW_SHIP, type Pet, type Ship } from './archipelagoShip.js';
 
 export const ARCHIPELAGO_MODULE = 'archipelago';
 
@@ -373,7 +373,7 @@ export async function sailorNames(guildId: string, userIds: readonly string[]): 
   return new Map(members.map((member) => [member.userId, member.displayName || member.globalName || member.username || '']));
 }
 
-type CrewMate = { userId: string; position: string; sail: number | null };
+type CrewMate = { userId: string; position: string; sail: number | null; pet: Pet | null };
 
 export async function listCrew(guildId: string, seaNumber: number, exceptUserId?: string): Promise<CrewMate[]> {
   const crew = await prisma.archipelagoSailor.findMany({
@@ -382,7 +382,10 @@ export async function listCrew(guildId: string, seaNumber: number, exceptUserId?
     take: CREW_MAX,
     select: { userId: true, position: true, ship: true },
   });
-  return crew.map(({ userId, position, ship }) => ({ userId, position, sail: readShip(ship).sail }));
+  return crew.map(({ userId, position, ship }) => {
+    const { sail, pet } = readShip(ship);
+    return { userId, position, sail, pet };
+  });
 }
 
 export async function archipelagoLeaderboard(guildId: string, seaNumber: number): Promise<{ userId: string; renown: number }[]> {

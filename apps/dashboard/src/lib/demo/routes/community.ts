@@ -10,6 +10,7 @@ import { demoDb } from '../db';
 import { DEFAULT_ARCHIPELAGO_SETTINGS, DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type ArchipelagoSettings, type BirthdaySettings } from '@kotbo/shared';
 import archipelagoFogUrl from '../assets/archipel-brouillard.webp';
 import archipelagoClearUrl from '../assets/archipel-complete.webp';
+import archipelagoLife from '../assets/archipel-vie.json';
 import { DAY, PEOPLE, ROLES, ago, channelByName } from '../fixtures';
 
 const members = () => PEOPLE.filter((p) => !p.bot);
@@ -572,7 +573,7 @@ export function registerCommunityRoutes(): void {
   // L'Archipel : une mer à moitié explorée, pour que la page se voie remplie.
   const archipelagoConfig: ArchipelagoSettings = { ...DEFAULT_ARCHIPELAGO_SETTINGS, announceChannelId: channelByName('général').id };
 
-  // Les deux cartes sont de vrais rendus du bot, enregistrés une fois pour toutes.
+  // Les deux cartes sont de vrais rendus du bot, enregistrés une fois pour toutes : aucun détail plus fin.
   const archipelagoSea = {
     number: 2,
     name: 'Taaniros',
@@ -595,7 +596,10 @@ export function registerCommunityRoutes(): void {
     leaderboard: byXp().slice(0, 5).map((p, i) => ({ userId: p.id, renown: [214, 176, 141, 98, 62][i], displayName: p.displayName, avatarUrl: null })),
   }));
 
-  route('GET', '/api/dashboard/guilds/:guildId/archipelago/chart.webp', ({ query }) => fetch(query.get('fog') === 'off' ? archipelagoClearUrl : archipelagoFogUrl));
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago/chart.webp', ({ query }) =>
+    query.has('area') ? new Response(null, { status: 404 }) : fetch(query.get('fog') === 'off' ? archipelagoClearUrl : archipelagoFogUrl));
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago/chart', ({ query }) => archipelagoLife[query.get('fog') === 'off' ? 'clear' : 'fog']);
 
   route('POST', '/api/dashboard/guilds/:guildId/archipelago/close', () => {
     Object.assign(archipelagoSea, { completedAt: ago(0), daysLeft: null });

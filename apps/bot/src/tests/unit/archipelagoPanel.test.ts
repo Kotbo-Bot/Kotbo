@@ -38,7 +38,7 @@ function shoreOf(type: Island['type']): { island: Island; position: string } {
 
 describe('boutons de L Archipel', () => {
   test('un bouton d action se relit tel qu il a été écrit', () => {
-    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'FIGHT' }] as const) {
+    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }] as const) {
       expect(parseArchipelagoRoute(actionId('u1', game(), action))).toEqual({ kind: 'act', ownerId: 'u1', seaNumber: 3, version: 7, action });
     }
   });
@@ -58,6 +58,13 @@ describe('boutons de L Archipel', () => {
     expect(attack(buttons(seaComponents(game(), 'u1', 'fr')))).toBeUndefined();
     const barred = neighbors(near).findIndex((key) => hexDistance(key, sea.lairs[0]!) === 1);
     expect(read().find((entry) => entry.custom_id.endsWith(`:m${barred}`))?.disabled).toBe(true);
+  });
+
+  test('chaque compagnon a son bouton, éteint s il est trop cher, allumé s il est déjà adopté', () => {
+    const pets = (over: object) => buttons(shipComponents(game(over), 'u1', 'fr')).filter((entry) => parseArchipelagoRoute(entry.custom_id)?.action?.kind === 'PET');
+    expect(pets({ doubloons: 0 }).map((entry) => entry.disabled)).toEqual([true, true, true]);
+    const owner = pets({ doubloons: 0, ship: { ...NEW_SHIP, pets: ['CAT'], pet: 'CAT' } });
+    expect(owner.filter((entry) => !entry.disabled).length).toBe(1);
   });
 
   test('la mer propose six directions distinctes, sur des rangées que Discord accepte', () => {

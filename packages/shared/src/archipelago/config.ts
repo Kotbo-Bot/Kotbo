@@ -1,4 +1,5 @@
 /** Réglages de L'Archipel, partagés entre le bot (validation de l'API) et le dashboard. */
+import type { Pet } from './sprites.js';
 
 export const ARCHIPELAGO_SEA_SIZES = ['SMALL', 'MEDIUM', 'LARGE'] as const;
 export type ArchipelagoSeaSize = (typeof ARCHIPELAGO_SEA_SIZES)[number];
@@ -53,4 +54,38 @@ export const ARCHIPELAGO_GRANT_MAX = 10_000;
 export function parseDoubloonGrant(body: unknown): number | null {
   const amount = (body as { amount?: unknown } | null)?.amount;
   return typeof amount === 'number' && Number.isInteger(amount) && amount !== 0 && Math.abs(amount) <= ARCHIPELAGO_GRANT_MAX ? amount : null;
+}
+
+/** Agrandissement maximal de la carte du dashboard. */
+export const ARCHIPELAGO_ZOOM_MAX = 5;
+
+/** Une part de la carte : son coin haut gauche en fraction de la carte, et combien de fois elle est agrandie. */
+export type ArchipelagoChartArea = { x: number; y: number; zoom: number };
+
+/** Lit `x,y,zoom`. `null` si c'est illisible ou si la zone sort de la carte. */
+export function parseChartArea(value: string | undefined): ArchipelagoChartArea | null {
+  const [x, y, zoom, ...rest] = (value ?? '').split(',').map((part) => (part.trim() === '' ? Number.NaN : Number(part)));
+  if (rest.length > 0 || ![x, y, zoom].every(Number.isFinite)) return null;
+  // Un arrondi au bord ne doit pas faire refuser une vue calée contre lui.
+  const inside = (start: number) => start >= 0 && start <= 1 - 1 / zoom + 1e-6;
+  return zoom >= 1 && zoom <= ARCHIPELAGO_ZOOM_MAX && inside(x) && inside(y) ? { x, y, zoom } : null;
+}
+
+type ChartPoint = { x: number; y: number };
+
+/** Ce qui bouge ou s'écrit par-dessus le fond de la carte, en fractions de sa largeur et de sa hauteur. */
+export interface ArchipelagoLife {
+  /** Change quand le fond est à redessiner. */
+  revision: string;
+  /** Largeur du fond divisée par sa hauteur. */
+  ratio: number;
+  /** Largeur d'une case, en fraction de la largeur de la carte. */
+  cell: number;
+  islands: (ChartPoint & { name: string })[];
+  /** `more` : bateaux de plus sur la même case, `null` pour ceux que l'étiquette du premier compte déjà. */
+  boats: (ChartPoint & { userId: string; name: string; colors: readonly [string, string]; pet: Pet | null; more: number | null })[];
+  krakens: (ChartPoint & { left: number; total: number })[];
+  storms: ChartPoint[];
+  /** Lanternes des phares allumés. */
+  beacons: ChartPoint[];
 }
