@@ -1,6 +1,7 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, PermissionFlagsBits, SeparatorSpacingSize, type Guild, type GuildMember, type User } from 'discord.js';
 import { Prisma, SanctionType, type MemberProfile } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { kotboEventBus } from '@kotbo/core';
 import { resolveMemberAvatarUrl, resolveUserAvatarUrl } from './memberIdentityService.js';
 import { mediaGallery, sectionOld, separatorOld, text, thumbnailOld, truncate } from '../../utils/embeds.js';
 import { E, buildProgressBar } from '../../utils/emojis.js';
