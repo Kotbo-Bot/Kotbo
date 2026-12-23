@@ -1,4 +1,4 @@
-<!-- Les trois sources de la page : actions du staff, événements Discord, transcriptions. -->
+<!-- Toutes les sources de la page, sur un seul sélecteur. -->
 <script lang="ts">
   import { m } from '../../i18n';
   import { isPhone } from '../../stores/media.svelte';
@@ -15,6 +15,8 @@
   options={[
     { value: 'staff', label: m.lgj_source_staff() },
     { value: 'discord', label: $isPhone ? m.lgj_source_discord_short() : m.lgj_source_discord() },
+    { value: 'audit', label: m.lgj_source_audit() },
+    { value: 'automod', label: m.lgj_source_automod() },
     { value: 'transcripts', label: m.lgj_source_transcripts() },
   ]}
 />

@@ -135,12 +135,20 @@
       {#each entry.changes as c (c.key + c.before + c.after)}
         <div class="flex flex-wrap items-center gap-2 border-t border-outline-variant py-2.5 first:mt-1.5">
           <span class="w-full text-xs text-on-surface-variant">{c.key}</span>
+          {#if c.lines}
+            <div class="w-full whitespace-pre-wrap break-words font-mono text-xs">
+              {#each c.lines as line, i (i)}
+                <div class={line.type === 'added' ? 'bg-success/10 text-on-success-container' : line.type === 'removed' ? 'bg-error/10 text-on-error-container' : 'text-on-surface-variant'}>{line.type === 'added' ? '+ ' : line.type === 'removed' ? '− ' : ''}{line.content}</div>
+              {/each}
+            </div>
+          {:else}
           {#each [{ v: c.before, id: c.beforeRoleId, cls: 'lgj-diff-before' }, { v: c.after, id: c.afterRoleId, cls: 'lgj-diff-after' }] as side, i (i)}
             {#if i === 1}<span aria-hidden="true">→</span>{/if}
             {#if side.id}
               <button type="button" class={side.cls} aria-label={m.lgj_open_role_named({ name: side.v })} data-tip={m.lgj_open_role_named({ name: side.v })} onclick={() => onopenrole(side.id ?? '', side.v)}>{side.v}</button>
             {:else}<span class={side.cls}>{side.v}</span>{/if}
           {/each}
+          {/if}
         </div>
       {/each}
     </div>

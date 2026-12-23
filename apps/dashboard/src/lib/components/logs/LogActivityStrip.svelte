@@ -11,7 +11,7 @@
   import { isPhone } from '../../stores/media.svelte';
   import { dayKey } from '../../logs/logsView';
   import type { LogActivityData } from '../../logs/logsData';
-  import type { LogBucket, LogPeriod, LogPeriodKey } from '../../logs/types';
+  import type { LogBucket, LogFeedSource, LogPeriod, LogPeriodKey } from '../../logs/types';
 
   let {
     period,
@@ -26,7 +26,7 @@
     period: LogPeriod;
     activity: LogActivityData | null;
     selected: string | null;
-    unitSource: 'staff' | 'discord';
+    unitSource: LogFeedSource;
     loading?: boolean;
     onperiod: (period: LogPeriod) => void;
     onselect: (key: string | null) => void;

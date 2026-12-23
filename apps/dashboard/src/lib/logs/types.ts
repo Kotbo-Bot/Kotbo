@@ -6,9 +6,9 @@
  * chargé dans le store : un seul point à ajuster si le contrat évolue.
  */
 
-/** Ce que la page affiche : les actions du staff, les événements Discord ou les transcriptions. */
-export type LogSourceKey = 'staff' | 'discord' | 'transcripts';
-/** Les deux sources qui ont une chronologie (les transcriptions ont leur propre liste). */
+/** Ce que la page affiche, dans l'ordre du sélecteur. */
+export type LogSourceKey = 'staff' | 'discord' | 'audit' | 'automod' | 'transcripts';
+/** Les sources qui ont une chronologie (les transcriptions ont leur propre liste). */
 export type LogFeedSource = Exclude<LogSourceKey, 'transcripts'>;
 
 export type LogPeriodKey = '7' | '30' | '90' | 'custom';
@@ -34,6 +34,8 @@ export interface LogChange {
   /** Renseignés quand la valeur est un rôle : elle ouvre alors sa fiche. */
   beforeRoleId?: string | null;
   afterRoleId?: string | null;
+  /** Texte comparé ligne à ligne, à la place d'avant → après. */
+  lines?: Array<{ type: string; content: string }>;
 }
 
 export interface LogEntry {

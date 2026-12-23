@@ -1,27 +1,24 @@
 <script lang="ts">
   /**
-   * Journaux : les actions du staff, les événements Discord et les transcriptions
-   * dans une seule page. La chronologie vit dans `LogsFeed`, les réglages dans
-   * `/logs/settings`. Restent ici deux outils plus anciens, gardés en onglets :
-   * les modifications structurelles du serveur et l'AutoMod de Discord.
+   * Journaux : actions du staff, événements Discord, modifications du serveur,
+   * AutoMod et transcriptions, sur un seul sélecteur. La chronologie vit dans
+   * `LogsFeed`, les réglages dans `/logs/settings`.
    */
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { router } from 'tinro';
   import { swipeable } from '@kotbo/ui';
   import { m } from '../lib/i18n';
   import { isPhone } from '../lib/stores/media.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
-  import { Button, Tabs } from '../lib/components/ui';
+  import { Button } from '../lib/components/ui';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import RefreshButton from '../lib/components/RefreshButton.svelte';
-  import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents.svelte';
-  import AuditDiffViewer from '../lib/components/logs/AuditDiffViewer.svelte';
   import LogsFeed from '../lib/components/logs/LogsFeed.svelte';
   import LogSourceSwitch from '../lib/components/logs/LogSourceSwitch.svelte';
   import TranscriptsList from '../lib/components/transcripts/TranscriptsList.svelte';
   import { paramsToView } from '../lib/logs/logsView';
-  import type { LogSourceKey } from '../lib/logs/types';
+  import type { LogFeedSource, LogSourceKey } from '../lib/logs/types';
   import '../lib/components/logs/logsPage.css';
 
   const TABS = ['logs', 'transcripts', 'audit', 'config', 'automod'] as const;
@@ -41,7 +38,12 @@
   const initialEntry = params.get('entry');
   // Les outils de la chronologie s'affichent dans l'en-tête, mais leur état vit dans `LogsFeed`.
   let toolsSlot = $state<HTMLElement>();
-  let feedSource = $state<'staff' | 'discord'>(initial.source);
+  // `/logs/audit` et `/logs/automod` restent des adresses valides : elles choisissent la source.
+  const urlSource = (): LogFeedSource | null => (tab === 'audit' || tab === 'automod' ? tab : null);
+  let feedSource = $state<LogFeedSource>(urlSource() ?? initial.source);
+  $effect(() => {
+    feedSource = urlSource() ?? untrack(() => feedSource);
+  });
 
   const canWriteTranscripts = $derived(
     !!dashboardStore.state.featureAccess?.logs?.canModerate ||
@@ -64,12 +66,10 @@
     if (tab !== 'logs') gotoTab('/logs', 'logs', 'logs');
   }
 
-  const secondary = $derived(tab === 'audit' || tab === 'automod');
-
   // Téléphone : on passe d'une source à l'autre en balayant, et la chronologie porte ses propres outils.
-  const SOURCES: LogSourceKey[] = ['staff', 'discord', 'transcripts'];
-  const SOURCE_LABEL = [() => m.lgj_source_staff(), () => m.lgj_source_discord(), () => m.lgj_source_transcripts()];
-  const feedTools = $derived($isPhone && (tab === 'logs' || tab === 'transcripts'));
+  const SOURCES: LogSourceKey[] = ['staff', 'discord', 'audit', 'automod', 'transcripts'];
+  const SOURCE_LABEL = [() => m.lgj_source_staff(), () => m.lgj_source_discord(), () => m.lgj_source_audit(), () => m.lgj_source_automod(), () => m.lgj_source_transcripts()];
+  const feedTools = $derived($isPhone);
 
   onMount(() => {
     void dashboardStore.ensureFullState();
@@ -79,7 +79,7 @@
 {#if !isSettings && tab !== 'config'}
   <ModulePage title={m.lg_page_title()} icon="List" featureKey="logs">
     {#snippet actions()}
-      {#if !secondary}<LogSourceSwitch value={source} onchange={pickSource} />{/if}
+      <LogSourceSwitch value={source} onchange={pickSource} />
       <div bind:this={toolsSlot} class="contents"></div>
       {#if !feedTools}<RefreshButton onClick={() => dashboardStore.refresh()} loading={dashboardStore.state.loading} label={m.common_refresh()} />{/if}
       {#if canManageSettings && !feedTools}
@@ -87,35 +87,17 @@
       {/if}
     {/snippet}
 
-    {#if tab !== 'transcripts'}
-      <Tabs
-        label={m.lg_page_title()}
-        tabs={[
-          { id: 'logs', label: m.lg_tab_journal(), icon: 'file-text' },
-          { id: 'audit', label: m.audit_tab(), icon: 'history' },
-          { id: 'automod', label: m.dam_tab(), icon: 'shield-alert' },
-        ]}
-        active={tab}
-        onchange={(id) => gotoTab('/logs', id, 'logs')}
-      />
-    {/if}
-    {#if tab === 'audit'}
-      <AuditDiffViewer />
-    {:else if tab === 'automod'}
-      <DiscordAutomodEvents />
-    {:else}
-      <div
-        class="lgj-page"
-        use:swipeable={{ index: SOURCES.indexOf(source), count: $isPhone ? SOURCES.length : 1, onselect: (i) => pickSource(SOURCES[i]), label: (i) => SOURCE_LABEL[i]() }}
-      >
-        {#if tab === 'transcripts'}
-          <div class="lgj-enter flex flex-col gap-4">
-            <TranscriptsList canWrite={canWriteTranscripts} />
-          </div>
-        {:else}
-          <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} {canManageSettings} />
-        {/if}
-      </div>
-    {/if}
+    <div
+      class="lgj-page"
+      use:swipeable={{ index: SOURCES.indexOf(source), count: $isPhone ? SOURCES.length : 1, onselect: (i) => pickSource(SOURCES[i]), label: (i) => SOURCE_LABEL[i]() }}
+    >
+      {#if tab === 'transcripts'}
+        <div class="lgj-enter flex flex-col gap-4">
+          <TranscriptsList canWrite={canWriteTranscripts} />
+        </div>
+      {:else}
+        <LogsFeed {toolsSlot} source={feedSource} onsource={pickSource} {initial} {initialEntry} initialViewToken={params.get('view')} {canWriteTranscripts} {canManageSettings} />
+      {/if}
+    </div>
   </ModulePage>
 {/if}

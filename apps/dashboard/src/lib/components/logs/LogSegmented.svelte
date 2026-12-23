@@ -15,6 +15,12 @@
   let track = $state<HTMLDivElement>();
   const index = $derived(Math.max(0, options.findIndex((o) => o.value === value)));
 
+  // Sur téléphone la piste défile : la source choisie doit rester visible.
+  $effect(() => {
+    const button = track?.querySelectorAll('button')[index];
+    if (track && button && track.scrollWidth > track.clientWidth) track.scrollLeft = button.offsetLeft - (track.clientWidth - button.offsetWidth) / 2;
+  });
+
   function onkeydown(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (!step) return;

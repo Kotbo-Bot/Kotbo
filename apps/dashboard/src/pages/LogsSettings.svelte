@@ -39,6 +39,7 @@
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import LogDiscordPreview from '../lib/components/logs/LogDiscordPreview.svelte';
   import LogTypesSettings from '../lib/components/logs/LogTypesSettings.svelte';
+  import AuditCaptureSettings from '../lib/components/logs/AuditCaptureSettings.svelte';
   import { Button, Callout, Segmented, SettingsRow, ToggleSwitch } from '../lib/components/ui';
 
   type FeatureAccessConfig = {
@@ -206,6 +207,7 @@
     { id: 's-render', label: m.lgs_sec_render() },
     { id: 's-channels', label: m.lgs_sec_channels() },
     { id: 's-types', label: m.lgs_sec_types() },
+    ...(dashboardStore.state.access?.canManageSettings ? [{ id: 's-audit', label: m.audit_config_title() }] : []),
   ]);
   let activeSection = $state('s-render');
 
@@ -378,6 +380,13 @@
             />
           {/if}
         </section>
+
+        {#if dashboardStore.state.access?.canManageSettings}
+          <section id="s-audit" class="anchor" aria-labelledby="h-audit">
+            <h2 id="h-audit" class="h2">{m.audit_config_title()}</h2>
+            <div class="card"><AuditCaptureSettings /></div>
+          </section>
+        {/if}
       </div>
     </div>
   {/if}

@@ -10,7 +10,9 @@
   import { isPhone } from '../../stores/media.svelte';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
-  import { Button, EmptyState } from '../ui';
+  import { Button, Callout, EmptyState } from '../ui';
+  import { fetchAuditConfig } from '../../api/auditEvents';
+  import { clearRecords } from '../../logs/logsRecords';
   import LogPopover from './LogPopover.svelte';
   import LogSegmented from './LogSegmented.svelte';
   import LogActivityStrip from './LogActivityStrip.svelte';
@@ -94,6 +96,9 @@
     members: () => m.lgj_preset_members(),
     voice: () => m.lgj_preset_voice(),
     channels: () => m.lgj_preset_channels(),
+    block: () => m.dam_action_block(),
+    timeout: () => m.dam_action_timeout(),
+    alert: () => m.dam_action_alert(),
   };
 
   // ── État ──────────────────────────────────────────────────────────────
@@ -186,6 +191,14 @@
   const statusText = $derived(
     loading === 'period' ? m.lgj_loading_sr() : loading === 'more' ? m.lgj_loading_sr() : m.lgj_status_results({ n: activity?.total ?? entries.length }),
   );
+
+  let captureOff = $state(false);
+  $effect(() => {
+    if (source !== 'audit') return;
+    void fetchAuditConfig()
+      .then((r) => (captureOff = r?.config?.enabled === false))
+      .catch(() => {});
+  });
 
   // ── Chargement ────────────────────────────────────────────────────────
   let seq = 0;
@@ -395,6 +408,7 @@
   };
   const copyCurrentLink = () => copy(viewLink(viewState), m.lgj_link_copied());
   function reload() {
+    clearRecords();
     lastKey = '';
     void loadAll();
     void dashboardStore.refresh();
@@ -538,8 +552,8 @@
 
 {#snippet filterMenus(inline: boolean)}
   <LogFilterMenu {inline} label={m.lgj_filter_who()} tip={m.lgj_filter_who_tip()} options={withSelected(feedOptions.who, filters.who, (v) => v)} selected={filters.who} ontoggle={(v) => toggleIn('who', v)} />
-  <LogFilterMenu {inline} label={m.lgj_filter_module()} tip={m.lgj_filter_module_tip()} options={withSelected(feedOptions.mod, filters.mod, (v) => v)} selected={filters.mod} ontoggle={(v) => toggleIn('mod', v)} />
-  {#if source === 'discord'}
+  <LogFilterMenu {inline} label={source === 'automod' ? m.dam_col_rule() : m.lgj_filter_module()} tip={source === 'automod' ? m.dam_col_rule() : m.lgj_filter_module_tip()} options={withSelected(feedOptions.mod, filters.mod, (v) => v)} selected={filters.mod} ontoggle={(v) => toggleIn('mod', v)} />
+  {#if source !== 'staff'}
     <LogFilterMenu {inline} label={m.lgj_filter_channel()} tip={m.lgj_filter_channel_tip()} options={withSelected(feedOptions.chan, filters.chan, (v) => channelLabel(v) ?? v)} selected={filters.chan} ontoggle={(v) => toggleIn('chan', v)} />
   {/if}
 {/snippet}
@@ -594,6 +608,10 @@
       />
     {/if}
   </div>
+
+  {#if source === 'audit' && captureOff}
+    <Callout variant="warning">{m.audit_disabled_notice()}</Callout>
+  {/if}
 
   {#if chips.length}
     <div class="flex flex-wrap items-center gap-2">

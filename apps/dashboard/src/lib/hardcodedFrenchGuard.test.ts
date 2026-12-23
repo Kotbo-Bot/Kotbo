@@ -194,7 +194,6 @@ const TRANSLATED = [
   'lib/components/ServerTagPill.svelte',
   'lib/components/economy/RpgClanTowerPanel.svelte',
   'lib/components/economy/ShopPanel.svelte',
-  'lib/components/logs/AuditDiffViewer.svelte',
   'lib/components/sanctions/ColumnSortFilter.svelte',
   'lib/components/site/SiteForum.svelte',
   'lib/components/tickets/TicketInboxList.svelte',

@@ -135,6 +135,19 @@ export const PRESETS: Record<LogFeedSource, LogPreset[]> = {
     { id: 'voice', match: (e) => /vocal|voice/i.test(e.module) },
     { id: 'channels', match: (e) => /salon|channel/i.test(e.module) },
   ],
+  audit: [
+    { id: 'all', match: () => true },
+    { id: 'messages', match: (e) => e.eventType === 'MESSAGE_UPDATE' },
+    { id: 'members', match: (e) => e.eventType === 'MEMBER_UPDATE' },
+    { id: 'roles', match: (e) => e.eventType === 'ROLE_UPDATE' },
+    { id: 'channels', match: (e) => e.eventType.startsWith('CHANNEL') },
+  ],
+  automod: [
+    { id: 'all', match: () => true },
+    { id: 'block', match: (e) => e.eventType === 'BLOCK' },
+    { id: 'timeout', match: (e) => e.eventType === 'TIMEOUT' },
+    { id: 'alert', match: (e) => e.eventType === 'ALERT' },
+  ],
 };
 
 export function presetOf(source: LogFeedSource, id: string): LogPreset {
@@ -301,7 +314,7 @@ const split = (v: string | null) => (v ? v.split('|').filter(Boolean) : []);
 
 export function paramsToView(p: URLSearchParams): LogViewState {
   const src = p.get('src');
-  const source: LogFeedSource = src === 'discord' ? 'discord' : 'staff';
+  const source: LogFeedSource = src && Object.hasOwn(PRESETS, src) ? (src as LogFeedSource) : 'staff';
   const pk = p.get('p');
   const key: LogPeriodKey = pk === '30' || pk === '90' || pk === 'custom' ? pk : '7';
   const from = p.get('from') ?? '';

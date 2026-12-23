@@ -28,6 +28,7 @@ import {
   previousRange,
   summarize,
 } from './logsView';
+import { isRecordSource, loadRecords } from './logsRecords';
 import type {
   LogBucket,
   LogEntry,
@@ -165,16 +166,17 @@ export function toLogEntry(raw: AuditEntry | ApiEntry): LogEntry {
 
 /** Le journal du store, tel que l'API le servirait : filtré, du plus récent au plus ancien. */
 function storeEntries(source: LogFeedSource): LogEntry[] {
+  if (isRecordSource(source)) return [];
   return dashboardStore.state.auditTrail
     .filter((e) => (source === 'discord' ? e.source === 'discord' : e.source !== 'discord'))
     .map(toLogEntry)
     .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 }
 
-function localQuery(q: LogQuery) {
+async function localQuery(q: LogQuery) {
   const range = periodRange(q.period);
   const buckets = buildBuckets(range);
-  const all = storeEntries(q.source);
+  const all = isRecordSource(q.source) ? await loadRecords(q.source, previousRange(range).from, range.to) : storeEntries(q.source);
   const inPeriod = inRange(all, range);
   const matching = applyFilters(inPeriod, q.source, q.filters, buckets, ['bucket']);
   return { range, buckets, all, matching };
@@ -190,7 +192,7 @@ function topModuleOf(entries: LogEntry[], b: LogBucket): string | null {
 }
 
 export async function fetchLogActivity(q: LogQuery): Promise<LogActivityData> {
-  try {
+  if (!isRecordSource(q.source)) try {
     const res = await dashboardRequest<ApiActivity>(`/logs/activity?${queryString({ ...q, window: null })}`, { silent: true });
     if (res && Array.isArray(res.buckets)) {
       const data: LogActivityData = {
@@ -208,7 +210,7 @@ export async function fetchLogActivity(q: LogQuery): Promise<LogActivityData> {
   } catch {
     /* API absente ou en panne : repli local. */
   }
-  const { range, buckets, all, matching } = localQuery(q);
+  const { range, buckets, all, matching } = await localQuery(q);
   const counted = bucketize(matching, buckets).map((b) => ({ ...b, topModule: topModuleOf(matching, b) }));
   const previous = applyFilters(inRange(all, previousRange(range)), q.source, q.filters, buckets, ['bucket']);
   const s = summarize(matching, counted, previous.length);
@@ -232,7 +234,7 @@ async function recountForPreset(q: LogQuery, data: LogActivityData): Promise<Log
 
 export async function fetchLogEntries(q: LogQuery, cursor: string | null = null): Promise<LogEntriesPage> {
   const run = async (): Promise<LogEntriesPage> => {
-    try {
+    if (!isRecordSource(q.source)) try {
       // Un raccourci se applique ici : une page peut en retenir peu, on en lit donc quelques-unes de plus.
       const preset = presetOf(q.source, q.filters.preset);
       const entries: LogEntry[] = [];
@@ -250,7 +252,7 @@ export async function fetchLogEntries(q: LogQuery, cursor: string | null = null)
     } catch {
       /* repli local */
     }
-    const { matching } = localQuery(q);
+    const { matching } = await localQuery(q);
     const win = q.window;
     const list = win
       ? matching.filter((e) => new Date(e.at).getTime() >= win.from.getTime() && new Date(e.at).getTime() < win.to.getTime())

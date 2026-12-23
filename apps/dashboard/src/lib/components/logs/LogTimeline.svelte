@@ -17,7 +17,7 @@
   import { prefersReducedMotion } from '../../stores/media.svelte';
   import { dayKey } from '../../logs/logsView';
   import type { LogDayGroup } from '../../logs/logsView';
-  import type { LogEntry } from '../../logs/types';
+  import type { LogEntry, LogFeedSource } from '../../logs/types';
 
   const PER_DAY = 6;
 
@@ -34,7 +34,7 @@
     selectedId: string | null;
     expanded: ReadonlySet<string>;
     channelLabel: (channelId: string | null) => string | null;
-    unitSource: 'staff' | 'discord';
+    unitSource: LogFeedSource;
     onselect: (id: string) => void;
     onexpand: (dayKey: string) => void;
   } = $props();
