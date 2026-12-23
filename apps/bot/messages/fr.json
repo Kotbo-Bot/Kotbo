@@ -4231,6 +4231,7 @@
   "panel_tempvoice_limit_set": "Limite fixée à {limit} membres.",
   "panel_tempvoice_err_name_empty": "❌ Le nom ne peut pas être vide.",
   "panel_tempvoice_err_name_rejected": "❌ Discord a refusé ce nom.",
+  "panel_tempvoice_err_banned_word": "❌ Ce texte contient un mot interdit sur ce serveur.",
   "panel_tempvoice_renamed": "Salon renommé en : **{name}**",
   "panel_tempvoice_btn_status": "💬 Statut",
   "panel_tempvoice_modal_status_title": "💬 Statut du salon",

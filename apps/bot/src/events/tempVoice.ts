@@ -50,6 +50,7 @@ import { E } from '../utils/emojis.js';
 import { RENAME_TIMEOUT_MS, settleWithin } from '../utils/discord.js';
 import { cache, getCachedGuild } from '../utils/cache.js';
 import { annoncerIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
+import { containsBannedWord, loadBannedWords } from '../services/moderation/bannedWordsService.js';
 import { recordChannel } from '../services/analytics/channelRegistryService.js';
 import {
   buildCreationOverwrites,
@@ -7208,6 +7209,13 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
         ? `${I.profile} ${m.panel_tempvoice_limit_removed({}, { locale })}`
         : `${I.profile} ${m.panel_tempvoice_limit_set({ limit }, { locale })}`);
       planifierRafraichissementPanneau(channel);
+      return;
+    }
+
+    // Nom et statut sont du texte libre visible de tous : mêmes mots interdits que le reste du serveur.
+    if ((action === 'rename_modal' || action === 'status_modal')
+      && containsBannedWord(value, await loadBannedWords(guildId))) {
+      await reply(m.panel_tempvoice_err_banned_word({}, { locale }));
       return;
     }
 

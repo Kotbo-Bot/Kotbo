@@ -4231,6 +4231,7 @@
   "panel_tempvoice_limit_set": "Limit set to {limit} members.",
   "panel_tempvoice_err_name_empty": "❌ The name cannot be empty.",
   "panel_tempvoice_err_name_rejected": "❌ Discord rejected that name.",
+  "panel_tempvoice_err_banned_word": "❌ This text contains a word banned on this server.",
   "panel_tempvoice_renamed": "Channel renamed to: **{name}**",
   "panel_tempvoice_btn_status": "💬 Status",
   "panel_tempvoice_modal_status_title": "💬 Channel status",

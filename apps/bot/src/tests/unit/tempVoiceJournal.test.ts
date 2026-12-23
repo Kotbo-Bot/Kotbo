@@ -14,6 +14,7 @@ import { Events, type Client } from 'discord.js';
  */
 
 const prismaMock = {
+  bannedWord: { findMany: mock(async () => [{ word: 'motinterdit' }]) },
   tempVoiceModPermissionsConfig: { findUnique: mock(async () => null), upsert: mock(async () => ({})) },
   tempVoiceAccessRequestConfig: { findUnique: mock(async () => null) },
   tempVoiceChannel: {
@@ -151,6 +152,7 @@ function salon() {
     setUserLimit: mock(async (n: number) => { channel.userLimit = n; }),
     permissionOverwrites: { cache: new Map(), edit },
     setStatus: mock(async (_statut: string) => undefined),
+    setName: mock(async (_nom: string) => undefined),
   };
   return channel;
 }
@@ -318,6 +320,16 @@ describe('journal du panneau : un log par clic', () => {
 
     const { reponses } = await cliquer(statut, { statutRefuse: true });
     expect(JSON.stringify(reponses.map((f) => f.mock.calls))).toContain('Définir le statut du salon vocal');
+  });
+
+  test('nom et statut avec un mot interdit : refusés, rien n’est posé', async () => {
+    const statut = CAS.find((c) => c.action === 'status_modal')!;
+    for (const action of ['status_modal', 'rename_modal']) {
+      const { channel, reponses } = await cliquer({ ...statut, action, saisie: 'un motinterdit ici' });
+      expect(channel.setStatus).not.toHaveBeenCalled();
+      expect(channel.setName).not.toHaveBeenCalled();
+      expect(JSON.stringify(reponses.map((f) => f.mock.calls))).toContain('mot interdit');
+    }
   });
 
   test('D3 — la catégorie du salon accompagne le salon dans les sources (salons ignorés)', async () => {
