@@ -1137,9 +1137,16 @@ export const syncMeetingPresencesWithAbsences = async (client: Client, meetingId
 
 export const MANAGER_NOTE_CATEGORIES = ['NOTE', 'PRAISE', 'WARNING', 'FOLLOWUP'];
 
-export const getManagerNotes = async (guildId: string, staffUserId: string) => {
+/** Les appelants connaissent l'identifiant Discord ; la table attend celui de la fiche staff. */
+const staffIdOf = async (guildId: string, userId: string) => {
+  const member = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { id: true } });
+  if (!member) throw new UserFacingError('Membre du staff introuvable');
+  return member.id;
+};
+
+export const getManagerNotes = async (guildId: string, userId: string) => {
   return prisma.staffManagerNote.findMany({
-    where: { guildId, staffUserId },
+    where: { guildId, staffUserId: await staffIdOf(guildId, userId) },
     include: { author: true },
     orderBy: { createdAt: 'desc' },
   });
@@ -1147,11 +1154,13 @@ export const getManagerNotes = async (guildId: string, staffUserId: string) => {
 
 export const createManagerNote = async (
   guildId: string,
-  staffUserId: string,
-  authorUserId: string,
+  targetDiscordId: string,
+  authorDiscordId: string,
   content: string,
   report: { title?: string; category?: string; warningId?: string } = {}
 ) => {
+  const staffUserId = await staffIdOf(guildId, targetDiscordId);
+  const authorUserId = await staffIdOf(guildId, authorDiscordId);
   const category = report.category ?? 'NOTE';
   if (!MANAGER_NOTE_CATEGORIES.includes(category)) throw new UserFacingError('Catégorie de rapport invalide.');
   if (report.warningId) {
@@ -1378,7 +1387,8 @@ export const getStaffAlertsAndProgression = async (guildId: string) => {
       warnings: {
         where: { isActive: true }
       },
-      mentorReports: true
+      // Les rapports écrits sur la personne, pas ceux qu'elle rédige comme tuteur.
+      testingPeriods: { select: { reports: { select: { type: true } } } }
     }
   });
 
@@ -1387,8 +1397,9 @@ export const getStaffAlertsAndProgression = async (guildId: string) => {
     
     progressionScore -= member.warnings.length * 20;
 
-    const positiveReports = member.mentorReports.filter(r => r.type === 'POSITIVE').length;
-    const negativeReports = member.mentorReports.filter(r => r.type === 'NEGATIVE').length;
+    const reports = member.testingPeriods.flatMap(period => period.reports);
+    const positiveReports = reports.filter(r => r.type === 'POSITIVE').length;
+    const negativeReports = reports.filter(r => r.type === 'NEGATIVE').length;
     progressionScore += positiveReports * 10;
     progressionScore -= negativeReports * 15;
 
