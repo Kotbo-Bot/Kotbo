@@ -46,7 +46,8 @@
   }
 
   const customColors = $state<CustomThemeColors>({ ...themeStore.customColors });
-  let showCustomEditor = $state(false);
+  // `null` tant que rien n'est demandé : l'éditeur suit alors le thème actif.
+  let showCustomEditor = $state<boolean | null>(null);
 
   // Jugé sur les couleurs en cours d'édition, avant « Appliquer », et sur
   // l'accent tel qu'il sera posé dans le mode choisi.
@@ -316,7 +317,7 @@
             </div>
         </div>
 
-          {#if themeStore.themeId === 'custom' || showCustomEditor}
+          {#if showCustomEditor ?? themeStore.themeId === 'custom'}
             <div class="space-y-4 p-4">
               <div class="flex items-center justify-between gap-2">
                 <p class="text-xs font-semibold text-primary">{m.us_custom_theme()}</p>

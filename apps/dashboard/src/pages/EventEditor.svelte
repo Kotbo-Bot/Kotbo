@@ -150,7 +150,8 @@
   function removeOption(q: number, o: number) {
     const question = event.questions[q];
     question.options = question.options.filter((_: unknown, i: number) => i !== o);
-    if (question.correctOptionIndex >= question.options.length) question.correctOptionIndex = 0;
+    if (o < question.correctOptionIndex) question.correctOptionIndex -= 1;
+    else if (o === question.correctOptionIndex) question.correctOptionIndex = 0;
   }
 
   // ── CTF ───────────────────────────────────────────────────────────────

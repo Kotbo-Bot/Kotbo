@@ -412,7 +412,7 @@ onMount(async () => {
                     {:else}<Papicon icon="arrow-right" size={16} class="text-on-surface-variant" />
                     {/if}
                   </td>
-                  <td class="px-3 py-2.5 text-sm">{ch.confidence}%</td>
+                  <td class="px-3 py-2.5 text-sm">{ch.confidence == null ? '—' : `${ch.confidence}%`}</td>
                   <td class="px-3 py-2.5 text-sm whitespace-nowrap">
                     {#if ch.status === 'OVERLOADED'}
                       <button class="px-3 py-1.5 bg-warning/10 text-on-warning-container rounded-lg text-xs font-bold hover:bg-warning/20 transition-all" onclick={() => handleSplit(ch.channelId)}>{m.channel_health_action_split()}</button>
@@ -460,7 +460,7 @@ onMount(async () => {
             <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3 border-l-[3px]" style="border-left-color: #fee75c">
               <div class="flex justify-between items-center">
                 <span class="text-xs font-medium text-warning">{alertTypeLabels[alert.type]?.() ?? alert.type}</span>
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/15 text-primary">{alert.confidence}%</span>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/15 text-primary">{alert.confidence == null ? '—' : `${alert.confidence}%`}</span>
               </div>
               <h4 class="text-sm font-semibold text-on-surface">
                 <button
@@ -523,7 +523,7 @@ onMount(async () => {
                     <td class="px-3 py-2.5 text-sm">
                       <span class="px-2.5 py-0.5 rounded-full text-xs font-medium" style="background: color-mix(in srgb, {statusInfo.color} 15%, transparent); color: {statusInfo.color}">{statusInfo.label()}</span>
                     </td>
-                    <td class="px-3 py-2.5 text-sm">{alert.confidence}%</td>
+                    <td class="px-3 py-2.5 text-sm">{alert.confidence == null ? '—' : `${alert.confidence}%`}</td>
                   </tr>
                 {/each}
               </tbody>

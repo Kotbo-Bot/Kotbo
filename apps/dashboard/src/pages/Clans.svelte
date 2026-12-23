@@ -379,7 +379,7 @@
   let showRebalanceModal = $state(false);
 
   const canManageSettings = $derived(
-    !!dashboardStore.state.featureAccess?.leveling?.canConfigure
+    !!dashboardStore.state.featureAccess?.clans?.canConfigure
       || !!dashboardStore.state.access?.canManageSettings
   );
 

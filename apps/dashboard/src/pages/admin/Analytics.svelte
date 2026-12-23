@@ -195,8 +195,8 @@
     try {
       const res = await fetchAdminAnalyticsGuilds({ page: drawerPage, limit: 20, filter: drawerFilter, dimension: drawerDimension, bucket: drawerBucket });
       drawerGuilds = res?.guilds ?? [];
-      drawerTotalPages = res?.pagination?.totalPages ?? 1;
-      drawerTotalCount = res?.pagination?.total ?? 0;
+      drawerTotalPages = res?.totalPages ?? 1;
+      drawerTotalCount = res?.total ?? 0;
     } catch {
       toast.error(m.aana_servers_load_error());
     } finally {
@@ -229,7 +229,8 @@
     exportingCsv = true;
     const { from, to } = getQueryDates();
     try {
-      await downloadAdminAnalyticsCsv(activeTab, { from, to, dimension: selectedDimension, filter: drawerFilter });
+      // L'onglet Rétention s'exporte sous le nom de sa table, les cohortes.
+      await downloadAdminAnalyticsCsv(activeTab === 'retention' ? 'cohorts' : activeTab, { from, to, dimension: selectedDimension, filter: drawerFilter });
       toast.success(m.aana_csv_exported());
     } catch {
       toast.error(m.aana_csv_export_failed());
@@ -575,7 +576,9 @@
       </Button>
     {/if}
     {#if !SELF_LOADED_TABS.has(activeTab)}
-      <Button icon="Download" loading={exportingCsv} onclick={handleExportCsv}>Export CSV</Button>
+      {#if activeTab !== 'alerts'}
+        <Button icon="Download" loading={exportingCsv} onclick={handleExportCsv}>Export CSV</Button>
+      {/if}
       <Button icon="RefreshCw" {loading} aria-label="Actualiser" title="Actualiser" onclick={loadAll} />
     {/if}
   {/snippet}

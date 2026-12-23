@@ -130,7 +130,7 @@
   async function saveAssignments() {
     const list = Object.entries(assignments)
       .filter(([, value]) => value)
-      .map(([setting, value]) => ({ setting, value }));
+      .map(([value, setting]) => ({ setting, value }));
     if (list.length === 0) return;
 
     try {

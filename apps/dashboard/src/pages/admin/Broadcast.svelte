@@ -796,6 +796,7 @@
       pollEnabled = false;
       feedbackEnabled = false;
     }
+    pollClosesAt = "";
     scheduleEnabled = false;
     activeTab = "compose";
     toast.success(m.abc_content_loaded());
