@@ -3,6 +3,7 @@ import {
   A, bowDrawn, bowLoose, G, L, M, mageCape, mageHead, mageRobe, mageStaffArm, rangerAim, rangerCape, rangerHead, rangerLegs, rangerTorso, SK, staff, sword, type Tone, V, W,
   warriorCape, warriorHead, warriorLegs, warriorShield, warriorTorso, WB, K, MD, VD,
 } from './heroes.ts';
+import { grasp } from './hands.ts';
 import { el, line, P, sh, type Sheet } from './ink.ts';
 
 type Draw = (s: Sheet) => void;
@@ -159,7 +160,7 @@ export const POSES: Record<string, Draw> = {
         sh(s, el(-8, -160, 14, 13), SK, 4);
         mageHead(s);
         sleeve(s, [34, -238], [76, -206], [116, -214]);
-        sh(s, el(136, -216, 14, 14), SK, 4);
+        grasp(s, 133, -216, SK, { angle: -.1 });
         battered(s, [58, -222], .6);
       });
     });
@@ -358,10 +359,10 @@ export const POSES: Record<string, Draw> = {
     mageCape(s);
     mageRobe(s);
     turn(s, -112, -192, 1.35, staff);
-    sh(s, el(118, -243, 14, 13), SK, 4);
+    grasp(s, 118, -243, SK, { angle: 1.35, side: -1 });
     sleeve(s, [34, -238], [66, -208], [100, -232]);
     mageHead(s);
-    sh(s, el(22, -222, 14, 13), SK, 4);
+    grasp(s, 22, -222, SK, { angle: 1.35, side: -1 });
     sleeve(s, [-44, -238], [-52, -194], [2, -212]);
   },
   /** La main en coupe, où la vie volée vient se loger. */
@@ -379,7 +380,7 @@ export const POSES: Record<string, Draw> = {
     mageRobe(s);
     lean(s, -.06, () => {
       turn(s, -76, -168, -.32, staff);
-      sh(s, el(-116, -288, 14, 13), SK, 4);
+      grasp(s, -116, -286, SK, { angle: -.32, side: -1 });
       sleeve(s, [-44, -240], [-92, -230], [-112, -268]);
       palm(s, 138, -356, .35);
       sleeve(s, [34, -240], [92, -262], [128, -332]);
