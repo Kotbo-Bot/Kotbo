@@ -29,7 +29,8 @@ const SLANT = -0.16;
 export type PageName =
   | FightScene
   | 'hero' | 'beast' | 'quests' | 'map' | 'arena' | 'raid' | 'shelf' | 'dungeon' | 'fish-book' | 'valley' | 'bestiary'
-  | 'level' | 'loot' | 'wanted' | 'forge' | 'craft' | 'chapter' | 'altar' | 'guild' | 'hunt';
+  | 'level' | 'loot' | 'wanted' | 'forge' | 'craft' | 'chapter' | 'altar' | 'guild' | 'hunt'
+  | 'talents' | 'heralds' | 'war' | 'gate' | 'counter' | 'relic';
 export type IconName = 'heart' | 'star' | 'bolt' | 'sword' | 'shield' | 'boot' | 'ring' | 'lock' | 'skull';
 export type Gauge = { current: number; max: number };
 /** Décalage entre l'ancre (les pieds) et le coin de l'image, et portrait `[x, y, rayon]`. */

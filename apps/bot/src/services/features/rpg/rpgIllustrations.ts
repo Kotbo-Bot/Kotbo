@@ -19,6 +19,10 @@ import { renderFightPage } from './grimoire/pages.js';
 import { piecesOnPage, RECIPES_ON_PAGE, renderChapterPage, renderCraftPage, renderForgePage } from './grimoire/workshops.js';
 import type { CampaignState } from './rpgCampaignService.js';
 import { fishRarityLabel } from './rpgFishCatalog.js';
+import { type RelicRow, type RelicSection, renderGatePage, renderRelicPage, renderTalentsPage, type TalentNode } from './grimoire/rooms.js';
+import { nodeArt } from './grimoire/skills.js';
+import type { ItemCatalogDetail } from './rpgItemCatalogService.js';
+import type { SkillNodeView, SkillTreeState } from './rpgSkillTreeService.js';
 import type { EnchantAltarState } from './rpgEnchantService.js';
 import type { CraftableRecipe, UpgradeQuote } from './rpgProgressionService.js';
 import { MAX_UPGRADE_LEVEL } from './rpgStats.js';
@@ -281,3 +285,82 @@ export const bossPage = (rows: ListedBoss[], energy: number, locale: BotLocale):
     state: readiness.kind,
     kills,
   })), energy, locale);
+
+// ─────────────────────────────────────────────────────────────
+// Arbre de compétences, départ de guilde, fiche d'objet
+// ─────────────────────────────────────────────────────────────
+
+const talentState = ({ rank, maxed, affordable }: SkillNodeView): TalentNode['state'] =>
+  maxed ? 'maxed' : affordable ? 'ready' : rank > 0 ? 'started' : 'locked';
+
+export async function talentsPage(guildId: string, userId: string, state: SkillTreeState, title: string, locale: BotLocale): Promise<Buffer | null> {
+  return renderTalentsPage({
+    title,
+    look: await memberLook(guildId, userId),
+    points: state.points,
+    branches: state.branches.map(({ name, nodes }) => ({
+      name,
+      nodes: nodes.map((view) => ({
+        art: nodeArt(view.node),
+        name: view.node.name,
+        tier: view.node.tier,
+        rank: view.rank,
+        maxRank: view.node.maxRank,
+        state: talentState(view),
+      })),
+    })),
+    ...(state.open ? {} : { lockedAtLevel: state.unlockLevel }),
+  }, locale);
+}
+
+export const gatePage = async (guildId: string, userId: string, locale: BotLocale): Promise<Buffer | null> =>
+  renderGatePage(await memberLook(guildId, userId), locale);
+
+/** Lignes d'une rubrique faite d'objets : ingrédients d'une recette, ou ce que l'objet permet de fabriquer. */
+const itemRows = (faces: Awaited<ReturnType<typeof itemsByName>>, items: { itemName: string; side: string; done?: boolean }[]): RelicRow[] =>
+  items.map(({ itemName, side, done }) => ({
+    sprite: itemFigure(faces.find(({ name }) => name === itemName) ?? { name: itemName, type: 'MATERIAL' }),
+    text: itemName,
+    side,
+    done,
+  }));
+
+type RelicTexts = {
+  heading: string;
+  description: string | null;
+  /** Provenances qui ne sont pas des créatures : boutique, campagne, premier vainqueur... */
+  origins: { sprite: string; text: string; side?: string }[];
+  chanceLabel: (chance: number) => string;
+};
+
+export async function relicPage(guildId: string, { entry: { item }, drops, recipe, usedIn }: ItemCatalogDetail, owned: ReadonlyMap<string, number>, texts: RelicTexts, locale: BotLocale): Promise<Buffer | null> {
+  const names = [...(recipe?.ingredients ?? []), ...usedIn].map(({ itemName }) => itemName);
+  const faces = names.length > 0 ? await itemsByName(guildId, [...new Set(names)]) : [];
+  const sections: RelicSection[] = [
+    {
+      title: m.rpg_itembook_detail_sources({}, { locale }),
+      rows: [...texts.origins, ...drops.map(({ name, chance }) => ({ head: guessCreatureArtwork(name), text: name, side: texts.chanceLabel(chance) }))],
+    },
+    {
+      title: m.rpg_itembook_detail_recipe({}, { locale }),
+      rows: itemRows(faces, (recipe?.ingredients ?? []).map(({ itemName, quantity }) => {
+        const have = owned.get(itemName) ?? 0;
+        return { itemName, side: `${have}/${quantity}`, done: have >= quantity };
+      })),
+    },
+    {
+      title: m.rpg_itembook_detail_used_in({}, { locale }),
+      rows: itemRows(faces, usedIn.map(({ itemName, quantity }) => ({ itemName, side: `×${quantity}` }))),
+    },
+  ];
+  return renderRelicPage({
+    heading: texts.heading,
+    figure: itemFigure(item),
+    name: item.name,
+    rarity: item.rarity,
+    level: item.levelRequired,
+    owned: owned.get(item.name) ?? 0,
+    description: texts.description,
+    sections,
+  }, locale);
+}

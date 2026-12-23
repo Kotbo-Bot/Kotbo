@@ -27,7 +27,8 @@ import {
   writeTitle,
 } from './art.js';
 import { loadAvatar } from './avatar.js';
-import { fightScene, heroClass, heroFigure, type HeroLook } from './creatures.js';
+import { drawSkill, hasSkillArt, plainBlow } from './skills.js';
+import { attackFigure, fightScene, heroClass, heroFigure, type HeroLook } from './creatures.js';
 import { AMBER, BLUE, count, CRIMSON, GREEN, heroName, levelText, lifeColor, page, RARITY_INK } from './frame.js';
 import { readableInk } from './inks.js';
 
@@ -38,7 +39,7 @@ export const GRIMOIRE_FILENAME = 'grimoire.webp';
 // ─────────────────────────────────────────────────────────────
 
 /** Ce qui s'est passé au dernier tour. Sert au dessin seul : les calculs restent au combat. */
-export type FightTurn = { dealt: number; critical: boolean; taken: number; evaded: boolean };
+export type FightTurn = { dealt: number; critical: boolean; taken: number; evaded: boolean; skill?: { id: string; name: string } | null };
 
 export type FightPageInput = {
   hero: { name: string; look: HeroLook; hp: Gauge };
@@ -51,6 +52,8 @@ export type FightPageInput = {
 
 const HERO_FEET = { x: 336, y: 614 };
 const MONSTER_FEET = { x: 846, y: 614 };
+/** Décalage et transparence des silhouettes laissées par une esquive. */
+const AFTERIMAGES = [[92, 0.25], [46, 0.42]] as const;
 /** Le perdant s'efface de la page. */
 const FALLEN = 0.35;
 
@@ -59,8 +62,10 @@ function fightCaptions({ turn, outcome }: FightPageInput, locale: BotLocale): [s
   const left = !turn
     ? m.rpg_book_start({}, { locale })
     : turn.dealt > 0
-    ? m.rpg_book_dealt({ dmg: turn.dealt }, { locale })
-    : m.rpg_book_hold({}, { locale });
+    ? turn.skill
+      ? m.rpg_book_skill_dealt({ skill: turn.skill.name, dmg: turn.dealt }, { locale })
+      : m.rpg_book_dealt({ dmg: turn.dealt }, { locale })
+    : turn.skill?.name ?? m.rpg_book_hold({}, { locale });
 
   if (outcome === 'victory') return [left, m.rpg_book_victory({}, { locale })];
   if (outcome === 'defeat') {
@@ -73,10 +78,10 @@ function fightCaptions({ turn, outcome }: FightPageInput, locale: BotLocale): [s
 }
 
 /** Un des deux adversaires. `mirrored` : un héros venu de l'autre côté. */
-type Opponent = { figure: string; name: string; nameInk: string; hp: Gauge; hpInk: string; fallen: boolean; mirrored?: boolean };
+type Opponent = { /** Portrait, toujours en garde. */ figure: string; /** Silhouette en pied, si elle quitte sa garde. */ pose?: string; name: string; nameInk: string; hp: Gauge; hpInk: string; fallen: boolean; mirrored?: boolean };
 
-const drawOpponent = (ctx: SKRSContext2D, { figure, fallen, mirrored }: Opponent, feet: { x: number; y: number }): Promise<void> =>
-  drawSprite(ctx, figure, feet.x, feet.y, { alpha: fallen ? FALLEN : 1, mirrored });
+const drawOpponent = (ctx: SKRSContext2D, { figure, pose = figure, fallen, mirrored }: Opponent, feet: { x: number; y: number }): Promise<void> =>
+  drawSprite(ctx, pose, feet.x, feet.y, { alpha: fallen ? FALLEN : 1, mirrored });
 
 /** Portraits, noms et jauges des deux adversaires, en haut de la page. */
 async function drawBanner(ctx: SKRSContext2D, left: Opponent, right: Opponent): Promise<void> {
@@ -116,10 +121,21 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
       fallen: outcome === 'victory',
     };
 
+    // L'attaque spéciale a son dessin ; un coup ordinaire se contente de l'arme et de l'impact.
+    const special = outcome !== 'fled' && hasSkillArt(turn?.skill?.id) ? turn.skill.id : null;
+    const blow = special ?? (struck ? plainBlow(heroClass(hero.look.classId)) : null);
+
+    await drawSkill(ctx, blow, 'under');
     await drawOpponent(ctx, right, MONSTER_FEET);
-    if (struck && heroClass(hero.look.classId) === 'warrior') await drawSprite(ctx, 'slash', 0, 0);
-    await drawOpponent(ctx, left, HERO_FEET);
-    if (struck) await drawSprite(ctx, 'impact', 0, 0);
+    if (struck && !blow) await drawSprite(ctx, 'slash', 0, 0);
+    await drawSkill(ctx, blow, 'back');
+    // Le rôdeur qui esquive laisse derrière lui l'ombre de l'endroit où il était.
+    if (special === 'evasion') {
+      for (const [offset, alpha] of AFTERIMAGES) await drawSprite(ctx, left.figure, HERO_FEET.x - offset, HERO_FEET.y, { alpha });
+    }
+    await drawOpponent(ctx, { ...left, pose: attackFigure(hero.look, special) }, HERO_FEET);
+    if (struck && !special) await drawSprite(ctx, 'impact', 0, 0);
+    await drawSkill(ctx, blow, 'over');
     if (outcome !== 'fled' && turn && turn.taken > 0) await drawSprite(ctx, 'claws', 0, 0);
     await drawBanner(ctx, left, right);
 
@@ -138,16 +154,23 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
 
 export type Duellist = { name: string; look: HeroLook; hp: Gauge };
 
-export function renderDuelPage(input: { challenger: Duellist; opponent: Duellist; won: boolean }, locale: BotLocale): Promise<Buffer | null> {
+export function renderDuelPage(input: { challenger: Duellist; opponent: Duellist; won: boolean; /** Attaque spéciale du vainqueur. */ skillId?: string | null }, locale: BotLocale): Promise<Buffer | null> {
   return page('arena', async (ctx) => {
     const side = ({ name, look, hp }: Duellist, fallen: boolean, mirrored: boolean): Opponent => ({
       figure: heroFigure(look, 'fight'), name: heroName(name, locale), nameInk: INK, hp, hpInk: lifeColor(hp), fallen, mirrored,
     });
     const left = side(input.challenger, !input.won, false);
     const right = side(input.opponent, input.won, true);
-    await drawOpponent(ctx, right, MONSTER_FEET);
-    await drawOpponent(ctx, left, HERO_FEET);
-    await drawSprite(ctx, 'impact', 0, 0);
+    const special = hasSkillArt(input.skillId) ? input.skillId : null;
+    // Le vainqueur attaque, de son côté de la page : son décor passe derrière lui.
+    const [victor, victorFeet, loser, loserFeet] = input.won ? [left, HERO_FEET, right, MONSTER_FEET] as const : [right, MONSTER_FEET, left, HERO_FEET] as const;
+    await drawSkill(ctx, special, 'under', !input.won);
+    await drawOpponent(ctx, loser, loserFeet);
+    await drawSkill(ctx, special, 'back', !input.won);
+    const { look } = input.won ? input.challenger : input.opponent;
+    await drawOpponent(ctx, { ...victor, pose: attackFigure(look, special) }, victorFeet);
+    if (special) await drawSkill(ctx, special, 'over', !input.won);
+    else await drawSprite(ctx, 'impact', 0, 0);
     await drawBanner(ctx, left, right);
     const verdicts = [m.rpg_book_victory({}, { locale }), m.rpg_book_defeat({}, { locale })] as const;
     writeCaptions(ctx, verdicts[input.won ? 0 : 1], verdicts[input.won ? 1 : 0]);

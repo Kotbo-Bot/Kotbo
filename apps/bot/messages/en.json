@@ -10711,5 +10711,19 @@
   "rpg_book_boss_ready": "Ready to fight",
   "rpg_book_boss_resting": "Resting",
   "rpg_book_boss_locked": "Level {level} required",
-  "rpg_book_boss_wins": "defeated {count} times"
+  "rpg_book_boss_wins": "defeated {count} times",
+  "rpg_book_skill_dealt": "{skill}: {dmg}",
+  "rpg_book_points_left": "Points: {count}",
+  "rpg_book_talent_locked": "At level {level}",
+  "rpg_book_guild_line": "Lv. {level}  ·  {members} / {max}",
+  "rpg_book_war_rank": "Rank {rank}",
+  "rpg_book_war_points": "{points} points",
+  "rpg_book_war_gap": "{points} points behind the lead",
+  "rpg_book_war_lead": "Leading the standings",
+  "rpg_book_war_none": "You carry no colours",
+  "rpg_book_war_empty": "No side has scored yet",
+  "rpg_book_leave_title": "Leaving?",
+  "rpg_book_leave_note": "The road lies open...",
+  "rpg_book_pay_note": "Who should receive it?",
+  "rpg_book_owned": "Owned: {count}"
 }

@@ -293,7 +293,7 @@ export function villagePage() {
   return s;
 }
 /** Rayons d'or derrière le héros qui monte de niveau, ou derrière une trouvaille. */
-function rays(s: Sheet, x: number, y: number, r0: number, r1: number) {
+export function rays(s: Sheet, x: number, y: number, r0: number, r1: number) {
   for (let i = 0; i < 40; i++) {
     const a = i / 40 * 6.2832, k = i % 2 ? r1 : r1 * .82, w = i % 2 ? .05 : .034;
     gold(s, P(`M${x + Math.cos(a - w * .5) * r0} ${y + Math.sin(a - w * .5) * r0} L${x + Math.cos(a - w) * k} ${y + Math.sin(a - w) * k} L${x + Math.cos(a) * k * 1.05} ${y + Math.sin(a) * k * 1.05} L${x + Math.cos(a + w) * k} ${y + Math.sin(a + w) * k} L${x + Math.cos(a + w * .5) * r0} ${y + Math.sin(a + w * .5) * r0}Z`), x, y, r1);

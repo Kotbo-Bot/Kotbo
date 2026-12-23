@@ -20,6 +20,21 @@ const tierOf = (rarity: string | null): 1 | 2 | 3 => TIERS[rarity ?? ''] ?? 1;
 export const heroFigure = ({ classId, weapon, armor }: HeroLook, pose: 'fight' | 'stand'): string =>
   `${heroClass(classId)}-${pose}-${tierOf(armor)}${tierOf(weapon)}`;
 
+/** Attaques spéciales où le héros quitte sa garde. Chacune n'est dessinée que pour la classe qui l'apprend. */
+export const ATTACK_POSES: Readonly<Record<HeroClass, readonly string[]>> = {
+  warrior: ['brutal_strike', 'war_cry', 'war_rampage', 'war_second_wind'],
+  ranger: ['precise_shot', 'evasion', 'rng_piercing_volley', 'rng_shadow_strike'],
+  mage: ['fireball', 'life_drain', 'mag_meteor', 'mag_hemorrhage'],
+};
+
+/** Le héros pendant son attaque. Sans attaque spéciale, ou sans pose pour elle, il reste en garde. */
+export function attackFigure(look: HeroLook, skillId: string | null): string {
+  const hero = heroClass(look.classId);
+  return skillId !== null && ATTACK_POSES[hero].includes(skillId)
+    ? `${hero}-${skillId}-${tierOf(look.armor)}${tierOf(look.weapon)}`
+    : heroFigure(look, 'fight');
+}
+
 export type FightScene = 'fight' | `fight-${'forest' | 'cave' | 'swamp' | 'graveyard' | 'volcano' | 'snow' | 'hall'}`;
 
 /** Ce qui n'est pas cité se bat devant le château. */
