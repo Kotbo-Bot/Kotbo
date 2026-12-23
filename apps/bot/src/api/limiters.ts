@@ -24,6 +24,7 @@ export const publicLevelingRateLimiter = new Map<string, number[]>();
 export const levelImportLlmRateLimiter = new Map<string, number[]>();
 /** Pages publiques d'un tournoi (Événements et module Tournois) : elles se rafraîchissent seules toutes les 20 à 30 s pendant le direct. */
 export const publicTournamentsRateLimiter = new Map<string, number[]>();
+export const publicQuizRateLimiter = new Map<string, number[]>();
 export const errorReportRateLimiter = new Map<string, number[]>();
 export const feedbackReportRateLimiter = new Map<string, number[]>();
 /**

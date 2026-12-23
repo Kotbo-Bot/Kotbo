@@ -10,7 +10,7 @@ import { normalizeLevelCurve, publicLotteryView, publicTournamentView, type Publ
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { cache } from '../../../../utils/cache.js';
-import { publicGiveawaysRateLimiter, publicLevelingRateLimiter, publicLotteriesRateLimiter, publicTournamentsRateLimiter } from '../../../limiters.js';
+import { publicGiveawaysRateLimiter, publicLevelingRateLimiter, publicLotteriesRateLimiter, publicQuizRateLimiter, publicTournamentsRateLimiter } from '../../../limiters.js';
 import { isBrowserPageRequest, SCRAPE_REFUSED } from '../../../shared/scrapeGuard.js';
 import { getTournament } from '../../../../services/features/tournament/tournamentService.js';
 import { TOURNAMENTS_MODULE, loadTournament, withEntrantAvatars } from '../../../../services/features/tournaments/tournamentsService.js';
@@ -597,7 +597,7 @@ export function createPublicCommunityRouter(client: Client): Hono {
     const eventId = c.req.param('eventId') ?? '';
     if (!SNOWFLAKE.test(guildId) || !SLUG.test(eventId)) return send(c, { error: 'Adresse de quiz invalide' }, 400);
     // Plafond large : toute une salle derrière la même IP rafraîchit toutes les 3 s.
-    if (!underLimit(c, publicTournamentsRateLimiter, 1200, 60_000)) return send(c, TOO_MANY, 429);
+    if (!underLimit(c, publicQuizRateLimiter, 1200, 60_000)) return send(c, TOO_MANY, 429);
     return { guildId, eventId };
   };
 
