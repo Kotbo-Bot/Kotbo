@@ -1,7 +1,7 @@
 // Fabrique les images du livre RPG dans `assets/rpg-grimoire/`. À relancer après une retouche de dessin.
 //   bun run scripts/rpg-grimoire/build.ts            tout, environ cinq minutes
 //   bun run scripts/rpg-grimoire/build.ts dragon     une figurine ou une page
-//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners, skills, poses
+//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners, skills, poses, strikes
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -17,7 +17,9 @@ import * as halls from './halls.ts';
 import * as workshops from './workshops.ts';
 import * as pages from './pages.ts';
 import * as rooms from './rooms.ts';
+import { STRIKES } from './strikes.ts';
 import { POSES } from './poses.ts';
+import * as fatal from './fatal.ts';
 import * as scenes from './scenes.ts';
 import { SKILLS } from './skills.ts';
 import { printSprite } from './printSprite.ts';
@@ -120,7 +122,7 @@ const CREATURES: Record<string, Figure> = {
 };
 
 /** Effets : dessinés à leur place définitive dans la page. */
-const EFFECTS: Record<string, Draw> = { slash: pages.slash, impact: pages.impact, claws: pages.claws };
+const EFFECTS: Record<string, Draw> = { dusk: fatal.dusk, slash: pages.slash, impact: pages.impact };
 
 /** Icônes posées à côté des valeurs : nom donné par le bot, dessin correspondant. */
 const ICONS: Record<string, Icon> = {
@@ -224,6 +226,10 @@ for (const [name, { emblem, ...layers }] of Object.entries(SKILLS)) {
       draw(sheet);
     }, { x: 0, y: 0 });
   }
+}
+if (wanted('banners') || wanted('seal')) writeSmall('seal', fatal.seal);
+for (const [name, draw] of Object.entries(STRIKES)) {
+  if (wanted('strikes') || wanted(`strike-${name}`)) writeSprite(`strike-${name}`, draw, { x: 0, y: 0 });
 }
 // Aperçus du sélecteur de dessins, servis par le dashboard.
 const PREVIEWS = fileURLToPath(new URL('../../../dashboard/public/rpg-creatures/', import.meta.url));

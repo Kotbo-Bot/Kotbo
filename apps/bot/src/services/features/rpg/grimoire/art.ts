@@ -243,19 +243,19 @@ export function writeName(ctx: SKRSContext2D, raw: string, x: number, y: number,
 }
 
 /** Chiffre de dégâts peint en rouge, cerné d'encre puis de papier. */
-export function paintNumber(ctx: SKRSContext2D, text: string, x: number, y: number, pen: number): void {
+export function paintNumber(ctx: SKRSContext2D, text: string, x: number, y: number, pen: number, color = '#d42a1e'): void {
   const { path, width } = letterPath(text, pen);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-0.07);
   ctx.translate(-width / 2, 0);
   ctx.lineJoin = 'round';
-  for (const [color, thickness] of [[PAPER, pen * 1.8], [INK, pen * 0.75]] as const) {
-    ctx.strokeStyle = color;
+  for (const [outline, thickness] of [[PAPER, pen * 1.8], [INK, pen * 0.75]] as const) {
+    ctx.strokeStyle = outline;
     ctx.lineWidth = thickness;
     ctx.stroke(path);
   }
-  ctx.fillStyle = '#d42a1e';
+  ctx.fillStyle = color;
   ctx.fill(path);
   ctx.restore();
 }

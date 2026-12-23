@@ -27,8 +27,9 @@ import {
   writeTitle,
 } from './art.js';
 import { loadAvatar } from './avatar.js';
-import { drawSkill, hasSkillArt, plainBlow } from './skills.js';
-import { attackFigure, fightScene, heroClass, heroFigure, type HeroLook } from './creatures.js';
+import { drawSkill, gestureArt, hasSkillArt, plainBlow } from './skills.js';
+import { strikeSprite } from './strikes.js';
+import { actionFigure, fightScene, type Gesture, heroClass, heroFigure, type HeroLook } from './creatures.js';
 import { AMBER, BLUE, count, CRIMSON, GREEN, heroName, levelText, lifeColor, page, RARITY_INK } from './frame.js';
 import { readableInk } from './inks.js';
 
@@ -39,7 +40,17 @@ export const GRIMOIRE_FILENAME = 'grimoire.webp';
 // ─────────────────────────────────────────────────────────────
 
 /** Ce qui s'est passé au dernier tour. Sert au dessin seul : les calculs restent au combat. */
-export type FightTurn = { dealt: number; critical: boolean; taken: number; evaded: boolean; skill?: { id: string; name: string } | null };
+export type FightTurn = {
+  dealt: number;
+  critical: boolean;
+  taken: number;
+  evaded: boolean;
+  skill?: { id: string; name: string } | null;
+  /** Défense ou potion, à la place d'une attaque. */
+  gesture?: Gesture;
+  /** Points de vie rendus par la potion. */
+  healed?: number;
+};
 
 export type FightPageInput = {
   hero: { name: string; look: HeroLook; hp: Gauge };
@@ -54,19 +65,35 @@ const HERO_FEET = { x: 336, y: 614 };
 const MONSTER_FEET = { x: 846, y: 614 };
 /** Décalage et transparence des silhouettes laissées par une esquive. */
 const AFTERIMAGES = [[92, 0.25], [46, 0.42]] as const;
+/** Un coup paré s'arrête sur la garde, devant le héros. */
+const PARRY_OFFSET = 146;
 /** Le perdant s'efface de la page. */
 const FALLEN = 0.35;
+/** Sur un coup fatal, il n'en reste que l'ombre. */
+const FATAL_SHADOW = '#2c0d14';
+
+/** Ce que le héros vient de faire, en une ligne. */
+function actionCaption(turn: FightTurn | null, locale: BotLocale): string {
+  if (!turn) return m.rpg_book_start({}, { locale });
+  if (turn.gesture === 'guard') return m.rpg_book_guard({}, { locale });
+  if (turn.gesture === 'potion') return m.rpg_book_potion({ hp: turn.healed ?? 0 }, { locale });
+  if (turn.dealt <= 0) return turn.skill?.name ?? m.rpg_book_hold({}, { locale });
+  return turn.skill
+    ? m.rpg_book_skill_dealt({ skill: turn.skill.name, dmg: turn.dealt }, { locale })
+    : m.rpg_book_dealt({ dmg: turn.dealt }, { locale });
+}
+
+/** Le combat s'est fini sur un coup critique du héros. */
+export const isFatalBlow = ({ turn, outcome }: Pick<FightPageInput, 'turn' | 'outcome'>): boolean =>
+  outcome === 'victory' && turn !== null && turn.critical && turn.dealt > 0;
 
 function fightCaptions({ turn, outcome }: FightPageInput, locale: BotLocale): [string, string] {
   if (outcome === 'fled') return [m.rpg_book_fled({}, { locale }), ''];
-  const left = !turn
-    ? m.rpg_book_start({}, { locale })
-    : turn.dealt > 0
-    ? turn.skill
-      ? m.rpg_book_skill_dealt({ skill: turn.skill.name, dmg: turn.dealt }, { locale })
-      : m.rpg_book_dealt({ dmg: turn.dealt }, { locale })
-    : turn.skill?.name ?? m.rpg_book_hold({}, { locale });
+  // Une défaite racontée sans son dernier tour (donjon) n'est pas un début de combat.
+  const left = outcome && !turn ? '' : actionCaption(turn, locale);
 
+  // Le sceau porte déjà le mot.
+  if (isFatalBlow({ turn, outcome })) return [left, ''];
   if (outcome === 'victory') return [left, m.rpg_book_victory({}, { locale })];
   if (outcome === 'defeat') {
     const blow = turn && turn.taken > 0 ? m.rpg_book_taken({ dmg: turn.taken }, { locale }) : left;
@@ -78,10 +105,10 @@ function fightCaptions({ turn, outcome }: FightPageInput, locale: BotLocale): [s
 }
 
 /** Un des deux adversaires. `mirrored` : un héros venu de l'autre côté. */
-type Opponent = { /** Portrait, toujours en garde. */ figure: string; /** Silhouette en pied, si elle quitte sa garde. */ pose?: string; name: string; nameInk: string; hp: Gauge; hpInk: string; fallen: boolean; mirrored?: boolean };
+type Opponent = { /** Portrait, toujours en garde. */ figure: string; /** Silhouette en pied, si elle quitte sa garde. */ pose?: string; /** Ombre pleine, de cette couleur. */ shadow?: string; name: string; nameInk: string; hp: Gauge; hpInk: string; fallen: boolean; mirrored?: boolean };
 
-const drawOpponent = (ctx: SKRSContext2D, { figure, pose = figure, fallen, mirrored }: Opponent, feet: { x: number; y: number }): Promise<void> =>
-  drawSprite(ctx, pose, feet.x, feet.y, { alpha: fallen ? FALLEN : 1, mirrored });
+const drawOpponent = (ctx: SKRSContext2D, { figure, pose = figure, fallen, mirrored, shadow }: Opponent, feet: { x: number; y: number }): Promise<void> =>
+  drawSprite(ctx, pose, feet.x, feet.y, { alpha: fallen && !shadow ? FALLEN : 1, mirrored, shadow });
 
 /** Portraits, noms et jauges des deux adversaires, en haut de la page. */
 async function drawBanner(ctx: SKRSContext2D, left: Opponent, right: Opponent): Promise<void> {
@@ -104,6 +131,11 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
   const { hero, monster, turn, outcome } = input;
   return page(fightScene(monster.artwork), async (ctx) => {
     const struck = outcome !== 'fled' && turn !== null && turn.dealt > 0;
+    // Un héros tombé a forcément reçu le dernier coup, même quand le combat n'en garde pas le détail.
+    const wounded = outcome === 'defeat' || (outcome !== 'fled' && turn !== null && turn.taken > 0);
+    const fatal = isFatalBlow(input);
+    const gesture = outcome === 'fled' ? undefined : turn?.gesture;
+    const guarding = gesture === 'guard';
     const left: Opponent = {
       figure: heroFigure(hero.look, 'fight'),
       name: heroName(hero.name, locale),
@@ -119,12 +151,16 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
       hp: monster.hp,
       hpInk: CRIMSON,
       fallen: outcome === 'victory',
+      ...(fatal ? { shadow: FATAL_SHADOW } : {}),
     };
 
     // L'attaque spéciale a son dessin ; un coup ordinaire se contente de l'arme et de l'impact.
     const special = outcome !== 'fled' && hasSkillArt(turn?.skill?.id) ? turn.skill.id : null;
-    const blow = special ?? (struck ? plainBlow(heroClass(hero.look.classId)) : null);
+    const blow = gesture ? gestureArt(gesture, heroClass(hero.look.classId)) : special ?? (struck ? plainBlow(heroClass(hero.look.classId)) : null);
 
+    if (fatal) await drawSprite(ctx, 'dusk', 0, 0);
+    // Le coup paré passe derrière tout le monde : la garde se dresse devant lui.
+    if (wounded && guarding) await drawSprite(ctx, strikeSprite(monster.artwork), PARRY_OFFSET, 0);
     await drawSkill(ctx, blow, 'under');
     await drawOpponent(ctx, right, MONSTER_FEET);
     if (struck && !blow) await drawSprite(ctx, 'slash', 0, 0);
@@ -133,18 +169,23 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
     if (special === 'evasion') {
       for (const [offset, alpha] of AFTERIMAGES) await drawSprite(ctx, left.figure, HERO_FEET.x - offset, HERO_FEET.y, { alpha });
     }
-    await drawOpponent(ctx, { ...left, pose: attackFigure(hero.look, special) }, HERO_FEET);
+    await drawOpponent(ctx, { ...left, pose: actionFigure(hero.look, gesture ?? special) }, HERO_FEET);
     if (struck && !special) await drawSprite(ctx, 'impact', 0, 0);
+    if (wounded && !guarding) await drawSprite(ctx, strikeSprite(monster.artwork), 0, 0);
     await drawSkill(ctx, blow, 'over');
-    if (outcome !== 'fled' && turn && turn.taken > 0) await drawSprite(ctx, 'claws', 0, 0);
     await drawBanner(ctx, left, right);
 
     if (struck) {
       const text = String(turn.dealt);
       paintNumber(ctx, text, 540, 330, text.length > 4 ? 12 : 16);
-      if (turn.critical) writeTitle(ctx, m.rpg_book_critical({}, { locale }), 548, 384, 4.8, { align: 'center', halo: 15 });
+      if (turn.critical) writeTitle(ctx, fatal ? m.rpg_book_fatal({}, { locale }) : m.rpg_book_critical({}, { locale }), 548, 384, 4.8, { align: 'center', halo: 15 });
     }
+    if (gesture === 'potion' && turn?.healed) paintNumber(ctx, `+${turn.healed}`, 540, 330, 13, '#4f8f2c');
     writeCaptions(ctx, ...fightCaptions(input, locale));
+    if (fatal) {
+      await drawSprite(ctx, 'seal', 866, 634);
+      writeTitle(ctx, m.rpg_book_victory({}, { locale }), 866, 719, 4.1, { align: 'center', color: RED, maxWidth: 290 });
+    }
   });
 }
 
@@ -168,7 +209,7 @@ export function renderDuelPage(input: { challenger: Duellist; opponent: Duellist
     await drawOpponent(ctx, loser, loserFeet);
     await drawSkill(ctx, special, 'back', !input.won);
     const { look } = input.won ? input.challenger : input.opponent;
-    await drawOpponent(ctx, { ...victor, pose: attackFigure(look, special) }, victorFeet);
+    await drawOpponent(ctx, { ...victor, pose: actionFigure(look, special) }, victorFeet);
     if (special) await drawSkill(ctx, special, 'over', !input.won);
     else await drawSprite(ctx, 'impact', 0, 0);
     await drawBanner(ctx, left, right);

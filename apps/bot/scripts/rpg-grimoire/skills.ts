@@ -4,18 +4,18 @@ import { black, cut, el, line, P, rng, sh, type Sheet, wash } from './ink.ts';
 import { brush, halo } from './decor.ts';
 import { circle } from './book.ts';
 
-type Draw = (s: Sheet) => void;
-type Tone = string[];
+export type Draw = (s: Sheet) => void;
+export type Tone = string[];
 type V = readonly [number, number];
 /** `under` : derrière l'adversaire. `back` : derrière le héros. `over` : devant tout le monde. */
 export type SkillArt = { /** Médaillon de l'arbre. Une attaque ordinaire n'y figure pas. */
   emblem?: Draw; under?: Draw; back?: Draw; over?: Draw };
 
-const FIRE = ['#fff0a0', '#f39a34', '#b8341c'], CORE = ['#ffffff', '#fff3c0', '#f3b444'], GOLD = ['#ffe9a0', '#dca63a', '#8a5a1c'];
-const BLOOD = ['#f0807a', '#b8242c', '#560c18'], VIOLET = ['#c8a2e4', '#6a3c96', '#2a1244'], WIND = ['#ffffff', '#bfe4e2', '#5a9aa4'];
-const LIFE = ['#e6f4b0', '#8cb84c', '#3c6424'], STEEL = ['#ffffff', '#c3ccd8', '#66718a'], ROCK = ['#c8b8a4', '#857466', '#3c3230'], WOOD = ['#c99a68', '#8a6240', '#432c1c'];
+export const FIRE = ['#fff0a0', '#f39a34', '#b8341c'], CORE = ['#ffffff', '#fff3c0', '#f3b444'], GOLD = ['#ffe9a0', '#dca63a', '#8a5a1c'];
+export const BLOOD = ['#f0807a', '#b8242c', '#560c18'], VIOLET = ['#c8a2e4', '#6a3c96', '#2a1244'], WIND = ['#ffffff', '#bfe4e2', '#5a9aa4'];
+export const LIFE = ['#e6f4b0', '#8cb84c', '#3c6424'], STEEL = ['#ffffff', '#c3ccd8', '#66718a'], ROCK = ['#c8b8a4', '#857466', '#3c3230'], WOOD = ['#c99a68', '#8a6240', '#432c1c'];
 
-const at = (s: Sheet, x: number, y: number, k: number, a: number, draw: Draw): void => {
+export const at = (s: Sheet, x: number, y: number, k: number, a: number, draw: Draw): void => {
   s.save();
   s.translate(x, y);
   s.rotate(a);
@@ -24,7 +24,7 @@ const at = (s: Sheet, x: number, y: number, k: number, a: number, draw: Draw): v
   s.restore();
 };
 /** Ruban le long d'une courbe : pointu aux deux bouts, large au milieu. */
-const ribbon = (s: Sheet, [a, b, c, d]: readonly [V, V, V, V], width: number, tone: Tone, peak = .5): void => {
+export const ribbon = (s: Sheet, [a, b, c, d]: readonly [V, V, V, V], width: number, tone: Tone, peak = .5): void => {
   const n = 26, left: string[] = [], right: string[] = [];
   const at = (t: number, i: 0 | 1) => (1 - t) ** 3 * a[i] + 3 * (1 - t) ** 2 * t * b[i] + 3 * (1 - t) * t * t * c[i] + t ** 3 * d[i];
   for (let i = 0; i <= n; i++) {
@@ -38,7 +38,7 @@ const ribbon = (s: Sheet, [a, b, c, d]: readonly [V, V, V, V], width: number, to
   sh(s, P(`M${left.join('L')}L${right.join('L')}Z`), tone, Math.max(3, width * .2));
 };
 /** Éclat à pointes inégales. */
-const burst = (s: Sheet, x: number, y: number, R: number, tone: Tone, seed: number, points = 13): void => {
+export const burst = (s: Sheet, x: number, y: number, R: number, tone: Tone, seed: number, points = 13): void => {
   const r = rng(seed);
   let d = '';
   for (let i = 0; i < points * 2; i++) {
@@ -48,14 +48,14 @@ const burst = (s: Sheet, x: number, y: number, R: number, tone: Tone, seed: numb
   sh(s, P(`${d}Z`), tone, R * .1);
 };
 /** Éclat complet : trois couronnes emboîtées. */
-const blast = (s: Sheet, x: number, y: number, R: number, seed: number, tones: Tone[] = [BLOOD, FIRE, CORE]): void => {
+export const blast = (s: Sheet, x: number, y: number, R: number, seed: number, tones: Tone[] = [BLOOD, FIRE, CORE]): void => {
   for (const [i, tone] of tones.entries()) burst(s, x, y, R * (1 - i * .31), tone, seed + i);
 };
-const drop = (s: Sheet, x: number, y: number, k: number, a: number, tone: Tone): void =>
+export const drop = (s: Sheet, x: number, y: number, k: number, a: number, tone: Tone): void =>
   at(s, x, y, k, a, () => sh(s, P('M0 -15 C5 -6 10 0 10 6 C10 12 5 16 0 16 C-5 16 -10 12 -10 6 C-10 0 -5 -6 0 -15Z'), tone, 4));
-const shard = (s: Sheet, x: number, y: number, k: number, a: number, tone: Tone): void =>
+export const shard = (s: Sheet, x: number, y: number, k: number, a: number, tone: Tone): void =>
   at(s, x, y, k, a, () => sh(s, P('M-13 6 L-6 -11 L9 -9 L14 4 L2 13Z'), tone, 4));
-const spark = (s: Sheet, x: number, y: number, q: number, col: string): void => {
+export const spark = (s: Sheet, x: number, y: number, q: number, col: string): void => {
   const p = P(`M${x} ${y - q * 1.8} L${x + q * .4} ${y - q * .4} L${x + q * 1.4} ${y} L${x + q * .4} ${y + q * .4} L${x} ${y + q * 1.8} L${x - q * .4} ${y + q * .4} L${x - q * 1.4} ${y} L${x - q * .4} ${y - q * .4}Z`);
   cut(s, p);
   wash(s, p, col);
@@ -76,7 +76,7 @@ const arrow = (length: number, k: number, shaft: Tone = WOOD, fletch: Tone = BLO
   for (const d of [-1, 1]) sh(s, P(`M${-length + 34 * k} ${2 * d * k} L${-length + 20 * k} ${13 * d * k} L${-length - 12 * k} ${13 * d * k} L${-length + 2 * k} ${2 * d * k}Z`), fletch, 3);
   sh(s, P(`M0 0 L${-28 * k} ${-13 * k} L${-19 * k} 0 L${-28 * k} ${13 * k}Z`), STEEL, 4);
 };
-const flame = 'M0 44 C-34 44 -42 14 -28 -8 C-24 4 -16 6 -14 -2 C-20 -24 -4 -38 2 -54 C6 -34 26 -28 22 -6 C28 -8 30 -14 29 -20 C46 8 36 44 0 44Z';
+export const flame = 'M0 44 C-34 44 -42 14 -28 -8 C-24 4 -16 6 -14 -2 C-20 -24 -4 -38 2 -54 C6 -34 26 -28 22 -6 C28 -8 30 -14 29 -20 C46 8 36 44 0 44Z';
 const fist: Draw = (s) => {
   burst(s, 0, 0, 42, FIRE, 5, 11);
   sh(s, P('M-22 -16 C-14 -24 -8 -20 -6 -16 C0 -23 7 -20 8 -15 C14 -20 22 -16 21 -9 L20 10 C16 22 -14 24 -20 12Z'), STEEL, 5);
@@ -94,7 +94,7 @@ const reticle = (s: Sheet, x: number, y: number, R: number): void => {
   }
 };
 /** Onde de cri : arcs de plus en plus larges. */
-const waves = (s: Sheet, x: number, y: number, radii: number[], spread: number, tone: Tone): void => {
+export const waves = (s: Sheet, x: number, y: number, radii: number[], spread: number, tone: Tone): void => {
   for (const [i, R] of radii.entries()) {
     const point = (r: number, a: number) => `${x + Math.cos(a) * r} ${y + Math.sin(a) * r}`;
     // Croissant : épais au milieu, effilé aux deux bouts.
@@ -106,9 +106,9 @@ const spiral = (s: Sheet, x: number, y: number, R: number, tone: Tone): void => 
     at(s, x, y, k, a, () => ribbon(s, [[-R, R * .2], [-R * .8, -R * 1.1], [R * .9, -R * .9], [R * .5, R * .1]], R * .26, tone, .6));
   }
 };
-const plus = (s: Sheet, x: number, y: number, k: number): void =>
+export const plus = (s: Sheet, x: number, y: number, k: number): void =>
   at(s, x, y, k, 0, () => sh(s, P('M-5 -15 L5 -15 L5 -5 L15 -5 L15 5 L5 5 L5 15 L-5 15 L-5 5 L-15 5 L-15 -5 L-5 -5Z'), LIFE, 4));
-const crack = (s: Sheet, x: number, y: number, k: number): void =>
+export const crack = (s: Sheet, x: number, y: number, k: number): void =>
   at(s, x, y, k, 0, () => black(s, P('M-120 6 L-70 -4 L-46 5 L-12 -7 L20 4 L58 -6 L84 4 L128 -2 L86 12 L56 4 L26 16 L-8 5 L-40 18 L-72 7Z')));
 const meteor: Draw = (s) => {
   sh(s, P('M-36 -8 L-26 -32 L-2 -39 L24 -30 L38 -6 L31 22 L6 37 L-22 31Z'), ROCK, 9);
@@ -313,15 +313,53 @@ export const SKILLS: Record<string, SkillArt> = {
     },
     over: (s) => {
       blast(s, 826, 430, 116, 14, [BLOOD, ['#ffc8c0', '#e06a68', '#8a1420']]);
-      ribbon(s, [[830, 420], [760, 200], [620, 210], [536, 372]], 34, BLOOD, .4);
-      ribbon(s, [[830, 450], [740, 660], [580, 600], [530, 396]], 34, BLOOD, .4);
+      ribbon(s, [[830, 420], [760, 200], [620, 210], [548, 410]], 34, BLOOD, .4);
+      ribbon(s, [[830, 450], [740, 660], [590, 600], [546, 440]], 34, BLOOD, .4);
       at(s, 826, 426, 1.5, 0, (q) => {
         heart(q);
         line(q, P('M2 -26 L-7 -12 L7 -3 L-4 12 L1 28'), 8, '#fff4ec');
       });
-      halo(s, 530, 384, 44, '#ff6a70', 3);
-      drop(s, 530, 384, 2.1, 0, BLOOD);
+      // Le sang goutte du poing serré.
+      drop(s, 526, 478, 1.7, 0, BLOOD);
+      drop(s, 518, 530, 1, 0, BLOOD);
       for (const [x, y, k, a] of [[704, 262, .9, -1.2], [636, 286, .7, -1], [690, 566, .9, -2], [604, 520, .7, -2.6], [940, 330, 1, .8], [948, 520, 1, 2.2]] as const) drop(s, x, y, k, a, BLOOD);
+    },
+  },
+
+  // ───────── Gestes que toutes les classes partagent
+  'guard-warrior': {
+    over: (s) => {
+      waves(s, 330, 414, [176, 214], .62, GOLD);
+      blast(s, 496, 424, 46, 71, [GOLD, CORE]);
+      for (const [x, y, q] of [[470, 330, 9], [520, 372, 7], [534, 480, 8], [474, 524, 9]] as const) spark(s, x, y, q, '#fff0b0');
+    },
+  },
+  'guard-ranger': {
+    over: (s) => {
+      blast(s, 470, 420, 44, 73, [STEEL, CORE]);
+      for (const [x0, y0, x1, y1] of [[500, 380, 540, 344], [514, 410, 566, 400], [508, 448, 552, 474]] as const) line(s, P(`M${x0} ${y0} L${x1} ${y1}`), 5, '#fffaf0');
+      for (const [x, y, q] of [[446, 340, 8], [532, 436, 7], [470, 506, 8]] as const) spark(s, x, y, q, '#ffffff');
+    },
+  },
+  /** Sort de protection : une bulle de runes entre le mage et le coup. */
+  'guard-mage': {
+    back: (s) => halo(s, 334, 408, 168, '#8fe6dc', 5),
+    over: (s) => {
+      line(s, el(334, 404, 206), 13, '#fffaf0');
+      line(s, el(334, 404, 206), 6, '#4fc4c0');
+      circle(s, 334, 404, 196, 7, 19, '#2f8f96');
+      ribbon(s, [[430, 232], [560, 300], [570, 500], [440, 580]], 26, WIND);
+      for (const [x, y, q] of [[530, 344, 11], [540, 452, 9], [250, 226, 9], [152, 480, 8], [432, 586, 9]] as const) spark(s, x, y, q, '#c8fff6');
+    },
+  },
+  potion: {
+    back: (s) => {
+      halo(s, 340, 420, 170, '#cfe88a', 4);
+      ribbon(s, [[186, 560], [70, 420], [300, 300], [470, 240]], 26, LIFE, .5);
+    },
+    over: (s) => {
+      ribbon(s, [[186, 540], [250, 640], [470, 620], [524, 470]], 32, LIFE, .5);
+      for (const [x, y, k] of [[196, 330, 1], [500, 430, 1.2], [232, 236, .8], [528, 360, .8], [474, 556, 1], [160, 470, .8]] as const) plus(s, x, y, k);
     },
   },
 

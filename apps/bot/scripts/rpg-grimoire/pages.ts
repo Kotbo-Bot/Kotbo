@@ -354,17 +354,3 @@ export const impact = (s: Sheet) => {
   splash(s, 680, 454, 60, RED, 7);
   splash(s, 680, 454, 30, '#fff3d2', 9);
 };
-/** Trois griffures sur le héros touché. */
-export const claws = (s: Sheet) => {
-  for (const d of [0, 34, 68]) {
-    const p = P(
-      `M${330 + d} ${372 + d * .12} C${352 + d} ${420 + d * .1} ${350 + d} ${460} ${322 + d} ${520 - d * .2} C${372 + d} ${470} ${374 + d} ${412} ${330 + d} ${
-        372 + d * .12
-      }Z`,
-    );
-    line(s, p, 9, '#fffaf0');
-    cut(s, p);
-    wash(s, p, RED);
-    line(s, p, 2.4);
-  }
-};

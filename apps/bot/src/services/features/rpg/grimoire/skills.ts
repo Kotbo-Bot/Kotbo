@@ -2,7 +2,7 @@
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import type { SkillNode } from '../rpgSkillTree.js';
 import { drawSprite, PAGE } from './art.js';
-import type { HeroClass } from './creatures.js';
+import type { Gesture, HeroClass } from './creatures.js';
 
 /** `under` : derrière l'adversaire. `back` : derrière le héros. `over` : devant tout le monde. */
 export type SkillLayer = 'under' | 'back' | 'over';
@@ -23,11 +23,18 @@ export const SKILL_LAYERS: Readonly<Record<string, readonly SkillLayer[]>> = {
   mag_hemorrhage: ['under', 'over'],
   shot: ['over'],
   bolt: ['over'],
+  'guard-warrior': ['over'],
+  'guard-ranger': ['over'],
+  'guard-mage': ['back', 'over'],
+  potion: ['back', 'over'],
 };
 
 /** Coup ordinaire de chaque classe. L'épée du guerrier a sa propre traînée. */
 const PLAIN_BLOWS: Partial<Record<HeroClass, string>> = { ranger: 'shot', mage: 'bolt' };
 export const plainBlow = (heroClass: HeroClass): string | null => PLAIN_BLOWS[heroClass] ?? null;
+
+/** Effet d'un geste. Chaque classe pare à sa manière ; une potion se boit pareil partout. */
+export const gestureArt = (gesture: Gesture, heroClass: HeroClass): string => (gesture === 'guard' ? `guard-${heroClass}` : gesture);
 
 /** Une compétence ajoutée au jeu avant d'avoir son dessin se joue avec l'impact ordinaire. */
 export const hasSkillArt = (skillId: string | null | undefined): skillId is string => skillId != null && Object.hasOwn(SKILL_LAYERS, skillId);
