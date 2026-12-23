@@ -1,4 +1,6 @@
 import { Hono, type Context } from 'hono';
+import { createMiddleware } from 'hono/factory';
+import { withLock } from '../../../utils/keyedLock.js';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -11,6 +13,8 @@ import {
   type ExperimentMetric,
 } from '../../../services/features/welcomeExperimentMath.js';
 import { getExperimentResults, invalidateRunningExperiment } from '../../../services/features/welcomeExperimentService.js';
+
+import { getCachedFeatureAccess } from './featureGate.js';
 
 const SEGMENT = 'welcome-experiments';
 const LOG = 'WelcomeExperimentsAPI';
@@ -39,6 +43,8 @@ export function createWelcomeExperimentsRouter(client: Client) {
   const router = new Hono();
   const base = `/api/dashboard/guilds/:guildId/${SEGMENT}`;
   const gate = guildRoute(client);
+  // Lancer et supprimer vérifient l'état avant d'écrire : un seul à la fois par serveur.
+  const oneAtATime = createMiddleware(async (c, next) => withLock(`welcomeExperiments:${c.req.param('guildId')}`, next));
 
   const audit = (c: Context, action: string, details: string) => {
     const guildId = c.req.param('guildId')!;
@@ -88,7 +94,9 @@ export function createWelcomeExperimentsRouter(client: Client) {
     return send(c, {
       experiments: experiments.map((experiment) => ({ ...experiment, assigned: assigned.get(experiment.id) ?? {} })),
       welcome: welcome ?? { welcomeEnabled: false, welcomeChannelId: null, welcomeMessage: '', welcomeImageEnabled: false },
-      canEdit: c.var.effectiveAccess.canManageSettings,
+      // Sur une lecture l'accès n'est pas encore élevé : la case « Configurer » compte aussi.
+      canEdit: c.var.effectiveAccess.canManageSettings
+        || (await getCachedFeatureAccess(client, guildId, c.var.effectiveAccess, c.var.dashboardUser.userId)).welcome_goodbye?.canConfigure === true,
     });
   }));
 
@@ -140,7 +148,7 @@ export function createWelcomeExperimentsRouter(client: Client) {
     return send(c, { experiment });
   }));
 
-  router.post(`${base}/:experimentId/start`, ...gate, guarded(async (c) => {
+  router.post(`${base}/:experimentId/start`, ...gate, oneAtATime, guarded(async (c) => {
     const existing = await loadExperiment(c);
     if (existing instanceof Response) return existing;
     const guildId = c.req.param('guildId')!;
@@ -191,7 +199,7 @@ export function createWelcomeExperimentsRouter(client: Client) {
     return send(c, { ok: true });
   }));
 
-  router.delete(`${base}/:experimentId`, ...gate, guarded(async (c) => {
+  router.delete(`${base}/:experimentId`, ...gate, oneAtATime, guarded(async (c) => {
     const existing = await loadExperiment(c);
     if (existing instanceof Response) return existing;
     if (existing.status === 'RUNNING') return send(c, { error: 'Arrête le test avant de le supprimer.' }, 409);

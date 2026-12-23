@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import { withLock } from '../../../utils/keyedLock.js';
 import type { Client } from 'discord.js';
 import {
   DOING_LIST_MODULES,
@@ -188,6 +189,8 @@ export function createDoingListsRouter(client: Client) {
   });
   // Pas de purge du cache derrière : l'ancien routeur n'en faisait pas.
   const gate = [...guildRoute(client, { invalidateCache: false }), doingAccess] as const;
+  // Créations : la limite (et la clé de liste) se vérifie avant d'écrire.
+  const oneAtATime = createMiddleware(async (c, next) => withLock(c.req.path, next));
 
   const helpers = (c: Context) => {
     const guildId = c.req.param('guildId')!;
@@ -314,7 +317,7 @@ export function createDoingListsRouter(client: Client) {
     });
   });
 
-  router.post(`${base}/doing-lists`, ...gate, async (c) => {
+  router.post(`${base}/doing-lists`, ...gate, oneAtATime, async (c) => {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
     const { audit } = helpers(c);
@@ -513,7 +516,7 @@ export function createDoingListsRouter(client: Client) {
     return send(c, { columns: await findColumns() });
   });
 
-  router.post(`${base}/doing-lists/:listId/columns`, ...listGate, async (c) => {
+  router.post(`${base}/doing-lists/:listId/columns`, ...listGate, oneAtATime, async (c) => {
     const list = c.var.list;
     const guildId = c.req.param('guildId');
     const listId = c.req.param('listId');
@@ -597,7 +600,7 @@ export function createDoingListsRouter(client: Client) {
   });
 
   // relié ou tâche du planning ({ sourceModule, sourceId }).
-  router.post(`${base}/doing-lists/:listId/items`, ...listGate, async (c) => {
+  router.post(`${base}/doing-lists/:listId/items`, ...listGate, oneAtATime, async (c) => {
     const columns = await helpers(c).findColumns();
     const list = c.var.list;
     const guildId = c.req.param('guildId');

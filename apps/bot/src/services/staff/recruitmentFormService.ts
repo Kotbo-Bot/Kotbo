@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { assertFreeQuota } from '../system/freeQuota.js';
+import { withLock } from '../../utils/keyedLock.js';
 import { countRecruitmentForms } from '../features/customFormService.js';
 
 // ============================================================================
@@ -116,7 +117,12 @@ export interface FormStructure {
 // FORM MANAGEMENT
 // ============================================================================
 
-export async function createRecruitmentForm(
+export async function createRecruitmentForm(...args: Parameters<typeof insertRecruitmentForm>) {
+  // Le quota se vérifie avant d'écrire : deux créations simultanées le dépassaient.
+  return withLock(`recruitmentForms:${args[0]}`, () => insertRecruitmentForm(...args));
+}
+
+async function insertRecruitmentForm(
   guildId: string,
   createdByUserId: string,
   name: string,
@@ -152,6 +158,10 @@ export async function createRecruitmentForm(
       isActive: true,
       submissionsCount: 0,
     },
+  }).catch(async (error) => {
+    // Sans formulaire, la clé qu'on vient de créer resterait orpheline.
+    if (apiKeyId) await prisma.aPIKey.deleteMany({ where: { id: apiKeyId } });
+    throw error;
   });
 
   logger.success('RecruitmentForm', `Form created: ${name} for guild ${guildId}`);
