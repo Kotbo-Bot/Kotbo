@@ -1,4 +1,4 @@
-import { el, f, line, P, rr, sh, type Sheet as S } from './ink.ts';
+import { el, f, line, P, rr, sh, type Sheet as S, wash } from './ink.ts';
 export type Tone = string[];
 /** Ce que l'équipement change : l'armure et le tissu d'un côté, l'arme de l'autre. */
 type Armour = { A: Tone; G: Tone; K: Tone; B: Tone; V: Tone; VD: Tone; M: Tone; MD: Tone };
@@ -54,11 +54,22 @@ export let { A, G, K, B, V, VD, M, MD } = ARMOURS[2];
 export let { WB, WG, WW, WO } = WEAPONS[2];
 let armourTier: Tier = 2, weaponTier: Tier = 2;
 
+/** Teintes de repérage : l'étoffe et le blason prennent des couleurs franches, pour que l'on sache où ils se voient. */
+export type Tracing = { cloth: string; /** `null` laisse voir l'étoffe sous le blason. */ crest: string | null };
+let tracing: Tracing | null = null;
+
 /** Dessine une tenue avec l'armure et l'arme du palier voulu. */
-export const dressed = (draw: (s: S) => void, armour: Tier, weapon: Tier) => (s: S) => {
+export const dressed = (draw: (s: S) => void, armour: Tier, weapon: Tier, traced: { hero: string; colors: Tracing } | null = null) => (s: S) => {
   ({ A, G, K, B, V, VD, M, MD } = ARMOURS[armour]);
   ({ WB, WG, WW, WO } = WEAPONS[weapon]);
   [armourTier, weaponTier] = [armour, weapon];
+  tracing = traced?.colors ?? null;
+  if (traced) {
+    const flat = Array<string>(3).fill(traced.colors.cloth);
+    if (traced.hero === 'warrior') K = flat;
+    if (traced.hero === 'ranger') VD = flat;
+    if (traced.hero === 'mage') [M, MD] = [flat, flat];
+  }
   draw(s);
   if (armour === 3) for (const [x, y, k] of [[-104, -330, 1], [96, -118, .8], [-128, -84, .7], [74, -388, .75]]) spark(s, x, y, k, '#f0b030');
 };
@@ -84,6 +95,13 @@ const wings = (s: S, y: number) => {
   for (const k of [-1, 1]) {
     for (const [a, l] of [[0, 52], [15, 40], [28, 28]]) sh(s, P(`M${k * 32} ${y + a} C${k * (36 + l * .5)} ${y + a - 12} ${k * (32 + l * .9)} ${y + a - 22} ${k * (36 + l)} ${y + a - 40} C${k * (42 + l)} ${y + a - 8} ${k * (30 + l * .6)} ${y + a + 14} ${k * 32} ${y + a + 14}Z`), GOLD, 3);
   }
+};
+/** Place du blason. Il n'est posé qu'à l'affichage, selon le choix du joueur. */
+const crest = (s: S, x: number, y: number, k: number) => {
+  s.mark('crest', x, y, k);
+  if (!tracing?.crest) return;
+  // À même la couleur : `f` enverrait une teinte sombre sur le calque d'encre.
+  wash(s, el(x, y, 30 * k), tracing.crest);
 };
 const star = (s: S, x: number, y: number, k: number) => {
   s.save();
@@ -125,6 +143,7 @@ export const warriorTorso = (c: S) => {
   );
   for (const d of ['M-22 -164 C-30 -136 -40 -118 -48 -100', 'M20 -164 C28 -136 40 -116 52 -104', 'M-4 -162 L-8 -98']) line(c, P(d), 1.6);
   star(c, -10, -222, .95);
+  crest(c, -10, -222, .95);
   sh(c, P('M-44 -182 Q0 -170 40 -182 L42 -166 Q0 -154 -46 -167Z'), L, 4);
   sh(c, rr(-8, -181, 20, 20, 4), G, 3);
 };
@@ -132,6 +151,7 @@ export const warriorShield = (c: S) => {
   sh(c, P('M20 -248 Q64 -262 96 -238 Q104 -170 66 -128 Q22 -160 20 -248Z'), G, 7);
   sh(c, P('M30 -240 Q62 -250 88 -231 Q92 -176 65 -143 Q32 -172 30 -240Z'), K, 8);
   star(c, 61, -204, 1.05);
+  crest(c, 61, -204, 1.05);
 };
 /** Épée, lame vers le haut, la garde sous la main posée en (0, 0). */
 export const sword = (c: S) => {
@@ -144,6 +164,7 @@ export const sword = (c: S) => {
 };
 export const warriorHead = (c: S) => {
   // heaume de trois quarts
+  c.mark('brow', 10, -338);
   wings(c, -330);
   sh(c, P('M-26 -266 Q12 -242 46 -266 L40 -294 L-20 -294Z'), A, 5);
   for (let i = 0; i < 4; i++) line(c, P(`M${-20 + i * 2} ${-264 - i * 6} Q12 ${-246 - i * 6} ${42 - i * 2} ${-264 - i * 6}`), 1.1);
@@ -179,6 +200,7 @@ export function warriorFight(c: S) {
   warriorHead(c);
 }
 const hood = (c: S, k = 1) => {
+  c.mark('brow', 3, -350, 1.1);
   wings(c, -330);
   sh(c, P('M-44 -262 C-56 -312 -44 -372 4 -394 C16 -380 26 -376 34 -366 C52 -340 50 -296 44 -262 Q0 -238 -44 -262Z'), VD, 9);
   sh(c, P(`M${-26 + k * 6} -276 C-36 -312 -22 -350 ${6 * k} -358 C32 -350 40 -312 ${28 + k * 4} -276 Q${k * 5} -254 ${-26 + k * 6} -276Z`), [
@@ -223,6 +245,7 @@ export function rangerStand(c: S) {
   line(c, P('M0 -258 L0 -190 M-22 -164 L-32 -108 M22 -164 L32 -108'), 1.6);
   for (let i = 0; i < 4; i++) line(c, P(`M-9 ${-248 + i * 15} L9 ${-241 + i * 15}`), 1.6);
   sh(c, P('M-44 -250 L-32 -258 L46 -186 L44 -170Z'), L, 3);
+  crest(c, 0, -206, .82);
   sh(c, P('M-45 -182 Q0 -170 45 -182 L46 -166 Q0 -154 -46 -166Z'), L, 4);
   sh(c, rr(-10, -181, 20, 20, 4), G, 3);
   sh(c, P('M20 -168 L42 -168 L40 -138 Q31 -130 22 -138Z'), W, 4);
@@ -269,6 +292,7 @@ export const rangerTorso = (c: S) => {
   );
   line(c, P('M-18 -160 L-34 -112 M18 -160 L34 -116'), 1.6);
   sh(c, P('M-44 -248 L-32 -256 L40 -188 L38 -172Z'), L, 3);
+  crest(c, 2, -206, .82);
   sh(c, P('M-44 -184 Q0 -172 40 -184 L42 -168 Q0 -156 -46 -169Z'), L, 4);
   sh(c, rr(-8, -183, 20, 20, 4), G, 3);
 };
@@ -315,6 +339,7 @@ export function rangerFight(c: S) {
   rangerAim(c);
 }
 const hat = (c: S, k: number) => {
+  c.mark('brow', 2, -340, .86);
   wings(c, -296);
   sh(c, P('M-30 -282 C-38 -312 -26 -340 0 -344 C26 -340 38 -312 30 -282 Q0 -256 -30 -282Z'), ['#4a3a5a', '#281c36', '#120b1a'], 3);
   eyes(c, k * 6, -302, 11, '#9ff5ea');
@@ -365,6 +390,7 @@ export function mageStand(c: S) {
   sh(c, P('M-13 -178 L13 -178 L22 -6 L-22 -6Z'), G, 4);
   sh(c, P('M-8 -176 L8 -176 L15 -12 L-15 -12Z'), B, 4);
   for (const y of [-140, -96, -50]) star(c, 0, y, .36);
+  crest(c, 0, -130, .92);
   sh(c, P('M-44 -184 Q0 -172 44 -184 L45 -168 Q0 -156 -45 -168Z'), L, 4);
   sh(c, rr(-10, -183, 20, 20, 4), G, 3);
   sh(c, P('M-36 -168 L-14 -166 L-16 -128 L-36 -130Z'), ['#e8605a', '#a8272f', '#5a1024'], 4);
@@ -400,6 +426,7 @@ export const mageRobe = (c: S) => {
   sh(c, P('M-10 -178 L16 -178 L30 -8 L-10 -8Z'), G, 4);
   sh(c, P('M-5 -176 L11 -176 L23 -14 L-4 -14Z'), B, 4);
   for (const [x, y] of [[4, -140], [7, -96], [9, -50]]) star(c, x, y, .36);
+  crest(c, 5, -130, .92);
   sh(c, P('M-44 -184 Q0 -172 42 -184 L44 -168 Q0 -156 -45 -168Z'), L, 4);
   sh(c, rr(-8, -183, 20, 20, 4), G, 3);
 };
@@ -449,6 +476,7 @@ export function warriorStand(c: S) {
   );
   for (const d of ['M-22 -164 C-28 -130 -34 -110 -36 -92', 'M22 -164 C28 -130 34 -110 36 -92', 'M-10 -160 L-14 -100', 'M10 -160 L14 -100']) line(c, P(d), 1.6);
   sh(c, P('M0 -250 L7 -231 L25 -228 L10 -218 L6 -198 L0 -206 L-6 -198 L-10 -218 L-25 -228 L-7 -231Z'), G, 3);
+  crest(c, 0, -222, .95);
   sh(c, P('M-47 -182 Q0 -170 47 -182 L48 -167 Q0 -155 -48 -167Z'), L, 4);
   sh(c, rr(-11, -181, 22, 20, 4), G, 3);
   // col et bras
@@ -470,6 +498,7 @@ export function warriorStand(c: S) {
   sh(c, P('M-20 -188 C-22 -200 14 -202 18 -190 C20 -180 16 -172 0 -170 C-14 -170 -20 -178 -20 -188Z'), L, 4);
   line(c, P('M-9 -196 L-8 -174 M1 -198 L1 -172 M10 -196 L9 -173'), 1.4);
   // camail et heaume
+  c.mark('brow', 0, -334);
   wings(c, -326);
   sh(c, P('M-38 -262 Q0 -238 38 -262 L30 -292 L-30 -292Z'), A, 5);
   for (let i = 0; i < 5; i++) line(c, P(`M${-32 + i * 2} ${-262 - i * 6} Q0 ${-244 - i * 6} ${32 - i * 2} ${-262 - i * 6}`), 1.1);

@@ -300,6 +300,12 @@ model RpgProfile {
   activeTitle         RpgTitle? @relation("ActiveTitle", fields: [activeTitleId], references: [id], onDelete: SetNull)
   titles              RpgProfileTitle[]
 
+  // Apparence choisie dans le livre RPG : couleur, blason et coiffe. NULL garde la tenue
+  // d'origine. Pur décor, sans effet sur les statistiques.
+  heroCape     String?
+  heroCrest    String?
+  heroHeadgear String?
+
   // État de voyage
   isTraveling    Boolean   @default(false)
   travelDestination String?

@@ -1,5 +1,6 @@
 /** Quels dessins du livre représentent quel héros, et dans quel décor vit quelle créature. */
 import type { RpgArtwork } from '@kotbo/shared';
+import { type HeroStyle, styled } from './finery.js';
 
 export type HeroClass = 'warrior' | 'ranger' | 'mage';
 
@@ -11,14 +12,16 @@ export function heroClass(classId: string | null | undefined): HeroClass {
 }
 
 /** Ce qui habille le héros : sa classe, et la rareté de ce qu'il porte. */
-export type HeroLook = { classId: string | null; weapon: string | null; armor: string | null };
+export type HeroLook = { classId: string | null; weapon: string | null; armor: string | null; /** Choix du joueur ; absent, la tenue d'origine. */ style?: HeroStyle };
 
 /** Trois tenues : la modeste, l'habituelle et la légendaire. */
 const TIERS: Record<string, 1 | 2 | 3> = { RARE: 2, EPIC: 2, LEGENDARY: 3 };
 const tierOf = (rarity: string | null): 1 | 2 | 3 => TIERS[rarity ?? ''] ?? 1;
 
-export const heroFigure = ({ classId, weapon, armor }: HeroLook, pose: 'fight' | 'stand'): string =>
-  `${heroClass(classId)}-${pose}-${tierOf(armor)}${tierOf(weapon)}`;
+const figureOf = ({ classId, weapon, armor, style }: HeroLook, pose: string): string =>
+  styled(`${heroClass(classId)}-${pose}-${tierOf(armor)}${tierOf(weapon)}`, style);
+
+export const heroFigure = (look: HeroLook, pose: 'fight' | 'stand'): string => figureOf(look, pose);
 
 /** Attaques spéciales où le héros quitte sa garde. Chacune n'est dessinée que pour la classe qui l'apprend. */
 export const ATTACK_POSES: Readonly<Record<HeroClass, readonly string[]>> = {
@@ -31,12 +34,13 @@ export const ATTACK_POSES: Readonly<Record<HeroClass, readonly string[]>> = {
 export const GESTURES = ['guard', 'potion'] as const;
 export type Gesture = (typeof GESTURES)[number];
 
-/** Le héros pendant son action : attaque spéciale, défense ou potion. Sans pose pour elle, il reste en garde. */
-export function actionFigure(look: HeroLook, action: string | null): string {
-  const hero = heroClass(look.classId);
-  return action !== null && [...GESTURES, ...ATTACK_POSES[hero]].includes(action)
-    ? `${hero}-${action}-${tierOf(look.armor)}${tierOf(look.weapon)}`
-    : heroFigure(look, 'fight');
+/**
+ * Le héros pendant son action : attaque spéciale, défense ou potion. Sans pose pour elle, il reste
+ * en garde, ou met un genou à terre s'il est à bout (`hurt`).
+ */
+export function actionFigure(look: HeroLook, action: string | null, hurt = false): string {
+  const poses: readonly string[] = [...GESTURES, ...ATTACK_POSES[heroClass(look.classId)]];
+  return figureOf(look, action !== null && poses.includes(action) ? action : hurt ? 'hurt' : 'fight');
 }
 
 export type FightScene = 'fight' | `fight-${'forest' | 'cave' | 'swamp' | 'graveyard' | 'volcano' | 'snow' | 'hall'}`;

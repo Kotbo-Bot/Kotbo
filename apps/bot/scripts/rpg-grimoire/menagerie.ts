@@ -39,12 +39,16 @@ const at = (c: S, x: number, y: number, a: number, k: number | [number, number],
   c.restore();
 };
 const eye = (c: S, x: number, y: number, a = 10, b = 11, col = '#ffd94a') => {
+  c.mark('eye', x, y, a / 10);
   f(c, el(x, y, a, b), col);
   line(c, el(x, y, a, b), 1.7);
   f(c, el(x - a * .3, y + 1, a * .34, b * .6), DK);
 };
 const glow = (c: S, x: number, y: number, col: string, a = 0) =>
-  at(c, x, y, a, 1, () => f(c, P('M-15 2 Q0 -12 15 2 Q0 9 -15 2Z'), col));
+  at(c, x, y, a, 1, () => {
+    c.mark('eye', 0, 0);
+    f(c, P('M-15 2 Q0 -12 15 2 Q0 9 -15 2Z'), col);
+  });
 const lines = (c: S, ds: string[], w = 1.8) => ds.forEach((d) => line(c, P(d), w));
 /** Une griffe ou un croc, pointe en bas. */
 const claw = (c: S, x: number, y: number, a: number, k = 1, tone: Tone = BONE) =>
@@ -483,6 +487,7 @@ export function reaper(c: S) {
   for (const [x, y] of [[-146, -164], [-142, -152], [-136, -140]]) sh(c, P(`M${x + 18} ${y - 5} L${x - 8} ${y - 6} L${x - 8} ${y + 4} L${x + 18} ${y + 5}Z`), BONE, 2);
   cowl(c, ROBE);
   skull(c, -2, -322, .92, '#7fe0ff');
+  for (const x of [-18, 14]) c.mark('eye', x, -330, .9);
 }
 
 export function necromancer(c: S) {
@@ -524,6 +529,7 @@ export function ghoul(c: S) {
   f(c, el(-88, -342, 17, 16), DK);
   f(c, el(-40, -344, 18, 17), DK);
   f(c, el(-90, -340, 6, 6), '#ffe36a');
+  for (const x of [-90, -44]) c.mark('eye', x, -341, .8);
   f(c, el(-44, -342, 6, 6), '#ffe36a');
   f(c, P('M-74 -322 L-80 -308 L-66 -310Z'), DK);
   const m = P('M-112 -302 Q-70 -288 -20 -306 Q-30 -262 -70 -256 Q-104 -262 -112 -302Z');
@@ -725,6 +731,7 @@ export function wasp(c: S) {
   sh(c, P('M-152 -262 C-154 -314 -108 -330 -72 -318 C-36 -302 -32 -256 -54 -226 C-78 -200 -122 -204 -140 -226 C-148 -238 -152 -248 -152 -262Z'), Y, 12);
   sh(c, P('M-136 -302 C-114 -306 -100 -276 -112 -244 C-130 -238 -146 -256 -146 -274 C-146 -290 -142 -300 -136 -302Z'), RED, 5);
   sh(c, P('M-82 -312 C-54 -306 -46 -276 -58 -246 C-78 -242 -92 -262 -92 -282 C-92 -298 -88 -310 -82 -312Z'), RED, 5);
+  for (const [x, y] of [[-126, -274], [-76, -276]]) c.mark('eye', x, y, 1.2);
   for (const [x, y] of [[-134, -286], [-80, -292]]) f(c, el(x, y, 5, 8), '#fff');
   sh(c, P('M-134 -222 L-150 -186 L-120 -204Z M-104 -212 L-104 -176 L-86 -212Z'), BLACK, 3);
   lines(c, ['M-118 -322 C-130 -360 -160 -372 -186 -362', 'M-86 -326 C-86 -366 -110 -390 -138 -390'], 5);

@@ -5,7 +5,7 @@ import { at, type Draw } from './skills.ts';
 const EMBER = ['#ffe9a0', '#f0a83c', '#b8481c'], WAX = ['#e8605a', '#a8202c', '#560c18'], STEEL = ['#ffffff', '#c3ccd8', '#66718a'], GOLD = ['#ffe9a0', '#dca63a', '#8a5a1c'];
 
 /** Intérieur du cadre de la scène, qui suit la courbure des deux feuillets. */
-const SCENE = P('M102 190 Q340 178 590 196 Q840 178 1080 190 L1080 620 Q840 608 590 628 Q340 608 102 620Z');
+export const SCENE = P('M102 190 Q340 178 590 196 Q840 178 1080 190 L1080 620 Q840 608 590 628 Q340 608 102 620Z');
 
 /** Ciel rouge et rayons, derrière les combattants. */
 export const dusk: Draw = (s) => {

@@ -14,6 +14,7 @@ import {
   BROWN,
   drawGauge,
   drawHead,
+  fillRatio,
   drawIcon,
   drawLabel,
   drawRing,
@@ -29,11 +30,10 @@ import {
 import { loadAvatar } from './avatar.js';
 import { drawSkill, gestureArt, hasSkillArt, plainBlow } from './skills.js';
 import { strikeSprite } from './strikes.js';
+import { enraged } from './finery.js';
 import { actionFigure, fightScene, type Gesture, heroClass, heroFigure, type HeroLook } from './creatures.js';
 import { AMBER, BLUE, count, CRIMSON, GREEN, heroName, levelText, lifeColor, page, RARITY_INK } from './frame.js';
 import { readableInk } from './inks.js';
-
-export const GRIMOIRE_FILENAME = 'grimoire.webp';
 
 // ─────────────────────────────────────────────────────────────
 // Combat
@@ -67,6 +67,11 @@ const MONSTER_FEET = { x: 846, y: 614 };
 const AFTERIMAGES = [[92, 0.25], [46, 0.42]] as const;
 /** Un coup paré s'arrête sur la garde, devant le héros. */
 const PARRY_OFFSET = 146;
+/** Sous ce quart de vie, le héros met un genou à terre. */
+const HURT = 0.25;
+/** Sous ce niveau de vie, un boss entre en rage. */
+const RAGE = 0.3;
+const GLOOM = 0.62;
 /** Le perdant s'efface de la page. */
 const FALLEN = 0.35;
 /** Sur un coup fatal, il n'en reste que l'ombre. */
@@ -127,6 +132,16 @@ function writeCaptions(ctx: SKRSContext2D, left: string, right: string): void {
   writeHand(ctx, right, 858, 696, 42, { align: 'center', maxWidth: 440 });
 }
 
+/** Un boss presque vaincu, mais encore debout. */
+export const isEnraged = ({ isBoss, hp }: { isBoss: boolean; hp: Gauge }): boolean => isBoss && hp.current > 0 && fillRatio(hp) <= RAGE;
+
+/** Orage, éclairs et couronne de flammes derrière un boss acculé. */
+export async function drawRage(ctx: SKRSContext2D, feet: { x: number; y: number }): Promise<void> {
+  await drawSprite(ctx, 'rage-gloom', 0, 0, { alpha: GLOOM });
+  await drawSprite(ctx, 'rage-embers', 0, 0);
+  await drawSprite(ctx, 'rage-aura', feet.x, feet.y);
+}
+
 export function renderFightPage(input: FightPageInput, locale: BotLocale): Promise<Buffer | null> {
   const { hero, monster, turn, outcome } = input;
   return page(fightScene(monster.artwork), async (ctx) => {
@@ -136,6 +151,8 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
     const fatal = isFatalBlow(input);
     const gesture = outcome === 'fled' ? undefined : turn?.gesture;
     const guarding = gesture === 'guard';
+    const raging = isEnraged(monster) && outcome !== 'victory';
+    const hurt = fillRatio(hero.hp) <= HURT;
     const left: Opponent = {
       figure: heroFigure(hero.look, 'fight'),
       name: heroName(hero.name, locale),
@@ -145,7 +162,7 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
       fallen: outcome === 'defeat' || outcome === 'fled',
     };
     const right: Opponent = {
-      figure: monster.artwork,
+      figure: raging ? enraged(monster.artwork) : monster.artwork,
       name: monster.name,
       nameInk: monster.isBoss ? RED : INK,
       hp: monster.hp,
@@ -159,6 +176,7 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
     const blow = gesture ? gestureArt(gesture, heroClass(hero.look.classId)) : special ?? (struck ? plainBlow(heroClass(hero.look.classId)) : null);
 
     if (fatal) await drawSprite(ctx, 'dusk', 0, 0);
+    if (raging) await drawRage(ctx, MONSTER_FEET);
     // Le coup paré passe derrière tout le monde : la garde se dresse devant lui.
     if (wounded && guarding) await drawSprite(ctx, strikeSprite(monster.artwork), PARRY_OFFSET, 0);
     await drawSkill(ctx, blow, 'under');
@@ -169,7 +187,7 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
     if (special === 'evasion') {
       for (const [offset, alpha] of AFTERIMAGES) await drawSprite(ctx, left.figure, HERO_FEET.x - offset, HERO_FEET.y, { alpha });
     }
-    await drawOpponent(ctx, { ...left, pose: actionFigure(hero.look, gesture ?? special) }, HERO_FEET);
+    await drawOpponent(ctx, { ...left, pose: actionFigure(hero.look, gesture ?? special, hurt) }, HERO_FEET);
     if (struck && !special) await drawSprite(ctx, 'impact', 0, 0);
     if (wounded && !guarding) await drawSprite(ctx, strikeSprite(monster.artwork), 0, 0);
     await drawSkill(ctx, blow, 'over');
