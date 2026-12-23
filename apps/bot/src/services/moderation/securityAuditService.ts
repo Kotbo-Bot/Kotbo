@@ -352,7 +352,7 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
 
 // ─── PERMISSIONS : rôles, @everyone, overwrites ────────────────────────────────
 
-function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[] } {
+function checkPermissions(guild: Guild, c: AuditCollector, membersLoaded: boolean): { adminRoles: Role[] } {
   const { locale } = c;
   const everyone = guild.roles.everyone;
 
@@ -429,7 +429,8 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
   }
 
   // Rôles privilégiés sans aucun détenteur : surface d'attaque dormante
-  const orphanPrivileged = [...guild.roles.cache.values()].filter(
+  // `role.members` ne lit que le cache : sans la liste complète, tout rôle paraît vide.
+  const orphanPrivileged = !membersLoaded ? [] : [...guild.roles.cache.values()].filter(
     (r) =>
       !r.managed &&
       r.id !== guild.id &&
@@ -818,7 +819,7 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
   const [guildConfig, protection, autoMod] = await Promise.all([
     getCachedGuild(guild.id) as Promise<Record<string, unknown> | null>,
     getRaidProtectionConfig(guild.id),
-    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }).catch(() => null),
+    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }),
   ]);
 
   const raidFix = (field: string, label: string): AuditFix => ({ action: 'enable_raid_module', label, payload: { field } });
@@ -1072,7 +1073,7 @@ async function checkBotCapabilities(guild: Guild, c: AuditCollector): Promise<vo
   const [guildConfig, protection, autoMod] = await Promise.all([
     getCachedGuild(guild.id) as Promise<Record<string, unknown> | null>,
     getRaidProtectionConfig(guild.id),
-    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }).catch(() => null),
+    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }),
   ]);
 
   // Chaque entrée : permission requise, module qui en dépend, gravité si absente.
@@ -1254,7 +1255,6 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
   const c = new AuditCollector(locale);
 
   const nativeAutoModRules = await checkDiscordSettings(guild, c);
-  checkPermissions(guild, c);
 
   // Contrôles nécessitant la liste complète des membres.
   const deepRequested = options.deep !== false;
@@ -1273,6 +1273,8 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
     c.skip(m.y1_audit_skip_members_large({ count: memberCount, limit: DEEP_MEMBER_LIMIT }, { locale }));
   }
 
+  checkPermissions(guild, c, members !== null);
+
   if (members) {
     adminMemberCount = await checkAdminMembers(guild, members, c);
   }
@@ -1280,7 +1282,7 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
   const [guildConfigRaw, protection, autoMod] = await Promise.all([
     getCachedGuild(guild.id) as Promise<Record<string, unknown> | null>,
     getRaidProtectionConfig(guild.id),
-    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }).catch(() => null),
+    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }),
   ]);
   void guildConfigRaw;
 
