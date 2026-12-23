@@ -29,7 +29,8 @@ export function durationLabel(seconds: number | null): string {
   return parts.length > 0 ? parts.join(' ') : `${seconds}s`;
 }
 
+/** Valeur d'un champ `datetime-local` : heure locale, comme le champ la relira. */
 export function toDateTimeLocal(value: string | null | undefined): string {
-  if (!value) return new Date().toISOString().slice(0, 16);
-  return new Date(value).toISOString().slice(0, 16);
+  const date = value ? new Date(value) : new Date();
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }

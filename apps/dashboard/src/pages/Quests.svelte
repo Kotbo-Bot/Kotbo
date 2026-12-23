@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { fetchQuestsData, saveQuest, updateQuest, deleteQuest } from '../lib/api';
+  import { toDateTimeLocal } from '../lib/sanctions/formatters';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
@@ -48,7 +49,7 @@
   };
 
   const blankForm = () => ({
-    id: undefined as string | undefined,
+    id: undefined as string | undefined, enabled: true,
     name: '', description: '', emoji: '📜', objective: 'SEND_MESSAGES', target: 10,
     preset: 'DAILY' as 'DAILY' | 'WEEKLY' | 'CUSTOM', windowHours: 24, repeatable: false,
     scope: 'MEMBER', teamMode: 'CLAN', rewardClanPoints: 0,
@@ -126,7 +127,7 @@
   const ghostBtn = 'px-4 py-2 bg-surface-container-high/40 text-on-surface-variant rounded-xl text-xs font-bold hover:bg-surface-container-high/60 transition-all flex items-center gap-2';
 
   const presetHours = (preset: string, custom: number) => (preset === 'DAILY' ? 24 : preset === 'WEEKLY' ? 168 : custom);
-  const toLocal = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 16) : '');
+  const toLocal = (iso: string | null) => (iso ? toDateTimeLocal(iso) : '');
 
   function openTemplates() { showTemplates = true; showForm = false; }
 
@@ -146,7 +147,7 @@
     const preset = quest.windowHours === 24 ? 'DAILY' : quest.windowHours === 168 ? 'WEEKLY' : 'CUSTOM';
     form = {
       ...blankForm(),
-      id: quest.id, name: quest.name, description: quest.description, emoji: quest.emoji, objective: quest.objective,
+      id: quest.id, enabled: quest.enabled, name: quest.name, description: quest.description, emoji: quest.emoji, objective: quest.objective,
       target: quest.target, preset, windowHours: quest.windowHours, repeatable: quest.repeatable,
       scope: quest.scope, teamMode: quest.teamMode, rewardClanPoints: quest.rewardClanPoints,
       rewardCoins: quest.rewardCoins, rewardXp: quest.rewardXp, levelXp: level?.amount ?? 0,
@@ -200,7 +201,7 @@
     }
 
     return {
-      id: form.id, name: form.name.trim(), description: form.description.trim() || form.name.trim(), emoji: form.emoji,
+      id: form.id, enabled: form.enabled, name: form.name.trim(), description: form.description.trim() || form.name.trim(), emoji: form.emoji,
       objective: form.objective, target: Number(form.target),
       windowHours: presetHours(form.preset, Number(form.windowHours)), repeatable: form.repeatable,
       scope: form.scope, teamMode: form.teamMode, rewardClanPoints: form.rewardClanPoints,
