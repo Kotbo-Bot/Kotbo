@@ -11,6 +11,7 @@
  * à l'import et comptés dans le compte rendu, plutôt que de faire échouer le tout.
  */
 
+import { parseCreatureArtwork } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
 import {
   BestiaryError,
@@ -47,6 +48,7 @@ export async function exportGuildBestiary(guildId: string): Promise<BestiaryExpo
       name: monster.name,
       description: monster.description,
       emoji: monster.emoji,
+      artwork: parseCreatureArtwork(monster.artwork),
       level: monster.level,
       health: monster.health,
       attack: monster.attack,
@@ -156,10 +158,12 @@ export async function importGuildBestiary(guildId: string, payload: unknown): Pr
     const previous = byName.get(monster.name);
     const previousId = previous?.id;
     // Le fichier ne porte ni rôle ni titre : ceux déjà réglés sur la fiche sont conservés.
+    // Le dessin aussi quand il manque, ce qui est le cas des exports antérieurs aux dessins.
     await saveGuildMonster(guildId, {
       ...monster,
       drops,
       firstKillItemName,
+      artwork: monster.artwork ?? previous?.artwork ?? null,
       firstKillRoleId: previous?.firstKillRoleId ?? null,
       firstKillTitleId: previous?.firstKillTitleId ?? null,
       winTitleId: previous?.winTitleId ?? null,

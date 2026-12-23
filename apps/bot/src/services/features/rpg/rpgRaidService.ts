@@ -144,6 +144,7 @@ export async function saveGuildRaidBoss(guildId: string, input: RaidBossInput, b
     name: data.name,
     description: data.description,
     emoji: data.emoji,
+    artwork: data.artwork,
     level: data.level,
     attack: data.attack,
     defense: data.defense,
