@@ -522,7 +522,10 @@ export async function completeOral(
   if (result === 'FAILED') {
     // Calculate reapply date (1 month from now)
     const reapplyDate = new Date();
+    const day = reapplyDate.getDate();
     reapplyDate.setMonth(reapplyDate.getMonth() + 1);
+    // Le 31 janvier débordait en mars : on borne au dernier jour du mois suivant.
+    if (reapplyDate.getDate() !== day) reapplyDate.setDate(0);
     const reapplyTimestamp = Math.floor(reapplyDate.getTime() / 1000);
 
     if (candidature.discordId) {
