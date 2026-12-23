@@ -20,6 +20,7 @@ import { getMemberIdentities, resolveMemberAvatarUrl } from '../../../../service
 import { getGuildLadder } from '../../../../services/progression/ranked/rankedConfigService.js';
 import { getRankedLeaderboard } from '../../../../services/progression/ranked/rankedLeaderboardService.js';
 import { resolveDashboardAccess, resolveMemberFeatureAccess } from '../../../shared.js';
+import { evaluateGuildGate } from '../../../routes/dashboard/guildGate.js';
 import { sanitizePublicTheme } from '../../../../utils/publicTheme.js';
 import { SNOWFLAKE, authOf, fail, headersOf, readBody, send, underLimit } from './kit.js';
 
@@ -673,6 +674,32 @@ export function createPublicCommunityRouter(client: Client): Hono {
 
   // Délivre un lien signé aux ayants droit (staff du serveur OU participant du
   // ticket associé), sans exiger d'accès au dashboard.
+  // Le lien d'une preuve ne dit pas de quel serveur elle vient : on le lit sur le
+  // fichier, puis on applique la garde de la route dashboard équivalente.
+  router.get('/api/public/sanction-evidence/:fileId/access', async (c) => {
+    const fileId = c.req.param('fileId');
+    if (!/^[a-zA-Z0-9_-]+$/.test(fileId)) return send(c, { error: 'ID de fichier invalide' }, 400);
+
+    const auth = await authOf(c);
+    if (!auth) return send(c, { error: 'Connectez-vous avec Discord pour voir cette preuve.' }, 401);
+
+    try {
+      const file = await prisma.sanctionEvidenceFile.findUnique({ where: { id: fileId }, select: { guildId: true } });
+      if (!file) return send(c, { error: 'Fichier de preuve introuvable.' }, 404);
+
+      const parts = ['api', 'dashboard', 'guilds', file.guildId, 'sanctions', 'evidence-files', fileId, 'signed-url'];
+      const gate = await evaluateGuildGate(client, auth, parts, 'GET');
+      if (gate.denied) return send(c, { error: "Vous n'avez pas accès à cette preuve." }, 403);
+
+      const { generateEvidenceFileSignature } = await import('@kotbo/core');
+      const { expires, signature } = generateEvidenceFileSignature(fileId, 3600);
+      return send(c, { signedUrl: `/api/public/sanction-evidence/${fileId}?expires=${expires}&sig=${signature}` });
+    } catch (err: unknown) {
+      logger.error('PublicAPI', `Error issuing evidence access for ${fileId}: ${err instanceof Error ? err.message : String(err)}`);
+      return send(c, { error: 'Erreur interne du serveur' }, 500);
+    }
+  });
+
   router.get('/api/public/transcripts/:transcriptId/access', async (c) => {
     const transcriptId = c.req.param('transcriptId');
     if (!/^[a-zA-Z0-9_-]+$/.test(transcriptId)) return send(c, { error: 'ID de transcription invalide' }, 400);

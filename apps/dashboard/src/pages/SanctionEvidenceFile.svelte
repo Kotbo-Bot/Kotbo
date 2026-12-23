@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { fetchEvidenceFileSignedUrl } from '../lib/api';
+  import { API_BASE_URL } from '../lib/api';
   import { m } from '../lib/i18n';
 
   const { fileId } = $props<{ fileId: string }>();
@@ -8,13 +8,17 @@
   let signedUrl = $state('');
   let error = $state('');
   let loading = $state(true);
+  let needsLogin = $state(false);
   let mimeType = $state('');
   let fileName = $state('');
 
   onMount(async () => {
     try {
-      const url = await fetchEvidenceFileSignedUrl(fileId);
-      if (url) {
+      const access = await fetch(`${API_BASE_URL}/api/public/sanction-evidence/${fileId}/access`, { credentials: 'include' });
+      if (access.status === 401) {
+        needsLogin = true;
+      } else if (access.ok) {
+        const url = `${API_BASE_URL}${((await access.json()) as { signedUrl: string }).signedUrl}`;
         signedUrl = url;
         // Effectue un fetch GET léger pour lire uniquement les en-têtes de réponse (MIME et nom de fichier)
         const res = await fetch(url);
@@ -37,6 +41,9 @@
     }
   });
 
+  const loginUrl = $derived(
+    `${API_BASE_URL}/api/auth/discord/login?returnTo=${encodeURIComponent(`/sanction-evidence/${fileId}`)}`
+  );
   const isImage = $derived(mimeType.startsWith('image/'));
   const isVideo = $derived(mimeType.startsWith('video/'));
   const isPdf = $derived(mimeType === 'application/pdf');
@@ -76,6 +83,8 @@
         <div class="w-10 h-10 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
         <p class="text-xs text-white/50 font-medium">{m.sef_loading_evidence()}</p>
       </div>
+    {:else if needsLogin}
+      <a href={loginUrl} class="btn btn-primary">{m.d7_ts_login_discord()}</a>
     {:else if error}
       <div class="max-w-md w-full bg-[#2b2d31] border border-rose-500/10 rounded-2xl p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-300">
         <div class="w-16 h-16 bg-rose-500/10 text-rose-500 rounded-full flex items-center justify-center mx-auto mb-5 border border-rose-500/20">

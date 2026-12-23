@@ -91,19 +91,6 @@ export async function deleteEvidenceFile(
   });
 }
 
-export async function fetchEvidenceFileSignedUrl(
-  fileId: string,
-  guildId = authStore.selectedGuildId,
-): Promise<string | null> {
-  const data = await dashboardRequest(`/sanctions/evidence-files/${fileId}/signed-url`, {
-    method: 'GET',
-    guildId,
-    errorContext: 'API Error (Evidence URL):',
-    silent: true,
-  });
-  return data?.signedUrl ? `${API_BASE_URL}${data.signedUrl}` : null;
-}
-
 // ─────────────────────────────────────────────────────────────
 // Transcriptions unifiées : messages, tickets et logs
 // ─────────────────────────────────────────────────────────────
