@@ -56,6 +56,7 @@ const PERMS_EVERYONE = bits(P.ViewChannel, P.Connect, P.Speak, P.SendMessages, P
 const PERMS_BOT = bits(
   P.ManageChannels, P.ManageRoles, P.MoveMembers, P.ViewChannel, P.Connect, P.Speak, P.SendMessages,
   P.EmbedLinks, P.AttachFiles, P.ReadMessageHistory, P.MuteMembers, P.DeafenMembers, P.UseVAD, P.Stream,
+  P.SetVoiceChannelStatus,
 );
 
 /** Codes d'erreur que le faux Discord sait rendre, avec leur statut HTTP. */
@@ -517,6 +518,12 @@ export class FauxDiscord {
         appel.violations.push(...validerMessage(o.body, null));
         return structuredClone(this.creerMessage(r[1], o.body!));
       }
+    }
+    if ((r = route.match(/^\/channels\/(\d+)\/voice-status$/)) && methode === 'PUT') {
+      this.salonVivant(r[1], true);
+      const statut = String(o.body?.status ?? '');
+      if (statut.length > 500) appel.violations.push(`statut de ${statut.length} caractères`);
+      return undefined;
     }
     if ((r = route.match(/^\/channels\/(\d+)$/))) {
       if (methode === 'GET') return structuredClone(this.salonVivant(r[1], false));
